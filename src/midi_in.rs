@@ -1,0 +1,353 @@
+//! MIDI input from keyboards and controllers: every MIDI input port found at start is opened
+//! and its messages are handed to the app (notes play the monitored tracks; controller
+//! messages work what MIDI Map mode tied them to).
+
+use std::sync::mpsc::{Receiver, channel};
+
+/// The window to wake when MIDI comes in: without it a key pressed while nothing else moved
+/// waited for the next repaint (often the key's release) before it lit the MIDI In light,
+/// showed on the piano roll, or played.
+static WAKE: std::sync::OnceLock<egui::Context> = std::sync::OnceLock::new();
+
+/// Wake this window for every incoming MIDI message.
+pub fn set_waker(ctx: &egui::Context) {
+    let _ = WAKE.set(ctx.clone());
+}
+
+pub struct MidiIn {
+    _conns: Vec<midir::MidiInputConnection<()>>,
+    rx: Receiver<(usize, [u8; 3], u64)>,
+    /// The names of the ports that opened.
+    pub ports: Vec<String>,
+}
+
+impl MidiIn {
+    /// Opens every MIDI input port there is (none is fine: the list is just empty).
+    pub fn open() -> Self {
+        let (tx, rx) = channel::<(usize, [u8; 3], u64)>();
+        let mut conns = vec![];
+        let mut ports = vec![];
+        let count = midir::MidiInput::new("AbleCraft").map(|m| m.ports().len()).unwrap_or(0);
+        for k in 0..count {
+            let Ok(mut inp) = midir::MidiInput::new("AbleCraft") else { continue };
+            // clock, start, stop and song position come through (for Sync); sysex and
+            // active sensing do not
+            inp.ignore(midir::Ignore::SysexAndActiveSense);
+            let Some(port) = inp.ports().get(k).cloned() else { continue };
+            let name = inp.port_name(&port).unwrap_or_else(|_| format!("MIDI In {}", k + 1));
+            let tx = tx.clone();
+            let idx = ports.len();
+            if let Ok(c) = inp.connect(
+                &port,
+                "ablecraft-in",
+                move |stamp, msg, _| {
+                    if !msg.is_empty() {
+                        let _ = tx.send((idx, [msg[0], msg.get(1).copied().unwrap_or(0), msg.get(2).copied().unwrap_or(0)], stamp));
+                        // (clock ticks don't wake it: 24 a beat would keep it busy for nothing)
+                        if msg[0] < 0xF0 {
+                            if let Some(c) = WAKE.get() {
+                                c.request_repaint();
+                            }
+                        }
+                    }
+                },
+                (),
+            ) {
+                conns.push(c);
+                ports.push(name);
+            }
+        }
+        Self { _conns: conns, rx, ports }
+    }
+
+    /// The messages that came in since the last look, with the port each came from and when
+    /// (microseconds, counted per port).
+    pub fn poll(&self) -> Vec<(usize, [u8; 3], u64)> {
+        self.rx.try_iter().take(1024).collect()
+    }
+}
+
+/// What a MIDI message is, as AbleCraft uses it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Msg {
+    NoteOn { ch: u8, note: u8, vel: u8 },
+    NoteOff { ch: u8, note: u8 },
+    Cc { ch: u8, num: u8, val: u8 },
+    Other,
+}
+
+/// One message from a port, decoded by craft-libs' `craft-midi` (`live::ChannelMessage`); what
+/// AbleCraft acts on is kept: notes (a note-on of velocity 0 is a note-off) and controllers.
+/// (A data byte above 127 is now refused as damaged instead of having its top bit dropped.)
+pub fn parse(m: [u8; 3]) -> Msg {
+    use craft_midi::live::ChannelMessage as C;
+    match C::parse(&m) {
+        Some(C::NoteOn { channel, key, velocity }) if velocity > 0 => Msg::NoteOn { ch: channel, note: key, vel: velocity },
+        Some(C::NoteOn { channel, key, .. } | C::NoteOff { channel, key, .. }) => Msg::NoteOff { ch: channel, note: key },
+        Some(C::ControlChange { channel, controller, value }) => Msg::Cc { ch: channel, num: controller, val: value },
+        _ => Msg::Other,
+    }
+}
+
+/// Follows an external MIDI clock: the tempo from the time between ticks (24 a beat, smoothed
+/// so a jittery clock does not make it wobble).
+#[derive(Default)]
+pub struct ClockFollow {
+    port: Option<usize>,
+    /// the times of the latest ticks (up to four beats of them)
+    stamps: std::collections::VecDeque<u64>,
+}
+
+impl ClockFollow {
+    /// A tick from `port` at `stamp` (microseconds); returns the tempo once a beat's worth has
+    /// come in, measured over up to the last four beats so jitter averages out.
+    pub fn tick(&mut self, port: usize, stamp: u64) -> Option<f64> {
+        if self.port != Some(port) {
+            self.reset();
+            self.port = Some(port);
+        }
+        if let Some(&last) = self.stamps.back() {
+            // 2 ms to 125 ms a tick is 1250 down to 20 BPM; anything else is a gap (the clock
+            // stopped and started again)
+            let dt = stamp.saturating_sub(last);
+            if !(2_000..=125_000).contains(&dt) {
+                self.stamps.clear();
+            }
+        }
+        self.stamps.push_back(stamp);
+        while self.stamps.len() > 97 {
+            self.stamps.pop_front();
+        }
+        let n = self.stamps.len();
+        if n < 25 {
+            return None;
+        }
+        let span = (self.stamps[n - 1] - self.stamps[0]) as f64;
+        Some(60_000_000.0 * (n - 1) as f64 / 24.0 / span)
+    }
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+}
+
+/// One per-note expression entry for the engine (`Rt::live_note_expr`): the track, the note's
+/// id, its pitch, the lane (0 bend in semitones, 1 slide 0..1, 2 pressure 0..1; 3 the note
+/// ended) and the value.
+pub type NoteExpr = (u64, u32, u8, usize, f32);
+
+/// One MIDI input port's MPE state (MIDI Polyphonic Expression: the lower zone, channel 1 the
+/// master and channels 2-16 one note each), read as the MPE specification has it. Each port
+/// has its own (a second keyboard on channel 2 is not the controller's channel 2; RPN messages
+/// from two devices don't mix):
+/// - MPE is on when Settings says so, or on Auto once the port's controller has sent its MPE
+///   Configuration Message (RPN 6 on channel 1; 0 member channels turns it off). The app
+///   remembers which ports announced it, by name, across rescans and restarts (controllers
+///   send it once, at power-up).
+/// - Each channel's bend, slide and pressure are kept as they come, also before a note starts
+///   (controllers send them just ahead of the note-on), and the note starts with them; they
+///   go when the note ends (and on All Notes Off and a new Configuration Message), so the next
+///   note doesn't start with the last one's pressure.
+/// - The bend is kept as sent and scaled by the member channels' bend range when used: 48
+///   semitones unless the controller sets another (RPN 0 on a member channel); a range set
+///   while a note bends rescales that bend at once.
+#[derive(Clone, Debug)]
+pub struct MpeIn {
+    /// The port's controller announced MPE.
+    pub announced: bool,
+    note: [Option<u8>; 16],
+    /// Each channel's bend (-1..1, as sent), slide and pressure.
+    last: [[Option<f32>; 3]; 16],
+    rpn: [(u8, u8); 16],
+    range: f32,
+}
+
+/// What one control message changed: expression for the notes sounding on their channels
+/// (channel, pitch, lane, value), and notes ended by All Notes Off (channel, pitch).
+#[derive(Default, Debug, PartialEq)]
+pub struct MpeOut {
+    pub expr: Vec<(u8, u8, usize, f32)>,
+    pub ended: Vec<(u8, u8)>,
+}
+
+impl Default for MpeIn {
+    fn default() -> Self {
+        Self::new(false)
+    }
+}
+
+impl MpeIn {
+    /// A port's state; `announced`: it announced MPE before (remembered by its name).
+    pub fn new(announced: bool) -> Self {
+        Self { announced, note: [None; 16], last: [[None; 3]; 16], rpn: [(127, 127); 16], range: 48.0 }
+    }
+
+    /// MPE input on: `mode` is Settings' (0 Auto, 1 On, 2 Off).
+    pub fn active(&self, mode: u8) -> bool {
+        match mode {
+            1 => true,
+            2 => false,
+            _ => self.announced,
+        }
+    }
+
+    /// A lane's value for use: the bend scaled by the range.
+    fn value(&self, lane: usize, v: f32) -> f32 {
+        if lane == 0 { v * self.range } else { v }
+    }
+
+    /// A note starts on channel `ch`: the expression it starts with (lane, value) - what the
+    /// channel sent just before it; nothing on the master channel or with MPE off.
+    pub fn note_on(&mut self, ch: u8, note: u8, mode: u8) -> Vec<(usize, f32)> {
+        let c = (ch & 15) as usize;
+        if c == 0 {
+            return vec![];
+        }
+        self.note[c] = Some(note);
+        if !self.active(mode) {
+            return vec![];
+        }
+        self.last[c].iter().enumerate().filter_map(|(lane, v)| v.map(|v| (lane, self.value(lane, v)))).collect()
+    }
+
+    /// A note ends on channel `ch`: the channel's values go with it.
+    pub fn note_off(&mut self, ch: u8, note: u8) {
+        let c = (ch & 15) as usize;
+        if self.note[c] == Some(note) {
+            self.note[c] = None;
+            self.last[c] = [None; 3];
+        }
+    }
+
+    /// Any other channel message (controllers, bend, pressure, RPN): see `MpeOut`.
+    pub fn control(&mut self, raw: [u8; 3], mode: u8) -> MpeOut {
+        let c = (raw[0] & 0x0F) as usize;
+        let kind = raw[0] & 0xF0;
+        let mut out = MpeOut::default();
+        if kind == 0xB0 {
+            let sel = &mut self.rpn[c];
+            match raw[1] {
+                101 => *sel = (raw[2], sel.1),
+                100 => *sel = (sel.0, raw[2]),
+                // the Configuration Message on the master channel: MPE on (off with no member
+                // channels), the member bend range back to 48, every channel's values gone
+                6 if *sel == (0, 6) && c == 0 => {
+                    self.announced = raw[2] > 0;
+                    self.range = 48.0;
+                    self.last = [[None; 3]; 16];
+                    return out;
+                }
+                // RPN 0 on a member channel: the member channels' bend range; a note bending
+                // now takes it at once
+                6 if *sel == (0, 0) && c != 0 => {
+                    self.range = (raw[2] & 0x7F).clamp(1, 96) as f32;
+                    if self.active(mode) {
+                        for ch in 1..16 {
+                            if let (Some(n), Some(b)) = (self.note[ch], self.last[ch][0]) {
+                                out.expr.push((ch as u8, n, 0, self.value(0, b)));
+                            }
+                        }
+                    }
+                    return out;
+                }
+                // All Notes Off / All Sound Off: on the master channel every note, else that one
+                120 | 123 => {
+                    let chans: Vec<usize> = if c == 0 { (1..16).collect() } else { vec![c] };
+                    for ch in chans {
+                        if let Some(n) = self.note[ch].take() {
+                            out.ended.push((ch as u8, n));
+                        }
+                        self.last[ch] = [None; 3];
+                    }
+                    return out;
+                }
+                _ => {}
+            }
+        }
+        if c == 0 {
+            return out;
+        }
+        let (lane, value) = match kind {
+            0xE0 => (0, (((raw[2] as i32 & 0x7F) << 7 | (raw[1] as i32 & 0x7F)) - 8192) as f32 / 8192.0),
+            0xB0 if raw[1] == 74 => (1, (raw[2] & 0x7F) as f32 / 127.0),
+            0xD0 => (2, (raw[1] & 0x7F) as f32 / 127.0),
+            _ => return out,
+        };
+        self.last[c][lane] = Some(value);
+        if let (Some(n), true) = (self.note[c], self.active(mode)) {
+            out.expr.push((c as u8, n, lane, self.value(lane, value)));
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A recorded-style MPE performance, message by message: the controller announces its
+    /// zone, sets the member bend range to 24, sends a note's slide, pressure and bend just
+    /// ahead of it, bends it, changes the range while it bends, lets go; the next note on that
+    /// channel starts at rest.
+    #[test]
+    fn an_mpe_controller_is_read_by_the_spec() {
+        let mut m = MpeIn::default();
+        // not announced: channel 2 is an ordinary channel
+        assert!(m.note_on(1, 60, 0).is_empty());
+        assert!(m.control([0xE1, 0x7F, 0x7F], 0).expr.is_empty());
+        m.note_off(1, 60);
+        assert!(!m.active(0));
+        for raw in [[0xB0, 101, 0], [0xB0, 100, 6], [0xB0, 6, 15], [0xB1, 101, 0], [0xB1, 100, 0], [0xB1, 6, 24]] {
+            m.control(raw, 0);
+        }
+        assert!(m.active(0));
+        // slide, pressure and a full bend up just before the note: the note starts with them
+        m.control([0xB1, 74, 127], 0);
+        m.control([0xD1, 64, 0], 0);
+        m.control([0xE1, 0x7F, 0x7F], 0);
+        let start = m.note_on(1, 60, 0);
+        assert!(start.contains(&(1, 1.0)));
+        assert!(start.iter().any(|e| e.0 == 0 && (e.1 - 24.0).abs() < 0.01), "the 24-semitone range: {start:?}");
+        assert!(start.iter().any(|e| e.0 == 2 && (e.1 - 64.0 / 127.0).abs() < 1e-6));
+        // the range changes while it bends: the bend is rescaled at once
+        let r = [[0xB1, 101, 0], [0xB1, 100, 0], [0xB1, 6, 12]].into_iter().map(|raw| m.control(raw, 0)).last().unwrap();
+        assert!(r.expr.iter().any(|e| (e.0, e.1, e.2) == (1, 60, 0) && (e.3 - 12.0).abs() < 0.01), "{r:?}");
+        m.note_off(1, 60);
+        // the next note on that channel doesn't inherit the last one's pressure or bend
+        assert!(m.note_on(1, 62, 0).is_empty());
+        // All Notes Off on the master channel ends every sounding note
+        assert_eq!(m.control([0xB0, 123, 0], 0).ended, vec![(1, 62)]);
+        // the zone switched off: MPE off on Auto again
+        for raw in [[0xB0, 101, 0], [0xB0, 100, 6], [0xB0, 6, 0]] {
+            m.control(raw, 0);
+        }
+        assert!(!m.active(0) && m.active(1));
+        // a port remembered as announced starts on
+        assert!(MpeIn::new(true).active(0));
+    }
+    #[test]
+    fn messages_are_read_like_midi() {
+        assert_eq!(parse([0x91, 60, 100]), Msg::NoteOn { ch: 1, note: 60, vel: 100 });
+        assert_eq!(parse([0x90, 60, 0]), Msg::NoteOff { ch: 0, note: 60 }, "velocity 0 is a note-off");
+        assert_eq!(parse([0x80, 62, 40]), Msg::NoteOff { ch: 0, note: 62 });
+        assert_eq!(parse([0xB2, 21, 127]), Msg::Cc { ch: 2, num: 21, val: 127 });
+        assert_eq!(parse([0xE0, 0, 64]), Msg::Other);
+    }
+
+    #[test]
+    fn an_external_clock_sets_the_tempo() {
+        // 128 BPM: 60 s / 128 / 24 per tick, with a millisecond of jitter either way
+        let mut c = ClockFollow::default();
+        let step = 60_000_000.0 / 128.0 / 24.0;
+        let mut bpm = None;
+        for k in 0..96u64 {
+            let jitter = if k % 2 == 0 { 1000.0 } else { -1000.0 };
+            if let Some(b) = c.tick(0, (k as f64 * step + jitter) as u64 + 1_000_000) {
+                bpm = Some(b);
+            }
+        }
+        let bpm = bpm.expect("a tempo after a beat");
+        assert!((bpm - 128.0).abs() < 0.5, "{bpm}");
+        // a long gap starts over instead of dragging the tempo down
+        assert_eq!(c.tick(0, 99_000_000), None);
+    }
+}

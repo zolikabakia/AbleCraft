@@ -1,0 +1,52 @@
+# Files, Import and Export
+
+## Sets
+
+A **Set** (`.ablecraft`) is one song: tracks, clips, devices, mixer, arrangement, scenes and
+settings. **File > Save** (Ctrl+S) / **Save As** (Ctrl+Shift+S). Audio stays in its own files;
+recordings, renders, slices and consolidations go into `Samples/...` beside the Set.
+
+- **Autosave** keeps unsaved work (Settings > File & Folder) and offers it back after a crash.
+- **File > Manage Files** lists every file the Set uses and finds missing ones by name in the
+  Set's folder and your Places; **Collect All and Save** copies everything beside the Set.
+- **Templates** (browser > Templates) start a new Set from a layout; any track can be saved as
+  the default for new tracks.
+
+## Opening other programs' files
+
+- **Live Sets** (`.als`): tracks, clips (notes, loops, warp markers), devices with their settings
+  where AbleCraft has the same kind of device, racks with their chains and macro mappings, drum
+  racks' pads and their effects, automation, scenes, groups and returns. Max devices come in as
+  AbleCraft's own Envelope Follower, Expression Control or LFO where it has one. What can't come
+  in is listed after opening.
+- **Rack presets** (`.adg`, `.adv`) from a Places folder (or dropped in from the desktop): a
+  drum rack loads its samples into a Drum Kit; an instrument, audio or MIDI effect rack becomes a
+  Rack with each of its chains and the devices AbleCraft has a version of (the others are
+  named in a message); a single device's preset becomes AbleCraft's version of it. An audio
+  effect rack can go on audio tracks and groups too.
+- **Sampled instruments** (`.sfz`, the format most free multi-sampled libraries use) load as one
+  Multi Sampler, a zone per sample, each playing its own keys and velocities from its own root
+  key, level, pan and tuning (they are listed inside the Multi Sampler in the browser).
+- **MIDI files** (`.mid`): **File > Import MIDI File** or drop one on the window; each part
+  becomes a new MIDI track.
+- **Audio**: WAV, AIFF, FLAC, MP3, OGG and M4A / ALAC can be dropped anywhere.
+- **Tunings**: Scala `.scl` files in a Places folder appear under Tunings.
+
+## Export
+
+**File > Export Audio** (Ctrl+Shift+R):
+
+- **Render**: the whole song or the loop region; a tail for echoes and reverbs.
+- **Format**, at 44.1-96 kHz, with optional normalize:
+  - Lossless: **WAV** or **AIFF** (16 / 24 / 32-bit float), **FLAC** or **Apple Lossless**
+    (M4A) (16 / 24).
+  - Smaller files with a bit rate: **AAC** (M4A, the usual choice for phones and streaming) or
+    **Ogg Vorbis**, at 128-320 kbps, or **MP3**, at 192-320 kbps. MP3 is made at 44.1 or 48 kHz:
+    88.2 and 96 kHz give those, and like every MP3 the file starts with a few hundredths of a
+    second of silence.
+  - The format you used last is picked next time.
+- **Tracks**: the Main mix alone, or **Main mix and each track** - a folder gets Main plus one
+  file per track, all the same length so they line up (a track plays with the groups it goes
+  through; returns and Main's devices are left out).
+
+**Export MIDI Clip** (a clip's right-click menu) writes a `.mid` file.

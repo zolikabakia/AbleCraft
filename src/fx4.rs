@@ -1,0 +1,1898 @@
+//! A fourth batch of AbleCraft's own audio effects, filling the last gaps in the standard set:
+//! a resonant body, a tuner, a looper, a vocoder, a two-stage drive, a dual reverb, three
+//! spectral effects (delay/freeze, blur, resonator), a three-band envelope shaper, a saturating
+//! limiter and a pitch corrector. Names, controls and sound processing are AbleCraft's own
+//! (filters from the borrowed SoundCraft biquad, FFTs from craft-libs through `crate::fft`).
+
+use crate::fx::{Params, choice, lin, log, toggle};
+use crate::fft::{Complex32, Fft, Scratch};
+use soundcraft_dsp::biquad::{Biquad, FilterType};
+use soundcraft_dsp::{Category, ParamInfo, Plugin, PluginInfo, Unit, db_to_gain};
+use std::f32::consts::{PI, TAU};
+use std::sync::Arc;
+
+fn bq(kind: FilterType, f: f32, q: f32, sr: f32) -> Biquad {
+    Biquad::design(kind, f.clamp(10.0, sr * 0.45), q, 0.0, sr)
+}
+
+fn frames_of(io: &[Vec<f32>], frames: usize) -> (usize, usize) {
+    (io.len().min(2), frames.min(io.iter().map(|c| c.len()).min().unwrap_or(0)))
+}
+
+/// A one-pole smoothing coefficient for a time constant in ms.
+fn coef(ms: f32, sr: f32) -> f32 {
+    (-1.0 / (ms.max(0.01) * 0.001 * sr)).exp()
+}
+
+use crate::dsp_common::{Ring, Rng, plugin_basics as basics};
+
+/// Mixes `wet` into `dry` by `mix` (0..1).
+fn blend(dry: f32, wet: f32, mix: f32) -> f32 {
+    dry + (wet - dry) * mix
+}
+
+// ================================================================== Resonant Body
+
+const BODY_TYPES: &[&str] = &["Beam", "Marimba", "String", "Membrane", "Plate", "Pipe", "Tube"];
+/// Mode frequency ratios per body type (from the physics of each shape).
+const BODY_RATIOS: [[f32; 8]; 7] = [
+    [1.0, 2.756, 5.404, 8.933, 13.34, 18.64, 24.81, 31.87],
+    [1.0, 3.99, 10.65, 20.38, 32.0, 46.0, 62.0, 80.0],
+    [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0],
+    [1.0, 1.594, 2.136, 2.296, 2.653, 2.918, 3.156, 3.501],
+    [1.0, 1.6, 2.6, 3.4, 4.3, 5.1, 6.2, 7.0],
+    [1.0, 3.0, 5.0, 7.0, 9.0, 11.0, 13.0, 15.0],
+    [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0],
+];
+static BODY_PARAMS: [ParamInfo; 8] = [
+    choice("type", "Type", BODY_TYPES, 0),
+    log("tune", "Tune", 40.0, 2000.0, 220.0, Unit::Hz),
+    lin("decay", "Decay", 0.0, 100.0, 55.0, Unit::Percent),
+    lin("material", "Material", 0.0, 100.0, 50.0, Unit::Percent),
+    lin("inharm", "Inharmonics", -100.0, 100.0, 0.0, Unit::Percent),
+    lin("width", "Width", 0.0, 100.0, 60.0, Unit::Percent),
+    lin("gain", "Gain", -24.0, 12.0, 0.0, Unit::Db),
+    lin("mix", "Dry/Wet", 0.0, 100.0, 50.0, Unit::Percent),
+];
+pub static BODY_INFO: PluginInfo = PluginInfo { id: "resonant_body", name: "Resonant Body", short_name: "Body", category: Category::Modulation, params: &BODY_PARAMS, is_instrument: false, audiosuite: true };
+
+/// A bank of eight tuned resonators shaped like a struck beam, bar, string, skin, plate or tube:
+/// the input excites the body, which rings at its own pitch.
+pub struct ResonantBody {
+    p: Params,
+    sr: f32,
+    st: [[(f32, f32); 8]; 2],
+}
+impl ResonantBody {
+    pub fn new() -> Self {
+        Self { p: Params::new(&BODY_INFO), sr: 48000.0, st: [[(0.0, 0.0); 8]; 2] }
+    }
+}
+impl Plugin for ResonantBody {
+    basics!(BODY_INFO);
+    fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
+        self.sr = sr;
+        self.reset();
+    }
+    fn reset(&mut self) {
+        self.st = [[(0.0, 0.0); 8]; 2];
+    }
+    fn tail_samples(&self) -> usize {
+        (self.sr * 5.0) as usize
+    }
+    fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+        let (nc, n) = frames_of(io, frames);
+        let ty = (self.p.g(0) as usize).min(6);
+        let tune = self.p.g(1);
+        let t60 = 0.04 + (self.p.g(2) / 100.0).powi(2) * 5.0;
+        let mat = self.p.g(3) / 100.0;
+        let inh = self.p.g(4) / 100.0;
+        let width = self.p.g(5) / 100.0;
+        let gain = db_to_gain(self.p.g(6));
+        let mix = self.p.g(7) / 100.0;
+        let mut co = [[(0.0f32, 0.0f32, 0.0f32); 8]; 2];
+        for (c, cc) in co.iter_mut().enumerate() {
+            let det = if c == 1 { 1.0 + width * 0.006 } else { 1.0 };
+            for (k, m) in cc.iter_mut().enumerate() {
+                let ratio = BODY_RATIOS[ty][k] * (1.0 + inh * 0.04 * k as f32) * det;
+                let f = (tune * ratio).min(self.sr * 0.45);
+                // brighter materials keep their high modes ringing longer
+                let t = t60 / (1.0 + k as f32 * (1.0 - mat) * 0.9);
+                let r = (-6.9 / (t * self.sr)).exp();
+                let w = TAU * f / self.sr;
+                let amp = if f >= self.sr * 0.45 { 0.0 } else { 1.0 / (1.0 + k as f32).powf(0.4 + (1.0 - mat) * 0.8) };
+                *m = (2.0 * r * w.cos(), -r * r, amp * (1.0 - r) * 3.0);
+            }
+        }
+        for c in 0..nc {
+            for i in 0..n {
+                let x = io[c][i];
+                let mut y = 0.0;
+                for k in 0..8 {
+                    let (b1, b2, a) = co[c][k];
+                    let (y1, y2) = self.st[c][k];
+                    let v = b1 * y1 + b2 * y2 + x * a;
+                    self.st[c][k] = (v, y1);
+                    y += v;
+                }
+                let wet = (y * gain).tanh();
+                io[c][i] = blend(x, wet, mix);
+            }
+        }
+    }
+}
+
+// ================================================================== Chorus
+
+/// The chorus's modes.
+pub const CHORUS_MODES: &[&str] = &["Classic", "Ensemble", "Vibrato"];
+
+// (the first six keep the order the borrowed chorus had, so Sets saved with it still load)
+static CHORUS_PARAMS: [ParamInfo; 14] = [
+    log("rate", "Rate", 0.01, 20.0, 0.66, Unit::Hz),
+    lin("depth", "Amount", 0.0, 100.0, 75.0, Unit::Percent),
+    lin("delay", "Delay", 1.0, 30.0, 12.0, Unit::Ms),
+    lin("feedback", "Feedback", 0.0, 95.0, 0.0, Unit::Percent),
+    lin("mix", "Dry/Wet", 0.0, 100.0, 80.0, Unit::Percent),
+    lin("spread", "Width", 0.0, 200.0, 100.0, Unit::Percent),
+    choice("mode", "Mode", CHORUS_MODES, 0),
+    toggle("hp_on", "High-Pass", true),
+    log("hp_freq", "HP Freq", 20.0, 2000.0, 20.0, Unit::Hz),
+    toggle("invert", "Invert Feedback", false),
+    lin("warmth", "Warmth", 0.0, 100.0, 10.0, Unit::Percent),
+    lin("output", "Output", -24.0, 12.0, 0.0, Unit::Db),
+    lin("offset", "Offset", 0.0, 180.0, 0.0, Unit::None),
+    lin("shape", "Shape", 0.0, 100.0, 0.0, Unit::Percent),
+];
+pub static CHORUS_INFO: PluginInfo = PluginInfo { id: "chorus", name: "Chorus", short_name: "Chorus", category: Category::Modulation, params: &CHORUS_PARAMS, is_instrument: false, audiosuite: true };
+
+/// The chorus's sweep (-1..1) at `phase` (cycles): a sine, which Shape bends toward a
+/// triangle and then a rounded square (Vibrato).
+pub fn chorus_wave(phase: f32, shape: f32) -> f32 {
+    let s = (phase * TAU).sin();
+    let tri = 1.0 - 4.0 * ((phase.rem_euclid(1.0)) - 0.5).abs();
+    let sq = (s * 4.0).tanh();
+    let k = shape.clamp(0.0, 1.0);
+    if k < 0.5 { s + (tri - s) * k * 2.0 } else { tri + (sq - tri) * (k - 0.5) * 2.0 }
+}
+
+/// A chorus in three modes. Classic: two sweeping delay lines, one a side, the Width setting
+/// moving their sweeps apart. Ensemble: three lines a third of a cycle apart, spread across
+/// the stereo field for a thicker sound. Vibrato: one line that moves the pitch, the Offset
+/// setting sliding the two sides' sweeps apart and Shape bending the sweep. Feedback (with
+/// its sign flipped by Invert) and a high-pass on what goes into the lines, Warmth (a gentle
+/// drive and darkening), Output and Dry/Wet.
+pub struct Chorus {
+    p: Params,
+    sr: f32,
+    line: [Ring; 2],
+    phase: f32,
+    hp: [f32; 2],
+    hp_x: [f32; 2],
+    warm: [f32; 2],
+    fb: [f32; 2],
+}
+impl Chorus {
+    pub fn new() -> Self {
+        Self { p: Params::new(&CHORUS_INFO), sr: 48000.0, line: [Ring::new(8), Ring::new(8)], phase: 0.0, hp: [0.0; 2], hp_x: [0.0; 2], warm: [0.0; 2], fb: [0.0; 2] }
+    }
+}
+impl Plugin for Chorus {
+    basics!(CHORUS_INFO);
+    fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
+        self.sr = sr.max(1.0);
+        let len = (self.sr * 0.08) as usize;
+        self.line = [Ring::new(len), Ring::new(len)];
+    }
+    fn reset(&mut self) {
+        self.line.iter_mut().for_each(Ring::clear);
+        self.hp = [0.0; 2];
+        self.hp_x = [0.0; 2];
+        self.warm = [0.0; 2];
+        self.fb = [0.0; 2];
+    }
+    fn tail_samples(&self) -> usize {
+        (self.sr * 0.5) as usize
+    }
+    fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+        let (nc, n) = frames_of(io, frames);
+        let g = |i: usize| self.p.g(i);
+        let (rate, amount, base_ms) = (g(0), g(1) / 100.0, g(2));
+        let fbk = g(3) / 100.0 * if g(9) >= 0.5 { -1.0 } else { 1.0 };
+        let mix = g(4) / 100.0;
+        let width = g(5) / 100.0;
+        let mode = g(6).round() as usize;
+        let hp_a = if g(7) >= 0.5 { (-TAU * g(8) / self.sr).exp() } else { 0.0 };
+        let warmth = g(10) / 100.0;
+        let warm_a = (-TAU * (18000.0 - warmth * 14000.0) / self.sr).exp();
+        let out = db_to_gain(g(11));
+        let (offset, shape) = (g(12) / 360.0, g(13) / 100.0);
+        let inc = rate / self.sr;
+        // sweep depth in samples: vibrato sweeps wider, around a shorter delay
+        let (centre, swing) = match mode {
+            2 => (0.004 * self.sr, (0.0035 * amount) * self.sr),
+            _ => (base_ms * 0.001 * self.sr, (0.006 * amount) * self.sr),
+        };
+        for i in 0..n {
+            let dry = [io[0][i], if nc > 1 { io[1][i] } else { io[0][i] }];
+            let mut wet = [0.0f32; 2];
+            for c in 0..2 {
+                // into the line: the sound (high-passed when on) plus the feedback
+                let x = dry[c];
+                let hp = if hp_a > 0.0 {
+                    self.hp[c] = hp_a * (self.hp[c] + x - self.hp_x[c]);
+                    self.hp_x[c] = x;
+                    self.hp[c]
+                } else {
+                    x
+                };
+                self.line[c].push(hp + self.fb[c] * fbk);
+            }
+            for c in 0..2 {
+                let side = if c == 0 { -1.0 } else { 1.0 };
+                let y = match mode {
+                    1 => {
+                        // three voices, a third of a cycle apart; each side hears the middle one
+                        // and leans toward one of the outer ones by Width
+                        let mut acc = 0.0;
+                        for (v, w) in [(0usize, 0.5 - 0.5 * side * width.min(1.0)), (1, 1.0), (2, 0.5 + 0.5 * side * width.min(1.0))] {
+                            let ph = self.phase + v as f32 / 3.0;
+                            let d = centre + swing * (0.5 + 0.5 * (ph * TAU).sin());
+                            acc += self.line[c].read(d) * w;
+                        }
+                        acc * 0.55
+                    }
+                    2 => {
+                        let ph = self.phase + if c == 1 { offset } else { 0.0 };
+                        self.line[c].read(centre + swing * (0.5 + 0.5 * chorus_wave(ph, shape)))
+                    }
+                    _ => {
+                        // two lines, their sweeps a quarter cycle apart at full Width
+                        let ph = self.phase + if c == 1 { 0.25 * width } else { 0.0 };
+                        self.line[c].read(centre + swing * (0.5 + 0.5 * (ph * TAU).sin()))
+                    }
+                };
+                self.fb[c] = y;
+                // warmth: a little drive and a darker top
+                let y = if warmth > 0.0 { (y * (1.0 + warmth * 2.0)).tanh() / (1.0 + warmth) } else { y };
+                self.warm[c] = y + (self.warm[c] - y) * warm_a;
+                wet[c] = if warmth > 0.0 { self.warm[c] } else { y };
+            }
+            self.phase = crate::inst::fr(self.phase + inc);
+            for c in 0..nc {
+                // vibrato: the wet side only moves pitch, so Dry/Wet blends it with the dry
+                io[c][i] = blend(dry[c.min(1)], wet[c.min(1)], mix) * out;
+            }
+        }
+    }
+}
+
+// ================================================================== Rack
+
+static RACK_PARAMS: [ParamInfo; 9] = [
+    lin("macro1", "Macro 1", 0.0, 127.0, 0.0, Unit::None),
+    lin("macro2", "Macro 2", 0.0, 127.0, 0.0, Unit::None),
+    lin("macro3", "Macro 3", 0.0, 127.0, 0.0, Unit::None),
+    lin("macro4", "Macro 4", 0.0, 127.0, 0.0, Unit::None),
+    lin("macro5", "Macro 5", 0.0, 127.0, 0.0, Unit::None),
+    lin("macro6", "Macro 6", 0.0, 127.0, 0.0, Unit::None),
+    lin("macro7", "Macro 7", 0.0, 127.0, 0.0, Unit::None),
+    lin("macro8", "Macro 8", 0.0, 127.0, 0.0, Unit::None),
+    // which chains play (each chain's Chain zone), automatable like the macros
+    lin("chain_sel", "Chain Selector", 0.0, 127.0, 0.0, Unit::None),
+];
+/// A rack: chains of devices side by side, mixed, with eight macro knobs that can move any of
+/// their controls. The engine plays the chains (see `engine::process_rack`); the device itself
+/// only holds the macros.
+pub static RACK_INFO: PluginInfo = PluginInfo { id: "rack", name: "Rack", short_name: "Rack", category: Category::Other, params: &RACK_PARAMS, is_instrument: false, audiosuite: false };
+
+// ================================================================== Modulators
+
+/// The LFO modulator's shapes, in its Shape list.
+pub const LFO_SHAPES: &[&str] = &["Sine", "Triangle", "Saw Up", "Saw Down", "Square", "Random", "Smooth Random", "Noise"];
+
+static MOD_LFO_PARAMS: [ParamInfo; 12] = [
+    log("rate", "Rate", 0.02, 20.0, 1.0, Unit::Hz),
+    toggle("sync", "Sync", true),
+    choice("sync_rate", "Sync Rate", crate::fx::SYNC_NAMES, 8),
+    choice("shape", "Shape", LFO_SHAPES, 0),
+    lin("depth", "Depth", 0.0, 100.0, 50.0, Unit::Percent),
+    lin("phase", "Phase", 0.0, 360.0, 0.0, Unit::None),
+    // (added last: older Sets keep their values) off, the LFO holds still while the song is
+    // stopped instead of swinging on
+    toggle("free_run", "Run When Stopped", false),
+    // (added later, after the others: older Sets keep their values)
+    // Width: where in the cycle the wave turns - a narrow or wide pulse, a lopsided sine or
+    // triangle, a saw at the ends; Jitter adds wandering noise; Smooth glides the output;
+    // Offset moves the wave up or down; Steps quantizes it into that many levels
+    lin("width", "Width", 1.0, 99.0, 50.0, Unit::Percent),
+    lin("jitter", "Jitter", 0.0, 100.0, 0.0, Unit::Percent),
+    lin("smooth", "Smooth", 0.0, 100.0, 0.0, Unit::Percent),
+    lin("offset", "Offset", -100.0, 100.0, 0.0, Unit::Percent),
+    lin("steps", "Steps", 0.0, 16.0, 0.0, Unit::None),
+];
+pub static MOD_LFO_INFO: PluginInfo = PluginInfo { id: "mod_lfo", name: "LFO", short_name: "LFO", category: Category::Other, params: &MOD_LFO_PARAMS, is_instrument: false, audiosuite: false };
+
+static MOD_ENV_PARAMS: [ParamInfo; 4] = [
+    lin("gain", "Gain", 0.0, 24.0, 6.0, Unit::Db),
+    log("rise", "Rise", 1.0, 1000.0, 20.0, Unit::Ms),
+    log("fall", "Fall", 5.0, 3000.0, 200.0, Unit::Ms),
+    lin("depth", "Depth", -100.0, 100.0, 50.0, Unit::Percent),
+];
+pub static MOD_ENV_INFO: PluginInfo = PluginInfo { id: "mod_env", name: "Envelope Follower", short_name: "Env Follow", category: Category::Other, params: &MOD_ENV_PARAMS, is_instrument: false, audiosuite: false };
+
+/// Expression Control's inputs.
+pub const EXPR_INPUTS: &[&str] = &["Velocity", "Mod Wheel", "Pitch Bend", "Pressure", "Key", "Random"];
+
+static MOD_EXPR_PARAMS: [ParamInfo; 5] = [
+    choice("input", "Input", EXPR_INPUTS, 0),
+    lin("min", "Min", 0.0, 100.0, 0.0, Unit::Percent),
+    lin("max", "Max", 0.0, 100.0, 100.0, Unit::Percent),
+    log("rise", "Smooth", 1.0, 2000.0, 20.0, Unit::Ms),
+    lin("depth", "Depth", -100.0, 100.0, 50.0, Unit::Percent),
+];
+pub static MOD_EXPR_INFO: PluginInfo = PluginInfo { id: "mod_expr", name: "Expression Control", short_name: "Expression", category: Category::Other, params: &MOD_EXPR_PARAMS, is_instrument: false, audiosuite: false };
+
+static MOD_ENVMIDI_PARAMS: [ParamInfo; 6] = [
+    log("attack", "Attack", 1.0, 5000.0, 10.0, Unit::Ms),
+    log("decay", "Decay", 1.0, 5000.0, 300.0, Unit::Ms),
+    lin("sustain", "Sustain", 0.0, 100.0, 50.0, Unit::Percent),
+    log("release", "Release", 1.0, 10000.0, 400.0, Unit::Ms),
+    lin("vel", "Velocity", 0.0, 100.0, 50.0, Unit::Percent),
+    lin("depth", "Depth", -100.0, 100.0, 50.0, Unit::Percent),
+];
+pub static MOD_ENVMIDI_INFO: PluginInfo = PluginInfo { id: "mod_envmidi", name: "Envelope MIDI", short_name: "Env MIDI", category: Category::Other, params: &MOD_ENVMIDI_PARAMS, is_instrument: false, audiosuite: false };
+
+/// Shaper MIDI's shapes and how it starts.
+pub const SHAPER_SHAPES: &[&str] = &["Rise", "Fall", "Hump", "Steps", "Bounce", "Pulse"];
+pub const SHAPER_TRIGGERS: &[&str] = &["Free", "Note"];
+
+static MOD_SHAPER_PARAMS: [ParamInfo; 4] = [
+    choice("shape", "Shape", SHAPER_SHAPES, 2),
+    choice("sync_rate", "Rate", crate::fx::SYNC_NAMES, 8),
+    choice("trigger", "Trigger", SHAPER_TRIGGERS, 0),
+    lin("depth", "Depth", -100.0, 100.0, 50.0, Unit::Percent),
+];
+pub static MOD_SHAPER_INFO: PluginInfo = PluginInfo { id: "mod_shaper", name: "Shaper MIDI", short_name: "Shaper", category: Category::Other, params: &MOD_SHAPER_PARAMS, is_instrument: false, audiosuite: false };
+
+/// Shaper MIDI's shape (0..1) at `f` (0..1 through one cycle).
+pub fn shaper_shape(shape: usize, f: f32) -> f32 {
+    let f = f.rem_euclid(1.0);
+    match shape {
+        0 => f,
+        1 => 1.0 - f,
+        2 => (f * PI).sin(),
+        3 => (f * 4.0).floor() / 3.0,
+        4 => (1.0 - f) * (f * PI * 3.0).sin().abs(),
+        _ => if f < 0.25 { 1.0 } else { 0.0 },
+    }
+}
+
+/// A modulator device: the sound passes through untouched; the engine reads its settings and
+/// moves the control it is mapped to (see `engine::modulate`).
+pub struct Modulator {
+    p: Params,
+    info: &'static PluginInfo,
+}
+impl Modulator {
+    pub fn lfo() -> Self {
+        Self { p: Params::new(&MOD_LFO_INFO), info: &MOD_LFO_INFO }
+    }
+    pub fn env() -> Self {
+        Self { p: Params::new(&MOD_ENV_INFO), info: &MOD_ENV_INFO }
+    }
+    pub fn of(info: &'static PluginInfo) -> Self {
+        Self { p: Params::new(info), info }
+    }
+}
+impl Plugin for Modulator {
+    fn info(&self) -> &'static PluginInfo {
+        self.info
+    }
+    fn set_param(&mut self, id: &str, v: f32) -> bool {
+        self.p.set(id, v)
+    }
+    fn param(&self, id: &str) -> Option<f32> {
+        self.p.get(id)
+    }
+    fn prepare(&mut self, _sr: f32, _m: usize, _c: usize) {}
+    fn reset(&mut self) {}
+    fn process(&mut self, _io: &mut [Vec<f32>], _frames: usize) {}
+}
+
+/// The LFO's value (-1..1) at `phase` (0..1, any number of cycles); Random holds one random
+/// level per cycle.
+/// A hashed value -1..1 for integer `k` (the random shapes and the jitter).
+fn hash_unit(k: i64, salt: u64) -> f32 {
+    let mut h = (k as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0xD1B5_4A32_D192_ED03 ^ salt;
+    h ^= h >> 31;
+    h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    h ^= h >> 29;
+    (h % 20_001) as f32 / 10_000.0 - 1.0
+}
+
+/// The LFO's output at `phase` (cycles) before Depth: the shape with Width bending where in the
+/// cycle it turns, Jitter's wandering noise, Steps and Offset (all as the LFO device has them,
+/// in its own units). The display draws the same.
+pub fn lfo_wave(shape: usize, phase: f64, width: f32, jitter: f32, steps: f32, offset: f32) -> f32 {
+    let cycle = phase.floor();
+    let f = phase.rem_euclid(1.0) as f32;
+    // Width: the first half of the cycle takes `width` of it, the second the rest
+    let w = (width / 100.0).clamp(0.01, 0.99);
+    let bent = if f < w { 0.5 * f / w } else { 0.5 + 0.5 * (f - w) / (1.0 - w) };
+    let mut v = match shape {
+        // Smooth Random: from one random value to the next, eased
+        6 => {
+            let (a, b) = (hash_unit(cycle as i64, 1), hash_unit(cycle as i64 + 1, 1));
+            let e = 0.5 - 0.5 * (bent * std::f32::consts::PI).cos();
+            a + (b - a) * e
+        }
+        // Noise: a new random value 32 times a cycle, eased between
+        7 => {
+            let x = phase * 32.0;
+            let k = x.floor() as i64;
+            let t = (x - x.floor()) as f32;
+            let e = 0.5 - 0.5 * (t * std::f32::consts::PI).cos();
+            hash_unit(k, 2) + (hash_unit(k + 1, 2) - hash_unit(k, 2)) * e
+        }
+        _ => lfo_shape(shape, cycle + bent as f64),
+    };
+    // Jitter: noise wandering 16 times a cycle, added on top
+    if jitter > 0.0 {
+        let x = phase * 16.0;
+        let k = x.floor() as i64;
+        let t = (x - x.floor()) as f32;
+        let n = hash_unit(k, 3) + (hash_unit(k + 1, 3) - hash_unit(k, 3)) * t;
+        v += n * jitter / 100.0;
+    }
+    if steps >= 2.0 {
+        let s = steps.round();
+        v = ((v * 0.5 + 0.5) * (s - 1.0)).round() / (s - 1.0) * 2.0 - 1.0;
+    }
+    (v + offset / 100.0).clamp(-1.0, 1.0)
+}
+
+pub fn lfo_shape(shape: usize, phase: f64) -> f32 {
+    let f = phase.rem_euclid(1.0) as f32;
+    match shape {
+        0 => (f * TAU).sin(),
+        1 => 1.0 - 4.0 * (f - 0.5).abs(),
+        2 => 2.0 * f - 1.0,
+        3 => 1.0 - 2.0 * f,
+        4 => if f < 0.5 { 1.0 } else { -1.0 },
+        _ => {
+            let k = phase.floor() as i64 as u64;
+            let mut h = k.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0xD1B5_4A32_D192_ED03;
+            h ^= h >> 31;
+            h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            h ^= h >> 29;
+            (h % 20_001) as f32 / 10_000.0 - 1.0
+        }
+    }
+}
+
+// ================================================================== Tuner
+
+static TUNER_PARAMS: [ParamInfo; 2] = [lin("reference", "Reference", 415.0, 466.0, 440.0, Unit::Hz), toggle("mute", "Mute Output", false)];
+pub static TUNER_INFO: PluginInfo = PluginInfo { id: "tuner", name: "Tuner", short_name: "Tuner", category: Category::Other, params: &TUNER_PARAMS, is_instrument: false, audiosuite: false };
+
+/// Shows the pitch of what it hears (its display reads the device's scope); the sound passes
+/// through, or is muted while tuning.
+pub struct Tuner {
+    p: Params,
+}
+impl Tuner {
+    pub fn new() -> Self {
+        Self { p: Params::new(&TUNER_INFO) }
+    }
+}
+impl Plugin for Tuner {
+    basics!(TUNER_INFO);
+    fn prepare(&mut self, _sr: f32, _m: usize, _c: usize) {}
+    fn reset(&mut self) {}
+    fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+        if self.p.g(1) >= 0.5 {
+            let (nc, n) = frames_of(io, frames);
+            for c in io.iter_mut().take(nc) {
+                c[..n].iter_mut().for_each(|x| *x = 0.0);
+            }
+        }
+    }
+}
+
+/// The fundamental of `x` in Hz (60..1500 Hz) and how sure the guess is (0..1), using the
+/// cumulative-mean normalised difference (as in YIN). `None` for silence or noise.
+pub fn detect_pitch(x: &[f32], sr: f32) -> Option<(f32, f32)> {
+    let tmin = (sr / 1500.0) as usize;
+    let tmax = (sr / 60.0) as usize;
+    let w = x.len().saturating_sub(tmax).min(2048);
+    if w < 256 || tmin < 2 {
+        return None;
+    }
+    let energy: f32 = x[..w].iter().map(|v| v * v).sum::<f32>() / w as f32;
+    if energy < 1e-7 {
+        return None;
+    }
+    let mut d = vec![0.0f32; tmax + 1];
+    for (tau, dv) in d.iter_mut().enumerate().skip(1) {
+        let mut s = 0.0;
+        for i in 0..w {
+            let e = x[i] - x[i + tau];
+            s += e * e;
+        }
+        *dv = s;
+    }
+    let mut run = 0.0;
+    let mut cm = vec![1.0f32; tmax + 1];
+    for tau in 1..=tmax {
+        run += d[tau];
+        cm[tau] = if run > 0.0 { d[tau] * tau as f32 / run } else { 1.0 };
+    }
+    let mut best = None;
+    let mut tau = tmin;
+    while tau < tmax {
+        if cm[tau] < 0.15 {
+            while tau + 1 < tmax && cm[tau + 1] < cm[tau] {
+                tau += 1;
+            }
+            best = Some(tau);
+            break;
+        }
+        tau += 1;
+    }
+    let tau = best?;
+    let (a, b, c) = (cm[tau - 1], cm[tau], cm[(tau + 1).min(tmax)]);
+    let den = a - 2.0 * b + c;
+    let shift = if den.abs() > 1e-9 { 0.5 * (a - c) / den } else { 0.0 };
+    let period = tau as f32 + shift.clamp(-1.0, 1.0);
+    Some((sr / period, (1.0 - b).clamp(0.0, 1.0)))
+}
+
+// ================================================================== Looper
+
+const LOOP_STATES: &[&str] = &["Stop", "Record", "Play", "Overdub"];
+const LOOP_SPEEDS: &[&str] = &["Half", "Normal", "Double"];
+static LOOPER_PARAMS: [ParamInfo; 6] = [
+    choice("state", "State", LOOP_STATES, 0),
+    lin("feedback", "Feedback", 0.0, 100.0, 100.0, Unit::Percent),
+    choice("speed", "Speed", LOOP_SPEEDS, 1),
+    toggle("reverse", "Reverse", false),
+    lin("level", "Loop Level", -36.0, 6.0, 0.0, Unit::Db),
+    lin("monitor", "Monitor", 0.0, 100.0, 100.0, Unit::Percent),
+];
+pub static LOOPER_INFO: PluginInfo = PluginInfo { id: "looper", name: "Looper", short_name: "Looper", category: Category::Delay, params: &LOOPER_PARAMS, is_instrument: false, audiosuite: false };
+
+/// Records what comes in, then plays it round: Record sets the loop's length when you switch
+/// to Play or Overdub; Overdub layers more on top (Feedback fades the older layers); Stop keeps
+/// the loop silently; Record again starts a new one. Up to 60 seconds.
+pub struct Looper {
+    p: Params,
+    sr: f32,
+    buf: [Vec<f32>; 2],
+    len: usize,
+    pos: f64,
+    prev_state: usize,
+}
+impl Looper {
+    pub fn new() -> Self {
+        Self { p: Params::new(&LOOPER_INFO), sr: 48000.0, buf: [vec![], vec![]], len: 0, pos: 0.0, prev_state: 0 }
+    }
+    /// How long the recorded loop is, in seconds.
+    #[cfg(test)]
+    pub fn loop_seconds(&self) -> f32 {
+        self.len as f32 / self.sr
+    }
+}
+impl Plugin for Looper {
+    basics!(LOOPER_INFO);
+    fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
+        if (self.sr - sr).abs() > 1.0 || self.buf[0].is_empty() {
+            self.sr = sr;
+            let cap = (sr * 60.0) as usize;
+            self.buf = [vec![0.0; cap], vec![0.0; cap]];
+            self.len = 0;
+            self.pos = 0.0;
+        }
+    }
+    fn reset(&mut self) {
+        self.pos = 0.0;
+    }
+    fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+        let (nc, n) = frames_of(io, frames);
+        if self.buf[0].is_empty() || nc == 0 {
+            return;
+        }
+        let state = (self.p.g(0) as usize).min(3);
+        if state != self.prev_state {
+            if state == 1 {
+                self.len = 0;
+                self.pos = 0.0;
+            } else if self.prev_state == 1 {
+                self.pos = 0.0;
+            }
+            self.prev_state = state;
+        }
+        let fb = self.p.g(1) / 100.0;
+        let speed = [0.5f64, 1.0, 2.0][(self.p.g(2) as usize).min(2)];
+        let rev = self.p.g(3) >= 0.5;
+        let level = db_to_gain(self.p.g(4));
+        let mon = self.p.g(5) / 100.0;
+        let cap = self.buf[0].len();
+        for i in 0..n {
+            let inp = [io[0][i], if nc > 1 { io[1][i] } else { io[0][i] }];
+            let mut out = [inp[0] * mon, inp[1] * mon];
+            match state {
+                1 => {
+                    if self.len < cap {
+                        for c in 0..2 {
+                            self.buf[c][self.len] = inp[c];
+                        }
+                        self.len += 1;
+                    }
+                }
+                2 | 3 if self.len > 0 => {
+                    let l = self.len as f64;
+                    let p = self.pos.rem_euclid(l);
+                    let i0 = p.floor() as usize % self.len;
+                    let i1 = (i0 + 1) % self.len;
+                    let f = (p - p.floor()) as f32;
+                    for c in 0..2 {
+                        let v = self.buf[c][i0] + (self.buf[c][i1] - self.buf[c][i0]) * f;
+                        out[c] += v * level;
+                        if state == 3 {
+                            self.buf[c][i0] = self.buf[c][i0] * fb + inp[c];
+                        }
+                    }
+                    self.pos = (p + if rev { -speed } else { speed }).rem_euclid(l);
+                }
+                _ => {}
+            }
+            io[0][i] = out[0];
+            if nc > 1 {
+                io[1][i] = out[1];
+            }
+        }
+    }
+}
+
+// ================================================================== Vocoder
+
+const VOC_CARRIERS: &[&str] = &["Noise", "Saw", "Pulse"];
+const VOC_BANDS: usize = 16;
+static VOC_PARAMS: [ParamInfo; 9] = [
+    choice("carrier", "Carrier", VOC_CARRIERS, 1),
+    log("pitch", "Carrier Pitch", 40.0, 1000.0, 110.0, Unit::Hz),
+    log("low", "Low Band", 60.0, 1000.0, 100.0, Unit::Hz),
+    log("high", "High Band", 1500.0, 16000.0, 7000.0, Unit::Hz),
+    lin("formant", "Formant", -12.0, 12.0, 0.0, Unit::Semitones),
+    log("release", "Release", 2.0, 500.0, 40.0, Unit::Ms),
+    lin("depth", "Depth", 0.0, 100.0, 100.0, Unit::Percent),
+    lin("gain", "Gain", -12.0, 24.0, 6.0, Unit::Db),
+    lin("mix", "Dry/Wet", 0.0, 100.0, 100.0, Unit::Percent),
+];
+pub static VOC_INFO: PluginInfo = PluginInfo { id: "vocoder", name: "Vocoder", short_name: "Vocoder", category: Category::Modulation, params: &VOC_PARAMS, is_instrument: false, audiosuite: false };
+
+/// Sixteen bands: the input's level in each band shapes an internal carrier (noise, a saw or a
+/// pulse wave at Carrier Pitch), so whatever comes in "speaks" through the carrier.
+pub struct Vocoder {
+    p: Params,
+    sr: f32,
+    an: Vec<Biquad>,
+    syn: Vec<Biquad>,
+    env: [f32; VOC_BANDS],
+    phase: f32,
+    rng: Rng,
+    key: (f32, f32, f32),
+}
+impl Vocoder {
+    pub fn new() -> Self {
+        Self { p: Params::new(&VOC_INFO), sr: 48000.0, an: vec![], syn: vec![], env: [0.0; VOC_BANDS], phase: 0.0, rng: Rng(0x1234_5678), key: (0.0, 0.0, 99.0) }
+    }
+    fn design(&mut self) {
+        let (lo, hi, fm) = (self.p.g(2), self.p.g(3), self.p.g(4));
+        if self.key == (lo, hi, fm) && !self.an.is_empty() {
+            return;
+        }
+        self.key = (lo, hi, fm);
+        let shift = 2f32.powf(fm / 12.0);
+        let q = 5.0;
+        let sr = self.sr;
+        self.an = (0..VOC_BANDS).map(|b| bq(FilterType::BandPass, lo * (hi / lo).powf(b as f32 / (VOC_BANDS - 1) as f32), q, sr)).collect();
+        self.syn = (0..VOC_BANDS).map(|b| bq(FilterType::BandPass, lo * (hi / lo).powf(b as f32 / (VOC_BANDS - 1) as f32) * shift, q, sr)).collect();
+    }
+}
+impl Plugin for Vocoder {
+    basics!(VOC_INFO);
+    fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
+        self.sr = sr;
+        self.an.clear();
+        self.design();
+    }
+    fn reset(&mut self) {
+        self.env = [0.0; VOC_BANDS];
+        self.an.iter_mut().chain(self.syn.iter_mut()).for_each(Biquad::reset);
+    }
+    fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+        let (nc, n) = frames_of(io, frames);
+        if nc == 0 {
+            return;
+        }
+        self.design();
+        let carrier = self.p.g(0) as usize;
+        let inc = self.p.g(1) / self.sr;
+        let rel = coef(self.p.g(5), self.sr);
+        let att = coef(2.0, self.sr);
+        let depth = self.p.g(6) / 100.0;
+        let gain = db_to_gain(self.p.g(7));
+        let mix = self.p.g(8) / 100.0;
+        for i in 0..n {
+            let m = if nc > 1 { (io[0][i] + io[1][i]) * 0.5 } else { io[0][i] };
+            self.phase = crate::inst::fr(self.phase + inc);
+            let car = match carrier {
+                0 => self.rng.bi() * 0.5,
+                1 => self.phase * 2.0 - 1.0,
+                _ => {
+                    if self.phase < 0.5 { 0.8 } else { -0.8 }
+                }
+            };
+            let mut y = 0.0;
+            for b in 0..VOC_BANDS {
+                let a = self.an[b].process_sample(m).abs();
+                let e = &mut self.env[b];
+                let k = if a > *e { att } else { rel };
+                *e = a + (*e - a) * k;
+                let lvl = (1.0 - depth) + depth * (*e * 6.0).min(4.0);
+                y += self.syn[b].process_sample(car) * lvl;
+            }
+            let wet = (y * gain * 0.5).tanh();
+            for c in io.iter_mut().take(nc) {
+                c[i] = blend(c[i], wet, mix);
+            }
+        }
+    }
+}
+
+// ================================================================== Multi Drive
+
+const DRIVE_ROUTES: &[&str] = &["Single", "Serial", "Parallel", "Mid/Side"];
+const DRIVE_SHAPES: &[&str] = &["Soft", "Hard", "Fold", "Tube", "Rectify", "Crush"];
+static DRIVE_PARAMS: [ParamInfo; 12] = [
+    choice("routing", "Routing", DRIVE_ROUTES, 1),
+    choice("shape1", "Shape 1", DRIVE_SHAPES, 0),
+    lin("drive1", "Drive 1", 0.0, 36.0, 12.0, Unit::Db),
+    log("filter1", "Filter 1", 60.0, 18000.0, 18000.0, Unit::Hz),
+    choice("shape2", "Shape 2", DRIVE_SHAPES, 3),
+    lin("drive2", "Drive 2", 0.0, 36.0, 6.0, Unit::Db),
+    log("filter2", "Filter 2", 60.0, 18000.0, 9000.0, Unit::Hz),
+    lin("feedback", "Feedback", 0.0, 95.0, 0.0, Unit::Percent),
+    log("fb_time", "Feedback Time", 1.0, 1000.0, 30.0, Unit::Ms),
+    lin("tone", "Tone", -100.0, 100.0, 0.0, Unit::Percent),
+    lin("output", "Output", -24.0, 12.0, -6.0, Unit::Db),
+    lin("mix", "Dry/Wet", 0.0, 100.0, 100.0, Unit::Percent),
+];
+pub static DRIVE_INFO: PluginInfo = PluginInfo { id: "multi_drive", name: "Multi Drive", short_name: "Drive", category: Category::Harmonic, params: &DRIVE_PARAMS, is_instrument: false, audiosuite: true };
+
+fn shape(x: f32, kind: usize) -> f32 {
+    match kind {
+        0 => x.tanh(),
+        1 => x.clamp(-1.0, 1.0),
+        2 => (x * PI * 0.5).sin(),
+        3 => {
+            // asymmetric, like a tube stage
+            if x >= 0.0 { 1.0 - (-x).exp() } else { -(1.0 - (x * 1.25).exp()) * 0.8 }
+        }
+        4 => x.abs().min(1.5) - 0.5,
+        _ => (x.clamp(-1.0, 1.0) * 8.0).round() / 8.0,
+    }
+}
+
+/// Two drive stages, each with its own shape and low-pass filter, in series, side by side or
+/// on the mid and side; a feedback loop around them adds ringing and grit.
+pub struct MultiDrive {
+    p: Params,
+    sr: f32,
+    f1: [Biquad; 2],
+    f2: [Biquad; 2],
+    lo: [Biquad; 2],
+    hi: [Biquad; 2],
+    fb: [Ring; 2],
+    key: (f32, f32, f32),
+}
+impl MultiDrive {
+    pub fn new() -> Self {
+        let b = || bq(FilterType::LowPass, 1000.0, 0.7, 48000.0);
+        Self { p: Params::new(&DRIVE_INFO), sr: 48000.0, f1: [b(), b()], f2: [b(), b()], lo: [b(), b()], hi: [b(), b()], fb: [Ring::new(8), Ring::new(8)], key: (-1.0, -1.0, -999.0) }
+    }
+    fn design(&mut self) {
+        let k = (self.p.g(3), self.p.g(6), self.p.g(9));
+        if k == self.key {
+            return;
+        }
+        self.key = k;
+        for c in 0..2 {
+            self.f1[c].set(FilterType::LowPass, k.0.min(self.sr * 0.45), 0.8, 0.0, self.sr);
+            self.f2[c].set(FilterType::LowPass, k.1.min(self.sr * 0.45), 0.8, 0.0, self.sr);
+            // tone: a tilt around 1 kHz
+            self.lo[c].set(FilterType::LowShelf, 300.0, 0.7, -k.2 * 0.06, self.sr);
+            self.hi[c].set(FilterType::HighShelf, 3000.0, 0.7, k.2 * 0.06, self.sr);
+        }
+    }
+}
+impl Plugin for MultiDrive {
+    basics!(DRIVE_INFO);
+    fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
+        self.sr = sr;
+        self.fb = [Ring::new((sr * 1.05) as usize), Ring::new((sr * 1.05) as usize)];
+        self.key = (-1.0, -1.0, -999.0);
+        self.design();
+    }
+    fn reset(&mut self) {
+        self.fb.iter_mut().for_each(Ring::clear);
+        for f in self.f1.iter_mut().chain(self.f2.iter_mut()).chain(self.lo.iter_mut()).chain(self.hi.iter_mut()) {
+            f.reset();
+        }
+    }
+    fn tail_samples(&self) -> usize {
+        self.sr as usize
+    }
+    fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+        let (nc, n) = frames_of(io, frames);
+        self.design();
+        let route = self.p.g(0) as usize;
+        let (s1, d1) = (self.p.g(1) as usize, db_to_gain(self.p.g(2)));
+        let (s2, d2) = (self.p.g(4) as usize, db_to_gain(self.p.g(5)));
+        let fbk = self.p.g(7) / 100.0;
+        let fbt = self.p.g(8) * 0.001 * self.sr;
+        let out_g = db_to_gain(self.p.g(10));
+        let mix = self.p.g(11) / 100.0;
+        for i in 0..n {
+            let dry = [io[0][i], if nc > 1 { io[1][i] } else { io[0][i] }];
+            let mut x = [dry[0] + self.fb[0].read(fbt) * fbk, dry[1] + self.fb[1].read(fbt) * fbk];
+            if route == 3 {
+                x = [(x[0] + x[1]) * 0.5, (x[0] - x[1]) * 0.5];
+            }
+            let mut y = [0.0f32; 2];
+            for c in 0..2 {
+                let a = self.f1[c].process_sample(shape(x[c] * d1, s1));
+                y[c] = match route {
+                    0 => a,
+                    1 => self.f2[c].process_sample(shape(a * d2, s2)),
+                    2 => (a + self.f2[c].process_sample(shape(x[c] * d2, s2))) * 0.6,
+                    // mid/side: stage 1 on the mid, stage 2 on the side
+                    _ => {
+                        if c == 0 { a } else { self.f2[c].process_sample(shape(x[c] * d2, s2)) }
+                    }
+                };
+            }
+            if route == 3 {
+                y = [y[0] + y[1], y[0] - y[1]];
+            }
+            for c in 0..2 {
+                let t = self.hi[c].process_sample(self.lo[c].process_sample(y[c]));
+                self.fb[c].push(t.clamp(-2.0, 2.0));
+                y[c] = t * out_g;
+            }
+            io[0][i] = blend(dry[0], y[0], mix);
+            if nc > 1 {
+                io[1][i] = blend(dry[1], y[1], mix);
+            }
+        }
+    }
+}
+
+// ================================================================== Dual Reverb
+
+const REV_ALGOS: &[&str] = &["Dark Hall", "Bright Room", "Shimmer", "Quartz"];
+static DREV_PARAMS: [ParamInfo; 11] = [
+    choice("algorithm", "Algorithm", REV_ALGOS, 0),
+    lin("predelay", "Predelay", 0.0, 250.0, 20.0, Unit::Ms),
+    lin("size", "Size", 0.0, 100.0, 60.0, Unit::Percent),
+    log("decay", "Decay", 0.2, 30.0, 3.0, Unit::Seconds),
+    log("damping", "Damping", 1000.0, 20000.0, 7000.0, Unit::Hz),
+    lin("early", "Early", 0.0, 100.0, 40.0, Unit::Percent),
+    lin("shimmer", "Shimmer", 0.0, 100.0, 0.0, Unit::Percent),
+    lin("modulation", "Modulation", 0.0, 100.0, 25.0, Unit::Percent),
+    lin("width", "Width", 0.0, 100.0, 100.0, Unit::Percent),
+    lin("mix", "Dry/Wet", 0.0, 100.0, 30.0, Unit::Percent),
+    // Freeze: the tail holds forever and takes in nothing new (after the others, so Sets
+    // saved before still load)
+    toggle("freeze", "Freeze", false),
+];
+pub static DREV_INFO: PluginInfo = PluginInfo { id: "dual_reverb", name: "Dual Reverb", short_name: "Dual Rev", category: Category::Reverb, params: &DREV_PARAMS, is_instrument: false, audiosuite: true };
+
+const FDN_LENS: [f32; 8] = [1031.0, 1171.0, 1303.0, 1453.0, 1601.0, 1777.0, 1933.0, 2113.0];
+const ER_TAPS: [(f32, f32); 6] = [(0.0043, 0.84), (0.0115, 0.7), (0.0191, 0.6), (0.0263, 0.5), (0.0349, 0.42), (0.0437, 0.35)];
+
+/// Two reverbs in one: early reflections (a pattern of short echoes) and a dense late tail of
+/// eight feedback lines; the Shimmer part sends the tail an octave up back into itself.
+pub struct DualReverb {
+    p: Params,
+    sr: f32,
+    pre: [Ring; 2],
+    lines: Vec<Ring>,
+    damp: [f32; 8],
+    lfo: f32,
+    shim: Ring,
+    shim_ph: f32,
+}
+impl DualReverb {
+    pub fn new() -> Self {
+        Self { p: Params::new(&DREV_INFO), sr: 48000.0, pre: [Ring::new(8), Ring::new(8)], lines: vec![], damp: [0.0; 8], lfo: 0.0, shim: Ring::new(8), shim_ph: 0.0 }
+    }
+}
+impl Plugin for DualReverb {
+    basics!(DREV_INFO);
+    fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
+        self.sr = sr;
+        let pre = (sr * 0.32) as usize;
+        self.pre = [Ring::new(pre), Ring::new(pre)];
+        let k = sr / 48000.0;
+        self.lines = FDN_LENS.iter().map(|l| Ring::new((l * k * 2.2) as usize + 64)).collect();
+        self.shim = Ring::new((sr * 0.2) as usize);
+        self.reset();
+    }
+    fn reset(&mut self) {
+        self.pre.iter_mut().for_each(Ring::clear);
+        self.lines.iter_mut().for_each(Ring::clear);
+        self.shim.clear();
+        self.damp = [0.0; 8];
+    }
+    fn tail_samples(&self) -> usize {
+        (self.sr * self.p.g(3).min(30.0) * 1.2) as usize
+    }
+    fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+        let (nc, n) = frames_of(io, frames);
+        if self.lines.len() != 8 {
+            return;
+        }
+        let algo = self.p.g(0) as usize;
+        let pre = (self.p.g(1) * 0.001 * self.sr).max(1.0);
+        let size = 0.45 + self.p.g(2) / 100.0 * (if algo == 1 { 0.6 } else { 1.7 });
+        let decay = self.p.g(3);
+        let damp_f = self.p.g(4) * if algo == 0 { 0.5 } else { 1.0 };
+        let early = self.p.g(5) / 100.0;
+        let shimmer = (self.p.g(6) / 100.0).max(if algo == 2 { 0.35 } else { 0.0 });
+        let modu = self.p.g(7) / 100.0 * if algo == 3 { 2.5 } else { 1.0 };
+        let width = self.p.g(8) / 100.0;
+        let mix = self.p.g(9) / 100.0;
+        let freeze = self.p.g(10) >= 0.5;
+        let k = self.sr / 48000.0;
+        let lens: [f32; 8] = std::array::from_fn(|j| FDN_LENS[j] * k * size);
+        // frozen: no loss round the lines and no damping, so the tail neither fades nor dulls
+        let gains: [f32; 8] = std::array::from_fn(|j| if freeze { 1.0 } else { 10f32.powf(-3.0 * lens[j] / (decay * self.sr)) });
+        let dc = if freeze { 0.0 } else { (-TAU * damp_f / self.sr).exp() };
+        // (the wobble's phase counted in turns: its eight sines the fast kind, wrapped without
+        // a remainder call)
+        let lfo_inc = 0.4 / self.sr;
+        let shim_len = self.sr * 0.1;
+        for i in 0..n {
+            let dry = [io[0][i], if nc > 1 { io[1][i] } else { io[0][i] }];
+            self.pre[0].push(dry[0]);
+            self.pre[1].push(dry[1]);
+            let x = [self.pre[0].read(pre), self.pre[1].read(pre)];
+            // early reflections
+            let mut er = [0.0f32; 2];
+            for (j, (t, g)) in ER_TAPS.iter().enumerate() {
+                let d = pre + t * self.sr * size;
+                er[0] += self.pre[j % 2].read(d) * g;
+                er[1] += self.pre[(j + 1) % 2].read(d * 1.07) * g;
+            }
+            // late tail: read, mix (a Householder reflection), damp, feed back
+            self.lfo = crate::inst::fr(self.lfo + lfo_inc);
+            let mut o = [0.0f32; 8];
+            for j in 0..8 {
+                let wob = crate::inst::sin_t(self.lfo + j as f32 / TAU) * modu * 12.0;
+                o[j] = self.lines[j].read(lens[j] + wob + 2.0);
+            }
+            let s: f32 = o.iter().sum::<f32>() * 0.25;
+            // shimmer: the tail read back twice as fast (an octave up) by two crossfaded heads
+            let ph2 = crate::inst::fr(self.shim_ph + 0.5);
+            let shim_in = self.shim.read(shim_len * (1.0 - self.shim_ph) + 1.0) * (1.0 - (self.shim_ph * 2.0 - 1.0).abs())
+                + self.shim.read(shim_len * (1.0 - ph2) + 1.0) * (1.0 - (ph2 * 2.0 - 1.0).abs());
+            self.shim_ph = crate::inst::fr(self.shim_ph + 1.0 / shim_len);
+            let inp = if freeze { 0.0 } else { (x[0] + x[1]) * 0.5 + shim_in * shimmer * 0.6 };
+            for j in 0..8 {
+                let v = (o[j] - s) * gains[j];
+                self.damp[j] = v * (1.0 - dc) + self.damp[j] * dc;
+                let sign = if j % 2 == 0 { 1.0 } else { -1.0 };
+                self.lines[j].push(self.damp[j] + inp * 0.35 * sign);
+            }
+            let tail_l = o[0] + o[2] + o[4] + o[6];
+            let tail_r = o[1] + o[3] + o[5] + o[7];
+            self.shim.push((tail_l + tail_r) * 0.25);
+            let mid = (tail_l + tail_r) * 0.5;
+            let side = (tail_l - tail_r) * 0.5 * width;
+            let wet = [(mid + side) * 0.5 + er[0] * early * 0.5, (mid - side) * 0.5 + er[1] * early * 0.5];
+            io[0][i] = blend(dry[0], wet[0], mix);
+            if nc > 1 {
+                io[1][i] = blend(dry[1], wet[1], mix);
+            }
+        }
+    }
+}
+
+// ================================================================== STFT engine
+
+const FFT_N: usize = 1024;
+const HOP: usize = 256;
+const BINS: usize = FFT_N / 2 + 1;
+
+/// Short-time Fourier analysis and resynthesis (1024-point Hann windows, 75% overlap): every
+/// 256 samples the latest window's spectrum is handed to the effect, then added back.
+struct Stft {
+    fwd: Arc<Fft>,
+    inv: Arc<Fft>,
+    win: Vec<f32>,
+    inp: Vec<f32>,
+    out: Vec<f32>,
+    buf: Vec<Complex32>,
+    scratch: Scratch,
+    count: usize,
+    pos: usize,
+}
+impl Stft {
+    fn new() -> Self {
+        let fwd = crate::fft::forward(FFT_N);
+        let inv = crate::fft::inverse(FFT_N);
+        let sl = fwd.scratch();
+        let win = (0..FFT_N).map(|i| 0.5 - 0.5 * (TAU * i as f32 / FFT_N as f32).cos()).collect();
+        Self { fwd, inv, win, inp: vec![0.0; FFT_N], out: vec![0.0; FFT_N * 2], buf: vec![Complex32::new(0.0, 0.0); FFT_N], scratch: sl, count: 0, pos: 0 }
+    }
+    fn zero(&mut self) {
+        self.inp.iter_mut().for_each(|v| *v = 0.0);
+        self.out.iter_mut().for_each(|v| *v = 0.0);
+        self.count = 0;
+    }
+    /// Feeds one sample in and returns one out (FFT_N samples later); `f` edits the half
+    /// spectrum (bins 0..=N/2) of each frame.
+    fn tick(&mut self, x: f32, f: &mut dyn FnMut(&mut [Complex32])) -> f32 {
+        self.inp.copy_within(1.., 0);
+        self.inp[FFT_N - 1] = x;
+        let y = self.out[self.pos];
+        self.out[self.pos] = 0.0;
+        self.pos = (self.pos + 1) % self.out.len();
+        self.count += 1;
+        if self.count >= HOP {
+            self.count = 0;
+            for i in 0..FFT_N {
+                self.buf[i] = Complex32::new(self.inp[i] * self.win[i], 0.0);
+            }
+            self.fwd.process_with_scratch(&mut self.buf, &mut self.scratch);
+            f(&mut self.buf[..BINS]);
+            // keep the spectrum of a real signal
+            for b in 1..FFT_N / 2 {
+                self.buf[FFT_N - b] = self.buf[b].conj();
+            }
+            self.inv.process_with_scratch(&mut self.buf, &mut self.scratch);
+            // Hann analysis + Hann synthesis at 75% overlap sums to 1.5
+            let norm = 1.0 / (FFT_N as f32 * 1.5);
+            let len = self.out.len();
+            for i in 0..FFT_N {
+                let k = (self.pos + i) % len;
+                self.out[k] += self.buf[i].re * self.win[i] * norm;
+            }
+        }
+        y
+    }
+}
+
+/// A delay line for the dry signal, so it lines up with the spectral path.
+fn dry_line() -> [Ring; 2] {
+    [Ring::new(FFT_N + 8), Ring::new(FFT_N + 8)]
+}
+
+// ================================================================== Spectral Delay
+
+static SPT_PARAMS: [ParamInfo; 6] = [
+    toggle("freeze", "Freeze", false),
+    log("time", "Delay Time", 10.0, 2000.0, 250.0, Unit::Ms),
+    lin("feedback", "Feedback", 0.0, 95.0, 40.0, Unit::Percent),
+    lin("tilt", "Tilt", -100.0, 100.0, 0.0, Unit::Percent),
+    lin("spray", "Spray", 0.0, 100.0, 0.0, Unit::Percent),
+    lin("mix", "Dry/Wet", 0.0, 100.0, 50.0, Unit::Percent),
+];
+pub static SPT_INFO: PluginInfo = PluginInfo { id: "spectral_time", name: "Spectral Delay", short_name: "Spec Dly", category: Category::Delay, params: &SPT_PARAMS, is_instrument: false, audiosuite: false };
+
+const SPT_FRAMES: usize = 400;
+
+/// Delays each frequency on its own: Tilt makes highs or lows come back later, Spray scatters
+/// them; Freeze holds the sound that is there now and lets it ring on.
+pub struct SpectralTime {
+    p: Params,
+    sr: f32,
+    stft: [Stft; 2],
+    hist: [Vec<Complex32>; 2],
+    frame: [usize; 2],
+    frozen: [Vec<f32>; 2],
+    phase: [Vec<f32>; 2],
+    capture: [bool; 2],
+    was_frozen: bool,
+    dry: [Ring; 2],
+    rng: Rng,
+}
+impl SpectralTime {
+    pub fn new() -> Self {
+        let z = Complex32::new(0.0, 0.0);
+        Self {
+            p: Params::new(&SPT_INFO),
+            sr: 48000.0,
+            stft: [Stft::new(), Stft::new()],
+            hist: [vec![z; SPT_FRAMES * BINS], vec![z; SPT_FRAMES * BINS]],
+            frame: [0; 2],
+            frozen: [vec![0.0; BINS], vec![0.0; BINS]],
+            phase: [vec![0.0; BINS], vec![0.0; BINS]],
+            capture: [false; 2],
+            was_frozen: false,
+            dry: dry_line(),
+            rng: Rng(0x9e37_79b9),
+        }
+    }
+}
+impl Plugin for SpectralTime {
+    basics!(SPT_INFO);
+    fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
+        self.sr = sr;
+        self.reset();
+    }
+    fn reset(&mut self) {
+        self.stft.iter_mut().for_each(Stft::zero);
+        for h in &mut self.hist {
+            h.iter_mut().for_each(|v| *v = Complex32::new(0.0, 0.0));
+        }
+        self.dry.iter_mut().for_each(Ring::clear);
+    }
+    fn latency(&self) -> usize {
+        FFT_N
+    }
+    fn tail_samples(&self) -> usize {
+        (self.sr * 6.0) as usize
+    }
+    fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+        let (nc, n) = frames_of(io, frames);
+        let freeze = self.p.g(0) >= 0.5;
+        let base = (self.p.g(1) * 0.001 * self.sr / HOP as f32).clamp(1.0, (SPT_FRAMES - 2) as f32);
+        let fb = self.p.g(2) / 100.0;
+        let tilt = self.p.g(3) / 100.0;
+        let spray = self.p.g(4) / 100.0;
+        let mix = self.p.g(5) / 100.0;
+        if freeze && !self.was_frozen {
+            self.capture = [true; 2];
+        }
+        self.was_frozen = freeze;
+        let Self { stft, hist, frame, frozen, phase, capture, dry, rng, .. } = self;
+        for c in 0..nc {
+            for i in 0..n {
+                let x = io[c][i];
+                dry[c].push(x);
+                let d = dry[c].read(FFT_N as f32);
+                let fr = &mut frame[c];
+                let cap = &mut capture[c];
+                let (h, fz, ph) = (&mut hist[c], &mut frozen[c], &mut phase[c]);
+                let mut f = |s: &mut [Complex32]| {
+                    let now = *fr % SPT_FRAMES;
+                    if freeze {
+                        if *cap {
+                            for b in 0..BINS {
+                                fz[b] = s[b].norm();
+                                ph[b] = s[b].arg();
+                            }
+                            *cap = false;
+                        }
+                        for b in 0..BINS {
+                            ph[b] = (ph[b] + TAU * b as f32 * HOP as f32 / FFT_N as f32) % TAU;
+                            s[b] = Complex32::from_polar(fz[b], ph[b]);
+                        }
+                    } else {
+                        for b in 0..BINS {
+                            let t = b as f32 / BINS as f32 - 0.5;
+                            let del = (base * (1.0 + tilt * t * 1.6) + spray * base * rng.next()).clamp(1.0, (SPT_FRAMES - 1) as f32) as usize;
+                            let past = h[((now + SPT_FRAMES - del) % SPT_FRAMES) * BINS + b];
+                            h[now * BINS + b] = s[b] + past * fb;
+                            s[b] = past;
+                        }
+                    }
+                    *fr += 1;
+                };
+                let y = stft[c].tick(x, &mut f);
+                io[c][i] = blend(d, y, mix);
+            }
+        }
+    }
+}
+
+// ================================================================== Spectral Blur
+
+static SPB_PARAMS: [ParamInfo; 6] = [
+    lin("amount", "Blur", 0.0, 100.0, 60.0, Unit::Percent),
+    log("low", "Low Freq", 20.0, 20000.0, 200.0, Unit::Hz),
+    log("high", "High Freq", 20.0, 20000.0, 12000.0, Unit::Hz),
+    lin("halo", "Halo", 0.0, 100.0, 30.0, Unit::Percent),
+    lin("residual", "Residual", 0.0, 100.0, 0.0, Unit::Percent),
+    lin("mix", "Dry/Wet", 0.0, 100.0, 70.0, Unit::Percent),
+];
+pub static SPB_INFO: PluginInfo = PluginInfo { id: "spectral_blur", name: "Spectral Blur", short_name: "Blur", category: Category::Reverb, params: &SPB_PARAMS, is_instrument: false, audiosuite: false };
+
+/// Smears the sound in time and pitch between Low Freq and High Freq, into a soft wash; Halo
+/// spreads each frequency to its neighbours, Residual keeps some of the frequencies outside.
+pub struct SpectralBlur {
+    p: Params,
+    sr: f32,
+    stft: [Stft; 2],
+    avg: [Vec<f32>; 2],
+    tmp: Vec<f32>,
+    dry: [Ring; 2],
+    rng: Rng,
+}
+impl SpectralBlur {
+    pub fn new() -> Self {
+        Self { p: Params::new(&SPB_INFO), sr: 48000.0, stft: [Stft::new(), Stft::new()], avg: [vec![0.0; BINS], vec![0.0; BINS]], tmp: vec![0.0; BINS], dry: dry_line(), rng: Rng(0x2545_f491) }
+    }
+}
+impl Plugin for SpectralBlur {
+    basics!(SPB_INFO);
+    fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
+        self.sr = sr;
+        self.reset();
+    }
+    fn reset(&mut self) {
+        self.stft.iter_mut().for_each(Stft::zero);
+        self.avg.iter_mut().for_each(|a| a.iter_mut().for_each(|v| *v = 0.0));
+        self.dry.iter_mut().for_each(Ring::clear);
+    }
+    fn latency(&self) -> usize {
+        FFT_N
+    }
+    fn tail_samples(&self) -> usize {
+        (self.sr * 8.0) as usize
+    }
+    fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+        let (nc, n) = frames_of(io, frames);
+        let a = 0.5 + (self.p.g(0) / 100.0).powf(0.5) * 0.495;
+        let bin_hz = self.sr / FFT_N as f32;
+        let (lo, hi) = (self.p.g(1).min(self.p.g(2)), self.p.g(1).max(self.p.g(2)));
+        let (b0, b1) = (((lo / bin_hz) as usize).min(BINS - 1), ((hi / bin_hz) as usize).min(BINS - 1));
+        let halo = (self.p.g(3) / 100.0 * 6.0) as usize;
+        let resid = self.p.g(4) / 100.0;
+        let mix = self.p.g(5) / 100.0;
+        let Self { stft, avg, tmp, dry, rng, .. } = self;
+        for c in 0..nc {
+            for i in 0..n {
+                let x = io[c][i];
+                dry[c].push(x);
+                let d = dry[c].read(FFT_N as f32);
+                let av = &mut avg[c];
+                let mut f = |s: &mut [Complex32]| {
+                    for b in 0..BINS {
+                        tmp[b] = s[b].norm();
+                    }
+                    for b in 0..BINS {
+                        if b < b0 || b > b1 {
+                            s[b] *= resid;
+                            continue;
+                        }
+                        // halo: the loudest neighbour within reach
+                        let (l, r) = (b.saturating_sub(halo), (b + halo).min(BINS - 1));
+                        let m = tmp[l..=r].iter().fold(0.0f32, |acc, v| acc.max(*v)) * 0.6 + tmp[b] * 0.4;
+                        av[b] = av[b] * a + m * (1.0 - a);
+                        s[b] = Complex32::from_polar(av[b], rng.next() * TAU);
+                    }
+                };
+                let y = stft[c].tick(x, &mut f);
+                io[c][i] = blend(d, y, mix);
+            }
+        }
+    }
+}
+
+// ================================================================== Spectral Resonator
+
+static SPR_PARAMS: [ParamInfo; 6] = [
+    lin("pitch", "Pitch", 24.0, 96.0, 48.0, Unit::Semitones),
+    lin("harmonics", "Harmonics", 1.0, 64.0, 16.0, Unit::None),
+    log("decay", "Decay", 50.0, 8000.0, 800.0, Unit::Ms),
+    lin("stretch", "Stretch", -100.0, 100.0, 0.0, Unit::Percent),
+    lin("brightness", "Brightness", 0.0, 100.0, 60.0, Unit::Percent),
+    lin("mix", "Dry/Wet", 0.0, 100.0, 60.0, Unit::Percent),
+];
+pub static SPR_INFO: PluginInfo = PluginInfo { id: "spectral_resonator", name: "Spectral Resonator", short_name: "Spec Res", category: Category::Modulation, params: &SPR_PARAMS, is_instrument: false, audiosuite: false };
+
+/// Makes the sound ring at a pitch (a note number, 60 = middle C) and its harmonics:
+/// frequencies near them are caught and held, fading with Decay; Stretch bends the harmonics
+/// apart or together like a bell or a stiff string.
+pub struct SpectralResonator {
+    p: Params,
+    sr: f32,
+    stft: [Stft; 2],
+    res: [Vec<f32>; 2],
+    phase: [Vec<f32>; 2],
+    weight: Vec<f32>,
+    key: (f32, f32, f32, f32),
+    dry: [Ring; 2],
+}
+impl SpectralResonator {
+    pub fn new() -> Self {
+        Self {
+            p: Params::new(&SPR_INFO),
+            sr: 48000.0,
+            stft: [Stft::new(), Stft::new()],
+            res: [vec![0.0; BINS], vec![0.0; BINS]],
+            phase: [vec![0.0; BINS], vec![0.0; BINS]],
+            weight: vec![0.0; BINS],
+            key: (-1.0, 0.0, 0.0, 0.0),
+            dry: dry_line(),
+        }
+    }
+    fn weights(&mut self) {
+        let k = (self.p.g(0), self.p.g(1), self.p.g(3), self.p.g(4));
+        if k == self.key {
+            return;
+        }
+        self.key = k;
+        let f0 = 440.0 * 2f32.powf((k.0 - 69.0) / 12.0);
+        let bin_hz = self.sr / FFT_N as f32;
+        self.weight.iter_mut().for_each(|w| *w = 0.0);
+        for h in 1..=(k.1 as usize).max(1) {
+            let f = f0 * h as f32 * (1.0 + k.2 / 100.0 * 0.02 * (h as f32 - 1.0));
+            if f >= self.sr * 0.48 || f <= 0.0 {
+                break;
+            }
+            let amp = (h as f32).powf(-(1.0 - k.3 / 100.0) * 1.2);
+            let cb = f / bin_hz;
+            let lo = (cb - 2.0).floor().max(0.0) as usize;
+            for b in lo..((cb + 3.0) as usize).min(BINS) {
+                let dist = (b as f32 - cb).abs();
+                self.weight[b] = self.weight[b].max(amp * (-dist * dist * 1.5).exp());
+            }
+        }
+    }
+}
+impl Plugin for SpectralResonator {
+    basics!(SPR_INFO);
+    fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
+        self.sr = sr;
+        self.key = (-1.0, 0.0, 0.0, 0.0);
+        self.reset();
+    }
+    fn reset(&mut self) {
+        self.stft.iter_mut().for_each(Stft::zero);
+        self.res.iter_mut().for_each(|a| a.iter_mut().for_each(|v| *v = 0.0));
+        self.dry.iter_mut().for_each(Ring::clear);
+    }
+    fn latency(&self) -> usize {
+        FFT_N
+    }
+    fn tail_samples(&self) -> usize {
+        (self.sr * 10.0) as usize
+    }
+    fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+        let (nc, n) = frames_of(io, frames);
+        self.weights();
+        let decay = (-(HOP as f32) / (self.p.g(2) * 0.001 * self.sr / 6.9)).exp();
+        let mix = self.p.g(5) / 100.0;
+        let Self { stft, res, phase, weight, dry, .. } = self;
+        for c in 0..nc {
+            for i in 0..n {
+                let x = io[c][i];
+                dry[c].push(x);
+                let d = dry[c].read(FFT_N as f32);
+                let (rs, ph) = (&mut res[c], &mut phase[c]);
+                let mut f = |s: &mut [Complex32]| {
+                    for b in 0..BINS {
+                        let caught = s[b].norm() * weight[b];
+                        rs[b] = (rs[b] * decay).max(caught);
+                        ph[b] = (ph[b] + TAU * b as f32 * HOP as f32 / FFT_N as f32) % TAU;
+                        s[b] = Complex32::from_polar(rs[b], ph[b]);
+                    }
+                };
+                let y = stft[c].tick(x, &mut f);
+                io[c][i] = blend(d, y.clamp(-2.0, 2.0), mix);
+            }
+        }
+    }
+}
+
+// ================================================================== Band Shaper
+
+static BS_PARAMS: [ParamInfo; 10] = [
+    log("low_x", "Low Crossover", 60.0, 1000.0, 200.0, Unit::Hz),
+    log("high_x", "High Crossover", 1000.0, 12000.0, 3000.0, Unit::Hz),
+    lin("low_attack", "Low Attack", -100.0, 100.0, 0.0, Unit::Percent),
+    lin("low_sustain", "Low Sustain", -100.0, 100.0, 0.0, Unit::Percent),
+    lin("mid_attack", "Mid Attack", -100.0, 100.0, 0.0, Unit::Percent),
+    lin("mid_sustain", "Mid Sustain", -100.0, 100.0, 0.0, Unit::Percent),
+    lin("high_attack", "High Attack", -100.0, 100.0, 0.0, Unit::Percent),
+    lin("high_sustain", "High Sustain", -100.0, 100.0, 0.0, Unit::Percent),
+    lin("output", "Output", -24.0, 12.0, 0.0, Unit::Db),
+    lin("mix", "Dry/Wet", 0.0, 100.0, 100.0, Unit::Percent),
+];
+pub static BS_INFO: PluginInfo = PluginInfo { id: "band_shaper", name: "Band Shaper", short_name: "Shaper", category: Category::Dynamics, params: &BS_PARAMS, is_instrument: false, audiosuite: true };
+
+/// Reshapes the envelope of three frequency bands: Attack makes each band's hits punchier or
+/// softer, Sustain brings up or pushes down what rings after them.
+pub struct BandShaper {
+    p: Params,
+    sr: f32,
+    lp: [Biquad; 2],
+    hp: [Biquad; 2],
+    fast: [[f32; 3]; 2],
+    slow: [[f32; 3]; 2],
+    key: (f32, f32),
+}
+impl BandShaper {
+    pub fn new() -> Self {
+        let b = || bq(FilterType::LowPass, 200.0, 0.7, 48000.0);
+        Self { p: Params::new(&BS_INFO), sr: 48000.0, lp: [b(), b()], hp: [b(), b()], fast: [[0.0; 3]; 2], slow: [[0.0; 3]; 2], key: (-1.0, -1.0) }
+    }
+}
+impl Plugin for BandShaper {
+    basics!(BS_INFO);
+    fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
+        self.sr = sr;
+        self.key = (-1.0, -1.0);
+        self.reset();
+    }
+    fn reset(&mut self) {
+        self.fast = [[0.0; 3]; 2];
+        self.slow = [[0.0; 3]; 2];
+        self.lp.iter_mut().chain(self.hp.iter_mut()).for_each(Biquad::reset);
+    }
+    fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+        let (nc, n) = frames_of(io, frames);
+        let k = (self.p.g(0), self.p.g(1));
+        if k != self.key {
+            self.key = k;
+            for c in 0..2 {
+                self.lp[c].set(FilterType::LowPass, k.0, 0.707, 0.0, self.sr);
+                self.hp[c].set(FilterType::HighPass, k.1.min(self.sr * 0.45), 0.707, 0.0, self.sr);
+            }
+        }
+        let amt: [(f32, f32); 3] = std::array::from_fn(|b| (self.p.g(2 + b * 2) / 100.0, self.p.g(3 + b * 2) / 100.0));
+        let out = db_to_gain(self.p.g(8));
+        let mix = self.p.g(9) / 100.0;
+        let (fa, fr) = (coef(1.0, self.sr), coef(30.0, self.sr));
+        let (sa, srl) = (coef(25.0, self.sr), coef(250.0, self.sr));
+        for c in 0..nc {
+            for i in 0..n {
+                let x = io[c][i];
+                let lo = self.lp[c].process_sample(x);
+                let hi = self.hp[c].process_sample(x);
+                let bands = [lo, x - lo - hi, hi];
+                let mut y = 0.0;
+                for (b, v) in bands.iter().enumerate() {
+                    let a = v.abs();
+                    let f = &mut self.fast[c][b];
+                    *f = a + (*f - a) * if a > *f { fa } else { fr };
+                    let s = &mut self.slow[c][b];
+                    *s = a + (*s - a) * if a > *s { sa } else { srl };
+                    let (ff, ss) = (self.fast[c][b].max(1e-6), self.slow[c][b].max(1e-6));
+                    // above the slow envelope is the hit, below it the ring
+                    let diff_db = 20.0 * (ff / ss).log10();
+                    let g_db = (amt[b].0 * diff_db.max(0.0) * 1.5 - amt[b].1 * diff_db.min(0.0) * 1.5).clamp(-24.0, 24.0);
+                    y += v * db_to_gain(g_db);
+                }
+                io[c][i] = blend(x, y * out, mix);
+            }
+        }
+    }
+}
+
+// ================================================================== Saturating Limiter
+
+static SL_PARAMS: [ParamInfo; 6] = [
+    lin("gain", "Gain", 0.0, 24.0, 0.0, Unit::Db),
+    lin("ceiling", "Ceiling", -12.0, 0.0, -0.3, Unit::Db),
+    lin("saturation", "Saturation", 0.0, 100.0, 30.0, Unit::Percent),
+    lin("color", "Color", -100.0, 100.0, 0.0, Unit::Percent),
+    log("release", "Release", 5.0, 500.0, 60.0, Unit::Ms),
+    toggle("lookahead", "Lookahead", true),
+];
+pub static SL_INFO: PluginInfo = PluginInfo { id: "color_limiter", name: "Saturating Limiter", short_name: "Sat Lim", category: Category::Dynamics, params: &SL_PARAMS, is_instrument: false, audiosuite: true };
+
+/// A loudness limiter with character: Saturation rounds off peaks before they are caught,
+/// Color tilts the tone darker or brighter as it pushes.
+pub struct SatLimiter {
+    p: Params,
+    sr: f32,
+    la: [Ring; 2],
+    env: f32,
+    gr: f32,
+    tilt: [[Biquad; 2]; 2],
+    key: f32,
+}
+impl SatLimiter {
+    pub fn new() -> Self {
+        let b = || bq(FilterType::LowShelf, 300.0, 0.7, 48000.0);
+        Self { p: Params::new(&SL_INFO), sr: 48000.0, la: [Ring::new(8), Ring::new(8)], env: 1.0, gr: 0.0, tilt: [[b(), b()], [b(), b()]], key: -999.0 }
+    }
+}
+impl Plugin for SatLimiter {
+    basics!(SL_INFO);
+    fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
+        self.sr = sr;
+        let n = (sr * 0.004) as usize + 8;
+        self.la = [Ring::new(n), Ring::new(n)];
+        self.key = -999.0;
+    }
+    fn reset(&mut self) {
+        self.la.iter_mut().for_each(Ring::clear);
+        self.env = 1.0;
+    }
+    fn latency(&self) -> usize {
+        if self.p.g(5) >= 0.5 { (self.sr * 0.003) as usize } else { 0 }
+    }
+    fn gain_reduction_db(&self) -> f32 {
+        self.gr
+    }
+    fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+        let (nc, n) = frames_of(io, frames);
+        let color = self.p.g(3);
+        if color != self.key {
+            self.key = color;
+            for c in 0..2 {
+                self.tilt[c][0].set(FilterType::LowShelf, 250.0, 0.7, -color * 0.04, self.sr);
+                self.tilt[c][1].set(FilterType::HighShelf, 4000.0, 0.7, color * 0.04, self.sr);
+            }
+        }
+        let g = db_to_gain(self.p.g(0));
+        let ceil = db_to_gain(self.p.g(1));
+        let sat = self.p.g(2) / 100.0;
+        let rel = coef(self.p.g(4), self.sr);
+        let la = if self.p.g(5) >= 0.5 { self.sr * 0.003 } else { 0.0 };
+        let knee = 1.0 + sat * 2.0;
+        let mut max_gr = 0.0f32;
+        for i in 0..n {
+            let mut x = [0.0f32; 2];
+            let mut peak = 0.0f32;
+            for c in 0..nc {
+                let mut v = io[c][i] * g;
+                let lowshelved = self.tilt[c][0].process_sample(v);
+                v = self.tilt[c][1].process_sample(lowshelved);
+                // saturation: a soft knee that rounds peaks before the limiter
+                let s = (v / ceil * knee).tanh() * ceil / knee.tanh();
+                v = blend(v, s, sat);
+                peak = peak.max(v.abs());
+                self.la[c].push(v);
+                x[c] = if la > 0.0 { self.la[c].read(la + 1.0) } else { v };
+            }
+            let want = if peak > ceil { ceil / peak } else { 1.0 };
+            // instant attack, smooth release
+            self.env = if want < self.env { want } else { want + (self.env - want) * rel };
+            max_gr = max_gr.max(-20.0 * self.env.max(1e-6).log10());
+            for c in 0..nc {
+                io[c][i] = (x[c] * self.env).clamp(-ceil, ceil);
+            }
+        }
+        self.gr = max_gr;
+    }
+}
+
+// ================================================================== Pitch Correct
+
+const PC_KEYS: &[&str] = &["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+const PC_SCALES: &[&str] = &["Chromatic", "Major", "Minor", "Major Pentatonic", "Minor Pentatonic", "Blues"];
+const PC_STEPS: [&[u8]; 6] = [&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], &[0, 2, 4, 5, 7, 9, 11], &[0, 2, 3, 5, 7, 8, 10], &[0, 2, 4, 7, 9], &[0, 3, 5, 7, 10], &[0, 3, 5, 6, 7, 10]];
+static PC_PARAMS: [ParamInfo; 6] = [
+    choice("key", "Key", PC_KEYS, 0),
+    choice("scale", "Scale", PC_SCALES, 1),
+    log("speed", "Retune Speed", 1.0, 400.0, 40.0, Unit::Ms),
+    lin("amount", "Amount", 0.0, 100.0, 100.0, Unit::Percent),
+    lin("shift", "Shift", -12.0, 12.0, 0.0, Unit::Semitones),
+    lin("mix", "Dry/Wet", 0.0, 100.0, 100.0, Unit::Percent),
+];
+pub static PC_INFO: PluginInfo = PluginInfo { id: "pitch_correct", name: "Pitch Correct", short_name: "Correct", category: Category::PitchShift, params: &PC_PARAMS, is_instrument: false, audiosuite: false };
+
+const PC_WIN: f32 = 1400.0;
+
+/// Finds the pitch of a voice or a solo instrument and pulls it to the nearest note of the
+/// chosen key and scale: quickly for a hard, robotic effect, slowly for a gentle one.
+pub struct PitchCorrect {
+    p: Params,
+    sr: f32,
+    ana: Vec<f32>,
+    ana_w: usize,
+    since: usize,
+    work: Vec<f32>,
+    ratio: f32,
+    target: f32,
+    lines: [Ring; 2],
+    head: f32,
+}
+impl PitchCorrect {
+    pub fn new() -> Self {
+        Self { p: Params::new(&PC_INFO), sr: 48000.0, ana: vec![0.0; 2048], ana_w: 0, since: 0, work: vec![0.0; 1024], ratio: 1.0, target: 1.0, lines: [Ring::new(8), Ring::new(8)], head: 0.0 }
+    }
+    fn analyse(&mut self) {
+        // the latest 2048 input samples at half rate (cheaper, and plenty for voices)
+        let n = self.ana.len();
+        for k in 0..n / 2 {
+            let i = (self.ana_w + k * 2) % n;
+            let j = (self.ana_w + k * 2 + 1) % n;
+            self.work[k] = (self.ana[i] + self.ana[j]) * 0.5;
+        }
+        let Some((f, clarity)) = detect_pitch(&self.work, self.sr * 0.5) else {
+            self.target = 1.0;
+            return;
+        };
+        if clarity < 0.75 {
+            self.target = 1.0;
+            return;
+        }
+        let midi = 69.0 + 12.0 * (f / 440.0).log2();
+        let key = self.p.g(0) as i32;
+        let steps = PC_STEPS[(self.p.g(1) as usize).min(5)];
+        let mut best = midi.round();
+        let mut bd = f32::MAX;
+        for oct in -1..=1 {
+            for s in steps {
+                let base = ((midi / 12.0).floor() as i32 + oct) * 12 + key + *s as i32;
+                let d = (base as f32 - midi).abs();
+                if d < bd {
+                    bd = d;
+                    best = base as f32;
+                }
+            }
+        }
+        let amount = self.p.g(3) / 100.0;
+        self.target = 2f32.powf(((best - midi) * amount) / 12.0);
+    }
+}
+impl Plugin for PitchCorrect {
+    basics!(PC_INFO);
+    fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
+        self.sr = sr;
+        let n = (PC_WIN * 2.0) as usize + 8;
+        self.lines = [Ring::new(n), Ring::new(n)];
+        self.reset();
+    }
+    fn reset(&mut self) {
+        self.ana.iter_mut().for_each(|v| *v = 0.0);
+        self.lines.iter_mut().for_each(Ring::clear);
+        self.ratio = 1.0;
+        self.target = 1.0;
+    }
+    fn latency(&self) -> usize {
+        (PC_WIN * 0.5) as usize
+    }
+    fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+        let (nc, n) = frames_of(io, frames);
+        if nc == 0 {
+            return;
+        }
+        let glide = coef(self.p.g(2), self.sr);
+        let shift = 2f32.powf(self.p.g(4) / 12.0);
+        let mix = self.p.g(5) / 100.0;
+        let len = self.ana.len();
+        for i in 0..n {
+            let m = if nc > 1 { (io[0][i] + io[1][i]) * 0.5 } else { io[0][i] };
+            self.ana[self.ana_w] = m;
+            self.ana_w = (self.ana_w + 1) % len;
+            self.since += 1;
+            if self.since >= 1024 {
+                self.since = 0;
+                self.analyse();
+            }
+            self.ratio = self.target + (self.ratio - self.target) * glide;
+            let r = self.ratio * shift;
+            // two read heads sweeping through a short window, crossfaded (a classic
+            // delay-line pitch shifter)
+            self.head = (self.head + (1.0 - r) / PC_WIN).rem_euclid(1.0);
+            let h2 = crate::inst::fr(self.head + 0.5);
+            let w1 = 1.0 - (self.head * 2.0 - 1.0).abs();
+            let w2 = 1.0 - (h2 * 2.0 - 1.0).abs();
+            for c in 0..nc {
+                let x = io[c][i];
+                self.lines[c].push(x);
+                let y = self.lines[c].read(1.0 + self.head * PC_WIN) * w1 + self.lines[c].read(1.0 + h2 * PC_WIN) * w2;
+                io[c][i] = blend(x, y, mix);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sine(f: f32, sr: f32, n: usize) -> Vec<f32> {
+        (0..n).map(|i| (TAU * f * i as f32 / sr).sin() * 0.5).collect()
+    }
+
+    fn run(p: &mut dyn Plugin, input: &[f32]) -> Vec<f32> {
+        p.prepare(48000.0, 512, 2);
+        let mut out = vec![];
+        for chunk in input.chunks(512) {
+            let mut io = vec![chunk.to_vec(), chunk.to_vec()];
+            p.process(&mut io, chunk.len());
+            out.extend_from_slice(&io[0]);
+        }
+        out
+    }
+
+    #[test]
+    fn the_chorus_has_three_modes_that_all_play() {
+        // it is AbleCraft's own now (not the borrowed one), with its modes - and listed once
+        let info = crate::fx::info("chorus").expect("chorus");
+        assert!(info.params.iter().any(|p| p.id == "mode"));
+        let all = crate::fx::effects();
+        for e in &all {
+            assert_eq!(all.iter().filter(|o| o.id == e.id).count(), 1, "{} is listed once", e.id);
+        }
+        // the borrowed chorus's first controls keep their places, so old Sets still load
+        let ids: Vec<&str> = info.params.iter().take(6).map(|p| p.id).collect();
+        assert_eq!(ids, vec!["rate", "depth", "delay", "feedback", "mix", "spread"]);
+        for mode in 0..3 {
+            let mut c = Chorus::new();
+            c.prepare(48000.0, 512, 2);
+            c.set_param("mode", mode as f32);
+            c.set_param("warmth", 30.0);
+            // silence in, silence out
+            let mut io = vec![vec![0.0f32; 512]; 2];
+            c.process(&mut io, 512);
+            assert!(io.iter().flatten().all(|v| v.abs() < 1e-9), "mode {mode} is quiet on silence");
+            // a tone in: sound out, finite, and the sides differ (it is a stereo effect)
+            let mut peak = 0.0f32;
+            let mut diff = 0.0f32;
+            for b in 0..40 {
+                let mut io: Vec<Vec<f32>> = (0..2).map(|_| (0..512).map(|i| ((b * 512 + i) as f32 * 0.03).sin() * 0.5).collect()).collect();
+                c.process(&mut io, 512);
+                assert!(io.iter().flatten().all(|v| v.is_finite()));
+                peak = peak.max(io[0].iter().fold(0.0f32, |m, v| m.max(v.abs())));
+                diff = diff.max(io[0].iter().zip(io[1].iter()).fold(0.0f32, |m, (a, b)| m.max((a - b).abs())));
+            }
+            assert!(peak > 0.1, "mode {mode} plays");
+            if mode < 2 {
+                assert!(diff > 0.01, "mode {mode} is wide");
+            }
+        }
+    }
+
+    #[test]
+    fn the_midi_monitor_and_modulators_are_offered() {
+        assert!(crate::fx::create("midi_monitor").is_some());
+        assert!(crate::fx::midi_effects().iter().any(|i| i.id == "midi_monitor"));
+        assert!(crate::fx::is_midi_fx("midi_monitor"));
+        for m in ["mod_lfo", "mod_env"] {
+            assert!(crate::fx::modulators().iter().any(|i| i.id == m));
+            assert!(!crate::fx::effects().iter().any(|i| i.id == m), "{m} is not an audio effect");
+        }
+        assert!(crate::fx::effects().iter().any(|i| i.id == "mod_delay") || !crate::fx::is_modulator("mod_delay"));
+    }
+
+    #[test]
+    fn the_new_devices_are_offered_and_can_be_made() {
+        for id in ["resonant_body", "tuner", "looper", "vocoder", "multi_drive", "dual_reverb", "spectral_time", "spectral_blur", "spectral_resonator", "band_shaper", "color_limiter", "pitch_correct"] {
+            assert!(crate::fx::create(id).is_some(), "{id} can be made");
+            assert!(crate::fx::effects().iter().any(|i| i.id == id), "{id} is in the Audio Effects list");
+        }
+        for (name, kind, _) in crate::model::EFFECT_PRESETS {
+            assert!(crate::fx::info(kind).is_some(), "preset {name} points at {kind}");
+        }
+    }
+
+    #[test]
+    fn the_pitch_finder_hears_the_right_note() {
+        for f in [82.4f32, 220.0, 440.0, 987.8] {
+            let x = sine(f, 48000.0, 4096);
+            let (got, clarity) = detect_pitch(&x, 48000.0).expect("a pitch");
+            assert!((got / f - 1.0).abs() < 0.01, "{f} Hz read as {got}");
+            assert!(clarity > 0.8);
+        }
+        assert!(detect_pitch(&vec![0.0; 4096], 48000.0).is_none());
+    }
+
+    #[test]
+    fn every_new_effect_stays_finite_and_bounded() {
+        let mut fx: Vec<Box<dyn Plugin>> = vec![
+            Box::new(ResonantBody::new()),
+            Box::new(Tuner::new()),
+            Box::new(Looper::new()),
+            Box::new(Vocoder::new()),
+            Box::new(MultiDrive::new()),
+            Box::new(DualReverb::new()),
+            Box::new(SpectralTime::new()),
+            Box::new(SpectralBlur::new()),
+            Box::new(SpectralResonator::new()),
+            Box::new(BandShaper::new()),
+            Box::new(SatLimiter::new()),
+            Box::new(PitchCorrect::new()),
+        ];
+        let mut rng = Rng(7);
+        let noise: Vec<f32> = (0..48000).map(|i| rng.bi() * 0.5 + (i as f32 * 0.03).sin() * 0.3).collect();
+        for p in fx.iter_mut() {
+            let name = p.info().name;
+            let out = run(p.as_mut(), &noise);
+            assert!(out.iter().all(|v| v.is_finite()), "{name} made NaN");
+            let peak = out.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+            assert!(peak < 8.0, "{name} peaked at {peak}");
+            assert!(peak > 0.001, "{name} is silent");
+        }
+    }
+
+    #[test]
+    fn the_looper_plays_back_what_it_recorded() {
+        let mut l = Looper::new();
+        l.prepare(48000.0, 512, 2);
+        l.set_param("monitor", 0.0);
+        l.set_param("state", 1.0);
+        let tone = sine(300.0, 48000.0, 4800);
+        for ch in tone.chunks(480) {
+            let mut io = vec![ch.to_vec(), ch.to_vec()];
+            l.process(&mut io, ch.len());
+        }
+        assert!((l.loop_seconds() - 0.1).abs() < 0.002);
+        l.set_param("state", 2.0);
+        let mut io = vec![vec![0.0; 4800], vec![0.0; 4800]];
+        l.process(&mut io, 4800);
+        let err: f32 = io[0].iter().zip(&tone).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+        assert!(err < 1e-4, "the loop comes back as recorded ({err})");
+        l.set_param("state", 0.0);
+        let mut io = vec![vec![0.0; 480], vec![0.0; 480]];
+        l.process(&mut io, 480);
+        assert!(io[0].iter().all(|v| *v == 0.0), "stopped means silent");
+    }
+
+    #[test]
+    fn the_spectral_engine_gives_back_what_goes_in() {
+        let mut s = Stft::new();
+        let x = sine(1000.0, 48000.0, 8192);
+        let mut out = vec![];
+        for v in &x {
+            out.push(s.tick(*v, &mut |_| {}));
+        }
+        // after the latency the signal comes back unchanged
+        let err = (3072..8192).map(|i| (out[i] - x[i - FFT_N]).abs()).fold(0.0f32, f32::max);
+        assert!(err < 1e-3, "resynthesis error {err}");
+    }
+
+    #[test]
+    fn pitch_correct_pulls_a_flat_note_into_tune() {
+        let mut p = PitchCorrect::new();
+        p.prepare(48000.0, 512, 2);
+        p.set_param("speed", 1.0);
+        p.set_param("scale", 0.0);
+        // 432 Hz is a little flat of A (440)
+        let x = sine(432.0, 48000.0, 48000);
+        let mut out = vec![];
+        for ch in x.chunks(512) {
+            let mut io = vec![ch.to_vec(), ch.to_vec()];
+            p.process(&mut io, ch.len());
+            out.extend_from_slice(&io[0]);
+        }
+        let (f, _) = detect_pitch(&out[40000..44096], 48000.0).expect("a pitch");
+        assert!((f - 440.0).abs() < 4.0, "corrected to {f} Hz");
+    }
+}
+
+#[cfg(test)]
+mod reverb_freeze_tests {
+    use super::*;
+
+    #[test]
+    fn frozen_reverb_holds_its_tail() {
+        let mut r = DualReverb::new();
+        r.prepare(48_000.0, 512, 2);
+        r.set_param("mix", 100.0);
+        r.set_param("decay", 0.5);
+        let block = |r: &mut DualReverb, x: f32| {
+            let mut io = vec![vec![x; 512]; 2];
+            r.process(&mut io, 512);
+            io[0].iter().map(|v| v * v).sum::<f32>()
+        };
+        for _ in 0..20 {
+            block(&mut r, 0.3);
+        }
+        r.set_param("freeze", 1.0);
+        let start = block(&mut r, 0.0);
+        for _ in 0..180 {
+            block(&mut r, 0.0);
+        }
+        // two seconds later (a 0.5 s decay would be long gone) it is still there
+        let later = block(&mut r, 0.0);
+        assert!(later > start * 0.3, "{start} -> {later}");
+        r.set_param("freeze", 0.0);
+        for _ in 0..200 {
+            block(&mut r, 0.0);
+        }
+        assert!(block(&mut r, 0.0) < start * 0.01);
+    }
+}

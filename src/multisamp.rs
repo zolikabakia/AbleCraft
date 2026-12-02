@@ -1,0 +1,498 @@
+//! Multi Sampler: many samples in one instrument, each a zone over its own keys and velocities
+//! (a whole sampled piano in one device, not a rack of hundreds). A note starts a voice for
+//! every zone it falls in - so zones can overlap (layers) or split by velocity - each pitched
+//! from its zone's root key, at its zone's level and pan, looping if the zone loops. Zones
+//! that aren't playing cost nothing. AbleCraft's own instrument.
+//!
+//! A zone can play part of its sample (start and end - slices of one sample are zones over the
+//! same sound), and can be **warped**: it then lasts its number of beats at the Set's tempo
+//! whatever note plays it, the note changing only the pitch (two overlapping grains read the
+//! sound at the note's pitch while the place they read from moves at the tempo).
+//!
+//! The engine hands the zones over through the plug-in interface: `zone_clear`, then for each
+//! zone `target_zone` (its number), its sample (`set_sample`) and `z_lo` / `z_hi` / `z_root` /
+//! `z_vlo` / `z_vhi` / `z_tune` / `z_gain` / `z_pan` / `z_loop` / `z_warp` / `z_beats`, and its
+//! start and end in frames as `z_start_k` / `z_start_r` (4096s and the rest: an f32 holds
+//! frame numbers exactly only up to 16.7 million) and likewise `z_end_*` (0: the sample's end).
+
+use crate::fx::{Params, lin, log};
+use soundcraft_dsp::{Category, ParamInfo, Plugin, PluginInfo, SampleSource, Unit, db_to_gain};
+use std::sync::Arc;
+
+static MS_PARAMS: [ParamInfo; 7] = [
+    lin("transpose", "Transpose", -48.0, 48.0, 0.0, Unit::Semitones),
+    log("attack", "Attack", 0.1, 5000.0, 1.0, Unit::Ms),
+    log("decay", "Decay", 1.0, 20000.0, 20000.0, Unit::Ms),
+    lin("sustain", "Sustain", 0.0, 100.0, 100.0, Unit::Percent),
+    log("release", "Release", 1.0, 10000.0, 300.0, Unit::Ms),
+    lin("vel_sens", "Velocity Sens", 0.0, 100.0, 70.0, Unit::Percent),
+    lin("level", "Level", -36.0, 6.0, 0.0, Unit::Db),
+];
+pub static MS_INFO: PluginInfo = PluginInfo { id: "multi_sampler", name: "Multi Sampler", short_name: "Multi", category: Category::Instrument, params: &MS_PARAMS, is_instrument: true, audiosuite: false };
+
+/// One zone as the instrument holds it.
+#[derive(Clone)]
+struct ZoneRt {
+    sample: Option<Arc<dyn SampleSource>>,
+    lo: u8,
+    hi: u8,
+    root: f32,
+    vlo: u8,
+    vhi: u8,
+    tune: f32,
+    gain: f32,
+    gl: f32,
+    gr: f32,
+    looped: bool,
+    /// where the loop starts, frames from `start` (0: the whole part)
+    loop_start: usize,
+    /// the part of the sample it plays (frames; `end` 0 = to the sample's end)
+    start: usize,
+    end: usize,
+    /// warped: it lasts `beats` at the Set's tempo whatever the note
+    warp: bool,
+    beats: f64,
+}
+impl Default for ZoneRt {
+    fn default() -> Self {
+        Self { sample: None, lo: 0, hi: 127, root: 60.0, vlo: 1, vhi: 127, tune: 0.0, gain: 1.0, gl: 1.0, gr: 1.0, looped: false, loop_start: 0, start: 0, end: 0, warp: false, beats: 4.0 }
+    }
+}
+impl ZoneRt {
+    fn set_pan(&mut self, pan: f32) {
+        let p = pan.clamp(-1.0, 1.0);
+        (self.gl, self.gr) = ((1.0 - p).min(1.0), (1.0 + p).min(1.0));
+    }
+}
+
+const VOICES: usize = 48;
+
+#[derive(Clone, Copy, Default)]
+struct Voice {
+    on: bool,
+    held: bool,
+    note: u8,
+    zone: usize,
+    pos: f64,
+    step: f64,
+    gain: f32,
+    /// the envelope: 1 attack, 2 decay / sustain, 3 release; its level
+    stage: u8,
+    env: f32,
+    /// how long it has played (samples), for choosing which to cut when all are busy
+    age: u32,
+    /// warped: where in the part it is (frames, moving at the tempo), where each of its two
+    /// grains began reading, and how far into a grain it is (samples)
+    warp: bool,
+    t: f64,
+    ga: [f64; 2],
+    gage: u32,
+}
+
+pub struct MultiSampler {
+    p: Params,
+    sr: f32,
+    zones: Vec<ZoneRt>,
+    target: usize,
+    v: [Voice; VOICES],
+    events: Vec<(usize, u8, u8)>,
+    pedal: bool,
+    pedal_held: Vec<u8>,
+    /// the Set's tempo (warped zones follow it)
+    tempo: f64,
+}
+
+impl MultiSampler {
+    pub fn new() -> Self {
+        Self { p: Params::new(&MS_INFO), sr: 48000.0, zones: vec![], target: 0, v: [Voice::default(); VOICES], events: Vec::with_capacity(64), pedal: false, pedal_held: vec![], tempo: 120.0 }
+    }
+    fn g(&self, id: &str) -> f32 {
+        self.p.get(id).unwrap_or(0.0)
+    }
+    fn zone(&mut self) -> Option<&mut ZoneRt> {
+        let t = self.target;
+        if self.zones.len() <= t {
+            self.zones.resize(t + 1, ZoneRt::default());
+        }
+        self.zones.get_mut(t)
+    }
+    fn start(&mut self, note: u8, vel: u8) {
+        let transpose = self.g("transpose");
+        let sens = self.g("vel_sens") / 100.0;
+        let velg = 1.0 - sens + sens * (vel as f32 / 127.0).powi(2);
+        for zi in 0..self.zones.len() {
+            let z = &self.zones[zi];
+            if note < z.lo.min(z.hi) || note > z.hi.max(z.lo) || vel < z.vlo.min(z.vhi) || vel > z.vhi.max(z.vlo) {
+                continue;
+            }
+            let Some(src) = z.sample.as_ref() else { continue };
+            if src.frames() < 2 {
+                continue;
+            }
+            let semis = note as f64 - z.root as f64 + transpose as f64 + z.tune as f64 / 100.0;
+            let step = 2f64.powf(semis / 12.0) * src.sample_rate().max(1.0) as f64 / self.sr as f64;
+            let gain = z.gain * velg;
+            // a free voice, else the oldest
+            let k = self.v.iter().position(|v| !v.on).unwrap_or_else(|| (0..VOICES).max_by_key(|&i| self.v[i].age).unwrap_or(0));
+            self.v[k] = Voice { on: true, held: true, note, zone: zi, pos: 0.0, step, gain, stage: 1, env: 0.0, age: 0, warp: z.warp, t: 0.0, ga: [0.0; 2], gage: 0 };
+        }
+    }
+    fn release(&mut self, note: u8) {
+        if self.pedal {
+            if !self.pedal_held.contains(&note) {
+                self.pedal_held.push(note);
+            }
+            return;
+        }
+        for v in self.v.iter_mut().filter(|v| v.on && v.held && v.note == note) {
+            v.held = false;
+            v.stage = 3;
+        }
+    }
+}
+
+impl Default for MultiSampler {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Plugin for MultiSampler {
+    fn info(&self) -> &'static PluginInfo {
+        &MS_INFO
+    }
+    fn set_param(&mut self, id: &str, v: f32) -> bool {
+        let byte = |v: f32| v.round().clamp(0.0, 127.0) as u8;
+        match id {
+            "zone_clear" => {
+                self.zones.clear();
+                // (the voices played the old zones: let them go)
+                self.v = [Voice::default(); VOICES];
+            }
+            "target_zone" => self.target = v.max(0.0) as usize,
+            "z_lo" => self.zone().map(|z| z.lo = byte(v)).unwrap_or(()),
+            "z_hi" => self.zone().map(|z| z.hi = byte(v)).unwrap_or(()),
+            "z_root" => self.zone().map(|z| z.root = v.clamp(0.0, 127.0)).unwrap_or(()),
+            "z_vlo" => self.zone().map(|z| z.vlo = byte(v)).unwrap_or(()),
+            "z_vhi" => self.zone().map(|z| z.vhi = byte(v)).unwrap_or(()),
+            "z_tune" => self.zone().map(|z| z.tune = v).unwrap_or(()),
+            "z_gain" => self.zone().map(|z| z.gain = db_to_gain(v)).unwrap_or(()),
+            "z_pan" => self.zone().map(|z| z.set_pan(v)).unwrap_or(()),
+            "z_loop" => self.zone().map(|z| z.looped = v >= 0.5).unwrap_or(()),
+            "z_warp" => self.zone().map(|z| z.warp = v >= 0.5).unwrap_or(()),
+            "z_beats" => self.zone().map(|z| z.beats = (v as f64).max(0.25)).unwrap_or(()),
+            "z_start_k" => self.zone().map(|z| z.start = (v.max(0.0) as usize) * 4096 + z.start % 4096).unwrap_or(()),
+            "z_start_r" => self.zone().map(|z| z.start = z.start / 4096 * 4096 + (v.max(0.0) as usize).min(4095)).unwrap_or(()),
+            "z_end_k" => self.zone().map(|z| z.end = (v.max(0.0) as usize) * 4096 + z.end % 4096).unwrap_or(()),
+            "z_end_r" => self.zone().map(|z| z.end = z.end / 4096 * 4096 + (v.max(0.0) as usize).min(4095)).unwrap_or(()),
+            "z_ls_k" => self.zone().map(|z| z.loop_start = (v.max(0.0) as usize) * 4096 + z.loop_start % 4096).unwrap_or(()),
+            "z_ls_r" => self.zone().map(|z| z.loop_start = z.loop_start / 4096 * 4096 + (v.max(0.0) as usize).min(4095)).unwrap_or(()),
+            _ => return self.p.set(id, v),
+        }
+        true
+    }
+    fn param(&self, id: &str) -> Option<f32> {
+        match id {
+            "zone_count" => Some(self.zones.len() as f32),
+            _ => self.p.get(id),
+        }
+    }
+    fn set_sample(&mut self, sample: Option<Arc<dyn SampleSource>>) -> bool {
+        if let Some(z) = self.zone() {
+            z.sample = sample;
+        }
+        true
+    }
+    fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
+        self.sr = sr.max(1.0);
+    }
+    fn reset(&mut self) {
+        self.v = [Voice::default(); VOICES];
+    }
+    fn set_transport(&mut self, t: &soundcraft_dsp::Transport) {
+        self.tempo = t.tempo.max(1.0);
+    }
+    fn note_on(&mut self, offset: usize, note: u8, velocity: u8) {
+        self.events.push((offset, note, velocity.max(1)));
+    }
+    fn note_off(&mut self, offset: usize, note: u8) {
+        self.events.push((offset, note, 0));
+    }
+    fn midi(&mut self, _offset: usize, msg: [u8; 3]) {
+        match (msg[0] & 0xF0, msg[1]) {
+            // the sustain pedal holds released notes until it comes up
+            (0xB0, 64) => {
+                self.pedal = msg[2] >= 64;
+                if !self.pedal {
+                    for n in std::mem::take(&mut self.pedal_held) {
+                        self.release(n);
+                    }
+                }
+            }
+            (0xB0, 120 | 123) => self.all_notes_off(),
+            _ => {}
+        }
+    }
+    fn all_notes_off(&mut self) {
+        self.pedal = false;
+        self.pedal_held.clear();
+        for v in self.v.iter_mut().filter(|v| v.on) {
+            v.held = false;
+            v.stage = 3;
+        }
+    }
+    fn tail_samples(&self) -> usize {
+        (self.g("release") * 0.001 * self.sr * 8.0) as usize
+    }
+    fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+        let n = io.iter().map(|c| c.len()).min().unwrap_or(0).min(frames);
+        for c in io.iter_mut() {
+            c[..n].fill(0.0);
+        }
+        let sr = self.sr;
+        let att = 1.0 / (self.g("attack") * 0.001 * sr).max(1.0);
+        let dk = (-1.0 / (self.g("decay") * 0.001 * sr).max(1.0)).exp();
+        let sus = self.g("sustain") / 100.0;
+        let rk = (-1.0 / (self.g("release") * 0.001 * sr).max(1.0)).exp();
+        let level = db_to_gain(self.g("level"));
+        let mut evs = std::mem::take(&mut self.events);
+        evs.sort_by_key(|e| e.0);
+        let mut k = 0;
+        // between events, each voice runs through its stretch at once
+        let mut start = 0;
+        while start <= n {
+            while k < evs.len() && evs[k].0 <= start {
+                let (_, note, vel) = evs[k];
+                if vel == 0 { self.release(note) } else { self.start(note, vel) }
+                k += 1;
+            }
+            if start == n {
+                break;
+            }
+            let end = if k < evs.len() { evs[k].0.clamp(start + 1, n) } else { n };
+            for v in self.v.iter_mut().filter(|v| v.on) {
+                let Some(z) = self.zones.get(v.zone) else {
+                    v.on = false;
+                    continue;
+                };
+                let Some(src) = z.sample.as_ref() else {
+                    v.on = false;
+                    continue;
+                };
+                let ch0 = src.channel(0).unwrap_or(&[]);
+                let ch1 = src.channel(1).unwrap_or(ch0);
+                let last = ch0.len().min(ch1.len()).saturating_sub(1);
+                // the part it plays: from its start to its end (or the sample's end)
+                let s0 = z.start.min(last.saturating_sub(1));
+                let e0 = if z.end == 0 || z.end > last { last } else { z.end.max(s0 + 1) };
+                let len = (e0 - s0) as f64;
+                if last < 1 || len < 1.0 {
+                    v.on = false;
+                    continue;
+                }
+                let read = |p: f64| -> (f32, f32) {
+                    let p = s0 as f64 + p.clamp(0.0, len - 1e-6);
+                    let i0 = (p as usize).min(last - 1);
+                    let f = (p - i0 as f64) as f32;
+                    (ch0[i0] + (ch0[i0 + 1] - ch0[i0]) * f, ch1[i0] + (ch1[i0 + 1] - ch1[i0]) * f)
+                };
+                // warped: the place moves at the tempo (the part lasts its beats), the grains
+                // read at the note's pitch, each 60 ms long, half a grain apart
+                let grain = ((0.06 * sr) as u32).max(64);
+                let speed = len / (z.beats.max(0.25) * 60.0 / self.tempo * sr as f64);
+                let (gl, gr) = (z.gl * v.gain * level, z.gr * v.gain * level);
+                for i in start..end {
+                    // the envelope
+                    match v.stage {
+                        1 => {
+                            v.env += att;
+                            if v.env >= 1.0 {
+                                v.env = 1.0;
+                                v.stage = 2;
+                            }
+                        }
+                        2 => v.env = sus + (v.env - sus) * dk,
+                        _ => {
+                            v.env *= rk;
+                            if v.env < 1e-4 {
+                                v.on = false;
+                                break;
+                            }
+                        }
+                    }
+                    let (l, r) = if v.warp {
+                        if v.t >= len {
+                            if z.looped && v.held {
+                                v.t -= len;
+                            } else {
+                                v.on = false;
+                                break;
+                            }
+                        }
+                        let (mut l, mut r) = (0.0, 0.0);
+                        for g in 0..2 {
+                            let age = (v.gage + g as u32 * grain / 2) % grain;
+                            if age == 0 {
+                                v.ga[g] = v.t;
+                            }
+                            let p = (v.ga[g] + age as f64 * v.step).rem_euclid(len);
+                            let w = crate::inst::sin_t(age as f32 / grain as f32 * 0.5);
+                            let (a, b) = read(p);
+                            l += a * w * w;
+                            r += b * w * w;
+                        }
+                        v.gage = (v.gage + 1) % grain;
+                        v.t += speed;
+                        (l, r)
+                    } else {
+                        if v.pos >= len {
+                            if z.looped && v.held {
+                                // back to the loop's start (the part's start unless it has one)
+                                let ls = (z.loop_start as f64).min(len - 1.0).max(0.0);
+                                v.pos -= len - ls;
+                            } else {
+                                v.on = false;
+                                break;
+                            }
+                        }
+                        let x = read(v.pos);
+                        v.pos += v.step;
+                        x
+                    };
+                    io[0][i] += l * v.env * gl;
+                    if io.len() > 1 {
+                        io[1][i] += r * v.env * gr;
+                    }
+                }
+                v.age = v.age.saturating_add((end - start) as u32);
+            }
+            start = end;
+        }
+        // anything past the block's end comes first next time
+        while k < evs.len() {
+            let (_, note, vel) = evs[k];
+            if vel == 0 { self.release(note) } else { self.start(note, vel) }
+            k += 1;
+        }
+        evs.clear();
+        self.events = evs;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Buf(Vec<f32>);
+    impl SampleSource for Buf {
+        fn sample_rate(&self) -> f32 {
+            48_000.0
+        }
+        fn num_channels(&self) -> usize {
+            1
+        }
+        fn channel(&self, ch: usize) -> Option<&[f32]> {
+            (ch == 0).then_some(self.0.as_slice())
+        }
+    }
+
+    /// A Multi Sampler with two zones of a 240 Hz tone: keys 48-59 (root 55) and 60-72 (root
+    /// 66, soft notes only).
+    fn two_zones() -> MultiSampler {
+        let mut m = MultiSampler::new();
+        m.prepare(48_000.0, 512, 2);
+        let tone: Arc<dyn SampleSource> = Arc::new(Buf((0..48_000).map(|i| (i as f32 * 240.0 / 48_000.0 * std::f32::consts::TAU).sin() * 0.5).collect()));
+        m.set_param("zone_clear", 1.0);
+        for (z, (lo, hi, root, vhi)) in [(48.0, 59.0, 55.0, 127.0), (60.0, 72.0, 66.0, 90.0)].into_iter().enumerate() {
+            m.set_param("target_zone", z as f32);
+            m.set_sample(Some(tone.clone()));
+            m.set_param("z_lo", lo);
+            m.set_param("z_hi", hi);
+            m.set_param("z_root", root);
+            m.set_param("z_vhi", vhi);
+        }
+        m
+    }
+
+    fn play(m: &mut MultiSampler, note: u8, vel: u8) -> Vec<f32> {
+        m.note_on(0, note, vel);
+        let mut out = vec![];
+        for _ in 0..20 {
+            let mut io = vec![vec![0.0f32; 512]; 2];
+            m.process(&mut io, 512);
+            out.extend_from_slice(&io[0]);
+        }
+        out
+    }
+
+    #[test]
+    fn a_note_plays_its_zone_at_its_pitch() {
+        let mut m = two_zones();
+        assert_eq!(m.param("zone_count"), Some(2.0));
+        // the root key plays the sample as it is: 240 Hz
+        let x = play(&mut m, 55, 100);
+        let crossings = x[1000..5800].windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count();
+        assert!((crossings as i32 - 24).abs() <= 1, "{crossings} in 0.1 s");
+        // an octave above the root (67 in the second zone, root 66 + 1... ) - here 66 + 12 = 78
+        // is outside it; 72 is 6 semitones up
+        let mut m = two_zones();
+        let up = play(&mut m, 72, 60);
+        let c2 = up[1000..5800].windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count();
+        assert!((c2 as f32 - 24.0 * 2f32.powf(6.0 / 12.0)).abs() <= 1.5, "{c2}");
+    }
+
+    #[test]
+    fn a_zone_plays_only_its_part() {
+        // one zone: frames 12 000 to 24 000 of the tone (a quarter second), one shot
+        let mut m = two_zones();
+        m.set_param("target_zone", 0.0);
+        m.set_param("z_start_k", 2.0);
+        m.set_param("z_start_r", 12_000.0 - 8192.0);
+        m.set_param("z_end_k", 5.0);
+        m.set_param("z_end_r", 24_000.0 - 20_480.0);
+        m.note_on(0, 55, 100);
+        let mut x = vec![];
+        for _ in 0..40 {
+            let mut io = vec![vec![0.0f32; 512]; 2];
+            m.process(&mut io, 512);
+            x.extend_from_slice(&io[0]);
+        }
+        let last = x.iter().rposition(|v| v.abs() > 1e-4).unwrap();
+        assert!((11_900..12_100).contains(&last), "it ends after its part: {last}");
+    }
+
+    #[test]
+    fn a_warped_zone_lasts_its_beats_at_the_tempo_whatever_the_note() {
+        // the first zone warped to 1 beat, one shot: at 120 BPM it lasts half a second, also
+        // when played an octave up (where unwarped it would last half as long)
+        let lasting = |note: u8, tempo: f64| {
+            let mut m = two_zones();
+            m.set_param("target_zone", 0.0);
+            m.set_param("z_warp", 1.0);
+            m.set_param("z_beats", 1.0);
+            m.set_transport(&soundcraft_dsp::Transport { tempo, ..Default::default() });
+            m.note_on(0, note, 100);
+            let mut out = vec![];
+            for _ in 0..120 {
+                let mut io = vec![vec![0.0f32; 512]; 2];
+                m.process(&mut io, 512);
+                out.extend_from_slice(&io[0]);
+            }
+            out.iter().rposition(|v| v.abs() > 1e-4).unwrap_or(0) as f32 / 48_000.0
+        };
+        let base = lasting(55, 120.0);
+        assert!((base - 0.5).abs() < 0.02, "{base} s");
+        let up = lasting(59, 120.0);
+        assert!((up - 0.5).abs() < 0.02, "a higher note keeps the length: {up} s");
+        let slow = lasting(55, 60.0);
+        assert!((slow - 1.0).abs() < 0.03, "half the tempo, twice as long: {slow} s");
+    }
+
+    #[test]
+    fn keys_and_velocities_outside_every_zone_are_silent() {
+        let loud = |x: &[f32]| x.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        assert!(loud(&play(&mut two_zones(), 40, 100)) < 1e-6, "below every zone");
+        assert!(loud(&play(&mut two_zones(), 64, 120)) < 1e-6, "too hard for the soft-only zone");
+        assert!(loud(&play(&mut two_zones(), 64, 80)) > 0.1, "soft enough");
+    }
+}

@@ -1,0 +1,172 @@
+//! One AbleCraft at a time. A second launch (double-clicking a Set while AbleCraft is open,
+//! Open With, a desktop shortcut) hands its Sets to the AbleCraft already running and exits; the
+//! running one opens them (asking about unsaved changes as File > Open does) and comes to the
+//! front.
+//!
+//! The handover is a local socket (`interprocess`, the version craft-libs' craft-ipc pins) that
+//! only this user reaches: a named pipe on Windows; on Linux and macOS a socket file inside
+//! AbleCraft's own folder, never the shared abstract namespace. The running copy feeds what it
+//! hears into craft-libs' `craft_platform::open::FileIntake`, which the window reads every frame
+//! (absolute paths, in natural order). Lines are absolute paths; an empty line just brings the
+//! window forward.
+
+use craft_platform::open::{FileIntake, IntakeSender};
+use interprocess::local_socket::{ListenerOptions, Name, Stream, prelude::*};
+use std::io::{BufRead, BufReader, Write};
+use std::path::PathBuf;
+use std::sync::OnceLock;
+
+/// The window to wake when Sets arrive (set once it exists).
+static WINDOW: OnceLock<egui::Context> = OnceLock::new();
+
+/// Lets arriving Sets wake the window.
+pub fn set_window(ctx: &egui::Context) {
+    let _ = WINDOW.set(ctx.clone());
+}
+
+/// The running copy's intake (read by the window every frame).
+static INTAKE: std::sync::Mutex<Option<FileIntake>> = std::sync::Mutex::new(None);
+
+/// Keeps the intake `claim` gave this launch.
+pub fn keep(intake: Option<FileIntake>) {
+    *INTAKE.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = intake;
+}
+
+/// What later launches asked for since the last call.
+pub fn requests() -> Vec<craft_platform::open::Intake> {
+    INTAKE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().map(FileIntake::take).unwrap_or_default()
+}
+
+/// A later launch with no Set asked for the window (the intake carries files only).
+static FRONT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether a later launch asked for the window since the last call.
+pub fn wants_front() -> bool {
+    FRONT.swap(false, std::sync::atomic::Ordering::AcqRel)
+}
+
+/// How this launch goes on.
+pub enum Start {
+    /// This is the only AbleCraft: it listens for later launches (keep the intake; read it
+    /// every frame).
+    First(Option<FileIntake>),
+    /// A running AbleCraft took the Sets: this launch ends.
+    Handed,
+}
+
+fn socket_name() -> std::io::Result<Name<'static>> {
+    #[cfg(windows)]
+    {
+        use interprocess::local_socket::GenericNamespaced;
+        // a named pipe; the user's name keeps two people on one computer apart
+        let user = std::env::var("USERNAME").unwrap_or_default().chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>();
+        format!("ablecraft-{user}").to_ns_name::<GenericNamespaced>().map(|n| n.into_owned())
+    }
+    #[cfg(not(windows))]
+    {
+        use interprocess::local_socket::GenericFilePath;
+        let dir = crate::prefs::app_dir();
+        let _ = std::fs::create_dir_all(&dir);
+        dir.join("ablecraft.sock").to_fs_name::<GenericFilePath>().map(|n| n.into_owned())
+    }
+}
+
+/// Hands `paths` to a running AbleCraft, or becomes the one others hand theirs to.
+pub fn claim(paths: &[PathBuf]) -> Start {
+    match socket_name() {
+        Ok(name) => claim_at(name, paths),
+        Err(_) => Start::First(None),
+    }
+}
+
+fn claim_at(name: Name<'static>, paths: &[PathBuf]) -> Start {
+    if let Ok(mut conn) = Stream::connect(name.clone()) {
+        let mut text = String::new();
+        for p in paths {
+            let abs = std::path::absolute(p).unwrap_or_else(|_| p.clone());
+            text.push_str(&abs.to_string_lossy());
+            text.push('\n');
+        }
+        if paths.is_empty() {
+            text.push('\n');
+        }
+        if conn.write_all(text.as_bytes()).and_then(|_| conn.flush()).is_ok() {
+            log::info!("handed {} Set(s) to the AbleCraft already running", paths.len());
+            return Start::Handed;
+        }
+    }
+    // nobody answered: a socket file left by a run that crashed is taken over
+    let listener = match ListenerOptions::new().name(name).try_overwrite(true).create_sync() {
+        Ok(l) => l,
+        Err(e) => {
+            log::warn!("no single-instance socket: {e}");
+            return Start::First(None);
+        }
+    };
+    let (intake, sender) = FileIntake::new(craft_host::Wake::new(|| {
+        if let Some(ctx) = WINDOW.get() {
+            ctx.request_repaint();
+        }
+    }));
+    let _ = std::thread::Builder::new().name("ablecraft-single".into()).spawn(move || listen(listener, sender));
+    Start::First(Some(intake))
+}
+
+fn listen(listener: interprocess::local_socket::Listener, sender: IntakeSender) {
+    for conn in listener.incoming().flatten() {
+        let mut paths = vec![];
+        // (a few lines from a short-lived launch; anything longer is cut off)
+        for line in BufReader::new(conn).lines().take(64).map_while(Result::ok) {
+            let line = line.trim();
+            if !line.is_empty() && line.len() < 4096 {
+                paths.push(PathBuf::from(line));
+            }
+        }
+        if paths.is_empty() {
+            // just come to the front
+            FRONT.store(true, std::sync::atomic::Ordering::Release);
+            if let Some(ctx) = WINDOW.get() {
+                ctx.request_repaint();
+            }
+        } else {
+            sender.open(paths);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A second launch reaches the first over the socket: its Sets arrive in the intake, made
+    /// absolute; a launch with no Set only asks for the window.
+    #[test]
+    fn a_second_launch_hands_its_sets_over() {
+        let tag = format!("{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() % 1_000_000_000).unwrap_or(0));
+        #[cfg(windows)]
+        let name = || {
+            use interprocess::local_socket::GenericNamespaced;
+            format!("ablecraft-test-{tag}").to_ns_name::<GenericNamespaced>().map(|n| n.into_owned()).unwrap()
+        };
+        #[cfg(not(windows))]
+        let name = || {
+            use interprocess::local_socket::GenericFilePath;
+            std::env::temp_dir().join(format!("ablecraft-test-{tag}.sock")).to_fs_name::<GenericFilePath>().map(|n| n.into_owned()).unwrap()
+        };
+        let Start::First(Some(intake)) = claim_at(name(), &[]) else { panic!("the first launch listens") };
+        let set = std::env::temp_dir().join("Song.ablecraft");
+        assert!(matches!(claim_at(name(), std::slice::from_ref(&set)), Start::Handed));
+        assert!(matches!(claim_at(name(), &[]), Start::Handed));
+        let (mut got, mut front) = (vec![], false);
+        for _ in 0..300 {
+            got.extend(intake.take());
+            front |= wants_front();
+            if !got.is_empty() && front {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(got.iter().any(|r| matches!(r, craft_platform::open::Intake::Open(p) if p == &vec![set.clone()])), "{got:?}");
+        assert!(front, "a launch with no Set brings the window forward");
+    }
+}

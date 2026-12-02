@@ -1,0 +1,522 @@
+//! The selection, and how it stays with what it belongs to across edits.
+//!
+//! The selection is kept as positions (track number, slot, place in the Arrangement list, device
+//! number, note numbers), which every edit that adds, deletes, splits, sorts or pastes can shift.
+//! `Selection` holds them with its fields private: they are read through getters and changed
+//! only through setters, and every setter records the change as chosen. Once a frame (and right
+//! after an Undo or Redo) `Selection::keep` runs:
+//!
+//! - What was set through a setter since the last run is taken as it is - whatever its value, so
+//!   code that deliberately sets the same number as before (Group, a hot-swap, Delete Track) is
+//!   never second-guessed, and a new path that sets the selection can't be missed: there is no
+//!   other way to set it.
+//! - What nothing set, while the Set changed, follows its own track, clip and device by identity
+//!   (the track's and device's ids, the clip's and scene's run-time ids, which undo snapshots
+//!   keep): a clip moved by Paste Time or an Undo, a scene added above, a track deleted before it.
+//!   A Session slot is also a place: its clip gone (Cut, Delete), the slot stays selected to paste
+//!   back into, and keeps its row by the scene's id. An Arrangement clip that is gone gives way
+//!   only to a clip on its track that starts where it did (put back by an Undo, consolidated,
+//!   recorded over) - never to an older clip that slid into its place in the list, or a leftover
+//!   of another clip cut there. A selected track that is gone leaves Main and no device.
+//! - When the selected clip becomes another clip, the picked notes (numbers into the old clip)
+//!   are let go unless they were set along with it, and so are the clips picked with it unless
+//!   the new one is among them. Picked notes also go when the clip's other notes were reordered
+//!   or replaced under them (a sort, Quantize, an Undo).
+//!
+//! An assistant's change is checked more strictly right after it (src/mcp_live.rs
+//! `restore_selection`: a clip moved, cut or replaced by it is let go); this runs after that.
+
+use crate::app::{App, ClipSel};
+use crate::model::{Song, TrackRef};
+
+/// Which parts were set through a setter since the last `keep`.
+#[derive(Clone, Copy, Default, Debug)]
+struct Chosen {
+    track: bool,
+    device: bool,
+    clip: bool,
+    editor: bool,
+    multi: bool,
+    notes: bool,
+}
+
+/// The selection: the selected track and device, the selected clip, the clip the note editor
+/// shows, the Arrangement clips picked with the selected one (Ctrl+click) and the picked notes.
+pub struct Selection {
+    track: TrackRef,
+    device: Option<usize>,
+    clip: Option<ClipSel>,
+    editor: Option<ClipSel>,
+    multi: Vec<(usize, usize)>,
+    notes: Vec<usize>,
+    chosen: Chosen,
+    memo: Option<Memo>,
+}
+
+impl Default for Selection {
+    fn default() -> Self {
+        Self { track: TrackRef::Track(0), device: None, clip: None, editor: None, multi: vec![], notes: vec![], chosen: Chosen::default(), memo: None }
+    }
+}
+
+impl Selection {
+    /// The selected track.
+    pub fn track(&self) -> TrackRef {
+        self.track
+    }
+    /// The selected device on the selected track (a number in its chain).
+    pub fn device(&self) -> Option<usize> {
+        self.device
+    }
+    /// The selected clip.
+    pub fn clip(&self) -> Option<ClipSel> {
+        self.clip
+    }
+    /// The clip the note editor was set up for.
+    pub fn editor(&self) -> Option<ClipSel> {
+        self.editor
+    }
+    /// The Arrangement clips picked with the selected one, as (track, clip).
+    pub fn multi(&self) -> &Vec<(usize, usize)> {
+        &self.multi
+    }
+    /// The picked notes, as numbers into the selected clip's notes.
+    pub fn notes(&self) -> &Vec<usize> {
+        &self.notes
+    }
+
+    pub fn set_track(&mut self, t: TrackRef) {
+        self.track = t;
+        self.chosen.track = true;
+    }
+    pub fn set_device(&mut self, d: Option<usize>) {
+        self.device = d;
+        self.chosen.device = true;
+    }
+    pub fn set_clip(&mut self, c: Option<ClipSel>) {
+        self.clip = c;
+        self.chosen.clip = true;
+    }
+    pub fn set_editor(&mut self, c: Option<ClipSel>) {
+        self.editor = c;
+        self.chosen.editor = true;
+    }
+    pub fn set_multi(&mut self, m: Vec<(usize, usize)>) {
+        self.multi = m;
+        self.chosen.multi = true;
+    }
+    pub fn set_notes(&mut self, n: Vec<usize>) {
+        self.notes = n;
+        self.chosen.notes = true;
+    }
+    /// The picked clips, to change in place (counts as setting them).
+    pub fn multi_mut(&mut self) -> &mut Vec<(usize, usize)> {
+        self.chosen.multi = true;
+        &mut self.multi
+    }
+    /// The picked notes, to change in place (counts as setting them).
+    pub fn notes_mut(&mut self) -> &mut Vec<usize> {
+        self.chosen.notes = true;
+        &mut self.notes
+    }
+
+    /// The rules (see the module notes), for the Set `song` at edit count `edit_gen`.
+    pub fn keep(&mut self, song: &Song, edit_gen: u64) {
+        let chosen = std::mem::take(&mut self.chosen);
+        let memo = self.memo.take();
+        if let Some(m) = memo.as_ref().filter(|m| m.edit_gen != edit_gen) {
+            // the track (a return too): by its id, or none (Main) when it is gone - and then no
+            // device either
+            if !chosen.track && !matches!(self.track, TrackRef::Master) {
+                if let Some(uid) = m.track_uid {
+                    let now = song.tracks.iter().position(|t| t.uid == uid).map(TrackRef::Track).or_else(|| song.returns.iter().position(|t| t.uid == uid).map(TrackRef::Return));
+                    match now {
+                        Some(r) => self.track = r,
+                        None => {
+                            self.track = TrackRef::Master;
+                            if !chosen.device {
+                                self.device = None;
+                            }
+                        }
+                    }
+                }
+            }
+            // the device: by its id on the same track; a number left from another track's chain
+            // goes
+            if !chosen.device {
+                if song.track(self.track).map(|t| t.uid) == m.track_uid {
+                    if let Some(du) = m.device_uid {
+                        self.device = song.track(self.track).and_then(|t| t.devices.iter().position(|d| d.uid == du));
+                    }
+                } else {
+                    self.device = None;
+                }
+            }
+            // the clip, the note editor's clip and the clips picked with it: each by identity
+            if !chosen.clip {
+                if let (Some(p), Some(at)) = (m.clip, self.clip) {
+                    self.clip = find_place(song, p, at);
+                }
+            }
+            if !chosen.editor {
+                if let (Some(p), Some(at)) = (m.editor, self.editor) {
+                    self.editor = find_place(song, p, at);
+                }
+            }
+            if !chosen.multi {
+                self.multi = self
+                    .multi
+                    .iter()
+                    .zip(&m.multi)
+                    .filter_map(|(&(t, k), &p)| match find_place(song, p?, ClipSel::Arr(t, k)) {
+                        Some(ClipSel::Arr(t, k)) => Some((t, k)),
+                        _ => None,
+                    })
+                    .collect();
+            }
+        }
+        // another clip selected (a click, a command, an assistant, or the one before is gone):
+        // the picked notes belonged to the old one, and the picked clips go with it unless the
+        // new one is among them
+        let now_id = self.clip.and_then(|c| clip_identity(song, c));
+        let mut check = notes_check(song, self.clip, &self.notes);
+        if let Some(m) = &memo {
+            let was_id = m.clip.and_then(|p| Some((p.track, p.clip?)));
+            if now_id != was_id {
+                if !chosen.notes {
+                    self.notes.clear();
+                }
+                let in_multi = matches!(self.clip, Some(ClipSel::Arr(t, k)) if self.multi.contains(&(t, k)));
+                if !in_multi && !chosen.multi {
+                    self.multi.clear();
+                }
+            } else if !chosen.notes && !self.notes.is_empty() && check != m.notes_check {
+                // the same clip, its other notes reordered or replaced under the picks
+                self.notes.clear();
+            }
+            if self.notes.is_empty() {
+                check = notes_check(song, self.clip, &self.notes);
+            }
+        }
+        self.memo = Some(Memo {
+            edit_gen,
+            track_uid: song.track(self.track).map(|t| t.uid),
+            device_uid: self.device.and_then(|i| song.track(self.track)?.devices.get(i).map(|d| d.uid)),
+            clip: self.clip.and_then(|c| place_of(song, c)),
+            editor: self.editor.and_then(|c| place_of(song, c)),
+            multi: self.multi.iter().map(|&(t, k)| place_of(song, ClipSel::Arr(t, k))).collect(),
+            notes_check: check,
+        });
+    }
+}
+
+/// The selection as the last `keep` left it, by identity.
+struct Memo {
+    /// The Set's edit count then: the selection only needs following after a change.
+    edit_gen: u64,
+    track_uid: Option<u64>,
+    device_uid: Option<u64>,
+    clip: Option<Place>,
+    editor: Option<Place>,
+    multi: Vec<Option<Place>>,
+    /// A quick check of the selected clip's notes outside the picked ones (`notes_check`).
+    notes_check: Option<u64>,
+}
+
+/// Where a selected clip is, by identity: its track's id and its own id; for a slot the scene's
+/// id (an empty slot - the clip cut or deleted - is still a place to paste into), for an
+/// Arrangement clip where it starts.
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct Place {
+    track: u64,
+    clip: Option<u64>,
+    scene: Option<u64>,
+    start: f64,
+}
+
+fn place_of(song: &Song, c: ClipSel) -> Option<Place> {
+    match c {
+        ClipSel::Slot(t, s) => {
+            let tr = song.tracks.get(t)?;
+            Some(Place { track: tr.uid, clip: tr.slots.get(s).and_then(|c| c.as_ref()).map(|c| c.id), scene: Some(song.scenes.get(s)?.id), start: 0.0 })
+        }
+        ClipSel::Arr(t, k) => {
+            let tr = song.tracks.get(t)?;
+            let a = tr.arrangement.get(k)?;
+            Some(Place { track: tr.uid, clip: Some(a.clip.id), scene: None, start: a.start })
+        }
+    }
+}
+
+/// The selected clip's identity (track id, clip id), for "is it another clip now".
+fn clip_identity(song: &Song, c: ClipSel) -> Option<(u64, u64)> {
+    let p = place_of(song, c)?;
+    Some((p.track, p.clip?))
+}
+
+/// Where `p` is now, of the same kind as `was` (a slot or the Arrangement; see the module notes).
+fn find_place(song: &Song, p: Place, was: ClipSel) -> Option<ClipSel> {
+    let t = song.tracks.iter().position(|t| t.uid == p.track);
+    match was {
+        ClipSel::Slot(..) => {
+            let t = t?;
+            let slots = &song.tracks[t].slots;
+            if let Some(id) = p.clip {
+                if let Some(s) = slots.iter().position(|c| c.as_ref().is_some_and(|c| c.id == id)) {
+                    return Some(ClipSel::Slot(t, s));
+                }
+            }
+            let s = song.scenes.iter().position(|sc| Some(sc.id) == p.scene)?;
+            (s < slots.len()).then_some(ClipSel::Slot(t, s))
+        }
+        ClipSel::Arr(_, k) => {
+            let id = p.clip?;
+            if let Some(t) = t {
+                let arr = &song.tracks[t].arrangement;
+                if arr.get(k).is_some_and(|a| a.clip.id == id) {
+                    return Some(ClipSel::Arr(t, k));
+                }
+                if let Some(at) = arr.iter().position(|a| a.clip.id == id) {
+                    return Some(ClipSel::Arr(t, at));
+                }
+            }
+            // moved to another track
+            for (ti, tr) in song.tracks.iter().enumerate() {
+                if let Some(at) = tr.arrangement.iter().position(|a| a.clip.id == id) {
+                    return Some(ClipSel::Arr(ti, at));
+                }
+            }
+            // gone: a clip on its track that starts where it did took its place
+            let t = t?;
+            song.tracks[t].arrangement.iter().position(|a| (a.start - p.start).abs() < 1e-9).map(|at| ClipSel::Arr(t, at))
+        }
+    }
+}
+
+/// A quick check of a clip's notes other than the picked ones (`picked`), by their place in the
+/// list: when it changes while the picks stayed as they were, the notes were reordered or
+/// replaced (Quantize, a sort, Undo) and the picked numbers may name other notes now. (Moving the
+/// picked notes themselves leaves it alone.) One pass over the notes, the picks as a mask.
+fn notes_check(song: &Song, c: Option<ClipSel>, picked: &[usize]) -> Option<u64> {
+    use std::hash::{Hash, Hasher};
+    let clip = match c? {
+        ClipSel::Slot(t, s) => song.tracks.get(t)?.slots.get(s)?.as_ref()?,
+        ClipSel::Arr(t, k) => &song.tracks.get(t)?.arrangement.get(k)?.clip,
+    };
+    let mut mask = vec![false; clip.notes.len()];
+    for &i in picked {
+        if let Some(m) = mask.get_mut(i) {
+            *m = true;
+        }
+    }
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    clip.notes.len().hash(&mut h);
+    for (i, n) in clip.notes.iter().enumerate() {
+        if !mask[i] {
+            (i, n.pitch, n.start.to_bits(), n.len.to_bits()).hash(&mut h);
+        }
+    }
+    Some(h.finish())
+}
+
+impl App {
+    /// Runs once a frame, before anything acts on the selection, and right after an Undo or
+    /// Redo (see the module notes).
+    pub fn keep_selection(&mut self) {
+        self.sel.keep(&self.song, self.edit_gen);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{ArrClip, Clip, TrackKind};
+
+    fn set() -> Song {
+        let mut s = Song::empty();
+        for k in 0..3 {
+            s.add_track(TrackKind::Midi, k);
+        }
+        for t in 0..3 {
+            for b in 0..3 {
+                s.tracks[t].arrangement.push(ArrClip::new(b as f64 * 4.0, 4.0, Clip::midi("c", [0, 0, 0], 4.0)));
+            }
+            s.tracks[t].slots[0] = Some(Clip::midi("s", [0, 0, 0], 4.0));
+        }
+        s.fix();
+        s
+    }
+
+    /// A selection set through the setters and recorded (as the frame that set it would).
+    fn sel(song: &Song, track: usize, clip: Option<ClipSel>) -> Selection {
+        let mut s = Selection::default();
+        s.set_track(TrackRef::Track(track));
+        s.set_clip(clip);
+        s.set_editor(clip);
+        s.keep(song, 0);
+        s
+    }
+
+    /// An edit that moves the selected clip in its list (Paste Time before it) leaves the same
+    /// clip selected; one that removes it lets it go, not replaced by an older clip that slid
+    /// into its place.
+    #[test]
+    fn the_selected_clip_follows_its_clip() {
+        let mut song = set();
+        let mut s = sel(&song, 1, Some(ClipSel::Arr(1, 1)));
+        s.set_notes(vec![0, 1]);
+        s.keep(&song, 0);
+        let id = song.tracks[1].arrangement[1].clip.id;
+        song.tracks[1].arrangement.insert(0, ArrClip::new(20.0, 4.0, Clip::midi("new", [0, 0, 0], 4.0)));
+        s.keep(&song, 1);
+        assert_eq!(s.clip(), Some(ClipSel::Arr(1, 2)));
+        assert_eq!(song.tracks[1].arrangement[2].clip.id, id);
+        assert_eq!(s.notes(), &vec![0, 1], "the same clip: its picked notes stay");
+        song.tracks[1].arrangement.remove(2);
+        s.keep(&song, 2);
+        assert_eq!(s.clip(), None);
+        assert!(s.notes().is_empty(), "no clip: no picked notes");
+    }
+
+    /// Undo after Paste Time: the clip comes back to its old place in the list and stays
+    /// selected (by its id, which the undo snapshot kept) - not its neighbour at the old number.
+    #[test]
+    fn undo_keeps_the_clip_not_the_number() {
+        let before = set();
+        let mut song = before.clone();
+        song.tracks[1].arrangement.insert(0, ArrClip::new(20.0, 4.0, Clip::midi("pasted", [0, 0, 0], 4.0)));
+        let mut s = sel(&song, 1, Some(ClipSel::Arr(1, 2)));
+        let id = song.tracks[1].arrangement[2].clip.id;
+        // the undo: the Set as it was
+        song = before;
+        s.keep(&song, 1);
+        assert_eq!(s.clip(), Some(ClipSel::Arr(1, 1)));
+        assert_eq!(song.tracks[1].arrangement[1].clip.id, id);
+        // a clip put back where a replaced one started is selected again (undo of a paste
+        // over it); a leftover of another clip elsewhere is not
+        let mut s = sel(&song, 1, Some(ClipSel::Arr(1, 1)));
+        song.tracks[1].arrangement[1] = ArrClip::new(4.0, 4.0, Clip::midi("B", [0, 0, 0], 4.0));
+        s.keep(&song, 2);
+        assert_eq!(s.clip(), Some(ClipSel::Arr(1, 1)));
+        song.tracks[1].arrangement[1] = ArrClip::new(5.0, 3.0, Clip::midi("leftover", [0, 0, 0], 3.0));
+        s.keep(&song, 3);
+        assert_eq!(s.clip(), None);
+    }
+
+    /// What code sets is kept as set, even the same number as before (a new group, a swapped-in
+    /// device) - never followed back to what was there.
+    #[test]
+    fn a_selection_set_on_purpose_is_kept() {
+        let mut song = set();
+        let mut s = sel(&song, 1, None);
+        s.set_device(Some(0));
+        s.keep(&song, 0);
+        // a group inserted at 1 and selected: the same number as before, set on purpose
+        song.add_track(TrackKind::Midi, 1);
+        s.set_track(TrackRef::Track(1));
+        s.set_device(Some(0));
+        s.keep(&song, 1);
+        assert_eq!((s.track(), s.device()), (TrackRef::Track(1), Some(0)));
+        // nothing set: the track inserted before it moves the selection with its track
+        song.add_track(TrackKind::Midi, 0);
+        s.keep(&song, 2);
+        assert_eq!(s.track(), TrackRef::Track(2));
+    }
+
+    /// A deleted selected track leaves Main and no device; a track deleted before it moves the
+    /// selection with its track.
+    #[test]
+    fn the_selected_track_follows_its_track() {
+        let mut song = set();
+        let mut s = sel(&song, 2, None);
+        s.set_device(Some(0));
+        s.keep(&song, 0);
+        song.tracks.remove(0);
+        s.keep(&song, 1);
+        assert_eq!(s.track(), TrackRef::Track(1));
+        song.tracks.remove(1);
+        s.keep(&song, 2);
+        assert_eq!((s.track(), s.device()), (TrackRef::Master, None));
+    }
+
+    /// Another clip selected: the notes picked in the old one and the clips picked with it are
+    /// let go - unless they were set along with it.
+    #[test]
+    fn picks_go_with_the_clip_they_were_made_in() {
+        let song = set();
+        let mut s = sel(&song, 0, Some(ClipSel::Arr(0, 0)));
+        s.set_multi(vec![(0, 0), (1, 0)]);
+        s.set_notes(vec![3]);
+        s.keep(&song, 0);
+        s.set_clip(Some(ClipSel::Arr(1, 0)));
+        s.set_notes(vec![0]);
+        s.keep(&song, 0);
+        assert_eq!((s.multi().len(), s.notes().clone()), (2, vec![0]));
+        s.set_clip(Some(ClipSel::Arr(2, 2)));
+        s.keep(&song, 0);
+        assert!(s.notes().is_empty() && s.multi().is_empty());
+    }
+
+    /// A cut leaves its slot selected (to paste back into); a selected empty slot keeps its row
+    /// when a scene is added above.
+    #[test]
+    fn a_selected_slot_stays_a_place_to_paste_into() {
+        let mut song = set();
+        let mut s = sel(&song, 0, Some(ClipSel::Slot(0, 0)));
+        song.tracks[0].slots[0] = None;
+        s.keep(&song, 1);
+        assert_eq!(s.clip(), Some(ClipSel::Slot(0, 0)), "cut: the slot stays selected");
+        song.scenes.insert(0, crate::model::Scene::new("new"));
+        for t in &mut song.tracks {
+            t.slots.insert(0, Some(Clip::midi("x", [0, 0, 0], 4.0)));
+        }
+        s.keep(&song, 2);
+        assert_eq!(s.clip(), Some(ClipSel::Slot(0, 1)), "a scene above: the empty slot moves down with its row");
+    }
+
+    /// A picked clip dragged to another track stays picked; a return deleted before the selected
+    /// one leaves it and its device selected.
+    #[test]
+    fn picks_and_returns_are_found_where_they_went() {
+        let mut song = set();
+        let mut s = sel(&song, 0, Some(ClipSel::Arr(0, 0)));
+        s.set_multi(vec![(0, 0), (1, 0)]);
+        s.keep(&song, 0);
+        let moved = song.tracks[1].arrangement.remove(0);
+        song.tracks[2].arrangement.push(moved);
+        s.keep(&song, 1);
+        assert_eq!(s.multi(), &vec![(0, 0), (2, 3)]);
+        while song.returns.len() < 2 {
+            song.add_return();
+        }
+        let dev = song.returns[1].devices.len();
+        let verb = song.device("room_reverb").unwrap();
+        song.returns[1].devices.push(verb);
+        let mut r = Selection::default();
+        r.set_track(TrackRef::Return(1));
+        r.set_device(Some(dev));
+        r.keep(&song, 1);
+        song.returns.remove(0);
+        r.keep(&song, 2);
+        assert_eq!((r.track(), r.device()), (TrackRef::Return(0), Some(dev)));
+    }
+
+    /// Picked notes go when the clip's other notes are reordered under them, and stay when only
+    /// the picked notes move.
+    #[test]
+    fn picked_notes_go_when_the_notes_are_reordered() {
+        let mut song = set();
+        for k in 0..4u8 {
+            song.tracks[0].arrangement[0].clip.notes.push(crate::model::Note { pitch: 60 + k, start: k as f64, len: 0.5, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() });
+        }
+        let mut s = sel(&song, 0, Some(ClipSel::Arr(0, 0)));
+        s.set_notes(vec![1]);
+        s.keep(&song, 0);
+        song.tracks[0].arrangement[0].clip.notes[1].start += 0.25;
+        s.keep(&song, 1);
+        assert_eq!(s.notes(), &vec![1], "the picked note moved: still picked");
+        song.tracks[0].arrangement[0].clip.notes.reverse();
+        s.keep(&song, 2);
+        assert!(s.notes().is_empty(), "reordered: the number would name another note");
+    }
+}

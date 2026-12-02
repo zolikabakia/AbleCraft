@@ -1,0 +1,963 @@
+# Moving AbleCraft onto craft-libs: the plan and the list
+
+Written 2026-11-29. A developer document (not a manual chapter: `src/docs.rs` does not build it in).
+
+## 0. Where things stand
+
+| | |
+|---|---|
+| Library | **craft-libs** (storytold/craft-libs, "Rust libraries for the Craft Apps", © the ArtCraft Team and the craft-libs contributors, MIT OR Apache-2.0) |
+| Copy | `vendor/craft-libs`: the whole workspace (its `Cargo.toml`, licences, `crates/`, `vendor/`, `docs/`), shallow-cloned from GitHub `main` without its `.git` folder |
+| Commit | `6c7484457b6a65b8f7103bc3415ff5b43f4c415b` (2026-11-29 18:10 UTC, "craft-raster3d: CPU raster, shadow maps, resolve and encoding from EffectCraft"), 248 crates |
+| Rust | craft-libs needs 1.95 or newer; this machine has 1.99.1 |
+| egui | craft-libs pins **storytold's egui fork at `14c39fed…`** and its winit fork at `a517b384…` in its own `[patch.crates-io]`. AudioCraft-CraftLibs pins the older fork revision `b9770908…`, which is the only one in this machine's Cargo cache |
+| The worked example | `F:\Claude_Stuff\AudioCraft-CraftLibs\app` (the person's AudioCraft, already moved onto craft-libs at `1f5cb949`): its `docs/CRAFT-LIBS.md` (steps 1-9), `docs/CRAFT-UI-AUDIT.md` and `docs/CRAFT-UI-TODO.md`. AbleCraft borrows its approach and, where the code fits, its code (it is the person's own MIT project) |
+| AbleCraft today | 57,800 lines in 57 modules, 290 tests, eframe/egui 0.37 from crates.io (glow, wgpu available), offline build from `vendor/crates` (512 crates). It does **not** use craft-libs yet |
+
+**The person's decision (asked 2026-11-29):** keep AbleCraft's look and sound; craft-libs goes in
+mostly under the hood, as in AudioCraft. So:
+
+- Nothing that changes how a Set *sounds* is switched without a golden test proving it is the same,
+  or a note in this file saying what changed and why (AudioCraft's `COMPARISON.md` pattern).
+- Craft widgets may replace AbleCraft's hand-drawn ones only when they are drawn in AbleCraft's
+  colours (a craft theme file made from `theme.rs`, AudioCraft step 9) and the screenshot still
+  matches the reference pictures. The control bar, session grid, arrangement lanes, device
+  panels, knobs, faders and meters stay AbleCraft's own drawing.
+- Saved Sets (`.ablecraft`), presets, the library and `Preferences.json` keep opening. Any change
+  of file format comes with a reader for the old one and a test.
+
+### What builds today (the phase-0 probe)
+
+`tools/craftlibs-probe` was a throw-away package (deleted in round 65; its own workspace, target in `target/probe`) that
+depends on craft-libs crates through `path` and is built with `--offline` from AbleCraft's
+`vendor/crates`. Result on 2026-11-29:
+
+| Crate | Builds offline now? | Missing |
+|---|---|---|
+| `craft-midi`, `craft-time`, `craft-atomic`, `craft-xml`, `craft-sf2`, `craft-audio-dsp` (59 effects), `craft-gzip` | **yes** (built and ran) | - |
+| `craft-audio` (`decode`, `lossless-encode`) | no | `symphonia-format-caf` (and `rayon`, `chrono` behind it) |
+| `craft-settings`, `craft-keymap` (and so `craft-menu`, `craft-ui`, `craft-timeline`, `craft-browse`, `craft-dialogs`, `craft-automation`) | no | `toml`, then the `icu` / `fixed_decimal` family through `craft-i18n`, and the egui fork `14c39fed` |
+
+So the work splits naturally: **phase 1 needs no download**; everything from phase 2 on needs
+one approved download, after which `vendor/crates` is refreshed so the build is offline again.
+
+## 1. Rules for every step (borrowed from craft-libs' `docs/porting.md` and AudioCraft)
+
+1. One step at a time, each ending with: `cargo build` and `cargo test` pass on Windows, the
+   `--screenshot` picture still matches the reference pictures, and (from phase 2 on) the Linux
+   build passes in WSL (Fedora 44, `sh build-linux.sh`).
+2. Write the regression test **first**, against the old code (golden outputs, round-trips,
+   fixtures), then swap, then run it again. A deliberate mistake must make it fail.
+3. No old code stays beside the new: the replaced module or function is deleted in the same step,
+   with the tests marked `delete` removed and a one-line reason each.
+4. craft-libs is never patched inside the app. Where a crate lacks something (AudioCraft's case:
+   `craft-audio-dsp`'s private `fft`), either keep AbleCraft's own code and say why here, or copy
+   the crate to `vendor/<crate>` with a `VENDORED.md` saying exactly what was changed.
+5. The craft-libs copy stays whole (its crates inherit `version`, `edition`, `license`, `lints`
+   and dependency versions from its root `Cargo.toml`). To move to a newer one: replace
+   `vendor/craft-libs` whole, record the commit in section 0, rerun the probe and every test.
+6. Downloaded code is untrusted data: its scripts (`scripts/`, `tools/`, `xtask`) are not run.
+   Building its crates as AbleCraft's dependencies is the point and is fine.
+7. Every finished step updates `ATTRIBUTION.md`, `BUILDING.md`, `build-files.txt` (and its test),
+   `README.md`'s notice and the tick list at the end of this file.
+
+## 2. The map: every part of AbleCraft against craft-libs
+
+Fit: **direct** (use as is), **adapt** (use it, with glue or a thin wrapper), **keep** (AbleCraft's
+own stays, with the reason), **later** (possible, but only after a UI decision or a missing piece).
+Size in agent tool calls: S < 40, M < 100, L < 150.
+
+### 2.1 Files, formats and storage (no change in sound or look)
+
+| AbleCraft part | Today | craft-libs | Fit | Size |
+|---|---|---|---|---|
+| Safe saving of Sets, presets, prefs (`app.rs` ~3004, temp file + rename; other writers) | own | `craft-atomic::atomic_write` | direct (AudioCraft step 3) | S |
+| Live Set import `als.rs`, library racks/kits `library.rs` (gzip + XML) | `flate2` + `roxmltree` | `craft-gzip` + `craft-xml` (bounded, no DTD) | adapt: regression fixture first (a real `.als`/`.adg` read before and after must give the same model); craft-xml is stricter (no DTD entities) | M |
+| MIDI file import `midifile.rs` (201 lines, own SMF parser) and Export MIDI Clip | own | `craft-midi::smf` read and write (formats 0/1, tempo, names, CC, pitch bend, SysEx) | direct: AbleCraft's own parser is deleted; ticks converted to beats at the boundary. Gains CC/pitch-bend import and a writer | S-M |
+| MIDI input message decoding (`midi_in.rs`) | own byte matching over `midir` | `craft-midi::live` (decoding) | adapt: `midir` stays for the ports (craft-libs has no port access) | S |
+| MIDI clock out/in, Song Position (`netsync.rs`, `midi_out.rs` sync) | own | `craft-midi::sync` (Clock/Start/Continue/Stop/SPP wire messages) | adapt: wire format only; scheduling stays AbleCraft's | S |
+| SoundFont support (none today; SFZ only in `sfz.rs`) | - | `craft-sf2` | new feature: `.sf2` dropped on the Multi Sampler becomes zones, like `sfz.rs` does | M |
+| Audio file reading (WAV via `hound`, MP3/FLAC/OGG/AIFF/M4A via `symphonia`) in `engine.rs`, `model.rs`, `dialogs.rs`, `library.rs`, `sfz.rs` | `hound`, `symphonia` | `craft-audio` `decode` | adapt (AudioCraft step 1): one `audio_io` module wraps it; `hound` stays a dev-dependency for independent test files. Gains CAF, Opus, exact AAC length (priming trimmed) | M |
+| Audio export WAV / AIFF / FLAC (`engine.rs`, `flacenc`) | `hound`, `flacenc` | `craft-audio` `lossless-encode` | adapt: bit-exact round-trip tests first; FLAC no longer pads the last block; WAV header becomes plain PCM (AudioCraft notes both) | M |
+| MP3 export `mp3enc.rs` (572 lines, own encoder) | own | `craft-audio` MP3 encoder | adapt, optional: an exported file, not a device's sound; compare loudness and length; delete `mp3enc.rs` only if the craft encoder is at least as good | S-M |
+| Preferences `prefs.rs` (`Preferences.json`) | `serde_json` | `craft-settings` (`config.toml`, backup, damaged-file recovery, migrations, portable mode) | adapt: a migration reads the old `Preferences.json` once; needs the phase-2 download | M |
+| Plug-in list cache `plugins.rs` (`plugin-list.json`) | own JSON | `craft-settings` section, or keep | keep for now (a cache, not a setting) | - |
+| Sets (`.ablecraft`, `serde_json`) | own | none (craft-libs has no DAW document) | keep: the document stays AbleCraft's; only its writing goes through `craft-atomic` | - |
+
+### 2.2 Sound engine (sound must stay the same)
+
+| AbleCraft part | Today | craft-libs | Fit | Size |
+|---|---|---|---|---|
+| Built-in effects `fx.rs`..`fx5.rs`, `oversample.rs`, `devview.rs` curves | own + `soundcraft-dsp` | `craft-audio-dsp` (59 effects, other designs and ids) | **keep** (person: keep the sound). Optional extra: list the craft effects as an "Craft Effects" folder in the browser, never replacing a saved device (AudioCraft `craftfx.rs` pattern, borrowed code) | M (optional) |
+| Biquad design inside `vendor/soundcraft-dsp` | own RBJ | `craft_audio_dsp::biquad::Coeffs::design` | adapt (AudioCraft step 2: same formulas, golden outputs unchanged); golden test of every device first | M |
+| Unused parts of `vendor/soundcraft-dsp` (`offline`, `meter`, `spectrum`, `pitch_detect`, `pan`) | vendored | - | remove what AbleCraft never calls, as AudioCraft did (check each with a grep) | S |
+| FFT (`rustfft` in `convert.rs`, `convo.rs`, `devview.rs`, `fx4.rs`, `stems.rs`) | `rustfft` | `craft-audio-dsp`'s `fft` is `pub(crate)` | keep `rustfft`, **or** borrow AudioCraft's `vendor/craft-audio-dsp` (fft made public, `VENDORED.md`) + its `src/fft.rs` wrapper, with a test that the transforms match. Decide in phase 3 | M |
+| Instruments `inst.rs`, `inst/duo.rs`, `grain.rs`, `multisamp.rs`, `drumsamp.rs`, `cycleblend.rs`, `convo.rs` | own | none comparable | keep | - |
+| Tempo, beats, launch quantization (`model.rs` `f64` beats, `controlbar.rs`) | own | `craft-time` (`Tick`, exact rationals; `soundcraft::TempoMap`, grids) | adapt at the edges only: MIDI import/export, SMPTE/time displays, export lengths. The model keeps `f64` beats (changing it would touch every saved Set) | S-M |
+| Hosted plug-ins `plugins.rs`, `glkeep.rs` | `soundcraft-clap-host`, `soundcraft-vst3-host` | none in craft-libs | keep | - |
+| Analysis `convert.rs`, `stems.rs`, `follow.rs` | own | none | keep | - |
+
+### 2.3 Interface plumbing (look stays AbleCraft's)
+
+| AbleCraft part | Today | craft-libs | Fit | Size |
+|---|---|---|---|---|
+| egui itself | crates.io 0.37 | storytold egui fork `14c39fed` + winit fork (craft-ui needs them) | adapt: `[patch.crates-io]` in `Cargo.toml` with craft-libs' exact revisions; vendor them into `vendor/crates` (AudioCraft's `.cargo/config.toml` shows the `[source."git+…"]` entries). Every AbleCraft panel must compile and look the same against the fork | M |
+| Runtime | none | `craft_ui::install`, root env fed from `raw_input_hook`, `focus::host_canvas` for the session grid / arrangement / clip editor so Escape, Enter, arrows and Space still reach AbleCraft | adapt (AudioCraft steps 7-8, including its two fixes: Escape via `runtime::keys::escape_mods`, and the harness calling `raw_input_hook`) | M |
+| Theme | `theme.rs` (AbleCraft look first, plus the Craft schemes) | `craft-theme` tokens | adapt: `theme::craft_theme_json()` writes a craft theme from AbleCraft's current colours (borrow AudioCraft's `theme.rs` code); every AbleCraft theme parses in a test | M |
+| Fonts | Inter (OFL) | craft-ui `UiFonts` + `I18nScripts` | adapt: same faces for craft and own widgets; glyph test borrowed from AudioCraft (`every_symbol_in_the_ui_strings_has_a_glyph`) | S |
+| Keyboard shortcuts (`app.rs` key handling, `actions.rs`, `dialogs.rs` shortcut list) | own | `craft-keymap` (command catalog, chords, conflicts, user overrides) | adapt: one command catalog (id, label, menu path, default chord) that menus, shortcuts and the Keyboard Shortcuts window read; same default keys | L (split: catalog, key routing, the shortcuts window) |
+| Menu bar and menus (`menus.rs`, drawn to match the reference File/Edit/Create/View/Options/Navigate/Playback/Help pictures) | own drawing | `craft-menu` (layout per platform, native macOS bar, shortcuts from the keymap) | adapt **only** the model and macOS native bar; the in-window bar keeps AbleCraft's drawing (AudioCraft's `cmenu` approach: craft rows drawn in AbleCraft colours, checked against the reference menu pictures) | M |
+| Right-click menus (clip, track, device, main) | own | craft context menus via the same `cmenu`-style wrapper | adapt, picture-checked against the reference right-click pictures | M |
+| File dialogs (`rfd` in 7 modules) | blocking `rfd` 0.18 | `craft-dialogs` (queued, answered a frame later; `SaveFlow`) | adapt: one `files` module; every caller becomes "ask, then act when answered"; check that craft-dialogs and AbleCraft agree on one `rfd` version | M |
+| Unsaved-changes on quit, macOS Quit | own save prompt | `craft-quit` | adapt | S |
+| Dialogs (`dialogs.rs`: preferences, export, rename, about, notices) | own windows | craft-ui `DialogFrame`, `FieldGroup`, fields | adapt dialog by dialog in AbleCraft colours (AudioCraft CRAFT-UI-TODO section 1-2 order: simple forms first, Preferences last) | L (split) |
+| Browser (left panel) `browser.rs`, `library.rs` places | own | `craft-browse` (places, lazy folder cache, file watch, link monitor) | adapt the data side (places, folder listings, missing-sample links); the panel's drawing stays AbleCraft's | M |
+| Missing samples / relink | own | `craft-browse::ui::relink` `RelinkDialog`, `craft-docpath` | later: after the dialogs move | M |
+| Undo history `actions.rs` window | own | `craft-shared-vec` (cheap undo snapshots), craft-ui list | measured in round 15 (about 42 KB a step): not needed | M |
+| Help / manual `help.rs`, `docs.rs` | own Markdown | craft `markdown` crate | later, optional | S |
+| Screenshot and test driving (`--screenshot` in `main.rs`) | own | `craft-automation` (control channel, `ui.screenshot`, synthetic input) | adapt: keep `--screenshot`, add `--control <PORT>` for scripted before/after pictures (porting.md 6.4) | M |
+| Translations | none (English) | `craft-i18n` | later (comes with craft-ui anyway) | - |
+| Arrangement timeline `arrange.rs`, clip editor `detail.rs`, `clippanel.rs` | own drawing | `craft-timeline` core (`TimeView` zoom/scroll map, `PlaybackClock`, `Follow`, snapping rules, markers) | checked in round 15: seconds-based, AbleCraft is beat-based, so kept own | L |
+| Session grid `session.rs`, control bar `controlbar.rs`, widgets `widgets.rs`, icons `icons.rs`, device views `devview.rs`, `kitview.rs`, `rackview.rs`, `zoneview.rs`, `mpe.rs` | own drawing | none comparable | keep (they are what the reference pictures show) | - |
+| Control surfaces `surface.rs` (Mackie Control), `netsync.rs` network tempo | own | `craft-control-protocol`? (not checked yet) | keep: checked in round 15, already under craft-automation; neither file speaks it | S |
+
+## 3. The phases, in order
+
+Each phase lists its steps; each step's **done when** is checked before the next starts.
+
+### Phase 0 - groundwork (done 2026-11-29, this turn)
+- [x] Download the newest craft-libs into `vendor/craft-libs`, commit recorded (section 0).
+- [x] Probe: which crates build offline today (section 0 table).
+- [x] This plan, with the person's look-and-sound decision.
+- [x] Baseline on both systems before any change: Windows `cargo test` 290 passed; WSL Fedora 44
+  (Rust 1.100) `build-linux.sh` built in 2 min 24 s and `cargo test --release` 291 passed. The
+  first Linux try found `vendor/crates/cc/src/target/` missing (4 files; Windows only built from
+  its cache). Restored from Cargo's cache (checksums match), and the new test
+  `every_vendored_crate_is_whole` now catches any vendored crate missing a file.
+- [ ] Phase-0 follow-up: decide with the person whether to approve the one download that phase 2
+  needs (the egui/winit forks at craft-libs' revisions, `toml`, the `icu` family, `rayon`,
+  `chrono`, `symphonia-format-caf`), and refresh `vendor/crates` with it.
+
+### Phase 1 - safe, offline, no visible change (needs nothing downloaded)
+1. **craft-atomic** for every file AbleCraft writes. Done when: a test proves a replaced Set holds
+   the new bytes, no staging file is left, a missing folder is a clear error (AudioCraft's
+   `saving_replaces_a_file_whole_or_not_at_all`, borrowed). S
+2. **craft-midi** replaces `midifile.rs`; Export MIDI Clip writes through it. Done when: the old
+   tests (`a_written_clip_reads_back`, `running_status_channels_and_names_are_read`) pass on the
+   new code, a fixture `.mid` gives the same notes as before, `midifile.rs` is deleted. S-M
+3. **craft-midi::live / sync** decode MIDI input and clock messages. Done when: a table test of
+   raw bytes to AbleCraft events matches the old decoding. S
+4. **craft-gzip + craft-xml** replace `flate2` + `roxmltree` in `als.rs` and `library.rs`. Done
+   when: a golden JSON of what the old reader made of fixture `.als`/`.adg` files matches the new
+   one, damaged files are refused with a message, `roxmltree` and direct `flate2` leave
+   `Cargo.toml`. M
+5. **craft-time** at the edges (MIDI tick conversion, time readouts, export lengths). Done when:
+   round-trip tests at 44.1/48/96 kHz show no drift over a 10-minute Set. S
+6. **craft-sf2**: SoundFont files open in the Multi Sampler. Done when: a fixture `.sf2` (built
+   with craft-sf2's own `fixture` feature in a test) becomes zones with the right keys, loops and
+   tuning. M
+7. **craft-audio-dsp biquad design** inside `vendor/soundcraft-dsp`, and removal of its unused
+   modules. Done when: a golden-output test of every built-in device (recorded before the change)
+   passes within 2e-4. M
+
+### Phase 2 - the shared foundation (needs the approved download)
+1. Refresh `vendor/crates` with craft-libs' forks and crates; `.cargo/config.toml` gets the git
+   source entries; offline build on Windows **and** WSL Linux. Done when: `cargo build --offline
+   --locked` works on a copy of `app/` with an empty Cargo home, on both. M
+2. Move AbleCraft onto the egui fork (`[patch.crates-io]`). Done when: every screen looks the same
+   (`--screenshot` before/after compared), all tests pass. M
+3. **craft-audio** for reading and writing audio files (one `audio_io` module). Done when:
+   AudioCraft's codec tests, borrowed and adapted, pass (exact WAV/AIFF/FLAC round-trips, AAC
+   length, damaged files); `hound` is dev-only, `flacenc` and direct `symphonia` are gone. M
+4. **craft-settings** for Preferences with a one-time migration from `Preferences.json`. Done
+   when: an old `Preferences.json` fixture loads into the same settings; a damaged file is moved
+   aside, not lost. M
+
+### Phase 3 - the craft-ui runtime, invisible
+1. `craft_ui::install`, root env in `raw_input_hook`, canvas focus for session / arrangement /
+   clip editor. Done when: harness tests (with `raw_input_hook`) show Escape, Enter, arrows, Space,
+   Tab and the computer-keyboard piano reach AbleCraft as before. M
+2. AbleCraft colours as a craft theme (`craft_theme_json`), fonts and glyph test. Done when: every
+   theme parses; the glyph test passes. S-M
+3. FFT decision (keep `rustfft`, or borrow AudioCraft's public-fft copy). Done when: written here
+   with the reason. S
+
+### Phase 4 - commands, shortcuts and menus
+1. One command catalog on **craft-keymap** (every menu entry and shortcut). Done when: a test
+   lists every default chord and finds no conflict; the Keyboard Shortcuts window reads it. L
+2. Menus built from the catalog through **craft-menu**; in-window bar drawn in AbleCraft's style;
+   native menu bar on macOS. Done when: each menu matches its reference picture (File, Edit,
+   Create, View, Options, Navigate, Playback, Help). M
+3. Right-click menus through the same wrapper. Done when: they match the reference right-click
+   pictures (main, clips, device). M
+
+### Phase 5 - dialogs and files
+1. **craft-dialogs** for every file dialog (queued). Done when: open, save, save-as, export, add
+   sample, collect files all work with the frame-later answer; one `rfd` version in the lock. M
+2. **craft-quit** for unsaved changes on close. S
+3. Dialogs onto craft `DialogFrame` in AbleCraft colours, simplest first (rename, notices, about,
+   export, then Preferences). Done when: each dialog's before/after picture is written to
+   `compare/` and judged. L (split into 3)
+
+### Phase 6 - browser, automation and the rest
+1. **craft-browse** data side under the browser (places, lazy folders, file watch, missing
+   samples). M
+2. **craft-automation** control channel (`--control`), scripted before/after pictures for every
+   state used in these checks. M
+3. Look at `craft-control-protocol`, `craft-shared-vec`, `craft-timeline`'s core and
+   `craft-markdown` once each; adopt only what deletes AbleCraft code without changing behaviour.
+   S each
+
+### Phase 7 - clean-up and release
+1. Delete every replaced module and dependency; `cargo tree` shows no duplicate egui, rfd or
+   symphonia. S
+2. Full test run, Windows and WSL Linux, a Set rendered to WAV and compared to the one rendered
+   before phase 1 (same samples, or the differences listed here). M
+3. README notice, ATTRIBUTION, BUILDING, `build-files.txt`, the manual's credits. S
+
+## 4. Risks
+
+| Risk | What we do |
+|---|---|
+| The egui fork changes how AbleCraft draws or handles input | Before/after screenshots of every view; harness tests with `raw_input_hook` (AudioCraft's two step-8 faults are known in advance) |
+| craft-ui's runtime takes keys (Escape, Space) before AbleCraft | Canvas focus declared each pass; key tests |
+| A craft crate is stricter (XML DTDs, bounded sizes) and refuses old files | Fixtures of real files first; the limits are raised only through the crate's own options |
+| Sound changes sneak in | Golden-output tests of every device before any DSP step |
+| The offline build breaks on another machine | The empty-Cargo-home copy test from `BUILDING.md`, every phase |
+| craft-libs moves fast (pushed many times a day) | Pin one commit; repin on purpose only (rule 5) |
+| Size: `vendor/craft-libs` is ~120 MB (its own `vendor/` and `docs/` included) | Keep it whole for now (inheritance); once the used crates are known, `build-files.txt` may pack only those crates plus the root `Cargo.toml` and licences, checked by the packing test |
+
+## 5. The tick list
+
+Progress: **100 %** (round 65, 2026-12-02): 36 steps done, 0 to go. The unused files listed under "old code and dependencies removed" were deleted in round 65, when the person asked to remove what isn't needed (a done step
+counts 1, a half-done one 1/2; recounted every round).
+
+Phase 0 - groundwork
+- [x] craft-libs downloaded (6c74844) and recorded
+- [x] offline probe
+- [x] plan written, look-and-sound decision recorded
+- [x] baseline: Windows and WSL Linux build and pass every test (cc's lost files restored)
+- [x] download for phase 2 (allowed by the person "if truly needed", 2026-11-29): done in round 3 for craft-settings (37 crates: the ICU family, toml, chrono, dirs and their helpers) and the egui/winit forks (11 packages from git); vendored, so the build is offline again
+
+Phase 1 - offline, no visible change
+- [x] safe saving (craft-atomic): every Set, preset, kit, setting and export (`src/files.rs`, test)
+- [x] MIDI files (craft-midi): import and Export MIDI Clip; `midifile.rs` is now only the mapping onto AbleCraft's notes (old tests pass, one new)
+- [x] MIDI input and clock decoding, and the clock AbleCraft sends (craft-midi live/sync)
+- [x] Live Set and rack import (craft-xml): decided in round 20 to keep `als.rs` on roxmltree and flate2. Both are already in the build through craft-libs itself: craft-svg, under the interface runtime, uses roxmltree 0.21 (AbleCraft moved to the same version in round 16) and flate2. So moving would remove no library. It would only rewrite the 2,000-line importer onto craft-xml's owned tree, which has no parent links (`als.rs` walks up the tree), and craft-gzip only writes. Reconsider if craft-svg ever drops roxmltree
+- [x] exact time at the edges (craft-time), round 20:
+  - The three bar.beat.sixteenth displays (the control bar's position and length fields, typed positions and the status line through `controlbar::bbs_text`, and `widgets::fmt_pos`) each floored floating-point beats themselves. Now they share `widgets::bbs_parts`, which counts whole MIDI ticks at craft-midi's 960 a beat, after rounding to the nearest one.
+  - A position that lands a hair under a line after tempo maths (3.9999999 beats) now reads "2.1.1", not "1.4.4". Odd bars (7/8) still count their short last beat. Test: `positions_read_exactly_at_the_edges`
+  - craft-time itself is not linked in. Its `Tick` is media time in seconds, and its `soundcraft` module (tempo map, grid, timecode) works in absolute sample positions, a Pro Tools-style timeline. AbleCraft's Set is in beats under a tempo that can change, so mapping it through samples would move where clips, the grid and snapping land (the same reason as craft-timeline in round 15)
+- [x] SoundFonts (craft-sf2): .sf2 files open as a Multi Sampler (browser, drops, Places); zones gained a loop start for sustain loops (`src/sf2.rs`, test)
+- [x] filter designs from craft-audio-dsp (bit-identical), unused soundcraft-dsp modules unhooked; FFT moved too (see docs/AUDIO-MATHS.md, golden test of all 113 devices)
+
+Phase 2 - foundation
+- [x] vendor refreshed (549 crates; the egui/winit fork sources replace the plain egui 0.37 ones, `.cargo/config.toml` maps the two git sources to `vendor/crates`), offline locked build on Windows and WSL Linux
+- [x] egui fork (storytold egui 14c39fed, winit a517b384, the revisions craft-libs pins): AbleCraft compiled unchanged, all tests pass, the screenshot is the same
+- [x] audio files (craft-audio, native codecs only, no download): hound, symphonia and flacenc gone from the program; MP3 export on craft-audio too (docs/AUDIO-MATHS.md, `src/codec_tests.rs`)
+- [x] preferences (craft-settings): `config.toml` (+ `.bak`, damaged files set aside) in the same AbleCraft folder; the old `Preferences.json` is imported once and left in place; tests in `src/prefs.rs`
+
+Phase 3 - runtime
+- [x] craft-ui runtime installed (round 4): `craft-ui-contract` only, not the umbrella `craft-ui` (78 more vendored crates; its screen-capture and PipeWire parts are browser-only and never compiled natively). AbleCraft's focus sink is the runtime's document canvas (keeps Tab and the arrows); its zoom is handed to the runtime every frame (the runtime reset it to 1 at first: every panel drew a quarter larger); test `with_the_craft_runtime_the_keys_still_reach_ablecraft` (Space, Escape, Tab, arrows, Delete, Enter, F9, zoom kept)
+- [x] AbleCraft colours as a craft theme (round 5, `craftui::craft_theme_json`: AbleCraft's greys, accent and selection on craft-ui's colour roles, given to the runtime every frame; test: every theme at the Look trims' extremes parses). Fonts: AbleCraft keeps Inter (the person chose to keep its look), so no glyph test is needed
+- [x] FFT decision: craft-audio-dsp's FFT through a vendored copy with `fft` public (AudioCraft's way); rustfft is test-only
+
+Phase 4 - commands and menus
+- [x] command catalog (craft-keymap), finished in round 6: Ctrl / Alt presses are looked up in the keymap (in the Arrangement or Session panel) and run through one `App::run_command` (`src/command_run.rs`); the old key branches for them are gone. Five shortcuts the menus showed but the key handler never reached now work: Ctrl+G Group, Ctrl+Shift+G Ungroup, Ctrl+Alt+F Create Fade, Ctrl+Shift+Alt+F Freeze/Unfreeze, Shift+Alt+T Insert Take Lane. Plain and Shift keys stay with AbleCraft's own handler (the computer MIDI keyboard, the Play / Record / Metronome / Draw keys chosen in Settings, mapped keys, arrows, Enter). The Keyboard Shortcuts window (Help View) lists the catalog by menu, then the other keys. Tests: `keys_reach_their_commands`, `every_ctrl_or_alt_command_runs`. Round 5: `src/commands.rs` lists the 89 menu commands that have shortcuts (id, menu path, panel, keys); all 90 menu entries with a shortcut take its text from it (AbleCraft's own text; the ⌘ form on macOS); tests: every shortcut reads as keys, no clashes on Windows, Linux or macOS (Ctrl+I in the Arrangement and in the Session only shadows). Still to do: AbleCraft's key handler dispatching through `Keymap::lookup`, and the Keyboard Shortcuts window reading the catalog
+- [x] menu bar (craft-menu), round 7: `src/menubar.rs` builds craft-menu's model of the menus from the catalog (About, Settings and Quit tagged by role) and installs it as the system menu bar on macOS, where a chosen item runs through `App::run_command` (which now has a case for every catalogued command, plain keys too). On Windows and Linux craft-menu installs nothing and the in-window bar keeps AbleCraft's own drawing, which matches the reference menu pictures (the person chose to keep the look). One more crate vendored (`zeroize`); craft-menu brings the craft-ui umbrella crates, all already in `vendor/craft-libs`. Tests: every command in the Windows, Linux and Mac layouts, every command runs, the Mac app menu has About, Settings and Quit. Not verified: the native bar on a real Mac (no Mac here); it carries the catalogued commands and About, not the in-window menus' other entries (recent Sets, lessons, converters)
+- [x] right-click menus, round 7: every right-click and light-menu entry that shows a shortcut (54 of them, in the Arrangement, Session and device menus) takes it from the catalog; seven keys only those menus showed joined the catalog (Bounce, Paste Bounced Audio, Triplet Grid, Zoom Back, Show Take Lanes, Crop Clip, Create Follow Action Chain) and their old key branches went. Ctrl+Shift+J (Crop Clip) and Ctrl+Shift+Enter (Create Follow Action Chain) worked from no key before and now act on the selected Session clip. Test: no menu entry writes a shortcut itself
+
+Phase 5 - dialogs and files
+- [x] file dialogs (craft-dialogs), round 8: all 22 file dialogs (open, save, save a copy, export, stems, MIDI clip, import audio and MIDI, kits, samples, impulse responses, zones, Scala tunings, the browser's and Settings' folders) are queued and answered a frame later (`src/filedlg.rs`: `ask_file` / `ask_files` with a closure of what to do); the window never waits inside a dialog. Device and track requests find their device or track again by id (`edit_device`). Save: with a file it saves at once; with none it asks, then saves and runs what waited on "Save changes?" (quit, new Set, another Set); a cancelled name drops that action, a failed write keeps the question open. AbleCraft's own `rfd` 0.18 is gone (one rfd, 0.17.2, inside craft-dialogs; `pollster` vendored). Tests: a device is found at any depth; no source file calls a blocking dialog. Not checked by hand: each dialog opening on screen (the checks run without a person)
+- [x] quit with unsaved changes (craft-quit), round 8: closing moved to eframe's `logic` (it runs while the window is minimized too): `craft_quit::intercept_close` holds the close while the Set is unsaved and AbleCraft's own Save / Don't Save / Cancel question shows; Quit ends the app with `craft_quit::quit()` (the system's quit on macOS, where closing the window itself can crash), else the window closes as before. The one-document `CloseGuard` walk is not needed (AbleCraft has one Set open)
+- [x] simple dialogs, finished in round 10: the Save changes? question (Don't Save, Cancel, Save as the main action; Enter saves, Escape cancels; picture `ABLECRAFT_SHOT_DIALOG=save`) and the recovery question (Discard, Recover) are craft questions (`craftdlg::question`) over the dimmed window. The corner notices stay AbleCraft's own drawn toasts (they are not dialogs, like AudioCraft's drawn meters). Round 9: `src/craftdlg.rs` (borrowed from AudioCraft's `craft_form`): a bare carrier window with craft-ui's `DialogFrame` (title row, fields in one label column, Cancel and the primary action in the footer) in AbleCraft's colours through the runtime's theme. Moved: Rename / Edit Info Text (Enter accepts, Escape cancels; picture `ABLECRAFT_SHOT_DIALOG=rename`) and About (Close or Escape; `ABLECRAFT_SHOT_DIALOG=about`). Still classic: the Save changes? and recovery questions (three buttons) and the corner notices
+- [x] export dialogs, round 10: Export Audio is a craft form (`craftdlg` rows: segmented Render, Format, Bit depth or Bit rate and Tracks; a Sample rate picker; a Tail number field; a Normalize check box with its text beside it, since a craft check box draws only its box; Length and the MP3 rate as quiet notes) with Cancel and Export... in the footer; Escape cancels. Picture `ABLECRAFT_SHOT_DIALOG=export`. "1 bars" now reads "1 bar"
+- [x] Preferences, finished in round 12: every control on the seven pages is now craft-ui: sliders with their number field (zoom in 10 % steps, brightness, colour saturation, metronome volume; `craftdlg::slider`, each with its own id so two never share a value; a Reset button stands in for the old double-click), number fields (new clip length, driver error compensation, autosave interval greyed while Autosave is off, undo steps, keyboard octave and velocity; `craftdlg::num`), segmented choices (graphics, count-in, record quantization, which keeps a value the list doesn't offer such as 1/32; `craftdlg::segments`) and buttons (`craftdlg::button` / `button_hint`). The theme preview cards stay drawn (like AudioCraft's). Pictures `ABLECRAFT_SHOT_DIALOG=settings`, `settings-audio`, `-file`, `-record`, `-theme`, `-plugins`, `-midi`. Round 11: the Settings window is a craft panel (`craftdlg::panel`: title row, Close in the footer; Escape closes) in AbleCraft's colours; its page list keeps AbleCraft's own drawing (icons, accent bar). Converted on the pages: all 14 check boxes (`craftdlg::toggle` / `toggle_hint`, hover help kept) and the four drop-down pickers (output and input device, processing threads, the Play / Record / Metronome / Draw keys; `craftdlg::pick`). Still classic on the pages: the zoom slider, the number fields and the radio buttons. File dialogs asked twice in one frame (a craft body laid out twice) are dropped. The Graphics help now names config.toml, not Preferences.json. Pictures `ABLECRAFT_SHOT_DIALOG=settings` / `settings-audio`
+
+Phase 6 - browser and automation
+- [x] browser data (craft-browse), round 14: every folder AbleCraft walks (the browser's Places sample lists, the sound library's scan, the search for missing samples) is read through `craft_browse::places::SystemDirectories` (`src/places.rs`): hidden files and folders are left out, names sort naturally ("Kick 2" before "Kick 10"), a listing stops at 20,000 entries, and each entry says whether it is a folder (one disk look fewer per file). The sidebar stays AbleCraft's own (it matches the reference left-panel picture), so craft-browse's places tree, media bin and relink dialog are not used. No new outside crates. Test: `folders_list_like_people_count`
+- [x] control channel (craft-automation), round 13: `ablecraft --control <PORT>` (or `ABLECRAFT_CONTROL_PORT`; 0 picks a free port; the token from `ABLECRAFT_CONTROL_TOKEN` / `_TOKEN_FILE`, else made and printed) opens a local, token-protected server (`src/control.rs`): craft-automation's input methods (`ui.click`, `ui.key`, `ui.drag`, ...), `ui.screenshot` (written only inside AbleCraft's Automation folder, or returned in the reply), `app.commands` (the catalog), `app.command {id}` (runs any catalogued command through `App::run_command`, so menus and keys can be driven without the window) and `app.state`. Requests run in eframe's `logic`, pictures and input settling at the end of each pass. Checked live: a script authenticated, listed 96 commands, ran View > Mixer (the mixer hid), read the state and saved a 2558 x 1378 picture. Vendored: base64, hmac, sha2, subtle, png 0.17, cpufeatures 0.2. Tests: pictures stay in the Automation folder; the command list is the catalog
+- [x] the four "look once" crates checked, round 15. None of them is taken in, because none would remove AbleCraft code without changing what it does:
+  - `craft-control-protocol` (token-checked JSON lines over TCP) is already built in, under craft-automation's control channel (round 13). `surface.rs` speaks Mackie Control over MIDI and `netsync.rs` shares tempo over UDP, and neither is that protocol, so both stay.
+  - `craft-shared-vec` (lists whose copies share storage, for cheap undo) was measured first. An undo step copies the Set, but recorded sound is shared between the copies (an `Arc`), so a step of the demo Set is about 42 KB: some 8 MB for the default 200 steps. Moving `Song.tracks` onto it would change about 500 places that index the tracks, to save memory that isn't a problem. Test: `an_undo_step_stays_small` (200 steps under 64 MB; copies share their sound)
+  - `craft-timeline`'s core (`TimeView`, `PlaybackClock`, snapping) works in seconds of media time, with a video editor's limits: zoom 0.05 to 24,000 points a second, ten minutes past the end. AbleCraft's arrangement works in beats under a tempo that can change, so mapping it through seconds would change where clips, the grid and snapping land. The arrangement keeps its own beat map.
+  - `craft-markdown` parses into the word processor's model (`craft-flow` / `craft-wordmodel`, which pull in `image`, `base64` and others). AbleCraft's manual would then need a new egui renderer for that model, which is more code than its present 120-line reader of headings, lists, tables, code and pictures. The manual keeps its own reader.
+
+Phase 7 - finish
+- [x] old code and dependencies removed, round 16; the files that waited were deleted in round 65
+  - Every dependency in `Cargo.toml` is used. The dev-only `rustfft` and `hound` stay as independent references, for the FFT and WAV tests.
+  - AbleCraft's own MP3 encoder (about 450 lines of `mp3enc.rs`) and the tables `build.rs` made for it from symphonia's copy are gone. `mp3enc.rs` keeps only the export settings. Its tests and `codec_tests::mp3_export_keeps_length_and_level` now check craft-audio's MP3 files against the input sound.
+  - The unused `Fft::len` is gone.
+  - `roxmltree` went from 0.20 to 0.21, so the Live Set reader and craft-svg share one copy.
+  - Other duplicate versions (bitflags, hashbrown, png, read-fonts, syn, windows-sys and more) come from inside the egui fork and craft-libs, and are not AbleCraft's to change.
+  - Still to delete, which needs the person's approval (deleting is not allowed for the agent here): 38 folders in `vendor/crates` that nothing builds any more (about 9 MB). They are `built`, `byteorder`, `crc`, `crc-catalog`, `extended`, `flacenc`, `hash32`, `heapless`, `icu_collections`, `icu_locale_core`, `icu_normalizer`, `icu_normalizer_data`, `icu_properties`, `icu_properties_data` and `icu_provider` (the unsuffixed 2.4.0 folders; the `-2.3.x` ones are used), `lazy_static`, `md-5`, `objc2-uniform-type-identifiers`, `regex-lite`, `rfd` (0.18.0; the 0.17.2 copy is used, through craft-dialogs), `roxmltree-0.20.0`, `seq-macro`, `symphonia` and its 15 `symphonia-*` folders, and `toml_parser` (the unsuffixed 1.1.5 folder).
+  - Also still to delete: soundcraft-dsp's unhooked `meter.rs`, `offline.rs`, `pan.rs`, `pitch_detect.rs` and `spectrum.rs`.
+  - Building never reads any of these files.
+  - Round 21: deleting was refused again, so `tools/remove-unused-files.cmd` does it for the person (double-click). It runs `tools/remove-unused-files.ps1 -Apply`:
+    - It works the list out itself: every `vendor/crates` folder whose name and version Cargo.lock doesn't build, plus the five soundcraft-dsp modules, but only while `lib.rs` declares no `mod` for them. It stops if Cargo.lock looks wrong.
+    - It shows the list and deletes only after "yes" is typed. Without `-Apply` it only lists.
+    - Its listing was checked: exactly the 38 folders and 5 files above.
+    - Afterwards: `cargo build --release --offline --locked` and `cargo test --offline --locked` (`every_vendored_crate_is_whole`), then `build-linux.sh` in WSL.
+- [x] every popup in the same frame, round 17 (the person asked: "some popup windows aren't like the others"). The last nine plain egui windows were File Manager, Undo History, Sound Libraries, the Key/MIDI Mappings list, Groove Pool, Keyboard Shortcuts, Built-In Lessons, the Manual and a drum pad's effect window. They now use `craftdlg::tool_window`: the same craft frame as Settings and the dialogs (title row, Close in the footer, AbleCraft's colours), but movable and not dimming the Set behind. A window is placed again when the screen area changes (one opened at start was placed before the interface zoom applied, and landed in a corner). Undo History's buttons are handled once after the window. Closing the Mappings list leaves the mapping mode. No plain `egui::Window` is left outside `craftdlg.rs`
+- [x] more export formats, round 17 (asked for: "mp3 is a very old one. aac m4a or something"). Export Audio's Format is now a list: WAV, AIFF, FLAC, Apple Lossless (M4A), AAC (M4A), Ogg Vorbis and MP3, all from craft-audio's own encoders (its `aac-encode`, `alac-encode` and `vorbis-encode` features; no new crates). AAC and Ogg Vorbis take 128-320 kbps. AIFF can be 32-bit float like WAV. 5.1 Sets export six channels in every format but MP3. The format is kept in Settings (`export_format`; older settings still read). `ABLECRAFT_EXPORT=aac` (or any format's name) opens the dialog in that format for pictures. Test: `every_export_format_round_trips` (each file opens again at its rate and length, with the sound in it)
+- [x] new Set colours, round 17 (asked for: "opening the program generates a new palette always"). A new Set's scheme came from the clock's nanoseconds counted in twelves. Windows' clock moves in 100 ns steps, so only schemes 0, 4 and 8 ever came up. Now the reading is mixed (splitmix64), and the scheme is one of the other eleven than the last new Set's, kept in Settings (`last_color_scheme`) so the next launch differs too. Test: `every_scheme_comes_up_and_none_twice_running`
+- [x] full tests, render compared, both systems, round 19. A new test, `golden::the_demo_set_renders_as_recorded`, renders the whole demo Set the way Export Audio does: 29.5 s at 48 kHz, as a 32-bit float WAV, then opens it again. It compares the render, per 4096 frames, with `tests/golden/demo-set.json`, which was recorded on Windows. The length must match to the frame, and the level and mean must be within 1e-3 of the loudest.
+  - Windows: exactly as recorded (0), the same on repeated runs.
+  - Linux (WSL Fedora 44): 4.3e-5 of the level, the same length. That is floating-point rounding in the two systems' maths libraries; nobody could hear it.
+  - Full runs: 322 tests pass on Windows (`cargo test --offline --locked`) and on Linux (`cargo test --release --offline --locked`, after `build-linux.sh` built the program). Both include the 113-device golden test, the seven export formats and the codec tests.
+  - `ABLECRAFT_GOLDEN_REPORT=1 cargo test golden -- --nocapture` prints the difference.
+- [x] documents and credits, round 18:
+  - README: what is on craft-libs now (sound, files, interface, scripting), a "Starting it" part (a Set, `--screenshot`, `--control`), the export formats, and craft-libs' licence.
+  - BUILDING: craft-libs is linked in (about 20 crates, by group), `vendor/craft-audio-dsp`, rfd gone.
+  - ATTRIBUTION: every linked craft-libs crate and what it does. flacenc, symphonia, rfd, hound and the old MP3 encoder are gone from the program (hound and rustfft stay as test references).
+  - The manual (Getting Started, Mixing, Files) lists the seven export formats.
+  - `--export OUT` now takes its format from the extension (`.m4a` is AAC; `.aiff`, `.flac`, `.ogg`, `.mp3`, else WAV), and the unused `export_wav` is gone.
+  - A test's scratch folder is now unique: Windows reused a process number, and an older run's leftovers failed `saving_replaces_a_file_whole_or_not_at_all` once.
+
+## 6. After the plan: optimize, de-duplicate, stress test, 3-minute demo (round 22)
+
+The person asked: "optimize, remove redundant and duplicate code, stress test and make a 3 min demo".
+
+- **Duplicate code.** A scanner for repeated blocks of source lines found 6 places where 10 lines or more repeat, and 46 for 6 lines or more. Now there are 0 and 37; the rest are short `Plugin` method bodies and test set-ups.
+  - One colour conversion core, `theme::hsl_rgb` / `theme::hsv_rgb`, replaces three copies (`als.rs`, `session.rs`, `theme.rs`).
+  - `src/dsp_common.rs` holds the random number source, the fractional delay line `Ring` and the `plugin_basics!` macro. They had been copied into `fx3.rs`, `fx4.rs` and the sound library's generator.
+  - The Session mixer's In/Out lists now come from `io_lists`, like the Arrangement's. Before, they differed: only the Session list offered group tracks as an output.
+  - The engine's "which clip is playing" (`clip_env_at`) and the rack/kit chain set-up (`chain_rt`) are now one function each, not two copies. So is the benchmark's noise input.
+  - Every device still sounds the same: the 113-device golden test and the whole-Set render test pass unchanged.
+- **Stress test** (`ablecraft --stress [report.md]`, `src/stress.rs`, with two quick versions in `cargo test`):
+  - Engine: the 3-minute song copied up to 64 times (448 tracks, 644 devices) still renders 2.3x faster than real time on 32 cores.
+  - Editing: 5,000 random edits, with undo and redo, cover tracks, groups, clips, notes, devices, controls, returns, scenes, time edits, faders and tempo. After every one, the Set is checked and the engine renders only real numbers. Every 50 edits, a save is opened again.
+  - Files: a giant Set of 8,192 clips and 524,288 notes is saved, opened and copied for undo.
+- **Found and fixed by the stress test.** A number read back from a saved Set could be one step off in its last digit, because serde_json's fast reader is not exact. Values drifted a hair with every save and open. serde_json's `float_roundtrip` feature is now on, with no new crates.
+- **Optimization.** Sets (saves and autosaves) are now written as compact JSON instead of indented JSON. The giant Set shrinks from 106.9 MB to 39.6 MB and writes in 68 ms instead of 129 ms; it reads in 98 ms instead of 126 ms. Older Sets open the same. The audio engine was already measured and tuned (`--bench`: 31x real time on the heavy Set). Its heaviest device, the Duo Synth, was left alone: speeding it up would change its sound.
+- **3-minute demo song** (`src/demo_song3.rs`): Help > Load 3-Minute Demo Song, `--make-demo3 DIR`, `--demo3 --export FILE`, `ABLECRAFT_DEMO=3`.
+  - The song: A minor, 128 BPM, 96 bars = 3:00.0, on seven tracks of AbleCraft's own instruments. Each of the eight sections is also a scene.
+  - The render is `demo/AbleCraft 3-Minute Demo.m4a`: AAC at 256 kbps, peak −0.3 dB.
+  - Loudness by section: Intro −23.5, Build −16.4, Verse −15.2, Chorus −14.8, Breakdown −21.1, Build 2 −16.3, Drop −14.8 and Outro −15.4 dB RMS, then a fade.
+  - Tests check the length, sound in every section, the fade, and the mix. In the mix test, each track is soloed in the chorus and must be within 20 dB of the loudest. The first mix failed it: pad, lead and arp were 22-25 dB under the bass, so they were rebalanced.
+  - Sounds are picked by preset name. The old demo Set picks them by list position, and since presets were added, its "2 Bass" plays the Nylon Guitar and "3 Keys" the Steel Guitar. It was left as it is, because the whole-Set render test was recorded from it.
+
+### Round 23: "why the 10 or up?", and caching
+
+- **Why 10 lines.** The duplicate scanner compares windows of lines; 10 was a cut-off chosen to find copied logic rather than shared shape. At 6 lines it also lists:
+  - the same few `Plugin` methods every device writes (`info`, `set_param`, `prepare`);
+  - match arms that end alike (`Some(s) => s`, `None => return`);
+  - test set-ups.
+
+  Merging those would add indirection without removing logic. The 6-line list was still gone through by hand, and the real copies among it were merged:
+  - `insert_track_items`: the Insert Audio/MIDI/Return Track entries of the Create menu and a track's right-click menu;
+  - `choke_menu`: the drum pad's choke group list in the kit's mixer row and pad panel;
+  - `add_auto_point`: an automation point from a double-click and from Add Point Here;
+  - `send_midi_out`: MIDI To a port and the External Instrument;
+  - `render_until`: Export and Render Track's play-until-the-end loop;
+  - `hold_keys`: the held keys of Note Repeat and the Arpeggiator.
+
+  There are now 31 6-line regions, down from 37. Every test still passes, including both sound golden tests.
+- **Caching (asked: "if a part isn't being edited it could lift heavy tasks?").** Already cached:
+  - Devices are kept, not rebuilt, when the Set changes, and only the controls that moved are passed to them.
+  - Effects with silent input rest.
+  - Audio files are loaded once and shared (also by undo steps), and waveform outlines are computed once.
+  - Folder listings and sound analysis are kept.
+  - Freeze Track (Ctrl+Shift+Alt+F) renders a finished track to audio so its devices stop working.
+- **Found while checking that: an edit held the audio thread for the whole copy of the Set.** On every edit, which is every frame of a knob drag, the engine made its own copy of the Set (with the Groove Pool applied) and freed the old one while the audio thread waited.
+  - Now `sync_song` makes the copy before taking the engine's lock and frees the old one after (`Rt::sync_with`).
+  - `ablecraft --stress` measures the wait. The 3-minute song x 64 (448 tracks) went from 3.19 ms to 0.13 ms, and the giant Set from 9.04 ms to 0.02 ms. A 256-sample buffer at 48 kHz has 5.3 ms, so the old wait could make big Sets drop out while a control moved.
+- **Not done: freezing untouched tracks automatically.** A frozen track only sounds the same as the live one when nothing on it is random (chance on notes, random LFOs, humanize) and it takes no live input or sidechain. So it stays a manual choice: Freeze Track.
+
+## 7. The remainder (round 24)
+
+The person asked for "the list for the remainder and start working on it". These are the places where AbleCraft still does with its own code what a craft-libs crate already does, and that can move without changing how AbleCraft looks or sounds. They were found by searching the code for system calls, logging, file handling and key handling, and comparing them with craft-libs' `craft-platform`, `craft-mcp-server` and the crates already in use.
+
+| # | What | AbleCraft's own code | craft-libs | Status |
+|---|---|---|---|---|
+| R1 | Open a web link; Show in Folder | its own command per system; on Windows `cmd /C start`, where an `&` in a link would run what follows | `craft_platform::open::{open_external, reveal}` (no shell; Linux over D-Bus with a fallback) | **done** (round 24): `library::open_url` and `plugins::show_in_folder`; reveal runs on its own thread (it can wait up to 2 s on Linux) |
+| R2 | A log file and crash log | `eprintln!`, lost when AbleCraft starts from a desktop menu | `craft_platform::logs` (rotating `logs/ablecraft.log`, `.1`, `.2`; panics to a crash log) | **done** (round 24): `start_logging` in `main.rs`; the new code logs with `log::` |
+| R3 | MCP, asked for in round 24 ("Add MCP 2.0") | - | `craft-mcp-server` (JSON-RPC 2.0 over stdio; MCP 2025-06-18, and 2025-03-26 and 2024-11-05) | **done** (round 24): `ablecraft --mcp [FOLDER]` (`src/mcp.rs`), with 14 tools (below). Test: `an_assistant_builds_and_exports_a_song` |
+| R4 | Autosave and crash recovery | its own lock file per run: a file held open on Windows, `/proc` on Linux, nothing on macOS; a recovered copy deleted at once | `craft_platform::autosave::RecoveryStore` (a real file lock per run, the same on every system; a note beside each copy) | **done** (round 25), described below. Test: `unsaved_work_is_offered_only_when_its_run_is_gone` |
+| R5 | Files the system asks AbleCraft to open (a second launch handing its file to the running copy) | a second launch opens a second AbleCraft | `craft_platform::open::FileIntake`, with `interprocess` 2.4.4 (the version craft-ipc pins) as the socket | **done** (round 26), described below. Test: `a_second_launch_hands_its_sets_over` |
+| R6 | Keys handled outside the command list | about 63 direct key checks in `app.rs` (and a few in the editors) | `craft-keymap` (the command catalog) | **done** (round 26), described below. Tests: `no_shortcut_clashes` on all three systems, and the key lookups in `command_run` |
+| R7 | The other runtime messages | 22 `eprintln!` | `log::` into R2's file | **done** (round 25): every runtime message (audio device errors, the control channel's address, settings and theme problems, missing audio) goes to the log; `main.rs`'s command-line replies stay on the terminal |
+| R8 | The system clipboard (notes or clips to other apps) | AbleCraft's clipboard is internal | `craft_platform::clipboard` (`clipboard-system`) | **decided** (round 26): the crates are vendored already (egui-winit uses arboard), and text fields already copy and paste through the system. But no clipboard format for notes or clips is read by other music apps, so AbleCraft's clipboard stays internal |
+| R9 | The old demo Set's sounds | picked by list position, so its "Bass" plays the Nylon Guitar | by name, like the 3-minute song | **done** (round 26): `preset_named`, for the demo Set and the Beat Starter and Band Recording templates. The whole-Set render was recorded again (the device recording is unchanged). Test: `the_demo_and_templates_use_their_own_sounds` |
+| R10 | Unused vendored files | 38 folders and 5 files | - | **done** (round 65): deleted, with the phase-0 probe and three lock files Cargo never read |
+
+Kept as AbleCraft's own, by the person's choice of look or because nothing would be removed (see sections 5 and 6): the Session and Arrangement views, the mixer, device panels and browser sidebar, the right-click menus, hover hints and corner notices, the sound engine and its devices, the beat-based timeline, the Live Set importer, the manual's reader and the undo store.
+
+Progress of the remainder: 10 of 10 settled (R1-R10; R8 decided rather than built).
+
+### Round 26: the rest of the list, audio notices, and packages
+
+The person asked to "continue through the list, you may get this interprocess, generate .exe .dmg and .appimage, fix the demo sound, make sure audio errors or missing audio devices get a notification".
+- **Audio notices.** Every frame (`App::audio_watch`), problems the engine collected (`Engine::take_problems`) become notices in the corner:
+  - A chosen output or input that isn't connected: "The audio output chosen in Settings, X, isn't connected: playing through Y instead."
+  - A stream error, and a device unplugged during playback ("The audio output X was disconnected."). The output is then opened again on the chosen device or the default, and when it opens: "Sound is back: playing through Y."
+  - No output device at all: "No sound: no audio output device is connected. Connect speakers or headphones, or pick an output in Settings > Audio (AbleCraft keeps trying)." It is said once, and retried every 3 s.
+  - Each problem also goes to the log. Test: `missing_audio_devices_are_reported`, which passes on Windows and on Linux (WSL).
+- **R6, shortcuts.**
+  - Seven keyboard-only shortcuts that lived only in the key handler are catalogued, under "Keys" in Keyboard Shortcuts and in the control channel's `app.commands`:
+    - Ctrl+Shift+Z, as Redo's second keys;
+    - Ctrl+Alt+I/S/R for In/Out, Sends and Returns;
+    - Ctrl+Shift+= and Ctrl+Shift+- for time zoom;
+    - Ctrl+0 and Ctrl+6-9 for launch quantization;
+    - Shift+Alt+1-3 for the clip editor tab;
+    - Shift+Alt+F for Follow;
+    - Home and Enter.
+  - Plain keys that play no notes (Space, Enter, Home, Delete, F9-F11) now go through the keymap too. Their copies in the key handler were removed.
+  - Letter keys stay with the handler, because they are the computer MIDI keyboard's notes and editor keys.
+  - Shift+Space still stops while playing.
+- **R5, one AbleCraft at a time** (`src/single.rs`).
+  - At start, AbleCraft tries to reach a running copy over a local socket only this user reaches: a named pipe on Windows, or `ablecraft.sock` in AbleCraft's own folder on Linux and macOS (never the shared abstract namespace).
+  - If a copy answers, this launch hands over its Set (or just asks for the window) and ends. The running copy opens it through File > Open's "save changes?" question and comes to the front.
+  - Otherwise this launch listens, feeding `craft_platform::open::FileIntake`.
+  - A socket left by a crash is taken over. Pictures and `ABLECRAFT_MULTI=1` always start a copy of their own.
+  - New vendored crates: `interprocess` 2.4.4, `recvmsg` and `doctest-file` (`widestring` was there already).
+  - Round 27 checked it end to end with the real program (`tools/single-instance-check.py`, using its own AbleCraft home), and it passed on Windows and on Linux:
+    - a first copy runs with its control channel;
+    - a second launch given a Set ends at once (0.1 s, exit code 0);
+    - the first copy, asked over the control channel, has that Set open (the 3-minute song: 128 BPM, 7 tracks);
+    - File > Quit then closes it with code 0.
+  - The check also showed how a control-channel client logs in: the first line on a connection is `auth {token}`, then the requests.
+
+### Round 28: popups unified, contrast in every theme, and an instrument drop that didn't replace
+
+- **Popups.** Real menus were pictured through the control channel (`tools/capture-popups.py`), and they showed the problems:
+  - three different indents in one right-click menu (the track header's);
+  - no indent in the browser's menu;
+  - a teal picked row in drop-down lists in every theme.
+
+  Now every right-click menu and drop-down list takes its indent from the style (`POPUP_INDENT`), and a menu-bar entry shown in a right-click menu takes that menu's look (`in_popup`). The picked row (`picked_rows`) stays AbleCraft's teal in its own look, as asked, and in other themes is the theme's accent tint with text that reads on it. Tool windows (Undo History, Lessons...) use the same highlight. The menu bar's own menus are unchanged; they match their reference pictures.
+- **Contrast in the Craft themes** (`separate_from_panels`). Text was already held at 4.5:1. Now what isn't text keeps the separation from the panels it has in AbleCraft's own look:
+  - slot squares, wells, fields, dividers and meter and knob tracks, at most 3:1;
+  - hovered, pressed and selected fills, measured against the card panel and at most 1.3:1, so a light theme's selected column stays light.
+
+  In "PhotoCraft Pro (Light)" the slot squares had been 1.03:1 on the panel. Labels, dim text and icons are lifted again on the surfaces that moved. Tests: `every_theme_keeps_controls_apart_from_its_panels`, plus the existing text and label tests, across all 25 themes.
+- **An instrument dropped on a track that already had one didn't replace it** (reported on Linux). The old instrument was only removed when the Set knew it was an instrument. A hosted plug-in whose description isn't known in this session (not scanned yet, or hosting off) failed that check, so it stayed first in the chain and kept sounding. Now the engine also names the devices it plays as instruments on that track (`Rt::instrument_uids`), and those are replaced too.
+  - Checked by dragging a browser instrument onto a clip on Windows: the Bass synth was replaced.
+  - It couldn't be re-checked on Linux this round, because WSL failed to start (`E_FAIL`).
+- **Packages.** `tools/package-windows.sh` and `tools/package-appimage.sh` made `dist/AbleCraft-0.3.0-windows-x64.exe` (48 MB) and `dist/AbleCraft-0.3.0-x86_64.AppImage` (19.6 MB). Both were run: each answered `--version` and opened and drew its window. The AppImage was packed with the official appimagetool, fetched once into `~/.cache/ablecraft-tools`. `tools/package-macos.sh` makes the `.app` and `.dmg` on a Mac; it has not been run, because there is no Mac here (BUILDING.md, "Packages to hand out").
+
+### Round 25: autosave on craft-libs, and the features checked on Linux
+
+- **Autosave and recovery (R4).**
+  - The autosave folder chosen in Settings is now a `RecoveryStore`.
+  - This run's copy (`write_autosave`) carries a note: the Set's name, its file and a revision.
+  - Saving or quitting removes the copy.
+  - On start, the newest copy of a run that is gone is offered.
+  - Recover adopts the copy, so this run's autosaves replace it, and it is not deleted (a second crash loses nothing). Discard deletes it.
+  - Copies older versions left (`Autosave-<number>.ablecraft`) have no note and are offered too.
+  - File > Open Set Backups opens this run's copy.
+- **Every new feature run on Linux.** The script `tools/linux-feature-check.sh` runs after `build-linux.sh` and uses its own AbleCraft home. It was run in WSL Fedora 44 and passed:
+  - an MCP session over a pipe (a new Set, a track, a clip, Ogg export, save), with only protocol lines on standard output;
+  - the log file created;
+  - the 3-minute demo rendered (3:00.0, peak −0.3 dB);
+  - all six export formats from the command line;
+  - the stress test, whose 5,000 random edits found no problems;
+  - the window opened, and its picture is the same as on Windows.
+- **Found on Linux and fixed: threads made rendering slower there.** `--bench` on Linux measured 179 ms per second of audio with 8 threads, against 116 ms with one. The workers slept between audio blocks, and waking a sleeping thread is slow on Linux (especially in a virtual machine).
+  - Workers now keep checking for the next job for 0.25 ms before sleeping; the audio thread checks for its workers for up to 2 ms (`spin_recv`).
+  - Linux: 8 threads now take 29 ms (35x real time, 6 times faster), and grouped and sidechained Sets 41 ms.
+  - Windows gained too: 26 ms instead of 33, and grouped Sets 37 ms instead of 51.
+  - The cost: a worker that has no job keeps one processor busy for 0.25 ms per block.
+
+### The MCP server (R3)
+
+`ablecraft --mcp [FOLDER]` serves the Model Context Protocol on standard input and output, for an AI assistant that starts it as a local tool. There is no MCP version called "2.0": the protocol runs on JSON-RPC 2.0, and its newest version here is 2025-06-18.
+- The assistant works on one Set in memory; nothing is drawn.
+- Tools:
+  - looking: `set_info`, `list_sounds`;
+  - replacing the Set: `new_set`, `load_demo`, `open_set` (`.ablecraft` or a Live Set);
+  - editing: `set_tempo_key`, `add_track` (an instrument preset and effects by name), `add_device`, `set_device_control`, `add_clip` (notes into a scene, or into the Arrangement at a bar), `set_mix` (volume, pan, mute, sends), `undo`;
+  - files: `save_set` and `export_audio` (WAV, AIFF, FLAC, AAC, Ogg Vorbis, MP3).
+- A failed edit leaves the Set as it was, and the message says what to do, such as which control ids exist or "see list_sounds".
+- Files are written only inside FOLDER (default: AbleCraft's folder, `MCP/`), under plain names; `..`, drives and absolute paths are refused.
+- Standard output carries only the protocol. The log goes to standard error and the log file.
+- Checked with the release build over a real pipe: `initialize` answered 2025-06-18, and `set_info` described the 3-minute song.
+- A client such as Claude Desktop starts it with `"command": "<path>/ablecraft.exe", "args": ["--mcp"]`.
+
+### Round 34: MCP in the running app, popups that stay put, more free libraries
+
+- **Settings > MCP (AI assistants)** (also Options > AI Assistants (MCP)..., Ctrl+Shift+Alt+M), modelled on AudioCraft's page: on/off, port (127.0.0.1 only), access token (Copy, New token), what assistants may do (Read only, Play & navigate, Edit, Full), "Ask me before each change" (Allow / Deny / Allow all until AbleCraft closes, declined after a minute), most requests a minute, status, Copy assistant setup, Copy address, Open MCP Folder, and recent activity (`src/mcp_live.rs`).
+- The running app serves MCP over HTTP at `http://127.0.0.1:PORT/mcp` with a Bearer token, Host/Origin checks and sessions; `ablecraft --mcp-stdio` bridges stdin/stdout to it for assistants that start a program. The tools are the `--mcp` ones (src/mcp.rs) working on the open Set, plus `transport`; undo is the app's own, so every assistant change is one Ctrl+Z.
+- Checked with `tools/mcp-check.py` against the release build in a separate home: full access edited, played, stopped, undid and saved inside the MCP folder (`../escape` refused); read-only refused every edit, play and save, naming the permission needed.
+- Settings keeps one size on every page (long pages scroll inside); dialogs hang from a fixed top edge instead of their middle, so a dialog whose content changes grows downwards rather than jumping; tool windows keep their size whatever the content.
+- 20 more free sound libraries (36 in all), each address checked to answer: Kenney, PDSounds, Karoryfer, Virtual Playing Orchestra, DrumGizmo kits, Polyphone soundfonts, Wikimedia Commons, Internet Archive, SoundBible, NASA audio, Bedroom Producers Blog, Voxengo and EchoThief impulse responses, Looperman, Sample Focus, Mixkit, Zapsplat, Free Wave Samples, Goldbaby, GeneralUser GS. The Sound Libraries window scrolls.
+- Tests: 338 pass on Windows. Linux not re-run: WSL still fails to start (error 5, step 2).
+
+### Round 35: Auto Pan's display, Alt-drag copies, empty-area menu and drop space, middle-drag panning, device descriptions
+
+- Auto Pan (and Flanger, Phaser, Ring Mod): the moving cursor in the display ran on the clock, so it kept sweeping after playback stopped; it now moves only while sound passes through and stays where it stopped.
+- Arrangement clips: Alt or Ctrl as a drag begins copies the clip (the copy stays, the dragged one moves; automation stays with the copy); let go where it began and no second clip is left. Session clips already copied with Ctrl or Alt.
+- The empty space beside the Session tracks and under the Arrangement tracks right-clicks for Insert Audio / MIDI / Return Track, Insert Scene, Capture and Insert Scene (the person's picture of the original).
+- Arrangement: a 64-point empty band always follows the last track, so a full Set (the 3-minute demo) still shows "Drop Files and Devices Here" when scrolled down and takes drops for a new track there; a sample dropped there lands at the bar under the pointer (`DropTarget::NewTrackAt`).
+- Middle button: did nothing as a pan, but egui's drags answer any button, so a middle drag moved the clip, knob or divider under it. It is now taken out of the input in an egui plugin after craft-ui's own (so injected test input too) and only pans: the Arrangement (time and tracks), the Session (tracks; scenes from the slots), the MIDI editor (time and pitch), the device chain and the browser list. Checked in all four directions with control-channel middle drags.
+- `src/device_about.rs`: a plain description of every built-in device (instruments, MIDI effects, modulators, audio effects), shown in the Info View for browser devices and presets and for device titles, and in the manual's Device Reference; a test keeps every device described. The status line now ends over-long help with an ellipsis.
+- Tests: 340 pass on Windows.
+
+### Round 36: device controls that don't overlap, and assistants working live
+
+- Device panels: controls sat in fixed 60-point columns, so long names ("Closed Hat Decay", "Invert Feedback") and wide drop-downs ("Left to Right", "Pressure") ran into the next column. Each column is now as wide as its widest name, value or drop-down (60 to 120 points). All 99 devices were pictured before and after. The Compressor's gain-reduction reading stays inside its display.
+- MCP, live: requests are answered in the app's logic step, which eframe runs even while the window is minimized, and edits reach the engine and the undo history at once. New tools: live_state (what plays now, position, tempo, loop, levels, selection, unsaved changes), wait_for_change (answers at the person's next edit, playback change or clip launch: to follow along in real time), launch (clip, scene, stop a track, stop all; Play & navigate), set_clip_notes (rewrite or add to an existing clip's notes; also headless), save_project (the open Set to its own file; Full). A minimized window flashes in the taskbar when a change waits for Allow.
+- `ablecraft --mcp` with no folder joins the running AbleCraft live when MCP is on there (otherwise it works on its own Set as before).
+- Checked with tools/mcp-check.py: a second assistant waiting with wait_for_change was told of a tempo edit 3 s later; a scene launched and live_state showed it playing with levels; notes were added to the playing clip. Tests: 340 pass.
+
+### Round 37: level meters
+
+- The mixer meters' two halves were 2.5 points each, so on screen one showed 3 pixels and the other 2; both are now the same whole-pixel width at any screen scale (`widgets::stereo_columns`), in the mixer and in the Arrangement track headers.
+- The meters were plain green until -6 dB, so a normal mix never showed yellow. They are now coloured by height: green, turning yellow from -24 to -12 dB, orange towards 0 dB, red above (`widgets::meter_fill`, a vertex-coloured gradient). A test keeps the halves equal and the loud levels yellow. Tests: 341 pass.
+- Note: Craft Anything had the previous build running; its program file was renamed aside in target/release so the new one could be built without closing it.
+
+### Round 38: played keys on the piano roll, and MIDI input that reacts at once
+
+- MIDI input never woke the window: a key pressed while nothing else moved waited for the next repaint (often the key's release) before it lit the MIDI In light, showed or even played. The input callback now wakes the window for every channel message (`midi_in::set_waker`; clock ticks don't).
+- The MIDI In light stays lit while keys are held (MIDI keyboards and the computer keyboard), not only for a moment per message.
+- The piano roll lights the keys being played (`App::played_pitches`: MIDI notes held, `App::midi_held`, plus the computer keyboard's held keys) in the accent colour, with a faint band along the row. ABLECRAFT_HELD=60,64,67 shows held notes in pictures.
+- Testing note: the control channel's held keys are released ~10 ms later in a window without keyboard focus, so held keys were checked with ABLECRAFT_HELD pictures instead. Tests: 341 pass.
+
+### Round 39: the granular devices, every control checked, idle controls dimmed, pressed keys
+
+- Grain Player and Grain Cloud: Sample Start and Sample End (new controls, added last so older Sets load unchanged) pick the part of the sample the grains come from; drag the S and E flags on the waveform (double-click puts one back). Position is a point within that part; grains wrap inside it. Both knobs sit beside Position. The engine no longer copies the whole sample in every audio block (it reads it in place). The One-Shot Sampler's E flag drags Length.
+- `src/fx_sweep.rs`: a test plays every built-in effect and instrument and moves each control on its own, from the defaults and with every knob moved, each with one switch or choice changed at a time; a control that changes nothing anywhere fails it. Every control passes except those listed with a reason (Surround Panner works in surround Sets; Looper needs a recording; Cycle Blend's own sample slots; Echo Transition only acts when the time changes while playing; the gate's Ratio and the samplers' Decay act in ranges the test signal skips - the samplers' Decay has its own test).
+- `src/device_modes.rs`: controls that do nothing in a device's current mode (free times while synced, a filter-delay line switched off, Chorus Offset/Shape outside Vibrato, SC HPF Freq with the filter off, Morph outside the Morph type, LFO controls with no LFO amount, Auto Pan's envelope controls without an envelope, Convolution Decay with a file loaded, Sampler loop points with Loop off) are drawn dimmed, and the Info View says why.
+- Piano roll: a pressed key now lights its whole key column, the key in the accent colour with a contrasting edge and a pushed-in mark, and a stronger band along its row - visible in light and dark themes.
+- The person's running debug copy held target/debug/ablecraft.exe; it was renamed aside (ablecraft-in-use-*.exe) so the check could build. Tests: 344 pass.
+
+### Round 40-41: two new granular instruments, the granular engine reworked, a crash on older Sets
+
+- Crash: a Grain Player saved before Sample Start/End existed had 17 values; the panel read the 18th (F:\METU\S3\Untitled.ablecraft, double-clicking its clip). `Device::fill_params` now gives missing controls their defaults whenever a Set is tidied (`Song::fix`) and in the panel; a test covers it. A copy of that Set was opened and its clip double-clicked: no crash.
+- `src/grain.rs` rewritten as one engine for four devices (our own designs and names, modelled on the person's pictures of two granular instruments): Grain Player and Grain Cloud (same controls, Sets load unchanged), Grain Stream (grain rate with key tracking and random swing, File Pos with key and LFO, Spray with direction and slope, an LFO, Scan with curve, key, velocity and distance, a window with shape, tilt and spike, AM with Flux and Residual, voices, Hold) and Grain Studio (Classic / Loop / Cloud modes, Position, Scan, Grain Size, Shape, Variation, Transpose, Spread, LFO, filter LP12/LP24/HP12/BP12, two envelopes, voices, Mono with Glide, Hold, and per-control modulation from Key, Velocity, the note's own bend / slide / pressure, Envelope 2, the LFO and a random value). Per-block settings, per-voice filters and LFOs, no allocation in the audio path.
+- A display hook (`Plugin::display_points`, `Probe::points`) reports where grains play; the shared sample view (`src/grainview.rs`) shows them live, with times, the file's name, length and channels, zoom (+ / - / All, Ctrl + wheel), the S/E region and Position's grain band. Grain Stream and Grain Studio have their own panel layouts (Studio: Sample / Mod views, the modulation row for the picked control).
+- Tests: every granular device plays and reports grains; Hold; every one of Grain Studio's 88 modulation pairs moves its control (it found LFO Freq/Amt unmodulated - fixed with per-voice LFOs); the every-control sweep covers the new devices (modulation amounts have their own test). Idle rules dim Envelope 2 and LFO controls until something uses them, Glide outside Mono, and Grain Stream's Spray/Scan/AM details while those are at 0. Tests: 348 pass.
+- Left out for now: a live-input buffer (recording into the instrument) and the LFO's stereo phase.
+
+### Round 42: the LFO, and every action over MCP
+
+- The LFO (and the other modulators) are listed in the browser's Audio Effects and MIDI Effects sections too (filter tag "Modulators"); they also keep their own section.
+- The LFO holds still while the song is stopped (it swung on and kept moving its control); the new "Run When Stopped" switch (added last, older Sets load) lets it swing on. Test: holds stopped, swings with the switch or while playing.
+- The modulation ran on the audio thread, but its display (and nothing on the moved knob) only redrew when the mouse moved. A modulator's display now asks for a redraw every frame while its output moves (now and then while it rests), and a control a modulator moves shows a white dot on its ring where it is now, and its value now in the accent colour.
+- MCP: `list_commands` (the 113 catalogued actions; 98 offered, each with the permission it needs), `run_command` (by id; dialogs, file pickers, typing, quitting and setup changes are never offered; File > Save only to the Set's own file), `select` (track, Session clip, Arrangement clip, scene, view) and `map_modulator` (Map, without the catalog). Tests: levels for every action; live check ran Duplicate and a view switch, and was refused Quit and Settings. Tests: 350 pass.
+
+### Round 43: stuck notes, the LFO everywhere and richer, drum-roll zoom
+
+- Stuck notes: computer-keyboard notes are let go when the window loses focus (their key-up goes to the other window), and a piano-roll key pressed when its editor went away or the mouse came up outside is let go too (`App::release_stuck_notes`, each frame).
+- The modulators are also in the browser's All list and in Packs > Core Library > Devices > Modulators (besides Audio Effects, MIDI Effects and their own section).
+- LFO: new shapes Smooth Random and Noise; new controls Width (where the wave turns: pulse width, a lopsided sine or triangle), Jitter (wandering noise), Smooth, Offset, Steps (added last, older Sets load). `fx4::lfo_wave` is shared by the engine and the display; dragging the wave sideways sets Width, up and down Depth (below the Map bar). Width is dimmed for Random and Noise. Test: Width moves the sine's peak and the square's duty, Jitter adds noise, Steps quantizes, Offset lifts.
+- Clip editor: the bar ruler zooms the time like the Arrangement's (drag down to zoom in, up to zoom out, sideways to scroll), in the drum roll and the piano roll; the wheel zooms already worked (Ctrl + wheel rows, Ctrl + Shift + wheel or a sideways wheel columns). Tests: 351 pass.
+
+### Round 44: Reset to Defaults
+
+- Every device (effects, instruments, modulators, racks, plug-ins) has Reset to Defaults: a round reset button in its title bar (a circular arrow, our own icon) and an item in its menu. It puts every control back where a new copy starts - the person's "Save as Default Preset" settings when there are some, otherwise the device's own defaults - and keeps its sample, pads, zones, chains and mappings; Ctrl+Z undoes it (`library::reset_device`). Assistants have it too (`reset_device` over MCP).
+- The title's name keeps clear of the extra button, and a device panel is at least as wide as its name and buttons ("Saturating Limiter" was cut off). Single controls still reset with a double-click. Tests: 352 pass.
+
+### Round 45: fixes from review, and the History panel
+
+- Piano-roll keys play only with the main mouse button while the window has the focus (a right or middle press, or one held while the window was left, restarted the note every frame once the stuck-note check let it go). The held key remembers its track (`pr_key: (track uid, pitch)`), so its note-off reaches that track whatever is selected by then.
+- Reset to Defaults tells three cases apart (`library::Reset`: Done, Already, Nothing): nothing changes and no undo step is added when the controls are there already or the device has none (a plug-in that isn't installed); the title button shows only on devices that can be reset; MCP `reset_device` answers an error for a device with nothing to reset and "nothing changed" when it is at its defaults (no edit, no undo step).
+- History panel (like AudioCraft's): in the bottom area beside the Info View - "Set opened", then every step, the current one marked and the ones that can be redone greyed; a click goes back or forward to just after a step; Undo and Redo below. View > History Panel, Ctrl+Alt+H, or the clock button beside the Info View's "i"; it stays open between runs (`prefs.show_history`); assistants can toggle it (`run_command view.history_panel`). Tests: 352 pass.
+
+### Round 46: review fixes
+
+- Reset says "your saved default" only when one was read (`apply_default_preset` reports it; a damaged file, or one for another device, is skipped and the device's own defaults are used).
+- The bottom panel closes and reopens with the History panel too (`close_bottom` / `open_bottom` remember it; checked: a double-click on the divider with History open shuts it).
+- With the oldest undo steps let go (the undo limit), the first row of History and of the Undo History window reads "Earliest kept (N older let go)" instead of "Set opened" (`App::undo_dropped`, reset with a new Set).
+- A jump of many steps (History panel, Undo History window) moves the Sets between the undo and redo lists in one go and copies and hands to the engine only the one arrived at (`App::step_history`); before, every step copied the whole Set and resynced the engine.
+- The device title's buttons close up when Reset is hidden (a plug-in that isn't installed): no 18-point gap, and the name and SC button use the room.
+- On a narrow window the History panel, then the Info View, give way so the Clip and Device views keep at least 420 points. Tests: 352 pass (no App test harness: the panel and history checks were run on the app through the control channel).
+
+### Round 47: second review
+
+- What the bottom area really shows is kept per frame (`App::info_shown`, `history_shown`): hover help goes to the status line whenever the Info View isn't on screen (a narrow window hid it with its switch on, and help showed nowhere), and the two buttons light for what shows - a ring when a panel is switched on but has no room. Clicking such a button makes room (the other side panel steps aside) or, with no room even alone, switches it off with a status message (`toggle_info_view`, `toggle_history_panel`, used by the buttons, View menu, ? / I keys and commands).
+- Side panels must fit whole even with the Clip and Device views shut (no History cut at the window's edge).
+- Closing the bottom panel hides History without switching it off (`history_hidden`): it comes back with the panel and after a restart.
+- Redo, and a jump of many steps, keep an unfinished edit (a drag settling) as its own step first; the History panel and the Undo History window keep it before counting their rows (not while a button is held), so a click lands on the step shown.
+- The History panel's Undo and Redo are greyed and don't answer with nothing to undo or redo.
+- Reset says "your saved default" only when the saved preset set at least one control the device still has. Tests: 352 pass.
+
+### Round 48: third review
+
+- The "i" and History buttons judge by room, not switches (`info_fits`, `history_fits`, from `side_room`): the Info View comes first, so switched on but not showing means it doesn't fit even alone - a click switches it off and says so (it no longer switches History off for nothing). History, switched on but not showing, takes the Info View's place only when it would fit there (the Info View on screen and History fitting alone); otherwise it switches off, saying so. Switching either on without room says it is on but can't show.
+- Both side panels are only hidden with the bottom panel (`info_hidden` beside `history_hidden`; their switches stay on, so they are back after a restart) and come back however the panel opens again (the divider, a double-clicked clip, the View menu...).
+- Redo (and a forward jump) waits while a change is still going (a drag): it split the drag into two steps and lost the redo list; once kept, the change clears the redo list anyway.
+- MCP undo answers from what happened (an unfinished edit is kept and undone: "Undone.", not an error).
+- Opening a Set drops an edit not yet kept, so the new Set gets no undo step it never had.
+- The Info View's switch is saved at once from the ? and I keys and the menus. Tests: 352 pass.
+
+### Round 49: one door for the history, one layout for the side panels
+
+- Every move through the undo history (Undo, Redo, the keys and menus, the History panel, the Undo History window, assistants) goes through `App::history_go(back, k) -> HistoryMove { Moved(n), Nothing, Busy }`, which first calls `App::settle_pending()`: while a drag is still going (a button down with an edit not yet kept) nothing moves (Busy); otherwise the unfinished edit is handed to the engine and kept as a step (`settle_edits` then `commit_now`) before moving. This fixes undo throwing away an unkept edit (an assistant's set_tempo then undo in one batch undid the step before), undo or redo mid-drag splitting the drag and losing the redo list, and the MCP undo answer (it reports what happened). The mouse state is read once per frame (`App::pointer_down`). Checked live: tools/mcp-batch-undo-check.py sends tempo 100, then a batch [tempo 140, undo] - tempo ends at 100 and the answer is "Undone.".
+- Opening a Set while a button is down stops the drag and counts what that press still changes as part of the opened Set until the button comes up (`fresh_set_hold`): no undo step the Set never had.
+- The side panels are decided in one place, `App::side_layout(area_w, views_min, info, history)`, which draws them and judges the buttons; switching one on (`set_info_view`, `set_history_panel`) leaves a request the bottom area answers when it draws, with that frame's room - no message from an old measurement taken with the views open, and a message when History has no room beside the Info View. Test: the layout's cases.
+- The Settings checkbox for the Info View shows and sets what is on (`info_on`), so it matches the screen after the bottom panel was shut and brings the Info View back when ticked. Tests: 353 pass.
+
+## Round 50 - history and drags
+
+- Undo/Redo decide "busy" from the app's own edit drags (`self.drag`, a carried session clip), not
+  from a mouse button: the person's Ctrl+Z mid-drag stops the drag first (it no longer points into
+  the old Set); an assistant's undo waits only for a real edit drag (`history_go_assistant`).
+- The history views no longer keep pending edits while drawing: an unkept change shows as a
+  "(change in progress)" row, click counts include it, redo rows are disabled meanwhile.
+- Plug-in windows open only on a frame after the engine got the Set (`engine_synced_frame`).
+- Redo after a same-frame edit says why nothing could be redone; the Edit menu's labels count an
+  unkept change; undoing back to the saved state clears the modified mark (`saved_pos`).
+- History shown in the Info View's place uses a runtime order (`history_first`): the Info View's
+  switch stays on and it returns when there is room.
+
+## Round 51 - every drag, saved mark outside history
+
+- `edit_drag_active` is the broad rule again (button down while a change waits, plus the app's clip
+  drag and a carried clip); the person's undo stops every drag (egui's at once via
+  `apply_stop_drag` after keys/MIDI, the clip payload cleared) and puts back what widgets changed
+  later that frame (`drag_cut_frame`).
+- Assistants' changes become their own step at once (mcp_one), so their undo is Busy only for a
+  person's real change in progress.
+- `changed_outside_history()` clears `saved_pos`: recovery, Tempo Follower, network tempo, a press
+  held while a Set opens. Ctrl+S mid-drag saves the last kept step and keeps the drag whole.
+- "i" brings the Info View back in History's place; Settings' tick clears `history_first`.
+- History rows: at the undo limit with a change in progress the earliest row is greyed (let go).
+
+## Round 52 - nothing mid-drag
+
+- One rule: during an edit drag (button down while a change waits, the app's clip drag, a
+  carried clip) Undo, Redo and Save don't run. Undo/Redo answer Busy with a status line; Ctrl+S
+  is remembered (`save_waiting`) and saves once the mouse is released; MCP undo and save_project
+  answer Busy. The drag cutting/reverting of round 51 is gone (`drag_cut_frame` removed).
+- A tempo from the network goes straight to the engine (no empty undo step).
+- Settings' Info tick is unticked while History has taken its place.
+
+## Round 53 - no stuck drags
+
+- `edit_drag_active` needs a button down (a change waiting, or a carried clip), so nothing stays
+  blocked; `self.drag` is let go after two button-up frames. A held drag that changed nothing (a
+  locator, a time selection) doesn't block: the person's undo lets it go; an assistant waits.
+- A deferred save keeps the action that waited on "Save changes?" (`save_to_then`) and runs it
+  after saving; the question closes meanwhile.
+- `tempo_outside_history` writes network / Tempo Follower tempos into every history step (no
+  undo brings an old tempo back); network tempos bump `edit_gen` for assistants.
+- Column-width drags are edits as they move; Settings' Info tick unticked only while History is
+  actually shown in its place; History off ends `history_first`.
+
+## Round 54 - one gate for assistants, a save queue
+
+- `person_busy()` (= `idle_drag_held() || edit_drag_active()`) gates every MCP call of level 2+
+  (tools and run_command: edits, undo, saves) with a Busy answer.
+- `save_waiting` holds a queue of actions; `SaveOutcome {Saved, Waiting, NotSaved}` tells
+  "Save changes?" what this save did; a failed deferred save brings the question back.
+- `tempo_outside_history` only rewrites steps that had the replaced tempo (a person's own tempo
+  step still undoes), bumps `edit_gen`; the follower's tempo is clamped like the engine's; a
+  network tempo settles a pending edit instead of syncing it raw.
+- Column-width drags mark `layout_dirty` (counts as a change, synced once on the release).
+
+## Round 55 - gate by effect, a save per request
+
+- MCP while `person_busy()`: history/save/export/replace calls (and run_command `file.*`,
+  `edit.undo/redo`) answer Busy by name; any other call runs against a snapshot and, if it
+  changed the Set (dirty, layout_dirty or edit_gen moved), the change is taken back and the
+  answer is Busy. Rated levels no longer decide it.
+- `save_waiting: Vec<(Option<PathBuf>, Option<Pending2>)>`, one entry per request (`None` = the
+  Set's file when it runs); failed saves and entries after a Set-replacing action go to
+  `pending_queue`, which asks "Save changes?" again one at a time (also for an untitled Set whose
+  save fails).
+- `replace_song` clears `layout_dirty`; `sync_engine_now()` hands a Tempo Follower / network
+  tempo to the engine (an edit being made settled first; a column width left alone).
+
+## Round 56 - refuse before running
+
+- MCP while `person_busy()`: only read-only calls (level 0) run; every other call (edits,
+  transport, launch, record, selection, view, undo, save) is refused before it runs - nothing
+  done, nothing settled, no rollback.
+- Saves waiting for a release: all saved first (each to its own file), then their actions go
+  through `pending_queue` (re-asked if the save failed).
+- The Tempo Follower re-syncs the engine only when the engine's tempo disagrees (no full copy
+  per followed beat). Doc comments of `sync_engine_now` / `tempo_outside_history` restored.
+
+## Round 57 - follower resync by hand-over count
+
+- `Engine::syncs()` counts Sets handed over; the Tempo Follower resends the Set when a hand-over
+  happened since the last glance (`glance_syncs`) or the engine reports another tempo.
+- `tempo_outside_history` returns early for the tempo the Set already has.
+- Saves waiting for a release: an action runs right after its save worked; failed ones go to
+  `pending_queue`, which isn't drained while the person presses or holds a drag. `replace_song`
+  moves waiting saves' actions into the queue instead of dropping them.
+- Control channel `app.command` refuses while `person_busy()`; MCP calls with no level go on to
+  their usual refusal instead of Busy.
+
+## Round 58 - actions one at a time, exact follower check
+
+- `pending_queue: VecDeque<(Pending2, ask)>`: after saves that waited for a release, actions join
+  the front in order and leave one at a time (no dialog open, no press); `ask` = always show
+  "Save changes?" (failed save, or carried over from a replaced Set), else the action just runs.
+- The engine keeps the hand-over count with its Set (`sync_song_counted`, `Rt::song_syncs`) and
+  publishes the one the follower moved (`Glance::followed_syncs`); the screen resends only when a
+  later Set went over. `tempo_outside_history` returns whether it changed anything; a repeated
+  network tempo doesn't resync.
+- Control channel: `app.command` busy refusal is `{"ok": false, "busy": true, ...}` and not given
+  while the script itself holds a button (`ui.click` hold until `ui.release`).
+
+## Round 59 - one rule for queued actions
+
+- `pending_queue: VecDeque<Pending2>`: every queued action (after saves made on a release, a
+  failed save, one carried over from a replaced Set) leaves one at a time through `request`, which
+  asks "Save changes?" whenever the Set is unsaved and respects the question's setting and
+  pictures. No more flags.
+- Tempo Follower: resend on a hand-over after it moved, or whenever the engine plays another
+  tempo; a rebuilt engine (sample-rate change) keeps its hand-over count.
+- Control channel: `script_holds` is set only from accepted input (`ui.click` hold, `ui.drag`),
+  cleared by an accepted button release and whenever no button is down.
+
+## Round 60 - must_ask
+
+- `pending_queue: VecDeque<(Pending2, must_ask)>` and one function, `run_queued`: must_ask (its
+  save failed, or the Set was replaced before its save ran) always shows "Save changes?" whatever
+  the setting (in picture runs: a notice, not done); otherwise `request`'s usual rule.
+- Tempo Follower: no comparison with the glance's tempo (read at another moment); a Set handed
+  over without a count sets the engine's count to unknown (`u64::MAX`), so it never matches.
+- Control channel: `script_hold` records the button and waits until its press is seen down
+  before a no-button frame ends it (gives up after 600 frames unseen); a release of another
+  button doesn't end it.
+
+## Round 61 - held buttons from the script's own requests
+
+- control.rs: `held: BTreeSet<button>` changes only on accepted `ui.click` (hold adds, a plain
+  click removes, `count: 0` does nothing) and `ui.release` (one button, or all); `dragging` covers
+  a `ui.drag` until the injected queue is idle. Emptied when queued input is withdrawn
+  (`take_injected_withdrawn`, waiters told as `poll_input` would) or a connection ends (the server
+  is started with `serve_with` and an `ended` signal). No frame-based guessing, no timeout.
+- `Queued {Saved, SaveFailed, SetReplaced}` for `pending_queue`: a failed save always asks (in a
+  picture run the action runs, with a notice); a replaced Set says its changes are gone, then the
+  usual rule for the Set open now.
+
+## Round 62 - whose drag, delivered presses, queue gate
+
+- control.rs: `held: BTreeMap<button, delivered>`; delivered once the injected queue is idle; a
+  withdrawal drops only undelivered presses; a connection's end checks, once the host's releases
+  have run, which held buttons are no longer down (another connection's holds stay).
+- `person_change` / `drag_by_script` (noted at the end of each pass from
+  `WindowHost::injected_pass`): a script holding its own button is exempt from Busy only when
+  the change/drag in progress is its own (`script_owns_drag`).
+- `queue_blocked()`: questions, recovery, renaming, export, Settings and file pickers block the
+  queue; tool windows don't. `replace_song` relabels queued SaveFailed entries as SetReplaced and
+  says when a save asked for during the drag was lost.
+
+## Round 63 - owner at the press
+
+- `press_by_script`: set in `logic()` on the pass that carries a press (`injected_pass()`), cleared
+  when every button is up. Every drag (app drag, carried clip, knob) belongs to its press; a change
+  counts as the person's unless it happened under a script's press (`person_change`).
+  `drag_by_script` / `had_drag` removed.
+- control.rs: `held` values count presses still to land (a held double-click is two); a press is
+  marked delivered in the injected pass that carries it; an injected release of a held button
+  (the script's, or the host's after the last connection ended) ends the hold - no reading of the
+  real mouse. Connections still share one `held` (requests carry no connection id).
+- `queue_blocked` includes the assistant Allow/Deny window; one notice when a Set replaced waiting
+  saves.
+
+## Round 64
+
+- Control channel: `app.command` is refused (`busy: true`, nothing done) whenever any mouse button is down, whoever holds it. The script-ownership guessing is gone: `press_by_script`, `person_change`, `script_owns_drag`, the per-button hold map, the drag owner, `ended`/`ended_check` and `ServeOptions` (back to `server::listen` and plain `poll_input`).
+- Save requests made during an edit drag are `Deferred` entries in `save_waiting` (`Save(file, action)` or `Act(action)`). Each is handled whole after the release, one per frame, and only when `queue_blocked()` is false (questions, modal steps, Allow/Deny, file pickers open or about to open). A save that worked runs its action; one that failed brings "Save changes?" back. `pending_queue`, `Queued` and `run_queued` are removed.
+- `replace_song` turns saves still waiting into their actions and says the earlier Set's changes are gone only when that Set was still modified.
+- Checks: 354 tests pass; the batch undo check passes; capture-popups `keep` + `drag` + `cmd` passes; rebuild_check is at 88%.
+
+## Round 65 - bugs, leftovers and unused files
+
+The person asked: "find bugs, duplicate or redundant code and remove what's not needed".
+
+- **How it was searched.** Clippy over every target (default lints, then a bug-focused set: identical match arms, shared branch code, redundant clones, locks held through a `match`, needless `Option`s), a scan for values computed and then thrown away (`let _ = x;`), a scan for `len() - 1` on lists that could be empty and `unwrap`/`expect` outside tests, and the duplicate-block scanner again (6 and 10 lines).
+- **Bugs fixed.**
+  - Live Set import: an unwarped audio clip's fades are stored in seconds, but were read as beats (the reader was given the tempo and ignored it), so they came in at 60 / tempo of their length - half at 120 BPM. They now go through the same seconds-to-beats rule as the clip's own times. Test: `unwarped_fades_turn_from_seconds_into_beats`.
+  - The clip panel's title strip took a double-click and did nothing with it; it now renames the clip (like Ctrl+R), and its hover text says so.
+- **Redundant code removed.** 21 "computed, then thrown away" leftovers: an inverse FFT plan the stem splitter built and never used; a never-used repaint handle passed through `start_output`, `open` and `build`; unused parameters (`draw_spectrum`'s `_prev`, `fader`'s colour, `stop_square_ui`'s playing flag, the control bar's `arrow_btn`'s app); unused locals in the session header, the new-track namer, the kit view (an outline that was never drawn; the comment now says the shown pads are a lighter grey), the device panel, the arrangement ruler and the plug-in lookup. Clippy's machine-safe fixes: 48 (mostly needless `.clone()`s, plus a late initialisation, a `.last()` on a double-ended iterator, `is_multiple_of`, auto-derefs). The rack's always-true test is now a check when building.
+- **Duplicate code merged.** 20 more effects (in `fx.rs`, `fx2.rs`, `fx5.rs`, `drumsamp.rs`) use the shared `plugin_basics!` instead of writing `info` / `set_param` / `param` out; the MCP `add_clip` and `set_clip_notes` read notes through one `parse_notes`.
+- **Checked and left alone.** The identical match arms clippy lists (19) are deliberate readable lists (quantization tables, browser icons, MCP levels), not copy mistakes. The 224 collapsible `if`s and the indexed loops in the sound code are style (the loops are written for speed). Every `len() - 1` and `unwrap` outside tests is guarded.
+- **Files deleted** (nothing builds them; `tools/remove-unused-files.ps1` now finds nothing): the 38 unused `vendor/crates` folders and soundcraft-dsp's five unhooked modules (R10), the phase-0 probe `tools/craftlibs-probe`, the empty `docs/out`, and the `Cargo.lock` files inside the three soundcraft path crates (Cargo only reads the root one; `build-files.txt` no longer names one).
+- Checks: `cargo build --release --offline --locked` builds; `cargo test --offline --locked`: 354 pass with no warnings, including both sound golden tests (unchanged) and `every_vendored_crate_is_whole`.
+## Round 66 - MCP review fixes
+
+- "New token" (or any port/token change) no longer leaves MCP stopped: dropping `McpServer` now joins its thread, so the port is free before the new server binds; and a start that fails is retried every 2 s (`McpState::retry_at`, status "... (trying again)") instead of being recorded as running. Test: `a_restarted_server_gets_its_port_back`.
+- "Allow all" holds only for the permission level and "Ask me" setting it was given under (`allow_all_under`); changing either ends it (logged). It also lets through every change already waiting, in order.
+- add_clip in the Arrangement clears only the time the new clip takes: clips reaching past it are split at its edges (`model::split_clips_at`, as comping does), and the reply says how many were replaced or cut.
+- select checks every argument before changing the view or selection; a clip number without a track, or a scene and a clip together, is refused.
+- wait_for_change compares playing clips by track id, not position, so adding or deleting a track can't report a launch on the wrong track.
+- The live instructions lost their runs of spaces (missing `\` continuations).
+- `ablecraft --mcp`: new_set, load_demo and open_set keep the 100-step undo limit (`keep_for_undo`).
+- save_set makes a folder named in the file (mixes/song), and refuses an empty name instead of writing a hidden ".ablecraft".
+- A connection thread that fails to start gives its connection slot back.
+- Tests: 356 pass (new: `edits_take_only_what_they_need`, `a_restarted_server_gets_its_port_back`).
+## Round 67 - MCP review fixes (second pass)
+
+- An assistant's new_set, load_demo or open_set now opens the Set the way File > New / Open do (`App::replace_song`, the file path cleared, or the opened .ablecraft's own), so Ctrl+S and save_project can't write it over the person's file (`Studio::replaced`).
+- open_set opens only from the MCP folder (`inside`), like save_set and export_audio; the module header says so.
+- add_clip refuses a bar past 9998 or a value that isn't a number, holds a clip's end to bar 9999, and refuses audio and group tracks (MIDI clips only, as set_clip_notes expects).
+- `model::split_clips_at` leaves no fades at a cut: the left piece loses its fade-out, the right its fade-in (comping, cut time and add_clip all use it; the sound golden tests are unchanged).
+- export_audio in the running app is checked on the spot (`mcp::export_job`) and rendered on a worker thread with a copy of the Set; the answer is sent when it finishes (`McpState::exports`), and the HTTP wait for an export is 30 minutes longer. Checked live: live_state answered in 0.02 s while a 7 s export ran.
+- After an assistant's change the selection is found again by identity (track id; scene, or start and length), not list position; a clip that was cut or removed is deselected, and the editor's picked notes are cleared when the notes were rewritten.
+- The HTTP server reads a request's body before any refusal (Windows reset the connection otherwise); checked live: a wrong token with a 200 KB body gets its 401 message.
+- Changes the person allowed (Allow, Allow all, or asking switched off while they waited) aren't refused by the per-minute limit; switching "Ask me" off lets the waiting changes run.
+- wait_for_change and export_audio in a batch answer that they must come on their own.
+- Tests: 356 pass (`edits_take_only_what_they_need` covers open_set, add_clip limits, audio tracks and fades at cuts).
+## Round 68 - MCP review fixes (third pass)
+
+- An assistant's new_set, load_demo or open_set no longer wipes the person's Set: it becomes an undo step again (Ctrl+Z brings it back), and the new Set is unsaved with no file (`changed_outside_history`, path cleared, playback stopped, selection reset), so Ctrl+S asks where to save and closing asks to save. A notice says so when the person's Set had a file. `Studio::replaced` is a plain flag; `App::replace_song` is private again. Checked live: after load_demo the Set is unsaved with no file; undo gives the 4-track Set back.
+- Clips have a run-time id (`Clip::id`, not saved; a new clip gets a new one, edits and copies keep it). The selection and the note editor's clip are found again by track id, place and clip id, so a clip an assistant puts in the same place is not selected in its stead.
+- The note editor's picked notes are cleared when the notes of the clip open in the editor changed at all (not only their count).
+- Fades and cuts: `ArrClip::split` (used by `split_clips_at` and Split at the insert marker) keeps a fade that ends before the cut with its piece and carries one the cut runs through into the other piece from the level it had reached (`fade_in_from`, `fade_out_to`, saved only when not 0, so older Sets are unchanged). `engine::fade_gain` plays those levels and the Arrangement draws them; dragging a fade by hand makes it a plain fade again. Test: `a_cut_through_a_fade_changes_nothing` (cuts inside, past and twice through fades give the same level at every moment). Split at the insert marker no longer copies both fades to both pieces. `ArrClip::new` replaces 30 literal clip placements.
+- Assistants' exports are held to 20 minutes of Arrangement (a 5.1 Set a third of that; the whole render is held in memory), and add_clip to bar 998. One live export at a time: another is refused while one renders (checked live). Every export already goes through the crash-safe writer (a temporary file renamed when done), so a half-written file never appears.
+- The Allow window says what Ctrl+Z can do: files written can't be taken back; a replaced Set comes back unsaved and no longer tied to its file; the rest undoes (`undo_note`, tested).
+- Tests: 358 pass.
+## Round 69 - MCP review fixes (fourth pass)
+
+- Fades on cut pieces stay editable: a fade longer than its piece is drawn and its handle placed inside the clip (the line runs to the level it reaches at the far end), and dragging one fade makes an over-long other fade give way (it keeps its start or end level) instead of blocking it at 0. Ordinary clips behave as before.
+- The Allow window lists every change in a message ("wants to make these N changes together"), at most 8 (`MAX_ASKED`; a message with more is refused whole, checked live). Only the listed changes skip the per-minute limit; reads in the same message, and changes let through by switching "Ask me" off (which the person never saw), count toward it.
+- The clips picked with the selected one (`multi_clips`) are kept by identity across an assistant's change too, or let go.
+- `App::fresh_set_view` is the one reset for another Set on screen - playback stopped, nothing selected (clip, picked clips, time selection, scene, locator, device, header), note editor let go, insert marker at the start - used by `replace_song` (File > New / Open) and by an assistant's new_set, load_demo and open_set.
+- Clip ids are unique: duplicates and pastes get new ones where they are made, a cut's right piece is a new clip, and `Song::fix` gives any other copy that still shares one (a pasted track, a Ctrl-drag, stems) a new id - the one met later keeps the clip's place in line. Test: `every_clip_has_an_id_of_its_own`.
+- Tests: 359 pass.
+## Round 70 - MCP review fixes (fifth pass)
+
+- The Allow window remembers the calls it listed (`McpPending::asked`); Allow runs those without counting toward the per-minute limit, and any other change in the message that would need asking (one the permission level allowed only after the window opened, say) is refused, unless "Allow all" is on. "Allow all" lets the other waiting messages through counted toward the limit, as switching "Ask me" off does.
+- Create Fades makes plain fades from and to silence (`fade_in_from` / `fade_out_to` set to 0), also on a piece cut out of a longer fade.
+- Grabbing a fade handle changes nothing until the pointer moves 2 points (`Drag::Fade::press`), so a cut piece keeps its carried level and its over-long fade when only clicked.
+- Paste Time and Duplicate Time give the pasted clips new ids; pasting or duplicating a track gives its clips new ids (`Track::fresh_clip_ids`), so the originals keep theirs wherever the copies land. Test extended.
+- Live Set import: fades are capped to the clip together (both shortened in proportion when they'd overlap), not at 64 beats. Still unverified against a real Set: that unwarped clips keep fades in seconds; the Set's first tempo is used, as for those clips' times.
+- HTTP: Host, Origin, path, method and token are checked before the body; a refused request has at most 64 KB of its body read before the answer (an honest one gets its 401 rather than a reset; checked live with 40 KB), and a request has 10 s in all to arrive (`Deadline`), so a stalled client frees its thread (checked live: 9.4 s). A connection over the 8 gets a 503 with Retry-After instead of being dropped (checked live).
+- Tests: 359 pass.
+## Round 71 - review fixes (sixth pass)
+
+- Create Fade lengthens only fades shorter than its short one (a longer fade the person drew stays as drawn); a fade that carries a level from a cut is made to start or end at silence, within the clip.
+- The Allow window shows every change with all its arguments (`describe_call_full`) in a box that scrolls past 240 points (`craftdlg::question_detail`); the log keeps the 90-character form (`describe_call`, `short_list`). Pictured live with a 120-note clip: the whole list is there, with a scroll bar.
+- Pasting an Arrangement clip pastes it whole - its offset into the clip and its fades - as a new clip; a Session clip is still placed from its start.
+- HTTP: every header line is read through a bound (what is left of `MAX_HEAD`), so a line with no end is refused with 431 at once (checked live with 200 KB) instead of being held for 10 s; a first line over the limit gets 414.
+- A selected Session clip is found again by its id on the track when an assistant adds or removes scenes above it.
+- The per-minute limit counts only calls that pass the permission check and that the person wasn't asked about; refused calls and allowed changes don't use it up.
+- The 503 for a connection over the limit is sent after reading the request through its Content-Length (up to `MAX_HEAD` + `REFUSED_BODY`, within 200 ms); checked live with a 30 KB body.
+- `Song::fix` and `Track::new_take_lane` have their own doc comments back.
+- Tests: 359 pass.
+## Round 72 - one rule for the selection
+
+The person noted that each fix kept exposing selections pointing at the wrong clip or track, and asked for one pass instead. `src/selkeep.rs` is that pass: `App::keep_selection` runs at the start of every frame (after last frame's edits and this pass's assistant calls, before any key or click acts) with the rules in `selkeep::keep`, a plain function over the Set and the selection, so it is tested directly:
+- a selection the code set since the last frame is taken as chosen;
+- one left as it was while the Set changed follows its track (by id), device (by id, on the same track) and clip, the note editor's clip and the clips picked with it (by clip id, at its old place first): Paste Time, scenes added above, tracks deleted before it, re-sorting;
+- a selected track that is gone leaves Main and no device; a selected clip that is gone is let go, unless a clip made since sits in its very place (pasted or recorded into the selected slot, consolidated - told by its id, ids only grow), never an older clip that slid there;
+- when the selected clip becomes another clip, the picked notes are let go unless picked with it, and the picked clips unless the new one is among them (an assistant's select, a fade-handle grab, Create Fade's menu, an Arrangement paste...).
+Delete Track marks its choice (`selection_chosen`: the track that moved into the deleted one's place stays selected, as before) and clears the device. The assistant's strict check (`restore_selection`) now also leaves Main and no device when the selected track is gone. Tests: `the_selected_clip_follows_its_clip`, `the_selected_track_follows_its_track`, `picks_go_with_the_clip_they_were_made_in`.
+
+Also:
+- Create Fade fits each new short fade into the room the other leaves (as the handle drag does), shortens fades made silent-ended from a cut so the two fit, and marks the Set changed only when something changed.
+- Arrangement paste takes its time on the lane (`Track::replace_range`: clips there are cut at its edges, the part under it goes, the lane stays sorted) and selects the pasted clip by id.
+- Copies get their own clip id where they are made: a Session Ctrl-drag copy, the copy an Alt-drag leaves behind, Clip to Arrangement.
+- MCP connections: a slot is given back by a guard (`ConnSlot`), also when its thread panics or can't start; "busy" answers are written by one thread of their own fed through a 16-deep queue, so accepting never waits on them.
+- Tests: 362 pass.
+## Round 73 - the selection rule, loosened where it was too strict
+
+- A Session selection is a place as well as a clip: when its clip is gone (Cut, Delete) the slot stays selected while its cell exists, so Ctrl+X then Ctrl+V puts the clip back in its slot (checked live through the assistant channel: the slot kept its selection and got the clip back; the Arrangement was untouched). The cell is found by its track's id and its scene's id - scenes now have a run-time id like clips (`Scene::id`, `Scene::new`, not saved; duplicates made unique in `Song::fix`) - so a selected slot, empty or not, keeps its row when scenes are added or removed above.
+- The selection is taken as set afresh (`selection_chosen`) whenever the Set is opened or replaced (`fresh_set_view`, also for an assistant's new_set, load_demo, open_set: the new Set's track ids may repeat the old Set's) and after every Undo and Redo (`after_history`: the clip put back in its place stays selected).
+- A picked or selected Arrangement clip moved to another track is found there before it is let go.
+- Returns are followed by id too (a return deleted before the selected one); a device number left from another track's chain, when the track changed without the person choosing it, is let go.
+- Picked notes carry a quick check of the clip's other notes (`notes_check`, by place in the list): when those were reordered or replaced under unchanged picks (a sort, Quantize, Undo, notes cropped), the picks go; moving the picked notes themselves keeps them (the note editor never re-sorts during a drag).
+- Tests: 365 pass (`a_selected_slot_stays_a_place_to_paste_into`, `picks_and_returns_are_found_where_they_went`, `picked_notes_go_when_the_notes_are_reordered`, besides round 72's).
+## Round 74 - one setter for the selection
+
+The person traced why each selection fix exposed the next: the keeper guessed "set on purpose" from "changed since last frame", so code that deliberately set the same number (Group, a hot-swap, Delete Track, a Set replaced) was second-guessed, and each round added one more `selection_chosen()`. As asked, every selection change now goes through one setter:
+- `selkeep::Selection` holds the selected track, device, clip, the note editor's clip, the picked clips and the picked notes with private fields: getters to read, setters (`set_track`, `set_device`, `set_clip`, `set_editor`, `set_multi`, `set_notes`, `multi_mut`, `notes_mut`) to change, and every setter records the change as chosen. `App::sel` replaces the six fields `sel_track`, `sel_device`, `sel_clip`, `pr_for`, `multi_clips`, `pr_sel`; about 420 lines were converted mechanically, so a new path can't set the selection without being recorded - the compiler refuses a direct write.
+- `Selection::keep` takes what a setter set as it is, whatever its value, and follows by identity only what nothing set while the Set changed. `selection_chosen` and the "changed since last frame" guess are gone.
+- Undo and Redo follow by id like any other change (`after_history` runs the keeper at once; the undo steps keep the clip and scene ids): after Paste Time then Ctrl+Z the clip that was selected is, not its neighbour at the old number.
+- An Arrangement clip that is gone gives way only to a clip on its track that starts where it did (put back by an Undo, a consolidation, a recording) - not to a leftover of another clip cut there (the "made since" id mark is gone).
+- The note check builds the picks as a mask once a frame (one pass over the notes; Ctrl+A in a 20,000-note clip no longer compares every note with every pick).
+- The assistant's strict check remembers a selected empty slot by its track's and scene's ids, and keeps a slot whose clip it cut while the slot stays empty (checked live: Cut then Paste through the assistant puts the clip back in its slot); a slot it filled is let go. Its `select` lets go of the device when the track changes.
+- `validate_selection` keeps an empty slot that still exists, drops picked notes past the end of the clip (it used to do nothing), and uses the setters only when it changes something.
+- Tests: 367 pass (`undo_keeps_the_clip_not_the_number`, `a_selection_set_on_purpose_is_kept`, the others on the new API).
+## Round 75 - MPE fixes
+
+- Live MPE expression is taken from the engine's queue every block for every track, whatever its instrument, and the queue is emptied after the tracks (entries for tracks that are gone too): it no longer grows on tracks whose instrument doesn't take per-note expression.
+- Live expression is kept by channel and note (`TrackRt::live_expr`), with the order the notes were pressed in: two notes of one pitch on two channels each keep their own; a channel's note-off sends a "note ended" entry (lane 3) that lets only its own go; held keys are counted per press (one release no longer forgets the other). Of two live notes of one pitch, the one pressed last speaks for the per-note instrument.
+- MPE input (Settings > Link, Tempo & MIDI): Auto (default; on once the controller sends the MPE Configuration Message - RPN 6 on channel 1 or 16 - or plays notes on two of channels 2-16 at once), On, Off. Only then do channels 2-16 carry per-note expression (48-semitone bends) and are their bend, slide and pressure kept from reaching a per-note instrument whole (`Rt::live_mpe`); a plain keyboard on channel 2 bends normally. Rescan clears the detection.
+- Splitting a note cuts its expression (`Expr::split`): each half keeps its part of every curve, stretched over its length, meeting at the value at the cut (a 0 -> +12 rise is heard once). Test: `a_split_note_cuts_its_expression`.
+- Expression lanes are held to their 8 points: every edit uses the clamped count, and `load_set` brings a file's larger counts back (`Expr::tidy`). Test: `an_overfull_expression_lane_is_held_to_its_size`.
+- Grain (all four): the bend range follows RPN 0 like the other instruments (the engine's 12-semitone note expression now bends 12, not 2); a note's own expression is kept by note for the block and given to its voice when it starts (`nexpr`, as the Duo Synth does), and only to held voices - not to one of the same pitch fading out. Tests: `the_bend_range_follows_rpn_0`, `a_new_voice_takes_its_notes_expression`.
+- The engine closes the bend-range setting with the null RPN (CC 101/100 = 127) each time it sets it, so a later CC 6 changes nothing.
+- Engine test: `live_note_expression_never_piles_up_and_keeps_each_channel`. Tests: 372 pass, both sound golden tests unchanged.
+## Round 76 - live MPE input by the specification
+
+The reviewer noted the remaining bugs had moved to live controller input, which follows the MPE specification closely, and suggested testing it against a recorded MIDI log. The live input is now one unit, `midi_in::MpeIn`, fed raw messages and tested with an MPE performance written out message by message (`an_mpe_controller_is_read_by_the_spec`, `a_mapped_note_is_no_mpe_note`):
+- Expression sent just before a note-on (slide, pressure, bend) is kept per channel and the note starts with it.
+- The member channels' bend range is the controller's: RPN 0 on a member channel sets it (a LinnStrument at 24 bends 24), the MPE Configuration Message puts it back to 48.
+- Auto switches on only when the controller sends its MPE Configuration Message (RPN 6 on channel 1), and off again when it sends one with no member channels; the guess from notes on two channels is gone (a keyboard on 2 with pads on 10, a split keyboard, a stuck note no longer trip it). Rescan starts the unit afresh; All Notes Off / All Sound Off ends the notes it covers (on channel 1, every channel); MIDI-mapped notes are controls, not MPE notes.
+- A note's expression, and its end, go to the tracks its note-on went to, wherever live input points by then.
+- Live notes (keyboards and the computer keyboard): each note-on remembers its tracks (`App::live_routes`), and its note-off goes to the same ones - switching tracks before letting go no longer leaves the note, its expression or an External Instrument's note hanging.
+- The engine's live expression queue merges a newer value for the same track, channel, note and lane, and holds at most 4,096 entries (`Rt::queue_note_expr`), so it stays small while nothing renders.
+- Grain Studio mono legato: the next note takes its own expression (or none), not the last note's bend (`mono_legato_takes_the_new_notes_expression`).
+- Splitting a full expression lane drops the points next to the cut, so each half keeps the curve's far end (test extended).
+- Not verified: a real MPE controller (none here); the log-based test follows the specification's message order.
+- Tests: 375 pass.
+## Round 77 - one identity per note, from MIDI input to the voice
+
+The reviewer traced the remaining MPE bugs to one cause: expression tracked notes by channel and pitch while note-ons, note-offs and voices used pitch alone. As suggested, every note now has one identity end to end:
+- Live notes: `App::live_key((port, channel, pitch), ...)` gives each note-on an id (`LiveNote`), and its note-off goes to the same tracks with the same id - two same-pitch notes from two channels or two keyboards are two notes. The note-on and the expression it starts with reach the engine under one lock, so they always land in the same block. The computer keyboard uses `KEYS_PORT`.
+- The engine's events carry the id (`Ev::id`, `LiveEv::id`): clip notes get `CLIP_NOTE_ID` plus their place in the clip, live notes theirs; MIDI effects that move a note keep it (MIDI Pitch transposes in place, Chord's added notes share it), so a note's expression - live or the clip's - reaches it behind a transpose. Live expression is kept by id (`TrackRt::live_expr`, `live_held` holds (pitch, id)); the queue merges by track, id and lane, so a retriggered note (a new id) never has its start values merged into the last note's.
+- Instruments: `Plugin::note_ids`, `note_on_id`, `note_off_id`, `note_expression_id` (vendor/soundcraft-dsp, defaulting to the plain calls). The Duo Synth (`run_block_id`) and the four Grain instruments keep each voice's id: a note-off lets go of its own voice, expression finds its voice by id. For instruments that know pitches only, the engine holds a note-off back while another live note of that pitch is still down (`deliver_notes`), so one release no longer stops both. The oversampling wrapper passes ids and expression through.
+- MPE state per port (`App::mpe_ports`, `midi_in::MpeIn::new`): a second keyboard on channel 2 no longer ends the controller's channel-2 note, and RPN messages from two devices don't mix. Announcements are remembered by port name in Settings (`prefs.mpe_ports`), so Auto stays on across a rescan or restart until the controller withdraws it.
+- A channel's stored bend, slide and pressure go when its note ends, on All Notes Off and on a new Configuration Message; the bend is stored as sent and scaled by the range when used (a range change rescales a bend in progress at once).
+- Rescan lets go of the notes MIDI ports had down (`midi_rescanned`). The `mpe_input` doc comment says what Auto does now.
+- Tests: 376 pass (`notes_are_told_apart_by_id`, `a_same_pitch_note_off_waits_for_the_last_on_a_pitch_only_instrument`, `live_note_expression_never_piles_up_and_keeps_each_note` with a retrigger, `an_mpe_controller_is_read_by_the_spec` with range changes and the next note at rest); both sound golden tests unchanged.
+- Still not verified with a real MPE controller (none here).
+## Round 78 - no hanging notes
+
+The reviewer's main risk: Duo and Grain release a voice only by its id, and several note sources sent note-offs whose id didn't match. Every round so far was built and its tests run (`cargo test` and the release build, recorded above); this round adds the play-test asked for.
+- Safety net: in the Duo Synth and the Grain instruments a note-off whose id no sounding voice holds lets go of every voice of its pitch, so a note never hangs, whatever the note source.
+- MIDI Latch remembers the id of each note it latched (`MidiFxState::latched`) and lets it go with that id (Toggle's second press, a new chord).
+- MIDI Echo: each copy has its own id (`derived_id`), the same on its note-on and note-off, so the original's note-off doesn't cut its echoes.
+- Clip notes' ids come from their source: the clip's run-time id and the note's place (`clip_note_id(clip.id, index)`), so a legato launch's old clip or notes routed in from another track never release this clip's voices.
+- The hold-back for pitch-only instruments works on the pitch the instrument received, after the MIDI effects (`DevRt::sounding`, kept by `deliver_notes`), and holds a note-off back only while another note at that pitch comes from a live key still down - never for a clip note or for a note whose key-up went missing. A fast repeat of a key no longer holds its own note-off.
+- Live notes: a note-off reaches the note it ends even when the track's input changed while the key was down; the input set away from the keys ends the notes held; Stop clears the held live notes and their expression (the instruments let every note go); clip notes past the 1,024-note limit don't start (they could never be stopped); past 256 live notes down, the oldest is sent its note-off rather than forgotten.
+- MPE per port, per message: each live MIDI message carries whether its own port speaks MPE now (`live_midi` entries), replacing the engine-wide switch - a plain keyboard on channel 2 keeps its pitch bend on the Duo while an MPE controller plays on another port, and a change of the MPE input setting counts from the next message.
+- Play-test (`play_test_no_note_hangs`): MIDI Latch (Toggle), MIDI Echo, and a +12 transpose with two fingers on one pitch, rendered through the engine into the Duo Synth and the Subtractive Synth: one finger up, the note still sounds; everything up (and unlatched), every track falls silent. Checked that it fails when the hold-back is switched off.
+- Selection: the single setter the reviewer suggested is in since round 74 (`selkeep::Selection`, private fields, every change through a setter).
+- Tests: 377 pass; both sound golden tests unchanged.
+## Round 79 - racks, the pedal, and Duo's Plucked engine
+
+- Instrument Racks: the track's held live notes and each note's own expression go into the rack and on to every chain's instrument (`NoteCtx`, also into racks inside racks), so a synth in a rack keeps one of two same-pitch fingers sounding when the other lets go, and a per-note instrument in a rack gets its notes' expression (`takes_note_expr`: a rack counts when an instrument in it takes expression). The rack no longer builds its macros' names as text, nor copies its macro map list, every block.
+- Sustain pedal: the notes it holds over keep their ids (`Events.3` is (pitch, id)); pedal-up lets each go by its own id, so a key pressed again while the pedal is down keeps sounding on the Duo.
+- Duo's note-off without a matching voice (the voice taken by another note, or a source that lost the id) lets go only voices of that pitch that have no id - never another finger's note; one already letting go just goes on. Grain the same.
+- Duo: the modulation slots' control names are fixed strings (no `format!` on the audio thread); a reused voice starts with its filter at rest (no click); the Plucked engine is a delay line read a fractional length back, its length following the pitch as it plays - the pitch bend, a note's own bend and the Pitch slot move it, so a Plucked and a Shaped engine stay together - and holds a 20 Hz string at 192 kHz (`KS_MAX` 9,728).
+- Hi-Quality (oversampled) effects get their working buffers' room in `prepare` (none on the audio thread's first block), and a sidechain key shorter than the block is held at its last value, so the inner effect always gets the key length it is told.
+- Two lines run together by earlier edits (a closing brace and the next statement on one line, engine.rs and app.rs) are split again; the brace near the end of the render loop was already balanced.
+- Play-test extended: the Duo and the Subtractive Synth inside an Instrument Rack too (two fingers on one pitch behind a transpose); checked that it fails when the rack gets no held notes. New tests: `the_pedal_and_lost_note_offs_spare_other_notes`, `a_plucked_string_bends` (bent while ringing: the period follows). 379 tests pass; both sound golden tests unchanged.
+- Selection: the single setter has been in place since round 74 (`selkeep::Selection`).
+## Round 80 - short samples, Hi-Quality, and odd latencies
+
+- Grain: a sample too short or unreadable no longer drops the block's queued notes - they come and go as with no sample, so a key let go meanwhile isn't left sounding once a good sample is back (`a_short_sample_loses_no_note_off`).
+- Hi-Quality switched on or off: the new instance (oversampled or not) is made outside the engine's lock with the new devices (`prepare_devices` compares each device's kind and Hi-Quality with the running one's, `device_ids` gives both), so the audio doesn't wait for it; tested in `new_devices_are_made_outside_the_lock`. The old instance's reverb or delay tail still stops at the switch: the new instance starts empty.
+- Delay Compensation with Hi-Quality: an inner latency that is odd at the doubled rate gets one more doubled-rate sample of wait (`Oversampled::pad`), so the reported latency is exact - no half-sample comb against a parallel chain (`an_odd_inner_latency_is_still_whole_samples`; without the pad it measures 23.5 against 24).
+- Duo's Plucked engine starts unplucked (`ks_len` 0), so its silence guard does what it says: chosen while a voice sounds, it stays silent until that voice's next note.
+- The Hi-Quality wrapper passes `display_points` on.
+- A list of findings sent by mistake mid-round (Clear Missing, `.sesx` sessions, `layout.rs`) belongs to another project: nothing in AbleCraft has them, and nothing was changed for it.
+- Earlier items the review lists as open are in place: the single selection setter (round 74, `selkeep::Selection`), and from round 78 MIDI Latch's latched ids, MIDI Echo's own ids (`derived_id`), clip ids from the clip (`clip_note_id(clip.id, ..)`) and MPE per port per message (`live_midi` entries).
+- Tests: 381 pass; both sound golden tests unchanged.
+## Round 81 - Hi-Quality keeps its tail, and the no-sample paths
+
+- Switching Hi-Quality makes a new instance (oversampled or not); the one it replaces now rings its tail out on silence beside it (`DevRt::retiring`, `ring_out`, up to 10 s) instead of stopping dead, and is let go at a later sync on the thread that syncs, not the audio thread. The Looper is left out of Hi-Quality (`can_oversample`): a recorded loop can't move to a new instance. Test `switching_hi_quality_keeps_a_tail`: a ringing reverb switched keeps 118 % of its unswitched tail (old plus new); without the ring-out it falls to 29 %.
+- Cycle Blend with no usable source applies the block's note-offs and ends let-go voices (`a_note_off_with_no_source_is_kept`), like Grain.
+- Grain with no sample (or one too short) ends a released voice at once (`end_released`): a sample arriving later no longer fades every released note together (`notes_with_no_sample_end_when_let_go`). Its event queue is bounded (1,024 notes, note-offs up to 2,048).
+- Duo: an engine that isn't Plucked at a note-on has no string (`ks_len` 0), so choosing Plucked mid-note never wakes an old one (`switching_to_plucked_mid_note_wakes_no_old_string`); a pluck is sized for the pitch the note starts at, its own bend included (no late attack on a note starting bent down).
+- No synth allocates per block any more: the event queue's stand-in during a block is `Events::empty()` (no memory asked for), in the Duo and the five instruments in inst.rs.
+- Hi-Quality wrapper: the inner effect gets its sample position at the doubled rate; its buffers are made in `prepare` for blocks of the prepared size and up to six channels (a 5.1 bus), and a larger block is worked in prepared-size pieces - nothing is resized on the audio thread.
+- Play-tested in code as suggested: Hi-Quality on a ringing reverb, the Looper refused, Duo's engine switched mid-note, Grain and Cycle Blend played with no sample. 385 tests pass; both sound golden tests unchanged.
+## Round 82 - kit tails, the pedal, and the Hi-Quality key
+
+- Hi-Quality switched on an effect in a drum kit pad's own chain or a kit return: its old instance rings out there too (`ring_out` after the pad and return effects in `kit_with_pad_fx`); every device's transport, the ringing-out instance's included, goes through `transport_to`, so its tempo and position follow.
+- A device switched off lets its ringing-out instance go at the next sync: a frozen tail can't come back when it is switched on again.
+- The ringing-out tail lines up with the new instance: its output waits the latency difference (`Retiring::line`). One that is later than the new one (Hi-Quality switched off) can't be brought forward and still lands 23 samples late.
+- Duo: a Plucked string is sized for the note's start pitch including the Pitch mod slots (the LFO where the block starts, velocity, key, slide, pressure, mod envelope) - a slot lowering the pitch no longer starts it late (`a_pitch_slot_lowering_a_pluck_doesnt_make_it_late`: 176 samples late without). Shared helpers `lfo_value`, `slot_source`, `pitch_mod` replace the copies.
+- Sustain pedal: the held-notes list has room made up front and is emptied in place (no memory asked for per pedal); a note-off is never dropped, however busy the block (`a_busy_block_never_drops_the_pedals_note_offs`). Grain's and Cycle Blend's event queues are made with room for 2,048.
+- Hi-Quality sidechain: the key is kept as it came, within room made in `prepare`, and each piece of a large block gets its own piece of it, in step; and it now waits as long as the sound does in the up-sampling filter (12 samples), so it reaches the effect in step with what it steers - before, it was 12 samples early (`the_sidechain_key_stays_in_step_on_a_large_block`).
+- Each new test was checked to fail with its fix taken out (kit pad chain, kit return, bypass, pluck). 389 tests pass; both sound golden tests unchanged.
+## Round 83 - ring-out ends, the whole string, the pedal's place
+
+- Hi-Quality ring-out kept (round 81 asked for tails to survive the switch), its three faults fixed rather than the feature dropped: an effect that doesn't say how long its tail is (Filter Delay, Granular Delay, Resonators...) rings out for a default 4 s (`RING_OUT_DEFAULT_S`) instead of one block; the last 2,048 samples of every ring-out fade (`RING_OUT_FADE`) - no click; and an old instance later than the new one (Hi-Quality switched off) is run that far ahead on silence when it is let go, so its tail lands in step (Delay Compensation skips the same samples on the rest of the Set as the latency drops). `switching_hi_quality_keeps_a_tail` now covers the Filter Delay too (fails with no default).
+- Duo's Plucked engine plucks the whole string (all of `KS_MAX` filled with noise): however far the pitch goes down - bend, mod envelope, LFO, any slot - there is a pluck to read, so the start-pitch sizing (and its helper code) is gone. `a_pitch_slot_lowering_a_pluck_doesnt_make_it_late` covers the mod envelope lowering it after the note-on (silent stretch with the old fill).
+- Panic and Stop let the sustain pedal go on the built-in synths and the Duo (`Events::let_go`: pedal up, nothing held, nothing waiting), so notes played after them end.
+- A keyboard's controller messages keep their place among its live notes: each live note's offset is its place in the queue, each message carries the number queued before it (`live_midi`'s fourth field), and `deliver` hands an instrument (on a track or in a rack) the notes and messages in that order. A key let go just before the pedal goes down ends; one let go just after is held (`the_pedal_keeps_its_place_among_live_notes`, also Stop with the pedal down; fails with the old order).
+- Note queues (the synths', Grain's, Cycle Blend's) share `queue_note`: made with room for `ons` note-ons, as many note-offs and one per pitch; full, a note-off whose note-on waits takes it out, a repeat is dropped, any other lets go of its pitch once - never lost, never growing (`a_full_note_queue_neither_grows_nor_loses_note_offs`). Queues are put in order by an in-place insertion sort (`sort_by_offset`) instead of a stable library sort that may ask for memory.
+- No memory asked for per block: a sidechain key waiting for Delay Compensation is copied into the device's own working buffer (`DevRt::work`, made at sync), and a drum kit's pads playing apart use that buffer and gather their sends straight into the returns' own buffers (no clone of the pad list).
+- Hi-Quality on a bus wider than prepared for gets room for its other channels once (`Oversampled::widen`), keeping the prepared ones' state, instead of passing them dry and early. (The engine's widest bus is six channels.)
+- A line run together by an earlier edit (fx3.rs, the Filter Delay's parameter list and its info) is split.
+- 391 tests pass; both sound golden tests unchanged.

@@ -1,0 +1,2174 @@
+//! The browser (left panel): back/forward and search on top, a sidebar with Collections,
+//! Library and Places, a tag filter column, and the item list with folders.
+
+use crate::app::{App, BrowserItem, DropTarget};
+use crate::model::*;
+use crate::widgets::*;
+use egui::{Align2, Color32, FontId, Id, Rect, Sense, Shape, Stroke, pos2, vec2};
+use soundcraft_dsp::Category;
+
+pub const LIBRARY: [&str; 14] = [
+    "All", "Sounds", "Drums", "Instruments", "Audio Effects", "MIDI Effects", "Modulators", "Script Devices", "Plug-Ins", "Clips", "Samples", "Grooves", "Tunings", "Templates",
+];
+pub const PLACES: [&str; 6] = ["Packs", "Sample Store", "Cloud", "Controller", "User Library", "Current Project"];
+
+/// Every filter group, in the order they show above the list.
+pub const TAG_GROUPS: [&str; 14] = ["Content", "Type", "Sounds", "Drums", "Clips", "Genres", "Key", "Grooves", "Character", "Devices", "Function", "Format", "Creator", "My Tags"];
+
+/// Default width of the browser's sidebar (the person can drag it).
+pub const SIDE_W: f32 = 126.0;
+/// List row height (24 px in the live picture of the original at this scale).
+const ROW_H: f32 = 23.8;
+const SIDE_ROW: f32 = 23.8;
+#[allow(non_snake_case)]
+/// The browser's selection: in light themes a solid accent with white (button-like) text, as
+/// the person asked; in dark themes the usual selection tone.
+fn SEL_FILL() -> Color32 {
+    if crate::theme::is_dark() { SEL_BG() } else { ACCENT() }
+}
+
+#[allow(non_snake_case)]
+fn SEL_BG() -> Color32 {
+    crate::theme::sel_row_or(Color32::from_rgb(99, 126, 134))
+}
+#[allow(non_snake_case)]
+fn HEAD_TXT() -> Color32 {
+    crate::theme::g(120)
+}
+#[allow(non_snake_case)]
+fn ITEM_TXT() -> Color32 {
+    crate::theme::g(208)
+}
+#[allow(non_snake_case)]
+fn CHIP() -> Color32 {
+    crate::theme::g(36)
+}
+#[allow(non_snake_case)]
+fn DIVIDER() -> Color32 {
+    crate::theme::g(36)
+}
+
+fn cat_name(c: Category) -> &'static str {
+    match c {
+        Category::Eq => "EQ & Filters",
+        Category::Dynamics => "Dynamics",
+        Category::PitchShift => "Pitch",
+        Category::Reverb => "Reverb",
+        Category::Delay => "Delay",
+        Category::Modulation => "Modulation",
+        Category::Harmonic => "Distortion",
+        Category::Dither => "Utilities",
+        Category::Instrument => "Instruments",
+        Category::Other => "Utilities",
+    }
+}
+
+/// A one-word sound character for an instrument preset (the Character filter in Instruments).
+fn preset_character(name: &str) -> &'static str {
+    match name {
+        "Round Bass" | "Sub Bass" | "Soft Pad" | "Warm Strings" | "Organ Bars" => "Warm",
+        "Bright Lead" | "Saw Lead" | "Glass Pluck" | "Toy Piano" => "Bright",
+        "Dark Pad" | "Deep Kit" => "Dark",
+        "Acid Bass" | "Wobble Bass" | "Square Lead" | "Electro Kit" => "Synthetic",
+        "Brass Stab" | "Chord Stab" | "Tight Kit" => "Punchy",
+        "Noise Riser" => "Evolving",
+        _ => "Soft",
+    }
+}
+
+/// The little picture in front of a list row.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RowIcon {
+    Instrument,
+    AudioEffect,
+    MidiEffect,
+    Preset,
+    Clip,
+    Sample,
+    Groove,
+    Set,
+    Kit,
+    /// A hosted third-party plug-in (CLAP or VST3).
+    Plugin,
+    Tuning,
+}
+
+/// Each template's tracks: (name, its devices joined by ", ", or "No devices"), worked out
+/// once (the list is rebuilt every frame).
+pub fn template_tracks() -> &'static Vec<Vec<(String, String)>> {
+    static T: std::sync::OnceLock<Vec<Vec<(String, String)>>> = std::sync::OnceLock::new();
+    T.get_or_init(|| {
+        (0..TEMPLATES.len())
+            .map(|i| {
+                crate::model::template_song(i)
+                    .tracks
+                    .iter()
+                    .map(|t| {
+                        let devs: Vec<String> = t.devices.iter().map(|d| d.display_name()).collect();
+                        (t.name.clone(), if devs.is_empty() { "No devices".to_string() } else { devs.join(", ") })
+                    })
+                    .collect()
+            })
+            .collect()
+    })
+}
+
+/// Genres and Key tags guessed from a sample's name, when it tells.
+fn add_genre_key(r: &mut Row, name: &str) {
+    if let Some(g) = crate::library::guess_genre(&name.to_lowercase()) {
+        r.tags.push(("Genres", g.to_string()));
+    }
+    if let Some(k) = crate::library::guess_key(name) {
+        r.tags.push(("Key", k));
+    }
+}
+
+/// A library clip's Genres (AbleCraft's own clips come from its electronic demo song) and its
+/// Key, worked out from its notes.
+fn clip_tags(r: &mut Row, c: &crate::model::Clip) {
+    r.tags.push(("Genres", "Electronic".to_string()));
+    if let Some(k) = crate::library::key_of_notes(&c.notes) {
+        r.tags.push(("Key", k));
+    }
+}
+
+/// One line in the item list.
+#[derive(Clone)]
+struct Row {
+    /// A folder the row sits in (Clips, Grooves); devices and presets have none.
+    group: Option<String>,
+    /// The device this preset belongs to: shown inside it when that device is in the list.
+    parent: Option<String>,
+    name: String,
+    item: Option<BrowserItem>,
+    /// (section, tag), e.g. ("Content", "Device"), ("Devices", "Delay"), ("Sounds", "Bass").
+    tags: Vec<(&'static str, String)>,
+    icon: RowIcon,
+    size: Option<String>,
+    /// More about the item for its hover text (a plug-in: its format, version and file), and a
+    /// file the right-click menu can show in its folder.
+    about: Option<String>,
+    file: Option<String>,
+}
+
+fn row(group: Option<&str>, name: impl Into<String>, item: BrowserItem, tags: &[(&'static str, &str)]) -> Row {
+    let icon = match &item {
+        BrowserItem::Instrument(_) | BrowserItem::Drum(_) | BrowserItem::EffectPreset(_) | BrowserItem::DevicePreset(_) => RowIcon::Preset,
+        BrowserItem::Effect(k) if crate::fx::is_midi_fx(k) => RowIcon::MidiEffect,
+        BrowserItem::Effect(_) => RowIcon::AudioEffect,
+        BrowserItem::Sample(_) => RowIcon::Sample,
+        BrowserItem::Clip(_) => RowIcon::Clip,
+        BrowserItem::Groove(_) | BrowserItem::UserGroove(_) => RowIcon::Groove,
+        BrowserItem::Template(_) | BrowserItem::SetFile(_) => RowIcon::Set,
+        BrowserItem::TemplateTrack(..) => RowIcon::Clip,
+        BrowserItem::Tuning(_) | BrowserItem::TuningFile(_) => RowIcon::Tuning,
+        BrowserItem::Kit(p) if crate::library::is_sfz(p) => RowIcon::Preset,
+        BrowserItem::Kit(_) => RowIcon::Kit,
+        BrowserItem::Plugin { .. } => RowIcon::Plugin,
+    };
+    Row {
+        group: group.map(|g| g.to_string()),
+        parent: None,
+        name: name.into(),
+        item: Some(item),
+        tags: tags.iter().map(|(s, t)| (*s, t.to_string())).collect(),
+        icon,
+        size: None,
+        about: None,
+        file: None,
+    }
+}
+
+/// The list order: (row index, shown inside its device, has presets inside). Devices and other
+/// top rows sort A to Z (Z to A when `desc`) by folder then name; a device's presets follow it.
+/// A preset whose device is not in the list (filtered out) is shown on its own.
+fn display_order(rows: &[Row], desc: bool) -> Vec<(usize, bool, bool)> {
+    let top_names: std::collections::HashSet<&str> = rows.iter().filter(|r| r.parent.is_none()).map(|r| r.name.as_str()).collect();
+    let nested = |r: &Row| r.parent.as_deref().is_some_and(|p| top_names.contains(p));
+    let mut tops: Vec<usize> = (0..rows.len()).filter(|&i| !nested(&rows[i])).collect();
+    let key = |i: &usize| (rows[*i].group.clone(), rows[*i].name.to_lowercase());
+    tops.sort_by(|a, b| {
+        let o = key(a).cmp(&key(b));
+        if desc { o.reverse() } else { o }
+    });
+    let mut out = vec![];
+    for t in tops {
+        let mut kids: Vec<usize> = if rows[t].parent.is_none() {
+            (0..rows.len()).filter(|&j| nested(&rows[j]) && rows[j].parent.as_deref() == Some(rows[t].name.as_str())).collect()
+        } else {
+            vec![]
+        };
+        kids.sort_by_key(|&j| rows[j].name.to_lowercase());
+        out.push((t, false, !kids.is_empty()));
+        out.extend(kids.into_iter().map(|j| (j, true, false)));
+    }
+    out
+}
+
+/// The Type column's word for a row.
+fn icon_kind(i: RowIcon) -> &'static str {
+    match i {
+        RowIcon::Instrument | RowIcon::AudioEffect | RowIcon::MidiEffect | RowIcon::Plugin => "Device",
+        RowIcon::Preset => "Preset",
+        RowIcon::Clip => "Clip",
+        RowIcon::Sample => "Sample",
+        RowIcon::Groove => "Groove",
+        RowIcon::Set => "Set",
+        RowIcon::Kit => "Kit",
+        RowIcon::Tuning => "Tuning",
+    }
+}
+
+/// The open/closed triangle in front of a folder or device, in `col` (grey; on a selected row
+/// the same colour as its text, so it reads on the highlight).
+fn disclosure(p: &egui::Painter, c: egui::Pos2, open: bool, col: Color32) {
+    let tri = if open {
+        vec![pos2(c.x - 4.0, c.y - 2.5), pos2(c.x + 4.0, c.y - 2.5), pos2(c.x, c.y + 3.0)]
+    } else {
+        vec![pos2(c.x - 2.5, c.y - 4.0), pos2(c.x + 3.0, c.y), pos2(c.x - 2.5, c.y + 4.0)]
+    };
+    p.add(Shape::convex_polygon(tri, col, Stroke::NONE));
+}
+
+// a folder's samples, kits and presets, scanned once per folder (the list is rebuilt every frame)
+thread_local! {
+    static FOLDER_CACHE: std::cell::RefCell<std::collections::HashMap<std::path::PathBuf, Vec<crate::library::LibItem>>> = Default::default();
+}
+
+fn folder_items(dir: &std::path::Path) -> Vec<crate::library::LibItem> {
+    FOLDER_CACHE.with(|c| c.borrow_mut().entry(dir.to_path_buf()).or_insert_with(|| crate::library::scan_dir(dir)).clone())
+}
+
+/// Forgets the scanned folders, so a file just saved (a preset, a kit) shows up.
+pub fn refresh_folders() {
+    FOLDER_CACHE.with(|c| c.borrow_mut().clear());
+}
+
+/// Sizes of sample files, read once (the list is rebuilt every frame).
+fn file_size(p: &std::path::Path) -> String {
+    thread_local! {
+        static SIZES: std::cell::RefCell<std::collections::HashMap<std::path::PathBuf, u64>> = Default::default();
+    }
+    let n = SIZES.with(|m| *m.borrow_mut().entry(p.to_path_buf()).or_insert_with(|| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0)));
+    if n >= 1 << 20 { format!("{:.1} MB", n as f64 / (1u64 << 20) as f64) } else { format!("{} KB", n.div_ceil(1024)) }
+}
+
+/// Draws a list-row icon in the Craft apps' line style.
+fn row_icon(p: &egui::Painter, icon: RowIcon, r: Rect, col: Color32) {
+    let d = match icon {
+        RowIcon::Instrument => &crate::icons::PIANO,
+        RowIcon::AudioEffect => &crate::icons::BARS,
+        RowIcon::MidiEffect => &crate::icons::SLIDERS,
+        RowIcon::Plugin => &crate::icons::PLUG,
+        RowIcon::Preset => &crate::icons::PRESET,
+        RowIcon::Clip => &crate::icons::CLIP,
+        RowIcon::Sample => &crate::icons::SAMPLE,
+        RowIcon::Groove => &crate::icons::GROOVE,
+        RowIcon::Set => &crate::icons::SET,
+        RowIcon::Kit => &crate::icons::KIT,
+        RowIcon::Tuning => &crate::icons::TUNING,
+    };
+    crate::icons::draw(p, Rect::from_center_size(r.center(), egui::Vec2::splat(r.height().min(r.width()))), d, col);
+}
+
+/// A sidebar entry's line icon (sections, places and folders).
+fn side_icon(p: &egui::Painter, name: &str, r: Rect, col: Color32) {
+    crate::icons::draw(p, Rect::from_center_size(r.center(), egui::Vec2::splat(r.height().max(14.0))), crate::icons::for_place(name), col);
+}
+
+fn wav_files_in(dir: &std::path::Path, limit: usize) -> Vec<std::path::PathBuf> {
+    let mut out = vec![];
+    // (folders read through craft-browse: src/places.rs)
+    fn walk(d: &std::path::Path, depth: u32, out: &mut Vec<std::path::PathBuf>, limit: usize) {
+        for e in crate::places::entries(d) {
+            if out.len() >= limit {
+                return;
+            }
+            if e.folder {
+                if depth < 2 {
+                    walk(&e.path, depth + 1, out, limit);
+                }
+            } else if e.path.extension().map(|x| crate::model::is_audio_ext(x.to_string_lossy().to_lowercase().as_str())).unwrap_or(false) {
+                out.push(e.path);
+            }
+        }
+    }
+    walk(dir, 0, &mut out, limit);
+    out
+}
+
+impl App {
+    /// Opens a browser section and records it in the back/forward history.
+    pub fn browser_go(&mut self, loc: &str) {
+        self.browser_similar = None;
+        if self.browser_cat == loc {
+            return;
+        }
+        self.browser_hist.truncate(self.browser_hist_i + 1);
+        self.browser_hist.push(loc.to_string());
+        self.browser_hist_i = self.browser_hist.len() - 1;
+        self.browser_cat = loc.to_string();
+        self.browser_tags.clear();
+    }
+
+    pub fn browser_back(&mut self, dir: i32) {
+        let ni = self.browser_hist_i as i32 + dir;
+        if ni >= 0 && (ni as usize) < self.browser_hist.len() {
+            self.browser_hist_i = ni as usize;
+            self.browser_cat = self.browser_hist[self.browser_hist_i].clone();
+            self.browser_tags.clear();
+        }
+    }
+
+    /// Plays a browser item in the preview (samples as they are; presets and kits through their
+    /// own instrument) and keeps its audio for the waveform in the preview strip.
+    pub fn preview_item(&mut self, name: &str, item: &BrowserItem) {
+        let data = match item {
+            BrowserItem::Sample(p) => match load_audio(&p.to_string_lossy()) {
+                Ok(d) => Some(d),
+                Err(e) => {
+                    self.status = e;
+                    None
+                }
+            },
+            BrowserItem::Instrument(_) | BrowserItem::Drum(_) | BrowserItem::Kit(_) => self.render_preview(item),
+            _ => None,
+        };
+        if let Some(d) = data {
+            self.engine.lock().preview = Some((d.clone(), 0.0));
+            self.browser_wave = Some((name.to_string(), d));
+        }
+    }
+
+    /// Renders a short preview of an instrument preset or a kit, offline: one plain note/hit when
+    /// Raw is on, otherwise a one-bar phrase at the Set's tempo.
+    fn render_preview(&mut self, item: &BrowserItem) -> Option<std::sync::Arc<AudioData>> {
+        let sr = self.engine.lock().sr.max(8000.0);
+        let (kind, params, pads): (&str, &[(&str, f32)], Vec<Option<AudioRef>>) = match item {
+            BrowserItem::Instrument(i) => (INSTRUMENT_PRESETS.get(*i)?.1, INSTRUMENT_PRESETS.get(*i)?.2, vec![]),
+            BrowserItem::Drum(i) => (DRUM_PRESETS.get(*i)?.1, DRUM_PRESETS.get(*i)?.2, vec![]),
+            // (a sampled instrument has no quick preview)
+            BrowserItem::Kit(p) if crate::library::is_sfz(p) => return None,
+            BrowserItem::Kit(p) => match crate::library::load_kit(p) {
+                Ok((_, pads)) => ("drum_kit", &[], pads),
+                Err(e) => {
+                    self.status = e;
+                    return None;
+                }
+            },
+            _ => return None,
+        };
+        if kind == "sampler" {
+            return None;
+        }
+        let mut plug = crate::fx::create(kind)?;
+        plug.prepare(sr, 512, 2);
+        for (id, v) in params {
+            plug.set_param(id, *v);
+        }
+        for (i, p) in pads.iter().enumerate() {
+            let src = p.as_ref().and_then(|a| a.data.clone()).map(|a| a.sample.clone() as std::sync::Arc<dyn soundcraft_dsp::SampleSource>);
+            plug.set_param("target_pad", i as f32);
+            plug.set_sample(src);
+        }
+        let drums = kind == "drum_kit" || kind == "drum_synth";
+        let beat = 60.0 / self.song.tempo.max(20.0);
+        // (time in beats, note, length in beats)
+        let notes: Vec<(f64, u8, f64)> = if self.browser_raw {
+            vec![(0.0, if drums { 36 } else { 60 }, 1.5)]
+        } else if drums {
+            let mut v = vec![];
+            for k in 0..8 {
+                let t = k as f64 * 0.5;
+                v.push((t, 42, 0.25));
+                if k % 4 == 0 {
+                    v.push((t, 36, 0.25));
+                }
+                if k % 4 == 2 {
+                    v.push((t, 38, 0.25));
+                }
+            }
+            v.push((3.5, 46, 0.5));
+            v
+        } else {
+            vec![(0.0, 48, 0.9), (1.0, 55, 0.9), (2.0, 60, 0.9), (3.0, 64, 0.9), (0.0, 36, 3.8)]
+        };
+        let len_beats = if self.browser_raw { 2.0 } else { 4.0 } + 1.0;
+        let total = (len_beats * beat * sr as f64) as usize;
+        let mut l = Vec::with_capacity(total);
+        let mut r = Vec::with_capacity(total);
+        let mut io = vec![vec![0.0f32; 512]; 2];
+        let mut at = 0usize;
+        while at < total {
+            let n = 512.min(total - at);
+            let (t0, t1) = (at as f64 / sr as f64 / beat, (at + n) as f64 / sr as f64 / beat);
+            for (t, note, len) in &notes {
+                for (when, on) in [(*t, true), (*t + *len, false)] {
+                    if when >= t0 && when < t1 {
+                        let off = (((when - t0) * beat * sr as f64) as usize).min(n - 1);
+                        if on {
+                            plug.note_on(off, *note, 110);
+                        } else {
+                            plug.note_off(off, *note);
+                        }
+                    }
+                }
+            }
+            for c in io.iter_mut() {
+                c[..n].fill(0.0);
+            }
+            plug.process(&mut io, n);
+            l.extend_from_slice(&io[0][..n]);
+            r.extend_from_slice(&io[1][..n]);
+            at += n;
+        }
+        Some(std::sync::Arc::new(AudioData::new(sr, vec![l, r])))
+    }
+
+    /// The Core Library plus every folder the person added to Places.
+    fn all_lib_items(&self) -> Vec<crate::library::LibItem> {
+        let mut v: Vec<crate::library::LibItem> = crate::library::core_index().to_vec();
+        for f in &self.prefs.places {
+            v.extend(folder_items(std::path::Path::new(f)));
+        }
+        v
+    }
+
+    /// Instrument devices, each with its presets inside (shown when the device is opened).
+    fn instrument_rows(&self, tags: bool) -> Vec<Row> {
+        // the original's Instruments filters are only Sounds, Character and Devices; the
+        // Devices tags are kinds of device (Drums, Sampling, Synthesizer › FM...)
+        let sep = " \u{203A} ";
+        let dev_tags = |group: &str| -> Vec<String> {
+            let main = group.split(sep).next().unwrap_or(group).to_string();
+            if main == group { vec![main] } else { vec![main, group.to_string()] }
+        };
+        let mut rows = vec![];
+        let dev = |rows: &mut Vec<Row>, name: String, item: BrowserItem, group: &str| {
+            let g = dev_tags(group);
+            let t: Vec<(&'static str, &str)> = if tags { g.iter().map(|s| ("Devices", s.as_str())).collect() } else { vec![("Content", "Device")] };
+            let mut r = row(None, name, item, &t);
+            r.icon = RowIcon::Instrument;
+            rows.push(r);
+        };
+        let child = |rows: &mut Vec<Row>, parent: &str, name: &str, item: BrowserItem, group: &str| {
+            let sound = if group == "Drums" { "Drums" } else { sound_category(name) };
+            // a finer tag (Bass › Synth Bass) feeds the second row of chips
+            let sub = crate::model::sound_subcategory(name).map(|s| format!("{sound}{sep}{s}"));
+            let g = dev_tags(group);
+            let t: Vec<(&'static str, &str)> = if tags {
+                let mut t = vec![("Sounds", sound), ("Character", preset_character(name))];
+                t.extend(g.iter().map(|s| ("Devices", s.as_str())));
+                if let Some(s) = sub.as_deref() {
+                    t.push(("Sounds", s));
+                }
+                t
+            } else {
+                vec![("Content", "Preset")]
+            };
+            let mut r = row(None, name, item, &t);
+            r.parent = Some(parent.to_string());
+            rows.push(r);
+        };
+        let subtractive = format!("Synthesizer{sep}Subtractive");
+        let synth = device_title("subtractive_synth");
+        dev(&mut rows, synth.clone(), BrowserItem::Instrument(0), &subtractive);
+        for (i, p) in INSTRUMENT_PRESETS.iter().enumerate().skip(1) {
+            if p.1 == "subtractive_synth" {
+                child(&mut rows, &synth, p.0, BrowserItem::Instrument(i), &subtractive);
+            }
+        }
+        let kit = device_title("drum_synth");
+        dev(&mut rows, kit.clone(), BrowserItem::Drum(0), "Drums");
+        for (i, p) in DRUM_PRESETS.iter().enumerate() {
+            child(&mut rows, &kit, p.0, BrowserItem::Drum(i), "Drums");
+        }
+        if let Some(i) = INSTRUMENT_PRESETS.iter().position(|p| p.1 == "sampler") {
+            dev(&mut rows, "Sampler".into(), BrowserItem::Instrument(i), "Sampling");
+            // sampled instruments (.sfz) from the Places folders, inside the Multi Sampler (they
+            // load into one)
+            let sep = " \u{203A} ";
+            for it in self.all_lib_items().into_iter().filter(|i| i.category == crate::library::SFZ_CAT) {
+                child(&mut rows, &device_title("multi_sampler"), &it.name, BrowserItem::Kit(it.path.clone()), &format!("Sampling{sep}Multisample"));
+            }
+        }
+        // AbleCraft's own instruments: the device, then its presets inside it
+        for &kind in crate::model::OWN_INSTRUMENT_KINDS {
+            let group = match kind {
+                "fm_synth" => format!("Synthesizer{sep}FM"),
+                "wavetable_synth" => format!("Synthesizer{sep}Wavetable"),
+                "epiano" | "mallet_synth" | "string_synth" => format!("Synthesizer{sep}Physical Model"),
+                "grain_player" | "grain_cloud" | "grain_stream" | "grain_studio" => format!("Sampling{sep}Granular"),
+                "drum_sampler" => format!("Drums{sep}Sampling"),
+                "duo_synth" => format!("Synthesizer{sep}Hybrid"),
+                "multi_sampler" => format!("Sampling{sep}Multisample"),
+                "cycle_blend" => format!("Sampling{sep}Blend"),
+                "ext_inst" => "External".to_string(),
+                _ => "Drums".to_string(),
+            };
+            let title = device_title(kind);
+            let mut ps = INSTRUMENT_PRESETS.iter().enumerate().filter(|(_, p)| p.1 == kind);
+            let Some((init, _)) = ps.next() else { continue };
+            dev(&mut rows, title.clone(), BrowserItem::Instrument(init), &group);
+            for (i, p) in ps {
+                child(&mut rows, &title, p.0, BrowserItem::Instrument(i), &group);
+            }
+        }
+        // devices in name order, each followed by its presets
+        rows.sort_by(|a, b| {
+            let ka = a.parent.as_ref().unwrap_or(&a.name).to_lowercase();
+            let kb = b.parent.as_ref().unwrap_or(&b.name).to_lowercase();
+            ka.cmp(&kb).then(a.parent.is_some().cmp(&b.parent.is_some()))
+        });
+        rows
+    }
+
+    /// Audio and MIDI effect devices; audio effects carry their presets inside.
+    fn effect_rows(&self, midi: bool, tags: bool) -> Vec<Row> {
+        let own = ("Creator", "AbleCraft");
+        let built = ("Format", "Built-in");
+        let mut rows = vec![];
+        if midi {
+            for info in crate::fx::midi_effects() {
+                // like the original, the MIDI effects filter by one Devices group of kinds
+                let kind = match info.id {
+                    "midi_arp" => "Sequencer",
+                    "midi_echo" => "Delay",
+                    "midi_chord" | "midi_random" => "Generative",
+                    "midi_velocity" | "midi_strum" | "midi_humanize" => "Expression",
+                    "midi_repeat" => "Sequencer",
+                    "midi_chance" | "midi_bounce" => "Generative",
+                    _ => "Utility",
+                };
+                let t: Vec<(&'static str, &str)> = if tags { vec![("Devices", kind)] } else { vec![("Content", "Device")] };
+                rows.push(row(None, info.name, BrowserItem::Effect(info.id), &t));
+            }
+            return rows;
+        }
+        for info in crate::fx::effects() {
+            let c = cat_name(info.category);
+            let title = device_title(info.id);
+            let t: Vec<(&'static str, &str)> = if tags { vec![("Devices", c), ("Function", "Audio Effect"), built, own] } else { vec![("Content", "Device")] };
+            rows.push(row(None, title.clone(), BrowserItem::Effect(info.id), &t));
+            for (i, p) in EFFECT_PRESETS.iter().enumerate() {
+                if p.1 == info.id {
+                    let t: Vec<(&'static str, &str)> = if tags { vec![("Devices", c), ("Function", "Audio Effect"), built, own] } else { vec![("Content", "Preset")] };
+                    let mut r = row(None, p.0, BrowserItem::EffectPreset(i), &t);
+                    r.parent = Some(title.clone());
+                    rows.push(r);
+                }
+            }
+        }
+        rows
+    }
+
+    fn rows_for(&self, loc: &str) -> (Vec<Row>, Option<&'static str>) {
+        let own = ("Creator", "AbleCraft");
+        let mut rows = vec![];
+        let mut note = None;
+        match loc {
+            "Sounds" => {
+                // every named sound of every instrument (guitars, keys, mallets, basses, pads,
+                // leads...); the plain devices and the drum devices are left to their sections
+                for (i, p) in INSTRUMENT_PRESETS.iter().enumerate() {
+                    let drum_device = p.1 == "drum_kit" || p.1 == "drum_synth" || ["kick", "snare", "hat", "clap", "tom", "cymbal"].iter().any(|k| p.1.starts_with(k));
+                    if i == 0 || drum_device || p.0 == device_title(p.1) {
+                        continue;
+                    }
+                    rows.push(row(None, p.0, BrowserItem::Instrument(i), &[("Sounds", sound_category(p.0)), ("Character", preset_character(p.0))]));
+                }
+            }
+            "Drums" => {
+                // the drum devices first (an empty sample kit and the drum synths), then sample
+                // kits (.ackit), the synth kits, then single hits and loops by drum type. Kits
+                // carry a finer "Drum Kit ›" tag for the second row of chips, like the original.
+                let sep = " \u{203A} ";
+                for (i, p) in INSTRUMENT_PRESETS.iter().enumerate() {
+                    let device = p.1 == "drum_kit" || (p.1.ends_with("_synth") && ["kick", "snare", "hat", "clap", "tom", "cymbal"].iter().any(|k| p.1.starts_with(k)));
+                    if device && p.0 == device_title(p.1) {
+                        let mut r = row(None, p.0, BrowserItem::Instrument(i), &[own]);
+                        r.icon = RowIcon::Instrument;
+                        rows.push(r);
+                    }
+                }
+                for it in self.all_lib_items().into_iter().filter(|i| i.is_kit && i.category != crate::library::SFZ_CAT) {
+                    let lower = it.name.to_lowercase();
+                    let sub = if lower.contains("808") || lower.contains("electro") || lower.contains("machine") { "Drum Machine Kit" } else { "Hybrid Kit" };
+                    let fine = format!("Drum Kit{sep}{sub}");
+                    rows.push(row(None, it.name.clone(), BrowserItem::Kit(it.path.clone()), &[("Drums", "Drum Kit"), ("Drums", &fine)]));
+                }
+                let synth_fine = format!("Drum Kit{sep}Synth Kit");
+                for (i, p) in DRUM_PRESETS.iter().enumerate() {
+                    rows.push(row(None, p.0, BrowserItem::Drum(i), &[("Drums", "Drum Kit"), ("Drums", &synth_fine), own]));
+                }
+                for it in self.all_lib_items().into_iter().filter(|i| !i.is_kit && (crate::library::guess_category(&i.name.to_lowercase()).is_some() || i.is_loop)) {
+                    let (ty, cat) = if it.is_loop { ("Loop", "Drum Loop".to_string()) } else { ("One Shot", it.category.clone()) };
+                    let mut r = row(None, it.name.clone(), BrowserItem::Sample(it.path.clone()), &[("Type", ty), ("Drums", &cat)]);
+                    r.size = Some(file_size(&it.path));
+                    rows.push(r);
+                }
+                for (i, c) in self.lib_clips.iter().enumerate() {
+                    if c.0.contains("Drum") {
+                        rows.push(row(None, c.1.clone(), BrowserItem::Clip(i), &[("Clips", "Drum Clip"), ("Drums", "Drum Loop"), own]));
+                    }
+                }
+            }
+            "Instruments" => rows = self.instrument_rows(true),
+            // (the modulators - LFO, Envelope Follower... - are listed with the effects too, under
+            // Modulators, where people look for them; they have their own section as well)
+            "Audio Effects" => {
+                rows = self.effect_rows(false, true);
+                rows.extend(modulator_rows());
+            }
+            "MIDI Effects" => {
+                rows = self.effect_rows(true, true);
+                rows.extend(modulator_rows());
+            }
+            "Modulators" => rows = modulator_rows(),
+            "Script Devices" => note = Some("No script devices are installed."),
+            "Plug-Ins" => {
+                let list = crate::plugins::list();
+                if list.is_empty() {
+                    note = Some(if crate::plugins::hosting_disabled() {
+                        "Plug-in hosting is switched off (ABLECRAFT_NO_PLUGIN_SCAN)."
+                    } else {
+                        "No CLAP or VST3 plug-ins were found. Options > Rescan Plug-Ins searches again."
+                    });
+                }
+                // like the original (the person's picture): each plug-in sits in a folder named
+                // after its maker
+                // (two plug-ins with one name - a VST3 and a CLAP copy, or copies in two folders -
+                // show what tells them apart, and the hover text says where each comes from)
+                let labels = crate::plugins::plugin_labels(&list);
+                for (p, label) in list.iter().zip(labels) {
+                    let vendor = if p.vendor.is_empty() { "Unknown".to_string() } else { p.vendor.clone() };
+                    let folder = vendor.replace('/', "-");
+                    let mut r = row(Some(&folder), label, BrowserItem::Plugin { id: p.id.clone(), name: p.name.clone() }, &[("Content", "Device"), ("Format", p.format), ("Creator", vendor.as_str())]);
+                    r.about = Some(crate::plugins::plugin_origin(p));
+                    r.file = (!p.path.is_empty()).then(|| p.path.clone());
+                    rows.push(r);
+                }
+            }
+            "Clips" => {
+                // one flat list, sorted by the Clips tags (drum or music clip) like the original
+                for (i, c) in self.lib_clips.iter().enumerate() {
+                    let kind = if c.0.contains("Drum") { "Drum Clip" } else { "Music Clip" };
+                    let mut r = row(None, c.1.clone(), BrowserItem::Clip(i), &[("Content", "MIDI Clip"), ("Clips", kind)]);
+                    clip_tags(&mut r, &c.2);
+                    rows.push(r);
+                }
+            }
+            "place:User Library" => {
+                // the same folder layout as the original's user library; empty folders still show
+                let root = crate::library::user_library_dir();
+                crate::library::ensure_user_library();
+                for folder in crate::library::USER_FOLDERS {
+                    let mut any = false;
+                    for it in folder_items(&root.join(folder)) {
+                        any = true;
+                        let is_set = it.category == "Set";
+                        let is_preset = it.category == "Preset";
+                        let item = if it.is_kit {
+                            BrowserItem::Kit(it.path.clone())
+                        } else if is_set {
+                            BrowserItem::SetFile(it.path.clone())
+                        } else if is_preset {
+                            BrowserItem::DevicePreset(it.path.clone())
+                        } else if it.category == "Groove" {
+                            BrowserItem::UserGroove(it.path.clone())
+                        } else {
+                            BrowserItem::Sample(it.path.clone())
+                        };
+                        // files in subfolders sit in nested groups ("Presets/Instruments")
+                        let group = it
+                            .path
+                            .parent()
+                            .and_then(|p| p.strip_prefix(&root).ok())
+                            .map(|p| p.to_string_lossy().replace('\\', "/"))
+                            .filter(|g| !g.is_empty())
+                            .unwrap_or_else(|| folder.to_string());
+                        let mut r = row(Some(&group), it.name.clone(), item, &[]);
+                        if !it.is_kit && !is_set && it.category != "Groove" {
+                            r.size = Some(file_size(&it.path));
+                        }
+                        rows.push(r);
+                    }
+                    if !any {
+                        // Presets holds one folder per kind of device, like the original's
+                        let subs: Vec<String> = if folder == "Presets" {
+                            ["Audio Effects", "Instruments", "MIDI Effects"].iter().map(|s| format!("Presets/{s}")).collect()
+                        } else {
+                            vec![folder.to_string()]
+                        };
+                        for g in subs {
+                            rows.push(Row { group: Some(g), parent: None, name: String::new(), item: None, tags: vec![], icon: RowIcon::Set, size: None, about: None, file: None });
+                        }
+                    }
+                }
+            }
+            "Samples" => {
+                let base = self.sample_dir.clone();
+                for f in &self.sample_files {
+                    let name = base.as_ref().and_then(|b| f.strip_prefix(b).ok()).map(|p| p.to_string_lossy().to_string()).unwrap_or_else(|| f.to_string_lossy().to_string());
+                    let lower = name.to_lowercase();
+                    let ty = if lower.contains("loop") || lower.contains("bpm") { "Loop" } else { "One Shot" };
+                    let cat = crate::library::guess_category(&lower).unwrap_or("Other");
+                    let mut r = row(None, name.clone(), BrowserItem::Sample(f.clone()), &[("Type", ty), ("Drums", cat), ("Creator", "You")]);
+                    add_genre_key(&mut r, &name);
+                    r.size = Some(file_size(f));
+                    rows.push(r);
+                }
+                // the Core Library's own samples are part of Samples too
+                if loc == "Samples" {
+                    for it in crate::library::core_index().iter().filter(|i| !i.is_kit) {
+                        let ty = if it.is_loop { "Loop" } else { "One Shot" };
+                        let mut r = row(None, it.name.clone(), BrowserItem::Sample(it.path.clone()), &[("Type", ty), ("Drums", &it.category), ("Creator", "AbleCraft")]);
+                        add_genre_key(&mut r, &it.name);
+                        r.size = Some(file_size(&it.path));
+                        rows.push(r);
+                    }
+                }
+                if rows.is_empty() {
+                    note = Some("No WAV files found. Choose a folder with File > Add Folder to Browser, or drag WAV files onto the window.");
+                }
+            }
+            "Grooves" => {
+                for (i, g) in GROOVES.iter().enumerate() {
+                    let grp = if g.1 < 0.4 { "16ths Swing" } else { "8ths Swing" };
+                    rows.push(row(None, g.0, BrowserItem::Groove(i), &[("Grooves", grp)]));
+                }
+                // grooves taken from clips with Extract Groove(s)
+                for it in folder_items(&crate::library::user_library_dir().join("Grooves")) {
+                    if it.category == "Groove" {
+                        rows.push(row(None, it.name.clone(), BrowserItem::UserGroove(it.path.clone()), &[("Grooves", "Extracted")]));
+                    }
+                }
+            }
+            "Tunings" => {
+                // double-click one to play the Set in it (from the Set's key); the one in use
+                // is marked
+                for (i, t) in TUNINGS.iter().enumerate() {
+                    let on = self.song.tuning_cents.is_empty() && if i == 0 { self.song.tuning.is_empty() } else { self.song.tuning == t.0 };
+                    let mut r = row(None, t.0, BrowserItem::Tuning(i), &[]);
+                    if on {
+                        r.size = Some("In use".into());
+                    }
+                    rows.push(r);
+                }
+                // Scala tuning files (.scl) put in User Library > Tunings
+                for it in folder_items(&crate::library::user_library_dir().join("Tunings")) {
+                    if it.category == "Tuning" {
+                        let mut r = row(Some("User Library"), it.name.clone(), BrowserItem::TuningFile(it.path.clone()), &[]);
+                        if !self.song.tuning_cents.is_empty() && self.song.tuning == it.name {
+                            r.size = Some("In use".into());
+                        }
+                        rows.push(r);
+                    }
+                }
+                note = Some("Put Scala tuning files (.scl) in User Library > Tunings to add your own.");
+            }
+            "Templates" => {
+                // no filter groups here, straight to the list (like the original); each template
+                // opens into its tracks, each showing its devices (double-click or drag a track
+                // to add it to the Set)
+                for (i, t) in TEMPLATES.iter().enumerate() {
+                    rows.push(row(None, *t, BrowserItem::Template(i), &[]));
+                    for (k, (tname, devs)) in template_tracks().get(i).into_iter().flatten().enumerate() {
+                        let mut r = row(None, tname.clone(), BrowserItem::TemplateTrack(i, k), &[]);
+                        r.parent = Some((*t).to_string());
+                        r.size = Some(devs.clone());
+                        rows.push(r);
+                    }
+                }
+            }
+            "All" => {
+                // one A-Z list like the original: every device (presets inside), then the
+                // grooves, clips, sets and samples, filtered by the Content tags
+                rows.extend(self.instrument_rows(false));
+                rows.extend(self.effect_rows(false, false));
+                rows.extend(self.effect_rows(true, false));
+                // the modulators (LFO...) too: devices like the others
+                rows.extend(modulator_rows().into_iter().map(|mut r| {
+                    r.tags = vec![("Content", "Device".into())];
+                    r
+                }));
+                for (i, g) in GROOVES.iter().enumerate() {
+                    rows.push(row(None, g.0, BrowserItem::Groove(i), &[("Content", "Groove")]));
+                }
+                for (i, c) in self.lib_clips.iter().enumerate() {
+                    rows.push(row(None, c.1.clone(), BrowserItem::Clip(i), &[("Content", "MIDI Clip")]));
+                }
+                for (i, t) in TEMPLATES.iter().enumerate() {
+                    rows.push(row(None, *t, BrowserItem::Template(i), &[("Content", "Set")]));
+                }
+                for f in &self.sample_files {
+                    let name = f.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+                    let mut r = row(None, name, BrowserItem::Sample(f.clone()), &[("Content", "Sample")]);
+                    r.size = Some(file_size(f));
+                    rows.push(r);
+                }
+                // keep one row per name (a clip and a device can share one)
+                let mut seen = std::collections::HashSet::new();
+                rows.retain(|r| seen.insert((r.parent.clone(), r.name.clone(), r.icon as u8)));
+            }
+            "Favorites" => {
+                for r in self.rows_for("All").0 {
+                    if self.prefs.favorites.contains(&r.name) && !rows.iter().any(|x: &Row| x.name == r.name) {
+                        rows.push(Row { group: None, ..r });
+                    }
+                }
+                if rows.is_empty() {
+                    note = Some("Right-click anything in the browser and choose Add to Favorites.");
+                }
+            }
+            "place:Packs" => {
+                // AbleCraft's own Core Library as one pack, laid out like the original's packs:
+                // Devices (audio effects, instruments, MIDI effects, presets inside each
+                // device), Grooves, MIDI Clips, Samples, Templates and Tunings, folders nesting
+                let empty = |g: &str| Row { group: Some(g.to_string()), parent: None, name: String::new(), item: None, tags: vec![], icon: RowIcon::Set, size: None, about: None, file: None };
+                let into = |rows: &mut Vec<Row>, mut more: Vec<Row>, g: &str| {
+                    for r in more.iter_mut() {
+                        r.group = Some(g.to_string());
+                    }
+                    rows.extend(more);
+                };
+                // the devices with their full tags (Sounds, Character, Devices, Function, Format,
+                // Creator) plus Content, so the pack filters like the original's
+                let with_content = |mut v: Vec<Row>| -> Vec<Row> {
+                    for r in v.iter_mut() {
+                        let c = if r.parent.is_some() || r.icon == RowIcon::Preset { "Preset" } else { "Device" };
+                        r.tags.push(("Content", c.to_string()));
+                    }
+                    v
+                };
+                into(&mut rows, with_content(self.effect_rows(false, true)), "Core Library/Devices/Audio Effects");
+                into(&mut rows, with_content(self.instrument_rows(true)), "Core Library/Devices/Instruments");
+                into(&mut rows, with_content(self.effect_rows(true, true)), "Core Library/Devices/MIDI Effects");
+                into(&mut rows, with_content(modulator_rows()), "Core Library/Devices/Modulators");
+                for (i, g) in GROOVES.iter().enumerate() {
+                    rows.push(row(Some("Core Library/Grooves"), g.0, BrowserItem::Groove(i), &[("Content", "Groove")]));
+                }
+                for (i, c) in self.lib_clips.iter().enumerate() {
+                    let mut r = row(Some("Core Library/MIDI Clips"), c.1.clone(), BrowserItem::Clip(i), &[("Content", "MIDI Clip")]);
+                    clip_tags(&mut r, &c.2);
+                    rows.push(r);
+                }
+                for (i, t) in TEMPLATES.iter().enumerate() {
+                    rows.push(row(Some("Core Library/Templates"), *t, BrowserItem::Template(i), &[("Content", "Set")]));
+                }
+                rows.push(empty("Core Library/Tunings"));
+                for it in crate::library::core_index() {
+                    let folder = if it.is_kit {
+                        "Core Library/Samples/Kits".to_string()
+                    } else if it.is_loop {
+                        "Core Library/Samples/Loops".to_string()
+                    } else {
+                        format!("Core Library/Samples/Drums/{}", it.category)
+                    };
+                    let item = if it.is_kit { BrowserItem::Kit(it.path.clone()) } else { BrowserItem::Sample(it.path.clone()) };
+                    let mut r = if it.is_kit {
+                        row(Some(&folder), it.name.clone(), item, &[("Content", "Kit")])
+                    } else {
+                        let ty = if it.is_loop { "Loop" } else { "One Shot" };
+                        row(Some(&folder), it.name.clone(), item, &[("Content", "Sample"), ("Type", ty), ("Drums", &it.category)])
+                    };
+                    if !it.is_kit {
+                        add_genre_key(&mut r, &it.name);
+                        r.size = Some(file_size(&it.path));
+                    }
+                    rows.push(r);
+                }
+                note = Some("More free libraries: File > Sound Libraries...");
+            }
+            "place:Sample Store" => note = Some("Not connected. Downloaded samples would appear here."),
+            "place:Cloud" => note = Some("Not available offline."),
+            "place:Controller" => note = Some("No hardware controller connected."),
+            "place:Current Project" => {
+                match self.path.as_ref().and_then(|p| p.parent()) {
+                    Some(dir) => {
+                        for f in wav_files_in(dir, 400) {
+                            let name = f.strip_prefix(dir).map(|p| p.to_string_lossy().to_string()).unwrap_or_default();
+                            rows.push(row(None, name, BrowserItem::Sample(f), &[("Function", "Sample"), ("Format", "WAV"), ("Creator", "You")]));
+                        }
+                        if rows.is_empty() {
+                            note = Some("The Set's folder has no WAV files yet.");
+                        }
+                    }
+                    None => note = Some("Save the Set to see its project folder here."),
+                }
+            }
+            l if l.starts_with("folder:") => {
+                // a folder the person added: its samples and any kit files, by sub-folder
+                let dir = std::path::PathBuf::from(&l[7..]);
+                for it in folder_items(&dir) {
+                    let grp = it.path.parent().and_then(|p| p.strip_prefix(&dir).ok()).map(|p| p.to_string_lossy().to_string()).filter(|s| !s.is_empty());
+                    let item = if it.is_kit { BrowserItem::Kit(it.path.clone()) } else { BrowserItem::Sample(it.path.clone()) };
+                    let mut r = row(grp.as_deref(), it.name.clone(), item, &[]);
+                    if !it.is_kit {
+                        r.size = Some(file_size(&it.path));
+                    }
+                    rows.push(r);
+                }
+                if rows.is_empty() {
+                    note = Some("No WAV files or kit files in this folder.");
+                }
+            }
+            _ => {}
+        }
+        // tags the person added themselves form their own filter group
+        for r in rows.iter_mut() {
+            if let Some(ts) = self.prefs.user_tags.get(&r.name) {
+                for t in ts {
+                    r.tags.push(("My Tags", t.clone()));
+                }
+            }
+            // Content Options > Show File Extensions
+            if !self.prefs.show_ext && matches!(r.item, Some(BrowserItem::Sample(_))) {
+                if let Some(stem) = r.name.rsplit_once('.').map(|(s, _)| s.to_string()) {
+                    r.name = stem;
+                }
+            }
+        }
+        (rows, note)
+    }
+
+    pub fn browser(&mut self, ui: &mut egui::Ui) {
+        let full = ui.max_rect();
+        let p = ui.painter().clone();
+        p.rect_filled(full, crate::theme::rr(4.0), WIN());
+
+        // ---- top row: back, forward, search, filter toggle
+        let top = Rect::from_min_size(full.min, vec2(full.width(), 26.0));
+        p.rect_filled(top, 0.0, PANEL());
+        let nav = |app: &mut App, ui: &mut egui::Ui, r: Rect, dir: i32| {
+            let resp = ui.interact(r, Id::new(("bnav", dir)), Sense::CLICK);
+            let can = if dir < 0 { app.browser_hist_i > 0 } else { app.browser_hist_i + 1 < app.browser_hist.len() };
+            ui.painter().rect_filled(r, crate::theme::rr(2.0), if resp.hovered() && can { PANEL3() } else { WIN() });
+            let c = r.center();
+            let col = if can { ICON() } else { crate::theme::g(90) };
+            let d = -(dir as f32);
+            ui.painter().add(Shape::line(vec![pos2(c.x + 2.0 * d, c.y - 4.0), pos2(c.x - 2.0 * d, c.y), pos2(c.x + 2.0 * d, c.y + 4.0)], Stroke::new(1.3, col)));
+            if resp.clicked() && can {
+                app.browser_back(dir);
+            }
+            app.hint(&resp, if dir < 0 { "Back" } else { "Forward" }, "Goes back or forward through the browser sections you opened.");
+        };
+        nav(self, ui, Rect::from_min_size(pos2(full.left() + 4.0, top.top() + 3.0), vec2(20.0, 20.0)), -1);
+        nav(self, ui, Rect::from_min_size(pos2(full.left() + 26.0, top.top() + 3.0), vec2(20.0, 20.0)), 1);
+        let sr = Rect::from_min_max(pos2(full.left() + 50.0, top.top() + 3.0), pos2(full.right() - 48.0, top.top() + 23.0));
+        p.rect_filled(sr, crate::theme::rr(2.0), WIN());
+        let mut sui = ui.new_child(egui::UiBuilder::new().max_rect(sr.shrink2(vec2(6.0, 2.0))));
+        let te = egui::TextEdit::singleline(&mut self.browser_filter).hint_text(egui::RichText::new("Search (Ctrl + F)").color(crate::theme::g(110))).frame(egui::Frame::NONE).desired_width(sr.width() - 12.0).font(FontId::proportional(12.0))
+            // Tab stays inside the app (switches workviews once the field is left with Esc/Enter);
+            // it must never start egui's focus walk over the menu bar
+            .event_filter(egui::EventFilter { tab: true, ..egui::EventFilter::default() });
+        let tr = sui.add(te);
+        if ui.ctx().data_mut(|d| d.remove_temp::<bool>(Id::new("focus_search")).unwrap_or(false)) {
+            tr.request_focus();
+        }
+        self.hint(&tr, "Search", "Type to search the open section. Ctrl+F jumps here.");
+        let fr = Rect::from_min_size(pos2(full.right() - 44.0, top.top() + 3.0), vec2(20.0, 20.0));
+        let fresp = ui.interact(fr, Id::new("btags"), Sense::CLICK);
+        p.rect_filled(fr, crate::theme::rr(2.0), if self.browser_tags_on { MAIN_ORANGE() } else if fresp.hovered() { PANEL3() } else { WIN() });
+        let fc = if self.browser_tags_on { crate::theme::btn_text(MAIN_ORANGE()) } else { ICON() };
+        for (k, w) in [10.0, 7.0, 4.0].iter().enumerate() {
+            let y = fr.top() + 6.0 + k as f32 * 4.0;
+            p.line_segment([pos2(fr.center().x - w * 0.5, y), pos2(fr.center().x + w * 0.5, y)], Stroke::new(1.4, fc));
+        }
+        if fresp.clicked() {
+            self.browser_tags_on = !self.browser_tags_on;
+        }
+        self.hint(&fresp, "Filter View", "Shows or hides the tag filters (Devices, Function, Format, Creator) above the list.");
+        let mr = Rect::from_min_size(pos2(full.right() - 21.0, top.top() + 3.0), vec2(16.0, 20.0));
+        let mresp = ui.interact(mr, Id::new("bmenu"), Sense::CLICK);
+        p.add(Shape::convex_polygon(vec![pos2(mr.center().x - 4.0, mr.center().y - 2.0), pos2(mr.center().x + 4.0, mr.center().y - 2.0), pos2(mr.center().x, mr.center().y + 3.0)], ICON(), Stroke::NONE));
+        egui::Popup::menu(&mresp).style(crate::menus::themed_popup).show(|ui| {
+            if ui.button("Clear Search").clicked() {
+                self.browser_filter.clear();
+                ui.close();
+            }
+            if ui.button("Clear Filters").clicked() {
+                self.browser_tags.clear();
+                ui.close();
+            }
+            if ui.checkbox(&mut self.browser_preview, "Preview Samples on Click").clicked() {
+                ui.close();
+            }
+            ui.separator();
+            // which filter groups show above the list
+            if ui.button("Show All Filter Groups").clicked() {
+                self.prefs.hidden_tag_groups.clear();
+                self.prefs.save();
+                ui.close();
+            }
+            if ui.button("Hide All Filter Groups").clicked() {
+                self.prefs.hidden_tag_groups = TAG_GROUPS.iter().map(|s| s.to_string()).collect();
+                self.prefs.save();
+                ui.close();
+            }
+            let reset = !self.prefs.hidden_tag_groups.is_empty();
+            if ui.add_enabled(reset, egui::Button::new("Reset Filter Groups to Default")).clicked() {
+                self.prefs.hidden_tag_groups.clear();
+                self.prefs.save();
+                ui.close();
+            }
+            ui.separator();
+            for g in TAG_GROUPS {
+                let mut shown = !self.prefs.hidden_tag_groups.iter().any(|h| h == g);
+                if ui.checkbox(&mut shown, g).changed() {
+                    self.prefs.hidden_tag_groups.retain(|h| h != g);
+                    if !shown {
+                        self.prefs.hidden_tag_groups.push(g.to_string());
+                    }
+                    self.prefs.save();
+                }
+            }
+        });
+
+        // ---- bottom: preview strip, and the Info View above it when shown
+        // the sidebar / content split is draggable, like the original's
+        let side_w = self.prefs.browser_side_w.clamp(100.0, (full.width() - 150.0).max(110.0));
+        let prev = Rect::from_min_max(pos2(full.left() + side_w + 2.0, full.bottom() - 26.0), full.max);
+        let body = Rect::from_min_max(pos2(full.left(), top.bottom()), full.max);
+
+        // ---- sidebar
+        let side = Rect::from_min_max(body.min, pos2(body.left() + side_w, body.bottom()));
+        // the line between the sidebar and the list (it belongs to the browser, like the
+        // original's; only the lines in the gaps between panels are gone)
+        p.line_segment([pos2(side.right() + 1.0, side.top()), pos2(side.right() + 1.0, side.bottom())], Stroke::new(2.0, DIVIDER()));
+        let sp = p.with_clip_rect(side);
+        let mut y = side.top() + 6.0;
+        let mut go: Option<String> = None;
+        let mut add_folder = false;
+        let mut entry = |app: &mut App, ui: &mut egui::Ui, y: &mut f32, key: String, label: &str, icon: &str, dim: bool| {
+            let r = Rect::from_min_size(pos2(side.left() + 1.0, *y), vec2(side_w - 2.0, SIDE_ROW - 1.0));
+            let resp = ui.interact(r.intersect(side), Id::new(("bside", &key)), Sense::CLICK);
+            let sel = app.browser_cat == key;
+            let under = if sel { SEL_FILL() } else if resp.hovered() { crate::theme::g(64) } else { crate::theme::g(42) };
+            if sel || resp.hovered() {
+                sp.rect_filled(r, 0.0, under);
+            }
+            // every label reads on what it sits on (greyed places at 3:1)
+            let col = if sel {
+                crate::theme::btn_text(under)
+            } else if dim {
+                crate::theme::ink_dim(crate::theme::ink_dim(crate::theme::g(110), under), crate::theme::g(54))
+            } else {
+                crate::theme::ink(crate::theme::ink(ITEM_TXT(), under), crate::theme::g(54))
+            };
+            if icon == "fav" {
+                sp.rect_filled(Rect::from_center_size(pos2(r.left() + 15.0, r.center().y), vec2(7.0, 7.0)), 0.0, Color32::from_rgb(255, 5, 5));
+            } else {
+                side_icon(&sp, icon, Rect::from_center_size(pos2(r.left() + 16.0, r.center().y), vec2(16.0, 13.0)), col);
+            }
+            sp.text(pos2(r.left() + 31.0, r.center().y), Align2::LEFT_CENTER, label, FontId::proportional(12.0), col);
+            if resp.clicked() {
+                go = Some(key);
+            }
+            *y += SIDE_ROW;
+            resp
+        };
+        let header = |y: &mut f32, t: &str| {
+            let hc = crate::theme::ink_dim(crate::theme::ink_dim(HEAD_TXT(), crate::theme::g(42)), crate::theme::g(54));
+            sp.text(pos2(side.left() + 7.0, *y + 9.0), Align2::LEFT_CENTER, t, FontId::proportional(11.5), hc);
+            *y += 22.0;
+        };
+        header(&mut y, "Collections");
+        let r = entry(self, ui, &mut y, "Favorites".into(), "Favorites", "fav", false);
+        self.hint(&r, "Favorites", "Items you marked with Add to Favorites (right-click any item).");
+        y += 22.0;
+        header(&mut y, "Library");
+        for name in LIBRARY {
+            let r = entry(self, ui, &mut y, name.into(), name, name, false);
+            self.hint(&r, name, "A Library section. Drag items onto tracks, or double-click to load onto the selected track.");
+        }
+        y += 22.0;
+        header(&mut y, "Places");
+        for name in PLACES {
+            let dim = matches!(name, "Cloud" | "Controller");
+            let label = if name == "Current Project" { "Current Proje" } else { name };
+            entry(self, ui, &mut y, format!("place:{name}"), label, name, dim);
+        }
+        for f in self.prefs.places.clone() {
+            let label = std::path::Path::new(&f).file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or(f.clone());
+            let r = entry(self, ui, &mut y, format!("folder:{f}"), &label, "folder", false);
+            egui::Popup::context_menu(&r).style(crate::menus::dark_menu).show(|ui| {
+                if ui.button("Remove from Places").clicked() {
+                    self.prefs.places.retain(|x| *x != f);
+                    self.prefs.save();
+                    ui.close();
+                }
+            });
+        }
+        let r = Rect::from_min_size(pos2(side.left() + 1.0, y), vec2(side_w - 2.0, SIDE_ROW - 1.0));
+        let resp = ui.interact(r.intersect(side), Id::new("baddfolder"), Sense::CLICK);
+        if resp.hovered() {
+            sp.rect_filled(r, 0.0, crate::theme::g(64));
+        }
+        side_icon(&sp, "Add Folder...", Rect::from_center_size(pos2(r.left() + 16.0, r.center().y), vec2(16.0, 13.0)), ITEM_TXT());
+        sp.text(pos2(r.left() + 31.0, r.center().y), Align2::LEFT_CENTER, "Add Folder...", FontId::proportional(12.0), ITEM_TXT());
+        if resp.clicked() {
+            add_folder = true;
+        }
+        self.hint(&resp, "Add Folder", "Adds a folder of your own samples to Places.");
+        if let Some(k) = go {
+            self.browser_go(&k);
+        }
+        if add_folder {
+            self.add_browser_folder();
+        }
+        // drag the line between the sidebar and the content pane
+        let sh = Rect::from_center_size(pos2(side.right() + 1.0, side.center().y), vec2(6.0, side.height()));
+        let d = self.splitter(ui, "browser_side", sh, true);
+        if d != 0.0 {
+            self.prefs.browser_side_w = (self.prefs.browser_side_w + d).clamp(100.0, (full.width() - 150.0).max(110.0));
+        }
+
+        // ---- content: tag filters, Name header, list
+        let (mut rows, note) = self.rows_for(&self.browser_cat.clone());
+        // Show Similar Files: the library's and the Places' samples most like the chosen one
+        if self.browser_similar.is_some() {
+            let mut out = vec![];
+            for p in self.browser_similar_found.clone() {
+                let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                out.push(row(None, name, BrowserItem::Sample(p), &[]));
+            }
+            rows = out;
+        }
+        // the selected item's tags show in a "Tags:" row above the preview strip (like the original)
+        let sel_tags: Option<Vec<String>> = self.browser_sel.as_ref().and_then(|s| rows.iter().find(|r| &r.name == s)).map(|r| {
+            let mut v: Vec<String> = vec![];
+            for (sec, t) in &r.tags {
+                if !matches!(*sec, "Format" | "Creator" | "Function" | "Content") && !v.contains(t) {
+                    v.push(t.clone());
+                }
+            }
+            v
+        });
+        let tags_h = if sel_tags.is_some() { 26.0 } else { 0.0 };
+        let content = Rect::from_min_max(pos2(side.right() + 2.0, body.top()), pos2(body.right(), body.bottom() - 26.0 - tags_h));
+        if let (Some(tags), Some(sel_name)) = (&sel_tags, self.browser_sel.clone()) {
+            let tr = Rect::from_min_max(pos2(content.left(), content.bottom()), pos2(content.right(), content.bottom() + tags_h));
+            let tp = p.with_clip_rect(tr);
+            tp.line_segment([tr.left_top(), tr.right_top()], Stroke::new(1.0, DIVIDER()));
+            tp.text(pos2(tr.left() + 7.0, tr.center().y), Align2::LEFT_CENTER, "Tags:", FontId::proportional(12.0), ITEM_TXT());
+            let mine: Vec<String> = self.prefs.user_tags.get(&sel_name).cloned().unwrap_or_default();
+            let mut x = tr.left() + 46.0;
+            for t in tags {
+                let w = ui.painter().layout_no_wrap(t.clone(), FontId::proportional(12.0), TEXT()).size().x + 8.0;
+                let cr = Rect::from_min_size(pos2(x, tr.center().y - 9.0), vec2(w, 18.0));
+                let own_tag = mine.contains(t);
+                tp.rect_filled(cr, crate::theme::rr(1.0), if own_tag { crate::theme::sel_row_or(Color32::from_rgb(52, 62, 70)) } else { CHIP() });
+                tp.text(pos2(x + 4.0, tr.center().y), Align2::LEFT_CENTER, t, FontId::proportional(12.0), ITEM_TXT());
+                if own_tag {
+                    // tags you added can be taken off again
+                    let resp = ui.interact(cr.intersect(tr), Id::new(("busertag", t)), Sense::CLICK);
+                    self.hint(&resp, "Your Tag", "A tag you added. Right-click to remove it from this item.");
+                    egui::Popup::context_menu(&resp).style(crate::menus::dark_menu).show(|ui| {
+                        if ui.button("Remove Tag").clicked() {
+                            if let Some(v) = self.prefs.user_tags.get_mut(&sel_name) {
+                                v.retain(|x| x != t);
+                            }
+                            self.prefs.user_tags.retain(|_, v| !v.is_empty());
+                            self.prefs.save();
+                            ui.close();
+                        }
+                    });
+                }
+                x += w + 4.0;
+            }
+            // "Add...": type a new tag for the selected item, Enter to keep it
+            let add_id = Id::new("badd_tag");
+            let ar = Rect::from_min_max(pos2(x + 2.0, tr.center().y - 9.0), pos2((x + 120.0).min(tr.right() - 4.0), tr.center().y + 9.0));
+            let mut typing: Option<String> = ui.ctx().data(|d| d.get_temp(add_id));
+            if let Some(buf) = typing.as_mut() {
+                let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(ar));
+                let resp = cui.add(egui::TextEdit::singleline(buf).font(FontId::proportional(12.0)).desired_width(ar.width()).hint_text("new tag").event_filter(egui::EventFilter { tab: true, ..egui::EventFilter::default() }));
+                if !resp.has_focus() && !resp.lost_focus() {
+                    resp.request_focus();
+                }
+                let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+                if enter || resp.lost_focus() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                    let tag = buf.trim().to_string();
+                    if enter && !tag.is_empty() {
+                        let v = self.prefs.user_tags.entry(sel_name).or_default();
+                        if !v.contains(&tag) {
+                            v.push(tag);
+                        }
+                        self.prefs.save();
+                    }
+                    typing = None;
+                }
+            } else {
+                let resp = ui.interact(ar.intersect(tr), add_id.with("btn"), Sense::CLICK);
+                tp.text(pos2(ar.left() + 2.0, tr.center().y), Align2::LEFT_CENTER, "Add...", FontId::proportional(12.0), if resp.hovered() { ITEM_TXT() } else { crate::theme::g(100) });
+                self.hint(&resp, "Add Tag", "Click and type a tag for the selected item, then Enter. Your tags appear under My Tags in the filters, so you can find the item again.");
+                if resp.clicked() {
+                    typing = Some(String::new());
+                }
+            }
+            ui.ctx().data_mut(|d| match typing {
+                Some(s) => {
+                    d.insert_temp(add_id, s);
+                }
+                None => {
+                    d.remove::<String>(add_id);
+                }
+            });
+        }
+        let cp = p.with_clip_rect(content);
+        let mut cy = content.top() + 1.0;
+        // tag sections: Content, Sounds, Drums, Character, Devices, Function, Format, Creator
+        // (groups the person hid from the filter menu are left out, and so are their tags)
+        let mut sections: Vec<&'static str> = vec![];
+        for r in &rows {
+            for (s, _) in &r.tags {
+                if !sections.contains(s) && !self.prefs.hidden_tag_groups.iter().any(|h| h == s) {
+                    sections.push(s);
+                }
+            }
+        }
+        sections.sort_by_key(|s| TAG_GROUPS.iter().position(|o| o == s).unwrap_or(TAG_GROUPS.len()));
+        // a place (folder) section with nothing to filter says so, like the original
+        let is_place = self.browser_cat.starts_with("place:") || self.browser_cat.starts_with("folder:");
+        if self.browser_tags_on && sections.is_empty() && is_place && !rows.is_empty() {
+            cp.text(pos2(content.center().x, cy + 14.0), Align2::CENTER_CENTER, "No Filters", FontId::proportional(12.0), ITEM_TXT());
+            cy += 30.0;
+        }
+        if self.browser_tags_on && !rows.is_empty() {
+            // a chip that would leave the list empty (given the tags picked in the other groups)
+            // is dimmed, like the original's
+            let picked = self.browser_tags.clone();
+            let passes_others = |r: &Row, sec: &str| {
+                sections.iter().filter(|s| **s != sec).all(|s2| {
+                    let want: Vec<&String> = picked.iter().filter(|k| k.starts_with(&format!("{s2}:"))).collect();
+                    want.is_empty() || r.tags.iter().any(|(s, t)| s == s2 && want.iter().any(|k| **k == format!("{s2}:{t}")))
+                })
+            };
+            let would_show = |sec: &str, tag: &str| rows.iter().any(|r| r.tags.iter().any(|(s, t)| *s == sec && t == tag) && passes_others(r, sec));
+            for &sec in &sections {
+                let mut tags: Vec<String> = vec![];
+                for r in &rows {
+                    for (s, t) in &r.tags {
+                        if *s == sec && !tags.contains(t) {
+                            tags.push(t.clone());
+                        }
+                    }
+                }
+                if tags.is_empty() {
+                    continue;
+                }
+                // each section folds open/closed by its title; in Instruments, Character and
+                // Devices start folded like the original
+                let fold_id = Id::new(("btagfold", self.browser_cat.as_str(), sec));
+                // in Drums only the Drums group starts open (Type, Clips and the rest are folded)
+                let default_closed = sec == "Character" || (sec == "Devices" && self.browser_cat == "Instruments") || (self.browser_cat == "Drums" && sec != "Drums");
+                let closed: bool = ui.ctx().data(|d| d.get_temp(fold_id)).unwrap_or(default_closed);
+                let hr = Rect::from_min_size(pos2(content.left(), cy), vec2(content.width(), 21.0));
+                let hresp = ui.interact(hr.intersect(content), Id::new(("btaghead", sec)), Sense::CLICK);
+                let arrow = if closed { "\u{25B8}" } else { "\u{25BE}" };
+                cp.text(pos2(content.left() + 5.0, cy + 10.0), Align2::LEFT_CENTER, format!("{sec} {arrow}"), FontId::proportional(12.0), if hresp.hovered() { crate::theme::g(255) } else { ITEM_TXT() });
+                if hresp.clicked() {
+                    ui.ctx().data_mut(|d| d.insert_temp(fold_id, !closed));
+                }
+                self.hint(&hresp, sec, "A group of filter tags. Click a tag to show only matching items, Ctrl+click to pick several in one group. Click this title to fold the group; right-click it to hide the group (bring it back from the menu next to the filter button).");
+                egui::Popup::context_menu(&hresp).style(crate::menus::dark_menu).show(|ui| {
+                    if ui.button(format!("Hide \"{sec}\" Group")).clicked() {
+                        self.prefs.hidden_tag_groups.push(sec.to_string());
+                        self.browser_tags.retain(|k| !k.starts_with(&format!("{sec}:")));
+                        self.prefs.save();
+                        ui.close();
+                    }
+                });
+                if closed {
+                    cy += 25.0;
+                    cp.line_segment([pos2(content.left(), cy - 3.0), pos2(content.right(), cy - 3.0)], Stroke::new(1.0, DIVIDER()));
+                    continue;
+                }
+                cy += 21.0;
+                // finer tags ("Bass › Synth Bass") are not chips of their own: they open in a
+                // second row under their main chip once it (or one of them) is picked
+                let sub_sep = " \u{203A} ";
+                let (subs, tags): (Vec<String>, Vec<String>) = tags.into_iter().partition(|t| t.contains(sub_sep));
+                let mut open_rows: Vec<(String, Vec<String>)> = vec![];
+                let mut x = content.left() + 5.0;
+                for t in tags {
+                    let kids: Vec<String> = subs.iter().filter(|s| s.starts_with(&format!("{t}{sub_sep}"))).cloned().collect();
+                    let key = format!("{sec}:{t}");
+                    let open = !kids.is_empty() && (self.browser_tags.contains(&key) || kids.iter().any(|k| self.browser_tags.contains(&format!("{sec}:{k}"))));
+                    let label = if kids.is_empty() { t.clone() } else if open { format!("{t} \u{2304}") } else { format!("{t} \u{203A}") };
+                    let w = ui.painter().layout_no_wrap(label.clone(), FontId::proportional(12.0), TEXT()).size().x + 8.0;
+                    if x + w > content.right() - 4.0 && x > content.left() + 5.0 {
+                        x = content.left() + 5.0;
+                        cy += 21.0;
+                    }
+                    let cr = Rect::from_min_size(pos2(x, cy), vec2(w, 18.0));
+                    let on = self.browser_tags.contains(&key);
+                    let resp = ui.interact(cr.intersect(content), Id::new(("btag", &key)), Sense::CLICK);
+                    let gold = crate::theme::gold();
+                    let dead = !on && !open && !would_show(sec, &t);
+                    let bg = if open { gold } else if on { SEL_FILL() } else if resp.hovered() && !dead { crate::theme::g(60) } else { CHIP() };
+                    cp.rect_filled(cr, crate::theme::rr(1.0), bg);
+                    let fg = if open { crate::theme::on_fill(gold) } else if on { crate::theme::btn_text(bg) } else if dead { crate::theme::ink_dim(crate::theme::g(100), bg) } else { crate::theme::ink(ITEM_TXT(), bg) };
+                    cp.text(pos2(cr.left() + 4.0, cr.center().y), Align2::LEFT_CENTER, &label, FontId::proportional(12.0), fg);
+                    if resp.clicked() {
+                        let multi = ui.input(|i| i.modifiers.command || i.modifiers.ctrl);
+                        let others = self.browser_tags.iter().any(|k| k.starts_with(&format!("{sec}:")) && *k != key);
+                        if multi {
+                            if on {
+                                self.browser_tags.remove(&key);
+                            } else {
+                                self.browser_tags.insert(key.clone());
+                            }
+                        } else if (on || open) && !(others && !open) {
+                            // a second click on an open chip closes it and its finer tags
+                            self.browser_tags.retain(|k| !(k == &key || k.starts_with(&format!("{key}{sub_sep}"))));
+                        } else {
+                            self.browser_tags.retain(|k| !k.starts_with(&format!("{sec}:")));
+                            self.browser_tags.insert(key.clone());
+                        }
+                    }
+                    if open {
+                        open_rows.push((t.clone(), kids));
+                    }
+                    x += w + 3.0;
+                }
+                // the finer tags of each open chip, behind a yellow bar
+                for (parent, kids) in open_rows {
+                    cy += 25.0;
+                    let top = cy;
+                    let mut x = content.left() + 10.0;
+                    for k in kids {
+                        let short = k.split(sub_sep).nth(1).unwrap_or(&k).to_string();
+                        let w = ui.painter().layout_no_wrap(short.clone(), FontId::proportional(12.0), TEXT()).size().x + 8.0;
+                        if x + w > content.right() - 4.0 && x > content.left() + 10.0 {
+                            x = content.left() + 10.0;
+                            cy += 21.0;
+                        }
+                        let cr = Rect::from_min_size(pos2(x, cy), vec2(w, 18.0));
+                        let key = format!("{sec}:{k}");
+                        let on = self.browser_tags.contains(&key);
+                        let resp = ui.interact(cr.intersect(content), Id::new(("btagsub", &key)), Sense::CLICK);
+                        let dead = !on && !would_show(sec, &k);
+                        let cfill = if on { SEL_FILL() } else if resp.hovered() && !dead { crate::theme::g(60) } else { CHIP() };
+                        cp.rect_filled(cr, crate::theme::rr(1.0), cfill);
+                        cp.text(pos2(cr.left() + 4.0, cr.center().y), Align2::LEFT_CENTER, &short, FontId::proportional(12.0), if on { crate::theme::btn_text(cfill) } else if dead { crate::theme::ink_dim(crate::theme::g(100), cfill) } else { crate::theme::ink(ITEM_TXT(), cfill) });
+                        if resp.clicked() {
+                            let multi = ui.input(|i| i.modifiers.command || i.modifiers.ctrl);
+                            if multi {
+                                if on {
+                                    self.browser_tags.remove(&key);
+                                } else {
+                                    self.browser_tags.insert(key.clone());
+                                }
+                            } else if on {
+                                // back to the whole main tag
+                                self.browser_tags.remove(&key);
+                                self.browser_tags.insert(format!("{sec}:{parent}"));
+                            } else {
+                                self.browser_tags.retain(|kk| !kk.starts_with(&format!("{sec}:")));
+                                self.browser_tags.insert(key.clone());
+                            }
+                        }
+                        x += w + 3.0;
+                    }
+                    cp.rect_filled(Rect::from_min_max(pos2(content.left() + 4.0, top - 1.0), pos2(content.left() + 6.0, cy + 19.0)), 0.0, crate::theme::gold());
+                }
+                cy += 25.0;
+                cp.line_segment([pos2(content.left(), cy - 3.0), pos2(content.right(), cy - 3.0)], Stroke::new(1.0, DIVIDER()));
+            }
+            // keep rows that match a selected tag in every section that has one
+            // (a preset stays inside its device when the device passes)
+            let sel = self.browser_tags.clone();
+            let pass = |r: &Row| {
+                sections.iter().all(|sec| {
+                    let want: Vec<&String> = sel.iter().filter(|k| k.starts_with(&format!("{sec}:"))).collect();
+                    want.is_empty() || r.tags.iter().any(|(s, t)| s == sec && want.iter().any(|k| **k == format!("{sec}:{t}")))
+                })
+            };
+            let passed: std::collections::HashSet<String> = rows.iter().filter(|r| r.parent.is_none() && pass(r)).map(|r| r.name.clone()).collect();
+            // a device also stays when one of its presets matches (picking Bass keeps every
+            // instrument that has a bass sound, with just those sounds inside it)
+            let via_child: std::collections::HashSet<String> = rows.iter().filter(|r| pass(r)).filter_map(|r| r.parent.clone()).collect();
+            rows.retain(|r| match &r.parent {
+                None => passed.contains(&r.name) || via_child.contains(&r.name),
+                Some(p) => pass(r) || passed.contains(p),
+            });
+        }
+        // while searching, a yellow "Results" bar with a Clear button sits above the list
+        // (picked filter tags bring it too, with how many are picked)
+        let n_tags = if self.browser_tags_on { self.browser_tags.len() } else { 0 };
+        if !self.browser_filter.is_empty() || n_tags > 0 {
+            let rb = Rect::from_min_size(pos2(content.left(), cy), vec2(content.width(), 22.0));
+            cp.rect_filled(rb, 0.0, crate::theme::gold());
+            cp.text(pos2(rb.left() + 6.0, rb.center().y), Align2::LEFT_CENTER, "Results", FontId::proportional(12.5), crate::theme::on_fill(crate::theme::gold()));
+            if n_tags > 0 {
+                let label = if n_tags == 1 { "1 Filter".to_string() } else { format!("{n_tags} Filters") };
+                let pw = ui.painter().layout_no_wrap(label.clone(), FontId::proportional(12.0), TEXT()).size().x + 14.0;
+                let pr = Rect::from_min_size(pos2(rb.left() + 60.0, rb.top() + 3.0), vec2(pw, 16.0));
+                let pill = crate::theme::lerp(crate::theme::gold(), Color32::BLACK, 0.1);
+                cp.rect_filled(pr, crate::theme::rr(3.0), pill);
+                cp.text(pr.center(), Align2::CENTER_CENTER, label, FontId::proportional(12.0), crate::theme::on_fill(pill));
+            }
+            let cb = Rect::from_min_size(pos2(rb.right() - 58.0, rb.top() + 3.0), vec2(52.0, 16.0));
+            let cresp = ui.interact(cb, Id::new("bclear_results"), Sense::CLICK);
+            cp.rect_filled(cb, crate::theme::rr(8.0), if cresp.hovered() { crate::theme::g(20) } else { crate::theme::g(42) });
+            cp.text(cb.center(), Align2::CENTER_CENTER, "Clear", FontId::proportional(12.0), crate::theme::g(230));
+            if cresp.clicked() {
+                self.browser_filter.clear();
+                self.browser_tags.clear();
+            }
+            self.hint(&cresp, "Clear", "Empties the search field, drops the picked filter tags and shows the whole section again.");
+            cy += 24.0;
+        }
+        // Name | Size header
+        let hr = Rect::from_min_size(pos2(content.left(), cy), vec2(content.width(), 20.0));
+        cp.rect_filled(hr, 0.0, crate::theme::g(70));
+        // extra columns (Content Options menu): Size where the section has files, and Type
+        let file_section = matches!(self.browser_cat.as_str(), "All" | "Favorites" | "Samples") || is_place || rows.iter().any(|r| r.size.is_some());
+        let show_size = self.prefs.col_size && file_section;
+        let show_type = self.prefs.col_type;
+        let col_w = 74.0;
+        let mut colx = hr.right() - 22.0;
+        // right to left: Place, Rank, Type, Size, Date Modified (so the menu's order reads
+        // left to right after the name)
+        let place_x = if self.prefs.col_place { colx -= col_w + 16.0; Some(colx) } else { None };
+        let rank_x = if self.prefs.col_rank { colx -= 44.0; Some(colx) } else { None };
+        let type_x = if show_type { colx -= col_w; Some(colx) } else { None };
+        let size_col = if show_size { colx -= col_w; Some(colx) } else { None };
+        let date_x = if self.prefs.col_date { colx -= col_w + 30.0; Some(colx) } else { None };
+        let size_x = colx;
+        let ranks: std::collections::HashMap<String, usize> = if self.prefs.col_rank { search_ranks(&rows.iter().map(|r| r.name.clone()).collect::<Vec<_>>(), &self.browser_filter) } else { Default::default() };
+        let places_list: Vec<String> = self.prefs.places.clone();
+        cp.text(pos2(hr.left() + 5.0, hr.center().y), Align2::LEFT_CENTER, "Name", FontId::proportional(12.0), ITEM_TXT());
+        for (cx, label) in [(date_x, "Date Modified"), (size_col, "Size"), (type_x, "Type"), (rank_x, "Rank"), (place_x, "Place")] {
+            if let Some(cx) = cx {
+                cp.line_segment([pos2(cx, hr.top() + 3.0), pos2(cx, hr.bottom() - 3.0)], Stroke::new(1.0, crate::theme::g(110)));
+                cp.text(pos2(cx + 5.0, hr.center().y), Align2::LEFT_CENTER, label, FontId::proportional(12.0), ITEM_TXT());
+            }
+        }
+        let desc: bool = ui.ctx().data(|d| d.get_temp(Id::new("bsort")).unwrap_or(false));
+        let sresp = ui.interact(Rect::from_min_max(hr.min, pos2(size_x, hr.bottom())), Id::new("bsorthdr"), Sense::CLICK);
+        let ax = size_x - 9.0;
+        let tri = if desc {
+            vec![pos2(ax - 4.0, hr.center().y - 2.0), pos2(ax + 4.0, hr.center().y - 2.0), pos2(ax, hr.center().y + 3.0)]
+        } else {
+            vec![pos2(ax - 4.0, hr.center().y + 3.0), pos2(ax + 4.0, hr.center().y + 3.0), pos2(ax, hr.center().y - 2.0)]
+        };
+        cp.add(Shape::convex_polygon(tri, crate::theme::g(140), Stroke::NONE));
+        if sresp.clicked() {
+            ui.ctx().data_mut(|d| d.insert_temp(Id::new("bsort"), !desc));
+        }
+        self.hint(&sresp, "Name", "Click to sort the list A to Z or Z to A.");
+        let dots = Rect::from_center_size(pos2(hr.right() - 11.0, hr.center().y), vec2(13.0, 13.0));
+        cp.circle_filled(dots.center(), 6.5, crate::theme::g(200));
+        for k in -1..=1 {
+            cp.circle_filled(dots.center() + vec2(k as f32 * 3.0, 0.0), 1.0, crate::theme::g(40));
+        }
+        let dresp = ui.interact(dots, Id::new("bdots"), Sense::CLICK);
+        self.hint(&dresp, "Content Options", "Choose which extra columns the list shows, and whether file names keep their extension.");
+        let has_folders = rows.iter().any(|r| r.group.is_some() || r.parent.is_some());
+        egui::Popup::menu(&dresp).style(crate::menus::themed_popup).show(|ui| {
+            // laid out like the original's (the person's picture): the extra columns with a
+            // tick in the left margin when shown, Hide All Extra Columns, then Show File
+            // Extensions
+            let mut ch = false;
+            ch |= check_item(ui, &mut self.prefs.col_date, "Date Modified");
+            ch |= check_item(ui, &mut self.prefs.col_size, "Size");
+            ch |= check_item(ui, &mut self.prefs.col_type, "Type");
+            ch |= check_item(ui, &mut self.prefs.col_rank, "Rank");
+            ch |= check_item(ui, &mut self.prefs.col_place, "Place");
+            ui.separator();
+            let any = self.prefs.col_date || self.prefs.col_size || self.prefs.col_type || self.prefs.col_rank || self.prefs.col_place;
+            if ui.add_enabled(any, egui::Button::new(format!("{CHECK_PAD}Hide All Extra Columns")).frame(false)).clicked() {
+                self.prefs.col_date = false;
+                self.prefs.col_size = false;
+                self.prefs.col_type = false;
+                self.prefs.col_rank = false;
+                self.prefs.col_place = false;
+                ch = true;
+                ui.close();
+            }
+            ui.separator();
+            ch |= check_item(ui, &mut self.prefs.show_ext, "Show File Extensions");
+            if ch {
+                self.prefs.save();
+            }
+            if !has_folders {
+                return;
+            }
+            ui.separator();
+            if ui.button("Collapse All Folders").clicked() {
+                self.browser_open.clear();
+                ui.close();
+            }
+            if ui.button("Expand All Folders").clicked() {
+                for r in &rows {
+                    if let Some(g) = &r.group {
+                        self.browser_open.insert(format!("{}/{g}", self.browser_cat));
+                    }
+                    if let Some(p) = &r.parent {
+                        self.browser_open.insert(format!("{}/dev/{p}", self.browser_cat));
+                    }
+                }
+                ui.close();
+            }
+        });
+        cy = hr.bottom() + 2.0;
+
+        // filter by search text (a matching preset shows on its own when its device doesn't match)
+        // "#word" searches the tags instead of the names
+        let filter = self.browser_filter.to_lowercase();
+        if let Some(tag) = filter.strip_prefix('#') {
+            let tag = tag.trim().to_string();
+            if !tag.is_empty() {
+                rows.retain(|r| r.tags.iter().any(|(_, t)| t.to_lowercase().contains(&tag)));
+            }
+        } else if !filter.is_empty() {
+            rows.retain(|r| r.name.to_lowercase().contains(&filter) || r.group.as_ref().map(|g| g.to_lowercase().contains(&filter)).unwrap_or(false));
+        }
+        let display = display_order(&rows, desc);
+        self.browser_keys(ui, full, &rows, &display);
+
+        let list = Rect::from_min_max(pos2(content.left(), cy), content.max);
+        let mut lui = ui.new_child(egui::UiBuilder::new().max_rect(list));
+        lui.set_clip_rect(list);
+        if rows.is_empty() {
+            // an empty section says "No Content" in the middle, like the original, with our hint below
+            lui.painter().text(pos2(list.center().x, list.top() + 14.0), Align2::CENTER_CENTER, "No Content", FontId::proportional(12.0), ITEM_TXT());
+            if let Some(n) = note {
+                let g = lui.painter().layout(n.to_string(), FontId::proportional(11.5), DIM(), list.width() - 16.0);
+                lui.painter().galley(list.left_top() + vec2(8.0, 34.0), g, DIM());
+            }
+        }
+        let searching = !filter.is_empty();
+        let cat = self.browser_cat.clone();
+        egui::ScrollArea::vertical().id_salt(("blist", &cat)).auto_shrink([false, false]).show(&mut lui, |ui| {
+            // a middle-button drag slides the list up and down
+            if let Some(d) = crate::widgets::middle_drag(ui, ui.clip_rect()) {
+                ui.scroll_with_delta(vec2(0.0, d.y));
+            }
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let w = list.width();
+            let mut last_group: Option<String> = None;
+            let mut open_dev: Option<String> = None;
+            for &(ri, nested, has_kids) in &display {
+                let r = &rows[ri];
+                let mut indent = 0.0;
+                if let Some(g) = &r.group {
+                    // folders nest ("Core Library/Devices/Audio Effects"): each level has its own
+                    // header row with an arrow, indented under the one above, and its contents
+                    // show only while every folder above is open (like the original's tree)
+                    let parts: Vec<&str> = g.split('/').collect();
+                    let prev: Vec<String> = last_group.as_ref().map(|s| s.split('/').map(String::from).collect()).unwrap_or_default();
+                    let mut all_open = true;
+                    for d in 0..parts.len() {
+                        let path = parts[..=d].join("/");
+                        let key = format!("{cat}/{path}");
+                        let open = searching || self.browser_open.contains(&key);
+                        let same = prev.len() > d && prev[..=d].iter().map(String::as_str).eq(parts[..=d].iter().copied());
+                        if !same && all_open {
+                            let gi = d as f32 * 14.0;
+                            let (gr, gresp) = ui.allocate_exact_size(vec2(w, ROW_H), Sense::CLICK);
+                            if gresp.hovered() {
+                                ui.painter().rect_filled(gr, 0.0, crate::theme::g(64));
+                            }
+                            disclosure(ui.painter(), pos2(gr.left() + gi + 12.0, gr.center().y), open, crate::theme::g(130));
+                            row_icon(ui.painter(), RowIcon::Set, Rect::from_min_size(pos2(gr.left() + gi + 22.0, gr.center().y - 7.0), vec2(18.0, 14.0)), crate::theme::g(170));
+                            ui.painter().text(pos2(gr.left() + gi + 46.0, gr.center().y), Align2::LEFT_CENTER, parts[d], FontId::proportional(12.0), ITEM_TXT());
+                            if gresp.clicked() && !searching {
+                                if open {
+                                    self.browser_open.remove(&key);
+                                } else {
+                                    self.browser_open.insert(key.clone());
+                                }
+                            }
+                        }
+                        all_open = all_open && open;
+                    }
+                    last_group = Some(g.clone());
+                    indent = 14.0 * parts.len() as f32;
+                    if !all_open {
+                        continue;
+                    }
+                }
+                if nested {
+                    // presets show only while their device is open
+                    if open_dev.as_ref() != r.parent.as_ref() {
+                        continue;
+                    }
+                    indent += 16.0;
+                }
+                let Some(item) = r.item.clone() else { continue };
+                let (rr, resp) = ui.allocate_exact_size(vec2(w, ROW_H), Sense::CLICK | Sense::DRAG);
+                let sel = self.browser_sel.as_deref() == Some(r.name.as_str());
+                if sel {
+                    ui.painter().rect_filled(rr, 0.0, SEL_FILL());
+                } else if resp.hovered() {
+                    ui.painter().rect_filled(rr, 0.0, crate::theme::g(64));
+                }
+                let rp = ui.painter().with_clip_rect(rr);
+                // disclosure arrow for a device with presets inside
+                let dev_key = format!("{cat}/dev/{}", r.name);
+                let dev_open = has_kids && self.browser_open.contains(&dev_key);
+                if !nested {
+                    open_dev = if dev_open { Some(r.name.clone()) } else { None };
+                }
+                let arrow = Rect::from_center_size(pos2(rr.left() + indent + 12.0, rr.center().y), vec2(16.0, ROW_H));
+                if has_kids {
+                    let acol = if sel { crate::theme::btn_text(SEL_FILL()) } else { crate::theme::g(130) };
+                    disclosure(&rp, arrow.center(), dev_open, acol);
+                }
+                let fg = if sel { crate::theme::btn_text(SEL_FILL()) } else { ITEM_TXT() };
+                let icol = if sel { crate::theme::btn_text(SEL_FILL()) } else { crate::theme::ink_dim(crate::theme::g(170), crate::theme::g(54)) };
+                row_icon(&rp, r.icon, Rect::from_min_size(pos2(rr.left() + indent + 22.0, rr.center().y - 7.0), vec2(18.0, 14.0)), icol);
+                let fav = self.prefs.favorites.contains(&r.name);
+                if fav {
+                    rp.rect_filled(Rect::from_center_size(pos2(rr.left() + indent + 3.0, rr.center().y), vec2(5.0, 5.0)), 0.0, Color32::from_rgb(255, 5, 5));
+                }
+                let name_clip = Rect::from_min_max(rr.min, pos2(size_x - 4.0, rr.bottom()));
+                ui.painter().with_clip_rect(name_clip.intersect(list)).text(pos2(rr.left() + indent + 46.0, rr.center().y), Align2::LEFT_CENTER, &r.name, FontId::proportional(12.5), fg);
+                if let (Some(sz), Some(cx)) = (r.size.as_ref(), size_col) {
+                    rp.text(pos2(cx + 5.0, rr.center().y), Align2::LEFT_CENTER, sz, FontId::proportional(12.0), if sel { crate::theme::btn_text(SEL_FILL()) } else { DIM() });
+                }
+                if let Some(cx) = type_x {
+                    rp.text(pos2(cx + 5.0, rr.center().y), Align2::LEFT_CENTER, icon_kind(r.icon), FontId::proportional(12.0), if sel { crate::theme::btn_text(SEL_FILL()) } else { DIM() });
+                }
+                let cell_col = if sel { crate::theme::btn_text(SEL_FILL()) } else { DIM() };
+                if let Some(cx) = date_x {
+                    if let Some(d) = item_file(&item).and_then(|p| std::fs::metadata(p).ok()).and_then(|m| m.modified().ok()) {
+                        rp.text(pos2(cx + 5.0, rr.center().y), Align2::LEFT_CENTER, date_text(d), FontId::proportional(12.0), cell_col);
+                    }
+                }
+                if let (Some(cx), Some(rk)) = (rank_x, ranks.get(&r.name)) {
+                    rp.text(pos2(cx + 5.0, rr.center().y), Align2::LEFT_CENTER, rk.to_string(), FontId::proportional(12.0), cell_col);
+                }
+                if let Some(cx) = place_x {
+                    let pl = item_place(&item, &places_list);
+                    rp.with_clip_rect(Rect::from_min_max(pos2(cx, rr.top()), rr.max)).text(pos2(cx + 5.0, rr.center().y), Align2::LEFT_CENTER, pl, FontId::proportional(12.0), cell_col);
+                }
+                let on_arrow = has_kids && resp.interact_pointer_pos().is_some_and(|p| arrow.contains(p));
+                if resp.clicked() {
+                    if on_arrow {
+                        if dev_open {
+                            self.browser_open.remove(&dev_key);
+                        } else {
+                            self.browser_open.insert(dev_key.clone());
+                        }
+                    } else {
+                        self.browser_sel = Some(r.name.clone());
+                        // with Preview on, a click plays the item: samples as they are, presets and kits
+                        // through their own instrument
+                        if self.browser_preview && matches!(item, BrowserItem::Sample(_) | BrowserItem::Instrument(_) | BrowserItem::Drum(_) | BrowserItem::Kit(_)) {
+                            self.preview_item(&r.name, &item);
+                        }
+                    }
+                }
+                if resp.double_clicked() && !on_arrow {
+                    self.add_item(&item, DropTarget::Chain);
+                }
+                if resp.drag_started() {
+                    egui::DragAndDrop::set_payload(ui.ctx(), item.clone());
+                }
+                // a device (or one of its presets) says what it does (src/device_about.rs)
+                let does = item_device(&item).and_then(crate::device_about::about);
+                if has_kids {
+                    let how = "Click the arrow to see its presets. Double-click or drag it onto a track to load it.";
+                    match does {
+                        Some(d) => self.hint(&resp, &r.name, &format!("{d} {how}")),
+                        None => self.hint(&resp, &r.name, &format!("A device. {how}")),
+                    }
+                } else if let (Some(d), None) = (does, &r.about) {
+                    self.hint(&resp, &r.name, d);
+                } else if let Some(about) = &r.about {
+                    self.hint(&resp, &r.name, about);
+                    resp.clone().on_hover_text(about.clone());
+                }
+                let name = r.name.clone();
+                let file = r.file.clone();
+                egui::Popup::context_menu(&resp).style(crate::menus::dark_menu).show(|ui| {
+                    if ui.button("Load on Selected Track").clicked() {
+                        self.add_item(&item, DropTarget::Chain);
+                        ui.close();
+                    }
+                    if let Some(f) = &file {
+                        if ui.button("Show in Folder").clicked() {
+                            crate::plugins::show_in_folder(f);
+                            ui.close();
+                        }
+                    }
+                    if let BrowserItem::Sample(path) = &item {
+                        // the samples that sound most like this one, closest first
+                        if ui.button("Show Similar Files").clicked() {
+                            let mut cands: Vec<std::path::PathBuf> = crate::library::core_index().iter().filter(|i| !i.is_kit).map(|i| i.path.clone()).collect();
+                            for pl in self.prefs.places.clone() {
+                                cands.extend(crate::library::scan_dir(std::path::Path::new(&pl)).into_iter().filter(|i| !i.is_kit).map(|i| i.path));
+                            }
+                            cands.sort();
+                            cands.dedup();
+                            self.browser_similar_found = crate::library::similar_samples(path, &cands, 40);
+                            self.browser_similar = Some(path.clone());
+                            self.notify(&format!("Samples like {} (closest first). Pick another section to leave.", name));
+                            ui.close();
+                        }
+                    }
+                    if has_kids {
+                        let label = if dev_open { "Hide Presets" } else { "Show Presets" };
+                        if ui.button(label).clicked() {
+                            if dev_open {
+                                self.browser_open.remove(&dev_key);
+                            } else {
+                                self.browser_open.insert(dev_key.clone());
+                            }
+                            ui.close();
+                        }
+                    }
+                    if fav {
+                        if ui.button("Remove from Favorites").clicked() {
+                            self.prefs.favorites.retain(|f| *f != name);
+                            self.prefs.save();
+                            ui.close();
+                        }
+                    } else if ui.button("Add to Favorites").clicked() {
+                        self.prefs.favorites.push(name.clone());
+                        self.prefs.save();
+                        ui.close();
+                    }
+                });
+            }
+        });
+
+        // preview strip
+        p.line_segment([pos2(prev.left(), prev.top()), pos2(prev.right(), prev.top())], Stroke::new(1.0, DIVIDER()));
+        let hc = pos2(prev.left() + 14.0, prev.center().y);
+        let hresp = crate::widgets::preview_toggle(ui, Id::new("bpreview"), Rect::from_center_size(hc, vec2(22.0, 18.0)), self.browser_preview);
+        if hresp.clicked() {
+            self.browser_preview = !self.browser_preview;
+        }
+        self.hint(&hresp, "Preview", "When on (lit), clicking a sample, preset or kit in the list plays it, and its waveform shows here with a playhead running through it.");
+        // Raw: a plain single hit or note instead of a short phrase at the Set's tempo
+        let rr = Rect::from_min_size(pos2(prev.right() - 40.0, prev.center().y - 9.0), vec2(36.0, 18.0));
+        let rresp = ui.interact(rr, Id::new("bpreview_raw"), Sense::CLICK);
+        // on: lit in the accent; off: a dark outlined tile, so the two read apart at a glance
+        if self.browser_raw {
+            p.rect_filled(rr, crate::theme::rr(3.0), ACCENT());
+        } else {
+            p.rect_filled(rr, crate::theme::rr(3.0), crate::theme::g(if rresp.hovered() { 44 } else { 28 }));
+            p.rect_stroke(rr, crate::theme::rr(3.0), Stroke::new(1.0, crate::theme::g(if rresp.hovered() { 140 } else { 96 })), egui::StrokeKind::Inside);
+        }
+        p.text(rr.center(), Align2::CENTER_CENTER, "Raw", FontId::proportional(12.0), if self.browser_raw { crate::theme::btn_text(ACCENT()) } else { crate::theme::g(170) });
+        if rresp.clicked() {
+            self.browser_raw = !self.browser_raw;
+        }
+        self.hint(&rresp, "Raw Preview", "On: presets and kits preview with one plain note or hit. Off: they play a short phrase at the Set's tempo.");
+        // the waveform of the last previewed item, with a playhead while it plays
+        let wr = Rect::from_min_max(pos2(hc.x + 14.0, prev.top() + 4.0), pos2(rr.left() - 6.0, prev.bottom() - 4.0));
+        let wave = self.browser_wave.clone().filter(|(n, _)| self.browser_sel.as_deref() == Some(n.as_str()));
+        if let Some((_, data)) = wave {
+            let wp = p.with_clip_rect(wr);
+            wp.rect_filled(wr, crate::theme::rr(2.0), crate::theme::g(40));
+            let n = data.peaks.len().max(1);
+            let mid = wr.center().y;
+            let h = wr.height() * 0.5;
+            let w = wr.width().max(1.0) as usize;
+            for x in 0..w {
+                let (lo, hi) = data.peaks[(x * n / w).min(n - 1)];
+                let xx = wr.left() + x as f32 + 0.5;
+                wp.line_segment([pos2(xx, mid - hi.min(1.0) * h), pos2(xx, mid - lo.max(-1.0) * h + 0.5)], Stroke::new(1.0, crate::theme::g(150)));
+            }
+            let playing = self.engine.lock().preview.as_ref().filter(|(d, _)| std::sync::Arc::ptr_eq(d, &data)).map(|(_, pos)| *pos);
+            if let Some(pos) = playing {
+                let frac = (pos / data.frames().max(1) as f64).clamp(0.0, 1.0) as f32;
+                let px = wr.left() + frac * wr.width();
+                wp.line_segment([pos2(px, wr.top()), pos2(px, wr.bottom())], Stroke::new(1.5, Color32::WHITE));
+                ui.ctx().request_repaint();
+            }
+            let wresp = ui.interact(wr, Id::new("bpreview_wave"), Sense::CLICK);
+            if wresp.clicked() {
+                // click the waveform to hear it again from where you clicked
+                let at = wresp.interact_pointer_pos().map(|q| ((q.x - wr.left()) / wr.width()).clamp(0.0, 1.0)).unwrap_or(0.0);
+                self.engine.lock().preview = Some((data.clone(), at as f64 * data.frames() as f64));
+            }
+            self.hint(&wresp, "Preview Waveform", "The sound of the selected item. Click anywhere on it to play from there.");
+        } else if self.browser_sel.is_some() {
+            // like the original: a count in the middle of the strip, not the name
+            p.with_clip_rect(prev).text(prev.center(), Align2::CENTER_CENTER, "1 item selected", FontId::proportional(12.0), ITEM_TXT());
+        }
+    }
+
+    /// The Sound Libraries window: the built-in Core Library, known free libraries to download,
+    /// and the folders AbleCraft reads sounds and kits from.
+    pub fn libraries_window(&mut self, ctx: &egui::Context) {
+        if !self.show_libraries {
+            return;
+        }
+        let mut open = true;
+        let mut add = false;
+        let mut remove: Option<String> = None;
+        crate::craftdlg::tool_window(ctx, "libraries", "Sound Libraries", &mut open, [820.0, 640.0], crate::craftdlg::Place::Middle, |ui| {
+            egui::ScrollArea::vertical().id_salt("libraries_scroll").auto_shrink([false, false]).show(ui, |ui| {
+            ui.label(egui::RichText::new("Built in").strong());
+            let n = crate::library::core_index().len();
+            ui.label(format!("AbleCraft Core Library: {n} sounds and kits made by AbleCraft itself (drum hits, 808s, loops, kits). Free to use in anything."));
+            if ui.button("Show in Browser (Places > Packs)").clicked() {
+                self.browser_go("place:Packs");
+                self.show_browser = true;
+            }
+            ui.add_space(8.0);
+            ui.label(egui::RichText::new("Free libraries to download").strong());
+            ui.label(egui::RichText::new("Download a pack, unzip it, then add its folder below. \"Use in anything\" packs are public domain; \"Royalty-free\" ones are free in your music but can't be resold; \"Check each sound\" sites mix licences (pick CC0); \"Not for releases\" is for practice only. Download only from these sites' own pages, never through installers or other mirrors.").color(DIM()));
+            egui::Grid::new("freelibs").num_columns(4).spacing(vec2(12.0, 6.0)).show(ui, |ui| {
+                for (name, what, lic, url) in crate::library::FREE_LIBRARIES {
+                    ui.label(*name);
+                    ui.label(egui::RichText::new(*what).color(DIM()));
+                    // how freely it may be used: green for anything, amber to check, red-ish
+                    // for not in released music
+                    let lc = match lic {
+                        crate::library::Licence::Anything => Color32::from_rgb(120, 200, 120),
+                        crate::library::Licence::RoyaltyFree => Color32::from_rgb(150, 190, 220),
+                        crate::library::Licence::PerSound => Color32::from_rgb(230, 190, 100),
+                        crate::library::Licence::NonCommercial => Color32::from_rgb(230, 130, 110),
+                    };
+                    ui.label(egui::RichText::new(lic.label()).color(lc));
+                    if ui.button("Open Website").clicked() {
+                        crate::library::open_url(url);
+                    }
+                    ui.end_row();
+                }
+            });
+            ui.add_space(8.0);
+            ui.label(egui::RichText::new("Your folders").strong());
+            ui.label(egui::RichText::new("WAV files and .ackit drum kits in these folders show up under Places, Drums and Samples.").color(DIM()));
+            for f in &self.prefs.places {
+                ui.horizontal(|ui| {
+                    ui.label(f);
+                    if ui.small_button("Remove").clicked() {
+                        remove = Some(f.clone());
+                    }
+                });
+            }
+            if ui.button("Add Folder...").clicked() {
+                add = true;
+            }
+            });
+        });
+        if let Some(f) = remove {
+            self.prefs.places.retain(|x| *x != f);
+            self.prefs.save();
+        }
+        if add {
+            self.add_browser_folder();
+        }
+        if !open {
+            self.show_libraries = false;
+        }
+    }
+
+    /// The Info View: a box in the bottom-left corner (next to the Clip/Device View) with a title
+    /// strip naming the control under the pointer and a few lines on what it does.
+    pub fn info_view(&self, ui: &egui::Ui, r: Rect) {
+        let p = ui.painter().with_clip_rect(r);
+        p.rect_filled(r, crate::theme::rr(2.0), crate::theme::g(54));
+        let strip = Rect::from_min_size(r.min, vec2(r.width(), 20.0));
+        p.rect_filled(strip, egui::CornerRadius { nw: 2, ne: 2, sw: 0, se: 0 }, crate::theme::g(70));
+        let (title, text) = self.info_last.clone().unwrap_or_else(|| {
+            ("Info View".into(), "Point at any control and this box tells you its name and what it does. Click the i at the bottom left to hide it.".into())
+        });
+        // semi-bold title: the regular face drawn twice, half a pixel apart
+        for dx in [0.0, 0.5] {
+            p.text(pos2(strip.left() + 7.0 + dx, strip.center().y), Align2::LEFT_CENTER, &title, FontId::proportional(12.5), crate::theme::g(222));
+        }
+        let mut job = egui::text::LayoutJob::default();
+        job.wrap.max_width = r.width() - 14.0;
+        job.append(&text, 0.0, egui::TextFormat { font_id: FontId::proportional(12.5), color: crate::theme::g(222), line_height: Some(19.0), ..Default::default() });
+        let galley = ui.painter().layout_job(job);
+        p.galley(pos2(r.left() + 7.0, strip.bottom() + 4.0), galley, crate::theme::g(222));
+    }
+
+    /// Arrow keys while the pointer is over the browser: Up/Down move the selection through the
+    /// visible list, Right opens a device's presets (or plays a sample), Left closes them again.
+    fn browser_keys(&mut self, ui: &egui::Ui, full: Rect, rows: &[Row], display: &[(usize, bool, bool)]) {
+        let over = ui.input(|i| i.pointer.hover_pos()).is_some_and(|p| full.contains(p));
+        self.browser_hover = over && self.show_browser;
+        if !over || ui.ctx().egui_wants_keyboard_input() {
+            return;
+        }
+        let (up, down, left, right) = ui.input(|i| {
+            (i.key_pressed(egui::Key::ArrowUp), i.key_pressed(egui::Key::ArrowDown), i.key_pressed(egui::Key::ArrowLeft), i.key_pressed(egui::Key::ArrowRight))
+        });
+        if !(up || down || left || right) {
+            return;
+        }
+        let cat = self.browser_cat.clone();
+        let searching = !self.browser_filter.is_empty();
+        // the rows a person can see right now (closed folders and closed devices hide theirs)
+        let mut visible: Vec<(usize, bool, bool)> = vec![];
+        let mut open_dev: Option<&str> = None;
+        for &(ri, nested, kids) in display {
+            let r = &rows[ri];
+            if let Some(g) = &r.group {
+                // every folder on the way down must be open
+                let parts: Vec<&str> = g.split('/').collect();
+                if !searching && !(0..parts.len()).all(|d| self.browser_open.contains(&format!("{cat}/{}", parts[..=d].join("/")))) {
+                    continue;
+                }
+            }
+            if nested {
+                if open_dev != r.parent.as_deref() {
+                    continue;
+                }
+            } else {
+                open_dev = (kids && self.browser_open.contains(&format!("{cat}/dev/{}", r.name))).then_some(r.name.as_str());
+            }
+            visible.push((ri, nested, kids));
+        }
+        if visible.is_empty() {
+            return;
+        }
+        let cur = self.browser_sel.as_ref().and_then(|s| visible.iter().position(|(ri, _, _)| &rows[*ri].name == s));
+        if up || down {
+            let n = visible.len() as i64;
+            let next = match cur {
+                Some(i) => (i as i64 + if down { 1 } else { -1 }).clamp(0, n - 1) as usize,
+                None => 0,
+            };
+            self.browser_sel = Some(rows[visible[next].0].name.clone());
+            return;
+        }
+        let Some(i) = cur else { return };
+        let (ri, nested, kids) = visible[i];
+        let r = &rows[ri];
+        let key = format!("{cat}/dev/{}", r.name);
+        if right {
+            if kids {
+                self.browser_open.insert(key);
+            } else if let Some(item) = r.item.clone() {
+                let name = r.name.clone();
+                self.preview_item(&name, &item);
+            }
+        } else if left {
+            if kids {
+                self.browser_open.remove(&key);
+            } else if nested {
+                if let Some(parent) = r.parent.clone() {
+                    self.browser_open.remove(&format!("{cat}/dev/{parent}"));
+                    self.browser_sel = Some(parent);
+                }
+            }
+        }
+    }
+
+    /// File > Locate Missing Samples: the person picks the folder their samples are in (for a
+    /// Set made with the original, its sound library on their own computer); it is added to
+    /// Places and every sample the Set is missing is looked for there and loaded. Nothing is
+    /// copied: AbleCraft plays the files where they are.
+    pub fn locate_missing_samples(&mut self) {
+        let dialog = craft_dialogs::FileDialog::folder().title("Folder with the missing samples");
+        self.ask_file(dialog, |app, _, d| app.relink_from(d));
+    }
+
+    /// Adds `d` to the browser's Places and looks for the Set's missing samples in every Place.
+    fn relink_from(&mut self, d: std::path::PathBuf) {
+        let s = d.to_string_lossy().to_string();
+        if !self.prefs.places.contains(&s) {
+            self.prefs.places.push(s);
+            self.prefs.save();
+        }
+        let folders: Vec<std::path::PathBuf> = self.prefs.places.iter().map(std::path::PathBuf::from).collect();
+        let (found, missing) = self.song.relink_missing(&folders);
+        self.engine.sync_song(&self.song);
+        self.notify(&if missing == 0 {
+            format!("Found all {found} missing samples.")
+        } else {
+            format!("Found {found} samples; {missing} still missing (pick the folder that holds them, or a folder above it).")
+        });
+    }
+
+    pub fn add_browser_folder(&mut self) {
+        self.ask_file(craft_dialogs::FileDialog::folder(), |app, _, d| {
+            let s = d.to_string_lossy().to_string();
+            if !app.prefs.places.contains(&s) {
+                app.prefs.places.push(s.clone());
+                app.prefs.save();
+            }
+            app.browser_go(&format!("folder:{s}"));
+        });
+    }
+}
+
+
+#[cfg(test)]
+mod list_tests {
+    use super::*;
+
+    fn r(name: &str, parent: Option<&str>) -> Row {
+        let mut x = row(None, name, BrowserItem::Effect("room_reverb"), &[]);
+        x.parent = parent.map(str::to_string);
+        x
+    }
+
+    #[test]
+    fn presets_follow_their_device_and_orphans_stand_alone() {
+        let rows = vec![r("Reverb", None), r("Large Hall", Some("Reverb")), r("Amp", None), r("Small Room", Some("Reverb")), r("Slapback", Some("Delay"))];
+        let order: Vec<(&str, bool, bool)> = display_order(&rows, false).into_iter().map(|(i, n, k)| (rows[i].name.as_str(), n, k)).collect();
+        assert_eq!(order, vec![("Amp", false, false), ("Reverb", false, true), ("Large Hall", true, false), ("Small Room", true, false), ("Slapback", false, false)]);
+    }
+}
+
+/// The space a menu line keeps on its left for a tick, so ticked and plain lines line up.
+const CHECK_PAD: &str = "      ";
+
+/// A menu line that turns `on` on or off, with a tick in the left margin when on (like the
+/// original's menus). True when it changed.
+fn check_item(ui: &mut egui::Ui, on: &mut bool, label: &str) -> bool {
+    let text = if *on { format!("\u{2713}   {label}") } else { format!("{CHECK_PAD}{label}") };
+    if ui.add(egui::Button::new(text).frame(false)).clicked() {
+        *on = !*on;
+        ui.close();
+        return true;
+    }
+    false
+}
+
+/// The file a browser item stands for, if it is one.
+fn item_file(item: &BrowserItem) -> Option<&std::path::Path> {
+    match item {
+        BrowserItem::Sample(p) | BrowserItem::UserGroove(p) | BrowserItem::TuningFile(p) | BrowserItem::Kit(p) | BrowserItem::SetFile(p) => Some(p.as_path()),
+        _ => None,
+    }
+}
+
+/// A file time as the list shows it: "2026-11-27 14:05" (local time is not known without a
+/// time-zone table, so it is UTC, which keeps the order right).
+pub(crate) fn date_text(t: std::time::SystemTime) -> String {
+    let secs = t.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    let days = secs.div_euclid(86_400);
+    let rem = secs.rem_euclid(86_400);
+    // days since 1970-01-01 to a calendar date (Howard Hinnant's civil-from-days)
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if m <= 2 { y + 1 } else { y };
+    format!("{y:04}-{m:02}-{d:02} {:02}:{:02}", rem / 3600, rem % 3600 / 60)
+}
+
+/// Where an item lives, for the Place column: built into AbleCraft, the Core Library, the
+/// User Library, or one of the person's own folders (by its name).
+pub(crate) fn item_place(item: &BrowserItem, places: &[String]) -> String {
+    let Some(p) = item_file(item) else { return "Built-in".to_string() };
+    let core = crate::library::library_dir();
+    if p.starts_with(&core) {
+        return "Core Library".to_string();
+    }
+    if p.starts_with(crate::library::user_library_dir()) {
+        return "User Library".to_string();
+    }
+    for f in places {
+        if p.starts_with(f) {
+            return std::path::Path::new(f).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| f.clone());
+        }
+    }
+    p.parent().and_then(|d| d.file_name()).map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
+}
+
+/// How well each name matches a search, as a rank (1 = best): a whole-name match, then names
+/// that start with the words, then names holding them; equal matches keep the list's order.
+/// Empty with no search (nothing to rank by).
+pub(crate) fn search_ranks(names: &[String], query: &str) -> std::collections::HashMap<String, usize> {
+    let q = query.trim().to_lowercase();
+    let mut out = std::collections::HashMap::new();
+    if q.is_empty() {
+        return out;
+    }
+    let words: Vec<&str> = q.split_whitespace().collect();
+    let score = |n: &str| -> Option<u32> {
+        let l = n.to_lowercase();
+        if !words.iter().all(|w| l.contains(w)) {
+            return None;
+        }
+        let stem = l.rsplit_once('.').map(|(a, _)| a.to_string()).unwrap_or(l.clone());
+        Some(if stem == q {
+            0
+        } else if l.starts_with(&q) {
+            1
+        } else if words.iter().all(|w| l.split(|c: char| !c.is_alphanumeric()).any(|t| t.starts_with(w))) {
+            2
+        } else {
+            3
+        })
+    };
+    let mut scored: Vec<(u32, usize, &String)> = names.iter().enumerate().filter_map(|(i, n)| score(n).map(|s| (s, i, n))).collect();
+    scored.sort();
+    for (k, (_, _, n)) in scored.into_iter().enumerate() {
+        out.entry(n.clone()).or_insert(k + 1);
+    }
+    out
+}
+
+#[cfg(test)]
+mod column_tests {
+    use super::*;
+
+    #[test]
+    fn dates_read_as_calendar_days() {
+        let t = std::time::UNIX_EPOCH + std::time::Duration::from_secs(0);
+        assert_eq!(date_text(t), "1970-01-01 00:00");
+        // 2024-02-29 12:34 UTC (a leap day)
+        let t = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_709_210_040);
+        assert_eq!(date_text(t), "2024-02-29 12:34");
+    }
+
+    #[test]
+    fn ranks_put_the_best_match_first() {
+        let names: Vec<String> = ["Snare Tight.wav", "Kick Deep.wav", "Kick.wav", "Big Kick.wav", "Hat.wav"].iter().map(|s| s.to_string()).collect();
+        let r = search_ranks(&names, "kick");
+        assert_eq!(r.get("Kick.wav"), Some(&1));
+        assert_eq!(r.get("Kick Deep.wav"), Some(&2));
+        assert_eq!(r.get("Big Kick.wav"), Some(&3));
+        assert!(!r.contains_key("Hat.wav"));
+        assert!(search_ranks(&names, "  ").is_empty());
+    }
+
+    #[test]
+    fn places_name_where_a_file_lives() {
+        assert_eq!(item_place(&BrowserItem::Groove(0), &[]), "Built-in");
+        let core = crate::library::library_dir().join("Drums").join("k.wav");
+        assert_eq!(item_place(&BrowserItem::Sample(core), &[]), "Core Library");
+        let mine = std::path::PathBuf::from("D:/Sounds/My Kits/k.wav");
+        assert_eq!(item_place(&BrowserItem::Sample(mine), &["D:/Sounds/My Kits".to_string()]), "My Kits");
+    }
+}
+
+/// The device kind a browser item loads (a device itself, or a preset of one).
+fn item_device(item: &BrowserItem) -> Option<&'static str> {
+    match item {
+        BrowserItem::Effect(id) => Some(id),
+        BrowserItem::EffectPreset(i) => EFFECT_PRESETS.get(*i).map(|p| p.1),
+        BrowserItem::Instrument(i) => INSTRUMENT_PRESETS.get(*i).map(|p| p.1),
+        BrowserItem::Drum(i) => DRUM_PRESETS.get(*i).map(|p| p.1),
+        _ => None,
+    }
+}
+
+/// The modulators (devices that move another device's control: drop one on a track, then Map
+/// it), each with its presets inside it.
+fn modulator_rows() -> Vec<Row> {
+    let mut rows = vec![];
+    for info in crate::fx::modulators() {
+        rows.push(row(None, info.name, BrowserItem::Effect(info.id), &[("Devices", "Modulators"), ("Creator", "AbleCraft")]));
+        for (i, p) in EFFECT_PRESETS.iter().enumerate() {
+            if p.1 == info.id {
+                let mut r = row(None, p.0, BrowserItem::EffectPreset(i), &[("Devices", "Modulators"), ("Creator", "AbleCraft")]);
+                r.parent = Some(info.name.to_string());
+                rows.push(r);
+            }
+        }
+    }
+    rows
+}

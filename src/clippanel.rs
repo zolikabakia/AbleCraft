@@ -1,0 +1,1404 @@
+//! The Clip View's left panel (Clip, Launch, Pitch & Time, Transform sections), the editor's
+//! top bar (zoom, Fold, Scale, Highlight Scale, Notes/Envelopes/MPE, grid) and the velocity bar.
+
+use crate::app::App;
+use crate::model::*;
+use crate::widgets::*;
+use egui::{Align2, Color32, FontId, Id, Rect, Sense, Shape, Stroke, pos2, vec2};
+
+#[allow(non_snake_case)]
+fn SEC_BG() -> Color32 {
+    crate::theme::g(70)
+}
+#[allow(non_snake_case)]
+fn FLD() -> Color32 {
+    crate::theme::g(36)
+}
+#[allow(non_snake_case)]
+fn TXT() -> Color32 {
+    crate::theme::g(205)
+}
+#[allow(non_snake_case)]
+fn LBL() -> Color32 {
+    crate::theme::g(190)
+}
+
+/// A tiny xorshift for Humanize and Randomize.
+fn rnd(state: &mut u64) -> f64 {
+    let mut x = *state;
+    x ^= x << 13;
+    x ^= x >> 7;
+    x ^= x << 17;
+    *state = x;
+    (x % 10_000) as f64 / 10_000.0
+}
+
+fn seed() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(7) | 1
+}
+
+/// A flat button like the panel's ("Duplicate", "Invert", "Reverse"...).
+fn flat_btn(ui: &mut egui::Ui, r: Rect, id: Id, text: &str, on: bool, enabled: bool) -> egui::Response {
+    let resp = ui.interact(r, id, if enabled { Sense::CLICK } else { Sense::hover() });
+    let p = ui.painter();
+    let fill = if on { ACCENT() } else if resp.hovered() && enabled { crate::theme::g(64) } else { FLD() };
+    p.rect_filled(r, crate::theme::rr(8.0), fill);
+    if !on {
+        // the Craft apps' hairline edge, brighter under the pointer
+        let edge = crate::theme::g(if resp.hovered() && enabled { 110 } else { 64 });
+        p.rect_stroke(r, crate::theme::rr(8.0), Stroke::new(1.0, edge), egui::StrokeKind::Inside);
+    }
+    let col = if on { crate::theme::btn_text(ACCENT()) } else if enabled { crate::theme::ink(TXT(), fill) } else { crate::theme::ink_dim(crate::theme::g(100), fill) };
+    p.text(r.center(), Align2::CENTER_CENTER, text, FontId::proportional(12.0), col);
+    resp
+}
+
+/// The small "Set" button beside a marker's label (right end of its column): it puts the
+/// marker where the playing clip is now; greyed while the clip isn't playing.
+fn set_btn(ui: &mut egui::Ui, col_x: f32, half: f32, y: f32, id: &str, enabled: bool) -> egui::Response {
+    let r = Rect::from_min_size(pos2(col_x + half - 26.0, y + 1.0), vec2(26.0, 13.0));
+    let resp = ui.interact(r, Id::new(id), if enabled { Sense::CLICK } else { Sense::hover() });
+    let p = ui.painter();
+    let fill = if resp.hovered() && enabled { crate::theme::g(64) } else { FLD() };
+    p.rect_filled(r, crate::theme::rr(6.0), fill);
+    let col = if enabled { crate::theme::ink(TXT(), fill) } else { crate::theme::ink_dim(crate::theme::g(100), fill) };
+    p.text(r.center(), Align2::CENTER_CENTER, "Set", FontId::proportional(10.5), col);
+    resp
+}
+
+/// A dark field showing a value; drag up/down to change. Returns the step count.
+fn drag_field(ui: &mut egui::Ui, r: Rect, id: Id, text: &str, px: f32) -> (egui::Response, i32) {
+    let resp = ui.interact(r, id, Sense::CLICK | Sense::DRAG);
+    let mut steps = 0;
+    // (like the control bar's: an endless drag, quicker when the mouse moves quickly)
+    let dy = crate::widgets::endless_drag_dy(ui, &resp, id);
+    if resp.dragged() {
+        let acc: f32 = ui.ctx().data(|d| d.get_temp(id.with("acc")).unwrap_or(0.0)) - dy * crate::widgets::drag_speed(dy);
+        steps = (acc / px).trunc() as i32;
+        ui.ctx().data_mut(|d| d.insert_temp(id.with("acc"), acc - steps as f32 * px));
+    }
+    let p = ui.painter();
+    let fill = if resp.hovered() { crate::theme::g(44) } else { FLD() };
+    p.rect_filled(r, crate::theme::rr(2.0), fill);
+    p.rect_stroke(r, crate::theme::rr(2.0), Stroke::new(1.0, crate::theme::g(if resp.hovered() { 110 } else { 60 })), egui::StrokeKind::Inside);
+    p.text(r.center(), Align2::CENTER_CENTER, text, FontId::proportional(12.0), crate::theme::ink(TXT(), fill));
+    (resp, steps)
+}
+
+fn chooser(ui: &mut egui::Ui, r: Rect, id: Id, text: &str, enabled: bool) -> egui::Response {
+    let resp = ui.interact(r, id, Sense::CLICK);
+    let p = ui.painter();
+    let fill = if resp.hovered() && enabled { crate::theme::g(44) } else { FLD() };
+    p.rect_filled(r, crate::theme::rr(2.0), fill);
+    p.rect_stroke(r, crate::theme::rr(2.0), Stroke::new(1.0, crate::theme::g(if resp.hovered() && enabled { 110 } else { 60 })), egui::StrokeKind::Inside);
+    let col = if enabled { crate::theme::ink(TXT(), fill) } else { crate::theme::ink_dim(crate::theme::g(105), fill) };
+    p.with_clip_rect(r).text(pos2(r.left() + 4.0, r.center().y), Align2::LEFT_CENTER, text, FontId::proportional(12.0), col);
+    // the Craft apps' chevron
+    let c = pos2(r.right() - 7.0, r.center().y);
+    p.add(Shape::line(vec![pos2(c.x - 3.5, c.y - 1.8), pos2(c.x, c.y + 1.8), pos2(c.x + 3.5, c.y - 1.8)], Stroke::new(1.4, col)));
+    resp
+}
+
+/// One column of the clip panel (a wider panel shows its sections side by side).
+pub const CLIP_COL_W: f32 = 214.0;
+
+fn label(p: &egui::Painter, at: egui::Pos2, t: &str) {
+    p.text(at, Align2::LEFT_CENTER, t, FontId::proportional(12.0), LBL());
+}
+
+impl App {
+    /// Indices of the notes an edit applies to: the selection, or every note.
+    fn target_notes(&self, c: &Clip) -> Vec<usize> {
+        if self.sel.notes().is_empty() { (0..c.notes.len()).collect() } else { self.sel.notes().iter().copied().filter(|i| *i < c.notes.len()).collect() }
+    }
+
+    /// A tool's settings, two to a row (a label above each field; drag to change, Choice
+    /// settings open a list), then its action button. Returns the settings when it is clicked.
+    #[allow(clippy::too_many_arguments)]
+    fn tool_params(&mut self, ui: &mut egui::Ui, p: &egui::Painter, lx: f32, rx: f32, half: f32, y: &mut f32, key: &str, tool: &crate::transform::Tool, action: &str, nc: &mut Clip, changed: &mut bool) -> Option<Vec<i32>> {
+        use crate::transform::{Fmt, fmt_value};
+        // each clip keeps its own settings for every tool; a clip that never used this tool
+        // starts from the ones used last (anywhere)
+        let skey = format!("{key}:{}", tool.name);
+        let saved: Option<Vec<i32>> = nc.tool_get(&skey).map(|v| v.to_vec());
+        let mut vals: Vec<i32> = vec![];
+        let mut shown: Vec<i32> = vec![];
+        for (k, prm) in tool.params.iter().enumerate() {
+            let id = Id::new(("toolp", key, tool.name, k));
+            let last: i32 = ui.ctx().data(|d| d.get_temp(id).unwrap_or(prm.default));
+            let mut v: i32 = saved.as_ref().and_then(|s| s.get(k).copied()).unwrap_or(last);
+            shown.push(v);
+            let col_x = if k % 2 == 0 { lx } else { rx };
+            if k % 2 == 0 {
+                label(p, pos2(lx, *y + 7.0), prm.name);
+                if let Some(next) = tool.params.get(k + 1) {
+                    label(p, pos2(rx, *y + 7.0), next.name);
+                }
+                *y += 15.0;
+            }
+            let fr = Rect::from_min_size(pos2(col_x, *y), vec2(half, 16.0));
+            match prm.fmt {
+                Fmt::Choice(items) => {
+                    let cresp = chooser(ui, fr, id.with("c"), &fmt_value(prm, v), true);
+                    egui::Popup::menu(&cresp).style(crate::menus::themed_popup).show(|ui| {
+                        for (i, it) in items.iter().enumerate() {
+                            if ui.selectable_label(v == i as i32, *it).clicked() {
+                                v = i as i32;
+                                ui.close();
+                            }
+                        }
+                    });
+                }
+                Fmt::Step => {
+                    let cresp = chooser(ui, fr, id.with("c"), &fmt_value(prm, v), true);
+                    egui::Popup::menu(&cresp).style(crate::menus::themed_popup).show(|ui| {
+                        for (i, st) in crate::transform::STEPS.iter().enumerate() {
+                            if ui.selectable_label(v == i as i32, st.0).clicked() {
+                                v = i as i32;
+                                ui.close();
+                            }
+                        }
+                    });
+                }
+                _ => {
+                    let span = (prm.max - prm.min).max(1) as f32;
+                    let px = (300.0 / span).clamp(1.0, 10.0);
+                    let (fresp, ds) = drag_field(ui, fr, id.with("f"), &fmt_value(prm, v), px);
+                    v = (v + ds).clamp(prm.min, prm.max);
+                    if fresp.double_clicked() {
+                        v = prm.default;
+                    }
+                }
+            }
+            ui.ctx().data_mut(|d| d.insert_temp(id, v));
+            vals.push(v);
+            if k % 2 == 1 || k + 1 == tool.params.len() {
+                *y += 20.0;
+            }
+        }
+        // stored on the clip only once they are changed here (just looking changes nothing)
+        if vals != shown {
+            if nc.tool_set(&skey, vals.clone()) {
+                *changed = true;
+            }
+        }
+        let br = Rect::from_min_size(pos2(rx, *y), vec2(half, 16.0));
+        let b = flat_btn(ui, br, Id::new(("toolgo", key)), action, false, true);
+        self.hint(&b, tool.name, tool.help);
+        *y += 22.0;
+        b.clicked().then_some(vals)
+    }
+
+    fn section(&mut self, ui: &mut egui::Ui, p: &egui::Painter, x: f32, w: f32, y: &mut f32, key: &str, title: &str) -> bool {
+        // like the original: the arrow on the right opens or closes the section (and opening it
+        // scrolls it into view); a click on the title only marks it, a double-click also toggles
+        let r = Rect::from_min_size(pos2(x, *y), vec2(w, 20.0));
+        let id = Id::new(("clipsec", key));
+        let ar = Rect::from_min_max(pos2(r.right() - 22.0, r.top()), r.max);
+        let resp = ui.interact(Rect::from_min_max(r.min, pos2(ar.left(), r.bottom())), id.with("title"), Sense::CLICK);
+        let aresp = ui.interact(ar, id.with("arrow"), Sense::CLICK);
+        let open: bool = ui.ctx().data(|d| d.get_temp(id).unwrap_or(key != "generate"));
+        let focus_id = Id::new("clipsec_focus");
+        let focused = ui.ctx().data(|d| d.get_temp::<String>(focus_id)).as_deref() == Some(key);
+        p.rect_filled(r, 0.0, SEC_BG());
+        p.rect_stroke(Rect::from_min_size(pos2(r.left() + 6.0, r.center().y - 4.0), vec2(8.0, 8.0)), crate::theme::rr(1.0), Stroke::new(1.0, LBL()), egui::StrokeKind::Inside);
+        p.text(pos2(r.left() + 20.0, r.center().y), Align2::LEFT_CENTER, title, FontId::proportional(12.5), TXT());
+        let c = ar.center();
+        let tri = if open {
+            vec![pos2(c.x - 4.5, c.y - 3.0), pos2(c.x + 4.5, c.y - 3.0), pos2(c.x, c.y + 3.0)]
+        } else {
+            vec![pos2(c.x + 3.0, c.y - 4.5), pos2(c.x + 3.0, c.y + 4.5), pos2(c.x - 3.0, c.y)]
+        };
+        p.add(Shape::convex_polygon(tri, if aresp.hovered() { crate::theme::g(255) } else { LBL() }, Stroke::NONE));
+        if focused {
+            focus_brackets(p, r.shrink(1.0));
+        }
+        if resp.clicked() {
+            ui.ctx().data_mut(|d| d.insert_temp(focus_id, key.to_string()));
+        }
+        if aresp.clicked() || resp.double_clicked() {
+            ui.ctx().data_mut(|d| d.insert_temp(id, !open));
+            if !open {
+                // scroll the panel so the opened section starts at the top
+                let origin: f32 = ui.ctx().data(|d| d.get_temp(Id::new("clippanel_origin")).unwrap_or(r.top()));
+                ui.ctx().data_mut(|d| d.insert_temp(Id::new("clippanel_scroll_to"), (r.top() - origin).max(0.0)));
+            }
+        }
+        self.hint(&aresp, title, if open { "Click to close this section." } else { "Click to open this section; the panel scrolls to it." });
+        self.hint(&resp, title, "A section of the clip's settings. Click the arrow on the right (or double-click here) to open or close it.");
+        *y += 24.0;
+        open
+    }
+
+    /// The left-hand clip panel. `changed` is set when the clip was edited.
+    pub fn clip_panel(&mut self, ui: &mut egui::Ui, r: Rect, nc: &mut Clip, changed: &mut bool) {
+        let p = ui.painter().with_clip_rect(r);
+        p.rect_filled(r, 0.0, WIN());
+        let midi = nc.audio.is_none();
+        let bar = self.song.clip_bar_len(nc);
+        // a wide panel (dragged out by its right edge) lays its sections side by side, one
+        // column each, like the original's
+        let full_w = r.width() - 4.0;
+        let ncols = ((r.width() + 2.0) / CLIP_COL_W).floor().max(1.0) as usize;
+        let place = |c: usize| -> (f32, f32, f32, f32, f32) {
+            let x = r.left() + 2.0 + c as f32 * CLIP_COL_W;
+            let w = if ncols > 1 { CLIP_COL_W - 6.0 } else { full_w };
+            let half = (w - 18.0) * 0.5;
+            let lx = x + 10.0;
+            (x, w, half, lx, lx + half + 6.0)
+        };
+        let (mut x, mut w, mut half, mut lx, mut rx) = place(0);
+        let vis = |ui: &egui::Ui, k: &str| ui.ctx().data(|d| d.get_temp::<bool>(Id::new(("clipsec_vis", k))).unwrap_or(true));
+        let scroll_id = Id::new("clippanel_scroll");
+        let mut scroll: f32 = ui.ctx().data(|d| d.get_temp(scroll_id).unwrap_or(0.0));
+        // a section that was just opened asked to be scrolled to the top
+        if let Some(to) = ui.ctx().data_mut(|d| d.remove_temp::<f32>(Id::new("clippanel_scroll_to"))) {
+            scroll = to;
+        }
+        if let Some(hp) = ui.input(|i| i.pointer.hover_pos()) {
+            if r.contains(hp) {
+                scroll = (scroll - ui.input(|i| i.smooth_scroll_delta.y)).max(0.0);
+            }
+        }
+        let mut y = r.top() + 2.0 - scroll;
+        // where the panel's content starts on screen, so an opened section can scroll itself in
+        ui.ctx().data_mut(|d| d.insert_temp(Id::new("clippanel_origin"), y));
+
+        // title strip in the clip's colour, with the clip's name
+        let tr = Rect::from_min_size(pos2(x, y), vec2(full_w, 20.0));
+        let col = rgb(nc.color);
+        p.rect_filled(tr, 0.0, col);
+        p.rect_stroke(Rect::from_min_size(pos2(tr.left() + 6.0, tr.center().y - 4.0), vec2(8.0, 8.0)), crate::theme::rr(1.0), Stroke::new(1.0, text_on(col)), egui::StrokeKind::Inside);
+        p.text(pos2(tr.left() + 20.0, tr.center().y), Align2::LEFT_CENTER, &nc.name, FontId::proportional(12.5), text_on(col));
+        let tresp = ui.interact(tr.intersect(r), Id::new("clipname"), Sense::CLICK);
+        // a double-click on the clip's name renames it (like Ctrl+R)
+        if tresp.double_clicked() {
+            if let Some(sel) = self.sel.clip() {
+                self.renaming = Some((crate::app::Rename::Clip(sel), nc.name.clone()));
+            }
+        }
+        egui::Popup::context_menu(&tresp).style(crate::menus::dark_menu).show(|ui| {
+            ui.label("Clip Colour");
+            ui.horizontal_wrapped(|ui| {
+                ui.set_max_width(150.0);
+                for c in CLIP_COLORS {
+                    let (cr, cresp) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::CLICK);
+                    ui.painter().rect_filled(cr, crate::theme::rr(1.0), rgb(c));
+                    if cresp.clicked() {
+                        nc.color = c;
+                        *changed = true;
+                        ui.close();
+                    }
+                }
+            });
+            ui.separator();
+            ui.label("Name");
+            if ui.text_edit_singleline(&mut nc.name).changed() {
+                *changed = true;
+            }
+        });
+        self.hint(&tresp, "Clip", "The selected clip. Double-click to rename it; right-click to rename it or change its colour.");
+        y += 24.0;
+
+        // ---- Clip
+        // the section buttons: each shows or hides a section of the panel
+        {
+            let secs: [(&str, &str, bool); 5] = [("clip", "Clip", true), ("launch", "Launch", true), ("pitchtime", "Pitch", midi), ("transform", "Transform", midi), ("generate", "Generate", midi)];
+            let bw = full_w / 5.0;
+            for (k, (key, label, avail)) in secs.iter().enumerate() {
+                let br = Rect::from_min_size(pos2(r.left() + 2.0 + k as f32 * bw, y), vec2(bw - 2.0, 16.0));
+                let on = vis(ui, key);
+                let resp = ui.interact(br.intersect(r), Id::new(("clipsec_btn", *key)), Sense::CLICK);
+                let fill = if on && *avail { crate::theme::g(70) } else if resp.hovered() { crate::theme::g(52) } else { crate::theme::g(40) };
+                p.rect_filled(br, crate::theme::rr(2.0), fill);
+                p.with_clip_rect(br).text(br.center(), Align2::CENTER_CENTER, *label, FontId::proportional(10.5), if *avail { if on { TXT() } else { LBL() } } else { crate::theme::g(90) });
+                if resp.clicked() && *avail {
+                    ui.ctx().data_mut(|d| d.insert_temp(Id::new(("clipsec_vis", *key)), !on));
+                }
+                self.hint(&resp, label, "Shows or hides this section of the clip panel. Drag the panel's right edge to lay the sections side by side.");
+            }
+            y += 20.0;
+        }
+        let mut col_y = vec![y; ncols];
+        let mut sec_i = 0usize;
+        let mut cur_c = 0usize;
+        // (the next shown section goes in the next column when the panel is wide)
+        let shown = vis(ui, "clip");
+        if shown {
+            col_y[cur_c] = y;
+            let c = sec_i % ncols;
+            sec_i += 1;
+            cur_c = c;
+            (x, w, half, lx, rx) = place(c);
+            y = col_y[c];
+        }
+        if shown && self.section(ui, &p, x, w, &mut y, "clip", "Clip") {
+            label(&p, pos2(lx, y + 7.0), "Start");
+            label(&p, pos2(rx, y + 7.0), "End");
+            // where the playing clip is now (on the sixteenth grid), for the Set buttons
+            let ph: Option<f64> = self.sel.clip().and_then(|s| self.clip_playhead(s, nc.length.max(nc.end_marker))).map(|b| (b * 4.0).round() / 4.0);
+            let set_s = set_btn(ui, lx, half, y, "cp_set_start", ph.is_some());
+            let set_e = set_btn(ui, rx, half, y, "cp_set_end", ph.is_some());
+            self.hint(&set_s, "Set Start", "While the clip plays, puts its Start marker where it is now.");
+            self.hint(&set_e, "Set End", "While the clip plays, puts its End (the loop end with Loop on) where it is now.");
+            if let (true, Some(b)) = (set_s.clicked(), ph) {
+                nc.start_marker = b.clamp(0.0, (nc.length - 0.25).max(0.0));
+                *changed = true;
+            }
+            if let (true, Some(b)) = (set_e.clicked(), ph) {
+                if nc.looping {
+                    nc.length = b.max(nc.loop_start + 0.25);
+                } else {
+                    nc.end_marker = b.max(nc.start_marker + 0.25);
+                }
+                *changed = true;
+            }
+            y += 15.0;
+            // Start: where playback begins when the clip is launched (bar . beat . sixteenth)
+            let st0 = nc.start_marker.clamp(0.0, (nc.length - 0.0625).max(0.0));
+            let st_text = {
+                let bb = (st0 / bar).floor();
+                let rem = st0 - bb * bar;
+                format!("{}.  {}.  {}", bb as i64 + 1, rem.floor() as i64 + 1, (rem.fract() * 4.0).round() as i64 + 1)
+            };
+            let (sresp, ss) = drag_field(ui, Rect::from_min_size(pos2(lx, y), vec2(half, 16.0)), Id::new("cp_start"), &st_text, 6.0);
+            if ss != 0 {
+                let step = if ui.input(|i| i.modifiers.shift) { 1.0 } else { bar };
+                nc.start_marker = (st0 + ss as f64 * step).clamp(0.0, (nc.length - 0.25).max(0.0));
+                *changed = true;
+            }
+            if sresp.double_clicked() {
+                nc.start_marker = 0.0;
+                *changed = true;
+            }
+            self.hint(&sresp, "Start", "Where the clip starts playing when launched: bar . beat . sixteenth. Drag up or down (Shift for single beats); double-click to go back to the beginning. After reaching the loop end it repeats from the loop start.");
+            // End: with Loop on it is the loop end; with Loop off the clip's own End marker,
+            // where a clip that plays once stops (it can lie past the loop)
+            let end = crate::model::clip_end(nc);
+            let eb = (end / bar).floor();
+            let ebt = end - eb * bar;
+            let (eresp, es) = drag_field(ui, Rect::from_min_size(pos2(rx, y), vec2(half, 16.0)), Id::new("cp_end"), &format!("{}.  {}.  {}", eb as i64 + 1, ebt.floor() as i64 + 1, (ebt.fract() * 4.0).round() as i64 + 1), 6.0);
+            if es != 0 {
+                let step = if ui.input(|i| i.modifiers.shift) { 1.0 } else { bar };
+                if nc.looping {
+                    nc.length = (nc.length + es as f64 * step).max(nc.loop_start + 0.25).max(bar * 0.25);
+                } else {
+                    nc.end_marker = (end + es as f64 * step).max(nc.start_marker + 0.25);
+                }
+                *changed = true;
+            }
+            if eresp.double_clicked() && !nc.looping {
+                nc.end_marker = 0.0;
+                *changed = true;
+            }
+            if nc.looping {
+                self.hint(&eresp, "End", "With Loop on, where the loop ends: bar . beat . sixteenth. Drag up or down (Shift for single beats).");
+            } else {
+                self.hint(&eresp, "End", "Where the clip stops playing (Loop is off): bar . beat . sixteenth. Drag up or down (Shift for single beats); it can lie past the loop. Double-click to put it back at the loop end.");
+            }
+            y += 20.0;
+            if midi {
+                let dresp = flat_btn(ui, Rect::from_min_size(pos2(lx, y), vec2(w - 20.0, 16.0)), Id::new("cp_dupl"), "Duplicate", false, true);
+                if dresp.clicked() {
+                    let l = nc.length;
+                    let copy: Vec<Note> = nc.notes.iter().filter(|n| n.start < l).map(|n| Note { start: n.start + l, ..*n }).collect();
+                    nc.notes.extend(copy);
+                    nc.length = l * 2.0;
+                    *changed = true;
+                }
+                self.hint(&dresp, "Duplicate Loop", "Doubles the loop and copies its notes into the new half.");
+                y += 22.0;
+            }
+            let lresp = flat_btn(ui, Rect::from_min_size(pos2(lx, y), vec2(w - 20.0, 16.0)), Id::new("cp_loop"), "Loop", nc.looping, true);
+            if lresp.clicked() {
+                nc.looping = !nc.looping;
+                *changed = true;
+            }
+            self.hint(&lresp, "Loop", "When on (orange), the clip repeats; when off it plays once.");
+            y += 22.0;
+            label(&p, pos2(lx, y + 7.0), "Position");
+            label(&p, pos2(rx, y + 7.0), "Length");
+            {
+                let ph: Option<f64> = self.sel.clip().and_then(|s| self.clip_playhead(s, nc.length.max(nc.end_marker))).map(|b| (b * 4.0).round() / 4.0);
+                let set_p = set_btn(ui, lx, half, y, "cp_set_pos", ph.is_some());
+                let set_l = set_btn(ui, rx, half, y, "cp_set_len", ph.is_some());
+                self.hint(&set_p, "Set Loop Position", "While the clip plays, moves the loop to start where it is now (keeping its length).");
+                self.hint(&set_l, "Set Loop Length", "While the clip plays, ends the loop where it is now.");
+                if let (true, Some(b)) = (set_p.clicked(), ph) {
+                    let span = nc.length - nc.loop_start.clamp(0.0, nc.length);
+                    nc.loop_start = b;
+                    nc.length = b + span.max(0.25);
+                    *changed = true;
+                }
+                if let (true, Some(b)) = (set_l.clicked(), ph) {
+                    if b > nc.loop_start + 0.125 {
+                        nc.length = b;
+                        *changed = true;
+                    }
+                }
+            }
+            y += 15.0;
+            // Position: where the loop starts (bar . beat . sixteenth); Length: how long it is
+            let pos_text = |b: f64| {
+                let bb = (b / bar).floor();
+                let rem = b - bb * bar;
+                format!("{}.  {}.  {}", bb as i64 + 1, rem.floor() as i64 + 1, (rem.fract() * 4.0).round() as i64 + 1)
+            };
+            let ls0 = nc.loop_start.clamp(0.0, (nc.length - 0.0625).max(0.0));
+            let (presp, ps) = drag_field(ui, Rect::from_min_size(pos2(lx, y), vec2(half, 16.0)), Id::new("cp_pos"), &pos_text(ls0), 6.0);
+            if ps != 0 {
+                // the loop moves, keeping its length
+                let step = if ui.input(|i| i.modifiers.shift) { 1.0 } else { bar };
+                let span = nc.length - ls0;
+                let ns = (ls0 + ps as f64 * step).max(0.0);
+                nc.loop_start = ns;
+                nc.length = ns + span;
+                *changed = true;
+            }
+            self.hint(&presp, "Loop Position", "Where the clip's loop starts: bar . beat . sixteenth. Drag up or down (Shift for single beats); the loop keeps its length. The loop brace on the clip's ruler moves with it.");
+            let span = nc.length - ls0;
+            let lb = (span / bar).floor();
+            let lbt = span - lb * bar;
+            let (lresp, ls) = drag_field(ui, Rect::from_min_size(pos2(rx, y), vec2(half, 16.0)), Id::new("cp_len"), &format!("{}.  {}.  {}", lb as i64, lbt.floor() as i64, ((lbt.fract()) * 4.0).round() as i64), 6.0);
+            if ls != 0 {
+                let step = if ui.input(|i| i.modifiers.shift) { 1.0 } else { bar };
+                nc.length = ls0 + (span + ls as f64 * step).max(0.25);
+                *changed = true;
+            }
+            self.hint(&lresp, "Loop Length", "Bars . beats . sixteenths. Drag up or down (Shift for single beats).");
+            y += 24.0;
+            label(&p, pos2(lx, y + 7.0), "Signature");
+            label(&p, pos2(rx, y + 7.0), "Groove");
+            y += 15.0;
+            let sw = (half - 8.0) * 0.5;
+            // the clip's own time signature (the Set's until changed): drag up or down
+            let (cn, cd) = nc.sig.unwrap_or((self.song.sig_num, self.song.sig_den));
+            let (nresp, ns) = drag_field(ui, Rect::from_min_size(pos2(lx, y), vec2(sw, 16.0)), Id::new("cp_sn"), &cn.to_string(), 8.0);
+            p.text(pos2(lx + sw + 4.0, y + 8.0), Align2::CENTER_CENTER, "/", FontId::proportional(12.0), LBL());
+            let (dresp, ds) = drag_field(ui, Rect::from_min_size(pos2(lx + sw + 8.0, y), vec2(sw, 16.0)), Id::new("cp_sd"), &cd.to_string(), 12.0);
+            if ns != 0 || ds != 0 {
+                let dens = [1u32, 2, 4, 8, 16];
+                let di = dens.iter().position(|d| *d == cd).unwrap_or(2) as i32;
+                let nn = (cn as i32 + ns).clamp(1, 99) as u32;
+                let nd = dens[(di + ds).clamp(0, 4) as usize];
+                nc.sig = Some((nn, nd));
+                *changed = true;
+            }
+            if nresp.double_clicked() || dresp.double_clicked() {
+                // back to the Set's signature
+                nc.sig = None;
+                *changed = true;
+            }
+            self.hint(&nresp, "Clip Signature", "Beats per bar in this clip (its note editor's bars follow it). Drag up or down; double-click to use the Set's signature again.");
+            self.hint(&dresp, "Clip Signature", "The note value of one beat in this clip. Drag up or down; double-click to use the Set's signature again.");
+            {
+                // the clip's Groove Pool groove (played live; Commit writes it into the notes -
+                // MIDI clips only; a warped audio clip follows it as it plays)
+                let cw = 44.0;
+                let cur = nc.groove.and_then(|g| self.song.groove_pool.get(g)).map(|g| g.groove.name.clone()).unwrap_or_else(|| "None".into());
+                let gresp = chooser(ui, Rect::from_min_size(pos2(rx, y), vec2(half - cw - 3.0, 16.0)), Id::new("cp_groove"), &cur, true);
+                egui::Popup::menu(&gresp).style(crate::menus::themed_popup).show(|ui| {
+                    if ui.button("None").clicked() {
+                        nc.groove = None;
+                        *changed = true;
+                        ui.close();
+                    }
+                    let pool: Vec<String> = self.song.groove_pool.iter().map(|g| g.groove.name.clone()).collect();
+                    if !pool.is_empty() {
+                        ui.separator();
+                        for (gi, name) in pool.iter().enumerate() {
+                            if ui.button(name).clicked() {
+                                nc.groove = Some(gi);
+                                *changed = true;
+                                ui.close();
+                            }
+                        }
+                    }
+                    // the library's grooves: picking one adds it to the pool too
+                    ui.separator();
+                    let mut lib: Vec<crate::library::GrooveFile> = GROOVES.iter().map(|g| crate::model::swing_groove(g.0, g.1, g.2)).collect();
+                    for it in crate::library::scan_dir(&crate::library::user_library_dir().join("Grooves")) {
+                        if it.category == "Groove" {
+                            if let Ok(g) = crate::library::load_groove(&it.path) {
+                                lib.push(g);
+                            }
+                        }
+                    }
+                    ui.menu_button("Add from Library", |ui| {
+                        for g in lib {
+                            if !pool.contains(&g.name) && ui.button(&g.name).clicked() {
+                                let gi = self.add_to_groove_pool(g);
+                                nc.groove = Some(gi);
+                                *changed = true;
+                                ui.close();
+                            }
+                        }
+                    });
+                    ui.separator();
+                    if ui.button("Groove Pool...").clicked() {
+                        self.show_groove_pool = true;
+                        ui.close();
+                    }
+                });
+                self.hint(&gresp, "Groove", "The groove this clip plays with, from the Set's Groove Pool. The notes stay as written; the groove shifts their timing and loudness as they play. Pick one from the library to add it to the pool.");
+                let cr = Rect::from_min_size(pos2(rx + half - cw, y), vec2(cw, 16.0));
+                let has = nc.groove.is_some() && midi;
+                let cresp = ui.interact(cr, Id::new("cp_commit"), Sense::CLICK);
+                let cfill = if has && cresp.hovered() { crate::theme::g(90) } else { FLD() };
+                p.rect_filled(cr, crate::theme::rr(2.0), cfill);
+                p.text(cr.center(), Align2::CENTER_CENTER, "Commit", FontId::proportional(11.0), if has { crate::theme::ink(crate::theme::g(220), cfill) } else { crate::theme::ink_dim(crate::theme::g(110), cfill) });
+                if cresp.clicked() && has {
+                    let (pool, amt) = (self.song.groove_pool.clone(), self.song.groove_amount);
+                    if let Some(pg) = nc.groove.and_then(|g| pool.get(g)) {
+                        nc.notes = crate::model::groove_notes(&nc.notes, pg, amt);
+                        nc.groove = None;
+                        *changed = true;
+                    }
+                }
+                self.hint(&cresp, "Commit Groove", "Writes the groove into the clip's notes for good and takes it off the clip.");
+            }
+            y += 22.0;
+            if midi {
+                label(&p, pos2(lx, y + 7.0), "Scale");
+                y += 15.0;
+                let sr = Rect::from_min_size(pos2(lx, y), vec2(16.0, 16.0));
+                let sresp = ui.interact(sr, Id::new("cp_scale"), Sense::CLICK);
+                p.rect_filled(sr, crate::theme::rr(2.0), if self.pr_scale { crate::theme::scale_key() } else { FLD() });
+                p.text(sr.center(), Align2::CENTER_CENTER, "\u{266F}", FontId::proportional(11.0), if self.pr_scale { crate::theme::btn_text(crate::theme::scale_key()) } else { LBL() });
+                if sresp.clicked() {
+                    self.pr_scale = !self.pr_scale;
+                }
+                self.hint(&sresp, "Scale Awareness", "When on (purple), this clip's editor follows the Set's scale.");
+                let kresp = chooser(ui, Rect::from_min_size(pos2(lx + 20.0, y), vec2(half - 20.0, 16.0)), Id::new("cp_root"), &self.song_key_label(), true);
+                egui::Popup::menu(&kresp).style(crate::menus::themed_popup).show(|ui| {
+                    for (k, name) in NOTE_NAMES.iter().enumerate() {
+                        if ui.selectable_label(self.song.key as usize % 12 == k, *name).clicked() {
+                            self.song.key = k as u8;
+                            self.changed();
+                            ui.close();
+                        }
+                    }
+                });
+                let scresp = chooser(ui, Rect::from_min_size(pos2(rx, y), vec2(half, 16.0)), Id::new("cp_scalename"), self.song.scale_name(), true);
+                egui::Popup::menu(&scresp).style(crate::menus::themed_popup).show(|ui| {
+                    for (si, s) in SCALES.iter().enumerate() {
+                        if ui.selectable_label(self.song.scale as usize == si, s.0).clicked() {
+                            self.song.scale = si as u8;
+                            self.changed();
+                            ui.close();
+                        }
+                    }
+                });
+                y += 22.0;
+            } else if let Some(a) = &nc.audio {
+                label(&p, pos2(lx, y + 7.0), "Gain");
+                y += 15.0;
+                let (gresp, gs) = drag_field(ui, Rect::from_min_size(pos2(lx, y), vec2(half, 16.0)), Id::new("cp_gain"), &format!("{:.1} dB", nc.gain_db), 3.0);
+                if gs != 0 {
+                    nc.gain_db = (nc.gain_db + gs as f32 * 0.5).clamp(-48.0, 24.0);
+                    *changed = true;
+                }
+                if gresp.double_clicked() {
+                    nc.gain_db = 0.0;
+                    *changed = true;
+                }
+                self.hint(&gresp, "Clip Gain", "The audio clip's level. Drag up or down; double-click for 0 dB.");
+                let secs = a.data.as_ref().map(|d| d.seconds()).unwrap_or(0.0);
+                label(&p, pos2(rx, y + 8.0), &format!("{secs:.2} s"));
+                y += 22.0;
+                // Warp: the clip follows the Set's tempo, from the tempo its audio was played at
+                let wresp = flat_btn(ui, Rect::from_min_size(pos2(lx, y), vec2(half, 16.0)), Id::new("cp_warp"), "Warp", nc.warp, true);
+                if wresp.clicked() {
+                    nc.warp = !nc.warp;
+                    if nc.warp && nc.warp_bpm <= 0.0 {
+                        nc.warp_bpm = self.song.tempo;
+                    }
+                    *changed = true;
+                }
+                self.hint(&wresp, "Warp", "When on, the clip follows the Set's tempo (stretched by the mode below); when off, its audio plays at its own speed whatever the tempo.");
+                let modes = crate::model::WARP_MODES;
+                let mr = chooser(ui, Rect::from_min_size(pos2(rx, y), vec2(half, 16.0)), Id::new("cp_wmode"), modes.get(nc.warp_mode as usize).map(|m| m.0).unwrap_or("Rhythmic"), nc.warp);
+                egui::Popup::menu(&mr).style(crate::menus::themed_popup).show(|ui| {
+                    for (k, (n, _)) in modes.iter().enumerate() {
+                        if ui.selectable_label(nc.warp_mode as usize == k, *n).clicked() {
+                            nc.warp_mode = k as u8;
+                            *changed = true;
+                            ui.close();
+                        }
+                    }
+                });
+                self.hint(&mr, "Warp Mode", "How the audio is stretched: Rhythmic (short grains, for drums), Tonal (held notes), Texture (pads and noise), Smooth (a middle way) keep the pitch; Repitch speeds the audio up or down, pitch and all, like tape.");
+                y += 22.0;
+                label(&p, pos2(lx, y + 7.0), "Seg. BPM");
+                y += 15.0;
+                let bpm = if nc.warp_bpm > 0.0 { nc.warp_bpm } else { self.song.tempo };
+                let (bresp, bs) = drag_field(ui, Rect::from_min_size(pos2(lx, y), vec2(half, 16.0)), Id::new("cp_wbpm"), &format!("{bpm:.2}"), 4.0);
+                if bs != 0 && nc.warp {
+                    let step = if ui.input(|i| i.modifiers.shift) { 0.01 } else { 1.0 };
+                    crate::model::set_warp_bpm(nc, bpm + bs as f64 * step);
+                    *changed = true;
+                }
+                if bresp.double_clicked() && nc.warp {
+                    crate::model::set_warp_bpm(nc, self.song.tempo);
+                    *changed = true;
+                }
+                y += 22.0;
+                // the clip's pitch
+                label(&p, pos2(lx, y + 7.0), "Transpose");
+                label(&p, pos2(rx, y + 7.0), "Detune");
+                y += 15.0;
+                let (tr, ts) = drag_field(ui, Rect::from_min_size(pos2(lx, y), vec2(half, 16.0)), Id::new("cp_transp"), &format!("{:+} st", nc.transpose.round() as i32), 6.0);
+                if ts != 0 {
+                    nc.transpose = (nc.transpose + ts as f32).clamp(-48.0, 48.0);
+                    *changed = true;
+                }
+                if tr.double_clicked() {
+                    nc.transpose = 0.0;
+                    *changed = true;
+                }
+                self.hint(&tr, "Transpose", "The clip's pitch in semitones. Warped (except Repitch) the timing stays; unwarped it plays faster or slower, like tape. Double-click for 0.");
+                let (dr, ds) = drag_field(ui, Rect::from_min_size(pos2(rx, y), vec2(half, 16.0)), Id::new("cp_detune"), &format!("{:+} ct", nc.detune.round() as i32), 3.0);
+                if ds != 0 {
+                    nc.detune = (nc.detune + ds as f32).clamp(-50.0, 50.0);
+                    *changed = true;
+                }
+                if dr.double_clicked() {
+                    nc.detune = 0.0;
+                    *changed = true;
+                }
+                self.hint(&dr, "Detune", "Fine pitch in cents (-50..50). Double-click for 0.");
+                self.hint(&bresp, "Segment BPM", "The tempo the audio was played at. Drag up or down (Shift for hundredths); double-click for the Set's tempo. The clip stays the same stretch of audio.");
+                let hw = (half - 4.0) * 0.5;
+                for (k, (lab, f)) in [(":2", 0.5), ("*2", 2.0)].iter().enumerate() {
+                    let br = Rect::from_min_size(pos2(rx + k as f32 * (hw + 4.0), y), vec2(hw, 16.0));
+                    let r = flat_btn(ui, br, Id::new(("cp_wbpm_k", k)), lab, false, nc.warp);
+                    if r.clicked() && nc.warp {
+                        crate::model::set_warp_bpm(nc, bpm * f);
+                        *changed = true;
+                    }
+                    self.hint(&r, if k == 0 { "Halve the BPM" } else { "Double the BPM" }, "For a loop read at half or double its tempo.");
+                }
+                y += 22.0;
+            }
+        }
+
+        // ---- Launch
+        // (the next shown section goes in the next column when the panel is wide)
+        let shown = vis(ui, "launch");
+        if shown {
+            col_y[cur_c] = y;
+            let c = sec_i % ncols;
+            sec_i += 1;
+            cur_c = c;
+            (x, w, half, lx, rx) = place(c);
+            y = col_y[c];
+        }
+        if shown && self.section(ui, &p, x, w, &mut y, "launch", "Launch") {
+            label(&p, pos2(lx, y + 7.0), "Launch");
+            y += 15.0;
+            let modes = [
+                (LaunchMode::Trigger, "Trigger"),
+                (LaunchMode::Gate, "Gate"),
+                (LaunchMode::Toggle, "Toggle"),
+                (LaunchMode::Repeat, "Repeat"),
+            ];
+            let mode_name = modes.iter().find(|(m, _)| *m == nc.launch_mode).map(|(_, n)| *n).unwrap_or("Trigger");
+            let mr = chooser(ui, Rect::from_min_size(pos2(lx, y), vec2(half, 16.0)), Id::new("cp_lmode"), mode_name, true);
+            egui::Popup::menu(&mr).style(crate::menus::themed_popup).show(|ui| {
+                for (mode, name) in modes {
+                    if ui.selectable_label(nc.launch_mode == mode, name).clicked() {
+                        nc.launch_mode = mode;
+                        *changed = true;
+                        ui.close();
+                    }
+                }
+            });
+            self.hint(&mr, "Launch Mode", "Trigger plays until stopped; Gate plays while held; Toggle switches on each click; Repeat retriggers while held.");
+            let lr = flat_btn(ui, Rect::from_min_size(pos2(rx, y), vec2(half, 16.0)), Id::new("cp_legato"), "Legato", nc.legato, true);
+            if lr.clicked() {
+                nc.legato = !nc.legato;
+                *changed = true;
+            }
+            self.hint(&lr, "Legato", "Starts at the current loop phase and lets existing notes finish when this clip launches.");
+            y += 22.0;
+            label(&p, pos2(lx, y + 7.0), "Quantize");
+            label(&p, pos2(rx, y + 7.0), "Velocity");
+            y += 15.0;
+            let quants: [(&str, Option<f64>); 9] = [
+                ("Global", None), ("None", Some(0.0)), ("1/32", Some(0.125)), ("1/16", Some(0.25)),
+                ("1/8", Some(0.5)), ("1/4", Some(1.0)), ("1/2", Some(2.0)), ("1 Bar", Some(4.0)), ("2 Bars", Some(8.0)),
+            ];
+            let quant_name = quants.iter().find(|(_, q)| *q == nc.launch_quant).map(|(n, _)| *n).unwrap_or("Global");
+            let qr = chooser(ui, Rect::from_min_size(pos2(lx, y), vec2(half, 16.0)), Id::new("cp_lq"), quant_name, true);
+            egui::Popup::menu(&qr).style(crate::menus::themed_popup).show(|ui| {
+                for (name, value) in quants {
+                    if ui.selectable_label(nc.launch_quant == value, name).clicked() {
+                        nc.launch_quant = value;
+                        *changed = true;
+                        ui.close();
+                    }
+                }
+            });
+            self.hint(&qr, "Clip Launch Quantization", "Choose the global grid or give this clip its own launch grid.");
+            let (vr, vs) = drag_field(ui, Rect::from_min_size(pos2(rx, y), vec2(half, 16.0)), Id::new("cp_lvel"), &format!("{:+}%", nc.launch_velocity), 4.0);
+            if vs != 0 {
+                nc.launch_velocity = (nc.launch_velocity + vs as i16).clamp(-100, 100);
+                *changed = true;
+            }
+            if vr.double_clicked() {
+                nc.launch_velocity = 0;
+                *changed = true;
+            }
+            self.hint(&vr, "Velocity", "Scales note velocity when this clip plays. Drag up or down; 0% leaves it unchanged.");
+            y += 22.0;
+            label(&p, pos2(lx, y + 7.0), "Follow Action");
+            y += 15.0;
+            let follows = [
+                (FollowAction::None, "No Action"), (FollowAction::Stop, "Stop"),
+                (FollowAction::PlayAgain, "Play Again"), (FollowAction::Previous, "Previous"),
+                (FollowAction::Next, "Next"), (FollowAction::First, "First"),
+                (FollowAction::Last, "Last"), (FollowAction::Any, "Any"),
+                (FollowAction::Other, "Other"),
+            ];
+            let follow_name = follows.iter().find(|(a, _)| *a == nc.follow_action).map(|(_, n)| *n).unwrap_or("None");
+            let fr = chooser(ui, Rect::from_min_size(pos2(lx, y), vec2(w - 20.0, 16.0)), Id::new("cp_follow"), follow_name, true);
+            egui::Popup::menu(&fr).style(crate::menus::themed_popup).show(|ui| {
+                for (action, name) in follows {
+                    if ui.selectable_label(nc.follow_action == action, name).clicked() {
+                        nc.follow_action = action;
+                        *changed = true;
+                        ui.close();
+                    }
+                }
+            });
+            self.hint(&fr, "Follow Action", "When the clip reaches its loop count, launch another clip on this track or stop.");
+            y += 20.0;
+            label(&p, pos2(lx, y + 7.0), "After");
+            let (ar, steps) = drag_field(ui, Rect::from_min_size(pos2(rx, y), vec2(half, 16.0)), Id::new("cp_follow_after"), &format!("{} loops", nc.follow_after.max(1)), 4.0);
+            if steps != 0 {
+                nc.follow_after = (nc.follow_after as i32 + steps).clamp(1, 16) as u8;
+                *changed = true;
+            }
+            if ar.double_clicked() {
+                nc.follow_after = 1;
+                *changed = true;
+            }
+            self.hint(&ar, "Follow After", "How many times the clip loops before its Follow Action runs.");
+            y += 24.0;
+        }
+
+        // ---- Pitch & Time
+        // (the next shown section goes in the next column when the panel is wide)
+        let shown = midi && vis(ui, "pitchtime");
+        if shown {
+            col_y[cur_c] = y;
+            let c = sec_i % ncols;
+            sec_i += 1;
+            cur_c = c;
+            (x, w, half, lx, rx) = place(c);
+            y = col_y[c];
+        }
+        if shown && self.section(ui, &p, x, w, &mut y, "pitchtime", "Pitch & Time") {
+            let tgt = self.target_notes(nc);
+            // the pitch readout: the selected notes' pitch (or range) in orange, "---" with
+            // nothing selected; dragging it up or down transposes them a semitone at a time
+            {
+                let br = Rect::from_min_size(pos2(lx, y), vec2(half, 38.0));
+                let bresp = ui.interact(br, Id::new("cp_pitchbox"), Sense::click_and_drag());
+                p.rect_filled(br, crate::theme::rr(2.0), crate::theme::g(24));
+                let sel: Vec<u8> = self.sel.notes().iter().filter_map(|&k| nc.notes.get(k).map(|n| n.pitch)).collect();
+                // on a drum track one pitch reads as its pad's name (as the original shows it)
+                let pads = self.sel.clip().map(|s| match s {
+                    crate::app::ClipSel::Slot(t, _) | crate::app::ClipSel::Arr(t, _) => self.drum_names(t),
+                }).unwrap_or_default();
+                let text = match (sel.iter().min(), sel.iter().max()) {
+                    (Some(&a), Some(&b)) if a == b => pads.iter().find(|(p, _)| *p == a).map(|(_, n)| n.clone()).unwrap_or_else(|| note_name(a)),
+                    (Some(&a), Some(&b)) => format!("{} - {}", note_name(a), note_name(b)),
+                    _ => "---".to_string(),
+                };
+                let col = if sel.is_empty() { crate::theme::g(150) } else { crate::theme::readable(crate::theme::hot(), crate::theme::g(24), 3.0) };
+                p.text(br.center(), Align2::CENTER_CENTER, text, FontId::proportional(12.0), col);
+                let acc_id = Id::new("cp_pitchbox_acc");
+                if bresp.dragged() && !sel.is_empty() {
+                    let mut acc: f32 = ui.ctx().data(|d| d.get_temp(acc_id).unwrap_or(0.0));
+                    acc -= bresp.drag_delta().y;
+                    let steps = (acc / 6.0).trunc() as i32;
+                    if steps != 0 {
+                        acc -= steps as f32 * 6.0;
+                        for k in self.sel.notes().clone() {
+                            if let Some(n) = nc.notes.get_mut(k) {
+                                n.pitch = (n.pitch as i32 + steps).clamp(0, 127) as u8;
+                            }
+                        }
+                        *changed = true;
+                    }
+                    ui.ctx().data_mut(|d| d.insert_temp(acc_id, acc));
+                } else if bresp.drag_stopped() {
+                    ui.ctx().data_mut(|d| d.remove::<f32>(acc_id));
+                }
+                if bresp.hovered() || bresp.dragged() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
+                }
+                self.hint(&bresp, "Pitch", "The pitch of the selected notes. Drag up or down to transpose them a semitone at a time.");
+            }
+            let fit = flat_btn(ui, Rect::from_min_size(pos2(rx, y), vec2(half, 16.0)), Id::new("cp_fit"), "Fit to Scale", false, true);
+            if fit.clicked() {
+                let song = self.song.clone();
+                for &k in &tgt {
+                    nc.notes[k].pitch = song.snap_pitch(nc.notes[k].pitch as i32);
+                }
+                *changed = true;
+            }
+            self.hint(&fit, "Fit to Scale", "Moves the selected notes (or all) onto the Set's scale.");
+            let inv = flat_btn(ui, Rect::from_min_size(pos2(rx, y + 20.0), vec2(half, 16.0)), Id::new("cp_inv"), "Invert", false, true);
+            if inv.clicked() && !tgt.is_empty() {
+                let lo = tgt.iter().map(|&k| nc.notes[k].pitch).min().unwrap_or(60) as i32;
+                let hi = tgt.iter().map(|&k| nc.notes[k].pitch).max().unwrap_or(60) as i32;
+                for &k in &tgt {
+                    nc.notes[k].pitch = (lo + hi - nc.notes[k].pitch as i32).clamp(0, 127) as u8;
+                }
+                *changed = true;
+            }
+            self.hint(&inv, "Invert", "Flips the selected notes upside down (highest becomes lowest).");
+            y += 44.0;
+            let iv_id = Id::new("cp_interval");
+            let iv: i32 = ui.ctx().data(|d| d.get_temp(iv_id).unwrap_or(12));
+            let (ivr, ivs) = drag_field(ui, Rect::from_min_size(pos2(lx, y), vec2(half, 16.0)), iv_id.with("f"), &format!("{iv:+} st"), 5.0);
+            if ivs != 0 {
+                ui.ctx().data_mut(|d| d.insert_temp(iv_id, (iv + ivs).clamp(-36, 36)));
+            }
+            if ivr.double_clicked() {
+                ui.ctx().data_mut(|d| d.insert_temp(iv_id, 12i32));
+            }
+            self.hint(&ivr, "Interval", "The interval Add Interval uses, in semitones. Drag up or down.");
+            let add = flat_btn(ui, Rect::from_min_size(pos2(rx, y), vec2(half, 16.0)), Id::new("cp_addint"), "Add Interval", false, true);
+            if add.clicked() && iv != 0 {
+                let extra: Vec<Note> = tgt.iter().map(|&k| Note { pitch: (nc.notes[k].pitch as i32 + iv).clamp(0, 127) as u8, ..nc.notes[k] }).collect();
+                nc.notes.extend(extra);
+                *changed = true;
+            }
+            self.hint(&add, "Add Interval", "Adds a copy of each selected note, the interval above (or below).");
+            y += 24.0;
+            label(&p, pos2(lx + 14.0, y + 7.0), "Stretch");
+            let x2 = flat_btn(ui, Rect::from_min_size(pos2(rx, y), vec2(half, 16.0)), Id::new("cp_x2"), "\u{00D7}2", false, true);
+            let d2 = flat_btn(ui, Rect::from_min_size(pos2(rx, y + 20.0), vec2(half, 16.0)), Id::new("cp_d2"), "/2", false, true);
+            for (resp, k) in [(&x2, 2.0), (&d2, 0.5)] {
+                if resp.clicked() {
+                    let all = self.sel.notes().is_empty();
+                    for &i in &tgt {
+                        nc.notes[i].start *= k;
+                        nc.notes[i].len *= k;
+                    }
+                    if all {
+                        nc.length = (nc.length * k).max(0.25);
+                    }
+                    *changed = true;
+                }
+            }
+            self.hint(&x2, "Stretch \u{00D7}2", "Makes the selected notes (or the whole clip) twice as long and slow.");
+            self.hint(&d2, "Stretch /2", "Makes the selected notes (or the whole clip) half as long and twice as fast.");
+            y += 42.0;
+            let sl = flat_btn(ui, Rect::from_min_size(pos2(rx, y), vec2(half, 16.0)), Id::new("cp_setlen"), "Set Length", false, true);
+            let gresp = chooser(ui, Rect::from_min_size(pos2(lx, y), vec2(half, 16.0)), Id::new("cp_grid2"), &grid_name(self.pr_grid), true);
+            egui::Popup::menu(&gresp).style(crate::menus::themed_popup).show(|ui| {
+                for (lab, g) in GRIDS {
+                    if ui.selectable_label((self.pr_grid - g).abs() < 1e-9, lab).clicked() {
+                        self.pr_grid = g;
+                        ui.close();
+                    }
+                }
+            });
+            if sl.clicked() {
+                for &i in &tgt {
+                    nc.notes[i].len = self.pr_grid;
+                }
+                *changed = true;
+            }
+            self.hint(&sl, "Set Length", "Gives the selected notes (or all) the length of one grid step.");
+            y += 22.0;
+            let hz_id = Id::new("cp_humanize");
+            let hz: i32 = ui.ctx().data(|d| d.get_temp(hz_id).unwrap_or(10));
+            let (hzr, hzs) = drag_field(ui, Rect::from_min_size(pos2(lx, y), vec2(half, 16.0)), hz_id.with("f"), &format!("{hz} %"), 3.0);
+            if hzs != 0 {
+                ui.ctx().data_mut(|d| d.insert_temp(hz_id, (hz + hzs).clamp(0, 100)));
+            }
+            if hzr.double_clicked() {
+                ui.ctx().data_mut(|d| d.insert_temp(hz_id, 10i32));
+            }
+            self.hint(&hzr, "Humanize Amount", "How far Humanize may move each note, as a percentage of a grid step.");
+            let hb = flat_btn(ui, Rect::from_min_size(pos2(rx, y), vec2(half, 16.0)), Id::new("cp_hum"), "Humanize", false, true);
+            if hb.clicked() {
+                let mut st = seed();
+                let amt = hz as f64 / 100.0 * self.pr_grid;
+                for &i in &tgt {
+                    let d = (rnd(&mut st) * 2.0 - 1.0) * amt;
+                    nc.notes[i].start = (nc.notes[i].start + d).max(0.0);
+                    let dv = ((rnd(&mut st) * 2.0 - 1.0) * 12.0 * hz as f64 / 100.0) as i32;
+                    nc.notes[i].vel = (nc.notes[i].vel as i32 + dv).clamp(1, 127) as u8;
+                }
+                *changed = true;
+            }
+            self.hint(&hb, "Humanize", "Nudges note timing and velocity a little at random, so it sounds less mechanical.");
+            y += 22.0;
+            let rv = flat_btn(ui, Rect::from_min_size(pos2(lx, y), vec2(half, 16.0)), Id::new("cp_rev"), "Reverse", false, true);
+            if rv.clicked() && !tgt.is_empty() {
+                let lo = tgt.iter().map(|&k| nc.notes[k].start).fold(f64::INFINITY, f64::min);
+                let hi = tgt.iter().map(|&k| nc.notes[k].start + nc.notes[k].len).fold(0.0, f64::max);
+                for &i in &tgt {
+                    let n = &mut nc.notes[i];
+                    n.start = lo + (hi - (n.start + n.len));
+                }
+                *changed = true;
+            }
+            self.hint(&rv, "Reverse", "Plays the selected notes backwards.");
+            let lg = flat_btn(ui, Rect::from_min_size(pos2(rx, y), vec2(half, 16.0)), Id::new("cp_leg"), "Legato", false, true);
+            if lg.clicked() {
+                let mut starts: Vec<f64> = tgt.iter().map(|&k| nc.notes[k].start).collect();
+                starts.sort_by(|a, b| a.total_cmp(b));
+                starts.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
+                let end = nc.length;
+                for &i in &tgt {
+                    let s = nc.notes[i].start;
+                    let next = starts.iter().copied().find(|x| *x > s + 1e-6).unwrap_or(end);
+                    nc.notes[i].len = (next - s).max(0.0625);
+                }
+                *changed = true;
+            }
+            self.hint(&lg, "Legato", "Stretches each note until the next one starts.");
+            y += 24.0;
+        }
+
+        // ---- Transform: Arpeggiate and the other tools
+        let tf_id = Id::new("tf_tool");
+        // (pictures: ABLECRAFT_GENERATE=1 shows Strum and opens Generate on Euclidean)
+        if std::env::var("ABLECRAFT_GENERATE").is_ok() && !ui.ctx().data(|d| d.get_temp::<bool>(Id::new("gen_pic_done")).unwrap_or(false)) {
+            ui.ctx().data_mut(|d| {
+                d.insert_temp(tf_id, 1usize);
+                d.insert_temp(Id::new("gen_tool"), 1usize);
+                d.insert_temp(Id::new(("clipsec", "generate")), true);
+                d.insert_temp(Id::new(("clipsec", "pitchtime")), false);
+                d.insert_temp(Id::new(("clipsec", "launch")), false);
+                d.insert_temp(Id::new("gen_pic_done"), true);
+            });
+        }
+        // the chosen transform is the clip's own (else the one picked last)
+        let tf_last: usize = ui.ctx().data(|d| d.get_temp(tf_id).unwrap_or(0));
+        let tf_tool: usize = nc.tool_get("tf").and_then(|v| v.first()).map(|&i| i.max(0) as usize).unwrap_or(tf_last).min(crate::transform::TRANSFORMS.len());
+        let mut tf_pick: Option<usize> = None;
+        // (the next shown section goes in the next column when the panel is wide)
+        let shown = midi && vis(ui, "transform");
+        if shown {
+            col_y[cur_c] = y;
+            let c = sec_i % ncols;
+            sec_i += 1;
+            cur_c = c;
+            (x, w, half, lx, rx) = place(c);
+            y = col_y[c];
+        }
+        let tf_open = shown && self.section(ui, &p, x, w, &mut y, "transform", "Transform");
+        if tf_open && tf_tool > 0 {
+            let names: Vec<&str> = std::iter::once("Arpeggiate").chain(crate::transform::TRANSFORMS.iter().map(|t| t.name)).collect();
+            let tresp = chooser(ui, Rect::from_min_size(pos2(lx, y), vec2(w - 20.0, 16.0)), Id::new("tf_kind"), names[tf_tool], true);
+            egui::Popup::menu(&tresp).style(crate::menus::themed_popup).show(|ui| {
+                for (k, n) in names.iter().enumerate() {
+                    if ui.selectable_label(k == tf_tool, *n).clicked() {
+                        tf_pick = Some(k);
+                        ui.close();
+                    }
+                }
+            });
+            y += 22.0;
+            let tool = &crate::transform::TRANSFORMS[tf_tool - 1];
+            if let Some(vals) = self.tool_params(ui, &p, lx, rx, half, &mut y, "tf", tool, "Transform", nc, changed) {
+                let tgt = self.target_notes(nc);
+                let in_scale = |pp: u8| self.song.in_scale(pp);
+                let ctx = crate::transform::Ctx { in_scale: &in_scale, root: self.song.key };
+                let msg = (tool.run)(nc, &tgt, &vals, &ctx);
+                self.sel.notes_mut().clear();
+                self.status = msg;
+                *changed = true;
+            }
+            y += 4.0;
+        } else if tf_open {
+            let style_id = Id::new("arp_style");
+            let steps_id = Id::new("arp_steps");
+            let dist_id = Id::new("arp_dist");
+            let rate_id = Id::new("arp_rate");
+            let gate_id = Id::new("arp_gate");
+            let (mut style, mut steps, mut dist, mut rate, mut gate): (usize, i32, i32, usize, i32) = ui.ctx().data(|d| {
+                (d.get_temp(style_id).unwrap_or(0), d.get_temp(steps_id).unwrap_or(2), d.get_temp(dist_id).unwrap_or(12), d.get_temp(rate_id).unwrap_or(1), d.get_temp(gate_id).unwrap_or(100))
+            });
+            // the clip's own Arpeggiate settings, when it has them
+            if let Some(a) = nc.tool_get("tf:Arpeggiate").filter(|a| a.len() == 5) {
+                (style, steps, dist, rate, gate) = ((a[0].clamp(0, 3)) as usize, a[1], a[2], (a[3].clamp(0, 3)) as usize, a[4]);
+            }
+            let arp_before = (style, steps, dist, rate, gate);
+            let styles = ["Up", "Down", "Up-Down", "Random"];
+            let rates = [("1/32", 0.125), ("1/16", 0.25), ("1/8", 0.5), ("1/4", 1.0)];
+            let names: Vec<&str> = std::iter::once("Arpeggiate").chain(crate::transform::TRANSFORMS.iter().map(|t| t.name)).collect();
+            let kresp = chooser(ui, Rect::from_min_size(pos2(lx, y), vec2(w - 20.0, 16.0)), Id::new("arp_kind"), "Arpeggiate", true);
+            egui::Popup::menu(&kresp).style(crate::menus::themed_popup).show(|ui| {
+                for (k, n) in names.iter().enumerate() {
+                    if ui.selectable_label(k == 0, *n).clicked() {
+                        tf_pick = Some(k);
+                        ui.close();
+                    }
+                }
+            });
+            self.hint(&kresp, "Transform Tool", "Picks the transform: Arpeggiate, Strum, Span, Ornament, Recombine, Velocity Shaper or Time Warp. Each works on the selected notes (or all of them).");
+            y += 22.0;
+            label(&p, pos2(lx, y + 7.0), "Style");
+            label(&p, pos2(rx, y + 7.0), "Distance");
+            y += 15.0;
+            let sresp = chooser(ui, Rect::from_min_size(pos2(lx, y), vec2(half, 16.0)), Id::new("arp_stylech"), styles[style], true);
+            egui::Popup::menu(&sresp).style(crate::menus::themed_popup).show(|ui| {
+                for (k, s) in styles.iter().enumerate() {
+                    if ui.selectable_label(style == k, *s).clicked() {
+                        style = k;
+                        ui.close();
+                    }
+                }
+            });
+            let (dr, ds) = drag_field(ui, Rect::from_min_size(pos2(rx, y), vec2(half, 16.0)), dist_id.with("f"), &format!("{dist:+} st"), 5.0);
+            dist = if dr.double_clicked() { 12 } else { (dist + ds).clamp(-24, 24) };
+            y += 20.0;
+            label(&p, pos2(lx, y + 7.0), "Steps");
+            label(&p, pos2(rx, y + 7.0), "Rate");
+            y += 15.0;
+            let (str_, ss) = drag_field(ui, Rect::from_min_size(pos2(lx, y), vec2(half, 16.0)), steps_id.with("f"), &steps.to_string(), 8.0);
+            steps = if str_.double_clicked() { 2 } else { (steps + ss).clamp(1, 8) };
+            let rresp = chooser(ui, Rect::from_min_size(pos2(rx, y), vec2(half, 16.0)), Id::new("arp_ratech"), rates[rate].0, true);
+            egui::Popup::menu(&rresp).style(crate::menus::themed_popup).show(|ui| {
+                for (k, rt) in rates.iter().enumerate() {
+                    if ui.selectable_label(rate == k, rt.0).clicked() {
+                        rate = k;
+                        ui.close();
+                    }
+                }
+            });
+            y += 20.0;
+            label(&p, pos2(lx, y + 7.0), "Gate");
+            y += 15.0;
+            let (gr, gs) = drag_field(ui, Rect::from_min_size(pos2(lx, y), vec2(half, 16.0)), gate_id.with("f"), &format!("{gate} %"), 3.0);
+            gate = if gr.double_clicked() { 100 } else { (gate + gs).clamp(5, 200) };
+            let tb = flat_btn(ui, Rect::from_min_size(pos2(rx, y), vec2(half, 16.0)), Id::new("arp_go"), "Transform", false, true);
+            ui.ctx().data_mut(|d| {
+                d.insert_temp(style_id, style);
+                d.insert_temp(steps_id, steps);
+                d.insert_temp(dist_id, dist);
+                d.insert_temp(rate_id, rate);
+                d.insert_temp(gate_id, gate);
+            });
+            if (style, steps, dist, rate, gate) != arp_before {
+                if nc.tool_set("tf:Arpeggiate", vec![style as i32, steps, dist, rate as i32, gate]) {
+                    *changed = true;
+                }
+            }
+            if tb.clicked() {
+                let tgt = self.target_notes(nc);
+                let n = arpeggiate(nc, &tgt, style, steps, dist, rates[rate].1, gate as f64 / 100.0);
+                self.sel.notes_mut().clear();
+                self.status = format!("Arpeggiated into {n} notes");
+                *changed = true;
+            }
+            self.hint(&tb, "Arpeggiate", "Turns chords (notes that start together) into arpeggios using the Style, Steps, Distance, Rate and Gate above.");
+            y += 24.0;
+        }
+        if let Some(k) = tf_pick {
+            ui.ctx().data_mut(|d| d.insert_temp(tf_id, k));
+            if nc.tool_set("tf", vec![k as i32]) {
+                *changed = true;
+            }
+        }
+        // ---- Generate: new notes from a few settings
+        // (the next shown section goes in the next column when the panel is wide)
+        let shown = midi && vis(ui, "generate");
+        if shown {
+            col_y[cur_c] = y;
+            // (the last section: no count kept after it)
+            let c = sec_i % ncols;
+            cur_c = c;
+            (x, w, half, lx, rx) = place(c);
+            y = col_y[c];
+        }
+        if shown && self.section(ui, &p, x, w, &mut y, "generate", "Generate") {
+            let gen_id = Id::new("gen_tool");
+            let gi_last: usize = ui.ctx().data(|d| d.get_temp(gen_id).unwrap_or(0));
+            let gi: usize = nc.tool_get("gen").and_then(|v| v.first()).map(|&i| i.max(0) as usize).unwrap_or(gi_last);
+            let mut gen_pick: Option<usize> = None;
+            let gens = crate::transform::GENERATORS;
+            let gresp = chooser(ui, Rect::from_min_size(pos2(lx, y), vec2(w - 20.0, 16.0)), Id::new("gen_kind"), gens[gi.min(gens.len() - 1)].name, true);
+            egui::Popup::menu(&gresp).style(crate::menus::themed_popup).show(|ui| {
+                for (k, t) in gens.iter().enumerate() {
+                    if ui.selectable_label(k == gi, t.name).clicked() {
+                        gen_pick = Some(k);
+                        ui.close();
+                    }
+                }
+            });
+            self.hint(&gresp, "Generator", "Picks the generator: Rhythm, Euclidean, Seed or Stacks. Generate replaces the selected notes (or the whole clip's notes when none are selected).");
+            if let Some(k) = gen_pick {
+                ui.ctx().data_mut(|d| d.insert_temp(gen_id, k));
+                if nc.tool_set("gen", vec![k as i32]) {
+                    *changed = true;
+                }
+            }
+            y += 22.0;
+            let tool = &gens[gi.min(gens.len() - 1)];
+            if let Some(vals) = self.tool_params(ui, &p, lx, rx, half, &mut y, "gen", tool, "Generate", nc, changed) {
+                let tgt = self.target_notes(nc);
+                let in_scale = |pp: u8| self.song.in_scale(pp);
+                let ctx = crate::transform::Ctx { in_scale: &in_scale, root: self.song.key };
+                let msg = (tool.run)(nc, &tgt, &vals, &ctx);
+                self.sel.notes_mut().clear();
+                self.status = msg;
+                *changed = true;
+            }
+            y += 4.0;
+        }
+        col_y[cur_c] = y;
+        let y = col_y.iter().copied().fold(y, f32::max);
+        let total = y + scroll - r.top();
+        let max_scroll = (total - r.height() + 10.0).max(0.0);
+        ui.ctx().data_mut(|d| d.insert_temp(scroll_id, scroll.min(max_scroll)));
+    }
+
+    /// The editor's top bar.
+    pub fn clip_toolbar(&mut self, ui: &mut egui::Ui, r: Rect, nc: &Clip) {
+        let p = ui.painter().with_clip_rect(r);
+        p.rect_filled(r, 0.0, WIN());
+        let mut x = r.left() + 4.0;
+        let cy = r.center().y;
+        let zr = Rect::from_min_size(pos2(x, cy - 9.0), vec2(26.0, 18.0));
+        let zresp = ui.interact(zr, Id::new("ct_zoom"), Sense::CLICK);
+        p.rect_filled(zr, crate::theme::rr(2.0), FLD());
+        p.circle_stroke(pos2(zr.center().x - 1.5, cy - 1.5), 4.0, Stroke::new(1.2, LBL()));
+        p.line_segment([pos2(zr.center().x + 1.5, cy + 1.5), pos2(zr.center().x + 5.0, cy + 5.0)], Stroke::new(1.4, LBL()));
+        if zresp.clicked() {
+            self.pr_zoom = 1.0;
+            self.pr_scroll = 0.0;
+            let top = nc.notes.iter().map(|n| n.pitch).max().map(|p| p as f32 + 4.0).unwrap_or(78.0);
+            self.pr_top = top.clamp(20.0, 127.0);
+        }
+        self.hint(&zresp, "Zoom to Clip", "Fits the whole clip into the editor.");
+        x += 34.0;
+        // a drum track (seen on the person's running copy): only Fold; no Scale or Highlight
+        // Scale, its rows being the kit's pads
+        let drum = self.sel.clip().map(|s| match s {
+            crate::app::ClipSel::Slot(t, _) | crate::app::ClipSel::Arr(t, _) => t,
+        }).is_some_and(|t| !self.drum_names(t).is_empty());
+        let folds: &[(&str, bool, u8)] = if drum { &[("Fold", self.pr_fold == 1, 1u8)] } else { &[("Fold", self.pr_fold == 1, 1u8), ("Scale", self.pr_fold == 2, 2)] };
+        for &(lab, on, key) in folds {
+            let w = if lab == "Fold" { 40.0 } else { 44.0 };
+            let br = Rect::from_min_size(pos2(x, cy - 9.0), vec2(w, 18.0));
+            let resp = ui.interact(br, Id::new(("ct_fold", key)), Sense::CLICK);
+            p.rect_filled(br, crate::theme::rr(2.0), if on { ACCENT() } else if resp.hovered() { crate::theme::g(64) } else { FLD() });
+            p.text(br.center(), Align2::CENTER_CENTER, lab, FontId::proportional(12.0), if on { crate::theme::btn_text(ACCENT()) } else { TXT() });
+            if resp.clicked() {
+                self.pr_fold = if on { 0 } else { key };
+                self.pr_fold_h = None;
+                self.sel.set_editor(None);
+            }
+            self.hint(&resp, if key == 1 { "Fold" } else { "Fold to Scale" }, if key == 1 { "Shows only the pitches this clip uses (F)." } else { "Shows only the pitches of the Set's scale (G)." });
+            x += w + 4.0;
+        }
+        let cr = Rect::from_min_size(pos2(x + 4.0, cy - 7.0), vec2(14.0, 14.0));
+        if drum {
+            return self.clip_tabs(ui, &p, r, cy, x);
+        }
+        let cresp = ui.interact(Rect::from_min_size(cr.min, vec2(120.0, 14.0)), Id::new("ct_hl"), Sense::CLICK);
+        p.rect_filled(cr, crate::theme::rr(2.0), if self.highlight_scale { crate::theme::scale_key() } else { FLD() });
+        if self.highlight_scale {
+            p.add(Shape::line(vec![pos2(cr.left() + 3.0, cy), pos2(cr.left() + 6.0, cy + 3.5), pos2(cr.right() - 3.0, cy - 4.0)], Stroke::new(1.6, crate::theme::btn_text(crate::theme::scale_key()))));
+        }
+        p.text(pos2(cr.right() + 6.0, cy), Align2::LEFT_CENTER, "Highlight Scale", FontId::proportional(12.0), TXT());
+        if cresp.clicked() {
+            self.highlight_scale = !self.highlight_scale;
+        }
+        self.hint(&cresp, "Highlight Scale", "Tints the rows of the Set's scale purple (K).");
+        self.clip_tabs(ui, &p, r, cy, x);
+    }
+
+    /// The editor bar's right side: the Notes / Envelopes / MPE tabs and the grid chooser.
+    fn clip_tabs(&mut self, ui: &mut egui::Ui, p: &egui::Painter, r: Rect, cy: f32, x: f32) {
+        // tabs
+        let tabs = ["Notes", "Envelopes", "MPE"];
+        let tw = 78.0;
+        let tx0 = (r.center().x + r.width() * 0.25 - tw * 1.5).max(x + 140.0);
+        for (k, t) in tabs.iter().enumerate() {
+            let tr = Rect::from_min_size(pos2(tx0 + k as f32 * tw, r.top()), vec2(tw, r.height()));
+            let resp = ui.interact(tr, Id::new(("ct_tab", k)), Sense::CLICK);
+            let on = self.clip_tab == k as u8;
+            // the selected tab: the original's slate grey in dark looks, the accent in light ones
+            // (the person's picture: dark text on the grey didn't read), its label picked to read
+            let tab_fill = if crate::theme::is_dark() { Color32::from_rgb(70, 70, 83) } else { ACCENT() };
+            if on {
+                p.rect_filled(tr, crate::theme::rr(2.0), tab_fill);
+            }
+            let tab_txt = if on { crate::theme::btn_text(tab_fill) } else { crate::theme::ink_dim(crate::theme::g(150), crate::theme::g(54)) };
+            p.text(tr.center(), Align2::CENTER_CENTER, *t, FontId::proportional(12.0), tab_txt);
+            if resp.clicked() {
+                self.clip_tab = k as u8;
+            }
+        }
+        // grid chooser at the right
+        let gr = Rect::from_min_size(pos2(r.right() - 56.0, cy - 9.0), vec2(52.0, 18.0));
+        let gresp = ui.interact(gr, Id::new("ct_grid"), Sense::CLICK);
+        p.text(pos2(gr.right() - 14.0, cy), Align2::RIGHT_CENTER, grid_name(self.pr_grid), FontId::proportional(12.0), TXT());
+        let c = pos2(gr.right() - 6.0, cy);
+        p.add(Shape::line(vec![pos2(c.x - 3.5, c.y - 1.8), pos2(c.x, c.y + 1.8), pos2(c.x + 3.5, c.y - 1.8)], Stroke::new(1.4, TXT())));
+        egui::Popup::menu(&gresp).style(crate::menus::themed_popup).show(|ui| {
+            for (lab, g) in GRIDS {
+                if ui.selectable_label((self.pr_grid - g).abs() < 1e-9, lab).clicked() {
+                    self.pr_grid = g;
+                    ui.close();
+                }
+            }
+        });
+        self.hint(&gresp, "Grid", "The note editor's grid: new notes, drags and Quantize snap to it.");
+    }
+
+    /// The bar under the velocity lane: Randomize and Ramp.
+    pub fn velocity_bar(&mut self, ui: &mut egui::Ui, r: Rect, nc: &mut Clip, changed: &mut bool) {
+        let p = ui.painter().with_clip_rect(r);
+        p.rect_filled(r, 0.0, WIN());
+        let cy = r.center().y;
+        let mut x = r.left() + 4.0;
+        p.rect_filled(Rect::from_min_size(pos2(x, cy - 7.0), vec2(14.0, 14.0)), crate::theme::rr(1.0), ACCENT());
+        x += 28.0;
+        label(&p, pos2(x, cy), "Velocity");
+        x += 56.0;
+        let amt_id = Id::new("vb_amt");
+        let amt: i32 = ui.ctx().data(|d| d.get_temp(amt_id).unwrap_or(20));
+        let rb = flat_btn(ui, Rect::from_min_size(pos2(x, cy - 8.0), vec2(76.0, 16.0)), Id::new("vb_rand"), "Randomize", false, true);
+        x += 82.0;
+        let (ar, asteps) = drag_field(ui, Rect::from_min_size(pos2(x, cy - 8.0), vec2(44.0, 16.0)), amt_id.with("f"), &amt.to_string(), 4.0);
+        if asteps != 0 {
+            ui.ctx().data_mut(|d| d.insert_temp(amt_id, (amt + asteps).clamp(0, 127)));
+        }
+        if ar.double_clicked() {
+            ui.ctx().data_mut(|d| d.insert_temp(amt_id, 20i32));
+        }
+        if rb.clicked() {
+            let mut st = seed();
+            for k in self.target_notes(nc) {
+                let d = ((rnd(&mut st) * 2.0 - 1.0) * amt as f64) as i32;
+                nc.notes[k].vel = (nc.notes[k].vel as i32 + d).clamp(1, 127) as u8;
+            }
+            *changed = true;
+        }
+        self.hint(&rb, "Randomize Velocity", "Moves each selected note's velocity up or down at random, by up to the amount beside it.");
+        self.hint(&ar, "Randomize Amount", "How far Randomize may move velocities. Drag up or down.");
+        x += 60.0;
+        let ramp = flat_btn(ui, Rect::from_min_size(pos2(x, cy - 8.0), vec2(44.0, 16.0)), Id::new("vb_ramp"), "Ramp", false, true);
+        x += 50.0;
+        let a_id = Id::new("vb_ra");
+        let b_id = Id::new("vb_rb");
+        let (ra, rbv): (i32, i32) = ui.ctx().data(|d| (d.get_temp(a_id).unwrap_or(100), d.get_temp(b_id).unwrap_or(127)));
+        let (r1, s1) = drag_field(ui, Rect::from_min_size(pos2(x, cy - 8.0), vec2(44.0, 16.0)), a_id.with("f"), &ra.to_string(), 3.0);
+        x += 50.0;
+        let (r2, s2) = drag_field(ui, Rect::from_min_size(pos2(x, cy - 8.0), vec2(44.0, 16.0)), b_id.with("f"), &rbv.to_string(), 3.0);
+        let (na, nb) = (if r1.double_clicked() { 100 } else { (ra + s1).clamp(1, 127) }, if r2.double_clicked() { 127 } else { (rbv + s2).clamp(1, 127) });
+        ui.ctx().data_mut(|d| {
+            d.insert_temp(a_id, na);
+            d.insert_temp(b_id, nb);
+        });
+        if ramp.clicked() {
+            let mut idx = self.target_notes(nc);
+            idx.sort_by(|a, b| nc.notes[*a].start.total_cmp(&nc.notes[*b].start));
+            let n = idx.len().max(2) - 1;
+            for (j, k) in idx.iter().enumerate() {
+                let v = ra as f64 + (rbv - ra) as f64 * j as f64 / n as f64;
+                nc.notes[*k].vel = v.round().clamp(1.0, 127.0) as u8;
+            }
+            *changed = true;
+        }
+        self.hint(&ramp, "Velocity Ramp", "Sets the selected notes' velocities in a straight line from the first value to the second.");
+        x += 60.0;
+        label(&p, pos2(x, cy), "Deviation");
+        let dev = Rect::from_min_size(pos2(x + 62.0, cy - 8.0), vec2(70.0, 16.0));
+        p.rect_filled(dev, crate::theme::rr(1.0), FLD());
+        let vels: Vec<f64> = self.target_notes(nc).iter().map(|&k| nc.notes[k].vel as f64).collect();
+        let txt = if vels.len() > 1 {
+            let m = vels.iter().sum::<f64>() / vels.len() as f64;
+            let sd = (vels.iter().map(|v| (v - m).powi(2)).sum::<f64>() / vels.len() as f64).sqrt();
+            format!("{sd:.1}")
+        } else {
+            "---".into()
+        };
+        p.text(dev.center(), Align2::CENTER_CENTER, txt, FontId::proportional(12.0), TXT());
+        // Velocity Range: how far each selected note's velocity may wander each time it plays
+        let x = dev.right() + 14.0;
+        label(&p, pos2(x, cy), "Range");
+        let tgt = self.target_notes(nc);
+        let cur: Option<i8> = tgt.first().map(|&k| nc.notes[k].vel_dev);
+        let same = cur.is_some_and(|c| tgt.iter().all(|&k| nc.notes[k].vel_dev == c));
+        let shown = match (cur, same) {
+            (Some(c), true) => format!("{c:+}"),
+            (Some(_), false) => "*".into(),
+            _ => "---".into(),
+        };
+        let (rr, step) = drag_field(ui, Rect::from_min_size(pos2(x + 44.0, cy - 8.0), vec2(48.0, 16.0)), Id::new("vb_range"), &shown, 2.0);
+        if !tgt.is_empty() && (step != 0 || rr.double_clicked()) {
+            for &k in &tgt {
+                let n = &mut nc.notes[k];
+                n.vel_dev = if rr.double_clicked() { 0 } else { (n.vel_dev as i32 + step).clamp(-127, 127) as i8 };
+            }
+            *changed = true;
+        }
+        self.hint(&rr, "Velocity Range", "Each time a selected note plays, its velocity is picked at random between its own and this much above it (or below, when negative), so repeats don't all hit the same. Drag up or down; double-click for none.");
+    }
+}
+
+pub const GRIDS: [(&str, f64); 6] = [("1/4", 1.0), ("1/8", 0.5), ("1/8T", 1.0 / 3.0), ("1/16", 0.25), ("1/16T", 1.0 / 6.0), ("1/32", 0.125)];
+
+pub fn grid_name(g: f64) -> String {
+    GRIDS.iter().find(|x| (x.1 - g).abs() < 1e-9).map(|x| x.0.to_string()).unwrap_or_else(|| format!("{g:.3}"))
+}
+
+/// Turns each group of notes that start together into an arpeggio. Returns the note count made.
+fn arpeggiate(c: &mut Clip, tgt: &[usize], style: usize, steps: i32, dist: i32, rate: f64, gate: f64) -> usize {
+    if tgt.is_empty() {
+        return 0;
+    }
+    let mut groups: Vec<(f64, f64, Vec<(u8, u8)>)> = vec![];
+    for &k in tgt {
+        let n = c.notes[k];
+        match groups.iter_mut().find(|g| (g.0 - n.start).abs() < 1e-6) {
+            Some(g) => {
+                g.1 = g.1.max(n.len);
+                g.2.push((n.pitch, n.vel));
+            }
+            None => groups.push((n.start, n.len, vec![(n.pitch, n.vel)])),
+        }
+    }
+    let mut keep: Vec<Note> = c.notes.iter().enumerate().filter(|(i, _)| !tgt.contains(i)).map(|(_, n)| *n).collect();
+    let mut made = 0;
+    let mut st = seed();
+    for (start, len, mut ps) in groups {
+        ps.sort_by_key(|p| p.0);
+        let mut seq: Vec<(u8, u8)> = vec![];
+        for s in 0..steps {
+            for (p, v) in &ps {
+                seq.push(((*p as i32 + s * dist).clamp(0, 127) as u8, *v));
+            }
+        }
+        match style {
+            1 => seq.reverse(),
+            2 => {
+                let mut back: Vec<(u8, u8)> = seq.iter().rev().skip(1).cloned().collect();
+                back.pop();
+                seq.extend(back);
+            }
+            _ => {}
+        }
+        let count = ((len / rate).round() as usize).max(1);
+        for i in 0..count {
+            let (p, v) = if style == 3 { seq[(rnd(&mut st) * seq.len() as f64) as usize % seq.len()] } else { seq[i % seq.len()] };
+            keep.push(Note { pitch: p, start: start + i as f64 * rate, len: (rate * gate).max(0.03), vel: v, prob: 1.0, vel_dev: 0, expr: Default::default() });
+            made += 1;
+        }
+    }
+    c.notes = keep;
+    made
+}

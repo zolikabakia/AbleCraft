@@ -1,0 +1,4349 @@
+//! The song: tracks, clips, scenes, devices. Everything the user edits and saves.
+
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+
+pub const CLIP_COLORS: [[u8; 3]; 16] = [
+    [248, 240, 48], [184, 248, 0], [128, 248, 96], [32, 248, 168],
+    [8, 216, 248], [0, 144, 248], [136, 96, 248], [216, 64, 184],
+    [248, 56, 88], [248, 104, 8], [200, 152, 32], [144, 112, 72],
+    [248, 168, 80], [240, 240, 120], [152, 184, 136], [128, 160, 184],
+];
+
+/// The colours a new Set starts with: (MIDI, MIDI, audio, audio, return A, return B, main).
+/// Watching ten new Sets in the original showed the rule: each Set picks one of a fixed
+/// number of schemes (the same scheme came up twice), the two MIDI tracks share a family of
+/// neighbouring colours, the two audio tracks another, and the returns and the main track a
+/// third. AbleCraft builds its own twelve schemes that way from its clip palette.
+pub fn set_color_scheme(seed: u64) -> [[u8; 3]; 7] {
+    let n = CLIP_COLORS.len();
+    let s = (seed % 12) as usize;
+    let pick = |i: usize| CLIP_COLORS[i % n];
+    // the MIDI pair starts somewhere round the palette, the audio pair two to five steps on,
+    // the returns and main about half-way round
+    let m = (s * 5) % n;
+    let a = m + 2 + s % 4;
+    let r = m + 7 + (s * 3) % 5;
+    [pick(m), pick(m + 1), pick(a), pick(a + 1), pick(r), pick(r + 1), pick(r + 2)]
+}
+
+/// How many colour schemes [`set_color_scheme`] has.
+pub const COLOR_SCHEMES: u64 = 12;
+
+/// The scheme the last new Set got (`u64::MAX`: none yet). AbleCraft starts it from the one kept
+/// in Settings, so the next launch never repeats the last one.
+static LAST_SCHEME: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(u64::MAX);
+
+/// The scheme the last new Set got, if any.
+pub fn last_scheme() -> Option<u64> {
+    let s = LAST_SCHEME.load(std::sync::atomic::Ordering::Relaxed);
+    (s < COLOR_SCHEMES).then_some(s)
+}
+
+/// Takes `s` as the last scheme used (from Settings at start).
+pub fn note_scheme(s: Option<u64>) {
+    LAST_SCHEME.store(s.filter(|s| *s < COLOR_SCHEMES).unwrap_or(u64::MAX), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// A scheme picked at random, never the last one. The clock's nanoseconds are mixed first:
+/// Windows' clock moves in 100 ns steps, so its nanoseconds alone always gave one of three
+/// schemes (every multiple of 100 is 0, 4 or 8 counted in twelves).
+pub fn random_scheme() -> u64 {
+    static CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(7);
+    let n = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let s = pick_scheme(mix(t ^ (u64::from(std::process::id()) << 32) ^ n.wrapping_mul(0x9E37_79B9_7F4A_7C15)), last_scheme());
+    note_scheme(Some(s));
+    s
+}
+
+/// splitmix64: every bit of `x` moves every bit of the result.
+fn mix(mut x: u64) -> u64 {
+    x = x.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    x ^ (x >> 31)
+}
+
+/// A scheme from the random number `x`: any of the twelve, or one of the other eleven than `last`.
+fn pick_scheme(x: u64, last: Option<u64>) -> u64 {
+    match last {
+        Some(last) => (last + 1 + x % (COLOR_SCHEMES - 1)) % COLOR_SCHEMES,
+        None => x % COLOR_SCHEMES,
+    }
+}
+
+#[cfg(test)]
+mod scheme_tests {
+    use super::*;
+
+    /// Clock readings in Windows' 100 ns steps reach every scheme once mixed (unmixed they gave
+    /// only three), and a new pick is never the last one.
+    #[test]
+    fn every_scheme_comes_up_and_none_twice_running() {
+        let mut seen = [false; COLOR_SCHEMES as usize];
+        let mut last = None;
+        for i in 0..2000u64 {
+            let s = pick_scheme(mix(1_700_000_000_000_000_000 + i * 100), last);
+            assert!(s < COLOR_SCHEMES);
+            assert_ne!(Some(s), last, "the same scheme twice running");
+            seen[s as usize] = true;
+            last = Some(s);
+        }
+        assert!(seen.iter().all(|s| *s), "every scheme comes up: {seen:?}");
+        let unmixed: std::collections::BTreeSet<u64> = (0..2000u64).map(|i| (1_700_000_000_000_000_000 + i * 100) % COLOR_SCHEMES).collect();
+        assert_eq!(unmixed.len(), 3, "(the old way: three schemes)");
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Note {
+    pub pitch: u8,
+    pub start: f64,
+    pub len: f64,
+    pub vel: u8,
+    /// the chance (0..1) that the note plays each time it comes round
+    #[serde(default = "full_chance")]
+    pub prob: f32,
+    /// Velocity Range: each time the note plays its velocity is picked at random between
+    /// `vel` and `vel + vel_dev` (negative reaches below), so repeats don't all hit the same.
+    #[serde(default)]
+    pub vel_dev: i8,
+    /// The note's own expression (the MPE tab): pitch bend, slide and pressure curves.
+    #[serde(default, skip_serializing_if = "Expr::is_empty")]
+    pub expr: Expr,
+}
+
+/// A track's Chain Mixer, if it has one (as on the person's running copy of the original: the
+/// fold button shows on a track whose instrument is a rack or a drum kit): the instrument's
+/// device index and what it shows - a rack's chains, or a kit's pads that hold a sample.
+pub fn chain_mixer(t: &Track) -> Option<(usize, Vec<usize>)> {
+    let di = t.devices.iter().position(|d| d.is_instrument())?;
+    let d = &t.devices[di];
+    let list: Vec<usize> = if d.kind == "drum_kit" {
+        (0..d.pads.len()).filter(|&i| d.pads[i].is_some()).collect()
+    } else if d.is_rack() {
+        (0..d.chains.len()).collect()
+    } else {
+        return None;
+    };
+    (!list.is_empty()).then_some((di, list))
+}
+
+fn def_pad_view() -> u8 {
+    36
+}
+
+/// The note Ctrl+arrows step to in the note editor (as on the person's running copy of the
+/// original): Up/Down (`same_pitch` false) walk every note in time order, a chord from its lowest
+/// note up; Left/Right (`same_pitch` true) walk the notes of the same pitch. None at either end.
+pub fn step_note(notes: &[Note], from: usize, forward: bool, same_pitch: bool) -> Option<usize> {
+    let cur = notes.get(from)?;
+    let key = |k: usize| (notes[k].start, notes[k].pitch, k);
+    let mut order: Vec<usize> = (0..notes.len()).filter(|&k| !same_pitch || notes[k].pitch == cur.pitch).collect();
+    order.sort_by(|&a, &b| key(a).partial_cmp(&key(b)).unwrap_or(std::cmp::Ordering::Equal));
+    let at = order.iter().position(|&k| k == from)?;
+    if forward {
+        order.get(at + 1).copied()
+    } else {
+        at.checked_sub(1).map(|i| order[i])
+    }
+}
+
+/// A kit saved when it had 16 pads from C1 (pad 0 = C1): its pads move to their notes.
+pub fn migrate_kit_pads(d: &mut Device) {
+    if d.kind != "drum_kit" || d.pads_by_note {
+        return;
+    }
+    let shift = 36usize;
+    if !d.pads.is_empty() {
+        let mut pads = vec![None; shift];
+        pads.append(&mut d.pads);
+        pads.resize(crate::fx::KIT_PADS, None);
+        d.pads = pads;
+    }
+    if !d.pad_mix.is_empty() {
+        let mut mix = vec![PadMix::default(); shift];
+        mix.append(&mut d.pad_mix);
+        mix.resize(crate::fx::KIT_PADS, PadMix::default());
+        d.pad_mix = mix;
+    }
+    d.sel_pad = (d.sel_pad + shift).min(crate::fx::KIT_PADS - 1);
+    d.pad_view = 36;
+    d.pads_by_note = true;
+}
+
+fn def_pan_l() -> f32 {
+    -1.0
+}
+
+fn def_pan_r() -> f32 {
+    1.0
+}
+
+fn full_chance() -> f32 {
+    1.0
+}
+
+/// How many breakpoints each expression lane of a note can hold.
+pub const EXPR_PTS: usize = 8;
+
+/// A note's expression lanes (MPE): breakpoints (position 0..1 through the note, value) for
+/// pitch bend (semitones, -12..12), slide (0..1) and pressure (0..1), sorted by position.
+/// `n` says how many points each lane uses. Fixed-size so notes stay plain values.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Default)]
+pub struct Expr {
+    pub n: [u8; 3],
+    pub pts: [[[f32; 2]; EXPR_PTS]; 3],
+}
+
+/// The three expression lanes.
+pub const EXPR_LANES: [(&str, f32, f32); 3] = [("Pitch", -12.0, 12.0), ("Slide", 0.0, 1.0), ("Pressure", 0.0, 1.0)];
+
+impl Expr {
+    pub fn is_empty(&self) -> bool {
+        self.n == [0, 0, 0]
+    }
+    /// How many points lane `l` uses: never more than it holds (a Set file can say more).
+    fn count(&self, l: usize) -> usize {
+        (self.n[l] as usize).min(EXPR_PTS)
+    }
+    /// The points of lane `l` in use.
+    pub fn lane(&self, l: usize) -> &[[f32; 2]] {
+        &self.pts[l][..self.count(l)]
+    }
+    /// Counts a Set file gave beyond what a lane holds are brought back to it (`load_set`).
+    pub fn tidy(&mut self) {
+        for l in 0..3 {
+            self.n[l] = self.count(l) as u8;
+        }
+    }
+    /// The expression cut at `f` (0..1 through the note) for a note split there: each half
+    /// keeps its own part of every curve, stretched over its own length, with the value at the
+    /// cut as its end and start (a rise isn't heard twice).
+    pub fn split(&self, f: f32) -> (Expr, Expr) {
+        let f = f.clamp(1e-4, 1.0 - 1e-4);
+        let (mut a, mut b) = (Expr::default(), Expr::default());
+        for l in 0..3 {
+            let pts = self.lane(l);
+            if pts.is_empty() {
+                continue;
+            }
+            let at = self.value(l, f).unwrap_or(0.0);
+            // (a lane holds EXPR_PTS points and the cut point takes one: when a half has too
+            // many, the ones next to the cut go - each half keeps its far end, the curve's own
+            // start and end, and the cut value carries the curve on across the gap)
+            let before: Vec<[f32; 2]> = pts.iter().filter(|p| p[0] < f).map(|p| [p[0] / f, p[1]]).collect();
+            let after: Vec<[f32; 2]> = pts.iter().filter(|p| p[0] > f).map(|p| [(p[0] - f) / (1.0 - f), p[1]]).collect();
+            for p in before.iter().take(EXPR_PTS - 1) {
+                a.add(l, p[0], p[1]);
+            }
+            a.add(l, 1.0, at);
+            b.add(l, 0.0, at);
+            for p in after.iter().skip(after.len().saturating_sub(EXPR_PTS - 1)) {
+                b.add(l, p[0], p[1]);
+            }
+        }
+        (a, b)
+    }
+    /// Lane `l`'s value at `t` (0..1 through the note): straight lines between the points,
+    /// flat before the first and after the last. None when the lane has no points.
+    pub fn value(&self, l: usize, t: f32) -> Option<f32> {
+        let pts = self.lane(l);
+        let first = pts.first()?;
+        if t <= first[0] {
+            return Some(first[1]);
+        }
+        for w in pts.windows(2) {
+            if t <= w[1][0] {
+                let span = (w[1][0] - w[0][0]).max(1e-6);
+                return Some(w[0][1] + (w[1][1] - w[0][1]) * (t - w[0][0]) / span);
+            }
+        }
+        pts.last().map(|p| p[1])
+    }
+    /// Adds a point to lane `l` (kept in order; a full lane takes no more). Returns its index.
+    pub fn add(&mut self, l: usize, t: f32, v: f32) -> Option<usize> {
+        let n = self.count(l);
+        if n >= EXPR_PTS {
+            return None;
+        }
+        let at = self.lane(l).iter().position(|p| p[0] > t).unwrap_or(n);
+        for k in (at..n).rev() {
+            self.pts[l][k + 1] = self.pts[l][k];
+        }
+        self.pts[l][at] = [t.clamp(0.0, 1.0), v];
+        self.n[l] = (n + 1) as u8;
+        Some(at)
+    }
+    pub fn remove(&mut self, l: usize, k: usize) {
+        let n = self.count(l);
+        if k >= n {
+            return;
+        }
+        for j in k..n - 1 {
+            self.pts[l][j] = self.pts[l][j + 1];
+        }
+        self.n[l] = (n - 1) as u8;
+    }
+    /// Moves point `k` of lane `l`, keeping it between its neighbours.
+    pub fn set(&mut self, l: usize, k: usize, t: f32, v: f32) {
+        let n = self.count(l);
+        if k >= n {
+            return;
+        }
+        let lo = if k > 0 { self.pts[l][k - 1][0] } else { 0.0 };
+        let hi = if k + 1 < n { self.pts[l][k + 1][0] } else { 1.0 };
+        self.pts[l][k] = [t.clamp(lo, hi), v];
+    }
+}
+
+/// The expression sounding at clip position `pos`: of the notes sounding there that have any,
+/// the one that started last. (pitch bend in semitones, slide, pressure; a lane without points
+/// gives its resting value: no bend, half slide, no pressure)
+pub fn expression_at(c: &Clip, pos: f64) -> Option<(f32, f32, f32)> {
+    let n = c.notes.iter().filter(|n| !n.expr.is_empty() && pos >= n.start && pos < n.start + n.len.max(1e-6)).max_by(|a, b| a.start.total_cmp(&b.start))?;
+    let t = ((pos - n.start) / n.len.max(1e-6)) as f32;
+    Some((n.expr.value(0, t).unwrap_or(0.0), n.expr.value(1, t).unwrap_or(0.5), n.expr.value(2, t).unwrap_or(0.0)))
+}
+
+/// Every note of `c` sounding at `pos` that has expression, with its own (place in the clip's
+/// notes, pitch, bend in semitones, slide, pressure) - per-note expression for instruments that
+/// take it (the place makes the note's id, so it reaches the note through MIDI effects).
+pub fn expressions_at(c: &Clip, pos: f64) -> Vec<(usize, u8, f32, f32, f32)> {
+    c.notes
+        .iter()
+        .enumerate()
+        .filter(|(_, n)| !n.expr.is_empty() && pos >= n.start && pos < n.start + n.len.max(1e-6))
+        .map(|(i, n)| {
+            let t = ((pos - n.start) / n.len.max(1e-6)) as f32;
+            (i, n.pitch, n.expr.value(0, t).unwrap_or(0.0), n.expr.value(1, t).unwrap_or(0.5), n.expr.value(2, t).unwrap_or(0.0))
+        })
+        .collect()
+}
+
+/// The scales the Key & Scale chip offers: a name and semitone steps from the root.
+pub const SCALES: &[(&str, &[u8])] = &[
+    ("Major", &[0, 2, 4, 5, 7, 9, 11]),
+    ("Minor", &[0, 2, 3, 5, 7, 8, 10]),
+    ("Dorian", &[0, 2, 3, 5, 7, 9, 10]),
+    ("Phrygian", &[0, 1, 3, 5, 7, 8, 10]),
+    ("Lydian", &[0, 2, 4, 6, 7, 9, 11]),
+    ("Mixolydian", &[0, 2, 4, 5, 7, 9, 10]),
+    ("Harmonic Minor", &[0, 2, 3, 5, 7, 8, 11]),
+    ("Minor Blues", &[0, 3, 5, 6, 7, 10]),
+    ("Major Pentatonic", &[0, 2, 4, 7, 9]),
+    ("Minor Pentatonic", &[0, 3, 5, 7, 10]),
+    // more scales (appended, so saved Sets keep their scale index)
+    ("Locrian", &[0, 1, 3, 5, 6, 8, 10]),
+    ("Whole Tone", &[0, 2, 4, 6, 8, 10]),
+    ("Half-whole Dim.", &[0, 1, 3, 4, 6, 7, 9, 10]),
+    ("Whole-half Dim.", &[0, 2, 3, 5, 6, 8, 9, 11]),
+    ("Harmonic Major", &[0, 2, 4, 5, 7, 8, 11]),
+    ("Dorian #4", &[0, 2, 3, 6, 7, 9, 10]),
+    ("Phrygian Dominant", &[0, 1, 4, 5, 7, 8, 10]),
+    ("Melodic Minor", &[0, 2, 3, 5, 7, 9, 11]),
+    ("Lydian Augmented", &[0, 2, 4, 6, 8, 9, 11]),
+    ("Lydian Dominant", &[0, 2, 4, 6, 7, 9, 10]),
+    ("Super Locrian", &[0, 1, 3, 4, 6, 8, 10]),
+    ("8-Tone Spanish", &[0, 1, 3, 4, 5, 6, 8, 10]),
+    ("Bhairav", &[0, 1, 4, 5, 7, 8, 11]),
+    ("Hungarian Minor", &[0, 2, 3, 6, 7, 8, 11]),
+    ("Hirajoshi", &[0, 2, 3, 7, 8]),
+    ("In-Sen", &[0, 1, 5, 7, 10]),
+    ("Iwato", &[0, 1, 5, 6, 10]),
+    ("Kumoi", &[0, 2, 3, 7, 9]),
+    ("Pelog Selisir", &[0, 1, 3, 7, 8]),
+    ("Pelog Tembung", &[0, 1, 5, 7, 8]),
+    ("Chromatic", &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]),
+];
+
+/// The scale chooser's order (indices into [`SCALES`]): the common modes first, then the rest.
+pub const SCALE_ORDER: [usize; 31] = [0, 1, 2, 5, 4, 3, 10, 11, 12, 13, 7, 9, 8, 6, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30];
+
+/// The 12 note names, C-based.
+pub const NOTE_NAMES: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+/// The same with both spellings of the black keys, for the root-note chooser.
+pub const NOTE_NAMES_DUAL: [&str; 12] = ["C", "C#/Db", "D", "D#/Eb", "E", "F", "F#/Gb", "G", "G#/Ab", "A", "A#/Bb", "B"];
+
+/// Decoded audio kept in memory, planar f32.
+#[derive(Debug)]
+pub struct AudioData {
+    pub sr: f32,
+    pub ch: Vec<Vec<f32>>,
+    /// min/max pairs for drawing, one per `PEAK_STEP` frames (of channel 0+1 mixed).
+    pub peaks: Vec<(f32, f32)>,
+    pub sample: Arc<soundcraft_dsp::SampleBuffer>,
+}
+
+pub const PEAK_STEP: usize = 256;
+
+impl AudioData {
+    pub fn new(sr: f32, ch: Vec<Vec<f32>>) -> Self {
+        let frames = ch.first().map(|c| c.len()).unwrap_or(0);
+        let mut peaks = Vec::with_capacity(frames / PEAK_STEP + 1);
+        let mut i = 0;
+        while i < frames {
+            let end = (i + PEAK_STEP).min(frames);
+            let (mut lo, mut hi) = (0f32, 0f32);
+            for f in i..end {
+                let mut v = 0.0;
+                for c in &ch {
+                    v += c[f];
+                }
+                v /= ch.len().max(1) as f32;
+                lo = lo.min(v);
+                hi = hi.max(v);
+            }
+            peaks.push((lo, hi));
+            i = end;
+        }
+        let sample = Arc::new(soundcraft_dsp::SampleBuffer { sample_rate: sr, channels: ch.clone() });
+        Self { sr, ch, peaks, sample }
+    }
+    pub fn frames(&self) -> usize {
+        self.ch.first().map(|c| c.len()).unwrap_or(0)
+    }
+    pub fn seconds(&self) -> f64 {
+        self.frames() as f64 / self.sr.max(1.0) as f64
+    }
+}
+
+/// The audio file types AbleCraft opens (file dialogs, the browser, drops).
+pub const AUDIO_EXTS: &[&str] = &["wav", "wave", "mp3", "flac", "ogg", "oga", "opus", "aiff", "aif", "m4a", "mp4", "alac", "aac"];
+
+/// Whether a (lower-case) file extension is an audio file AbleCraft opens.
+pub fn is_audio_ext(ext: &str) -> bool {
+    AUDIO_EXTS.contains(&ext)
+}
+
+/// Loads an audio file into memory through craft-libs' `craft-audio` and its own pure-Rust
+/// decoders: WAV and AIFF (any bit depth), MP3, AAC and ALAC (M4A/MP4), Opus, FLAC and Ogg
+/// Vorbis. Mono and stereo are kept; a file with more channels keeps its first two (front left
+/// and right), as before.
+pub fn load_audio(path: &str) -> Result<Arc<AudioData>, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
+    let ext = std::path::Path::new(path).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let (sr, mut ch) = decode_audio(&bytes, &ext).map_err(|e| format!("{path}: {e}"))?;
+    ch.truncate(2);
+    if ch.first().is_none_or(|c| c.is_empty()) {
+        return Err(format!("{path}: no audio decoded"));
+    }
+    if ch.len() == 2 && ch[1].len() != ch[0].len() {
+        ch.pop();
+    }
+    Ok(Arc::new(AudioData::new(sr.max(8000) as f32, ch)))
+}
+
+/// Decodes a whole audio file: its sample rate and one `Vec` per channel (full scale ±1).
+/// `craft_audio::decode` reads the formats with a native codec in its general reader; FLAC and
+/// Ogg Vorbis, which that reader hands to symphonia in craft-audio's full build, go to
+/// craft-audio's own FLAC and Vorbis decoders instead (no symphonia in AbleCraft).
+fn decode_audio(bytes: &[u8], ext: &str) -> Result<(u32, Vec<Vec<f32>>), String> {
+    use craft_audio::Container;
+    let hint = (!ext.is_empty()).then_some(ext);
+    match craft_audio::detect_container(bytes, hint) {
+        Some(Container::Flac) => {
+            let d = craft_audio::flac::decode(bytes).map_err(|e| format!("FLAC: {e}"))?;
+            let scale = 1.0 / (1u64 << (d.info.bits_per_sample.clamp(1, 32) - 1)) as f32;
+            let ch = d.channels.iter().map(|c| c.iter().map(|&v| v as f32 * scale).collect()).collect();
+            Ok((d.info.sample_rate, ch))
+        }
+        Some(Container::Ogg) if !bytes.windows(8).take(512).any(|w| w == b"OpusHead") => {
+            let d = craft_audio::vorbis::decoder::decode_ogg(bytes).map_err(|e| format!("Ogg Vorbis: {e}"))?;
+            Ok((d.sample_rate, d.channels))
+        }
+        _ => {
+            let (info, buf) = craft_audio::decode(bytes, hint).map_err(|e| e.to_string())?;
+            Ok((info.sample_rate.max(buf.sample_rate), buf.channels))
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+pub struct AudioRef {
+    pub path: String,
+    #[serde(skip)]
+    pub data: Option<Arc<AudioData>>,
+}
+
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub enum LaunchMode {
+    #[default]
+    Trigger,
+    Gate,
+    Toggle,
+    Repeat,
+}
+
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub enum FollowAction {
+    #[default]
+    None,
+    Next,
+    Previous,
+    First,
+    Last,
+    Any,
+    Other,
+    Stop,
+    /// Start the same clip again from its beginning.
+    PlayAgain,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Clip {
+    /// Clip envelopes (the clip view's Envelopes tab): drawn on the clip's own timeline (beats
+    /// from its start) and looping with it. Volume scales the track's volume (1 = 100%); pan,
+    /// sends and device controls follow the line while the clip plays.
+    #[serde(default)]
+    pub envelopes: Vec<AutoLane>,
+    /// The Groove Pool groove this clip plays with (an index into `Song::groove_pool`); the
+    /// notes themselves stay as written until Commit.
+    #[serde(default)]
+    pub groove: Option<usize>,
+    pub name: String,
+    /// Edit Info Text: a note shown in the Info View when the pointer is over the clip.
+    #[serde(default)]
+    pub info: String,
+    /// The clip's own time signature (the clip panel's Signature); None = the Set's.
+    #[serde(default)]
+    pub sig: Option<(u32, u32)>,
+    pub color: [u8; 3],
+    /// Loop length in beats (quarter notes).
+    pub length: f64,
+    pub looping: bool,
+    /// Where the loop starts (beats from the clip's start); the loop ends at `length`. The clip
+    /// plays from its start to the loop end once, then repeats from here.
+    #[serde(default)]
+    pub loop_start: f64,
+    /// Where playing starts (beats from the clip's beginning): the clip begins here, then
+    /// loops from the loop start (or, not looping, runs to its end).
+    #[serde(default)]
+    pub start_marker: f64,
+    /// Where a clip that doesn't loop stops playing (beats from its beginning); 0 means at the
+    /// loop end. A looping clip ignores it.
+    #[serde(default)]
+    pub end_marker: f64,
+    /// The clip panel's Transform / Generate choices and settings last used on this clip
+    /// (keyed by tool), so each clip comes back with its own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tools: Vec<(String, Vec<i32>)>,
+    /// Warp (audio clips): the clip follows the Set's tempo. `warp_bpm` is the tempo the audio
+    /// was played at; `warp_mode` how it is stretched (see WARP_MODES). Off, the audio plays at
+    /// its own speed whatever the tempo.
+    #[serde(default)]
+    pub warp: bool,
+    #[serde(default)]
+    pub warp_bpm: f64,
+    #[serde(default)]
+    pub warp_mode: u8,
+    /// Warp markers: [beat in the clip, seconds into the audio], sorted by beat. Each pins a
+    /// moment of the audio to a beat; between them the audio is stretched to fit (from the
+    /// clip's start, which is pinned to the audio's start, unless a marker sits at beat 0).
+    /// After the last one the audio runs at `warp_bpm`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warp_markers: Vec<[f64; 2]>,
+    /// An audio clip's pitch: semitones and cents. Warped (other than Repitch) it keeps its
+    /// timing; unwarped it plays faster or slower, like tape.
+    #[serde(default)]
+    pub transpose: f32,
+    #[serde(default)]
+    pub detune: f32,
+    /// While playing: the pool groove an audio clip follows, as (grid, how far each grid step
+    /// moves), set by `grooved` (not saved).
+    #[serde(skip)]
+    pub audio_groove: Option<(f64, Vec<f64>)>,
+    #[serde(default)]
+    pub launch_mode: LaunchMode,
+    #[serde(default)]
+    pub launch_quant: Option<f64>,
+    #[serde(default)]
+    pub legato: bool,
+    #[serde(default)]
+    pub follow_action: FollowAction,
+    #[serde(default = "default_follow_after")]
+    pub follow_after: u8,
+    #[serde(default)]
+    pub launch_velocity: i16,
+    pub notes: Vec<Note>,
+    #[serde(default)]
+    pub audio: Option<AudioRef>,
+    #[serde(default)]
+    pub gain_db: f32,
+    /// A deactivated clip stays in its slot, drawn grey, and makes no sound.
+    #[serde(default = "yes")]
+    pub active: bool,
+    /// Which clip this is while AbleCraft runs (not saved): a new clip gets a new one, an
+    /// edited, moved or copied clip keeps it. Tells a clip that was replaced in the same place
+    /// from the one that was there (an assistant's change and the person's selection).
+    #[serde(skip, default = "new_clip_id")]
+    pub id: u64,
+}
+
+static NEXT_CLIP_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+/// A fresh clip id (`Clip::id`), never given out twice in a run; ids only grow.
+pub fn new_clip_id() -> u64 {
+    NEXT_CLIP_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
+fn default_follow_after() -> u8 {
+    1
+}
+fn yes() -> bool {
+    true
+}
+
+impl Clip {
+    /// The settings this clip remembers for a tool (see `tools`).
+    pub fn tool_get(&self, key: &str) -> Option<&[i32]> {
+        self.tools.iter().find(|t| t.0 == key).map(|t| t.1.as_slice())
+    }
+    /// Remembers a tool's settings on this clip; true when they changed.
+    pub fn tool_set(&mut self, key: &str, v: Vec<i32>) -> bool {
+        match self.tools.iter_mut().find(|t| t.0 == key) {
+            Some(t) if t.1 == v => false,
+            Some(t) => {
+                t.1 = v;
+                true
+            }
+            None => {
+                self.tools.push((key.to_string(), v));
+                true
+            }
+        }
+    }
+    pub fn midi(name: &str, color: [u8; 3], length: f64) -> Self {
+        Self {
+            sig: None,
+            info: String::new(),
+            name: name.into(), color, length, looping: true,
+            launch_mode: LaunchMode::Trigger, launch_quant: None, legato: false,
+            follow_action: FollowAction::None, follow_after: 1, launch_velocity: 0, groove: None, envelopes: vec![], loop_start: 0.0, start_marker: 0.0, end_marker: 0.0, tools: vec![], warp: false, warp_bpm: 0.0, warp_mode: 0, warp_markers: vec![], transpose: 0.0, detune: 0.0, audio_groove: None,
+            notes: vec![], audio: None, gain_db: 0.0, active: true, id: new_clip_id(),
+        }
+    }
+    pub fn is_audio(&self) -> bool {
+        self.audio.is_some()
+    }
+}
+
+/// A clip placed on the arrangement timeline. `len` may exceed the clip's loop length
+/// (the clip then repeats) or be shorter (it is cut).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ArrClip {
+    pub start: f64,
+    pub len: f64,
+    pub clip: Clip,
+    /// Where in the clip (beats) playback begins: set when a clip is split.
+    #[serde(default)]
+    pub offset: f64,
+    /// Audio clips: fade-in and fade-out lengths in beats (0 = none), dragged from the clip's
+    /// top corners or made with Create Fades.
+    #[serde(default)]
+    pub fade_in: f64,
+    #[serde(default)]
+    pub fade_out: f64,
+    /// The level (0..1) the fade-in starts from and the fade-out ends at: 0 for a fade the
+    /// person made; more for a piece cut out of a fade (`ArrClip::split`), which carries on
+    /// from where the whole clip's fade had got to, so the cut makes no jump.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub fade_in_from: f64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub fade_out_to: f64,
+}
+
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
+}
+
+impl ArrClip {
+    /// `clip` placed at `start` for `len` beats, from its beginning, with no fades.
+    pub fn new(start: f64, len: f64, clip: Clip) -> Self {
+        Self { start, len, clip, offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0 }
+    }
+
+    /// Cuts the clip at `at` (inside it) into two pieces that play exactly as the whole did. A
+    /// fade that ends before the cut stays with its piece; one the cut runs through carries on
+    /// in the other piece from the level it had reached there (no dip, no jump).
+    pub fn split(self, at: f64) -> (ArrClip, ArrClip) {
+        let (s, e) = (self.start, self.start + self.len);
+        let mut left = self.clone();
+        left.len = at - s;
+        let mut right = self;
+        // (two clips now: the right piece is a new one)
+        right.clip.id = new_clip_id();
+        right.offset += at - s;
+        right.start = at;
+        right.len = e - at;
+        // the fade-in: the left piece keeps it (its ramp may run past the cut); the right one
+        // goes on with what is left of it
+        let into = at - s;
+        if left.fade_in > into + 1e-9 {
+            right.fade_in = left.fade_in - into;
+            right.fade_in_from = left.fade_in_from + (1.0 - left.fade_in_from) * into / left.fade_in;
+        } else {
+            right.fade_in = 0.0;
+            right.fade_in_from = 0.0;
+        }
+        // the fade-out, the other way round
+        let before = e - at;
+        if right.fade_out > before + 1e-9 {
+            left.fade_out = right.fade_out - before;
+            left.fade_out_to = right.fade_out_to + (1.0 - right.fade_out_to) * before / right.fade_out;
+        } else {
+            left.fade_out = 0.0;
+            left.fade_out_to = 0.0;
+        }
+        (left, right)
+    }
+
+    /// The fades as the engine plays them: (fade-in, fade-out) in beats, and the levels they
+    /// start from and end at.
+    pub fn fades(&self) -> ((f64, f64), (f64, f64)) {
+        ((self.fade_in, self.fade_out), (self.fade_in_from, self.fade_out_to))
+    }
+}
+
+/// A time signature change in the arrangement, from `beat` (a bar line) onwards.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct SigChange {
+    pub beat: f64,
+    pub num: u32,
+    pub den: u32,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Locator {
+    pub beat: f64,
+    pub name: String,
+}
+
+// ---------------------------------------------------------------- automation
+
+/// One drawn point of an automation envelope.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+pub struct AutoPoint {
+    pub beat: f64,
+    /// Normalized 0..1 (0 = the control's lowest position, 1 = its highest).
+    pub value: f32,
+}
+
+/// What an envelope draws on.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+pub enum AutoTarget {
+    Volume,
+    Pan,
+    /// Send to return `i`, linear 0..1.
+    Send(usize),
+    /// A device parameter, addressed by device uid and parameter index.
+    Device { dev: u64, param: u8 },
+    /// An audio clip's transposition (clip envelopes only): -48..+48 semitones.
+    Transpose,
+    /// An audio clip's sample offset (clip envelopes only): jumps the audio by -8..+8
+    /// sixteenths.
+    SampleOffset,
+    /// The song's tempo (the Main track's lane): 60..240 BPM, 120 in the middle.
+    Tempo,
+}
+
+/// The Set's tempo as the interface has it now (for a new tempo lane's starting value).
+static UI_TEMPO: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0x405E_0000_0000_0000);
+
+pub fn set_ui_tempo(bpm: f64) {
+    UI_TEMPO.store(bpm.to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+fn ui_tempo() -> f64 {
+    f64::from_bits(UI_TEMPO.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// A tempo as a tempo lane's value (0..1): 60 BPM at the bottom, 120 in the middle, 240 at the
+/// top (each octave of speed the same height).
+pub fn tempo_to_norm(bpm: f64) -> f32 {
+    (((bpm.max(1.0) / 120.0).log2() + 1.0) * 0.5).clamp(0.0, 1.0) as f32
+}
+pub fn norm_to_tempo(v: f32) -> f64 {
+    120.0 * 2f64.powf(v.clamp(0.0, 1.0) as f64 * 2.0 - 1.0)
+}
+
+/// The tempo the song's tempo lane sets at `beat`, when it has one.
+pub fn tempo_at(song: &Song, beat: f64) -> Option<f64> {
+    song.master.auto_lane(AutoTarget::Tempo).filter(|l| !l.points.is_empty()).map(|l| norm_to_tempo(l.value_at(beat)))
+}
+
+/// A drawn envelope. Points stay sorted by beat; values are normalized.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct AutoLane {
+    pub target: AutoTarget,
+    pub points: Vec<AutoPoint>,
+    /// A clip envelope's own loop length in beats (0 = linked: it follows the clip's
+    /// position and loop). Unlinked, it runs from when the clip started and loops on its own.
+    #[serde(default)]
+    pub unlinked: f64,
+}
+
+impl AutoLane {
+    /// A clip envelope's value with the clip at `local` beats (its own position) after playing
+    /// for `elapsed` beats: linked lanes read `local`, unlinked ones their own loop.
+    pub fn value_in_clip(&self, local: f64, elapsed: f64) -> f32 {
+        if self.unlinked > 0.0 { self.value_at(elapsed.max(0.0).rem_euclid(self.unlinked)) } else { self.value_at(local) }
+    }
+
+    /// The envelope's value at `beat`: held before the first and after the last
+    /// point, straight-lined between neighbours.
+    pub fn value_at(&self, beat: f64) -> f32 {
+        let Some(first) = self.points.first() else { return 0.0 };
+        if beat <= first.beat {
+            return first.value;
+        }
+        let Some(last) = self.points.last() else { return first.value };
+        if beat >= last.beat {
+            return last.value;
+        }
+        for w in self.points.windows(2) {
+            let (a, b) = (w[0], w[1]);
+            if beat >= a.beat && beat <= b.beat {
+                let span = (b.beat - a.beat).max(1e-9);
+                return a.value + (b.value - a.value) * ((beat - a.beat) / span) as f32;
+            }
+        }
+        last.value
+    }
+}
+
+/// A device by id among `devs` and, inside racks, their chains' devices (at any depth).
+pub fn find_device_deep(devs: &[Device], uid: u64) -> Option<&Device> {
+    for d in devs {
+        if d.uid == uid {
+            return Some(d);
+        }
+        for c in &d.chains {
+            if let Some(x) = find_device_deep(&c.devices, uid) {
+                return Some(x);
+            }
+        }
+    }
+    None
+}
+
+impl Track {
+    /// A device on this track by id, inside racks too.
+    pub fn device_deep(&self, uid: u64) -> Option<&Device> {
+        find_device_deep(&self.devices, uid)
+    }
+
+    /// The lane drawing on `target`, if this track has one.
+    pub fn auto_lane(&self, target: AutoTarget) -> Option<&AutoLane> {
+        self.auto.iter().find(|l| l.target == target)
+    }
+    pub fn auto_lane_mut(&mut self, target: AutoTarget) -> Option<&mut AutoLane> {
+        self.auto.iter_mut().find(|l| l.target == target)
+    }
+
+    /// The lane for `target`, creating it flat at the control's current value
+    /// if it doesn't exist yet.
+    pub fn ensure_auto(&mut self, target: AutoTarget, end_beat: f64) -> &mut AutoLane {
+        if self.auto_lane(target).is_none() {
+            let v = target.current_norm(self).unwrap_or(0.5);
+            let end = end_beat.max(16.0);
+            self.auto.push(AutoLane {
+                target,
+                points: vec![AutoPoint { beat: 0.0, value: v }, AutoPoint { beat: end, value: v }],
+                unlinked: 0.0,
+            });
+        }
+        self.auto_lane_mut(target).unwrap()
+    }
+}
+
+impl AutoTarget {
+    /// The name shown in the lane's chooser.
+    pub fn name(&self, t: &Track) -> String {
+        match self {
+            AutoTarget::Volume => "Volume".into(),
+            AutoTarget::Pan => "Pan".into(),
+            AutoTarget::Send(i) => format!("Send {}", (b'A' + *i as u8 % 26) as char),
+            AutoTarget::Device { dev, param } => t
+                .device_deep(*dev)
+                .and_then(|d| d.info().and_then(|i| i.params.get(*param as usize)).map(|pi| format!("{}: {}", d.display_name(), pi.name)))
+                .unwrap_or_else(|| "Device".into()),
+            AutoTarget::Transpose => "Transposition".into(),
+            AutoTarget::SampleOffset => "Sample Offset".into(),
+            AutoTarget::Tempo => "Song Tempo".into(),
+        }
+    }
+
+    /// The control's current static value, normalized to 0..1.
+    pub fn current_norm(&self, t: &Track) -> Option<f32> {
+        match self {
+            AutoTarget::Volume => Some(((t.volume_db + 70.0) / 76.0).clamp(0.0, 1.0)),
+            AutoTarget::Pan => Some(((t.pan + 1.0) * 0.5).clamp(0.0, 1.0)),
+            AutoTarget::Send(i) => t.sends.get(*i).copied(),
+            AutoTarget::Device { dev, param } => {
+                let d = t.device_deep(*dev)?;
+                let pi = d.info()?.params.get(*param as usize)?;
+                d.params.get(*param as usize).map(|v| pi.to_normalized(*v))
+            }
+            AutoTarget::Transpose | AutoTarget::SampleOffset => Some(0.5),
+            AutoTarget::Tempo => Some(tempo_to_norm(ui_tempo())),
+        }
+    }
+
+    /// What a normalized envelope value means for the real control.
+    pub fn denorm(&self, t: &Track, v: f32) -> Option<f32> {
+        match self {
+            AutoTarget::Volume => Some(v * 76.0 - 70.0),
+            AutoTarget::Pan => Some(v * 2.0 - 1.0),
+            AutoTarget::Send(_) => Some(v),
+            AutoTarget::Device { dev, param } => {
+                let d = t.device_deep(*dev)?;
+                let pi = d.info()?.params.get(*param as usize)?;
+                Some(pi.from_normalized(v))
+            }
+            AutoTarget::Transpose => Some(v * 96.0 - 48.0),
+            AutoTarget::SampleOffset => Some(((v - 0.5) * 16.0).round()),
+            AutoTarget::Tempo => Some(norm_to_tempo(v) as f32),
+        }
+    }
+
+    /// The value with its unit, for readouts.
+    pub fn format(&self, t: &Track, v: f32) -> String {
+        match self {
+            AutoTarget::Volume => crate::widgets::fmt_db(v),
+            AutoTarget::Pan => crate::widgets::fmt_pan(v),
+            AutoTarget::Send(_) => format!("{}%", (v * 100.0).round() as i32),
+            AutoTarget::Device { dev, param } => t
+                .device_deep(*dev)
+                .and_then(|d| d.info().and_then(|i| i.params.get(*param as usize)).map(|pi| pi.format(v)))
+                .unwrap_or_default(),
+            AutoTarget::Transpose => format!("{:+.1} st", v),
+            AutoTarget::SampleOffset => format!("{:+} 16ths", v.round() as i32),
+            AutoTarget::Tempo => format!("{v:.2} BPM"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Device {
+    pub uid: u64,
+    pub kind: String,
+    /// Edit Info Text: a note shown in the Info View when the pointer is over the device's title.
+    #[serde(default)]
+    pub info: String,
+    pub on: bool,
+    pub params: Vec<f32>,
+    #[serde(default)]
+    pub preset: String,
+    #[serde(default)]
+    pub sample: Option<AudioRef>,
+    #[serde(default)]
+    pub folded: bool,
+    /// Drum Sampler Kit: one sample per pad (pad 1 = note 36).
+    #[serde(default)]
+    pub pads: Vec<Option<AudioRef>>,
+    /// Multi Sampler: its samples, each over its own keys and velocities.
+    #[serde(default)]
+    pub zones: Vec<Zone>,
+    /// Drum Sampler Kit: each pad's own level, pan, mute, solo, choke group and tuning.
+    #[serde(default)]
+    pub pad_mix: Vec<PadMix>,
+    /// Drum Sampler Kit view: the selected pad, and whether the chain list and the
+    /// selected pad's own panel are shown.
+    #[serde(default)]
+    pub sel_pad: usize,
+    /// A drum kit's first shown pad (its bank view: 16 pads from here; C1 at first).
+    #[serde(default = "def_pad_view")]
+    pub pad_view: u8,
+    /// A drum kit's pads are kept by note (pad 36 = C1). Kits saved before every note had a
+    /// pad kept only C1 and up from index 0; they are moved into place when the Set opens.
+    #[serde(default)]
+    pub pads_by_note: bool,
+    #[serde(default)]
+    pub show_chains: bool,
+    #[serde(default = "shown")]
+    pub show_pad_panel: bool,
+    /// The title bar shows the preset's name (on) or the device's own name (off).
+    #[serde(default = "shown")]
+    pub show_preset_name: bool,
+    /// Hi-Quality (its menu): the effect runs at twice the sample rate, so distortion's new
+    /// high partials don't fold back as harsh tones (aliasing)
+    #[serde(default)]
+    pub hq: bool,
+    /// Hosted CLAP/VST3 plug-ins: their complete internal state as an opaque blob. Filled from
+    /// the running plug-in when the Set is saved, loaded into the fresh instance when it reopens.
+    #[serde(default)]
+    pub state: Option<Vec<u8>>,
+    /// A modulator's mapping: the device (by id) and control (by index) it moves.
+    #[serde(default)]
+    pub mod_target: Option<(u64, u8)>,
+    /// More controls the modulator moves (after `mod_target`). A target whose id is the
+    /// track's own means its mixer: 0 = volume, 1 = pan.
+    #[serde(default)]
+    pub mod_more: Vec<(u64, u8)>,
+    /// A hosted plug-in's controls shown on its device (by index; picked with Configure).
+    /// Like the original, a plug-in shows none until some are picked - its own window has them
+    /// all.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shown_params: Vec<u32>,
+    /// Sidechain: the track (by id) whose sound this compressor, gate or auto filter listens
+    /// to instead of its own input (a kick ducking a bass, say). None = its own input.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sidechain: Option<u64>,
+    /// A rack's Auto Select: the chain list follows the chain that takes the notes played.
+    #[serde(default)]
+    pub auto_select: bool,
+    /// A drum kit's own return chains (A and B): effects the pads' sends feed, shared by the
+    /// kit (a room reverb for every drum, say), mixed back into the kit's sound.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kit_returns: Vec<Chain>,
+    /// A rack: its chains (each a row of devices, played side by side and mixed), its
+    /// macros' mappings, and which chain and which device in it the rack view shows.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub chains: Vec<Chain>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub macro_maps: Vec<MacroMap>,
+    #[serde(default)]
+    pub sel_chain: usize,
+    #[serde(default)]
+    pub sel_in_chain: usize,
+    /// A rack's stored macro settings ("variations"): a name and the eight macro values.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub macro_vars: Vec<(String, [f32; 8])>,
+}
+
+/// One chain of a rack: its devices, its own volume, pan, mute and solo, and its zones - the
+/// notes (key range) and velocities that reach it, and the part of the rack's Chain Selector
+/// (0..127) it plays in, fading in and out over `sel_fade` at the edges.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Chain {
+    pub name: String,
+    pub devices: Vec<Device>,
+    #[serde(default)]
+    pub vol_db: f32,
+    #[serde(default)]
+    pub pan: f32,
+    #[serde(default)]
+    pub mute: bool,
+    #[serde(default)]
+    pub solo: bool,
+    #[serde(default)]
+    pub key_lo: u8,
+    #[serde(default = "full_127")]
+    pub key_hi: u8,
+    #[serde(default = "one_u8")]
+    pub vel_lo: u8,
+    #[serde(default = "full_127")]
+    pub vel_hi: u8,
+    #[serde(default)]
+    pub sel_lo: u8,
+    #[serde(default = "full_127")]
+    pub sel_hi: u8,
+    #[serde(default)]
+    pub sel_fade: u8,
+}
+
+fn full_127() -> u8 {
+    127
+}
+fn one_u8() -> u8 {
+    1
+}
+
+impl Default for Chain {
+    fn default() -> Self {
+        Self { name: String::new(), devices: vec![], vol_db: 0.0, pan: 0.0, mute: false, solo: false, key_lo: 0, key_hi: 127, vel_lo: 1, vel_hi: 127, sel_lo: 0, sel_hi: 127, sel_fade: 0 }
+    }
+}
+
+impl Chain {
+    /// The chain's settings without its devices (what the engine keeps for its zones).
+    pub fn clone_zones(&self) -> Chain {
+        Chain { devices: vec![], ..self.clone_shallow() }
+    }
+    fn clone_shallow(&self) -> Chain {
+        Chain { name: String::new(), devices: vec![], vol_db: self.vol_db, pan: self.pan, mute: self.mute, solo: self.solo, key_lo: self.key_lo, key_hi: self.key_hi, vel_lo: self.vel_lo, vel_hi: self.vel_hi, sel_lo: self.sel_lo, sel_hi: self.sel_hi, sel_fade: self.sel_fade }
+    }
+}
+
+/// How loud a chain plays with the Chain Selector at `sel`: 1 inside its zone, fading to 0 over
+/// `fade` steps beyond each edge, 0 further out.
+pub fn chain_select_gain(c: &Chain, sel: f32) -> f32 {
+    let (lo, hi) = (c.sel_lo.min(c.sel_hi) as f32, c.sel_lo.max(c.sel_hi) as f32);
+    if sel >= lo && sel <= hi {
+        return 1.0;
+    }
+    let fade = c.sel_fade as f32;
+    if fade <= 0.0 {
+        return 0.0;
+    }
+    let off = if sel < lo { lo - sel } else { sel - hi };
+    (1.0 - off / fade).clamp(0.0, 1.0)
+}
+
+/// A rack macro (0..7) moving a control of a device inside the rack (by chain, device and
+/// control index), between `lo` and `hi` of the control's travel (0..1).
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+pub struct MacroMap {
+    pub mac: u8,
+    pub chain: usize,
+    pub dev: usize,
+    pub param: usize,
+    pub lo: f32,
+    pub hi: f32,
+}
+
+impl Device {
+    /// Whether the device is a rack.
+    pub fn is_rack(&self) -> bool {
+        self.kind == "rack"
+    }
+    /// Whether a rack plays notes (some chain has an instrument) - an instrument rack.
+    pub fn rack_has_instrument(&self) -> bool {
+        self.chains.iter().any(|c| c.devices.iter().any(|d| d.is_instrument() || d.rack_has_instrument()))
+    }
+}
+
+fn shown() -> bool {
+    true
+}
+
+/// One sample of a Multi Sampler and where it plays: its keys and velocities (inclusive), the
+/// key it sounds at its own pitch, fine tuning (cents), level (dB), pan (-1..1) and whether it
+/// loops while the key is held.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Zone {
+    pub sample: AudioRef,
+    pub key_lo: u8,
+    pub key_hi: u8,
+    pub root: u8,
+    pub vel_lo: u8,
+    pub vel_hi: u8,
+    #[serde(default)]
+    pub tune: f32,
+    #[serde(default)]
+    pub gain_db: f32,
+    #[serde(default)]
+    pub pan: f32,
+    #[serde(default)]
+    pub looped: bool,
+    /// the part of the sample it plays, in frames (`end` 0 = to the sample's end): slices of
+    /// one sample are zones over the same sound
+    #[serde(default)]
+    pub start: usize,
+    #[serde(default)]
+    pub end: usize,
+    /// Warp: the part lasts `beats` at the Set's tempo whatever note plays it (0 beats: worked
+    /// out from the file name's tempo, else the Set's)
+    #[serde(default)]
+    pub warp: bool,
+    #[serde(default)]
+    pub beats: f64,
+    /// Where a looped zone's loop starts, in frames from its start (0: the whole part loops,
+    /// as zones always did; a SoundFont's sustain loop sets it)
+    #[serde(default)]
+    pub loop_start: usize,
+}
+
+impl Zone {
+    /// A sample over every key and velocity, at its own pitch on `root`.
+    pub fn whole(sample: AudioRef, root: u8) -> Self {
+        Self { sample, key_lo: 0, key_hi: 127, root, vel_lo: 1, vel_hi: 127, tune: 0.0, gain_db: 0.0, pan: 0.0, looped: false, start: 0, end: 0, warp: false, beats: 0.0, loop_start: 0 }
+    }
+    /// How many beats the warped part lasts: its own setting, else its length at the tempo its
+    /// file name gives (or `tempo`), to the nearest beat.
+    pub fn warp_beats(&self, tempo: f64) -> f64 {
+        if self.beats > 0.0 {
+            return self.beats;
+        }
+        let Some(data) = self.sample.data.as_ref() else { return 4.0 };
+        let frames = data.frames();
+        let end = if self.end == 0 || self.end > frames { frames } else { self.end };
+        let secs = end.saturating_sub(self.start) as f64 / data.sr.max(1.0) as f64;
+        let bpm = bpm_from_name(&self.sample.path).unwrap_or(tempo);
+        (secs * bpm / 60.0).round().max(1.0)
+    }
+    /// Whether a note at `key` and `vel` plays this zone.
+    pub fn plays(&self, key: u8, vel: u8) -> bool {
+        key >= self.key_lo.min(self.key_hi) && key <= self.key_hi.max(self.key_lo) && vel >= self.vel_lo.min(self.vel_hi) && vel <= self.vel_hi.max(self.vel_lo)
+    }
+}
+
+/// One drum pad's mixing in a kit: level (dB), pan (-1..1), mute, solo, choke group (0 = none;
+/// pads in the same group cut each other off) and tuning in semitones.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct PadMix {
+    pub vol: f32,
+    pub pan: f32,
+    pub mute: bool,
+    pub solo: bool,
+    pub choke: u8,
+    pub tune: f32,
+    /// How much of the pad goes to the kit's own return chains A and B (0..1).
+    #[serde(default)]
+    pub sends: [f32; 2],
+}
+
+impl Device {
+    /// Devices that can listen to another track's sound (Sidechain).
+    pub fn takes_sidechain(kind: &str) -> bool {
+        matches!(kind, "compressor" | "expander_gate" | "auto_filter")
+    }
+
+    pub fn new(uid: u64, kind: &str) -> Option<Self> {
+        let info = crate::fx::info(kind)?;
+        Some(Self {
+            info: String::new(),
+            uid,
+            kind: kind.into(),
+            on: true,
+            params: info.params.iter().map(|p| p.default).collect(),
+            preset: String::new(),
+            sample: None,
+            folded: false,
+            pads: vec![],
+            zones: vec![],
+            pad_mix: vec![],
+            sel_pad: if kind == "drum_kit" { crate::fx::KIT_FIRST_SHOWN as usize } else { 0 },
+            pad_view: crate::fx::KIT_FIRST_SHOWN,
+            pads_by_note: true,
+            show_chains: false,
+            show_pad_panel: true,
+            show_preset_name: true,
+            hq: false,
+            state: None,
+            mod_target: None,
+            mod_more: vec![],
+            shown_params: vec![], sidechain: None, auto_select: false, kit_returns: vec![],
+            chains: vec![],
+            macro_maps: vec![],
+            sel_chain: 0,
+            sel_in_chain: 0,
+            macro_vars: vec![],
+        })
+    }
+    pub fn info(&self) -> Option<&'static soundcraft_dsp::PluginInfo> {
+        crate::fx::info(&self.kind)
+    }
+    pub fn is_instrument(&self) -> bool {
+        // (a rack with an instrument in it plays notes like one)
+        self.info().map(|i| i.is_instrument).unwrap_or(false) || (self.kind == "rack" && self.rack_has_instrument())
+    }
+    /// Gives every control the device has no value for yet (it was saved before the control
+    /// was added) its default.
+    pub fn fill_params(&mut self) {
+        if let Some(info) = self.info() {
+            if self.params.len() < info.params.len() {
+                let have = self.params.len();
+                self.params.extend(info.params[have..].iter().map(|p| p.default));
+            }
+        }
+    }
+    pub fn set(&mut self, id: &str, v: f32) {
+        if let Some(info) = self.info() {
+            if let Some(i) = info.params.iter().position(|p| p.id == id) {
+                // (a device saved before a control was added has fewer values: fill them in)
+                if self.params.len() < info.params.len() {
+                    let have = self.params.len();
+                    self.params.extend(info.params[have..].iter().map(|p| p.default));
+                }
+                self.params[i] = info.params[i].clamp(v);
+            }
+        }
+    }
+    /// A control's value by its id (its default when the device has no value for it yet).
+    pub fn get(&self, id: &str) -> Option<f32> {
+        let info = self.info()?;
+        let i = info.params.iter().position(|p| p.id == id)?;
+        Some(self.params.get(i).copied().unwrap_or(info.params[i].default))
+    }
+    /// Every control a modulator moves.
+    pub fn mod_targets(&self) -> Vec<(u64, u8)> {
+        self.mod_target.into_iter().chain(self.mod_more.iter().copied()).collect()
+    }
+
+    /// Maps the modulator to `t`, or unmaps it when it is already mapped there.
+    pub fn toggle_mod_target(&mut self, t: (u64, u8)) {
+        if self.mod_target == Some(t) {
+            self.mod_target = if self.mod_more.is_empty() { None } else { Some(self.mod_more.remove(0)) };
+        } else if let Some(k) = self.mod_more.iter().position(|x| *x == t) {
+            self.mod_more.remove(k);
+        } else if self.mod_target.is_none() {
+            self.mod_target = Some(t);
+        } else {
+            self.mod_more.push(t);
+        }
+    }
+
+    pub fn display_name(&self) -> String {
+        if !self.preset.is_empty() {
+            return self.preset.clone();
+        }
+        device_title(&self.kind)
+    }
+}
+
+/// AbleCraft's own names for the borrowed devices.
+pub fn device_title(kind: &str) -> String {
+    match kind {
+        "subtractive_synth" => "Poly Synth".into(),
+        "drum_synth" => "Drum Kit".into(),
+        "sampler" => "Sampler".into(),
+        "eq_7band" => "Seven-Band EQ".into(),
+        "eq_1band" => "Filter EQ".into(),
+        "mod_delay" => "Delay".into(),
+        "room_reverb" => "Reverb".into(),
+        "pitch_shifter" => "Shifter".into(),
+        "plate_reverb" => "Plate Reverb".into(),
+        "maximizer" => "Limiter".into(),
+        "lofi" => "Bit Crusher".into(),
+        "gain" => "Gain".into(),
+        k => crate::fx::info(k).map(|i| i.name.to_string()).unwrap_or_else(|| k.into()),
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum TrackKind {
+    Midi,
+    Audio,
+    Return,
+    Master,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Track {
+    pub uid: u64,
+    /// Its column's width in the Session View (dragged at the right edge of its title bar,
+    /// like the original); 0 is the usual width.
+    #[serde(default)]
+    pub col_w: f32,
+    /// The Chain Mixer is unfolded: its instrument rack's chains (or its drum kit's pads) show
+    /// as columns of their own beside it in the Session View.
+    #[serde(default)]
+    pub chains_open: bool,
+    /// Freeze Track: the track as it was before freezing (Unfreeze puts it back); while set, the
+    /// track plays its rendered audio instead of its devices.
+    #[serde(default)]
+    pub frozen: Option<Box<Track>>,
+    /// Group Tracks: this track is a group (its members' sound is summed through it).
+    #[serde(default)]
+    pub is_group: bool,
+    /// The group this track belongs to, by the group track's uid.
+    #[serde(default)]
+    pub group: Option<u64>,
+    /// A group folded shut: its members' columns and lanes are hidden.
+    #[serde(default)]
+    pub group_folded: bool,
+    pub name: String,
+    /// Edit Info Text: a note shown in the Info View when the pointer is over the track's name.
+    #[serde(default)]
+    pub info: String,
+    pub color: [u8; 3],
+    pub kind: TrackKind,
+    pub devices: Vec<Device>,
+    pub volume_db: f32,
+    pub pan: f32,
+    /// Track Delay (ms): the track's sound played this much later (or, negative, earlier -
+    /// every other track then waits instead), to line up a sound that speaks late or early.
+    #[serde(default)]
+    pub delay_ms: f32,
+    /// Track Tuning: this track's instruments play in their own tuning (a name from `TUNINGS`),
+    /// or in a Scala scale loaded for it (`tuning_scale`, each step in cents above the Set's
+    /// key, the last the repeat); empty: the Set's tuning.
+    #[serde(default)]
+    pub tuning: String,
+    #[serde(default)]
+    pub tuning_scale: Vec<f32>,
+    /// Take lanes (Arrangement View): recording passes kept under the track, to comp the best
+    /// parts of each into its main lane; and whether they show.
+    #[serde(default)]
+    pub takes: Vec<TakeLane>,
+    #[serde(default)]
+    pub show_takes: bool,
+    /// Split Stereo Pan Mode (the pan control's right-click menu): the left and the right
+    /// channel each placed on their own, `pan_l` and `pan_r` (-1 = left .. 1 = right), instead
+    /// of one pan for both.
+    #[serde(default)]
+    pub split_pan: bool,
+    #[serde(default = "def_pan_l")]
+    pub pan_l: f32,
+    #[serde(default = "def_pan_r")]
+    pub pan_r: f32,
+    pub mute: bool,
+    pub solo: bool,
+    pub arm: bool,
+    /// Send amounts (linear 0..1) to each return track.
+    pub sends: Vec<f32>,
+    /// Crossfader assignment: 0 = none, 1 = A, 2 = B.
+    #[serde(default)]
+    pub xfade: u8,
+    /// Return tracks: the sends into this return are taken before the track faders (Pre)
+    /// instead of after them (Post), switched from the main track's Sends section.
+    #[serde(default)]
+    pub send_pre: bool,
+    /// Where the track takes its input from ("" = the default: All Ins / Ext. In), the input
+    /// channel (0 = all) and where its output goes ("" = Main, or No Output for a MIDI track
+    /// without an instrument), as picked in the mixer's In/Out section.
+    #[serde(default)]
+    pub input: String,
+    #[serde(default)]
+    pub in_ch: u8,
+    #[serde(default)]
+    pub output: String,
+    /// The MIDI channel (0..15 for 1..16) a MIDI track sends on when its MIDI To is an external
+    /// MIDI port.
+    #[serde(default)]
+    pub out_ch: u8,
+    /// Drawn envelopes (arrangement automation).
+    #[serde(default)]
+    pub auto: Vec<AutoLane>,
+    pub slots: Vec<Option<Clip>>,
+    /// Remove Stop Button: slots (by scene row) whose stop button was taken away; launching
+    /// that scene leaves the track playing instead of stopping it.
+    #[serde(default)]
+    pub no_stop: Vec<bool>,
+    pub arrangement: Vec<ArrClip>,
+    /// Monitoring: 0 = In (always hear the input), 1 = Auto (when armed), 2 = Off.
+    #[serde(default = "def_monitor")]
+    pub monitor: u8,
+}
+
+/// A control a computer key can work (Key Map mode). Tracks are named by their id, so a
+/// mapping follows its track when tracks move.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+pub enum MapTarget {
+    /// A clip slot: launches its clip, or stops the track from an empty slot.
+    Slot(u64, usize),
+    Scene(usize),
+    TrackStop(u64),
+    StopAll,
+    Activator(u64),
+    Solo(u64),
+    Arm(u64),
+    Play,
+    Stop,
+    /// A device's on/off switch (by device id).
+    DeviceOn(u64),
+    /// A device control (device id, control index): a knob flips between its lowest and
+    /// highest setting, a switch toggles, a list steps to its next choice.
+    DeviceParam(u64, u8),
+    /// A track's mixer volume, pan, or send to return `k` (track id).
+    Volume(u64),
+    Pan(u64),
+    Send(u64, u8),
+}
+
+/// What a mapped key does to a device control: a list steps to its next choice (round and
+/// round), a switch toggles, a knob flips between its lowest and highest setting.
+pub fn key_press_value(pi: &soundcraft_dsp::ParamInfo, v: f32) -> f32 {
+    key_press_value_in(pi, v, 0.0, 1.0)
+}
+
+/// Like `key_press_value`, a knob flipping between `lo` and `hi` (0..1 of its travel, the
+/// mapping's Min and Max) instead of its two ends.
+pub fn key_press_value_in(pi: &soundcraft_dsp::ParamInfo, v: f32, lo: f32, hi: f32) -> f32 {
+    match pi.unit {
+        soundcraft_dsp::Unit::Choice => {
+            let n = pi.choices.len().max(1) as f32;
+            let k = (v - pi.min).round() + 1.0;
+            pi.min + if k >= n { 0.0 } else { k }
+        }
+        _ => pi.from_normalized(flip_norm(pi.to_normalized(v), lo, hi)),
+    }
+}
+
+/// A knob's next position under its key: the far end of its Min..Max range from where it is.
+pub fn flip_norm(cur: f32, lo: f32, hi: f32) -> f32 {
+    let mid = (lo + hi) * 0.5;
+    let at_hi = if hi >= lo { cur >= mid } else { cur <= mid };
+    if at_hi { lo } else { hi }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct KeyMapping {
+    /// The key's name as the keyboard reports it ("A", "1", "Space").
+    pub key: String,
+    pub target: MapTarget,
+    /// The range a knob flips over (0..1 of its travel); None = the control's default range.
+    #[serde(default)]
+    pub lo: Option<f32>,
+    #[serde(default)]
+    pub hi: Option<f32>,
+}
+
+impl KeyMapping {
+    pub fn new(key: &str, target: MapTarget) -> Self {
+        Self { key: key.into(), target, lo: None, hi: None }
+    }
+
+    /// Whether the mapping works a knob (so Min and Max mean something).
+    pub fn has_range(&self) -> bool {
+        target_has_range(self.target)
+    }
+
+    /// The mapping's Min and Max (0..1 of the knob's travel). A track's volume goes up to 0 dB
+    /// unless set otherwise.
+    pub fn range(&self) -> (f32, f32) {
+        target_range(self.target, self.lo, self.hi)
+    }
+}
+
+/// Where a looping clip is on its own timeline `el` beats after it started: from its start to
+/// the loop end once, then round and round between the loop start and the loop end. A clip
+/// that doesn't loop just goes on.
+pub fn clip_pos(c: &Clip, el: f64) -> f64 {
+    let le = c.length.max(0.0625);
+    // playing begins at the start marker
+    let st = c.start_marker.clamp(0.0, le - 0.0625);
+    let p = st + el.max(0.0);
+    if !c.looping {
+        return p;
+    }
+    let ls = c.loop_start.clamp(0.0, le - 0.0625);
+    if p < le { p } else { ls + (p - le).rem_euclid(le - ls) }
+}
+
+/// A short name for what changed from `a` to `b`, for the Undo History list ("2 Bass: Volume",
+/// "Add Track", "Edit Notes"...). The first difference found names the step.
+pub fn describe_change(a: &Song, b: &Song) -> String {
+    let js = |v: &dyn erased::Ser| v.json();
+    if (a.tempo - b.tempo).abs() > 1e-9 {
+        return format!("Tempo {:.2}", b.tempo);
+    }
+    if a.sig_num != b.sig_num || a.sig_den != b.sig_den || js(&a.sig_changes) != js(&b.sig_changes) {
+        return "Time Signature".into();
+    }
+    if a.tracks.len() != b.tracks.len() {
+        if b.tracks.len() > a.tracks.len() {
+            let new = b.tracks.iter().find(|t| !a.tracks.iter().any(|o| o.uid == t.uid));
+            return format!("Add Track{}", new.map(|t| format!(" ({})", t.name)).unwrap_or_default());
+        }
+        return "Delete Track".into();
+    }
+    if a.returns.len() != b.returns.len() {
+        return if b.returns.len() > a.returns.len() { "Add Return Track" } else { "Delete Return Track" }.into();
+    }
+    if a.scenes.len() != b.scenes.len() {
+        return if b.scenes.len() > a.scenes.len() { "Insert Scene" } else { "Delete Scene" }.into();
+    }
+    let order_a: Vec<u64> = a.tracks.iter().map(|t| t.uid).collect();
+    let order_b: Vec<u64> = b.tracks.iter().map(|t| t.uid).collect();
+    if order_a != order_b {
+        return "Move Track".into();
+    }
+    let pairs = a.tracks.iter().zip(b.tracks.iter()).chain(a.returns.iter().zip(b.returns.iter())).chain(std::iter::once((&a.master, &b.master)));
+    for (ta, tb) in pairs {
+        let who = &tb.name;
+        if ta.name != tb.name {
+            return "Rename Track".into();
+        }
+        if ta.devices.len() != tb.devices.len() {
+            if tb.devices.len() > ta.devices.len() {
+                let new = tb.devices.iter().find(|d| !ta.devices.iter().any(|o| o.uid == d.uid));
+                return format!("{who}: Add {}", new.map(|d| d.info().map(|i| i.name.to_string()).unwrap_or_else(|| d.kind.clone())).unwrap_or_else(|| "Device".into()));
+            }
+            return format!("{who}: Delete Device");
+        }
+        for (da, db) in ta.devices.iter().zip(tb.devices.iter()) {
+            let dn = db.info().map(|i| i.name.to_string()).unwrap_or_else(|| db.kind.clone());
+            if da.uid != db.uid {
+                return format!("{who}: Move Device");
+            }
+            if da.on != db.on {
+                return format!("{dn}: {}", if db.on { "On" } else { "Off" });
+            }
+            if da.preset != db.preset {
+                return format!("{dn}: Preset {}", db.preset);
+            }
+            if let Some(k) = da.params.iter().zip(db.params.iter()).position(|(x, y)| (x - y).abs() > 1e-9) {
+                let pn = db.info().and_then(|i| i.params.get(k)).map(|p| p.name.to_string()).unwrap_or_else(|| "Control".into());
+                return format!("{dn}: {pn}");
+            }
+            if js(da) != js(db) {
+                return format!("{dn}: Change");
+            }
+        }
+        if (ta.volume_db - tb.volume_db).abs() > 1e-9 {
+            return format!("{who}: Volume");
+        }
+        if (ta.pan - tb.pan).abs() > 1e-9 {
+            return format!("{who}: Pan");
+        }
+        if ta.mute != tb.mute {
+            return format!("{who}: Track Activator");
+        }
+        if ta.solo != tb.solo {
+            return format!("{who}: Solo");
+        }
+        if ta.arm != tb.arm {
+            return format!("{who}: Arm");
+        }
+        if js(&ta.sends) != js(&tb.sends) {
+            return format!("{who}: Send");
+        }
+        let filled = |t: &Track| t.slots.iter().filter(|s| s.is_some()).count();
+        if filled(ta) != filled(tb) {
+            return format!("{who}: {} Clip", if filled(tb) > filled(ta) { "Add" } else { "Delete" });
+        }
+        for (sa, sb) in ta.slots.iter().zip(tb.slots.iter()) {
+            if let (Some(ca), Some(cb)) = (sa, sb) {
+                if js(&ca.notes) != js(&cb.notes) {
+                    return format!("{}: Edit Notes", cb.name);
+                }
+                if js(ca) != js(cb) {
+                    return format!("{}: Change Clip", cb.name);
+                }
+            }
+        }
+        if ta.arrangement.len() != tb.arrangement.len() {
+            return format!("{who}: {} Clip", if tb.arrangement.len() > ta.arrangement.len() { "Add" } else { "Delete" });
+        }
+        for (aa, ab) in ta.arrangement.iter().zip(tb.arrangement.iter()) {
+            if js(&aa.clip.notes) != js(&ab.clip.notes) {
+                return format!("{}: Edit Notes", ab.clip.name);
+            }
+            if js(aa) != js(ab) {
+                return format!("{who}: Edit Arrangement");
+            }
+        }
+        if js(&ta.auto) != js(&tb.auto) {
+            return format!("{who}: Edit Automation");
+        }
+        if ta.color != tb.color {
+            return format!("{who}: Color");
+        }
+        if ta.input != tb.input || ta.output != tb.output || ta.in_ch != tb.in_ch || ta.out_ch != tb.out_ch || ta.monitor != tb.monitor {
+            return format!("{who}: Routing");
+        }
+        if js(ta) != js(tb) {
+            return format!("{who}: Change");
+        }
+    }
+    if a.loop_on != b.loop_on || (a.loop_start - b.loop_start).abs() > 1e-9 || (a.loop_len - b.loop_len).abs() > 1e-9 {
+        return "Loop".into();
+    }
+    if js(&a.scenes) != js(&b.scenes) {
+        return "Change Scene".into();
+    }
+    if js(&a.key_maps) != js(&b.key_maps) || js(&a.midi_maps) != js(&b.midi_maps) {
+        return "Mapping".into();
+    }
+    if js(&a.groove_pool) != js(&b.groove_pool) || (a.groove_amount - b.groove_amount).abs() > 1e-9 {
+        return "Groove Pool".into();
+    }
+    "Change".into()
+}
+
+/// Serializes anything that can be saved, for comparing two versions of it.
+mod erased {
+    pub trait Ser {
+        fn json(&self) -> String;
+    }
+    impl<T: serde::Serialize> Ser for T {
+        fn json(&self) -> String {
+            serde_json::to_string(self).unwrap_or_default()
+        }
+    }
+}
+
+/// Trims a recorded audio take (interleaved stereo) that began at beat `start`: the first
+/// `lat` frames are dropped (the input arrives that late, so the rest lines up with what was
+/// heard), then whatever lies before `punch_in` or from `punch_out` on is cut. `fpb` is frames
+/// per beat. Returns the take's new start and its frames (empty when nothing is left).
+pub fn trim_take(start: f64, data: &[f32], fpb: f64, lat: usize, punch_in: Option<f64>, punch_out: Option<f64>) -> (f64, Vec<f32>) {
+    let frames = data.len() / 2;
+    let mut a = lat.min(frames);
+    let mut b = frames;
+    let beat_of = |i: usize| start + (i - lat.min(i)) as f64 / fpb.max(1e-9);
+    if let Some(pi) = punch_in {
+        let k = ((pi - start) * fpb).ceil().max(0.0) as usize + lat;
+        a = a.max(k.min(frames));
+    }
+    if let Some(po) = punch_out {
+        let k = ((po - start) * fpb).floor().max(0.0) as usize + lat;
+        b = b.min(k);
+    }
+    if a >= b {
+        return (beat_of(a.min(frames)), vec![]);
+    }
+    (beat_of(a), data[a * 2..b * 2].to_vec())
+}
+
+/// How a warped audio clip is stretched to the Set's tempo: the grain length (seconds) the
+/// pitch-keeping modes cut the audio into - short grains keep drums tight, long ones keep held
+/// sounds smooth - or, for Repitch, none: the audio is sped up or slowed down, pitch and all.
+pub const WARP_MODES: &[(&str, f64)] = &[("Rhythmic", 0.025), ("Tonal", 0.06), ("Texture", 0.11), ("Repitch", 0.0), ("Smooth", 0.045)];
+
+/// Seconds into a clip's audio at `beats` into the clip: at the audio's own tempo when the
+/// clip is warped, else at the Set's tempo (the audio then simply plays at its own speed).
+pub fn audio_secs(c: &Clip, beats: f64, tempo: f64) -> f64 {
+    let bpm = if c.warp && c.warp_bpm > 0.0 { c.warp_bpm } else { tempo };
+    let spb = 60.0 / bpm.max(1.0);
+    if !c.warp || c.warp_markers.is_empty() {
+        return beats * spb;
+    }
+    // straight lines between the pins: the clip's start (or a marker at beat 0, which moves
+    // where the audio starts), then each marker
+    let mut prev = c.warp_markers.iter().find(|m| m[0] <= 1e-9).copied().unwrap_or([0.0, 0.0]);
+    for m in c.warp_markers.iter().filter(|m| m[0] > 1e-9) {
+        if beats <= m[0] {
+            let span = (m[0] - prev[0]).max(1e-9);
+            return prev[1] + (beats - prev[0]) / span * (m[1] - prev[1]);
+        }
+        prev = *m;
+    }
+    prev[1] + (beats - prev[0]) * spb
+}
+
+/// Where in a grooved audio clip's own (straight) timeline the sound at output beat `o` comes
+/// from: the groove moves each grid step of the audio by its shift and stretches the audio
+/// between steps to fit, so this undoes that. Without a groove, `o` itself.
+pub fn ungroove(c: &Clip, o: f64) -> f64 {
+    let Some((g, d)) = &c.audio_groove else { return o };
+    if *g <= 0.0 || d.is_empty() {
+        return o;
+    }
+    let n = d.len() as i64;
+    let dk = |k: i64| d[k.rem_euclid(n) as usize];
+    let k0 = (o / g).floor() as i64;
+    for k in [k0, k0 - 1, k0 + 1] {
+        let (a, b) = (dk(k), dk(k + 1));
+        let u = (o - k as f64 * g - a) / (1.0 + (b - a) / g);
+        if (-1e-9..=g + 1e-9).contains(&u) {
+            return k as f64 * g + u;
+        }
+    }
+    o
+}
+
+/// An audio clip's pitch at clip beat `beat`: its Transpose and Detune plus a drawn
+/// Transposition envelope, as a playback-speed factor (1 = as recorded).
+pub fn clip_pitch(c: &Clip, beat: f64, elapsed: f64) -> f64 {
+    let env = c.envelopes.iter().find(|l| l.target == AutoTarget::Transpose).map(|l| l.value_in_clip(beat, elapsed) as f64 * 96.0 - 48.0).unwrap_or(0.0);
+    2f64.powf((c.transpose as f64 + c.detune as f64 / 100.0 + env) / 12.0)
+}
+
+/// How far a Sample Offset envelope jumps an audio clip's playback now, in beats (whole
+/// sixteenths, -8..+8 of them).
+pub fn clip_offset(c: &Clip, beat: f64, elapsed: f64) -> f64 {
+    c.envelopes.iter().find(|l| l.target == AutoTarget::SampleOffset).map(|l| ((l.value_in_clip(beat, elapsed) as f64 - 0.5) * 16.0).round() * 0.25).unwrap_or(0.0)
+}
+
+/// Adds a warp marker at `beat`, pinning the audio that plays there now (nothing moves yet).
+/// Returns its index.
+pub fn add_warp_marker(c: &mut Clip, beat: f64, tempo: f64) -> usize {
+    let secs = audio_secs(c, beat, tempo);
+    let at = c.warp_markers.iter().position(|m| m[0] > beat).unwrap_or(c.warp_markers.len());
+    c.warp_markers.insert(at, [beat.max(0.0), secs]);
+    at
+}
+
+/// Moves warp marker `k` to `beat` (kept between its neighbours); the audio it pins comes along,
+/// stretching the audio on either side.
+pub fn move_warp_marker(c: &mut Clip, k: usize, beat: f64) {
+    let n = c.warp_markers.len();
+    if k >= n {
+        return;
+    }
+    let lo = if k > 0 { c.warp_markers[k - 1][0] + 1.0 / 64.0 } else { 1.0 / 64.0 };
+    let hi = if k + 1 < n { c.warp_markers[k + 1][0] - 1.0 / 64.0 } else { f64::MAX };
+    c.warp_markers[k][0] = beat.clamp(lo, hi.max(lo));
+}
+
+/// A clip's audio tempo guessed from its file name ("Loop 124 BPM", "drums_90bpm"), if any.
+pub fn bpm_from_name(name: &str) -> Option<f64> {
+    let low = name.to_lowercase();
+    let at = low.find("bpm")?;
+    let digits: String = low[..at].trim_end_matches([' ', '_', '-']).chars().rev().take_while(|c| c.is_ascii_digit() || *c == '.').collect::<Vec<_>>().into_iter().rev().collect();
+    digits.parse::<f64>().ok().filter(|b| (40.0..=300.0).contains(b))
+}
+
+/// Changes a warped clip's tempo, keeping the same stretch of audio between its markers (they
+/// are in beats, so they scale with it).
+pub fn set_warp_bpm(c: &mut Clip, bpm: f64) {
+    let old = if c.warp_bpm > 0.0 { c.warp_bpm } else { bpm };
+    let bpm = bpm.clamp(20.0, 999.0);
+    let k = bpm / old;
+    c.length *= k;
+    c.loop_start *= k;
+    c.start_marker *= k;
+    c.end_marker *= k;
+    c.warp_bpm = bpm;
+}
+
+/// Where a clip that doesn't loop stops: its End marker (or the loop end when it has none),
+/// always a little after the start marker. A looping clip's region ends at the loop end.
+pub fn clip_end(c: &Clip) -> f64 {
+    let le = c.length.max(0.0625);
+    if c.looping || c.end_marker <= 0.0 {
+        return le;
+    }
+    let st = c.start_marker.clamp(0.0, le - 0.0625);
+    c.end_marker.max(st + 0.0625)
+}
+
+/// Whether a control is a knob (so a mapping's Min and Max mean something).
+pub fn target_has_range(t: MapTarget) -> bool {
+    matches!(t, MapTarget::DeviceParam(..) | MapTarget::Volume(_) | MapTarget::Pan(_) | MapTarget::Send(..))
+}
+
+/// A mapping's Min and Max (0..1 of the knob's travel); a track's volume goes up to 0 dB unless
+/// set otherwise.
+pub fn target_range(t: MapTarget, lo: Option<f32>, hi: Option<f32>) -> (f32, f32) {
+    let dflt_hi = match t {
+        MapTarget::Volume(_) => {
+            let tr = Track::new(0, "", TrackKind::Audio, [0, 0, 0]);
+            AutoTarget::Volume.current_norm(&tr).unwrap_or(1.0)
+        }
+        _ => 1.0,
+    };
+    (lo.unwrap_or(0.0), hi.unwrap_or(dflt_hi))
+}
+
+/// What on a MIDI controller works a control: a knob or fader (CC) or a pad or key (note),
+/// each with its channel (0-15).
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+pub enum MidiSource {
+    Cc { ch: u8, num: u8 },
+    Note { ch: u8, note: u8 },
+}
+
+impl MidiSource {
+    /// "CC 21", "Note 36" (with the channel in front when it is not 1: "2/CC 21").
+    pub fn label(&self) -> String {
+        let (ch, s) = match self {
+            MidiSource::Cc { ch, num } => (*ch, format!("CC {num}")),
+            MidiSource::Note { ch, note } => (*ch, format!("Note {note}")),
+        };
+        if ch == 0 { s } else { format!("{}/{s}", ch + 1) }
+    }
+}
+
+/// MIDI Map mode's assignments: a controller's knob, fader, pad or key and the control it
+/// works. A knob sets a knob anywhere between Min and Max; a pad or key works a button.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct MidiMapping {
+    pub src: MidiSource,
+    pub target: MapTarget,
+    #[serde(default)]
+    pub lo: Option<f32>,
+    #[serde(default)]
+    pub hi: Option<f32>,
+}
+
+impl MidiMapping {
+    pub fn range(&self) -> (f32, f32) {
+        target_range(self.target, self.lo, self.hi)
+    }
+}
+
+fn def_groove_amount() -> f32 {
+    1.0
+}
+
+/// One groove in the Groove Pool, with the original's per-groove settings: Base (the grid
+/// notes are pulled to), Quantize, Timing, Random and Velocity (each 0..1).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct PoolGroove {
+    pub groove: crate::library::GrooveFile,
+    pub base: f64,
+    pub quantize: f32,
+    pub timing: f32,
+    pub random: f32,
+    pub velocity: f32,
+}
+
+impl PoolGroove {
+    pub fn new(groove: crate::library::GrooveFile) -> Self {
+        let base = groove.grid;
+        Self { groove, base, quantize: 0.0, timing: 1.0, random: 0.0, velocity: 0.0 }
+    }
+}
+
+/// Notes as they sound with a pool groove: pulled toward the Base grid by Quantize, moved to the
+/// groove's timing by Timing, given the groove's loudness by Velocity, and nudged by Random
+/// (the same nudge every time, so a loop plays the same on each pass); Global Amount scales
+/// Timing, Random and Velocity.
+pub fn groove_notes(notes: &[Note], pg: &PoolGroove, global: f32) -> Vec<Note> {
+    let mut out = notes.to_vec();
+    let base = pg.base.max(1.0 / 32.0);
+    for n in out.iter_mut() {
+        let q = (n.start / base).round() * base;
+        n.start += (q - n.start) * pg.quantize.clamp(0.0, 1.0) as f64;
+    }
+    let g = global.clamp(0.0, 1.3);
+    crate::library::apply_groove(&pg.groove, &mut out, (pg.timing * g).clamp(0.0, 1.3) as f64, (pg.velocity * g).clamp(0.0, 1.0));
+    if pg.random > 0.0 {
+        for (i, n) in out.iter_mut().enumerate() {
+            // a fixed pseudo-random number per note, from its place, pitch and order
+            let mut h = (i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ ((n.pitch as u64) << 32) ^ (notes[i].start * 960.0) as u64;
+            h ^= h >> 29;
+            h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            h ^= h >> 32;
+            let r = (h % 10_000) as f64 / 10_000.0 - 0.5;
+            n.start = (n.start + r * base * 0.5 * (pg.random * g) as f64).max(0.0);
+        }
+    }
+    out
+}
+
+/// The Song as it plays: every clip that has a pool groove gets its grooved notes.
+pub fn grooved(song: &Song) -> Song {
+    let mut s = song.clone();
+    if s.groove_pool.is_empty() {
+        return s;
+    }
+    let pool = s.groove_pool.clone();
+    let amt = s.groove_amount;
+    let fix = |c: &mut Clip| {
+        if let Some(pg) = c.groove.and_then(|g| pool.get(g)) {
+            if !c.notes.is_empty() {
+                c.notes = groove_notes(&c.notes, pg, amt);
+            }
+            // a warped audio clip follows the groove's timing: each grid step of its audio
+            // plays as far early or late as the groove says
+            if c.audio.is_some() && c.warp && pg.groove.grid > 0.0 && !pg.groove.timing.is_empty() {
+                let k = (pg.timing * amt.clamp(0.0, 1.3)).clamp(0.0, 1.3) as f64;
+                let g = pg.groove.grid;
+                c.audio_groove = Some((g, pg.groove.timing.iter().map(|t| (t * k).clamp(-g * 0.45, g * 0.45)).collect()));
+            }
+        }
+    };
+    for t in s.tracks.iter_mut() {
+        for c in t.slots.iter_mut().flatten() {
+            fix(c);
+        }
+        for a in t.arrangement.iter_mut() {
+            fix(&mut a.clip);
+        }
+    }
+    s
+}
+
+/// A built-in swing groove (name, grid, swing %) as a groove file: every second step late.
+pub fn swing_groove(name: &str, grid: f64, pct: f64) -> crate::library::GrooveFile {
+    crate::library::GrooveFile {
+        format: "ablecraft-groove".into(),
+        version: 1,
+        name: name.into(),
+        grid,
+        length: grid * 2.0,
+        timing: vec![0.0, (pct - 50.0) / 50.0 * grid],
+        velocity: vec![-1.0, -1.0],
+    }
+}
+
+fn def_monitor() -> u8 {
+    1
+}
+
+impl Track {
+    pub fn new(uid: u64, name: &str, kind: TrackKind, color: [u8; 3]) -> Self {
+        Self {
+            is_group: false,
+            group: None,
+            group_folded: false,
+            frozen: None,
+            info: String::new(),
+            uid,
+            name: name.into(),
+            color,
+            kind,
+            devices: vec![],
+            volume_db: 0.0,
+            pan: 0.0,
+            delay_ms: 0.0,
+            tuning: String::new(),
+            tuning_scale: vec![],
+            takes: vec![],
+            show_takes: false,
+            split_pan: false,
+            pan_l: -1.0,
+            pan_r: 1.0,
+            mute: false,
+            solo: false,
+            arm: false,
+            sends: vec![],
+            xfade: 0,
+            send_pre: false,
+            input: String::new(),
+            in_ch: 0,
+            output: String::new(),
+            out_ch: 0,
+            auto: vec![],
+            slots: vec![],
+            no_stop: vec![],
+            arrangement: vec![],
+            monitor: 1,
+            col_w: 0.0,
+            chains_open: false,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Scene {
+    pub name: String,
+    #[serde(default)]
+    pub tempo: Option<f64>,
+    /// A time signature the Set switches to when the scene launches.
+    #[serde(default)]
+    pub sig: Option<(u32, u32)>,
+    /// Which scene this is while AbleCraft runs (not saved; from the clip ids' counter): a
+    /// selected slot - empty or not - stays in its row when scenes are added or removed above.
+    #[serde(skip, default = "new_clip_id")]
+    pub id: u64,
+}
+
+impl Scene {
+    /// A new scene named `name`, with no tempo or signature of its own.
+    pub fn new(name: impl Into<String>) -> Self {
+        Self { name: name.into(), tempo: None, sig: None, id: new_clip_id() }
+    }
+}
+
+/// The Main Out menus' name for a 5.1 mix.
+pub const SURROUND_OUT: &str = "5.1 (1-6)";
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Song {
+    /// Key Map mode's assignments: a computer key and the control it works.
+    #[serde(default)]
+    pub key_maps: Vec<KeyMapping>,
+    /// Options > Delay Compensation: tracks whose devices hold the sound back (look-ahead,
+    /// spectral effects, plug-ins) are lined up again with the rest of the mix (on by default).
+    #[serde(default = "yes")]
+    pub delay_comp: bool,
+    /// The Set's tuning (a name from `TUNINGS`; empty = equal temperament), pitched from the
+    /// Set's key.
+    #[serde(default)]
+    pub tuning: String,
+    /// A tuning loaded from a file: its twelve distances from equal temperament (cents), kept
+    /// in the Set so it plays the same without the file. Empty for the built-in tunings.
+    #[serde(default)]
+    pub tuning_cents: Vec<f32>,
+    /// A tuning with any number of notes per octave (from a Scala file): each note's pitch
+    /// above the key in cents, the last being the repeat interval (usually the octave).
+    /// Takes over from the twelve-note tunings when set.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tuning_scale: Vec<f32>,
+    /// MIDI Map mode's assignments.
+    #[serde(default)]
+    pub midi_maps: Vec<MidiMapping>,
+    /// The Groove Pool: the grooves clips in this Set can play with, each with its settings.
+    #[serde(default)]
+    pub groove_pool: Vec<PoolGroove>,
+    /// The Groove Pool's Global Amount (0..1.3): scales every groove's timing, random and
+    /// velocity at once.
+    #[serde(default = "def_groove_amount")]
+    pub groove_amount: f32,
+    /// The Main track's Solo/Cue switch: in Cue mode the tracks' Solo buttons become cue
+    /// (headphone) buttons that don't silence the rest of the mix.
+    #[serde(default)]
+    pub cue_mode: bool,
+    /// The Main track's cue (preview) volume in dB: how loud browser previews play.
+    #[serde(default)]
+    pub cue_db: f32,
+    /// The sound card output pairs (0 = 1/2, 1 = 3/4...) the cue (headphones: browser
+    /// previews, the metronome and cued tracks) and the main mix play through. When they
+    /// differ, the cue has its own pair; when they match, it all plays through Main.
+    #[serde(default)]
+    pub cue_out: u8,
+    #[serde(default)]
+    pub main_out: u8,
+    /// Main Out 5.1 (`SURROUND_OUT` in the Main Out menus): the Set is mixed for six speakers (L R C LFE Ls Rs) - tracks with a
+    /// Surround Panner are placed around the room; the rest play from the front pair
+    #[serde(default)]
+    pub surround: bool,
+    pub tempo: f64,
+    pub sig_num: u32,
+    pub sig_den: u32,
+    /// Time signature changes along the arrangement (sorted by beat).
+    #[serde(default)]
+    pub sig_changes: Vec<SigChange>,
+    pub tracks: Vec<Track>,
+    pub returns: Vec<Track>,
+    pub master: Track,
+    pub scenes: Vec<Scene>,
+    pub loop_start: f64,
+    pub loop_len: f64,
+    pub loop_on: bool,
+    pub next_uid: u64,
+    /// Launch quantization in beats (0 = none).
+    pub quant: f64,
+    #[serde(default)]
+    pub locators: Vec<Locator>,
+    /// Musical key: root note offset from C (0..11).
+    #[serde(default)]
+    pub key: u8,
+    /// Scale index into [`SCALES`].
+    #[serde(default)]
+    pub scale: u8,
+    /// Scale awareness on/off (the purple control-bar toggle).
+    #[serde(default = "def_scale_on")]
+    pub scale_on: bool,
+}
+
+fn def_scale_on() -> bool {
+    true
+}
+
+/// Which track a UI action means.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrackRef {
+    Track(usize),
+    Return(usize),
+    Master,
+}
+
+impl Song {
+    pub fn empty() -> Self {
+        let mut s = Self {
+            key_maps: vec![],
+            delay_comp: true,
+            tuning: String::new(),
+            tuning_cents: vec![],
+            tuning_scale: vec![],
+            midi_maps: vec![],
+            groove_pool: vec![],
+            groove_amount: 1.0,
+            cue_mode: false,
+            cue_db: 0.0,
+            cue_out: 0,
+            main_out: 0,
+            surround: false,
+            tempo: 120.0,
+            sig_num: 4,
+            sig_den: 4,
+            sig_changes: vec![],
+            tracks: vec![],
+            returns: vec![],
+            master: Track::new(1, "Main", TrackKind::Master, [200, 200, 200]),
+            scenes: (1..=8).map(|i| Scene::new(format!("{i}"))).collect(),
+            loop_start: 0.0,
+            loop_len: 16.0,
+            loop_on: false,
+            next_uid: 2,
+            quant: 4.0,
+            locators: vec![],
+            key: 0,
+            scale: 0,
+            scale_on: true,
+        };
+        let a = s.uid();
+        let mut ra = Track::new(a, "A Reverb", TrackKind::Return, CLIP_COLORS[11]);
+        ra.devices.push(s.device("room_reverb").map(|mut d| {
+            d.set("mix", 100.0);
+            d
+        }).unwrap_or_else(|| unreachable_device(a)));
+        let b = s.uid();
+        let mut rb = Track::new(b, "B Delay", TrackKind::Return, CLIP_COLORS[10]);
+        if let Some(mut d) = s.device("mod_delay") {
+            d.set("mix", 100.0);
+            d.set("time", 375.0);
+            rb.devices.push(d);
+        }
+        s.returns.push(ra);
+        s.returns.push(rb);
+        s.fix();
+        s
+    }
+
+    /// The Set a new document starts with, like the original: two MIDI and two audio tracks,
+    /// two returns (reverb, delay), eight empty scenes and nothing loaded.
+    /// Its colours are a scheme picked at random, never the one the last new Set had.
+    pub fn default_set() -> Self {
+        Self::default_set_with(random_scheme())
+    }
+
+    /// The new Set with the colour scheme `seed` picks (see [`set_color_scheme`]).
+    pub fn default_set_with(seed: u64) -> Self {
+        let mut s = Self::empty();
+        let scheme = set_color_scheme(seed);
+        for (i, k) in [TrackKind::Midi, TrackKind::Midi, TrackKind::Audio, TrackKind::Audio].into_iter().enumerate() {
+            s.add_track(k, i);
+            s.tracks[i].color = scheme[i];
+        }
+        // like the original's (the person's picture): the two audio tracks take one input
+        // channel each: the first input 1, the second input 2 (checked on the person's
+        // running copy and pictures)
+        s.tracks[2].in_ch = 1;
+        s.tracks[3].in_ch = 2;
+        for (k, r) in s.returns.iter_mut().enumerate() {
+            r.color = scheme[4 + k.min(1)];
+        }
+        s.master.color = scheme[6];
+        s
+    }
+
+    pub fn uid(&mut self) -> u64 {
+        self.next_uid += 1;
+        self.next_uid
+    }
+
+    /// The groups track `i` sits in, nearest first (a guard stops a bad file's loop).
+    pub fn ancestors(&self, i: usize) -> Vec<u64> {
+        let mut out = Vec::new();
+        let mut cur = self.tracks.get(i).and_then(|t| t.group);
+        while let Some(g) = cur {
+            if out.contains(&g) || out.len() > 64 {
+                break;
+            }
+            let Some(gt) = self.tracks.iter().find(|t| t.uid == g && t.is_group) else { break };
+            out.push(g);
+            cur = gt.group;
+        }
+        out
+    }
+
+    /// Every track inside group `uid`, at any depth, in track order.
+    pub fn descendants(&self, uid: u64) -> Vec<usize> {
+        (0..self.tracks.len()).filter(|&i| self.ancestors(i).contains(&uid)).collect()
+    }
+
+    /// Group Tracks: the tracks `sel` (and everything inside the groups among them) go into a new
+    /// group track, put where the first of them was, the rest following it in their order. When
+    /// they all sat in the same group, the new group goes inside that one. Returns its index.
+    pub fn group_tracks(&mut self, sel: &[usize]) -> Option<usize> {
+        let mut sel: Vec<usize> = sel.iter().copied().filter(|&i| i < self.tracks.len()).collect();
+        sel.sort_unstable();
+        sel.dedup();
+        if sel.is_empty() {
+            return None;
+        }
+        let sel_uids: Vec<u64> = sel.iter().map(|&i| self.tracks[i].uid).collect();
+        // the outermost picks: those not already inside another picked group
+        let top: Vec<usize> = sel.iter().copied().filter(|&i| !self.ancestors(i).iter().any(|a| sel_uids.contains(a))).collect();
+        let mut moving: Vec<usize> = Vec::new();
+        for &i in &top {
+            moving.push(i);
+            if self.tracks[i].is_group {
+                moving.extend(self.descendants(self.tracks[i].uid));
+            }
+        }
+        moving.sort_unstable();
+        moving.dedup();
+        let p0 = self.tracks[top[0]].group;
+        let parent = if top.iter().all(|&i| self.tracks[i].group == p0) { p0 } else { None };
+        let top_uids: Vec<u64> = top.iter().map(|&i| self.tracks[i].uid).collect();
+        let color = self.tracks[top[0]].color;
+        let first = moving[0];
+        let uid = self.uid();
+        let n = self.tracks.iter().filter(|o| o.is_group).count() + 1;
+        let mut g = Track::new(uid, &format!("{n} Group"), TrackKind::Audio, color);
+        g.is_group = true;
+        g.monitor = 0;
+        g.input = "No Input".into();
+        g.group = parent;
+        let mut moved: Vec<Track> = moving.iter().rev().map(|&i| self.tracks.remove(i)).collect();
+        moved.reverse();
+        for t in &mut moved {
+            if top_uids.contains(&t.uid) {
+                t.group = Some(uid);
+            }
+        }
+        let at = first.min(self.tracks.len());
+        self.tracks.insert(at, g);
+        for (k, t) in moved.into_iter().enumerate() {
+            self.tracks.insert(at + 1 + k, t);
+        }
+        self.fix();
+        Some(at)
+    }
+
+    /// Ungroup: group track `gi` goes; what was inside it moves up into the group it sat in.
+    pub fn ungroup(&mut self, gi: usize) -> bool {
+        let Some((uid, parent)) = self.tracks.get(gi).filter(|t| t.is_group).map(|t| (t.uid, t.group)) else { return false };
+        for t in &mut self.tracks {
+            if t.group == Some(uid) {
+                t.group = parent;
+            }
+        }
+        self.tracks.remove(gi);
+        self.fix();
+        true
+    }
+
+    /// Puts track `ti` (with everything inside it, if it is a group) into group `gid`, or takes
+    /// it out with None. It moves to the end of the group it joins (or just after the group it
+    /// leaves). A group can't go inside itself or one of its own groups. Returns its new index.
+    pub fn set_group(&mut self, ti: usize, gid: Option<u64>) -> Option<usize> {
+        let t = self.tracks.get(ti)?;
+        let (uid, old, is_group) = (t.uid, t.group, t.is_group);
+        if old == gid {
+            return Some(ti);
+        }
+        let inside = if is_group { self.descendants(uid) } else { Vec::new() };
+        if let Some(g) = gid {
+            if g == uid || inside.iter().any(|&d| self.tracks[d].uid == g) || !self.tracks.iter().any(|o| o.uid == g && o.is_group) {
+                return None;
+            }
+        }
+        // leaving towards the outside (out of the group, or into one of its own groups)?
+        let leaving = old.is_some_and(|o| gid.is_none() || self.tracks.iter().position(|x| x.uid == o).is_some_and(|oi| self.ancestors(oi).contains(&gid.unwrap_or(0))));
+        let mut block = vec![ti];
+        block.extend(inside);
+        block.sort_unstable();
+        let mut moved: Vec<Track> = block.iter().rev().map(|&i| self.tracks.remove(i)).collect();
+        moved.reverse();
+        for m in &mut moved {
+            if m.uid == uid {
+                m.group = gid;
+            }
+        }
+        let anchor = if leaving { old } else { gid };
+        let at = match anchor.and_then(|a| self.tracks.iter().position(|x| x.uid == a)) {
+            Some(ai) => self.descendants(self.tracks[ai].uid).into_iter().max().unwrap_or(ai) + 1,
+            None => ti.min(self.tracks.len()),
+        };
+        for (k, m) in moved.into_iter().enumerate() {
+            self.tracks.insert(at + k, m);
+        }
+        self.fix();
+        self.tracks.iter().position(|x| x.uid == uid)
+    }
+
+    pub fn device(&mut self, kind: &str) -> Option<Device> {
+        let id = self.uid();
+        Device::new(id, kind)
+    }
+
+    pub fn bar_len(&self) -> f64 {
+        self.sig_num as f64 * 4.0 / self.sig_den.max(1) as f64
+    }
+
+    /// A clip's bar length in beats: its own time signature, or the Set's.
+    pub fn clip_bar_len(&self, c: &Clip) -> f64 {
+        match c.sig {
+            Some((n, d)) => (n.max(1) as f64 * 4.0 / d.max(1) as f64).max(0.0625),
+            None => self.bar_len(),
+        }
+    }
+
+    /// The bar that `beat` falls in, with the time signature changes: (bar index from 0, the
+    /// bar's first beat, its length in beats).
+    pub fn bar_info(&self, beat: f64) -> (i64, f64, f64) {
+        let mut seg_start = 0.0f64;
+        let mut seg_len = self.bar_len().max(0.0625);
+        let mut bars = 0i64;
+        for c in &self.sig_changes {
+            if c.beat > beat + 1e-9 {
+                break;
+            }
+            bars += ((c.beat - seg_start) / seg_len).round().max(0.0) as i64;
+            seg_start = c.beat;
+            seg_len = (c.num.max(1) as f64 * 4.0 / c.den.max(1) as f64).max(0.0625);
+        }
+        let k = ((beat - seg_start) / seg_len + 1e-9).floor().max(0.0);
+        (bars + k as i64, seg_start + k * seg_len, seg_len)
+    }
+
+    /// The time signature in force at `beat` (see the test below).
+    pub fn sig_at(&self, beat: f64) -> (u32, u32) {
+        self.sig_changes.iter().rev().find(|c| c.beat <= beat + 1e-9).map(|c| (c.num, c.den)).unwrap_or((self.sig_num, self.sig_den))
+    }
+
+    /// Adds (or replaces) a time signature change at the bar line at or before `beat`, keeping
+    /// the current signature there; returns the bar line used.
+    pub fn add_sig_change(&mut self, beat: f64) -> f64 {
+        let (_, start, _) = self.bar_info(beat.max(0.0));
+        let (num, den) = self.sig_at(start);
+        self.sig_changes.retain(|c| (c.beat - start).abs() > 1e-6);
+        self.sig_changes.push(SigChange { beat: start, num, den });
+        self.sig_changes.sort_by(|a, b| a.beat.total_cmp(&b.beat));
+        start
+    }
+
+    /// The scale's name, safe against a bad index.
+    pub fn scale_name(&self) -> &'static str {
+        SCALES.get(self.scale as usize).map(|s| s.0).unwrap_or("Major")
+    }
+
+    /// Whether `pitch` belongs to the song's key and scale.
+    pub fn in_scale(&self, pitch: u8) -> bool {
+        let steps = SCALES.get(self.scale as usize).map(|s| s.1).unwrap_or(&[]);
+        let rel = (pitch as i32 - self.key as i32).rem_euclid(12) as u8;
+        steps.contains(&rel)
+    }
+
+    /// The nearest pitch in the song's scale (searching upward first on a tie).
+    pub fn snap_pitch(&self, pitch: i32) -> u8 {
+        let p = pitch.clamp(0, 127);
+        if self.in_scale(p as u8) {
+            return p as u8;
+        }
+        for d in 1..12 {
+            if p + d <= 127 && self.in_scale((p + d) as u8) {
+                if p - d >= 0 && self.in_scale((p - d) as u8) {
+                    return (p - d) as u8;
+                }
+                return (p + d) as u8;
+            }
+            if p - d >= 0 && self.in_scale((p - d) as u8) {
+                return (p - d) as u8;
+            }
+        }
+        p as u8
+    }
+
+    /// Every clip in the Set has an id of its own (`Clip::id`): a copy made anywhere (duplicate,
+    /// paste, a pasted track, a Ctrl-drag, stems, a cut) that still shares one gets a new id -
+    /// the one met later, in track, scene and Arrangement order. (The usual copies are given new
+    /// ids where they are made; this catches the rest.)
+    pub fn unique_clip_ids(&mut self) {
+        let mut seen = std::collections::HashSet::new();
+        // (scenes too: a duplicated scene is a scene of its own)
+        for sc in self.scenes.iter_mut() {
+            if !seen.insert(sc.id) {
+                sc.id = new_clip_id();
+                seen.insert(sc.id);
+            }
+        }
+        for t in self.tracks.iter_mut() {
+            let clips = t.slots.iter_mut().flatten().chain(t.arrangement.iter_mut().map(|a| &mut a.clip)).chain(t.takes.iter_mut().flat_map(|l| l.clips.iter_mut().map(|a| &mut a.clip)));
+            for c in clips {
+                if !seen.insert(c.id) {
+                    c.id = new_clip_id();
+                    seen.insert(c.id);
+                }
+            }
+        }
+    }
+
+    /// Keeps slots and sends in step with scenes and returns.
+    pub fn fix(&mut self) {
+        self.unique_clip_ids();
+        let n = self.scenes.len();
+        let r = self.returns.len();
+        // drum kits from before every note had a pad
+        for t in self.tracks.iter_mut().chain(self.returns.iter_mut()) {
+            for d in &mut t.devices {
+                migrate_kit_pads(d);
+                for c in &mut d.chains {
+                    for cd in &mut c.devices {
+                        migrate_kit_pads(cd);
+                    }
+                }
+            }
+        }
+        // devices saved before a control was added have fewer values: the new ones get their
+        // defaults (the panel reads every control; a short list crashed it)
+        for t in self.tracks.iter_mut().chain(self.returns.iter_mut()).chain(std::iter::once(&mut self.master)) {
+            for d in &mut t.devices {
+                d.fill_params();
+                for c in &mut d.chains {
+                    for cd in &mut c.devices {
+                        cd.fill_params();
+                    }
+                }
+            }
+        }
+        for t in &mut self.tracks {
+            t.slots.resize(n, None);
+            t.no_stop.resize(n, false);
+            t.sends.resize(r, 0.0);
+        }
+        for t in &mut self.returns {
+            t.slots.clear();
+            t.sends.resize(r, 0.0);
+        }
+        self.master.slots.clear();
+        self.master.sends.clear();
+    }
+
+    pub fn track(&self, r: TrackRef) -> Option<&Track> {
+        match r {
+            TrackRef::Track(i) => self.tracks.get(i),
+            TrackRef::Return(i) => self.returns.get(i),
+            TrackRef::Master => Some(&self.master),
+        }
+    }
+    pub fn track_mut(&mut self, r: TrackRef) -> Option<&mut Track> {
+        match r {
+            TrackRef::Track(i) => self.tracks.get_mut(i),
+            TrackRef::Return(i) => self.returns.get_mut(i),
+            TrackRef::Master => Some(&mut self.master),
+        }
+    }
+
+    pub fn all_tracks(&self) -> impl Iterator<Item = &Track> {
+        self.tracks.iter().chain(self.returns.iter()).chain(std::iter::once(&self.master))
+    }
+    pub fn all_tracks_mut(&mut self) -> impl Iterator<Item = &mut Track> {
+        self.tracks.iter_mut().chain(self.returns.iter_mut()).chain(std::iter::once(&mut self.master))
+    }
+
+    /// End of the last arrangement clip, in beats.
+    pub fn arrangement_end(&self) -> f64 {
+        self.tracks
+            .iter()
+            .flat_map(|t| t.arrangement.iter())
+            .map(|c| c.start + c.len)
+            .fold(0.0, f64::max)
+    }
+
+    pub fn add_track(&mut self, kind: TrackKind, at: usize) -> usize {
+        let uid = self.uid();
+        let color = CLIP_COLORS[(uid as usize * 5) % CLIP_COLORS.len()];
+        let at = at.min(self.tracks.len());
+        // the new track is named for the place it lands in, and tracks still named by their
+        // number move up one (like the original: names follow the track's position)
+        let name = match kind {
+            TrackKind::Audio => format!("{} Audio", at + 1),
+            _ => format!("{} MIDI", at + 1),
+        };
+        for (i, t) in self.tracks.iter_mut().enumerate().skip(at) {
+            let prefix = format!("{} ", i + 1);
+            if t.name.starts_with(&prefix) {
+                t.name = format!("{} {}", i + 2, &t.name[prefix.len()..]);
+            }
+        }
+        let t = Track::new(uid, &name, kind, color);
+        self.tracks.insert(at, t);
+        self.fix();
+        at
+    }
+
+    pub fn add_return(&mut self) {
+        let uid = self.uid();
+        let letter = (b'A' + self.returns.len() as u8 % 26) as char;
+        let mut t = Track::new(uid, &format!("{letter} Return"), TrackKind::Return, [160, 160, 180]);
+        if let Some(mut d) = self.device("room_reverb") {
+            d.set("mix", 100.0);
+            t.devices.push(d);
+        }
+        self.returns.push(t);
+        self.fix();
+    }
+
+    /// Reloads audio files referenced by the song (after opening a saved set).
+    /// Looks again for every sample the Set refers to but hasn't got (a Set opened from another
+    /// program or computer), in `folders` (and their subfolders): by the end of its own path,
+    /// then by its name. Returns how many were found and how many are still missing.
+    pub fn relink_missing(&mut self, folders: &[std::path::PathBuf]) -> (usize, usize) {
+        let mut found = 0;
+        let mut missing = 0;
+        let mut fix = |a: &mut AudioRef| {
+            if a.data.is_some() || a.path.is_empty() {
+                return;
+            }
+            let here = std::path::Path::new(&a.path).parent().map(|p| p.to_path_buf()).unwrap_or_default();
+            match crate::library::locate_sample(&Some(a.path.clone()), &None, &here, folders).and_then(|f| {
+                let fs = f.to_string_lossy().to_string();
+                load_audio(&fs).ok().map(|d| (fs, d))
+            }) {
+                Some((fs, d)) => {
+                    a.path = fs;
+                    a.data = Some(d);
+                    found += 1;
+                }
+                None => missing += 1,
+            }
+        };
+        for t in self.all_tracks_mut() {
+            for c in t.slots.iter_mut().flatten() {
+                if let Some(a) = &mut c.audio {
+                    fix(a);
+                }
+            }
+            for c in &mut t.arrangement {
+                if let Some(a) = &mut c.clip.audio {
+                    fix(a);
+                }
+            }
+            for d in &mut t.devices {
+                if let Some(a) = &mut d.sample {
+                    fix(a);
+                }
+                for a in d.pads.iter_mut().flatten() {
+                    fix(a);
+                }
+                for z in d.zones.iter_mut() {
+                    fix(&mut z.sample);
+                }
+            }
+        }
+        (found, missing)
+    }
+
+    pub fn reload_audio(&mut self) -> Vec<String> {
+        let mut errors = vec![];
+        let mut load = |a: &mut AudioRef| {
+            if a.data.is_none() && !a.path.is_empty() {
+                match load_audio(&a.path) {
+                    Ok(d) => a.data = Some(d),
+                    Err(e) => errors.push(e),
+                }
+            }
+        };
+        for t in self.all_tracks_mut() {
+            for c in t.slots.iter_mut().flatten() {
+                if let Some(a) = &mut c.audio {
+                    load(a);
+                }
+            }
+            for c in &mut t.arrangement {
+                if let Some(a) = &mut c.clip.audio {
+                    load(a);
+                }
+            }
+            for d in &mut t.devices {
+                if let Some(a) = &mut d.sample {
+                    load(a);
+                }
+                for a in d.pads.iter_mut().flatten() {
+                    load(a);
+                }
+                for z in d.zones.iter_mut() {
+                    load(&mut z.sample);
+                }
+            }
+        }
+        errors
+    }
+}
+
+// ------------------------------------------------------------------ time editing
+// Cut/Copy/Paste/Duplicate/Delete Time work on a range of the timeline on every track at once:
+// clips crossing the range edges are split, later clips, automation points and locators move.
+
+/// A range of the arrangement taken out (or copied) of every track, for Paste Time.
+#[derive(Clone, Debug)]
+pub struct TimeChunk {
+    pub len: f64,
+    /// (track uid, clips with starts relative to the range start, automation per lane)
+    pub tracks: Vec<(u64, Vec<ArrClip>, Vec<Vec<AutoPoint>>)>,
+}
+
+/// A take lane: one recording pass (or a lane made with Insert Take Lane), its clips on the
+/// track's timeline, and the ranges (beats) currently comped from it into the main lane.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct TakeLane {
+    pub name: String,
+    #[serde(default)]
+    pub clips: Vec<ArrClip>,
+    #[serde(default)]
+    pub comped: Vec<(f64, f64)>,
+}
+
+/// `ranges` without `[a, b)`; what is left of each range cut by it.
+pub fn ranges_without(ranges: &[(f64, f64)], a: f64, b: f64) -> Vec<(f64, f64)> {
+    let mut out = vec![];
+    for &(s, e) in ranges {
+        if e <= a || s >= b {
+            out.push((s, e));
+            continue;
+        }
+        if s < a {
+            out.push((s, a));
+        }
+        if e > b {
+            out.push((b, e));
+        }
+    }
+    out
+}
+
+/// `ranges` with `[a, b)` added, touching and overlapping ranges joined, in order.
+pub fn ranges_with(ranges: &[(f64, f64)], a: f64, b: f64) -> Vec<(f64, f64)> {
+    let mut v: Vec<(f64, f64)> = ranges.to_vec();
+    v.push((a, b));
+    v.sort_by(|x, y| x.0.total_cmp(&y.0));
+    let mut out: Vec<(f64, f64)> = vec![];
+    for (s, e) in v {
+        match out.last_mut() {
+            Some(last) if s <= last.1 + 1e-9 => last.1 = last.1.max(e),
+            _ => out.push((s, e)),
+        }
+    }
+    out
+}
+
+impl Track {
+    /// Gives every clip on the track a new id (`Clip::id`): for a copy of a track, whose
+    /// clips are new clips.
+    pub fn fresh_clip_ids(&mut self) {
+        let clips = self.slots.iter_mut().flatten().chain(self.arrangement.iter_mut().map(|a| &mut a.clip)).chain(self.takes.iter_mut().flat_map(|l| l.clips.iter_mut().map(|a| &mut a.clip)));
+        for c in clips {
+            c.id = new_clip_id();
+        }
+    }
+
+    /// A new, empty take lane at the bottom ("Take N"); its index. The lanes show.
+    pub fn new_take_lane(&mut self) -> usize {
+        let n = self.takes.len() + 1;
+        self.takes.push(TakeLane { name: format!("Take {n}"), ..Default::default() });
+        self.show_takes = true;
+        self.takes.len() - 1
+    }
+
+    /// Comping: `[a, b)` of take lane `lane` goes into the main lane in place of what was
+    /// there; the take lanes remember which take each range came from.
+    pub fn comp_take(&mut self, lane: usize, a: f64, b: f64) {
+        if b <= a + 1e-9 || lane >= self.takes.len() {
+            return;
+        }
+        let parts: Vec<ArrClip> = clips_in(&self.takes[lane].clips, a, b).into_iter().map(|mut c| {
+            c.start += a;
+            c
+        }).collect();
+        split_clips_at(&mut self.arrangement, a);
+        split_clips_at(&mut self.arrangement, b);
+        self.arrangement.retain(|c| !(c.start >= a - 1e-9 && c.start + c.len <= b + 1e-9));
+        self.arrangement.extend(parts);
+        self.arrangement.sort_by(|x, y| x.start.total_cmp(&y.start));
+        for (k, l) in self.takes.iter_mut().enumerate() {
+            l.comped = ranges_without(&l.comped, a, b);
+            if k == lane {
+                l.comped = ranges_with(&l.comped, a, b);
+            }
+        }
+    }
+}
+
+/// Splits every clip that crosses `at` into two, so nothing straddles it.
+pub fn split_clips_at(clips: &mut Vec<ArrClip>, at: f64) {
+    let mut out = Vec::with_capacity(clips.len() + 2);
+    for c in clips.drain(..) {
+        let (s, e) = (c.start, c.start + c.len);
+        if s < at - 1e-9 && e > at + 1e-9 {
+            let (left, right) = c.split(at);
+            out.push(left);
+            out.push(right);
+        } else {
+            out.push(c);
+        }
+    }
+    *clips = out;
+}
+
+/// The parts of `clips` inside `[a, b)`, with starts relative to `a`.
+fn clips_in(clips: &[ArrClip], a: f64, b: f64) -> Vec<ArrClip> {
+    let mut v: Vec<ArrClip> = clips.to_vec();
+    split_clips_at(&mut v, a);
+    split_clips_at(&mut v, b);
+    v.into_iter()
+        .filter(|c| c.start >= a - 1e-9 && c.start + c.len <= b + 1e-9)
+        .map(|mut c| {
+            c.start -= a;
+            c
+        })
+        .collect()
+}
+
+impl Song {
+    /// Copies `[a, a+len)` of every track (clips and automation).
+    pub fn copy_time(&self, a: f64, len: f64) -> TimeChunk {
+        let b = a + len;
+        let tracks = self
+            .tracks
+            .iter()
+            .map(|t| {
+                let pts = t.auto.iter().map(|l| l.points.iter().filter(|p| p.beat >= a && p.beat < b).map(|p| AutoPoint { beat: p.beat - a, value: p.value }).collect()).collect();
+                (t.uid, clips_in(&t.arrangement, a, b), pts)
+            })
+            .collect();
+        TimeChunk { len, tracks }
+    }
+
+    /// Removes `[a, a+len)` from every track and closes the gap.
+    pub fn delete_time(&mut self, a: f64, len: f64) {
+        let b = a + len;
+        for t in &mut self.tracks {
+            split_clips_at(&mut t.arrangement, a);
+            split_clips_at(&mut t.arrangement, b);
+            t.arrangement.retain(|c| !(c.start >= a - 1e-9 && c.start + c.len <= b + 1e-9));
+            for c in &mut t.arrangement {
+                if c.start >= b - 1e-9 {
+                    c.start -= len;
+                }
+            }
+            for l in &mut t.auto {
+                l.points.retain(|p| !(p.beat >= a && p.beat < b));
+                for p in &mut l.points {
+                    if p.beat >= b {
+                        p.beat -= len;
+                    }
+                }
+            }
+        }
+        self.locators.retain(|l| !(l.beat >= a && l.beat < b));
+        for l in &mut self.locators {
+            if l.beat >= b {
+                l.beat -= len;
+            }
+        }
+    }
+
+    /// Opens a gap of `len` at `at` on every track (later content moves right).
+    pub fn insert_time(&mut self, at: f64, len: f64) {
+        for t in &mut self.tracks {
+            split_clips_at(&mut t.arrangement, at);
+            for c in &mut t.arrangement {
+                if c.start >= at - 1e-9 {
+                    c.start += len;
+                }
+            }
+            for l in &mut t.auto {
+                for p in &mut l.points {
+                    if p.beat >= at {
+                        p.beat += len;
+                    }
+                }
+            }
+        }
+        for l in &mut self.locators {
+            if l.beat >= at {
+                l.beat += len;
+            }
+        }
+    }
+
+    /// Inserts a copied chunk at `at`, pushing later content right.
+    pub fn paste_time(&mut self, at: f64, chunk: &TimeChunk) {
+        self.insert_time(at, chunk.len);
+        for (uid, clips, lanes) in &chunk.tracks {
+            let Some(t) = self.tracks.iter_mut().find(|t| t.uid == *uid) else { continue };
+            for c in clips {
+                let mut c = c.clone();
+                c.start += at;
+                // (a pasted clip is a new clip, wherever it lands - before the original too)
+                c.clip.id = new_clip_id();
+                t.arrangement.push(c);
+            }
+            for (li, pts) in lanes.iter().enumerate() {
+                if let Some(l) = t.auto.get_mut(li) {
+                    l.points.extend(pts.iter().map(|p| AutoPoint { beat: p.beat + at, value: p.value }));
+                    l.points.sort_by(|x, y| x.beat.total_cmp(&y.beat));
+                }
+            }
+            t.arrangement.sort_by(|x, y| x.start.total_cmp(&y.start));
+        }
+    }
+
+    /// Duplicates `[a, a+len)` right after itself.
+    pub fn duplicate_time(&mut self, a: f64, len: f64) {
+        let chunk = self.copy_time(a, len);
+        self.paste_time(a + len, &chunk);
+    }
+}
+
+#[cfg(test)]
+mod time_tests {
+    use super::*;
+
+    /// An undo step keeps a whole copy of the Set, but recorded sound is shared between the
+    /// copies (`AudioRef.data` is an `Arc`), so a step is only the notes, automation and settings.
+    /// This measures that (as compact JSON, about the size the copy holds) and keeps it small:
+    /// the reason craft-shared-vec's shared undo lists aren't needed (docs/CRAFT-LIBS-REFACTOR.md).
+    #[test]
+    fn an_undo_step_stays_small() {
+        let demo = demo_song();
+        let bytes = serde_json::to_vec(&demo).unwrap().len();
+        eprintln!("one undo step of the demo Set: about {} KB", bytes / 1024);
+        // 200 steps (the default undo limit) under 64 MB
+        assert!(bytes * 200 < 64 << 20, "an undo step of the demo Set is {bytes} bytes");
+        let copy = demo.clone();
+        let a = demo.tracks.iter().flat_map(|t| t.slots.iter().flatten()).find_map(|c| c.audio.as_ref()?.data.clone());
+        let b = copy.tracks.iter().flat_map(|t| t.slots.iter().flatten()).find_map(|c| c.audio.as_ref()?.data.clone());
+        if let (Some(a), Some(b)) = (a, b) {
+            assert!(Arc::ptr_eq(&a, &b), "copies of a Set share its recorded sound");
+        }
+    }
+
+    fn song_with(clips: &[(f64, f64)]) -> Song {
+        let mut s = Song::default_set();
+        let col = s.tracks[0].color;
+        for (start, len) in clips {
+            s.tracks[0].arrangement.push(ArrClip::new(*start, *len, Clip::midi("c", col, *len)));
+        }
+        s
+    }
+
+    #[test]
+    fn comping_puts_part_of_a_take_into_the_main_lane() {
+        // the main lane: one 16-beat clip "main"; two takes over the same 16 beats
+        let mut s = song_with(&[(0.0, 16.0)]);
+        let t = &mut s.tracks[0];
+        let col = t.color;
+        let take = |name: &str| ArrClip::new(0.0, 16.0, Clip::midi(name, col, 16.0));
+        let a = t.new_take_lane();
+        t.takes[a].clips.push(take("A"));
+        let b = t.new_take_lane();
+        t.takes[b].clips.push(take("B"));
+        assert!(t.show_takes);
+        assert_eq!((t.takes[0].name.as_str(), t.takes[1].name.as_str()), ("Take 1", "Take 2"));
+        // beats 4-8 from take B, then 6-12 from take A
+        t.comp_take(b, 4.0, 8.0);
+        t.comp_take(a, 6.0, 12.0);
+        let parts: Vec<(f64, f64, String, f64)> = t.arrangement.iter().map(|c| (c.start, c.len, c.clip.name.clone(), c.offset)).collect();
+        assert_eq!(
+            parts,
+            vec![(0.0, 4.0, "c".into(), 0.0), (4.0, 2.0, "B".into(), 4.0), (6.0, 6.0, "A".into(), 6.0), (12.0, 4.0, "c".into(), 12.0)]
+        );
+        // each take remembers what the track plays from it
+        assert_eq!(t.takes[b].comped, vec![(4.0, 6.0)]);
+        assert_eq!(t.takes[a].comped, vec![(6.0, 12.0)]);
+        // joining touching ranges; cutting a hole
+        assert_eq!(ranges_with(&[(0.0, 2.0)], 2.0, 3.0), vec![(0.0, 3.0)]);
+        assert_eq!(ranges_without(&[(0.0, 10.0)], 4.0, 6.0), vec![(0.0, 4.0), (6.0, 10.0)]);
+    }
+
+    #[test]
+    fn the_start_marker_plays_first_then_the_loop_repeats() {
+        let mut c = Clip::midi("c", [200, 100, 50], 8.0);
+        c.looping = true;
+        c.loop_start = 2.0;
+        c.start_marker = 5.0;
+        assert_eq!(clip_pos(&c, 0.0), 5.0);
+        assert_eq!(clip_pos(&c, 2.5), 7.5);
+        // reaching the loop end goes back to the loop start, not to the start marker
+        assert_eq!(clip_pos(&c, 3.0), 2.0);
+        assert_eq!(clip_pos(&c, 9.0), 2.0);
+        c.looping = false;
+        assert_eq!(clip_pos(&c, 1.0), 6.0);
+        // with Loop off the End marker decides where it stops; it may lie past the loop
+        assert_eq!(clip_end(&c), 8.0);
+        c.end_marker = 12.0;
+        assert_eq!(clip_end(&c), 12.0);
+        c.end_marker = 1.0;
+        assert!(clip_end(&c) > c.start_marker);
+        c.looping = true;
+        assert_eq!(clip_end(&c), 8.0);
+    }
+
+    #[test]
+    fn audio_takes_lose_their_latency_and_keep_inside_the_punch() {
+        // 4 frames a beat, a take of 8 beats (32 frames) from beat 0, frame k holding k
+        let data: Vec<f32> = (0..32).flat_map(|k| [k as f32, k as f32]).collect();
+        // two frames of latency: the take starts with what came in two frames later
+        let (st, d) = trim_take(0.0, &data, 4.0, 2, None, None);
+        assert_eq!(st, 0.0);
+        assert_eq!(d[0], 2.0);
+        assert_eq!(d.len(), 60);
+        // punch in at beat 2 and out at beat 5: frames for beats 2..5 only
+        let (st, d) = trim_take(0.0, &data, 4.0, 0, Some(2.0), Some(5.0));
+        assert_eq!(st, 2.0);
+        assert_eq!((d[0], d[d.len() - 1]), (8.0, 19.0));
+        // a take wholly outside the punch leaves nothing
+        let (_, d) = trim_take(0.0, &data, 4.0, 0, Some(10.0), None);
+        assert!(d.is_empty());
+    }
+
+    #[test]
+    fn undo_steps_get_names() {
+        let a = Song::default_set();
+        let mut b = a.clone();
+        b.tempo += 2.0;
+        assert!(describe_change(&a, &b).starts_with("Tempo"));
+        let mut b = a.clone();
+        b.tracks[0].volume_db -= 3.0;
+        assert_eq!(describe_change(&a, &b), format!("{}: Volume", b.tracks[0].name));
+        let mut b = a.clone();
+        b.add_track(TrackKind::Audio, 0);
+        assert!(describe_change(&a, &b).starts_with("Add Track"));
+        let mut b = a.clone();
+        b.tracks[1].solo = !b.tracks[1].solo;
+        assert_eq!(describe_change(&a, &b), format!("{}: Solo", b.tracks[1].name));
+        assert_eq!(describe_change(&a, &a.clone()), "Change");
+    }
+
+    /// A note split in two: each half keeps its part of a curve (a 0 -> +12 rise is heard once,
+    /// half in each), meeting at the value at the cut.
+    #[test]
+    fn a_split_note_cuts_its_expression() {
+        let mut e = Expr::default();
+        e.add(0, 0.0, 0.0);
+        e.add(0, 1.0, 12.0);
+        let (a, b) = e.split(0.5);
+        assert_eq!((a.value(0, 0.0), a.value(0, 1.0)), (Some(0.0), Some(6.0)));
+        assert_eq!((b.value(0, 0.0), b.value(0, 1.0)), (Some(6.0), Some(12.0)));
+        assert!((a.value(0, 0.5).unwrap() - 3.0).abs() < 1e-5 && (b.value(0, 0.5).unwrap() - 9.0).abs() < 1e-5);
+        assert!(a.lane(1).is_empty() && b.lane(2).is_empty(), "lanes without points stay empty");
+        // a full lane cut near its start: the right half still ends where the curve did
+        let mut full = Expr::default();
+        for k in 0..EXPR_PTS {
+            full.add(0, k as f32 / (EXPR_PTS - 1) as f32, k as f32);
+        }
+        let (_, right) = full.split(0.05);
+        assert_eq!(right.lane(0).len(), EXPR_PTS);
+        assert_eq!(right.value(0, 1.0), Some((EXPR_PTS - 1) as f32));
+    }
+
+    /// A Set file saying a lane has more points than it holds can't crash an edit.
+    #[test]
+    fn an_overfull_expression_lane_is_held_to_its_size() {
+        let mut e = Expr::default();
+        for k in 0..EXPR_PTS {
+            e.add(0, k as f32 / 8.0, 0.0);
+        }
+        e.n[0] = 40;
+        e.set(0, EXPR_PTS - 1, 1.0, 1.0);
+        e.remove(0, EXPR_PTS - 1);
+        assert_eq!(e.lane(0).len(), EXPR_PTS - 1);
+        assert!(e.add(0, 0.5, 0.0).is_some());
+        let mut f = Expr::default();
+        f.n = [200, 9, 0];
+        f.tidy();
+        assert_eq!(f.n, [EXPR_PTS as u8, EXPR_PTS as u8, 0]);
+    }
+
+    #[test]
+    fn a_note_carries_its_own_expression() {
+        let mut c = Clip::midi("e", [1, 2, 3], 4.0);
+        c.notes.push(Note { pitch: 60, start: 1.0, len: 2.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() });
+        assert_eq!(expression_at(&c, 1.5), None, "no expression drawn yet");
+        let e = &mut c.notes[0].expr;
+        e.add(0, 0.0, 0.0);
+        e.add(0, 1.0, 2.0);
+        e.add(2, 0.5, 1.0);
+        // halfway through the note: a semitone up, pressure at its point
+        let (b, s, pr) = expression_at(&c, 2.0).expect("sounding");
+        assert!((b - 1.0).abs() < 1e-4 && (s - 0.5).abs() < 1e-6 && (pr - 1.0).abs() < 1e-6);
+        assert_eq!(expression_at(&c, 3.5), None, "after the note ends");
+        // points stay in order; saving keeps them; a plain note saves nothing extra
+        c.notes[0].expr.add(0, 0.5, -1.0);
+        assert_eq!(c.notes[0].expr.lane(0).iter().map(|p| p[0]).collect::<Vec<_>>(), vec![0.0, 0.5, 1.0]);
+        let back: Clip = serde_json::from_str(&serde_json::to_string(&c).unwrap()).unwrap();
+        assert_eq!(back.notes[0].expr, c.notes[0].expr);
+        let plain = Note { pitch: 60, start: 0.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() };
+        assert!(!serde_json::to_string(&plain).unwrap().contains("expr"));
+    }
+
+    #[test]
+    fn warped_audio_follows_its_own_tempo() {
+        let mut c = Clip::midi("a", [1, 2, 3], 8.0);
+        // not warped: beats run at the Set's tempo
+        assert!((audio_secs(&c, 4.0, 120.0) - 2.0).abs() < 1e-9);
+        c.warp = true;
+        c.warp_bpm = 60.0;
+        // warped: four beats of a 60 BPM loop are four seconds of its audio, whatever the Set
+        assert!((audio_secs(&c, 4.0, 120.0) - 4.0).abs() < 1e-9);
+        assert!((audio_secs(&c, 4.0, 90.0) - 4.0).abs() < 1e-9);
+        // doubling its tempo doubles its length in beats (the same audio)
+        set_warp_bpm(&mut c, 120.0);
+        assert!((c.length - 16.0).abs() < 1e-9);
+        assert_eq!(bpm_from_name("Funk Loop 96 BPM"), Some(96.0));
+        assert_eq!(bpm_from_name("drums_124bpm_A"), Some(124.0));
+        assert_eq!(bpm_from_name("Kick 01"), None);
+    }
+
+    #[test]
+    fn a_groove_moves_an_audio_clips_steps() {
+        let mut c = Clip::midi("a", [1, 2, 3], 4.0);
+        // eighths, every second one a tenth of a beat late
+        c.audio_groove = Some((0.5, vec![0.0, 0.1]));
+        // the straight off-beat (source 0.5) now sounds at 0.6
+        assert!((ungroove(&c, 0.6) - 0.5).abs() < 1e-9);
+        // downbeats stay; in between the audio stretches
+        assert!((ungroove(&c, 1.0) - 1.0).abs() < 1e-9);
+        assert!(ungroove(&c, 0.3) < 0.3);
+        // and nothing moves without a groove
+        c.audio_groove = None;
+        assert_eq!(ungroove(&c, 0.6), 0.6);
+        // pitch: an octave up doubles, the envelope adds to the knob
+        c.transpose = 12.0;
+        assert!((clip_pitch(&c, 0.0, 0.0) - 2.0).abs() < 1e-9);
+        c.envelopes.push(AutoLane { target: AutoTarget::Transpose, points: vec![AutoPoint { beat: 0.0, value: 0.375 }], unlinked: 0.0 });
+        assert!((clip_pitch(&c, 0.0, 0.0) - 1.0).abs() < 1e-6, "12 + (0.375 * 96 - 48) = 0");
+        // an unlinked envelope loops on its own: a two-beat ramp read after five beats of play
+        let mut l = AutoLane { target: AutoTarget::Volume, points: vec![AutoPoint { beat: 0.0, value: 0.0 }, AutoPoint { beat: 2.0, value: 1.0 }], unlinked: 0.0 };
+        assert!((l.value_in_clip(1.0, 5.0) - 0.5).abs() < 1e-6, "linked reads the clip position");
+        l.unlinked = 2.0;
+        assert!((l.value_in_clip(1.0, 5.0) - 0.5).abs() < 1e-6 && (l.value_in_clip(0.0, 4.5) - 0.25).abs() < 1e-6, "unlinked reads its own loop");
+        // sample offset: the middle is none, the top eight sixteenths ahead
+        c.envelopes.push(AutoLane { target: AutoTarget::SampleOffset, points: vec![AutoPoint { beat: 0.0, value: 1.0 }], unlinked: 0.0 });
+        assert!((clip_offset(&c, 0.0, 0.0) - 2.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn warp_markers_pin_the_audio_to_beats() {
+        let mut c = Clip::midi("a", [1, 2, 3], 8.0);
+        c.warp = true;
+        c.warp_bpm = 120.0;
+        // a marker at beat 4 pins the audio at 2 s; nothing moves yet
+        let k = add_warp_marker(&mut c, 4.0, 120.0);
+        assert!((audio_secs(&c, 2.0, 120.0) - 1.0).abs() < 1e-9);
+        // dragged to beat 2: the first two seconds of audio now fit into two beats (twice as
+        // fast), the audio after it carries on at the clip's own tempo from there
+        move_warp_marker(&mut c, k, 2.0);
+        assert!((audio_secs(&c, 1.0, 120.0) - 1.0).abs() < 1e-9);
+        assert!((audio_secs(&c, 2.0, 120.0) - 2.0).abs() < 1e-9);
+        assert!((audio_secs(&c, 4.0, 120.0) - 3.0).abs() < 1e-9);
+        // a marker can't pass its neighbours
+        add_warp_marker(&mut c, 6.0, 120.0);
+        move_warp_marker(&mut c, 1, 1.0);
+        assert!(c.warp_markers[1][0] > c.warp_markers[0][0]);
+    }
+
+    #[test]
+    fn each_clip_keeps_its_own_tool_settings() {
+        let mut a = Clip::midi("a", [1, 2, 3], 4.0);
+        let b = Clip::midi("b", [1, 2, 3], 4.0);
+        assert!(a.tool_set("gen:Euclidean", vec![16, 5, 0]));
+        assert!(!a.tool_set("gen:Euclidean", vec![16, 5, 0]), "the same values change nothing");
+        assert!(a.tool_set("gen", vec![1]));
+        assert_eq!(a.tool_get("gen:Euclidean"), Some(&[16, 5, 0][..]));
+        assert_eq!(b.tool_get("gen:Euclidean"), None);
+        // saved with the clip; a clip without any leaves nothing in the file
+        let back: Clip = serde_json::from_str(&serde_json::to_string(&a).unwrap()).unwrap();
+        assert_eq!(back.tool_get("gen"), Some(&[1][..]));
+        assert!(!serde_json::to_string(&b).unwrap().contains("tools"));
+    }
+
+    #[test]
+    fn delete_time_splits_crossing_clips_and_closes_the_gap() {
+        // one clip 0..8, one 12..16; delete 4..8 (one bar)
+        let mut s = song_with(&[(0.0, 8.0), (12.0, 4.0)]);
+        s.delete_time(4.0, 4.0);
+        let a: Vec<(f64, f64)> = s.tracks[0].arrangement.iter().map(|c| (c.start, c.len)).collect();
+        assert_eq!(a, vec![(0.0, 4.0), (8.0, 4.0)]);
+    }
+
+    /// Copies share no clip id once the Set is tidied (the first keeps it), and a cut makes the
+    /// right piece a clip of its own.
+    #[test]
+    fn every_clip_has_an_id_of_its_own() {
+        let mut s = Song::empty();
+        s.add_track(TrackKind::Midi, 0);
+        s.fix();
+        let c = Clip::midi("a", [0, 0, 0], 4.0);
+        let first = c.id;
+        s.tracks[0].slots[0] = Some(c.clone());
+        s.tracks[0].arrangement.push(ArrClip::new(0.0, 8.0, c.clone()));
+        s.tracks[0].arrangement.push(ArrClip::new(8.0, 4.0, c));
+        s.fix();
+        let ids: Vec<u64> = std::iter::once(s.tracks[0].slots[0].as_ref().unwrap().id).chain(s.tracks[0].arrangement.iter().map(|a| a.clip.id)).collect();
+        assert_eq!(ids[0], first);
+        assert_eq!(ids.iter().collect::<std::collections::HashSet<_>>().len(), 3, "{ids:?}");
+        let (l, r) = s.tracks[0].arrangement[0].clone().split(4.0);
+        assert_eq!(l.clip.id, ids[1]);
+        assert_ne!(r.clip.id, l.clip.id);
+        // Paste Time puts in new clips - even before the originals, which keep their ids
+        let chunk = s.copy_time(0.0, 8.0);
+        s.paste_time(0.0, &chunk);
+        s.fix();
+        let pasted = &s.tracks[0].arrangement[0];
+        assert!(pasted.start < 1e-9 && pasted.clip.id != ids[1]);
+        assert!(s.tracks[0].arrangement.iter().any(|a| a.clip.id == ids[1] && (a.start - 8.0).abs() < 1e-9));
+        // a copied track's clips are new clips
+        let mut t = s.tracks[0].clone();
+        t.fresh_clip_ids();
+        assert!(t.arrangement.iter().zip(&s.tracks[0].arrangement).all(|(a, b)| a.clip.id != b.clip.id));
+    }
+
+    #[test]
+    fn duplicate_time_copies_the_range_after_itself() {
+        let mut s = song_with(&[(0.0, 4.0), (4.0, 4.0)]);
+        s.duplicate_time(0.0, 4.0);
+        let a: Vec<(f64, f64)> = s.tracks[0].arrangement.iter().map(|c| (c.start, c.len)).collect();
+        assert_eq!(a, vec![(0.0, 4.0), (4.0, 4.0), (8.0, 4.0)]);
+    }
+
+    #[test]
+    fn cut_then_paste_time_restores_the_length() {
+        let mut s = song_with(&[(0.0, 8.0)]);
+        let chunk = s.copy_time(2.0, 2.0);
+        s.delete_time(2.0, 2.0);
+        assert!((s.arrangement_end() - 6.0).abs() < 1e-9);
+        s.paste_time(2.0, &chunk);
+        assert!((s.arrangement_end() - 8.0).abs() < 1e-9);
+        // the middle piece keeps playing from where it was cut
+        let mid = s.tracks[0].arrangement.iter().find(|c| (c.start - 2.0).abs() < 1e-9).unwrap();
+        assert!((mid.offset - 2.0).abs() < 1e-9);
+    }
+}
+
+fn unreachable_device(uid: u64) -> Device {
+    Device { uid, kind: "gain".into(), info: String::new(), on: true, params: vec![], preset: String::new(), sample: None, folded: false, pads: vec![], zones: vec![], pad_mix: vec![], sel_pad: 0, pad_view: 36, pads_by_note: true, show_chains: false, show_pad_panel: true, show_preset_name: true, hq: false, state: None, mod_target: None, mod_more: vec![], shown_params: vec![], sidechain: None, auto_select: false, kit_returns: vec![], chains: vec![], macro_maps: vec![], sel_chain: 0, sel_in_chain: 0, macro_vars: vec![] }
+}
+
+#[cfg(test)]
+mod auto_tests {
+    use super::*;
+
+    #[test]
+    fn envelope_holds_and_interpolates() {
+        let lane = AutoLane {
+            target: AutoTarget::Volume,
+            points: vec![AutoPoint { beat: 4.0, value: 0.25 }, AutoPoint { beat: 8.0, value: 0.75 }], unlinked: 0.0
+        };
+        assert!((lane.value_at(0.0) - 0.25).abs() < 1e-6, "holds before the first point");
+        assert!((lane.value_at(4.0) - 0.25).abs() < 1e-6);
+        assert!((lane.value_at(6.0) - 0.5).abs() < 1e-6, "interpolates between points");
+        assert!((lane.value_at(8.0) - 0.75).abs() < 1e-6);
+        assert!((lane.value_at(99.0) - 0.75).abs() < 1e-6, "holds after the last point");
+    }
+
+    #[test]
+    fn volume_target_maps_db() {
+        let mut t = Track::new(1, "T", TrackKind::Midi, CLIP_COLORS[0]);
+        t.volume_db = 0.0;
+        let norm = AutoTarget::Volume.current_norm(&t).unwrap();
+        assert!((norm - 0.921).abs() < 0.01);
+        assert!((AutoTarget::Volume.denorm(&t, norm).unwrap() - 0.0).abs() < 0.01);
+        t.volume_db = -70.0;
+        assert!(AutoTarget::Volume.current_norm(&t).unwrap() < 0.01);
+    }
+}
+
+// ------------------------------------------------------------------ presets
+
+/// Browser presets for the borrowed instruments and effects: (name, device kind, param overrides).
+pub type Preset = (&'static str, &'static str, &'static [(&'static str, f32)]);
+
+pub const INSTRUMENT_PRESETS: &[Preset] = &[
+    ("Poly Synth", "subtractive_synth", &[]),
+    // round 88: more sounds - guitars from the plucked-string model, and more basses, keys,
+    // pads, leads and bells (AbleCraft's own settings and names)
+    ("Nylon Guitar", "string_synth", &[("decay", 72.0), ("brightness", 32.0), ("position", 22.0), ("body", 72.0), ("release", 170.0), ("level", -4.0)]),
+    ("Steel Guitar", "string_synth", &[("decay", 82.0), ("brightness", 72.0), ("position", 14.0), ("body", 55.0), ("release", 220.0), ("level", -5.0)]),
+    ("Muted Guitar", "string_synth", &[("decay", 22.0), ("brightness", 40.0), ("position", 30.0), ("body", 50.0), ("release", 35.0), ("level", -3.0)]),
+    ("Bright Guitar Pluck", "string_synth", &[("decay", 86.0), ("brightness", 88.0), ("position", 9.0), ("body", 35.0), ("release", 260.0), ("level", -6.0)]),
+    ("Bass Guitar", "string_synth", &[("decay", 62.0), ("brightness", 24.0), ("position", 34.0), ("body", 28.0), ("release", 90.0), ("level", -2.0)]),
+    ("Zither Pluck", "string_synth", &[("decay", 92.0), ("brightness", 60.0), ("position", 12.0), ("body", 85.0), ("release", 600.0), ("level", -7.0)]),
+    ("Warm Tine Piano", "epiano", &[("tine", 35.0), ("hardness", 30.0), ("decay", 2600.0), ("release", 300.0), ("trem_depth", 0.0), ("level", -6.0)]),
+    ("Tremolo Tines", "epiano", &[("tine", 55.0), ("hardness", 50.0), ("decay", 3200.0), ("release", 350.0), ("trem_rate", 5.0), ("trem_depth", 45.0), ("level", -6.0)]),
+    ("Vibe Bars", "mallet_synth", &[("material", 80.0), ("decay", 2200.0), ("brightness", 60.0), ("hardness", 35.0), ("release", 700.0), ("level", -6.0)]),
+    ("Hollow Marimba", "mallet_synth", &[("material", 15.0), ("decay", 600.0), ("brightness", 45.0), ("hardness", 55.0), ("release", 200.0), ("level", -5.0)]),
+    ("FM Slap Bass", "fm_synth", &[("ratio", 1.0), ("index", 6.0), ("feedback", 15.0), ("mod_decay", 120.0), ("decay", 300.0), ("sustain", 40.0), ("release", 60.0), ("level", -6.0)]),
+    ("FM Bell Pad", "fm_synth", &[("ratio", 3.5), ("index", 2.5), ("mod_decay", 2500.0), ("attack", 400.0), ("decay", 3000.0), ("sustain", 60.0), ("release", 2000.0), ("level", -12.0)]),
+    ("Super Saw Lead", "wavetable_synth", &[("position", 85.0), ("detune", 45.0), ("cutoff", 6000.0), ("resonance", 15.0), ("attack", 5.0), ("sustain", 80.0), ("release", 250.0), ("level", -10.0)]),
+    ("Wide Sweep Pad", "wavetable_synth", &[("position", 30.0), ("detune", 35.0), ("cutoff", 1200.0), ("resonance", 25.0), ("env_pos", 60.0), ("attack", 900.0), ("decay", 2500.0), ("sustain", 70.0), ("release", 2200.0), ("level", -12.0)]),
+    ("Dirty Square Bass", "subtractive_synth", &[("osc1_wave", 2.0), ("osc2_wave", 2.0), ("osc2_semitones", -12.0), ("cutoff", 600.0), ("resonance", 30.0), ("filter_env_amount", 55.0), ("filter_decay", 160.0), ("amp_decay", 300.0), ("amp_sustain", 60.0), ("amp_release", 60.0), ("level", -6.0)]),
+    ("Soft Choir Pad", "subtractive_synth", &[("osc1_wave", 3.0), ("osc2_wave", 0.0), ("osc2_detune", 18.0), ("cutoff", 1100.0), ("resonance", 5.0), ("amp_attack", 900.0), ("amp_decay", 2000.0), ("amp_sustain", 85.0), ("amp_release", 2400.0), ("filter_env_amount", 10.0), ("level", -11.0)]),
+    ("Round Bass", "subtractive_synth", &[("osc1_wave", 0.0), ("osc2_wave", 1.0), ("osc2_semitones", -12.0), ("cutoff", 420.0), ("resonance", 35.0), ("filter_env_amount", 45.0), ("amp_decay", 260.0), ("amp_sustain", 55.0), ("amp_release", 80.0), ("filter_decay", 180.0), ("level", -4.0)]),
+    ("Soft Pad", "subtractive_synth", &[("osc1_wave", 0.0), ("osc2_wave", 3.0), ("osc2_detune", 12.0), ("cutoff", 1400.0), ("resonance", 10.0), ("amp_attack", 600.0), ("amp_decay", 1500.0), ("amp_sustain", 80.0), ("amp_release", 1800.0), ("filter_env_amount", 15.0), ("level", -10.0)]),
+    ("Glass Pluck", "subtractive_synth", &[("osc1_wave", 1.0), ("osc2_wave", 2.0), ("osc2_semitones", 12.0), ("cutoff", 900.0), ("resonance", 40.0), ("filter_env_amount", 70.0), ("filter_decay", 220.0), ("filter_sustain", 0.0), ("amp_decay", 420.0), ("amp_sustain", 0.0), ("amp_release", 300.0), ("level", -8.0)]),
+    ("Bright Lead", "subtractive_synth", &[("osc1_wave", 0.0), ("osc2_wave", 0.0), ("osc2_detune", 18.0), ("cutoff", 3800.0), ("resonance", 30.0), ("glide", 60.0), ("amp_sustain", 90.0), ("level", -9.0)]),
+    ("Sampler", "sampler", &[]),
+    // ---- more Sounds (indices above stay fixed: templates and the demo refer to them)
+    ("Sub Bass", "subtractive_synth", &[("osc1_wave", 2.0), ("osc2_wave", 2.0), ("osc2_semitones", -12.0), ("osc_mix", 35.0), ("cutoff", 300.0), ("resonance", 5.0), ("filter_env_amount", 10.0), ("amp_attack", 3.0), ("amp_sustain", 90.0), ("amp_release", 120.0), ("level", -3.0)]),
+    ("Acid Bass", "subtractive_synth", &[("osc1_wave", 0.0), ("osc_mix", 0.0), ("cutoff", 350.0), ("resonance", 80.0), ("filter_env_amount", 85.0), ("filter_decay", 160.0), ("filter_sustain", 0.0), ("amp_decay", 200.0), ("amp_sustain", 60.0), ("glide", 70.0), ("level", -8.0)]),
+    ("Wobble Bass", "subtractive_synth", &[("osc1_wave", 1.0), ("osc2_wave", 0.0), ("osc2_semitones", -12.0), ("cutoff", 700.0), ("resonance", 55.0), ("filter_env_amount", 40.0), ("filter_attack", 120.0), ("filter_decay", 400.0), ("amp_sustain", 85.0), ("level", -6.0)]),
+    ("Electric Keys", "subtractive_synth", &[("osc1_wave", 2.0), ("osc2_wave", 3.0), ("osc2_semitones", 12.0), ("osc_mix", 30.0), ("cutoff", 2600.0), ("resonance", 5.0), ("amp_decay", 1400.0), ("amp_sustain", 20.0), ("amp_release", 500.0), ("velocity", 85.0), ("level", -8.0)]),
+    ("Organ Bars", "subtractive_synth", &[("osc1_wave", 2.0), ("osc2_wave", 2.0), ("osc2_semitones", 12.0), ("osc2_detune", 2.0), ("osc_mix", 45.0), ("cutoff", 6000.0), ("filter_env_amount", 0.0), ("amp_attack", 4.0), ("amp_sustain", 100.0), ("amp_release", 40.0), ("velocity", 0.0), ("level", -10.0)]),
+    ("Toy Piano", "subtractive_synth", &[("osc1_wave", 3.0), ("osc2_wave", 2.0), ("osc2_semitones", 19.0), ("osc_mix", 25.0), ("cutoff", 5000.0), ("amp_decay", 600.0), ("amp_sustain", 0.0), ("amp_release", 250.0), ("level", -9.0)]),
+    ("Saw Lead", "subtractive_synth", &[("osc1_wave", 0.0), ("osc2_wave", 0.0), ("osc2_detune", 9.0), ("cutoff", 5200.0), ("resonance", 20.0), ("filter_env_amount", 20.0), ("amp_sustain", 95.0), ("amp_release", 150.0), ("level", -10.0)]),
+    ("Square Lead", "subtractive_synth", &[("osc1_wave", 1.0), ("osc2_wave", 1.0), ("osc2_semitones", 12.0), ("osc_mix", 30.0), ("cutoff", 3000.0), ("glide", 40.0), ("amp_sustain", 90.0), ("level", -10.0)]),
+    ("Warm Strings", "subtractive_synth", &[("osc1_wave", 0.0), ("osc2_wave", 0.0), ("osc2_detune", 22.0), ("cutoff", 1800.0), ("resonance", 5.0), ("filter_env_amount", 5.0), ("amp_attack", 450.0), ("amp_sustain", 90.0), ("amp_release", 1200.0), ("level", -11.0)]),
+    ("Dark Pad", "subtractive_synth", &[("osc1_wave", 0.0), ("osc2_wave", 1.0), ("osc2_semitones", -12.0), ("osc2_detune", 15.0), ("cutoff", 650.0), ("resonance", 25.0), ("amp_attack", 1200.0), ("amp_sustain", 85.0), ("amp_release", 2500.0), ("level", -9.0)]),
+    ("Brass Stab", "subtractive_synth", &[("osc1_wave", 0.0), ("osc2_wave", 0.0), ("osc2_detune", 6.0), ("cutoff", 900.0), ("resonance", 15.0), ("filter_env_amount", 60.0), ("filter_attack", 40.0), ("filter_decay", 350.0), ("amp_attack", 25.0), ("amp_sustain", 70.0), ("amp_release", 180.0), ("level", -9.0)]),
+    ("Soft Mallet", "subtractive_synth", &[("osc1_wave", 2.0), ("osc2_wave", 3.0), ("osc2_semitones", 24.0), ("osc_mix", 20.0), ("cutoff", 3500.0), ("amp_attack", 1.0), ("amp_decay", 700.0), ("amp_sustain", 0.0), ("amp_release", 400.0), ("level", -7.0)]),
+    ("Chord Stab", "subtractive_synth", &[("osc1_wave", 0.0), ("osc2_wave", 1.0), ("osc2_detune", 10.0), ("cutoff", 1500.0), ("resonance", 35.0), ("filter_env_amount", 50.0), ("filter_decay", 140.0), ("filter_sustain", 0.0), ("amp_decay", 220.0), ("amp_sustain", 0.0), ("amp_release", 120.0), ("level", -8.0)]),
+    ("Noise Riser", "subtractive_synth", &[("osc1_wave", 0.0), ("osc2_wave", 1.0), ("osc2_detune", 45.0), ("cutoff", 300.0), ("resonance", 60.0), ("filter_env_amount", 100.0), ("filter_attack", 4000.0), ("filter_sustain", 100.0), ("amp_attack", 2000.0), ("amp_sustain", 100.0), ("amp_release", 800.0), ("level", -14.0)]),
+    // ---- AbleCraft's own instruments (the first entry of each kind is the plain device)
+    ("FM Synth", "fm_synth", &[]),
+    ("FM Growl Bass", "fm_synth", &[("ratio", 1.0), ("index", 5.0), ("feedback", 35.0), ("mod_decay", 250.0), ("decay", 400.0), ("sustain", 70.0), ("release", 90.0), ("level", -8.0)]),
+    ("FM Glass Bell", "fm_synth", &[("ratio", 3.5), ("index", 4.0), ("mod_decay", 900.0), ("attack", 1.0), ("decay", 2500.0), ("sustain", 0.0), ("release", 1500.0), ("level", -10.0)]),
+    ("FM Reed Lead", "fm_synth", &[("ratio", 2.0), ("index", 2.5), ("feedback", 20.0), ("mod_decay", 3000.0), ("attack", 20.0), ("sustain", 85.0), ("release", 200.0), ("level", -10.0)]),
+    ("FM Tine Keys", "fm_synth", &[("ratio", 14.0), ("index", 1.8), ("mod_decay", 120.0), ("decay", 1800.0), ("sustain", 15.0), ("release", 400.0), ("level", -8.0)]),
+    ("Wavetable Synth", "wavetable_synth", &[]),
+    ("Choir Morph Pad", "wavetable_synth", &[("position", 85.0), ("detune", 18.0), ("cutoff", 4000.0), ("env_pos", -20.0), ("attack", 900.0), ("decay", 2000.0), ("sustain", 85.0), ("release", 2200.0), ("level", -12.0)]),
+    ("Buzz Saw Lead", "wavetable_synth", &[("position", 45.0), ("detune", 25.0), ("cutoff", 7000.0), ("resonance", 25.0), ("attack", 5.0), ("sustain", 90.0), ("release", 180.0), ("level", -12.0)]),
+    ("Morph Bass", "wavetable_synth", &[("position", 20.0), ("detune", 6.0), ("cutoff", 900.0), ("resonance", 35.0), ("env_pos", 50.0), ("decay", 300.0), ("sustain", 60.0), ("release", 90.0), ("level", -8.0)]),
+    ("Electric Piano", "epiano", &[]),
+    ("Bright Tines", "epiano", &[("tine", 75.0), ("hardness", 70.0), ("decay", 2500.0), ("level", -7.0)]),
+    ("Mellow Suitcase", "epiano", &[("tine", 20.0), ("hardness", 30.0), ("decay", 4000.0), ("trem_rate", 4.0), ("trem_depth", 60.0), ("level", -6.0)]),
+    ("Mallet Physics", "mallet_synth", &[]),
+    ("Wooden Bar", "mallet_synth", &[("material", 0.0), ("decay", 900.0), ("brightness", 40.0), ("hardness", 35.0)]),
+    ("Metal Bowl", "mallet_synth", &[("material", 100.0), ("decay", 5000.0), ("brightness", 65.0), ("hardness", 20.0)]),
+    ("Thumb Piano", "mallet_synth", &[("material", 55.0), ("decay", 700.0), ("brightness", 35.0), ("hardness", 60.0)]),
+    ("String Physics", "string_synth", &[]),
+    ("Nylon Pluck", "string_synth", &[("decay", 65.0), ("brightness", 35.0), ("position", 25.0), ("body", 70.0)]),
+    ("Harp Pluck", "string_synth", &[("decay", 85.0), ("brightness", 55.0), ("position", 15.0), ("body", 30.0)]),
+    ("Plucked Bass", "string_synth", &[("decay", 75.0), ("brightness", 25.0), ("position", 35.0), ("body", 55.0), ("level", -2.0)]),
+    ("Kick Synth", "kick_synth", &[]),
+    ("Deep Kick", "kick_synth", &[("tune", 45.0), ("decay", 700.0), ("pitch_env", 50.0)]),
+    ("Punch Kick", "kick_synth", &[("tune", 60.0), ("decay", 260.0), ("pitch_env", 85.0), ("drive", 40.0)]),
+    ("Snare Synth", "snare_synth", &[]),
+    ("Tight Snare", "snare_synth", &[("tune", 220.0), ("decay", 140.0), ("snap", 75.0)]),
+    ("Hi-Hat Synth", "hat_synth", &[]),
+    ("Open Hat", "hat_synth", &[("decay", 450.0), ("tone", 40.0)]),
+    ("Clap Synth", "clap_synth", &[]),
+    ("Room Clap", "clap_synth", &[("decay", 600.0), ("spread", 80.0)]),
+    ("Tom Synth", "tom_synth", &[]),
+    ("Floor Tom", "tom_synth", &[("tune", 85.0), ("decay", 600.0)]),
+    ("Cymbal Synth", "cymbal_synth", &[]),
+    ("Ride Cymbal", "cymbal_synth", &[("tune", 6500.0), ("decay", 2600.0), ("tone", 65.0)]),
+    // an empty sample kit: sixteen pads waiting for samples
+    ("Drum Sampler Kit", "drum_kit", &[]),
+    // the granular instruments (drop a sample on them)
+    ("Multi Sampler", "multi_sampler", &[]),
+    ("Cycle Blend", "cycle_blend", &[]),
+    ("Duo Synth", "duo_synth", &[]),
+    // (AbleCraft's own settings: each shows off one engine pairing and the expression slots)
+    ("Duo Pluck Keys", "duo_synth", &[("a_type", 2.0), ("a_shape", 60.0), ("b_type", 3.0), ("b_shape", 40.0), ("b_level", 35.0), ("sustain", 0.0), ("decay", 1800.0), ("cutoff", 5000.0), ("f_env", 20.0)]),
+    ("Duo Breath Pad", "duo_synth", &[("a_type", 0.0), ("a_shape", 40.0), ("b_type", 1.0), ("b_shape", 30.0), ("b_level", 25.0), ("attack", 900.0), ("release", 2500.0), ("cutoff", 1200.0), ("m3_src", 1.0), ("m3_dst", 1.0), ("m3_amt", 15.0), ("lfo_rate", 0.3)]),
+    ("Duo Organ", "duo_synth", &[("a_type", 3.0), ("a_shape", 70.0), ("b_type", 3.0), ("b_pitch", 12.0), ("b_detune", 0.0), ("b_shape", 50.0), ("b_level", 45.0), ("sustain", 100.0), ("cutoff", 9000.0), ("f_env", 0.0)]),
+    ("Duo Expressive Lead", "duo_synth", &[("a_shape", 66.0), ("b_shape", 100.0), ("b_detune", 12.0), ("cutoff", 900.0), ("res", 45.0), ("m1_amt", 80.0), ("m3_src", 5.0), ("m3_dst", 0.0), ("m3_amt", 4.0)]),
+    ("One-Shot Sampler", "drum_sampler", &[]),
+    // (AbleCraft's own settings: a pitched drop, a metallic ring, a dirty crunch)
+    ("Sampled Drop", "drum_sampler", &[("pitch_env", 24.0), ("pitch_decay", 80.0), ("decay", 600.0)]),
+    ("Ring Hit", "drum_sampler", &[("effect", 2.0), ("fx_amount", 70.0), ("fx_freq", 620.0), ("decay", 900.0)]),
+    ("Crunch Hit", "drum_sampler", &[("effect", 5.0), ("fx_amount", 65.0), ("cutoff", 9000.0)]),
+    ("FM Smear", "drum_sampler", &[("effect", 1.0), ("fx_amount", 40.0), ("fx_freq", 90.0)]),
+    ("External Instrument", "ext_inst", &[]),
+    ("Grain Player", "grain_player", &[]),
+    ("Frozen Moment", "grain_player", &[("spray", 15.0), ("size", 120.0), ("density", 40.0), ("scan", 0.0), ("attack", 200.0), ("release", 1500.0)]),
+    ("Stutter Grains", "grain_player", &[("spray", 5.0), ("size", 30.0), ("density", 12.0), ("shape", 3.0), ("attack", 2.0), ("release", 200.0)]),
+    ("Grain Cloud", "grain_cloud", &[]),
+    ("Slow Smear", "grain_cloud", &[("spray", 900.0), ("size", 400.0), ("density", 30.0), ("scan", 5.0), ("reverse", 40.0), ("octaves", 0.0), ("attack", 1500.0), ("release", 5000.0)]),
+    ("Shimmer Cloud", "grain_cloud", &[("spray", 400.0), ("size", 180.0), ("density", 60.0), ("octaves", 45.0), ("pitch_spray", 8.0), ("cutoff", 9000.0)]),
+];
+
+/// The kinds of AbleCraft's own instruments, in the order the browser shows them with the
+/// borrowed ones (each one's first preset is the plain device).
+pub const OWN_INSTRUMENT_KINDS: &[&str] = &[
+    "fm_synth", "wavetable_synth", "epiano", "mallet_synth", "string_synth",
+    "kick_synth", "snare_synth", "hat_synth", "clap_synth", "tom_synth", "cymbal_synth", "drum_kit",
+    "grain_player", "grain_cloud", "drum_sampler", "ext_inst", "duo_synth", "multi_sampler", "cycle_blend",
+];
+
+/// A finer Sounds tag inside a category (Bass > Synth Bass), for the second row of chips.
+pub fn sound_subcategory(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "Sub Bass" => "Sub Bass",
+        "Round Bass" | "Acid Bass" | "Wobble Bass" | "FM Growl Bass" | "Morph Bass" => "Synth Bass",
+        "Plucked Bass" => "Picked Bass",
+        "Electric Keys" | "Bright Tines" | "Mellow Suitcase" | "FM Tine Keys" => "Electric Piano",
+        "Organ Bars" => "Organ",
+        "Toy Piano" => "Toy Keys",
+        "Soft Mallet" | "Wooden Bar" | "Thumb Piano" => "Wooden",
+        "Metal Bowl" | "FM Glass Bell" => "Metal",
+        "Nylon Pluck" => "Nylon",
+        "Harp Pluck" => "Harp",
+        "Glass Pluck" => "Synth Pluck",
+        "Deep Kick" | "Punch Kick" => "Kick",
+        "Tight Snare" => "Snare",
+        "Open Hat" => "Hi-Hat",
+        "Room Clap" => "Clap",
+        "Floor Tom" => "Tom",
+        "Ride Cymbal" => "Cymbal",
+        _ => return None,
+    })
+}
+
+/// The Sounds category of each instrument preset (same order as [`INSTRUMENT_PRESETS`]).
+pub fn sound_category(name: &str) -> &'static str {
+    match name {
+        "Round Bass" | "Sub Bass" | "Acid Bass" | "Wobble Bass" | "FM Growl Bass" | "Morph Bass" | "Plucked Bass" | "Bass Guitar" | "FM Slap Bass" | "Dirty Square Bass" => "Bass",
+        "Soft Pad" | "Dark Pad" | "Choir Morph Pad" | "FM Bell Pad" | "Wide Sweep Pad" | "Soft Choir Pad" => "Pad",
+        "Glass Pluck" | "Nylon Pluck" | "Harp Pluck" | "Nylon Guitar" | "Steel Guitar" | "Muted Guitar" | "Bright Guitar Pluck" | "Zither Pluck" => "Guitar & Plucked",
+        "Bright Lead" | "Saw Lead" | "Square Lead" | "FM Reed Lead" | "Buzz Saw Lead" | "Super Saw Lead" => "Synth Lead",
+        "Electric Keys" | "Organ Bars" | "Toy Piano" | "Bright Tines" | "Mellow Suitcase" | "FM Tine Keys" | "Warm Tine Piano" | "Tremolo Tines" => "Piano & Keys",
+        "Warm Strings" => "Strings",
+        "Brass Stab" => "Brass",
+        "Soft Mallet" | "Wooden Bar" | "Metal Bowl" | "Thumb Piano" | "FM Glass Bell" | "Vibe Bars" | "Hollow Marimba" => "Mallets",
+        "Deep Kick" | "Punch Kick" | "Tight Snare" | "Open Hat" | "Room Clap" | "Floor Tom" | "Ride Cymbal" => "Drums",
+        "Chord Stab" => "Synth Rhythmic",
+        "Noise Riser" => "Effects",
+        _ => "Synth Keys",
+    }
+}
+
+/// Presets for the audio effects, shown inside each effect in the browser.
+pub const EFFECT_PRESETS: &[Preset] = &[
+    // modulators (AbleCraft's own): map them after loading
+    ("Slow Sweep", "mod_lfo", &[("sync", 1.0), ("sync_rate", 12.0), ("shape", 1.0), ("depth", 45.0)]),
+    ("Quarter Pulse", "mod_lfo", &[("sync", 1.0), ("sync_rate", 8.0), ("shape", 4.0), ("depth", 35.0)]),
+    ("Wobble 1/8", "mod_lfo", &[("sync", 1.0), ("sync_rate", 5.0), ("shape", 0.0), ("depth", 60.0)]),
+    ("Random Steps", "mod_lfo", &[("sync", 1.0), ("sync_rate", 2.0), ("shape", 5.0), ("depth", 40.0)]),
+    ("Gentle Drift", "mod_lfo", &[("sync", 0.0), ("rate", 0.15), ("shape", 0.0), ("depth", 20.0)]),
+    ("Pumping Duck", "mod_env", &[("gain", 12.0), ("rise", 2.0), ("fall", 180.0), ("depth", -70.0)]),
+    ("Follow Brighten", "mod_env", &[("gain", 6.0), ("rise", 15.0), ("fall", 300.0), ("depth", 50.0)]),
+    ("Small Room", "room_reverb", &[("decay", 0.6), ("size", 25.0), ("mix", 20.0), ("pre_delay", 5.0)]),
+    ("Large Hall", "room_reverb", &[("decay", 4.5), ("size", 95.0), ("mix", 30.0), ("pre_delay", 35.0), ("damping", 5000.0)]),
+    ("Ambience", "room_reverb", &[("decay", 1.0), ("size", 60.0), ("mix", 15.0), ("diffusion", 90.0)]),
+    ("Bright Plate", "plate_reverb", &[("decay", 1.8), ("damping", 16000.0), ("mix", 25.0)]),
+    ("Vocal Plate", "plate_reverb", &[("decay", 2.2), ("pre_delay", 60.0), ("low_cut", 250.0), ("mix", 22.0)]),
+    ("Slapback", "mod_delay", &[("time", 110.0), ("feedback", 5.0), ("mix", 25.0)]),
+    ("Dub Echo", "mod_delay", &[("time", 375.0), ("feedback", 65.0), ("mix", 35.0), ("lpf", 2500.0)]),
+    ("Tape Wobble", "mod_delay", &[("time", 300.0), ("feedback", 40.0), ("mod_rate", 0.6), ("mod_depth", 40.0), ("lpf", 5000.0)]),
+    ("Gentle Glue", "compressor", &[("threshold", -18.0), ("ratio", 2.0), ("attack", 30.0), ("release", 200.0), ("makeup", 2.0)]),
+    ("Punchy Drums", "compressor", &[("threshold", -24.0), ("ratio", 6.0), ("attack", 15.0), ("release", 80.0), ("makeup", 5.0)]),
+    ("Vocal Leveler", "compressor", &[("threshold", -22.0), ("ratio", 3.0), ("attack", 5.0), ("release", 150.0), ("makeup", 4.0)]),
+    ("Warm Tape", "saturator", &[("drive", 8.0), ("tone", 9000.0), ("output", -3.0)]),
+    ("Hard Clip", "saturator", &[("drive", 24.0), ("bias", 15.0), ("output", -10.0)]),
+    ("Wide Chorus", "chorus", &[("rate", 0.4), ("depth", 70.0), ("spread", 100.0), ("mix", 45.0)]),
+    ("Jet Flange", "flanger", &[("rate", 0.12), ("depth", 90.0), ("feedback", 75.0)]),
+    ("Slow Phase", "phaser", &[("rate", 0.15), ("depth", 80.0), ("feedback", 50.0)]),
+    ("Retro 8-Bit", "lofi", &[("bits", 6.0), ("sample_rate", 8000.0)]),
+    ("Loud Master", "maximizer", &[("threshold", -6.0), ("ceiling", -0.3)]),
+    ("Wooden Box", "resonant_body", &[("type", 1.0), ("tune", 180.0), ("decay", 40.0), ("material", 30.0)]),
+    ("Steel Plate", "resonant_body", &[("type", 4.0), ("tune", 320.0), ("decay", 80.0), ("material", 85.0), ("inharm", 30.0)]),
+    ("Robot Voice", "vocoder", &[("carrier", 2.0), ("pitch", 90.0), ("release", 20.0)]),
+    ("Whisper", "vocoder", &[("carrier", 0.0), ("release", 60.0), ("formant", 3.0)]),
+    ("Gritty Bus", "multi_drive", &[("routing", 1.0), ("drive1", 9.0), ("drive2", 4.0), ("tone", 20.0)]),
+    ("Feedback Scream", "multi_drive", &[("routing", 1.0), ("feedback", 70.0), ("fb_time", 8.0), ("drive1", 18.0)]),
+    ("Cathedral", "dual_reverb", &[("algorithm", 0.0), ("decay", 9.0), ("size", 95.0), ("mix", 35.0)]),
+    ("Shimmer Pad", "dual_reverb", &[("algorithm", 2.0), ("decay", 7.0), ("shimmer", 60.0), ("mix", 45.0)]),
+    ("Frozen Moment", "spectral_time", &[("freeze", 1.0), ("mix", 70.0)]),
+    ("Smeared Echoes", "spectral_time", &[("time", 400.0), ("tilt", 60.0), ("spray", 40.0), ("feedback", 60.0)]),
+    ("Haze", "spectral_blur", &[("amount", 85.0), ("halo", 60.0), ("mix", 60.0)]),
+    ("Drone in C", "spectral_resonator", &[("pitch", 36.0), ("harmonics", 24.0), ("decay", 3000.0)]),
+    ("Snappy Drums", "band_shaper", &[("low_attack", 40.0), ("mid_attack", 50.0), ("high_attack", 30.0), ("mid_sustain", -30.0)]),
+    ("Warm Master", "color_limiter", &[("gain", 4.0), ("saturation", 45.0), ("color", -20.0)]),
+    ("Hard Tune", "pitch_correct", &[("speed", 1.0), ("scale", 1.0)]),
+    ("Gentle Tune", "pitch_correct", &[("speed", 120.0), ("amount", 70.0)]),
+];
+
+pub const DRUM_PRESETS: &[Preset] = &[
+    ("Electro Kit", "drum_synth", &[]),
+    ("Deep Kit", "drum_synth", &[("kick_tune", -4.0), ("kick_decay", 900.0), ("snare_tune", -3.0), ("snare_snappy", 40.0), ("tom_tune", -5.0)]),
+    ("Tight Kit", "drum_synth", &[("kick_decay", 220.0), ("kick_tune", 3.0), ("snare_decay", 130.0), ("snare_snappy", 85.0), ("hat_decay", 40.0), ("open_hat_decay", 250.0)]),
+    // round 88: more drum sets
+    ("Boomy 808 Kit", "drum_synth", &[("kick_tune", -7.0), ("kick_decay", 1600.0), ("snare_tune", -2.0), ("snare_snappy", 55.0), ("hat_decay", 35.0), ("open_hat_decay", 300.0), ("tom_tune", -6.0)]),
+    ("Lo-Fi Dusty Kit", "drum_synth", &[("kick_tune", -2.0), ("kick_decay", 380.0), ("snare_tune", -5.0), ("snare_snappy", 30.0), ("snare_decay", 260.0), ("hat_decay", 60.0), ("cymbal_decay", 700.0)]),
+    ("Bright Pop Kit", "drum_synth", &[("kick_tune", 2.0), ("kick_decay", 420.0), ("snare_tune", 4.0), ("snare_snappy", 75.0), ("hat_decay", 70.0), ("open_hat_decay", 420.0), ("tom_tune", 3.0)]),
+    ("Deep House Kit", "drum_synth", &[("kick_tune", -3.0), ("kick_decay", 650.0), ("snare_snappy", 60.0), ("hat_decay", 45.0), ("open_hat_decay", 380.0), ("cymbal_decay", 1200.0)]),
+];
+
+/// A preset by its name (instruments, effects or drum kits). The demo Set and the templates
+/// pick their sounds this way: by list position they drifted when presets were added, and the
+/// demo's "2 Bass" had become the Nylon Guitar's settings on a synth.
+pub fn preset_named(name: &str) -> &'static Preset {
+    INSTRUMENT_PRESETS.iter().chain(EFFECT_PRESETS).chain(DRUM_PRESETS).find(|p| p.0 == name).unwrap_or(&INSTRUMENT_PRESETS[0])
+}
+
+pub fn apply_preset(d: &mut Device, p: &Preset) {
+    for (id, v) in p.2 {
+        d.set(id, *v);
+    }
+    d.preset = if p.0 == device_title(p.1) { String::new() } else { p.0.into() };
+}
+
+// ------------------------------------------------------------------ demo set
+
+/// A small original demo set so the program opens with something to play.
+pub fn demo_song() -> Song {
+    let mut s = Song::empty();
+    s.tempo = 122.0;
+    // the reference Set is in C Major with Scale Mode on
+    s.key = 0;
+    s.scale = 0;
+    s.scale_on = true;
+    let bar = 4.0;
+
+    // drums
+    let di = s.add_track(TrackKind::Midi, 0);
+    let mut kit = s.device("drum_synth").unwrap_or_else(|| unreachable_device(0));
+    apply_preset(&mut kit, &DRUM_PRESETS[0]);
+    let comp = s.device("compressor");
+    {
+        let t = &mut s.tracks[di];
+        t.name = "1 Drums".into();
+        t.color = CLIP_COLORS[0];
+        t.devices.push(kit);
+        t.devices.extend(comp);
+        t.sends = vec![0.08, 0.0];
+    }
+    let mut groove = Clip::midi("Groove", CLIP_COLORS[0], bar * 2.0);
+    for b in 0..8 {
+        let st = b as f64;
+        groove.notes.push(Note { pitch: 36, start: st, len: 0.25, vel: if b % 4 == 0 { 120 } else { 105 }, prob: 1.0, vel_dev: 0, expr: Default::default() });
+        groove.notes.push(Note { pitch: 42, start: st + 0.5, len: 0.25, vel: 80, prob: 1.0, vel_dev: 0, expr: Default::default() });
+        if b % 2 == 1 {
+            groove.notes.push(Note { pitch: 38, start: st, len: 0.25, vel: 110, prob: 1.0, vel_dev: 0, expr: Default::default() });
+        }
+    }
+    groove.notes.push(Note { pitch: 46, start: 7.5, len: 0.5, vel: 90, prob: 1.0, vel_dev: 0, expr: Default::default() });
+    groove.notes.push(Note { pitch: 39, start: 7.75, len: 0.25, vel: 70, prob: 1.0, vel_dev: 0, expr: Default::default() });
+    let mut basic = Clip::midi("Four Floor", CLIP_COLORS[0], bar);
+    for b in 0..4 {
+        basic.notes.push(Note { pitch: 36, start: b as f64, len: 0.25, vel: 115, prob: 1.0, vel_dev: 0, expr: Default::default() });
+        basic.notes.push(Note { pitch: 42, start: b as f64 + 0.5, len: 0.25, vel: 70, prob: 1.0, vel_dev: 0, expr: Default::default() });
+    }
+    let mut fill = groove.clone();
+    fill.name = "Fill".into();
+    fill.color = CLIP_COLORS[0];
+    for k in 0..8 {
+        fill.notes.push(Note { pitch: [50, 48, 45, 43][k / 2], start: 6.0 + k as f64 * 0.25, len: 0.25, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() });
+    }
+    fill.notes.push(Note { pitch: 49, start: 0.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() });
+
+    // bass
+    let bi = s.add_track(TrackKind::Midi, 1);
+    let mut synth = s.device("subtractive_synth").unwrap_or_else(|| unreachable_device(0));
+    apply_preset(&mut synth, preset_named("Round Bass"));
+    let sat = s.device("saturator");
+    let mut flt = s.device("auto_filter");
+    if let Some(f) = &mut flt {
+        f.set("freq", 900.0);
+        f.set("res", 35.0);
+        f.set("lfo_amount", 30.0);
+        f.set("lfo_sync", 1.0);
+        f.set("lfo_sync_rate", 11.0);
+    }
+    let flt_uid = flt.as_ref().map(|f| f.uid);
+    {
+        let t = &mut s.tracks[bi];
+        t.name = "2 Bass".into();
+        t.color = CLIP_COLORS[2];
+        t.devices.push(synth);
+        t.devices.extend(sat);
+        t.devices.extend(flt);
+        t.volume_db = -3.0;
+    }
+    let mut line = Clip::midi("Bassline", CLIP_COLORS[2], bar * 2.0);
+    let seq: [(f64, u8); 10] = [(0.0, 33), (0.75, 33), (1.5, 45), (2.0, 33), (3.0, 36), (4.0, 29), (4.75, 29), (5.5, 41), (6.0, 31), (7.0, 31)];
+    for (st, p) in seq {
+        line.notes.push(Note { pitch: p, start: st, len: 0.5, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() });
+    }
+    let mut root = Clip::midi("Root Pulse", CLIP_COLORS[2], bar);
+    for k in 0..8 {
+        root.notes.push(Note { pitch: 33, start: k as f64 * 0.5 + 0.5, len: 0.25, vel: 95, prob: 1.0, vel_dev: 0, expr: Default::default() });
+    }
+
+    // keys
+    let ki = s.add_track(TrackKind::Midi, 2);
+    let mut pad = s.device("subtractive_synth").unwrap_or_else(|| unreachable_device(0));
+    apply_preset(&mut pad, preset_named("Soft Pad"));
+    let chorus = s.device("chorus");
+    {
+        let t = &mut s.tracks[ki];
+        t.name = "3 Keys".into();
+        t.color = CLIP_COLORS[3];
+        t.devices.push(pad);
+        t.devices.extend(chorus);
+        t.sends = vec![0.35, 0.12];
+        t.volume_db = -4.0;
+    }
+    let mut chords = Clip::midi("Chords", CLIP_COLORS[3], bar * 2.0);
+    for (i, chord) in [[57u8, 60, 64, 67], [53, 57, 60, 64], [55, 59, 62, 65], [55, 58, 62, 67]].iter().enumerate() {
+        for &p in chord {
+            chords.notes.push(Note { pitch: p, start: i as f64 * 2.0, len: 1.9, vel: 85, prob: 1.0, vel_dev: 0, expr: Default::default() });
+        }
+    }
+    let mut stabs = Clip::midi("Stabs", CLIP_COLORS[3], bar);
+    for st in [0.5, 1.5, 2.5, 3.25] {
+        for p in [69u8, 72, 76] {
+            stabs.notes.push(Note { pitch: p, start: st, len: 0.25, vel: 90, prob: 1.0, vel_dev: 0, expr: Default::default() });
+        }
+    }
+
+    // lead
+    let li = s.add_track(TrackKind::Midi, 3);
+    let mut lead = s.device("subtractive_synth").unwrap_or_else(|| unreachable_device(0));
+    apply_preset(&mut lead, preset_named("Glass Pluck"));
+    let mut echo = s.device("tempo_echo");
+    if let Some(e) = &mut echo {
+        e.set("ping_pong", 1.0);
+        e.set("mix", 28.0);
+    }
+    {
+        let t = &mut s.tracks[li];
+        t.name = "4 Pluck".into();
+        t.color = CLIP_COLORS[1];
+        t.devices.push(lead);
+        t.devices.extend(echo);
+        t.sends = vec![0.2, 0.3];
+        t.volume_db = -6.0;
+    }
+    let mut arp = Clip::midi("Arp", CLIP_COLORS[1], bar * 2.0);
+    let pat = [69u8, 72, 76, 79, 76, 72];
+    for k in 0..16 {
+        arp.notes.push(Note { pitch: pat[k % pat.len()], start: k as f64 * 0.5, len: 0.4, vel: 80 + (k % 3) as u8 * 10, prob: 1.0, vel_dev: 0, expr: Default::default() });
+    }
+
+    // audio track (empty, for samples dropped from the browser)
+    let ai = s.add_track(TrackKind::Audio, 4);
+    s.tracks[ai].name = "5 Audio".into();
+    s.tracks[ai].color = CLIP_COLORS[11];
+
+    // main output chain
+    let eq = s.device("eq_7band");
+    let lim = s.device("maximizer");
+    let spec = s.device("spectrum");
+    s.master.devices.extend(eq);
+    s.master.devices.extend(lim);
+    s.master.devices.extend(spec);
+    s.locators = vec![Locator { beat: 0.0, name: "Intro".into() }, Locator { beat: 16.0, name: "Groove".into() }, Locator { beat: 48.0, name: "Fill".into() }];
+
+    // session layout
+    s.tracks[di].slots[0] = Some(basic.clone());
+    s.tracks[di].slots[1] = Some(groove.clone());
+    s.tracks[di].slots[2] = Some(groove.clone());
+    s.tracks[di].slots[3] = Some(fill.clone());
+    s.tracks[bi].slots[1] = Some(root.clone());
+    s.tracks[bi].slots[2] = Some(line.clone());
+    s.tracks[bi].slots[3] = Some(line.clone());
+    s.tracks[ki].slots[0] = Some(chords.clone());
+    s.tracks[ki].slots[2] = Some(chords.clone());
+    s.tracks[ki].slots[3] = Some(stabs.clone());
+    s.tracks[li].slots[2] = Some(arp.clone());
+    s.tracks[li].slots[3] = Some(arp.clone());
+    s.scenes[0].name = "Intro".into();
+    s.scenes[1].name = "Build".into();
+    s.scenes[2].name = "Main".into();
+    s.scenes[3].name = "Peak".into();
+
+    // arrangement
+    let place = |c: &Clip, start: f64, len: f64| ArrClip::new(start, len, c.clone());
+    s.tracks[di].arrangement = vec![place(&basic, 0.0, 16.0), place(&groove, 16.0, 32.0), place(&fill, 48.0, 8.0)];
+    s.tracks[bi].arrangement = vec![place(&root, 8.0, 8.0), place(&line, 16.0, 40.0)];
+    s.tracks[ki].arrangement = vec![place(&chords, 0.0, 32.0), place(&stabs, 32.0, 16.0), place(&chords, 48.0, 8.0)];
+    s.tracks[li].arrangement = vec![place(&arp, 24.0, 32.0)];
+    s.loop_start = 16.0;
+    s.loop_len = 16.0;
+
+    // automation: the keys swell into the drop, the bass filter sweeps open
+    let vol_norm = |db: f32| ((db + 70.0) / 76.0).clamp(0.0, 1.0);
+    s.tracks[ki].auto.push(AutoLane {
+        target: AutoTarget::Volume,
+        points: vec![
+            AutoPoint { beat: 0.0, value: vol_norm(-14.0) },
+            AutoPoint { beat: 16.0, value: vol_norm(-14.0) },
+            AutoPoint { beat: 32.0, value: vol_norm(-4.0) },
+            AutoPoint { beat: 44.0, value: vol_norm(-4.0) },
+            AutoPoint { beat: 48.0, value: vol_norm(-9.0) },
+        ], unlinked: 0.0
+    });
+    if let Some(uid) = flt_uid {
+        let prep = {
+            let t = &s.tracks[bi];
+            t.devices.iter().find(|d| d.uid == uid).and_then(|d| {
+                let info = d.info()?;
+                let idx = info.params.iter().position(|p| p.id == "freq")?;
+                let pi = &info.params[idx];
+                Some((idx, pi.to_normalized(700.0), pi.to_normalized(2400.0)))
+            })
+        };
+        if let Some((idx, lo, hi)) = prep {
+            s.tracks[bi].auto.push(AutoLane {
+                target: AutoTarget::Device { dev: uid, param: idx as u8 },
+                points: vec![
+                    AutoPoint { beat: 0.0, value: lo },
+                    AutoPoint { beat: 24.0, value: lo },
+                    AutoPoint { beat: 40.0, value: hi },
+                    AutoPoint { beat: 56.0, value: lo },
+                ], unlinked: 0.0
+            });
+        }
+    }
+    s
+}
+
+// ------------------------------------------------------------------ libraries
+
+/// Swing grooves for the browser: (name, grid in beats, swing percent 50..75).
+/// Tunings for the browser's Tunings section: (name, how far each of the twelve notes above
+/// the Set's key lies from equal temperament, in cents). Historical temperaments computed from
+/// their interval ratios.
+pub const TUNINGS: &[(&str, [f32; 12])] = &[
+    ("12-TET (Equal Temperament)", [0.0; 12]),
+    ("Just Intonation", [0.0, 11.73, 3.91, 15.64, -13.69, -1.96, -9.78, 1.96, 13.69, -15.64, 17.6, -11.73]),
+    ("Pythagorean", [0.0, -9.78, 3.91, -5.87, 7.82, -1.96, 11.73, 1.96, -7.82, 5.87, -3.91, 9.78]),
+    ("Quarter-comma Meantone", [0.0, -23.95, -6.84, 10.26, -13.69, 3.42, -20.53, -3.42, -27.37, -10.26, 6.84, -17.11]),
+    ("Werckmeister III", [0.0, -9.78, -7.82, -5.87, -9.78, -1.96, -11.73, -3.91, -7.82, -11.73, -3.91, -7.82]),
+];
+
+/// The cents table of a tuning by name (equal temperament when the name is unknown).
+pub fn tuning_table(name: &str) -> [f32; 12] {
+    TUNINGS.iter().find(|t| t.0 == name).map(|t| t.1).unwrap_or([0.0; 12])
+}
+
+/// The Set's tuning table: one loaded from a file, or a built-in one by name.
+/// The Set's tuning as each MIDI note's distance from equal temperament (cents).
+/// A track's own tuning as a 128-note table (from the Set's key), or None when it plays in the
+/// Set's.
+pub fn track_tuning_table(s: &Song, t: &Track) -> Option<[f32; 128]> {
+    if t.tuning_scale.len() >= 2 {
+        return Some(scale_table(&t.tuning_scale, s.key));
+    }
+    if t.tuning.is_empty() || !TUNINGS.iter().any(|x| x.0 == t.tuning) {
+        return None;
+    }
+    let twelve = tuning_table(&t.tuning);
+    Some(std::array::from_fn(|n| twelve[(n as i32 - s.key as i32).rem_euclid(12) as usize]))
+}
+
+pub fn song_tuning_table(s: &Song) -> [f32; 128] {
+    if s.tuning_scale.len() >= 2 {
+        return scale_table(&s.tuning_scale, s.key);
+    }
+    let twelve = song_tuning(s);
+    std::array::from_fn(|n| twelve[(n as i32 - s.key as i32).rem_euclid(12) as usize])
+}
+
+/// A scale of any size as a 128-note table: `scale` holds each step's pitch in cents above the
+/// key (the last being the repeat interval). The key in the middle octave (MIDI 60 + key)
+/// keeps its usual pitch; each note above or below is one step of the scale.
+pub fn scale_table(scale: &[f32], key: u8) -> [f32; 128] {
+    let n = scale.len().max(1) as i32;
+    let period = scale.last().copied().unwrap_or(1200.0);
+    let deg = |d: i32| if d == 0 { 0.0 } else { scale[(d - 1) as usize] };
+    let reference = 60 + (key % 12) as i32;
+    std::array::from_fn(|m| {
+        let steps = m as i32 - reference;
+        let cents = steps.div_euclid(n) as f32 * period + deg(steps.rem_euclid(n));
+        (cents - steps as f32 * 100.0).clamp(-9600.0, 9600.0)
+    })
+}
+
+pub fn song_tuning(s: &Song) -> [f32; 12] {
+    if s.tuning_cents.len() == 12 {
+        let mut t = [0.0; 12];
+        t.copy_from_slice(&s.tuning_cents);
+        t
+    } else {
+        tuning_table(&s.tuning)
+    }
+}
+
+pub const GROOVES: &[(&str, f64, f64)] = &[
+    ("Straight 8ths", 0.5, 50.0),
+    ("Swing 8ths 55", 0.5, 55.0),
+    ("Swing 8ths 60", 0.5, 60.0),
+    ("Swing 8ths 66", 0.5, 66.0),
+    ("Straight 16ths", 0.25, 50.0),
+    ("Swing 16ths 54", 0.25, 54.0),
+    ("Swing 16ths 58", 0.25, 58.0),
+    ("Swing 16ths 62", 0.25, 62.0),
+    ("Swing 16ths 66", 0.25, 66.0),
+    ("Shuffle 16ths 71", 0.25, 71.0),
+];
+
+/// Starting Sets in the Templates library.
+pub const TEMPLATES: &[&str] = &["Default Set", "Demo Song", "Beat Starter", "Band Recording"];
+
+pub fn template_song(i: usize) -> Song {
+    match i {
+        1 => demo_song(),
+        2 => {
+            let mut s = Song::default_set();
+            s.tempo = 124.0;
+            if let Some(mut d) = s.device("drum_synth") {
+                apply_preset(&mut d, &DRUM_PRESETS[0]);
+                s.tracks[0].devices.push(d);
+                s.tracks[0].name = "1 Drums".into();
+            }
+            if let Some(mut d) = s.device("subtractive_synth") {
+                apply_preset(&mut d, preset_named("Round Bass"));
+                s.tracks[1].devices.push(d);
+                s.tracks[1].name = "2 Bass".into();
+            }
+            s
+        }
+        3 => {
+            let mut s = Song::default_set();
+            for (i, n) in ["1 Keys", "2 Lead", "3 Vocal", "4 Guitar"].iter().enumerate() {
+                s.tracks[i].name = (*n).into();
+            }
+            if let Some(mut d) = s.device("subtractive_synth") {
+                apply_preset(&mut d, preset_named("Soft Pad"));
+                s.tracks[0].devices.push(d);
+            }
+            if let Some(mut d) = s.device("subtractive_synth") {
+                apply_preset(&mut d, preset_named("Bright Lead"));
+                s.tracks[1].devices.push(d);
+            }
+            for t in 2..4 {
+                if let Some(d) = s.device("compressor") {
+                    s.tracks[t].devices.push(d);
+                }
+                s.tracks[t].monitor = 1;
+            }
+            s
+        }
+        _ => Song::default_set(),
+    }
+}
+
+/// Ready-made MIDI clips for the Clips library: (group, name, clip). Taken from the demo
+/// song's own clips, so they are AbleCraft's own material.
+pub fn library_clips() -> Vec<(String, String, Clip)> {
+    let demo = demo_song();
+    let mut out: Vec<(String, String, Clip)> = vec![];
+    for t in &demo.tracks {
+        if t.kind != TrackKind::Midi {
+            continue;
+        }
+        let group = t.name.split_once(' ').map(|(_, n)| n.to_string()).unwrap_or_else(|| t.name.clone());
+        for c in t.slots.iter().flatten() {
+            if !out.iter().any(|(g, n, _)| *g == group && *n == c.name) {
+                out.push((group.clone(), c.name.clone(), c.clone()));
+            }
+        }
+    }
+    out
+}
+#[cfg(test)]
+mod set_tests {
+    use super::*;
+
+    #[test]
+    fn a_new_set_takes_one_of_twelve_colour_schemes_with_paired_families() {
+        let schemes: std::collections::HashSet<[[u8; 3]; 7]> = (0..100u64).map(set_color_scheme).collect();
+        assert_eq!(schemes.len(), 12, "there should be a fixed set of schemes");
+        let s = Song::default_set_with(5);
+        assert_eq!(s.tracks.len(), 4);
+        // the two MIDI tracks are palette neighbours, and so are the two audio tracks
+        let idx = |c: [u8; 3]| CLIP_COLORS.iter().position(|x| *x == c).unwrap();
+        let n = CLIP_COLORS.len();
+        assert_eq!((idx(s.tracks[0].color) + 1) % n, idx(s.tracks[1].color));
+        assert_eq!((idx(s.tracks[2].color) + 1) % n, idx(s.tracks[3].color));
+    }
+
+    #[test]
+    fn inserting_a_track_renumbers_the_numbered_names_after_it() {
+        let mut s = Song::default_set_with(1);
+        s.add_track(TrackKind::Audio, 1);
+        let names: Vec<&str> = s.tracks.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(names, vec!["1 MIDI", "2 Audio", "3 MIDI", "4 Audio", "5 Audio"]);
+    }
+}
+// ------------------------------------------------------------------ routing
+
+/// How a track is named in the In/Out lists: "number-name" ("3-Keys"), like the original's.
+pub fn track_tag(i: usize, t: &Track) -> String {
+    format!("{}-{}", i + 1, t.name.split_once(' ').map(|(_, rest)| rest).unwrap_or(&t.name))
+}
+
+/// Where a track's "Audio From" takes its sound.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AudioSrc {
+    /// Another track's sound after its devices (before its fader).
+    Track(usize),
+    /// A return track's output (one 64-frame block later).
+    Return(usize),
+    /// The main output (Main, or Resampling), one block later.
+    Main,
+}
+
+/// The routing picked in the tracks' In/Out choosers, resolved to track indexes, and an order
+/// to work through the tracks so every source is done before the tracks it feeds. A choice
+/// that would feed a track back into itself is left out (the original doesn't allow loops).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RoutePlan {
+    pub order: Vec<usize>,
+    /// Audio To another track: this track's sound (after its fader) goes there instead of Main.
+    pub audio_to: Vec<Option<usize>>,
+    pub audio_from: Vec<Option<AudioSrc>>,
+    /// MIDI To another track (a MIDI track without an instrument) and MIDI From another track.
+    pub midi_to: Vec<Option<usize>>,
+    pub midi_from: Vec<Option<usize>>,
+}
+
+impl RoutePlan {
+    pub fn is_plain(&self) -> bool {
+        self.audio_to.iter().all(Option::is_none) && self.audio_from.iter().all(Option::is_none) && self.midi_to.iter().all(Option::is_none) && self.midi_from.iter().all(Option::is_none)
+    }
+}
+
+/// Finds a track from its In/Out tag; when the number no longer matches (tracks were moved),
+/// the name alone decides.
+fn track_by_tag(song: &Song, tag: &str) -> Option<usize> {
+    if tag.is_empty() {
+        return None;
+    }
+    if let Some(i) = song.tracks.iter().enumerate().position(|(i, t)| track_tag(i, t) == tag) {
+        return Some(i);
+    }
+    let name = tag.split_once('-').map(|(_, n)| n).unwrap_or(tag);
+    song.tracks.iter().position(|t| t.name.split_once(' ').map(|(_, rest)| rest).unwrap_or(&t.name) == name)
+}
+
+pub fn routing_plan(song: &Song) -> RoutePlan {
+    let n = song.tracks.len();
+    let mut plan = RoutePlan { order: vec![], audio_to: vec![None; n], audio_from: vec![None; n], midi_to: vec![None; n], midi_from: vec![None; n] };
+    // edges src -> dst, added only when they keep the graph free of loops
+    let mut edges: Vec<Vec<usize>> = vec![vec![]; n];
+    let reaches = |edges: &Vec<Vec<usize>>, from: usize, to: usize| -> bool {
+        let mut seen = vec![false; edges.len()];
+        let mut stack = vec![from];
+        while let Some(x) = stack.pop() {
+            if x == to {
+                return true;
+            }
+            if !std::mem::replace(&mut seen[x], true) {
+                stack.extend(edges[x].iter().copied());
+            }
+        }
+        false
+    };
+    let link = |edges: &mut Vec<Vec<usize>>, src: usize, dst: usize| -> bool {
+        if src == dst || reaches(edges, dst, src) {
+            return false;
+        }
+        edges[src].push(dst);
+        true
+    };
+    for (i, t) in song.tracks.iter().enumerate() {
+        let has_inst = t.devices.iter().any(|d| d.is_instrument());
+        let midi_out = t.kind == TrackKind::Midi && !has_inst;
+        let group = t.group.and_then(|g| song.tracks.iter().position(|o| o.uid == g && o.is_group));
+        if let (Some(d), false) = (group, midi_out) {
+            // a group member: its sound (after its fader) is summed into the group track
+            if link(&mut edges, i, d) {
+                plan.audio_to[i] = Some(d);
+            }
+        } else if let Some(d) = track_by_tag(song, &t.output) {
+            if midi_out {
+                if song.tracks[d].kind == TrackKind::Midi && link(&mut edges, i, d) {
+                    plan.midi_to[i] = Some(d);
+                }
+            } else if song.tracks[d].kind == TrackKind::Audio && link(&mut edges, i, d) {
+                plan.audio_to[i] = Some(d);
+            }
+        }
+        match t.kind {
+            TrackKind::Midi => {
+                if let Some(s) = track_by_tag(song, &t.input) {
+                    if song.tracks[s].kind == TrackKind::Midi && link(&mut edges, s, i) {
+                        plan.midi_from[i] = Some(s);
+                    }
+                }
+            }
+            TrackKind::Audio => {
+                let inp = t.input.as_str();
+                if inp == "Resampling" || inp == "Main" {
+                    plan.audio_from[i] = Some(AudioSrc::Main);
+                } else if let Some(k) = song.returns.iter().enumerate().position(|(k, r)| format!("{}-{}", (b'A' + k as u8 % 26) as char, r.name.split_once(' ').map(|(_, x)| x).unwrap_or(&r.name)) == inp) {
+                    plan.audio_from[i] = Some(AudioSrc::Return(k));
+                } else if let Some(s) = track_by_tag(song, inp) {
+                    if link(&mut edges, s, i) {
+                        plan.audio_from[i] = Some(AudioSrc::Track(s));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    // sources first; otherwise the tracks keep their own order
+    let mut indeg = vec![0usize; n];
+    for e in &edges {
+        for &d in e {
+            indeg[d] += 1;
+        }
+    }
+    let mut done = vec![false; n];
+    while plan.order.len() < n {
+        let Some(i) = (0..n).find(|&i| !done[i] && indeg[i] == 0) else { break };
+        done[i] = true;
+        plan.order.push(i);
+        for &d in &edges[i] {
+            indeg[d] -= 1;
+        }
+    }
+    plan
+}
+
+#[cfg(test)]
+mod routing_tests {
+    use super::*;
+
+    #[test]
+    fn group_members_feed_their_group() {
+        let mut s = Song::default_set();
+        s.tracks.truncate(2);
+        let g = s.uid();
+        let mut gt = Track::new(g, "Group", TrackKind::Audio, [200, 200, 200]);
+        gt.is_group = true;
+        s.tracks.insert(0, gt);
+        s.tracks[1].group = Some(g);
+        s.tracks[2].group = Some(g);
+        s.fix();
+        let plan = routing_plan(&s);
+        assert_eq!(plan.audio_to[0], None, "the group itself goes to Main");
+        // members with an instrument (or audio tracks) go to the group
+        for i in 1..3 {
+            let t = &s.tracks[i];
+            let sounding = t.kind == TrackKind::Audio || t.devices.iter().any(|d| d.is_instrument());
+            if sounding {
+                assert_eq!(plan.audio_to[i], Some(0), "{} feeds the group", t.name);
+            }
+        }
+        // sources come before the group in the processing order
+        let pos = |i: usize| plan.order.iter().position(|&x| x == i).unwrap();
+        assert!(pos(1) < pos(0) || plan.audio_to[1].is_none());
+    }
+
+    #[test]
+    fn several_tracks_and_groups_inside_groups() {
+        let mut s = Song::empty();
+        for k in 0..4 {
+            s.add_track(TrackKind::Audio, k);
+        }
+        s.fix();
+        let uids: Vec<u64> = s.tracks.iter().map(|t| t.uid).collect();
+        // tracks 1 and 3 into one group: it sits where track 1 was, both right after it
+        let g = s.group_tracks(&[1, 3]).unwrap();
+        assert_eq!(g, 1);
+        let gu = s.tracks[g].uid;
+        assert_eq!(s.tracks[2].uid, uids[1]);
+        assert_eq!(s.tracks[3].uid, uids[3]);
+        assert_eq!(s.descendants(gu), vec![2, 3]);
+        // one member grouped again: the new group goes inside the first
+        let g2 = s.group_tracks(&[3]).unwrap();
+        let g2u = s.tracks[g2].uid;
+        assert_eq!(s.tracks[g2].group, Some(gu), "nested inside the outer group");
+        let inner = s.tracks.iter().position(|t| t.uid == uids[3]).unwrap();
+        assert_eq!(s.ancestors(inner), vec![g2u, gu]);
+        // the inner member's sound goes to the inner group, the inner group to the outer one
+        let plan = routing_plan(&s);
+        assert_eq!(plan.audio_to[inner], Some(g2));
+        assert_eq!(plan.audio_to[g2], Some(g));
+        // a group can't go into its own member group
+        assert!(s.set_group(g, Some(g2u)).is_none());
+        // taking track 0 into the outer group moves it to the group's end
+        let ni = s.set_group(0, Some(gu)).unwrap();
+        assert_eq!(s.tracks[ni].uid, uids[0]);
+        assert_eq!(*s.descendants(gu).last().unwrap(), ni);
+        // ungrouping the outer group: the inner group and the loose members go to Main again
+        let gi = s.tracks.iter().position(|t| t.uid == gu).unwrap();
+        assert!(s.ungroup(gi));
+        assert!(s.tracks.iter().all(|t| t.group != Some(gu)));
+        let g2i = s.tracks.iter().position(|t| t.uid == g2u).unwrap();
+        assert_eq!(s.tracks[g2i].group, None);
+        assert_eq!(s.descendants(g2u).len(), 1);
+    }
+
+    #[test]
+    fn pool_grooves_play_live_and_leave_the_notes_alone() {
+        let mut s = Song::default_set();
+        let ti = s.tracks.iter().position(|t| t.kind == TrackKind::Midi).unwrap();
+        let mut c = Clip::midi("Straight", [200, 200, 200], 4.0);
+        for k in 0..16 {
+            c.notes.push(Note { pitch: 60, start: k as f64 * 0.25, len: 0.2, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() });
+        }
+        c.groove = Some(0);
+        s.tracks[ti].slots[0] = Some(c.clone());
+        s.groove_pool.push(PoolGroove::new(swing_groove("Swing 16ths 66", 0.25, 66.0)));
+        let played = grooved(&s);
+        let pn = &played.tracks[ti].slots[0].as_ref().unwrap().notes;
+        // every second 1/16 comes late by (66-50)/50 of a step; the written notes don't move
+        assert!((pn[1].start - (0.25 + 0.08)).abs() < 1e-9, "{}", pn[1].start);
+        assert!((pn[2].start - 0.5).abs() < 1e-9);
+        assert!((s.tracks[ti].slots[0].as_ref().unwrap().notes[1].start - 0.25).abs() < 1e-12);
+        // Global Amount at 0 plays it straight; Quantize pulls a loose note onto the Base grid
+        s.groove_amount = 0.0;
+        assert!((grooved(&s).tracks[ti].slots[0].as_ref().unwrap().notes[1].start - 0.25).abs() < 1e-12);
+        let mut pg = PoolGroove::new(swing_groove("x", 0.25, 50.0));
+        pg.quantize = 1.0;
+        let loose = [Note { pitch: 60, start: 0.27, len: 0.1, vel: 90, prob: 1.0, vel_dev: 0, expr: Default::default() }];
+        assert!((groove_notes(&loose, &pg, 1.0)[0].start - 0.25).abs() < 1e-9);
+        // Random nudges the same way on every pass
+        pg.random = 1.0;
+        assert_eq!(groove_notes(&loose, &pg, 1.0), groove_notes(&loose, &pg, 1.0));
+    }
+
+    #[test]
+    fn a_mapped_key_flips_knobs_toggles_switches_and_steps_lists() {
+        let info = crate::fx::info("mod_lfo").unwrap();
+        let rate = &info.params[0];
+        let sync = &info.params[1];
+        let shape = &info.params[3];
+        assert_eq!(key_press_value(rate, rate.default), rate.max.min(key_press_value(rate, rate.default)).max(rate.min));
+        assert_eq!(key_press_value(rate, rate.max), rate.min);
+        assert_eq!(key_press_value(rate, rate.min), rate.max);
+        assert_eq!(key_press_value(sync, 1.0), 0.0);
+        assert_eq!(key_press_value(sync, 0.0), 1.0);
+        let last = (shape.choices.len() - 1) as f32;
+        assert_eq!(key_press_value(shape, 0.0), 1.0);
+        assert_eq!(key_press_value(shape, last), 0.0, "a list goes round");
+    }
+
+    #[test]
+    fn every_preset_names_real_controls() {
+        for (name, kind, params) in INSTRUMENT_PRESETS.iter().chain(DRUM_PRESETS.iter()).chain(EFFECT_PRESETS.iter()) {
+            let info = crate::fx::info(kind).unwrap_or_else(|| panic!("{name}: no device {kind}"));
+            for (id, v) in params.iter() {
+                let pi = info.params.iter().find(|p| p.id == *id).unwrap_or_else(|| panic!("{name}: {kind} has no control {id}"));
+                assert!(*v >= pi.min - 1e-3 && *v <= pi.max + 1e-3, "{name}: {id} = {v} is outside {}..{}", pi.min, pi.max);
+            }
+        }
+        // the guitars are filed under Guitar & Plucked
+        for g in ["Nylon Guitar", "Steel Guitar", "Muted Guitar"] {
+            assert_eq!(sound_category(g), "Guitar & Plucked");
+        }
+    }
+
+    #[test]
+    fn tunings_match_their_interval_ratios() {
+        let dev = |ratio: f64, semis: f64| (1200.0 * ratio.log2() - semis * 100.0) as f32;
+        let just = tuning_table("Just Intonation");
+        for (k, r) in [(4, 5.0 / 4.0), (7, 3.0 / 2.0), (9, 5.0 / 3.0), (11, 15.0 / 8.0), (3, 6.0 / 5.0)] {
+            assert!((just[k] - dev(r, k as f64)).abs() < 0.02, "just {k}");
+        }
+        let pyth = tuning_table("Pythagorean");
+        assert!((pyth[7] - dev(1.5, 7.0)).abs() < 0.02);
+        assert!((pyth[2] - dev(9.0 / 8.0, 2.0)).abs() < 0.02);
+        // quarter-comma meantone: pure major thirds
+        let mt = tuning_table("Quarter-comma Meantone");
+        assert!((mt[4] - dev(1.25, 4.0)).abs() < 0.02);
+        // unknown names and equal temperament are all zero; every table starts on the root
+        assert_eq!(tuning_table("nothing"), [0.0; 12]);
+        assert!(TUNINGS.iter().all(|t| t.1[0] == 0.0));
+    }
+
+    #[test]
+    fn midi_mappings_name_their_source_and_are_saved() {
+        assert_eq!(MidiSource::Cc { ch: 0, num: 21 }.label(), "CC 21");
+        assert_eq!(MidiSource::Note { ch: 9, note: 36 }.label(), "10/Note 36");
+        let mut s = Song::default_set();
+        let u = s.tracks[0].uid;
+        s.midi_maps.push(MidiMapping { src: MidiSource::Cc { ch: 0, num: 7 }, target: MapTarget::Volume(u), lo: None, hi: Some(0.5) });
+        let back: Song = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back.midi_maps, s.midi_maps);
+        assert_eq!(back.midi_maps[0].range(), (0.0, 0.5));
+    }
+
+    #[test]
+    fn a_knob_key_flips_over_its_min_and_max() {
+        assert_eq!(flip_norm(0.2, 0.25, 0.75), 0.75);
+        assert_eq!(flip_norm(0.75, 0.25, 0.75), 0.25);
+        // Min above Max flips the other way round
+        assert_eq!(flip_norm(0.9, 0.8, 0.1), 0.1);
+        assert_eq!(flip_norm(0.1, 0.8, 0.1), 0.8);
+        // a track's volume key goes up to 0 dB unless set otherwise
+        let m = KeyMapping::new("V", MapTarget::Volume(1));
+        let (lo, hi) = m.range();
+        let t = Track::new(0, "", TrackKind::Audio, [0, 0, 0]);
+        assert_eq!(lo, 0.0);
+        assert!((AutoTarget::Volume.denorm(&t, hi).unwrap()).abs() < 0.01);
+        assert!(m.has_range() && !KeyMapping::new("P", MapTarget::Play).has_range());
+    }
+
+    #[test]
+    fn key_mappings_are_saved_with_the_set() {
+        let mut s = Song::default_set();
+        let u = s.tracks[0].uid;
+        s.key_maps.push(KeyMapping::new("Q", MapTarget::Slot(u, 2)));
+        s.key_maps.push(KeyMapping::new("1", MapTarget::Scene(0)));
+        s.key_maps.push(KeyMapping::new("Space", MapTarget::Arm(u)));
+        let text = serde_json::to_string(&s).unwrap();
+        let back: Song = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.key_maps, s.key_maps);
+        // an older Set without mappings still opens
+        let mut v: serde_json::Value = serde_json::from_str(&text).unwrap();
+        v.as_object_mut().unwrap().remove("key_maps");
+        let old: Song = serde_json::from_value(v).unwrap();
+        assert!(old.key_maps.is_empty());
+    }
+
+    #[test]
+    fn removed_stop_buttons_keep_step_with_the_scenes() {
+        let mut s = Song::default_set();
+        s.fix();
+        for t in &s.tracks {
+            assert_eq!(t.no_stop.len(), t.slots.len());
+            assert!(t.no_stop.iter().all(|v| !v), "every slot starts with its stop button");
+        }
+    }
+
+    fn set() -> Song {
+        let mut s = Song::empty();
+        let a = s.add_track(TrackKind::Midi, 0);
+        let b = s.add_track(TrackKind::Audio, 1);
+        let c = s.add_track(TrackKind::Audio, 2);
+        s.tracks[a].name = "1 Lead".into();
+        s.tracks[b].name = "2 Bus".into();
+        s.tracks[c].name = "3 Print".into();
+        s
+    }
+
+    #[test]
+    fn plain_set_keeps_its_order() {
+        let p = routing_plan(&set());
+        assert!(p.is_plain());
+        assert_eq!(p.order, vec![0, 1, 2]);
+    }
+
+    #[test]
+    fn a_source_is_worked_out_before_the_track_it_feeds() {
+        let mut s = set();
+        // 3-Print takes its sound from 2-Bus; 2-Bus... nothing; the lead (an instrument track
+        // once it has one) sends its sound to 2-Bus
+        s.tracks[2].input = "2-Bus".into();
+        let mut inst = s.device("subtractive_synth").expect("synth");
+        inst.uid = 999;
+        s.tracks[0].devices.push(inst);
+        s.tracks[0].output = "2-Bus".into();
+        let p = routing_plan(&s);
+        assert_eq!(p.audio_to[0], Some(1));
+        assert_eq!(p.audio_from[2], Some(AudioSrc::Track(1)));
+        let pos = |i: usize| p.order.iter().position(|&x| x == i).unwrap();
+        assert!(pos(0) < pos(1) && pos(1) < pos(2));
+    }
+
+    #[test]
+    fn loops_are_refused() {
+        let mut s = set();
+        s.tracks[1].input = "3-Print".into();
+        s.tracks[2].input = "2-Bus".into();
+        let p = routing_plan(&s);
+        // the first choice stands, the one closing the loop is ignored
+        assert_eq!(p.audio_from[1], Some(AudioSrc::Track(2)));
+        assert_eq!(p.audio_from[2], None);
+        assert_eq!(p.order.len(), 3);
+    }
+
+    #[test]
+    fn tags_still_find_a_moved_track_by_name() {
+        let mut s = set();
+        s.tracks[2].input = "7-Bus".into();
+        assert_eq!(routing_plan(&s).audio_from[2], Some(AudioSrc::Track(1)));
+    }
+}
+
+#[cfg(test)]
+mod sig_tests {
+    use super::*;
+
+    #[test]
+    fn bars_follow_time_signature_changes() {
+        let mut s = Song::default_set();
+        s.sig_num = 4;
+        s.sig_den = 4;
+        // 4/4 for two bars, then 3/4
+        s.sig_changes.push(SigChange { beat: 8.0, num: 3, den: 4 });
+        assert_eq!(s.bar_info(0.0), (0, 0.0, 4.0));
+        assert_eq!(s.bar_info(7.9).0, 1);
+        assert_eq!(s.bar_info(8.0), (2, 8.0, 3.0));
+        assert_eq!(s.bar_info(11.0), (3, 11.0, 3.0));
+        assert_eq!(s.sig_at(12.0), (3, 4));
+        // a change placed mid-bar snaps to the bar line before it
+        let at = s.add_sig_change(12.5);
+        assert_eq!(at, 11.0);
+        // a clip with its own signature has its own bar length
+        let mut c = Clip::midi("x", [1, 2, 3], 4.0);
+        assert_eq!(s.clip_bar_len(&c), 4.0);
+        c.sig = Some((7, 8));
+        assert_eq!(s.clip_bar_len(&c), 3.5);
+    }
+}
+
+#[cfg(test)]
+mod relink_tests {
+    use super::*;
+
+    #[test]
+    fn missing_samples_are_found_by_the_end_of_their_path() {
+        // a Set made on another computer: its sample sat under "Z:/Old/Library/..."; here the
+        // same library lives in a folder the person picks
+        let root = std::env::temp_dir().join("ablecraft_relink_test");
+        let dir = root.join("Library").join("Samples").join("Loops");
+        std::fs::create_dir_all(&dir).unwrap();
+        let wav = dir.join("take.wav");
+        let spec = hound::WavSpec { channels: 1, sample_rate: 48_000, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+        let mut w = hound::WavWriter::create(&wav, spec).unwrap();
+        for i in 0..480 {
+            w.write_sample(((i as f32 * 0.1).sin() * 8000.0) as i16).unwrap();
+        }
+        w.finalize().unwrap();
+        let mut s = Song::default_set_with(1);
+        let col = s.tracks[2].color;
+        let mut c = Clip::midi("Take", col, 4.0);
+        c.audio = Some(AudioRef { path: "Z:/Old/Library/Samples/Loops/take.wav".into(), data: None });
+        s.tracks[2].slots[0] = Some(c);
+        let mut c2 = Clip::midi("Gone", col, 4.0);
+        c2.audio = Some(AudioRef { path: "Z:/Old/Library/Samples/Loops/never-there.wav".into(), data: None });
+        s.tracks[2].slots[1] = Some(c2);
+        let (found, missing) = s.relink_missing(&[root.join("Library")]);
+        assert_eq!((found, missing), (1, 1));
+        let a = s.tracks[2].slots[0].as_ref().unwrap().audio.as_ref().unwrap();
+        assert!(a.data.is_some());
+        assert!(std::path::Path::new(&a.path).ends_with("take.wav"));
+    }
+}
+
+#[cfg(test)]
+mod tuning_table_tests {
+    use super::*;
+
+    #[test]
+    fn scales_of_any_size_map_one_step_per_key() {
+        // five equal steps to the octave (240 cents each), from C
+        let t = scale_table(&[240.0, 480.0, 720.0, 960.0, 1200.0], 0);
+        assert!(t[60].abs() < 1e-3);
+        // the next key up is one step: 240 cents above, so 140 more than usual
+        assert!((t[61] - 140.0).abs() < 1e-3);
+        // five keys up is the octave: 1200 cents, where usually there would be 500
+        assert!((t[65] - 700.0).abs() < 1e-3);
+        // and below
+        assert!((t[59] + 140.0).abs() < 1e-3);
+        // a twelve-note Set keeps its per-note offsets in every octave
+        let mut s = Song::default_set_with(1);
+        s.tuning = "Just Intonation".into();
+        let tab = song_tuning_table(&s);
+        let twelve = song_tuning(&s);
+        assert!((tab[64] - twelve[4]).abs() < 1e-4 && (tab[76] - twelve[4]).abs() < 1e-4);
+    }
+}
+
+#[cfg(test)]
+mod step_note_tests {
+    use super::*;
+
+    #[test]
+    fn ctrl_arrows_walk_notes_like_the_original() {
+        let n = |pitch: u8, start: f64| Note { pitch, start, len: 0.25, vel: 100, prob: 1.0, vel_dev: 0, expr: Expr::default() };
+        // C4 and G3 at 1.1, E3 at 1.2, C4 at 1.3 (stored in the order they were drawn)
+        let notes = [n(72, 0.0), n(64, 0.25), n(72, 0.5), n(67, 0.0)];
+        // Up from G3: the C4 above it, then on in time to E3, then C4 at 1.3, then nowhere
+        assert_eq!(step_note(&notes, 3, true, false), Some(0));
+        assert_eq!(step_note(&notes, 0, true, false), Some(1));
+        assert_eq!(step_note(&notes, 1, true, false), Some(2));
+        assert_eq!(step_note(&notes, 2, true, false), None);
+        // Down goes back the same way and stops at the first
+        assert_eq!(step_note(&notes, 1, false, false), Some(0));
+        assert_eq!(step_note(&notes, 0, false, false), Some(3));
+        assert_eq!(step_note(&notes, 3, false, false), None);
+        // Right/Left stay on the pitch: C4 at 1.1 to C4 at 1.3, skipping the E3 between
+        assert_eq!(step_note(&notes, 0, true, true), Some(2));
+        assert_eq!(step_note(&notes, 2, true, true), None);
+        assert_eq!(step_note(&notes, 2, false, true), Some(0));
+        assert_eq!(step_note(&notes, 3, true, true), None);
+    }
+}
+
+#[cfg(test)]
+mod kit_migration_tests {
+    use super::*;
+
+    #[test]
+    fn a_sixteen_pad_kit_moves_its_pads_to_their_notes() {
+        let mut d = Device::new(5, "drum_kit").unwrap();
+        // as saved before: pad 0 was C1, the selected pad the third
+        d.pads_by_note = false;
+        d.pads = vec![None; 16];
+        d.pads[0] = Some(AudioRef { path: "kick.wav".into(), data: None });
+        d.pad_mix = vec![PadMix::default(); 16];
+        d.pad_mix[0].tune = 2.0;
+        d.sel_pad = 2;
+        migrate_kit_pads(&mut d);
+        assert_eq!(d.pads.len(), crate::fx::KIT_PADS);
+        assert!(d.pads[36].as_ref().is_some_and(|a| a.path == "kick.wav"));
+        assert!(d.pads[0].is_none());
+        assert_eq!(d.pad_mix[36].tune, 2.0);
+        assert_eq!(d.sel_pad, 38);
+        // done once only
+        migrate_kit_pads(&mut d);
+        assert!(d.pads[36].is_some());
+        // a new kit starts showing C1
+        let n = Device::new(6, "drum_kit").unwrap();
+        assert_eq!((n.pad_view, n.sel_pad, n.pads_by_note), (36, 36, true));
+    }
+}
+
+#[cfg(test)]
+mod fill_params_tests {
+    use super::*;
+
+    /// A device saved before a control was added gets the new control's default when the Set
+    /// is tidied (a Grain Player saved with 17 values crashed the panel, which reads all 19).
+    #[test]
+    fn devices_saved_before_new_controls_get_their_defaults() {
+        let mut s = Song::empty();
+        let i = s.add_track(TrackKind::Midi, 0);
+        let mut d = s.device("grain_player").unwrap();
+        let full = d.params.len();
+        d.params.truncate(full - 2);
+        s.tracks[i].devices.push(d);
+        s.fix();
+        let d = &s.tracks[i].devices[0];
+        assert_eq!(d.params.len(), full);
+        assert_eq!(d.get("region_end"), Some(100.0));
+    }
+}

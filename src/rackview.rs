@@ -1,0 +1,595 @@
+//! The rack's view in the Device View: beside its eight macro knobs, the list of its chains
+//! (select one; mix view: On, Solo, volume and pan; key, velocity and chain zones; add,
+//! duplicate or delete them; macro variations and Rand) and the selected
+//! chain's devices as tabs (add one from a menu, switch it on or off, delete it), with the
+//! picked device's controls as knobs underneath. A control's right-click maps it to one of the
+//! rack's macros (the macro then moves it across its whole travel). Laid out and worded by
+//! AbleCraft.
+
+use crate::app::App;
+use crate::model::*;
+use crate::widgets::*;
+use egui::{Align2, Color32, FontId, Id, Rect, Sense, Stroke, pos2, vec2};
+
+/// How wide the rack's view is beside its macro knobs.
+pub const RACK_VIEW_W: f32 = 600.0;
+
+impl App {
+    pub(crate) fn rack_view(&mut self, ui: &mut egui::Ui, body: Rect, d: &Device, nd: &mut Device, changed: &mut bool) {
+        let p = ui.painter().with_clip_rect(body);
+        p.rect_filled(body, crate::theme::rr(2.0), crate::theme::g(30));
+        let chains_r = Rect::from_min_max(body.min + vec2(4.0, 4.0), pos2(body.left() + 214.0, body.bottom() - 4.0));
+        let devs_r = Rect::from_min_max(pos2(chains_r.right() + 6.0, body.top() + 4.0), body.max - vec2(4.0, 4.0));
+
+        // ---- the chains
+        p.text(pos2(chains_r.left() + 2.0, chains_r.top() + 8.0), Align2::LEFT_CENTER, "Chains", FontId::proportional(11.5), TEXT());
+        let add = Rect::from_min_size(pos2(chains_r.right() - 22.0, chains_r.top()), vec2(20.0, 16.0));
+        let ar = ui.interact(add, Id::new(("rk_addch", d.uid)), Sense::click());
+        p.rect_filled(add, crate::theme::rr(3.0), if ar.hovered() { crate::theme::g(70) } else { crate::theme::g(48) });
+        p.text(add.center(), Align2::CENTER_CENTER, "+", FontId::proportional(13.0), TEXT());
+        if ar.clicked() {
+            let k = nd.chains.len() + 1;
+            nd.chains.push(Chain { name: format!("Chain {k}"), ..Chain::default() });
+            nd.sel_chain = nd.chains.len() - 1;
+            nd.sel_in_chain = 0;
+            *changed = true;
+        }
+        self.hint(&ar, "Add Chain", "Adds an empty chain: put devices in it with Add Device. Every chain plays side by side and they are mixed together.");
+        // Auto Select: the chain list follows the chain that takes the notes being played
+        let asb = Rect::from_min_size(pos2(add.left() - 48.0, chains_r.top()), vec2(44.0, 16.0));
+        let asr = ui.interact(asb, Id::new(("rk_autosel", d.uid)), Sense::click());
+        let asf = if d.auto_select { ACCENT() } else if asr.hovered() { crate::theme::g(70) } else { crate::theme::g(48) };
+        p.rect_filled(asb, crate::theme::rr(3.0), asf);
+        p.text(asb.center(), Align2::CENTER_CENTER, "Auto", FontId::proportional(10.5), if d.auto_select { crate::theme::btn_text(asf) } else { TEXT() });
+        if asr.clicked() {
+            nd.auto_select = !d.auto_select;
+            *changed = true;
+        }
+        self.hint(&asr, "Auto Select", "When on, the chain list selects whichever chain takes the notes you play (by its key and velocity zones and the Chain Selector), so its devices show up as you play.");
+        if d.auto_select {
+            if let Some(ci) = self.probes.get(&d.uid).and_then(|pr| pr.chain).filter(|ci| *ci < d.chains.len()) {
+                if ci != d.sel_chain {
+                    nd.sel_chain = ci;
+                    nd.sel_in_chain = 0;
+                    *changed = true;
+                }
+            }
+        }
+        // what the chain list shows: the mix (On, Solo, volume, pan), or one kind of zone
+        let mode_id = Id::new(("rk_mode", d.uid));
+        let mut mode: u8 = ui.ctx().data(|dd| dd.get_temp(mode_id).unwrap_or(0));
+        let modes = ["Mix", "Key", "Vel", "Chain"];
+        let tw = (chains_r.width() - 30.0) / 4.0;
+        for (k, m) in modes.iter().enumerate() {
+            let tr = Rect::from_min_size(pos2(chains_r.left() + k as f32 * (tw + 2.0), chains_r.top() + 19.0), vec2(tw, 15.0));
+            let r = ui.interact(tr, Id::new(("rk_tab", d.uid, k)), Sense::click());
+            let on = mode as usize == k;
+            p.rect_filled(tr, crate::theme::rr(2.0), if on { ACCENT() } else if r.hovered() { crate::theme::g(62) } else { crate::theme::g(44) });
+            p.text(tr.center(), Align2::CENTER_CENTER, *m, tiny(), if on { crate::theme::btn_text(ACCENT()) } else { TEXT() });
+            if r.clicked() {
+                mode = k as u8;
+                ui.ctx().data_mut(|dd| dd.insert_temp(mode_id, mode));
+            }
+            let tip = match k {
+                0 => "Each chain's On, Solo, volume and pan.",
+                1 => "Key zones: the notes each chain hears. Drag a zone's edges or the zone itself; double-click for all notes.",
+                2 => "Velocity zones: how hard a note must be played for each chain to hear it. Drag the edges or the zone; double-click for all.",
+                _ => "Chain zones: the rack's Chain Selector (the marker on top) picks which chains play. Drag zones and the marker; right-click a zone for a fade at its edges.",
+            };
+            self.hint(&r, &format!("{m} View"), tip);
+        }
+        let rows_top = chains_r.top() + 40.0;
+        if nd.chains.is_empty() {
+            p.text(pos2(chains_r.left() + 4.0, rows_top + 10.0), Align2::LEFT_CENTER, "No chains yet: + adds one.", tiny(), DIM());
+        }
+        // in the Chain view, the selector above the zones
+        let zone_x0 = chains_r.left() + 74.0;
+        let zone_w = chains_r.right() - 2.0 - zone_x0;
+        let v2x = |v: f32| zone_x0 + v.clamp(0.0, 127.0) / 127.0 * zone_w;
+        let x2v = |x: f32| ((x - zone_x0) / zone_w * 127.0).clamp(0.0, 127.0);
+        if mode == 3 && !d.chains.is_empty() {
+            let sel = d.get("chain_sel").unwrap_or(0.0);
+            let bar = Rect::from_min_max(pos2(zone_x0, rows_top - 4.0), pos2(zone_x0 + zone_w, rows_top + 2.0));
+            p.rect_filled(bar, 0.0, crate::theme::g(36));
+            let x = v2x(sel);
+            p.add(egui::Shape::convex_polygon(vec![pos2(x - 5.0, bar.top() - 3.0), pos2(x + 5.0, bar.top() - 3.0), pos2(x, bar.bottom())], ACCENT(), Stroke::NONE));
+            let sr = ui.interact(bar.expand2(vec2(4.0, 4.0)), Id::new(("rk_selector", d.uid)), Sense::click_and_drag());
+            if let (true, Some(pp)) = (sr.dragged() || sr.clicked(), sr.interact_pointer_pos()) {
+                nd.set("chain_sel", x2v(pp.x).round());
+                *changed = true;
+            }
+            self.hint(&sr, "Chain Selector", &format!("{sel:.0}: the chains whose Chain zone covers it play. Drag it (it is also the rack's Chain Selector control, to automate or map)."));
+        }
+        let mut drop_chain: Option<usize> = None;
+        let mut dup_chain: Option<usize> = None;
+        let mut extract_chain: Option<usize> = None;
+        let row_space = (chains_r.bottom() - 46.0 - rows_top).max(22.0);
+        for (ci, ch) in d.chains.iter().enumerate() {
+            let row = Rect::from_min_size(pos2(chains_r.left(), rows_top + 4.0 + ci as f32 * 22.0), vec2(chains_r.width(), 20.0));
+            if row.bottom() > rows_top + row_space {
+                break;
+            }
+            let sel = d.sel_chain == ci;
+            p.rect_filled(row, crate::theme::rr(2.0), if sel { crate::theme::g(66) } else { crate::theme::g(42) });
+            let name_w = if mode == 0 { row.width() - 146.0 } else { 70.0 };
+            let nr = Rect::from_min_size(row.min, vec2(name_w, row.height()));
+            let resp = ui.interact(nr, Id::new(("rk_ch", d.uid, ci)), Sense::click());
+            p.with_clip_rect(nr.shrink(1.0)).text(pos2(nr.left() + 6.0, nr.center().y), Align2::LEFT_CENTER, &ch.name, small(), if ch.mute { DIM() } else { TEXT() });
+            if resp.clicked() {
+                nd.sel_chain = ci;
+                nd.sel_in_chain = 0;
+                *changed = true;
+            }
+            egui::Popup::context_menu(&resp).style(crate::menus::dark_menu).show(|ui| {
+                if ui.button("Duplicate Chain").clicked() {
+                    dup_chain = Some(ci);
+                    ui.close();
+                }
+                if ui.button("Delete Chain").clicked() {
+                    drop_chain = Some(ci);
+                    ui.close();
+                }
+                // its devices move out of the rack onto a new track of their own
+                if ui.button("Extract Chain").clicked() {
+                    extract_chain = Some(ci);
+                    ui.close();
+                }
+            });
+            if mode == 0 {
+                // On (the chain's switch), Solo, volume and pan
+                let mb = Rect::from_min_size(pos2(nr.right() + 2.0, row.top() + 2.0), vec2(18.0, 16.0));
+                let mr = ui.interact(mb, Id::new(("rk_mute", d.uid, ci)), Sense::click());
+                p.rect_filled(mb, crate::theme::rr(2.0), if !ch.mute { ACCENT() } else { crate::theme::g(36) });
+                p.text(mb.center(), Align2::CENTER_CENTER, "On", FontId::proportional(9.5), if !ch.mute { crate::theme::btn_text(ACCENT()) } else { DIM() });
+                if mr.clicked() {
+                    nd.chains[ci].mute = !ch.mute;
+                    *changed = true;
+                }
+                let sb = Rect::from_min_size(pos2(mb.right() + 3.0, mb.top()), vec2(18.0, 16.0));
+                let sr = ui.interact(sb, Id::new(("rk_solo", d.uid, ci)), Sense::click());
+                p.rect_filled(sb, crate::theme::rr(2.0), if ch.solo { SOLO() } else { crate::theme::g(36) });
+                p.text(sb.center(), Align2::CENTER_CENTER, "S", FontId::proportional(9.5), if ch.solo { crate::theme::btn_text(SOLO()) } else { DIM() });
+                if sr.clicked() {
+                    nd.chains[ci].solo = !ch.solo;
+                    *changed = true;
+                }
+                let vb = Rect::from_min_size(pos2(sb.right() + 3.0, mb.top()), vec2(54.0, 16.0));
+                let vr = ui.interact(vb, Id::new(("rk_vol", d.uid, ci)), Sense::click_and_drag());
+                p.rect_filled(vb, crate::theme::rr(2.0), crate::theme::g(28));
+                p.text(vb.center(), Align2::CENTER_CENTER, format!("{} dB", fmt_db(ch.vol_db)), tiny(), TEXT());
+                if vr.dragged() {
+                    nd.chains[ci].vol_db = (ch.vol_db - vr.drag_delta().y * 0.25).clamp(-70.0, 6.0);
+                    *changed = true;
+                }
+                if vr.double_clicked() {
+                    nd.chains[ci].vol_db = 0.0;
+                    *changed = true;
+                }
+                self.hint(&vr, "Chain Volume", "Drag up or down; double-click for 0 dB.");
+                let pb = Rect::from_min_max(pos2(vb.right() + 3.0, mb.top()), pos2(row.right() - 2.0, mb.bottom()));
+                let pr = ui.interact(pb, Id::new(("rk_pan", d.uid, ci)), Sense::click_and_drag());
+                p.rect_filled(pb, crate::theme::rr(2.0), crate::theme::g(28));
+                p.text(pb.center(), Align2::CENTER_CENTER, fmt_pan(ch.pan * 50.0), tiny(), TEXT());
+                if pr.dragged() {
+                    nd.chains[ci].pan = (ch.pan + (pr.drag_delta().x - pr.drag_delta().y) / 100.0).clamp(-1.0, 1.0);
+                    *changed = true;
+                }
+                if pr.double_clicked() {
+                    nd.chains[ci].pan = 0.0;
+                    *changed = true;
+                }
+                self.hint(&pr, "Chain Pan", "Drag sideways or up and down; double-click to centre it.");
+            } else {
+                // a zone: its range on 0..127 (Chain view: its fades shown lighter)
+                let (lo, hi) = match mode {
+                    1 => (ch.key_lo, ch.key_hi),
+                    2 => (ch.vel_lo, ch.vel_hi),
+                    _ => (ch.sel_lo, ch.sel_hi),
+                };
+                let (lo, hi) = (lo.min(hi) as f32, lo.max(hi) as f32);
+                let track = Rect::from_min_max(pos2(zone_x0, row.top() + 3.0), pos2(zone_x0 + zone_w, row.bottom() - 3.0));
+                p.rect_filled(track, 0.0, crate::theme::g(30));
+                if mode == 3 && ch.sel_fade > 0 {
+                    let f = ch.sel_fade as f32;
+                    p.rect_filled(Rect::from_min_max(pos2(v2x(lo - f), track.top()), pos2(v2x(hi + f), track.bottom())), 0.0, shade(ACCENT(), 0.35));
+                }
+                let zr = Rect::from_min_max(pos2(v2x(lo), track.top()), pos2(v2x(hi).max(v2x(lo) + 2.0), track.bottom()));
+                p.rect_filled(zr, crate::theme::rr(1.0), if sel { ACCENT() } else { shade(ACCENT(), 0.7) });
+                let zresp = ui.interact(track, Id::new(("rk_zone", d.uid, ci, mode)), Sense::click_and_drag());
+                let grab_id = Id::new(("rk_zone_grab", d.uid, ci, mode));
+                if zresp.drag_started() {
+                    if let Some(pp) = zresp.interact_pointer_pos() {
+                        // 0 = low edge, 1 = high edge, 2 = the whole zone (with where it was grabbed)
+                        let what = if (pp.x - zr.left()).abs() < 5.0 { 0.0 } else if (pp.x - zr.right()).abs() < 5.0 { 1.0 } else { 2.0 };
+                        ui.ctx().data_mut(|dd| dd.insert_temp(grab_id, (what, x2v(pp.x) - lo)));
+                    }
+                }
+                if let (true, Some(pp)) = (zresp.dragged(), zresp.interact_pointer_pos()) {
+                    let (what, off): (f32, f32) = ui.ctx().data(|dd| dd.get_temp(grab_id)).unwrap_or((2.0, 0.0));
+                    let v = x2v(pp.x);
+                    let (mut nlo, mut nhi) = (lo, hi);
+                    if what == 0.0 {
+                        nlo = v.min(hi);
+                    } else if what == 1.0 {
+                        nhi = v.max(lo);
+                    } else {
+                        let w = hi - lo;
+                        nlo = (v - off).clamp(0.0, 127.0 - w);
+                        nhi = nlo + w;
+                    }
+                    let c = &mut nd.chains[ci];
+                    let (a, b) = (nlo.round() as u8, nhi.round() as u8);
+                    match mode {
+                        1 => (c.key_lo, c.key_hi) = (a, b),
+                        2 => (c.vel_lo, c.vel_hi) = (a.max(1), b.max(1)),
+                        _ => (c.sel_lo, c.sel_hi) = (a, b),
+                    }
+                    *changed = true;
+                }
+                if zresp.double_clicked() {
+                    let c = &mut nd.chains[ci];
+                    match mode {
+                        1 => (c.key_lo, c.key_hi) = (0, 127),
+                        2 => (c.vel_lo, c.vel_hi) = (1, 127),
+                        _ => (c.sel_lo, c.sel_hi, c.sel_fade) = (0, 127, 0),
+                    }
+                    *changed = true;
+                }
+                if mode == 3 {
+                    egui::Popup::context_menu(&zresp).style(crate::menus::dark_menu).show(|ui| {
+                        ui.label(egui::RichText::new("Fade at the edges").small());
+                        for f in [0u8, 8, 16, 32, 64] {
+                            if ui.selectable_label(ch.sel_fade == f, if f == 0 { "None".to_string() } else { format!("{f} steps") }).clicked() {
+                                nd.chains[ci].sel_fade = f;
+                                *changed = true;
+                                ui.close();
+                            }
+                        }
+                    });
+                }
+                let label = match mode {
+                    1 => format!("{} - {}", crate::widgets::note_name(lo as u8), crate::widgets::note_name(hi as u8)),
+                    _ => format!("{lo:.0} - {hi:.0}"),
+                };
+                if zresp.hovered() {
+                    self.info = Some((format!("{} zone", modes[mode as usize]), format!("{}: {label}. Drag its edges or the zone; double-click for the whole range.", ch.name)));
+                }
+            }
+        }
+        if let Some(ci) = dup_chain {
+            let mut c = nd.chains[ci].clone();
+            c.name = format!("{} Copy", c.name);
+            for dv in c.devices.iter_mut() {
+                dv.uid = self.song.uid();
+            }
+            nd.chains.insert(ci + 1, c);
+            *changed = true;
+        }
+        if let Some(ci) = extract_chain {
+            // a new track right after this one, holding the chain's devices at the chain's
+            // level and pan (a MIDI track when the chain plays notes, else an audio track)
+            if let (crate::model::TrackRef::Track(ti), Some(c)) = (self.sel.track(), nd.chains.get(ci).cloned()) {
+                let kind = if c.devices.iter().any(|x| x.is_instrument()) { TrackKind::Midi } else { TrackKind::Audio };
+                let at = self.song.add_track(kind, ti + 1);
+                let t = &mut self.song.tracks[at];
+                t.name = format!("{} {}", at + 1, c.name);
+                t.devices = c.devices;
+                t.volume_db = c.vol_db;
+                t.pan = c.pan;
+                self.notify(&format!("Chain \"{}\" is on a track of its own now.", c.name));
+            }
+            drop_chain = Some(ci);
+        }
+        if let Some(ci) = drop_chain {
+            nd.chains.remove(ci);
+            nd.macro_maps.retain(|m| m.chain != ci);
+            for m in nd.macro_maps.iter_mut().filter(|m| m.chain > ci) {
+                m.chain -= 1;
+            }
+            nd.sel_chain = nd.sel_chain.min(nd.chains.len().saturating_sub(1));
+            *changed = true;
+        }
+        // macro variations: store the macros as they are, recall them later; Rand shakes the
+        // mapped macros up
+        let vy = chains_r.bottom() - 38.0;
+        p.text(pos2(chains_r.left() + 2.0, vy + 7.0), Align2::LEFT_CENTER, "Variations", tiny(), DIM());
+        let newb = Rect::from_min_size(pos2(chains_r.left() + 62.0, vy), vec2(40.0, 15.0));
+        let randb = Rect::from_min_size(pos2(newb.right() + 4.0, vy), vec2(40.0, 15.0));
+        // Macro Map mode: Map, then a macro number, then click controls of the chain's devices
+        // to map them to it (click again to unmap); Map again (or Esc) to finish
+        let mapb = Rect::from_min_size(pos2(randb.right() + 4.0, vy), vec2(40.0, 15.0));
+        let mresp = ui.interact(mapb, Id::new(("rk_map", d.uid)), Sense::click());
+        let mapping = self.macro_map.filter(|(u, _)| *u == d.uid);
+        let mfill = if mapping.is_some() { ACCENT() } else if mresp.hovered() { crate::theme::g(70) } else { crate::theme::g(48) };
+        p.rect_filled(mapb, crate::theme::rr(3.0), mfill);
+        p.text(mapb.center(), Align2::CENTER_CENTER, "Map", tiny(), if mapping.is_some() { crate::theme::btn_text(mfill) } else { TEXT() });
+        if mresp.clicked() {
+            self.macro_map = if mapping.is_some() { None } else { Some((d.uid, Some(0))) };
+        }
+        if mapping.is_some() && (ui.input(|i| i.key_pressed(egui::Key::Escape)) || crate::craftui::escape(ui.ctx())) {
+            self.macro_map = None;
+        }
+        self.hint(&mresp, "Macro Map Mode", "Pick a macro number, then click the controls of the chain's devices that it should move (click again to unmap). Click Map again, or press Esc, to finish.");
+        if let Some((_, picked)) = self.macro_map.filter(|(u, _)| *u == d.uid) {
+            // the macro numbers, above the variations
+            for mac in 0..8u8 {
+                let b = Rect::from_min_size(pos2(chains_r.left() + 2.0 + mac as f32 * 22.0, vy - 19.0), vec2(20.0, 15.0));
+                let r = ui.interact(b, Id::new(("rk_mapmac", d.uid, mac)), Sense::click());
+                let on = picked == Some(mac);
+                let f = if on { ACCENT() } else if r.hovered() { crate::theme::g(70) } else { crate::theme::g(44) };
+                p.rect_filled(b, crate::theme::rr(2.0), f);
+                p.text(b.center(), Align2::CENTER_CENTER, (mac + 1).to_string(), tiny(), if on { crate::theme::btn_text(f) } else { TEXT() });
+                if r.clicked() {
+                    self.macro_map = Some((d.uid, Some(mac)));
+                }
+                self.hint(&r, &format!("Macro {}", mac + 1), "The macro to map: click controls of the chain's devices to map them to it.");
+            }
+        }
+        let nr = ui.interact(newb, Id::new(("rk_var_new", d.uid)), Sense::click());
+        let rr = ui.interact(randb, Id::new(("rk_rand", d.uid)), Sense::click());
+        for (b, r, t) in [(newb, &nr, "New"), (randb, &rr, "Rand")] {
+            p.rect_filled(b, crate::theme::rr(3.0), if r.hovered() { crate::theme::g(70) } else { crate::theme::g(48) });
+            p.text(b.center(), Align2::CENTER_CENTER, t, tiny(), TEXT());
+        }
+        let macros_now = |dv: &Device| -> [f32; 8] { std::array::from_fn(|k| dv.get(&format!("macro{}", k + 1)).unwrap_or(0.0)) };
+        if nr.clicked() {
+            let k = nd.macro_vars.len() + 1;
+            nd.macro_vars.push((format!("Variation {k}"), macros_now(d)));
+            *changed = true;
+        }
+        self.hint(&nr, "New Variation", "Stores the eight macros as they are now; click a stored variation to bring them back.");
+        if rr.clicked() {
+            // only the macros that move something
+            let mut seed = (self.ui_now * 1000.0) as u64 ^ d.uid;
+            for mac in 0..8u8 {
+                if nd.macro_maps.iter().any(|m| m.mac == mac) {
+                    seed ^= seed << 13;
+                    seed ^= seed >> 7;
+                    seed ^= seed << 17;
+                    nd.set(&format!("macro{}", mac + 1), (seed % 128) as f32);
+                }
+            }
+            *changed = true;
+        }
+        self.hint(&rr, "Randomize Macros", "Gives every mapped macro a random setting (macros that move nothing stay as they are).");
+        let mut vx = chains_r.left();
+        let mut launch: Option<usize> = None;
+        let mut drop_var: Option<usize> = None;
+        let mut over_var: Option<usize> = None;
+        for (k, (name, _)) in d.macro_vars.iter().enumerate() {
+            let w = (name.len() as f32 * 5.5 + 10.0).min(90.0);
+            let b = Rect::from_min_size(pos2(vx, vy + 18.0), vec2(w, 15.0));
+            if b.right() > chains_r.right() {
+                break;
+            }
+            let r = ui.interact(b, Id::new(("rk_var", d.uid, k)), Sense::click());
+            p.rect_filled(b, crate::theme::rr(3.0), if r.hovered() { crate::theme::g(76) } else { crate::theme::g(56) });
+            p.with_clip_rect(b).text(b.center(), Align2::CENTER_CENTER, name, tiny(), TEXT());
+            if r.clicked() {
+                launch = Some(k);
+            }
+            egui::Popup::context_menu(&r).style(crate::menus::dark_menu).show(|ui| {
+                if ui.button("Overwrite with the macros now").clicked() {
+                    over_var = Some(k);
+                    ui.close();
+                }
+                if ui.button("Delete").clicked() {
+                    drop_var = Some(k);
+                    ui.close();
+                }
+            });
+            self.hint(&r, name, "Click to bring these macro settings back; right-click to overwrite or delete it.");
+            vx = b.right() + 3.0;
+        }
+        if let Some(k) = launch {
+            let vals = d.macro_vars[k].1;
+            for (m, v) in vals.iter().enumerate() {
+                nd.set(&format!("macro{}", m + 1), *v);
+            }
+            *changed = true;
+        }
+        if let Some(k) = over_var {
+            nd.macro_vars[k].1 = macros_now(d);
+            *changed = true;
+        }
+        if let Some(k) = drop_var {
+            nd.macro_vars.remove(k);
+            *changed = true;
+        }
+
+        // ---- the selected chain's devices
+        let Some(ch) = d.chains.get(d.sel_chain) else {
+            p.text(devs_r.center(), Align2::CENTER_CENTER, "Pick or add a chain.", small(), DIM());
+            return;
+        };
+        let ci = d.sel_chain;
+        p.text(pos2(devs_r.left() + 2.0, devs_r.top() + 8.0), Align2::LEFT_CENTER, &ch.name, FontId::proportional(11.5), TEXT());
+        let addd = Rect::from_min_size(pos2(devs_r.right() - 90.0, devs_r.top()), vec2(88.0, 16.0));
+        let adr = ui.interact(addd, Id::new(("rk_adddev", d.uid)), Sense::click());
+        p.rect_filled(addd, crate::theme::rr(3.0), if adr.hovered() { crate::theme::g(70) } else { crate::theme::g(48) });
+        p.text(addd.center(), Align2::CENTER_CENTER, "Add Device", tiny(), TEXT());
+        let mut new_kind: Option<String> = None;
+        egui::Popup::menu(&adr).style(crate::menus::themed_popup).show(|ui| {
+            egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
+                ui.label(egui::RichText::new("Instruments").small());
+                for info in crate::fx::instruments() {
+                    if ui.button(info.name).clicked() {
+                        new_kind = Some(info.id.to_string());
+                        ui.close();
+                    }
+                }
+                ui.separator();
+                ui.label(egui::RichText::new("Audio Effects").small());
+                for info in crate::fx::effects().into_iter().filter(|i| i.id != "rack") {
+                    if ui.button(info.name).clicked() {
+                        new_kind = Some(info.id.to_string());
+                        ui.close();
+                    }
+                }
+                ui.separator();
+                ui.label(egui::RichText::new("MIDI Effects").small());
+                for info in crate::fx::midi_effects() {
+                    if ui.button(info.name).clicked() {
+                        new_kind = Some(info.id.to_string());
+                        ui.close();
+                    }
+                }
+            });
+        });
+        self.hint(&adr, "Add Device", "Puts an instrument or effect at the end of this chain. A rack with an instrument in any chain plays notes; otherwise it works on the track's sound.");
+        if let Some(k) = new_kind {
+            let uid = self.song.uid();
+            if let Some(dv) = Device::new(uid, &k) {
+                if let Some(c) = nd.chains.get_mut(ci) {
+                    // MIDI effects go before the instrument, the rest at the end
+                    let at = if crate::fx::is_midi_fx(&k) { c.devices.iter().take_while(|x| crate::fx::is_midi_fx(&x.kind)).count() } else { c.devices.len() };
+                    c.devices.insert(at, dv);
+                    nd.sel_in_chain = at;
+                }
+                *changed = true;
+            }
+        }
+        // an instrument or effect dragged in from the browser joins this chain (MIDI effects
+        // before the instrument, the rest at the end)
+        if let (Some(item), Some(pp)) = (egui::DragAndDrop::payload::<crate::app::BrowserItem>(ui.ctx()).map(|a| (*a).clone()), ui.input(|i| i.pointer.hover_pos())) {
+            if devs_r.contains(pp) && !matches!(item, crate::app::BrowserItem::Sample(_) | crate::app::BrowserItem::Clip(_) | crate::app::BrowserItem::Template(_) | crate::app::BrowserItem::SetFile(_)) {
+                p.rect_stroke(devs_r.shrink(1.0), crate::theme::rr(2.0), Stroke::new(1.5, ACCENT()), egui::StrokeKind::Inside);
+                if ui.input(|i| i.pointer.any_released()) {
+                    if let Some(dv) = self.device_from_item(&item) {
+                        if let Some(c) = nd.chains.get_mut(ci) {
+                            let at = if crate::fx::is_midi_fx(&dv.kind) { c.devices.iter().take_while(|x| crate::fx::is_midi_fx(&x.kind)).count() } else { c.devices.len() };
+                            c.devices.insert(at, dv);
+                            nd.sel_in_chain = at;
+                            *changed = true;
+                        }
+                    }
+                    egui::DragAndDrop::clear_payload(ui.ctx());
+                }
+            }
+        }
+        if ch.devices.is_empty() {
+            p.text(pos2(devs_r.left() + 4.0, devs_r.top() + 34.0), Align2::LEFT_CENTER, "This chain is empty: Add Device puts an instrument or effect in it, or drag one in from the browser.", tiny(), DIM());
+            return;
+        }
+        // the device tabs
+        let mut x = devs_r.left();
+        let ty = devs_r.top() + 22.0;
+        let mut drop_dev: Option<usize> = None;
+        for (di, dv) in ch.devices.iter().enumerate() {
+            let name = dv.display_name();
+            let w = (name.len() as f32 * 6.5 + 26.0).clamp(60.0, 140.0);
+            let tr = Rect::from_min_size(pos2(x, ty), vec2(w, 18.0));
+            if tr.right() > devs_r.right() {
+                break;
+            }
+            let sel = d.sel_in_chain == di;
+            p.rect_filled(tr, crate::theme::rr(2.0), if sel { crate::theme::g(70) } else { crate::theme::g(44) });
+            let dot = pos2(tr.left() + 8.0, tr.center().y);
+            p.circle_filled(dot, 4.0, if dv.on { ACCENT() } else { crate::theme::g(80) });
+            let onr = ui.interact(Rect::from_center_size(dot, vec2(12.0, 12.0)), Id::new(("rk_on", d.uid, ci, di)), Sense::click());
+            if onr.clicked() {
+                nd.chains[ci].devices[di].on = !dv.on;
+                *changed = true;
+            }
+            p.with_clip_rect(tr.shrink(1.0)).text(pos2(tr.left() + 16.0, tr.center().y), Align2::LEFT_CENTER, &name, tiny(), if dv.on { TEXT() } else { DIM() });
+            let resp = ui.interact(Rect::from_min_max(pos2(tr.left() + 14.0, tr.top()), tr.max), Id::new(("rk_dev", d.uid, ci, di)), Sense::click());
+            if resp.clicked() {
+                nd.sel_in_chain = di;
+                *changed = true;
+            }
+            egui::Popup::context_menu(&resp).style(crate::menus::dark_menu).show(|ui| {
+                if ui.button("Delete").clicked() {
+                    drop_dev = Some(di);
+                    ui.close();
+                }
+            });
+            x = tr.right() + 3.0;
+        }
+        if let Some(di) = drop_dev {
+            nd.chains[ci].devices.remove(di);
+            nd.macro_maps.retain(|m| !(m.chain == ci && m.dev == di));
+            for m in nd.macro_maps.iter_mut().filter(|m| m.chain == ci && m.dev > di) {
+                m.dev -= 1;
+            }
+            nd.sel_in_chain = nd.sel_in_chain.min(nd.chains[ci].devices.len().saturating_sub(1));
+            *changed = true;
+            return;
+        }
+        // the picked device's controls
+        let Some(dv) = ch.devices.get(d.sel_in_chain) else { return };
+        let di = d.sel_in_chain;
+        let Some(info) = dv.info() else { return };
+        let grid = Rect::from_min_max(pos2(devs_r.left(), ty + 24.0), devs_r.max);
+        let rows = ((grid.height() / 56.0).floor() as usize).max(1);
+        for (k, pi) in info.params.iter().enumerate() {
+            let (c, r) = (k / rows, k % rows);
+            let cell = Rect::from_min_size(pos2(grid.left() + c as f32 * 58.0, grid.top() + r as f32 * 56.0), vec2(56.0, 54.0));
+            if cell.right() > grid.right() {
+                break;
+            }
+            let mapped: Vec<u8> = d.macro_maps.iter().filter(|m| m.chain == ci && m.dev == di && m.param == k).map(|m| m.mac).collect();
+            p.with_clip_rect(cell).text(pos2(cell.center().x, cell.top() + 6.0), Align2::CENTER_CENTER, pi.name, tiny(), DIM());
+            let v = dv.params.get(k).copied().unwrap_or(pi.default);
+            let kr = Rect::from_center_size(pos2(cell.center().x, cell.top() + 27.0), vec2(28.0, 28.0));
+            let mut t = pi.to_normalized(v);
+            let col = if !mapped.is_empty() { Color32::from_rgb(110, 200, 120) } else if dv.on { ACCENT() } else { DIM() };
+            let map_mac = self.macro_map.filter(|(u, _)| *u == d.uid).and_then(|(_, m)| m);
+            let kresp = knob_at(ui, Id::new(("rk_k", d.uid, ci, di, k)), kr, &mut t, pi.to_normalized(pi.default), col, pi.min < 0.0 && pi.max > 0.0);
+            if let Some(mac) = map_mac {
+                // Macro Map mode: every control is outlined, a click maps or unmaps it
+                let mapped_here = mapped.contains(&mac);
+                p.rect_stroke(cell.shrink(1.0), crate::theme::rr(2.0), Stroke::new(1.0, if mapped_here { Color32::from_rgb(110, 200, 120) } else { ACCENT() }), egui::StrokeKind::Inside);
+                if kresp.clicked() {
+                    if mapped_here {
+                        nd.macro_maps.retain(|m| !(m.mac == mac && m.chain == ci && m.dev == di && m.param == k));
+                    } else {
+                        nd.macro_maps.push(MacroMap { mac, chain: ci, dev: di, param: k, lo: 0.0, hi: 1.0 });
+                    }
+                    *changed = true;
+                }
+            } else if kresp.changed() {
+                if let Some(x) = nd.chains[ci].devices[di].params.get_mut(k) {
+                    *x = pi.from_normalized(t);
+                }
+                *changed = true;
+            }
+            let txt = if mapped.is_empty() { pi.format(v) } else { format!("Macro {}", mapped.iter().map(|m| (m + 1).to_string()).collect::<Vec<_>>().join(",")) };
+            p.with_clip_rect(cell).text(pos2(cell.center().x, cell.bottom() - 6.0), Align2::CENTER_CENTER, txt, tiny(), if mapped.is_empty() { TEXT() } else { Color32::from_rgb(110, 200, 120) });
+            egui::Popup::context_menu(&kresp).style(crate::menus::dark_menu).show(|ui| {
+                for mac in 0..8u8 {
+                    let on = mapped.contains(&mac);
+                    if ui.selectable_label(on, format!("Map to Macro {}", mac + 1)).clicked() {
+                        if on {
+                            nd.macro_maps.retain(|m| !(m.mac == mac && m.chain == ci && m.dev == di && m.param == k));
+                        } else {
+                            nd.macro_maps.push(MacroMap { mac, chain: ci, dev: di, param: k, lo: 0.0, hi: 1.0 });
+                        }
+                        *changed = true;
+                        ui.close();
+                    }
+                }
+                // each mapping's own range: where on this control the macro's travel starts
+                // and ends (the ends may cross, for a macro that turns it down)
+                for m in nd.macro_maps.iter_mut().filter(|m| m.chain == ci && m.dev == di && m.param == k) {
+                    ui.separator();
+                    ui.label(egui::RichText::new(format!("Macro {} range", m.mac + 1)).small());
+                    let mut lo = m.lo * 100.0;
+                    let mut hi = m.hi * 100.0;
+                    let a = ui.add(egui::Slider::new(&mut lo, 0.0..=100.0).text("Min").suffix(" %"));
+                    let b = ui.add(egui::Slider::new(&mut hi, 0.0..=100.0).text("Max").suffix(" %"));
+                    if a.changed() || b.changed() {
+                        m.lo = lo / 100.0;
+                        m.hi = hi / 100.0;
+                        *changed = true;
+                    }
+                }
+            });
+            if kresp.hovered() {
+                self.info = Some((format!("{}: {}", dv.display_name(), pi.name), format!("{}. Right-click to map it to one of the rack's macros (it then moves across its whole travel).", pi.format(v))));
+            }
+        }
+    }
+}
+
+// a rack's layout fits (checked when building, not by a test)
+const _: () = assert!(RACK_VIEW_W > 400.0);

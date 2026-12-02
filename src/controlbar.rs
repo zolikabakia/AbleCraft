@@ -1,0 +1,1215 @@
+//! The control bar (tempo, transport, loop, view switches) and the status bar.
+
+use crate::app::{App, DetailMode, View};
+use crate::menus::HOVER;
+use crate::model::*;
+use crate::widgets::*;
+use egui::{Align2, Color32, FontId, Id, Rect, Sense, Shape, Stroke, StrokeKind, pos2, vec2};
+
+/// Global launch quantization choices: name, length in beats, shortcut.
+pub const LAUNCH_QUANTS: [(&str, f64, &str); 14] = [
+    ("None", 0.0, "Ctrl+0"),
+    ("8 Bars", 32.0, ""),
+    ("4 Bars", 16.0, ""),
+    ("2 Bars", 8.0, ""),
+    ("1 Bar", 4.0, "Ctrl+9"),
+    ("1/2", 2.0, ""),
+    ("1/2T", 4.0 / 3.0, ""),
+    ("1/4", 1.0, "Ctrl+8"),
+    ("1/4T", 2.0 / 3.0, ""),
+    ("1/8", 0.5, "Ctrl+7"),
+    ("1/8T", 1.0 / 3.0, ""),
+    ("1/16", 0.25, "Ctrl+6"),
+    ("1/16T", 1.0 / 6.0, ""),
+    ("1/32", 0.125, ""),
+];
+
+#[allow(non_snake_case)]
+fn FIELD_TXT() -> Color32 {
+    crate::theme::g(205)
+}
+#[allow(non_snake_case)]
+fn GLYPH() -> Color32 {
+    crate::theme::g(181)
+}
+const DARK: Color32 = Color32::from_rgb(10, 8, 4);
+
+fn field(p: &egui::Painter, r: Rect, hovered: bool) {
+    p.rect_filled(r, crate::theme::rr(2.0), if hovered { HOVER() } else { PANEL2() });
+    p.rect_stroke(r, crate::theme::rr(2.0), Stroke::new(1.0, crate::theme::g(if hovered { 110 } else { 70 })), StrokeKind::Inside);
+}
+
+/// A Craft-style icon button's base: a rounded tile with a hairline edge; lit in the accent when
+/// on, lighter under the pointer. Returns the icon colour to draw on it.
+fn craft_tile(p: &egui::Painter, r: Rect, on: bool, hovered: bool) -> Color32 {
+    let rad = crate::theme::rr(3.0);
+    if on {
+        p.rect_filled(r, rad, ACCENT());
+        crate::theme::btn_text(ACCENT())
+    } else {
+        p.rect_filled(r, rad, crate::theme::g(if hovered { 66 } else { 48 }));
+        p.rect_stroke(r, rad, Stroke::new(1.0, crate::theme::g(if hovered { 110 } else { 68 })), StrokeKind::Inside);
+        if hovered { crate::theme::g(255) } else { GLYPH() }
+    }
+}
+
+/// A drag-to-change control. Returns the response and how many steps it moved.
+fn drag_steps(ui: &mut egui::Ui, id: Id, r: Rect, px_per_step: f32) -> (egui::Response, i32) {
+    let resp = ui.interact(r, id, Sense::CLICK | Sense::DRAG);
+    let mut steps = 0;
+    // (as on the person's running copy of the original) a drag never runs out, and a quick
+    // drag covers more ground than a slow one
+    let dy = crate::widgets::endless_drag_dy(ui, &resp, id);
+    if resp.dragged() {
+        let acc: f32 = ui.ctx().data(|d| d.get_temp(id.with("acc")).unwrap_or(0.0)) - dy * crate::widgets::drag_speed(dy);
+        steps = (acc / px_per_step).trunc() as i32;
+        let rest = acc - steps as f32 * px_per_step;
+        ui.ctx().data_mut(|d| d.insert_temp(id.with("acc"), rest));
+    }
+    if resp.drag_stopped() {
+        ui.ctx().data_mut(|d| d.remove::<f32>(id.with("acc")));
+    }
+    if resp.hovered() {
+        let scroll: f32 = ui.input(|i| i.raw.events.iter().map(|e| if let egui::Event::MouseWheel { delta, .. } = e { delta.y } else { 0.0 }).sum());
+        if scroll != 0.0 {
+            steps += scroll.signum() as i32;
+        }
+    }
+    (resp, steps)
+}
+
+fn chooser_arrow(p: &egui::Painter, c: egui::Pos2, col: Color32) {
+    p.add(Shape::line(vec![pos2(c.x - 3.5, c.y - 1.8), pos2(c.x, c.y + 1.8), pos2(c.x + 3.5, c.y - 1.8)], Stroke::new(1.4, col)));
+}
+
+/// Like the original: a click selects a number field (it turns grey); typing a digit then starts
+/// typing a new value, and Esc or a click elsewhere lets go. Returns (selected, first typed text).
+fn field_focus(ui: &mut egui::Ui, id: Id, resp: &egui::Response) -> (bool, Option<String>) {
+    let key = Id::new("cb_field_focus");
+    let mut focused = ui.ctx().data(|d| d.get_temp::<Id>(key)) == Some(id);
+    if resp.clicked() {
+        ui.ctx().data_mut(|d| d.insert_temp(key, id));
+        focused = true;
+    } else if focused && ((ui.input(|i| i.pointer.any_pressed()) && !resp.hovered()) || ui.input(|i| i.key_pressed(egui::Key::Escape))) {
+        ui.ctx().data_mut(|d| d.remove::<Id>(key));
+        focused = false;
+    }
+    let mut start = None;
+    if focused && !typing(ui, id) {
+        ui.input_mut(|i| {
+            i.events.retain(|e| {
+                if let egui::Event::Text(t) = e {
+                    if start.is_none() && !t.is_empty() && t.chars().all(|c| c.is_ascii_digit() || c == '.' || c == ',') {
+                        start = Some(t.clone());
+                        return false;
+                    }
+                }
+                true
+            })
+        });
+        if start.is_some() {
+            ui.ctx().data_mut(|d| d.remove::<Id>(key));
+            focused = false;
+        }
+    }
+    (focused, start)
+}
+
+/// A "bar . beat . sixteenth" field whose three numbers change separately, like the original:
+/// drag a number up or down to step just that part, or click it and type a new number (Enter).
+/// Returns the new value in beats when something changed, and the response under the pointer.
+/// The most bars a position or length field goes to (four digits fit its first part).
+const MAX_BARS: f64 = 9999.0;
+
+/// `reset` is what a double-click on any part sets (position and loop start: bar 1; loop
+/// length: 4 bars).
+fn bbs_field(ui: &mut egui::Ui, p: &egui::Painter, id: Id, r: Rect, beat: f64, bl: f64, length: bool, editable: bool, reset: f64) -> (Option<f64>, Option<egui::Response>) {
+    let b = beat.max(0.0);
+    let bars = (b / bl).floor();
+    let in_bar = b - bars * bl;
+    let beats = in_bar.floor();
+    let six = ((in_bar - beats) * 4.0 + 1e-6).floor();
+    let off = if length { 0 } else { 1 };
+    let parts = [bars as i64 + off, beats as i64 + off, six as i64 + off];
+    let unit = [bl, 1.0, 0.25];
+    let w = r.width() / 3.0;
+    let mut out: Option<f64> = None;
+    let mut hovered: Option<egui::Response> = None;
+    field(p, r, false);
+    for k in 0..3 {
+        let pr = Rect::from_min_size(pos2(r.left() + w * k as f32, r.top()), vec2(w, r.height()));
+        let pid = id.with(k);
+        let (resp, steps) = drag_steps(ui, pid, pr, 4.0);
+        if resp.hovered() {
+            p.rect_filled(pr, crate::theme::rr(2.0), HOVER());
+        }
+        // (the part being dragged is picked, grey, like the original's)
+        if editable && resp.drag_started() {
+            ui.ctx().data_mut(|d| d.insert_temp(Id::new("cb_field_focus"), pid));
+        }
+        let (foc, start) = if editable { field_focus(ui, pid, &resp) } else { (false, None) };
+        if foc {
+            p.rect_filled(pr.shrink2(vec2(2.0, 1.0)), crate::theme::rr(2.0), FIELD_SEL());
+        }
+        if !typing(ui, pid) {
+            let x = pr.right() - 8.0;
+            // a long number (bar 1000) shrinks to fit its part instead of running out of it
+            let text = format!("{}{}", parts[k], if k < 2 { "." } else { "" });
+            let room = (pr.width() - 10.0).max(8.0);
+            let wide = p.layout_no_wrap(text.clone(), FontId::proportional(12.5), FIELD_TXT()).size().x;
+            let size = if wide > room { (12.5 * room / wide).max(8.0) } else { 12.5 };
+            p.text(pos2(x, r.center().y), Align2::RIGHT_CENTER, text, FontId::proportional(size), FIELD_TXT());
+        }
+        let most = MAX_BARS * bl;
+        if editable && steps != 0 {
+            out = Some((out.unwrap_or(b) + steps as f64 * unit[k]).clamp(0.0, most));
+        }
+        // a double-click on any part resets the field (the person's wish; click one part and
+        // type, or drag it, as before)
+        if editable && resp.double_clicked() {
+            out = Some(reset);
+        }
+        let open = start;
+        if let Some(s) = type_in(ui, pid, pr, open) {
+            if let Ok(n) = s.trim().parse::<i64>() {
+                let mut v = parts;
+                v[k] = n;
+                let nb = (v[0] - off) as f64 * bl + (v[1] - off) as f64 + (v[2] - off) as f64 * 0.25;
+                out = Some(nb.clamp(0.0, most));
+            } else if let Some(nb) = parse_bbs(&s, bl, 1.0, length) {
+                // a whole position typed into one part still works
+                out = Some(nb.clamp(0.0, most));
+            }
+        }
+        if resp.hovered() {
+            hovered = Some(resp);
+        }
+    }
+    (out, hovered)
+}
+
+/// The grey of a selected number field.
+#[allow(non_snake_case)]
+fn FIELD_SEL() -> Color32 {
+    crate::theme::g(112)
+}
+
+/// True while the type-in box `id` is open.
+fn typing(ui: &egui::Ui, id: Id) -> bool {
+    ui.ctx().data(|d| d.get_temp::<String>(id.with("typing")).is_some())
+}
+
+/// A box to type a value into a control-bar field. `open_with` opens it with that text;
+/// Enter returns the text, Esc or clicking elsewhere closes it unchanged.
+fn type_in(ui: &mut egui::Ui, id: Id, r: Rect, open_with: Option<String>) -> Option<String> {
+    let key = id.with("typing");
+    let te_id = id.with("typing_te");
+    if let Some(s) = open_with {
+        ui.ctx().data_mut(|d| d.insert_temp(key, s));
+        ui.ctx().memory_mut(|m| m.request_focus(te_id));
+    }
+    let mut s: String = ui.ctx().data(|d| d.get_temp(key))?;
+    ui.painter().rect_filled(r, crate::theme::rr(2.0), crate::theme::g(20));
+    ui.painter().rect_stroke(r, crate::theme::rr(2.0), Stroke::new(1.0, ACCENT()), StrokeKind::Inside);
+    let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(r.shrink2(vec2(3.0, 2.0))));
+    let te = egui::TextEdit::singleline(&mut s)
+        .id(te_id)
+        .frame(egui::Frame::NONE)
+        .font(FontId::proportional(12.5))
+        .text_color(Color32::WHITE)
+        .horizontal_align(egui::Align::Center)
+        .desired_width(r.width() - 6.0)
+        .event_filter(egui::EventFilter { tab: true, ..egui::EventFilter::default() });
+    let resp = cui.add(te);
+    let (enter, esc) = ui.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
+    if enter {
+        ui.ctx().data_mut(|d| d.remove::<String>(key));
+        return Some(s);
+    }
+    if esc || resp.lost_focus() || (!resp.has_focus() && ui.input(|i| i.pointer.any_pressed()) && !resp.hovered()) {
+        ui.ctx().data_mut(|d| d.remove::<String>(key));
+        return None;
+    }
+    ui.ctx().data_mut(|d| d.insert_temp(key, s));
+    None
+}
+
+/// Reads "bar.beat.sixteenth" (dots, commas, spaces or colons between; missing parts count as 1)
+/// as a position in beats. `len` makes it a length instead (parts count from 0).
+pub fn parse_bbs(s: &str, bar_len: f64, beat_len: f64, len: bool) -> Option<f64> {
+    let parts: Vec<f64> = s.split(['.', ',', ' ', ':']).filter(|p| !p.is_empty()).map(|p| p.trim().parse::<f64>()).collect::<Result<_, _>>().ok()?;
+    if parts.is_empty() || parts.len() > 3 {
+        return None;
+    }
+    let off = if len { 0.0 } else { 1.0 };
+    let g = |i: usize| parts.get(i).copied().unwrap_or(off) - off;
+    let v = g(0) * bar_len + g(1) * beat_len + g(2) * 0.25;
+    (v >= 0.0).then_some(v)
+}
+
+/// A toggle drawn as a small button: orange when on.
+impl App {
+    /// The right-click menu the control bar's buttons share, as in the original: the two
+    /// mapping modes (assign the button to a MIDI control or a computer key).
+    fn map_menu(&mut self, resp: &egui::Response) {
+        egui::Popup::context_menu(resp).style(crate::menus::dark_menu).show(|ui| {
+            if ui.add(egui::Button::new("Edit MIDI Map").shortcut_text("Ctrl+M")).clicked() {
+                self.midi_map_mode = !self.midi_map_mode;
+                self.key_map_mode = false;
+                ui.close();
+            }
+            if ui.add(egui::Button::new("Edit Key Map").shortcut_text("Ctrl+K")).clicked() {
+                self.key_map_mode = !self.key_map_mode;
+                self.midi_map_mode = false;
+                ui.close();
+            }
+        });
+    }
+}
+
+fn toggle_rect(ui: &mut egui::Ui, p: &egui::Painter, id: &str, r: Rect, on: bool) -> (egui::Response, Color32) {
+    let resp = ui.interact(r, Id::new(id), Sense::CLICK);
+    let col = craft_tile(p, r, on, resp.hovered());
+    (resp, col)
+}
+
+/// A Craft-style toggle with a line icon. Returns the response.
+fn icon_toggle(ui: &mut egui::Ui, p: &egui::Painter, id: &str, r: Rect, on: bool, icon: &crate::icons::Def) -> egui::Response {
+    let (resp, col) = toggle_rect(ui, p, id, r, on);
+    crate::icons::draw(p, Rect::from_center_size(r.center(), vec2(14.0, 14.0)), icon, col);
+    resp
+}
+
+/// What the CPU hint says: the unfrozen track with the most devices, as the one to freeze.
+pub fn cpu_hint(song: &crate::model::Song) -> String {
+    let busiest = song.tracks.iter().filter(|t| t.frozen.is_none() && !t.is_group && !t.devices.is_empty()).max_by_key(|t| t.devices.len());
+    match busiest {
+        Some(t) => format!("The CPU meter has stayed high. Freezing \"{}\" ({} devices) would lighten the load: its track menu > Freeze Track (Unfreeze to edit it again).", t.name, t.devices.len()),
+        None => "The CPU meter has stayed high. A larger audio buffer (Settings > Audio) or fewer effects would lighten the load.".to_string(),
+    }
+}
+
+impl App {
+    pub fn control_bar(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let now = ctx.input(|i| i.time);
+        let bar = ui.max_rect();
+        let p = ui.painter().clone();
+        let cy = bar.center().y;
+        // with an input set to Sync the EXT switch sits before Tap and moves the rest along
+        // (pictures: ABLECRAFT_EXT=1 shows it without changing the saved settings)
+        let ext_shown = !self.prefs.sync_in.is_empty() || std::env::var("ABLECRAFT_EXT").is_ok();
+        let shift = if ext_shown { 36.0 } else { 0.0 };
+        let at = |x: f32, w: f32| Rect::from_min_size(pos2(bar.left() + x + if x >= 58.0 { shift } else { 0.0 }, cy - 10.0), vec2(w, 20.0));
+        let font = FontId::proportional(12.5);
+        let bl = self.song.bar_len();
+
+        // browser toggle: a wide and a thin orange block
+        let br = at(4.0, 24.0);
+        let bresp = ui.interact(br, Id::new("cb_browser"), Sense::CLICK);
+        let bcol = if self.show_browser { ACCENT() } else { crate::theme::g(110) };
+        p.rect_filled(Rect::from_min_size(pos2(br.left() + 1.0, cy - 8.0), vec2(12.0, 16.0)), crate::theme::rr(1.0), bcol);
+        p.rect_filled(Rect::from_min_size(pos2(br.left() + 15.0, cy - 8.0), vec2(6.0, 16.0)), crate::theme::rr(1.0), bcol);
+        if bresp.clicked() {
+            self.show_browser = !self.show_browser;
+        }
+        self.hint(&bresp, "Show/Hide Browser", "Shows or hides the browser on the left (Ctrl+Alt+5).");
+        let ar = at(30.0, 12.0);
+        let aresp = ui.interact(ar, Id::new("cb_browser_menu"), Sense::CLICK);
+        chooser_arrow(&p, ar.center(), crate::theme::g(110));
+        // like the original: the browser's companion panels and its full-height layout
+        egui::Popup::menu(&aresp).style(crate::menus::themed_popup).show(|ui| {
+            if ui.button("Tuning").clicked() {
+                self.browser_go("Tunings");
+                self.show_browser = true;
+                ui.close();
+            }
+            if ui.button("Groove Pool          Ctrl+Alt+6").clicked() {
+                self.browser_go("Grooves");
+                self.show_groove_pool = true;
+                self.show_browser = true;
+                ui.close();
+            }
+            ui.separator();
+            if ui.checkbox(&mut self.prefs.full_height_browser, "Full-Height Browser").changed() {
+                self.prefs.save();
+            }
+        });
+        self.hint(&aresp, "Browser Options", "Open the tunings or grooves, or let the browser reach all the way down beside the Clip/Device View.");
+
+        // EXT: follow the MIDI clock of the inputs set to Sync (lit while it does)
+        if ext_shown {
+            let er = Rect::from_min_size(pos2(bar.left() + 58.0, cy - 10.0), vec2(32.0, 20.0));
+            let eresp = ui.interact(er, Id::new("cb_ext"), Sense::CLICK);
+            let tc = craft_tile(&p, er, self.ext_sync, eresp.hovered());
+            p.text(er.center(), Align2::CENTER_CENTER, "EXT", font.clone(), if self.ext_sync { crate::theme::btn_text(ACCENT()) } else { tc });
+            if eresp.clicked() {
+                self.ext_sync = !self.ext_sync;
+                self.clock_follow.reset();
+            }
+            self.hint(&eresp, "External Sync", "When lit, AbleCraft follows the MIDI clock of the inputs set to Sync in Settings > Link, Tempo & MIDI: their tempo, Start, Continue, Stop and song position.");
+        }
+
+        // Tap and tempo
+        let tr = at(58.0, 30.0);
+        let tresp = ui.interact(tr, Id::new("cb_tap"), Sense::CLICK);
+        let flash = self.tap_flash(now);
+        // (while the Tempo Follower listens, the button reads Follow, lit; a click stops it)
+        let following = self.follow_tempo;
+        let lit = flash || following;
+        let tc = craft_tile(&p, tr, lit, tresp.hovered());
+        p.text(tr.center(), Align2::CENTER_CENTER, if following { "Follow" } else { "Tap" }, font.clone(), if lit { crate::theme::btn_text(ACCENT()) } else { tc });
+        if tresp.clicked() {
+            if following {
+                self.follow_tempo = false;
+                self.status = "Tempo Follower off: the tempo stays where it is".into();
+            } else {
+                self.tap_tempo(now);
+            }
+        }
+        if following {
+            self.hint(&tresp, "Tempo Follower", "The tempo follows the beat heard on the audio input (Settings > Audio picks the input). It needs a few seconds of a clear beat; a tempo lane playing takes over. Click to stop following.");
+        } else {
+            self.hint(&tresp, "Tap Tempo", "Click along with the beat and the tempo follows your clicks. Right-click to let a full bar of taps start playback, or to follow the beat on the audio input (Tempo Follower).");
+        }
+        egui::Popup::context_menu(&tresp).style(crate::menus::dark_menu).show(|ui| {
+            if ui.checkbox(&mut self.prefs.tap_starts, "Start Playback with Tap Tempo").changed() {
+                self.prefs.save();
+            }
+            if ui.checkbox(&mut self.follow_tempo, "Tempo Follower (follow the beat on the audio input)").changed() {
+                self.status = if self.follow_tempo { "Tempo Follower on: listening to the audio input for a beat".into() } else { "Tempo Follower off".into() };
+            }
+        });
+        let tf = at(94.0, 50.0);
+        let tid = Id::new("cb_tempo");
+        // the whole number and the two decimals change separately, like the original's field
+        let split = tf.left() + tf.width() * 0.62;
+        let ir = Rect::from_min_max(tf.min, pos2(split, tf.bottom()));
+        let dr = Rect::from_min_max(pos2(split, tf.top()), tf.max);
+        let (iresp, isteps) = drag_steps(ui, tid.with("int"), ir, 3.0);
+        let (dresp, dsteps) = drag_steps(ui, tid.with("dec"), dr, 3.0);
+        field(&p, tf, iresp.hovered() || dresp.hovered());
+        let (ifoc, istart) = field_focus(ui, tid.with("int"), &iresp);
+        let (dfoc, dstart) = field_focus(ui, tid.with("dec"), &dresp);
+        if ifoc {
+            p.rect_filled(ir.shrink2(vec2(2.0, 1.0)), crate::theme::rr(2.0), FIELD_SEL());
+        }
+        if dfoc {
+            p.rect_filled(dr.shrink2(vec2(1.0, 1.0)), crate::theme::rr(2.0), FIELD_SEL());
+        }
+        let start = istart.or(dstart);
+        if !typing(ui, tid) {
+            // (while a tempo lane moves it, the field shows the tempo playing now)
+            let automated = self.rv.playing && self.song.master.auto_lane(crate::model::AutoTarget::Tempo).is_some();
+            let t = format!("{:.2}", if automated { self.rv.tempo } else { self.song.tempo });
+            let (whole, frac) = t.split_once('.').unwrap_or((t.as_str(), "00"));
+            p.text(pos2(split, tf.center().y), Align2::RIGHT_CENTER, format!("{whole}."), font.clone(), FIELD_TXT());
+            p.text(pos2(split, tf.center().y), Align2::LEFT_CENTER, frac, font.clone(), FIELD_TXT());
+        }
+        let steps_total = isteps as f64 + dsteps as f64 * 0.01;
+        if steps_total != 0.0 {
+            let fine = ui.input(|i| i.modifiers.shift) && isteps != 0;
+            let delta = if fine { isteps as f64 * 0.01 } else { steps_total };
+            self.song.tempo = ((self.song.tempo + delta).clamp(20.0, 999.0) * 100.0).round() / 100.0;
+            self.changed();
+        }
+        // double-click resets to the default tempo, like the original
+        if iresp.double_clicked() || dresp.double_clicked() {
+            self.song.tempo = 120.0;
+            self.changed();
+        }
+        let tresp = if dresp.hovered() { dresp.clone() } else { iresp.clone() };
+        if let Some(s) = type_in(ui, tid, tf, start) {
+            if let Ok(v) = s.trim().replace(',', ".").parse::<f64>() {
+                self.song.tempo = v.clamp(20.0, 999.0);
+                self.changed();
+            }
+        }
+        self.hint(&tresp, "Tempo", "The Set's speed in beats per minute; every clip and the metronome follow it. Drag the whole number for steps of 1, the decimals for steps of 0.01 (or hold Shift), or click it and type a number, then Enter. Double-click resets it to 120.");
+
+        // nudge down / up
+        for (k, x) in [(-1.0f64, 150.0), (1.0, 172.0)] {
+            let nr = at(x, 18.0);
+            let nresp = ui.interact(nr, Id::new(("cb_nudge", k as i32)), Sense::CLICK | Sense::DRAG);
+            let held = nresp.is_pointer_button_down_on();
+            if held {
+                p.rect_filled(nr, crate::theme::rr(2.0), crate::theme::g(70));
+                self.engine.lock().nudge = 1.0 + 0.04 * k;
+                self.nudging = true;
+            }
+            for i in 0..4 {
+                let xx = nr.left() + 4.0 + i as f32 * 3.0;
+                p.line_segment([pos2(xx, cy - 6.0), pos2(xx, cy + 6.0)], Stroke::new(1.0, if held { ACCENT() } else { GLYPH() }));
+            }
+            self.hint(&nresp, if k < 0.0 { "Nudge Down" } else { "Nudge Up" }, "Hold to slow down or speed up playback a little, to line it up with other music.");
+        }
+        if self.nudging && !ui.input(|i| i.pointer.any_down()) {
+            self.engine.lock().nudge = 1.0;
+            self.nudging = false;
+        }
+
+        // time signature
+        let sf = at(198.0, 44.0);
+        field(&p, sf, false);
+        let nr = Rect::from_min_max(sf.min, pos2(sf.center().x - 3.0, sf.bottom()));
+        let dr = Rect::from_min_max(pos2(sf.center().x + 3.0, sf.top()), sf.max);
+        let (nresp, ns) = drag_steps(ui, Id::new("cb_signum"), nr, 8.0);
+        let (dresp, ds) = drag_steps(ui, Id::new("cb_sigden"), dr, 12.0);
+        p.text(nr.center(), Align2::CENTER_CENTER, self.song.sig_num.to_string(), font.clone(), FIELD_TXT());
+        p.text(sf.center(), Align2::CENTER_CENTER, "/", font.clone(), crate::theme::g(140));
+        p.text(dr.center(), Align2::CENTER_CENTER, self.song.sig_den.to_string(), font.clone(), FIELD_TXT());
+        if ns != 0 {
+            // the numerator goes up to 99, like the original's field
+            self.song.sig_num = (self.song.sig_num as i32 + ns).clamp(1, 99) as u32;
+            self.changed();
+        }
+        if ds != 0 {
+            let dens = [1u32, 2, 4, 8, 16];
+            let i = dens.iter().position(|d| *d == self.song.sig_den).unwrap_or(2) as i32;
+            self.song.sig_den = dens[(i + ds).clamp(0, 4) as usize];
+            self.changed();
+        }
+        self.hint(&nresp, "Time Signature", "Beats per bar. Drag up or down.");
+        self.hint(&dresp, "Time Signature", "The note value of one beat. Drag up or down.");
+
+        // metronome
+        let mr = at(252.0, 28.0);
+        let beat_flash = self.rv.playing && self.rv.beat.rem_euclid(1.0) < 0.15;
+        let (mresp, mc) = toggle_rect(ui, &p, "cb_metro", mr, self.metronome);
+        if self.metronome && beat_flash {
+            p.rect_filled(mr, crate::theme::rr(3.0), crate::theme::lerp(ACCENT(), Color32::WHITE, 0.45));
+        }
+        crate::icons::draw(&p, Rect::from_center_size(mr.center(), vec2(14.0, 14.0)), &crate::icons::METRONOME, mc);
+        if mresp.clicked() {
+            self.metronome = !self.metronome;
+        }
+        self.map_menu(&mresp);
+        self.hint(&mresp, "Metronome", "Plays a click on every beat while the transport runs (O when the computer keyboard is off).");
+        let mar = at(282.0, 12.0);
+        let maresp = ui.interact(mar, Id::new("cb_metro_menu"), Sense::CLICK);
+        chooser_arrow(&p, mar.center(), GLYPH());
+        // metronome settings: count-in, click sound, click rhythm, record-only
+        egui::Popup::menu(&maresp).style(crate::menus::themed_popup).show(|ui| {
+            let mut ch = false;
+            ui.label(egui::RichText::new("Count-In:").color(DIM()));
+            ui.horizontal(|ui| {
+                for (n, lab) in [(0, "None"), (1, "1 Bar"), (2, "2 Bars"), (4, "4 Bars")] {
+                    if ui.selectable_label(self.prefs.count_in_bars == n, lab).clicked() {
+                        self.prefs.count_in_bars = n;
+                        ch = true;
+                    }
+                }
+            });
+            ui.separator();
+            ui.label(egui::RichText::new("Sound:").color(DIM()));
+            ui.horizontal(|ui| {
+                for (n, lab) in [(0u8, "Classic"), (1, "Click"), (2, "Wood")] {
+                    if ui.selectable_label(self.prefs.click_sound == n, lab).clicked() {
+                        self.prefs.click_sound = n;
+                        ch = true;
+                    }
+                }
+            });
+            ui.separator();
+            ui.label(egui::RichText::new("Rhythm:").color(DIM()));
+            let rhythms: [(&str, f64); 10] = [("Auto", 0.0), ("1 Bar", -1.0), ("1/2", 2.0), ("1/2T", 4.0 / 3.0), ("1/4", 1.0), ("1/4T", 2.0 / 3.0), ("1/8", 0.5), ("1/8T", 1.0 / 3.0), ("1/16", 0.25), ("1/16T", 1.0 / 6.0)];
+            for row in rhythms.chunks(4) {
+                ui.horizontal(|ui| {
+                    for (lab, v) in row {
+                        // "1 Bar" follows the time signature
+                        let val = if *v < 0.0 { bl } else { *v };
+                        let on = (self.prefs.click_div - val).abs() < 1e-6 || (*v == 0.0 && self.prefs.click_div == 0.0);
+                        if ui.selectable_label(on, *lab).clicked() {
+                            self.prefs.click_div = val;
+                            ch = true;
+                        }
+                    }
+                });
+            }
+            ui.separator();
+            ui.checkbox(&mut self.click_only_rec, "Enable Only While Recording");
+            let vr = ui.add(egui::Slider::new(&mut self.prefs.click_vol, 0.0..=2.0).text("Volume"));
+            if vr.double_clicked() {
+                self.prefs.click_vol = 1.0;
+            }
+            ch |= vr.changed() || vr.double_clicked();
+            if ch {
+                self.prefs.save();
+            }
+        });
+        self.hint(&maresp, "Metronome Settings", "Count-in before recording, the click's sound (Classic, Click, Wood), how often it clicks (Rhythm), and whether it only clicks while recording.");
+
+        // launch quantization chooser
+        let quants = LAUNCH_QUANTS;
+        let qf = at(302.0, 58.0);
+        let qresp = ui.interact(qf, Id::new("cb_quant"), Sense::CLICK);
+        field(&p, qf, qresp.hovered());
+        let cur_q = quants.iter().find(|q| (q.1 - self.song.quant).abs() < 1e-6).map(|q| q.0).unwrap_or("1 Bar");
+        p.text(pos2(qf.left() + 6.0, cy), Align2::LEFT_CENTER, cur_q, font.clone(), FIELD_TXT());
+        chooser_arrow(&p, pos2(qf.right() - 8.0, cy), GLYPH());
+        egui::Popup::menu(&qresp).style(crate::menus::themed_popup).show(|ui| {
+            for (n, v, keys) in quants {
+                let b = egui::Button::selectable((v - self.song.quant).abs() < 1e-6, n).shortcut_text(keys).min_size(vec2(130.0, 0.0));
+                if ui.add(b).clicked() {
+                    self.song.quant = v;
+                    self.changed();
+                    ui.close();
+                }
+            }
+        });
+        self.hint(&qresp, "Global Launch Quantization", "Clips and scenes start on the next step of this grid, so they stay in time. Ctrl+0 None, Ctrl+9 1 Bar, Ctrl+8 1/4, Ctrl+7 1/8, Ctrl+6 1/16.");
+
+        // narrow bars (large interface zoom): first the loop/punch group goes, then the scale
+        // controls, then the meters and mapping buttons on the right
+        let bw = bar.width();
+        let hide_loop = bw < 1640.0;
+        let hide_scale = bw < 1340.0;
+        let hide_meters = bw < 1150.0;
+        // scale mode toggle, root note and scale name
+        if !hide_scale {
+        let sr = Rect::from_center_size(pos2(bar.left() + 394.0 + shift, cy), vec2(20.0, 20.0));
+        let sresp = ui.interact(sr, Id::new("cb_scale"), Sense::CLICK);
+        let scale_on = self.song.scale_on;
+        if scale_on {
+            p.rect_filled(sr, crate::theme::rr(3.0), crate::theme::scale_key());
+        } else {
+            craft_tile(&p, sr, false, sresp.hovered());
+        }
+        let gc = if scale_on { crate::theme::btn_text(crate::theme::scale_key()) } else { DIM() };
+        let (l, t) = (sr.left() + 1.5, sr.top() + 1.5);
+        let gl = |v: Vec<egui::Pos2>| p.add(Shape::line(v, Stroke::new(1.2, gc)));
+        gl(vec![pos2(l + 3.0, t + 5.0), pos2(l + 3.0, t + 14.0)]);
+        gl(vec![pos2(l + 3.0, t + 9.0), pos2(l + 6.5, t + 11.5), pos2(l + 7.0, t + 13.0), pos2(l + 3.8, t + 14.0)]);
+        gl(vec![pos2(l + 10.0, t + 3.0), pos2(l + 11.5, t + 8.0)]);
+        gl(vec![pos2(l + 13.0, t + 2.0), pos2(l + 14.5, t + 7.0)]);
+        gl(vec![pos2(l + 8.5, t + 5.0), pos2(l + 15.5, t + 3.0)]);
+        gl(vec![pos2(l + 9.0, t + 8.0), pos2(l + 16.0, t + 6.0)]);
+        if sresp.clicked() {
+            self.song.scale_on = !self.song.scale_on;
+            self.changed();
+        }
+        self.hint(&sresp, "Scale Mode", "When on (purple), clips are scale aware: the note editor highlights the Set's scale and pitches snap to it.");
+        let kr = at(408.0, 54.0);
+        let kresp = ui.interact(kr, Id::new("cb_root"), Sense::CLICK);
+        if kresp.hovered() {
+            p.rect_filled(kr, crate::theme::rr(2.0), HOVER());
+        }
+        p.text(pos2(kr.left() + 7.0, cy), Align2::LEFT_CENTER, self.song_key_label(), font.clone(), FIELD_TXT());
+        chooser_arrow(&p, pos2(kr.right() - 6.0, cy), GLYPH());
+        egui::Popup::menu(&kresp).style(crate::menus::themed_popup).show(|ui| {
+            for (k, name) in NOTE_NAMES_DUAL.iter().enumerate() {
+                if ui.selectable_label(self.song.key as usize % 12 == k, *name).clicked() {
+                    self.song.key = k as u8;
+                    self.changed();
+                    ui.close();
+                }
+            }
+        });
+        self.hint(&kresp, "Current Scale Root", "The root note of the Set's scale; new clips use it, and selected clips change to it.");
+        let scr = at(468.0, 86.0);
+        let scresp = ui.interact(scr, Id::new("cb_scalename"), Sense::CLICK);
+        field(&p, scr, scresp.hovered());
+        p.with_clip_rect(scr).text(pos2(scr.left() + 6.0, cy), Align2::LEFT_CENTER, self.song.scale_name(), font.clone(), FIELD_TXT());
+        chooser_arrow(&p, pos2(scr.right() - 8.0, cy), GLYPH());
+        egui::Popup::menu(&scresp).style(crate::menus::themed_popup).show(|ui| {
+            egui::ScrollArea::vertical().max_height(560.0).show(ui, |ui| {
+                for si in SCALE_ORDER {
+                    if ui.selectable_label(self.song.scale as usize == si, SCALES[si].0).clicked() {
+                        self.song.scale = si as u8;
+                        self.changed();
+                        ui.close();
+                    }
+                }
+            });
+        });
+        self.hint(&scresp, "Current Scale Name", "The Set's scale. Clips are scale aware while the purple toggle is on.");
+        }
+
+        // ---- transport group, centred
+        let half = if hide_loop { 186.0 } else { 305.0 };
+        let left_end = if hide_scale { 392.0 } else { 570.0 };
+        let gx = (bar.center().x - half).max(bar.left() + left_end + shift) - bar.left();
+        let at2 = |x: f32, w: f32| Rect::from_min_size(pos2(bar.left() + gx + x, cy - 10.0), vec2(w, 20.0));
+        let fr = at2(0.0, 26.0);
+        let fresp = icon_toggle(ui, &p, "cb_follow", fr, self.prefs.follow, &crate::icons::FOLLOW);
+        if fresp.clicked() {
+            self.prefs.follow = !self.prefs.follow;
+        }
+        self.map_menu(&fresp);
+        self.hint(&fresp, "Follow", "When on, the timeline and clip editor scroll along so the play position stays in view (Shift+Alt+F).");
+        let pf = at2(36.0, 94.0);
+        let shown = if self.rv.playing { self.rv.beat } else { self.start_marker };
+        let (pnew, presp) = bbs_field(ui, &p, Id::new("cb_pos"), pf, shown, bl, false, !self.rv.playing, 0.0);
+        if let Some(b) = pnew {
+            self.set_position(b);
+        }
+        if let Some(r) = &presp {
+            self.hint(r, "Arrangement Position", "Where the song is: bar . beat . sixteenth. Each number changes on its own: while stopped, drag one up or down, or click it and type a number, then Enter.");
+        }
+        let pl = at2(154.0, 24.0);
+        let plresp = ui.interact(pl, Id::new("cb_play"), Sense::CLICK);
+        self.map_spot(pl, MapTarget::Play);
+        play_triangle(&p, pl.center() + vec2(1.6, 0.0), 14.0, if self.rv.playing { GREEN } else if plresp.hovered() { crate::theme::g(255) } else { GLYPH() });
+        if plresp.clicked() {
+            if self.rv.playing {
+                self.stop();
+            }
+            self.play();
+        }
+        self.map_menu(&plresp);
+        self.hint(&plresp, "Play", "Starts the transport from the insert marker.\n\nSpace: play / stop\nShift+Space: carry on from where it stopped");
+        let st = at2(182.0, 24.0);
+        let stresp = ui.interact(st, Id::new("cb_stop"), Sense::CLICK);
+        self.map_spot(st, MapTarget::Stop);
+        p.rect_filled(Rect::from_center_size(st.center(), vec2(13.0, 13.0)), crate::theme::rr(1.0), if stresp.hovered() { crate::theme::g(255) } else { GLYPH() });
+        if stresp.clicked() {
+            self.stop();
+        }
+        if stresp.double_clicked() {
+            self.set_position(0.0);
+        }
+        self.map_menu(&stresp);
+        self.hint(&stresp, "Stop", "Halts the transport (Space toggles play and stop). Double-click to also jump back to the very start, 1.1.1.");
+        let rc = at2(210.0, 24.0);
+        let rcresp = ui.interact(rc, Id::new("cb_rec"), Sense::CLICK);
+        let blink = (now * 2.0) as i64 % 2 == 0;
+        let lit = self.record && (!self.rv.playing || blink);
+        p.circle_filled(rc.center(), 7.0, if lit { RED } else if rcresp.hovered() { crate::theme::g(255) } else { GLYPH() });
+        if rcresp.clicked() {
+            self.toggle_record();
+        }
+        self.map_menu(&rcresp);
+        self.hint(&rcresp, "Arrangement Record", "Records what you play on armed tracks into the timeline (F9).");
+        let ov = at2(250.0, 22.0);
+        // like the original, each of these five sits on its own dark square button
+        let sq = |r: Rect| Rect::from_center_size(r.center(), vec2(22.0, 22.0));
+        // when on, the whole tile lights in the accent with a dark plus
+        let ovresp = icon_toggle(ui, &p, "cb_overdub", sq(ov), self.overdub, &crate::icons::PLUS);
+        if ovresp.clicked() {
+            self.overdub = !self.overdub;
+        }
+        self.map_menu(&ovresp);
+        self.hint(&ovresp, "MIDI Arrangement Overdub", "When on (orange), recording adds to the notes already in a clip; when off, each new take clears the clip first.");
+        let aa = at2(274.0, 22.0);
+        let aaresp = icon_toggle(ui, &p, "cb_autoarm", sq(aa), self.auto_arm, &crate::icons::AUTOMATION);
+        if aaresp.clicked() {
+            self.auto_arm = !self.auto_arm;
+        }
+        self.map_menu(&aaresp);
+        self.hint(&aaresp, "Automation Arm", "When on and the timeline is playing, moving a track's volume or pan writes points into its automation lane.");
+        let re = at2(298.0, 22.0);
+        let reresp = ui.interact(re, Id::new("cb_reenable"), Sense::CLICK);
+        craft_tile(&p, sq(re), false, reresp.hovered());
+        let rcol = if self.rv.any_override { ACCENT() } else { crate::theme::g(95) };
+        crate::icons::draw(&p, Rect::from_center_size(re.center(), vec2(14.0, 14.0)), &crate::icons::BACK, rcol);
+        if reresp.clicked() && self.rv.any_override {
+            self.engine.lock().back_to_arrangement();
+        }
+        self.map_menu(&reresp);
+        self.hint(&reresp, "Back to Arrangement", "Lights up when session clips have taken over tracks; click to hand them back to the timeline (F10).");
+        let cm = at2(322.0, 22.0);
+        let cmresp = ui.interact(cm, Id::new("cb_capture"), Sense::CLICK);
+        let hc = craft_tile(&p, sq(cm), false, cmresp.hovered());
+        let cc = if self.capture_buf.is_empty() { crate::theme::g(95) } else { hc };
+        crate::icons::draw(&p, Rect::from_center_size(cm.center(), vec2(14.0, 14.0)), &crate::icons::CAPTURE, cc);
+        if cmresp.clicked() {
+            self.capture_midi();
+        }
+        self.map_menu(&cmresp);
+        self.hint(&cmresp, "Capture MIDI", "Turns what you just played on the keyboard into a clip, even if you weren't recording (Ctrl+Shift+C).");
+        let sx = at2(346.0, 22.0);
+        let sxresp = ui.interact(sx, Id::new("cb_sessrec"), Sense::CLICK);
+        let sc = craft_tile(&p, sq(sx), false, sxresp.hovered());
+        crate::icons::draw(&p, Rect::from_center_size(sx.center(), vec2(14.0, 14.0)), &crate::icons::RING, sc);
+        if sxresp.clicked() {
+            self.session_record();
+        }
+        self.map_menu(&sxresp);
+        self.hint(&sxresp, "Session Record", "Records a new clip into the selected MIDI track's next empty slot (Ctrl+Shift+F9).");
+        if !hide_loop {
+        let ls = at2(396.0, 94.0);
+        let (lsnew, lsresp) = bbs_field(ui, &p, Id::new("cb_loopstart"), ls, self.song.loop_start, bl, false, true, 0.0);
+        if let Some(b) = lsnew {
+            self.song.loop_start = b;
+            self.changed();
+        }
+        if let Some(r) = &lsresp {
+            self.hint(r, "Loop Start / Punch-In Point", "Where the loop (and the punch-in recording range) begins: bar . beat . sixteenth. Drag any of the three numbers up or down, or click one and type a number, then Enter.");
+        }
+        let pi = at2(496.0, 22.0);
+        let piresp = icon_toggle(ui, &p, "cb_punchin", pi, self.punch_in, &crate::icons::PUNCH_IN);
+        if piresp.clicked() {
+            self.punch_in = !self.punch_in;
+        }
+        self.map_menu(&piresp);
+        self.hint(&piresp, "Punch-In", "When on, notes played before the loop start are not recorded.");
+        let lp = at2(520.0, 24.0);
+        let lpresp = icon_toggle(ui, &p, "cb_loop", lp, self.song.loop_on, &crate::icons::LOOP);
+        if lpresp.clicked() {
+            self.song.loop_on = !self.song.loop_on;
+            self.changed();
+        }
+        self.map_menu(&lpresp);
+        self.hint(&lpresp, "Loop Switch", "Repeats the timeline between the loop start and end (Ctrl+L loops the selected clip).");
+        let po = at2(546.0, 22.0);
+        let poresp = icon_toggle(ui, &p, "cb_punchout", po, self.punch_out, &crate::icons::PUNCH_OUT);
+        if poresp.clicked() {
+            self.punch_out = !self.punch_out;
+        }
+        self.map_menu(&poresp);
+        self.hint(&poresp, "Punch-Out", "When on, notes played after the loop end are not recorded.");
+        let ll = at2(574.0, 94.0);
+        let (llnew, llresp) = bbs_field(ui, &p, Id::new("cb_looplen"), ll, self.song.loop_len, bl, true, true, 4.0 * bl);
+        if let Some(b) = llnew.filter(|b| *b >= 0.25) {
+            self.song.loop_len = b;
+            self.changed();
+        }
+        if let Some(r) = &llresp {
+            self.hint(r, "Loop / Punch Length", "How long the loop and punch range are: bars . beats . sixteenths. Drag any of the three numbers up or down, or click one and type a number, then Enter.");
+        }
+        }
+
+        // ---- right side
+        let rx = |w: f32, from_right: f32| Rect::from_min_size(pos2(bar.right() - from_right - w, cy - 10.0), vec2(w, 20.0));
+        let av = rx(24.0, 2.0);
+        let sv = rx(24.0, 30.0);
+        let avresp = ui.interact(av, Id::new("cb_arrview"), Sense::CLICK);
+        let svresp = ui.interact(sv, Id::new("cb_sessview"), Sense::CLICK);
+        let arr_on = self.view == View::Arrange;
+        for k in 0..3 {
+            let y = cy - 5.0 + k as f32 * 5.0;
+            p.line_segment([pos2(av.left() + 5.0, y), pos2(av.right() - 5.0, y)], Stroke::new(2.0, if arr_on { ACCENT() } else { crate::theme::g(70) }));
+            let x = sv.left() + 7.0 + k as f32 * 5.0;
+            p.line_segment([pos2(x, cy - 7.0), pos2(x, cy + 7.0)], Stroke::new(2.5, if !arr_on { ACCENT() } else { crate::theme::g(70) }));
+        }
+        if avresp.clicked() {
+            self.view = View::Arrange;
+        }
+        if svresp.clicked() {
+            self.view = View::Session;
+        }
+        self.hint(&avresp, "Arrangement View", "Shows the timeline, where the song is laid out left to right.\n\nTab: switch between the two views");
+        self.hint(&svresp, "Session View", "Shows the clip grid, for launching and jamming with clips and scenes.\n\nTab: switch between the two views");
+        if !hide_meters {
+        // overload indicator: two small lights, D (disk) and C (CPU); C stays red for a
+        // moment after the engine needed more time than it had
+        let io = rx(36.0, 74.0);
+        field(&p, io, false);
+        let load = self.rv.load.min(999.0);
+        let ov_id = Id::new("cb_overload_at");
+        if load >= 95.0 {
+            ui.ctx().data_mut(|d| d.insert_temp(ov_id, now));
+        }
+        let last_ov: f64 = ui.ctx().data(|d| d.get_temp(ov_id)).unwrap_or(f64::NEG_INFINITY);
+        let cpu_ov = self.prefs.cpu_warn && now - last_ov < 1.5;
+        // the MIDI In / Out indicators (the person's note: these two little lights): the top
+        // one flashes when MIDI comes in (a keyboard or controller, the computer keyboard), the
+        // bottom one when the tracks play notes; a CPU overload turns both red for a moment
+        let dim_l = crate::theme::g(70);
+        let lit = |at: f64| now - at < 0.12;
+        let flash = Color32::from_rgb(255, 214, 92);
+        // (it stays lit while keys are held down, not only for a moment as each one goes down)
+        let held = !self.played_pitches().is_empty();
+        let in_c = if cpu_ov { RED } else if lit(self.midi_in_at) || held { flash } else { dim_l };
+        let out_c = if cpu_ov { RED } else if lit(self.midi_out_at) { flash } else { dim_l };
+        p.rect_filled(Rect::from_min_size(pos2(io.left() + 5.0, cy - 5.0), vec2(10.0, 4.0)), crate::theme::rr(1.0), in_c);
+        p.rect_filled(Rect::from_min_size(pos2(io.left() + 5.0, cy + 1.0), vec2(10.0, 4.0)), crate::theme::rr(1.0), out_c);
+        if lit(self.midi_in_at) || lit(self.midi_out_at) {
+            ui.ctx().request_repaint();
+        }
+        let ioresp = ui.interact(io, Id::new("cb_overload"), Sense::HOVER);
+        self.hint(&ioresp, "MIDI Track In / Out Indicators", "The top light flashes when MIDI comes in (from a keyboard or controller, or the computer keyboard); the bottom one when the tracks play notes. Both turn red for a moment when the computer couldn't keep up and the sound may have clicked.");
+        let cpu = rx(54.0, 122.0);
+        // the average is a slow-moving copy of the current load
+        let avg_id = Id::new("cb_cpu_avg");
+        let avg: f32 = ui.ctx().data(|d| d.get_temp(avg_id)).unwrap_or(load);
+        let avg = avg + (load - avg) * 0.05;
+        ui.ctx().data_mut(|d| d.insert_temp(avg_id, avg));
+        // the meter staying high for a while: a hint (at most every two minutes) naming the
+        // busiest unfrozen track to freeze
+        {
+            let now = ui.input(|i| i.time);
+            let (since_id, told_id) = (Id::new("cb_cpu_high_since"), Id::new("cb_cpu_told"));
+            let since: Option<f64> = ui.ctx().data(|d| d.get_temp(since_id));
+            let told: f64 = ui.ctx().data(|d| d.get_temp(told_id)).unwrap_or(f64::MIN);
+            if avg > 75.0 && self.rv.playing {
+                let since = since.unwrap_or(now);
+                ui.ctx().data_mut(|d| d.insert_temp(since_id, since));
+                if now - since > 8.0 && now - told > 120.0 {
+                    ui.ctx().data_mut(|d| d.insert_temp(told_id, now));
+                    let msg = cpu_hint(&self.song);
+                    self.notify(&msg);
+                }
+            } else {
+                ui.ctx().data_mut(|d| d.remove::<f64>(since_id));
+            }
+        }
+        let shown = if self.prefs.cpu_current { load } else { avg };
+        let meter_r = Rect::from_min_max(cpu.min, pos2(cpu.right() - 12.0, cpu.bottom()));
+        let cresp = ui.interact(meter_r, Id::new("cb_cpu"), Sense::HOVER);
+        if self.prefs.cpu_meter {
+            p.rect_filled(Rect::from_min_size(pos2(cpu.left(), cy - 8.0), vec2(4.0, 16.0)), crate::theme::rr(1.0), crate::theme::g(70));
+            let fillh = (shown / 100.0).clamp(0.05, 1.0) * 16.0;
+            p.rect_filled(Rect::from_min_size(pos2(cpu.left(), cy + 8.0 - fillh), vec2(4.0, fillh)), crate::theme::rr(1.0), if shown > 80.0 { RED } else { ACCENT() });
+            p.text(pos2(cpu.left() + 12.0, cy), Align2::LEFT_CENTER, format!("{shown:.0} %"), font.clone(), FIELD_TXT());
+        }
+        self.hint(&cresp, "CPU Meter", "How much of the available audio time the engine uses; near or over 100% the sound can drop out. The arrow beside it has the meter's options.");
+        let ca = Rect::from_center_size(pos2(cpu.right() - 6.0, cy), vec2(12.0, 18.0));
+        let caresp = ui.interact(ca, Id::new("cb_cpu_menu"), Sense::CLICK);
+        chooser_arrow(&p, ca.center(), if caresp.hovered() { crate::theme::g(255) } else { GLYPH() });
+        egui::Popup::menu(&caresp).style(crate::menus::themed_popup).show(|ui| {
+            let mut ch = false;
+            ch |= ui.checkbox(&mut self.prefs.cpu_meter, "Enable CPU Meter").changed();
+            ui.separator();
+            ui.label(format!("Average   {avg:.0} %"));
+            ui.label(format!("Current   {load:.0} %"));
+            // what Delay Compensation holds everything back (Options > Delay Compensation)
+            let pdc_ms = self.rv.pdc_total as f32 * 1000.0 / self.rv.sr.max(1.0);
+            ui.label(if self.song.delay_comp { format!("Delay Compensation   {pdc_ms:.1} ms") } else { "Delay Compensation   off".to_string() });
+            ui.label(egui::RichText::new("Meter Text Shows:").color(DIM()));
+            ui.horizontal(|ui| {
+                if ui.selectable_label(!self.prefs.cpu_current, "Average").clicked() {
+                    self.prefs.cpu_current = false;
+                    ch = true;
+                }
+                if ui.selectable_label(self.prefs.cpu_current, "Current").clicked() {
+                    self.prefs.cpu_current = true;
+                    ch = true;
+                }
+            });
+            ui.separator();
+            ch |= ui.checkbox(&mut self.prefs.cpu_warn, "Warn on Current CPU Overload").changed();
+            ui.separator();
+            let mut on = self.audio_on;
+            if ui.checkbox(&mut on, "Audio Engine On").changed() {
+                self.toggle_audio_engine();
+                ui.close();
+            }
+            if ui.button("Configure Audio...").clicked() {
+                self.show_prefs = true;
+                self.prefs_tab = 1;
+                ui.close();
+            }
+            if ch {
+                self.prefs.save();
+            }
+        });
+        self.hint(&caresp, "CPU Meter Options", "Show or hide the meter, choose average or current load, the overload warning, and the audio settings.");
+        let srr = rx(56.0, 182.0);
+        let srresp = ui.interact(srr, Id::new("cb_sr"), Sense::CLICK);
+        let sr_khz = self.engine.lock().sr / 1000.0;
+        p.text(srr.center(), Align2::CENTER_CENTER, format!("{sr_khz:.1} kHz"), font.clone(), FIELD_TXT());
+        if srresp.clicked() {
+            self.show_prefs = true;
+            self.prefs_tab = 1;
+        }
+        self.hint(&srresp, "Sample Rate", "The audio output's sample rate. Click for the audio settings.");
+        let mm = rx(34.0, 244.0);
+        let mmresp = ui.interact(mm, Id::new("cb_midimap"), Sense::CLICK);
+        if self.midi_map_mode {
+            p.rect_filled(mm, crate::theme::rr(3.0), Color32::from_rgb(54, 73, 125));
+        } else {
+            craft_tile(&p, mm, false, mmresp.hovered());
+        }
+        p.text(mm.center(), Align2::CENTER_CENTER, "MIDI", font.clone(), FIELD_TXT());
+        if mmresp.clicked() {
+            self.midi_map_mode = !self.midi_map_mode;
+            self.key_map_mode = false;
+            self.map_sel = None;
+        }
+        self.hint(&mmresp, "MIDI Map Mode", "Switches MIDI Map mode on or off (Ctrl+M): click a control tinted blue, then move a knob or hit a pad on your MIDI controller to tie them together.");
+        let km = rx(32.0, 290.0);
+        let kmresp = ui.interact(km, Id::new("cb_keymap"), Sense::CLICK);
+        if self.key_map_mode {
+            p.rect_filled(km, crate::theme::rr(3.0), Color32::from_rgb(160, 100, 40));
+        } else {
+            craft_tile(&p, km, false, kmresp.hovered());
+        }
+        p.text(km.center(), Align2::CENTER_CENTER, "Key", font, FIELD_TXT());
+        if kmresp.clicked() {
+            self.key_map_mode = !self.key_map_mode;
+            self.midi_map_mode = false;
+            self.map_sel = None;
+        }
+        self.hint(&kmresp, "Key Map Mode", "Switches Key Map mode on or off (Ctrl+K): click a control tinted orange, then press a computer key to tie them together.");
+        }
+        let kb = rx(24.0, if hide_meters { 66.0 } else { 325.0 });
+        let kbresp = icon_toggle(ui, &p, "cb_keys", kb, self.keys_on, &crate::icons::PIANO);
+        if kbresp.clicked() {
+            self.keys_on = !self.keys_on;
+            self.prefs.computer_keyboard = self.keys_on;
+            self.prefs.save();
+        }
+        self.hint(&kbresp, "Computer MIDI Keyboard", "A W S E D F T G Y H U J K play notes on the selected or armed track. Z/X change octave, C/V velocity (M).");
+        let dm = rx(24.0, if hide_meters { 94.0 } else { 352.0 });
+        let dmresp = icon_toggle(ui, &p, "cb_draw", dm, self.draw_mode, &crate::icons::PENCIL);
+        if dmresp.clicked() {
+            self.draw_mode = !self.draw_mode;
+        }
+        self.hint(&dmresp, "Draw Mode", "When on, a single click in the note editor draws a note (B).");
+    }
+
+    pub fn status_bar(&mut self, ui: &mut egui::Ui) {
+        let full = ui.max_rect();
+        let p = ui.painter().clone();
+        let cy = full.center().y;
+        let ic = pos2(full.left() + 12.0, cy);
+        let iresp = ui.interact(Rect::from_center_size(ic, vec2(18.0, 18.0)), Id::new("sb_info"), Sense::CLICK);
+        // lit orange while the Info View is open, like the original
+        // (lit while it shows; switched on but without room on a narrow window: a ring)
+        p.circle_filled(ic, 8.5, if self.info_shown { crate::theme::hot() } else { crate::theme::g(70) });
+        if self.info_on() && !self.info_shown {
+            p.circle_stroke(ic, 8.5, Stroke::new(1.5, crate::theme::hot()));
+        }
+        p.text(ic, Align2::CENTER_CENTER, "i", FontId::proportional(12.0), crate::theme::g(30));
+        if iresp.clicked() {
+            self.toggle_info_view();
+        }
+        self.hint(&iresp, "Info View", if self.info_on() && !self.info_shown { "On, but the window is too narrow to show it beside the Clip and Device views: widen the window (a click switches it off)." } else { "Shows or hides help for whatever is under the pointer (?)." });
+        // beside it, the History panel's button: every step of the Set's undo history
+        let hc = pos2(full.left() + 33.0, cy);
+        let hresp = ui.interact(Rect::from_center_size(hc, vec2(18.0, 18.0)), Id::new("sb_history"), Sense::CLICK);
+        p.circle_filled(hc, 8.5, if self.history_shown { crate::theme::hot() } else { crate::theme::g(70) });
+        if self.history_on() && !self.history_shown {
+            p.circle_stroke(hc, 8.5, Stroke::new(1.5, crate::theme::hot()));
+        }
+        crate::icons::draw(&p, Rect::from_center_size(hc, vec2(11.0, 11.0)), &crate::icons::HISTORY, crate::theme::g(30));
+        if hresp.clicked() {
+            self.toggle_history_panel();
+        }
+        self.hint(&hresp, "History Panel", &format!("Shows or hides the History panel: every step you took, newest at the bottom. Click a step to go back to it ({}).", crate::commands::keys("view.history_panel")));
+        // right-hand side, like the original: ▶ + clip overview, detail toggle, track name,
+        // a miniature of the device chain, then the mixer toggle and its menu
+        let right_w = 630.0;
+        let xf_w = if self.show_xfader { 220.0 } else { 0.0 };
+        let sf = Rect::from_min_max(pos2(full.left() + 52.0, cy - 11.0), pos2(full.right() - right_w - xf_w, cy + 11.0));
+        p.rect_filled(sf, crate::theme::rr(2.0), WIN());
+        // with the Info View open the help goes there, so the status line keeps to status messages
+        let text = match &self.info_last {
+            // (the Info View on screen, not merely switched on: a narrow window can leave it no room)
+            Some((t, d)) if !self.info_shown => format!("{t}: {d}"),
+            _ => self.status.clone(),
+        };
+        // one line: text longer than the field ends in an ellipsis (the Info View, the i at the
+        // left, shows all of it)
+        let mut job = egui::text::LayoutJob::single_section(text, egui::TextFormat::simple(FontId::proportional(12.0), crate::theme::g(200)));
+        job.wrap = egui::text::TextWrapping::truncate_at_width(sf.width() - 16.0);
+        let galley = ui.painter().layout_job(job);
+        p.with_clip_rect(sf).galley(pos2(sf.left() + 8.0, cy - galley.size().y / 2.0), galley, crate::theme::g(200));
+        // crossfader (when shown from the mixer menu), just right of the status line
+        if self.show_xfader {
+            let xr = Rect::from_min_max(pos2(full.right() - right_w - xf_w + 6.0, cy - 11.0), pos2(full.right() - right_w - 6.0, cy + 11.0));
+            p.rect_filled(xr, crate::theme::rr(2.0), WIN());
+            let slot = xr.shrink2(vec2(22.0, 6.0));
+            let resp = ui.interact(slot.expand2(vec2(2.0, 5.0)), Id::new("xfader"), Sense::CLICK | Sense::DRAG);
+            p.text(pos2(xr.left() + 8.0, cy), Align2::LEFT_CENTER, "A", tiny(), DIM());
+            p.text(pos2(xr.right() - 8.0, cy), Align2::RIGHT_CENTER, "B", tiny(), DIM());
+            p.rect_filled(slot, crate::theme::rr(2.0), crate::theme::g(40));
+            p.line_segment([pos2(slot.center().x, slot.top() - 2.0), pos2(slot.center().x, slot.bottom() + 2.0)], Stroke::new(1.0, crate::theme::g(96)));
+            let hx = slot.left() + self.xfader * (slot.width() - 14.0);
+            p.rect_filled(Rect::from_min_size(pos2(hx, slot.top() - 3.0), vec2(14.0, slot.height() + 6.0)), crate::theme::rr(2.0), ACCENT());
+            if resp.dragged() || resp.clicked() {
+                if let Some(pos) = ui.input(|i| i.pointer.hover_pos()) {
+                    self.xfader = ((pos.x - slot.left()) / (slot.width() - 14.0)).clamp(0.0, 1.0);
+                }
+            }
+            if resp.double_clicked() {
+                self.xfader = 0.5;
+            }
+            self.hint(&resp, "Crossfader", "Blends between tracks assigned to A and B. Double-click to centre. Hide it from the mixer menu (the arrow at the far right).");
+        }
+
+        // two selectors, like the original: [arrow | clip overview] and [arrow | track name |
+        // device chain miniature]. The one showing in the bottom panel has a lit ▲; the other a ▶.
+        let (clip_shown, dev_shown) = self.bottom_views();
+        let arrow_btn = |ui: &mut egui::Ui, c: egui::Pos2, id: &str, lit: bool| -> egui::Response {
+            let r = Rect::from_center_size(c, vec2(20.0, 20.0));
+            let resp = ui.interact(r, Id::new(id), Sense::CLICK);
+            let p = ui.painter();
+            p.rect_filled(r, crate::theme::rr(2.0), if lit { ACCENT() } else if resp.hovered() { HOVER() } else { WIN() });
+            let tri = if lit {
+                vec![pos2(c.x - 5.0, c.y + 3.0), pos2(c.x + 5.0, c.y + 3.0), pos2(c.x, c.y - 4.0)]
+            } else {
+                vec![pos2(c.x - 3.0, c.y - 5.0), pos2(c.x + 4.0, c.y), pos2(c.x - 3.0, c.y + 5.0)]
+            };
+            p.add(Shape::convex_polygon(tri, if lit { crate::theme::btn_text(ACCENT()) } else { GLYPH() }, Stroke::NONE));
+            resp
+        };
+        // clip selector
+        let ca = pos2(full.right() - right_w + 16.0, cy);
+        let caresp = arrow_btn(ui, ca, "sb_clipsel", clip_shown);
+        if caresp.clicked() {
+            if ui.input(|i| i.modifiers.alt) {
+                self.toggle_detail_mode();
+                self.show_second = false;
+            } else {
+                self.toggle_bottom_view(DetailMode::Clip);
+            }
+        }
+        self.hint(&caresp, "Clip View Toggle", "Shows or hides the Clip View at the bottom. It can sit above the Device View when both are on.\n\nAlt+click: swap between the Clip View and the Device View.");
+        let xr = Rect::from_min_max(pos2(ca.x + 14.0, cy - 11.0), pos2(full.right() - 346.0, cy + 11.0));
+        p.rect_filled(xr, crate::theme::rr(2.0), WIN());
+        {
+            // the clip overview: a miniature of the selected clip's notes (or waveform)
+            let resp = ui.interact(xr, Id::new("sb_clipview"), Sense::CLICK);
+            let mp = p.with_clip_rect(xr.shrink(2.0));
+            if let Some(c) = self.sel.clip().and_then(|c| self.clip_ref(c)).cloned() {
+                let inner = xr.shrink2(vec2(4.0, 4.0));
+                let len = c.length.max(0.25) as f32;
+                if c.is_audio() {
+                    if let Some(data) = c.audio.as_ref().and_then(|a| a.data.as_ref()) {
+                        let n = data.peaks.len().max(1);
+                        for x in 0..inner.width() as usize {
+                            let (lo, hi) = data.peaks[(x * n / inner.width().max(1.0) as usize).min(n - 1)];
+                            let xx = inner.left() + x as f32;
+                            mp.line_segment([pos2(xx, inner.center().y - hi * inner.height() * 0.5), pos2(xx, inner.center().y - lo * inner.height() * 0.5)], Stroke::new(1.0, crate::theme::g(120)));
+                        }
+                    }
+                } else if !c.notes.is_empty() {
+                    let lo = c.notes.iter().map(|n| n.pitch).min().unwrap_or(60) as f32;
+                    let hi = c.notes.iter().map(|n| n.pitch).max().unwrap_or(60) as f32;
+                    let span = (hi - lo).max(1.0);
+                    for n in &c.notes {
+                        let x0 = inner.left() + n.start as f32 / len * inner.width();
+                        let x1 = inner.left() + ((n.start + n.len) as f32 / len * inner.width()).max(x0 + 1.5 - inner.left());
+                        let y = inner.bottom() - (n.pitch as f32 - lo) / span * (inner.height() - 2.0) - 1.0;
+                        mp.line_segment([pos2(x0, y), pos2(x1.min(inner.right()), y)], Stroke::new(2.0, crate::theme::g(120)));
+                    }
+                }
+                // the play position through a playing session clip
+                if let Some(crate::app::ClipSel::Slot(ti, s)) = self.sel.clip() {
+                    let uid = self.song.tracks.get(ti).map(|t| t.uid).unwrap_or(0);
+                    if let Some(ps) = self.rv.tracks.get(&uid).and_then(|t| t.playing).filter(|ps| ps.slot == s) {
+                        let prog = ((self.rv.clock - ps.origin) / c.length.max(0.25)).rem_euclid(1.0) as f32;
+                        let px = inner.left() + prog * inner.width();
+                        mp.line_segment([pos2(px, xr.top() + 2.0), pos2(px, xr.bottom() - 2.0)], Stroke::new(1.0, Color32::WHITE));
+                    }
+                }
+            }
+            if resp.clicked() {
+                self.show_bottom(DetailMode::Clip);
+            }
+            self.hint(&resp, "Clip Overview", "A miniature of the selected clip's whole contents. Click it to open the clip in the panel at the bottom.");
+        }
+        // device selector: arrow, track name, then the chain miniature
+        let da = pos2(full.right() - 324.0, cy);
+        let daresp = arrow_btn(ui, da, "sb_detail", dev_shown);
+        if daresp.clicked() {
+            if ui.input(|i| i.modifiers.alt) {
+                self.toggle_detail_mode();
+                self.show_second = false;
+            } else {
+                self.toggle_bottom_view(DetailMode::Devices);
+            }
+        }
+        self.hint(&daresp, "Device View Toggle", "Shows or hides the selected track's instruments and effects at the bottom. The Device View has one height: shown or hidden.\n\nAlt+click: swap between the Clip View and the Device View.");
+        let dr = Rect::from_center_size(da, vec2(20.0, 20.0));
+        let what = self.song.track(self.sel.track()).map(|t| t.name.clone()).unwrap_or_default();
+        let wr = Rect::from_min_max(pos2(dr.right() + 4.0, full.top() + 3.0), pos2(full.right() - 226.0, full.bottom() - 3.0));
+        let wresp = ui.interact(wr, Id::new("sb_devsel"), Sense::CLICK);
+        if wresp.hovered() {
+            p.rect_filled(wr, crate::theme::rr(2.0), crate::theme::g(58));
+        }
+        p.with_clip_rect(wr).text(pos2(dr.right() + 8.0, cy), Align2::LEFT_CENTER, what, FontId::proportional(14.0), crate::theme::g(215));
+        if wresp.clicked() {
+            self.show_bottom(DetailMode::Devices);
+        }
+        self.hint(&wresp, "Device View Selector", "The selected track. Click to show its instruments and effects in the panel at the bottom.");
+        // a miniature of the selected track's device chain; click it for the devices
+        let mr = Rect::from_min_max(pos2(full.right() - 220.0, cy - 13.0), pos2(full.right() - 84.0, cy + 13.0));
+        let mresp = ui.interact(mr, Id::new("sb_chainmini"), Sense::CLICK);
+        p.rect_filled(mr, crate::theme::rr(4.0), crate::theme::g(30));
+        p.rect_stroke(mr, crate::theme::rr(4.0), Stroke::new(1.5, if mresp.hovered() || (self.show_detail && self.detail == DetailMode::Devices) { crate::theme::g(150) } else { crate::theme::g(90) }), StrokeKind::Inside);
+        if let Some(t) = self.song.track(self.sel.track()) {
+            let inner = mr.shrink2(vec2(4.0, 3.0));
+            let devs = &t.devices;
+            let total: f32 = devs.iter().map(|d| if d.folded { 1.0 } else { 4.0 + d.params.len() as f32 * 0.35 }).sum::<f32>().max(1.0);
+            let mut x = inner.left();
+            let mp = p.with_clip_rect(inner);
+            for d in devs {
+                let w = (if d.folded { 1.0 } else { 4.0 + d.params.len() as f32 * 0.35 }) / total * inner.width() - 1.0;
+                let dr2 = Rect::from_min_size(pos2(x, inner.top()), vec2(w.max(2.0), inner.height()));
+                mp.rect_filled(dr2, crate::theme::rr(1.0), crate::theme::g(58));
+                mp.rect_filled(Rect::from_min_size(dr2.min, vec2(dr2.width(), 3.0)), 0.0, if d.on { crate::theme::g(110) } else { crate::theme::g(70) });
+                // tiny knobs, coloured like the real ones
+                let cols = ((dr2.width() - 2.0) / 5.0).floor().max(0.0) as usize;
+                for k in 0..cols.min(d.params.len()) {
+                    for row in 0..2 {
+                        let c = pos2(dr2.left() + 3.0 + k as f32 * 5.0, dr2.top() + 8.0 + row as f32 * 7.0);
+                        mp.circle_filled(c, 1.3, if d.on { ACCENT() } else { crate::theme::g(90) });
+                    }
+                }
+                x += w + 1.0;
+            }
+            if devs.is_empty() {
+                mp.text(inner.center(), Align2::CENTER_CENTER, "empty", tiny(), DIM());
+            }
+        }
+        if mresp.clicked() {
+            self.show_bottom(DetailMode::Devices);
+        }
+        self.map_menu(&mresp);
+        self.hint(&mresp, "Device Chain Overview", "A miniature of the selected track's devices. Click it to show them in the panel at the bottom.");
+        // mixer toggle and its menu (which parts of the mixer show)
+        let cv = Rect::from_center_size(pos2(full.right() - 44.0, cy), vec2(22.0, 20.0));
+        let cvresp = ui.interact(cv, Id::new("sb_mixer"), Sense::CLICK);
+        let col = if self.show_mixer { ACCENT() } else { GLYPH() };
+        for (k, h) in [6.0, 10.0, 7.0, 12.0].iter().enumerate() {
+            let x = cv.left() + 5.0 + k as f32 * 3.5;
+            p.line_segment([pos2(x, cy + 6.0 - h), pos2(x, cy + 6.0)], Stroke::new(2.0, col));
+        }
+        if cvresp.clicked() {
+            self.show_mixer = !self.show_mixer;
+        }
+        self.hint(&cvresp, "Mixer", "Shows or hides the mixer (Ctrl+Alt+M). The small arrow beside it picks which mixer parts show.");
+        let ma = Rect::from_center_size(pos2(full.right() - 22.0, cy), vec2(14.0, 18.0));
+        let maresp = ui.interact(ma, Id::new("sb_mixer_menu"), Sense::CLICK);
+        p.add(Shape::convex_polygon(vec![pos2(ma.center().x - 4.0, cy - 2.0), pos2(ma.center().x + 4.0, cy - 2.0), pos2(ma.center().x, cy + 3.0)], if maresp.hovered() { crate::theme::g(255) } else { DIM() }, Stroke::NONE));
+        egui::Popup::menu(&maresp).style(crate::menus::themed_popup).show(|ui| {
+            ui.checkbox(&mut self.show_mixer, "Mixer");
+            ui.separator();
+            ui.checkbox(&mut self.show_io, "In/Out                 Ctrl+Alt+I");
+            ui.checkbox(&mut self.show_sends, "Sends                  Ctrl+Alt+S");
+            ui.checkbox(&mut self.show_xfader, "Crossfader");
+            ui.separator();
+            ui.checkbox(&mut self.show_returns, "Return Tracks      Ctrl+Alt+R");
+        });
+        self.hint(&maresp, "Mixer Options", "Choose which parts of the mixer show: In/Out, Sends, Crossfader.");
+    }
+}
+
+/// Draws "bar. beat. sixteenth" spread across a field like the original.
+/// A position or length as typed text, e.g. "9.1.1" (or "4.0.0" for a length).
+pub(crate) fn bbs_text(beat: f64, bl: f64, length: bool) -> String {
+    let (bar, bt, six) = crate::widgets::bbs_parts(beat, bl);
+    let o = if length { 0 } else { 1 };
+    format!("{}.{}.{}", bar + o, bt + o, six + o)
+}
+
+fn pos_digits(p: &egui::Painter, r: Rect, beat: f64, bl: f64, length: bool) {
+    let (bar, bt, six) = crate::widgets::bbs_parts(beat, bl);
+    let parts = if length { [bar, bt, six] } else { [bar + 1, bt + 1, six + 1] };
+    let w = r.width() / 3.0;
+    for (k, v) in parts.iter().enumerate() {
+        let x = r.left() + w * (k as f32 + 1.0) - 8.0;
+        p.text(pos2(x, r.center().y), Align2::RIGHT_CENTER, format!("{v}{}", if k < 2 { "." } else { "" }), FontId::proportional(12.5), FIELD_TXT());
+    }
+}
+
+
+#[cfg(test)]
+mod typing_tests {
+    use super::*;
+
+    #[test]
+    fn typed_positions_and_lengths() {
+        // 4/4: a bar is 4 beats
+        assert_eq!(parse_bbs("1.1.1", 4.0, 1.0, false), Some(0.0));
+        assert_eq!(parse_bbs("9.1.1", 4.0, 1.0, false), Some(32.0));
+        assert_eq!(parse_bbs("3,2,3", 4.0, 1.0, false), Some(8.0 + 1.0 + 0.5));
+        assert_eq!(parse_bbs("5", 4.0, 1.0, false), Some(16.0));
+        assert_eq!(parse_bbs("4.0.0", 4.0, 1.0, true), Some(16.0));
+        assert_eq!(parse_bbs("0.2.0", 4.0, 1.0, true), Some(2.0));
+        assert_eq!(parse_bbs("abc", 4.0, 1.0, false), None);
+        assert_eq!(bbs_text(32.0 + 1.5, 4.0, false), "9.2.3");
+    }
+}

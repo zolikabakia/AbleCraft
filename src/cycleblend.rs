@@ -1,0 +1,660 @@
+//! Cycle Blend: a hybrid of two sounds built from their cycles. Each sound is analysed and cut
+//! up into its single cycles (one period of its wave each, found by its pitch and its upward
+//! zero crossings); from those come a pitch curve (each cycle's length), an amp curve (each
+//! cycle's loudness) and, optionally, an attack sample (the start, before the pitch settles).
+//! A note then plays a new sound that takes each aspect from either source: the cycles of one
+//! (or a mix of both, cycle by cycle, in time - not their spectra), the pitch curve of either
+//! (or just the note), the amp curve of either (or none), and the attack of either (or none).
+//! It is not a vocoder, a spectral morph or additive re-synthesis: the sound is the sources'
+//! own cycles, replayed at the note's pitch along the chosen curves.
+//!
+//! Written from the person's description of the technique; AbleCraft's own code and name.
+
+use crate::fx::{Params, choice, lin, log};
+use soundcraft_dsp::{Category, ParamInfo, Plugin, PluginInfo, SampleSource, Unit, db_to_gain};
+use std::sync::Arc;
+
+/// Samples each stored cycle is resampled to.
+pub const CYCLE_N: usize = 512;
+/// Most of a source analysed (seconds).
+const MAX_SECONDS: f32 = 8.0;
+
+/// A source sound, analysed.
+#[derive(Clone, Debug, Default)]
+pub struct Analysis {
+    /// its length (seconds) and its own sample rate
+    pub dur: f32,
+    pub sr: f32,
+    /// each cycle: where it starts (seconds), its pitch (Hz, from its length) and its
+    /// loudness (0..1 of the loudest)
+    pub times: Vec<f32>,
+    pub pitch: Vec<f32>,
+    pub amp: Vec<f32>,
+    /// the cycles' shapes, `CYCLE_N` samples each, at the same loudness (RMS 1)
+    pub frames: Vec<f32>,
+    /// the loudest cycle's RMS (the cycles are played back at their own level with it)
+    pub rms_max: f32,
+    /// the pitch in the middle of the curve (the curve is played relative to it)
+    pub median: f32,
+    /// the attack: the sound's start, up to where its pitch settles (mono, at `sr`)
+    pub attack: Vec<f32>,
+}
+
+impl Analysis {
+    pub fn cycles(&self) -> usize {
+        self.times.len()
+    }
+    /// Cycle `c`'s shape.
+    pub fn frame(&self, c: usize) -> &[f32] {
+        &self.frames[c * CYCLE_N..(c + 1) * CYCLE_N]
+    }
+}
+
+/// The pitch of `y` (at `sr`) in a window from `at`: YIN's cumulative mean normalised
+/// difference, its first dip below the threshold (between samples by a parabola).
+fn yin(y: &[f32], at: usize, w: usize, tau_lo: usize, tau_hi: usize, sr: f32) -> Option<f32> {
+    if at + w + tau_hi >= y.len() {
+        return None;
+    }
+    let energy: f32 = y[at..at + w].iter().map(|v| v * v).sum();
+    if energy < 1e-6 * w as f32 {
+        return None;
+    }
+    let mut d = vec![0.0f32; tau_hi + 1];
+    for (tau, dv) in d.iter_mut().enumerate().skip(1) {
+        let mut s = 0.0;
+        for j in 0..w {
+            let e = y[at + j] - y[at + j + tau];
+            s += e * e;
+        }
+        *dv = s;
+    }
+    // cumulative mean normalised
+    let mut cmnd = vec![1.0f32; tau_hi + 1];
+    let mut run = 0.0;
+    for tau in 1..=tau_hi {
+        run += d[tau];
+        cmnd[tau] = if run > 0.0 { d[tau] * tau as f32 / run } else { 1.0 };
+    }
+    let mut pick = None;
+    let mut tau = tau_lo.max(2);
+    while tau < tau_hi {
+        if cmnd[tau] < 0.2 {
+            while tau + 1 < tau_hi && cmnd[tau + 1] < cmnd[tau] {
+                tau += 1;
+            }
+            pick = Some(tau);
+            break;
+        }
+        tau += 1;
+    }
+    let tau = pick?;
+    let (a, b, c) = (cmnd[tau - 1], cmnd[tau], cmnd[tau + 1]);
+    let den = a - 2.0 * b + c;
+    let shift = if den.abs() > 1e-9 { (0.5 * (a - c) / den).clamp(-0.5, 0.5) } else { 0.0 };
+    Some(sr / (tau as f32 + shift))
+}
+
+/// Analyses a sound (mono, at `sr`): its cycles, pitch curve, amp curve and attack.
+pub fn analyse(x: &[f32], sr: f32) -> Analysis {
+    let sr = sr.max(1000.0);
+    let x = &x[..x.len().min((MAX_SECONDS * sr) as usize)];
+    let mut a = Analysis { dur: x.len() as f32 / sr, sr, ..Default::default() };
+    if x.len() < 64 {
+        return a;
+    }
+    // ---- the pitch track, on a copy brought down to about 12 kHz (50 Hz to 1 kHz)
+    let dec = ((sr / 12_000.0).round() as usize).max(1);
+    let y: Vec<f32> = x.chunks(dec).map(|c| c.iter().sum::<f32>() / c.len() as f32).collect();
+    let sr_d = sr / dec as f32;
+    let (tau_lo, tau_hi) = ((sr_d / 1000.0) as usize, (sr_d / 50.0) as usize);
+    let (hop, w) = (128usize, 256usize);
+    let mut track: Vec<(f32, Option<f32>)> = vec![];
+    let mut at = 0;
+    while at + w + tau_hi < y.len() {
+        track.push(((at + w / 2) as f32 / sr_d, yin(&y, at, w, tau_lo, tau_hi, sr_d)));
+        at += hop;
+    }
+    let voiced: Vec<f32> = track.iter().filter_map(|t| t.1).collect();
+    let fallback = if voiced.is_empty() {
+        110.0
+    } else {
+        let mut v = voiced;
+        v.sort_by(f32::total_cmp);
+        v[v.len() / 2]
+    };
+    // where the pitch settles (three voiced frames in a row): the attack ends there
+    let settle = track.windows(3).position(|w| w.iter().all(|t| t.1.is_some())).map(|i| track[i].0).unwrap_or(0.0);
+    let attack_end = settle.clamp(0.005, 0.5);
+    let pitch_at = |t: f32| -> f32 {
+        // the nearest voiced estimate
+        let i = track.partition_point(|p| p.0 < t);
+        let mut best = None;
+        for k in 0..track.len() {
+            for j in [i.saturating_sub(k), i + k] {
+                if let Some(Some(f)) = track.get(j).map(|p| p.1) {
+                    best = Some(f);
+                }
+            }
+            if best.is_some() {
+                break;
+            }
+        }
+        best.unwrap_or(fallback)
+    };
+    // ---- the attack sample: the start, a little past where the pitch settles
+    let atk_n = (((attack_end + 0.02) * sr) as usize).min(x.len());
+    a.attack = x[..atk_n].to_vec();
+    // ---- the cycles: from an upward zero crossing, one period on to the nearest next one
+    let up = |i: usize| x[i - 1] < 0.0 && x[i] >= 0.0;
+    let cross = |i: usize| -> f64 {
+        // where between i-1 and i it crosses zero
+        let (p, q) = (x[i - 1] as f64, x[i] as f64);
+        (i - 1) as f64 + if (q - p).abs() > 1e-12 { -p / (q - p) } else { 0.0 }
+    };
+    let n = x.len();
+    let mut i0 = ((attack_end * sr) as usize).max(1);
+    while i0 < n && !up(i0) {
+        i0 += 1;
+    }
+    if i0 >= n {
+        i0 = ((attack_end * sr) as usize).clamp(1, n - 1);
+    }
+    let mut p = cross(i0.max(1));
+    let read = |pos: f64| -> f32 {
+        let i = (pos as usize).min(n - 2);
+        let f = (pos - i as f64) as f32;
+        x[i] + (x[i + 1] - x[i]) * f
+    };
+    let mut rms = vec![];
+    while a.times.len() < 20_000 {
+        let period = (sr / pitch_at(p as f32 / sr)) as f64;
+        let target = p + period;
+        if target + period * 0.3 >= (n - 2) as f64 {
+            break;
+        }
+        // the upward crossing nearest one period on
+        let (lo, hi) = (((target - period * 0.25) as usize).max(1), ((target + period * 0.25) as usize).min(n - 1));
+        let mut next = target;
+        let mut best = f64::MAX;
+        for i in lo..=hi {
+            if up(i) {
+                let c = cross(i);
+                if (c - target).abs() < best {
+                    best = (c - target).abs();
+                    next = c;
+                }
+            }
+        }
+        let len = (next - p).max(4.0);
+        let mut frame = [0.0f32; CYCLE_N];
+        let mut sum = 0.0;
+        for (k, v) in frame.iter_mut().enumerate() {
+            *v = read(p + len * k as f64 / CYCLE_N as f64);
+            sum += *v * *v;
+        }
+        let r = (sum / CYCLE_N as f32).sqrt();
+        let g = if r > 1e-6 { 1.0 / r } else { 0.0 };
+        a.frames.extend(frame.iter().map(|v| v * g));
+        a.times.push((p / sr as f64) as f32);
+        a.pitch.push(sr / len as f32);
+        rms.push(r);
+        p = next;
+    }
+    // the pitch curve smoothed a little (a 5-cycle median), the amp curve against the loudest
+    let raw = a.pitch.clone();
+    for (i, v) in a.pitch.iter_mut().enumerate() {
+        let lo = i.saturating_sub(2);
+        let hi = (i + 3).min(raw.len());
+        let mut w: Vec<f32> = raw[lo..hi].to_vec();
+        w.sort_by(f32::total_cmp);
+        *v = w[w.len() / 2];
+    }
+    a.rms_max = rms.iter().copied().fold(0.0, f32::max);
+    a.amp = rms.iter().map(|r| if a.rms_max > 0.0 { r / a.rms_max } else { 0.0 }).collect();
+    let mut sorted = a.pitch.clone();
+    sorted.sort_by(f32::total_cmp);
+    a.median = sorted.get(sorted.len() / 2).copied().unwrap_or(fallback);
+    a
+}
+
+/// The sources' channels mixed to one.
+fn mono(src: &dyn SampleSource) -> Vec<f32> {
+    let c0 = src.channel(0).unwrap_or(&[]);
+    match src.channel(1) {
+        Some(c1) if src.num_channels() > 1 => c0.iter().zip(c1).map(|(a, b)| (a + b) * 0.5).collect(),
+        _ => c0.to_vec(),
+    }
+}
+
+/// Analyses a sample.
+pub fn analyse_sample(src: &dyn SampleSource) -> Analysis {
+    analyse(&mono(src), src.sample_rate())
+}
+
+pub const CB_SOURCES: &[&str] = &["A", "B", "Blend"];
+pub const CB_PITCH: &[&str] = &["Note Only", "A", "B"];
+pub const CB_AMP: &[&str] = &["Flat", "A", "B"];
+pub const CB_ATTACK: &[&str] = &["None", "A", "B"];
+pub const CB_END: &[&str] = &["Hold", "Loop"];
+
+static CB_PARAMS: [ParamInfo; 13] = [
+    choice("cycles", "Cycles From", CB_SOURCES, 0),
+    lin("blend", "Blend", 0.0, 100.0, 50.0, Unit::Percent),
+    choice("pitch_from", "Pitch From", CB_PITCH, 1),
+    lin("pitch_depth", "Pitch Depth", 0.0, 200.0, 100.0, Unit::Percent),
+    choice("amp_from", "Amp From", CB_AMP, 1),
+    choice("attack_from", "Attack From", CB_ATTACK, 1),
+    log("attack_len", "Attack Fade", 5.0, 500.0, 60.0, Unit::Ms),
+    lin("speed", "Speed", 10.0, 400.0, 100.0, Unit::Percent),
+    lin("start", "Start", 0.0, 100.0, 0.0, Unit::Percent),
+    choice("end", "At the End", CB_END, 0),
+    log("release", "Release", 5.0, 5000.0, 300.0, Unit::Ms),
+    lin("vel_sens", "Velocity Sens", 0.0, 100.0, 60.0, Unit::Percent),
+    lin("level", "Level", -36.0, 6.0, -6.0, Unit::Db),
+];
+pub static CB_INFO: PluginInfo = PluginInfo { id: "cycle_blend", name: "Cycle Blend", short_name: "Blend", category: Category::Instrument, params: &CB_PARAMS, is_instrument: true, audiosuite: false };
+
+const VOICES: usize = 16;
+/// Notes that may wait for one block (past them, new notes are dropped).
+const CB_NOTES: usize = 1024;
+
+#[derive(Clone, Copy, Default)]
+struct Voice {
+    on: bool,
+    held: bool,
+    note: u8,
+    vel: f32,
+    /// time through the curves (seconds), the oscillator's phase (0..1), the attack's read
+    /// position (source frames), the release level
+    t: f32,
+    ph: f32,
+    atk: f64,
+    env: f32,
+    /// cursors into each source's cycles
+    cur: [usize; 2],
+    /// the pitch ratio and loudness, worked out every 16 samples, and the count
+    ratio: f32,
+    amp: f32,
+    tick: u8,
+}
+
+pub struct CycleBlend {
+    p: Params,
+    sr: f32,
+    src: [Option<Arc<Analysis>>; 2],
+    target: usize,
+    v: [Voice; VOICES],
+    events: Vec<crate::inst::NoteEv>,
+}
+
+impl CycleBlend {
+    pub fn new() -> Self {
+        Self { p: Params::new(&CB_INFO), sr: 48_000.0, src: [None, None], target: 0, v: [Voice::default(); VOICES], events: Vec::with_capacity(crate::inst::queue_room(CB_NOTES)) }
+    }
+    fn g(&self, id: &str) -> f32 {
+        self.p.get(id).unwrap_or(0.0)
+    }
+}
+
+impl Default for CycleBlend {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// A source's cycle at time `t` for cursor `cur` (moved on as time passes): the cycle and how
+/// far towards the next one (0..1).
+fn locate(a: &Analysis, cur: &mut usize, t: f32) -> (usize, f32) {
+    let n = a.cycles();
+    if *cur >= n || a.times[*cur] > t {
+        *cur = a.times.partition_point(|&x| x <= t).saturating_sub(1);
+    }
+    while *cur + 1 < n && a.times[*cur + 1] <= t {
+        *cur += 1;
+    }
+    let c = (*cur).min(n - 1);
+    if c + 1 >= n {
+        return (c, 0.0);
+    }
+    let span = (a.times[c + 1] - a.times[c]).max(1e-6);
+    (c, ((t - a.times[c]) / span).clamp(0.0, 1.0))
+}
+
+/// A source's curve value (pitch or amp) at cycle `c` + `f`.
+fn curve(v: &[f32], c: usize, f: f32) -> f32 {
+    let a = v[c];
+    let b = v.get(c + 1).copied().unwrap_or(a);
+    a + (b - a) * f
+}
+
+/// One sample of a source's cycles at phase `ph`, between cycle `c` and the next by `f`.
+fn shape(a: &Analysis, c: usize, f: f32, ph: f32) -> f32 {
+    let x = ph * CYCLE_N as f32;
+    let i = (x as usize).min(CYCLE_N - 1);
+    let fr = x - i as f32;
+    let j = (i + 1) % CYCLE_N;
+    let one = |c: usize| {
+        let fr_ = a.frame(c);
+        fr_[i] + (fr_[j] - fr_[i]) * fr
+    };
+    let s0 = one(c);
+    if f > 0.0 && c + 1 < a.cycles() { s0 + (one(c + 1) - s0) * f } else { s0 }
+}
+
+impl Plugin for CycleBlend {
+    fn info(&self) -> &'static PluginInfo {
+        &CB_INFO
+    }
+    fn set_param(&mut self, id: &str, v: f32) -> bool {
+        match id {
+            "zone_clear" => {
+                self.src = [None, None];
+                self.v = [Voice::default(); VOICES];
+                true
+            }
+            "target_zone" => {
+                self.target = (v.max(0.0) as usize).min(1);
+                true
+            }
+            // (the zones' other settings mean nothing here)
+            _ if id.starts_with("z_") => true,
+            _ => self.p.set(id, v),
+        }
+    }
+    fn param(&self, id: &str) -> Option<f32> {
+        self.p.get(id)
+    }
+    fn set_sample(&mut self, sample: Option<Arc<dyn SampleSource>>) -> bool {
+        self.src[self.target] = sample.map(|s| Arc::new(analyse_sample(&*s)));
+        self.v = [Voice::default(); VOICES];
+        true
+    }
+    fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
+        self.sr = sr.max(1.0);
+    }
+    fn reset(&mut self) {
+        self.v = [Voice::default(); VOICES];
+    }
+    // (the queue is bounded, with room made up front: past 1,024 waiting, new notes are dropped;
+    // note-offs still go in, up to 2,048, so a flood can't leave a note hanging)
+    fn note_on(&mut self, offset: usize, note: u8, velocity: u8) {
+        crate::inst::queue_note(&mut self.events, (offset, note, velocity.max(1), 0), CB_NOTES);
+    }
+    fn note_off(&mut self, offset: usize, note: u8) {
+        crate::inst::queue_note(&mut self.events, (offset, note, 0, 0), CB_NOTES);
+    }
+    fn all_notes_off(&mut self) {
+        self.v.iter_mut().for_each(|v| v.held = false);
+    }
+    fn tail_samples(&self) -> usize {
+        (self.g("release") * 0.001 * self.sr * 8.0) as usize
+    }
+    fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+        let n = io.iter().map(|c| c.len()).min().unwrap_or(0).min(frames);
+        for c in io.iter_mut() {
+            c[..n].fill(0.0);
+        }
+        let sr = self.sr;
+        let isr = 1.0 / sr;
+        let cyc = self.g("cycles") as usize;
+        let blend = self.g("blend") / 100.0;
+        let pitch_from = self.g("pitch_from") as usize;
+        let depth = self.g("pitch_depth") / 100.0;
+        let amp_from = self.g("amp_from") as usize;
+        let attack_from = self.g("attack_from") as usize;
+        let atk_len = (self.g("attack_len") * 0.001).max(0.001);
+        let speed = self.g("speed") / 100.0;
+        let looped = self.g("end") >= 0.5;
+        let rk = (-1.0 / (self.g("release") * 0.001 * sr).max(1.0)).exp();
+        let sens = self.g("vel_sens") / 100.0;
+        let level = db_to_gain(self.g("level"));
+        let src = self.src.clone();
+        // which source gives each aspect (None: not used)
+        let cyc_src = match cyc {
+            0 => src[0].clone().or(src[1].clone()),
+            1 => src[1].clone().or(src[0].clone()),
+            _ => src[0].clone(),
+        };
+        let other = if cyc == 2 { src[1].clone() } else { None };
+        let pick = |k: usize| if k == 0 { None } else { src[k - 1].clone() };
+        let (p_src, a_src, k_src) = (pick(pitch_from), pick(amp_from), pick(attack_from));
+        let Some(main) = cyc_src.filter(|a| a.cycles() > 1) else {
+            // no usable source: nothing plays, but a key let go now stays let go - its voice ends
+            // (nothing can play its release), so it doesn't sound again when a source comes back
+            for &(_, note, vel, _) in &self.events {
+                if vel == 0 {
+                    self.v.iter_mut().filter(|v| v.on && v.held && v.note == note).for_each(|v| v.held = false);
+                }
+            }
+            for v in self.v.iter_mut().filter(|v| v.on && !v.held) {
+                v.on = false;
+            }
+            self.events.clear();
+            return;
+        };
+        let main_i = if cyc == 1 && src[1].is_some() { 1 } else { 0 };
+        let start = self.g("start") / 100.0 * main.dur;
+        let mut evs = std::mem::take(&mut self.events);
+        crate::inst::sort_by_offset(&mut evs);
+        let mut k = 0;
+        // the time through a source's curves: from Start, at Speed; held at the end or looped
+        let time = |a: &Analysis, t: f32| -> f32 {
+            let tt = start + t;
+            let (t0, t1) = (a.times[0], *a.times.last().unwrap_or(&0.0));
+            if looped && t1 > t0 { t0 + (tt - t0).rem_euclid(t1 - t0) } else { tt.clamp(t0, t1) }
+        };
+        for i in 0..n {
+            while k < evs.len() && evs[k].0 <= i {
+                let (_, note, vel, _) = evs[k];
+                if vel == 0 {
+                    self.v.iter_mut().filter(|v| v.on && v.held && v.note == note).for_each(|v| v.held = false);
+                } else {
+                    let slot = self.v.iter().position(|v| !v.on).unwrap_or_else(|| (0..VOICES).min_by(|a, b| self.v[*a].env.total_cmp(&self.v[*b].env)).unwrap_or(0));
+                    self.v[slot] = Voice { on: true, held: true, note, vel: vel as f32 / 127.0, env: 1.0, ratio: 1.0, amp: 1.0, ..Voice::default() };
+                }
+                k += 1;
+            }
+            let mut out = 0.0;
+            for v in self.v.iter_mut().filter(|v| v.on) {
+                let f_note = 440.0 * 2f32.powf((v.note as f32 - 69.0) / 12.0);
+                // the pitch and amp curves, every 16 samples
+                if v.tick == 0 {
+                    v.ratio = match &p_src {
+                        Some(a) if a.cycles() > 1 => {
+                            let (ci, f) = locate(a, &mut v.cur[(pitch_from - 1).min(1)], time(a, v.t));
+                            (curve(&a.pitch, ci, f) / a.median.max(1.0)).max(0.01).powf(depth)
+                        }
+                        _ => 1.0,
+                    };
+                    v.amp = match &a_src {
+                        Some(a) if a.cycles() > 1 => {
+                            let (ci, f) = locate(a, &mut v.cur[(amp_from - 1).min(1)], time(a, v.t));
+                            curve(&a.amp, ci, f)
+                        }
+                        _ => 1.0,
+                    };
+                }
+                v.tick = (v.tick + 1) & 15;
+                // the cycles: the main source's (and the other's, mixed in by Blend)
+                let (ci, f) = locate(&main, &mut v.cur[main_i], time(&main, v.t));
+                let mut s = shape(&main, ci, f, v.ph) * main.rms_max;
+                if let Some(o) = other.as_ref().filter(|o| o.cycles() > 1) {
+                    let (oc, of) = locate(o, &mut v.cur[1], time(o, v.t));
+                    s = s * (1.0 - blend) + shape(o, oc, of, v.ph) * o.rms_max * blend;
+                }
+                let mut y = s * v.amp;
+                // the attack: the source's own start, in tune with the note, fading into the cycles
+                if let Some(a) = k_src.as_ref().filter(|a| !a.attack.is_empty()) {
+                    if v.t < atk_len {
+                        let pos = v.atk as usize;
+                        let atk = if pos + 1 < a.attack.len() {
+                            let fr = (v.atk - pos as f64) as f32;
+                            a.attack[pos] + (a.attack[pos + 1] - a.attack[pos]) * fr
+                        } else {
+                            0.0
+                        };
+                        let x = v.t / atk_len;
+                        y = atk * (1.0 - x) + y * x;
+                        v.atk += (f_note / a.median.max(1.0) * a.sr * isr) as f64;
+                    }
+                }
+                let velg = 1.0 - sens + sens * v.vel;
+                out += y * v.env * velg;
+                v.ph = crate::inst::fr(v.ph + f_note * v.ratio * isr);
+                v.t += speed * isr;
+                if !v.held {
+                    v.env *= rk;
+                    if v.env < 1e-4 {
+                        v.on = false;
+                    }
+                }
+            }
+            let o = out * level;
+            io[0][i] = o;
+            if io.len() > 1 {
+                io[1][i] = o;
+            }
+        }
+        while k < evs.len() {
+            let (_, note, vel, _) = evs[k];
+            if vel == 0 {
+                self.v.iter_mut().filter(|v| v.on && v.held && v.note == note).for_each(|v| v.held = false);
+            }
+            k += 1;
+        }
+        evs.clear();
+        self.events = evs;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SR: f32 = 48_000.0;
+
+    /// A saw-like tone: `f0` Hz with a slow vibrato of `vib` semitones, decaying.
+    fn tone(f0: f32, vib: f32, secs: f32) -> Vec<f32> {
+        let mut ph = 0.0f32;
+        (0..(secs * SR) as usize)
+            .map(|i| {
+                let t = i as f32 / SR;
+                let f = f0 * 2f32.powf(vib * (std::f32::consts::TAU * 5.0 * t).sin() / 12.0);
+                ph = (ph + f / SR).fract();
+                let saw = (0..6).map(|h| (std::f32::consts::TAU * ph * (h + 1) as f32).sin() / (h + 1) as f32).sum::<f32>();
+                saw * 0.5 * (-t * 1.5).exp()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_sound_is_cut_into_its_cycles_with_its_curves() {
+        let a = analyse(&tone(220.0, 0.0, 2.0), SR);
+        // about 220 cycles a second after the attack, each about 1/220 s long
+        assert!((a.median - 220.0).abs() < 3.0, "median {}", a.median);
+        assert!(a.cycles() > 380 && a.cycles() < 445, "{} cycles", a.cycles());
+        // the amp curve falls as the tone decays; the attack is the start
+        assert!(a.amp[10] > a.amp[a.cycles() - 10] * 3.0, "{} {}", a.amp[10], a.amp[a.cycles() - 10]);
+        assert!(!a.attack.is_empty() && a.attack.len() < (0.6 * SR) as usize);
+        // a vibrato shows in the pitch curve
+        let v = analyse(&tone(220.0, 1.0, 2.0), SR);
+        let (lo, hi) = v.pitch.iter().fold((f32::MAX, 0.0f32), |(l, h), p| (l.min(*p), h.max(*p)));
+        assert!(hi / lo > 1.07, "vibrato range {lo}..{hi}");
+    }
+
+    struct Buf(Vec<f32>);
+    impl SampleSource for Buf {
+        fn sample_rate(&self) -> f32 {
+            SR
+        }
+        fn num_channels(&self) -> usize {
+            1
+        }
+        fn channel(&self, ch: usize) -> Option<&[f32]> {
+            (ch == 0).then_some(self.0.as_slice())
+        }
+    }
+
+    /// A key let go while no source is loaded stays let go: no voice is left to sound when the
+    /// sources come back.
+    #[test]
+    fn a_note_off_with_no_source_is_kept() {
+        let mut c = CycleBlend::new();
+        c.prepare(SR, 512, 2);
+        let load = |c: &mut CycleBlend, on: bool| {
+            for k in [0.0, 1.0] {
+                c.set_param("target_zone", k);
+                c.set_sample(if on { Some(Arc::new(Buf(tone(220.0, 0.0, 1.0))) as Arc<dyn SampleSource>) } else { None });
+            }
+        };
+        load(&mut c, true);
+        let mut io = vec![vec![0.0f32; 512]; 2];
+        c.note_on(0, 57, 120);
+        c.process(&mut io, 512);
+        assert!(c.v.iter().any(|v| v.on));
+        load(&mut c, false);
+        c.note_off(0, 57);
+        c.process(&mut io, 512);
+        assert!(!c.v.iter().any(|v| v.on), "the let-go note's voice ends");
+        load(&mut c, true);
+        c.process(&mut io, 512);
+        assert!(io[0].iter().all(|v| v.abs() < 1e-6), "nothing sounds when the sources come back");
+    }
+
+    fn blend(a: Vec<f32>, b: Vec<f32>, set: &[(&str, f32)], note: u8) -> Vec<f32> {
+        let mut c = CycleBlend::new();
+        c.prepare(SR, 512, 2);
+        for (k, s) in [(0.0, a), (1.0, b)] {
+            c.set_param("target_zone", k);
+            c.set_sample(Some(Arc::new(Buf(s))));
+        }
+        for (k, v) in set {
+            c.set_param(k, *v);
+        }
+        c.note_on(0, note, 120);
+        let mut out = vec![];
+        for _ in 0..90 {
+            let mut io = vec![vec![0.0f32; 512]; 2];
+            c.process(&mut io, 512);
+            out.extend_from_slice(&io[0]);
+        }
+        out
+    }
+
+    fn crossings(x: &[f32]) -> usize {
+        x.windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count()
+    }
+
+    #[test]
+    fn the_note_plays_the_cycles_at_its_pitch() {
+        // A's cycles, no pitch curve, no amp curve, no attack: a steady 440 Hz for A4
+        let x = blend(tone(220.0, 0.0, 2.0), tone(330.0, 0.0, 2.0), &[("pitch_from", 0.0), ("amp_from", 0.0), ("attack_from", 0.0)], 69);
+        let n = crossings(&x[4800..4800 + 24_000]) as f32 / 0.5;
+        assert!((n - 440.0).abs() < 12.0, "{n} Hz");
+    }
+
+    #[test]
+    fn each_aspect_comes_from_the_chosen_source() {
+        let (a, b) = (tone(220.0, 0.0, 2.0), tone(330.0, 1.5, 2.0));
+        let loud = |x: &[f32], from: usize, to: usize| x[from..to].iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        // Amp From A: the decay of A shows; Flat: it doesn't
+        let amp_a = blend(a.clone(), b.clone(), &[("amp_from", 1.0), ("attack_from", 0.0)], 60);
+        let flat = blend(a.clone(), b.clone(), &[("amp_from", 0.0), ("attack_from", 0.0)], 60);
+        let decay = |x: &[f32]| loud(x, 2400, 9600) / loud(x, 38_400, 45_600).max(1e-6);
+        assert!(decay(&amp_a) > 2.0 && decay(&flat) < 1.3, "{} {}", decay(&amp_a), decay(&flat));
+        // Pitch From B (a vibrato): the cycles' lengths wobble; Note Only: they don't
+        let wobble = |x: &[f32]| {
+            let ups: Vec<usize> = x.windows(2).enumerate().skip(9600).take(24_000).filter(|(_, w)| w[0] <= 0.0 && w[1] > 0.0).map(|(i, _)| i).collect();
+            let gaps: Vec<f32> = ups.windows(2).map(|w| (w[1] - w[0]) as f32).collect();
+            let (lo, hi) = gaps.iter().fold((f32::MAX, 0.0f32), |(l, h), g| (l.min(*g), h.max(*g)));
+            hi / lo
+        };
+        let pb = blend(a.clone(), b.clone(), &[("pitch_from", 2.0), ("amp_from", 0.0), ("attack_from", 0.0)], 60);
+        let pn = blend(a.clone(), b.clone(), &[("pitch_from", 0.0), ("amp_from", 0.0), ("attack_from", 0.0)], 60);
+        assert!(wobble(&pb) > wobble(&pn) + 0.05, "{} {}", wobble(&pb), wobble(&pn));
+        // Blend: the cycles of both, everything bounded
+        let mix = blend(a, b, &[("cycles", 2.0), ("blend", 50.0)], 60);
+        assert!(mix.iter().all(|v| v.is_finite() && v.abs() < 4.0) && loud(&mix, 0, mix.len()) > 0.01);
+    }
+}

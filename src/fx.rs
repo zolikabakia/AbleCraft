@@ -1,0 +1,1830 @@
+//! AbleCraft's own effects (written here, on top of the borrowed SoundCraft plugin interface),
+//! and one registry that covers both these and the borrowed ones.
+
+use crate::dsp_common::plugin_basics;
+use soundcraft_dsp::biquad::{Biquad, Coeffs, FilterType};
+use soundcraft_dsp::{Category, ParamInfo, Plugin, PluginInfo, Taper, Transport, Unit, db_to_gain};
+
+pub(crate) const fn lin(id: &'static str, name: &'static str, min: f32, max: f32, default: f32, unit: Unit) -> ParamInfo {
+    ParamInfo { id, name, min, max, default, unit, taper: Taper::Linear, choices: &[] }
+}
+pub(crate) const fn log(id: &'static str, name: &'static str, min: f32, max: f32, default: f32, unit: Unit) -> ParamInfo {
+    ParamInfo { id, name, min, max, default, unit, taper: Taper::Log, choices: &[] }
+}
+pub(crate) const fn toggle(id: &'static str, name: &'static str, on: bool) -> ParamInfo {
+    ParamInfo { id, name, min: 0.0, max: 1.0, default: if on { 1.0 } else { 0.0 }, unit: Unit::Toggle, taper: Taper::Linear, choices: &[] }
+}
+pub(crate) const fn choice(id: &'static str, name: &'static str, choices: &'static [&'static str], default: usize) -> ParamInfo {
+    ParamInfo { id, name, min: 0.0, max: (choices.len() - 1) as f32, default: default as f32, unit: Unit::Choice, taper: Taper::Linear, choices }
+}
+
+pub const SYNC_NAMES: &[&str] = &["1/32", "1/16T", "1/16", "1/8T", "1/16D", "1/8", "1/4T", "1/8D", "1/4", "1/4D", "1/2", "1 Bar", "2 Bars"];
+pub const SYNC_BEATS: [f64; 13] = [0.125, 1.0 / 6.0, 0.25, 1.0 / 3.0, 0.375, 0.5, 2.0 / 3.0, 0.75, 1.0, 1.5, 2.0, 4.0, 8.0];
+
+/// Simple param storage shared by the effects below.
+pub(crate) struct Params {
+    pub(crate) info: &'static PluginInfo,
+    pub(crate) v: Vec<f32>,
+}
+impl Params {
+    pub(crate) fn new(info: &'static PluginInfo) -> Self {
+        Self { info, v: info.params.iter().map(|p| p.default).collect() }
+    }
+    pub(crate) fn set(&mut self, id: &str, value: f32) -> bool {
+        match self.info.params.iter().position(|p| p.id == id) {
+            Some(i) => {
+                self.v[i] = self.info.params[i].clamp(value);
+                true
+            }
+            None => false,
+        }
+    }
+    pub(crate) fn get(&self, id: &str) -> Option<f32> {
+        self.info.params.iter().position(|p| p.id == id).map(|i| self.v[i])
+    }
+    pub(crate) fn g(&self, i: usize) -> f32 {
+        self.v[i]
+    }
+}
+
+// ------------------------------------------------------------------ Auto Filter
+
+/// (Morph, added last so Sets saved before keep their types: one filter that slides from
+/// low-pass through band-pass to high-pass as Morph turns.)
+///
+/// Round 144 adds five more, in the same order as the original's file numbers them (so a Set
+/// from it keeps its type; AbleCraft's own sound for each): DJ (one knob: left of the middle a
+/// low-pass, right of it a high-pass, the middle lets everything through), Comb (a tuned
+/// echo comb; Resonance is its feedback), Resampling (holds each sample, the frequency as the
+/// new sample rate), Notch + Low-pass, and Vowel (two formant peaks; Morph glides A-E-I-O-U,
+/// the frequency moves them up or down).
+const FILTER_TYPES: &[&str] = &["Low-pass", "High-pass", "Band-pass", "Notch", "Morph", "DJ", "Comb", "Resampling", "Notch + Low-pass", "Vowel"];
+
+/// The vowels' first two formants (Hz) for the Vowel filter, at its frequency's default.
+const VOWELS: [(f32, f32); 5] = [(730.0, 1090.0), (530.0, 1840.0), (270.0, 2290.0), (570.0, 840.0), (300.0, 870.0)];
+
+/// The Vowel filter's two formants for Morph `m` (0..1) and frequency `f` (1200 Hz: as spoken).
+pub fn vowel_formants(m: f32, f: f32) -> (f32, f32) {
+    let x = m.clamp(0.0, 1.0) * 4.0;
+    let i = (x.floor() as usize).min(3);
+    let t = x - i as f32;
+    let (a, b) = (VOWELS[i], VOWELS[i + 1]);
+    let k = (f / 1200.0).clamp(0.25, 4.0);
+    ((a.0 + (b.0 - a.0) * t) * k, (a.1 + (b.1 - a.1) * t) * k)
+}
+
+/// The DJ filter for frequency `f` (26..19900 Hz on the knob): low-pass below the middle,
+/// high-pass above it, with its cutoff; None in the middle (everything passes).
+pub fn dj_filter(f: f32) -> Option<(FilterType, f32)> {
+    let t = ((f / 26.0).ln() / (19900.0f32 / 26.0).ln()).clamp(0.0, 1.0);
+    if (t - 0.5).abs() < 0.015 {
+        None
+    } else if t < 0.5 {
+        Some((FilterType::LowPass, 20.0 * 1000f32.powf(t * 2.0)))
+    } else {
+        Some((FilterType::HighPass, 20.0 * 1000f32.powf((t - 0.5) * 2.0)))
+    }
+}
+
+/// The comb's feedback for Resonance `res` (0..100).
+pub fn comb_feedback(res: f32) -> f32 {
+    (res / 100.0).clamp(0.0, 1.0) * 0.95
+}
+
+/// The response (dB at `fr`) of the round-144 filter types, for the display; None for the
+/// first five (drawn as before).
+#[allow(clippy::too_many_arguments)]
+pub fn af_extra_db(ty: usize, f: f32, q: f32, res: f32, morph: f32, steep: bool, sr: f32, fr: f32) -> Option<f32> {
+    let st = if steep { 2.0 } else { 1.0 };
+    Some(match ty {
+        5 => match dj_filter(f) {
+            Some((k, c)) => Coeffs::design(k, c, 0.707, 0.0, sr).magnitude_db(fr, sr) * st,
+            None => 0.0,
+        },
+        6 => {
+            let fb = comb_feedback(res);
+            let w = std::f32::consts::TAU * fr / f.max(1.0);
+            // |(1 - fb) / (1 - fb e^-jw)|
+            let den = ((1.0 - fb * w.cos()).powi(2) + (fb * w.sin()).powi(2)).sqrt().max(1e-6);
+            20.0 * ((1.0 - fb) / den).log10()
+        }
+        // (holding samples: the band up to the new rate's half passes, above it folds back)
+        7 => if fr < f { 0.0 } else { -6.0 - 6.0 * (fr / f).log2() },
+        8 => {
+            Coeffs::design(FilterType::Notch, f, q, 0.0, sr).magnitude_db(fr, sr)
+                + Coeffs::design(FilterType::LowPass, (f * 2.0).min(sr * 0.45), 0.707, 0.0, sr).magnitude_db(fr, sr) * st
+        }
+        9 => {
+            let (f1, f2) = vowel_formants(morph, f);
+            let vq = 4.0 + res / 100.0 * 12.0;
+            let lin = |c: f32, g: f32| 10f32.powf(Coeffs::design(FilterType::BandPass, c.min(sr * 0.45), vq, 0.0, sr).magnitude_db(fr, sr) / 20.0) * g;
+            20.0 * (lin(f1, 1.0) + lin(f2, 0.7)).max(1e-6).log10()
+        }
+        _ => return None,
+    })
+}
+/// The filter's slope: one stage, or two in a row for a steeper cut.
+const FILTER_SLOPES: &[&str] = &["12 dB", "24 dB"];
+const LFO_SHAPES: &[&str] = &["Sine", "Triangle", "Saw Down", "Square", "Random"];
+/// The filter's circuit (AbleCraft's own designs): Clean is the plain filter; the others put
+/// a different kind of saturation inside the filter's loop, so loud signals and high
+/// resonance colour and tame it each in their own way, with Drive pushing into it.
+pub const FILTER_CIRCUITS: &[&str] = &["Clean", "Warm", "Edge", "Smooth", "Bite"];
+static AF_PARAMS: [ParamInfo; 16] = [
+    choice("type", "Filter Type", FILTER_TYPES, 0),
+    log("freq", "Frequency", 26.0, 19900.0, 1200.0, Unit::Hz),
+    lin("res", "Resonance", 0.0, 100.0, 25.0, Unit::Percent),
+    lin("env", "Env Amount", -100.0, 100.0, 0.0, Unit::Percent),
+    log("env_release", "Env Release", 5.0, 2000.0, 200.0, Unit::Ms),
+    lin("lfo_amount", "LFO Amount", 0.0, 100.0, 0.0, Unit::Percent),
+    choice("lfo_shape", "LFO Shape", LFO_SHAPES, 0),
+    log("lfo_rate", "LFO Rate", 0.02, 30.0, 1.0, Unit::Hz),
+    toggle("lfo_sync", "LFO Sync", false),
+    choice("lfo_sync_rate", "Sync Rate", SYNC_NAMES, 8),
+    lin("phase", "Stereo Phase", 0.0, 180.0, 0.0, Unit::None),
+    lin("mix", "Dry/Wet", 0.0, 100.0, 100.0, Unit::Percent),
+    lin("morph", "Morph", 0.0, 100.0, 0.0, Unit::Percent),
+    choice("slope", "Slope", FILTER_SLOPES, 0),
+    choice("circuit", "Circuit", FILTER_CIRCUITS, 0),
+    lin("drive", "Drive", 0.0, 24.0, 0.0, Unit::Db),
+];
+pub static AUTO_FILTER_INFO: PluginInfo = PluginInfo {
+    id: "auto_filter",
+    name: "Auto Filter",
+    short_name: "AutoFlt",
+    category: Category::Eq,
+    params: &AF_PARAMS,
+    is_instrument: false,
+    audiosuite: false,
+};
+
+pub fn lfo_value(shape: usize, phase: f32, rnd: f32) -> f32 {
+    let p = phase.fract();
+    match shape {
+        1 => 1.0 - 4.0 * (p - 0.5).abs(),
+        2 => 1.0 - 2.0 * p,
+        3 => {
+            if p < 0.5 {
+                1.0
+            } else {
+                -1.0
+            }
+        }
+        4 => rnd,
+        _ => (p * std::f32::consts::TAU).sin(),
+    }
+}
+
+/// Morph's blend (0..1): low-pass, through band-pass at the middle, to high-pass.
+pub fn morph_mix(m: f32, lp: f32, bp: f32, hp: f32) -> f32 {
+    if m < 0.5 {
+        let t = m * 2.0;
+        lp * (1.0 - t) + bp * t
+    } else {
+        let t = m * 2.0 - 1.0;
+        bp * (1.0 - t) + hp * t
+    }
+}
+
+pub fn filter_kind(t: usize) -> FilterType {
+    match t {
+        1 => FilterType::HighPass,
+        2 => FilterType::BandPass,
+        3 => FilterType::Notch,
+        _ => FilterType::LowPass,
+    }
+}
+
+/// One sample through a circuit filter: a state-variable filter whose resonating band passes
+/// through the circuit's saturation each sample (`st` its two integrators, `g` the tuning,
+/// `k` the damping, `kind` 0 low-pass, 1 high-pass, 2 band-pass, 3 notch).
+pub fn circuit_svf(st: &mut [f32; 2], x: f32, g: f32, k: f32, kind: usize, circuit: usize) -> f32 {
+    let [s1, s2] = st;
+    let hp = (x - (k + g) * *s1 - *s2) / (1.0 + g * (k + g));
+    let v1 = g * hp;
+    let bp = v1 + *s1;
+    let v2 = g * bp;
+    let lp = v2 + *s2;
+    *s1 = bp + v1;
+    *s2 = lp + v2;
+    *s1 = match circuit {
+        // Warm: a soft curve - resonance grows round and full
+        1 => s1.tanh(),
+        // Edge: a hard limit - resonance squeals then flattens
+        2 => s1.clamp(-1.0, 1.0),
+        // Smooth: a gentle bend that only reins in the loudest peaks
+        3 => *s1 / (1.0 + 0.25 * s1.abs()),
+        // Bite: lopsided - harder on one side, so it growls
+        4 => {
+            if *s1 > 0.0 {
+                s1.min(0.7)
+            } else {
+                (*s1 * 1.4).tanh() / 1.4
+            }
+        }
+        _ => *s1,
+    };
+    *s2 = s2.clamp(-8.0, 8.0);
+    match kind {
+        1 => hp,
+        2 => bp * k,
+        3 => x - k * bp,
+        _ => lp,
+    }
+}
+
+pub fn res_to_q(res: f32) -> f32 {
+    0.5 + (res / 100.0).powf(2.0) * 14.0
+}
+
+struct AutoFilter {
+    p: Params,
+    sr: f32,
+    f: [Biquad; 2],
+    /// the second stage (24 dB slope)
+    f2: [Biquad; 2],
+    /// the Morph filter's state (two stages, two channels: two integrators each)
+    svf: [[[f32; 2]; 2]; 2],
+    /// a third filter per channel (the Vowel's second formant, Notch + Low-pass's low-pass)
+    f3: [Biquad; 2],
+    /// the Comb's delay lines and where they write
+    comb: [Vec<f32>; 2],
+    comb_pos: [usize; 2],
+    /// Resampling: the held sample and how far to the next one, per channel
+    hold: [f32; 2],
+    hold_ph: [f32; 2],
+    phase: f32,
+    env: f32,
+    rnd: f32,
+    rng: u32,
+    tempo: f64,
+    beats: f64,
+    playing: bool,
+    dry: Vec<Vec<f32>>,
+    /// a sidechain signal for the next block, and whether one was given
+    key: Vec<Vec<f32>>,
+    key_on: bool,
+    /// each channel's filter tuning at the end of the last stretch: the next glides from it
+    /// sample by sample (a state-variable filter stays stable and smooth however fast it moves)
+    g_last: [f32; 2],
+}
+
+impl AutoFilter {
+    fn new() -> Self {
+        let b = Biquad::design(FilterType::LowPass, 1000.0, 0.7, 0.0, 48000.0);
+        Self { p: Params::new(&AUTO_FILTER_INFO), sr: 48000.0, f: [b, b], f2: [b, b], svf: [[[0.0; 2]; 2]; 2], f3: [b, b], comb: [vec![], vec![]], comb_pos: [0; 2], hold: [0.0; 2], hold_ph: [0.0; 2], phase: 0.0, env: 0.0, rnd: 0.0, rng: 12345, tempo: 120.0, beats: 0.0, playing: false, dry: vec![], key: vec![], key_on: false, g_last: [0.0; 2] }
+    }
+}
+
+impl Plugin for AutoFilter {
+    plugin_basics!(AUTO_FILTER_INFO);
+    fn sidechain(&mut self, key: &[Vec<f32>], frames: usize) {
+        self.key.resize(key.len(), Vec::new());
+        for (d, s) in self.key.iter_mut().zip(key) {
+            d.clear();
+            d.extend_from_slice(&s[..frames.min(s.len())]);
+        }
+        self.key_on = !key.is_empty();
+    }
+    fn prepare(&mut self, sr: f32, max_block: usize, ch: usize) {
+        self.sr = sr.max(8000.0);
+        self.dry = vec![vec![0.0; max_block]; ch.max(2)];
+        // (the comb's longest delay: its lowest frequency, 20 Hz)
+        let len = (self.sr / 20.0) as usize + 4;
+        self.comb = [vec![0.0; len], vec![0.0; len]];
+        self.reset();
+    }
+    fn reset(&mut self) {
+        for f in self.f.iter_mut().chain(self.f2.iter_mut()) {
+            f.reset();
+        }
+        self.svf = [[[0.0; 2]; 2]; 2];
+        for f in self.f3.iter_mut() {
+            f.reset();
+        }
+        for c in self.comb.iter_mut() {
+            c.fill(0.0);
+        }
+        self.comb_pos = [0; 2];
+        self.hold = [0.0; 2];
+        self.hold_ph = [0.0; 2];
+        self.env = 0.0;
+    }
+    fn set_transport(&mut self, t: &Transport) {
+        self.tempo = t.tempo.max(1.0);
+        self.beats = t.quarters;
+        self.playing = t.playing;
+    }
+    fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+        let n = io.iter().map(|c| c.len()).min().unwrap_or(0).min(frames);
+        let chans = io.len().min(2);
+        if n == 0 || chans == 0 {
+            return;
+        }
+        for c in 0..chans {
+            self.dry[c][..n].copy_from_slice(&io[c][..n]);
+        }
+
+        let ty = self.p.g(0) as usize;
+        let morph_on = ty == 4;
+        let res = self.p.g(2);
+        let morph = (self.p.g(12) / 100.0).clamp(0.0, 1.0);
+        let steep = self.p.g(13) >= 0.5;
+        let base = self.p.g(1);
+        let q = res_to_q(self.p.g(2));
+        let env_amt = self.p.g(3) / 100.0;
+        let rel = (-1.0 / (self.p.g(4) * 0.001 * self.sr)).exp();
+        let lfo_amt = self.p.g(5) / 100.0;
+        let shape = self.p.g(6) as usize;
+        let sync = self.p.g(8) >= 0.5;
+        let rate = if sync {
+            let beats = SYNC_BEATS[(self.p.g(9) as usize).min(SYNC_BEATS.len() - 1)];
+            (self.tempo / 60.0 / beats) as f32
+        } else {
+            self.p.g(7)
+        };
+        let st_phase = self.p.g(10) / 360.0;
+        let mix = self.p.g(11) / 100.0;
+        let circuit = (self.p.get("circuit").unwrap_or(0.0) as usize).min(FILTER_CIRCUITS.len() - 1);
+        let drive = soundcraft_dsp::db_to_gain(self.p.get("drive").unwrap_or(0.0));
+        // (driven harder, the level comes back down part of the way)
+        let makeup = 1.0 / drive.sqrt();
+        if sync && self.playing {
+            let beats = SYNC_BEATS[(self.p.g(9) as usize).min(SYNC_BEATS.len() - 1)];
+            self.phase = ((self.beats / beats).fract()) as f32;
+        }
+        let step = 16;
+        let mut i = 0;
+        while i < n {
+            let end = (i + step).min(n);
+            // envelope follower on the block
+            let mut pk = 0.0f32;
+            if self.key_on {
+                // the envelope listens to the sidechain instead of the input
+                for k in &self.key {
+                    for v in k.get(i..end.min(k.len())).unwrap_or(&[]) {
+                        pk = pk.max(v.abs());
+                    }
+                }
+            } else {
+                for c in 0..chans {
+                    for v in &io[c][i..end] {
+                        pk = pk.max(v.abs());
+                    }
+                }
+            }
+            self.env = if pk > self.env { pk } else { self.env * rel.powi((end - i) as i32) };
+            for c in 0..chans {
+                let ph = self.phase + if c == 1 { st_phase } else { 0.0 };
+                let l = lfo_value(shape, ph, self.rnd);
+                let octs = l * lfo_amt * 4.0 + self.env.min(1.0) * env_amt * 6.0;
+                let f = (base * 2f32.powf(octs)).clamp(20.0, self.sr * 0.45);
+                if ty >= 5 {
+                    self.extra(ty, c, &mut io[c][i..end], f, q, res, morph, steep);
+                } else if morph_on {
+                    // a state-variable filter: its low, band and high outputs blended by Morph
+                    let g = (std::f32::consts::PI * f / self.sr).tan();
+                    let k = 1.0 / q;
+                    let a1 = 1.0 / (1.0 + g * (g + k));
+                    let stages = if steep { 2 } else { 1 };
+                    for s in &mut io[c][i..end] {
+                        let mut x = *s;
+                        for st in 0..stages {
+                            let [ic1, ic2] = &mut self.svf[st][c];
+                            let v1 = a1 * (*ic1 + g * (x - *ic2));
+                            let v2 = *ic2 + g * v1;
+                            *ic1 = 2.0 * v1 - *ic1;
+                            *ic2 = 2.0 * v2 - *ic2;
+                            let (lp, bp) = (v2, v1);
+                            let hp = x - k * bp - lp;
+                            x = morph_mix(morph, lp, bp * k, hp);
+                        }
+                        *s = x;
+                    }
+                } else {
+                    // a state-variable (TPT) filter - the clean one, or a circuit with its
+                    // saturation inside and Drive pushing into it - its tuning gliding from the
+                    // last stretch's to this one's sample by sample (no steps while it sweeps,
+                    // and no coefficients worked out again)
+                    let g1 = (std::f32::consts::PI * f / self.sr).tan();
+                    let g0 = if self.g_last[c] > 0.0 { self.g_last[c] } else { g1 };
+                    self.g_last[c] = g1;
+                    let dg = (g1 - g0) / (end - i) as f32;
+                    // (Smooth keeps its resonance a little lower)
+                    let k = 1.0 / q * if circuit == 3 { 1.3 } else { 1.0 };
+                    let stages = if steep { 2 } else { 1 };
+                    let ty_k = ty.min(3);
+                    let mut g = g0;
+                    if circuit == 0 {
+                        // the clean filter: its divisor glides too (no division per sample),
+                        // and its output is a weighted sum of the four (no choice per sample)
+                        let dv = |g: f32| 1.0 / (1.0 + g * (k + g));
+                        let (d0, d1) = (dv(g0), dv(g1));
+                        let dd = (d1 - d0) / (end - i) as f32;
+                        // weights of (low, band, high, input): low-, high-, band-pass, notch
+                        let (wl, wb, wh, wx) = match ty_k {
+                            1 => (0.0, 0.0, 1.0, 0.0),
+                            2 => (0.0, k, 0.0, 0.0),
+                            3 => (0.0, -k, 0.0, 1.0),
+                            _ => (1.0, 0.0, 0.0, 0.0),
+                        };
+                        for st in 0..stages {
+                            let [s1, s2] = &mut self.svf[st][c];
+                            let (mut a, mut b) = (*s1, *s2);
+                            let (mut gg, mut ddv) = (g0, d0);
+                            for s in &mut io[c][i..end] {
+                                gg += dg;
+                                ddv += dd;
+                                let x = *s;
+                                let hp = (x - (k + gg) * a - b) * ddv;
+                                let v1 = gg * hp;
+                                let bp = v1 + a;
+                                let v2 = gg * bp;
+                                let lp = v2 + b;
+                                a = bp + v1;
+                                b = lp + v2;
+                                *s = wl * lp + wb * bp + wh * hp + wx * x;
+                            }
+                            (*s1, *s2) = (a, b);
+                        }
+                    } else {
+                        for s in &mut io[c][i..end] {
+                            g += dg;
+                            let mut x = (*s * drive).tanh();
+                            for st in 0..stages {
+                                x = circuit_svf(&mut self.svf[st][c], x, g, k, ty_k, circuit);
+                            }
+                            *s = x * makeup;
+                        }
+                    }
+                }
+            }
+            let adv = rate * (end - i) as f32 / self.sr;
+            let before = self.phase;
+            self.phase = crate::inst::fr(self.phase + adv);
+            if self.phase < before {
+                self.rng = self.rng.wrapping_mul(1664525).wrapping_add(1013904223);
+                self.rnd = (self.rng >> 8) as f32 / (1u32 << 24) as f32 * 2.0 - 1.0;
+            }
+            i = end;
+        }
+        if mix < 0.999 {
+            for c in 0..chans {
+                for k in 0..n {
+                    io[c][k] = self.dry[c][k] * (1.0 - mix) + io[c][k] * mix;
+                }
+            }
+        }
+        // a sidechain lasts one block
+        self.key_on = false;
+    }
+}
+
+impl AutoFilter {
+    /// One stretch of channel `c` through the round-144 filter types, at frequency `f`.
+    #[allow(clippy::too_many_arguments)]
+    fn extra(&mut self, ty: usize, c: usize, buf: &mut [f32], f: f32, q: f32, res: f32, morph: f32, steep: bool) {
+        let sr = self.sr;
+        match ty {
+            5 => {
+                let Some((k, cut)) = dj_filter(f) else { return };
+                self.f[c].set(k, cut.min(sr * 0.45), 0.707, 0.0, sr);
+                self.f2[c].set(k, cut.min(sr * 0.45), 0.707, 0.0, sr);
+                for s in buf {
+                    let y = self.f[c].process_sample(*s);
+                    *s = if steep { self.f2[c].process_sample(y) } else { y };
+                }
+            }
+            6 => {
+                let fb = comb_feedback(res);
+                let line = &mut self.comb[c];
+                let len = line.len();
+                if len < 4 {
+                    return;
+                }
+                let d = (sr / f.max(20.0)).clamp(1.0, (len - 2) as f32);
+                let mut pos = self.comb_pos[c] % len;
+                for s in buf.iter_mut() {
+                    // the line read d samples back (between two samples: in between)
+                    let rp = pos as f32 + len as f32 - d;
+                    let (i0, fr) = (rp.floor() as usize % len, rp.fract());
+                    let past = line[i0] * (1.0 - fr) + line[(i0 + 1) % len] * fr;
+                    let y = *s + fb * past;
+                    line[pos] = y;
+                    pos = (pos + 1) % len;
+                    *s = y * (1.0 - fb);
+                }
+                self.comb_pos[c] = pos;
+            }
+            7 => {
+                let step = (f * 2.0 / sr).min(1.0);
+                for s in buf {
+                    self.hold_ph[c] += step;
+                    if self.hold_ph[c] >= 1.0 {
+                        self.hold_ph[c] -= 1.0;
+                        self.hold[c] = *s;
+                    }
+                    *s = self.hold[c];
+                }
+            }
+            8 => {
+                self.f[c].set(FilterType::Notch, f, q, 0.0, sr);
+                self.f3[c].set(FilterType::LowPass, (f * 2.0).min(sr * 0.45), 0.707, 0.0, sr);
+                self.f2[c].set(FilterType::LowPass, (f * 2.0).min(sr * 0.45), 0.707, 0.0, sr);
+                for s in buf {
+                    let y = self.f3[c].process_sample(self.f[c].process_sample(*s));
+                    *s = if steep { self.f2[c].process_sample(y) } else { y };
+                }
+            }
+            _ => {
+                let (f1, f2) = vowel_formants(morph, f);
+                let vq = 4.0 + res / 100.0 * 12.0;
+                self.f[c].set(FilterType::BandPass, f1.min(sr * 0.45), vq, 0.0, sr);
+                self.f3[c].set(FilterType::BandPass, f2.min(sr * 0.45), vq, 0.0, sr);
+                for s in buf {
+                    let x = *s;
+                    *s = self.f[c].process_sample(x) + 0.7 * self.f3[c].process_sample(x);
+                }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ Stereo Utility
+
+static UT_PARAMS: [ParamInfo; 8] = [
+    lin("gain", "Gain", -35.0, 35.0, 0.0, Unit::Db),
+    lin("width", "Width", 0.0, 400.0, 100.0, Unit::Percent),
+    lin("balance", "Balance", -50.0, 50.0, 0.0, Unit::None),
+    toggle("mono", "Mono", false),
+    toggle("bass_mono", "Bass Mono", false),
+    log("bass_freq", "Bass Freq", 50.0, 500.0, 120.0, Unit::Hz),
+    toggle("phase_l", "Invert L", false),
+    toggle("phase_r", "Invert R", false),
+];
+pub static UTILITY_INFO: PluginInfo = PluginInfo {
+    id: "stereo_utility",
+    name: "Stereo Utility",
+    short_name: "Utility",
+    category: Category::Other,
+    params: &UT_PARAMS,
+    is_instrument: false,
+    audiosuite: false,
+};
+
+struct Utility {
+    p: Params,
+    sr: f32,
+    lp: Biquad,
+}
+
+impl Plugin for Utility {
+    plugin_basics!(UTILITY_INFO);
+    fn prepare(&mut self, sr: f32, _max: usize, _ch: usize) {
+        self.sr = sr.max(8000.0);
+        self.reset();
+    }
+    fn reset(&mut self) {
+        self.lp.reset();
+    }
+    fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+        if io.len() < 2 {
+            return;
+        }
+        let n = io[0].len().min(io[1].len()).min(frames);
+        let g = db_to_gain(self.p.g(0));
+        let width = if self.p.g(3) >= 0.5 { 0.0 } else { self.p.g(1) / 100.0 };
+        let bal = self.p.g(2) / 50.0;
+        let (bl, br) = ((1.0 - bal).min(1.0), (1.0 + bal).min(1.0));
+        let bass_mono = self.p.g(4) >= 0.5;
+        if bass_mono {
+            self.lp.set(FilterType::LowPass, self.p.g(5), 0.707, 0.0, self.sr);
+        }
+        let il = if self.p.g(6) >= 0.5 { -1.0 } else { 1.0 };
+        let ir = if self.p.g(7) >= 0.5 { -1.0 } else { 1.0 };
+        let (a, b) = io.split_at_mut(1);
+        for k in 0..n {
+            let (l, r) = (a[0][k] * il, b[0][k] * ir);
+            let m = (l + r) * 0.5;
+            let mut s = (l - r) * 0.5 * width;
+            if bass_mono {
+                // remove the low part of the side signal
+                let low = self.lp.process_sample(s);
+                s -= low;
+            }
+            a[0][k] = (m + s) * g * bl;
+            b[0][k] = (m - s) * g * br;
+        }
+    }
+}
+
+// ------------------------------------------------------------------ Tempo Echo
+
+/// How the echo moves to a new delay time: glide there (the repeats bend in pitch, like tape),
+/// cross-fade to it, or jump straight there.
+pub const ECHO_TRANSITIONS: &[&str] = &["Repitch", "Fade", "Jump"];
+
+static ECHO_PARAMS: [ParamInfo; 15] = [
+    toggle("sync", "Sync", true),
+    choice("sync_l", "Time L", SYNC_NAMES, 5),
+    choice("sync_r", "Time R", SYNC_NAMES, 7),
+    log("time_l", "Time L ms", 1.0, 2000.0, 250.0, Unit::Ms),
+    log("time_r", "Time R ms", 1.0, 2000.0, 375.0, Unit::Ms),
+    toggle("link", "Link", false),
+    lin("feedback", "Feedback", 0.0, 95.0, 45.0, Unit::Percent),
+    toggle("ping_pong", "Ping Pong", false),
+    log("hp", "Filter Low", 20.0, 2000.0, 150.0, Unit::Hz),
+    log("lp", "Filter High", 500.0, 20000.0, 7000.0, Unit::Hz),
+    lin("mod", "Wobble", 0.0, 100.0, 0.0, Unit::Percent),
+    lin("width", "Stereo", 0.0, 100.0, 100.0, Unit::Percent),
+    lin("mix", "Dry/Wet", 0.0, 100.0, 35.0, Unit::Percent),
+    // (after the others, so Sets saved before still load)
+    choice("transition", "Transition", ECHO_TRANSITIONS, 0),
+    toggle("freeze", "Freeze", false),
+];
+pub static ECHO_INFO: PluginInfo = PluginInfo {
+    id: "tempo_echo",
+    name: "Tempo Echo",
+    short_name: "Echo",
+    category: Category::Delay,
+    params: &ECHO_PARAMS,
+    is_instrument: false,
+    audiosuite: false,
+};
+
+struct Echo {
+    p: Params,
+    sr: f32,
+    buf: [Vec<f32>; 2],
+    w: usize,
+    hp: [Biquad; 2],
+    lp: [Biquad; 2],
+    tempo: f64,
+    mphase: f32,
+    cur: [f32; 2],
+    /// Fade transition: the delay being faded away from, and how far the fade has got (1 = done)
+    fade_from: [f32; 2],
+    fade_t: [f32; 2],
+}
+
+impl Echo {
+    /// One read of channel `c`'s line `d` samples back (between samples, straight lines).
+    fn read(&self, c: usize, d: f32) -> f32 {
+        let len = self.buf[c].len();
+        let rp = (self.w as f32 + len as f32 - d.max(1.0)) % len as f32;
+        let i0 = rp as usize;
+        let fr = rp - i0 as f32;
+        let a = self.buf[c][i0];
+        let b = self.buf[c][(i0 + 1) % len];
+        a + (b - a) * fr
+    }
+    pub fn times_ms(p: &[f32], tempo: f64) -> (f32, f32) {
+        if p[0] >= 0.5 {
+            let b = |i: f32| SYNC_BEATS[(i as usize).min(SYNC_BEATS.len() - 1)];
+            let l = (b(p[1]) * 60000.0 / tempo) as f32;
+            let r = if p[5] >= 0.5 { l } else { (b(p[2]) * 60000.0 / tempo) as f32 };
+            (l, r)
+        } else {
+            (p[3], if p[5] >= 0.5 { p[3] } else { p[4] })
+        }
+    }
+}
+
+pub fn echo_times(params: &[f32], tempo: f64) -> (f32, f32) {
+    Echo::times_ms(params, tempo)
+}
+
+impl Plugin for Echo {
+    plugin_basics!(ECHO_INFO);
+    fn prepare(&mut self, sr: f32, _max: usize, _ch: usize) {
+        self.sr = sr.max(8000.0);
+        let len = (self.sr * 4.5) as usize;
+        self.buf = [vec![0.0; len], vec![0.0; len]];
+        self.w = 0;
+        self.cur = [0.0; 2];
+    }
+    fn reset(&mut self) {
+        for b in &mut self.buf {
+            b.fill(0.0);
+        }
+        for f in self.hp.iter_mut().chain(self.lp.iter_mut()) {
+            f.reset();
+        }
+    }
+    fn tail_samples(&self) -> usize {
+        (self.sr * 4.0) as usize
+    }
+    fn set_transport(&mut self, t: &Transport) {
+        self.tempo = t.tempo.max(1.0);
+    }
+    fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+        if io.len() < 2 || self.buf[0].is_empty() {
+            return;
+        }
+        let n = io[0].len().min(io[1].len()).min(frames);
+        let len = self.buf[0].len();
+        let (tl, tr) = Echo::times_ms(&self.p.v, self.tempo);
+        let target = [(tl * 0.001 * self.sr).clamp(1.0, len as f32 - 4.0), (tr * 0.001 * self.sr).clamp(1.0, len as f32 - 4.0)];
+        let fb = self.p.g(6) / 100.0;
+        let pp = self.p.g(7) >= 0.5;
+        for c in 0..2 {
+            self.hp[c].set(FilterType::HighPass, self.p.g(8), 0.707, 0.0, self.sr);
+            self.lp[c].set(FilterType::LowPass, self.p.g(9), 0.707, 0.0, self.sr);
+        }
+        let md = self.p.g(10) / 100.0 * 0.004 * self.sr;
+        let width = self.p.g(11) / 100.0;
+        let mix = self.p.g(12) / 100.0;
+        if self.cur[0] == 0.0 {
+            self.cur = target;
+            self.fade_t = [1.0; 2];
+        }
+        let transition = self.p.g(13).round() as usize;
+        let freeze = self.p.g(14) >= 0.5;
+        let fade_step = 1.0 / (0.06 * self.sr);
+        for k in 0..n {
+            let x = [io[0][k], io[1][k]];
+            let m = (self.mphase * std::f32::consts::TAU).sin() * md;
+            self.mphase = crate::inst::fr(self.mphase + 0.7 / self.sr);
+            let mut wet = [0.0f32; 2];
+            let mut raw = [0.0f32; 2];
+            for c in 0..2 {
+                match transition {
+                    // Jump: straight to the new time
+                    2 => self.cur[c] = target[c],
+                    // Fade: a new time starts a short cross-fade from the old one
+                    1 => {
+                        if (target[c] - self.cur[c]).abs() > 0.5 && self.fade_t[c] >= 1.0 {
+                            self.fade_from[c] = self.cur[c];
+                            self.cur[c] = target[c];
+                            self.fade_t[c] = 0.0;
+                        }
+                    }
+                    // Repitch: glide there
+                    _ => self.cur[c] += (target[c] - self.cur[c]) * 0.0005,
+                }
+                let wob = if c == 0 { m } else { -m };
+                let mut v = self.read(c, self.cur[c] + wob);
+                if self.fade_t[c] < 1.0 {
+                    let old = self.read(c, self.fade_from[c] + wob);
+                    v = old + (v - old) * self.fade_t[c];
+                    self.fade_t[c] = (self.fade_t[c] + fade_step).min(1.0);
+                }
+                raw[c] = v;
+                wet[c] = self.lp[c].process_sample(self.hp[c].process_sample(v));
+            }
+            if freeze {
+                // Freeze: the line keeps playing what it holds, round and round; nothing new
+                // goes in
+                self.buf[0][self.w] = raw[0];
+                self.buf[1][self.w] = raw[1];
+            } else if pp {
+                let mono_in = (x[0] + x[1]) * 0.5;
+                self.buf[0][self.w] = mono_in + wet[1] * fb;
+                self.buf[1][self.w] = wet[0] * fb;
+            } else {
+                self.buf[0][self.w] = x[0] + wet[0] * fb;
+                self.buf[1][self.w] = x[1] + wet[1] * fb;
+            }
+            self.w = (self.w + 1) % len;
+            let mid = (wet[0] + wet[1]) * 0.5;
+            let side = (wet[0] - wet[1]) * 0.5 * width;
+            io[0][k] = x[0] * (1.0 - mix) + (mid + side) * mix;
+            io[1][k] = x[1] * (1.0 - mix) + (mid - side) * mix;
+        }
+    }
+}
+
+// ------------------------------------------------------------------ Spectrum (analysis only)
+
+static SPEC_PARAMS: [ParamInfo; 2] = [
+    lin("floor", "Range", -120.0, -30.0, -84.0, Unit::Db),
+    lin("smooth", "Average", 0.0, 95.0, 60.0, Unit::Percent),
+];
+pub static SPECTRUM_INFO: PluginInfo = PluginInfo {
+    id: "spectrum",
+    name: "Spectrum Analyzer",
+    short_name: "Spectrum",
+    category: Category::Other,
+    params: &SPEC_PARAMS,
+    is_instrument: false,
+    audiosuite: false,
+};
+
+struct Spectrum {
+    p: Params,
+}
+impl Plugin for Spectrum {
+    plugin_basics!(SPECTRUM_INFO);
+    fn prepare(&mut self, _sr: f32, _m: usize, _c: usize) {}
+    fn reset(&mut self) {}
+    fn process(&mut self, _io: &mut [Vec<f32>], _frames: usize) {}
+}
+
+// ------------------------------------------------------------------ MIDI effects
+// They sit before the instrument and reshape the notes on their way in. The audio
+// `process` does nothing; the engine calls `crate::engine` note transforms with their params.
+
+/// What Pitch does with notes outside its key range.
+pub const RANGE_MODES: &[&str] = &["Let Through", "Drop", "Fold In"];
+static MPITCH_PARAMS: [ParamInfo; 4] = [
+    lin("semi", "Pitch", -48.0, 48.0, 0.0, Unit::Semitones),
+    lin("lowest", "Lowest", 0.0, 127.0, 0.0, Unit::None),
+    lin("highest", "Highest", 0.0, 127.0, 127.0, Unit::None),
+    choice("range_mode", "Out of Range", RANGE_MODES, 0),
+];
+pub static MIDI_PITCH_INFO: PluginInfo = PluginInfo { id: "midi_pitch", name: "Pitch", short_name: "Pitch", category: Category::Other, params: &MPITCH_PARAMS, is_instrument: false, audiosuite: false };
+
+/// Chord's types: Manual uses the six shifts; the others stack their own intervals.
+pub const CHORD_TYPES: &[&str] = &["Manual", "Major", "Minor", "Seventh", "Major 7", "Minor 7", "Sus 2", "Sus 4", "Power", "Diminished", "Augmented", "Add 9", "Octaves"];
+/// The intervals each chord type adds above the played note (index as CHORD_TYPES).
+pub const CHORD_SHAPES: &[&[i32]] = &[&[], &[4, 7], &[3, 7], &[4, 7, 10], &[4, 7, 11], &[3, 7, 10], &[2, 7], &[5, 7], &[7, 12], &[3, 6], &[4, 8], &[4, 7, 14], &[12, -12]];
+static MCHORD_PARAMS: [ParamInfo; 8] = [
+    lin("s1", "Shift 1", -36.0, 36.0, 4.0, Unit::Semitones),
+    lin("s2", "Shift 2", -36.0, 36.0, 7.0, Unit::Semitones),
+    lin("s3", "Shift 3", -36.0, 36.0, 0.0, Unit::Semitones),
+    lin("vel", "Velocity", 1.0, 200.0, 100.0, Unit::Percent),
+    lin("s4", "Shift 4", -36.0, 36.0, 0.0, Unit::Semitones),
+    lin("s5", "Shift 5", -36.0, 36.0, 0.0, Unit::Semitones),
+    lin("s6", "Shift 6", -36.0, 36.0, 0.0, Unit::Semitones),
+    choice("type", "Chord Type", CHORD_TYPES, 0),
+];
+pub static MIDI_CHORD_INFO: PluginInfo = PluginInfo { id: "midi_chord", name: "Chord", short_name: "Chord", category: Category::Other, params: &MCHORD_PARAMS, is_instrument: false, audiosuite: false };
+
+/// Velocity's modes: Scale spreads the input range over the output range, Clip holds
+/// velocities inside the input range first, Gate lets through only notes inside it, Fixed
+/// plays every note at one velocity.
+pub const VEL_MODES: &[&str] = &["Scale", "Clip", "Gate", "Fixed"];
+static MVEL_PARAMS: [ParamInfo; 8] = [
+    lin("lo", "Out Low", 1.0, 127.0, 1.0, Unit::None),
+    lin("hi", "Out High", 1.0, 127.0, 127.0, Unit::None),
+    lin("random", "Random", 0.0, 64.0, 0.0, Unit::None),
+    choice("mode", "Mode", VEL_MODES, 0),
+    lin("in_lo", "In Low", 1.0, 127.0, 1.0, Unit::None),
+    lin("in_hi", "In High", 1.0, 127.0, 127.0, Unit::None),
+    lin("drive", "Curve", -100.0, 100.0, 0.0, Unit::Percent),
+    lin("fixed", "Fixed", 1.0, 127.0, 100.0, Unit::None),
+];
+pub static MIDI_VELOCITY_INFO: PluginInfo = PluginInfo { id: "midi_velocity", name: "Velocity", short_name: "Velocity", category: Category::Other, params: &MVEL_PARAMS, is_instrument: false, audiosuite: false };
+
+static MMON_PARAMS: [ParamInfo; 1] = [toggle("hold", "Hold", false)];
+/// MIDI Monitor: the notes pass through unchanged; its display lists what goes by.
+static MCC_PARAMS: [ParamInfo; 7] = [
+    lin("modwheel", "Mod Wheel", 0.0, 127.0, 0.0, Unit::None),
+    lin("bend", "Pitch Bend", -100.0, 100.0, 0.0, Unit::Percent),
+    lin("pressure", "Pressure", 0.0, 127.0, 0.0, Unit::None),
+    lin("cc_a", "CC A", 0.0, 127.0, 74.0, Unit::None),
+    lin("val_a", "Value A", 0.0, 127.0, 64.0, Unit::None),
+    lin("cc_b", "CC B", 0.0, 127.0, 71.0, Unit::None),
+    lin("val_b", "Value B", 0.0, 127.0, 64.0, Unit::None),
+];
+/// CC Control: sends the mod wheel, pitch bend, pressure and two chosen controllers to the
+/// instrument after it (and to an external synth on MIDI To) whenever they change.
+pub static MIDI_CC_INFO: PluginInfo = PluginInfo { id: "midi_cc", name: "CC Control", short_name: "CC Control", category: Category::Other, params: &MCC_PARAMS, is_instrument: false, audiosuite: false };
+
+static MMPE_PARAMS: [ParamInfo; 5] = [
+    lin("bend_amt", "Bend", 0.0, 200.0, 100.0, Unit::Percent),
+    lin("slide_amt", "Slide", 0.0, 200.0, 100.0, Unit::Percent),
+    lin("slide_curve", "Slide Curve", -100.0, 100.0, 0.0, Unit::Percent),
+    lin("press_amt", "Pressure", 0.0, 200.0, 100.0, Unit::Percent),
+    lin("press_curve", "Pressure Curve", -100.0, 100.0, 0.0, Unit::Percent),
+];
+/// MPE Control: shapes the expression that reaches the instrument after it - how far pitch
+/// bend, slide (CC 74) and pressure go, and the curve of slide and pressure.
+pub static MIDI_MPE_INFO: PluginInfo = PluginInfo { id: "midi_mpe", name: "MPE Control", short_name: "MPE Control", category: Category::Other, params: &MMPE_PARAMS, is_instrument: false, audiosuite: false };
+
+/// The output and input pairs the External Audio Effect offers.
+pub const EXT_TO: &[&str] = &["1/2", "3/4", "5/6", "7/8"];
+pub const EXT_FROM: &[&str] = &["1/2", "1", "2"];
+static EXTFX_PARAMS: [ParamInfo; 5] = [
+    choice("to", "Audio To", EXT_TO, 1),
+    choice("from", "Audio From", EXT_FROM, 0),
+    lin("gain", "Gain", -24.0, 24.0, 0.0, Unit::Db),
+    lin("mix", "Dry/Wet", 0.0, 100.0, 100.0, Unit::Percent),
+    // the outboard gear's own delay, on top of the sound card's round trip (which AbleCraft
+    // measures): Delay Compensation lines the other tracks up with both
+    lin("latency", "Hardware Latency", 0.0, 100.0, 0.0, Unit::Ms),
+];
+/// The MIDI outputs and channels the External Instrument offers (ports in the order Settings >
+/// Link, Tempo & MIDI lists them).
+pub const EXT_PORTS: &[&str] = &["Port 1", "Port 2", "Port 3", "Port 4", "Port 5", "Port 6", "Port 7", "Port 8"];
+pub const EXT_CHANNELS: &[&str] = &["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"];
+static EXTINST_PARAMS: [ParamInfo; 5] = [
+    choice("port", "MIDI To", EXT_PORTS, 0),
+    choice("channel", "Channel", EXT_CHANNELS, 0),
+    choice("from", "Audio From", EXT_FROM, 0),
+    lin("gain", "Gain", -24.0, 24.0, 0.0, Unit::Db),
+    // the synth's own delay, on top of the sound card's round trip (which AbleCraft measures)
+    lin("latency", "Hardware Latency", 0.0, 100.0, 0.0, Unit::Ms),
+];
+/// External Instrument: plays a hardware synth - the track's notes go out of a MIDI port on a
+/// channel, and the synth's sound comes back in through the sound card's inputs, lined up by
+/// Delay Compensation with its Hardware Latency.
+pub static EXT_INST_INFO: PluginInfo = PluginInfo { id: "ext_inst", name: "External Instrument", short_name: "Ext. Instr", category: Category::Instrument, params: &EXTINST_PARAMS, is_instrument: true, audiosuite: false };
+
+/// External Audio Effect: sends the track's sound out of a pair of the sound card's outputs to
+/// an outboard effect and brings it back in through its inputs.
+pub static EXT_FX_INFO: PluginInfo = PluginInfo { id: "ext_fx", name: "External Audio Effect", short_name: "Ext. Effect", category: Category::Other, params: &EXTFX_PARAMS, is_instrument: false, audiosuite: false };
+
+pub static MIDI_MONITOR_INFO: PluginInfo = PluginInfo { id: "midi_monitor", name: "MIDI Monitor", short_name: "Monitor", category: Category::Other, params: &MMON_PARAMS, is_instrument: false, audiosuite: false };
+
+/// Which way Scale moves a note that isn't in the scale.
+pub const SNAP_DIRS: &[&str] = &["Nearest", "Up", "Down"];
+static MSCALE_PARAMS: [ParamInfo; 5] = [
+    lin("transpose", "Transpose", -24.0, 24.0, 0.0, Unit::Semitones),
+    toggle("own", "Own Scale", false),
+    choice("root", "Root", &crate::model::NOTE_NAMES, 0),
+    choice("scale", "Scale", SCALE_NAMES, 0),
+    choice("dir", "Snap", SNAP_DIRS, 0),
+];
+/// The scale names, for Scale's own scale (as the Set's scale chooser lists them).
+pub const SCALE_NAMES: &[&str] = &["Major", "Minor", "Dorian", "Phrygian", "Lydian", "Mixolydian", "Harmonic Minor", "Minor Blues", "Major Pentatonic", "Minor Pentatonic", "Locrian", "Whole Tone", "Half-whole Dim.", "Whole-half Dim.", "Harmonic Major", "Dorian #4", "Phrygian Dominant", "Melodic Minor", "Lydian Augmented", "Lydian Dominant", "Super Locrian", "8-Tone Spanish", "Bhairav", "Hungarian Minor", "Hirajoshi", "In-Sen", "Iwato", "Kumoi", "Pelog Selisir", "Pelog Tembung", "Chromatic"];
+pub static MIDI_SCALE_INFO: PluginInfo = PluginInfo { id: "midi_scale", name: "Scale", short_name: "Scale", category: Category::Other, params: &MSCALE_PARAMS, is_instrument: false, audiosuite: false };
+
+// ---- stateful MIDI effects (the engine keeps their timing and held notes)
+
+pub const ARP_STYLES: &[&str] = &["Up", "Down", "Up & Down", "Random", "As Played", "Down & Up", "Converge", "Diverge", "Chord", "Pinky Up", "Thumb Up"];
+/// When the Arpeggiator starts its pattern again: never, on each new note, on each beat.
+pub const ARP_RETRIG: &[&str] = &["Off", "Note", "Beat"];
+static MARP_PARAMS: [ParamInfo; 9] = [
+    choice("style", "Style", ARP_STYLES, 0),
+    choice("rate", "Rate", SYNC_NAMES, 2),
+    lin("gate", "Gate", 10.0, 200.0, 60.0, Unit::Percent),
+    lin("octaves", "Steps", 1.0, 8.0, 1.0, Unit::None),
+    toggle("hold_vel", "Played Velocity", true),
+    lin("distance", "Distance", -24.0, 24.0, 12.0, Unit::Semitones),
+    lin("decay", "Velocity Decay", 0.0, 100.0, 0.0, Unit::Percent),
+    choice("retrig", "Retrigger", ARP_RETRIG, 0),
+    lin("swing", "Swing", 0.0, 75.0, 0.0, Unit::Percent),
+];
+pub static MIDI_ARP_INFO: PluginInfo = PluginInfo { id: "midi_arp", name: "Arpeggiator", short_name: "Arp", category: Category::Other, params: &MARP_PARAMS, is_instrument: false, audiosuite: false };
+
+/// When Note Duration plays a note: as the key goes down, or as it comes up.
+pub const LEN_TRIGGERS: &[&str] = &["Key Down", "Key Up"];
+static MLEN_PARAMS: [ParamInfo; 4] = [
+    toggle("sync", "Sync", false),
+    choice("rate", "Sync Length", SYNC_NAMES, 5),
+    log("length", "Length", 10.0, 4000.0, 250.0, Unit::Ms),
+    choice("trigger", "Trigger", LEN_TRIGGERS, 0),
+];
+pub static MIDI_LENGTH_INFO: PluginInfo = PluginInfo { id: "midi_length", name: "Note Duration", short_name: "Duration", category: Category::Other, params: &MLEN_PARAMS, is_instrument: false, audiosuite: false };
+
+static MECHO_PARAMS: [ParamInfo; 6] = [
+    choice("rate", "Time", SYNC_NAMES, 5),
+    lin("feedback", "Feedback", 0.0, 100.0, 60.0, Unit::Percent),
+    lin("repeats", "Repeats", 1.0, 8.0, 3.0, Unit::None),
+    lin("pitch", "Pitch Step", -12.0, 12.0, 0.0, Unit::Semitones),
+    toggle("sync", "Sync", true),
+    log("time_ms", "Time (ms)", 10.0, 2000.0, 250.0, Unit::Ms),
+];
+pub static MIDI_ECHO_INFO: PluginInfo = PluginInfo { id: "midi_echo", name: "MIDI Echo", short_name: "MEcho", category: Category::Other, params: &MECHO_PARAMS, is_instrument: false, audiosuite: false };
+
+/// How the Pitch Randomizer picks: at random, or one after another (Alternate).
+pub const RAND_MODES: &[&str] = &["Random", "Alternate"];
+/// Which way it moves notes.
+pub const RAND_SIGNS: &[&str] = &["Up", "Down", "Both"];
+static MRAND_PARAMS: [ParamInfo; 5] = [
+    lin("chance", "Chance", 0.0, 100.0, 50.0, Unit::Percent),
+    lin("choices", "Choices", 1.0, 24.0, 4.0, Unit::None),
+    lin("step", "Step", 1.0, 12.0, 1.0, Unit::Semitones),
+    choice("mode", "Mode", RAND_MODES, 0),
+    choice("sign", "Direction", RAND_SIGNS, 0),
+];
+pub static MIDI_RANDOM_INFO: PluginInfo = PluginInfo { id: "midi_random", name: "Pitch Randomizer", short_name: "Random", category: Category::Other, params: &MRAND_PARAMS, is_instrument: false, audiosuite: false };
+
+struct MidiFx {    p: Params,
+}
+impl Plugin for MidiFx {
+    fn info(&self) -> &'static PluginInfo {
+        self.p.info
+    }
+    fn prepare(&mut self, _sr: f32, _m: usize, _c: usize) {}
+    fn reset(&mut self) {}
+    fn set_param(&mut self, id: &str, v: f32) -> bool {
+        self.p.set(id, v)
+    }
+    fn param(&self, id: &str) -> Option<f32> {
+        self.p.get(id)
+    }
+    fn process(&mut self, _io: &mut [Vec<f32>], _frames: usize) {}
+}
+
+/// Modulator devices (the browser's Modulators section): they move another device's control.
+pub fn is_modulator(kind: &str) -> bool {
+    kind.starts_with("mod_") && kind != "mod_delay"
+}
+
+pub fn modulators() -> Vec<&'static PluginInfo> {
+    OWN.iter().copied().filter(|i| is_modulator(i.id)).collect()
+}
+
+pub fn is_midi_fx(kind: &str) -> bool {
+    kind.starts_with("midi_")
+}
+
+pub fn midi_effects() -> Vec<&'static PluginInfo> {
+    vec![
+        &MIDI_ARP_INFO,
+        &crate::fx5::MIDI_BOUNCE_INFO,
+        &MIDI_CC_INFO,
+        &MIDI_CHORD_INFO,
+        &crate::fx5::MIDI_HUMANIZE_INFO,
+        &crate::fx5::MIDI_LATCH_INFO,
+        &MIDI_ECHO_INFO,
+        &MIDI_LENGTH_INFO,
+        &MIDI_MONITOR_INFO,
+        &MIDI_MPE_INFO,
+        &crate::fx5::MIDI_CHANCE_INFO,
+        &crate::fx5::MIDI_REPEAT_INFO,
+        &MIDI_PITCH_INFO,
+        &MIDI_RANDOM_INFO,
+        &MIDI_SCALE_INFO,
+        &crate::fx5::MIDI_STRUM_INFO,
+        &MIDI_VELOCITY_INFO,
+    ]
+}
+
+// ------------------------------------------------------------------ Drum Sampler Kit
+// A 16-pad sample player for drum kits (.ackit files). Pad 1 is note 36 (C1), like the usual
+// drum-pad layout; each pad plays its sample once, whole, on every hit. The host hands it a
+// pad's sample by setting the hidden "target_pad" value and then calling `set_sample`.
+
+/// A drum kit has a pad for every MIDI note (pad = note), shown 16 at a time in banks.
+pub const KIT_PADS: usize = 128;
+pub const KIT_BASE_NOTE: u8 = 0;
+/// The first pad the kit shows when made (C1, where kits usually start).
+pub const KIT_FIRST_SHOWN: u8 = 36;
+
+static KIT_PARAMS: [ParamInfo; 12] = [
+    lin("level", "Volume", -36.0, 6.0, -3.0, Unit::Db),
+    lin("tune", "Transpose", -24.0, 24.0, 0.0, Unit::Semitones),
+    lin("vel", "Vel Sens", 0.0, 100.0, 60.0, Unit::Percent),
+    toggle("choke", "Hat Choke", true),
+    // macros: each moves the pad controls mapped to it (right-click a pad's Volume, Pan or
+    // Transpose in the pad panel)
+    lin("macro1", "Macro 1", 0.0, 127.0, 0.0, Unit::None),
+    lin("macro2", "Macro 2", 0.0, 127.0, 0.0, Unit::None),
+    lin("macro3", "Macro 3", 0.0, 127.0, 0.0, Unit::None),
+    lin("macro4", "Macro 4", 0.0, 127.0, 0.0, Unit::None),
+    lin("macro5", "Macro 5", 0.0, 127.0, 0.0, Unit::None),
+    lin("macro6", "Macro 6", 0.0, 127.0, 0.0, Unit::None),
+    lin("macro7", "Macro 7", 0.0, 127.0, 0.0, Unit::None),
+    lin("macro8", "Macro 8", 0.0, 127.0, 0.0, Unit::None),
+];
+
+/// A kit pad control a macro can move (index into this): its range.
+pub const KIT_PAD_CONTROLS: [(&str, f32, f32); 3] = [("Volume", -36.0, 12.0), ("Pan", -1.0, 1.0), ("Transpose", -24.0, 24.0)];
+
+/// A pad's mixing with the kit's macros applied: each mapping (pad = `chain`, control =
+/// `param`: 0 volume, 1 pan, 2 transpose) sets its control across `lo..hi` of the control's
+/// range as its macro turns.
+pub fn kit_pad_mix(d: &crate::model::Device, pad: usize) -> crate::model::PadMix {
+    let mut m = d.pad_mix.get(pad).copied().unwrap_or_default();
+    for mm in d.macro_maps.iter().filter(|mm| mm.chain == pad) {
+        let Some(&(_, lo, hi)) = KIT_PAD_CONTROLS.get(mm.param) else { continue };
+        let t = (d.get(&format!("macro{}", mm.mac + 1)).unwrap_or(0.0) / 127.0).clamp(0.0, 1.0);
+        let v = lo + (hi - lo) * (mm.lo + (mm.hi - mm.lo) * t);
+        match mm.param {
+            0 => m.vol = v,
+            1 => m.pan = v,
+            _ => m.tune = v.round(),
+        }
+    }
+    m
+}
+pub static DRUM_KIT_INFO: PluginInfo = PluginInfo {
+    id: "drum_kit",
+    name: "Drum Sampler Kit",
+    short_name: "Kit",
+    category: Category::Instrument,
+    params: &KIT_PARAMS,
+    is_instrument: true,
+    audiosuite: false,
+};
+
+#[derive(Clone, Copy, Default)]
+struct KitVoice {
+    pad: usize,
+    /// Position in source frames; below zero counts down output frames until the hit starts.
+    pos: f64,
+    gain: f32,
+    on: bool,
+}
+
+/// One pad's mixing inside the kit: gain, pan (-1..1), mute, solo, choke group, tuning.
+#[derive(Clone, Copy)]
+struct PadState {
+    gain: f32,
+    pan: f32,
+    mute: bool,
+    solo: bool,
+    choke: u8,
+    tune: f32,
+}
+impl Default for PadState {
+    fn default() -> Self {
+        Self { gain: 1.0, pan: 0.0, mute: false, solo: false, choke: 0, tune: 0.0 }
+    }
+}
+
+struct KitPlayer {
+    p: Params,
+    sr: f32,
+    pads: [Option<std::sync::Arc<dyn soundcraft_dsp::SampleSource>>; KIT_PADS],
+    /// each pad's settings as played (its own, with the macros' moves on top)
+    mix: [PadState; KIT_PADS],
+    /// each pad's own settings, as set in the kit
+    base: [PadState; KIT_PADS],
+    /// the macros' mappings (macro, pad, control 0 vol / 1 pan / 2 tune, lo, hi), and the one
+    /// being handed over
+    maps: Vec<(u8, usize, usize, f32, f32)>,
+    staged: (u8, usize, usize, f32, f32),
+    /// per-pad effects: which pads have their own (the host plays those through them), and
+    /// what the next block renders (-1 every pad, -2 the pads without their own effects, or
+    /// one pad)
+    has_fx: [bool; KIT_PADS],
+    render_only: i32,
+    target: usize,
+    voices: [KitVoice; 32],
+    next: usize,
+}
+
+impl KitPlayer {
+    fn new() -> Self {
+        Self { p: Params::new(&DRUM_KIT_INFO), sr: 48000.0, pads: std::array::from_fn(|_| None), mix: [PadState::default(); KIT_PADS], base: [PadState::default(); KIT_PADS], maps: vec![], staged: (0, 0, 0, 0.0, 1.0), has_fx: [false; KIT_PADS], render_only: -1, target: 0, voices: [KitVoice::default(); 32], next: 0 }
+    }
+
+    /// The pads' settings as played: their own, then each macro's mapped controls set from it
+    /// (so a macro moved by automation or a modulator is heard at once).
+    fn apply_macros(&mut self) {
+        for &(_, pad, _, _, _) in &self.maps {
+            if pad < KIT_PADS {
+                self.mix[pad] = self.base[pad];
+            }
+        }
+        for &(mac, pad, ctl, lo, hi) in &self.maps {
+            let (Some(&(_, rlo, rhi)), true) = (KIT_PAD_CONTROLS.get(ctl), pad < KIT_PADS) else { continue };
+            let t = (self.p.get(&format!("macro{}", mac + 1)).unwrap_or(0.0) / 127.0).clamp(0.0, 1.0);
+            let v = rlo + (rhi - rlo) * (lo + (hi - lo) * t);
+            let m = &mut self.mix[pad];
+            match ctl {
+                0 => m.gain = if v <= -69.9 { 0.0 } else { db_to_gain(v.clamp(-70.0, 12.0)) },
+                1 => m.pan = v.clamp(-1.0, 1.0),
+                _ => m.tune = v.round().clamp(-48.0, 48.0),
+            }
+        }
+    }
+}
+
+impl Plugin for KitPlayer {
+    fn info(&self) -> &'static PluginInfo {
+        &DRUM_KIT_INFO
+    }
+    fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
+        self.sr = sr.max(1.0);
+    }
+    fn reset(&mut self) {
+        self.all_notes_off();
+    }
+    fn set_param(&mut self, id: &str, v: f32) -> bool {
+        if id == "target_pad" {
+            self.target = (v.max(0.0) as usize).min(KIT_PADS - 1);
+            return true;
+        }
+        // the macros' mappings, handed over one at a time: map_clear, then for each the map_*
+        // values and map_push
+        match id {
+            "map_clear" => {
+                self.maps.clear();
+                self.mix = self.base;
+                return true;
+            }
+            "map_mac" => self.staged.0 = v.clamp(0.0, 7.0) as u8,
+            "map_pad" => self.staged.1 = (v.max(0.0) as usize).min(KIT_PADS - 1),
+            "map_ctl" => self.staged.2 = v.clamp(0.0, 2.0) as usize,
+            "map_lo" => self.staged.3 = v.clamp(0.0, 1.0),
+            "map_hi" => self.staged.4 = v.clamp(0.0, 1.0),
+            "map_push" => {
+                self.maps.push(self.staged);
+                self.apply_macros();
+            }
+            _ => {}
+        }
+        match id {
+            "render_only" => {
+                self.render_only = v.round() as i32;
+                return true;
+            }
+            "pad_fx" => {
+                self.has_fx[self.target] = v >= 0.5;
+                return true;
+            }
+            _ => {}
+        }
+        if id.starts_with("map_") {
+            return true;
+        }
+        // the selected pad's own mixing (set by the host after "target_pad")
+        let m = &mut self.base[self.target];
+        match id {
+            "pad_vol" => m.gain = if v <= -69.9 { 0.0 } else { db_to_gain(v.clamp(-70.0, 12.0)) },
+            "pad_pan" => m.pan = v.clamp(-1.0, 1.0),
+            "pad_mute" => m.mute = v >= 0.5,
+            "pad_solo" => m.solo = v >= 0.5,
+            "pad_choke" => m.choke = v.clamp(0.0, 16.0) as u8,
+            "pad_tune" => m.tune = v.clamp(-48.0, 48.0),
+            _ => {
+                let ok = self.p.set(id, v);
+                if id.starts_with("macro") && !self.maps.is_empty() {
+                    self.apply_macros();
+                }
+                return ok;
+            }
+        }
+        self.mix[self.target] = self.base[self.target];
+        if !self.maps.is_empty() {
+            self.apply_macros();
+        }
+        true
+    }
+    fn param(&self, id: &str) -> Option<f32> {
+        self.p.get(id)
+    }
+    fn set_sample(&mut self, sample: Option<std::sync::Arc<dyn soundcraft_dsp::SampleSource>>) -> bool {
+        let t = self.target;
+        for v in self.voices.iter_mut().filter(|v| v.pad == t) {
+            v.on = false;
+        }
+        self.pads[t] = sample;
+        true
+    }
+    fn note_on(&mut self, offset: usize, note: u8, velocity: u8) {
+        let Some(pad) = note.checked_sub(KIT_BASE_NOTE).map(|p| p as usize).filter(|p| *p < KIT_PADS) else { return };
+        if self.pads[pad].is_none() {
+            return;
+        }
+        // a muted pad is silent; while any pad is soloed only soloed pads play
+        let any_solo = self.mix.iter().any(|m| m.solo);
+        if self.mix[pad].mute || (any_solo && !self.mix[pad].solo) {
+            return;
+        }
+        // pads in the same choke group cut each other off
+        let group = self.mix[pad].choke;
+        if group > 0 {
+            let mix = self.mix;
+            for v in self.voices.iter_mut().filter(|v| v.on && v.pad != pad && mix[v.pad].choke == group) {
+                v.on = false;
+            }
+        }
+        // a closed or pedal hat (F#1 and G#1) cuts a ringing open hat (A#1) - every note has
+        // its own pad, so these are the hats' notes
+        if self.p.g(3) >= 0.5 && (pad == 42 || pad == 44) {
+            for v in self.voices.iter_mut().filter(|v| v.pad == 46) {
+                v.on = false;
+            }
+        }
+        let sens = self.p.g(2) / 100.0;
+        let vel = velocity as f32 / 127.0;
+        let gain = 1.0 - sens + sens * vel * vel;
+        let slot = self.voices.iter().position(|v| !v.on).unwrap_or_else(|| {
+            self.next = (self.next + 1) % self.voices.len();
+            self.next
+        });
+        self.voices[slot] = KitVoice { pad, pos: -(offset as f64), gain, on: true };
+    }
+    fn all_notes_off(&mut self) {
+        for v in self.voices.iter_mut() {
+            v.on = false;
+        }
+    }
+    fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+        for c in io.iter_mut() {
+            let n = frames.min(c.len());
+            c[..n].fill(0.0);
+        }
+        let level = db_to_gain(self.p.g(0));
+        let pitch = 2f64.powf(self.p.g(1) as f64 / 12.0);
+        let nch = io.len().min(2);
+        // (one pad, or the pads without their own effects, when the host asks for them apart)
+        let only = self.render_only;
+        let has_fx = self.has_fx;
+        let wanted = move |pad: usize| match only {
+            -1 => true,
+            -2 => !has_fx[pad],
+            p => p >= 0 && pad == p as usize,
+        };
+        for v in self.voices.iter_mut().filter(|v| v.on && wanted(v.pad)) {
+            let Some(src) = self.pads[v.pad].as_ref() else {
+                v.on = false;
+                continue;
+            };
+            let m = self.mix[v.pad];
+            let len = src.frames();
+            let step = src.sample_rate() as f64 / self.sr as f64 * pitch * 2f64.powf(m.tune as f64 / 12.0);
+            let l = src.channel(0).unwrap_or(&[]);
+            let r = src.channel(1).unwrap_or(l);
+            let g = v.gain * level * m.gain;
+            // equal-power pan per pad
+            let a = (m.pan + 1.0) * std::f32::consts::FRAC_PI_4;
+            let (gl, gr) = (a.cos() * std::f32::consts::SQRT_2, a.sin() * std::f32::consts::SQRT_2);
+            for i in 0..frames {
+                if v.pos < 0.0 {
+                    v.pos += 1.0;
+                    continue;
+                }
+                let idx = v.pos as usize;
+                if idx + 1 >= len {
+                    v.on = false;
+                    break;
+                }
+                let f = (v.pos - idx as f64) as f32;
+                let sl = l[idx] + (l[idx + 1] - l[idx]) * f;
+                let sr = r[idx] + (r[idx + 1] - r[idx]) * f;
+                if nch > 0 && i < io[0].len() {
+                    io[0][i] += sl * g * gl;
+                }
+                if nch > 1 && i < io[1].len() {
+                    io[1][i] += sr * g * gr;
+                }
+                v.pos += step;
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ registry
+
+static OWN: [&PluginInfo; 86] = [
+    &crate::fx5::SUR_INFO,
+    &crate::cycleblend::CB_INFO, &crate::multisamp::MS_INFO, &EXT_INST_INFO, &crate::drumsamp::DS_INFO, &crate::inst::DUO_INFO,
+    &crate::convo::CONV_INFO,
+    &crate::fx5::MIDI_BOUNCE_INFO,
+    &crate::fx5::TS_INFO, &crate::fx5::FS_INFO, &crate::fx5::WAH_INFO, &crate::fx5::PUMP_INFO, &crate::fx5::SW_INFO,
+    &crate::fx5::MIDI_STRUM_INFO, &crate::fx5::MIDI_REPEAT_INFO, &crate::fx5::MIDI_HUMANIZE_INFO, &crate::fx5::MIDI_CHANCE_INFO, &crate::fx5::MIDI_LATCH_INFO,
+    &AUTO_FILTER_INFO, &UTILITY_INFO, &ECHO_INFO, &SPECTRUM_INFO, &MIDI_PITCH_INFO, &MIDI_CHORD_INFO, &MIDI_VELOCITY_INFO, &MIDI_SCALE_INFO, &MIDI_MONITOR_INFO, &DRUM_KIT_INFO, &MIDI_ARP_INFO, &MIDI_LENGTH_INFO, &MIDI_ECHO_INFO, &MIDI_RANDOM_INFO,
+    &crate::fx2::EQ3_INFO, &crate::fx2::OD_INFO, &crate::fx2::PEDAL_INFO, &crate::fx2::AMP_INFO, &crate::fx2::TUBE_INFO,
+    &crate::fx2::DRUMBUS_INFO, &crate::fx2::RES_INFO, &crate::fx2::ERODE_INFO, &crate::fx2::VINYL_INFO,
+    &crate::fx3::ALIGN_INFO, &crate::fx3::CAB_INFO, &crate::fx3::TONE_INFO, &crate::fx3::FD_INFO, &crate::fx3::GD_INFO, &crate::fx3::BC_INFO,
+    &crate::fx3::MB_INFO, &crate::fx3::BR_INFO,
+    &crate::fx4::BODY_INFO, &crate::fx4::TUNER_INFO, &crate::fx4::LOOPER_INFO, &crate::fx4::VOC_INFO, &crate::fx4::DRIVE_INFO, &crate::fx4::DREV_INFO,
+    &crate::fx4::MOD_LFO_INFO, &crate::fx4::MOD_ENV_INFO, &crate::fx4::MOD_EXPR_INFO, &crate::fx4::MOD_ENVMIDI_INFO, &crate::fx4::MOD_SHAPER_INFO, &MIDI_CC_INFO, &MIDI_MPE_INFO, &EXT_FX_INFO, &crate::fx4::CHORUS_INFO, &crate::fx4::RACK_INFO, &crate::grain::GRAIN_PLAYER_INFO, &crate::grain::GRAIN_CLOUD_INFO, &crate::grain::GRAIN_STREAM_INFO, &crate::grain::GRAIN_STUDIO_INFO,
+    &crate::fx4::SPT_INFO, &crate::fx4::SPB_INFO, &crate::fx4::SPR_INFO, &crate::fx4::BS_INFO, &crate::fx4::SL_INFO, &crate::fx4::PC_INFO,
+    &crate::inst::FM_INFO, &crate::inst::WT_INFO, &crate::inst::EP_INFO, &crate::inst::MAL_INFO, &crate::inst::STR_INFO,
+    &crate::inst::KICK_INFO, &crate::inst::SNARE_INFO, &crate::inst::HAT_INFO, &crate::inst::CLAP_INFO, &crate::inst::TOM_INFO, &crate::inst::CYM_INFO,
+];
+
+pub fn info(kind: &str) -> Option<&'static PluginInfo> {
+    if crate::plugins::is_hosted(kind) {
+        return crate::plugins::info(kind);
+    }
+    OWN.iter().copied().find(|i| i.id == kind).or_else(|| soundcraft_dsp::plugin_info(kind))
+}
+
+pub fn create(kind: &str) -> Option<Box<dyn Plugin>> {
+    if crate::plugins::is_hosted(kind) {
+        return match crate::plugins::create(kind) {
+            Ok(p) => Some(p),
+            // a plug-in that cannot load (removed, or hosting off) is silent; the device stays
+            Err(e) => {
+                log::warn!("{e}");
+                None
+            }
+        };
+    }
+    let flat = Biquad::new(Coeffs::design(FilterType::LowPass, 1000.0, 0.7, 0.0, 48000.0));
+    Some(match kind {
+        "auto_filter" => Box::new(AutoFilter::new()),
+        "stereo_utility" => Box::new(Utility { p: Params::new(&UTILITY_INFO), sr: 48000.0, lp: flat }),
+        "tempo_echo" => Box::new(Echo {
+            p: Params::new(&ECHO_INFO),
+            sr: 48000.0,
+            buf: [vec![], vec![]],
+            w: 0,
+            hp: [flat, flat],
+            lp: [flat, flat],
+            tempo: 120.0,
+            mphase: 0.0,
+            cur: [0.0; 2],
+            fade_from: [0.0; 2],
+            fade_t: [1.0; 2],
+        }),
+        "spectrum" => Box::new(Spectrum { p: Params::new(&SPECTRUM_INFO) }),
+        "midi_pitch" => Box::new(MidiFx { p: Params::new(&MIDI_PITCH_INFO) }),
+        "midi_chord" => Box::new(MidiFx { p: Params::new(&MIDI_CHORD_INFO) }),
+        "midi_velocity" => Box::new(MidiFx { p: Params::new(&MIDI_VELOCITY_INFO) }),
+        "midi_monitor" => Box::new(MidiFx { p: Params::new(&MIDI_MONITOR_INFO) }),
+        "midi_cc" => Box::new(MidiFx { p: Params::new(&MIDI_CC_INFO) }),
+        "midi_mpe" => Box::new(MidiFx { p: Params::new(&MIDI_MPE_INFO) }),
+        // (the engine does the sending and returning; the device itself passes nothing)
+        "ext_fx" => Box::new(crate::fx4::Modulator::of(&EXT_FX_INFO)),
+        "ext_inst" => Box::new(crate::fx4::Modulator::of(&EXT_INST_INFO)),
+        "midi_scale" => Box::new(MidiFx { p: Params::new(&MIDI_SCALE_INFO) }),
+        "midi_arp" => Box::new(MidiFx { p: Params::new(&MIDI_ARP_INFO) }),
+        "midi_length" => Box::new(MidiFx { p: Params::new(&MIDI_LENGTH_INFO) }),
+        "midi_echo" => Box::new(MidiFx { p: Params::new(&MIDI_ECHO_INFO) }),
+        "midi_random" => Box::new(MidiFx { p: Params::new(&MIDI_RANDOM_INFO) }),
+        "drum_kit" => Box::new(KitPlayer::new()),
+        "eq_three" => Box::new(crate::fx2::EqThree::new()),
+        "overdrive" => Box::new(crate::fx2::Overdrive::new()),
+        "pedal" => Box::new(crate::fx2::Pedal::new()),
+        "amp_sim" => Box::new(crate::fx2::AmpSim::new()),
+        "tube_drive" => Box::new(crate::fx2::TubeDrive::new()),
+        "drum_bus" => Box::new(crate::fx2::DrumBus::new()),
+        "resonators" => Box::new(crate::fx2::Resonators::new()),
+        "erode" => Box::new(crate::fx2::Erode::new()),
+        "transient" => Box::new(crate::fx5::TransientShaper::new()),
+        "convolution" => Box::new(crate::convo::Convolver::new()),
+        "freq_shifter" => Box::new(crate::fx5::FreqShifter::new()),
+        "auto_wah" => Box::new(crate::fx5::AutoWah::new()),
+        "pump" => Box::new(crate::fx5::Pump::new()),
+        "stereo_widener" => Box::new(crate::fx5::StereoWidener::new()),
+        "surround_panner" => Box::new(crate::fx5::SurroundPanner::new()),
+        "midi_strum" => Box::new(MidiFx { p: Params::new(&crate::fx5::MIDI_STRUM_INFO) }),
+        "midi_repeat" => Box::new(MidiFx { p: Params::new(&crate::fx5::MIDI_REPEAT_INFO) }),
+        "midi_humanize" => Box::new(MidiFx { p: Params::new(&crate::fx5::MIDI_HUMANIZE_INFO) }),
+        "midi_chance" => Box::new(MidiFx { p: Params::new(&crate::fx5::MIDI_CHANCE_INFO) }),
+        "midi_latch" => Box::new(MidiFx { p: Params::new(&crate::fx5::MIDI_LATCH_INFO) }),
+        "midi_bounce" => Box::new(MidiFx { p: Params::new(&crate::fx5::MIDI_BOUNCE_INFO) }),
+        "vinyl" => Box::new(crate::fx2::Vinyl::new()),
+        "time_align" => Box::new(crate::fx3::TimeAlign::new()),
+        "speaker_cab" => Box::new(crate::fx3::SpeakerCab::new()),
+        "channel_eq" => Box::new(crate::fx3::ToneEq::new()),
+        "filter_delay" => Box::new(crate::fx3::FilterDelay::new()),
+        "grain_delay" => Box::new(crate::fx3::GrainDelay::new()),
+        "bus_comp" => Box::new(crate::fx3::BusComp::new()),
+        "multiband_dyn" => Box::new(crate::fx3::MultibandDyn::new()),
+        "beat_repeat" => Box::new(crate::fx3::StutterRepeat::new()),
+        "resonant_body" => Box::new(crate::fx4::ResonantBody::new()),
+        "tuner" => Box::new(crate::fx4::Tuner::new()),
+        // AbleCraft's own chorus (three modes) takes over from the borrowed one
+        "chorus" => Box::new(crate::fx4::Chorus::new()),
+        "rack" => Box::new(crate::fx4::Modulator::of(&crate::fx4::RACK_INFO)),
+        "grain_player" => Box::new(crate::grain::Granular::player()),
+        "drum_sampler" => Box::new(crate::drumsamp::DrumSampler::new()),
+        "duo_synth" => Box::new(crate::inst::DuoSynth::new()),
+        "multi_sampler" => Box::new(crate::multisamp::MultiSampler::new()),
+        "cycle_blend" => Box::new(crate::cycleblend::CycleBlend::new()),
+        "grain_cloud" => Box::new(crate::grain::Granular::cloud()),
+        "grain_stream" => Box::new(crate::grain::Granular::stream()),
+        "grain_studio" => Box::new(crate::grain::Granular::studio()),
+        "mod_lfo" => Box::new(crate::fx4::Modulator::lfo()),
+        "mod_env" => Box::new(crate::fx4::Modulator::env()),
+        "mod_expr" => Box::new(crate::fx4::Modulator::of(&crate::fx4::MOD_EXPR_INFO)),
+        "mod_envmidi" => Box::new(crate::fx4::Modulator::of(&crate::fx4::MOD_ENVMIDI_INFO)),
+        "mod_shaper" => Box::new(crate::fx4::Modulator::of(&crate::fx4::MOD_SHAPER_INFO)),
+        "looper" => Box::new(crate::fx4::Looper::new()),
+        "vocoder" => Box::new(crate::fx4::Vocoder::new()),
+        "multi_drive" => Box::new(crate::fx4::MultiDrive::new()),
+        "dual_reverb" => Box::new(crate::fx4::DualReverb::new()),
+        "spectral_time" => Box::new(crate::fx4::SpectralTime::new()),
+        "spectral_blur" => Box::new(crate::fx4::SpectralBlur::new()),
+        "spectral_resonator" => Box::new(crate::fx4::SpectralResonator::new()),
+        "band_shaper" => Box::new(crate::fx4::BandShaper::new()),
+        "color_limiter" => Box::new(crate::fx4::SatLimiter::new()),
+        "pitch_correct" => Box::new(crate::fx4::PitchCorrect::new()),
+        "fm_synth" => Box::new(crate::inst::FmSynth::new()),
+        "wavetable_synth" => Box::new(crate::inst::WavetableSynth::new()),
+        "epiano" => Box::new(crate::inst::EPiano::new()),
+        "mallet_synth" => Box::new(crate::inst::MalletSynth::new()),
+        "string_synth" => Box::new(crate::inst::StringSynth::new()),
+        "kick_synth" => Box::new(crate::inst::DrumSynth::kick()),
+        "snare_synth" => Box::new(crate::inst::DrumSynth::snare()),
+        "hat_synth" => Box::new(crate::inst::DrumSynth::hat()),
+        "clap_synth" => Box::new(crate::inst::DrumSynth::clap()),
+        "tom_synth" => Box::new(crate::inst::DrumSynth::tom()),
+        "cymbal_synth" => Box::new(crate::inst::DrumSynth::cymbal()),
+        _ => return soundcraft_dsp::create(kind),
+    })
+}
+
+/// Borrowed effects with no counterpart among the original's audio effects (editing tools
+/// and mastering helpers from the library). They stay loadable, so older Sets still open and
+/// play, but the browser and the device menus don't offer them.
+pub const NOT_OFFERED: [&str; 14] = [
+    "signal_generator", "gain", "time_shift", "trim", "invert", "dc_offset_removal", "dither",
+    "de_esser", "rectifier", "subharmonic", "ring_mod", "plate_reverb", "eq_1band", "channel_strip",
+];
+
+/// Every audio effect offered (not instrument, not MIDI effect), own ones first.
+/// Every instrument AbleCraft has (its own and the borrowed ones), for menus.
+pub fn instruments() -> Vec<&'static PluginInfo> {
+    let mut v: Vec<&'static PluginInfo> = OWN.iter().copied().filter(|i| i.is_instrument).collect();
+    v.extend(soundcraft_dsp::plugins().iter().copied().filter(|i| i.is_instrument && !NOT_OFFERED.contains(&i.id) && !OWN.iter().any(|o| o.id == i.id)));
+    v
+}
+
+/// Every device AbleCraft offers - instruments, effects, MIDI effects, modulators - once each
+/// (the manual's Device Reference lists them).
+pub fn all_devices() -> Vec<&'static PluginInfo> {
+    let mut v: Vec<&'static PluginInfo> = OWN.iter().copied().collect();
+    v.extend(soundcraft_dsp::plugins().iter().copied().filter(|i| !NOT_OFFERED.contains(&i.id) && !OWN.iter().any(|o| o.id == i.id)));
+    v
+}
+
+pub fn effects() -> Vec<&'static PluginInfo> {
+    let mut v: Vec<&'static PluginInfo> = OWN.iter().copied().filter(|i| !is_midi_fx(i.id) && !is_modulator(i.id) && !i.is_instrument).collect();
+    // (a borrowed effect AbleCraft has its own version of - the Chorus - is listed once, as ours)
+    v.extend(soundcraft_dsp::plugins().iter().copied().filter(|i| !i.is_instrument && !NOT_OFFERED.contains(&i.id) && !OWN.iter().any(|o| o.id == i.id)));
+    v
+}
+
+/// Kinds whose device view shows a spectrum of their output.
+pub fn wants_scope(kind: &str) -> bool {
+    matches!(kind, "spectrum" | "eq_7band" | "eq_1band" | "auto_filter" | "tuner")
+}
+
+#[cfg(test)]
+mod kit_tests {
+    use super::*;
+
+    fn kit_with_two_pads() -> KitPlayer {
+        let mut k = KitPlayer::new();
+        k.prepare(48000.0, 512, 2);
+        for pad in 0..2 {
+            let data = crate::model::AudioData::new(48000.0, vec![vec![0.5; 4000], vec![0.5; 4000]]);
+            k.set_param("target_pad", pad as f32);
+            k.set_sample(Some(data.sample.clone() as std::sync::Arc<dyn soundcraft_dsp::SampleSource>));
+        }
+        k
+    }
+
+    fn hit(k: &mut KitPlayer, pad: u8) -> f32 {
+        k.note_on(0, KIT_BASE_NOTE + pad, 127);
+        let mut io = vec![vec![0.0f32; 256]; 2];
+        k.process(&mut io, 256);
+        io[0].iter().fold(0.0f32, |m, v| m.max(v.abs()))
+    }
+
+    #[test]
+    fn a_muted_pad_is_silent_and_a_solo_silences_the_others() {
+        let mut k = kit_with_two_pads();
+        k.set_param("target_pad", 0.0);
+        k.set_param("pad_mute", 1.0);
+        assert_eq!(hit(&mut k, 0), 0.0, "muted pad played");
+        k.set_param("pad_mute", 0.0);
+        k.set_param("target_pad", 1.0);
+        k.set_param("pad_solo", 1.0);
+        k.all_notes_off();
+        assert_eq!(hit(&mut k, 0), 0.0, "an unsoloed pad played while another was soloed");
+        k.all_notes_off();
+        assert!(hit(&mut k, 1) > 0.0, "the soloed pad stayed silent");
+    }
+
+    #[test]
+    fn pads_in_one_choke_group_cut_each_other_off() {
+        let mut k = kit_with_two_pads();
+        for pad in 0..2 {
+            k.set_param("target_pad", pad as f32);
+            k.set_param("pad_choke", 1.0);
+        }
+        hit(&mut k, 0);
+        assert!(k.voices.iter().any(|v| v.on && v.pad == 0));
+        hit(&mut k, 1);
+        assert!(!k.voices.iter().any(|v| v.on && v.pad == 0), "pad 1 still ringing after pad 2 in its choke group");
+    }
+}
+
+#[cfg(test)]
+mod kit_macro_tests {
+    #[test]
+    fn a_kit_macro_moves_the_pad_controls_mapped_to_it() {
+        let mut d = crate::model::Device::new(1, "drum_kit").unwrap();
+        d.pad_mix = vec![crate::model::PadMix::default(); super::KIT_PADS];
+        // macro 1 sweeps pad 36's tuning across its whole range, macro 2 pad 38's pan
+        d.macro_maps.push(crate::model::MacroMap { mac: 0, chain: 36, dev: 0, param: 2, lo: 0.0, hi: 1.0 });
+        d.macro_maps.push(crate::model::MacroMap { mac: 1, chain: 38, dev: 0, param: 1, lo: 0.0, hi: 1.0 });
+        d.set("macro1", 127.0);
+        d.set("macro2", 0.0);
+        assert_eq!(super::kit_pad_mix(&d, 36).tune, 24.0);
+        assert_eq!(super::kit_pad_mix(&d, 38).pan, -1.0);
+        d.set("macro1", 63.5);
+        assert_eq!(super::kit_pad_mix(&d, 36).tune, 0.0);
+        // an unmapped pad keeps its own settings
+        assert_eq!(super::kit_pad_mix(&d, 40).tune, 0.0);
+    }
+}
+
+#[cfg(test)]
+mod echo_mode_tests {
+    use super::*;
+
+    fn echo() -> Box<dyn Plugin> {
+        let mut e = create("tempo_echo").unwrap();
+        e.prepare(48_000.0, 256, 2);
+        e.set_param("sync", 0.0);
+        e.set_param("time_l", 100.0);
+        e.set_param("link", 1.0);
+        e.set_param("mix", 100.0);
+        e.set_param("hp", 20.0);
+        e.set_param("lp", 20_000.0);
+        e
+    }
+
+    fn run(e: &mut Box<dyn Plugin>, input: f32, blocks: usize) -> f32 {
+        let mut peak = 0.0f32;
+        for b in 0..blocks {
+            // a tone (the echo's low filter takes out anything steady)
+            let tone: Vec<f32> = (0..256).map(|k| input * ((b * 256 + k) as f32 * 0.05).sin()).collect();
+            let mut io = vec![tone.clone(), tone];
+            e.process(&mut io, 256);
+            peak = peak.max(io[0].iter().fold(0.0f32, |m, v| m.max(v.abs())));
+        }
+        peak
+    }
+
+    #[test]
+    fn frozen_echo_keeps_repeating_without_new_sound() {
+        let mut e = echo();
+        e.set_param("feedback", 50.0);
+        run(&mut e, 0.5, 20);
+        e.set_param("freeze", 1.0);
+        // a second later, with silence going in, it still sounds as loud
+        run(&mut e, 0.0, 190);
+        assert!(run(&mut e, 0.0, 10) > 0.3);
+        // unfrozen with no feedback, it dies away
+        e.set_param("freeze", 0.0);
+        e.set_param("feedback", 0.0);
+        run(&mut e, 0.0, 40);
+        assert!(run(&mut e, 0.0, 5) < 1e-3);
+    }
+
+    #[test]
+    fn every_transition_settles_on_the_new_time() {
+        for t in 0..3 {
+            let mut e = echo();
+            e.set_param("transition", t as f32);
+            e.set_param("feedback", 0.0);
+            run(&mut e, 0.0, 4);
+            e.set_param("time_l", 20.0);
+            // after a while the delay is 20 ms: an impulse comes back 960 samples later
+            run(&mut e, 0.0, 200);
+            let mut io = vec![vec![0.0f32; 2048]; 2];
+            io[0][0] = 1.0;
+            io[1][0] = 1.0;
+            e.process(&mut io, 2048);
+            let at = io[0].iter().position(|v| v.abs() > 0.3).unwrap();
+            assert!((at as i32 - 960).abs() <= 2, "transition {t}: {at}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod filter_and_kit_tests {
+    use super::*;
+
+    #[test]
+    fn morph_slides_from_low_through_band_to_high() {
+        assert_eq!(morph_mix(0.0, 1.0, 2.0, 3.0), 1.0);
+        assert_eq!(morph_mix(0.5, 1.0, 2.0, 3.0), 2.0);
+        assert_eq!(morph_mix(1.0, 1.0, 2.0, 3.0), 3.0);
+        // the Morph filter at full low-pass keeps a low tone and quietens a high one
+        let level = |freq: f32, morph: f32, slope: f32| -> f32 {
+            let mut f = create("auto_filter").unwrap();
+            f.prepare(48_000.0, 4096, 2);
+            f.set_param("type", 4.0);
+            f.set_param("freq", 1000.0);
+            f.set_param("res", 0.0);
+            f.set_param("morph", morph);
+            f.set_param("slope", slope);
+            let tone: Vec<f32> = (0..4096).map(|i| (i as f32 * freq / 48_000.0 * std::f32::consts::TAU).sin()).collect();
+            let mut io = vec![tone.clone(), tone];
+            f.process(&mut io, 4096);
+            io[0][2048..].iter().fold(0.0f32, |m, v| m.max(v.abs()))
+        };
+        assert!(level(100.0, 0.0, 0.0) > 0.8 && level(8000.0, 0.0, 0.0) < 0.1);
+        // at full high-pass the other way round
+        assert!(level(100.0, 100.0, 0.0) < 0.1 && level(8000.0, 100.0, 0.0) > 0.8);
+        // the 24 dB slope cuts deeper
+        assert!(level(8000.0, 0.0, 1.0) < level(8000.0, 0.0, 0.0));
+    }
+
+    /// A tone's level through the Auto Filter of type `ty` at `freq_set`, with `res` and `morph`.
+    fn af_level(ty: f32, freq_set: f32, res: f32, morph: f32, tone_hz: f32) -> f32 {
+        let mut f = create("auto_filter").unwrap();
+        f.prepare(48_000.0, 8192, 2);
+        for (k, v) in [("type", ty), ("freq", freq_set), ("res", res), ("morph", morph)] {
+            f.set_param(k, v);
+        }
+        let tone: Vec<f32> = (0..8192).map(|i| (i as f32 * tone_hz / 48_000.0 * std::f32::consts::TAU).sin()).collect();
+        let mut io = vec![tone.clone(), tone];
+        f.process(&mut io, 8192);
+        io[0][4096..].iter().fold(0.0f32, |m, v| m.max(v.abs()))
+    }
+
+    #[test]
+    fn the_newer_filter_types_shape_the_sound() {
+        // the list keeps the older types where they were (Sets saved before still load)
+        assert_eq!(&FILTER_TYPES[..5], &["Low-pass", "High-pass", "Band-pass", "Notch", "Morph"]);
+        assert_eq!(FILTER_TYPES.len(), 10);
+        // DJ: at the middle everything passes; turned down it is a low-pass, up a high-pass
+        let mid = (26.0f32 * 19900.0).sqrt();
+        assert!(dj_filter(mid).is_none());
+        // (an 8 kHz tone at 48 kHz peaks at 0.87 in its samples)
+        assert!(af_level(5.0, mid, 0.0, 0.0, 8000.0) > 0.85 && af_level(5.0, mid, 0.0, 0.0, 100.0) > 0.9);
+        assert!(af_level(5.0, 200.0, 0.0, 0.0, 8000.0) < 0.1);
+        assert!(af_level(5.0, 5000.0, 0.0, 0.0, 60.0) < 0.1);
+        // Comb: a tone on the comb's pitch rings through, one between its teeth is held back
+        assert!(af_level(6.0, 400.0, 90.0, 0.0, 400.0) > 3.0 * af_level(6.0, 400.0, 90.0, 0.0, 600.0));
+        // Resampling: a low rate turns a smooth tone into steps (its peak stays, but the
+        // samples repeat)
+        let mut f = create("auto_filter").unwrap();
+        f.prepare(48_000.0, 4800, 2);
+        f.set_param("type", 7.0);
+        f.set_param("freq", 1000.0);
+        let tone: Vec<f32> = (0..4800).map(|i| (i as f32 * 100.0 / 48_000.0 * std::f32::consts::TAU).sin()).collect();
+        let mut io = vec![tone.clone(), tone];
+        f.process(&mut io, 4800);
+        let repeats = io[0].windows(2).filter(|w| w[0] == w[1]).count();
+        assert!(repeats > 4000, "{repeats}");
+        // Notch + Low-pass: the notch's own frequency is cut, and so are the highs
+        assert!(af_level(8.0, 1000.0, 0.0, 0.0, 1000.0) < 0.2 && af_level(8.0, 1000.0, 0.0, 0.0, 12000.0) < 0.1 && af_level(8.0, 1000.0, 0.0, 0.0, 150.0) > 0.8);
+        // Vowel: "A" lets its first formant through and quietens a low hum; Morph moves it
+        let (a1, _) = vowel_formants(0.0, 1200.0);
+        assert_eq!(a1, 730.0);
+        assert!(af_level(9.0, 1200.0, 30.0, 0.0, 730.0) > 5.0 * af_level(9.0, 1200.0, 30.0, 0.0, 80.0));
+        let (i1, i2) = vowel_formants(0.5, 1200.0);
+        assert_eq!((i1, i2), (270.0, 2290.0));
+        // the display draws each one
+        for ty in 5..10 {
+            assert!(af_extra_db(ty, 1000.0, 1.0, 50.0, 0.3, false, 48_000.0, 500.0).is_some_and(f32::is_finite));
+        }
+        assert!(af_extra_db(2, 1000.0, 1.0, 50.0, 0.3, false, 48_000.0, 500.0).is_none());
+    }
+
+    #[test]
+    fn a_kit_macro_is_heard_as_it_moves() {
+        let mut k = KitPlayer::new();
+        k.prepare(48_000.0, 256, 2);
+        k.set_param("map_clear", 0.0);
+        for (name, v) in [("map_mac", 0.0), ("map_pad", 36.0), ("map_ctl", 2.0), ("map_lo", 0.0), ("map_hi", 1.0)] {
+            k.set_param(name, v);
+        }
+        k.set_param("map_push", 0.0);
+        // macro 1 at the top: pad 36 tuned up two octaves; at the middle: as it was
+        k.set_param("macro1", 127.0);
+        assert_eq!(k.mix[36].tune, 24.0);
+        k.set_param("macro1", 63.5);
+        assert_eq!(k.mix[36].tune, 0.0);
+        // other pads keep their own settings
+        assert_eq!(k.mix[38].tune, 0.0);
+    }
+}
+
+#[cfg(test)]
+mod circuit_tests {
+    use super::*;
+
+    fn rms(v: &[f32]) -> f32 {
+        (v.iter().map(|x| x * x).sum::<f32>() / v.len() as f32).sqrt()
+    }
+
+    #[test]
+    fn every_circuit_filters_and_stays_bounded() {
+        let sr = 48000.0;
+        for circuit in 0..FILTER_CIRCUITS.len() {
+            for (freq_in, expect_low) in [(5000.0f32, true), (100.0, false)] {
+                let mut f = create("auto_filter").unwrap();
+                f.prepare(sr, 512, 2);
+                f.set_param("freq", 500.0);
+                f.set_param("res", 40.0);
+                f.set_param("circuit", circuit as f32);
+                let mut out = vec![];
+                for b in 0..40 {
+                    let blk: Vec<f32> = (0..512).map(|i| 0.5 * (std::f32::consts::TAU * freq_in * (b * 512 + i) as f32 / sr).sin()).collect();
+                    let mut io = vec![blk.clone(), blk];
+                    f.process(&mut io, 512);
+                    if b >= 20 {
+                        out.extend_from_slice(&io[0]);
+                    }
+                }
+                let r = rms(&out);
+                if expect_low {
+                    assert!(r < 0.05, "circuit {circuit}: 5 kHz through a 500 Hz low-pass {r}");
+                } else {
+                    assert!(r > 0.2, "circuit {circuit}: 100 Hz through a 500 Hz low-pass {r}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn loud_resonant_circuits_do_not_run_away() {
+        let sr = 48000.0;
+        for circuit in 1..FILTER_CIRCUITS.len() {
+            let mut f = create("auto_filter").unwrap();
+            f.prepare(sr, 512, 2);
+            f.set_param("freq", 800.0);
+            f.set_param("res", 100.0);
+            f.set_param("drive", 24.0);
+            f.set_param("circuit", circuit as f32);
+            let mut peak = 0.0f32;
+            for b in 0..60 {
+                let blk: Vec<f32> = (0..512).map(|i| if (b * 512 + i) % 300 < 150 { 1.0 } else { -1.0 }).collect();
+                let mut io = vec![blk.clone(), blk];
+                f.process(&mut io, 512);
+                peak = io[0].iter().fold(peak, |m, v| m.max(v.abs()));
+                assert!(io[0].iter().all(|v| v.is_finite()));
+            }
+            assert!(peak < 6.0, "circuit {circuit}: peak {peak}");
+        }
+    }
+}

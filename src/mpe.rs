@@ -1,0 +1,153 @@
+//! The Clip View's MPE tab: each note's own expression. The upper part shows the clip's notes
+//! (click one to pick it; a note with expression carries a small mark and its pitch curve);
+//! below are the picked note's three lanes - Pitch (semitones), Slide and Pressure - across
+//! the note's length. Click a lane to add a point, drag a point to move it, double-click a
+//! point to remove it; Clear empties a lane. Played back, the curves reach the instrument as
+//! pitch bend, CC 74 and pressure.
+
+use crate::app::App;
+use crate::model::{Clip, EXPR_LANES, EXPR_PTS};
+use crate::widgets::*;
+use egui::{Align2, Color32, FontId, Id, Rect, Sense, Shape, Stroke, pos2, vec2};
+
+impl App {
+    /// Draws the MPE tab in `r`; true when the clip changed.
+    pub fn mpe_editor(&mut self, ui: &mut egui::Ui, r: Rect, nc: &mut Clip) -> bool {
+        let mut changed = false;
+        let p = ui.painter().with_clip_rect(r);
+        p.rect_filled(r, 0.0, crate::theme::g(40));
+        let len = nc.length.max(nc.notes.iter().map(|n| n.start + n.len).fold(0.0, f64::max)).max(0.25);
+        let col = rgb(nc.color);
+
+        // ---- the notes
+        let top = Rect::from_min_max(r.min + vec2(80.0, 6.0), pos2(r.right() - 8.0, r.top() + (r.height() * 0.38).max(60.0)));
+        p.rect_filled(top, crate::theme::rr(2.0), crate::theme::g(30));
+        p.text(pos2(r.left() + 8.0, top.top() + 8.0), Align2::LEFT_CENTER, "Notes", FontId::proportional(12.0), TEXT());
+        let (lo, hi) = nc.notes.iter().fold((127u8, 0u8), |(a, b), n| (a.min(n.pitch), b.max(n.pitch)));
+        let (lo, hi) = if lo > hi { (60, 72) } else { (lo.saturating_sub(1), hi.saturating_add(1).min(127)) };
+        let rows = (hi - lo + 1) as f32;
+        let row_h = (top.height() / rows).clamp(2.0, 14.0);
+        let b2x = |b: f64| top.left() + (b / len) as f32 * top.width();
+        let p2y = |pitch: u8| top.bottom() - ((pitch - lo) as f32 + 1.0) * (top.height() / rows);
+        let bar = self.song.clip_bar_len(nc);
+        let mut b = 0.0;
+        while b <= len + 1e-9 {
+            let x = b2x(b);
+            p.line_segment([pos2(x, top.top()), pos2(x, top.bottom())], Stroke::new(1.0, crate::theme::g(46)));
+            b += bar;
+        }
+        let picked = self.sel.notes().first().copied().filter(|k| *k < nc.notes.len());
+        let tresp = ui.interact(top, Id::new("mpe_notes"), Sense::click());
+        for (k, n) in nc.notes.iter().enumerate() {
+            let nr = Rect::from_min_size(pos2(b2x(n.start), p2y(n.pitch)), vec2((n.len / len) as f32 * top.width(), row_h.max(3.0) - 1.0));
+            let on = picked == Some(k);
+            p.rect_filled(nr, crate::theme::rr(1.0), if on { mix(col, Color32::WHITE, 0.35) } else { shade(col, 0.8) });
+            if on {
+                p.rect_stroke(nr, crate::theme::rr(1.0), Stroke::new(1.0, Color32::WHITE), egui::StrokeKind::Outside);
+            }
+            if !n.expr.is_empty() {
+                // its pitch curve over the bar, and a mark at the start
+                // (within a few pixels of the bar: a full 12-semitone bend reaches 10 px)
+                let pts: Vec<egui::Pos2> = (0..=16).map(|i| i as f32 / 16.0).map(|t| pos2(nr.left() + t * nr.width(), nr.center().y - n.expr.value(0, t).unwrap_or(0.0) / 12.0 * 10.0)).collect();
+                p.add(Shape::line(pts, Stroke::new(1.2, Color32::WHITE)));
+                p.circle_filled(pos2(nr.left() + 2.0, nr.top() + 2.0), 2.0, Color32::WHITE);
+            }
+        }
+        if tresp.clicked() {
+            if let Some(pp) = tresp.interact_pointer_pos() {
+                let hit = nc.notes.iter().enumerate().filter(|(_, n)| {
+                    let x0 = b2x(n.start);
+                    let x1 = b2x(n.start + n.len).max(x0 + 3.0);
+                    let y = p2y(n.pitch);
+                    pp.x >= x0 && pp.x <= x1 && pp.y >= y - 1.0 && pp.y <= y + row_h.max(3.0) + 1.0
+                }).map(|(k, _)| k).next_back();
+                self.sel.set_notes(hit.into_iter().collect());
+            }
+        }
+        self.hint(&tresp, "Notes", "Click a note to draw its expression in the lanes below.");
+
+        // ---- the picked note's lanes
+        let lanes_r = Rect::from_min_max(pos2(r.left(), top.bottom() + 8.0), pos2(r.right() - 8.0, r.bottom() - 6.0));
+        let Some(k) = self.sel.notes().first().copied().filter(|k| *k < nc.notes.len()) else {
+            p.text(lanes_r.center(), Align2::CENTER_CENTER, "Pick a note above to draw its pitch, slide and pressure.", FontId::proportional(12.5), DIM());
+            return changed;
+        };
+        let lane_h = (lanes_r.height() / 3.0).max(30.0);
+        let note = nc.notes[k];
+        for (l, (name, vlo, vhi)) in EXPR_LANES.iter().enumerate() {
+            let row = Rect::from_min_size(pos2(lanes_r.left(), lanes_r.top() + l as f32 * lane_h), vec2(lanes_r.width(), lane_h - 6.0));
+            let area = Rect::from_min_max(pos2(row.left() + 80.0, row.top()), row.max);
+            p.rect_filled(area, crate::theme::rr(2.0), crate::theme::g(30));
+            p.text(pos2(row.left() + 8.0, row.top() + 8.0), Align2::LEFT_CENTER, *name, FontId::proportional(12.0), TEXT());
+            // Clear
+            let cr = Rect::from_min_size(pos2(row.left() + 8.0, row.top() + 20.0), vec2(48.0, 15.0));
+            let cresp = ui.interact(cr, Id::new(("mpe_clear", l)), Sense::click());
+            p.rect_filled(cr, crate::theme::rr(6.0), if cresp.hovered() { crate::theme::g(64) } else { FIELD() });
+            p.text(cr.center(), Align2::CENTER_CENTER, "Clear", FontId::proportional(10.5), crate::theme::ink(TEXT(), FIELD()));
+            if cresp.clicked() && nc.notes[k].expr.n[l] > 0 {
+                nc.notes[k].expr.n[l] = 0;
+                changed = true;
+            }
+            // quarter lines, and the resting line (no bend / half slide)
+            for q in 1..4 {
+                let x = area.left() + area.width() * q as f32 / 4.0;
+                p.line_segment([pos2(x, area.top()), pos2(x, area.bottom())], Stroke::new(1.0, crate::theme::g(44)));
+            }
+            let v2y = |v: f32| area.bottom() - (v - vlo) / (vhi - vlo) * area.height();
+            let y2v = |y: f32| (vlo + (area.bottom() - y) / area.height() * (vhi - vlo)).clamp(*vlo, *vhi);
+            let rest = if l == 1 { 0.5 } else { 0.0 };
+            p.line_segment([pos2(area.left(), v2y(rest)), pos2(area.right(), v2y(rest))], Stroke::new(1.0, crate::theme::g(60)));
+            p.text(pos2(area.left() + 3.0, area.top() + 7.0), Align2::LEFT_CENTER, fmt_val(l, *vhi), FontId::proportional(9.5), DIM());
+            p.text(pos2(area.left() + 3.0, area.bottom() - 7.0), Align2::LEFT_CENTER, fmt_val(l, *vlo), FontId::proportional(9.5), DIM());
+            let t2x = |t: f32| area.left() + t * area.width();
+            let x2t = |x: f32| ((x - area.left()) / area.width()).clamp(0.0, 1.0);
+            let e = nc.notes[k].expr;
+            let pts = e.lane(l);
+            if !pts.is_empty() {
+                let mut line = vec![pos2(area.left(), v2y(pts[0][1]))];
+                line.extend(pts.iter().map(|q| pos2(t2x(q[0]), v2y(q[1]))));
+                line.push(pos2(area.right(), v2y(pts[pts.len() - 1][1])));
+                p.add(Shape::line(line, Stroke::new(1.6, ACCENT())));
+                for q in pts {
+                    p.circle_filled(pos2(t2x(q[0]), v2y(q[1])), 3.5, Color32::WHITE);
+                }
+            }
+            // editing: click adds, drag moves, double-click removes
+            let resp = ui.interact(area, Id::new(("mpe_lane", l)), Sense::click_and_drag());
+            let near = |pp: egui::Pos2| e.lane(l).iter().enumerate().map(|(i, q)| (i, pos2(t2x(q[0]), v2y(q[1])).distance(pp))).filter(|(_, d)| *d < 8.0).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i);
+            let grab_id = Id::new(("mpe_grab", l));
+            if let Some(pp) = resp.interact_pointer_pos() {
+                if resp.double_clicked() {
+                    if let Some(i) = near(pp) {
+                        nc.notes[k].expr.remove(l, i);
+                        changed = true;
+                    }
+                } else if resp.clicked() {
+                    if near(pp).is_none() && nc.notes[k].expr.add(l, x2t(pp.x), y2v(pp.y)).is_some() {
+                        changed = true;
+                    }
+                } else if resp.drag_started() {
+                    let i = near(pp).or_else(|| nc.notes[k].expr.add(l, x2t(pp.x), y2v(pp.y)));
+                    ui.ctx().data_mut(|d| d.insert_temp(grab_id, i));
+                    changed |= i.is_some();
+                } else if resp.dragged() {
+                    if let Some(i) = ui.ctx().data(|d| d.get_temp::<Option<usize>>(grab_id)).flatten() {
+                        nc.notes[k].expr.set(l, i, x2t(pp.x), y2v(pp.y));
+                        changed = true;
+                    }
+                }
+            }
+            if let Some(pp) = resp.hover_pos() {
+                let t = x2t(pp.x);
+                let at = note.start + t as f64 * note.len;
+                self.info = Some((format!("{name} (MPE)"), format!("{} at {:.0}% through the note (beat {:.2}). Click to add a point (up to {EXPR_PTS}), drag to move one, double-click one to remove it.", fmt_val(l, y2v(pp.y)), t * 100.0, at + 1.0)));
+            }
+        }
+        changed
+    }
+}
+
+/// A lane value in words: semitones for pitch, percent for slide and pressure.
+fn fmt_val(lane: usize, v: f32) -> String {
+    if lane == 0 { format!("{v:+.1} st") } else { format!("{:.0}%", v * 100.0) }
+}

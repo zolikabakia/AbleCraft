@@ -1,0 +1,45 @@
+name: macOS build
+
+# Builds AbleCraft on GitHub's Macs: Apple silicon (arm64) and Intel (x86_64), each a .dmg
+# (tools/package-macos.sh). Free for public repositories. Download the .dmg files from the
+# run's "Artifacts" section.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build and package
+        # ad hoc signature: Apple silicon refuses to start unsigned programs
+        env:
+          SIGN_IDENTITY: "-"
+        run: |
+          sh tools/package-macos.sh
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          mv "dist/AbleCraft-$VERSION-macos.dmg" "dist/AbleCraft-$VERSION-macos-${{ matrix.arch }}.dmg"
+
+      - name: Upload macOS ${{ matrix.arch }} build
+        uses: actions/upload-artifact@v4
+        with:
+          name: ablecraft-macos-${{ matrix.arch }}
+          path: dist/*.dmg
+          if-no-files-found: error

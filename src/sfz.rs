@@ -1,0 +1,368 @@
+//! Sampled instruments in the SFZ format (plain text, the form many free multi-sampled
+//! instruments come in - pianos, strings, guitars). An instrument becomes one Multi Sampler:
+//! a zone per sample, playing only its own keys and velocities from its own root key, at its
+//! own level, pan and tuning (before round 169 it became a rack of one Sampler per sample).
+//! AbleCraft's own reader of the published format.
+
+use crate::model::{AudioData, AudioRef, Device, Song, Zone};
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::Arc;
+
+/// One sample of an instrument and where it plays.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Region {
+    pub sample: String,
+    pub lokey: u8,
+    pub hikey: u8,
+    pub key_center: u8,
+    pub lovel: u8,
+    pub hivel: u8,
+    /// level in dB
+    pub volume: f32,
+    /// -100 (left) .. 100 (right)
+    pub pan: f32,
+    /// fine tuning in cents
+    pub tune: f32,
+    /// semitones
+    pub transpose: f32,
+    /// the release time in seconds, if given
+    pub release: Option<f32>,
+    pub looped: bool,
+}
+
+/// Most zones an instrument becomes (larger instruments keep their first this many samples).
+pub const MAX_REGIONS: usize = 4096;
+
+/// A note number from a number or a name ("c4" is middle C, 60; "c#4", "db4").
+pub fn note_value(v: &str) -> Option<u8> {
+    let v = v.trim();
+    if let Ok(n) = v.parse::<i32>() {
+        return (0..=127).contains(&n).then_some(n as u8);
+    }
+    let lower = v.to_lowercase();
+    let mut ch = lower.chars();
+    let base = match ch.next()? {
+        'c' => 0,
+        'd' => 2,
+        'e' => 4,
+        'f' => 5,
+        'g' => 7,
+        'a' => 9,
+        'b' => 11,
+        _ => return None,
+    };
+    let rest: String = ch.collect();
+    let (acc, oct) = if let Some(r) = rest.strip_prefix('#') {
+        (1, r)
+    } else if let Some(r) = rest.strip_prefix('b').filter(|r| !r.is_empty()) {
+        (-1, r)
+    } else {
+        (0, rest.as_str())
+    };
+    let oct: i32 = oct.parse().ok()?;
+    let n = (oct + 1) * 12 + base + acc;
+    (0..=127).contains(&n).then_some(n as u8)
+}
+
+/// The `name=value` pairs in a stretch of text (a value may hold spaces, as sample paths do:
+/// it runs to the next name).
+fn opcodes(s: &str) -> Vec<(String, String)> {
+    let b = s.as_bytes();
+    let ident = |c: u8| c.is_ascii_alphanumeric() || c == b'_';
+    // where each name starts, and its '='
+    let mut marks: Vec<(usize, usize)> = vec![];
+    for (i, &c) in b.iter().enumerate() {
+        if c != b'=' {
+            continue;
+        }
+        let mut k = i;
+        while k > 0 && ident(b[k - 1]) {
+            k -= 1;
+        }
+        if k < i && (k == 0 || b[k - 1].is_ascii_whitespace()) {
+            marks.push((k, i));
+        }
+    }
+    marks
+        .iter()
+        .enumerate()
+        .map(|(n, &(k, eq))| {
+            let end = marks.get(n + 1).map(|m| m.0).unwrap_or(s.len());
+            (s[k..eq].to_string(), s[eq + 1..end].trim().to_string())
+        })
+        .collect()
+}
+
+/// Reads an instrument's text: its regions, every level's settings folded in (global, master,
+/// group, then the region's own), with `#define`d names put in and comments left out.
+pub fn parse(text: &str) -> Vec<Region> {
+    // comments and #defines
+    let mut defines: Vec<(String, String)> = vec![];
+    let mut clean = String::with_capacity(text.len());
+    let mut in_block = false;
+    for line in text.lines() {
+        let mut l = line.to_string();
+        if in_block {
+            match l.find("*/") {
+                Some(p) => {
+                    l = l[p + 2..].to_string();
+                    in_block = false;
+                }
+                None => continue,
+            }
+        }
+        if let Some(p) = l.find("/*") {
+            match l[p..].find("*/") {
+                Some(q) => l.replace_range(p..p + q + 2, " "),
+                None => {
+                    l.truncate(p);
+                    in_block = true;
+                }
+            }
+        }
+        if let Some(p) = l.find("//") {
+            l.truncate(p);
+        }
+        let t = l.trim_start();
+        if let Some(rest) = t.strip_prefix("#define") {
+            let mut parts = rest.split_whitespace();
+            if let (Some(k), Some(v)) = (parts.next(), parts.next()) {
+                defines.push((k.to_string(), v.to_string()));
+            }
+            continue;
+        }
+        if t.starts_with('#') {
+            continue;
+        }
+        clean.push_str(&l);
+        clean.push('\n');
+    }
+    // (longest names first, so $NOTE2 isn't taken for $NOTE)
+    defines.sort_by_key(|(k, _)| std::cmp::Reverse(k.len()));
+    for (k, v) in &defines {
+        clean = clean.replace(k.as_str(), v);
+    }
+    type Ops = HashMap<String, String>;
+    let (mut global, mut master, mut group, mut control): (Ops, Ops, Ops, Ops) = Default::default();
+    let mut regions = vec![];
+    let mut header = String::new();
+    let mut cur: Ops = HashMap::new();
+    let finish = |header: &str, cur: &Ops, global: &Ops, master: &Ops, group: &Ops, control: &Ops, regions: &mut Vec<Region>| {
+        if header != "region" {
+            return;
+        }
+        let mut all: Ops = global.clone();
+        all.extend(master.clone());
+        all.extend(group.clone());
+        all.extend(cur.clone());
+        let Some(sample) = all.get("sample").filter(|s| !s.is_empty()) else { return };
+        let path = format!("{}{}", control.get("default_path").map(String::as_str).unwrap_or(""), sample).replace('\\', "/");
+        let num = |k: &str| all.get(k).and_then(|v| v.trim().parse::<f32>().ok());
+        let note = |k: &str| all.get(k).and_then(|v| note_value(v));
+        let key = note("key");
+        let lokey = note("lokey").or(key).unwrap_or(0);
+        let hikey = note("hikey").or(key).unwrap_or(127);
+        let center = note("pitch_keycenter").or(key).unwrap_or(60);
+        let vel = |k: &str, d: u8| num(k).map(|v| v.clamp(1.0, 127.0) as u8).unwrap_or(d);
+        let looped = all.get("loop_mode").is_some_and(|m| m.starts_with("loop_continuous") || m.starts_with("loop_sustain"));
+        regions.push(Region {
+            sample: path,
+            lokey: lokey.min(hikey),
+            hikey: hikey.max(lokey),
+            key_center: center,
+            lovel: vel("lovel", 1),
+            hivel: vel("hivel", 127),
+            volume: num("volume").unwrap_or(0.0).clamp(-144.0, 6.0),
+            pan: num("pan").unwrap_or(0.0).clamp(-100.0, 100.0),
+            tune: num("tune").unwrap_or(0.0).clamp(-100.0, 100.0),
+            transpose: num("transpose").unwrap_or(0.0).clamp(-48.0, 48.0),
+            release: num("ampeg_release"),
+            looped,
+        });
+    };
+    let mut rest = clean.as_str();
+    loop {
+        let (body, next) = match rest.find('<') {
+            Some(p) => (&rest[..p], Some(p)),
+            None => (rest, None),
+        };
+        cur.extend(opcodes(body));
+        let Some(p) = next else { break };
+        let Some(q) = rest[p..].find('>') else { break };
+        // a new header: the last one is done
+        finish(&header, &cur, &global, &master, &group, &control, &mut regions);
+        match header.as_str() {
+            "global" => global = std::mem::take(&mut cur),
+            "master" => master = std::mem::take(&mut cur),
+            "group" => group = std::mem::take(&mut cur),
+            "control" => control.extend(std::mem::take(&mut cur)),
+            _ => cur.clear(),
+        }
+        header = rest[p + 1..p + q].trim().to_lowercase();
+        // (a new level clears the ones under it)
+        match header.as_str() {
+            "global" => {
+                global.clear();
+                master.clear();
+                group.clear();
+            }
+            "master" => {
+                master.clear();
+                group.clear();
+            }
+            "group" => group.clear(),
+            _ => {}
+        }
+        rest = &rest[p + q + 1..];
+    }
+    finish(&header, &cur, &global, &master, &group, &control, &mut regions);
+    regions
+}
+
+/// Builds the instrument at `path` as one Multi Sampler. Returns it and the samples that
+/// couldn't be read.
+pub fn load(song: &mut Song, path: &Path) -> Result<(Device, Vec<String>), String> {
+    // (a SoundFont goes the same way, through craft-sf2)
+    if crate::sf2::is_sf2(path) {
+        return crate::sf2::load(song, path);
+    }
+    let raw = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let regions = parse(&String::from_utf8_lossy(&raw));
+    if regions.is_empty() {
+        return Err(format!("{}: no samples in it", path.display()));
+    }
+    let dir = path.parent().unwrap_or(Path::new("."));
+    let name = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "Instrument".into());
+    let mut dev = song.device("multi_sampler").ok_or("no Multi Sampler device")?;
+    dev.preset = name;
+    // every sample file read side by side over the processor's cores
+    let mut files: Vec<String> = regions.iter().take(MAX_REGIONS).map(|r| dir.join(&r.sample).to_string_lossy().to_string()).collect();
+    files.sort();
+    files.dedup();
+    let loaded = crate::par::map(&files, |f| crate::model::load_audio(f).ok());
+    let mut cache: HashMap<String, Option<Arc<AudioData>>> = files.into_iter().zip(loaded).collect();
+    let mut missing = vec![];
+    let mut release: Option<f32> = None;
+    for r in regions.iter().take(MAX_REGIONS) {
+        let file = dir.join(&r.sample);
+        let fs = file.to_string_lossy().to_string();
+        let data = cache.entry(fs.clone()).or_insert_with(|| crate::model::load_audio(&fs).ok()).clone();
+        let Some(data) = data else {
+            if !missing.contains(&r.sample) {
+                missing.push(r.sample.clone());
+            }
+            continue;
+        };
+        // (transposing the sound up is the same as its root key down)
+        let root = (r.key_center as f32 - r.transpose).round().clamp(0.0, 127.0) as u8;
+        dev.zones.push(Zone {
+            sample: AudioRef { path: fs, data: Some(data) },
+            key_lo: r.lokey,
+            key_hi: r.hikey,
+            root,
+            vel_lo: r.lovel,
+            vel_hi: r.hivel,
+            tune: r.tune,
+            gain_db: r.volume,
+            pan: r.pan / 100.0,
+            looped: r.looped,
+            start: 0,
+            end: 0,
+            warp: false,
+            beats: 0.0,
+            loop_start: 0,
+        });
+        if let Some(rl) = r.release {
+            release = Some(release.map_or(rl, |x: f32| x.max(rl)));
+        }
+    }
+    if dev.zones.is_empty() {
+        return Err(format!("{}: none of its {} samples were found ({}...)", path.display(), missing.len(), missing.first().cloned().unwrap_or_default()));
+    }
+    // (a sampled instrument rings on a little after the key comes up)
+    dev.set("release", release.map(|s| s * 1000.0).unwrap_or(300.0).clamp(1.0, 10000.0));
+    Ok((dev, missing))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn note_names_read_like_the_format() {
+        assert_eq!(note_value("c4"), Some(60));
+        assert_eq!(note_value("C#4"), Some(61));
+        assert_eq!(note_value("db4"), Some(61));
+        assert_eq!(note_value("a0"), Some(21));
+        assert_eq!(note_value("b-1"), Some(11));
+        assert_eq!(note_value("64"), Some(64));
+        assert_eq!(note_value("x4"), None);
+    }
+
+    #[test]
+    fn levels_fold_into_each_region() {
+        let text = r#"
+// a small piano
+#define $VEL 64
+<control> default_path=Samples\Piano/
+<global> ampeg_release=0.8
+<group> lovel=1 hivel=$VEL volume=-3
+<region> sample=C4 soft.wav lokey=58 hikey=62 pitch_keycenter=c4
+<region> sample=E4 soft.wav key=64 tune=-12 /* a note */
+<group> lovel=65 hivel=127
+<region> sample=C4 loud.wav lokey=58 hikey=62 pitch_keycenter=60 pan=-50 loop_mode=loop_continuous
+"#;
+        let r = parse(text);
+        assert_eq!(r.len(), 3);
+        assert_eq!(r[0].sample, "Samples/Piano/C4 soft.wav");
+        assert_eq!((r[0].lokey, r[0].hikey, r[0].key_center, r[0].lovel, r[0].hivel), (58, 62, 60, 1, 64));
+        assert_eq!(r[0].volume, -3.0);
+        assert_eq!(r[0].release, Some(0.8));
+        assert_eq!((r[1].lokey, r[1].hikey, r[1].key_center, r[1].tune), (64, 64, 64, -12.0));
+        // the second group starts afresh: no volume from the first
+        assert_eq!((r[2].lovel, r[2].hivel, r[2].volume, r[2].pan, r[2].looped), (65, 127, 0.0, -50.0, true));
+    }
+
+    #[test]
+    fn an_instrument_becomes_one_multi_sampler() {
+        let dir = std::env::temp_dir().join(format!("ablecraft-sfz-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // a short tone as the sample
+        let spec = hound::WavSpec { channels: 1, sample_rate: 48000, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+        let mut w = hound::WavWriter::create(dir.join("tone.wav"), spec).unwrap();
+        for i in 0..4800 {
+            w.write_sample(((i as f32 * 0.05).sin() * 8000.0) as i16).unwrap();
+        }
+        w.finalize().unwrap();
+        std::fs::write(dir.join("Keys.sfz"), "<region> sample=tone.wav lokey=48 hikey=59 pitch_keycenter=53\n<region> sample=tone.wav lokey=60 hikey=72 pitch_keycenter=66 hivel=90\n<region> sample=gone.wav key=80\n").unwrap();
+        let mut song = Song::default_set_with(1);
+        let (dev, missing) = load(&mut song, &dir.join("Keys.sfz")).unwrap();
+        assert_eq!(dev.kind, "multi_sampler");
+        assert_eq!(dev.preset, "Keys");
+        assert_eq!(dev.zones.len(), 2);
+        assert_eq!(missing, vec!["gone.wav".to_string()]);
+        let z = &dev.zones[1];
+        assert_eq!((z.key_lo, z.key_hi, z.vel_hi, z.root), (60, 72, 90, 66));
+        assert!(z.sample.data.is_some());
+        assert!(dev.is_instrument());
+        // and sounds: a key inside its samples' range plays, one outside stays silent
+        let peak = |pitch: u8| -> f32 {
+            let mut s = Song::empty();
+            let a = s.add_track(crate::model::TrackKind::Midi, 0);
+            let (rk, _) = load(&mut s, &dir.join("Keys.sfz")).unwrap();
+            s.tracks[a].devices.push(rk);
+            s.tracks[a].monitor = 0;
+            let uid = s.tracks[a].uid;
+            let mut rt = crate::engine::Rt::new(&s, 48_000.0);
+            rt.play();
+            rt.live.push(crate::engine::LiveEv { track: uid, on: true, pitch, vel: 100, id: 0 });
+            rt.render(4_800);
+            rt.out.iter().fold(0f32, |m, v| m.max(v.abs()))
+        };
+        assert!(peak(55) > 1e-3, "a key the instrument covers plays");
+        assert!(peak(100) < 1e-5, "a key it doesn't cover is silent");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

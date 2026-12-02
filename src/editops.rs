@@ -1,0 +1,675 @@
+//! Editing commands added in round 148's list: Insert Silence, Consolidate and Import MIDI File.
+
+use crate::app::{App, ClipSel, View};
+use crate::model::*;
+
+/// The notes an arrangement clip plays, on its own timeline (beats from where it starts on the
+/// arrangement), within its length: a looping clip's notes come round again each loop.
+pub fn arr_clip_notes(a: &ArrClip) -> Vec<Note> {
+    let c = &a.clip;
+    let le = c.length.max(0.0625);
+    let st = c.start_marker.clamp(0.0, le - 0.0625);
+    let ls = c.loop_start.clamp(0.0, le - 0.0625);
+    let span = (le - ls).max(0.0625);
+    let mut out = vec![];
+    let mut put = |n: &Note, el: f64| {
+        let t = el - a.offset;
+        if t >= -1e-9 && t < a.len - 1e-9 {
+            let mut m = *n;
+            m.start = t.max(0.0);
+            m.len = n.len.min(a.len - m.start).max(1.0 / 64.0);
+            out.push(m);
+        }
+    };
+    for n in &c.notes {
+        let p = n.start;
+        // the first time through, from the start marker
+        if p >= st - 1e-9 && p < le {
+            put(n, p - st);
+        }
+        if c.looping && p >= ls - 1e-9 && p < le {
+            let mut el = (le - st) + (p - ls);
+            while el - a.offset < a.len {
+                put(n, el);
+                el += span;
+            }
+        }
+    }
+    out.sort_by(|x, y| x.start.partial_cmp(&y.start).unwrap_or(std::cmp::Ordering::Equal).then(x.pitch.cmp(&y.pitch)));
+    out
+}
+
+impl Track {
+    /// Consolidate: the MIDI clips between `at` and `at + len` become one looping clip that
+    /// covers exactly that time (named and coloured after the first). False when no MIDI clip
+    /// lies there.
+    pub fn consolidate_midi(&mut self, at: f64, len: f64) -> bool {
+        let Some(clip) = self.midi_range_clip(at, len) else { return false };
+        self.replace_range(at, len, ArrClip::new(at, len, clip));
+        true
+    }
+
+    /// The notes the MIDI clips play between `at` and `at + len`, as one new looping clip of
+    /// that length (named and coloured after the first); None when no MIDI clip lies there.
+    pub fn midi_range_clip(&self, at: f64, len: f64) -> Option<Clip> {
+        let end = at + len;
+        let over: Vec<ArrClip> = self.arrangement.iter().filter(|c| !c.clip.is_audio() && c.start < end - 1e-9 && c.start + c.len > at + 1e-9).cloned().collect();
+        let first = over.iter().min_by(|x, y| x.start.partial_cmp(&y.start).unwrap_or(std::cmp::Ordering::Equal))?;
+        let mut clip = Clip::midi(&first.clip.name, first.clip.color, len);
+        clip.sig = first.clip.sig;
+        for c in &over {
+            for n in arr_clip_notes(c) {
+                let t = c.start + n.start - at;
+                if t >= -1e-9 && t < len {
+                    let mut m = n;
+                    m.start = t.max(0.0);
+                    m.len = m.len.min(len - m.start);
+                    clip.notes.push(m);
+                }
+            }
+        }
+        clip.notes.sort_by(|x, y| x.start.partial_cmp(&y.start).unwrap_or(std::cmp::Ordering::Equal).then(x.pitch.cmp(&y.pitch)));
+        Some(clip)
+    }
+
+    /// Takes every clip out of `at`..`at + len` (clips crossing an edge are cut there) and puts
+    /// `new` in their place.
+    pub fn replace_range(&mut self, at: f64, len: f64, new: ArrClip) {
+        let end = at + len;
+        split_clips_at(&mut self.arrangement, at);
+        split_clips_at(&mut self.arrangement, end);
+        self.arrangement.retain(|c| !(c.start >= at - 1e-9 && c.start + c.len <= end + 1e-9));
+        self.arrangement.push(new);
+        self.arrangement.sort_by(|x, y| x.start.partial_cmp(&y.start).unwrap_or(std::cmp::Ordering::Equal));
+    }
+}
+
+/// Where the hits are in `ch` between frames `from` and `to`: a rise of the sound's energy
+/// (in short steps) well above what came just before, and loud enough to matter, at least
+/// 60 ms after the last one. The first frame always counts.
+pub fn onset_frames(ch: &[Vec<f32>], sr: f32, from: usize, to: usize) -> Vec<usize> {
+    let hop = 256usize;
+    let len = ch.first().map(|c| c.len()).unwrap_or(0);
+    let to = to.min(len);
+    let mut out = vec![from];
+    if to <= from + hop {
+        return out;
+    }
+    let energy = |a: usize| -> f32 {
+        let b = (a + hop).min(to);
+        let mut e = 0.0f32;
+        for c in ch {
+            for v in &c[a..b] {
+                e += v * v;
+            }
+        }
+        10.0 * (e / ((b - a).max(1) * ch.len().max(1)) as f32 + 1e-12).log10()
+    };
+    let gap = (sr * 0.06) as usize;
+    let mut avg = energy(from);
+    let mut i = from + hop;
+    while i + hop <= to {
+        let e = energy(i);
+        if e > avg + 8.0 && e > -45.0 && i - *out.last().unwrap_or(&from) >= gap {
+            out.push(i);
+        }
+        avg = avg * 0.7 + e * 0.3;
+        i += hop;
+    }
+    out
+}
+
+/// The beat (into the clip) where its audio reaches `secs` - the inverse of `audio_secs`.
+fn beat_of_secs(c: &Clip, secs: f64, tempo: f64) -> f64 {
+    let (mut lo, mut hi) = (0.0f64, 1.0f64);
+    while audio_secs(c, hi, tempo) < secs && hi < 1e6 {
+        hi *= 2.0;
+    }
+    for _ in 0..60 {
+        let mid = (lo + hi) * 0.5;
+        if audio_secs(c, mid, tempo) < secs {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    (lo + hi) * 0.5
+}
+
+/// Audio Quantize: the clip's hits moved `amount` of the way onto the `grid` (beats) by warp
+/// markers pinned at them (the clip is warped if it wasn't, keeping its timing). Returns how
+/// many hits were pinned.
+pub fn quantize_audio(c: &mut Clip, grid: f64, amount: f64, tempo: f64) -> usize {
+    let Some(data) = c.audio.as_ref().and_then(|a| a.data.clone()) else { return 0 };
+    if !c.warp {
+        // warped at the speed it was playing: nothing moves yet
+        c.warp = true;
+        c.warp_bpm = tempo;
+    }
+    let sr = data.sr.max(1.0);
+    let len = data.ch.first().map(|x| x.len()).unwrap_or(0);
+    let hits = onset_frames(&data.ch, sr, 0, len);
+    let g = grid.max(1.0 / 64.0);
+    let mut pins: Vec<[f64; 2]> = c.warp_markers.iter().filter(|m| m[0] <= 1e-9).copied().collect();
+    let mut placed: Vec<[f64; 2]> = vec![];
+    for f in hits.into_iter().skip(1) {
+        let s = f as f64 / sr as f64;
+        let b = beat_of_secs(c, s, tempo);
+        let t = (b / g).round() * g;
+        let nb = b + (t - b) * amount.clamp(0.0, 1.0);
+        // keep the pins in order (two hits wanting one grid line: the first keeps it)
+        if placed.last().is_some_and(|p| nb <= p[0] + 1e-6 || s <= p[1] + 1e-6) || nb <= 1e-6 {
+            continue;
+        }
+        placed.push([nb, s]);
+    }
+    let n = placed.len();
+    pins.extend(placed);
+    c.warp_markers = pins;
+    n
+}
+
+/// The slice choices of Slice to New MIDI Track: (name, beats per slice; 0 = at the hits).
+pub const SLICE_BY: [(&str, f64); 5] = [("At Hits (Transients)", 0.0), ("1/16", 0.25), ("1/8", 0.5), ("1/4", 1.0), ("1 Bar", 0.0)];
+
+impl App {
+    /// Consolidate Time to New Scene: what every track plays in the time selection (or the
+    /// loop brace) becomes a clip in a new scene at the end - MIDI tracks' notes, audio tracks'
+    /// sound rendered - so an arrangement part can be launched from the Session View.
+    pub fn consolidate_time_to_scene(&mut self) {
+        let (at, len) = self.time_range();
+        let s = self.song.scenes.len();
+        self.song.scenes.push(Scene::new(format!("{}", s + 1)));
+        for t in &mut self.song.tracks {
+            if t.slots.len() < s + 1 {
+                t.slots.resize(s + 1, None);
+            }
+            if t.no_stop.len() < s + 1 {
+                t.no_stop.resize(s + 1, false);
+            }
+        }
+        let mut n = 0;
+        for ti in 0..self.song.tracks.len() {
+            let t = &self.song.tracks[ti];
+            if t.is_group || t.frozen.is_some() {
+                continue;
+            }
+            let audio = t.arrangement.iter().any(|c| c.clip.is_audio() && c.start < at + len && c.start + c.len > at);
+            let clip = if audio {
+                match self.render_audio_range(ti, at, len) {
+                    Ok(c) => Some(c),
+                    Err(e) => {
+                        self.notify(&e);
+                        None
+                    }
+                }
+            } else {
+                t.midi_range_clip(at, len)
+            };
+            if let Some(mut c) = clip {
+                c.looping = true;
+                self.song.tracks[ti].slots[s] = Some(c);
+                n += 1;
+            }
+        }
+        self.song.fix();
+        self.notify(&format!("Scene {} holds {n} clip{} from the arrangement", s + 1, if n == 1 { "" } else { "s" }));
+        self.changed();
+    }
+
+    /// Slice to New MIDI Track: the selected audio clip cut into slices - at its hits, or one
+    /// every 1/16, 1/8, 1/4 or bar - each on its own pad of a drum kit (from C1 up) on a new
+    /// MIDI track, with a MIDI clip that plays them back in order, in the same place.
+    pub fn slice_to_new_midi_track(&mut self, by: usize) {
+        let Some(sel) = self.sel.clip() else {
+            self.notify("Select an audio clip to slice");
+            return;
+        };
+        let (ti, clip, place) = match sel {
+            ClipSel::Slot(ti, s) => match self.song.tracks.get(ti).and_then(|t| t.slots.get(s)).and_then(|c| c.clone()) {
+                Some(c) => {
+                    let b0 = c.start_marker;
+                    let b1 = c.length.max(b0 + 0.25);
+                    (ti, c, (Some(s), None, b0, b1))
+                }
+                None => return,
+            },
+            ClipSel::Arr(ti, k) => match self.song.tracks.get(ti).and_then(|t| t.arrangement.get(k)).cloned() {
+                Some(a) => {
+                    let b0 = a.offset + a.clip.start_marker;
+                    (ti, a.clip, (None, Some(a.start), b0, b0 + a.len))
+                }
+                None => return,
+            },
+        };
+        let Some(data) = clip.audio.as_ref().and_then(|a| a.data.clone()) else {
+            self.notify("That isn't an audio clip (or its audio isn't loaded)");
+            return;
+        };
+        let (slot, arr_start, b0, b1) = place;
+        let tempo = self.song.tempo;
+        let sr = data.sr.max(1.0);
+        let frame_at = |b: f64| ((crate::model::audio_secs(&clip, b, tempo) * sr as f64).max(0.0) as usize).min(data.ch.first().map(|c| c.len()).unwrap_or(0));
+        let (f0, f1) = (frame_at(b0), frame_at(b1));
+        if f1 <= f0 + 64 {
+            self.notify("The clip is too short to slice");
+            return;
+        }
+        // slice starts, in beats from the clip's start
+        let step = if by == 4 { self.song.bar_len() } else { SLICE_BY.get(by).map(|s| s.1).unwrap_or(0.0) };
+        let mut starts: Vec<f64> = if step > 0.0 {
+            let mut v = vec![];
+            let mut b = 0.0;
+            while b0 + b < b1 - 1e-6 {
+                v.push(b);
+                b += step;
+            }
+            v
+        } else {
+            let per_frame = (b1 - b0) / (f1 - f0) as f64;
+            onset_frames(&data.ch, sr, f0, f1).into_iter().map(|f| (f - f0) as f64 * per_frame).collect()
+        };
+        let room = crate::fx::KIT_PADS - crate::fx::KIT_FIRST_SHOWN as usize;
+        starts.truncate(room);
+        let dir = match &self.path {
+            Some(p) => p.parent().map(|d| d.join("Samples").join("Sliced")).unwrap_or_else(|| crate::prefs::app_dir().join("Sliced")),
+            None => crate::prefs::app_dir().join("Sliced"),
+        };
+        let _ = std::fs::create_dir_all(&dir);
+        let safe: String = clip.name.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '_' }).collect();
+        let stamp = self.song.uid();
+        let Some(mut kit) = self.song.device("drum_kit") else { return };
+        kit.pads = vec![None; crate::fx::KIT_PADS];
+        kit.pads_by_note = true;
+        kit.preset = clip.name.clone();
+        let mut midi = Clip::midi(&clip.name, clip.color, b1 - b0);
+        midi.looping = clip.looping;
+        for (k, &sb) in starts.iter().enumerate() {
+            let eb = starts.get(k + 1).copied().unwrap_or(b1 - b0);
+            let (fa, fb) = (frame_at(b0 + sb), frame_at(b0 + eb));
+            if fb <= fa {
+                continue;
+            }
+            // the slice's sound, with a 2 ms fade at its end so it doesn't click
+            let fade = ((sr * 0.002) as usize).min((fb - fa) / 2).max(1);
+            let mut inter = Vec::with_capacity((fb - fa) * 2);
+            for i in fa..fb {
+                let g = if fb - i < fade { (fb - i) as f32 / fade as f32 } else { 1.0 };
+                let l = data.ch[0][i];
+                let r = data.ch.get(1).map(|c| c[i]).unwrap_or(l);
+                inter.push(l * g);
+                inter.push(r * g);
+            }
+            let path = dir.join(format!("{} {stamp} {:02}.wav", safe.trim(), k + 1)).to_string_lossy().to_string();
+            if crate::engine::write_render(&inter, &path, sr as u32).is_err() {
+                continue;
+            }
+            let Ok(audio) = load_audio(&path) else { continue };
+            let pad = crate::fx::KIT_FIRST_SHOWN as usize + k;
+            kit.pads[pad] = Some(AudioRef { path, data: Some(audio) });
+            midi.notes.push(Note { pitch: pad as u8, start: sb, len: (eb - sb).max(1.0 / 64.0), vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() });
+        }
+        if midi.notes.is_empty() {
+            self.notify("No slices could be made");
+            return;
+        }
+        // the new track right after the clip's own
+        self.sel.set_track(TrackRef::Track(ti));
+        let nt = self.insert_track(TrackKind::Midi);
+        let t = &mut self.song.tracks[nt];
+        t.name = clip.name.clone();
+        t.devices.push(kit);
+        let n = midi.notes.len();
+        if let Some(s) = slot {
+            if t.slots.len() <= s {
+                t.slots.resize(s + 1, None);
+            }
+            t.slots[s] = Some(midi);
+            self.sel.set_clip(Some(ClipSel::Slot(nt, s)));
+        } else if let Some(st) = arr_start {
+            let len = midi.length;
+            t.arrangement.push(ArrClip::new(st, len, midi));
+        }
+        self.notify(&format!("Sliced into {n} pads on a new track"));
+        self.changed();
+    }
+
+    /// Separate Stems to New Audio Tracks: the selected audio clip's sound split into vocals,
+    /// drums, bass and the rest (src/stems.rs), each on a new audio track right after the
+    /// clip's own, in the same place and with the same timing (a copy of the clip playing its
+    /// stem); the original clip is switched off, so together they sound as it did.
+    pub fn separate_stems(&mut self) {
+        let Some(sel) = self.sel.clip() else {
+            self.notify("Select an audio clip to separate");
+            return;
+        };
+        let (ti, clip, place) = match sel {
+            ClipSel::Slot(ti, s) => match self.song.tracks.get(ti).and_then(|t| t.slots.get(s)).and_then(|c| c.clone()) {
+                Some(c) => (ti, c, (Some(s), None)),
+                None => return,
+            },
+            ClipSel::Arr(ti, k) => match self.song.tracks.get(ti).and_then(|t| t.arrangement.get(k)).cloned() {
+                Some(a) => (ti, a.clip.clone(), (None, Some(a))),
+                None => return,
+            },
+        };
+        let Some(data) = clip.audio.as_ref().and_then(|a| a.data.clone()) else {
+            self.notify("That isn't an audio clip (or its audio isn't loaded)");
+            return;
+        };
+        let stems = crate::stems::separate(&data.ch, data.sr);
+        let dir = match &self.path {
+            Some(p) => p.parent().map(|d| d.join("Samples").join("Separated")).unwrap_or_else(|| crate::prefs::app_dir().join("Separated")),
+            None => crate::prefs::app_dir().join("Separated"),
+        };
+        let _ = std::fs::create_dir_all(&dir);
+        let safe: String = clip.name.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '_' }).collect();
+        let stamp = self.song.uid();
+        let (slot, arr) = place;
+        let mut after = ti;
+        let mut made = 0;
+        for (stem, name) in stems.iter().zip(crate::stems::STEM_NAMES) {
+            let frames = stem.first().map(|c| c.len()).unwrap_or(0);
+            let mut inter = Vec::with_capacity(frames * 2);
+            for i in 0..frames {
+                let l = stem[0][i];
+                inter.push(l);
+                inter.push(stem.get(1).map(|c| c[i]).unwrap_or(l));
+            }
+            let path = dir.join(format!("{} {stamp} {name}.wav", safe.trim())).to_string_lossy().to_string();
+            if crate::engine::write_render(&inter, &path, data.sr as u32).is_err() {
+                continue;
+            }
+            let Ok(audio) = load_audio(&path) else { continue };
+            // a copy of the clip (its warping, loop and markers) playing the stem
+            let mut c = clip.clone();
+            c.name = format!("{} {name}", clip.name);
+            c.audio = Some(AudioRef { path, data: Some(audio) });
+            self.sel.set_track(TrackRef::Track(after));
+            let nt = self.insert_track(TrackKind::Audio);
+            let t = &mut self.song.tracks[nt];
+            t.name = format!("{} {name}", clip.name);
+            if let Some(s) = slot {
+                if t.slots.len() <= s {
+                    t.slots.resize(s + 1, None);
+                }
+                t.slots[s] = Some(c);
+            } else if let Some(a) = &arr {
+                t.arrangement.push(ArrClip { clip: c, ..a.clone() });
+            }
+            after = nt;
+            made += 1;
+        }
+        if made == 0 {
+            self.notify("The stems couldn't be written");
+            return;
+        }
+        // the original clip off: the stems together sound as it did
+        match sel {
+            ClipSel::Slot(t, s) => {
+                if let Some(Some(c)) = self.song.tracks.get_mut(t).and_then(|tr| tr.slots.get_mut(s)) {
+                    c.active = false;
+                }
+            }
+            ClipSel::Arr(t, k) => {
+                if let Some(a) = self.song.tracks.get_mut(t).and_then(|tr| tr.arrangement.get_mut(k)) {
+                    a.clip.active = false;
+                }
+            }
+        }
+        self.sel.set_track(TrackRef::Track(ti));
+        self.notify(&format!("Separated into {made} stems on new tracks (the original clip is switched off)"));
+        self.changed();
+    }
+
+    /// The tracks and time a command works on: the arrangement's time selection (its tracks), or
+    /// a picked arrangement clip (its track and its time).
+    fn arr_target(&self) -> Option<(Vec<usize>, f64, f64)> {
+        if let Some((a, b, t0, t1)) = self.arr_sel {
+            if (b - a).abs() > 1e-6 {
+                let (lo, hi) = (t0.min(t1), t0.max(t1));
+                return Some(((lo..=hi).filter(|&i| i < self.song.tracks.len()).collect(), a.min(b).max(0.0), (b - a).abs()));
+            }
+        }
+        if let Some(ClipSel::Arr(ti, k)) = self.sel.clip() {
+            let c = self.song.tracks.get(ti)?.arrangement.get(k)?;
+            return Some((vec![ti], c.start, c.len));
+        }
+        None
+    }
+
+    /// Insert Silence (Ctrl+I in the Arrangement): opens up empty time, as long as the time
+    /// selection (or the loop brace), at its start, on every track at once.
+    pub fn insert_silence(&mut self) {
+        let (a, len) = self.time_range();
+        self.song.insert_time(a, len);
+        self.sel.set_clip(None);
+        self.notify("Inserted silence");
+        self.changed();
+    }
+
+    /// Consolidate (Ctrl+J): on each chosen track, the clips in the chosen time become one new
+    /// clip - MIDI clips' notes joined, audio clips rendered (with their gain and fades, before
+    /// the track's devices) into a new sample.
+    pub fn consolidate(&mut self) {
+        let Some((tracks, at, len)) = self.arr_target() else {
+            self.notify("Select some time or a clip in the Arrangement to consolidate");
+            return;
+        };
+        let mut done = 0;
+        for ti in tracks {
+            let Some(t) = self.song.tracks.get(ti) else { continue };
+            if t.is_group || t.frozen.is_some() {
+                continue;
+            }
+            let has_audio = t.arrangement.iter().any(|c| c.clip.is_audio() && c.start < at + len && c.start + c.len > at);
+            if has_audio {
+                match self.render_audio_range(ti, at, len) {
+                    Ok(clip) => {
+                        self.song.tracks[ti].replace_range(at, len, ArrClip::new(at, len, clip));
+                        done += 1;
+                    }
+                    Err(e) => self.notify(&e),
+                }
+            } else if self.song.tracks[ti].consolidate_midi(at, len) {
+                done += 1;
+            }
+        }
+        if done > 0 {
+            self.sel.set_clip(self.song.tracks.iter().enumerate().find_map(|(ti, t)| t.arrangement.iter().position(|c| (c.start - at).abs() < 1e-9 && (c.len - len).abs() < 1e-9).map(|k| ClipSel::Arr(ti, k))));
+            self.notify(&format!("Consolidated {done} track{}", if done == 1 { "" } else { "s" }));
+            self.changed();
+        } else {
+            self.notify("No clips there to consolidate");
+        }
+    }
+
+    /// Renders a track's audio clips between `at` and `at + len` (no devices, full level) into a
+    /// new audio clip, saved beside the Set (or in AbleCraft's folder).
+    fn render_audio_range(&mut self, ti: usize, at: f64, len: f64) -> Result<Clip, String> {
+        let stamp = self.song.uid();
+        let t = self.song.tracks.get(ti).ok_or("No such track")?.clone();
+        let mut s = self.song.clone();
+        {
+            let o = &mut s.tracks[ti];
+            o.devices.clear();
+            o.auto.clear();
+            split_clips_at(&mut o.arrangement, at);
+            split_clips_at(&mut o.arrangement, at + len);
+            o.arrangement.retain(|c| c.start >= at - 1e-9 && c.start + c.len <= at + len + 1e-9);
+            for c in &mut o.arrangement {
+                c.start -= at;
+            }
+        }
+        let sr = (self.engine.lock().sr as u32).max(8000);
+        let (mut data, _) = crate::engine::render_track(&s, ti, sr)?;
+        // exactly the chosen time (no tail): it lines up with what was there
+        let frames = (len * 60.0 / s.tempo.max(1.0) * sr as f64).round() as usize;
+        data.resize(frames * 2, 0.0);
+        let dir = match &self.path {
+            Some(p) => p.parent().map(|d| d.join("Samples").join("Consolidated")).unwrap_or_else(|| crate::prefs::app_dir().join("Consolidated")),
+            None => crate::prefs::app_dir().join("Consolidated"),
+        };
+        let _ = std::fs::create_dir_all(&dir);
+        let safe: String = t.name.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '_' }).collect();
+        let path = dir.join(format!("{} {:.0}-{:.0} {}.wav", safe.trim(), at, at + len, stamp)).to_string_lossy().to_string();
+        crate::engine::write_render(&data, &path, sr).map_err(|e| format!("Couldn't write the consolidated audio: {e}"))?;
+        let audio = load_audio(&path).map_err(|e| format!("Couldn't read the consolidated audio back: {e}"))?;
+        let first = t.arrangement.iter().filter(|c| c.clip.is_audio() && c.start < at + len && c.start + c.len > at).min_by(|x, y| x.start.partial_cmp(&y.start).unwrap_or(std::cmp::Ordering::Equal));
+        let (name, color) = first.map(|c| (c.clip.name.clone(), c.clip.color)).unwrap_or((t.name.clone(), t.color));
+        let mut c = Clip::midi(&name, color, len);
+        c.looping = false;
+        c.audio = Some(AudioRef { path, data: Some(audio) });
+        Ok(c)
+    }
+
+    /// Import MIDI File: each part of the file (a track, or a channel of one) becomes a new MIDI
+    /// track with its notes as one clip - in the Arrangement from the start (Arrangement View)
+    /// or in the first scene's slot (Session View). The file's tempo is offered, not forced.
+    pub fn import_midi_path(&mut self, path: &std::path::Path) {
+        let data = match std::fs::read(path) {
+            Ok(d) => d,
+            Err(e) => {
+                self.notify(&format!("{}: {e}", path.display()));
+                return;
+            }
+        };
+        let f = match crate::midifile::parse(&data) {
+            Ok(f) => f,
+            Err(e) => {
+                self.notify(&format!("{}: {e}", path.display()));
+                return;
+            }
+        };
+        if f.parts.is_empty() {
+            self.notify("The MIDI file has no notes");
+            return;
+        }
+        let stem = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "MIDI".into());
+        let bar = self.song.bar_len();
+        let arrange = self.view == View::Arrange;
+        let mut first_new = None;
+        for part in &f.parts {
+            let ti = self.insert_track(TrackKind::Midi);
+            first_new.get_or_insert(ti);
+            let end = part.notes.iter().map(|n| n.start + n.len).fold(0.0f64, f64::max);
+            let len = ((end / bar).ceil().max(1.0)) * bar;
+            let name = if f.parts.len() == 1 && (part.name.is_empty() || part.name.starts_with("Channel")) { stem.clone() } else { part.name.clone() };
+            let t = &mut self.song.tracks[ti];
+            if !name.is_empty() {
+                t.name = name.clone();
+            }
+            let mut clip = Clip::midi(&name, t.color, len);
+            clip.notes = part.notes.clone();
+            if arrange {
+                t.arrangement.push(ArrClip::new(0.0, len, clip));
+            } else {
+                if t.slots.is_empty() {
+                    t.slots.resize(self.song.scenes.len().max(1), None);
+                }
+                t.slots[0] = Some(clip);
+            }
+        }
+        if let Some(ti) = first_new {
+            self.sel.set_track(TrackRef::Track(ti));
+        }
+        let tempo_note = f.tempo.filter(|bpm| (bpm - self.song.tempo).abs() > 0.01).map(|bpm| format!(" (the file's tempo is {bpm:.2})")).unwrap_or_default();
+        self.notify(&format!("Imported {} part{} from {}{tempo_note}", f.parts.len(), if f.parts.len() == 1 { "" } else { "s" }, stem));
+        self.changed();
+    }
+
+    /// File > Import MIDI File...: picks a .mid file.
+    pub fn import_midi_file(&mut self) {
+        let dialog = craft_dialogs::FileDialog::open().filter("MIDI file", &["mid", "midi"]);
+        self.ask_file(dialog, |app, _, p| app.import_midi_path(&p));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn n(pitch: u8, start: f64) -> Note {
+        Note { pitch, start, len: 0.5, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() }
+    }
+
+    #[test]
+    fn a_looping_clip_plays_its_notes_each_time_round() {
+        let mut c = Clip::midi("Loop", [0, 0, 0], 2.0);
+        c.notes = vec![n(60, 0.0), n(62, 1.0)];
+        // four beats of a two-beat loop: each note twice
+        let a = ArrClip::new(8.0, 4.0, c);
+        let got: Vec<(f64, u8)> = arr_clip_notes(&a).iter().map(|x| (x.start, x.pitch)).collect();
+        assert_eq!(got, vec![(0.0, 60), (1.0, 62), (2.0, 60), (3.0, 62)]);
+    }
+
+    #[test]
+    fn consolidate_joins_midi_clips_and_the_gap_between() {
+        let mut s = Song::default_set_with(1);
+        let t = &mut s.tracks[0];
+        let mut a = Clip::midi("A", [1, 2, 3], 1.0);
+        a.notes = vec![n(60, 0.0)];
+        let mut b = Clip::midi("B", [4, 5, 6], 1.0);
+        b.notes = vec![n(64, 0.5)];
+        t.arrangement = vec![
+            ArrClip::new(0.0, 1.0, a),
+            ArrClip::new(3.0, 1.0, b),
+        ];
+        assert!(t.consolidate_midi(0.0, 4.0));
+        assert_eq!(t.arrangement.len(), 1);
+        let c = &t.arrangement[0];
+        assert_eq!((c.start, c.len, c.clip.name.as_str(), c.clip.length), (0.0, 4.0, "A", 4.0));
+        let got: Vec<(f64, u8)> = c.clip.notes.iter().map(|x| (x.start, x.pitch)).collect();
+        assert_eq!(got, vec![(0.0, 60), (3.5, 64)]);
+    }
+
+    #[test]
+    fn hits_are_found_where_the_sound_jumps() {
+        let sr = 48000.0;
+        // silence, then three short bursts half a second apart
+        let mut l = vec![0.0f32; 96000];
+        for k in 0..3 {
+            let at = 6000 + k * 24000;
+            for i in 0..2000 {
+                l[at + i] = ((i as f32 * 0.3).sin()) * 0.8 * (1.0 - i as f32 / 2000.0);
+            }
+        }
+        let on = onset_frames(&[l.clone(), l], sr, 0, 96000);
+        // the start, then each burst (found within a hop of where it begins)
+        assert_eq!(on.len(), 4, "{on:?}");
+        for (k, f) in on[1..].iter().enumerate() {
+            let want = 6000 + k * 24000;
+            assert!((*f as i64 - want as i64).abs() <= 256, "{f} vs {want}");
+        }
+    }
+
+    #[test]
+    fn audio_quantize_pins_hits_to_the_grid() {
+        // hits a little late of each beat (120 BPM: a beat is half a second)
+        let sr = 48000.0;
+        let mut l = vec![0.0f32; 96000];
+        for (k, late) in [(1usize, 0.04f32), (2, 0.03), (3, -0.02)] {
+            let at = ((k as f32 * 0.5 + late) * sr) as usize;
+            for i in 0..1500 {
+                l[at + i] = (i as f32 * 0.3).sin() * 0.8 * (1.0 - i as f32 / 1500.0);
+            }
+        }
+        let mut c = Clip::midi("Loop", [0, 0, 0], 4.0);
+        c.audio = Some(AudioRef { path: "x.wav".into(), data: Some(std::sync::Arc::new(AudioData::new(sr, vec![l.clone(), l]))) });
+        let n = quantize_audio(&mut c, 1.0, 1.0, 120.0);
+        assert_eq!(n, 3);
+        assert!(c.warp);
+        // each hit is now heard on its beat
+        for (k, m) in c.warp_markers.iter().enumerate() {
+            assert!((m[0] - (k + 1) as f64).abs() < 1e-9, "{:?}", c.warp_markers);
+        }
+    }
+
+    #[test]
+    fn insert_time_opens_a_gap() {
+        let mut s = Song::default_set_with(1);
+        s.tracks[0].arrangement = vec![ArrClip::new(4.0, 2.0, Clip::midi("C", [0, 0, 0], 2.0))];
+        s.insert_time(2.0, 4.0);
+        assert_eq!(s.tracks[0].arrangement[0].start, 8.0);
+    }
+}

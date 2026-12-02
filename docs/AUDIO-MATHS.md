@@ -1,0 +1,120 @@
+# AbleCraft's audio maths on craft-libs: what moved, what differs, and why
+
+Written 2026-11-29, when the person asked for the audio maths to move to craft-libs and for any
+maths that is very different to be noted with what and why. A developer document (not built into
+the manual). The plan this is part of: `CRAFT-LIBS-REFACTOR.md`.
+
+## How a change in sound is caught
+
+`src/golden.rs` plays every built-in device (113 of them: effects get a fixed test signal of a
+click, a tone, a sweep and noise; instruments a held note) at its default settings and with
+every control moved, and compares what comes out with `tests/golden/devices.json`, which was
+recorded from the code **before** anything moved (226 runs). The tolerance is 2 parts in 10,000 of
+a device's level; a test proves a smaller change is caught. A few devices that use chance on
+purpose (random LFOs, humanize and the like) play differently each time and are left out of the
+recording by the test itself.
+
+Result after the move: **every recorded device passes**. The largest differences are:
+
+| Device | Difference (of its level) | Why |
+|---|---|---|
+| Spectral Blur | 1.0 × 10⁻⁷ | FFT rounding (below) |
+| Spectral Resonator | 7.3 × 10⁻⁸ | FFT rounding |
+| Convolution Reverb | 6.9 × 10⁻⁸ | FFT rounding |
+| every other device | 0 (bit for bit the same) | |
+
+1 × 10⁻⁷ of the level is about -140 dB: far below hearing and below a 24-bit file's last step.
+
+## What moved
+
+### The FFT (`src/fft.rs`)
+
+| | Before | Now |
+|---|---|---|
+| Library | rustfft (a mixed-radix FFT with SIMD) | craft-libs' `craft-audio-dsp` radix-2 FFT (`vendor/craft-audio-dsp`, a copy with `fft` made public: see its `VENDORED.md`) |
+| Used by | spectrum displays, Convolution Reverb, Spectral Time / Blur / Resonator, Separate Stems, Convert to MIDI | the same |
+| Sizes | 1024 to 16384 points, all powers of two | the same (radix-2 handles exactly these) |
+
+**Difference:** the two transforms give the same result to within float rounding (a test,
+`transforms_match_the_fft_used_before`, checks every size from 256 to 16384, forward and
+inverse, against rustfft). The order of the additions differs, so the last bits of a few values
+differ, which is the 10⁻⁷ in the table above. **Why it is not "very different":** both compute
+the same discrete Fourier transform exactly; only rounding differs.
+
+rustfft stays as a test-only dependency, to keep that comparison.
+
+### Filter designs (`vendor/soundcraft-dsp/src/biquad.rs`)
+
+| | Before | Now |
+|---|---|---|
+| Second-order filters (low/high/band-pass, notch, all-pass, peak, low and high shelf) | SoundCraft's own RBJ "Audio EQ Cookbook" formulas | `craft_audio_dsp::biquad::Coeffs::design` (craft-libs) |
+| First-order 6 dB/oct low and high-pass | SoundCraft's own | unchanged (craft-libs has no first-order design) |
+
+**Difference: none.** Both are the same published cookbook formulas computed in 64-bit floats,
+then rounded to 32 bits the same way, so every EQ, filter, shelf and crossover in AbleCraft gives
+bit-identical output (the golden test shows 0 difference for all of them). AbleCraft keeps its
+own input checks (frequency 1 Hz to 0.49 × the sample rate, Q 0.025 to 100, gain ±48 dB), which
+are tighter than craft-libs' own (it allows ±240 dB), so no setting reaches a range where the two
+would disagree.
+
+### Audio files (`model::load_audio`, the exports in `engine.rs`, the library's sounds)
+
+| | Before | Now |
+|---|---|---|
+| Reading WAV | hound | craft-libs' `craft-audio` |
+| Reading MP3, AAC/ALAC (M4A), AIFF | symphonia | `craft-audio`'s own decoders |
+| Reading FLAC, Ogg Vorbis | symphonia | `craft-audio`'s own FLAC and Vorbis decoders |
+| Reading Opus | (not readable) | `craft-audio` - **new** |
+| Writing WAV (16, 24-bit, 32-bit float) | hound | `craft-audio` |
+| Writing FLAC | flacenc | `craft-audio` |
+| Writing MP3 | AbleCraft's own encoder (`mp3enc.rs`) | `craft-audio`'s MP3 encoder |
+
+hound, symphonia and flacenc are no longer part of the program (hound stays for tests only, as
+an independent check). Tests: `src/codec_tests.rs`.
+
+**Differences, and why:**
+
+1. **Integer exports round instead of truncating (at most one step).** AbleCraft's writers scaled
+   by 2^(bits-1) - 1 and cut off the fraction; craft-audio scales by 2^(bits-1) and rounds to the
+   nearest step (so a value lands on the step closest to it, and reading it back gives the
+   original to within half a step). A 16-bit step is -96 dB, a 24-bit step -144 dB: inaudible,
+   and slightly more accurate than before. Float exports are unchanged (exact).
+2. **FLAC files are exactly as long as the audio.** flacenc padded the last block with silence
+   (up to 4095 extra frames); craft-audio writes the true length (AudioCraft saw the same).
+3. **MP3 export uses another encoder.** AbleCraft's own encoder had no psychoacoustic model and no
+   bit reservoir (fine at 192 kbps and up). craft-audio's encoder is a fuller one. A test checks
+   that both decode to the same length (give or take the codec's padding) and the same level as
+   the input (within 3 %) at 320 and 128 kbps. The exact bytes and the fine detail of the coding
+   noise differ - every MP3 encoder's do - but nothing in a Set changes: this only affects
+   exported MP3 files. Once that comparison had passed, the old encoder (about 450 lines) and the
+   tables `build.rs` made for it were removed in the clean-up (round 16). `mp3enc.rs` now keeps
+   only the export settings, and its tests check craft-audio's files against the input sound
+   (more than 25 dB signal-to-noise at every rate, level within 5 %).
+4. **AAC files start in time.** craft-audio trims the encoder's start-up delay ("priming") that
+   symphonia kept (about 1500 frames at the start, as AudioCraft measured on its AAC test file;
+   not re-measured here: AbleCraft has no AAC encoder to make one), so an M4A sample now lines up
+   with its true start. This moves an M4A clip's sound earlier by those few milliseconds compared
+   with before; WAV, AIFF, FLAC and MP3 samples are unchanged.
+5. **Damaged files** keep what can be read (a damaged packet becomes silence of its length)
+   rather than stopping, as craft-audio does for every format.
+
+WAV files of every depth read **exactly** as before (a test writes 16, 24, 32-bit integer and
+float files with hound and checks every sample).
+
+## What did not move, and why
+
+| AbleCraft maths | Why it stays |
+|---|---|
+| AbleCraft's own effects and instruments (`fx*.rs`, `inst*.rs`, `grain.rs`, `multisamp.rs`, ...) | craft-audio-dsp's 59 effects are other designs with other controls; swapping them would change how saved Sets sound, and the person chose to keep AbleCraft's sound. |
+| SoundCraft's oscillators (`osc`) | craft-audio-dsp's oscillator rounds the triangle's corners and uses another noise source: the synths would sound different. |
+| SoundCraft's dynamics, reverbs, delays, modulation (vendor/soundcraft-dsp plugins) | Same reason: their sound is what AbleCraft's devices are. They now design their filters through craft-libs (above). |
+| AbleCraft's time stretching, pitch analysis, stem separation, audio-to-MIDI | craft-libs has a time stretcher and pitch tools of other designs; they would change warped clips and conversions. |
+| Oversampling (`oversample.rs`) | craft-audio-dsp's oversampler is private to it (`pub(crate)`). |
+
+## Removed from the build
+
+SoundCraft's metering, spectrum, pitch-detection, panning and offline modules (`meter.rs`,
+`spectrum.rs`, `pitch_detect.rs`, `pan.rs`, `offline.rs` in `vendor/soundcraft-dsp/src`) were never
+used by AbleCraft; they are no longer compiled, and SoundCraft no longer needs rustfft. (The files
+themselves are still on disk: deleting files was not allowed in this session; they can be deleted
+by hand.)

@@ -1,0 +1,59 @@
+//! Writing files safely: every Set, preset, kit, setting and export AbleCraft saves goes through
+//! `write_atomic`, which uses craft-libs' `craft-atomic` (staged beside the file, flushed to disk,
+//! then renamed over it, with retries while a virus scanner or indexer holds the new file for a
+//! moment). A crash or a full disk never leaves half a file: the old one stays whole. Borrowed
+//! from AudioCraft's `audio::write_atomic` (the person's own MIT project).
+
+use std::path::Path;
+
+/// Replaces (or creates) `path` with `bytes`, whole or not at all. The folder it goes in is made
+/// first when missing.
+pub fn write_atomic(path: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> Result<(), String> {
+    let path = path.as_ref();
+    if let Some(d) = path.parent().filter(|d| !d.as_os_str().is_empty() && !d.exists()) {
+        std::fs::create_dir_all(d).map_err(|e| format!("could not make the folder {}: {e}", d.display()))?;
+    }
+    craft_atomic::atomic_write(path, bytes.as_ref()).map_err(|e| {
+        if path.parent().is_some_and(|d| !d.as_os_str().is_empty() && !d.is_dir()) {
+            format!("could not write {}: {e}", path.display())
+        } else {
+            format!("could not replace {}: {e}", path.display())
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A new, empty folder (named by the time too: Windows reuses process numbers, and an older
+    /// run's folder with the same number may still hold its files).
+    fn temp_dir(name: &str) -> std::path::PathBuf {
+        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        let d = std::env::temp_dir().join(format!("ablecraft-files-{name}-{}-{t}", std::process::id()));
+        let _ = std::fs::create_dir_all(&d);
+        d
+    }
+
+    /// A replaced file holds the new bytes, no staging file is left beside it, and a folder in
+    /// the way is an error naming the file (AudioCraft's test, borrowed).
+    #[test]
+    fn saving_replaces_a_file_whole_or_not_at_all() {
+        let d = temp_dir("replace");
+        let p = d.join("Song.ablecraft");
+        write_atomic(&p, b"old").unwrap();
+        write_atomic(&p, b"new contents").unwrap();
+        assert_eq!(std::fs::read(&p).unwrap(), b"new contents");
+        let names: Vec<String> = std::fs::read_dir(&d).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        assert_eq!(names, vec!["Song.ablecraft".to_string()], "only the file itself is left");
+        // a missing folder is made
+        let deep = d.join("a").join("b").join("Kit.json");
+        write_atomic(&deep, "{}").unwrap();
+        assert_eq!(std::fs::read_to_string(&deep).unwrap(), "{}");
+        // a folder where the file should be is refused, and named
+        let blocked = d.join("blocked");
+        std::fs::create_dir_all(blocked.join("inside")).unwrap();
+        let e = write_atomic(&blocked, b"x").unwrap_err();
+        assert!(e.contains("blocked"), "{e}");
+    }
+}

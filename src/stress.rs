@@ -1,0 +1,480 @@
+//! `ablecraft --stress [report.md]`: pushes AbleCraft hard and reports what held.
+//!
+//! - **Engine:** the 3-minute demo song's seven tracks copied 1, 2, 4... times, rendered at
+//!   48 kHz, until it no longer keeps up with real time; the largest Set that still does (with
+//!   the headroom an audio interface needs) is the result.
+//! - **Editing:** thousands of random edits - tracks, groups, clips, notes, devices, returns,
+//!   scenes, time edits, undo and redo - each followed by checks: the Set is consistent, the
+//!   engine renders it without a single bad number, and a save opens again unchanged.
+//! - **Files:** a giant Set (128 tracks x 64 scenes of clips) saved, opened and copied for undo.
+
+use crate::engine::{Rt, flush_denormals};
+use crate::model::*;
+use std::time::Instant;
+
+/// A small random number source (xorshift64) so a run repeats for a seed.
+struct Dice(u64);
+impl Dice {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+    fn below(&mut self, n: usize) -> usize {
+        if n == 0 { 0 } else { (self.next() % n as u64) as usize }
+    }
+    fn unit(&mut self) -> f64 {
+        (self.next() >> 11) as f64 / (1u64 << 53) as f64
+    }
+}
+
+/// `copies` of the demo song's tracks in one Set (each copy plays the whole arrangement).
+pub fn stacked_song(copies: usize) -> Song {
+    let base = crate::demo_song3::song();
+    let mut s = base.clone();
+    for k in 1..copies.max(1) {
+        for t in &base.tracks {
+            let i = s.add_track(TrackKind::Midi, s.tracks.len());
+            let uid = s.tracks[i].uid;
+            let mut nt = t.clone();
+            nt.uid = uid;
+            nt.name = format!("{} {}", t.name, k + 1);
+            nt.volume_db -= 6.0 * (copies as f32).log2();
+            for d in &mut nt.devices {
+                d.uid = s.uid();
+            }
+            // (volume automation only: device automation would point at the old uids)
+            nt.auto.retain(|l| l.target == AutoTarget::Volume);
+            s.tracks[i] = nt;
+        }
+    }
+    s.fix();
+    s
+}
+
+/// Renders `secs` of `song` from `from_beat` offline; returns times real time.
+fn realtime_factor(song: &Song, from_beat: f64, secs: f64) -> f64 {
+    flush_denormals();
+    let sr = 48_000.0;
+    let mut rt = Rt::new_offline(song, sr);
+    rt.back_to_arrangement();
+    rt.beat = from_beat;
+    rt.playing = true;
+    let total = (secs * sr as f64) as usize;
+    let t0 = Instant::now();
+    let mut done = 0;
+    while done < total {
+        let n = (total - done).min(256);
+        rt.render(n);
+        done += n;
+    }
+    secs / t0.elapsed().as_secs_f64().max(1e-9)
+}
+
+/// What the engine part found: (copies, tracks, devices, times real time) per size tried.
+pub fn engine_capacity(max_copies: usize, secs: f64) -> Vec<(usize, usize, usize, f64)> {
+    let mut rows = vec![];
+    let mut copies = 1;
+    while copies <= max_copies {
+        let s = stacked_song(copies);
+        let devices: usize = s.tracks.iter().chain(&s.returns).chain(std::iter::once(&s.master)).map(|t| t.devices.len()).sum();
+        // the drop (bar 65): every track busy
+        let f = realtime_factor(&s, 64.0 * 4.0, secs);
+        rows.push((copies, s.tracks.len(), devices, f));
+        if f < 1.0 {
+            break;
+        }
+        copies *= 2;
+    }
+    rows
+}
+
+/// Checks the Set holds together; the first problem found, if any.
+pub fn check(s: &Song) -> Result<(), String> {
+    let n = s.scenes.len();
+    let mut uids = std::collections::HashSet::new();
+    for t in s.tracks.iter().chain(&s.returns) {
+        if !uids.insert(t.uid) {
+            return Err(format!("track uid {} twice", t.uid));
+        }
+    }
+    for t in &s.tracks {
+        if t.slots.len() != n || t.sends.len() != s.returns.len() {
+            return Err(format!("{}: {} slots for {n} scenes, {} sends for {} returns", t.name, t.slots.len(), t.sends.len(), s.returns.len()));
+        }
+        if let Some(g) = t.group {
+            if !s.tracks.iter().any(|o| o.uid == g && o.is_group) {
+                return Err(format!("{} is in a group that is gone", t.name));
+            }
+        }
+        for c in t.slots.iter().flatten().chain(t.arrangement.iter().map(|a| &a.clip)) {
+            if !(c.length.is_finite() && c.length > 0.0) || c.notes.iter().any(|x| !x.start.is_finite() || !x.len.is_finite() || x.pitch > 127) {
+                return Err(format!("{}: a clip with a bad length or note", t.name));
+            }
+        }
+        if t.arrangement.iter().any(|a| !(a.start.is_finite() && a.start >= 0.0 && a.len > 0.0)) {
+            return Err(format!("{}: an arrangement clip out of place", t.name));
+        }
+    }
+    Ok(())
+}
+
+/// One random edit; returns its name.
+fn edit(s: &mut Song, d: &mut Dice, kinds: &[&'static str]) -> &'static str {
+    let nt = s.tracks.len();
+    match d.below(16) {
+        0 => {
+            let k = if d.below(2) == 0 { TrackKind::Midi } else { TrackKind::Audio };
+            s.add_track(k, d.below(nt + 1));
+            "add a track"
+        }
+        1 if nt > 1 => {
+            let i = d.below(nt);
+            if s.tracks[i].is_group {
+                let mut gone = s.descendants(s.tracks[i].uid);
+                gone.push(i);
+                gone.sort_unstable();
+                gone.dedup();
+                for k in gone.into_iter().rev() {
+                    s.tracks.remove(k);
+                }
+            } else {
+                s.tracks.remove(i);
+            }
+            "delete a track"
+        }
+        2 if nt > 0 => {
+            let i = d.below(nt);
+            let sc = d.below(s.scenes.len());
+            let len = [1.0, 2.0, 4.0, 8.0, 16.0][d.below(5)];
+            let mut c = Clip::midi("Fuzz", CLIP_COLORS[d.below(CLIP_COLORS.len())], len);
+            for _ in 0..d.below(40) {
+                c.notes.push(Note { pitch: d.below(128) as u8, start: d.unit() * len, len: 0.05 + d.unit() * 2.0, vel: 1 + d.below(127) as u8, prob: d.unit() as f32, vel_dev: (d.below(41) as i8) - 20, expr: Default::default() });
+            }
+            if let Some(slot) = s.tracks[i].slots.get_mut(sc) {
+                *slot = Some(c);
+            }
+            "put a clip in a slot"
+        }
+        3 if nt > 0 => {
+            let i = d.below(nt);
+            let mut c = Clip::midi("Fuzz", CLIP_COLORS[0], 4.0);
+            c.notes.push(Note { pitch: 60, start: 0.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() });
+            let start = (d.below(64) as f64) * 1.0;
+            s.tracks[i].arrangement.push(ArrClip { start, len: 1.0 + d.below(32) as f64, clip: c, offset: d.unit() * 4.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0 });
+            "place a clip in the arrangement"
+        }
+        4 if nt > 0 => {
+            let i = d.below(nt);
+            let kind = kinds[d.below(kinds.len())];
+            if let Some(dev) = s.device(kind) {
+                let at = d.below(s.tracks[i].devices.len() + 1);
+                s.tracks[i].devices.insert(at, dev);
+            }
+            "add a device"
+        }
+        5 if nt > 0 => {
+            let i = d.below(nt);
+            let nd = s.tracks[i].devices.len();
+            if nd > 0 {
+                let k = d.below(nd);
+                if let Some(info) = s.tracks[i].devices[k].info() {
+                    if !info.params.is_empty() {
+                        let pi = &info.params[d.below(info.params.len())];
+                        let v = pi.min + (pi.max - pi.min) * d.unit() as f32;
+                        let id = pi.id;
+                        s.tracks[i].devices[k].set(id, v);
+                    }
+                }
+            }
+            "turn a device's control"
+        }
+        6 if nt > 0 => {
+            let i = d.below(nt);
+            let nd = s.tracks[i].devices.len();
+            if nd > 0 {
+                s.tracks[i].devices.remove(d.below(nd));
+            }
+            "remove a device"
+        }
+        7 if nt > 2 => {
+            let a = d.below(nt - 1);
+            let sel: Vec<usize> = (a..(a + 1 + d.below(3)).min(nt)).collect();
+            s.group_tracks(&sel);
+            "group tracks"
+        }
+        8 => {
+            if let Some(g) = s.tracks.iter().position(|t| t.is_group) {
+                s.ungroup(g);
+            }
+            "ungroup"
+        }
+        9 => {
+            if s.returns.len() < 6 {
+                s.add_return();
+            } else {
+                s.returns.remove(d.below(s.returns.len()));
+                for t in &mut s.tracks {
+                    t.sends.truncate(s.returns.len());
+                }
+            }
+            "add or remove a return"
+        }
+        10 => {
+            if d.below(2) == 0 && s.scenes.len() < 64 {
+                s.scenes.push(Scene::new(format!("{}", s.scenes.len() + 1)));
+            } else if s.scenes.len() > 1 {
+                let k = d.below(s.scenes.len());
+                s.scenes.remove(k);
+                for t in &mut s.tracks {
+                    if k < t.slots.len() {
+                        t.slots.remove(k);
+                    }
+                    if k < t.no_stop.len() {
+                        t.no_stop.remove(k);
+                    }
+                }
+            }
+            "add or remove a scene"
+        }
+        11 => {
+            s.delete_time(d.below(32) as f64, 1.0 + d.below(8) as f64);
+            "delete time"
+        }
+        12 => {
+            s.insert_time(d.below(32) as f64, 1.0 + d.below(8) as f64);
+            "insert time"
+        }
+        13 => {
+            s.duplicate_time(d.below(16) as f64, 1.0 + d.below(8) as f64);
+            "duplicate time"
+        }
+        14 if nt > 0 => {
+            let t = &mut s.tracks[d.below(nt)];
+            t.volume_db = -70.0 + d.unit() as f32 * 76.0;
+            t.mute = d.below(5) == 0;
+            t.solo = d.below(9) == 0;
+            "move a fader, mute, solo"
+        }
+        _ => {
+            s.tempo = 40.0 + d.unit() * 200.0;
+            "change the tempo"
+        }
+    }
+}
+
+/// What the editing part found.
+pub struct FuzzResult {
+    pub steps: usize,
+    pub undos: usize,
+    pub saves: usize,
+    pub renders: usize,
+    pub kinds: std::collections::BTreeMap<&'static str, usize>,
+    pub max_tracks: usize,
+}
+
+/// `steps` random edits from `seed`, with undo/redo, checks, renders and save round trips.
+pub fn edit_fuzz(steps: usize, seed: u64) -> Result<FuzzResult, String> {
+    let mut d = Dice(seed | 1);
+    let kinds: Vec<&'static str> = crate::fx::all_devices().iter().map(|i| i.id).filter(|k| !k.starts_with("ext_") && !crate::plugins::is_hosted(k)).collect();
+    let mut s = crate::demo_song3::song();
+    let (mut undo, mut redo): (Vec<Song>, Vec<Song>) = (vec![], vec![]);
+    let mut out = FuzzResult { steps, undos: 0, saves: 0, renders: 0, kinds: Default::default(), max_tracks: 0 };
+    let mut rt = Rt::new_offline(&s, 48_000.0);
+    rt.back_to_arrangement();
+    rt.playing = true;
+    for step in 0..steps {
+        match d.below(10) {
+            0 if !undo.is_empty() => {
+                if let Some(prev) = undo.pop() {
+                    redo.push(std::mem::replace(&mut s, prev));
+                    out.undos += 1;
+                }
+            }
+            1 if !redo.is_empty() => {
+                if let Some(next) = redo.pop() {
+                    undo.push(std::mem::replace(&mut s, next));
+                }
+            }
+            _ => {
+                undo.push(s.clone());
+                if undo.len() > 200 {
+                    undo.remove(0);
+                }
+                redo.clear();
+                let what = edit(&mut s, &mut d, &kinds);
+                *out.kinds.entry(what).or_default() += 1;
+                s.fix();
+            }
+        }
+        out.max_tracks = out.max_tracks.max(s.tracks.len());
+        check(&s).map_err(|e| format!("step {step}: {e}"))?;
+        // the engine follows every edit; a short block now and then must hold only real numbers
+        rt.sync(&s);
+        if step % 4 == 0 {
+            rt.render(256);
+            out.renders += 1;
+            if let Some(bad) = rt.out.iter().find(|x| !x.is_finite()) {
+                return Err(format!("step {step}: the engine gave {bad}"));
+            }
+        }
+        if step % 50 == 0 {
+            let text = serde_json::to_string(&s).map_err(|e| format!("step {step}: save: {e}"))?;
+            let mut back: Song = serde_json::from_str(&text).map_err(|e| format!("step {step}: open: {e}"))?;
+            back.fix();
+            let notes = |s: &Song| s.tracks.iter().map(|t| t.slots.iter().flatten().map(|c| c.notes.len()).sum::<usize>() + t.arrangement.iter().map(|a| a.clip.notes.len()).sum::<usize>()).sum::<usize>();
+            let again = serde_json::to_string(&back).unwrap_or_default();
+            if back.tracks.len() != s.tracks.len() || notes(&back) != notes(&s) || again != text {
+                let at = text.bytes().zip(again.bytes()).position(|(a, b)| a != b).unwrap_or(text.len().min(again.len()));
+                let near = |t: &str| t.get(at.saturating_sub(80)..(at + 60).min(t.len())).unwrap_or("").to_string();
+                return Err(format!("step {step}: a saved Set opened differently\n  saved:  ...{}\n  opened: ...{}", near(&text), near(&again)));
+            }
+            out.saves += 1;
+        }
+    }
+    Ok(out)
+}
+
+/// How long the engine is held for one edit of `s` (a fader moved), the old way (copying and
+/// freeing the Set inside) and now (both outside): (before, now) in seconds, best of 20.
+pub fn sync_wait(s: &Song) -> (f64, f64) {
+    let mut s = s.clone();
+    let mut rt = Rt::new_offline(&s, 48_000.0);
+    let (mut before, mut now) = (f64::MAX, f64::MAX);
+    for k in 0..20 {
+        s.tracks[0].volume_db = -(k as f32);
+        let t0 = Instant::now();
+        rt.sync(&s);
+        before = before.min(t0.elapsed().as_secs_f64());
+        let copy = std::sync::Arc::new(crate::model::grooved(&s));
+        let t0 = Instant::now();
+        let old = rt.sync_with(&s, copy);
+        now = now.min(t0.elapsed().as_secs_f64());
+        drop(old);
+    }
+    (before, now)
+}
+
+/// A giant Set: 128 tracks x 64 scenes, every slot a clip of 64 notes.
+pub fn giant_song() -> Song {
+    let mut s = Song::empty();
+    s.scenes = (1..=64).map(|i| Scene::new(format!("{i}"))).collect();
+    for k in 0..128 {
+        s.add_track(TrackKind::Midi, k);
+    }
+    s.fix();
+    for (k, t) in s.tracks.iter_mut().enumerate() {
+        for (sc, slot) in t.slots.iter_mut().enumerate() {
+            let mut c = Clip::midi("Clip", CLIP_COLORS[(k + sc) % CLIP_COLORS.len()], 16.0);
+            for i in 0..64 {
+                c.notes.push(Note { pitch: 36 + ((i * 7 + k) % 48) as u8, start: i as f64 * 0.25, len: 0.2, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() });
+            }
+            *slot = Some(c);
+        }
+    }
+    s
+}
+
+/// The whole stress run; returns the report (Markdown).
+pub fn run() -> String {
+    let mut r = String::from("# AbleCraft stress test\n\nMade with `ablecraft --stress`.\n\n");
+    let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+
+    r += "## Engine: how big a Set plays in real time\n\nThe 3-minute demo song's seven tracks copied again and again, rendered at 48 kHz in 256-sample blocks from the drop (bar 65, every track busy), 10 s each.\n\n| Copies | Tracks | Devices | Times real time |\n|---|---|---|---|\n";
+    let rows = engine_capacity(64, 10.0);
+    for (c, t, dv, f) in &rows {
+        r += &format!("| {c} | {t} | {dv} | {f:.1}x |\n");
+    }
+    let ok = rows.iter().filter(|x| x.3 >= 1.5).next_back();
+    if let Some((_, t, dv, f)) = ok {
+        r += &format!("\nLargest Set with room to spare (at least 1.5x real time): **{t} tracks, {dv} devices** ({f:.1}x), on {cores} logical cores.\n");
+    }
+
+    r += "\n## While editing: how long the audio thread waits\n\nEvery edit (every frame of a knob drag) hands the engine the changed Set while the audio thread waits. Before, the engine's copy of the Set was made, and the old one freed, inside that wait; now both happen outside it (`Rt::sync_with`). Best of 20 edits each.\n\n| Set | Wait before | Wait now |\n|---|---|---|\n";
+    for (name, s) in [("the 3-minute song x 64 (448 tracks)", stacked_song(64)), ("giant Set (8,192 clips, 524,288 notes)", giant_song())] {
+        let (before, now) = sync_wait(&s);
+        r += &format!("| {name} | {:.2} ms | {:.2} ms |\n", before * 1000.0, now * 1000.0);
+    }
+
+    r += "\n## Editing: random edits\n\n";
+    let t0 = Instant::now();
+    match edit_fuzz(5000, 0x5EED_AB1E) {
+        Ok(f) => {
+            r += &format!(
+                "{} random edits in {:.1} s ({} undos, up to {} tracks): after each the Set was checked (unique tracks, slots and sends matching scenes and returns, groups that exist, clips and notes with real positions), {} short renders held only real numbers, and {} save-and-open round trips gave the same Set back. **No problems.**\n\n| Edit | Times |\n|---|---|\n",
+                f.steps,
+                t0.elapsed().as_secs_f64(),
+                f.undos,
+                f.max_tracks,
+                f.renders,
+                f.saves
+            );
+            for (k, n) in &f.kinds {
+                r += &format!("| {k} | {n} |\n");
+            }
+        }
+        Err(e) => r += &format!("**Problem:** {e}\n"),
+    }
+
+    r += "\n## Files: a giant Set\n\n";
+    let g = giant_song();
+    let notes: usize = g.tracks.iter().map(|t| t.slots.iter().flatten().map(|c| c.notes.len()).sum::<usize>()).sum();
+    // indented JSON (how Sets were saved before) against compact JSON (how they are now)
+    let t0 = Instant::now();
+    let pretty = serde_json::to_string_pretty(&g).unwrap_or_default();
+    let save_pretty = t0.elapsed().as_secs_f64();
+    let t0 = Instant::now();
+    let pretty_back: Result<Song, _> = serde_json::from_str(&pretty);
+    let open_pretty = t0.elapsed().as_secs_f64();
+    drop(pretty_back);
+    let t0 = Instant::now();
+    let text = serde_json::to_string(&g).unwrap_or_default();
+    let save = t0.elapsed().as_secs_f64();
+    let t0 = Instant::now();
+    let back: Result<Song, _> = serde_json::from_str(&text);
+    let open = t0.elapsed().as_secs_f64();
+    let t0 = Instant::now();
+    let copy = g.clone();
+    let clone = t0.elapsed().as_secs_f64();
+    let same = back.as_ref().map(|b| b.tracks.len() == g.tracks.len()).unwrap_or(false) && copy.tracks.len() == g.tracks.len();
+    r += &format!(
+        "128 tracks x 64 scenes = {} clips, {notes} notes. One undo step (a copy of the Set) takes {:.1} ms. {}\n\n| Saved as | Size | Write | Read |\n|---|---|---|---|\n| indented JSON (before) | {:.1} MB | {:.0} ms | {:.0} ms |\n| compact JSON (now) | {:.1} MB | {:.0} ms | {:.0} ms |\n",
+        g.tracks.len() * g.scenes.len(),
+        clone * 1000.0,
+        if same { "It opened whole." } else { "**It did not open whole.**" },
+        pretty.len() as f64 / 1e6,
+        save_pretty * 1000.0,
+        open_pretty * 1000.0,
+        text.len() as f64 / 1e6,
+        save * 1000.0,
+        open * 1000.0,
+    );
+    r
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A shorter run of the random edits: every check holds at every step.
+    #[test]
+    fn random_edits_keep_the_set_whole() {
+        let f = edit_fuzz(600, 0xC0FF_EE11).unwrap_or_else(|e| panic!("{e}"));
+        assert!(f.kinds.len() >= 12, "most kinds of edit ran: {:?}", f.kinds);
+        assert!(f.undos > 20 && f.saves >= 12 && f.renders >= 150);
+    }
+
+    /// The stacked Set holds the copies, each with its own uids, and stays consistent.
+    #[test]
+    fn stacked_sets_are_consistent() {
+        let s = stacked_song(3);
+        assert_eq!(s.tracks.len(), 21);
+        check(&s).unwrap();
+        let mut uids: Vec<u64> = s.tracks.iter().flat_map(|t| t.devices.iter().map(|d| d.uid)).collect();
+        let n = uids.len();
+        uids.sort_unstable();
+        uids.dedup();
+        assert_eq!(uids.len(), n, "device uids are unique");
+    }
+}

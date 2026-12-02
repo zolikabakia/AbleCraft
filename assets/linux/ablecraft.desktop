@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=AbleCraft
+GenericName=Music Workstation
+Comment=Make music with clips, a timeline, instruments and effects
+Exec=ablecraft %f
+Icon=ablecraft
+Terminal=false
+Categories=AudioVideo;Audio;Midi;Music;
+Keywords=music;daw;audio;midi;clips;sequencer;
+StartupWMClass=ablecraft
+StartupNotify=true

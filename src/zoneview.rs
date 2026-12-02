@@ -1,0 +1,382 @@
+//! The Multi Sampler's zone editor, beside its knobs: a keyboard with every zone as a bar over
+//! the keys it plays (its root key marked), click a bar to pick that zone, and the picked
+//! zone's keys, velocities, root, tuning, level, pan and loop to edit under it. Samples
+//! dropped on the device (or Add Sample...) become new zones.
+
+use crate::app::App;
+use crate::model::*;
+use crate::widgets::*;
+use egui::{Align2, Color32, Id, Rect, Sense, Stroke, StrokeKind, pos2, vec2};
+
+/// How wide the zone editor is.
+pub const ZONE_VIEW_W: f32 = 600.0;
+
+/// The slice choices: (button, beats per slice; 0 = at the hits).
+pub const SLICE_BY: [(&str, f64); 4] = [("Slice at Hits", 0.0), ("1/16", 0.25), ("1/8", 0.5), ("1/4", 1.0)];
+
+/// The keys slices go on: from C1 (36) up, one each.
+pub const SLICE_KEY: u8 = 36;
+
+/// Slice mode: zone `z` cut into slices - at its hits, or every `beats` (at the tempo the file
+/// name gives, else `tempo`) - each a zone over the same sound, one key each from C1 up, at
+/// its own pitch, played once; the zone's level, pan, tuning and velocities carry over.
+pub fn slice_zone(z: &Zone, beats: f64, tempo: f64) -> Vec<Zone> {
+    let Some(data) = z.sample.data.as_ref() else { return vec![] };
+    let frames = data.frames();
+    let s0 = z.start.min(frames);
+    let e0 = if z.end == 0 || z.end > frames { frames } else { z.end };
+    if e0 <= s0 + 64 {
+        return vec![];
+    }
+    let mut cuts: Vec<usize> = if beats <= 0.0 {
+        crate::editops::onset_frames(&data.ch, data.sr, s0, e0)
+    } else {
+        let bpm = bpm_from_name(&z.sample.path).unwrap_or(tempo).max(1.0);
+        let step = ((beats * 60.0 / bpm * data.sr as f64) as usize).max(64);
+        (s0..e0).step_by(step).collect()
+    };
+    cuts.retain(|c| *c >= s0 && *c < e0);
+    if cuts.first() != Some(&s0) {
+        cuts.insert(0, s0);
+    }
+    cuts.dedup();
+    cuts.truncate((128 - SLICE_KEY) as usize);
+    let n = cuts.len();
+    (0..n)
+        .map(|i| {
+            let key = SLICE_KEY + i as u8;
+            Zone { key_lo: key, key_hi: key, root: key, start: cuts[i], end: if i + 1 < n { cuts[i + 1] } else { e0 }, looped: false, warp: false, beats: 0.0, loop_start: 0, ..z.clone() }
+        })
+        .collect()
+}
+
+/// The key a sample's file name names ("Piano C4 soft.wav" -> 60), if any.
+pub fn key_from_name(name: &str) -> Option<u8> {
+    let stem = std::path::Path::new(name).file_stem()?.to_string_lossy().to_string();
+    stem.split([' ', '_', '-', '.']).filter(|w| w.len() >= 2 && w.len() <= 4).find_map(|w| {
+        let first = w.chars().next()?;
+        if !"abcdefgABCDEFG".contains(first) || !w.chars().last()?.is_ascii_digit() {
+            return None;
+        }
+        crate::sfz::note_value(w)
+    })
+}
+
+/// A zone for a newly added sample: the key its name names (that key alone, itself the root),
+/// else every key with middle C as the root.
+pub fn new_zone(sample: AudioRef) -> Zone {
+    match key_from_name(&sample.path) {
+        Some(k) => Zone { key_lo: k, key_hi: k, ..Zone::whole(sample, k) },
+        None => Zone::whole(sample, 60),
+    }
+}
+
+impl App {
+    pub(crate) fn zone_view(&mut self, ui: &mut egui::Ui, body: Rect, d: &Device, nd: &mut Device, changed: &mut bool) {
+        let p = ui.painter().clone();
+        let sel_id = Id::new(("zone_sel", d.uid));
+        let mut sel: usize = ui.ctx().data(|m| m.get_temp(sel_id)).unwrap_or(0);
+        if sel >= nd.zones.len() {
+            sel = nd.zones.len().saturating_sub(1);
+        }
+        let area = body.shrink2(vec2(6.0, 4.0));
+        // ---- the keyboard: 128 keys across
+        let kb = Rect::from_min_size(area.min, vec2(area.width(), 14.0));
+        let kw = kb.width() / 128.0;
+        let kx = |k: f32| kb.left() + k * kw;
+        for k in 0..128u8 {
+            let black = matches!(k % 12, 1 | 3 | 6 | 8 | 10);
+            let r = Rect::from_min_max(pos2(kx(k as f32), kb.top()), pos2(kx(k as f32 + 1.0), kb.bottom()));
+            p.rect_filled(r, 0.0, if black { crate::theme::g(40) } else { crate::theme::g(150) });
+        }
+        for c in (0..128).step_by(12) {
+            p.text(pos2(kx(c as f32) + 1.0, kb.bottom() + 1.0), Align2::LEFT_TOP, format!("C{}", c / 12 - 2), tiny(), DIM());
+        }
+        // ---- the zones, one row each
+        let zr = Rect::from_min_max(pos2(area.left(), kb.bottom() + 14.0), pos2(area.right(), area.bottom() - 78.0));
+        p.rect_filled(zr, crate::theme::rr(2.0), crate::theme::g(28));
+        let n = nd.zones.len();
+        if n == 0 {
+            p.text(zr.center(), Align2::CENTER_CENTER, "Drop samples here, or Add Sample...", tiny(), DIM());
+        } else {
+            let row = (zr.height() / n as f32).clamp(1.5, 14.0);
+            let clip = p.with_clip_rect(zr);
+            for (i, z) in nd.zones.iter().enumerate() {
+                let y = zr.top() + i as f32 * row;
+                if y > zr.bottom() {
+                    break;
+                }
+                let (lo, hi) = (z.key_lo.min(z.key_hi) as f32, z.key_hi.max(z.key_lo) as f32 + 1.0);
+                let bar = Rect::from_min_max(pos2(kx(lo), y + row * 0.1), pos2(kx(hi), y + row * 0.9));
+                // softer zones (lower top velocity) drawn dimmer
+                let t = z.vel_hi.max(z.vel_lo) as f32 / 127.0;
+                let col = if i == sel { ACCENT() } else { shade(ACCENT(), 0.35 + 0.4 * t) };
+                clip.rect_filled(bar, crate::theme::rr(1.0), col);
+                let rx = kx(z.root as f32 + 0.5);
+                clip.line_segment([pos2(rx, bar.top()), pos2(rx, bar.bottom())], Stroke::new(1.5, Color32::WHITE));
+            }
+            let resp = ui.interact(zr, Id::new(("zone_rows", d.uid)), Sense::click());
+            if let (true, Some(pp)) = (resp.clicked(), resp.interact_pointer_pos()) {
+                let i = ((pp.y - zr.top()) / row) as usize;
+                if i < n {
+                    sel = i;
+                }
+            }
+            if let Some(pp) = resp.hover_pos() {
+                let i = ((pp.y - zr.top()) / row) as usize;
+                if let Some(z) = nd.zones.get(i) {
+                    let file = std::path::Path::new(&z.sample.path).file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
+                    self.info = Some((format!("Zone {}: {file}", i + 1), format!("Keys {} to {}, root {}, velocities {} to {}. Click to edit it below; the white tick is its root key.", note_name(z.key_lo), note_name(z.key_hi), note_name(z.root), z.vel_lo, z.vel_hi)));
+                }
+            }
+        }
+        ui.ctx().data_mut(|m| m.insert_temp(sel_id, sel));
+        // ---- the picked zone's settings
+        let er = Rect::from_min_max(pos2(area.left(), zr.bottom() + 4.0), area.max);
+        // (rows top to bottom, each a line of controls; kept inside the panel)
+        let mut eui = ui.new_child(egui::UiBuilder::new().max_rect(er).layout(egui::Layout::top_down(egui::Align::Min)));
+        eui.set_clip_rect(er.intersect(ui.clip_rect()));
+        eui.spacing_mut().item_spacing = vec2(6.0, 2.0);
+        if let Some(z) = nd.zones.get_mut(sel) {
+            eui.horizontal(|ui| {
+                let mut key = |ui: &mut egui::Ui, label: &str, v: &mut u8| {
+                    ui.label(egui::RichText::new(label).size(10.0).color(DIM()));
+                    let r = ui.add(egui::DragValue::new(v).range(0..=127).speed(0.2).custom_formatter(|x, _| note_name(x as u8)));
+                    *changed |= r.changed();
+                };
+                key(ui, "Keys", &mut z.key_lo);
+                key(ui, "to", &mut z.key_hi);
+                key(ui, "Root", &mut z.root);
+                let mut num = |ui: &mut egui::Ui, label: &str, v: &mut u8| {
+                    ui.label(egui::RichText::new(label).size(10.0).color(DIM()));
+                    *changed |= ui.add(egui::DragValue::new(v).range(1..=127).speed(0.3)).changed();
+                };
+                num(ui, "Vel", &mut z.vel_lo);
+                num(ui, "to", &mut z.vel_hi);
+                let mut f = |ui: &mut egui::Ui, label: &str, v: &mut f32, lo: f32, hi: f32, unit: &str| {
+                    ui.label(egui::RichText::new(label).size(10.0).color(DIM()));
+                    *changed |= ui.add(egui::DragValue::new(v).range(lo..=hi).speed(0.5).suffix(unit)).changed();
+                };
+                f(ui, "Tune", &mut z.tune, -100.0, 100.0, " ct");
+                f(ui, "Gain", &mut z.gain_db, -36.0, 12.0, " dB");
+                let mut pan = z.pan * 50.0;
+                ui.label(egui::RichText::new("Pan").size(10.0).color(DIM()));
+                if ui.add(egui::DragValue::new(&mut pan).range(-50.0..=50.0).speed(0.5)).changed() {
+                    z.pan = pan / 50.0;
+                    *changed = true;
+                }
+                *changed |= ui.checkbox(&mut z.looped, egui::RichText::new("Loop").size(10.0)).changed();
+            });
+        }
+        let tempo = self.song.tempo;
+        let mut slice: Option<f64> = None;
+        if let Some(z) = nd.zones.get_mut(sel) {
+            let (sr, dur) = z.sample.data.as_ref().map_or((48_000.0, 0.0), |d| (d.sr.max(1.0) as f64, d.seconds()));
+            eui.horizontal(|ui| {
+                // the part it plays, in seconds
+                ui.label(egui::RichText::new("Start").size(10.0).color(DIM()));
+                let mut st = z.start as f64 / sr;
+                if ui.add(egui::DragValue::new(&mut st).range(0.0..=dur).speed(0.002).max_decimals(3).suffix(" s")).changed() {
+                    z.start = (st * sr) as usize;
+                    *changed = true;
+                }
+                ui.label(egui::RichText::new("End").size(10.0).color(DIM()));
+                let mut en = if z.end == 0 { dur } else { z.end as f64 / sr };
+                if ui.add(egui::DragValue::new(&mut en).range(0.0..=dur).speed(0.002).max_decimals(3).suffix(" s")).changed() {
+                    z.end = if en >= dur - 1e-6 { 0 } else { (en * sr) as usize };
+                    *changed = true;
+                }
+                // Warp: the part keeps its length in beats at the Set's tempo, notes move the pitch
+                let was = z.warp;
+                if ui.checkbox(&mut z.warp, egui::RichText::new("Warp").size(10.0)).on_hover_text("Plays the part at the Set's tempo whatever note plays it: the note changes only the pitch.").changed() {
+                    if z.warp && !was {
+                        z.beats = z.warp_beats(tempo);
+                        z.looped = true;
+                    }
+                    *changed = true;
+                }
+                if z.warp {
+                    ui.label(egui::RichText::new("Beats").size(10.0).color(DIM()));
+                    *changed |= ui.add(egui::DragValue::new(&mut z.beats).range(0.25..=256.0).speed(0.05).max_decimals(2)).changed();
+                }
+                ui.separator();
+                for (label, beats) in SLICE_BY {
+                    if ui.button(egui::RichText::new(label).size(10.0)).on_hover_text("Slice mode: cuts this zone into slices, each on its own key from C1 up").clicked() {
+                        slice = Some(beats);
+                    }
+                }
+            });
+        }
+        if let Some(beats) = slice {
+            let parts = slice_zone(&nd.zones[sel], beats, tempo);
+            if parts.len() > 1 {
+                let n = parts.len();
+                nd.zones.splice(sel..=sel, parts);
+                self.status = format!("Sliced into {n} zones, on {} to {}", note_name(SLICE_KEY), note_name(SLICE_KEY + n as u8 - 1));
+                *changed = true;
+            } else {
+                self.status = "Nothing to slice there: no hits found (try 1/16 or 1/8)".into();
+            }
+        }
+        let zone_name = nd.zones.get(sel).map(|z| format!("Zone {} of {n}: {}", sel + 1, std::path::Path::new(&z.sample.path).file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default()));
+        eui.horizontal(|ui| {
+            if ui.button("Add Sample...").clicked() {
+                // (the new zones go to this Multi Sampler when the files are chosen)
+                let uid = d.uid;
+                let dialog = craft_dialogs::FileDialog::open_many().filter("Audio files", crate::model::AUDIO_EXTS);
+                self.ask_files(dialog, move |app, _, files| {
+                    let mut zones = vec![];
+                    for f in files {
+                        match load_audio(&f.to_string_lossy()) {
+                            Ok(data) => zones.push(new_zone(AudioRef { path: f.to_string_lossy().into(), data: Some(data) })),
+                            Err(e) => app.status = e,
+                        }
+                    }
+                    if !zones.is_empty() {
+                        app.edit_device(uid, |dev| dev.zones.extend(zones));
+                    }
+                });
+            }
+            if !nd.zones.is_empty() && ui.button("Delete Zone").clicked() {
+                nd.zones.remove(sel.min(nd.zones.len() - 1));
+                *changed = true;
+            }
+            if let Some(name) = &zone_name {
+                ui.label(egui::RichText::new(name).size(11.0).color(TEXT()));
+            }
+        });
+        p.rect_stroke(body, crate::theme::rr(2.0), Stroke::new(1.0, crate::theme::g(52)), StrokeKind::Inside);
+    }
+}
+
+/// How wide the Cycle Blend's source view is.
+pub const BLEND_VIEW_W: f32 = 440.0;
+
+impl App {
+    /// The Cycle Blend's sources A and B: each its waveform with the pitch curve (cyan, around
+    /// its middle pitch), the amp curve (orange) and the attack (shaded) drawn over it; drop a
+    /// sample on the device or Load...; Swap trades them.
+    pub(crate) fn blend_view(&mut self, ui: &mut egui::Ui, body: Rect, d: &Device, nd: &mut Device, changed: &mut bool) {
+        let p = ui.painter().clone();
+        let area = body.shrink2(vec2(6.0, 4.0));
+        let row_h = (area.height() - 26.0) / 2.0;
+        for k in 0..2usize {
+            let r = Rect::from_min_size(pos2(area.left(), area.top() + k as f32 * (row_h + 2.0)), vec2(area.width() - 70.0, row_h));
+            p.rect_filled(r, crate::theme::rr(2.0), crate::theme::g(28));
+            p.text(r.left_top() + vec2(4.0, 3.0), Align2::LEFT_TOP, if k == 0 { "A" } else { "B" }, tiny(), ACCENT());
+            let zone = nd.zones.get(k).cloned();
+            match zone.as_ref().and_then(|z| z.sample.data.clone()) {
+                Some(data) => {
+                    // the analysis, kept per sample (worked out again only for a new one)
+                    let key = egui::Id::new(("blend_an", std::sync::Arc::as_ptr(&data) as usize));
+                    let an: std::sync::Arc<crate::cycleblend::Analysis> = match ui.ctx().data(|m| m.get_temp(key)) {
+                        Some(a) => a,
+                        None => {
+                            let a = std::sync::Arc::new(crate::cycleblend::analyse_sample(&*data.sample));
+                            ui.ctx().data_mut(|m| m.insert_temp(key, a.clone()));
+                            a
+                        }
+                    };
+                    let secs = data.seconds().max(0.001) as f32;
+                    let t2x = |t: f32| r.left() + (t / secs).clamp(0.0, 1.0) * r.width();
+                    // the attack, shaded
+                    let atk = an.attack.len() as f32 / an.sr.max(1.0);
+                    p.rect_filled(Rect::from_min_max(r.min, pos2(t2x(atk), r.bottom())), 0.0, Color32::from_rgba_unmultiplied(255, 255, 255, 18));
+                    let mid = r.center().y;
+                    let nps = data.peaks.len().max(1);
+                    for x in 0..r.width() as usize {
+                        let (lo, hi) = data.peaks[(x * nps / r.width().max(1.0) as usize).min(nps - 1)];
+                        let xx = r.left() + x as f32;
+                        p.line_segment([pos2(xx, mid - hi * r.height() * 0.4), pos2(xx, mid - lo * r.height() * 0.4)], Stroke::new(1.0, crate::theme::g(80)));
+                    }
+                    // the amp curve (orange), the pitch curve (cyan: an octave across the height)
+                    let step = (an.cycles() / 300).max(1);
+                    let amp_pts: Vec<egui::Pos2> = (0..an.cycles()).step_by(step).map(|c| pos2(t2x(an.times[c]), r.bottom() - 2.0 - an.amp[c] * (r.height() - 4.0))).collect();
+                    p.add(egui::Shape::line(amp_pts, Stroke::new(1.2, Color32::from_rgb(255, 165, 60))));
+                    let pitch_pts: Vec<egui::Pos2> = (0..an.cycles())
+                        .step_by(step)
+                        .map(|c| pos2(t2x(an.times[c]), mid - ((an.pitch[c] / an.median.max(1.0)).log2() * r.height()).clamp(-r.height() * 0.5, r.height() * 0.5)))
+                        .collect();
+                    p.add(egui::Shape::line(pitch_pts, Stroke::new(1.2, Color32::from_rgb(90, 210, 230))));
+                    let name = std::path::Path::new(&zone.as_ref().map(|z| z.sample.path.clone()).unwrap_or_default()).file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
+                    p.with_clip_rect(r).text(r.left_top() + vec2(16.0, 3.0), Align2::LEFT_TOP, format!("{name}  -  {} cycles, {:.0} Hz", an.cycles(), an.median), tiny(), TEXT());
+                    let resp = ui.interact(r, egui::Id::new(("blend_src", d.uid, k)), Sense::hover());
+                    self.hint(&resp, if k == 0 { "Source A" } else { "Source B" }, "The sound cut into its cycles: the cyan line is its pitch curve (around its middle pitch), the orange its amp curve, the shaded start its attack. The knobs choose which source gives the cycles, the pitch, the loudness and the attack.");
+                }
+                None => {
+                    p.text(r.center(), Align2::CENTER_CENTER, format!("Drop a sample for source {}", if k == 0 { "A" } else { "B" }), tiny(), DIM());
+                }
+            }
+            let br = Rect::from_min_size(pos2(r.right() + 6.0, r.top()), vec2(62.0, 20.0));
+            if ui.put(br, egui::Button::new(egui::RichText::new("Load...").size(10.0))).clicked() {
+                // (source A or B of this Cycle Blend is set when the file is chosen)
+                let uid = d.uid;
+                let dialog = craft_dialogs::FileDialog::open().filter("Audio files", crate::model::AUDIO_EXTS);
+                self.ask_file(dialog, move |app, _, f| match load_audio(&f.to_string_lossy()) {
+                    Ok(data) => {
+                        let z = Zone::whole(AudioRef { path: f.to_string_lossy().into(), data: Some(data) }, 60);
+                        app.edit_device(uid, |dev| {
+                            if dev.zones.len() <= k {
+                                // (B before A: A stays as it is, empty or not)
+                                while dev.zones.len() < k {
+                                    dev.zones.push(z.clone());
+                                }
+                                dev.zones.push(z);
+                            } else {
+                                dev.zones[k] = z;
+                            }
+                        });
+                    }
+                    Err(e) => app.status = e,
+                });
+            }
+        }
+        let sr_ = Rect::from_min_size(pos2(area.left(), area.bottom() - 20.0), vec2(90.0, 20.0));
+        if nd.zones.len() == 2 && ui.put(sr_, egui::Button::new(egui::RichText::new("Swap A and B").size(10.0))).clicked() {
+            nd.zones.swap(0, 1);
+            *changed = true;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slicing_cuts_a_zone_into_keys() {
+        // two seconds at 120 BPM in the name: four beats; four clicks, one per beat
+        let sr = 48_000usize;
+        let mut ch = vec![0.0f32; 2 * sr];
+        for b in 0..4 {
+            for i in 0..2000 {
+                ch[b * sr / 2 + i] = ((i * 7919) % 200) as f32 / 100.0 - 1.0;
+            }
+        }
+        let data = std::sync::Arc::new(AudioData::new(sr as f32, vec![ch]));
+        let z = Zone { gain_db: -3.0, ..Zone::whole(AudioRef { path: "Beat 120bpm.wav".into(), data: Some(data) }, 60) };
+        // every 1/4: four slices, half a second each, on C1 up, at their own pitch, once
+        let q = slice_zone(&z, 1.0, 100.0);
+        assert_eq!(q.len(), 4);
+        assert_eq!((q[0].key_lo, q[0].root, q[3].key_hi), (36, 36, 39));
+        assert_eq!((q[1].start, q[1].end, q[3].end), (sr / 2, sr, 2 * sr));
+        assert!(q.iter().all(|s| !s.looped && s.gain_db == -3.0));
+        // at the hits: the four clicks
+        let h = slice_zone(&z, 0.0, 120.0);
+        assert_eq!(h.len(), 4, "{:?}", h.iter().map(|s| s.start).collect::<Vec<_>>());
+        assert!(h.iter().enumerate().all(|(i, s)| s.start.abs_diff(i * sr / 2) < 600));
+        // warping: four beats from the name
+        assert_eq!(z.warp_beats(90.0), 4.0);
+    }
+
+    #[test]
+    fn a_sample_named_after_its_note_covers_that_key() {
+        assert_eq!(key_from_name("Piano C4 soft.wav"), Some(60));
+        assert_eq!(key_from_name("/x/Strings_F#3_loud.flac"), Some(54));
+        assert_eq!(key_from_name("kick.wav"), None);
+        let z = new_zone(AudioRef { path: "Grand A2.wav".into(), data: None });
+        assert_eq!((z.key_lo, z.key_hi, z.root), (45, 45, 45));
+        let w = new_zone(AudioRef { path: "pad.wav".into(), data: None });
+        assert_eq!((w.key_lo, w.key_hi, w.root), (0, 127, 60));
+    }
+}

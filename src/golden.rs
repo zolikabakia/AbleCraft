@@ -1,0 +1,238 @@
+//! Golden sound test: what every built-in device makes of a fixed input (effects) or a fixed
+//! note (instruments), at its default settings and with every control moved, compared with
+//! `tests/golden/devices.json`. It was recorded from the code before AbleCraft's audio maths moved
+//! to craft-libs (the FFT and the filter designs), so it shows whether - and how much - a device's
+//! sound changed. `docs/AUDIO-MATHS.md` lists what changed and why.
+//!
+//! Record again (only on purpose, after checking the differences):
+//! `ABLECRAFT_WRITE_GOLDEN=1 cargo test golden`. Print every device's difference:
+//! `ABLECRAFT_GOLDEN_REPORT=1 cargo test golden -- --nocapture`.
+
+use soundcraft_dsp::Transport;
+use std::collections::BTreeMap;
+
+const SR: f32 = 48000.0;
+const FRAMES: usize = 8192;
+const BLOCK: usize = 256;
+/// One summary value per this many frames.
+const BIN: usize = 128;
+
+/// The fixed test input: a click, a 220 Hz tone, a slow sweep and noise, a little different on
+/// each side.
+fn input() -> [Vec<f32>; 2] {
+    let mut seed = 0x1234_5678u32;
+    let mut l = vec![0.0f32; FRAMES];
+    let mut r = vec![0.0f32; FRAMES];
+    for i in 0..FRAMES {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        let noise = (seed as f32 / u32::MAX as f32 - 0.5) * 0.2;
+        let t = i as f32 / SR;
+        let tone = (std::f32::consts::TAU * 220.0 * t).sin() * 0.3;
+        let sweep = (std::f32::consts::TAU * (100.0 + 4000.0 * t) * t).sin() * 0.2;
+        let click = if i == 0 || i == 4096 { 0.9 } else { 0.0 };
+        l[i] = tone + sweep + noise + click;
+        r[i] = tone * 0.7 - sweep + noise * 0.5 + click;
+    }
+    [l, r]
+}
+
+/// Plays one device: effects get the test input, instruments a note (C3, velocity 100) that is
+/// let go halfway. Returns the two output channels.
+fn render(kind: &str, moved: bool) -> Option<[Vec<f32>; 2]> {
+    let mut p = crate::fx::create(kind)?;
+    let info = p.info();
+    p.prepare(SR, BLOCK, 2);
+    if moved {
+        for (k, pi) in info.params.iter().enumerate() {
+            // every control moved to its own spot, not the same fraction for all
+            let frac = [0.3f32, 0.7, 0.55, 0.15, 0.85][k % 5];
+            let v = if pi.choices.is_empty() { pi.min + (pi.max - pi.min) * frac } else { ((pi.choices.len() - 1) as f32 * frac).round() };
+            p.set_param(pi.id, v);
+        }
+    }
+    let tr = Transport { playing: true, tempo: 120.0, numerator: 4, denominator: 4, ..Default::default() };
+    let inp = input();
+    let mut out = [vec![0.0f32; FRAMES], vec![0.0f32; FRAMES]];
+    let mut pos = 0;
+    while pos < FRAMES {
+        let n = BLOCK.min(FRAMES - pos);
+        let mut t = tr;
+        t.samples = pos as i64;
+        t.seconds = pos as f64 / SR as f64;
+        t.quarters = t.seconds * 2.0;
+        p.set_transport(&t);
+        if info.is_instrument {
+            if pos == 0 {
+                p.note_on(0, 60, 100);
+            }
+            if pos == FRAMES / 2 {
+                p.note_off(0, 60);
+            }
+        }
+        let mut io: Vec<Vec<f32>> = (0..2).map(|c| if info.is_instrument { vec![0.0; n] } else { inp[c][pos..pos + n].to_vec() }).collect();
+        p.process(&mut io, n);
+        for c in 0..2 {
+            out[c][pos..pos + n].copy_from_slice(&io[c][..n]);
+        }
+        pos += n;
+    }
+    Some(out)
+}
+
+/// The summary kept per run: for each channel and each `BIN` frames, the mean and the RMS (the
+/// mean catches a change in shape or polarity, the RMS a change in level), then the first 64
+/// samples exactly (filter coefficients show there first).
+fn summary(out: &[Vec<f32>; 2]) -> Vec<f32> {
+    let mut v = Vec::new();
+    for ch in out {
+        for b in ch.chunks(BIN) {
+            let n = b.len() as f32;
+            v.push(b.iter().sum::<f32>() / n);
+            v.push((b.iter().map(|x| x * x).sum::<f32>() / n).sqrt());
+        }
+        v.extend_from_slice(&ch[..64]);
+    }
+    v
+}
+
+fn kinds() -> Vec<&'static str> {
+    let mut v: Vec<&'static str> = crate::fx::all_devices().iter().map(|i| i.id).collect();
+    v.extend(crate::fx::NOT_OFFERED);
+    v.sort();
+    v.dedup();
+    v
+}
+
+fn golden_path() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/devices.json")
+}
+
+/// Every device's summaries, the ones that play the same twice in a row only (a device that
+/// uses chance - a random LFO, humanize - would make the test flaky).
+fn record() -> BTreeMap<String, Vec<f32>> {
+    let mut m = BTreeMap::new();
+    for kind in kinds() {
+        for moved in [false, true] {
+            let (Some(a), Some(b)) = (render(kind, moved), render(kind, moved)) else { continue };
+            if a != b || a.iter().flatten().any(|x| !x.is_finite()) {
+                continue;
+            }
+            m.insert(format!("{kind}{}", if moved { "@moved" } else { "" }), summary(&a));
+        }
+    }
+    m
+}
+
+/// The largest difference between two summaries, relative to the recorded one's largest value.
+fn difference(old: &[f32], new: &[f32]) -> f32 {
+    if old.len() != new.len() {
+        return f32::INFINITY;
+    }
+    let peak = old.iter().fold(0f32, |m, x| m.max(x.abs())).max(1e-6);
+    old.iter().zip(new).fold(0f32, |m, (a, b)| m.max((a - b).abs())) / peak
+}
+
+#[test]
+fn every_device_sounds_as_recorded() {
+    let now = record();
+    if std::env::var_os("ABLECRAFT_WRITE_GOLDEN").is_some() {
+        let text = serde_json::to_string(&now).unwrap();
+        std::fs::create_dir_all(golden_path().parent().unwrap()).unwrap();
+        std::fs::write(golden_path(), text).unwrap();
+        return;
+    }
+    let Ok(text) = std::fs::read_to_string(golden_path()) else { panic!("{} is missing", golden_path().display()) };
+    let old: BTreeMap<String, Vec<f32>> = serde_json::from_str(&text).unwrap();
+    assert!(old.len() > 150, "only {} recorded runs", old.len());
+    let report = std::env::var_os("ABLECRAFT_GOLDEN_REPORT").is_some();
+    let mut bad = Vec::new();
+    for (k, o) in &old {
+        let Some(n) = now.get(k) else {
+            bad.push(format!("{k}: no longer plays the same twice, or is gone"));
+            continue;
+        };
+        let d = difference(o, n);
+        if report && d > 0.0 {
+            println!("{k}: {d:.2e}");
+        }
+        if d > 2e-4 {
+            bad.push(format!("{k}: differs by {d:.2e} of its level"));
+        }
+    }
+    assert!(bad.is_empty(), "devices that sound different:\n{}", bad.join("\n"));
+}
+
+/// A whole Set rendered the way File > Export Audio does it (the demo Set, 48 kHz, 32-bit float
+/// WAV, opened again), as a summary: per channel and per 4096 frames, the mean and the RMS.
+fn render_demo_set() -> Vec<f32> {
+    let dir = std::env::temp_dir().join(format!("ablecraft-golden-set-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("demo.wav");
+    let song = crate::model::demo_song();
+    let opts = crate::engine::ExportOpts { sr: 48_000, bits: 32, ..Default::default() };
+    crate::engine::export_with(&song, &path.to_string_lossy(), &opts).expect("the demo Set renders");
+    let a = crate::model::load_audio(&path.to_string_lossy()).expect("the render opens");
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_dir(&dir);
+    let mut v = vec![a.frames() as f32];
+    for ch in &a.ch {
+        for b in ch.chunks(4096) {
+            let n = b.len() as f32;
+            v.push(b.iter().sum::<f32>() / n);
+            v.push((b.iter().map(|x| x * x).sum::<f32>() / n).sqrt());
+        }
+    }
+    v
+}
+
+fn set_golden_path() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/demo-set.json")
+}
+
+/// The whole demo Set renders as recorded (`tests/golden/demo-set.json`, recorded on Windows),
+/// on every system: the same length, and every 4096 frames' level and mean within 1e-3 of the
+/// loudest. This is the "render compared on both systems" check of the craft-libs plan; record
+/// again with `ABLECRAFT_WRITE_GOLDEN=1 cargo test golden`.
+#[test]
+fn the_demo_set_renders_as_recorded() {
+    let now = render_demo_set();
+    if std::env::var_os("ABLECRAFT_WRITE_GOLDEN").is_some() {
+        std::fs::write(set_golden_path(), serde_json::to_string(&now).unwrap()).unwrap();
+        return;
+    }
+    let Ok(text) = std::fs::read_to_string(set_golden_path()) else { panic!("{} is missing", set_golden_path().display()) };
+    let old: Vec<f32> = serde_json::from_str(&text).unwrap();
+    assert_eq!(old.first(), now.first(), "the render's length in frames");
+    assert!(old.len() > 600, "a render of some length was recorded");
+    let d = difference(&old[1..], &now[1..]);
+    if std::env::var_os("ABLECRAFT_GOLDEN_REPORT").is_some() {
+        println!("demo Set: {d:.2e} of its level from the recording");
+    }
+    assert!(d <= 1e-3, "the demo Set renders differently: {d:.2e} of its level");
+}
+
+/// The demo Set and the templates name presets that exist and fit the synth they set (they once
+/// picked by list position, and played a guitar's settings on a synth).
+#[test]
+fn the_demo_and_templates_use_their_own_sounds() {
+    for name in ["Round Bass", "Soft Pad", "Glass Pluck", "Bright Lead"] {
+        let p = crate::model::preset_named(name);
+        assert_eq!(p.0, name, "{name} exists");
+        assert_eq!(p.1, "subtractive_synth", "{name} is a synth preset");
+    }
+    let s = crate::model::demo_song();
+    let bass = s.tracks.iter().find(|t| t.name == "2 Bass").and_then(|t| t.devices.first()).map(|d| d.preset.clone());
+    assert_eq!(bass.as_deref(), Some("Round Bass"));
+}
+
+/// The test itself would catch a change: one filter shape swapped in one device's run.
+#[test]
+fn a_changed_sound_is_caught() {
+    let a = summary(&render("eq_three", false).unwrap());
+    let mut b = a.clone();
+    b[10] += a.iter().fold(0f32, |m, x| m.max(x.abs())) * 1e-3;
+    assert!(difference(&a, &b) > 2e-4);
+    assert_eq!(difference(&a, &a), 0.0);
+}

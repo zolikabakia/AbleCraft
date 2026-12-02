@@ -1,0 +1,79 @@
+#!/bin/sh
+# Makes dist/AbleCraft-<version>-macos.dmg on a Mac (Apple's tools - the linker, sips, iconutil,
+# hdiutil - exist only there; a .dmg can't be made on Windows or Linux):
+#   sh tools/package-macos.sh            # this Mac's processor
+#   UNIVERSAL=1 sh tools/package-macos.sh  # Apple silicon and Intel in one (needs both targets:
+#                                          # rustup target add aarch64-apple-darwin x86_64-apple-darwin)
+# Needs Rust and the Xcode command-line tools (xcode-select --install). The app is not signed
+# unless SIGN_IDENTITY names a "Developer ID Application" certificate in the keychain; an
+# unsigned app opens the first time with right-click > Open.
+set -e
+cd "$(dirname "$0")/.."
+VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+T="${CARGO_TARGET_DIR:-target}"
+if [ -n "$UNIVERSAL" ]; then
+    cargo build --release --offline --locked --target aarch64-apple-darwin
+    cargo build --release --offline --locked --target x86_64-apple-darwin
+    BIN="$T/ablecraft-universal"
+    lipo -create -output "$BIN" "$T/aarch64-apple-darwin/release/ablecraft" "$T/x86_64-apple-darwin/release/ablecraft"
+else
+    cargo build --release --offline --locked
+    BIN="$T/release/ablecraft"
+fi
+WORK=$(mktemp -d)
+APP="$WORK/AbleCraft.app"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp "$BIN" "$APP/Contents/MacOS/ablecraft"
+# the icon: every size Apple asks for, from AbleCraft's own picture
+ICONSET="$WORK/ablecraft.iconset"
+mkdir -p "$ICONSET"
+for s in 16 32 128 256 512; do
+    sips -z $s $s assets/icon/ablecraft.png --out "$ICONSET/icon_${s}x${s}.png" >/dev/null
+    d=$((s * 2))
+    sips -z $d $d assets/icon/ablecraft.png --out "$ICONSET/icon_${s}x${s}@2x.png" >/dev/null
+done
+iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/ablecraft.icns"
+cat > "$APP/Contents/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key><string>AbleCraft</string>
+    <key>CFBundleDisplayName</key><string>AbleCraft</string>
+    <key>CFBundleIdentifier</key><string>app.ablecraft.AbleCraft</string>
+    <key>CFBundleVersion</key><string>$VERSION</string>
+    <key>CFBundleShortVersionString</key><string>$VERSION</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleExecutable</key><string>ablecraft</string>
+    <key>CFBundleIconFile</key><string>ablecraft</string>
+    <key>LSMinimumSystemVersion</key><string>11.0</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSMicrophoneUsageDescription</key><string>AbleCraft records from your audio input.</string>
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key><string>AbleCraft Set</string>
+            <key>CFBundleTypeExtensions</key><array><string>ablecraft</string></array>
+            <key>CFBundleTypeRole</key><string>Editor</string>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key><string>Live Set</string>
+            <key>CFBundleTypeExtensions</key><array><string>als</string></array>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+        </dict>
+    </array>
+</dict>
+</plist>
+EOF
+if [ -n "$SIGN_IDENTITY" ]; then
+    codesign --force --deep --options runtime --sign "$SIGN_IDENTITY" "$APP"
+fi
+# the disk image: the app beside a shortcut to Applications, to drag it across
+STAGE="$WORK/stage"
+mkdir -p "$STAGE"
+cp -R "$APP" "$STAGE/"
+ln -s /Applications "$STAGE/Applications"
+mkdir -p dist
+OUT="dist/AbleCraft-$VERSION-macos.dmg"
+hdiutil create -volname "AbleCraft" -srcfolder "$STAGE" -ov -format UDZO "$OUT"
+echo "made $OUT"

@@ -1,0 +1,754 @@
+//! `ablecraft --mcp [FOLDER]`: AbleCraft as an MCP server (Model Context Protocol) over standard
+//! input and output, on craft-libs' `craft-mcp-server` (JSON-RPC 2.0; MCP 2025-06-18, and the
+//! older 2025-03-26 and 2024-11-05 when a client asks for them). An AI assistant that starts it
+//! (Claude Desktop, an IDE...) can build a Set: tracks with AbleCraft's own sounds, clips and
+//! notes in the Session and the Arrangement, mixing, the tempo and key, undo, and saving and
+//! exporting audio.
+//!
+//! The Set lives in this process; nothing is drawn. Files are written only inside FOLDER
+//! (default: AbleCraft's folder, `MCP/`), by plain relative names, and Sets are opened only from
+//! there too. Standard output carries only the protocol; the log goes to standard error and the
+//! log file.
+
+use crate::model::*;
+use craft_mcp_server::{Effect, Info, Options, Server, Tools, object, string, text_result, tool};
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+
+/// The furthest bar an assistant may place a clip at (add_clip): about half an hour at 120 BPM
+/// in 4/4 (an export is held to `MAX_EXPORT_MINUTES` besides, whatever the tempo).
+const MAX_BAR: f64 = 998.0;
+
+/// The longest Arrangement an assistant may export, in minutes (stereo; a 5.1 Set a third).
+const MAX_EXPORT_MINUTES: f64 = 20.0;
+
+/// The Set an assistant works on, its undo steps, and the folder it may write in.
+pub struct Studio {
+    pub(crate) song: Song,
+    pub(crate) undo: Vec<Song>,
+    dir: PathBuf,
+    /// Working on the Set open in the app (src/mcp_live.rs) rather than one of its own: the
+    /// app swaps its Set in for each call, keeps the undo steps, and plays what `transport` asks.
+    pub(crate) live: bool,
+    /// The last call changed or replaced the Set.
+    pub(crate) changed: bool,
+    /// What the last `transport` call asked for: play (true) or stop, and a bar to move to.
+    pub(crate) transport: Option<(Option<bool>, Option<f64>)>,
+    /// The last call replaced the Set (new_set, load_demo, open_set): the app then keeps it as
+    /// an unsaved Set with no file (so Ctrl+S never writes it over the person's), and the Set
+    /// before as an undo step.
+    pub(crate) replaced: bool,
+}
+
+/// The permission level each tool needs: 0 read only, 1 play & navigate, 2 edit, 3 files
+/// (opening, saving, exporting); `None` for a tool AbleCraft doesn't have.
+pub fn tool_level(name: &str) -> Option<u8> {
+    Some(match name {
+        "set_info" | "list_sounds" | "live_state" | "wait_for_change" | "list_commands" => 0,
+        // (run_command: each action has its own level - src/mcp_live.rs command_level)
+        "transport" | "launch" | "select" | "run_command" => 1,
+        "new_set" | "load_demo" | "set_tempo_key" | "add_track" | "add_device" | "set_device_control" | "reset_device" | "map_modulator" | "add_clip" | "set_clip_notes" | "set_mix" | "undo" => 2,
+        "open_set" | "save_set" | "export_audio" | "save_project" => 3,
+        _ => return None,
+    })
+}
+
+/// Runs the server on standard input and output until the client closes it.
+pub fn serve(dir: PathBuf) -> std::io::Result<()> {
+    let info = Info { name: "ablecraft", title: "AbleCraft", version: env!("CARGO_PKG_VERSION"), max_line: 8 << 20 };
+    let options = Options { tool_errors_as_results: true, ..Default::default() };
+    let mut server = Server::new(info, Studio::new(dir)).with_options(options);
+    let stdin = std::io::stdin();
+    server.serve(stdin.lock(), std::io::stdout())
+}
+
+fn int(desc: &str) -> Value {
+    json!({"type": "integer", "description": desc})
+}
+fn num(desc: &str) -> Value {
+    json!({"type": "number", "description": desc})
+}
+
+const KEYS: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+
+/// A preset (instrument, effect or drum kit) by name, any case.
+fn find_preset(name: &str) -> Option<&'static Preset> {
+    INSTRUMENT_PRESETS.iter().chain(EFFECT_PRESETS).chain(DRUM_PRESETS).find(|p| p.0.eq_ignore_ascii_case(name.trim()))
+}
+
+/// A device from a preset name or a device kind (`subtractive_synth`, `room_reverb`...).
+fn make_device(s: &mut Song, what: &str) -> Result<Device, String> {
+    if let Some(p) = find_preset(what) {
+        let mut d = s.device(p.1).ok_or_else(|| format!("{what}: its device is missing"))?;
+        apply_preset(&mut d, p);
+        return Ok(d);
+    }
+    s.device(what.trim()).ok_or_else(|| format!("no sound or device called {what:?} (see list_sounds)"))
+}
+
+/// A relative file name inside the writable folder (no drive, no `..`).
+fn inside(dir: &Path, name: &str) -> Result<PathBuf, String> {
+    let rel = Path::new(name);
+    if name.trim().is_empty() || name.contains(['\\', ':']) || rel.is_absolute() || rel.components().any(|c| !matches!(c, std::path::Component::Normal(_))) {
+        return Err(format!("{name}: give a plain file name; files are written inside {}", dir.display()));
+    }
+    Ok(dir.join(rel))
+}
+
+/// An export_audio call, checked: where it goes and how. The running app renders it on a worker
+/// thread with a copy of the Set (src/mcp_live.rs), so its window keeps answering.
+pub struct ExportJob {
+    pub path: PathBuf,
+    pub opts: crate::engine::ExportOpts,
+}
+
+/// Checks an export_audio call against the Set (the name inside the MCP folder, the format, an
+/// Arrangement to render) and makes its folder.
+pub fn export_job(dir: &Path, song: &Song, a: &Value) -> Result<ExportJob, String> {
+    let name = a.get("file").and_then(Value::as_str).unwrap_or_default();
+    let p = inside(dir, name)?;
+    let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let format = match ext.as_str() {
+        "m4a" | "aac" => crate::engine::ExportFormat::Aac,
+        "aif" => crate::engine::ExportFormat::Aiff,
+        e => crate::engine::ExportFormat::from_key(e).ok_or("the file name ends in .wav, .aiff, .flac, .m4a, .ogg or .mp3")?,
+    };
+    if song.arrangement_end() <= 0.0 {
+        return Err("the Arrangement is empty: place clips with add_clip and a bar first".into());
+    }
+    // the whole render is held in memory while it is made (about 23 MB a stereo minute at
+    // 48 kHz): an assistant's export is held to a length that fits comfortably
+    let minutes = song.arrangement_end().max(song.bar_len()) / song.tempo.max(1.0);
+    let most = MAX_EXPORT_MINUTES * if song.surround { 2.0 / 6.0 } else { 1.0 };
+    if minutes > most {
+        return Err(format!("the Arrangement is {minutes:.0} minutes long; an assistant's export may be at most {most:.0} minutes (the person can export longer with File > Export Audio)"));
+    }
+    if let Some(d) = p.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    Ok(ExportJob { path: p, opts: crate::engine::ExportOpts { sr: 48_000, format, kbps: 256, ..Default::default() } })
+}
+
+impl ExportJob {
+    /// Renders `song` to the file (slow: seconds to minutes).
+    pub fn run(&self, song: &Song) -> Result<String, String> {
+        let (secs, peak) = crate::engine::export_with(song, &self.path.to_string_lossy(), &self.opts)?;
+        Ok(format!("Exported {secs:.1} s ({}) to {}, peak {peak:.1} dB.", self.opts.format.label(), self.path.display()))
+    }
+}
+/// The call's `notes` ([{pitch, start, length, velocity}], beats), for add_clip and
+/// set_clip_notes; none when it has none.
+fn parse_notes(a: &Value) -> Result<Vec<Note>, String> {
+    let Some(list) = a.get("notes").and_then(Value::as_array) else { return Ok(vec![]) };
+    list.iter()
+        .map(|n| {
+            let g = |k: &str| n.get(k).and_then(Value::as_f64);
+            let pitch = g("pitch").ok_or("each note needs a pitch (MIDI number, 60 = middle C)")?;
+            let start = g("start").unwrap_or(0.0);
+            let len = g("length").unwrap_or(1.0);
+            if !(0.0..=127.0).contains(&pitch) || !(start.is_finite() && start >= 0.0 && len.is_finite() && len > 0.0) {
+                return Err(format!("a note out of range: {n}"));
+            }
+            Ok(Note { pitch: pitch as u8, start, len, vel: g("velocity").unwrap_or(100.0).clamp(1.0, 127.0) as u8, prob: 1.0, vel_dev: 0, expr: Default::default() })
+        })
+        .collect()
+}
+
+impl Studio {
+    pub fn new(dir: PathBuf) -> Self {
+        Self { song: crate::demo_song3::song(), undo: vec![], dir, live: false, changed: false, transport: None, replaced: false }
+    }
+
+    /// A Studio for the app's own Set (swapped in for each call).
+    pub fn live(dir: PathBuf) -> Self {
+        Self { song: Song::empty(), undo: vec![], dir, live: true, changed: false, transport: None, replaced: false }
+    }
+
+    fn track(&self, args: &Value) -> Result<usize, String> {
+        let i = args.get("track").and_then(Value::as_u64).ok_or("give a track number (from set_info, 0 is the first)")? as usize;
+        if i < self.song.tracks.len() { Ok(i) } else { Err(format!("there is no track {i}: the Set has {}", self.song.tracks.len())) }
+    }
+
+    /// Keeps `before` as an undo step (at most 100 are kept, so memory stays bounded) and
+    /// marks the Set changed.
+    fn keep_for_undo(&mut self, before: Song) {
+        self.undo.push(before);
+        if self.undo.len() > 100 {
+            let extra = self.undo.len() - 100;
+            self.undo.drain(..extra);
+        }
+        self.changed = true;
+    }
+
+    /// Replaces the Set with `song`; the old one is an undo step.
+    fn replace_song(&mut self, song: Song) {
+        let before = std::mem::replace(&mut self.song, song);
+        self.keep_for_undo(before);
+        self.replaced = true;
+    }
+
+    /// Keeps the Set as it is for `undo`, then edits it.
+    fn edit(&mut self, f: impl FnOnce(&mut Song) -> Result<String, String>) -> Result<String, String> {
+        let before = self.song.clone();
+        match f(&mut self.song) {
+            Ok(msg) => {
+                self.keep_for_undo(before);
+                self.song.fix();
+                Ok(msg)
+            }
+            Err(e) => {
+                self.song = before;
+                Err(e)
+            }
+        }
+    }
+
+    fn info(&self) -> Value {
+        let s = &self.song;
+        let bars = s.arrangement_end() / s.bar_len().max(1e-9);
+        let tracks: Vec<Value> = s
+            .tracks
+            .iter()
+            .enumerate()
+            .map(|(i, t)| {
+                json!({
+                    "track": i,
+                    "name": t.name,
+                    "kind": if t.kind == TrackKind::Audio { "audio" } else { "midi" },
+                    "devices": t.devices.iter().map(|d| d.display_name()).collect::<Vec<_>>(),
+                    "volume_db": t.volume_db,
+                    "session_clips": t.slots.iter().enumerate().filter_map(|(k, c)| c.as_ref().map(|c| json!({"scene": k, "name": c.name, "bars": c.length / s.bar_len(), "notes": c.notes.len()}))).collect::<Vec<_>>(),
+                    "arrangement_clips": t.arrangement.iter().map(|a| json!({"bar": a.start / s.bar_len(), "bars": a.len / s.bar_len(), "name": a.clip.name, "notes": a.clip.notes.len()})).collect::<Vec<_>>(),
+                })
+            })
+            .collect();
+        json!({
+            "tempo": s.tempo,
+            "key": KEYS[(s.key as usize) % 12],
+            "scale": if s.scale == 1 { "minor" } else { "major" },
+            "length_bars": bars,
+            "length_seconds": s.arrangement_end() * 60.0 / s.tempo,
+            "scenes": s.scenes.iter().map(|sc| sc.name.clone()).collect::<Vec<_>>(),
+            "tracks": tracks,
+            "main_devices": s.master.devices.iter().map(|d| d.display_name()).collect::<Vec<_>>(),
+            "undo_steps": self.undo.len(),
+        })
+    }
+
+    fn run(&mut self, name: &str, a: &Value) -> Result<String, String> {
+        let text = |k: &str| a.get(k).and_then(Value::as_str).map(str::to_string);
+        let f = |k: &str| a.get(k).and_then(Value::as_f64);
+        match name {
+            "set_info" => Ok(serde_json::to_string_pretty(&self.info()).unwrap_or_default()),
+            "list_sounds" => {
+                let names = |l: &[Preset]| l.iter().map(|p| p.0).collect::<Vec<_>>();
+                let kinds: Vec<&str> = crate::fx::all_devices().iter().map(|i| i.id).collect();
+                Ok(json!({"instruments": names(INSTRUMENT_PRESETS), "effects": names(EFFECT_PRESETS), "drum_kits": names(DRUM_PRESETS), "device_kinds": kinds, "drum_notes": "36 kick, 38 snare, 39 clap, 42 closed hat, 46 open hat, 45/48/50 toms, 49 crash"}).to_string())
+            }
+            "new_set" => {
+                self.replace_song(Song::empty());
+                if let Some(t) = f("tempo") {
+                    self.song.tempo = t.clamp(20.0, 999.0);
+                }
+                Ok("A new, empty Set (no tracks yet; two returns: reverb and delay).".into())
+            }
+            "load_demo" => {
+                let which = text("which").unwrap_or_default();
+                let song = if which == "small" { demo_song() } else { crate::demo_song3::song() };
+                self.replace_song(song);
+                Ok(format!("Loaded the {} demo.", if which == "small" { "small" } else { "3-minute" }))
+            }
+            "open_set" => {
+                // (only from the MCP folder, like every file an assistant touches)
+                let p = inside(&self.dir, &text("path").unwrap_or_default())?;
+                if !p.is_file() {
+                    return Err(format!("there is no {} (Sets are opened from {})", p.display(), self.dir.display()));
+                }
+                let als = p.extension().is_some_and(|e| e.eq_ignore_ascii_case("als"));
+                let song = if als { crate::als::load_als(&p).map(|(s, _)| s)? } else { crate::app::load_set(&p)? };
+                self.replace_song(song);
+                Ok(format!("Opened {}.", p.display()))
+            }
+            "set_tempo_key" => self.edit(|s| {
+                if let Some(t) = f("tempo") {
+                    s.tempo = t.clamp(20.0, 999.0);
+                }
+                if let Some(k) = text("key") {
+                    let k = KEYS.iter().position(|n| n.eq_ignore_ascii_case(k.trim())).ok_or(format!("{k}: a key is one of {}", KEYS.join(" ")))?;
+                    s.key = k as _;
+                }
+                if let Some(sc) = text("scale") {
+                    s.scale = if sc.eq_ignore_ascii_case("minor") { 1 } else { 0 };
+                    s.scale_on = true;
+                }
+                Ok(format!("Tempo {} BPM, key {} {}.", s.tempo, KEYS[(s.key as usize) % 12], if s.scale == 1 { "minor" } else { "major" }))
+            }),
+            "add_track" => {
+                let kind = if text("kind").as_deref() == Some("audio") { TrackKind::Audio } else { TrackKind::Midi };
+                let sound = text("sound");
+                let effects: Vec<String> = a.get("effects").and_then(Value::as_array).map(|v| v.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
+                let tname = text("name");
+                self.edit(|s| {
+                    let i = s.add_track(kind, s.tracks.len());
+                    if let Some(n) = tname {
+                        s.tracks[i].name = n;
+                    }
+                    if let Some(snd) = sound {
+                        let d = make_device(s, &snd)?;
+                        s.tracks[i].devices.push(d);
+                    }
+                    for e in effects {
+                        let d = make_device(s, &e)?;
+                        s.tracks[i].devices.push(d);
+                    }
+                    Ok(format!("Added track {i} ({}).", s.tracks[i].name))
+                })
+            }
+            "add_device" => {
+                let ti = self.track(a)?;
+                let what = text("device").unwrap_or_default();
+                self.edit(|s| {
+                    let d = make_device(s, &what)?;
+                    let n = d.display_name();
+                    s.tracks[ti].devices.push(d);
+                    Ok(format!("Added {n} to track {ti}."))
+                })
+            }
+            "set_device_control" => {
+                let ti = self.track(a)?;
+                let di = a.get("device").and_then(Value::as_u64).unwrap_or(0) as usize;
+                let id = text("control").unwrap_or_default();
+                let v = f("value").ok_or("give a value")? as f32;
+                self.edit(|s| {
+                    let d = s.tracks[ti].devices.get_mut(di).ok_or(format!("track {ti} has no device {di}"))?;
+                    let info = d.info().ok_or("that device has no controls")?;
+                    let p = info.params.iter().find(|p| p.id == id).ok_or_else(|| format!("{id}: the controls are {}", info.params.iter().map(|p| p.id).collect::<Vec<_>>().join(", ")))?;
+                    let v = v.clamp(p.min.min(p.max), p.max.max(p.min));
+                    let pid = p.id;
+                    d.set(pid, v);
+                    Ok(format!("{} {pid} = {v}", d.display_name()))
+                })
+            }
+            "add_clip" => {
+                let ti = self.track(a)?;
+                // (MIDI clips only: set_clip_notes refuses audio clips, so add_clip doesn't make them)
+                let t = &self.song.tracks[ti];
+                if t.kind == TrackKind::Audio {
+                    return Err(format!("track {ti} ({}) is an audio track: MIDI clips go on MIDI tracks", t.name));
+                }
+                if t.is_group {
+                    return Err(format!("track {ti} ({}) is a group track: clips go on the tracks inside it", t.name));
+                }
+                // positions and lengths in range: a far bar or a vast length would make an
+                // Arrangement that takes hours (or all the memory) to export
+                let finite = |k: &str| match f(k) {
+                    Some(v) if !v.is_finite() => Err(format!("{k} must be a number")),
+                    v => Ok(v),
+                };
+                let bars = finite("bars")?.unwrap_or(4.0).clamp(0.25, 256.0);
+                let at_bar = finite("bar")?;
+                if let Some(b) = at_bar.filter(|b| *b > MAX_BAR) {
+                    return Err(format!("bar {b} is too far: the Arrangement goes up to bar {MAX_BAR}"));
+                }
+                let length_bars = finite("length_bars")?;
+                let cname = text("name").unwrap_or_else(|| "Clip".into());
+                let notes = parse_notes(a)?;
+                let scene = a.get("scene").and_then(Value::as_u64);
+                self.edit(|s| {
+                    let bar = s.bar_len();
+                    let mut c = Clip::midi(&cname, s.tracks[ti].color, bars * bar);
+                    c.notes = notes;
+                    let count = c.notes.len();
+                    match (scene, at_bar) {
+                        (Some(sc), _) => {
+                            let sc = sc as usize;
+                            while s.scenes.len() <= sc && s.scenes.len() < 256 {
+                                s.scenes.push(Scene::new(format!("{}", s.scenes.len() + 1)));
+                            }
+                            s.fix();
+                            *s.tracks[ti].slots.get_mut(sc).ok_or("too many scenes")? = Some(c);
+                            Ok(format!("Put {cname} ({count} notes) in scene {sc} of track {ti}."))
+                        }
+                        (None, Some(b)) => {
+                            let b = b.max(0.0);
+                            let start = b * bar;
+                            // (it ends by the Arrangement's last bar)
+                            let len = length_bars.unwrap_or(bars).clamp(0.25, (MAX_BAR + 1.0 - b).max(0.25)) * bar;
+                            // only the time the new clip takes is cleared, as comping does: clips
+                            // that reach past it are cut at its edges and keep the rest
+                            let end = start + len;
+                            let arr = &mut s.tracks[ti].arrangement;
+                            let inside = |x: &ArrClip| x.start >= start - 1e-9 && x.start + x.len <= end + 1e-9;
+                            let overlaps = |x: &ArrClip| x.start < end - 1e-9 && x.start + x.len > start + 1e-9;
+                            let removed = arr.iter().filter(|x| inside(x)).count();
+                            let cut = arr.iter().filter(|x| overlaps(x) && !inside(x)).count();
+                            crate::model::split_clips_at(arr, start);
+                            crate::model::split_clips_at(arr, end);
+                            arr.retain(|x| !inside(x));
+                            arr.push(ArrClip::new(start, len, c));
+                            arr.sort_by(|x, y| x.start.total_cmp(&y.start));
+                            let mut also = vec![];
+                            if removed > 0 {
+                                also.push(format!("replaced {removed} clip{} it covered", if removed == 1 { "" } else { "s" }));
+                            }
+                            if cut > 0 {
+                                also.push(format!("shortened or split {cut} clip{} it overlapped", if cut == 1 { "" } else { "s" }));
+                            }
+                            if !also.is_empty() {
+                                return Ok(format!("Placed {cname} ({count} notes) on track {ti} at bar {b}; {}.", also.join(", ")));
+                            }
+                            Ok(format!("Placed {cname} ({count} notes) on track {ti} at bar {b}."))
+                        }
+                        _ => Err("give a scene (Session View) or a bar (Arrangement)".into()),
+                    }
+                })
+            }
+            "set_mix" => {
+                let ti = self.track(a)?;
+                self.edit(|s| {
+                    let t = &mut s.tracks[ti];
+                    if let Some(v) = f("volume_db") {
+                        t.volume_db = (v as f32).clamp(-70.0, 6.0);
+                    }
+                    if let Some(p) = f("pan") {
+                        t.pan = (p as f32).clamp(-1.0, 1.0);
+                    }
+                    if let Some(m) = a.get("mute").and_then(Value::as_bool) {
+                        t.mute = m;
+                    }
+                    for (k, key) in ["send_a", "send_b"].iter().enumerate() {
+                        if let (Some(v), Some(slot)) = (f(key), t.sends.get_mut(k)) {
+                            *slot = (v as f32).clamp(0.0, 1.0);
+                        }
+                    }
+                    Ok(format!("{}: {:.1} dB, pan {:.2}{}", t.name, t.volume_db, t.pan, if t.mute { ", muted" } else { "" }))
+                })
+            }
+            "undo" => match self.undo.pop() {
+                Some(prev) => {
+                    self.song = prev;
+                    self.changed = true;
+                    Ok("Undone.".into())
+                }
+                None => Err("nothing to undo".into()),
+            },
+            "save_set" => {
+                let mut name = text("file").unwrap_or_default().trim().to_string();
+                // (no name, or only the ending: a hidden ".ablecraft" file nobody asked for)
+                let stem = name.rsplit('/').next().unwrap_or("");
+                if stem.is_empty() || stem.eq_ignore_ascii_case(".ablecraft") {
+                    return Err("give the Set a file name, such as song or mixes/song".into());
+                }
+                if !name.to_lowercase().ends_with(".ablecraft") {
+                    name.push_str(".ablecraft");
+                }
+                let p = inside(&self.dir, &name)?;
+                // a name with a folder (mixes/song) makes the folder, as export_audio does
+                if let Some(dir) = p.parent() {
+                    std::fs::create_dir_all(dir).map_err(|e| format!("could not make {}: {e}", dir.display()))?;
+                }
+                let body = serde_json::to_string(&self.song).map_err(|e| e.to_string())?;
+                crate::files::write_atomic(&p, body)?;
+                Ok(format!("Saved {} (open it in AbleCraft with File > Open).", p.display()))
+            }
+            "export_audio" => {
+                let job = export_job(&self.dir, &self.song, a)?;
+                job.run(&self.song)
+            }
+            "reset_device" => {
+                let ti = self.track(a)?;
+                let di = a.get("device").and_then(Value::as_u64).ok_or("give the device's number on the track")? as usize;
+                // (a look first: a device with nothing to reset, or at its defaults already, is
+                // not an edit and adds no undo step)
+                let mut probe = self.song.tracks[ti].devices.get(di).cloned().ok_or(format!("track {ti} has no device {di}"))?;
+                match crate::library::reset_device(&mut probe) {
+                    crate::library::Reset::Nothing => return Err(format!("{} has no controls to reset (a plug-in that isn't installed, say)", probe.display_name())),
+                    crate::library::Reset::Already => return Ok(format!("{} is at its defaults already; nothing changed.", probe.display_name())),
+                    crate::library::Reset::Done { .. } => {}
+                }
+                self.edit(|s| {
+                    let d = s.tracks[ti].devices.get_mut(di).ok_or(format!("track {ti} has no device {di}"))?;
+                    let done = crate::library::reset_device(d);
+                    let saved = matches!(done, crate::library::Reset::Done { saved: true });
+                    Ok(format!("{} reset to {}.", d.display_name(), if saved { "the person's saved default" } else { "its defaults" }))
+                })
+            }
+            "map_modulator" => {
+                let ti = self.track(a)?;
+                let mi = a.get("modulator").and_then(Value::as_u64).ok_or("give the modulator's device number on the track")? as usize;
+                let di = a.get("device").and_then(Value::as_u64).map(|v| v as usize);
+                let ctl = text("control");
+                self.edit(|s| {
+                    let t = &mut s.tracks[ti];
+                    let m = t.devices.get(mi).ok_or(format!("track {ti} has no device {mi}"))?;
+                    if !crate::fx::is_modulator(&m.kind) {
+                        return Err(format!("device {mi} ({}) is not a modulator (LFO, Envelope Follower, Envelope MIDI, Expression Control, Shaper MIDI)", m.display_name()));
+                    }
+                    let Some(di) = di else {
+                        t.devices[mi].mod_target = None;
+                        t.devices[mi].mod_more.clear();
+                        return Ok(format!("{} moves nothing now.", t.devices[mi].display_name()));
+                    };
+                    let target = t.devices.get(di).ok_or(format!("track {ti} has no device {di}"))?;
+                    let info = target.info().ok_or("that device has no controls")?;
+                    let id = ctl.unwrap_or_default();
+                    let k = info.params.iter().position(|p| p.id == id).ok_or_else(|| format!("{id}: the controls are {}", info.params.iter().map(|p| p.id).collect::<Vec<_>>().join(", ")))?;
+                    let (uid, tname, pname) = (target.uid, target.display_name(), info.params[k].name);
+                    let add = a.get("add").and_then(Value::as_bool).unwrap_or(false);
+                    let m = &mut t.devices[mi];
+                    if add && m.mod_target.is_some() {
+                        if !m.mod_targets().contains(&(uid, k as u8)) {
+                            m.mod_more.push((uid, k as u8));
+                        }
+                    } else {
+                        m.mod_target = Some((uid, k as u8));
+                        m.mod_more.clear();
+                    }
+                    Ok(format!("{} now moves {tname}: {pname}.", m.display_name()))
+                })
+            }
+            "set_clip_notes" => {
+                let ti = self.track(a)?;
+                let new = parse_notes(a)?;
+                let add = text("mode").is_some_and(|m| m.eq_ignore_ascii_case("add"));
+                let scene = a.get("scene").and_then(Value::as_u64).map(|v| v as usize);
+                let arr = a.get("clip").and_then(Value::as_u64).map(|v| v as usize);
+                let bars = f("bars").filter(|b| b.is_finite() && *b >= 0.25);
+                self.edit(|s| {
+                    let bar = s.bar_len();
+                    let t = &mut s.tracks[ti];
+                    let c = match (scene, arr) {
+                        (Some(sc), _) => t.slots.get_mut(sc).and_then(|c| c.as_mut()).ok_or(format!("track {ti} has no clip in scene {sc}"))?,
+                        (None, Some(k)) => t.arrangement.get_mut(k).map(|a| &mut a.clip).ok_or(format!("track {ti} has no Arrangement clip {k} (set_info lists them in order)"))?,
+                        _ => return Err("give a scene (Session View) or a clip number (the track's Arrangement clips, in order)".into()),
+                    };
+                    if c.is_audio() {
+                        return Err("that is an audio clip: notes go in MIDI clips".into());
+                    }
+                    if !add {
+                        c.notes.clear();
+                    }
+                    let count = new.len();
+                    c.notes.extend(new);
+                    c.notes.sort_by(|x, y| x.start.total_cmp(&y.start).then(x.pitch.cmp(&y.pitch)));
+                    if let Some(b) = bars {
+                        c.length = b * bar;
+                    }
+                    Ok(format!("{} {count} notes in {} ({} in all).", if add { "Added" } else { "Wrote" }, c.name, c.notes.len()))
+                })
+            }
+            "transport" if self.live => {
+                let play = match text("action").as_deref().map(str::trim) {
+                    Some(a) if a.eq_ignore_ascii_case("play") => Some(true),
+                    Some(a) if a.eq_ignore_ascii_case("stop") => Some(false),
+                    Some(a) if !a.is_empty() => return Err(format!("{a}: the action is play or stop")),
+                    _ => None,
+                };
+                let bar = f("bar").filter(|b| b.is_finite()).map(|b| b.clamp(0.0, 9998.0));
+                if play.is_none() && bar.is_none() {
+                    return Err("give an action (play or stop), a bar, or both".into());
+                }
+                self.transport = Some((play, bar));
+                let mut said = vec![];
+                if let Some(b) = bar {
+                    said.push(format!("moved to bar {}", b + 1.0));
+                }
+                if let Some(p) = play {
+                    said.push(if p { "playing".to_string() } else { "stopped".to_string() });
+                }
+                Ok(format!("{}.", said.join(", ")))
+            }
+            // (the live tools are answered by the running app, src/mcp_live.rs)
+            "live_state" | "wait_for_change" | "launch" | "save_project" | "list_commands" | "run_command" | "select" => Err("only the running AbleCraft can do this (Settings > MCP)".into()),
+            other => Err(format!("no tool called {other}")),
+        }
+    }
+}
+
+impl Tools for Studio {
+    fn instructions(&self) -> String {
+        if self.live {
+            return format!(
+                "AbleCraft, a music workstation. You work on the Set open in AbleCraft: the person sees every change and can undo it with Ctrl+Z, and some changes wait for them to allow it. \
+                 What you may do depends on the permission they chose in Settings > MCP (a refused call says which one it needs). \
+                 Tracks are numbered from 0 (set_info lists them). Sounds are AbleCraft's own presets (list_sounds). \
+                 Clips go in the Session View (a scene) or the Arrangement (a bar); notes are MIDI pitches, start and length in beats (a 4/4 bar is 4 beats). \
+                 It is live: transport plays, stops and moves the playhead, launch starts and stops clips and scenes, live_state tells what is playing now, and wait_for_change waits for the person's next edit or move so you can work along with them. \
+                 save_project saves the open Set to its own file; other files are written inside {}.",
+                self.dir.display()
+            );
+        }
+        format!(
+            "AbleCraft, a music workstation. You work on one Set in memory (it starts as the 3-minute demo song; new_set empties it). \
+             Tracks are numbered from 0 (set_info lists them). Sounds are AbleCraft's own presets (list_sounds). \
+             Clips go in the Session View (a scene) or the Arrangement (a bar); notes are MIDI pitches, start and length in beats (a 4/4 bar is 4 beats). \
+             export_audio renders the Arrangement. Files are written inside {}.",
+            self.dir.display()
+        )
+    }
+
+    fn list(&mut self) -> Vec<Value> {
+        let note = json!({"type": "object", "properties": {"pitch": int("MIDI note, 60 = middle C"), "start": num("beats from the clip's start"), "length": num("beats"), "velocity": int("1-127")}, "required": ["pitch"]});
+        let mut v = vec![
+            tool("set_info", "Set info", "The Set: tempo, key, length, scenes, and every track with its devices and clips.", object(json!({}), &[]), Effect::ReadOnly),
+            tool("list_sounds", "List sounds", "Every instrument, effect and drum kit preset by name, and the device kinds.", object(json!({}), &[]), Effect::ReadOnly),
+            tool("new_set", "New Set", "Replace the Set with an empty one.", object(json!({"tempo": num("BPM")}), &[]), Effect::Replaces),
+            tool("load_demo", "Load demo", "Replace the Set with a demo: \"3-minute\" (default) or \"small\".", object(json!({"which": string("3-minute or small")}), &[]), Effect::Replaces),
+            tool("open_set", "Open Set", "Replace the Set with a saved one (.ablecraft or a Live Set .als) from the MCP folder.", object(json!({"path": string("the file's name inside the MCP folder (a subfolder may be given: mixes/song.ablecraft)")}), &["path"]), Effect::Replaces),
+            tool("set_tempo_key", "Tempo and key", "Set the tempo, key (C, C#, ... B) and scale (major or minor).", object(json!({"tempo": num("BPM"), "key": string("C, C#, D ... B"), "scale": string("major or minor")}), &[]), Effect::Edits),
+            tool("add_track", "Add track", "Add a track with an instrument (a preset name such as \"Sub Bass\", or a drum kit) and effects.", object(json!({"name": string("its name"), "kind": string("midi (default) or audio"), "sound": string("an instrument or drum kit preset"), "effects": {"type": "array", "items": {"type": "string"}, "description": "effect presets or device kinds"}}), &[]), Effect::Edits),
+            tool("add_device", "Add device", "Add an instrument or effect (preset name or device kind) at the end of a track's chain.", object(json!({"track": int("track number"), "device": string("preset name or device kind")}), &["track", "device"]), Effect::Edits),
+            tool("set_device_control", "Set a control", "Set one control of a track's device (an error lists the control ids).", object(json!({"track": int("track number"), "device": int("device number on the track, from 0"), "control": string("control id"), "value": num("the value, in the control's own units")}), &["track", "device", "control", "value"]), Effect::Edits),
+            tool("add_clip", "Add clip", "Write a MIDI clip with notes into a Session scene, or place it in the Arrangement at a bar (it loops to fill length_bars).", object(json!({"track": int("track number"), "name": string("clip name"), "bars": num("the clip's own length in bars (default 4)"), "notes": {"type": "array", "items": note}, "scene": int("a Session scene"), "bar": num("an Arrangement bar, from 0"), "length_bars": num("how long it plays in the Arrangement")}), &["track"]), Effect::Edits),
+            tool("reset_device", "Reset a device", "Put every control of a track's device back to its defaults (the person's saved default for that device, if they saved one), as its Reset to Defaults does. Its sample and mappings stay.", object(json!({"track": int("track number"), "device": int("device number on the track, from 0")}), &["track", "device"]), Effect::Edits),
+            tool("map_modulator", "Map a modulator", "Point a modulator (an LFO, Envelope Follower... on the track) at a control of another device on the same track, as Map does: it then moves that control. add keeps its other targets; leave device out to unmap it.", object(json!({"track": int("track number"), "modulator": int("the modulator's device number on the track"), "device": int("the device to move"), "control": string("that device's control id (an error lists them)"), "add": {"type": "boolean", "description": "keep the modulator's other targets"}}), &["track", "modulator"]), Effect::Edits),
+            tool("set_mix", "Mix a track", "A track's volume (dB), pan (-1..1), mute, and sends to the reverb (send_a) and delay (send_b), 0..1.", object(json!({"track": int("track number"), "volume_db": num("-70..6"), "pan": num("-1..1"), "mute": {"type": "boolean"}, "send_a": num("0..1"), "send_b": num("0..1")}), &["track"]), Effect::Edits),
+            tool("undo", "Undo", "Undo the last change.", object(json!({}), &[]), Effect::Edits),
+        ];
+        let clip_note = json!({"type": "object", "properties": {"pitch": int("MIDI note, 60 = middle C"), "start": num("beats from the clip's start"), "length": num("beats"), "velocity": int("1-127")}, "required": ["pitch"]});
+        v.push(tool("set_clip_notes", "Write a clip's notes", "Replace (or add to, with mode \"add\") the notes of an existing MIDI clip: a Session clip by scene, or an Arrangement clip by its number on the track (set_info lists them in order). bars changes the clip's length.", object(json!({"track": int("track number"), "scene": int("a Session scene"), "clip": int("an Arrangement clip of the track, from 0"), "notes": {"type": "array", "items": clip_note}, "mode": string("replace (default) or add"), "bars": num("the clip's new length in bars")}), &["track", "notes"]), Effect::Edits));
+        if self.live {
+            v.push(tool("live_state", "What is playing now", "The live state of the open Set: playing or not, the position (bar and beat), tempo, loop, recording, the selected track and clip, which Session clip each track plays or has queued, each track's level, and whether the Set has unsaved changes.", object(json!({}), &[]), Effect::ReadOnly));
+            v.push(tool("wait_for_change", "Wait for the person", "Waits (up to `seconds`, 1-30, default 10) until the person edits the Set, starts or stops playback, or launches clips, then says what changed and the live state - to follow along in real time.", object(json!({"seconds": num("how long to wait at most, 1-30")}), &[]), Effect::ReadOnly));
+            v.push(tool("launch", "Launch clips and scenes", "In the Session View: launch a clip (action \"clip\" with track and scene), a whole scene (\"scene\"), stop a track (\"stop_track\") or stop every clip (\"stop_all\"). Launches follow the Set's launch quantization, like clicking.", object(json!({"action": string("clip, scene, stop_track or stop_all"), "track": int("track number"), "scene": int("scene number, from 0")}), &["action"]), Effect::Edits));
+            v.push(tool("list_commands", "List actions", "Every action AbleCraft's menus and keys have (id, title, menu, keys) that assistants may run, with the permission each needs. Run one with run_command; many act on the selection (pick it with select).", object(json!({}), &[]), Effect::ReadOnly));
+            v.push(tool("run_command", "Run an action", "Run one of AbleCraft's actions by its id from list_commands - as choosing it from the menu or pressing its keys does. Actions that need the person (a dialog, a file picker, typing) or quit are not offered.", object(json!({"id": string("the action's id, e.g. edit.duplicate, view.toggle_main_view")}), &["id"]), Effect::Edits));
+            v.push(tool("select", "Select", "Select a track (and a clip in it: a Session scene or an Arrangement clip number), or pick a scene, or switch between the Session and Arrangement views - what actions such as Duplicate or Delete then work on.", object(json!({"track": int("track number"), "scene": int("a Session scene"), "clip": int("an Arrangement clip of the track, from 0"), "view": string("session or arrangement")}), &[]), Effect::Edits));
+            v.push(tool("save_project", "Save the project", "Save the open Set to its own file (as File > Save). It must have been saved once by the person: assistants never choose where files go.", object(json!({}), &[]), Effect::Files));
+            v.push(tool("transport", "Play, stop, move", "Play or stop the Set, and move the playhead to an Arrangement bar (from 0).", object(json!({"action": string("play or stop"), "bar": num("an Arrangement bar, from 0")}), &[]), Effect::Edits));
+        }
+        v.extend([
+            tool("save_set", "Save Set", "Save the Set as an .ablecraft file (a plain name, written in AbleCraft's MCP folder).", object(json!({"file": string("file name")}), &["file"]), Effect::Files),
+            tool("export_audio", "Export audio", "Render the Arrangement to an audio file: .wav, .aiff, .flac, .m4a (AAC), .ogg or .mp3 (a plain name, written in the MCP folder).", object(json!({"file": string("file name with its extension")}), &["file"]), Effect::Files),
+        ]);
+        v
+    }
+
+    fn call(&mut self, name: &str, args: &Value) -> Value {
+        match self.run(name, args) {
+            Ok(t) => text_result(t, false),
+            Err(e) => text_result(e, true),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rpc(server: &mut Server<Studio>, id: u64, method: &str, params: Value) -> Value {
+        let line = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}).to_string();
+        serde_json::from_str(&server.handle_line(&line).unwrap_or_default()).unwrap_or(Value::Null)
+    }
+
+    /// A client starts a session, lists the tools, builds a short song from nothing and exports
+    /// it; files stay inside the folder.
+    #[test]
+    fn an_assistant_builds_and_exports_a_song() {
+        let dir = std::env::temp_dir().join(format!("ablecraft-mcp-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)));
+        let info = Info { name: "ablecraft", title: "AbleCraft", version: "test", max_line: 1 << 20 };
+        let mut sv = Server::new(info, Studio::new(dir.clone())).with_options(Options { tool_errors_as_results: true, ..Default::default() });
+        let init = rpc(&mut sv, 1, "initialize", json!({"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}}));
+        assert_eq!(init["result"]["protocolVersion"], "2025-06-18");
+        assert!(sv.handle_line(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}).to_string()).is_none());
+        let tools = rpc(&mut sv, 2, "tools/list", json!({}));
+        assert_eq!(tools["result"]["tools"].as_array().map(Vec::len), Some(17));
+        let call = |sv: &mut Server<Studio>, id: u64, name: &str, args: Value| {
+            let r = rpc(sv, id, "tools/call", json!({"name": name, "arguments": args}));
+            (r["result"]["isError"].as_bool().unwrap_or(false), r["result"]["content"][0]["text"].as_str().unwrap_or("").to_string())
+        };
+        assert!(!call(&mut sv, 3, "new_set", json!({"tempo": 100})).0);
+        assert!(!call(&mut sv, 4, "add_track", json!({"name": "Keys", "sound": "warm tine piano", "effects": ["Wide Chorus"]})).0);
+        let notes: Vec<Value> = [57, 60, 64].iter().map(|p| json!({"pitch": p, "start": 0, "length": 3.5})).collect();
+        let (err, msg) = call(&mut sv, 5, "add_clip", json!({"track": 0, "name": "Chord", "bars": 1, "notes": notes, "bar": 0, "length_bars": 2}));
+        assert!(!err, "{msg}");
+        let (err, msg) = call(&mut sv, 6, "add_clip", json!({"track": 0, "notes": [{"pitch": 300}], "bar": 0}));
+        assert!(err && msg.contains("out of range"), "{msg}");
+        let (err, msg) = call(&mut sv, 7, "add_track", json!({"sound": "No Such Sound"}));
+        assert!(err && msg.contains("list_sounds"), "{msg}");
+        assert_eq!(sv.tools().song.tracks.len(), 1, "a failed edit leaves the Set as it was");
+        // an LFO mapped to the chorus's first control moves it (and a non-modulator can't map)
+        assert!(!call(&mut sv, 30, "add_device", json!({"track": 0, "device": "mod_lfo"})).0);
+        let n = sv.tools().song.tracks[0].devices.len();
+        let ctl = sv.tools().song.tracks[0].devices[1].info().unwrap().params[0].id;
+        let (err, msg) = call(&mut sv, 31, "map_modulator", json!({"track": 0, "modulator": n - 1, "device": 1, "control": ctl}));
+        assert!(!err, "{msg}");
+        let chorus_uid = sv.tools().song.tracks[0].devices[1].uid;
+        assert_eq!(sv.tools().song.tracks[0].devices[n - 1].mod_target, Some((chorus_uid, 0)));
+        assert!(call(&mut sv, 32, "map_modulator", json!({"track": 0, "modulator": 1, "device": 0, "control": ctl})).0);
+        // an existing clip's notes are rewritten (and a clip that isn't there is refused)
+        let (err, msg) = call(&mut sv, 20, "set_clip_notes", json!({"track": 0, "clip": 0, "notes": [{"pitch": 48, "start": 0}]}));
+        assert!(!err, "{msg}");
+        assert_eq!(sv.tools().song.tracks[0].arrangement[0].clip.notes.len(), 1);
+        let (err, _) = call(&mut sv, 21, "set_clip_notes", json!({"track": 0, "clip": 5, "notes": []}));
+        assert!(err);
+        assert!(!call(&mut sv, 22, "undo", json!({})).0);
+        let (err, msg) = call(&mut sv, 8, "export_audio", json!({"file": "../escape.wav"}));
+        assert!(err && msg.contains("plain file name"), "{msg}");
+        let (err, msg) = call(&mut sv, 9, "export_audio", json!({"file": "song.m4a"}));
+        assert!(!err, "{msg}");
+        assert!(dir.join("song.m4a").is_file());
+        let (err, _) = call(&mut sv, 10, "save_set", json!({"file": "song"}));
+        assert!(!err);
+        let back = crate::app::load_set(&dir.join("song.ablecraft")).unwrap();
+        assert_eq!(back.tracks[0].arrangement[0].clip.notes.len(), 3);
+        assert!(!call(&mut sv, 11, "undo", json!({})).0);
+        let _ = std::fs::remove_file(dir.join("song.m4a"));
+        let _ = std::fs::remove_file(dir.join("song.ablecraft"));
+        let _ = std::fs::remove_dir(&dir);
+    }
+
+    /// A clip placed over part of another cuts only the time it takes; Set files with a folder
+    /// are written, nameless ones refused; replacing the Set keeps at most 100 undo steps; the
+    /// live instructions have no runs of spaces.
+    #[test]
+    fn edits_take_only_what_they_need() {
+        let dir = std::env::temp_dir().join(format!("ablecraft-mcp2-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)));
+        let mut st = Studio::new(dir.clone());
+        st.run("new_set", &json!({"tempo": 120})).unwrap();
+        st.run("add_track", &json!({"name": "Keys"})).unwrap();
+        let bar = st.song.bar_len();
+        st.run("add_clip", &json!({"track": 0, "name": "Long", "bar": 0, "bars": 16, "notes": [{"pitch": 60}]})).unwrap();
+        let msg = st.run("add_clip", &json!({"track": 0, "name": "Short", "bar": 3, "bars": 1, "length_bars": 1})).unwrap();
+        assert!(msg.contains("split 1 clip"), "{msg}");
+        let spans: Vec<(f64, f64, String)> = st.song.tracks[0].arrangement.iter().map(|a| (a.start / bar, (a.start + a.len) / bar, a.clip.name.clone())).collect();
+        assert_eq!(spans, vec![(0.0, 3.0, "Long".into()), (3.0, 4.0, "Short".into()), (4.0, 16.0, "Long".into())]);
+        // saving: a folder in the name is made; no name is refused (no hidden ".ablecraft")
+        st.run("save_set", &json!({"file": "mixes/song"})).unwrap();
+        assert!(dir.join("mixes").join("song.ablecraft").is_file());
+        assert!(st.run("save_set", &json!({"file": ""})).is_err());
+        assert!(st.run("save_set", &json!({"file": ".ablecraft"})).is_err());
+        assert!(!dir.join(".ablecraft").exists());
+        // a cut leaves no fades at the cut: only the clip's own ends keep theirs
+        st.song.tracks[0].arrangement.retain(|a| a.clip.name == "Long" && a.start < 1.0);
+        st.song.tracks[0].arrangement[0].len = 16.0 * bar;
+        st.song.tracks[0].arrangement[0].fade_in = 0.5;
+        st.song.tracks[0].arrangement[0].fade_out = 0.5;
+        st.run("add_clip", &json!({"track": 0, "bar": 3, "bars": 1, "length_bars": 1})).unwrap();
+        let fades: Vec<(f64, f64)> = st.song.tracks[0].arrangement.iter().map(|a| (a.fade_in, a.fade_out)).collect();
+        assert_eq!(fades, vec![(0.5, 0.0), (0.0, 0.0), (0.0, 0.5)]);
+        // far or vast clips are refused or held to the Arrangement's end
+        assert!(st.run("add_clip", &json!({"track": 0, "bar": 1e12, "length_bars": 1e12})).is_err());
+        st.run("add_clip", &json!({"track": 0, "bar": 990, "length_bars": 1e12})).unwrap();
+        // (far too long to export: at 120 BPM that is about 33 minutes)
+        let msg = st.run("export_audio", &json!({"file": "long.wav"})).unwrap_err();
+        assert!(msg.contains("at most 20 minutes"), "{msg}");
+        let last = st.song.tracks[0].arrangement.last().unwrap();
+        assert!((last.start + last.len) / bar <= MAX_BAR + 1.0 + 1e-9);
+        // MIDI clips only on MIDI tracks
+        st.run("add_track", &json!({"name": "Vox", "kind": "audio"})).unwrap();
+        let msg = st.run("add_clip", &json!({"track": 1, "bar": 0})).unwrap_err();
+        assert!(msg.contains("audio track"), "{msg}");
+        // Sets open only from the MCP folder
+        assert!(st.run("open_set", &json!({"path": dir.join("mixes").join("song.ablecraft").to_string_lossy()})).is_err());
+        st.run("open_set", &json!({"path": "mixes/song.ablecraft"})).unwrap();
+        assert!(st.replaced);
+        for _ in 0..120 {
+            st.run("new_set", &json!({})).unwrap();
+        }
+        assert_eq!(st.undo.len(), 100);
+        st.live = true;
+        assert!(!st.instructions().contains("  "), "{}", st.instructions());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

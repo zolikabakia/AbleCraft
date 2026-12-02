@@ -1,0 +1,1513 @@
+//! AbleCraft's own instruments beyond the borrowed synth, sampler and drum kit: an FM synth, a
+//! wavetable synth, an electric piano, two physical models (a struck bar and a plucked string)
+//! and six single drum synths. Each is a small polyphonic engine written here; names, controls
+//! and sound are AbleCraft's own.
+
+use crate::fx::{Params, lin, log};
+use soundcraft_dsp::biquad::{Biquad, FilterType};
+use soundcraft_dsp::{Category, ParamInfo, Plugin, PluginInfo, Unit, db_to_gain};
+use std::f32::consts::TAU;
+
+const MAX_VOICES: usize = 16;
+const MAX_EVENTS: usize = 512;
+
+/// Note events waiting for the next block: (offset, note, velocity; 0 = note off), plus the
+/// player's pitch bend (semitones), the sustain pedal and the notes it is holding (pitch and
+/// note id: the pedal coming up lets each go by its own id), the mod
+/// wheel and pressure (0..1), the vibrato's phase, the pitch bend range (semitones, set with
+/// RPN 0), which RPN is picked (bit 1: CC 101 = 0, bit 2: CC 100 = 0) and the slide (CC 74,
+/// 0..1: an MPE controller's up-down, or a clip's note expression).
+struct Events(Vec<(usize, u8, u8, u32)>, f32, bool, Vec<(u8, u32)>, f32, f32, f32, f32, u8, f32);
+impl Events {
+    fn new() -> Self {
+        // (room for the note-ons and as many note-offs again, and for the pedal's held notes:
+        // nothing is asked for while sound plays)
+        Self(Vec::with_capacity(queue_room(MAX_EVENTS)), 0.0, false, Vec::with_capacity(128), 0.0, 0.0, 0.0, 2.0, 0, 0.0)
+    }
+    /// A stand-in held while a block takes the real one (`std::mem::replace` in `process`): it
+    /// asks for no memory, so no block allocates on the audio thread.
+    fn empty() -> Self {
+        Self(Vec::new(), 0.0, false, Vec::new(), 0.0, 0.0, 0.0, 2.0, 0, 0.0)
+    }
+    /// The pitch offset for this block (semitones): the pitch bend plus a vibrato (5.5 Hz,
+    /// up to half a semitone) as deep as the mod wheel or pressure, whichever is further in.
+    fn pitch(&mut self, frames: usize, sr: f32) -> f32 {
+        let depth = self.4.max(self.5);
+        let vib = if depth > 0.001 { (TAU * self.6).sin() * 0.5 * depth } else { 0.0 };
+        self.6 = fr(self.6 + 5.5 * frames as f32 / sr.max(1.0));
+        self.1 + vib
+    }
+    /// Panic or Stop: the sustain pedal is up and holds nothing, and no note waits to start
+    /// (else every note-off after it would be held, and notes would hang).
+    fn let_go(&mut self) {
+        self.0.clear();
+        self.2 = false;
+        self.3.clear();
+    }
+    fn push(&mut self, e: (usize, u8, u8)) {
+        self.push_id((e.0, e.1, e.2, 0));
+    }
+    /// An event with its note's id (`Plugin::note_on_id`; 0: none), by `queue_note`.
+    fn push_id(&mut self, e: NoteEv) {
+        queue_note(&mut self.0, e, MAX_EVENTS);
+    }
+}
+
+/// A note event waiting for a block: offset, note, velocity (0: a note-off) and note id.
+pub(crate) type NoteEv = (usize, u8, u8, u32);
+
+/// The room a note queue taking `ons` note-ons is made with: as many note-offs again, and one
+/// for each pitch (see `queue_note`).
+pub(crate) const fn queue_room(ons: usize) -> usize {
+    2 * ons + 128
+}
+
+/// Queues note event `e` in `q` (made with `queue_room(ons)`): past `ons` waiting, new notes
+/// are dropped. A note-off is never lost - it would hang its note - and never makes the queue
+/// grow past its room: in a burst that has filled it, a note-off whose note-on still waits takes
+/// that out (the note never starts), a repeat of one waiting is dropped, and any other lets go
+/// of its whole pitch (id 0), once per pitch.
+pub(crate) fn queue_note(q: &mut Vec<NoteEv>, e: NoteEv, ons: usize) {
+    if e.2 != 0 {
+        if q.len() < ons {
+            q.push(e);
+        }
+        return;
+    }
+    if q.len() < 2 * ons {
+        q.push(e);
+        return;
+    }
+    if let Some(k) = q.iter().rposition(|x| x.2 != 0 && x.1 == e.1 && x.3 == e.3) {
+        q.remove(k);
+    } else if !q.iter().any(|x| x.2 == 0 && x.1 == e.1 && (x.3 == e.3 || x.3 == 0)) {
+        q.push((e.0, e.1, 0, 0));
+    }
+}
+
+/// Puts a note queue in offset order, keeping the order of events at one offset (a note-on
+/// before its note-off): an insertion sort in place - the queue is nearly in order already, and
+/// a stable library sort may ask for memory on a busy block.
+pub(crate) fn sort_by_offset(q: &mut [NoteEv]) {
+    for i in 1..q.len() {
+        let mut j = i;
+        while j > 0 && q[j - 1].0 > q[j].0 {
+            q.swap(j - 1, j);
+            j -= 1;
+        }
+    }
+}
+
+/// The Set's tuning for these instruments: cents away from equal temperament for each of the
+/// twelve notes above the root, and the root (set by the engine when the Set changes).
+/// (Each of the 128 notes' own distance, so a tuning may have any number of notes per octave.)
+static TUNE: [std::sync::atomic::AtomicI32; 128] = [const { std::sync::atomic::AtomicI32::new(0) }; 128];
+
+/// The Set's tuning: each MIDI note's distance from equal temperament in cents.
+pub fn set_tuning_table(cents: &[f32; 128]) {
+    for (k, c) in cents.iter().enumerate() {
+        TUNE[k].store((c * 100.0).round() as i32, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// A note's frequency in the Set's tuning (`note` may carry a pitch bend).
+/// e^x for the drums' envelopes (x at most 0), about a hundred times cheaper than `exp` and
+/// within 1e-5 of it: 2^(x / ln 2) from the float's exponent bits and a short polynomial.
+#[inline]
+pub fn fexp(x: f32) -> f32 {
+    // (below e^-20 - about 2e-9 - an envelope is silent: zero, before it shrinks into the
+    // slow tiny numbers)
+    if x < -20.0 {
+        return 0.0;
+    }
+    let y = x.min(80.0) * std::f32::consts::LOG2_E;
+    // (whole part by a plain conversion, rounded down for negatives: no library call)
+    let mut i = y as i32;
+    if (i as f32) > y {
+        i -= 1;
+    }
+    let f = y - i as f32;
+    let p = 1.0 + f * (0.693_147_2 + f * (0.240_226_5 + f * (0.055_504_1 + f * (0.009_618_1 + f * (0.001_333_6 + f * (0.000_154_0 + f * 0.000_015_3))))));
+    let bits = ((i + 127).clamp(0, 254) as u32) << 23;
+    p * f32::from_bits(bits)
+}
+
+/// sin(2 pi t) for a phase `t` in turns (any size), about four times cheaper than `sin` and
+/// within 4e-6 of it: the phase folded to a quarter turn (no library calls), then a short odd
+/// polynomial.
+#[inline]
+pub fn sin_t(t: f32) -> f32 {
+    // to -0.5..0.5 by an integer conversion (rounding to nearest)
+    // (no branches: a phase's quarter is random to the processor, so guessing them costs more
+    // than the sum itself)
+    let r = (t + 0.5f32.copysign(t)) as i32;
+    let x = t - r as f32;
+    // to -0.25..0.25: sin is symmetric about the quarter turns
+    let x = (0.25 - (x.abs() - 0.25).abs()).copysign(x);
+    let a = x * std::f32::consts::TAU;
+    let a2 = a * a;
+    a * (1.0 + a2 * (-1.0 / 6.0 + a2 * (1.0 / 120.0 + a2 * (-1.0 / 5040.0 + a2 * (1.0 / 362_880.0)))))
+}
+
+const INV_TAU: f32 = 1.0 / std::f32::consts::TAU;
+
+/// The part after the point (like `fract`), without the library call `fract` makes on
+/// processors where rounding isn't one instruction: a phase kept in 0..1.
+#[inline]
+pub fn fr(p: f32) -> f32 {
+    p - (p as i32) as f32
+}
+
+/// Each note's pitch in Hz for this block (the bend holds still within a block), so the
+/// instruments look it up instead of working out a power every sample.
+fn pitch_table(bend: f32) -> [f32; 128] {
+    std::array::from_fn(|k| mtof(k as f32 + bend))
+}
+
+fn mtof(note: f32) -> f32 {
+    let k = note.round().clamp(0.0, 127.0) as usize;
+    // (the shared lookup: a track's own tuning while its devices play, else the Set's)
+    let cents = soundcraft_dsp::tune_cents(k as u8);
+    440.0 * 2f32.powf((note + cents / 100.0 - 69.0) / 12.0)
+}
+
+/// A plain ADSR envelope (times in seconds, sustain 0..1).
+#[derive(Clone, Copy, Default)]
+struct Adsr {
+    stage: u8,
+    level: f32,
+}
+impl Adsr {
+    fn gate_on(&mut self) {
+        self.stage = 1;
+    }
+    fn gate_off(&mut self) {
+        if self.stage != 0 {
+            self.stage = 4;
+        }
+    }
+    fn active(&self) -> bool {
+        self.stage != 0
+    }
+    fn next(&mut self, k: &AdsrK) -> f32 {
+        let s = k.s;
+        match self.stage {
+            1 => {
+                self.level += k.up;
+                if self.level >= 1.0 {
+                    self.level = 1.0;
+                    self.stage = 2;
+                }
+            }
+            2 => {
+                self.level = s + (self.level - s) * k.dk;
+                if (self.level - s).abs() < 1e-4 {
+                    self.stage = 3;
+                }
+            }
+            3 => self.level = s,
+            4 => {
+                self.level *= k.rk;
+                if self.level < 1e-4 {
+                    self.level = 0.0;
+                    self.stage = 0;
+                }
+            }
+            _ => self.level = 0.0,
+        }
+        self.level
+    }
+}
+
+/// An envelope's settings as the steps it takes each sample (worked out once a block).
+struct AdsrK {
+    up: f32,
+    dk: f32,
+    s: f32,
+    rk: f32,
+}
+impl AdsrK {
+    fn new(a: f32, d: f32, s: f32, r: f32, sr: f32) -> Self {
+        Self { up: 1.0 / (a.max(0.0005) * sr), dk: (-1.0 / (d.max(0.001) * sr)).exp(), s, rk: (-1.0 / (r.max(0.001) * sr)).exp() }
+    }
+}
+
+/// Picks the voice for a new note: a free one, else the quietest.
+fn pick_voice(active: impl Iterator<Item = (bool, f32)>) -> usize {
+    let mut best = 0;
+    let mut best_level = f32::MAX;
+    for (i, (on, level)) in active.enumerate() {
+        if !on {
+            return i;
+        }
+        if level < best_level {
+            best_level = level;
+            best = i;
+        }
+    }
+    best
+}
+
+macro_rules! basics {
+    ($info:expr) => {
+        fn info(&self) -> &'static PluginInfo {
+            &$info
+        }
+        fn set_param(&mut self, id: &str, v: f32) -> bool {
+            self.p.set(id, v)
+        }
+        fn param(&self, id: &str) -> Option<f32> {
+            self.p.get(id)
+        }
+        fn note_on(&mut self, offset: usize, note: u8, velocity: u8) {
+            self.ev.push((offset, note, velocity.max(1)));
+        }
+        fn note_off(&mut self, offset: usize, note: u8) {
+            // the sustain pedal holds the note until it comes up
+            if self.ev.2 {
+                if !self.ev.3.iter().any(|h| h.0 == note) {
+                    self.ev.3.push((note, 0));
+                }
+            } else {
+                self.ev.push((offset, note, 0));
+            }
+        }
+        fn midi(&mut self, offset: usize, msg: [u8; 3]) {
+            match (msg[0] & 0xF0, msg[1]) {
+                // pitch bend, two semitones either way
+                (0xE0, _) => {
+                    let v = ((msg[2] as i32 & 0x7F) << 7 | (msg[1] as i32 & 0x7F)) - 8192;
+                    self.ev.1 = v as f32 / 8192.0 * self.ev.7;
+                }
+                // RPN 0 (pitch bend range): CC 101 and 100 at 0 pick it, CC 6 sets the semitones
+                (0xB0, 101) => self.ev.8 = if msg[2] == 0 { self.ev.8 | 1 } else { self.ev.8 & !1 },
+                (0xB0, 100) => self.ev.8 = if msg[2] == 0 { self.ev.8 | 2 } else { self.ev.8 & !2 },
+                (0xB0, 6) if self.ev.8 == 3 => self.ev.7 = (msg[2] & 0x7F).clamp(1, 48) as f32,
+                // the sustain pedal
+                (0xB0, 64) => {
+                    let down = msg[2] >= 64;
+                    if !down {
+                        // (emptied in place: the list keeps its room for the next pedal)
+                        while let Some((n, id)) = self.ev.3.pop() {
+                            self.ev.push_id((offset, n, 0, id));
+                        }
+                    }
+                    self.ev.2 = down;
+                }
+                // the mod wheel, channel pressure and key pressure deepen the vibrato
+                (0xB0, 1) => self.ev.4 = (msg[2] & 0x7F) as f32 / 127.0,
+                (0xD0, _) => self.ev.5 = (msg[1] & 0x7F) as f32 / 127.0,
+                // slide (MPE's third dimension), for the instruments that use it
+                (0xB0, 74) => self.ev.9 = (msg[2] & 0x7F) as f32 / 127.0,
+                (0xA0, _) => self.ev.5 = (msg[2] & 0x7F) as f32 / 127.0,
+                (0xB0, 120 | 123) => {
+                    self.ev.4 = 0.0;
+                    self.ev.5 = 0.0;
+                    self.ev.9 = 0.0;
+                    self.all_notes_off()
+                }
+                _ => {}
+            }
+        }
+    };
+}
+
+/// Runs a block for a voice-based instrument: applies the note events at their offsets and asks
+/// `render` for one stereo sample at a time.
+fn run_block<S>(state: &mut S, ev: &mut Events, io: &mut [Vec<f32>], frames: usize, mut on: impl FnMut(&mut S, u8, u8), mut off: impl FnMut(&mut S, u8), mut render: impl FnMut(&mut S) -> (f32, f32)) {
+    let nc = io.len().min(2);
+    let n = frames.min(io.iter().map(|c| c.len()).min().unwrap_or(0));
+    sort_by_offset(&mut ev.0);
+    let mut k = 0;
+    for i in 0..n {
+        while k < ev.0.len() && ev.0[k].0 <= i {
+            let (_, note, vel, _) = ev.0[k];
+            if vel == 0 { off(state, note) } else { on(state, note, vel) }
+            k += 1;
+        }
+        let (l, r) = render(state);
+        if nc > 0 {
+            io[0][i] = l;
+        }
+        if nc > 1 {
+            io[1][i] = r;
+        }
+    }
+    // anything past the block end comes first next time
+    while k < ev.0.len() {
+        let (_, note, vel, _) = ev.0[k];
+        if vel == 0 { off(state, note) } else { on(state, note, vel) }
+        k += 1;
+    }
+    ev.0.clear();
+}
+
+/// `run_block` for an instrument that tells notes apart by id (the Duo Synth): `on` and `off`
+/// get each event's note id too (0: none).
+#[allow(clippy::type_complexity)]
+fn run_block_id<S>(state: &mut S, ev: &mut Events, io: &mut [Vec<f32>], frames: usize, mut on: impl FnMut(&mut S, u8, u8, u32), mut off: impl FnMut(&mut S, u8, u32), mut render: impl FnMut(&mut S) -> (f32, f32)) {
+    let nc = io.len().min(2);
+    let n = frames.min(io.iter().map(|c| c.len()).min().unwrap_or(0));
+    sort_by_offset(&mut ev.0);
+    let mut k = 0;
+    for i in 0..n {
+        while k < ev.0.len() && ev.0[k].0 <= i {
+            let (_, note, vel, id) = ev.0[k];
+            if vel == 0 { off(state, note, id) } else { on(state, note, vel, id) }
+            k += 1;
+        }
+        let (l, r) = render(state);
+        if nc > 0 {
+            io[0][i] = l;
+        }
+        if nc > 1 {
+            io[1][i] = r;
+        }
+    }
+    while k < ev.0.len() {
+        let (_, note, vel, id) = ev.0[k];
+        if vel == 0 { off(state, note, id) } else { on(state, note, vel, id) }
+        k += 1;
+    }
+    ev.0.clear();
+}
+
+// ------------------------------------------------------------------ Duo Synth (inst/duo.rs)
+
+mod duo;
+pub use duo::{DUO_INFO, DuoSynth};
+
+// ------------------------------------------------------------------ FM Synth
+
+static FM_PARAMS: [ParamInfo; 10] = [
+    lin("ratio", "Mod Ratio", 0.5, 16.0, 2.0, Unit::None),
+    lin("index", "Mod Amount", 0.0, 10.0, 3.0, Unit::None),
+    lin("feedback", "Feedback", 0.0, 100.0, 0.0, Unit::Percent),
+    log("mod_decay", "Mod Decay", 5.0, 5000.0, 400.0, Unit::Ms),
+    log("attack", "Attack", 1.0, 5000.0, 2.0, Unit::Ms),
+    log("decay", "Decay", 5.0, 8000.0, 600.0, Unit::Ms),
+    lin("sustain", "Sustain", 0.0, 100.0, 60.0, Unit::Percent),
+    log("release", "Release", 5.0, 8000.0, 300.0, Unit::Ms),
+    lin("velocity", "Vel > Mod", 0.0, 100.0, 50.0, Unit::Percent),
+    lin("level", "Level", -36.0, 6.0, -8.0, Unit::Db),
+];
+pub static FM_INFO: PluginInfo = PluginInfo { id: "fm_synth", name: "FM Synth", short_name: "FM", category: Category::Instrument, params: &FM_PARAMS, is_instrument: true, audiosuite: false };
+
+#[derive(Clone, Copy, Default)]
+struct FmVoice {
+    note: u8,
+    vel: f32,
+    pc: f32,
+    pm: f32,
+    prev: f32,
+    menv: f32,
+    env: Adsr,
+}
+
+/// Two operators: a modulator that shapes the carrier's tone, with its own decay and feedback.
+pub struct FmSynth {
+    p: Params,
+    sr: f32,
+    v: [FmVoice; MAX_VOICES],
+    ev: Events,
+}
+impl FmSynth {
+    pub fn new() -> Self {
+        Self { p: Params::new(&FM_INFO), sr: 48000.0, v: [FmVoice::default(); MAX_VOICES], ev: Events::new() }
+    }
+}
+impl Plugin for FmSynth {
+    basics!(FM_INFO);
+    fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
+        self.sr = sr;
+    }
+    fn reset(&mut self) {
+        self.v = [FmVoice::default(); MAX_VOICES];
+    }
+    fn all_notes_off(&mut self) {
+        self.ev.let_go();
+        self.v.iter_mut().for_each(|v| v.env.gate_off());
+    }
+    fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+        let g = |i: usize| self.p.g(i);
+        let (ratio, index, fb, mdec) = (g(0), g(1), g(2) / 100.0 * 1.5, g(3) * 0.001);
+        let (a, d, s, r) = (g(4) * 0.001, g(5) * 0.001, g(6) / 100.0, g(7) * 0.001);
+        let vel_k = g(8) / 100.0;
+        let level = db_to_gain(g(9));
+        let sr = self.sr;
+        let mk = (-1.0 / (mdec * sr)).exp();
+        let ak = AdsrK::new(a, d, s, r, sr);
+        let isr = 1.0 / sr;
+        let mut ev = std::mem::replace(&mut self.ev, Events::empty());
+        let bend = ev.pitch(frames, sr);
+        let ftab = pitch_table(bend);
+        run_block(
+            &mut self.v,
+            &mut ev,
+            io,
+            frames,
+            |v, note, vel| {
+                let i = pick_voice(v.iter().map(|x| (x.env.active(), x.env.level)));
+                v[i] = FmVoice { note, vel: vel as f32 / 127.0, menv: 1.0, ..FmVoice::default() };
+                v[i].env.gate_on();
+            },
+            |v, note| v.iter_mut().filter(|x| x.note == note).for_each(|x| x.env.gate_off()),
+            |v| {
+                let mut out = 0.0;
+                for x in v.iter_mut().filter(|x| x.env.active()) {
+                    let f = ftab[x.note as usize & 127];
+                    let e = x.env.next(&ak);
+                    let m = sin_t(x.pm + x.prev * fb * INV_TAU);
+                    x.prev = m;
+                    let amount = index * (0.25 + 0.75 * x.menv) * (1.0 - vel_k + vel_k * x.vel);
+                    out += sin_t(x.pc + amount * m * INV_TAU) * e * (0.4 + 0.6 * x.vel);
+                    x.pc = fr(x.pc + f * isr);
+                    x.pm = fr(x.pm + f * ratio * isr);
+                    x.menv *= mk;
+                }
+                let o = out * level * 0.5;
+                (o, o)
+            },
+        );
+        self.ev = ev;
+    }
+}
+
+// ------------------------------------------------------------------ Wavetable Synth
+
+const TABLE_LEN: usize = 2048;
+const TABLES: usize = 8;
+static WT_PARAMS: [ParamInfo; 10] = [
+    lin("position", "Position", 0.0, 100.0, 30.0, Unit::Percent),
+    lin("detune", "Unison Detune", 0.0, 50.0, 10.0, Unit::Cents),
+    log("cutoff", "Cutoff", 30.0, 18000.0, 6000.0, Unit::Hz),
+    lin("resonance", "Resonance", 0.0, 100.0, 15.0, Unit::Percent),
+    lin("env_pos", "Env > Position", -100.0, 100.0, 0.0, Unit::Percent),
+    log("attack", "Attack", 1.0, 5000.0, 5.0, Unit::Ms),
+    log("decay", "Decay", 5.0, 8000.0, 800.0, Unit::Ms),
+    lin("sustain", "Sustain", 0.0, 100.0, 70.0, Unit::Percent),
+    log("release", "Release", 5.0, 8000.0, 400.0, Unit::Ms),
+    lin("level", "Level", -36.0, 6.0, -10.0, Unit::Db),
+];
+pub static WT_INFO: PluginInfo = PluginInfo { id: "wavetable_synth", name: "Wavetable Synth", short_name: "Wavetbl", category: Category::Instrument, params: &WT_PARAMS, is_instrument: true, audiosuite: false };
+
+/// The eight waves the position sweeps through, from a pure sine to buzzy and vocal shapes.
+fn build_tables() -> Vec<Vec<f32>> {
+    let harmonics = |k: usize, h: usize| -> f32 {
+        let h = h as f32;
+        match k {
+            0 => if h == 1.0 { 1.0 } else { 0.0 },
+            1 => if (h as usize) % 2 == 1 { 1.0 / (h * h) } else { 0.0 },
+            2 => 1.0 / (h * h * 0.5 + 0.5),
+            3 => 1.0 / h,
+            4 => if (h as usize) % 2 == 1 { 1.0 / h } else { 0.0 },
+            5 => 1.0 / h.sqrt() * if (h as usize).is_multiple_of(3) { 0.2 } else { 1.0 },
+            6 => (-((h - 6.0) * (h - 6.0)) / 6.0).exp() + 0.5 * (-((h - 14.0) * (h - 14.0)) / 10.0).exp() + if h == 1.0 { 0.6 } else { 0.0 },
+            _ => [1.0, 0.0, 0.7, 0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.3, 0.0, 0.25].get(h as usize - 1).copied().unwrap_or(0.0),
+        }
+    };
+    (0..TABLES)
+        .map(|k| {
+            let mut t = vec![0.0f32; TABLE_LEN];
+            for h in 1..=48 {
+                let a = harmonics(k, h);
+                if a == 0.0 {
+                    continue;
+                }
+                for (i, s) in t.iter_mut().enumerate() {
+                    *s += a * (TAU * h as f32 * i as f32 / TABLE_LEN as f32).sin();
+                }
+            }
+            let peak = t.iter().fold(0.0f32, |m, x| m.max(x.abs())).max(1e-6);
+            t.iter_mut().for_each(|x| *x /= peak);
+            t
+        })
+        .collect()
+}
+
+#[derive(Clone)]
+struct WtVoice {
+    note: u8,
+    vel: f32,
+    ph: [f32; 3],
+    env: Adsr,
+    f: Biquad,
+}
+
+/// Three slightly detuned oscillators reading waves that morph into each other, through a
+/// resonant low-pass filter.
+pub struct WavetableSynth {
+    p: Params,
+    sr: f32,
+    tables: Vec<Vec<f32>>,
+    v: Vec<WtVoice>,
+    ev: Events,
+    /// the wave at the current position, blended from its two neighbours once (while no
+    /// envelope moves the position), and the position it was blended for
+    mix: Vec<f32>,
+    mix_at: f32,
+}
+impl WavetableSynth {
+    pub fn new() -> Self {
+        let f = Biquad::design(FilterType::LowPass, 6000.0, 0.7, 0.0, 48000.0);
+        let v = WtVoice { note: 0, vel: 0.0, ph: [0.0, 0.33, 0.66], env: Adsr::default(), f };
+        Self { p: Params::new(&WT_INFO), sr: 48000.0, tables: build_tables(), v: vec![v; MAX_VOICES], ev: Events::new(), mix: vec![0.0; TABLE_LEN], mix_at: -1.0 }
+    }
+}
+fn table_read(t: &[f32], ph: f32) -> f32 {
+    let x = ph * TABLE_LEN as f32;
+    // (a phase is never below 0, so the whole part is the conversion: no floor call)
+    let xi = x as usize;
+    let f = x - xi as f32;
+    let i = xi & (TABLE_LEN - 1);
+    t[i] + (t[(i + 1) & (TABLE_LEN - 1)] - t[i]) * f
+}
+impl Plugin for WavetableSynth {
+    basics!(WT_INFO);
+    fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
+        self.sr = sr;
+    }
+    fn reset(&mut self) {
+        for v in self.v.iter_mut() {
+            v.env = Adsr::default();
+            v.f.reset();
+        }
+    }
+    fn all_notes_off(&mut self) {
+        self.ev.let_go();
+        self.v.iter_mut().for_each(|v| v.env.gate_off());
+    }
+    fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+        let g = |i: usize| self.p.g(i);
+        let pos = g(0) / 100.0;
+        let det = g(1);
+        let (cut, q) = (g(2), 0.6 + (g(3) / 100.0).powi(2) * 10.0);
+        let env_pos = g(4) / 100.0;
+        let (a, d, s, r) = (g(5) * 0.001, g(6) * 0.001, g(7) / 100.0, g(8) * 0.001);
+        let level = db_to_gain(g(9));
+        let sr = self.sr;
+        for v in self.v.iter_mut() {
+            v.f.set(FilterType::LowPass, cut.min(sr * 0.45), q, 0.0, sr);
+        }
+        // a still position: its blended wave made once (when it changes), so each oscillator
+        // reads one wave instead of two
+        let still = env_pos.abs() < 1e-6;
+        if still {
+            let p = pos.clamp(0.0, 0.999) * (TABLES - 1) as f32;
+            if p != self.mix_at {
+                let (k, frac) = (p as usize, fr(p));
+                let (a, b) = (&self.tables[k], &self.tables[(k + 1).min(TABLES - 1)]);
+                for i in 0..TABLE_LEN {
+                    self.mix[i] = a[i] * (1.0 - frac) + b[i] * frac;
+                }
+                self.mix_at = p;
+            }
+        }
+        let tables = &self.tables;
+        let mix = &self.mix;
+        let mut ev = std::mem::replace(&mut self.ev, Events::empty());
+        let bend = ev.pitch(frames, sr);
+        let ftab = pitch_table(bend);
+        let detune: [f32; 3] = std::array::from_fn(|u| 2f32.powf((u as f32 - 1.0) * det / 1200.0) / sr);
+        let ak = AdsrK::new(a, d, s, r, sr);
+        run_block(
+            &mut self.v,
+            &mut ev,
+            io,
+            frames,
+            |v, note, vel| {
+                let i = pick_voice(v.iter().map(|x| (x.env.active(), x.env.level)));
+                v[i].note = note;
+                v[i].vel = vel as f32 / 127.0;
+                v[i].env = Adsr::default();
+                v[i].env.gate_on();
+                v[i].f.reset();
+            },
+            |v, note| v.iter_mut().filter(|x| x.note == note).for_each(|x| x.env.gate_off()),
+            |v| {
+                let (mut l, mut rr) = (0.0, 0.0);
+                for x in v.iter_mut().filter(|x| x.env.active()) {
+                    let e = x.env.next(&ak);
+                    let p = (pos + env_pos * e).clamp(0.0, 0.999) * (TABLES - 1) as f32;
+                    let (k, frac) = (p as usize, fr(p));
+                    let f0 = ftab[x.note as usize & 127];
+                    let mut sum = [0.0f32; 3];
+                    for u in 0..3 {
+                        let w = if still { table_read(mix, x.ph[u]) } else { table_read(&tables[k], x.ph[u]) * (1.0 - frac) + table_read(&tables[(k + 1).min(TABLES - 1)], x.ph[u]) * frac };
+                        sum[u] = w;
+                        x.ph[u] = fr(x.ph[u] + f0 * detune[u]);
+                    }
+                    let y = x.f.process_sample((sum[0] + sum[1] + sum[2]) / 3.0) * e * (0.4 + 0.6 * x.vel);
+                    // the outer two oscillators lean left and right
+                    l += y + (sum[0] - sum[2]) * 0.1 * e;
+                    rr += y - (sum[0] - sum[2]) * 0.1 * e;
+                }
+                (l * level * 0.5, rr * level * 0.5)
+            },
+        );
+        self.ev = ev;
+    }
+}
+
+// ------------------------------------------------------------------ Electric Piano
+
+static EP_PARAMS: [ParamInfo; 7] = [
+    lin("tine", "Tine", 0.0, 100.0, 40.0, Unit::Percent),
+    lin("hardness", "Hardness", 0.0, 100.0, 50.0, Unit::Percent),
+    log("decay", "Decay", 200.0, 10000.0, 3000.0, Unit::Ms),
+    log("release", "Release", 10.0, 3000.0, 250.0, Unit::Ms),
+    log("trem_rate", "Tremolo Rate", 0.1, 12.0, 4.5, Unit::Hz),
+    lin("trem_depth", "Tremolo", 0.0, 100.0, 0.0, Unit::Percent),
+    lin("level", "Level", -36.0, 6.0, -6.0, Unit::Db),
+];
+pub static EP_INFO: PluginInfo = PluginInfo { id: "epiano", name: "Electric Piano", short_name: "E-Piano", category: Category::Instrument, params: &EP_PARAMS, is_instrument: true, audiosuite: false };
+
+#[derive(Clone, Copy, Default)]
+struct EpVoice {
+    note: u8,
+    vel: f32,
+    on: bool,
+    held: bool,
+    pc: f32,
+    pm: f32,
+    pb: f32,
+    amp: f32,
+    bell: f32,
+    mi: f32,
+}
+
+/// A struck tine: a sine with a short bright attack (frequency modulation that dies away), a
+/// high bell partial, a long decay and stereo tremolo.
+pub struct EPiano {
+    p: Params,
+    sr: f32,
+    v: [EpVoice; MAX_VOICES],
+    ev: Events,
+    trem: f32,
+}
+impl EPiano {
+    pub fn new() -> Self {
+        Self { p: Params::new(&EP_INFO), sr: 48000.0, v: [EpVoice::default(); MAX_VOICES], ev: Events::new(), trem: 0.0 }
+    }
+}
+impl Plugin for EPiano {
+    basics!(EP_INFO);
+    fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
+        self.sr = sr;
+    }
+    fn reset(&mut self) {
+        self.v = [EpVoice::default(); MAX_VOICES];
+    }
+    fn all_notes_off(&mut self) {
+        self.ev.let_go();
+        self.v.iter_mut().for_each(|v| v.held = false);
+    }
+    fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+        let g = |i: usize| self.p.g(i);
+        let (tine, hard) = (g(0) / 100.0, g(1) / 100.0);
+        let sr = self.sr;
+        let dk = (-1.0 / (g(2) * 0.001 * sr)).exp();
+        let rk = (-1.0 / (g(3) * 0.001 * sr)).exp();
+        let mk = (-1.0 / (0.08 * sr)).exp();
+        let bk = (-1.0 / (0.25 * sr)).exp();
+        let trate = g(4) / sr;
+        let tdepth = g(5) / 100.0;
+        let level = db_to_gain(g(6));
+        let isr = 1.0 / sr;
+        let mut trem = self.trem;
+        let mut ev = std::mem::replace(&mut self.ev, Events::empty());
+        let bend = ev.pitch(frames, sr);
+        let ftab = pitch_table(bend);
+        run_block(
+            &mut self.v,
+            &mut ev,
+            io,
+            frames,
+            |v, note, vel| {
+                let i = pick_voice(v.iter().map(|x| (x.on, x.amp)));
+                let vf = vel as f32 / 127.0;
+                v[i] = EpVoice { note, vel: vf, on: true, held: true, amp: 1.0, bell: 1.0, mi: 0.5 + 4.0 * hard * vf, ..EpVoice::default() };
+            },
+            |v, note| v.iter_mut().filter(|x| x.note == note).for_each(|x| x.held = false),
+            // (sample by sample with the voices side by side: the voices' steps don't wait on
+            // each other, which measured faster than a voice at a time or four lanes at once)
+            |v| {
+                let mut out = 0.0;
+                for x in v.iter_mut().filter(|x| x.on) {
+                    let inc = ftab[x.note as usize & 127] * isr;
+                    let m = sin_t(x.pm) * x.mi;
+                    let body = sin_t(x.pc + m * INV_TAU);
+                    let bell = sin_t(x.pb) * x.bell * tine * 0.5;
+                    out += (body + bell) * x.amp * (0.3 + 0.7 * x.vel);
+                    x.pc = fr(x.pc + inc);
+                    x.pm = fr(x.pm + inc);
+                    x.pb = fr(x.pb + inc * 13.9);
+                    x.mi *= mk;
+                    x.bell *= bk;
+                    x.amp *= if x.held { dk } else { rk };
+                    if x.amp < 1e-4 {
+                        x.on = false;
+                    }
+                }
+                trem = fr(trem + trate);
+                let t = sin_t(trem) * tdepth * 0.5;
+                let o = out * level * 0.4;
+                (o * (1.0 - t), o * (1.0 + t))
+            },
+        );
+        self.trem = trem;
+        self.ev = ev;
+    }
+}
+
+// ------------------------------------------------------------------ Mallet Physics
+
+static MAL_PARAMS: [ParamInfo; 6] = [
+    lin("material", "Material", 0.0, 100.0, 30.0, Unit::Percent),
+    log("decay", "Decay", 50.0, 8000.0, 1500.0, Unit::Ms),
+    lin("brightness", "Brightness", 0.0, 100.0, 50.0, Unit::Percent),
+    lin("hardness", "Mallet Hardness", 0.0, 100.0, 40.0, Unit::Percent),
+    log("release", "Release", 10.0, 4000.0, 600.0, Unit::Ms),
+    lin("level", "Level", -36.0, 6.0, -6.0, Unit::Db),
+];
+pub static MAL_INFO: PluginInfo = PluginInfo { id: "mallet_synth", name: "Mallet Physics", short_name: "Mallet", category: Category::Instrument, params: &MAL_PARAMS, is_instrument: true, audiosuite: false };
+
+/// Partials of a struck bar: wood (tuned, marimba-like) morphing to metal (bell-like).
+const MAL_WOOD: [f32; 4] = [1.0, 4.0, 9.94, 17.6];
+const MAL_METAL: [f32; 4] = [1.0, 2.756, 5.404, 8.933];
+
+#[derive(Clone, Copy, Default)]
+struct MalVoice {
+    note: u8,
+    on: bool,
+    held: bool,
+    ph: [f32; 4],
+    amp: [f32; 4],
+    click: f32,
+    rng: u32,
+    /// each partial as a turning pair (cos, sin) and the turn it takes each sample - worked
+    /// out once a block (or at the strike), instead of a power and four sines every sample
+    osc: [(f32, f32); 4],
+    rot: [(f32, f32); 4],
+    /// partials below the top of the hearing range
+    live: [bool; 4],
+}
+
+/// Sets a mallet voice's partials turning at `f` Hz times each ratio (and keeps its turning
+/// pairs at unit length, against rounding drift).
+fn mal_tune(x: &mut MalVoice, f: f32, ratios: &[f32; 4], sr: f32) {
+    for k in 0..4 {
+        let fk = f * ratios[k];
+        x.live[k] = fk < sr * 0.45;
+        let (s, c) = (std::f32::consts::TAU * fk / sr).sin_cos();
+        x.rot[k] = (c, s);
+        let (re, im) = x.osc[k];
+        let m = (re * re + im * im).sqrt();
+        if m > 1e-9 {
+            x.osc[k] = (re / m, im / m);
+        } else {
+            x.osc[k] = (1.0, 0.0);
+        }
+    }
+}
+
+/// A bar struck by a mallet, made of four decaying partials whose spacing moves from wood to
+/// metal, plus a short knock for the mallet's hardness.
+pub struct MalletSynth {
+    p: Params,
+    sr: f32,
+    v: [MalVoice; MAX_VOICES],
+    ev: Events,
+}
+impl MalletSynth {
+    pub fn new() -> Self {
+        Self { p: Params::new(&MAL_INFO), sr: 48000.0, v: [MalVoice::default(); MAX_VOICES], ev: Events::new() }
+    }
+}
+impl Plugin for MalletSynth {
+    basics!(MAL_INFO);
+    fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
+        self.sr = sr;
+    }
+    fn reset(&mut self) {
+        self.v = [MalVoice::default(); MAX_VOICES];
+    }
+    fn all_notes_off(&mut self) {
+        self.ev.let_go();
+        self.v.iter_mut().for_each(|v| v.held = false);
+    }
+    fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+        let g = |i: usize| self.p.g(i);
+        let mat = g(0) / 100.0;
+        let sr = self.sr;
+        let dec = g(1) * 0.001;
+        let bright = g(2) / 100.0;
+        let hard = g(3) / 100.0;
+        let rk = (-1.0 / (g(4) * 0.001 * sr)).exp();
+        let level = db_to_gain(g(5));
+        let ratios: [f32; 4] = std::array::from_fn(|k| MAL_WOOD[k] + (MAL_METAL[k] - MAL_WOOD[k]) * mat);
+        // higher partials die faster; metal rings longer
+        let decays: [f32; 4] = std::array::from_fn(|k| (-1.0 / (dec * (1.0 + mat * 2.0) / (1.0 + k as f32 * (2.5 - mat * 1.5)) * sr)).exp());
+        let ck = (-1.0 / (0.004 * sr)).exp();
+        let mut ev = std::mem::replace(&mut self.ev, Events::empty());
+        let bend = ev.pitch(frames, sr);
+        // (each sounding voice's partials tuned once for the block: the bend and the material
+        // hold still within it)
+        for x in self.v.iter_mut().filter(|x| x.on) {
+            mal_tune(x, mtof(x.note as f32 + bend), &ratios, sr);
+        }
+        run_block(
+            &mut self.v,
+            &mut ev,
+            io,
+            frames,
+            |v, note, vel| {
+                let i = pick_voice(v.iter().map(|x| (x.on, x.amp[0])));
+                let vf = vel as f32 / 127.0;
+                let amps: [f32; 4] = std::array::from_fn(|k| vf * (bright * (0.4 + vf * 0.6)).powf(k as f32 * 0.5) * if k == 0 { 1.0 } else { 0.6 });
+                v[i] = MalVoice { note, on: true, held: true, ph: [0.0; 4], amp: amps, click: vf * hard, rng: 0x9E37_79B9 ^ note as u32, osc: [(1.0, 0.0); 4], rot: [(1.0, 0.0); 4], live: [false; 4] };
+                mal_tune(&mut v[i], mtof(note as f32 + bend), &ratios, sr);
+            },
+            |v, note| v.iter_mut().filter(|x| x.note == note).for_each(|x| x.held = false),
+            |v| {
+                let mut out = 0.0;
+                for x in v.iter_mut().filter(|x| x.on) {
+                    for k in 0..4 {
+                        let (re, im) = x.osc[k];
+                        if x.live[k] {
+                            out += im * x.amp[k];
+                        }
+                        let (c, sn) = x.rot[k];
+                        x.osc[k] = (re * c - im * sn, re * sn + im * c);
+                        x.amp[k] *= if x.held { decays[k] } else { decays[k].min(rk) };
+                    }
+                    x.rng ^= x.rng << 13;
+                    x.rng ^= x.rng >> 17;
+                    x.rng ^= x.rng << 5;
+                    out += (x.rng as f32 / u32::MAX as f32 * 2.0 - 1.0) * x.click * 0.5;
+                    x.click *= ck;
+                    if x.amp[0] < 1e-4 && x.click < 1e-4 {
+                        x.on = false;
+                    }
+                }
+                let o = out * level * 0.5;
+                (o, o)
+            },
+        );
+        self.ev = ev;
+    }
+}
+
+// ------------------------------------------------------------------ String Physics
+
+static STR_PARAMS: [ParamInfo; 6] = [
+    lin("decay", "Decay", 0.0, 100.0, 70.0, Unit::Percent),
+    lin("brightness", "Brightness", 0.0, 100.0, 50.0, Unit::Percent),
+    lin("position", "Pluck Position", 5.0, 50.0, 20.0, Unit::Percent),
+    lin("body", "Body", 0.0, 100.0, 40.0, Unit::Percent),
+    log("release", "Damping", 10.0, 2000.0, 120.0, Unit::Ms),
+    lin("level", "Level", -36.0, 6.0, -4.0, Unit::Db),
+];
+pub static STR_INFO: PluginInfo = PluginInfo { id: "string_synth", name: "String Physics", short_name: "String", category: Category::Instrument, params: &STR_PARAMS, is_instrument: true, audiosuite: false };
+
+const STR_MAX: usize = 4096;
+
+#[derive(Clone)]
+struct StrVoice {
+    note: u8,
+    on: bool,
+    held: bool,
+    buf: Vec<f32>,
+    len: f32,
+    w: usize,
+    lp: f32,
+    level: f32,
+    quiet: usize,
+}
+
+/// A plucked string: a burst of noise circulating in a tuned delay loop that loses its highs
+/// on every pass, followed by a resonant body.
+pub struct StringSynth {
+    p: Params,
+    sr: f32,
+    v: Vec<StrVoice>,
+    ev: Events,
+    body: [Biquad; 2],
+    rng: u32,
+}
+impl StringSynth {
+    pub fn new() -> Self {
+        let v = StrVoice { note: 0, on: false, held: false, buf: vec![0.0; STR_MAX], len: 100.0, w: 0, lp: 0.0, level: 0.0, quiet: 0 };
+        let b = Biquad::design(FilterType::Peak, 220.0, 1.2, 6.0, 48000.0);
+        Self { p: Params::new(&STR_INFO), sr: 48000.0, v: vec![v; 12], ev: Events::new(), body: [b, b], rng: 0x1357_9BDF }
+    }
+}
+impl Plugin for StringSynth {
+    basics!(STR_INFO);
+    fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
+        self.sr = sr;
+    }
+    fn reset(&mut self) {
+        for v in self.v.iter_mut() {
+            v.on = false;
+            v.buf.iter_mut().for_each(|x| *x = 0.0);
+        }
+        self.body.iter_mut().for_each(Biquad::reset);
+    }
+    fn all_notes_off(&mut self) {
+        self.ev.let_go();
+        self.v.iter_mut().for_each(|v| v.held = false);
+    }
+    fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+        let g = |i: usize| self.p.g(i);
+        let sr = self.sr;
+        let keep = 0.990 + g(0) / 100.0 * 0.0099;
+        let bright = 0.15 + g(1) / 100.0 * 0.8;
+        let pos = g(2) / 100.0;
+        let body_amt = g(3) / 100.0;
+        let damp = (-1.0 / (g(4) * 0.001 * sr)).exp();
+        let level = db_to_gain(g(5));
+        self.body[0].set(FilterType::Peak, 180.0, 1.0, 9.0 * body_amt, sr);
+        self.body[1].set(FilterType::Peak, 420.0, 1.4, 6.0 * body_amt, sr);
+        let mut rng = self.rng;
+        let body = &mut self.body;
+        let mut ev = std::mem::replace(&mut self.ev, Events::empty());
+        let bend = ev.pitch(frames, sr);
+        run_block(
+            &mut self.v,
+            &mut ev,
+            io,
+            frames,
+            |v, note, vel| {
+                let i = pick_voice(v.iter().map(|x| (x.on, x.level)));
+                let len = (sr / mtof(note as f32 + bend)).clamp(2.0, (STR_MAX - 2) as f32);
+                let x = &mut v[i];
+                *x = StrVoice { note, on: true, held: true, len, w: 0, lp: 0.0, level: 1.0, quiet: 0, buf: std::mem::take(&mut x.buf) };
+                x.buf.iter_mut().for_each(|s| *s = 0.0);
+                // the pluck: noise, with a notch where the string is plucked (a comb)
+                let n = len as usize;
+                let amp = vel as f32 / 127.0;
+                let off = ((len * pos) as usize).max(1);
+                let mut noise = [0.0f32; STR_MAX];
+                for s in noise.iter_mut().take(n) {
+                    rng ^= rng << 13;
+                    rng ^= rng >> 17;
+                    rng ^= rng << 5;
+                    *s = (rng as f32 / u32::MAX as f32 * 2.0 - 1.0) * amp;
+                }
+                // written just behind the write head, so the loop plays it straight away
+                for j in 0..n {
+                    x.buf[(STR_MAX - n + j) % STR_MAX] = noise[j] - noise[(j + n - off) % n] * 0.9;
+                }
+            },
+            |v, note| v.iter_mut().filter(|x| x.note == note).for_each(|x| x.held = false),
+            |v| {
+                let mut out = 0.0;
+                for x in v.iter_mut().filter(|x| x.on) {
+                    let n = x.len.floor() as usize;
+                    let frac = x.len - n as f32;
+                    let r0 = x.buf[(x.w + STR_MAX - n) % STR_MAX];
+                    let r1 = x.buf[(x.w + STR_MAX - n - 1) % STR_MAX];
+                    let y = r0 + (r1 - r0) * frac;
+                    x.lp += (y - x.lp) * bright;
+                    let g = if x.held { keep } else { keep * damp };
+                    let fbv = x.lp * g;
+                    x.buf[x.w] = fbv;
+                    x.w = (x.w + 1) % STR_MAX;
+                    out += y;
+                    x.level = x.level * 0.999 + y.abs() * 0.001;
+                    if y.abs() < 1e-4 {
+                        x.quiet += 1;
+                        if x.quiet > n * 4 + 64 {
+                            x.on = false;
+                        }
+                    } else {
+                        x.quiet = 0;
+                    }
+                }
+                let mut o = out;
+                for b in body.iter_mut() {
+                    o = b.process_sample(o);
+                }
+                let o = o * level * 0.6;
+                (o, o)
+            },
+        );
+        self.rng = rng;
+        self.ev = ev;
+    }
+}
+
+// ------------------------------------------------------------------ single drum synths
+
+/// The six one-voice drum synths: kick, snare, hi-hat, clap, tom and cymbal. They play the
+/// note C3 at their own pitch; other notes tune them up or down.
+#[derive(Clone, Copy, PartialEq)]
+enum DrumKind {
+    Kick,
+    Snare,
+    Hat,
+    Clap,
+    Tom,
+    Cymbal,
+}
+
+macro_rules! drum_params {
+    ($name:ident, $tune_lo:expr, $tune_hi:expr, $tune:expr, $dec:expr, $third:literal, $third_name:literal, $third_def:expr) => {
+        static $name: [ParamInfo; 5] = [
+            log("tune", "Tune", $tune_lo, $tune_hi, $tune, Unit::Hz),
+            log("decay", "Decay", 10.0, 4000.0, $dec, Unit::Ms),
+            lin($third, $third_name, 0.0, 100.0, $third_def, Unit::Percent),
+            lin("drive", "Drive", 0.0, 100.0, 0.0, Unit::Percent),
+            lin("level", "Level", -36.0, 6.0, -6.0, Unit::Db),
+        ];
+    };
+}
+drum_params!(KICK_P, 30.0, 150.0, 52.0, 450.0, "pitch_env", "Pitch Env", 60.0);
+drum_params!(SNARE_P, 100.0, 500.0, 190.0, 220.0, "snap", "Snap", 60.0);
+drum_params!(HAT_P, 3000.0, 14000.0, 8000.0, 90.0, "tone", "Tone", 50.0);
+drum_params!(CLAP_P, 600.0, 3000.0, 1200.0, 300.0, "spread", "Spread", 50.0);
+drum_params!(TOM_P, 60.0, 400.0, 130.0, 400.0, "pitch_env", "Pitch Env", 40.0);
+drum_params!(CYM_P, 2000.0, 12000.0, 5000.0, 1800.0, "tone", "Tone", 50.0);
+
+macro_rules! drum_info {
+    ($name:ident, $id:literal, $title:literal, $short:literal, $params:ident) => {
+        pub static $name: PluginInfo = PluginInfo { id: $id, name: $title, short_name: $short, category: Category::Instrument, params: &$params, is_instrument: true, audiosuite: false };
+    };
+}
+drum_info!(KICK_INFO, "kick_synth", "Kick Synth", "Kick", KICK_P);
+drum_info!(SNARE_INFO, "snare_synth", "Snare Synth", "Snare", SNARE_P);
+drum_info!(HAT_INFO, "hat_synth", "Hi-Hat Synth", "HiHat", HAT_P);
+drum_info!(CLAP_INFO, "clap_synth", "Clap Synth", "Clap", CLAP_P);
+drum_info!(TOM_INFO, "tom_synth", "Tom Synth", "Tom", TOM_P);
+drum_info!(CYM_INFO, "cymbal_synth", "Cymbal Synth", "Cymbal", CYM_P);
+
+/// Inharmonic ratios for the metal sounds (six square-ish oscillators).
+const METAL: [f32; 6] = [1.0, 1.342, 1.2312, 1.6532, 1.9523, 2.1523];
+
+#[derive(Clone, Copy, Default)]
+struct DrumVoice {
+    on: bool,
+    t: f32,
+    vel: f32,
+    pitch: f32,
+    ph: f32,
+    mph: [f32; 6],
+    /// the hit's decays, each multiplied down every sample instead of an exponential worked
+    /// out from the time: the body, the pitch drop, the click and the snare's tone
+    env: [f32; 4],
+}
+
+pub struct DrumSynth {
+    kind: DrumKind,
+    info: &'static PluginInfo,
+    p: Params,
+    sr: f32,
+    v: [DrumVoice; 8],
+    ev: Events,
+    rng: u32,
+    hp: Biquad,
+    bp: Biquad,
+}
+impl DrumSynth {
+    fn make(kind: DrumKind, info: &'static PluginInfo) -> Self {
+        let b = Biquad::design(FilterType::HighPass, 5000.0, 0.7, 0.0, 48000.0);
+        Self { kind, info, p: Params::new(info), sr: 48000.0, v: [DrumVoice::default(); 8], ev: Events::new(), rng: 0x2468_ACE1, hp: b, bp: b }
+    }
+    pub fn kick() -> Self {
+        Self::make(DrumKind::Kick, &KICK_INFO)
+    }
+    pub fn snare() -> Self {
+        Self::make(DrumKind::Snare, &SNARE_INFO)
+    }
+    pub fn hat() -> Self {
+        Self::make(DrumKind::Hat, &HAT_INFO)
+    }
+    pub fn clap() -> Self {
+        Self::make(DrumKind::Clap, &CLAP_INFO)
+    }
+    pub fn tom() -> Self {
+        Self::make(DrumKind::Tom, &TOM_INFO)
+    }
+    pub fn cymbal() -> Self {
+        Self::make(DrumKind::Cymbal, &CYM_INFO)
+    }
+}
+impl Plugin for DrumSynth {
+    fn info(&self) -> &'static PluginInfo {
+        self.info
+    }
+    fn set_param(&mut self, id: &str, v: f32) -> bool {
+        self.p.set(id, v)
+    }
+    fn param(&self, id: &str) -> Option<f32> {
+        self.p.get(id)
+    }
+    fn note_on(&mut self, offset: usize, note: u8, velocity: u8) {
+        self.ev.push((offset, note, velocity.max(1)));
+    }
+    fn note_off(&mut self, _offset: usize, _note: u8) {}
+    fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
+        self.sr = sr;
+    }
+    fn reset(&mut self) {
+        self.v = [DrumVoice::default(); 8];
+        self.hp.reset();
+        self.bp.reset();
+    }
+    fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+        let g = |i: usize| self.p.g(i);
+        let (tune, dec, third, drive, level) = (g(0), g(1) * 0.001, g(2) / 100.0, g(3) / 100.0, db_to_gain(g(4)));
+        let sr = self.sr;
+        let kind = self.kind;
+        match kind {
+            DrumKind::Hat | DrumKind::Cymbal => {
+                self.hp.set(FilterType::HighPass, (tune * (0.6 + third * 0.6)).min(sr * 0.45), 0.7, 0.0, sr);
+                self.bp.set(FilterType::BandPass, tune.min(sr * 0.45), 1.2, 0.0, sr);
+            }
+            DrumKind::Clap => self.bp.set(FilterType::BandPass, tune.min(sr * 0.45), 1.5, 0.0, sr),
+            DrumKind::Snare => {
+                self.hp.set(FilterType::HighPass, 1200.0, 0.7, 0.0, sr);
+                self.bp.set(FilterType::BandPass, 5000.0, 0.8, 0.0, sr);
+            }
+            _ => {}
+        }
+        let mut st = (std::mem::take(&mut self.v), self.rng, self.hp, self.bp);
+        let mut ev = std::mem::replace(&mut self.ev, Events::empty());
+        let isr = 1.0 / sr;
+        // each decay's step per sample: the body, the kick's pitch drop, its click, the snare tone
+        let ek = [(-isr / dec.max(0.005)).exp(), (-isr / 0.035).exp(), (-isr / 0.002).exp(), (-isr / (dec * 0.4).max(1e-6)).exp()];
+        run_block(
+            &mut st,
+            &mut ev,
+            io,
+            frames,
+            |s, note, vel| {
+                let i = pick_voice(s.0.iter().map(|x| (x.on, 1.0 - x.t)));
+                s.0[i] = DrumVoice { on: true, t: 0.0, vel: vel as f32 / 127.0, pitch: 2f32.powf((note as f32 - 60.0) / 12.0), ph: 0.0, mph: [0.0; 6], env: [1.0; 4] };
+            },
+            |_, _| {},
+            |s| {
+                let mut out = 0.0;
+                let mut noise_sum = 0.0;
+                for x in s.0.iter_mut().filter(|x| x.on) {
+                    let t = x.t;
+                    s.1 ^= s.1 << 13;
+                    s.1 ^= s.1 >> 17;
+                    s.1 ^= s.1 << 5;
+                    let noise = s.1 as f32 / u32::MAX as f32 * 2.0 - 1.0;
+                    // (past e^-20 a decay is silent: zero, before the numbers get tiny and slow)
+                    let e0 = x.env;
+                    let amp = e0[0];
+                    for k in 0..4 {
+                        let e = x.env[k] * ek[k];
+                        x.env[k] = if e < 2e-9 { 0.0 } else { e };
+                    }
+                    let f = tune * x.pitch;
+                    let y = match kind {
+                        DrumKind::Kick | DrumKind::Tom => {
+                            let pe = if kind == DrumKind::Kick { 6.0 } else { 1.5 } * third;
+                            let fi = f * (1.0 + pe * e0[1]);
+                            x.ph = fr(x.ph + fi * isr);
+                            let click = if kind == DrumKind::Kick { noise * e0[2] * 0.3 } else { 0.0 };
+                            sin_t(x.ph) * amp + click
+                        }
+                        DrumKind::Snare => {
+                            x.ph = fr(x.ph + f * isr);
+                            let tone = (sin_t(x.ph) + sin_t(x.ph * 1.77) * 0.5) * e0[3];
+                            noise_sum += noise * amp * third;
+                            tone * (1.0 - third * 0.5)
+                        }
+                        DrumKind::Hat | DrumKind::Cymbal => {
+                            let mut m = 0.0;
+                            let fm = f * 0.1 * x.pitch * isr;
+                            for k in 0..6 {
+                                x.mph[k] = fr(x.mph[k] + fm * METAL[k]);
+                                m += if x.mph[k] < 0.5 { 1.0 } else { -1.0 };
+                            }
+                            noise_sum += (m / 6.0 * 0.6 + noise * 0.4) * amp;
+                            0.0
+                        }
+                        DrumKind::Clap => {
+                            // three quick bursts, then a tail
+                            let burst = [0.0f32, 0.011, 0.022].iter().map(|b| if t >= *b { fexp(-(t - b) / 0.004) } else { 0.0 }).sum::<f32>();
+                            let spread = 0.5 + third;
+                            noise_sum += noise * (burst * spread + amp * 0.6);
+                            0.0
+                        }
+                    };
+                    out += y * x.vel;
+                    x.t += isr;
+                    if t > dec * 8.0 + 0.05 {
+                        x.on = false;
+                    }
+                }
+                let noisy = match kind {
+                    DrumKind::Snare => s.3.process_sample(s.2.process_sample(noise_sum)) * 1.5,
+                    DrumKind::Hat | DrumKind::Cymbal => s.2.process_sample(noise_sum) * 0.8 + s.3.process_sample(noise_sum) * 0.4,
+                    DrumKind::Clap => s.3.process_sample(noise_sum) * 1.5,
+                    _ => 0.0,
+                };
+                let mut y = out + noisy;
+                if drive > 0.0 {
+                    let k = 1.0 + drive * 6.0;
+                    y = (y * k).tanh() / k.tanh();
+                }
+                let o = y * level * 0.7;
+                (o, o)
+            },
+        );
+        self.v = st.0;
+        self.rng = st.1;
+        self.hp = st.2;
+        self.bp = st.3;
+        self.ev = ev;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn play(p: &mut dyn Plugin) -> Vec<f32> {
+        p.prepare(48000.0, 512, 2);
+        let mut out = vec![];
+        let mut io = vec![vec![0.0f32; 512]; 2];
+        for b in 0..60 {
+            if b == 0 {
+                p.note_on(10, 60, 110);
+            }
+            if b == 30 {
+                p.note_off(0, 60);
+            }
+            p.process(&mut io, 512);
+            out.extend_from_slice(&io[0]);
+        }
+        out
+    }
+
+    #[test]
+    fn the_bend_range_follows_rpn_0() {
+        let mut fm = FmSynth::new();
+        // RPN 0 = 12 semitones, then full bend up
+        for m in [[0xB0, 101, 0], [0xB0, 100, 0], [0xB0, 6, 12]] {
+            fm.midi(0, m);
+        }
+        fm.midi(0, [0xE0, 0x7F, 0x7F]);
+        assert!((fm.ev.1 - 12.0).abs() < 0.01, "{}", fm.ev.1);
+        // CC 6 without RPN 0 picked changes nothing
+        fm.midi(0, [0xB0, 101, 127]);
+        fm.midi(0, [0xB0, 6, 2]);
+        fm.midi(0, [0xE0, 0x7F, 0x7F]);
+        assert!((fm.ev.1 - 12.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn pitch_bend_and_the_sustain_pedal_reach_the_instruments() {
+        let mut fm = FmSynth::new();
+        // full bend up is two semitones; the middle is none
+        fm.midi(0, [0xE0, 0x7F, 0x7F]);
+        assert!((fm.ev.1 - 2.0).abs() < 0.01);
+        fm.midi(0, [0xE0, 0x00, 0x40]);
+        assert!(fm.ev.1.abs() < 1e-6);
+        // with the pedal down a released note waits; lifting the pedal lets it go
+        fm.midi(0, [0xB0, 64, 127]);
+        fm.note_off(0, 60);
+        assert_eq!(fm.ev.3, vec![(60, 0)]);
+        assert!(fm.ev.0.is_empty());
+        fm.midi(0, [0xB0, 64, 0]);
+        assert!(fm.ev.3.is_empty());
+        assert_eq!(fm.ev.0, vec![(0, 60, 0, 0)]);
+    }
+
+    /// A burst that fills a note queue: it never grows past the room it was made with, and no
+    /// note-off is lost - one whose note-on still waits takes that out, a repeat is dropped,
+    /// and any other lets go of its pitch.
+    #[test]
+    fn a_full_note_queue_neither_grows_nor_loses_note_offs() {
+        let ons = 8;
+        let mut q: Vec<NoteEv> = Vec::with_capacity(queue_room(ons));
+        let room = q.capacity();
+        for k in 0..ons as u8 {
+            queue_note(&mut q, (0, 60 + k, 100, 100 + k as u32), ons);
+        }
+        // past `ons`, new notes are dropped
+        queue_note(&mut q, (0, 90, 100, 1), ons);
+        assert_eq!(q.len(), ons);
+        // note-offs fill the rest (for notes sounding from before)
+        for k in 0..ons as u8 {
+            queue_note(&mut q, (1, 30 + k, 0, 7 + k as u32), ons);
+        }
+        assert_eq!(q.len(), 2 * ons);
+        // full: a repeat is dropped
+        queue_note(&mut q, (3, 30, 0, 7), ons);
+        assert_eq!(q.len(), 2 * ons);
+        // the note-off of a waiting note-on takes it out (and so makes room)
+        queue_note(&mut q, (2, 61, 0, 101), ons);
+        assert!(!q.iter().any(|e| e.1 == 61), "{q:?}");
+        queue_note(&mut q, (3, 39, 0, 50), ons);
+        assert_eq!(q.len(), 2 * ons);
+        // any other lets go of its whole pitch, once
+        for id in 0..500 {
+            queue_note(&mut q, (3, 40 + (id % 100) as u8, 0, 1_000 + id), ons);
+        }
+        for p in 40..140u8 {
+            assert_eq!(q.iter().filter(|e| e.1 == p && e.2 == 0 && e.3 == 0).count(), 1, "pitch {p} let go once");
+        }
+        assert!(q.len() <= room && q.capacity() == room, "{} of {room}", q.len());
+    }
+
+    /// Lifting the pedal in a block already full of notes: every held note still gets its
+    /// note-off (none hangs), and the pedal's list keeps its room (no memory asked for on the
+    /// next pedal).
+    #[test]
+    fn a_busy_block_never_drops_the_pedals_note_offs() {
+        let mut fm = FmSynth::new();
+        let room = fm.ev.3.capacity();
+        fm.midi(0, [0xB0, 64, 127]);
+        for k in 0..100u8 {
+            fm.note_off(0, k);
+        }
+        // the block fills with new notes
+        for _ in 0..MAX_EVENTS + 10 {
+            fm.note_on(0, 120, 100);
+        }
+        assert_eq!(fm.ev.0.len(), MAX_EVENTS, "new notes past the limit are dropped");
+        fm.midi(0, [0xB0, 64, 0]);
+        let offs = fm.ev.0.iter().filter(|e| e.2 == 0).count();
+        assert_eq!(offs, 100, "every held note is let go");
+        assert!(fm.ev.3.is_empty());
+        assert_eq!(fm.ev.3.capacity(), room, "the pedal's list keeps its room");
+        assert!(fm.ev.0.capacity() >= 2 * MAX_EVENTS);
+    }
+
+    #[test]
+    fn the_mod_wheel_and_pressure_add_vibrato() {
+        let mut fm = FmSynth::new();
+        // no wheel: the pitch stays put
+        let flat: Vec<f32> = (0..40).map(|_| fm.ev.pitch(256, 48000.0)).collect();
+        assert!(flat.iter().all(|p| p.abs() < 1e-6));
+        // the wheel all the way up swings the pitch up to half a semitone either way
+        fm.midi(0, [0xB0, 1, 127]);
+        let wob: Vec<f32> = (0..200).map(|_| fm.ev.pitch(256, 48000.0)).collect();
+        let (lo, hi) = wob.iter().fold((0.0f32, 0.0f32), |(a, b), p| (a.min(*p), b.max(*p)));
+        assert!(hi > 0.4 && lo < -0.4 && hi <= 0.5 && lo >= -0.5, "{lo}..{hi}");
+        // pressure works too once the wheel is back
+        fm.midi(0, [0xB0, 1, 0]);
+        fm.midi(0, [0xD0, 64, 0]);
+        assert!((0..200).map(|_| fm.ev.pitch(256, 48000.0)).fold(0.0f32, |m, p| m.max(p)) > 0.2);
+    }
+
+    #[test]
+    fn every_new_instrument_plays_a_note_and_stays_finite() {
+        let mut all: Vec<Box<dyn Plugin>> = vec![
+            Box::new(FmSynth::new()),
+            Box::new(WavetableSynth::new()),
+            Box::new(EPiano::new()),
+            Box::new(MalletSynth::new()),
+            Box::new(StringSynth::new()),
+            Box::new(DrumSynth::kick()),
+            Box::new(DrumSynth::snare()),
+            Box::new(DrumSynth::hat()),
+            Box::new(DrumSynth::clap()),
+            Box::new(DrumSynth::tom()),
+            Box::new(DrumSynth::cymbal()),
+        ];
+        for p in all.iter_mut() {
+            let y = play(p.as_mut());
+            assert!(y.iter().all(|v| v.is_finite()), "{} blew up", p.info().name);
+            let peak = y[..12000].iter().fold(0.0f32, |m, v| m.max(v.abs()));
+            assert!(peak > 0.02, "{} made no sound (peak {peak})", p.info().name);
+            assert!(peak < 4.0, "{} is far too loud (peak {peak})", p.info().name);
+        }
+    }
+
+    #[test]
+    fn the_plucked_string_is_in_tune() {
+        // count zero crossings of A3 (220 Hz) over half a second
+        let mut s = StringSynth::new();
+        s.set_param("body", 0.0);
+        s.prepare(48000.0, 512, 2);
+        let mut io = vec![vec![0.0f32; 512]; 2];
+        let mut out = vec![];
+        for b in 0..60 {
+            if b == 0 {
+                s.note_on(0, 57, 120);
+            }
+            s.process(&mut io, 512);
+            out.extend_from_slice(&io[0]);
+        }
+        // the strongest self-similarity between 2 and 6 ms apart is the period
+        let seg = &out[4800..14400];
+        let lag = (100..300)
+            .max_by(|&a, &b| {
+                let c = |l: usize| seg.iter().zip(&seg[l..]).map(|(x, y)| x * y).sum::<f32>();
+                c(a).total_cmp(&c(b))
+            })
+            .unwrap();
+        let hz = 48000.0 / lag as f32;
+        assert!((hz - 220.0).abs() < 12.0, "string sounded at {hz} Hz");
+    }
+}
+
+#[cfg(test)]
+mod mallet_speed_tests {
+    use super::*;
+
+    #[test]
+    fn the_turning_partials_sound_like_sines() {
+        // one partial turned by a fixed step stays a sine of the right pitch and size
+        let mut x = MalVoice { on: true, osc: [(1.0, 0.0); 4], ..Default::default() };
+        mal_tune(&mut x, 440.0, &[1.0, 2.0, 3.0, 4.0], 48000.0);
+        let mut worst = 0.0f32;
+        for i in 0..48000 {
+            let want = (std::f32::consts::TAU * 440.0 * i as f32 / 48000.0).sin();
+            worst = worst.max((x.osc[0].1 - want).abs());
+            let (re, im) = x.osc[0];
+            let (c, s) = x.rot[0];
+            x.osc[0] = (re * c - im * s, re * s + im * c);
+            if i % 512 == 511 {
+                mal_tune(&mut x, 440.0, &[1.0, 2.0, 3.0, 4.0], 48000.0);
+            }
+        }
+        assert!(worst < 2e-3, "{worst}");
+        // and the instrument still plays
+        let mut m = MalletSynth::new();
+        m.prepare(48000.0, 512, 2);
+        m.note_on(0, 60, 100);
+        let mut io = vec![vec![0.0f32; 512]; 2];
+        m.process(&mut io, 512);
+        assert!(io[0].iter().any(|v| v.abs() > 1e-3) && io[0].iter().all(|v| v.is_finite()));
+    }
+}
+
+#[cfg(test)]
+mod fast_maths_tests {
+    use super::*;
+
+    #[test]
+    fn the_fast_sine_matches_sin() {
+        let mut worst = 0.0f32;
+        let mut t = -3.0f32;
+        while t <= 3.0 {
+            worst = worst.max((sin_t(t) - (std::f32::consts::TAU * t).sin()).abs());
+            t += 0.000_731;
+        }
+        assert!(worst < 1e-5, "{worst}");
+    }
+
+    #[test]
+    fn the_fast_exponential_matches_exp() {
+        let mut worst = 0.0f32;
+        let mut x = -20.0f32;
+        while x <= 0.0 {
+            worst = worst.max((fexp(x) - x.exp()).abs());
+            x += 0.0137;
+        }
+        assert!(worst < 2e-5, "{worst}");
+        assert_eq!(fexp(-200.0), 0.0);
+        // and the pitch table is the notes' pitches
+        let t = pitch_table(0.0);
+        assert!((t[69] - mtof(69.0)).abs() < 1e-3 && (t[60] - mtof(60.0)).abs() < 1e-3);
+    }
+}

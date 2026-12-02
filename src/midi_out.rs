@@ -1,0 +1,93 @@
+//! MIDI output to external synths and drum machines: every MIDI output port found at start is
+//! opened on a thread of its own; the audio engine hands it (port, message) pairs through a
+//! channel, so sending never waits on the sound card. A MIDI track without an instrument whose
+//! MIDI To is one of these ports plays it.
+
+use std::sync::mpsc::{Sender, channel};
+
+/// A message to send: the port's index and three MIDI bytes. A port of `usize::MAX` means
+/// "all notes off on every port and channel".
+pub type OutMsg = (usize, [u8; 3]);
+
+pub struct MidiOut {
+    pub tx: Sender<OutMsg>,
+    /// The names of the ports that opened (in the order of their indexes).
+    pub ports: Vec<String>,
+}
+
+impl MidiOut {
+    /// Opens every MIDI output port there is (none is fine: the list is just empty).
+    pub fn open() -> Self {
+        let (tx, rx) = channel::<OutMsg>();
+        let (name_tx, name_rx) = channel::<Vec<String>>();
+        std::thread::Builder::new()
+            .name("ablecraft-midi-out".into())
+            .spawn(move || {
+                let mut conns = vec![];
+                let mut names = vec![];
+                let count = midir::MidiOutput::new("AbleCraft").map(|m| m.ports().len()).unwrap_or(0);
+                for k in 0..count {
+                    let Ok(out) = midir::MidiOutput::new("AbleCraft") else { continue };
+                    let Some(port) = out.ports().get(k).cloned() else { continue };
+                    let name = out.port_name(&port).unwrap_or_else(|_| format!("MIDI Out {}", k + 1));
+                    if let Ok(c) = out.connect(&port, "ablecraft-out") {
+                        conns.push(c);
+                        names.push(name);
+                    }
+                }
+                let _ = name_tx.send(names);
+                while let Ok((port, msg)) = rx.recv() {
+                    if port == usize::MAX {
+                        for c in conns.iter_mut() {
+                            for m in panic_messages() {
+                                let _ = c.send(&m);
+                            }
+                        }
+                    } else if let Some(c) = conns.get_mut(port) {
+                        let _ = c.send(&msg[..msg_len(msg[0])]);
+                    }
+                }
+            })
+            .ok();
+        let ports = name_rx.recv_timeout(std::time::Duration::from_secs(3)).unwrap_or_default();
+        Self { tx, ports }
+    }
+}
+
+/// How many bytes a message with this status byte has.
+pub fn msg_len(status: u8) -> usize {
+    match status {
+        0xF2 => 3,
+        0xF1 | 0xF3 => 2,
+        0xF0..=0xFF => 1,
+        _ if matches!(status & 0xF0, 0xC0 | 0xD0) => 2,
+        _ => 3,
+    }
+}
+
+/// A note as MIDI bytes on channel `ch` (0..15): note on with its velocity, or note off.
+pub fn note_msg(ch: u8, on: bool, pitch: u8, vel: u8) -> [u8; 3] {
+    if on { [0x90 | (ch & 0x0F), pitch & 0x7F, vel.clamp(1, 127)] } else { [0x80 | (ch & 0x0F), pitch & 0x7F, 0] }
+}
+
+/// All Sound Off is too harsh; All Notes Off and the sustain pedal up on every channel.
+fn panic_messages() -> Vec<[u8; 3]> {
+    (0..16u8).flat_map(|ch| [[0xB0 | ch, 64, 0], [0xB0 | ch, 123, 0]]).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn notes_become_midi_bytes() {
+        assert_eq!(note_msg(0, true, 60, 100), [0x90, 60, 100]);
+        assert_eq!(note_msg(9, false, 36, 0), [0x89, 36, 0]);
+        assert_eq!(note_msg(2, true, 60, 0), [0x92, 60, 1], "a note on never has velocity 0");
+        assert_eq!(msg_len(0xC0), 2);
+        assert_eq!(msg_len(0x90), 3);
+        assert_eq!(msg_len(0xF8), 1, "a clock tick is one byte");
+        assert_eq!(msg_len(0xF2), 3, "song position carries two bytes");
+        assert_eq!(panic_messages().len(), 32);
+    }
+}

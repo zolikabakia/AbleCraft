@@ -1,0 +1,165 @@
+//! craft-libs' interface runtime (`craft-ui-contract`, the part of craft-ui the ArtCraft
+//! guidelines' widgets, dialogs and menus run on) installed on AbleCraft's window. Borrowed from
+//! AudioCraft's way of doing it (the person's own MIT project, its docs/CRAFT-LIBS.md steps 7-8).
+//!
+//! Nothing AbleCraft draws changes: its own panels, controls and fonts (Inter) stay its own, as
+//! the person chose. What the runtime adds is the shared plumbing the next steps of the move need
+//! (craft dialogs, menus and shortcuts): its pass hooks, command registry and root values. The
+//! window stays AbleCraft's (`NoWindows`: the runtime's window host has nothing to read).
+//!
+//! Keys: AbleCraft keeps keyboard focus on its invisible focus sink (app.rs) whenever no text
+//! field has it. That sink is declared to the runtime as the window's document canvas every
+//! pass (`canvas`), keeping Tab and the arrows, so Space, Enter, Escape, Tab and the arrows still
+//! reach AbleCraft's own shortcuts; with nothing focused the runtime would take Escape as the
+//! window's cancel.
+
+use craft_ui_contract::runtime::focus::{KeepKeys, KeyUse};
+
+/// Installs the runtime on the window's context, once, before the first pass.
+pub fn install(ctx: &egui::Context) {
+    let spec = craft_ui_contract::InstallSpec::new(craft_host::target::ShellInfo::current(), std::sync::Arc::new(craft_window::system::NoWindows))
+        .system(craft_ui_contract::runtime::env::SystemReader::unwatched())
+        .app_id("ablecraft");
+    if let Err(e) = craft_ui_contract::install(ctx, spec) {
+        log::warn!("warning: the craft-ui runtime was not installed: {e}");
+    }
+}
+
+/// The runtime's root values before every pass: its look pinned to AbleCraft's own light or dark
+/// theme (the system's setting says nothing about AbleCraft's theme), at the compact density
+/// AbleCraft's panels keep.
+pub fn root_input(ctx: &egui::Context) {
+    let mode = if crate::theme::is_dark() { craft_theme::Mode::Dark } else { craft_theme::Mode::Light };
+    // The runtime sets egui's zoom from its root scale before every pass; it gets the zoom
+    // AbleCraft set (View > Zoom, Settings, the screen's scaling), so the interface stays the
+    // size AbleCraft chose instead of being reset to 1.
+    let scale = craft_ui_contract::runtime::env::Scale::new(ctx.zoom_factor());
+    let mut root = craft_ui_contract::runtime::env::RootEnv::default().mode(mode).density(craft_theme::Size::Compact).scale(scale);
+    // AbleCraft's own colours for every craft widget and dialog (below)
+    if let Some(t) = craft_theme() {
+        root = root.library_theme(t);
+    }
+    craft_ui_contract::runtime::frame::set_input(ctx, craft_ui_contract::runtime::frame::FrameInput::new(root));
+}
+
+/// Declares AbleCraft's focus sink `id` as the window's document canvas for this pass.
+pub fn canvas(ctx: &egui::Context, id: egui::Id) {
+    craft_ui_contract::runtime::focus::host_canvas(ctx, id, KeyUse::CANVAS.with_keep(KeepKeys::Tab));
+}
+
+/// Whether the runtime turned an Escape into a Cancel this pass (it takes Escape out of egui's
+/// input when it does): AbleCraft's Escape handlers read this as well as egui's key.
+pub fn escape(ctx: &egui::Context) -> bool {
+    craft_ui_contract::runtime::keys::escape_mods(ctx).is_some()
+}
+
+// ---- AbleCraft's colours as a craft theme --------------------------------------------------
+//
+// The craft-design-theme file (craft-libs' `craft-theme` format) of the AbleCraft theme shown now,
+// with Settings > Look > Brightness and Saturation applied: AbleCraft's own greys and accent
+// mapped onto craft-ui's colour roles, so the craft widgets, dialogs and menus the next steps
+// bring in sit with AbleCraft's own controls (the way AudioCraft's `craft_theme_json` does).
+
+fn hex(c: egui::Color32) -> String {
+    if c.a() == 255 { format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b()) } else { format!("#{:02x}{:02x}{:02x}{:02x}", c.r(), c.g(), c.b(), c.a()) }
+}
+
+fn mix(a: egui::Color32, b: egui::Color32, t: f32) -> egui::Color32 {
+    let m = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round().clamp(0.0, 255.0) as u8;
+    egui::Color32::from_rgb(m(a.r(), b.r()), m(a.g(), b.g()), m(a.b(), b.b()))
+}
+
+/// The theme file of the AbleCraft theme shown now.
+pub fn craft_theme_json() -> String {
+    use crate::widgets::{ACCENT, BTN, DIM, FIELD, LINE, PANEL, PANEL3, SEL, SELROW, TEXT, WIN};
+    let dark = crate::theme::is_dark();
+    let (b, s) = crate::theme::adjust_now();
+    let id = format!("ablecraft.live.{}.{:08x}.{:08x}", crate::theme::current(), b.to_bits(), s.to_bits());
+    let mode = if dark { "dark" } else { "light" };
+    let accent = ACCENT();
+    let roles: [(&str, egui::Color32); 23] = [
+        ("accent.border", egui::Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 120)),
+        ("accent.soft", mix(accent, PANEL(), 0.55)),
+        ("accent.solid", accent),
+        ("accent.text", accent),
+        ("line.border", LINE()),
+        ("line.control_edge", LINE()),
+        ("line.divider", LINE()),
+        ("line.focus", accent),
+        ("state.hover", PANEL3()),
+        ("state.pressed", mix(PANEL3(), TEXT(), 0.15)),
+        ("state.selected", SELROW()),
+        ("state.selected_hover", SEL()),
+        ("surface.background", WIN()),
+        ("surface.panel", PANEL()),
+        ("surface.raised", WIN()),
+        ("surface.sunken", FIELD()),
+        ("surface.control", BTN()),
+        ("text.faint", mix(DIM(), PANEL(), 0.4)),
+        ("text.muted", DIM()),
+        ("text.normal", TEXT()),
+        ("text.on_accent", if dark { egui::Color32::BLACK } else { egui::Color32::WHITE }),
+        ("text.on_selected", TEXT()),
+        ("surface.chrome", PANEL()),
+    ];
+    let body: Vec<String> = roles.iter().map(|(k, c)| format!("    \"{k}\": \"{}\"", hex(*c))).collect();
+    format!(
+        "{{\n  \"schema\": \"craft-design-theme\",\n  \"schema_version\": 1,\n  \"id\": \"{id}\",\n  \
+         \"name\": \"AbleCraft\",\n  \"version\": 1,\n  \"variants\": \"{mode}\",\n  \
+         \"contrast_intent\": \"standard\",\n  \"seeds\": {{\n    \"accent\": \"{seed}\",\n    \
+         \"neutral\": \"{neutral}\",\n    \"status\": {{ \"bad\": \"#ff5559\", \"good\": \"#60de5c\", \
+         \"info\": \"#4ea8ff\", \"warn\": \"#f0c846\" }}\n  }},\n  \"shape\": {{\n    \"edge\": \"flat\",\n    \
+         \"radius\": {{ \"button\": 2.0, \"control\": 2.0, \"panel\": 0.0, \"surface\": 3.0, \"window\": 4.0 }},\n    \
+         \"wells\": \"round\"\n  }},\n  \"{mode}\": {{\n{roles}\n  }}\n}}\n",
+        seed = hex(accent),
+        neutral = hex(PANEL()),
+        roles = body.join(",\n"),
+    )
+}
+
+/// The craft theme of the AbleCraft theme shown now, for the runtime's root values; built again
+/// only when the theme or the Look trims change. `None` (craft-ui's own look) if it would not parse.
+pub fn craft_theme() -> Option<std::sync::Arc<craft_theme::ThemeDef>> {
+    type Cached = Option<(String, Option<std::sync::Arc<craft_theme::ThemeDef>>)>;
+    static CACHE: std::sync::Mutex<Cached> = std::sync::Mutex::new(None);
+    let json = craft_theme_json();
+    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((key, theme)) = cache.as_ref() {
+        if *key == json {
+            return theme.clone();
+        }
+    }
+    let theme = match craft_theme::format::parse(json.as_bytes()) {
+        Ok(file) => Some(std::sync::Arc::new(file.theme)),
+        Err(e) => {
+            log::warn!("AbleCraft craft theme: {e:?}");
+            None
+        }
+    };
+    *cache = Some((json, theme.clone()));
+    theme
+}
+
+#[cfg(test)]
+mod tests {
+    /// Every AbleCraft theme (its own look and the Craft suite's schemes), at the Look trims'
+    /// extremes too, makes a craft theme file that craft-theme accepts.
+    #[test]
+    fn every_theme_makes_a_craft_theme() {
+        let before = crate::theme::current();
+        let (b0, s0) = crate::theme::adjust_now();
+        let mut bad = vec![];
+        for i in 0..crate::theme::count() {
+            crate::theme::set(i);
+            for (b, s) in [(0.0, 1.0), (-1.0, 0.0), (1.0, 1.5)] {
+                crate::theme::set_adjust(b, s);
+                if let Err(e) = craft_theme::format::parse(super::craft_theme_json().as_bytes()) {
+                    bad.push(format!("{} ({b}, {s}): {e:?}", crate::theme::full_name(i)));
+                }
+            }
+        }
+        crate::theme::set(before);
+        crate::theme::set_adjust(b0, s0);
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+}

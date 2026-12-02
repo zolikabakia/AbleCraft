@@ -1,0 +1,2024 @@
+//! Opens Live Sets (.als) made by the original program: a gzip-compressed XML file. What
+//! carries over: tempo and time signature, the tracks (MIDI, audio, group, return) with their
+//! names, colours, volume, pan, mute and sends, the scenes, every session and arrangement
+//! clip (MIDI notes with velocity and chance; audio clips with their sample, warp tempo and
+//! loop), drum racks (their pads' samples), Simpler/Sampler samples, and the devices AbleCraft
+//! has a counterpart for. Devices without one are listed in the returned notes, so the person
+//! knows what to replace. The program itself is never read or run: only the Set file the
+//! person opens.
+
+use crate::model::*;
+use std::path::{Path, PathBuf};
+
+/// What the reader could not carry over (device names, missing samples), for the status line.
+pub struct AlsNotes {
+    pub skipped_devices: Vec<String>,
+    pub missing_samples: Vec<String>,
+    /// Tracks shown folded (one slim row) in the file's arrangement, by uid.
+    pub folded: Vec<u64>,
+    /// The track being read: which of the file's automatable controls (by their automation
+    /// id) are which of AbleCraft's, and how their values read.
+    auto_map: Vec<(String, AutoTarget, AutoConv)>,
+}
+
+/// How a control's automation values turn into AbleCraft's normalised envelope values.
+#[derive(Clone, Copy)]
+enum AutoConv {
+    /// the mixer's volume (a linear gain) as the fader's travel
+    VolGain,
+    /// pan, -1..1
+    Pan,
+    /// a send, 0..1
+    Linear,
+    /// a device control, through its setting's conversion and then its range
+    Param(Conv, &'static soundcraft_dsp::ParamInfo),
+}
+
+impl AutoConv {
+    fn norm(self, v: f32) -> f32 {
+        match self {
+            AutoConv::VolGain => {
+                let db = if v <= 0.000_4 { -70.0 } else { (20.0 * v.log10()).clamp(-70.0, 6.0) };
+                ((db + 70.0) / 76.0).clamp(0.0, 1.0)
+            }
+            AutoConv::Pan => ((v + 1.0) * 0.5).clamp(0.0, 1.0),
+            AutoConv::Linear => v.clamp(0.0, 1.0),
+            AutoConv::Param(c, pi) => pi.to_normalized(conv_value(c, v, pi.min).clamp(pi.min, pi.max)),
+        }
+    }
+}
+
+/// The automation id of a control element (`<Tag>...<AutomationTarget Id="..."/>`).
+fn auto_id(n: roxmltree::Node, tag: &str) -> Option<String> {
+    path_child(n, tag).and_then(|c| child(c, "AutomationTarget")).and_then(|a| a.attribute("Id")).map(str::to_string)
+}
+
+/// A child element by a path of tags (`"VolumeAndPan/Envelope/AttackTime"`), or by one tag.
+fn path_child<'a, 'i>(n: roxmltree::Node<'a, 'i>, path: &str) -> Option<roxmltree::Node<'a, 'i>> {
+    path.split('/').try_fold(n, |at, tag| child(at, tag))
+}
+
+/// The file's envelopes on this track that point at controls AbleCraft knows, as lanes.
+fn read_automation(tn: roxmltree::Node, map: &[(String, AutoTarget, AutoConv)]) -> Vec<AutoLane> {
+    match child(tn, "AutomationEnvelopes").and_then(|e| child(e, "Envelopes")) {
+        Some(envs) => envelope_lanes(envs, "AutomationEnvelope", map, 0.0),
+        None => vec![],
+    }
+}
+
+/// A clip's own envelopes (on its timeline, moved `shift` beats like the clip itself).
+fn clip_envelopes(cn: roxmltree::Node, map: &[(String, AutoTarget, AutoConv)], shift: f64) -> Vec<AutoLane> {
+    match child(cn, "Envelopes").and_then(|e| child(e, "Envelopes")) {
+        Some(envs) => envelope_lanes(envs, "ClipEnvelope", map, shift),
+        None => vec![],
+    }
+}
+
+/// Envelopes (elements `tag` under `envs`) on known controls, as lanes; times moved by `shift`.
+fn envelope_lanes(envs: roxmltree::Node, tag: &str, map: &[(String, AutoTarget, AutoConv)], shift: f64) -> Vec<AutoLane> {
+    let mut out = vec![];
+    for env in envs.children().filter(|c| c.has_tag_name(tag)) {
+        let Some(pid) = child(env, "EnvelopeTarget").and_then(|t| val(t, "PointeeId")) else { continue };
+        let Some((_, target, conv)) = map.iter().find(|(id, _, _)| id == pid) else { continue };
+        let Some(events) = child(env, "Automation").and_then(|a| child(a, "Events")) else { continue };
+        let mut points: Vec<AutoPoint> = vec![];
+        for e in events.children().filter(|c| c.is_element()) {
+            let Some(t) = e.attribute("Time").and_then(|v| v.parse::<f64>().ok()) else { continue };
+            let v = match e.attribute("Value") {
+                Some("true") => 1.0,
+                Some("false") => 0.0,
+                Some(x) => match x.parse::<f32>() {
+                    Ok(v) => v,
+                    Err(_) => continue,
+                },
+                None => continue,
+            };
+            // (the first event sits far before the start: it is the value at the start)
+            points.push(AutoPoint { beat: (t + shift).max(0.0), value: conv.norm(v) });
+        }
+        points.sort_by(|a, b| a.beat.total_cmp(&b.beat));
+        // two points at one beat: the later wins (a step); identical neighbours are dropped
+        points.dedup_by(|b, a| (a.beat - b.beat).abs() < 1e-9 && (a.value - b.value).abs() < 1e-6);
+        if points.len() >= 2 || points.first().is_some_and(|p| p.beat > 0.0) {
+            out.push(AutoLane { target: *target, points, unlinked: 0.0 });
+        }
+    }
+    out
+}
+
+/// The original's device element names and the AbleCraft device that stands in for each.
+pub const DEVICE_MAP: &[(&str, &str)] = &[
+    // instruments
+    ("OriginalSimpler", "sampler"),
+    ("MultiSampler", "sampler"),
+    ("DrumGroupDevice", "drum_kit"),
+    ("UltraAnalog", "subtractive_synth"),
+    ("Drift", "subtractive_synth"),
+    ("Operator", "fm_synth"),
+    ("InstrumentVector", "wavetable_synth"),
+    ("InstrumentMeld", "wavetable_synth"),
+    ("Collision", "mallet_synth"),
+    ("LoungeLizard", "epiano"),
+    ("StringStudio", "string_synth"),
+    ("Granulator3", "grain_cloud"),
+    // audio effects
+    ("Reverb", "room_reverb"),
+    ("Hybrid", "dual_reverb"),
+    ("Delay", "tempo_echo"),
+    ("Echo", "tempo_echo"),
+    ("FilterDelay", "filter_delay"),
+    ("GrainDelay", "grain_delay"),
+    ("Compressor2", "compressor"),
+    ("GlueCompressor", "bus_comp"),
+    ("MultibandDynamics", "multiband_dyn"),
+    ("Gate", "expander_gate"),
+    ("Limiter", "maximizer"),
+    ("Eq8", "eq_7band"),
+    ("FilterEQ3", "eq_three"),
+    ("ChannelEq", "channel_eq"),
+    ("AutoFilter", "auto_filter"),
+    ("AutoFilter2", "auto_filter"),
+    ("AutoPan", "auto_pan"),
+    ("AutoPan2", "auto_pan"),
+    ("Chorus", "chorus"),
+    ("Chorus2", "chorus"),
+    ("Flanger", "flanger"),
+    ("Phaser", "phaser"),
+    ("PhaserNew", "phaser"),
+    ("Saturator", "saturator"),
+    ("Overdrive", "overdrive"),
+    ("Pedal", "pedal"),
+    ("Amp", "amp_sim"),
+    ("Cabinet", "speaker_cab"),
+    ("Tube", "tube_drive"),
+    ("Roar", "multi_drive"),
+    ("Redux", "lofi"),
+    ("Redux2", "lofi"),
+    ("Vinyl", "vinyl"),
+    ("Erosion", "erode"),
+    ("DrumBuss", "drum_bus"),
+    ("BeatRepeat", "beat_repeat"),
+    ("Resonator", "resonators"),
+    ("Corpus", "resonant_body"),
+    ("FrequencyShifter", "ring_mod"),
+    ("Shifter", "pitch_shifter"),
+    ("Vocoder", "vocoder"),
+    ("StereoGain", "stereo_utility"),
+    ("Tuner", "tuner"),
+    ("SpectrumAnalyzer", "spectrum"),
+    ("Looper", "looper"),
+    ("SpectralResonator", "spectral_resonator"),
+    ("SpectralTime", "spectral_time"),
+    // MIDI effects
+    ("MidiArpeggiator", "midi_arp"),
+    ("MidiChord", "midi_chord"),
+    ("MidiNoteLength", "midi_length"),
+    ("MidiPitcher", "midi_pitch"),
+    ("MidiRandom", "midi_random"),
+    ("MidiScale", "midi_scale"),
+    ("MidiVelocity", "midi_velocity"),
+    ("MidiNoteEcho", "midi_echo"),
+];
+
+/// Settings read from the file onto AbleCraft's devices: (the original's device, its setting,
+/// AbleCraft's setting, how the value turns into AbleCraft's). Only settings whose meaning is
+/// sure are listed; the rest keep AbleCraft's defaults.
+#[derive(Clone, Copy)]
+enum Conv {
+    /// value x factor
+    Scale(f32),
+    /// a linear gain to decibels (silence to the setting's lowest)
+    GainDb,
+    /// on/off ("true" / "false")
+    Switch,
+    /// a pitch in semitones (MIDI note numbers) to Hz
+    NoteHz,
+    /// a choice by number, looked up in this list (the file's order to AbleCraft's)
+    Table(&'static [f32]),
+}
+
+/// (The setting names are the ones the person's own Set uses, read from it; the meanings and
+/// units are those the original's manual gives for each control: dB, ms, Hz, %, ratios.)
+const PARAM_MAP: &[(&str, &str, &str, Conv)] = &[
+    ("Vinyl", "CracleVolume", "crackle_vol", Conv::GainDb),
+    ("Vinyl", "CracleDensity", "crackle", Conv::Scale(2.0)),
+    // Utility
+    ("StereoGain", "Gain", "gain", Conv::GainDb),
+    ("StereoGain", "StereoWidth", "width", Conv::Scale(100.0)),
+    ("StereoGain", "Balance", "balance", Conv::Scale(50.0)),
+    ("StereoGain", "Mono", "mono", Conv::Switch),
+    ("StereoGain", "BassMono", "bass_mono", Conv::Switch),
+    ("StereoGain", "BassMonoFrequency", "bass_freq", Conv::Scale(1.0)),
+    ("StereoGain", "PhaseInvertL", "phase_l", Conv::Switch),
+    ("StereoGain", "PhaseInvertR", "phase_r", Conv::Switch),
+    // Compressor
+    ("Compressor2", "Threshold", "threshold", Conv::GainDb),
+    ("Compressor2", "Ratio", "ratio", Conv::Scale(1.0)),
+    ("Compressor2", "Attack", "attack", Conv::Scale(1.0)),
+    ("Compressor2", "Release", "release", Conv::Scale(1.0)),
+    ("Compressor2", "Gain", "makeup", Conv::Scale(1.0)),
+    ("Compressor2", "Knee", "knee", Conv::Scale(1.0)),
+    // its detection: Peak, RMS (and Expand, which AbleCraft's compressor doesn't do: Peak)
+    ("Compressor2", "Model", "detect", Conv::Table(&[0.0, 1.0, 0.0])),
+    ("Compressor2", "Model", "expand", Conv::Table(&[0.0, 0.0, 1.0])),
+    // Glue Compressor: its ratio, attack and release choices are the same lists as AbleCraft's
+    ("GlueCompressor", "Threshold", "threshold", Conv::Scale(1.0)),
+    ("GlueCompressor", "Ratio", "ratio", Conv::Scale(1.0)),
+    ("GlueCompressor", "Attack", "attack", Conv::Scale(1.0)),
+    ("GlueCompressor", "Release", "release", Conv::Scale(1.0)),
+    ("GlueCompressor", "Makeup", "makeup", Conv::Scale(1.0)),
+    ("GlueCompressor", "PeakClipIn", "soft_clip", Conv::Switch),
+    // Reverb
+    ("Reverb", "DecayTime", "decay", Conv::Scale(0.001)),
+    ("Reverb", "PreDelay", "pre_delay", Conv::Scale(1.0)),
+    // Delay / Echo
+    ("Delay", "Feedback", "feedback", Conv::Scale(100.0)),
+    ("Delay", "DelayLine_SyncL", "sync", Conv::Switch),
+    ("Delay", "DelayLine_TimeL", "time_l", Conv::Scale(1000.0)),
+    ("Delay", "DelayLine_TimeR", "time_r", Conv::Scale(1000.0)),
+    ("Delay", "DelayLine_Link", "link", Conv::Switch),
+    ("Delay", "DelayLine_PingPong", "ping_pong", Conv::Switch),
+    ("Delay", "Freeze", "freeze", Conv::Switch),
+    // its time-change mode: Repitch, Fade, Jump (the original's manual's order, as AbleCraft's)
+    ("Delay", "DelayLine_SmoothingMode", "transition", Conv::Scale(1.0)),
+    // Auto Filter: the cutoff is kept as a pitch (26 Hz - 19.9 kHz)
+    ("AutoFilter", "Cutoff", "freq", Conv::NoteHz),
+    ("AutoFilter2", "Cutoff", "freq", Conv::NoteHz),
+    ("AutoFilter", "Resonance", "res", Conv::Scale(100.0)),
+    // the filter's type (the file numbers them in AbleCraft's order: Low-pass .. Morph, DJ,
+    // Comb, Resampling, Notch + Low-pass, Vowel), its Morph and its 12 / 24 dB slope
+    ("AutoFilter", "FilterType", "type", Conv::Scale(1.0)),
+    ("AutoFilter2", "FilterType", "type", Conv::Scale(1.0)),
+    ("AutoFilter", "Morph", "morph", Conv::Scale(100.0)),
+    ("AutoFilter2", "Morph", "morph", Conv::Scale(100.0)),
+    ("AutoFilter", "Slope", "slope", Conv::Switch),
+    ("AutoFilter2", "Slope", "slope", Conv::Switch),
+    ("AutoFilter2", "Resonance", "res", Conv::Scale(100.0)),
+    // its circuit (the low/high-pass one; a band, notch or morph filter's is read below) and
+    // its drive in dB
+    ("AutoFilter2", "CircuitLpHp", "circuit", Conv::Scale(1.0)),
+    ("AutoFilter2", "Drive", "drive", Conv::Scale(1.0)),
+    ("AutoFilter", "LfoAmount", "lfo_amount", Conv::Scale(100.0)),
+    // Chorus-Ensemble
+    ("Chorus2", "Mode", "mode", Conv::Scale(1.0)),
+    ("Chorus2", "Rate", "rate", Conv::Scale(1.0)),
+    ("Chorus2", "Amount", "depth", Conv::Scale(100.0)),
+    ("Chorus2", "Feedback", "feedback", Conv::Scale(100.0)),
+    ("Chorus2", "InvertFeedback", "invert", Conv::Switch),
+    ("Chorus2", "Width", "spread", Conv::Scale(100.0)),
+    ("Chorus2", "Warmth", "warmth", Conv::Scale(100.0)),
+    ("Chorus2", "OutputGain", "output", Conv::GainDb),
+    ("Chorus2", "HighpassEnabled", "hp_on", Conv::Switch),
+    ("Chorus2", "HighpassFrequency", "hp_freq", Conv::Scale(1.0)),
+    // Drift (on AbleCraft's subtractive synth): filter, the two envelopes (seconds to ms),
+    // glide and volume
+    ("Drift", "Filter_Frequency", "cutoff", Conv::Scale(1.0)),
+    ("Drift", "Filter_Resonance", "resonance", Conv::Scale(80.0)),
+    ("Drift", "Filter_ModAmount1", "filter_env_amount", Conv::Scale(100.0)),
+    ("Drift", "Envelope1_Attack", "amp_attack", Conv::Scale(1000.0)),
+    ("Drift", "Envelope1_Decay", "amp_decay", Conv::Scale(1000.0)),
+    ("Drift", "Envelope1_Sustain", "amp_sustain", Conv::Scale(100.0)),
+    ("Drift", "Envelope1_Release", "amp_release", Conv::Scale(1000.0)),
+    ("Drift", "Envelope2_Attack", "filter_attack", Conv::Scale(1000.0)),
+    ("Drift", "Envelope2_Decay", "filter_decay", Conv::Scale(1000.0)),
+    ("Drift", "Envelope2_Sustain", "filter_sustain", Conv::Scale(100.0)),
+    ("Drift", "Envelope2_Release", "filter_release", Conv::Scale(1000.0)),
+    ("Drift", "Global_Glide", "glide", Conv::Scale(1000.0)),
+    ("Drift", "Global_Volume", "level", Conv::GainDb),
+    ("Drift", "Global_VolVelMod", "velocity", Conv::Scale(100.0)),
+    // Simpler and Sampler (on AbleCraft's sampler): volume (dB), the amp envelope (ms; its
+    // sustain a level), velocity
+    ("OriginalSimpler", "VolumeAndPan/Volume", "level", Conv::Scale(1.0)),
+    ("OriginalSimpler", "VolumeAndPan/VolumeVelScale", "velocity", Conv::Scale(100.0)),
+    ("OriginalSimpler", "VolumeAndPan/Envelope/AttackTime", "attack", Conv::Scale(1.0)),
+    ("OriginalSimpler", "VolumeAndPan/Envelope/DecayTime", "decay", Conv::Scale(1.0)),
+    ("OriginalSimpler", "VolumeAndPan/Envelope/SustainLevel", "sustain", Conv::Scale(100.0)),
+    ("OriginalSimpler", "VolumeAndPan/Envelope/ReleaseTime", "release", Conv::Scale(1.0)),
+    ("MultiSampler", "VolumeAndPan/Volume", "level", Conv::Scale(1.0)),
+    ("MultiSampler", "VolumeAndPan/VolumeVelScale", "velocity", Conv::Scale(100.0)),
+    ("MultiSampler", "VolumeAndPan/Envelope/AttackTime", "attack", Conv::Scale(1.0)),
+    ("MultiSampler", "VolumeAndPan/Envelope/DecayTime", "decay", Conv::Scale(1.0)),
+    ("MultiSampler", "VolumeAndPan/Envelope/SustainLevel", "sustain", Conv::Scale(100.0)),
+    ("MultiSampler", "VolumeAndPan/Envelope/ReleaseTime", "release", Conv::Scale(1.0)),
+    // Operator (on AbleCraft's FM synth): the carrier's envelope (ms; sustain a level) and the
+    // modulator's decay
+    ("Operator", "Operator.0/Envelope/AttackTime", "attack", Conv::Scale(1.0)),
+    ("Operator", "Operator.0/Envelope/DecayTime", "decay", Conv::Scale(1.0)),
+    ("Operator", "Operator.0/Envelope/SustainLevel", "sustain", Conv::Scale(100.0)),
+    ("Operator", "Operator.0/Envelope/ReleaseTime", "release", Conv::Scale(1.0)),
+    ("Operator", "Operator.1/Envelope/DecayTime", "mod_decay", Conv::Scale(1.0)),
+    // Meld (on AbleCraft's wavetable synth): engine A's amp envelope (seconds to ms)
+    ("InstrumentMeld", "MeldVoice_EngineA_AmpEnvelope_Times_Attack", "attack", Conv::Scale(1000.0)),
+    ("InstrumentMeld", "MeldVoice_EngineA_AmpEnvelope_Times_Decay", "decay", Conv::Scale(1000.0)),
+    ("InstrumentMeld", "MeldVoice_EngineA_AmpEnvelope_Sustain", "sustain", Conv::Scale(100.0)),
+    ("InstrumentMeld", "MeldVoice_EngineA_AmpEnvelope_Times_Release", "release", Conv::Scale(1000.0)),
+    // Saturator
+    ("Saturator", "BaseDrive", "drive", Conv::Scale(1.0)),
+    // its type: Analog Clip, Soft Sine, Medium, Hard, Sinoid Fold, Digital Clip (the original's
+    // manual's order) onto AbleCraft's curves (Soft, Analog Clip, Medium, Hard, Sine Fold,
+    // Digital Clip); its waveshaper types fall back to Soft
+    ("Saturator", "Type", "curve", Conv::Table(&[1.0, 0.0, 2.0, 3.0, 4.0, 5.0, 0.0, 0.0])),
+    ("Saturator", "PostDrive", "output", Conv::Scale(1.0)),
+];
+
+/// The height of a track the file shows folded in the arrangement (one slim row, as the
+/// original draws it: about 24 points on the person's screen).
+pub const FOLDED_LANE_H: f32 = 24.0;
+
+/// Device elements that only hold other devices (their insides are read instead).
+const RACKS: &[&str] = &["InstrumentGroupDevice", "AudioEffectGroupDevice", "MidiEffectGroupDevice"];
+
+/// Elements that sit in a device list but aren't devices to report.
+const NOT_DEVICES: &[&str] = &["LomId", "LomIdView", "Pointee"];
+
+/// Reads a Set file into a Song, with notes on what didn't carry over.
+pub fn load_als(path: &Path) -> Result<(Song, AlsNotes), String> {
+    let text = crate::library::read_maybe_gz(path).map_err(|e| format!("Could not open {e}"))?;
+    let dir = path.parent().unwrap_or(Path::new("."));
+    let places: Vec<PathBuf> = crate::prefs::Prefs::load().places.iter().map(PathBuf::from).collect();
+    parse_als(&text, dir, &places)
+}
+
+/// A rack or device preset saved by the original (.adg / .adv) as one of AbleCraft's devices:
+/// a rack with each of its chains and their devices (those AbleCraft has a version of), or a
+/// single device as AbleCraft's version of it. None when nothing in it has one.
+pub fn load_preset_device(path: &Path, song: &mut Song) -> Result<(Option<Device>, AlsNotes), String> {
+    let text = crate::library::read_maybe_gz(path)?;
+    let dir = path.parent().unwrap_or(Path::new("."));
+    let places: Vec<PathBuf> = crate::prefs::Prefs::load().places.iter().map(PathBuf::from).collect();
+    parse_preset_device(&text, dir, &places, true, song)
+}
+
+/// Whether a preset file holds an audio effect rack (it can go on audio tracks and groups too).
+/// Remembered per file: it is asked while something is dragged.
+pub fn preset_is_audio_effect(path: &Path) -> bool {
+    thread_local! {
+        static SEEN: std::cell::RefCell<std::collections::HashMap<PathBuf, bool>> = std::cell::RefCell::new(std::collections::HashMap::new());
+    }
+    if let Some(v) = SEEN.with(|m| m.borrow().get(path).copied()) {
+        return v;
+    }
+    let v = crate::library::read_maybe_gz(path).is_ok_and(|t| {
+        let first = ["AudioEffectGroupDevice", "InstrumentGroupDevice", "MidiEffectGroupDevice", "DrumGroupDevice"].iter().filter_map(|tag| t.find(&format!("<{tag}")).map(|at| (at, *tag))).min();
+        first.is_some_and(|(_, tag)| tag == "AudioEffectGroupDevice")
+    });
+    SEEN.with(|m| m.borrow_mut().insert(path.to_path_buf(), v));
+    v
+}
+
+/// Reads a preset's text (see `load_preset_device`).
+pub fn parse_preset_device(text: &str, dir: &Path, places: &[PathBuf], load: bool, song: &mut Song) -> Result<(Option<Device>, AlsNotes), String> {
+    let cx = Ctx { dir, places, load };
+    let doc = roxmltree::Document::parse(text).map_err(|e| format!("Not a preset file ({e})"))?;
+    let mut notes = AlsNotes { skipped_devices: vec![], missing_samples: vec![], folded: vec![], auto_map: vec![] };
+    let root = doc.root_element();
+    // the preset's device: its rack, else the first device the file holds
+    let dn = root
+        .descendants()
+        .find(|n| n.is_element() && (RACKS.contains(&n.tag_name().name()) || n.has_tag_name("DrumGroupDevice")))
+        .or_else(|| root.descendants().find(|n| n.has_tag_name("Device")).and_then(|d| d.children().find(|c| c.is_element())));
+    let mut holder = Track::new(0, "", TrackKind::Midi, [0, 0, 0]);
+    if let Some(dn) = dn {
+        read_device(dn, &mut holder, song, &cx, &mut notes, 0);
+    }
+    Ok((holder.devices.into_iter().next(), notes))
+}
+
+/// Where samples are looked for, and whether to load them (tests read Sets without touching
+/// any sample on disk).
+struct Ctx<'p> {
+    dir: &'p Path,
+    places: &'p [PathBuf],
+    load: bool,
+}
+
+impl Ctx<'_> {
+    /// The sample a file part refers to, loaded (or only located when not loading). None (and
+    /// its name noted) when it can't be found or read.
+    fn sample(&self, n: roxmltree::Node, notes: &mut AlsNotes) -> Option<AudioRef> {
+        let (abs, rel) = crate::library::sample_paths(n)?;
+        if !self.load {
+            return Some(AudioRef { path: abs.or(rel).unwrap_or_default(), data: None });
+        }
+        let found = crate::library::locate_sample(&abs, &rel, self.dir, self.places).and_then(|f| {
+            let fs = f.to_string_lossy().to_string();
+            load_audio(&fs).ok().map(|data| AudioRef { path: fs, data: Some(data) })
+        });
+        if found.is_none() {
+            notes.missing_samples.push(file_name(&abs, &rel));
+        }
+        found
+    }
+}
+
+fn child<'a, 'i>(n: roxmltree::Node<'a, 'i>, tag: &str) -> Option<roxmltree::Node<'a, 'i>> {
+    n.children().find(|c| c.has_tag_name(tag))
+}
+
+/// The `Value` of a direct child element.
+fn val<'a>(n: roxmltree::Node<'a, '_>, tag: &str) -> Option<&'a str> {
+    child(n, tag).and_then(|c| c.attribute("Value"))
+}
+
+fn num(n: roxmltree::Node, tag: &str) -> Option<f64> {
+    val(n, tag).and_then(|v| v.parse().ok())
+}
+
+/// A parameter's set value: `<Tag><Manual Value=".."/></Tag>`.
+fn manual(n: roxmltree::Node, tag: &str) -> Option<String> {
+    path_child(n, tag).and_then(|c| child(c, "Manual")).and_then(|m| m.attribute("Value")).map(str::to_string)
+}
+
+fn has_ancestor(n: roxmltree::Node, tag: &str) -> bool {
+    n.ancestors().skip(1).any(|a| a.has_tag_name(tag))
+}
+
+/// The time signature as the file encodes it: (numerator - 1) + 99 x log2(denominator).
+pub fn decode_sig(v: i64) -> (u32, u32) {
+    let num = (v.rem_euclid(99) + 1) as u32;
+    let den = 1u32 << (v / 99).clamp(0, 5);
+    (num, den)
+}
+
+/// The file's colour numbers as colours. The original's colour picker is a grid of 14 hues
+/// across and 5 shades down (number = shade x 14 + hue: bright, pale, muted, dusky, deep),
+/// the last column greys; this makes AbleCraft's own colour for each place in that grid, so a
+/// track keeps its hue family and brightness rather than landing on a random colour.
+pub fn palette_color(i: usize) -> [u8; 3] {
+    // the hues left to right (degrees), from warm red round to pink
+    // (hues and shades measured from the person's running copy showing a Set)
+    const HUES: [f32; 13] = [7.0, 25.0, 41.0, 58.0, 74.0, 88.0, 105.0, 139.0, 200.0, 228.0, 270.0, 288.0, 330.0];
+    let col = i % 14;
+    let row = (i / 14).min(4);
+    if col == 13 {
+        let g = [235u8, 200, 169, 123, 80][row];
+        return [g, g, g];
+    }
+    let (s, l) = [(0.80, 0.60), (0.42, 0.62), (0.55, 0.76), (0.30, 0.64), (0.60, 0.42)][row];
+    hsl(HUES[col], s, l)
+}
+
+use crate::theme::hsl_rgb as hsl;
+
+fn color_of(n: roxmltree::Node) -> Option<[u8; 3]> {
+    let i = val(n, "Color").or_else(|| val(n, "ColorIndex")).and_then(|v| v.parse::<usize>().ok())?;
+    Some(palette_color(i))
+}
+
+/// Parses the Set's XML. `dir` is the Set's folder (for samples given relative to it).
+pub fn parse_als(text: &str, dir: &Path, places: &[PathBuf]) -> Result<(Song, AlsNotes), String> {
+    parse_als_with(text, dir, places, true)
+}
+
+/// As [`parse_als`]; with `load` false no sample is read from disk (each keeps its path).
+pub fn parse_als_with(text: &str, dir: &Path, places: &[PathBuf], load: bool) -> Result<(Song, AlsNotes), String> {
+    let cx = Ctx { dir, places, load };
+    let doc = roxmltree::Document::parse(text).map_err(|e| format!("Not a Live Set ({e})"))?;
+    let root = doc.root_element();
+    let live = if root.has_tag_name("LiveSet") { root } else { child(root, "LiveSet").ok_or("Not a Live Set (no LiveSet in it)")? };
+    let mut notes = AlsNotes { skipped_devices: vec![], missing_samples: vec![], folded: vec![], auto_map: vec![] };
+    let mut song = Song::empty();
+    song.tracks.clear();
+    // the main track: tempo, time signature and its devices
+    let main = child(live, "MainTrack").or_else(|| child(live, "MasterTrack"));
+    if let Some(m) = main {
+        if let Some(mixer) = m.descendants().find(|d| d.has_tag_name("Mixer")) {
+            if let Some(t) = manual(mixer, "Tempo").and_then(|v| v.parse::<f64>().ok()) {
+                song.tempo = t.clamp(20.0, 999.0);
+            }
+            if let Some(v) = manual(mixer, "TimeSignature").and_then(|v| v.parse::<i64>().ok()) {
+                (song.sig_num, song.sig_den) = decode_sig(v);
+            }
+        }
+    }
+    // the arrangement's markers (locators) and loop
+    if let Some(list) = child(live, "Locators").and_then(|l| child(l, "Locators")) {
+        for l in list.children().filter(|c| c.has_tag_name("Locator")) {
+            if let Some(t) = num(l, "Time") {
+                song.locators.push(Locator { beat: t.max(0.0), name: val(l, "Name").unwrap_or("").to_string() });
+            }
+        }
+        song.locators.sort_by(|a, b| a.beat.total_cmp(&b.beat));
+    }
+    if let Some(tr) = child(live, "Transport") {
+        if let (Some(s), Some(l)) = (num(tr, "LoopStart"), num(tr, "LoopLength")) {
+            song.loop_start = s.max(0.0);
+            song.loop_len = l.max(1.0);
+        }
+        song.loop_on = val(tr, "LoopOn") == Some("true");
+    }
+    // the Set's launch quantization
+    // (the Set's chooser is the clips' one without its first entry, Global: seen on the
+    // person's Set, where 4 reads as 1 Bar in the original)
+    if let Some(q) = val(live, "GlobalQuantisation").and_then(|v| v.parse::<i64>().ok()) {
+        song.quant = quant_beats(q + 1).unwrap_or(4.0);
+    }
+    // the Set's key and scale, and whether scale awareness is on
+    if let Some(si) = child(live, "ScaleInformation") {
+        if let Some(root) = num(si, "Root").or_else(|| num(si, "RootNote")) {
+            song.key = (root as i64).rem_euclid(12) as u8;
+        }
+        if let Some(n) = num(si, "Name") {
+            let i = n as usize;
+            song.scale = if i < SCALES.len() { i as u8 } else { 0 };
+        }
+    }
+    if let Some(v) = val(live, "InKey") {
+        song.scale_on = v == "true";
+    }
+    // scenes
+    if let Some(sc) = child(live, "Scenes") {
+        let names: Vec<String> = sc.children().filter(|c| c.has_tag_name("Scene")).map(|s| val(s, "Name").unwrap_or("").to_string()).collect();
+        if !names.is_empty() {
+            song.scenes = names.iter().enumerate().map(|(i, n)| Scene::new(if n.is_empty() { format!("{}", i + 1) } else { n.clone() })).collect();
+        }
+    }
+    let tracks = child(live, "Tracks").ok_or("Not a Live Set (no tracks in it)")?;
+    // the file's track ids, to rebuild the groups
+    let mut id_to_uid: Vec<(String, u64)> = vec![];
+    let mut group_of: Vec<(usize, String)> = vec![];
+    let mut returns: Vec<Track> = vec![];
+    for tn in tracks.children().filter(|c| c.is_element()) {
+        let tag = tn.tag_name().name();
+        let (kind, is_group, is_return) = match tag {
+            "MidiTrack" => (TrackKind::Midi, false, false),
+            "AudioTrack" => (TrackKind::Audio, false, false),
+            "GroupTrack" => (TrackKind::Audio, true, false),
+            "ReturnTrack" => (TrackKind::Return, false, true),
+            _ => continue,
+        };
+        let uid = song.uid();
+        let name = child(tn, "Name").and_then(|n| val(n, "UserName").filter(|v| !v.is_empty()).or_else(|| val(n, "EffectiveName"))).unwrap_or("Track").to_string();
+        let color = color_of(tn).unwrap_or(CLIP_COLORS[(uid as usize * 5) % CLIP_COLORS.len()]);
+        let mut t = Track::new(uid, &name, kind, color);
+        t.is_group = is_group;
+        if val(tn, "TrackUnfolded") == Some("false") {
+            notes.folded.push(uid);
+        }
+        if let Some(id) = tn.attribute("Id") {
+            id_to_uid.push((id.to_string(), uid));
+        }
+        // the track's own chain (not the ones inside its devices)
+        let chain = child(tn, "DeviceChain");
+        notes.auto_map.clear();
+        if let Some(mixer) = chain.and_then(|c| child(c, "Mixer")) {
+            // the mixer's automatable controls
+            if let Some(id) = auto_id(mixer, "Volume") {
+                notes.auto_map.push((id, AutoTarget::Volume, AutoConv::VolGain));
+            }
+            if let Some(id) = auto_id(mixer, "Pan") {
+                notes.auto_map.push((id, AutoTarget::Pan, AutoConv::Pan));
+            }
+            if let Some(sends) = child(mixer, "Sends") {
+                for (k, h) in sends.children().filter(|c| c.has_tag_name("TrackSendHolder")).enumerate() {
+                    if let Some(id) = auto_id(h, "Send") {
+                        notes.auto_map.push((id, AutoTarget::Send(k), AutoConv::Linear));
+                    }
+                }
+            }
+            if let Some(v) = manual(mixer, "Volume").and_then(|v| v.parse::<f32>().ok()) {
+                t.volume_db = if v <= 0.000_4 { -70.0 } else { (20.0 * v.log10()).clamp(-70.0, 6.0) };
+            }
+            if let Some(v) = manual(mixer, "Pan").and_then(|v| v.parse::<f32>().ok()) {
+                t.pan = v.clamp(-1.0, 1.0);
+            }
+            if manual(mixer, "Speaker").as_deref() == Some("false") {
+                t.mute = true;
+            }
+            if let Some(sends) = child(mixer, "Sends") {
+                t.sends = sends.children().filter(|c| c.has_tag_name("TrackSendHolder")).map(|h| manual(h, "Send").and_then(|v| v.parse::<f32>().ok()).map(|v| if v <= 0.000_4 { 0.0 } else { v.clamp(0.0, 1.0) }).unwrap_or(0.0)).collect();
+            }
+        }
+        // armed for recording, and monitoring (In / Auto / Off: the same order as AbleCraft's)
+        if let Some(ms) = chain.and_then(|c| child(c, "MainSequencer")) {
+            t.arm = child(ms, "Recorder").and_then(|r| val(r, "IsArmed")) == Some("true");
+            if let Some(m) = num(ms, "MonitoringEnum") {
+                t.monitor = (m as i64).clamp(0, 2) as u8;
+            }
+        }
+        if let Some(c) = chain {
+            read_devices(c, &mut t, &mut song, &cx, &mut notes);
+        }
+        // the arrangement's automation of the controls read above
+        t.auto = read_automation(tn, &notes.auto_map);
+        // clips: the session slots and the arrangement's own lane (the file also keeps frozen
+        // copies and take lanes - earlier takes and comps - which aren't played, so they are
+        // left out rather than stacked on top of the real clips)
+        let mut slot_i = 0usize;
+        for cn in tn.descendants().filter(|d| {
+            (d.has_tag_name("MidiClip") || d.has_tag_name("AudioClip"))
+                && !has_ancestor(*d, "FreezeSequencer")
+                && !has_ancestor(*d, "TakeLanes")
+                && (has_ancestor(*d, "ClipSlot") || has_ancestor(*d, "ArrangerAutomation"))
+        }) {
+            let Some(mut clip) = read_clip(cn, song.tempo, &cx, &mut notes) else { continue };
+            if clip.color == [0, 0, 0] {
+                clip.color = t.color;
+            }
+            if has_ancestor(cn, "ClipSlot") {
+                // which slot: the ClipSlot element's place among its siblings
+                let slot = cn.ancestors().find(|a| a.has_tag_name("ClipSlot") && a.parent().is_some_and(|p| p.has_tag_name("ClipSlotList")));
+                let idx = slot.and_then(|s| s.parent().map(|p| p.children().filter(|c| c.has_tag_name("ClipSlot")).position(|c| c == s))).flatten().unwrap_or(slot_i);
+                slot_i = idx + 1;
+                if t.slots.len() <= idx {
+                    t.slots.resize(idx + 1, None);
+                }
+                t.slots[idx] = Some(clip);
+            } else {
+                // on the timeline: from CurrentStart to CurrentEnd (song beats), playing the
+                // clip from its start marker
+                let start = cn.attribute("Time").and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
+                let cs = num(cn, "CurrentStart").unwrap_or(start);
+                let ce = num(cn, "CurrentEnd").unwrap_or(cs + clip.length);
+                let len = (ce - cs).max(0.0625);
+                let offset = clip.start_marker;
+                let (fi, fo) = if clip.is_audio() { fades(cn, song.tempo, len) } else { (0.0, 0.0) };
+                t.arrangement.push(ArrClip { start: cs.max(0.0), len, clip, offset: offset.max(0.0), fade_in: fi, fade_out: fo, fade_in_from: 0.0, fade_out_to: 0.0 });
+            }
+        }
+        if let Some(g) = child(tn, "TrackGroupId").and_then(|g| g.attribute("Value")).filter(|v| *v != "-1") {
+            group_of.push((song.tracks.len(), g.to_string()));
+        }
+        if is_return {
+            returns.push(t);
+        } else {
+            song.tracks.push(t);
+        }
+    }
+    for (ti, gid) in group_of {
+        song.tracks[ti].group = id_to_uid.iter().find(|(id, _)| *id == gid).map(|(_, u)| *u);
+    }
+    if !returns.is_empty() {
+        song.returns = returns;
+    }
+    if let Some(m) = main {
+        let mut mt = song.master.clone();
+        mt.devices.clear();
+        if let Some(c) = child(m, "DeviceChain") {
+            read_devices(c, &mut mt, &mut song, &cx, &mut notes);
+        }
+        song.master = mt;
+    }
+    if song.tracks.is_empty() {
+        return Err("This Set has no tracks AbleCraft can read".into());
+    }
+    // every track has a slot for every scene, and the scenes reach the last clip
+    let rows = song.tracks.iter().map(|t| t.slots.len()).max().unwrap_or(0).max(song.scenes.len());
+    while song.scenes.len() < rows {
+        let n = song.scenes.len() + 1;
+        song.scenes.push(Scene::new(n.to_string()));
+    }
+    let n_ret = song.returns.len();
+    for t in song.tracks.iter_mut() {
+        t.slots.resize(rows, None);
+        t.sends.resize(n_ret, 0.0);
+        t.arrangement.sort_by(|a, b| a.start.total_cmp(&b.start));
+    }
+    song.fix();
+    notes.skipped_devices.sort();
+    notes.skipped_devices.dedup();
+    Ok((song, notes))
+}
+
+/// The devices in a track's chain (racks opened up), as AbleCraft devices.
+fn read_devices(chain: roxmltree::Node, t: &mut Track, song: &mut Song, cx: &Ctx, notes: &mut AlsNotes) {
+    // the chain's own device list: DeviceChain > DeviceChain > Devices (newer) or
+    // DeviceChain > Devices
+    let list = child(chain, "DeviceChain").and_then(|c| child(c, "Devices")).or_else(|| child(chain, "Devices"));
+    let Some(list) = list else { return };
+    for dn in list.children().filter(|c| c.is_element()) {
+        read_device(dn, t, song, cx, notes, 0);
+    }
+}
+
+fn read_device(dn: roxmltree::Node, t: &mut Track, song: &mut Song, cx: &Ctx, notes: &mut AlsNotes, depth: usize) {
+    let tag = dn.tag_name().name();
+    if NOT_DEVICES.contains(&tag) || depth > 6 {
+        return;
+    }
+    if RACKS.contains(&tag) {
+        // a rack: one of AbleCraft's racks, each of the file's chains a chain of it (with its
+        // own devices, level, pan, on/off, solo and chain-select zone) and its macros' settings
+        let Some(mut rk) = song.device("rack") else { return };
+        if child(dn, "On").and_then(|o| child(o, "Manual")).and_then(|m| m.attribute("Value")) == Some("false") {
+            rk.on = false;
+        }
+        if let Some(n) = child(dn, "UserName").and_then(|n| n.attribute("Value")).filter(|v| !v.is_empty()) {
+            rk.preset = n.to_string();
+        }
+        let mut chains = vec![];
+        let mut maps = vec![];
+        for b in child(dn, "Branches").map(|b| b.children().filter(|c| c.is_element()).collect::<Vec<_>>()).unwrap_or_default() {
+            let mut holder = Track::new(0, "", TrackKind::Midi, [0, 0, 0]);
+            // the chain's own device list (not one inside a device further down)
+            if let Some(list) = child(b, "DeviceChain").and_then(|dc| dc.descendants().find(|d| d.has_tag_name("Devices"))) {
+                for inner in list.children().filter(|c| c.is_element()) {
+                    let before = holder.devices.len();
+                    read_device(inner, &mut holder, song, cx, notes, depth + 1);
+                    // the controls of it the rack's macros move
+                    if holder.devices.len() == before + 1 {
+                        maps.extend(macro_maps_of(inner, &holder.devices[before], chains.len(), before));
+                    }
+                }
+            }
+            let mixer = child(b, "MixerDevice");
+            let gain = mixer.and_then(|m| manual(m, "Volume")).and_then(|v| v.parse::<f32>().ok()).unwrap_or(1.0);
+            let name = child(b, "Name").and_then(|n| val(n, "EffectiveName").or_else(|| n.attribute("Value"))).unwrap_or("Chain").to_string();
+            let mut ch = Chain {
+                name,
+                devices: holder.devices,
+                vol_db: if gain <= 0.000_4 { -70.0 } else { (20.0 * gain.log10()).clamp(-70.0, 6.0) },
+                pan: mixer.and_then(|m| manual(m, "Panorama")).and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0).clamp(-1.0, 1.0),
+                mute: mixer.and_then(|m| manual(m, "Speaker")).as_deref() == Some("false"),
+                solo: val(b, "IsSoloed") == Some("true"),
+                ..Default::default()
+            };
+            // the chain-select zone (0..127)
+            if let Some(r) = child(b, "BranchSelectorRange") {
+                if let (Some(lo), Some(hi)) = (num(r, "Min"), num(r, "Max")) {
+                    ch.sel_lo = lo.clamp(0.0, 127.0) as u8;
+                    ch.sel_hi = hi.clamp(0.0, 127.0) as u8;
+                }
+            }
+            chains.push(ch);
+        }
+        rk.chains = chains;
+        rk.macro_maps = maps;
+        // the first eight macros' settings (the same 0-127 travel as AbleCraft's)
+        // and the chain selector; each of these follows its automation in the file too
+        // (round 144: a macro's envelope moves the macro, and so whatever it is mapped to)
+        let rk_params = crate::fx4::RACK_INFO.params;
+        let mut keys: Vec<(String, String)> = (0..8).map(|k| (format!("MacroControls.{k}"), format!("macro{}", k + 1))).collect();
+        keys.push(("ChainSelector".into(), "chain_sel".into()));
+        for (key, id) in keys {
+            if let Some(v) = manual(dn, &key).and_then(|v| v.parse::<f32>().ok()) {
+                rk.set(&id, v.clamp(0.0, 127.0));
+            }
+            if let (Some(aid), Some((k, pi))) = (auto_id(dn, &key), rk_params.iter().enumerate().find(|(_, p)| p.id == id)) {
+                notes.auto_map.push((aid, AutoTarget::Device { dev: rk.uid, param: k as u8 }, AutoConv::Param(Conv::Scale(1.0), pi)));
+            }
+        }
+        t.devices.push(rk);
+        return;
+    }
+    let Some(&(_, kind)) = DEVICE_MAP.iter().find(|(k, _)| *k == tag) else {
+        if tag == "PluginDevice" || tag == "AuPluginDevice" {
+            let (name, vst3) = plugin_name(dn);
+            // the same plug-in, if a scan here found it (by name; the VST3 one first for a VST3)
+            let found = if cx.load { crate::plugins::saved_list().and_then(|list| match_plugin(&name, vst3, &list)) } else { None };
+            match found.and_then(|id| song.device(&id)) {
+                Some(mut pd) => {
+                    if child(dn, "On").and_then(|o| child(o, "Manual")).and_then(|m| m.attribute("Value")) == Some("false") {
+                        pd.on = false;
+                    }
+                    t.devices.push(pd);
+                }
+                None => notes.skipped_devices.push(format!("{name} (plug-in)")),
+            }
+        } else if tag.starts_with("MxDevice") {
+            // a Max device: AbleCraft's own one of the same name where it has one (the Set's
+            // values where they mean the same thing; what it modulated is not kept)
+            let name = max_device_name(dn);
+            match max_equivalent(&name).and_then(|k| song.device(k)) {
+                Some(mut md) => {
+                    for (from, to) in max_params(&name) {
+                        if let Some(v) = mxd_param(dn, from) {
+                            md.set(to, v);
+                        }
+                    }
+                    if child(dn, "On").and_then(|o| child(o, "Manual")).and_then(|m| m.attribute("Value")) == Some("false") {
+                        md.on = false;
+                    }
+                    t.devices.push(md);
+                }
+                None => notes.skipped_devices.push(format!("{name} (Max device)")),
+            }
+        } else {
+            notes.skipped_devices.push(tag.to_string());
+        }
+        return;
+    };
+    let Some(mut d) = song.device(kind) else {
+        notes.skipped_devices.push(tag.to_string());
+        return;
+    };
+    if child(dn, "On").and_then(|o| child(o, "Manual")).and_then(|m| m.attribute("Value")) == Some("false") {
+        d.on = false;
+    }
+    if let Some(n) = child(dn, "UserName").and_then(|n| n.attribute("Value")).filter(|v| !v.is_empty()) {
+        d.preset = n.to_string();
+    }
+    apply_settings(dn, tag, &mut d, notes);
+    match kind {
+        "auto_filter" => {
+            // a band-pass, notch or morph filter keeps its circuit in a field of its own
+            let ty = d.get("type").unwrap_or(0.0) as usize;
+            if (2..=4).contains(&ty) {
+                if let Some(v) = child(dn, "CircuitBpNoMo").and_then(|c| child(c, "Manual")).and_then(|m| m.attribute("Value")).and_then(|v| v.parse::<f32>().ok()) {
+                    d.set("circuit", v);
+                }
+            }
+        }
+        "drum_kit" => {
+            if cx.load {
+                let (pads, missing) = crate::library::rack_pads(dn, cx.dir);
+                d.pads = pads;
+                notes.missing_samples.extend(missing);
+            }
+            // each pad's own effects: whatever its chain holds besides the sample player
+            let branches: Vec<roxmltree::Node> = dn.descendants().filter(|n| n.is_element() && n.tag_name().name().contains("DrumBranch")).collect();
+            for b in branches {
+                let Some(v) = b.descendants().find(|x| x.has_tag_name("ReceivingNote")).and_then(|x| x.attribute("Value")).and_then(|v| v.parse::<i32>().ok()) else { continue };
+                // (the file counts the notes down from 128)
+                let note = if v > 0 { 128 - v } else { v };
+                if !(0..128).contains(&note) {
+                    continue;
+                }
+                let Some(list) = child(b, "DeviceChain").and_then(|dc| dc.descendants().find(|x| x.has_tag_name("Devices"))) else { continue };
+                let mut holder = Track::new(0, "", TrackKind::Midi, [0, 0, 0]);
+                for inner in list.children().filter(|c| c.is_element()) {
+                    let t = inner.tag_name().name();
+                    if matches!(t, "OriginalSimpler" | "MultiSampler" | "DrumCell" | "DrumSampler") || NOT_DEVICES.contains(&t) {
+                        continue;
+                    }
+                    read_device(inner, &mut holder, song, cx, notes, depth + 1);
+                }
+                // (pad effects are audio effects; anything else stays out)
+                holder.devices.retain(|x| !x.is_instrument() && !crate::fx::is_midi_fx(&x.kind));
+                if !holder.devices.is_empty() {
+                    let name = child(b, "Name").and_then(|n| val(n, "EffectiveName")).unwrap_or("Pad").to_string();
+                    d.chains.push(Chain { name, devices: holder.devices, key_lo: note as u8, key_hi: note as u8, ..Default::default() });
+                }
+            }
+        }
+        "sampler" => {
+            // a multisample: the part that covers the middle of the keyboard (else the first),
+            // played from its own root key
+            let parts: Vec<roxmltree::Node> = dn.descendants().filter(|x| x.has_tag_name("MultiSamplePart")).collect();
+            let covers = |p: &roxmltree::Node, k: f64| {
+                let r = child(*p, "KeyRange");
+                let lo = r.and_then(|r| num(r, "Min")).unwrap_or(0.0);
+                let hi = r.and_then(|r| num(r, "Max")).unwrap_or(127.0);
+                (lo..=hi).contains(&k)
+            };
+            let part = parts.iter().find(|p| covers(p, 60.0)).or(parts.first()).copied();
+            let src = part.and_then(|p| p.descendants().find(|x| x.has_tag_name("SampleRef"))).or_else(|| dn.descendants().find(|x| x.has_tag_name("SampleRef")));
+            if let Some(sr) = src {
+                // (a missing sample keeps its path, so Locate Missing Samples can find it later)
+                d.sample = cx.sample(sr, notes).or_else(|| crate::library::sample_paths(sr).map(|(abs, rel)| AudioRef { path: abs.or(rel).unwrap_or_default(), data: None }));
+            }
+            if let Some(root) = part.and_then(|p| num(p, "RootKey")) {
+                d.set("root_note", root.clamp(0.0, 127.0) as f32);
+            }
+        }
+        _ => {}
+    }
+    t.devices.push(d);
+}
+
+/// The device's settings the reader knows how to carry: Dry/Wet on every device that has a
+/// 0-100 % mix, and the ones in [`PARAM_MAP`].
+fn apply_settings(dn: roxmltree::Node, tag: &str, d: &mut Device, notes: &mut AlsNotes) {
+    let info = crate::fx::info(&d.kind);
+    let range = |id: &str| info.and_then(|i| i.params.iter().find(|p| p.id == id)).map(|p| (p.min, p.max));
+    // a mapped control's automation, if the file has any
+    let duid = d.uid;
+    let mut follow = |key: &str, id: &str, conv: Conv| {
+        if let (Some(aid), Some(info)) = (auto_id(dn, key), info) {
+            if let Some((k, pi)) = info.params.iter().enumerate().find(|(_, p)| p.id == id) {
+                notes.auto_map.push((aid, AutoTarget::Device { dev: duid, param: k as u8 }, AutoConv::Param(conv, pi)));
+            }
+        }
+    };
+    if let (Some(v), Some((lo, hi))) = (manual(dn, "DryWet").and_then(|v| v.parse::<f32>().ok()), range("mix")) {
+        if lo == 0.0 && hi == 100.0 {
+            d.set("mix", (v * 100.0).clamp(0.0, 100.0));
+            follow("DryWet", "mix", Conv::Scale(100.0));
+        }
+    }
+    for &(_, key, id, conv) in PARAM_MAP.iter().filter(|m| m.0 == tag) {
+        follow(key, id, conv);
+        let (Some(raw), Some((lo, hi))) = (manual(dn, key), range(id)) else { continue };
+        let v = match raw.as_str() {
+            "true" => 1.0,
+            "false" => 0.0,
+            r => match r.parse::<f32>() {
+                Ok(v) => v,
+                Err(_) => continue,
+            },
+        };
+        let x = conv_value(conv, v, lo);
+        d.set(id, x.clamp(lo, hi));
+    }
+    // a crackle turned all the way down is no crackle at all
+    if tag == "Vinyl" && manual(dn, "CracleVolume").and_then(|v| v.parse::<f32>().ok()).is_some_and(|v| v <= 1e-4) {
+        d.set("crackle", 0.0);
+    }
+}
+
+/// A file value in AbleCraft's units (`lo`: the setting's lowest, for silence in dB).
+fn conv_value(conv: Conv, v: f32, lo: f32) -> f32 {
+    match conv {
+        Conv::Scale(f) => v * f,
+        Conv::Switch => v,
+        Conv::NoteHz => 440.0 * 2f32.powf((v - 69.0) / 12.0),
+        Conv::Table(t) => t.get(v.round().max(0.0) as usize).copied().unwrap_or(0.0),
+        Conv::GainDb => {
+            if v <= 1e-4 {
+                lo
+            } else {
+                20.0 * v.log10()
+            }
+        }
+    }
+}
+
+/// The macro mappings onto one device in a rack's chain (`chain`, `dev`), as the file keeps
+/// them: a mapped control carries a `KeyMidi` on channel 16 whose number is the macro, and its
+/// `MidiControllerRange` is the mapping's Min and Max in the control's own units (found in the
+/// person's Set, round 144). Only the controls AbleCraft carries over are taken; a rack inside
+/// the rack has its macros and chain selector mapped the same way.
+fn macro_maps_of(node: roxmltree::Node, d: &Device, chain: usize, dev: usize) -> Vec<MacroMap> {
+    let Some(info) = d.info() else { return vec![] };
+    let tag = node.tag_name().name();
+    // (file control, AbleCraft control, how its values convert)
+    let mut keys: Vec<(String, &str, Conv)> = vec![];
+    if d.is_rack() {
+        for k in 0..8 {
+            keys.push((format!("MacroControls.{k}"), ["macro1", "macro2", "macro3", "macro4", "macro5", "macro6", "macro7", "macro8"][k], Conv::Scale(1.0)));
+        }
+        keys.push(("ChainSelector".into(), "chain_sel", Conv::Scale(1.0)));
+    } else {
+        if info.params.iter().any(|p| p.id == "mix" && p.min == 0.0 && p.max == 100.0) {
+            keys.push(("DryWet".into(), "mix", Conv::Scale(100.0)));
+        }
+        for &(_, key, id, conv) in PARAM_MAP.iter().filter(|m| m.0 == tag) {
+            keys.push((key.to_string(), id, conv));
+        }
+    }
+    let mut out = vec![];
+    for (key, id, conv) in keys {
+        let Some(ctl) = path_child(node, &key) else { continue };
+        let Some(km) = child(ctl, "KeyMidi") else { continue };
+        if num(km, "Channel") != Some(16.0) {
+            continue;
+        }
+        let Some(mac) = num(km, "NoteOrController").filter(|m| (0.0..8.0).contains(m)) else { continue };
+        let Some((param, pi)) = info.params.iter().enumerate().find(|(_, p)| p.id == id) else { continue };
+        let norm = |v: f64| AutoConv::Param(conv, pi).norm(v as f32);
+        let (lo, hi) = match child(ctl, "MidiControllerRange") {
+            Some(r) => (num(r, "Min").map(norm).unwrap_or(0.0), num(r, "Max").map(norm).unwrap_or(1.0)),
+            None => (0.0, 1.0),
+        };
+        out.push(MacroMap { mac: mac as u8, chain, dev, param, lo, hi });
+    }
+    out
+}
+
+/// A Max device's name: the last folder (or file) of the patch it was made from.
+fn max_device_name(dn: roxmltree::Node) -> String {
+    dn.descendants()
+        .filter(|d| d.has_tag_name("RelativePath") || d.has_tag_name("Path"))
+        .filter_map(|d| d.attribute("Value"))
+        .find(|v| v.contains('/') || v.contains('\\'))
+        .and_then(|v| v.split(['/', '\\']).rev().find(|p| !p.is_empty() && *p != "Ableton Folder Info"))
+        .map(|p| p.trim_end_matches(".amxd").to_string())
+        .unwrap_or_else(|| "Max device".into())
+}
+
+/// AbleCraft's own device for a Max device of this name, if it has one.
+fn max_equivalent(name: &str) -> Option<&'static str> {
+    match name {
+        "Envelope Follower" => Some("mod_env"),
+        "Expression Control" => Some("mod_expr"),
+        "LFO" => Some("mod_lfo"),
+        _ => None,
+    }
+}
+
+/// The Max device's values that mean the same as one of AbleCraft's controls (rise and fall
+/// times in ms, the amount in percent), as (name in the file, AbleCraft's control).
+fn max_params(name: &str) -> &'static [(&'static str, &'static str)] {
+    match name {
+        "Envelope Follower" => &[("Rise", "rise"), ("Fall", "fall")],
+        "Expression Control" => &[("Smoothing Rise 1", "rise"), ("Modulation Amount 1", "depth")],
+        _ => &[],
+    }
+}
+
+/// A Max device's saved value by its name.
+fn mxd_param(dn: roxmltree::Node, name: &str) -> Option<f32> {
+    dn.descendants()
+        .filter(|d| d.is_element() && d.tag_name().name().starts_with("MxD") && d.tag_name().name().ends_with("Parameter"))
+        .find(|d| child(*d, "Name").and_then(|n| n.attribute("Value")) == Some(name))
+        .and_then(|d| child(d, "Timeable").and_then(|t| child(t, "Manual")).or_else(|| d.descendants().find(|x| x.has_tag_name("Manual"))))
+        .and_then(|m| m.attribute("Value"))
+        .and_then(|v| v.parse().ok())
+}
+
+/// A plug-in device's name in the file, and whether it is a VST3.
+fn plugin_name(dn: roxmltree::Node) -> (String, bool) {
+    let vst3 = dn.descendants().find(|d| d.has_tag_name("Vst3PluginInfo"));
+    let from = |n: roxmltree::Node, tags: &[&str]| n.descendants().find(|d| tags.iter().any(|t| d.has_tag_name(*t))).and_then(|d| d.attribute("Value")).filter(|v| !v.is_empty()).map(str::to_string);
+    let name = vst3
+        .and_then(|v| from(v, &["Name"]))
+        .or_else(|| from(dn, &["PlugName", "Name"]))
+        .unwrap_or_else(|| "plug-in".into());
+    (name, vst3.is_some())
+}
+
+/// The id of an installed plug-in with this name (letter case and spaces aside), the VST3
+/// version first for a VST3, else whichever is found.
+pub fn match_plugin(name: &str, vst3: bool, list: &[crate::plugins::PluginEntry]) -> Option<String> {
+    let norm = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
+    let want = norm(name);
+    if want.is_empty() {
+        return None;
+    }
+    let same: Vec<&crate::plugins::PluginEntry> = list.iter().filter(|e| norm(&e.name) == want).collect();
+    same.iter().find(|e| (e.format == "VST3") == vst3).or(same.first()).map(|e| e.id.clone())
+}
+
+fn file_name(abs: &Option<String>, rel: &Option<String>) -> String {
+    abs.as_deref().or(rel.as_deref()).unwrap_or("?").rsplit(['/', '\\']).next().unwrap_or("?").to_string()
+}
+
+/// One clip. Times are in beats; an audio clip that isn't warped keeps its times in seconds
+/// in the file, so they are turned into beats at the Set's tempo.
+fn read_clip(cn: roxmltree::Node, tempo: f64, cx: &Ctx, notes: &mut AlsNotes) -> Option<Clip> {
+    let name = val(cn, "Name").unwrap_or("").to_string();
+    let color = color_of(cn).unwrap_or([0, 0, 0]);
+    let audio = cn.has_tag_name("AudioClip");
+    let warped = !audio || val(cn, "IsWarped") != Some("false");
+    let to_beats = |v: f64| if warped { v } else { v * tempo / 60.0 };
+    let lp = child(cn, "Loop");
+    let lnum = |tag: &str| lp.and_then(|l| num(l, tag)).map(to_beats);
+    let loop_on = lp.and_then(|l| val(l, "LoopOn")) != Some("false");
+    // the file's clip region (checked on the person's own Set): LoopStart..LoopEnd is the
+    // loop when looping, else the start and end markers; StartRelative moves the start marker
+    // into the loop. Times can be negative (a clip starting before its audio's first beat), so
+    // the whole clip is moved later by `shift` and the audio starts that much later inside it.
+    let ls = lnum("LoopStart").unwrap_or(0.0);
+    let le = lnum("LoopEnd").unwrap_or(ls + 4.0).max(ls + 0.0625);
+    let start_rel = if loop_on { lnum("StartRelative").unwrap_or(0.0) } else { 0.0 };
+    let first = ls.min(ls + start_rel);
+    let shift = (-first).max(0.0);
+    let mut c = Clip::midi(&name, color, 4.0);
+    c.active = val(cn, "Disabled") != Some("true");
+    c.looping = loop_on;
+    c.length = le + shift;
+    c.loop_start = if loop_on { ls + shift } else { 0.0 };
+    c.start_marker = (ls + start_rel + shift).clamp(0.0, c.length - 0.0625);
+    // launching
+    c.launch_mode = match val(cn, "LaunchMode") {
+        Some("1") => LaunchMode::Gate,
+        Some("2") => LaunchMode::Toggle,
+        Some("3") => LaunchMode::Repeat,
+        _ => LaunchMode::Trigger,
+    };
+    c.legato = val(cn, "Legato") == Some("true");
+    c.launch_quant = val(cn, "LaunchQuantisation").and_then(|v| v.parse::<i64>().ok()).and_then(quant_beats);
+    if audio {
+        let sr = cn.descendants().find(|d| d.has_tag_name("SampleRef"))?;
+        // a sample that can't be found keeps its clip, silent, with the file's own path (the
+        // original shows such clips too); finding the file later brings it back
+        let a = cx.sample(sr, notes).or_else(|| crate::library::sample_paths(sr).map(|(abs, rel)| AudioRef { path: abs.or(rel).unwrap_or_default(), data: None }))?;
+        c.audio = Some(a);
+        c.warp = warped;
+        if warped {
+            // the warp markers (beats against seconds) pin the audio to the clip's beats, the
+            // clip's tempo from the first and last of them
+            let marks: Vec<(f64, f64)> = cn
+                .descendants()
+                .filter(|d| d.has_tag_name("WarpMarker"))
+                .filter_map(|m| Some((m.attribute("SecTime")?.parse().ok()?, m.attribute("BeatTime")?.parse().ok()?)))
+                .collect();
+            c.warp_bpm = clip_bpm(&marks).unwrap_or(tempo);
+            c.warp_markers = warp_pins(&marks, shift, c.warp_bpm);
+            c.warp_mode = match val(cn, "WarpMode") {
+                Some("0") => 0,
+                Some("1") => 1,
+                Some("2") => 2,
+                Some("3") => 3,
+                _ => 4,
+            };
+        }
+        if let Some(g) = num(cn, "SampleVolume") {
+            c.gain_db = if g <= 0.0 { -70.0 } else { (20.0 * g.log10()) as f32 };
+        }
+        if let Some(p) = num(cn, "PitchCoarse") {
+            c.transpose = p as f32;
+        }
+        if let Some(p) = num(cn, "PitchFine") {
+            c.detune = p as f32;
+        }
+    } else {
+        c.notes = read_notes(cn);
+        for n in &mut c.notes {
+            n.start += shift;
+        }
+    }
+    // the clip's envelopes on the track's known controls (volume, pan, sends, effect settings)
+    c.envelopes = clip_envelopes(cn, &notes.auto_map, shift);
+    Some(c)
+}
+
+/// A warped clip's tempo from its warp markers (seconds, beats): the beats per minute from the
+/// first marker to the last (two markers close together give a poor reading).
+pub fn clip_bpm(marks: &[(f64, f64)]) -> Option<f64> {
+    let (a, b) = (marks.first()?, marks.last()?);
+    let ds = b.0 - a.0;
+    let db = b.1 - a.1;
+    (ds > 1e-6 && db > 1e-6).then(|| (60.0 * db / ds).clamp(20.0, 999.0))
+}
+
+/// The file's warp markers (seconds, beats) as AbleCraft's pins ([beat, second]) on a clip
+/// moved `shift` beats later, with a pin at the clip's start so the time before the audio's
+/// first beat stays silent (negative seconds play nothing). Empty when the markers only
+/// restate a steady tempo from the audio's start.
+pub fn warp_pins(marks: &[(f64, f64)], shift: f64, bpm: f64) -> Vec<[f64; 2]> {
+    let Some(&(s0, b0)) = marks.first() else { return vec![] };
+    let spb = 60.0 / bpm.max(1.0);
+    let steady = marks.iter().all(|&(s, b)| ((s - s0) - (b - b0) * spb).abs() < 0.002);
+    if steady && shift.abs() < 1e-9 && b0.abs() < 1e-9 && s0.abs() < 1e-6 {
+        return vec![];
+    }
+    let mut pins: Vec<[f64; 2]> = marks.iter().map(|&(s, b)| [b + shift, s]).filter(|p| p[0] >= 0.0).collect();
+    if pins.first().is_none_or(|p| p[0] > 1e-9) {
+        // the clip's start, on the line through the first marker at the clip's tempo
+        pins.insert(0, [0.0, s0 - (b0 + shift) * spb]);
+    }
+    if steady && pins.len() > 2 {
+        // a steady stretch needs only its start and its end
+        let last = *pins.last().unwrap();
+        pins.truncate(1);
+        pins.push(last);
+    }
+    pins
+}
+
+/// The file's launch quantization choices (Global, None, 8 Bars ... 1/32) in beats: None for
+/// Global (the clip follows the Set), Some(0) for None.
+pub fn quant_beats(q: i64) -> Option<f64> {
+    Some(match q {
+        0 => return None,
+        1 => 0.0,
+        2 => 32.0,
+        3 => 16.0,
+        4 => 8.0,
+        5 => 4.0,
+        6 => 2.0,
+        7 => 4.0 / 3.0,
+        8 => 1.0,
+        9 => 2.0 / 3.0,
+        10 => 0.5,
+        11 => 1.0 / 3.0,
+        12 => 0.25,
+        13 => 1.0 / 6.0,
+        14 => 0.125,
+        _ => return None,
+    })
+}
+
+/// An arrangement audio clip's fade lengths, in beats, within the clip's `len` (beats) - the
+/// two together no longer than the clip, as when they are dragged in AbleCraft.
+/// (Not checked against a real Set yet: that unwarped clips keep their fades in seconds is the
+/// importer's own reading, like their times; and the Set's first tempo is used, as for those.)
+fn fades(cn: roxmltree::Node, tempo: f64, len: f64) -> (f64, f64) {
+    let Some(f) = child(cn, "Fades") else { return (0.0, 0.0) };
+    // the file keeps them in seconds for unwarped clips and beats for warped ones (like the
+    // clip's own times, `read_clip`); they were read as beats either way, so an unwarped clip's
+    // fades came in at 60 / tempo of their length (half at 120 BPM)
+    let warped = val(cn, "IsWarped") != Some("false");
+    let to_beats = |v: f64| if warped { v } else { v * tempo / 60.0 };
+    let len = len.max(0.0);
+    let fi = to_beats(num(f, "FadeInLength").unwrap_or(0.0)).max(0.0);
+    let fo = to_beats(num(f, "FadeOutLength").unwrap_or(0.0)).max(0.0);
+    // (longer than the clip together: both shortened in proportion, so they meet)
+    if fi + fo > len && fi + fo > 0.0 {
+        let k = len / (fi + fo);
+        return (fi * k, fo * k);
+    }
+    (fi, fo)
+}
+
+/// A MIDI clip's notes: each key track holds one pitch and its note events.
+fn read_notes(cn: roxmltree::Node) -> Vec<Note> {
+    let mut out = vec![];
+    // per-note expression, by note id: (lane, [(time from the note's start, value)])
+    let mut exprs: std::collections::HashMap<String, Vec<(usize, Vec<(f32, f32)>)>> = Default::default();
+    for list in cn.descendants().filter(|d| d.has_tag_name("PerNoteEventList")) {
+        let (Some(id), Some(cc)) = (list.attribute("NoteId"), list.attribute("CC")) else { continue };
+        // (seen on the person's Set: -2 is the pitch bend, its values 170.67 a semitone; -1
+        // pressure and 74 slide, both 0..127)
+        let (lane, scale): (usize, f32) = match cc {
+            "-2" => (0, 1.0 / 170.667),
+            "74" => (1, 1.0 / 127.0),
+            "-1" => (2, 1.0 / 127.0),
+            _ => continue,
+        };
+        let pts: Vec<(f32, f32)> = list
+            .descendants()
+            .filter(|e| e.has_tag_name("PerNoteEvent"))
+            .filter_map(|e| Some((e.attribute("TimeOffset")?.parse::<f32>().ok()?, e.attribute("Value")?.parse::<f32>().ok()? * scale)))
+            .collect();
+        if !pts.is_empty() {
+            exprs.entry(id.to_string()).or_default().push((lane, pts));
+        }
+    }
+    for kt in cn.descendants().filter(|d| d.has_tag_name("KeyTrack")) {
+        let Some(pitch) = val(kt, "MidiKey").and_then(|v| v.parse::<i32>().ok()).filter(|p| (0..128).contains(p)) else { continue };
+        for ev in kt.descendants().filter(|d| d.has_tag_name("MidiNoteEvent")) {
+            if ev.attribute("IsEnabled") == Some("false") {
+                continue;
+            }
+            let f = |k: &str| ev.attribute(k).and_then(|v| v.parse::<f64>().ok());
+            let (Some(start), Some(len)) = (f("Time"), f("Duration")) else { continue };
+            if start < 0.0 || len <= 0.0 {
+                continue;
+            }
+            out.push(Note {
+                pitch: pitch as u8,
+                start,
+                len,
+                vel: f("Velocity").unwrap_or(100.0).round().clamp(1.0, 127.0) as u8,
+                prob: f("Probability").unwrap_or(1.0).clamp(0.0, 1.0) as f32,
+                vel_dev: f("VelocityDeviation").unwrap_or(0.0).round().clamp(-127.0, 127.0) as i8,
+                expr: ev.attribute("NoteId").and_then(|id| exprs.get(id)).map(|lanes| note_expr(lanes, len as f32)).unwrap_or_default(),
+            });
+        }
+    }
+    out.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.pitch.cmp(&b.pitch)));
+    out
+}
+
+/// A note's expression lanes from the file's events (times in beats from the note's start):
+/// each lane thinned to the points AbleCraft keeps per note, evenly picked, first and last kept.
+fn note_expr(lanes: &[(usize, Vec<(f32, f32)>)], len: f32) -> Expr {
+    let mut e = Expr::default();
+    for (lane, pts) in lanes {
+        let (lo, hi) = (EXPR_LANES[*lane].1, EXPR_LANES[*lane].2);
+        let n = pts.len();
+        let keep = n.min(EXPR_PTS);
+        for k in 0..keep {
+            let i = if keep == 1 { 0 } else { k * (n - 1) / (keep - 1) };
+            let (t, v) = pts[i];
+            e.pts[*lane][k] = [(t / len.max(1e-3)).clamp(0.0, 1.0), v.clamp(lo, hi)];
+        }
+        e.n[*lane] = keep as u8;
+    }
+    e
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A small Set in the file's layout: a MIDI track with a session clip and an arrangement
+    /// clip, a drum rack and a reverb, an audio track whose sample is missing, a group, a
+    /// return, two scenes, tempo 96 and 3/4.
+    const SET: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<Ableton MajorVersion="5" MinorVersion="12.0_12049">
+ <LiveSet>
+  <Tracks>
+   <GroupTrack Id="20">
+    <Name><EffectiveName Value="Drums Group"/><UserName Value="Beats"/></Name>
+    <Color Value="3"/>
+    <TrackGroupId Value="-1"/>
+    <DeviceChain><Mixer><Volume><Manual Value="1"/></Volume></Mixer></DeviceChain>
+   </GroupTrack>
+   <MidiTrack Id="8">
+    <Name><EffectiveName Value="1 Keys"/><UserName Value=""/></Name>
+    <Color Value="5"/>
+    <TrackGroupId Value="20"/>
+    <DeviceChain>
+     <Mixer>
+      <Volume><Manual Value="0.5011872"/></Volume>
+      <Pan><Manual Value="-0.5"/></Pan>
+      <Speaker><Manual Value="false"/></Speaker>
+      <Sends><TrackSendHolder Id="0"><Send><Manual Value="0.5"/></Send></TrackSendHolder></Sends>
+     </Mixer>
+     <MainSequencer>
+      <ClipSlotList>
+       <ClipSlot Id="0"><ClipSlot><Value/></ClipSlot></ClipSlot>
+       <ClipSlot Id="1"><ClipSlot><Value>
+        <MidiClip Id="0" Time="0">
+         <Name Value="Chords"/>
+         <Color Value="7"/>
+         <Loop><LoopStart Value="0"/><LoopEnd Value="8"/><StartRelative Value="0"/><LoopOn Value="true"/></Loop>
+         <Notes><KeyTracks>
+          <KeyTrack Id="0"><Notes>
+           <MidiNoteEvent Time="0" Duration="1" Velocity="100" Probability="1" IsEnabled="true"/>
+           <MidiNoteEvent Time="2" Duration="0.5" Velocity="64" Probability="0.5" IsEnabled="true"/>
+           <MidiNoteEvent Time="3" Duration="0.5" Velocity="64" IsEnabled="false"/>
+          </Notes><MidiKey Value="60"/></KeyTrack>
+          <KeyTrack Id="1"><Notes>
+           <MidiNoteEvent Time="0" Duration="1" Velocity="90"/>
+          </Notes><MidiKey Value="64"/></KeyTrack>
+         </KeyTracks></Notes>
+        </MidiClip>
+       </Value></ClipSlot></ClipSlot>
+      </ClipSlotList>
+      <ClipTimeable><ArrangerAutomation><Events>
+       <MidiClip Id="1" Time="16">
+        <CurrentStart Value="16"/><CurrentEnd Value="24"/>
+        <Name Value="Late"/>
+        <Loop><LoopStart Value="0"/><LoopEnd Value="4"/><LoopOn Value="true"/></Loop>
+        <Notes><KeyTracks><KeyTrack Id="0"><Notes><MidiNoteEvent Time="1" Duration="1" Velocity="80"/></Notes><MidiKey Value="36"/></KeyTrack></KeyTracks></Notes>
+       </MidiClip>
+      </Events></ArrangerAutomation></ClipTimeable>
+     </MainSequencer>
+     <DeviceChain><Devices>
+      <DrumGroupDevice Id="0"><On><Manual Value="true"/></On></DrumGroupDevice>
+      <Reverb Id="1"><On><Manual Value="false"/></On></Reverb>
+      <SomeFutureDevice Id="2"/>
+     </Devices></DeviceChain>
+    </DeviceChain>
+   </MidiTrack>
+   <AudioTrack Id="9">
+    <Name><EffectiveName Value="Vox"/><UserName Value=""/></Name>
+    <TrackGroupId Value="-1"/>
+    <DeviceChain>
+     <MainSequencer><ClipSlotList>
+      <ClipSlot Id="0"><ClipSlot><Value>
+       <AudioClip Id="0" Time="0">
+        <Name Value="Take"/>
+        <SampleRef><FileRef><RelativePath Value="Samples/nowhere-at-all.wav"/><Path Value="Z:/no/such/nowhere-at-all.wav"/></FileRef></SampleRef>
+       </AudioClip>
+      </Value></ClipSlot></ClipSlot>
+     </ClipSlotList></MainSequencer>
+    </DeviceChain>
+   </AudioTrack>
+   <ReturnTrack Id="10">
+    <Name><EffectiveName Value="A Space"/><UserName Value=""/></Name>
+    <DeviceChain><DeviceChain><Devices><Reverb Id="0"/></Devices></DeviceChain></DeviceChain>
+   </ReturnTrack>
+  </Tracks>
+  <MainTrack>
+   <DeviceChain><Mixer>
+    <Tempo><Manual Value="96"/></Tempo>
+    <TimeSignature><Manual Value="200"/></TimeSignature>
+   </Mixer></DeviceChain>
+  </MainTrack>
+  <Scenes><Scene Id="0"><Name Value="Intro"/></Scene><Scene Id="1"><Name Value=""/></Scene></Scenes>
+ </LiveSet>
+</Ableton>"#;
+
+    #[test]
+    fn a_set_file_opens_with_its_tracks_clips_and_tempo() {
+        let (s, notes) = parse_als(SET, Path::new("."), &[]).expect("parses");
+        assert!((s.tempo - 96.0).abs() < 1e-9);
+        assert_eq!((s.sig_num, s.sig_den), (3, 4));
+        assert_eq!(s.tracks.len(), 3);
+        assert_eq!(s.tracks[0].name, "Beats");
+        assert!(s.tracks[0].is_group);
+        assert_eq!(s.tracks[1].name, "1 Keys");
+        assert_eq!(s.tracks[1].group, Some(s.tracks[0].uid));
+        assert_eq!(s.tracks[1].kind, TrackKind::Midi);
+        assert!((s.tracks[1].volume_db + 6.0).abs() < 0.01);
+        assert!((s.tracks[1].pan + 0.5).abs() < 1e-6);
+        assert!(s.tracks[1].mute);
+        assert_eq!(s.returns.len(), 1);
+        assert_eq!(s.returns[0].name, "A Space");
+        assert!((s.tracks[1].sends[0] - 0.5).abs() < 1e-6);
+        // scenes: names kept, an empty one numbered
+        assert_eq!(s.scenes[0].name, "Intro");
+        assert_eq!(s.scenes[1].name, "2");
+        // the session clip sits in the second slot, with its notes (the disabled one left out)
+        assert!(s.tracks[1].slots[0].is_none());
+        let c = s.tracks[1].slots[1].as_ref().expect("clip in slot 2");
+        assert_eq!(c.name, "Chords");
+        assert!((c.length - 8.0).abs() < 1e-9 && c.looping);
+        assert_eq!(c.notes.len(), 3);
+        assert_eq!((c.notes[0].pitch, c.notes[1].pitch), (60, 64));
+        assert!((c.notes[2].prob - 0.5).abs() < 1e-6);
+        // the arrangement clip
+        let a = &s.tracks[1].arrangement[0];
+        assert!((a.start - 16.0).abs() < 1e-9 && (a.len - 8.0).abs() < 1e-9);
+        assert_eq!(a.clip.notes[0].pitch, 36);
+        // devices: the drum rack and the reverb (switched off); the unknown one is reported
+        let kinds: Vec<&str> = s.tracks[1].devices.iter().map(|d| d.kind.as_str()).collect();
+        assert_eq!(kinds, ["drum_kit", "room_reverb"]);
+        assert!(!s.tracks[1].devices[1].on);
+        assert!(notes.skipped_devices.contains(&"SomeFutureDevice".to_string()));
+        assert_eq!(s.returns[0].devices[0].kind, "room_reverb");
+        // the audio clip's sample is missing: it is named, not silently dropped
+        assert!(notes.missing_samples.contains(&"nowhere-at-all.wav".to_string()));
+        // every track has a slot for every scene
+        assert!(s.tracks.iter().all(|t| t.slots.len() == s.scenes.len()));
+    }
+
+    #[test]
+    fn a_compressed_set_file_opens_too() {
+        use std::io::Write;
+        let dir = std::env::temp_dir().join("ablecraft_als_test");
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("Song.als");
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        gz.write_all(SET.as_bytes()).unwrap();
+        std::fs::write(&p, gz.finish().unwrap()).unwrap();
+        let (s, _) = load_als(&p).expect("opens");
+        assert_eq!(s.tracks.len(), 3);
+        let _ = std::fs::remove_file(&p);
+    }
+
+    #[test]
+    fn unwarped_fades_turn_from_seconds_into_beats() {
+        let xml = |warped: &str| format!(r#"<AudioClip><IsWarped Value="{warped}"/><Fades><FadeInLength Value="0.5"/><FadeOutLength Value="0.25"/></Fades></AudioClip>"#);
+        let (w, u) = (xml("true"), xml("false"));
+        let (w, u) = (roxmltree::Document::parse(&w).unwrap(), roxmltree::Document::parse(&u).unwrap());
+        // warped: beats as they are; unwarped at 120 BPM: two beats a second
+        assert_eq!(fades(w.root_element(), 120.0, 8.0), (0.5, 0.25));
+        assert_eq!(fades(u.root_element(), 120.0, 8.0), (1.0, 0.5));
+        // within the clip: a 0.75-beat clip can't hold 1 + 0.5 beats of fades
+        assert_eq!(fades(u.root_element(), 120.0, 0.75), (0.5, 0.25));
+    }
+
+    #[test]
+    fn signatures_and_warp_tempo_decode() {
+        assert_eq!(decode_sig(201), (4, 4));
+        assert_eq!(decode_sig(200), (3, 4));
+        assert_eq!(decode_sig(302), (6, 8));
+        assert_eq!(decode_sig(1), (2, 1));
+        assert_eq!(decode_sig(396), (1, 16));
+        assert_eq!(decode_sig(399), (4, 16));
+        // 4 beats in 2 seconds = 120 BPM
+        assert!((clip_bpm(&[(0.0, 0.0), (2.0, 4.0)]).unwrap() - 120.0).abs() < 1e-9);
+        assert!(clip_bpm(&[(0.0, 0.0)]).is_none());
+    }
+
+    #[test]
+    fn take_lanes_and_negative_starts_read_right() {
+        // a track whose file also keeps an older take (not played) and an audio clip that
+        // starts 8 beats before its audio's first beat
+        let set = r#"<Ableton><LiveSet><Tracks>
+          <MidiTrack Id="1"><Name><EffectiveName Value="Keys"/><UserName Value=""/></Name>
+           <DeviceChain><MainSequencer><ClipTimeable><ArrangerAutomation><Events>
+            <MidiClip Time="0"><CurrentStart Value="0"/><CurrentEnd Value="4"/><Name Value="Real"/>
+             <Loop><LoopStart Value="0"/><LoopEnd Value="4"/><StartRelative Value="0"/><LoopOn Value="true"/></Loop></MidiClip>
+           </Events></ArrangerAutomation></ClipTimeable></MainSequencer></DeviceChain>
+           <TakeLanes><TakeLanes><TakeLane><ClipAutomation><Events>
+            <MidiClip Time="0"><CurrentStart Value="0"/><CurrentEnd Value="4"/><Name Value="Old take"/></MidiClip>
+           </Events></ClipAutomation></TakeLane></TakeLanes></TakeLanes>
+          </MidiTrack>
+          <AudioTrack Id="2"><Name><EffectiveName Value="Vox"/><UserName Value=""/></Name>
+           <DeviceChain><MainSequencer><ClipSlotList><ClipSlot><ClipSlot><Value>
+            <AudioClip Time="0"><Name Value="Line"/>
+             <Loop><LoopStart Value="-8"/><LoopEnd Value="28"/><StartRelative Value="0"/><LoopOn Value="false"/><OutMarker Value="124"/></Loop>
+             <LaunchMode Value="1"/><LaunchQuantisation Value="5"/><Legato Value="true"/>
+             <IsWarped Value="true"/><WarpMode Value="0"/>
+             <SampleRef><FileRef><Path Value="Z:/nowhere/line.wav"/></FileRef></SampleRef>
+             <WarpMarkers><WarpMarker SecTime="0" BeatTime="0"/><WarpMarker SecTime="12" BeatTime="24"/></WarpMarkers>
+            </AudioClip></Value></ClipSlot></ClipSlot></ClipSlotList></MainSequencer></DeviceChain>
+          </AudioTrack>
+          </Tracks><MainTrack><DeviceChain><Mixer><Tempo><Manual Value="120"/></Tempo></Mixer></DeviceChain></MainTrack></LiveSet></Ableton>"#;
+        let (s, _) = parse_als_with(set, Path::new("."), &[], false).unwrap();
+        // only the played clip, not the old take
+        assert_eq!(s.tracks[0].arrangement.len(), 1);
+        assert_eq!(s.tracks[0].arrangement[0].clip.name, "Real");
+        // the audio clip: 36 beats long (start to end marker, not the far-off out marker), not
+        // looping, and its audio begins 8 beats in (silence before: a pin at the start with
+        // negative seconds), at the audio's own 120 BPM
+        let c = s.tracks[1].slots[0].as_ref().unwrap();
+        assert!((c.length - 36.0).abs() < 1e-9, "{}", c.length);
+        assert!(!c.looping);
+        assert!((c.start_marker - 0.0).abs() < 1e-9);
+        assert!((c.warp_bpm - 120.0).abs() < 1e-9);
+        assert_eq!(c.warp_mode, 0);
+        assert!((crate::model::audio_secs(c, 8.0, 120.0) - 0.0).abs() < 1e-6);
+        assert!(crate::model::audio_secs(c, 4.0, 120.0) < 0.0);
+        assert_eq!(c.launch_mode, LaunchMode::Gate);
+        assert_eq!(c.launch_quant, Some(4.0));
+        assert!(c.legato);
+    }
+
+    #[test]
+    fn markers_loop_key_and_folding_carry_over() {
+        let set = r#"<Ableton><LiveSet><Tracks>
+          <MidiTrack Id="1"><Name><EffectiveName Value="Keys"/><UserName Value=""/></Name><TrackUnfolded Value="false"/>
+           <DeviceChain><MainSequencer><Recorder><IsArmed Value="true"/></Recorder><MonitoringEnum Value="2"/></MainSequencer></DeviceChain></MidiTrack>
+          <MidiTrack Id="2"><Name><EffectiveName Value="Pad"/><UserName Value=""/></Name><TrackUnfolded Value="true"/></MidiTrack>
+          </Tracks>
+          <Transport><LoopOn Value="true"/><LoopStart Value="8"/><LoopLength Value="432"/></Transport>
+          <Locators><Locators><Locator Id="1"><Time Value="32"/><Name Value="Verse"/></Locator><Locator Id="0"><Time Value="0"/><Name Value="Intro"/></Locator></Locators></Locators>
+          <GlobalQuantisation Value="4"/><InKey Value="true"/>
+          <ScaleInformation><Root Value="1"/><Name Value="1"/></ScaleInformation>
+          </LiveSet></Ableton>"#;
+        let (s, notes) = parse_als_with(set, Path::new("."), &[], false).unwrap();
+        assert_eq!(s.locators.len(), 2);
+        assert_eq!((s.locators[0].name.as_str(), s.locators[1].beat), ("Intro", 32.0));
+        assert!(s.loop_on && (s.loop_start - 8.0).abs() < 1e-9 && (s.loop_len - 432.0).abs() < 1e-9);
+        // 4 is 1 Bar on the Set's chooser; C# minor with scale awareness on
+        assert!((s.quant - 4.0).abs() < 1e-9);
+        assert_eq!((s.key, s.scale, s.scale_on), (1, 1, true));
+        assert_eq!(notes.folded, vec![s.tracks[0].uid]);
+        assert!(s.tracks[0].arm && !s.tracks[1].arm);
+        assert_eq!(s.tracks[0].monitor, 2);
+    }
+
+    #[test]
+    fn effect_settings_carry_over_in_their_own_units() {
+        let set = r#"<Ableton><LiveSet><Tracks>
+          <AudioTrack Id="1"><Name><EffectiveName Value="Vox"/><UserName Value=""/></Name>
+           <DeviceChain><DeviceChain><Devices>
+            <Compressor2><Threshold><Manual Value="0.1"/></Threshold><Ratio><Manual Value="4"/></Ratio><Attack><Manual Value="1"/></Attack><Release><Manual Value="50"/></Release><Gain><Manual Value="3"/></Gain></Compressor2>
+            <Reverb><DecayTime><Manual Value="1750"/></DecayTime><PreDelay><Manual Value="2.5"/></PreDelay></Reverb>
+            <Delay><Feedback><Manual Value="0.5"/></Feedback><DelayLine_SyncL><Manual Value="false"/></DelayLine_SyncL><DelayLine_TimeL><Manual Value="0.25"/></DelayLine_TimeL><DryWet><Manual Value="0.2"/></DryWet></Delay>
+            <AutoFilter><Cutoff><Manual Value="69"/></Cutoff><Resonance><Manual Value="0.5"/></Resonance></AutoFilter>
+            <StereoGain><Gain><Manual Value="0.5011872"/></Gain><StereoWidth><Manual Value="0"/></StereoWidth><Mono><Manual Value="true"/></Mono></StereoGain>
+            <GlueCompressor><Threshold><Manual Value="-12"/></Threshold><Ratio><Manual Value="2"/></Ratio></GlueCompressor>
+           </Devices></DeviceChain></DeviceChain></AudioTrack>
+          </Tracks></LiveSet></Ableton>"#;
+        let (s, _) = parse_als_with(set, Path::new("."), &[], false).unwrap();
+        let d = &s.tracks[0].devices;
+        let g = |i: usize, id: &str| d[i].get(id).unwrap();
+        assert_eq!(d[0].kind, "compressor");
+        assert!((g(0, "threshold") + 20.0).abs() < 0.01);
+        assert_eq!((g(0, "ratio"), g(0, "attack"), g(0, "release"), g(0, "makeup")), (4.0, 1.0, 50.0, 3.0));
+        assert!((g(1, "decay") - 1.75).abs() < 1e-4 && (g(1, "pre_delay") - 2.5).abs() < 1e-4);
+        assert_eq!((g(2, "feedback"), g(2, "sync"), g(2, "time_l"), g(2, "mix")), (50.0, 0.0, 250.0, 20.0));
+        assert!((g(3, "freq") - 440.0).abs() < 0.01 && (g(3, "res") - 50.0).abs() < 1e-4);
+        assert!((g(4, "gain") + 6.0).abs() < 0.01);
+        assert_eq!((g(4, "width"), g(4, "mono")), (0.0, 1.0));
+        assert_eq!((g(5, "threshold"), g(5, "ratio")), (-12.0, 2.0));
+    }
+
+    #[test]
+    fn mixer_and_effect_automation_carry_over() {
+        let set = r#"<Ableton><LiveSet><Tracks>
+          <AudioTrack Id="1"><Name><EffectiveName Value="Vox"/><UserName Value=""/></Name>
+           <AutomationEnvelopes><Envelopes>
+            <AutomationEnvelope><EnvelopeTarget><PointeeId Value="100"/></EnvelopeTarget>
+             <Automation><Events><FloatEvent Time="-63072000" Value="1"/><FloatEvent Time="8" Value="1"/><FloatEvent Time="16" Value="0.5011872"/></Events></Automation></AutomationEnvelope>
+            <AutomationEnvelope><EnvelopeTarget><PointeeId Value="101"/></EnvelopeTarget>
+             <Automation><Events><FloatEvent Time="0" Value="-1"/><FloatEvent Time="4" Value="1"/></Events></Automation></AutomationEnvelope>
+            <AutomationEnvelope><EnvelopeTarget><PointeeId Value="200"/></EnvelopeTarget>
+             <Automation><Events><FloatEvent Time="0" Value="0"/><FloatEvent Time="4" Value="1"/></Events></Automation></AutomationEnvelope>
+            <AutomationEnvelope><EnvelopeTarget><PointeeId Value="999"/></EnvelopeTarget>
+             <Automation><Events><FloatEvent Time="0" Value="0"/><FloatEvent Time="4" Value="1"/></Events></Automation></AutomationEnvelope>
+           </Envelopes></AutomationEnvelopes>
+           <DeviceChain>
+            <Mixer><Volume><Manual Value="1"/><AutomationTarget Id="100"/></Volume><Pan><Manual Value="0"/><AutomationTarget Id="101"/></Pan></Mixer>
+            <DeviceChain><Devices><Delay><DryWet><Manual Value="0.2"/><AutomationTarget Id="200"/></DryWet></Delay></Devices></DeviceChain>
+           </DeviceChain></AudioTrack>
+          </Tracks></LiveSet></Ableton>"#;
+        let (s, _) = parse_als_with(set, Path::new("."), &[], false).unwrap();
+        let t = &s.tracks[0];
+        // volume: held at 0 dB to beat 8, then down to -6 dB at 16 (on the fader's travel)
+        let vol = t.auto_lane(AutoTarget::Volume).expect("volume lane");
+        assert_eq!(vol.points.first().map(|p| p.beat), Some(0.0));
+        let at16 = vol.points.iter().find(|p| (p.beat - 16.0).abs() < 1e-9).unwrap().value;
+        assert!((AutoTarget::Volume.denorm(t, at16).unwrap() + 6.0).abs() < 0.05);
+        // pan: hard left to hard right
+        let pan = t.auto_lane(AutoTarget::Pan).expect("pan lane");
+        assert_eq!((pan.points[0].value, pan.points[1].value), (0.0, 1.0));
+        // the delay's Dry/Wet: its own control, 0 % to 100 %
+        let dev = t.devices[0].uid;
+        let mix_k = t.devices[0].info().unwrap().params.iter().position(|p| p.id == "mix").unwrap() as u8;
+        let dl = t.auto_lane(AutoTarget::Device { dev, param: mix_k }).expect("delay mix lane");
+        assert_eq!(dl.points.len(), 2);
+        // an envelope on a control AbleCraft doesn't have is left out
+        assert_eq!(t.auto.len(), 3);
+    }
+
+    #[test]
+    fn auto_filter_keeps_its_type_morph_and_slope() {
+        let set = r#"<Ableton><LiveSet><Tracks>
+          <AudioTrack Id="1"><Name><EffectiveName Value="Pad"/><UserName Value=""/></Name>
+           <DeviceChain><DeviceChain><Devices>
+            <AutoFilter><FilterType><Manual Value="4"/></FilterType><Morph><Manual Value="0.25"/></Morph><Slope><Manual Value="true"/></Slope></AutoFilter>
+            <AutoFilter><FilterType><Manual Value="9"/></FilterType><Slope><Manual Value="false"/></Slope></AutoFilter>
+           </Devices></DeviceChain></DeviceChain></AudioTrack>
+          </Tracks></LiveSet></Ableton>"#;
+        let (s, _) = parse_als_with(set, Path::new("."), &[], false).unwrap();
+        let (a, b) = (&s.tracks[0].devices[0], &s.tracks[0].devices[1]);
+        assert_eq!((a.get("type"), a.get("morph"), a.get("slope")), (Some(4.0), Some(25.0), Some(1.0)));
+        // the file's tenth type is the Vowel filter here too
+        assert_eq!((b.get("type"), b.get("slope")), (Some(9.0), Some(0.0)));
+    }
+
+    #[test]
+    fn rack_macro_mappings_carry_over() {
+        // (as in the person's Set: a mapped control has a KeyMidi on channel 16, the macro's
+        // number, and the mapping's Min / Max as its controller range)
+        let set = r#"<Ableton><LiveSet><Tracks>
+          <AudioTrack Id="1"><Name><EffectiveName Value="Bus"/><UserName Value=""/></Name>
+           <DeviceChain><DeviceChain><Devices>
+            <AudioEffectGroupDevice><Branches>
+             <AudioEffectBranch><Name><EffectiveName Value="A"/></Name>
+              <DeviceChain><AudioToAudioDeviceChain><Devices>
+               <Reverb/>
+               <Delay><DryWet><KeyMidi><Channel Value="16"/><NoteOrController Value="1"/></KeyMidi>
+                <Manual Value="0.2"/><MidiControllerRange><Min Value="0.1"/><Max Value="0.5"/></MidiControllerRange></DryWet></Delay>
+               <AudioEffectGroupDevice><Branches/>
+                <MacroControls.0><KeyMidi><Channel Value="16"/><NoteOrController Value="3"/></KeyMidi>
+                 <Manual Value="0"/><MidiControllerRange><Min Value="127"/><Max Value="0"/></MidiControllerRange></MacroControls.0>
+               </AudioEffectGroupDevice>
+               <Saturator><DryWet><KeyMidi><Channel Value="3"/><NoteOrController Value="20"/></KeyMidi><Manual Value="1"/></DryWet></Saturator>
+              </Devices></AudioToAudioDeviceChain></DeviceChain>
+             </AudioEffectBranch>
+            </Branches></AudioEffectGroupDevice>
+           </Devices></DeviceChain></DeviceChain></AudioTrack>
+          </Tracks></LiveSet></Ableton>"#;
+        let (s, _) = parse_als_with(set, Path::new("."), &[], false).unwrap();
+        let rk = &s.tracks[0].devices[0];
+        let ch = &rk.chains[0];
+        assert_eq!(ch.devices.iter().map(|d| d.kind.as_str()).collect::<Vec<_>>(), ["room_reverb", "tempo_echo", "rack", "saturator"]);
+        let mix = ch.devices[1].info().unwrap().params.iter().position(|p| p.id == "mix").unwrap();
+        // macro 2 moves the delay's Dry/Wet from 10 % to 50 %; macro 4 turns the inner rack's
+        // macro 1 from its top to its bottom; an ordinary MIDI mapping (channel 3) isn't a macro
+        assert_eq!(rk.macro_maps.len(), 2, "{:?}", rk.macro_maps);
+        let m = rk.macro_maps[0];
+        assert_eq!((m.mac, m.chain, m.dev, m.param), (1, 0, 1, mix));
+        assert!((m.lo - 0.1).abs() < 1e-4 && (m.hi - 0.5).abs() < 1e-4, "{m:?}");
+        let m = rk.macro_maps[1];
+        assert_eq!((m.mac, m.chain, m.dev, m.param, m.lo, m.hi), (3, 0, 2, 0, 1.0, 0.0));
+    }
+
+    #[test]
+    fn rack_macro_automation_carries_over() {
+        let set = r#"<Ableton><LiveSet><Tracks>
+          <AudioTrack Id="1"><Name><EffectiveName Value="Bus"/><UserName Value=""/></Name>
+           <AutomationEnvelopes><Envelopes>
+            <AutomationEnvelope><EnvelopeTarget><PointeeId Value="301"/></EnvelopeTarget>
+             <Automation><Events><FloatEvent Time="0" Value="0"/><FloatEvent Time="8" Value="127"/></Events></Automation></AutomationEnvelope>
+            <AutomationEnvelope><EnvelopeTarget><PointeeId Value="309"/></EnvelopeTarget>
+             <Automation><Events><FloatEvent Time="0" Value="32"/><FloatEvent Time="4" Value="96"/></Events></Automation></AutomationEnvelope>
+           </Envelopes></AutomationEnvelopes>
+           <DeviceChain><DeviceChain><Devices>
+            <AudioEffectGroupDevice><Branches/>
+             <MacroControls.1><Manual Value="64"/><AutomationTarget Id="301"/></MacroControls.1>
+             <ChainSelector><Manual Value="10"/><AutomationTarget Id="309"/></ChainSelector>
+            </AudioEffectGroupDevice>
+           </Devices></DeviceChain></DeviceChain></AudioTrack>
+          </Tracks></LiveSet></Ableton>"#;
+        let (s, _) = parse_als_with(set, Path::new("."), &[], false).unwrap();
+        let t = &s.tracks[0];
+        let rk = &t.devices[0];
+        assert_eq!(rk.kind, "rack");
+        assert_eq!((rk.get("macro2"), rk.get("chain_sel")), (Some(64.0), Some(10.0)));
+        let ps = rk.info().unwrap().params;
+        let k2 = ps.iter().position(|p| p.id == "macro2").unwrap() as u8;
+        let ks = ps.iter().position(|p| p.id == "chain_sel").unwrap() as u8;
+        // Macro 2 sweeps from its lowest to its highest over two bars
+        let m = t.auto_lane(AutoTarget::Device { dev: rk.uid, param: k2 }).expect("macro 2 lane");
+        assert_eq!((m.points[0].value, m.points.last().unwrap().value), (0.0, 1.0));
+        // the chain selector starts at 32 (of 127)
+        let c = t.auto_lane(AutoTarget::Device { dev: rk.uid, param: ks }).expect("chain selector lane");
+        assert!((c.points[0].value - 32.0 / 127.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn clip_envelopes_and_drift_settings_carry_over() {
+        let set = r#"<Ableton><LiveSet><Tracks>
+          <MidiTrack Id="1"><Name><EffectiveName Value="Lead"/><UserName Value=""/></Name>
+           <DeviceChain>
+            <Mixer><Volume><Manual Value="1"/><AutomationTarget Id="100"/></Volume></Mixer>
+            <MainSequencer><ClipSlotList><ClipSlot><ClipSlot><Value>
+             <MidiClip Time="0"><Name Value="A"/><Loop><LoopStart Value="0"/><LoopEnd Value="4"/><LoopOn Value="true"/></Loop>
+              <Envelopes><Envelopes><ClipEnvelope><EnvelopeTarget><PointeeId Value="100"/></EnvelopeTarget>
+               <Automation><Events><FloatEvent Time="0" Value="1"/><FloatEvent Time="2" Value="0.25"/></Events></Automation></ClipEnvelope></Envelopes></Envelopes>
+             </MidiClip></Value></ClipSlot></ClipSlot></ClipSlotList></MainSequencer>
+            <DeviceChain><Devices>
+             <Drift><Filter_Frequency><Manual Value="756"/></Filter_Frequency><Envelope1_Attack><Manual Value="0.1"/></Envelope1_Attack><Envelope1_Sustain><Manual Value="0.8"/></Envelope1_Sustain><Global_Volume><Manual Value="0.0316228"/></Global_Volume></Drift>
+            </Devices></DeviceChain>
+           </DeviceChain></MidiTrack>
+          </Tracks></LiveSet></Ableton>"#;
+        let (s, _) = parse_als_with(set, Path::new("."), &[], false).unwrap();
+        let t = &s.tracks[0];
+        let d = &t.devices[0];
+        assert_eq!(d.kind, "subtractive_synth");
+        assert!((d.get("cutoff").unwrap() - 756.0).abs() < 0.5);
+        assert!((d.get("amp_attack").unwrap() - 100.0).abs() < 0.01);
+        assert!((d.get("amp_sustain").unwrap() - 80.0).abs() < 0.01);
+        assert!((d.get("level").unwrap() + 30.0).abs() < 0.05);
+        // the clip's volume envelope: on its own timeline
+        let c = t.slots[0].as_ref().unwrap();
+        let env = c.envelopes.iter().find(|l| l.target == AutoTarget::Volume).expect("clip volume envelope");
+        assert_eq!(env.points.len(), 2);
+        assert!(env.points[1].value < env.points[0].value);
+    }
+
+    #[test]
+    fn sampler_and_operator_settings_read_through_nested_paths() {
+        let set = r#"<Ableton><LiveSet><Tracks>
+          <MidiTrack Id="1"><Name><EffectiveName Value="Keys"/><UserName Value=""/></Name>
+           <DeviceChain><DeviceChain><Devices>
+            <OriginalSimpler><VolumeAndPan><Volume><Manual Value="-15"/></Volume>
+             <Envelope><AttackTime><Manual Value="2"/></AttackTime><DecayTime><Manual Value="600"/></DecayTime><SustainLevel><Manual Value="0.5"/></SustainLevel><ReleaseTime><Manual Value="50"/></ReleaseTime></Envelope></VolumeAndPan></OriginalSimpler>
+            <Operator><Operator.0><Envelope><DecayTime><Manual Value="900"/></DecayTime><ReleaseTime><Manual Value="687"/></ReleaseTime></Envelope></Operator.0>
+             <Operator.1><Envelope><DecayTime><Manual Value="1200"/></DecayTime></Envelope></Operator.1></Operator>
+           </Devices></DeviceChain></DeviceChain></MidiTrack>
+          </Tracks></LiveSet></Ableton>"#;
+        let (s, _) = parse_als_with(set, Path::new("."), &[], false).unwrap();
+        let d = &s.tracks[0].devices;
+        assert_eq!((d[0].kind.as_str(), d[1].kind.as_str()), ("sampler", "fm_synth"));
+        let g = |i: usize, id: &str| d[i].get(id).unwrap();
+        assert_eq!((g(0, "level"), g(0, "attack"), g(0, "decay"), g(0, "sustain"), g(0, "release")), (-15.0, 2.0, 600.0, 50.0, 50.0));
+        assert_eq!((g(1, "decay"), g(1, "release"), g(1, "mod_decay")), (900.0, 687.0, 1200.0));
+    }
+
+    #[test]
+    fn note_expression_carries_over() {
+        let set = r#"<Ableton><LiveSet><Tracks>
+          <MidiTrack Id="1"><Name><EffectiveName Value="Lead"/><UserName Value=""/></Name>
+           <DeviceChain><MainSequencer><ClipSlotList><ClipSlot><ClipSlot><Value>
+            <MidiClip Time="0"><Name Value="A"/><Loop><LoopStart Value="0"/><LoopEnd Value="4"/><LoopOn Value="true"/></Loop>
+             <Notes><KeyTracks><KeyTrack Id="0"><Notes><MidiNoteEvent Time="0" Duration="2" Velocity="100" NoteId="7"/></Notes><MidiKey Value="60"/></KeyTrack></KeyTracks>
+              <PerNoteEventStore><EventLists>
+               <PerNoteEventList NoteId="7" CC="-2"><Events><PerNoteEvent TimeOffset="0" Value="0"/><PerNoteEvent TimeOffset="1" Value="341.334"/></Events></PerNoteEventList>
+               <PerNoteEventList NoteId="7" CC="-1"><Events><PerNoteEvent TimeOffset="0.5" Value="127"/></Events></PerNoteEventList>
+              </EventLists></PerNoteEventStore></Notes>
+            </MidiClip></Value></ClipSlot></ClipSlot></ClipSlotList></MainSequencer></DeviceChain></MidiTrack>
+          </Tracks></LiveSet></Ableton>"#;
+        let (s, _) = parse_als_with(set, Path::new("."), &[], false).unwrap();
+        let n = s.tracks[0].slots[0].as_ref().unwrap().notes[0];
+        // pitch bend: up two semitones by halfway through the note
+        assert_eq!(n.expr.lane(0).len(), 2);
+        assert!((n.expr.value(0, 0.5).unwrap() - 2.0).abs() < 0.01);
+        // pressure full from a quarter of the way in
+        assert!((n.expr.value(2, 0.25).unwrap() - 1.0).abs() < 1e-4);
+        assert!(n.expr.lane(1).is_empty());
+    }
+
+    #[test]
+    fn racks_keep_every_chain() {
+        let set = r#"<Ableton><LiveSet><Tracks>
+          <AudioTrack Id="1"><Name><EffectiveName Value="Vox"/><UserName Value=""/></Name>
+           <DeviceChain><DeviceChain><Devices>
+            <AudioEffectGroupDevice><UserName Value="Space"/>
+             <Branches>
+              <AudioEffectBranch><Name><EffectiveName Value="Verb"/></Name>
+               <DeviceChain><AudioToAudioDeviceChain><Devices><Reverb/></Devices></AudioToAudioDeviceChain></DeviceChain>
+               <BranchSelectorRange><Min Value="0"/><Max Value="63"/></BranchSelectorRange>
+               <MixerDevice><Volume><Manual Value="0.5011872"/></Volume><Panorama><Manual Value="-0.5"/></Panorama><Speaker><Manual Value="true"/></Speaker></MixerDevice>
+              </AudioEffectBranch>
+              <AudioEffectBranch><Name><EffectiveName Value="Echo"/></Name><IsSoloed Value="true"/>
+               <DeviceChain><AudioToAudioDeviceChain><Devices><Delay/><Saturator/></Devices></AudioToAudioDeviceChain></DeviceChain>
+               <MixerDevice><Speaker><Manual Value="false"/></Speaker></MixerDevice>
+              </AudioEffectBranch>
+             </Branches>
+             <MacroControls.0><Manual Value="100"/></MacroControls.0>
+            </AudioEffectGroupDevice>
+           </Devices></DeviceChain></DeviceChain></AudioTrack>
+          </Tracks></LiveSet></Ableton>"#;
+        let (s, _) = parse_als_with(set, Path::new("."), &[], false).unwrap();
+        let rk = &s.tracks[0].devices[0];
+        assert_eq!(rk.kind, "rack");
+        assert_eq!(rk.preset, "Space");
+        assert_eq!(rk.chains.len(), 2);
+        let (a, b) = (&rk.chains[0], &rk.chains[1]);
+        assert_eq!((a.name.as_str(), b.name.as_str()), ("Verb", "Echo"));
+        assert_eq!(a.devices[0].kind, "room_reverb");
+        assert_eq!(b.devices.iter().map(|d| d.kind.as_str()).collect::<Vec<_>>(), ["tempo_echo", "saturator"]);
+        assert!((a.vol_db + 6.0).abs() < 0.05 && (a.pan + 0.5).abs() < 1e-6 && !a.mute);
+        assert!(b.mute && b.solo);
+        assert_eq!((a.sel_lo, a.sel_hi), (0, 63));
+        assert_eq!(rk.get("macro1"), Some(100.0));
+    }
+
+    #[test]
+    fn a_rack_preset_becomes_a_rack_with_its_chains() {
+        let preset = r#"<Ableton><GroupDevicePreset><Device>
+            <AudioEffectGroupDevice><UserName Value="Wide Space"/>
+             <Branches>
+              <AudioEffectBranch><Name><EffectiveName Value="Verb"/></Name>
+               <DeviceChain><AudioToAudioDeviceChain><Devices><Reverb/></Devices></AudioToAudioDeviceChain></DeviceChain>
+              </AudioEffectBranch>
+              <AudioEffectBranch><Name><EffectiveName Value="Grit"/></Name>
+               <DeviceChain><AudioToAudioDeviceChain><Devices><Saturator/><SomethingUnknown/></Devices></AudioToAudioDeviceChain></DeviceChain>
+              </AudioEffectBranch>
+             </Branches>
+            </AudioEffectGroupDevice>
+          </Device></GroupDevicePreset></Ableton>"#;
+        let mut s = Song::empty();
+        let (d, notes) = parse_preset_device(preset, Path::new("."), &[], false, &mut s).unwrap();
+        let rk = d.expect("a rack");
+        assert_eq!(rk.kind, "rack");
+        assert_eq!(rk.preset, "Wide Space");
+        assert_eq!(rk.chains.len(), 2);
+        assert_eq!(rk.chains[0].devices[0].kind, "room_reverb");
+        assert_eq!(rk.chains[1].devices[0].kind, "saturator");
+        assert_eq!(notes.skipped_devices.len(), 1, "the unknown device is named");
+        // a single device's preset
+        let single = r#"<Ableton><DevicePreset><Device><Saturator/></Device></DevicePreset></Ableton>"#;
+        let (d, _) = parse_preset_device(single, Path::new("."), &[], false, &mut s).unwrap();
+        assert_eq!(d.unwrap().kind, "saturator");
+        // nothing AbleCraft has
+        let none = r#"<Ableton><DevicePreset><Device><SomethingUnknown/></Device></DevicePreset></Ableton>"#;
+        assert!(parse_preset_device(none, Path::new("."), &[], false, &mut s).unwrap().0.is_none());
+    }
+
+    #[test]
+    fn drum_pads_keep_their_own_effects() {
+        let set = r#"<Ableton><LiveSet><Tracks>
+          <MidiTrack Id="1"><Name><EffectiveName Value="Drums"/><UserName Value=""/></Name>
+           <DeviceChain><DeviceChain><Devices>
+            <DrumGroupDevice><Branches>
+             <DrumBranch><Name><EffectiveName Value="Snare"/></Name>
+              <DeviceChain><MidiToAudioDeviceChain><Devices><OriginalSimpler/><Reverb/><Saturator/></Devices></MidiToAudioDeviceChain></DeviceChain>
+              <BranchInfo><ReceivingNote Value="90"/></BranchInfo></DrumBranch>
+             <DrumBranch><Name><EffectiveName Value="Kick"/></Name>
+              <DeviceChain><MidiToAudioDeviceChain><Devices><OriginalSimpler/></Devices></MidiToAudioDeviceChain></DeviceChain>
+              <BranchInfo><ReceivingNote Value="92"/></BranchInfo></DrumBranch>
+            </Branches></DrumGroupDevice>
+           </Devices></DeviceChain></DeviceChain></MidiTrack>
+          </Tracks></LiveSet></Ableton>"#;
+        let (s, _) = parse_als_with(set, Path::new("."), &[], false).unwrap();
+        let kit = &s.tracks[0].devices[0];
+        assert_eq!(kit.kind, "drum_kit");
+        // only the snare (note 38) has effects of its own: its reverb and saturator, in order
+        assert_eq!(kit.chains.len(), 1);
+        let c = &kit.chains[0];
+        assert_eq!((c.key_lo, c.key_hi, c.name.as_str()), (38, 38, "Snare"));
+        assert_eq!(c.devices.iter().map(|d| d.kind.as_str()).collect::<Vec<_>>(), ["room_reverb", "saturator"]);
+    }
+
+    #[test]
+    fn a_plug_in_is_matched_by_its_name() {
+        let entry = |id: &str, name: &str, format: &'static str| crate::plugins::PluginEntry { id: id.into(), name: name.into(), vendor: String::new(), format, category: "Reverb", path: String::new(), version: String::new() };
+        let list = vec![entry("clap:verb", "Big Verb", "CLAP"), entry("vst3:verb", "Big Verb", "VST3"), entry("vst3:comp", "Glue-Comp 2", "VST3")];
+        // a VST3 in the Set: the VST3 one; spaces, dashes and case don't matter
+        assert_eq!(match_plugin("big verb", true, &list).as_deref(), Some("vst3:verb"));
+        assert_eq!(match_plugin("Big Verb", false, &list).as_deref(), Some("clap:verb"));
+        assert_eq!(match_plugin("GLUE COMP 2", true, &list).as_deref(), Some("vst3:comp"));
+        assert_eq!(match_plugin("Not Here", true, &list), None);
+        // the name read from the file
+        let doc = roxmltree::Document::parse(r#"<PluginDevice><PluginDesc><Vst3PluginInfo><Name Value="Big Verb"/></Vst3PluginInfo></PluginDesc></PluginDevice>"#).unwrap();
+        assert_eq!(plugin_name(doc.root_element()), ("Big Verb".to_string(), true));
+    }
+
+    #[test]
+    fn max_devices_come_in_as_ablecrafts_own() {
+        let set = r#"<Ableton><LiveSet><Tracks>
+          <AudioTrack Id="1"><Name><EffectiveName Value="Bass"/><UserName Value=""/></Name>
+           <DeviceChain><DeviceChain><Devices>
+            <MxDeviceAudioEffect><On><Manual Value="true"/></On>
+             <PatchSlot><Value><MxPatchRef><FileRef><RelativePath Value="Devices/Audio Effects/Envelope Follower"/></FileRef></MxPatchRef></Value></PatchSlot>
+             <ParameterList><ParameterList>
+              <MxDFloatParameter><Name Value="Rise"/><Timeable><Manual Value="25.2"/></Timeable></MxDFloatParameter>
+              <MxDFloatParameter><Name Value="Fall"/><Timeable><Manual Value="38.6"/></Timeable></MxDFloatParameter>
+             </ParameterList></ParameterList></MxDeviceAudioEffect>
+            <MxDeviceAudioEffect><PatchSlot><Value><MxPatchRef><FileRef><RelativePath Value="User/Weird Thing.amxd"/></FileRef></MxPatchRef></Value></PatchSlot></MxDeviceAudioEffect>
+           </Devices></DeviceChain></DeviceChain></AudioTrack>
+          </Tracks></LiveSet></Ableton>"#;
+        let (s, notes) = parse_als_with(set, Path::new("."), &[], false).unwrap();
+        let t = &s.tracks[0];
+        assert_eq!(t.devices.len(), 1);
+        let d = &t.devices[0];
+        assert_eq!(d.kind, "mod_env");
+        assert!((d.get("rise").unwrap() - 25.2).abs() < 0.01 && (d.get("fall").unwrap() - 38.6).abs() < 0.01);
+        // one AbleCraft has nothing like is listed as left out, by its name
+        assert!(notes.skipped_devices.iter().any(|n| n == "Weird Thing (Max device)"), "{:?}", notes.skipped_devices);
+    }
+
+    #[test]
+    fn palette_keeps_hue_families() {
+        // the grey column is grey, a bright red is reddish, a deep blue bluish
+        let g = palette_color(13);
+        assert!(g[0] == g[1] && g[1] == g[2]);
+        let r = palette_color(0);
+        assert!(r[0] > r[1] && r[0] > r[2]);
+        let b = palette_color(4 * 14 + 8);
+        assert!(b[2] > b[0] && b[2] > b[1]);
+        // the pale row is lighter than the deep one for the same hue
+        let sum = |c: [u8; 3]| c.iter().map(|&v| v as u32).sum::<u32>();
+        assert!(sum(palette_color(14 + 5)) > sum(palette_color(4 * 14 + 5)));
+    }
+
+    #[test]
+    fn crackle_turned_down_in_the_file_stays_off() {
+        let set = r#"<Ableton><LiveSet><Tracks>
+          <MidiTrack Id="1"><Name><EffectiveName Value="Keys"/><UserName Value=""/></Name>
+           <DeviceChain><DeviceChain><Devices>
+            <Vinyl><DryWet><Manual Value="0.5"/></DryWet><CracleVolume><Manual Value="0"/></CracleVolume><CracleDensity><Manual Value="10"/></CracleDensity></Vinyl>
+           </Devices></DeviceChain></DeviceChain></MidiTrack>
+          </Tracks></LiveSet></Ableton>"#;
+        let (s, _) = parse_als_with(set, Path::new("."), &[], false).unwrap();
+        let d = &s.tracks[0].devices[0];
+        assert_eq!(d.kind, "vinyl");
+        assert_eq!(d.get("crackle"), Some(0.0));
+        assert_eq!(d.get("mix"), Some(50.0));
+    }
+
+    #[test]
+    fn not_a_set_is_refused_plainly() {
+        assert!(parse_als("<Ableton><Nothing/></Ableton>", Path::new("."), &[]).is_err());
+        assert!(parse_als("not xml at all", Path::new("."), &[]).is_err());
+    }
+}
+
+/// A probe for a real Set on this machine (ABLECRAFT_ALS_PROBE = its unpacked XML): reads it
+/// without loading samples, then renders with the transport stopped and reports which tracks
+/// make sound on their own. Skipped when the variable isn't set.
+#[cfg(test)]
+mod probe {
+    #[test]
+    fn probe_a_real_set() {
+        let Ok(p) = std::env::var("ABLECRAFT_ALS_PROBE") else { return };
+        let text = std::fs::read_to_string(&p).unwrap();
+        let (song, notes) = super::parse_als_with(&text, std::path::Path::new("."), &[], false).unwrap();
+        println!("tempo {} sig {}/{} quant {} scenes {}", song.tempo, song.sig_num, song.sig_den, song.quant, song.scenes.len());
+        for t in &song.tracks {
+            let kinds: Vec<&str> = t.devices.iter().map(|d| d.kind.as_str()).collect();
+            let sess = t.slots.iter().flatten().count();
+            println!("{:<22} {:?} vol {:.1} slots {} arr {} auto {} devs {:?}", t.name, t.kind, t.volume_db, sess, t.arrangement.len(), t.auto.len(), kinds);
+            if let Some(c) = t.slots.iter().flatten().next() {
+                println!("    first clip '{}' len {} loop {} ls {} sm {} notes {} warp {} bpm {:.2} pins {}", c.name, c.length, c.looping, c.loop_start, c.start_marker, c.notes.len(), c.warp, c.warp_bpm, c.warp_markers.len());
+            }
+        }
+        for r in &song.returns {
+            println!("return {} {:?}", r.name, r.devices.iter().map(|d| d.kind.as_str()).collect::<Vec<_>>());
+        }
+        println!("skipped {:?}", notes.skipped_devices);
+        // racks (at any depth) and how many macro mappings and macro envelopes each brought
+        fn racks(ds: &[crate::model::Device], out: &mut Vec<(String, usize, u64)>) {
+            for d in ds {
+                if d.is_rack() {
+                    out.push((d.preset.clone(), d.macro_maps.len(), d.uid));
+                }
+                for c in &d.chains {
+                    racks(&c.devices, out);
+                }
+            }
+        }
+        for t in song.tracks.iter().chain(song.returns.iter()) {
+            let mut v = vec![];
+            racks(&t.devices, &mut v);
+            for (name, n, uid) in v {
+                let lanes = t.auto.iter().filter(|l| matches!(l.target, crate::model::AutoTarget::Device { dev, .. } if dev == uid)).count();
+                println!("rack '{name}' on {}: {n} macro mappings, {lanes} automation lanes", t.name);
+            }
+        }
+        // stopped transport: per-track output level over two seconds
+        let mut rt = crate::engine::Rt::new(&song, 48_000.0);
+        rt.render(96_000);
+        let peak = rt.out.iter().fold(0f32, |m, v| m.max(v.abs()));
+        println!("stopped transport, main peak {peak:.5}");
+        for (ti, t) in song.tracks.iter().enumerate() {
+            let mut s = song.clone();
+            for (k, o) in s.tracks.iter_mut().enumerate() {
+                o.mute = k != ti;
+            }
+            let mut rt = crate::engine::Rt::new(&s, 48_000.0);
+            rt.render(96_000);
+            let pk = rt.out.iter().fold(0f32, |m, v| m.max(v.abs()));
+            if pk > 1e-4 {
+                println!("  SOUNDS BY ITSELF: {} peak {pk:.4}", t.name);
+            }
+        }
+        // played for four seconds, then stopped: what still sounds six to eight seconds later
+        for (ti, t) in song.tracks.iter().enumerate() {
+            let mut s = song.clone();
+            for (k, o) in s.tracks.iter_mut().enumerate() {
+                o.mute = k != ti;
+            }
+            let mut rt = crate::engine::Rt::new(&s, 48_000.0);
+            rt.play();
+            rt.render(4 * 48_000);
+            let playing_pk = rt.out.iter().fold(0f32, |m, v| m.max(v.abs()));
+            rt.stop();
+            let pk_of = |rt: &crate::engine::Rt| rt.out.iter().fold(0f32, |m, v| m.max(v.abs()));
+            rt.render(48_000);
+            let at1 = pk_of(&rt);
+            rt.render(48_000);
+            let at2 = pk_of(&rt);
+            rt.render(4 * 48_000);
+            rt.render(2 * 48_000);
+            let pk = pk_of(&rt);
+            println!("  {:<22} playing {playing_pk:.4}  0-1 s {at1:.4}  1-2 s {at2:.4}  6-8 s {pk:.5}{}", t.name, if pk > 1e-3 { "  <-- LINGERS" } else { "" });
+            if pk > 1e-3 {
+                // which device keeps it going: take each away in turn
+                for di in 0..s.tracks[ti].devices.len() {
+                    let mut s2 = s.clone();
+                    let kind = s2.tracks[ti].devices[di].kind.clone();
+                    s2.tracks[ti].devices[di].on = false;
+                    let mut rt = crate::engine::Rt::new(&s2, 48_000.0);
+                    rt.play();
+                    rt.render(4 * 48_000);
+                    rt.stop();
+                    rt.render(6 * 48_000);
+                    rt.render(2 * 48_000);
+                    println!("      without {di} {kind:<20} 6-8 s {:.5}", pk_of(&rt));
+                }
+                // and inside racks: each chain's devices in turn
+                for di in 0..s.tracks[ti].devices.len() {
+                    for ci in 0..s.tracks[ti].devices[di].chains.len() {
+                        for k in 0..s.tracks[ti].devices[di].chains[ci].devices.len() {
+                            let mut s2 = s.clone();
+                            let kind = s2.tracks[ti].devices[di].chains[ci].devices[k].kind.clone();
+                            s2.tracks[ti].devices[di].chains[ci].devices[k].on = false;
+                            let mut rt = crate::engine::Rt::new(&s2, 48_000.0);
+                            rt.play();
+                            rt.render(4 * 48_000);
+                            rt.stop();
+                            rt.render(6 * 48_000);
+                            rt.render(2 * 48_000);
+                            println!("      without rack {di} chain {ci} #{k} {kind:<20} 6-8 s {:.5}", pk_of(&rt));
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

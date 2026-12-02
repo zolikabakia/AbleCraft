@@ -1,0 +1,808 @@
+//! More of AbleCraft's own audio effects, written after surveying what a full workstation offers
+//! (three-band EQ, overdrive, pedal, amp, tube, drum bus, resonators, erode, vinyl). The sound
+//! processing is AbleCraft's own: filters from the borrowed SoundCraft biquad, simple waveshapers,
+//! comb filters and envelopes.
+
+use crate::dsp_common::plugin_basics;
+use crate::fx::{Params, choice, lin, log, toggle};
+use soundcraft_dsp::biquad::{Biquad, FilterType};
+use soundcraft_dsp::{Category, ParamInfo, Plugin, PluginInfo, Unit, db_to_gain};
+
+const LP: FilterType = FilterType::LowPass;
+const HP: FilterType = FilterType::HighPass;
+const BP: FilterType = FilterType::BandPass;
+
+fn bq(kind: FilterType, f: f32, q: f32, g: f32, sr: f32) -> [Biquad; 2] {
+    let b = Biquad::design(kind, f, q, g, sr);
+    [b, b]
+}
+
+fn set2(b: &mut [Biquad; 2], kind: FilterType, f: f32, q: f32, g: f32, sr: f32) {
+    for x in b.iter_mut() {
+        x.set(kind, f, q, g, sr);
+    }
+}
+
+fn chans(io: &[Vec<f32>], frames: usize) -> (usize, usize) {
+    (io.len().min(2), frames.min(io.first().map(|c| c.len()).unwrap_or(0)))
+}
+
+/// A gain from dB where the bottom of the range means silence.
+fn gain_or_off(db: f32, floor: f32) -> f32 {
+    if db <= floor + 0.05 { 0.0 } else { db_to_gain(db) }
+}
+
+/// Tiny noise source for the effects that need one.
+struct Noise(u32);
+impl Noise {
+    fn next(&mut self) -> f32 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 17;
+        self.0 ^= self.0 << 5;
+        (self.0 as f32 / u32::MAX as f32) * 2.0 - 1.0
+    }
+}
+
+// ------------------------------------------------------------------ Three-Band EQ
+
+static EQ3_PARAMS: [ParamInfo; 8] = [
+    lin("low", "Gain Low", -70.0, 6.0, 0.0, Unit::Db),
+    lin("mid", "Gain Mid", -70.0, 6.0, 0.0, Unit::Db),
+    lin("high", "Gain High", -70.0, 6.0, 0.0, Unit::Db),
+    toggle("low_on", "Low On", true),
+    toggle("mid_on", "Mid On", true),
+    toggle("high_on", "High On", true),
+    log("freq_low", "Freq Low", 50.0, 5000.0, 250.0, Unit::Hz),
+    log("freq_high", "Freq High", 200.0, 18000.0, 2500.0, Unit::Hz),
+];
+pub static EQ3_INFO: PluginInfo = PluginInfo { id: "eq_three", name: "Three-Band EQ", short_name: "EQ3", category: Category::Eq, params: &EQ3_PARAMS, is_instrument: false, audiosuite: true };
+
+pub struct EqThree {
+    p: Params,
+    sr: f32,
+    lo: [[Biquad; 2]; 2],
+    hi: [[Biquad; 2]; 2],
+}
+impl EqThree {
+    pub fn new() -> Self {
+        Self { p: Params::new(&EQ3_INFO), sr: 48000.0, lo: [bq(LP, 250.0, 0.707, 0.0, 48000.0), bq(LP, 250.0, 0.707, 0.0, 48000.0)], hi: [bq(HP, 2500.0, 0.707, 0.0, 48000.0), bq(HP, 2500.0, 0.707, 0.0, 48000.0)] }
+    }
+}
+impl Plugin for EqThree {
+    plugin_basics!(EQ3_INFO);
+    fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
+        self.sr = sr;
+    }
+    fn reset(&mut self) {
+        for s in self.lo.iter_mut().chain(self.hi.iter_mut()) {
+            for b in s.iter_mut() {
+                b.reset();
+            }
+        }
+    }
+    fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+        let (nc, n) = chans(io, frames);
+        let fl = self.p.g(6);
+        let fh = self.p.g(7).max(fl * 1.2);
+        for s in self.lo.iter_mut() {
+            set2(s, LP, fl, 0.707, 0.0, self.sr);
+        }
+        for s in self.hi.iter_mut() {
+            set2(s, HP, fh, 0.707, 0.0, self.sr);
+        }
+        // a band can be switched off entirely (a "kill"), or turned down to silence
+        let g = |db: f32, on: f32| if on >= 0.5 { gain_or_off(db, -70.0) } else { 0.0 };
+        let (gl, gm, gh) = (g(self.p.g(0), self.p.g(3)), g(self.p.g(1), self.p.g(4)), g(self.p.g(2), self.p.g(5)));
+        for c in 0..nc {
+            for i in 0..n {
+                let x = io[c][i];
+                let l1 = self.lo[0][c].process_sample(x);
+                let low = self.lo[1][c].process_sample(l1);
+                let h1 = self.hi[0][c].process_sample(x);
+                let high = self.hi[1][c].process_sample(h1);
+                let mid = x - low - high;
+                io[c][i] = low * gl + mid * gm + high * gh;
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ Overdrive
+
+static OD_PARAMS: [ParamInfo; 6] = [
+    log("freq", "Filter Freq", 50.0, 20000.0, 1250.0, Unit::Hz),
+    lin("width", "Bandwidth", 0.5, 9.0, 6.5, Unit::None),
+    lin("drive", "Drive", 0.0, 100.0, 50.0, Unit::Percent),
+    lin("tone", "Tone", 0.0, 100.0, 50.0, Unit::Percent),
+    lin("dynamics", "Dynamics", 0.0, 100.0, 50.0, Unit::Percent),
+    lin("mix", "Dry/Wet", 0.0, 100.0, 100.0, Unit::Percent),
+];
+pub static OD_INFO: PluginInfo = PluginInfo { id: "overdrive", name: "Overdrive", short_name: "Overdrv", category: Category::Harmonic, params: &OD_PARAMS, is_instrument: false, audiosuite: true };
+
+pub struct Overdrive {
+    p: Params,
+    sr: f32,
+    band: [Biquad; 2],
+    tone: [Biquad; 2],
+}
+impl Overdrive {
+    pub fn new() -> Self {
+        Self { p: Params::new(&OD_INFO), sr: 48000.0, band: bq(BP, 1250.0, 0.5, 0.0, 48000.0), tone: bq(LP, 4000.0, 0.707, 0.0, 48000.0) }
+    }
+}
+impl Plugin for Overdrive {
+    plugin_basics!(OD_INFO);
+    fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
+        self.sr = sr;
+    }
+    fn reset(&mut self) {
+        for b in self.band.iter_mut().chain(self.tone.iter_mut()) {
+            b.reset();
+        }
+    }
+    fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+        let (nc, n) = chans(io, frames);
+        // a wider band lets more of the dry spectrum into the drive
+        let q = (1.8 / self.p.g(1)).clamp(0.15, 3.0);
+        set2(&mut self.band, BP, self.p.g(0), q, 0.0, self.sr);
+        set2(&mut self.tone, LP, 600.0 * 30f32.powf(self.p.g(3) / 100.0), 0.707, 0.0, self.sr);
+        let g = 1.0 + self.p.g(2) * 0.25;
+        let dynamics = self.p.g(4) / 100.0;
+        let wet = self.p.g(5) / 100.0;
+        let norm = 1.0 / g.tanh().max(0.05);
+        for c in 0..nc {
+            for i in 0..n {
+                let x = io[c][i];
+                let v = self.band[c].process_sample(x) * 2.0 + x * (self.p.g(1) / 9.0) * 0.5;
+                // dynamics keeps more of the input's loudness changes after the clipping
+                let level = x.abs().min(1.0);
+                let y = (g * v).tanh() * (norm * (1.0 - dynamics) + dynamics * (0.3 + level * 1.5)) * 0.5;
+                let y = self.tone[c].process_sample(y);
+                io[c][i] = x * (1.0 - wet) + y * wet;
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ Pedal
+
+const PEDAL_TYPES: &[&str] = &["Overdrive", "Distortion", "Fuzz"];
+static PEDAL_PARAMS: [ParamInfo; 8] = [
+    lin("gain", "Gain", 0.0, 100.0, 0.0, Unit::Percent),
+    lin("output", "Output", -20.0, 20.0, 0.0, Unit::Db),
+    choice("type", "Type", PEDAL_TYPES, 0),
+    lin("bass", "Bass", -100.0, 100.0, 0.0, Unit::Percent),
+    lin("mid", "Mid", -100.0, 100.0, 0.0, Unit::Percent),
+    lin("treble", "Treble", -100.0, 100.0, 0.0, Unit::Percent),
+    toggle("sub", "Sub", false),
+    lin("mix", "Dry/Wet", 0.0, 100.0, 100.0, Unit::Percent),
+];
+pub static PEDAL_INFO: PluginInfo = PluginInfo { id: "pedal", name: "Pedal", short_name: "Pedal", category: Category::Harmonic, params: &PEDAL_PARAMS, is_instrument: false, audiosuite: true };
+
+pub struct Pedal {
+    p: Params,
+    sr: f32,
+    pre: [Biquad; 2],
+    eq: [[Biquad; 2]; 4],
+}
+impl Pedal {
+    pub fn new() -> Self {
+        let f = bq(LP, 1000.0, 0.707, 0.0, 48000.0);
+        Self { p: Params::new(&PEDAL_INFO), sr: 48000.0, pre: bq(HP, 40.0, 0.707, 0.0, 48000.0), eq: [f, f, f, f] }
+    }
+}
+impl Plugin for Pedal {
+    plugin_basics!(PEDAL_INFO);
+    fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
+        self.sr = sr;
+    }
+    fn reset(&mut self) {
+        for b in self.pre.iter_mut() {
+            b.reset();
+        }
+        for s in self.eq.iter_mut() {
+            for b in s.iter_mut() {
+                b.reset();
+            }
+        }
+    }
+    fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+        let (nc, n) = chans(io, frames);
+        let ty = self.p.g(2) as usize;
+        set2(&mut self.pre, HP, if ty == 1 { 120.0 } else { 40.0 }, 0.707, 0.0, self.sr);
+        set2(&mut self.eq[0], FilterType::LowShelf, 110.0, 0.707, self.p.g(3) * 0.12, self.sr);
+        set2(&mut self.eq[1], FilterType::Peak, 800.0, 0.7, self.p.g(4) * 0.12, self.sr);
+        set2(&mut self.eq[2], FilterType::HighShelf, 3200.0, 0.707, self.p.g(5) * 0.12, self.sr);
+        set2(&mut self.eq[3], FilterType::LowShelf, 70.0, 0.707, if self.p.g(6) >= 0.5 { 6.0 } else { 0.0 }, self.sr);
+        let g = 1.0 + self.p.g(0) * 0.5;
+        let out = db_to_gain(self.p.g(1));
+        let wet = self.p.g(7) / 100.0;
+        for c in 0..nc {
+            for i in 0..n {
+                let x = io[c][i];
+                let v = self.pre[c].process_sample(x) * g;
+                let y = match ty {
+                    // a soft, slightly uneven curve
+                    0 => (v + 0.15 * v * v).tanh() * 0.7,
+                    // a harder clip
+                    1 => (v * 1.5).clamp(-1.0, 1.0) * 0.6,
+                    // fuzz: everything pushed to the edges
+                    _ => v.signum() * (1.0 - (-3.0 * v.abs()).exp()) * 0.6,
+                };
+                let mut y = y;
+                for b in self.eq.iter_mut() {
+                    y = b[c].process_sample(y);
+                }
+                io[c][i] = x * (1.0 - wet) + y * out * wet;
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ Amp Sim
+
+const AMP_TYPES: &[&str] = &["Clean", "Boost", "Blues", "Rock", "Lead", "Heavy", "Bass"];
+static AMP_PARAMS: [ParamInfo; 8] = [
+    choice("type", "Amp Type", AMP_TYPES, 2),
+    lin("gain", "Gain", 0.0, 10.0, 5.0, Unit::None),
+    lin("bass", "Bass", 0.0, 10.0, 5.0, Unit::None),
+    lin("middle", "Middle", 0.0, 10.0, 5.0, Unit::None),
+    lin("treble", "Treble", 0.0, 10.0, 5.0, Unit::None),
+    lin("presence", "Presence", 0.0, 10.0, 5.0, Unit::None),
+    lin("volume", "Volume", 0.0, 10.0, 5.0, Unit::None),
+    lin("mix", "Dry/Wet", 0.0, 100.0, 100.0, Unit::Percent),
+];
+pub static AMP_INFO: PluginInfo = PluginInfo { id: "amp_sim", name: "Amp Sim", short_name: "Amp", category: Category::Harmonic, params: &AMP_PARAMS, is_instrument: false, audiosuite: true };
+
+pub struct AmpSim {
+    p: Params,
+    sr: f32,
+    pre: [Biquad; 2],
+    stack: [[Biquad; 2]; 4],
+    cab: [[Biquad; 2]; 2],
+}
+impl AmpSim {
+    pub fn new() -> Self {
+        let f = bq(LP, 1000.0, 0.707, 0.0, 48000.0);
+        Self { p: Params::new(&AMP_INFO), sr: 48000.0, pre: bq(HP, 80.0, 0.707, 0.0, 48000.0), stack: [f, f, f, f], cab: [f, f] }
+    }
+}
+impl Plugin for AmpSim {
+    plugin_basics!(AMP_INFO);
+    fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
+        self.sr = sr;
+    }
+    fn reset(&mut self) {
+        for b in self.pre.iter_mut() {
+            b.reset();
+        }
+        for s in self.stack.iter_mut().chain(self.cab.iter_mut()) {
+            for b in s.iter_mut() {
+                b.reset();
+            }
+        }
+    }
+    fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+        let (nc, n) = chans(io, frames);
+        let ty = (self.p.g(0) as usize).min(6);
+        let base = [1.0, 3.0, 5.0, 8.0, 12.0, 18.0, 4.0][ty];
+        let bias = [0.0, 0.05, 0.12, 0.1, 0.08, 0.05, 0.0][ty];
+        let g = base * (0.2 + self.p.g(1) / 5.0);
+        let bass_amp = ty == 6;
+        set2(&mut self.pre, HP, if bass_amp { 30.0 } else { 80.0 }, 0.707, 0.0, self.sr);
+        set2(&mut self.stack[0], FilterType::LowShelf, if bass_amp { 80.0 } else { 120.0 }, 0.707, (self.p.g(2) - 5.0) * 2.4, self.sr);
+        set2(&mut self.stack[1], FilterType::Peak, 650.0, 0.8, (self.p.g(3) - 5.0) * 2.4, self.sr);
+        set2(&mut self.stack[2], FilterType::HighShelf, 3200.0, 0.707, (self.p.g(4) - 5.0) * 2.4, self.sr);
+        set2(&mut self.stack[3], FilterType::Peak, 5000.0, 1.0, (self.p.g(5) - 5.0) * 2.0, self.sr);
+        // the speaker cabinet: no deep lows, no fizzy highs
+        set2(&mut self.cab[0], LP, if bass_amp { 3000.0 } else { 5500.0 }, 0.8, 0.0, self.sr);
+        set2(&mut self.cab[1], HP, if bass_amp { 35.0 } else { 70.0 }, 0.707, 0.0, self.sr);
+        let vol = (self.p.g(6) / 5.0).powi(2) * 0.6 / (g.tanh() + 0.2);
+        let wet = self.p.g(7) / 100.0;
+        for c in 0..nc {
+            for i in 0..n {
+                let x = io[c][i];
+                let v = self.pre[c].process_sample(x);
+                let mut y = (g * v + bias).tanh() - bias.tanh();
+                for b in self.stack.iter_mut().chain(self.cab.iter_mut()) {
+                    y = b[c].process_sample(y);
+                }
+                io[c][i] = x * (1.0 - wet) + y * vol * wet;
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ Tube Drive
+
+static TUBE_PARAMS: [ParamInfo; 8] = [
+    lin("drive", "Drive", 0.0, 36.0, 6.0, Unit::Db),
+    lin("bias", "Bias", 0.0, 100.0, 0.0, Unit::Percent),
+    lin("tone", "Tone", 0.0, 100.0, 50.0, Unit::Percent),
+    lin("envelope", "Envelope", -100.0, 100.0, 0.0, Unit::Percent),
+    log("attack", "Attack", 1.0, 200.0, 5.0, Unit::Ms),
+    log("release", "Release", 10.0, 2000.0, 35.0, Unit::Ms),
+    lin("output", "Output", -24.0, 12.0, 0.0, Unit::Db),
+    lin("mix", "Dry/Wet", 0.0, 100.0, 100.0, Unit::Percent),
+];
+pub static TUBE_INFO: PluginInfo = PluginInfo { id: "tube_drive", name: "Tube Drive", short_name: "Tube", category: Category::Harmonic, params: &TUBE_PARAMS, is_instrument: false, audiosuite: true };
+
+pub struct TubeDrive {
+    p: Params,
+    sr: f32,
+    env: f32,
+    tone: [Biquad; 2],
+}
+impl TubeDrive {
+    pub fn new() -> Self {
+        Self { p: Params::new(&TUBE_INFO), sr: 48000.0, env: 0.0, tone: bq(LP, 8000.0, 0.707, 0.0, 48000.0) }
+    }
+}
+impl Plugin for TubeDrive {
+    plugin_basics!(TUBE_INFO);
+    fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
+        self.sr = sr;
+    }
+    fn reset(&mut self) {
+        self.env = 0.0;
+        for b in self.tone.iter_mut() {
+            b.reset();
+        }
+    }
+    fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+        let (nc, n) = chans(io, frames);
+        set2(&mut self.tone, LP, 1500.0 * 13f32.powf(self.p.g(2) / 100.0), 0.707, 0.0, self.sr);
+        let g = db_to_gain(self.p.g(0));
+        let base_bias = self.p.g(1) / 100.0 * 0.6;
+        let env_amt = self.p.g(3) / 100.0;
+        let att = (-1.0 / (self.p.g(4) * 0.001 * self.sr)).exp();
+        let rel = (-1.0 / (self.p.g(5) * 0.001 * self.sr)).exp();
+        let out = db_to_gain(self.p.g(6));
+        let wet = self.p.g(7) / 100.0;
+        for i in 0..n {
+            let level = (0..nc).map(|c| io[c][i].abs()).fold(0.0, f32::max);
+            let k = if level > self.env { att } else { rel };
+            self.env = level + (self.env - level) * k;
+            // the bias (how uneven the tube is) can follow the input's loudness
+            let b = (base_bias + env_amt * self.env * 0.6).clamp(-0.9, 0.9);
+            for c in 0..nc {
+                let x = io[c][i];
+                let y = (g * x + b).tanh() - b.tanh();
+                let y = self.tone[c].process_sample(y) / g.sqrt().max(1.0);
+                io[c][i] = x * (1.0 - wet) + y * out * wet;
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ Drum Bus
+
+static DRUMBUS_PARAMS: [ParamInfo; 11] = [
+    lin("trim", "Trim", -24.0, 0.0, 0.0, Unit::Db),
+    toggle("comp", "Comp", false),
+    lin("drive", "Drive", 0.0, 100.0, 20.0, Unit::Percent),
+    lin("crunch", "Crunch", 0.0, 100.0, 0.0, Unit::Percent),
+    log("damp", "Damp", 500.0, 20000.0, 9200.0, Unit::Hz),
+    lin("transients", "Transients", -100.0, 100.0, 0.0, Unit::Percent),
+    lin("boom", "Boom", 0.0, 100.0, 0.0, Unit::Percent),
+    log("boom_freq", "Boom Freq", 30.0, 90.0, 50.0, Unit::Hz),
+    lin("boom_decay", "Boom Decay", 0.0, 100.0, 50.0, Unit::Percent),
+    lin("output", "Output", -24.0, 12.0, 0.0, Unit::Db),
+    lin("mix", "Dry/Wet", 0.0, 100.0, 100.0, Unit::Percent),
+];
+pub static DRUMBUS_INFO: PluginInfo = PluginInfo { id: "drum_bus", name: "Drum Bus", short_name: "DrumBus", category: Category::Dynamics, params: &DRUMBUS_PARAMS, is_instrument: false, audiosuite: true };
+
+pub struct DrumBus {
+    p: Params,
+    sr: f32,
+    fast: f32,
+    slow: f32,
+    comp: f32,
+    crunch_hp: [Biquad; 2],
+    damp: [Biquad; 2],
+    boom_in: [Biquad; 2],
+    boom: [Biquad; 2],
+}
+impl DrumBus {
+    pub fn new() -> Self {
+        Self {
+            p: Params::new(&DRUMBUS_INFO),
+            sr: 48000.0,
+            fast: 0.0,
+            slow: 0.0,
+            comp: 1.0,
+            crunch_hp: bq(HP, 2000.0, 0.707, 0.0, 48000.0),
+            damp: bq(LP, 9200.0, 0.707, 0.0, 48000.0),
+            boom_in: bq(LP, 120.0, 0.707, 0.0, 48000.0),
+            boom: bq(BP, 50.0, 8.0, 0.0, 48000.0),
+        }
+    }
+}
+impl Plugin for DrumBus {
+    plugin_basics!(DRUMBUS_INFO);
+    fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
+        self.sr = sr;
+    }
+    fn reset(&mut self) {
+        self.fast = 0.0;
+        self.slow = 0.0;
+        self.comp = 1.0;
+        for b in self.crunch_hp.iter_mut().chain(self.damp.iter_mut()).chain(self.boom_in.iter_mut()).chain(self.boom.iter_mut()) {
+            b.reset();
+        }
+    }
+    fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+        let (nc, n) = chans(io, frames);
+        set2(&mut self.damp, LP, self.p.g(4), 0.707, 0.0, self.sr);
+        // a longer boom decay rings longer (a narrower resonance)
+        set2(&mut self.boom, BP, self.p.g(7), 2.0 + self.p.g(8) * 0.4, 0.0, self.sr);
+        let trim = db_to_gain(self.p.g(0));
+        let comp_on = self.p.g(1) >= 0.5;
+        let drive = 1.0 + self.p.g(2) * 0.04;
+        let crunch = self.p.g(3) / 100.0;
+        let trans = self.p.g(5) / 100.0;
+        let boom = self.p.g(6) / 100.0;
+        let out = db_to_gain(self.p.g(9));
+        let wet = self.p.g(10) / 100.0;
+        let kf = (-1.0 / (0.002 * self.sr)).exp();
+        let ks = (-1.0 / (0.05 * self.sr)).exp();
+        let kc = (-1.0 / (0.08 * self.sr)).exp();
+        for i in 0..n {
+            let level = (0..nc).map(|c| io[c][i].abs()).fold(0.0, f32::max) * trim;
+            self.fast = level + (self.fast - level) * kf;
+            self.slow = level + (self.slow - level) * ks;
+            // transients: lift (or soften) the moments where the fast envelope leads the slow one
+            let lead = ((self.fast - self.slow) * 8.0).clamp(0.0, 1.0);
+            let tgain = (1.0 + trans * lead * 1.5).max(0.1);
+            // fixed bus compression when on: about 3:1 above -12 dB
+            let target = if comp_on && self.fast > 0.25 { (0.25 / self.fast).powf(0.66) } else { 1.0 };
+            self.comp = target + (self.comp - target) * kc;
+            for c in 0..nc {
+                let x = io[c][i];
+                let v = x * trim * self.comp * tgain;
+                let mut y = (v * drive).tanh() / drive.tanh().max(0.3);
+                let hi = self.crunch_hp[c].process_sample(y);
+                y += ((hi * 6.0).tanh() * 0.3 - hi * 0.3) * crunch;
+                y = self.damp[c].process_sample(y);
+                let low = self.boom_in[c].process_sample(v);
+                y += self.boom[c].process_sample(low) * boom * 3.0;
+                io[c][i] = x * (1.0 - wet) + y * out * wet;
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ Resonators
+
+const RES_N: usize = 5;
+static RES_PARAMS: [ParamInfo; 16] = [
+    log("filter", "Frequency", 50.0, 15000.0, 500.0, Unit::Hz),
+    lin("note", "Note I", 24.0, 96.0, 48.0, Unit::None),
+    lin("decay", "Decay", 0.0, 100.0, 60.0, Unit::Percent),
+    lin("color", "Color", 0.0, 100.0, 50.0, Unit::Percent),
+    lin("pitch2", "Pitch II", -24.0, 24.0, 7.0, Unit::Semitones),
+    lin("pitch3", "Pitch III", -24.0, 24.0, 12.0, Unit::Semitones),
+    lin("pitch4", "Pitch IV", -24.0, 24.0, 16.0, Unit::Semitones),
+    lin("pitch5", "Pitch V", -24.0, 24.0, 19.0, Unit::Semitones),
+    lin("gain1", "Gain I", 0.0, 100.0, 100.0, Unit::Percent),
+    lin("gain2", "Gain II", 0.0, 100.0, 70.0, Unit::Percent),
+    lin("gain3", "Gain III", 0.0, 100.0, 50.0, Unit::Percent),
+    lin("gain4", "Gain IV", 0.0, 100.0, 0.0, Unit::Percent),
+    lin("gain5", "Gain V", 0.0, 100.0, 0.0, Unit::Percent),
+    lin("width", "Width", 0.0, 100.0, 100.0, Unit::Percent),
+    lin("output", "Gain", -24.0, 12.0, 0.0, Unit::Db),
+    lin("mix", "Dry/Wet", 0.0, 100.0, 50.0, Unit::Percent),
+];
+pub static RES_INFO: PluginInfo = PluginInfo { id: "resonators", name: "Resonators", short_name: "Reson", category: Category::Other, params: &RES_PARAMS, is_instrument: false, audiosuite: true };
+
+pub struct Resonators {
+    p: Params,
+    sr: f32,
+    input: [Biquad; 2],
+    buf: Vec<Vec<f32>>,
+    pos: [usize; RES_N],
+    damp: [f32; RES_N],
+}
+impl Resonators {
+    pub fn new() -> Self {
+        Self { p: Params::new(&RES_INFO), sr: 48000.0, input: bq(BP, 500.0, 0.5, 0.0, 48000.0), buf: vec![], pos: [0; RES_N], damp: [0.0; RES_N] }
+    }
+}
+impl Plugin for Resonators {
+    plugin_basics!(RES_INFO);
+    fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
+        self.sr = sr;
+        // the lowest possible note (24 - 24 semitones, about 8 Hz) sets the buffer length
+        let len = (sr / 8.0) as usize + 4;
+        self.buf = vec![vec![0.0; len]; RES_N];
+        self.pos = [0; RES_N];
+    }
+    fn reset(&mut self) {
+        for b in self.buf.iter_mut() {
+            b.fill(0.0);
+        }
+        self.damp = [0.0; RES_N];
+    }
+    fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+        let (nc, n) = chans(io, frames);
+        if self.buf.is_empty() {
+            return;
+        }
+        set2(&mut self.input, BP, self.p.g(0), 0.5, 0.0, self.sr);
+        let note = self.p.g(1);
+        let pitches = [0.0, self.p.g(4), self.p.g(5), self.p.g(6), self.p.g(7)];
+        let gains = [self.p.g(8), self.p.g(9), self.p.g(10), self.p.g(11), self.p.g(12)].map(|g| g / 100.0);
+        let fb = 0.8 + self.p.g(2) / 100.0 * 0.1995;
+        let lp = 0.05 + (1.0 - self.p.g(3) / 100.0) * 0.9;
+        let width = self.p.g(13) / 100.0;
+        let out = db_to_gain(self.p.g(14));
+        let wet = self.p.g(15) / 100.0;
+        let len = self.buf[0].len();
+        let lens: Vec<usize> = pitches.iter().map(|p| {
+            let f = 440.0 * 2f32.powf((note + p - 69.0) / 12.0);
+            ((self.sr / f) as usize).clamp(2, len - 1)
+        }).collect();
+        for i in 0..n {
+            let x = if nc > 1 { (io[0][i] + io[1][i]) * 0.5 } else { io[0][i] };
+            let exc = self.input[0].process_sample(x);
+            let mut l = 0.0;
+            let mut r = 0.0;
+            for k in 0..RES_N {
+                let b = &mut self.buf[k];
+                let p = self.pos[k];
+                let read = (p + len - lens[k]) % len;
+                // a comb filter with a little low-pass in its loop: the colour darkens the ring
+                self.damp[k] += lp * (b[read] - self.damp[k]);
+                let y = exc + self.damp[k] * fb;
+                b[p] = y.clamp(-4.0, 4.0);
+                self.pos[k] = (p + 1) % len;
+                let s = y * gains[k] * 0.2;
+                // spread the resonators across the stereo field
+                let side = if k % 2 == 0 { 1.0 } else { -1.0 } * width * 0.5;
+                l += s * (0.5 + side);
+                r += s * (0.5 - side);
+            }
+            if nc > 1 {
+                io[0][i] = io[0][i] * (1.0 - wet) + l * 2.0 * out * wet;
+                io[1][i] = io[1][i] * (1.0 - wet) + r * 2.0 * out * wet;
+            } else {
+                io[0][i] = io[0][i] * (1.0 - wet) + (l + r) * out * wet;
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ Erode
+
+const ERODE_MODES: &[&str] = &["Noise", "Wide Noise", "Sine"];
+static ERODE_PARAMS: [ParamInfo; 4] = [
+    choice("mode", "Mode", ERODE_MODES, 2),
+    log("freq", "Frequency", 100.0, 18000.0, 1000.0, Unit::Hz),
+    lin("width", "Width", 0.1, 10.0, 0.3, Unit::None),
+    lin("amount", "Amount", 0.0, 100.0, 0.0, Unit::Percent),
+];
+pub static ERODE_INFO: PluginInfo = PluginInfo { id: "erode", name: "Erode", short_name: "Erode", category: Category::Harmonic, params: &ERODE_PARAMS, is_instrument: false, audiosuite: true };
+
+pub struct Erode {
+    p: Params,
+    sr: f32,
+    buf: [[f32; 64]; 2],
+    w: usize,
+    phase: f32,
+    noise: [Noise; 2],
+    band: [Biquad; 2],
+}
+impl Erode {
+    pub fn new() -> Self {
+        Self { p: Params::new(&ERODE_INFO), sr: 48000.0, buf: [[0.0; 64]; 2], w: 0, phase: 0.0, noise: [Noise(0x1234_5678), Noise(0x8765_4321)], band: bq(BP, 1000.0, 1.0, 0.0, 48000.0) }
+    }
+}
+impl Plugin for Erode {
+    plugin_basics!(ERODE_INFO);
+    fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
+        self.sr = sr;
+    }
+    fn reset(&mut self) {
+        self.buf = [[0.0; 64]; 2];
+        for b in self.band.iter_mut() {
+            b.reset();
+        }
+    }
+    fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+        let (nc, n) = chans(io, frames);
+        let mode = self.p.g(0) as usize;
+        let f = self.p.g(1);
+        set2(&mut self.band, BP, f, (1.0 / self.p.g(2)).clamp(0.1, 10.0), 0.0, self.sr);
+        // a very short delay whose time is shaken by noise or a sine: a rough, digital wobble
+        let depth = self.p.g(3) / 100.0 * 12.0;
+        for i in 0..n {
+            self.phase = crate::inst::fr(self.phase + f / self.sr);
+            let sine = (self.phase * std::f32::consts::TAU).sin();
+            let n0 = self.noise[0].next();
+            let n1 = self.noise[1].next();
+            for c in 0..nc {
+                let m = match mode {
+                    2 => sine,
+                    1 => self.band[c].process_sample(if c == 0 { n0 } else { n1 }) * 3.0,
+                    _ => self.band[c].process_sample(n0) * 3.0,
+                };
+                self.buf[c][self.w] = io[c][i];
+                let d = (2.0 + depth * (1.0 + m.clamp(-1.0, 1.0))).min(60.0);
+                let rd = self.w as f32 - d + 64.0;
+                let i0 = rd.floor() as usize % 64;
+                let fr = rd.fract();
+                let y = self.buf[c][i0] * (1.0 - fr) + self.buf[c][(i0 + 1) % 64] * fr;
+                io[c][i] = if depth <= 0.0 { io[c][i] } else { y };
+            }
+            self.w = (self.w + 1) % 64;
+        }
+    }
+}
+
+// ------------------------------------------------------------------ Vinyl
+
+static VINYL_PARAMS: [ParamInfo; 6] = [
+    lin("tracing", "Tracing Drive", 0.0, 100.0, 20.0, Unit::Percent),
+    log("tracing_freq", "Tracing Freq", 50.0, 18000.0, 2500.0, Unit::Hz),
+    lin("pinch", "Pinch Drive", 0.0, 100.0, 0.0, Unit::Percent),
+    lin("crackle", "Crackle Density", 0.0, 100.0, 20.0, Unit::Percent),
+    lin("crackle_vol", "Crackle Volume", -40.0, 0.0, -18.0, Unit::Db),
+    lin("mix", "Dry/Wet", 0.0, 100.0, 100.0, Unit::Percent),
+];
+pub static VINYL_INFO: PluginInfo = PluginInfo { id: "vinyl", name: "Vinyl", short_name: "Vinyl", category: Category::Harmonic, params: &VINYL_PARAMS, is_instrument: false, audiosuite: true };
+
+pub struct Vinyl {
+    p: Params,
+    sr: f32,
+    band: [Biquad; 2],
+    noise: Noise,
+    click: [f32; 2],
+    click_lp: [f32; 2],
+    /// How loud the sound coming in is (a peak follower: quick to rise, falling within about
+    /// 0.15 s). The crackle is scaled by it - full under music, fading with it, and
+    /// nothing under the near-silent remains a synth leaves after its notes stop - so a track
+    /// with this device on it never crackles by itself.
+    turning: f32,
+}
+impl Vinyl {
+    pub fn new() -> Self {
+        Self { p: Params::new(&VINYL_INFO), sr: 48000.0, band: bq(BP, 2500.0, 0.7, 0.0, 48000.0), noise: Noise(0x2468_ace1), click: [0.0; 2], click_lp: [0.0; 2], turning: 0.0 }
+    }
+}
+impl Plugin for Vinyl {
+    plugin_basics!(VINYL_INFO);
+    fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
+        self.sr = sr;
+    }
+    fn reset(&mut self) {
+        self.click = [0.0; 2];
+        self.click_lp = [0.0; 2];
+        self.turning = 0.0;
+        for b in self.band.iter_mut() {
+            b.reset();
+        }
+    }
+    fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+        let (nc, n) = chans(io, frames);
+        set2(&mut self.band, BP, self.p.g(1), 0.7, 0.0, self.sr);
+        let tracing = self.p.g(0) / 100.0;
+        let pinch = self.p.g(2) / 100.0;
+        // up to ~40 clicks a second at full density
+        let chance = self.p.g(3) / 100.0 * 40.0 / self.sr;
+        let cvol = db_to_gain(self.p.g(4));
+        let wet = self.p.g(5) / 100.0;
+        let decay = (-1.0 / (0.0008 * self.sr)).exp();
+        // (it falls with the music within a fraction of a second: no crackle trailing on after
+        // the sound has stopped)
+        let fall = (-1.0 / (0.15 * self.sr)).exp();
+        let rise = 1.0 - (-1.0 / (0.005 * self.sr)).exp();
+        for i in 0..n {
+            let level = (0..nc).fold(0f32, |m, c| m.max(io[c][i].abs()));
+            if level > self.turning {
+                self.turning += rise * (level - self.turning);
+            } else {
+                self.turning *= fall;
+            }
+            if (self.noise.next() * 0.5 + 0.5) < chance && self.turning > 1e-3 {
+                let a = self.noise.next();
+                self.click[0] = a;
+                self.click[1] = a * (0.6 + 0.4 * self.noise.next().abs());
+            }
+            for c in 0..nc {
+                let x = io[c][i];
+                let b = self.band[c].process_sample(x);
+                // the stylus's uneven tracing (even harmonics), and "pinch" pulling the sides apart
+                let t = b + tracing * 2.0 * b * b.abs();
+                let pz = pinch * 1.5 * b * b * if c == 0 { 1.0 } else { -1.0 };
+                self.click_lp[c] += 0.35 * (self.click[c] - self.click_lp[c]);
+                self.click[c] *= decay;
+                // full crackle from about -30 dB of music up; below that it fades out with it
+                let amount = (self.turning / 0.03).min(1.0);
+                let y = x - b + t + pz + self.click_lp[c] * cvol * amount * amount;
+                io[c][i] = x * (1.0 - wet) + y * wet;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(p: &mut dyn Plugin, input: f32) -> Vec<Vec<f32>> {
+        p.prepare(48000.0, 512, 2);
+        let mut io = vec![vec![0.0f32; 512]; 2];
+        for k in 0..8 {
+            for c in io.iter_mut() {
+                for (i, v) in c.iter_mut().enumerate() {
+                    *v = input * ((i + k * 512) as f32 * 0.05).sin();
+                }
+            }
+            p.process(&mut io, 512);
+        }
+        io
+    }
+
+    #[test]
+    fn vinyl_crackles_only_under_sound() {
+        let mut v = Vinyl::new();
+        v.set_param("crackle", 100.0);
+        v.set_param("crackle_vol", 0.0);
+        // silence in: silence out, however long
+        let out = run(&mut v, 0.0);
+        assert!(out.iter().flatten().all(|s| s.abs() < 1e-6));
+        // sound in: the crackle joins it
+        let mut v = Vinyl::new();
+        v.set_param("crackle", 100.0);
+        v.set_param("crackle_vol", 0.0);
+        let out = run(&mut v, 0.3);
+        assert!(out.iter().flatten().any(|s| s.abs() > 1e-3));
+        // the faint remains of a stopped synth (about -80 dB): no audible crackle on top
+        let mut v = Vinyl::new();
+        v.set_param("crackle", 100.0);
+        v.set_param("crackle_vol", 0.0);
+        v.set_param("tracing", 0.0);
+        let out = run(&mut v, 1e-4);
+        assert!(out.iter().flatten().all(|s| s.abs() < 1e-3), "crackle on a near-silent input");
+    }
+
+    #[test]
+    fn every_new_effect_stays_finite_and_bounded() {
+        let mut all: Vec<Box<dyn Plugin>> = vec![
+            Box::new(EqThree::new()),
+            Box::new(Overdrive::new()),
+            Box::new(Pedal::new()),
+            Box::new(AmpSim::new()),
+            Box::new(TubeDrive::new()),
+            Box::new(DrumBus::new()),
+            Box::new(Resonators::new()),
+            Box::new(Erode::new()),
+            Box::new(Vinyl::new()),
+        ];
+        for p in all.iter_mut() {
+            for &(id, v) in &[("drive", 100.0f32), ("gain", 100.0), ("decay", 100.0), ("amount", 100.0), ("boom", 100.0)] {
+                p.set_param(id, v);
+            }
+            let out = run(p.as_mut(), 0.9);
+            for c in &out {
+                for v in c {
+                    assert!(v.is_finite() && v.abs() < 8.0, "{} gave {v}", p.info().name);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn three_band_eq_with_every_band_on_passes_the_signal() {
+        let mut eq = EqThree::new();
+        let out = run(&mut eq, 0.5);
+        let peak = out[0].iter().fold(0f32, |m, v| m.max(v.abs()));
+        assert!(peak > 0.3 && peak < 0.7, "peak {peak}");
+        // killing all three bands silences it
+        for id in ["low_on", "mid_on", "high_on"] {
+            eq.set_param(id, 0.0);
+        }
+        let out = run(&mut eq, 0.5);
+        assert!(out[0].iter().all(|v| v.abs() < 1e-6));
+    }
+}

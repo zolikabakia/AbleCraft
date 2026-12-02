@@ -1,0 +1,1809 @@
+//! MCP in the running AbleCraft (Settings > MCP): AI assistants work on the Set that is open,
+//! and the person sees each change.
+//!
+//! The app serves MCP over HTTP on this computer only (`http://127.0.0.1:PORT/mcp`, JSON-RPC 2.0,
+//! the "Streamable HTTP" transport answering with plain JSON). Assistants that start a program
+//! connect through `ablecraft --mcp-stdio`, a small bridge that forwards each line of stdin to
+//! the running app and prints the answers. The tools are the same as `ablecraft --mcp`
+//! (src/mcp.rs), plus `transport`; the protocol is craft-libs' `craft-mcp-server`.
+//!
+//! Guardrails:
+//! - off until the person turns it on; only this computer can connect (127.0.0.1, Host and
+//!   Origin checked against browser tricks), and every request needs the secret access token;
+//! - four permission levels: Read only, Play & navigate, Edit (every edit is undoable), Full
+//!   (also opening, saving and exporting files, only inside AbleCraft's MCP folder);
+//! - "Ask me before each change": an edit waits for the person's Allow / Deny (declined after a
+//!   minute without an answer);
+//! - a requests-per-minute limit, size limits on requests, and an activity log of every call.
+
+use crate::app::App;
+use craft_mcp_server::{Info, Options, SUPPORTED_VERSIONS, Server, text_result};
+use serde_json::{Value, json};
+use std::collections::VecDeque;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::{Duration, Instant};
+
+/// The largest request body accepted.
+const MAX_BODY: usize = 1 << 20;
+/// The largest request head (request line and headers) accepted.
+const MAX_HEAD: usize = 16 * 1024;
+/// Connections served at the same time.
+const MAX_CONNECTIONS: usize = 8;
+/// How long a change may wait for the person's answer.
+pub const CONFIRM_TIMEOUT: Duration = Duration::from_secs(60);
+/// The version assumed for a request with neither a version header nor a session.
+const ASSUMED_VERSION: &str = "2025-03-26";
+/// The first version without JSON-RPC batches.
+const NO_BATCHES_FROM: &str = "2025-06-18";
+/// Sessions remembered at the same time (the oldest is forgotten first).
+const MAX_SESSIONS: usize = 64;
+
+/// The permission levels, lowest first: (name, what it allows).
+pub const LEVELS: [(&str, &str); 4] = [
+    ("Read only", "Assistants can look at the Set (tracks, devices, clips, tempo), see what plays right now and follow your changes as you make them, and change nothing."),
+    ("Play & navigate", "Also play, stop and move the playhead, and launch and stop clips and scenes."),
+    ("Edit", "Also edit the Set: tracks, devices, clips, notes, mixing, tempo and key. Every change can be undone with Ctrl+Z."),
+    ("Full", "Also save the open project to its own file, open Sets, and save and export files inside AbleCraft's MCP folder."),
+];
+
+/// The permission level an AbleCraft action (a catalogued command) needs when an assistant
+/// runs it, or `None` when assistants may never run it: it needs the person (a dialog, a file
+/// picker, typing), quits or closes windows, or changes their setup (the audio engine, the
+/// computer keyboard, MIDI and key mapping).
+pub fn command_level(id: &str) -> Option<u8> {
+    let cmd = crate::commands::COMMANDS.iter().find(|c| c.id == id)?;
+    if cmd.label.ends_with("...") || cmd.label.ends_with('\u{2026}') {
+        return None;
+    }
+    if matches!(
+        id,
+        "file.quit" | "file.close_window" | "view.full_screen" | "view.second_window" | "edit.rename" | "options.midi_map" | "options.key_map" | "options.audio_engine" | "options.computer_keyboard" | "view.search_browser"
+    ) {
+        return None;
+    }
+    let group = id.split('.').next().unwrap_or("");
+    Some(match (group, id) {
+        (_, "file.new" | "file.save") => 3,
+        (_, "playback.record_arrangement" | "playback.record_session") => 2,
+        (_, id) if id.starts_with("options.quantization") || matches!(id, "options.smaller_quantization" | "options.larger_quantization") => 2,
+        ("playback" | "view" | "navigate", _) => 1,
+        (_, "arrange.zoom_back" | "arrange.zoom_in_time" | "arrange.zoom_out_time" | "arrange.triplet_grid" | "session.launch_selected" | "options.follow" | "options.draw_mode" | "options.highlight_scales") => 1,
+        ("edit" | "create" | "clip" | "arrange" | "options", _) => 2,
+        _ => return None,
+    })
+}
+
+/// The level a tool call needs (an action's own, for run_command).
+pub fn call_level(name: &str, args: &Value) -> Option<u8> {
+    if name == "run_command" {
+        return command_level(args.get("id").and_then(Value::as_str).unwrap_or(""));
+    }
+    crate::mcp::tool_level(name)
+}
+
+/// The sessions given out at `initialize`: (session id, protocol version), oldest first.
+type Sessions = Arc<Mutex<VecDeque<(String, String)>>>;
+
+fn session_version(sessions: &Sessions, sid: &str) -> Option<String> {
+    let list = sessions.lock().ok()?;
+    list.iter().find(|(s, _)| same_secret(s, sid)).map(|(_, v)| v.clone())
+}
+
+fn add_session(sessions: &Sessions, sid: String, version: &str) {
+    if let Ok(mut list) = sessions.lock() {
+        list.push_back((sid, version.to_string()));
+        while list.len() > MAX_SESSIONS {
+            list.pop_front();
+        }
+    }
+}
+
+fn end_session(sessions: &Sessions, sid: &str) -> bool {
+    let Ok(mut list) = sessions.lock() else {
+        return false;
+    };
+    let before = list.len();
+    list.retain(|(s, _)| !same_secret(s, sid));
+    list.len() != before
+}
+
+/// One JSON-RPC message (or batch) from a client, with where to send the answer.
+pub struct McpRequest {
+    pub msg: Value,
+    /// `None`: nothing to answer (only notifications).
+    pub reply: mpsc::Sender<Option<Value>>,
+}
+
+/// The HTTP server thread; dropping it stops it.
+pub struct McpServer {
+    pub port: u16,
+    stop: Arc<AtomicBool>,
+    pub rx: mpsc::Receiver<McpRequest>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Drop for McpServer {
+    /// Stops the thread and waits for it (at most one 25 ms nap), so the port is free again
+    /// when this returns: a server started next on the same port (a new token) can listen.
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+impl McpServer {
+    /// Listen on 127.0.0.1:`port` (0: any free port). `ctx` wakes the app when a request
+    /// comes in.
+    pub fn start(port: u16, token: String, ctx: Option<egui::Context>) -> Result<McpServer, String> {
+        if token.len() < 16 {
+            return Err("the access token is missing".into());
+        }
+        let listener = TcpListener::bind(("127.0.0.1", port)).map_err(|e| format!("Could not listen on port {port}: {e}"))?;
+        let port = listener.local_addr().map(|a| a.port()).unwrap_or(port);
+        listener.set_nonblocking(true).map_err(|e| format!("Could not listen on port {port}: {e}"))?;
+        let stop = Arc::new(AtomicBool::new(false));
+        let (tx, rx) = mpsc::channel();
+        let stop2 = stop.clone();
+        let active = Arc::new(AtomicUsize::new(0));
+        let token = Arc::new(token);
+        let sessions: Sessions = Arc::default();
+        // connections over the limit are answered "busy" on a thread of their own, one at a
+        // time, so accepting never waits on them (more than 16 waiting: dropped)
+        let (busy_tx, busy_rx) = mpsc::sync_channel::<TcpStream>(16);
+        std::thread::Builder::new()
+            .name("mcp-busy".into())
+            .spawn(move || {
+                for s in busy_rx {
+                    too_busy(s);
+                }
+            })
+            .map_err(|e| e.to_string())?;
+        let thread = std::thread::Builder::new()
+            .name("mcp-server".into())
+            .spawn(move || {
+                while !stop2.load(Ordering::Relaxed) {
+                    match listener.accept() {
+                        Ok((stream, addr)) => {
+                            if !addr.ip().is_loopback() {
+                                continue;
+                            }
+                            // all connection threads busy: said, not just dropped (a client
+                            // would only see a reset)
+                            if active.load(Ordering::Relaxed) >= MAX_CONNECTIONS {
+                                let _ = busy_tx.try_send(stream);
+                                continue;
+                            }
+                            // the slot is given back when its guard goes - when the connection
+                            // ends, its thread panics, or the thread can't start
+                            let slot = ConnSlot::take(&active);
+                            let (tx, token, ctx, sessions) = (tx.clone(), token.clone(), ctx.clone(), sessions.clone());
+                            let _ = std::thread::Builder::new().name("mcp-conn".into()).spawn(move || {
+                                let _slot = slot;
+                                serve(stream, &token, port, &tx, ctx.as_ref(), &sessions);
+                            });
+                        }
+                        Err(_) => std::thread::sleep(Duration::from_millis(25)),
+                    }
+                }
+            })
+            .map_err(|e| e.to_string())?;
+        Ok(McpServer { port, stop, rx, thread: Some(thread) })
+    }
+}
+
+/// One of the `MAX_CONNECTIONS` connection slots, held while a connection is served and given
+/// back when dropped (also when the thread serving it panics).
+struct ConnSlot(Arc<AtomicUsize>);
+
+impl ConnSlot {
+    fn take(active: &Arc<AtomicUsize>) -> ConnSlot {
+        active.fetch_add(1, Ordering::Relaxed);
+        ConnSlot(active.clone())
+    }
+}
+
+impl Drop for ConnSlot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+/// A connection over `MAX_CONNECTIONS`: 503 with a Retry-After, after taking in what the
+/// client has sent so far (briefly - this runs on the "busy" thread, one at a time), so the answer isn't
+/// lost to a reset.
+fn too_busy(mut stream: TcpStream) {
+    let _ = stream.set_nonblocking(false);
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(200)));
+    // the request read past - its headers, then the body its Content-Length gives - within
+    // 200 ms and `MAX_HEAD` + `REFUSED_BODY` bytes, so the 503 isn't lost to a reset
+    let until = Instant::now() + Duration::from_millis(200);
+    let mut head: Vec<u8> = Vec::new();
+    let (mut total, mut need) = (0usize, None::<usize>);
+    let mut buf = [0u8; 16 * 1024];
+    loop {
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() || need.is_some_and(|n| total >= n) || total > MAX_HEAD + REFUSED_BODY {
+            break;
+        }
+        let _ = stream.set_read_timeout(Some(left));
+        let n = match stream.read(&mut buf) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => n,
+        };
+        total += n;
+        if need.is_none() && head.len() <= MAX_HEAD {
+            head.extend_from_slice(&buf[..n]);
+            if let Some(end) = head.windows(4).position(|w| w == b"\r\n\r\n") {
+                let text = String::from_utf8_lossy(&head[..end]).to_ascii_lowercase();
+                let len = text.lines().find_map(|l| l.strip_prefix("content-length:")).and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(0);
+                need = Some(end + 4 + len.min(REFUSED_BODY));
+            }
+        }
+    }
+    respond(&mut stream, "503 Service Unavailable", "text/plain", "AbleCraft is busy with other assistant connections; try again in a moment", "Retry-After: 1\r\n");
+}
+
+/// The socket read with one deadline for the whole request: a client that sends its headers
+/// a byte at a time can't hold a connection thread longer than that.
+struct Deadline {
+    s: TcpStream,
+    until: Instant,
+}
+
+impl Read for Deadline {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let left = self.until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(std::io::ErrorKind::TimedOut.into());
+        }
+        let _ = self.s.set_read_timeout(Some(left));
+        self.s.read(buf)
+    }
+}
+
+/// How long a client has to send its whole request.
+const REQUEST_TIME: Duration = Duration::from_secs(10);
+
+/// The most of a refused request's body read before answering (enough for any honest request
+/// to get its answer rather than a reset; a client without the token gets no more).
+const REFUSED_BODY: usize = 64 * 1024;
+
+fn respond(stream: &mut TcpStream, status: &str, content_type: &str, body: &str, extra: &str) {
+    let _ = write!(stream, "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n{extra}\r\n{body}", body.len());
+    let _ = stream.flush();
+}
+
+fn rpc_error(id: &Value, code: i64, message: &str) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
+}
+
+/// Compare without leaking how much matched through timing.
+fn same_secret(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    if a.len() != b.len() {
+        return false;
+    }
+    a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+/// Is this Host / Origin header this computer (not a web page posing as it)?
+fn local_name(v: &str, port: u16, origin: bool) -> bool {
+    let v = v.trim().to_ascii_lowercase();
+    let v = if origin {
+        match v.strip_prefix("http://") {
+            Some(r) => r.to_string(),
+            None => return false,
+        }
+    } else {
+        v
+    };
+    ["127.0.0.1", "localhost", "[::1]"].iter().any(|h| v == *h || v == format!("{h}:{port}"))
+}
+
+/// Answer one HTTP connection: checks, then hand the JSON-RPC message to the app and wait.
+fn serve(mut stream: TcpStream, token: &str, port: u16, tx: &mpsc::Sender<McpRequest>, ctx: Option<&egui::Context>, sessions: &Sessions) {
+    let _ = stream.set_nonblocking(false);
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
+    let Ok(read_half) = stream.try_clone() else {
+        return;
+    };
+    let mut reader = BufReader::new(Deadline { s: read_half, until: Instant::now() + REQUEST_TIME });
+    let mut head = 0usize;
+    let mut line = String::new();
+    // (every line is read through a bound - what is left of `MAX_HEAD`, and one more byte to
+    // tell "too long": a client sending bytes with no line break can't make it hold more)
+    if reader.by_ref().take(MAX_HEAD as u64 + 1).read_line(&mut line).unwrap_or(0) == 0 {
+        return;
+    }
+    head += line.len();
+    if head > MAX_HEAD {
+        return respond(&mut stream, "414 URI Too Long", "text/plain", "", "");
+    }
+    let mut parts = line.split_whitespace();
+    let method = parts.next().unwrap_or("").to_string();
+    let path = parts.next().unwrap_or("").to_string();
+    let mut headers: Vec<(String, String)> = vec![];
+    loop {
+        let mut h = String::new();
+        match reader.by_ref().take((MAX_HEAD - head) as u64 + 1).read_line(&mut h) {
+            Ok(0) | Err(_) => return,
+            Ok(n) => head += n,
+        }
+        if head > MAX_HEAD {
+            return respond(&mut stream, "431 Request Header Fields Too Large", "text/plain", "", "");
+        }
+        let h = h.trim_end();
+        if h.is_empty() {
+            break;
+        }
+        if let Some((k, v)) = h.split_once(':') {
+            headers.push((k.trim().to_ascii_lowercase(), v.trim().to_string()));
+        }
+    }
+    let header = |k: &str| headers.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
+    let len: usize = header("content-length").and_then(|v| v.parse().ok()).unwrap_or(0);
+    // the checks that need no body come first: a client without the token gets only a short
+    // read of its body (`REFUSED_BODY`, enough for the answer to arrive rather than a reset -
+    // refusing with the body unread can reset the connection on Windows), never the whole of it
+    let refusal: Option<(&str, &str, &str)> = if header("host").is_some_and(|h| !local_name(h, port, false)) {
+        // only this computer: a web page in a browser cannot pose as it
+        Some(("403 Forbidden", "host not allowed", ""))
+    } else if header("origin").is_some_and(|o| o != "null" && !local_name(o, port, true)) {
+        Some(("403 Forbidden", "origin not allowed", ""))
+    } else if path.split('?').next() != Some("/mcp") {
+        Some(("404 Not Found", "AbleCraft's MCP lives at /mcp", ""))
+    } else if method != "POST" && method != "DELETE" {
+        // no server-sent event stream (GET): AbleCraft never sends requests of its own
+        Some(("405 Method Not Allowed", "", "Allow: POST, DELETE\r\n"))
+    } else if !header("authorization").and_then(|a| a.strip_prefix("Bearer ")).is_some_and(|t| same_secret(t.trim(), token)) {
+        Some(("401 Unauthorized", "missing or wrong access token (AbleCraft: Settings > MCP)", "WWW-Authenticate: Bearer\r\n"))
+    } else {
+        None
+    };
+    if let Some((status, why, extra)) = refusal {
+        let _ = std::io::copy(&mut reader.by_ref().take(len.min(REFUSED_BODY) as u64), &mut std::io::sink());
+        return respond(&mut stream, status, "text/plain", why, extra);
+    }
+    // the body, read whole before any other answer (for the same reason)
+    let body = if len <= MAX_BODY {
+        let mut body = vec![0u8; len];
+        if reader.read_exact(&mut body).is_err() {
+            return;
+        }
+        Some(body)
+    } else {
+        // (too large to keep: read past it, up to a bound, so the 413 still arrives)
+        let _ = std::io::copy(&mut reader.by_ref().take(len.min(MAX_BODY * 8) as u64), &mut std::io::sink());
+        None
+    };
+    if method == "DELETE" {
+        return match header("mcp-session-id") {
+            Some(sid) if end_session(sessions, sid) => respond(&mut stream, "200 OK", "text/plain", "", ""),
+            Some(_) => respond(&mut stream, "404 Not Found", "text/plain", "unknown session", ""),
+            None => respond(&mut stream, "400 Bad Request", "text/plain", "Mcp-Session-Id is missing", ""),
+        };
+    }
+    if len == 0 {
+        return respond(&mut stream, "411 Length Required", "text/plain", "", "");
+    }
+    let Some(body) = body else {
+        return respond(&mut stream, "413 Payload Too Large", "text/plain", "", "");
+    };
+    let header_version = header("mcp-protocol-version").map(str::to_string);
+    if let Some(v) = &header_version {
+        if !SUPPORTED_VERSIONS.contains(&v.as_str()) {
+            let err = rpc_error(&Value::Null, -32600, &format!("unsupported MCP-Protocol-Version {v}; AbleCraft speaks {}", SUPPORTED_VERSIONS.join(", ")));
+            return respond(&mut stream, "400 Bad Request", "application/json", &err.to_string(), "");
+        }
+    }
+    if header("content-type").is_some_and(|c| !c.to_ascii_lowercase().starts_with("application/json")) {
+        return respond(&mut stream, "415 Unsupported Media Type", "text/plain", "send application/json", "");
+    }
+    let msg: Value = match serde_json::from_slice(&body) {
+        Ok(v) => v,
+        Err(e) => {
+            let err = rpc_error(&Value::Null, -32700, &format!("parse error: {e}"));
+            return respond(&mut stream, "400 Bad Request", "application/json", &err.to_string(), "");
+        }
+    };
+    let is_init = msg.get("method").and_then(|m| m.as_str()) == Some("initialize");
+    // a session id from an earlier run (or one that was ended) is unknown: the assistant starts
+    // again with initialize; requests without one are still served
+    let session_v = match header("mcp-session-id") {
+        Some(sid) if !is_init => match session_version(sessions, sid) {
+            Some(v) => Some(v),
+            None => {
+                let err = rpc_error(&Value::Null, -32001, "unknown or ended session: initialize again");
+                return respond(&mut stream, "404 Not Found", "application/json", &err.to_string(), "");
+            }
+        },
+        _ => None,
+    };
+    let version = header_version.or(session_v).unwrap_or_else(|| ASSUMED_VERSION.to_string());
+    if msg.is_array() && version.as_str() >= NO_BATCHES_FROM {
+        let err = rpc_error(&Value::Null, -32600, "batches are not part of MCP 2025-06-18 and later: send one message per request");
+        return respond(&mut stream, "400 Bad Request", "application/json", &err.to_string(), "");
+    }
+    let id = msg.get("id").cloned().unwrap_or(Value::Null);
+    let msg_kind = msg.clone();
+    let (rtx, rrx) = mpsc::channel();
+    if tx.send(McpRequest { msg, reply: rtx }).is_err() {
+        return respond(&mut stream, "503 Service Unavailable", "text/plain", "", "");
+    }
+    if let Some(ctx) = ctx {
+        ctx.request_repaint();
+    }
+    // an edit may wait for the person to allow it
+    match rrx.recv_timeout(answer_wait(&msg_kind) + Duration::from_secs(15)) {
+        Ok(Some(v)) => {
+            let mut extra = String::new();
+            if is_init {
+                if let Some(pv) = v.pointer("/result/protocolVersion").and_then(|x| x.as_str()) {
+                    let sid = new_token()[..32].to_string();
+                    extra = format!("Mcp-Session-Id: {sid}\r\n");
+                    add_session(sessions, sid, pv);
+                }
+            }
+            respond(&mut stream, "200 OK", "application/json", &v.to_string(), &extra)
+        }
+        Ok(None) => respond(&mut stream, "202 Accepted", "text/plain", "", ""),
+        Err(_) => {
+            let err = rpc_error(&id, -32000, "AbleCraft did not answer in time");
+            respond(&mut stream, "504 Gateway Timeout", "application/json", &err.to_string(), "")
+        }
+    }
+}
+
+/// The longest an answer to `msg` can take: a minute for the person's Allow, and for an export
+/// (rendered on a worker thread) up to half an hour more.
+fn answer_wait(msg: &Value) -> Duration {
+    let export = calls_in(msg).iter().any(|(n, _)| n == "export_audio");
+    CONFIRM_TIMEOUT + if export { EXPORT_TIMEOUT } else { Duration::ZERO }
+}
+
+/// The most changes one message may hold when the person is asked (the Allow window lists
+/// them all).
+const MAX_ASKED: usize = 8;
+
+/// The longest an assistant's export may render.
+const EXPORT_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+
+/// A new random access token (64 hex characters).
+pub fn new_token() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let mut out = String::new();
+    for i in 0..4u64 {
+        let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+        h.write_u64(i);
+        h.write_u128(nanos);
+        h.write_u32(std::process::id());
+        h.write_usize(&out as *const String as usize);
+        out.push_str(&format!("{:016x}", h.finish()));
+    }
+    out
+}
+
+/// What a client remembers between messages: the session given at initialize and the protocol
+/// version agreed there (sent back as headers on every later request).
+#[derive(Default, Debug, Clone)]
+pub struct Link {
+    pub session: Option<String>,
+    pub version: Option<String>,
+}
+
+/// POST one message within `link`'s session; an initialize answer fills `link` in.
+pub fn post_in(port: u16, token: &str, body: &str, link: &mut Link) -> Result<(u16, String), String> {
+    let mut more = String::new();
+    if let Some(s) = &link.session {
+        more.push_str(&format!("Mcp-Session-Id: {s}\r\n"));
+    }
+    if let Some(v) = &link.version {
+        more.push_str(&format!("MCP-Protocol-Version: {v}\r\n"));
+    }
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    let mut s = TcpStream::connect_timeout(&addr, Duration::from_secs(2)).map_err(|e| format!("cannot reach AbleCraft on port {port}: {e}"))?;
+    let _ = s.set_read_timeout(Some(answer_wait(&serde_json::from_str(body).unwrap_or(Value::Null)) + Duration::from_secs(30)));
+    write!(
+        s,
+        "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nAccept: application/json, text/event-stream\r\nAuthorization: Bearer {token}\r\n{more}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+    .map_err(|e| e.to_string())?;
+    let mut resp = String::new();
+    s.read_to_string(&mut resp).map_err(|e| e.to_string())?;
+    let (head, body) = resp.split_once("\r\n\r\n").unwrap_or((resp.as_str(), ""));
+    let status = head.split_whitespace().nth(1).and_then(|c| c.parse().ok()).unwrap_or(0);
+    if status == 200 {
+        if let Some(sid) = head.lines().find_map(|l| {
+            let (k, v) = l.split_once(':')?;
+            k.trim().eq_ignore_ascii_case("mcp-session-id").then(|| v.trim().to_string())
+        }) {
+            link.session = Some(sid);
+        }
+        if let Some(v) = serde_json::from_str::<Value>(body).ok().and_then(|v| v.pointer("/result/protocolVersion").and_then(|x| x.as_str()).map(str::to_string)) {
+            link.version = Some(v);
+        }
+    }
+    Ok((status, body.to_string()))
+}
+
+/// Whether a running AbleCraft has MCP on and answers on its port.
+pub fn app_is_listening() -> bool {
+    let p = crate::prefs::read_saved();
+    p.mcp_enabled && TcpStream::connect_timeout(&std::net::SocketAddr::from(([127, 0, 0, 1], p.mcp_port)), Duration::from_millis(300)).is_ok()
+}
+
+/// `ablecraft --mcp-stdio`: newline-delimited JSON-RPC on stdin/stdout, forwarded to the running
+/// AbleCraft (its port and token come from the saved settings, read for every message, so
+/// turning MCP on or a new token works without restarting the assistant).
+pub fn stdio_bridge() -> i32 {
+    let stdin = std::io::stdin();
+    let mut out = std::io::stdout();
+    let mut link = Link::default();
+    for line in stdin.lock().lines() {
+        let Ok(line) = line else { break };
+        if line.trim().is_empty() {
+            continue;
+        }
+        let msg = serde_json::from_str::<Value>(&line).ok();
+        let id = msg.as_ref().and_then(|v| v.get("id").cloned());
+        if msg.as_ref().and_then(|m| m.get("method")).and_then(|m| m.as_str()) == Some("initialize") {
+            link = Link::default();
+        }
+        let p = crate::prefs::read_saved();
+        let answer = if !p.mcp_enabled {
+            id.map(|id| rpc_error(&id, -32000, "MCP is off in AbleCraft: turn it on in Settings > MCP").to_string())
+        } else {
+            let mut r = post_in(p.mcp_port, &p.mcp_token, &line, &mut link);
+            if matches!(r, Ok((404, _))) && link.session.is_some() {
+                // AbleCraft was restarted and does not know the old session: carry on without
+                link.session = None;
+                r = post_in(p.mcp_port, &p.mcp_token, &line, &mut link);
+            }
+            let is_rpc = |b: &str| serde_json::from_str::<Value>(b).is_ok_and(|v| v.is_array() || v.get("jsonrpc").is_some());
+            match r {
+                Ok((_, body)) if is_rpc(&body) => Some(body),
+                Ok((202, _)) => None,
+                Ok((code, body)) => id.map(|id| rpc_error(&id, -32000, &format!("AbleCraft answered {code}: {body}")).to_string()),
+                Err(e) => id.map(|id| rpc_error(&id, -32000, &format!("{e} (is AbleCraft running with MCP on?)")).to_string()),
+            }
+        };
+        if let Some(a) = answer {
+            let _ = writeln!(out, "{a}");
+            let _ = out.flush();
+        }
+    }
+    0
+}
+
+/// A change waiting for the person's Allow / Deny.
+pub struct McpPending {
+    pub msg: Value,
+    pub reply: mpsc::Sender<Option<Value>>,
+    pub at: Instant,
+    pub what: String,
+    /// The calls the window lists (name, arguments): what Allow lets through.
+    pub asked: Vec<(String, Value)>,
+}
+
+/// The app's side of MCP.
+#[derive(Default)]
+pub struct McpState {
+    pub server: Option<McpServer>,
+    /// The (port, token) the server was started with.
+    pub running_with: Option<(u16, String)>,
+    pub status: String,
+    /// Recent calls, newest last.
+    pub log: VecDeque<String>,
+    pub calls: VecDeque<Instant>,
+    pub pending: VecDeque<McpPending>,
+    /// The person allowed every change until the app closes (or the MCP settings change).
+    pub allow_all: bool,
+    /// The permission level and "Ask me" setting `allow_all` was given under: changing either
+    /// (raising the level, say) ends it.
+    pub allow_all_under: (u8, bool),
+    /// When to try starting the server again after it could not listen (a port still busy).
+    pub retry_at: Option<Instant>,
+    /// Exports rendering on worker threads, answered when they finish.
+    pub exports: Vec<McpExport>,
+    /// An export the call just handled started (its answer comes later).
+    started_export: Option<mpsc::Receiver<Result<String, String>>>,
+    /// The message being handled is a batch (wait_for_change and export_audio answer later,
+    /// so they must come on their own).
+    in_batch: bool,
+    /// The changes the Allow window listed for the message being handled, which the person
+    /// allowed: they (and only they) run without counting toward the per-minute limit; any
+    /// other change in it that would need asking is refused (`None`: not a message the person
+    /// allowed).
+    listed: Option<Vec<(String, Value)>>,
+    /// The protocol and the tools (src/mcp.rs), the open Set swapped in for each call.
+    studio: Option<Server<crate::mcp::Studio>>,
+    /// wait_for_change calls waiting for the person's next change.
+    pub waits: Vec<McpWait>,
+    /// The taskbar was asked to flash for the change waiting now (minimized window).
+    pub asked_attention: bool,
+    /// The window's context, for the actions run_command runs.
+    pub ctx: Option<egui::Context>,
+}
+
+/// A clip by fixed identity (see `App::clip_key`).
+#[derive(Clone, Copy)]
+enum ClipKey {
+    /// A slot: its track's id, its scene's id and its clip's id (none: an empty slot).
+    Slot(u64, u64, Option<u64>),
+    Arr(u64, f64, f64, u64),
+}
+
+/// The selection before an assistant's call, by identity (`App::selection_keys`).
+struct SelKeys {
+    track: Option<u64>,
+    clip: Option<ClipKey>,
+    editor: Option<ClipKey>,
+    editor_notes: Option<Vec<crate::model::Note>>,
+    /// The Arrangement clips picked with the selected one (Ctrl+click).
+    multi: Vec<ClipKey>,
+}
+
+/// An export_audio rendering on a worker thread, with a copy of the Set.
+pub struct McpExport {
+    id: Value,
+    what: String,
+    rx: mpsc::Receiver<Result<String, String>>,
+    reply: mpsc::Sender<Option<Value>>,
+}
+
+/// A wait_for_change call waiting for the person.
+pub struct McpWait {
+    pub msg: Value,
+    pub reply: mpsc::Sender<Option<Value>>,
+    pub until: Instant,
+    snap: LiveSnap,
+}
+
+/// What an assistant waiting for a change compares against.
+#[derive(Clone, PartialEq)]
+struct LiveSnap {
+    edits: u64,
+    playing: bool,
+    /// Each track's playing scene, by the track's fixed id (positions move when tracks are
+    /// added or deleted).
+    clips: Vec<(u64, Option<usize>)>,
+    sel: (String, String),
+}
+
+impl LiveSnap {
+    /// What changed since `before`, in words (empty when nothing did).
+    fn differences(&self, before: &LiveSnap, app: &App) -> Vec<String> {
+        let mut out = vec![];
+        if self.edits != before.edits {
+            out.push(match app.last_change() {
+                Some(c) => format!("The Set was edited (last change: {c})."),
+                None => "The Set was edited.".to_string(),
+            });
+        }
+        if self.playing != before.playing {
+            out.push(if self.playing { "Playback started.".into() } else { "Playback stopped.".into() });
+        }
+        if self.clips != before.clips {
+            for &(uid, now) in &self.clips {
+                // (a track added since: it had nothing playing)
+                let was = before.clips.iter().find(|(u, _)| *u == uid).and_then(|(_, p)| *p);
+                if now != was {
+                    let name = app.song.tracks.iter().find(|t| t.uid == uid).map(|t| t.name.clone()).unwrap_or_default();
+                    out.push(match now {
+                        Some(sc) => format!("{name} plays scene {sc}."),
+                        None => format!("{name} stopped its clip."),
+                    });
+                }
+            }
+        }
+        if self.sel != before.sel && out.is_empty() {
+            out.push("The selection moved.".into());
+        }
+        out
+    }
+}
+
+
+/// The tools/call messages in `msg` (one request or a batch): (name, arguments).
+fn calls_in(msg: &Value) -> Vec<(String, Value)> {
+    let msgs: Vec<&Value> = match msg.as_array() {
+        Some(a) => a.iter().collect(),
+        None => vec![msg],
+    };
+    msgs.into_iter()
+        .filter(|m| m.get("method").and_then(Value::as_str) == Some("tools/call"))
+        .map(|m| {
+            let p = m.get("params").cloned().unwrap_or(Value::Null);
+            (p.get("name").and_then(Value::as_str).unwrap_or("").to_string(), p.get("arguments").cloned().unwrap_or(Value::Null))
+        })
+        .collect()
+}
+
+/// A tools/call answer with an error the assistant can read.
+fn tool_error(m: &Value, why: &str) -> Value {
+    json!({"jsonrpc": "2.0", "id": m.get("id").cloned().unwrap_or(Value::Null), "result": text_result(why, true)})
+}
+
+/// Answer a waiting message (one request or a batch) with the same refusal for each request.
+fn refuse(msg: &Value, why: &str) -> Option<Value> {
+    match msg.as_array() {
+        Some(batch) => {
+            let out: Vec<Value> = batch.iter().filter(|m| m.get("id").is_some() && m.get("method").is_some()).map(|m| tool_error(m, why)).collect();
+            (!out.is_empty()).then_some(Value::Array(out))
+        }
+        None => Some(tool_error(msg, why)),
+    }
+}
+
+/// What Ctrl+Z can do about a waiting change, for the Allow window: a file written stays
+/// written; a replaced Set comes back, but no longer tied to its file; the rest undoes.
+fn undo_note(msg: &Value) -> &'static str {
+    let calls = calls_in(msg);
+    let writes = calls.iter().any(|(n, a)| {
+        matches!(n.as_str(), "save_set" | "export_audio" | "save_project") || (n == "run_command" && a.get("id").and_then(Value::as_str).is_some_and(|id| id.starts_with("file.")))
+    });
+    if writes {
+        return "It writes a file, which Ctrl+Z can't take back.";
+    }
+    if calls.iter().any(|(n, _)| matches!(n.as_str(), "new_set" | "load_demo" | "open_set")) {
+        return "It replaces your Set: Ctrl+Z brings yours back, but unsaved and no longer tied to its file (save it with File > Save As).";
+    }
+    "It can be undone with Ctrl+Z."
+}
+
+/// The changes of a waiting message, described short, for the log.
+fn short_list(asked: &[(String, Value)]) -> String {
+    asked.iter().map(|(n, a)| describe_call(n, a)).collect::<Vec<_>>().join("; ")
+}
+
+/// A short readable description of a tool call for the log: its arguments cut to 90
+/// characters.
+fn describe_call(name: &str, args: &Value) -> String {
+    describe_call_upto(name, args, 90)
+}
+
+/// A tool call described with all its arguments, for the Allow window: what Allow approves
+/// is all there to read.
+fn describe_call_full(name: &str, args: &Value) -> String {
+    describe_call_upto(name, args, usize::MAX)
+}
+
+fn describe_call_upto(name: &str, args: &Value, most: usize) -> String {
+    let what = match name {
+        "set_info" => "look at the Set",
+        "list_sounds" => "list the sounds",
+        "transport" => "play, stop or move the playhead",
+        "new_set" => "replace the Set with an empty one",
+        "load_demo" => "replace the Set with a demo",
+        "open_set" => "open a Set file",
+        "set_tempo_key" => "change the tempo or key",
+        "add_track" => "add a track",
+        "add_device" => "add a device",
+        "set_device_control" => "change a device control",
+        "add_clip" => "write a clip",
+        "set_mix" => "change a track's mix",
+        "undo" => "undo the last change",
+        "save_set" => "save the Set to a file",
+        "export_audio" => "export audio to a file",
+        "set_clip_notes" => "write a clip's notes",
+        "live_state" => "look at what is playing",
+        "wait_for_change" => "wait for your next change",
+        "launch" => "launch or stop clips",
+        "save_project" => "save the project",
+        "list_commands" => "list the actions",
+        "map_modulator" => "map a modulator",
+        "reset_device" => "reset a device to its defaults",
+        "select" => "select",
+        "run_command" => {
+            let id = args.get("id").and_then(Value::as_str).unwrap_or("?");
+            return match crate::commands::COMMANDS.iter().find(|c| c.id == id) {
+                Some(c) => format!("run \"{}\" ({id})", c.label),
+                None => format!("run {id}"),
+            };
+        }
+        _ => name,
+    };
+    let a: String = args.as_object().filter(|o| !o.is_empty()).map(|_| args.to_string()).unwrap_or_default().chars().take(most).collect();
+    if a.is_empty() { what.to_string() } else { format!("{what}  {a}") }
+}
+
+/// hh:mm:ss of the local day (for the activity log).
+fn clock_now() -> String {
+    chrono::Local::now().format("%H:%M:%S").to_string()
+}
+
+impl App {
+    /// Keep the server in step with Settings and answer requests. Runs in every pass's logic
+    /// step, also while the window is minimized, so assistants work in real time; the Allow /
+    /// Deny window (`mcp_confirm_window`) is drawn in the window's own pass.
+    pub fn mcp_logic(&mut self, ctx: &egui::Context) {
+        if self.mcp.ctx.is_none() {
+            self.mcp.ctx = Some(ctx.clone());
+        }
+        let want = if self.prefs.mcp_enabled {
+            if self.prefs.mcp_token.len() < 16 {
+                self.prefs.mcp_token = new_token();
+                self.prefs.save();
+            }
+            Some((self.prefs.mcp_port, self.prefs.mcp_token.clone()))
+        } else {
+            None
+        };
+        if self.mcp.running_with != want {
+            self.mcp.server = None;
+            self.mcp.allow_all = false;
+            // waiting changes are answered: the settings they were asked under are gone
+            for p in std::mem::take(&mut self.mcp.pending) {
+                let _ = p.reply.send(refuse(&p.msg, "the MCP settings changed"));
+            }
+            for w in std::mem::take(&mut self.mcp.waits) {
+                let _ = w.reply.send(refuse(&w.msg, "the MCP settings changed"));
+            }
+            self.mcp.status = "Off".into();
+            // (a failed start is tried again below, every 2 s, until it listens or the settings
+            // change: being recorded here doesn't mean it is running)
+            self.mcp.retry_at = want.as_ref().map(|_| Instant::now());
+            self.mcp.running_with = want.clone();
+        }
+        if let (Some((port, token)), None, Some(at)) = (&want, &self.mcp.server, self.mcp.retry_at) {
+            if Instant::now() >= at {
+                match McpServer::start(*port, token.clone(), Some(ctx.clone())) {
+                    Ok(s) => {
+                        self.mcp.status = format!("Listening on http://127.0.0.1:{}/mcp", s.port);
+                        self.mcp.server = Some(s);
+                        self.mcp.retry_at = None;
+                    }
+                    Err(e) => {
+                        self.mcp.status = format!("{e} (trying again)");
+                        self.mcp.retry_at = Some(Instant::now() + Duration::from_secs(2));
+                    }
+                }
+            }
+            if self.mcp.server.is_none() {
+                ctx.request_repaint_after(Duration::from_secs(2));
+            }
+        }
+        // asking switched off: the changes that waited for the person go ahead, in order
+        if !self.prefs.mcp_confirm && !self.mcp.pending.is_empty() {
+            while let Some(p) = self.mcp.pending.pop_front() {
+                // (the person didn't see these: they count toward the per-minute limit)
+                self.mcp_log(format!("asking is off: {}", short_list(&p.asked)));
+                self.mcp_answer(p.msg, p.reply, None);
+            }
+        }
+        // exports rendering on worker threads: answered as they finish
+        if !self.mcp.exports.is_empty() {
+            let mut keep = Vec::new();
+            for e in std::mem::take(&mut self.mcp.exports) {
+                match e.rx.try_recv() {
+                    Ok(r) => {
+                        self.mcp_log(match &r {
+                            Ok(_) => format!("{}  ok", e.what),
+                            Err(why) => format!("{}  failed: {why}", e.what),
+                        });
+                        let result = match r {
+                            Ok(t) => text_result(t, false),
+                            Err(why) => text_result(why, true),
+                        };
+                        let _ = e.reply.send(Some(json!({"jsonrpc": "2.0", "id": e.id, "result": result})));
+                    }
+                    Err(mpsc::TryRecvError::Empty) => keep.push(e),
+                    Err(mpsc::TryRecvError::Disconnected) => {
+                        let _ = e.reply.send(Some(json!({"jsonrpc": "2.0", "id": e.id, "result": text_result("the export stopped without finishing", true)})));
+                    }
+                }
+            }
+            self.mcp.exports = keep;
+            if !self.mcp.exports.is_empty() {
+                ctx.request_repaint_after(Duration::from_millis(200));
+            }
+        }
+        // "Allow all" holds only for the permission and asking it was given under
+        if self.mcp.allow_all && self.mcp.allow_all_under != (self.prefs.mcp_level.min(3), self.prefs.mcp_confirm) {
+            self.mcp.allow_all = false;
+            self.mcp_log("\"Allow all\" ended: the permission or asking setting changed".into());
+        }
+        let incoming: Vec<McpRequest> = match &self.mcp.server {
+            Some(s) => s.rx.try_iter().collect(),
+            None => vec![],
+        };
+        for req in incoming {
+            // wait_for_change answers later, when the person changes something
+            if let Some(secs) = self.mcp_wait_request(&req.msg) {
+                match secs {
+                    Ok(secs) => {
+                        let snap = self.live_snapshot();
+                        self.mcp.waits.push(McpWait { msg: req.msg, reply: req.reply, until: Instant::now() + Duration::from_secs_f64(secs), snap });
+                    }
+                    Err(why) => {
+                        let _ = req.reply.send(Some(tool_error(&req.msg, &why)));
+                    }
+                }
+                continue;
+            }
+            match self.mcp_waits_for_person(&req.msg) {
+                // (more changes in one message than the Allow window can show: refused whole,
+                // never allowed on the strength of a part)
+                Some(asked) if asked.len() > MAX_ASKED => {
+                    let why = format!("this message holds {} changes that need the person's Allow; send at most {MAX_ASKED} at a time", asked.len());
+                    self.mcp_log(format!("refused: {why}"));
+                    let _ = req.reply.send(refuse(&req.msg, &why));
+                }
+                Some(asked) => {
+                    // (in full in the window; cut short in the log)
+                    let what = asked.iter().map(|(n, a)| describe_call_full(n, a)).collect::<Vec<_>>().join("\n");
+                    self.mcp_log(format!("waiting for you: {}", asked.iter().map(|(n, a)| describe_call(n, a)).collect::<Vec<_>>().join("; ")));
+                    self.mcp.pending.push_back(McpPending { msg: req.msg, reply: req.reply, at: Instant::now(), what, asked });
+                }
+                None => self.mcp_answer(req.msg, req.reply, None),
+            }
+        }
+        // unanswered for a minute: declined
+        while self.mcp.pending.front().is_some_and(|p| p.at.elapsed() > CONFIRM_TIMEOUT) {
+            if let Some(p) = self.mcp.pending.pop_front() {
+                self.mcp_log(format!("declined (no answer): {}", short_list(&p.asked)));
+                let _ = p.reply.send(refuse(&p.msg, "the person did not answer in time"));
+            }
+        }
+        // waiting assistants: answered at the person's next change, or when their time is up
+        if !self.mcp.waits.is_empty() {
+            let now = self.live_snapshot();
+            let mut keep = Vec::new();
+            for w in std::mem::take(&mut self.mcp.waits) {
+                let what = now.differences(&w.snap, self);
+                if what.is_empty() && Instant::now() < w.until {
+                    keep.push(w);
+                    continue;
+                }
+                let said = if what.is_empty() { "Nothing changed while waiting.".to_string() } else { what.join(" ") };
+                self.mcp_log(format!("wait_for_change  {said}"));
+                let body = json!({"changed": !what.is_empty(), "what": said, "state": self.live_state()});
+                let id = w.msg.get("id").cloned().unwrap_or(Value::Null);
+                let _ = w.reply.send(Some(json!({"jsonrpc": "2.0", "id": id, "result": {"content": [{"type": "text", "text": body.to_string()}], "structuredContent": body, "isError": false}})));
+            }
+            self.mcp.waits = keep;
+            ctx.request_repaint_after(Duration::from_millis(100));
+        }
+        if !self.mcp.pending.is_empty() {
+            // minimized: the taskbar asks for the person's attention (the question shows in the window)
+            if ctx.input(|i| i.viewport().minimized.unwrap_or(false)) && !self.mcp.asked_attention {
+                ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(egui::UserAttentionType::Informational));
+                self.mcp.asked_attention = true;
+            }
+            ctx.request_repaint_after(Duration::from_millis(250));
+        } else {
+            self.mcp.asked_attention = false;
+        }
+    }
+
+    /// A wait_for_change call: how long it may wait (or why it may not), `None` for anything else.
+    fn mcp_wait_request(&mut self, msg: &Value) -> Option<Result<f64, String>> {
+        if msg.is_array() {
+            return None;
+        }
+        let (name, args) = calls_in(msg).into_iter().next()?;
+        if name != "wait_for_change" {
+            return None;
+        }
+        Some(self.mcp_allowed(&name, &args).map(|_| args.get("seconds").and_then(Value::as_f64).filter(|s| s.is_finite()).unwrap_or(10.0).clamp(1.0, 30.0)))
+    }
+
+    /// What can change under an assistant's feet: the Set, playback and the playing clips.
+    fn live_snapshot(&self) -> LiveSnap {
+        let playing = self.engine.lock().playing;
+        let clips = self.song.tracks.iter().map(|t| (t.uid, self.rv.tracks.get(&t.uid).and_then(|v| v.playing.map(|p| p.slot)))).collect();
+        LiveSnap { edits: self.edit_gen, playing, clips, sel: (format!("{:?}", self.sel.track()), format!("{:?}", self.sel.clip())) }
+    }
+
+    /// The live state of the open Set, for live_state and wait_for_change.
+    pub fn live_state(&self) -> Value {
+        let s = &self.song;
+        let bar = s.bar_len().max(1e-9);
+        let (playing, beat) = {
+            let rt = self.engine.lock();
+            (rt.playing, rt.beat)
+        };
+        let db = |v: f32| if v > 1e-6 { (20.0 * (v as f64).log10() * 10.0).round() / 10.0 } else { -120.0 };
+        let tracks: Vec<Value> = s
+            .tracks
+            .iter()
+            .enumerate()
+            .map(|(i, t)| {
+                let v = self.rv.tracks.get(&t.uid);
+                let level = self.meters.get(&t.uid).map(|m| db(m[0].max(m[1]))).unwrap_or(-120.0);
+                let queued = v.and_then(|v| {
+                    v.queued.map(|(q, _)| match q {
+                        crate::engine::Pending::Launch(sc) => json!({"launch": sc}),
+                        crate::engine::Pending::Stop => json!("stop"),
+                    })
+                });
+                json!({
+                    "track": i,
+                    "name": t.name,
+                    "playing_scene": v.and_then(|v| v.playing.map(|p| p.slot)),
+                    "queued": queued,
+                    "mute": t.mute,
+                    "solo": t.solo,
+                    "level_db": level,
+                })
+            })
+            .collect();
+        let sel_clip = self.sel.clip().map(|c| match c {
+            crate::app::ClipSel::Slot(t, sc) => json!({"track": t, "scene": sc}),
+            crate::app::ClipSel::Arr(t, k) => json!({"track": t, "arrangement_clip": k}),
+        });
+        let sel_track = match self.sel.track() {
+            crate::model::TrackRef::Track(i) => json!(i),
+            r => json!(format!("{r:?}")),
+        };
+        json!({
+            "playing": playing,
+            "bar": (beat / bar).floor() + 1.0,
+            "beat_in_bar": ((beat % bar) * 100.0).round() / 100.0 + 1.0,
+            "tempo": s.tempo,
+            "signature": format!("{}/{}", s.sig_num, s.sig_den),
+            "loop": {"on": s.loop_on, "start_bar": s.loop_start / bar + 1.0, "length_bars": s.loop_len / bar},
+            "recording": self.record,
+            "selected_track": sel_track,
+            "selected_clip": sel_clip,
+            "scenes": s.scenes.len(),
+            "tracks": tracks,
+            "set_file": self.path.as_ref().map(|p| p.display().to_string()),
+            "unsaved_changes": self.modified,
+            "last_change": self.last_change(),
+        })
+    }
+
+    /// The live tools only the running app has: live_state, launch, save_project.
+    fn mcp_live_tool(&mut self, name: &str, args: &Value) -> Option<Result<Value, String>> {
+        Some(match name {
+            "live_state" => Ok(self.live_state()),
+            // (on its own it is answered at the person's next change, in mcp_logic)
+            "wait_for_change" => Err("send wait_for_change on its own, not in a batch: it answers at the person's next change".into()),
+            "launch" => {
+                let action = args.get("action").and_then(Value::as_str).unwrap_or("").trim().to_ascii_lowercase();
+                let track = args.get("track").and_then(Value::as_u64).map(|v| v as usize);
+                let scene = args.get("scene").and_then(Value::as_u64).map(|v| v as usize);
+                let n = self.song.tracks.len();
+                let ns = self.song.scenes.len();
+                match action.as_str() {
+                    "clip" => match (track, scene) {
+                        (Some(t), Some(sc)) if t < n && sc < ns => {
+                            if self.song.tracks[t].slots.get(sc).is_some_and(|c| c.is_some()) {
+                                self.launch_clip(t, sc);
+                                Ok(json!(format!("Launched {} in scene {sc}.", self.song.tracks[t].name)))
+                            } else {
+                                Err(format!("track {t} has no clip in scene {sc}"))
+                            }
+                        }
+                        _ => Err(format!("give a track (0-{}) and a scene (0-{})", n.saturating_sub(1), ns.saturating_sub(1))),
+                    },
+                    "scene" => match scene {
+                        Some(sc) if sc < ns => {
+                            self.launch_scene(sc);
+                            Ok(json!(format!("Launched scene {sc} ({}).", self.song.scenes[sc].name)))
+                        }
+                        _ => Err(format!("give a scene, 0-{}", ns.saturating_sub(1))),
+                    },
+                    "stop_track" => match track {
+                        Some(t) if t < n => {
+                            let uid = self.song.tracks[t].uid;
+                            self.stop_track_or_group(uid);
+                            Ok(json!(format!("Stopped {}.", self.song.tracks[t].name)))
+                        }
+                        _ => Err(format!("give a track, 0-{}", n.saturating_sub(1))),
+                    },
+                    "stop_all" => {
+                        self.engine.lock().stop_all_clips();
+                        Ok(json!("Stopped every clip."))
+                    }
+                    _ => Err("action is clip, scene, stop_track or stop_all".into()),
+                }
+            }
+            "list_commands" => {
+                let level = self.prefs.mcp_level.min(3);
+                let list: Vec<Value> = crate::commands::COMMANDS
+                    .iter()
+                    .filter_map(|c| {
+                        let need = command_level(c.id)?;
+                        Some(json!({"id": c.id, "title": c.label, "menu": c.menu, "keys": crate::commands::keys(c.id), "needs": LEVELS[need as usize].0, "allowed": need <= level}))
+                    })
+                    .collect();
+                Ok(json!({"permission": LEVELS[level as usize].0, "commands": list}))
+            }
+            "run_command" => {
+                let id = args.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+                if id == "file.save" && self.path.is_none() {
+                    return Some(Err("this Set has no file yet: the person saves it once (File > Save); assistants never choose where files go".into()));
+                }
+                let Some(ctx) = self.mcp.ctx.clone() else { return Some(Err("AbleCraft's window isn't ready yet".into())) };
+                let dialog_before = self.any_dialog_open();
+                if !self.run_command(&ctx, &id) {
+                    return Some(Err(format!("{id} has nothing to do right now (check the selection with live_state)")));
+                }
+                ctx.request_repaint();
+                let label = crate::commands::COMMANDS.iter().find(|c| c.id == id).map(|c| c.label).unwrap_or("");
+                if !dialog_before && self.any_dialog_open() {
+                    Ok(json!(format!("Ran {label} ({id}); it opened a window in AbleCraft that waits for the person.")))
+                } else {
+                    Ok(json!(format!("Ran {label} ({id}).")))
+                }
+            }
+            "select" => {
+                // every argument is checked before anything changes: a refused call leaves the
+                // view and the selection as they were
+                let view = match args.get("view").and_then(Value::as_str) {
+                    Some(v) => match v.trim().to_ascii_lowercase().as_str() {
+                        "session" => Some(crate::app::View::Session),
+                        "arrangement" => Some(crate::app::View::Arrange),
+                        other => return Some(Err(format!("{other}: the view is session or arrangement"))),
+                    },
+                    None => None,
+                };
+                let n = self.song.tracks.len();
+                let ns = self.song.scenes.len();
+                let track = args.get("track").and_then(Value::as_u64).map(|v| v as usize);
+                let scene = args.get("scene").and_then(Value::as_u64).map(|v| v as usize);
+                let clip = args.get("clip").and_then(Value::as_u64).map(|v| v as usize);
+                match (track, scene, clip) {
+                    (Some(t), _, _) if t >= n => return Some(Err(format!("there is no track {t}: the Set has {n}"))),
+                    (_, Some(sc), _) if sc >= ns => return Some(Err(format!("there is no scene {sc}: the Set has {ns}"))),
+                    (None, _, Some(_)) => return Some(Err("a clip number needs its track (the track's Arrangement clips, in order)".into())),
+                    (Some(_), Some(_), Some(_)) => return Some(Err("give a scene (a Session clip) or a clip number (an Arrangement clip), not both".into())),
+                    (Some(t), None, Some(k)) if k >= self.song.tracks[t].arrangement.len() => return Some(Err(format!("track {t} has no Arrangement clip {k}"))),
+                    _ => {}
+                }
+                if let Some(v) = view {
+                    self.view = v;
+                }
+                let track_before = self.sel.track();
+                match (track, scene, clip) {
+                    (Some(t), Some(sc), _) => {
+                        self.sel.set_track(crate::model::TrackRef::Track(t));
+                        self.sel.set_clip(self.song.tracks[t].slots.get(sc).and_then(|c| c.as_ref()).map(|_| crate::app::ClipSel::Slot(t, sc)));
+                    }
+                    (Some(t), None, Some(k)) => {
+                        self.sel.set_track(crate::model::TrackRef::Track(t));
+                        self.sel.set_clip(Some(crate::app::ClipSel::Arr(t, k)));
+                    }
+                    (Some(t), None, None) => {
+                        self.sel.set_track(crate::model::TrackRef::Track(t));
+                        self.sel.set_clip(None);
+                    }
+                    // a scene alone: picked, as clicking its name does
+                    (None, Some(sc), _) => self.sel_scene = Some((sc, self.sel.track())),
+                    _ => {}
+                }
+                // another track: the device number belonged to the old track's chain (Delete
+                // would remove a device on this one)
+                if self.sel.track() != track_before {
+                    self.sel.set_device(None);
+                }
+                Ok(json!(format!("Selected: {:?}, clip {:?}.", self.sel.track(), self.sel.clip())))
+            }
+            "save_project" if self.edit_drag_active() => Err("The person is in the middle of a change; try again in a moment.".into()),
+            "save_project" => match self.path.clone() {
+                Some(p) => {
+                    self.settle_edits();
+                    if self.save(false) {
+                        Ok(json!(format!("Saved {}.", p.display())))
+                    } else {
+                        Err("AbleCraft could not save the Set (see its notice)".into())
+                    }
+                }
+                None => Err("this Set has no file yet: the person saves it once (File > Save); assistants never choose where files go".into()),
+            },
+            _ => return None,
+        })
+    }
+
+
+    /// A clip by fixed identity: its track's id, where it is (its scene, or its start and
+    /// length in the Arrangement) and the clip's own id - positions move when an assistant adds,
+    /// cuts or reorders, and a new clip put in the same place has another id.
+    fn clip_key(&self, c: crate::app::ClipSel) -> Option<ClipKey> {
+        Some(match c {
+            crate::app::ClipSel::Slot(t, sc) => {
+                let tr = self.song.tracks.get(t)?;
+                ClipKey::Slot(tr.uid, self.song.scenes.get(sc)?.id, tr.slots.get(sc)?.as_ref().map(|c| c.id))
+            }
+            crate::app::ClipSel::Arr(t, k) => {
+                let tr = self.song.tracks.get(t)?;
+                let a = tr.arrangement.get(k)?;
+                ClipKey::Arr(tr.uid, a.start, a.len, a.clip.id)
+            }
+        })
+    }
+
+    /// The clip `k` names now, if it is still there whole and is the same clip (a clip cut in
+    /// two is neither piece; a clip replaced in its place is not the one that was there).
+    fn clip_from_key(&self, k: ClipKey) -> Option<crate::app::ClipSel> {
+        let ti = |uid: u64| self.song.tracks.iter().position(|t| t.uid == uid);
+        match k {
+            ClipKey::Slot(uid, scene, id) => {
+                let t = ti(uid)?;
+                let slots = &self.song.tracks[t].slots;
+                // its clip wherever it is on the track now
+                if let Some(at) = id.and_then(|id| slots.iter().position(|c| c.as_ref().is_some_and(|c| c.id == id))) {
+                    return Some(crate::app::ClipSel::Slot(t, at));
+                }
+                // else its cell (found by the scene's id, so scenes added or removed above move
+                // it) while the cell is empty - a cut clip's place to paste back into; a cell the
+                // assistant filled is not the person's pick
+                let s = self.song.scenes.iter().position(|sc| sc.id == scene)?;
+                slots.get(s).is_some_and(|c| c.is_none()).then_some(crate::app::ClipSel::Slot(t, s))
+            }
+            ClipKey::Arr(uid, start, len, id) => {
+                let t = ti(uid)?;
+                let k = self.song.tracks[t].arrangement.iter().position(|a| a.clip.id == id && (a.start - start).abs() < 1e-9 && (a.len - len).abs() < 1e-9)?;
+                Some(crate::app::ClipSel::Arr(t, k))
+            }
+        }
+    }
+
+    /// The selected track and clip, and the clip the note editor shows with its notes, by
+    /// identity.
+    fn selection_keys(&self) -> SelKeys {
+        let track = match self.sel.track() {
+            crate::model::TrackRef::Track(t) => self.song.tracks.get(t).map(|t| t.uid),
+            _ => None,
+        };
+        let clip = self.sel.clip().and_then(|c| self.clip_key(c));
+        let editor_notes = self.sel.editor().and_then(|c| self.clip_ref(c)).map(|c| c.notes.clone());
+        let multi = self.sel.multi().iter().filter_map(|&(t, k)| self.clip_key(crate::app::ClipSel::Arr(t, k))).collect();
+        SelKeys { track, clip, editor: self.sel.editor().and_then(|c| self.clip_key(c)), editor_notes, multi }
+    }
+
+    /// After an assistant's change: the same track and clip selected (by identity, not
+    /// position), or none when the clip is gone, was cut or was replaced - never another clip
+    /// in its place, where the person's next note edits would land.
+    fn restore_selection(&mut self, k: SelKeys) {
+        if let Some(uid) = k.track {
+            match self.song.tracks.iter().position(|t| t.uid == uid) {
+                Some(t) => self.sel.set_track(crate::model::TrackRef::Track(t)),
+                // the selected track is gone: Main, and no device - never the track that moved
+                // into its place, where the next device or paste would land
+                None => {
+                    self.sel.set_track(crate::model::TrackRef::Master);
+                    self.sel.set_device(None);
+                }
+            }
+        }
+        if self.sel.clip().is_some() {
+            self.sel.set_clip(k.clip.and_then(|c| self.clip_from_key(c)));
+        }
+        if self.sel.editor().is_some() {
+            self.sel.set_editor(k.editor.and_then(|c| self.clip_from_key(c)));
+        }
+        // the clips picked with it too: each the same clip it was, or let go (never another
+        // clip in its place, which the next Delete or move would hit)
+        self.sel.set_multi(k
+            .multi
+            .iter()
+            .filter_map(|&c| match self.clip_from_key(c) {
+                Some(crate::app::ClipSel::Arr(t, i)) => Some((t, i)),
+                _ => None,
+            })
+            .collect());
+        // the picked notes are numbers into the editor's clip: when its notes were rewritten
+        // (even as many as before) they would name other notes
+        let now = self.sel.editor().and_then(|c| self.clip_ref(c)).map(|c| &c.notes);
+        if now != k.editor_notes.as_ref() {
+            self.sel.notes_mut().clear();
+        }
+    }
+    fn mcp_log(&mut self, s: String) {
+        self.mcp.log.push_back(format!("{}  {s}", clock_now()));
+        while self.mcp.log.len() > 200 {
+            self.mcp.log.pop_front();
+        }
+    }
+
+    /// The changes in a message that must wait for the person ("Ask me before each change"),
+    /// each described - every one of them, so Allow lets through only what the window listed.
+    /// `None` when nothing needs asking.
+    fn mcp_waits_for_person(&self, msg: &Value) -> Option<Vec<(String, Value)>> {
+        if !self.prefs.mcp_confirm || self.mcp.allow_all {
+            return None;
+        }
+        let level = self.prefs.mcp_level.min(3);
+        let asked: Vec<(String, Value)> = calls_in(msg).into_iter().filter(|(name, args)| call_level(name, args).is_some_and(|l| l >= 2 && l <= level)).collect();
+        (!asked.is_empty()).then_some(asked)
+    }
+
+    /// The Allow / Deny window for a waiting change (drawn in the window's pass).
+    pub fn mcp_confirm_window(&mut self, ctx: &egui::Context) {
+        let Some(p) = self.mcp.pending.front() else {
+            return;
+        };
+        let what = p.what.clone();
+        let left = CONFIRM_TIMEOUT.saturating_sub(p.at.elapsed()).as_secs();
+        let more = self.mcp.pending.len() - 1;
+        let when = format!("{} Declined in {left} s if you don't answer.{}", undo_note(&p.msg), if more > 0 { format!(" ({more} more waiting)") } else { String::new() });
+        // (one message may hold several changes: each is listed, and Allow is for all of them)
+        let n = p.asked.len();
+        let intro = if n > 1 { format!("An AI assistant connected over MCP wants to make these {n} changes together:") } else { "An AI assistant connected over MCP wants to:".to_string() };
+        let mut choice = 0usize;
+        crate::craftdlg::carrier("mcp_confirm").show(ctx, |ui| {
+            // (every change with all its arguments, scrolling when long: Allow approves all of it)
+            crate::craftdlg::question_detail(
+                ui,
+                "AI assistant request",
+                &intro,
+                Some(what.as_str()),
+                &[(when.as_str(), true)],
+                &["Deny", "Allow all until AbleCraft closes", "Allow"],
+                2,
+                &mut choice,
+            );
+        });
+        if choice > 0 {
+            self.mcp_decide(choice - 1);
+        }
+    }
+
+    /// Answer the oldest waiting change: 0 deny, 1 allow all until AbleCraft closes, 2 allow.
+    pub fn mcp_decide(&mut self, c: usize) {
+        let Some(p) = self.mcp.pending.pop_front() else {
+            return;
+        };
+        if c == 0 {
+            self.mcp_log(format!("denied: {}", short_list(&p.asked)));
+            let _ = p.reply.send(refuse(&p.msg, "the person declined this change"));
+            return;
+        }
+        if c == 1 {
+            self.mcp.allow_all = true;
+            self.mcp.allow_all_under = (self.prefs.mcp_level.min(3), self.prefs.mcp_confirm);
+        }
+        self.mcp_log(format!("allowed: {}", short_list(&p.asked)));
+        self.mcp_answer(p.msg, p.reply, Some(p.asked));
+        // "Allow all" covers the changes already waiting too, in the order they came - but the
+        // window showed only the first, so the rest count toward the per-minute limit
+        if c == 1 {
+            while let Some(p) = self.mcp.pending.pop_front() {
+                self.mcp_log(format!("allowed (all): {}", short_list(&p.asked)));
+                self.mcp_answer(p.msg, p.reply, None);
+            }
+        }
+    }
+
+    /// Handles `msg` and sends its answer; an export started by it answers when it finishes.
+    /// `listed`: the changes the Allow window showed and the person allowed (see
+    /// `McpState::listed`).
+    fn mcp_answer(&mut self, msg: Value, reply: mpsc::Sender<Option<Value>>, listed: Option<Vec<(String, Value)>>) {
+        self.mcp.listed = listed;
+        let a = self.mcp_handle(&msg);
+        self.mcp.listed = None;
+        match self.mcp.started_export.take() {
+            Some(rx) => {
+                let what = calls_in(&msg).into_iter().next().map(|(n, a)| describe_call(&n, &a)).unwrap_or_default();
+                self.mcp.exports.push(McpExport { id: msg.get("id").cloned().unwrap_or(Value::Null), what, rx, reply });
+            }
+            None => {
+                let _ = reply.send(a);
+            }
+        }
+    }
+
+    /// Answer one JSON-RPC message or batch (`None` for notifications only).
+    pub fn mcp_handle(&mut self, msg: &Value) -> Option<Value> {
+        if let Some(batch) = msg.as_array() {
+            if batch.is_empty() {
+                return Some(rpc_error(&Value::Null, -32600, "empty batch"));
+            }
+            self.mcp.in_batch = true;
+            let out: Vec<Value> = batch.iter().filter_map(|m| self.mcp_one(m)).collect();
+            self.mcp.in_batch = false;
+            return (!out.is_empty()).then_some(Value::Array(out));
+        }
+        self.mcp_one(msg)
+    }
+
+    /// One message; an assistant's change becomes a step of its own at once (it doesn't wait
+    /// for the frame's end, where it could join a change the person starts) - unless the
+    /// person's own change is still in progress (a drag): then theirs is kept first if it can be.
+    fn mcp_one(&mut self, m: &Value) -> Option<Value> {
+        if self.change_pending() && !self.edit_drag_active() {
+            self.settle_edits();
+            self.commit_now();
+        }
+        if !self.person_busy() {
+            let r = self.mcp_one_call(m);
+            if self.dirty {
+                self.settle_edits();
+                self.commit_now();
+            }
+            return r;
+        }
+        // the person holds a drag: only calls that read run; anything that could change the
+        // Set, play, record, select or move the view is refused before it runs - nothing done,
+        // nothing to take back, and the answer is true (a retry can't launch a scene twice).
+        // Nothing is settled either: the person's drag (a column width too) stays theirs.
+        if let Some((name, args)) = calls_in(m).into_iter().next() {
+            // (a call with no level is never allowed: it goes on to get that refusal, not Busy)
+            if call_level(&name, &args).is_some_and(|l| l > 0) {
+                self.mcp_log(format!("{}  busy", describe_call(&name, &args)));
+                return m.get("id").map(|id| json!({"jsonrpc": "2.0", "id": id, "result": text_result("The person is in the middle of a change, so nothing was done. Try again in a moment.", true)}));
+            }
+        }
+        self.mcp_one_call(m)
+    }
+
+    fn mcp_one_call(&mut self, m: &Value) -> Option<Value> {
+        let dir = crate::prefs::app_dir().join("MCP");
+        if m.get("method").and_then(Value::as_str) == Some("initialize") {
+            self.mcp_log("an assistant connected".into());
+        }
+        if let Some((name, args)) = calls_in(m).into_iter().next() {
+            if let Err(why) = self.mcp_allowed(&name, &args) {
+                self.mcp_log(format!("{}  refused: {why}", describe_call(&name, &args)));
+                return Some(tool_error(m, &why));
+            }
+            // undo is the app's own, so it steps back through the person's changes too
+            if name == "undo" {
+                // (through the history's one door: an edit not yet kept is kept as a step and
+                // undone; the answer says what happened)
+                let (text, err) = match self.history_go_assistant(true, 1) {
+                    crate::app::HistoryMove::Moved(_) => ("Undone.", false),
+                    crate::app::HistoryMove::Nothing => ("Nothing to undo.", true),
+                    crate::app::HistoryMove::Busy => ("The person is in the middle of a change; try again in a moment.", true),
+                };
+                self.mcp_log(format!("{}  {text}", describe_call(&name, &args)));
+                return Some(json!({"jsonrpc": "2.0", "id": m.get("id").cloned().unwrap_or(Value::Null), "result": text_result(text, err)}));
+            }
+            if let Some(r) = self.mcp_live_tool(&name, &args) {
+                let id = m.get("id").cloned().unwrap_or(Value::Null);
+                self.mcp_log(match &r {
+                    Ok(_) => format!("{}  ok", describe_call(&name, &args)),
+                    Err(e) => format!("{}  failed: {e}", describe_call(&name, &args)),
+                });
+                let result = match r {
+                    Ok(Value::String(t)) => text_result(t, false),
+                    Ok(v) => json!({"content": [{"type": "text", "text": v.to_string()}], "structuredContent": v, "isError": false}),
+                    Err(e) => text_result(e, true),
+                };
+                return Some(json!({"jsonrpc": "2.0", "id": id, "result": result}));
+            }
+            // an export is checked here and rendered on a worker thread with a copy of the Set,
+            // so the window keeps answering; mcp_logic sends its answer when it is done
+            if name == "export_audio" {
+                if self.mcp.in_batch {
+                    return Some(tool_error(m, "send export_audio on its own, not in a batch: it renders in the background and answers when it is done"));
+                }
+                // one export at a time: each holds a copy of the Set and its whole render
+                if let Some(e) = self.mcp.exports.first() {
+                    let why = format!("an export is still rendering ({}); try again when it has answered", e.what);
+                    self.mcp_log(format!("{}  refused: {why}", describe_call(&name, &args)));
+                    return Some(tool_error(m, &why));
+                }
+                let _ = std::fs::create_dir_all(&dir);
+                let job = match crate::mcp::export_job(&dir, &self.song, &args) {
+                    Ok(j) => j,
+                    Err(e) => {
+                        self.mcp_log(format!("{}  failed: {e}", describe_call(&name, &args)));
+                        return Some(tool_error(m, &e));
+                    }
+                };
+                let song = self.song.clone();
+                let (tx, rx) = mpsc::channel();
+                if let Err(e) = std::thread::Builder::new().name("mcp-export".into()).spawn(move || {
+                    let _ = tx.send(job.run(&song));
+                }) {
+                    return Some(tool_error(m, &format!("could not start the export: {e}")));
+                }
+                self.mcp_log(format!("{}  rendering", describe_call(&name, &args)));
+                self.mcp.started_export = Some(rx);
+                return None;
+            }
+            if name == "save_set" {
+                let _ = std::fs::create_dir_all(&dir);
+            }
+        }
+        // the selection by fixed identity, to find it again after the call moved clips about
+        let sel_before = self.selection_keys();
+        let sv = self.mcp.studio.get_or_insert_with(|| {
+            let info = Info { name: "ablecraft", title: "AbleCraft", version: env!("CARGO_PKG_VERSION"), max_line: 8 << 20 };
+            Server::new(info, crate::mcp::Studio::live(dir)).with_options(Options { tool_errors_as_results: true, ..Default::default() })
+        });
+        // the open Set goes in for the call and comes back out (edited or not)
+        {
+            let st = sv.tools();
+            std::mem::swap(&mut st.song, &mut self.song);
+            st.changed = false;
+            st.transport = None;
+            st.replaced = false;
+        }
+        let reply = sv.handle(m.clone());
+        let st = sv.tools();
+        std::mem::swap(&mut st.song, &mut self.song);
+        st.song = crate::model::Song::empty();
+        st.undo.clear();
+        let changed = st.changed;
+        let transport = st.transport.take();
+        let replaced = std::mem::take(&mut st.replaced);
+        if replaced {
+            // another Set (new_set, load_demo, open_set): the person's Set is kept as an undo
+            // step (Ctrl+Z brings it back), the new one is unsaved and has no file - so Ctrl+S
+            // asks where to save it rather than writing it over the person's file, and closing
+            // asks to save it. Playback stops and the screen starts afresh (selection, insert
+            // marker...) through the same reset File > New and Open use.
+            self.fresh_set_view();
+            if self.path.take().is_some() {
+                self.notify("An assistant replaced the Set. Ctrl+Z brings yours back; save it with File > Save As (it is no longer tied to its file).");
+            }
+            self.changed_outside_history();
+            self.changed();
+        } else if changed {
+            self.restore_selection(sel_before);
+            self.validate_selection();
+            self.changed();
+        }
+        if let Some((play, bar)) = transport {
+            if let Some(b) = bar {
+                let beat = b * self.song.bar_len();
+                self.set_position(beat);
+            }
+            match play {
+                Some(true) if !self.rv.playing => self.play(),
+                Some(false) => self.stop(),
+                _ => {}
+            }
+        }
+        if let Some((name, args)) = calls_in(m).into_iter().next() {
+            let failed = reply.as_ref().and_then(|r| r.pointer("/result/isError")).and_then(Value::as_bool).unwrap_or(false);
+            let said = reply.as_ref().and_then(|r| r.pointer("/result/content/0/text")).and_then(Value::as_str).unwrap_or("").chars().take(120).collect::<String>();
+            self.mcp_log(if failed { format!("{}  failed: {said}", describe_call(&name, &args)) } else { format!("{}  ok", describe_call(&name, &args)) });
+        }
+        reply
+    }
+
+    /// The rate limit and the permission level for one tool call.
+    fn mcp_allowed(&mut self, name: &str, args: &Value) -> Result<(), String> {
+        let limit = self.prefs.mcp_rate_per_min.max(1) as usize;
+        let now = Instant::now();
+        while self.mcp.calls.front().is_some_and(|t| now.duration_since(*t) > Duration::from_secs(60)) {
+            self.mcp.calls.pop_front();
+        }
+        // a change the person allowed is theirs: the limit is for what assistants send unasked.
+        // Only the changes the Allow window listed are; reads in the same message count as
+        // usual, and a change it didn't list (one the permission level allowed only after the
+        // window opened, say) isn't run at all - unless "Allow all" is on now
+        let mut shown = false;
+        if let Some(list) = self.mcp.listed.as_mut() {
+            if call_level(name, args).is_some_and(|l| l >= 2) {
+                match list.iter().position(|(n, a)| n == name && a == args) {
+                    Some(k) => {
+                        list.remove(k);
+                        shown = true;
+                    }
+                    None if !self.mcp.allow_all => return Err("this change wasn't in the list the person was shown and allowed, so it wasn't run; send it again to be asked".into()),
+                    None => {}
+                }
+            }
+        }
+        let level = self.prefs.mcp_level.min(3);
+        // (a tool AbleCraft doesn't have is answered by the protocol: "no such tool")
+        let need = match call_level(name, args) {
+            Some(l) => l,
+            None if name == "run_command" => {
+                let id = args.get("id").and_then(Value::as_str).unwrap_or("");
+                return Err(if crate::commands::COMMANDS.iter().any(|c| c.id == id) {
+                    format!("{id} is not offered to assistants: it needs the person (a dialog, a file picker or typing), quits, or changes their setup")
+                } else {
+                    format!("there is no action {id:?} (list_commands lists them)")
+                });
+            }
+            None => 0,
+        };
+        if need > level {
+            return Err(format!("this needs the \"{}\" permission; AbleCraft allows \"{}\" (Settings > MCP)", LEVELS[need as usize].0, LEVELS[level as usize].0));
+        }
+        // the per-minute limit: only calls that may run and that the person wasn't asked about
+        // count (a refused call or an allowed change doesn't use it up)
+        if !shown {
+            if self.mcp.calls.len() >= limit {
+                return Err(format!("too many requests: at most {limit} a minute (AbleCraft: Settings > MCP)"));
+            }
+            self.mcp.calls.push_back(now);
+        }
+        Ok(())
+    }
+
+    /// The text to paste into an assistant's settings to connect it to AbleCraft.
+    pub fn mcp_client_config(&self) -> String {
+        let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "ablecraft".into());
+        serde_json::to_string_pretty(&json!({"mcpServers": {"ablecraft": {"command": exe, "args": ["--mcp-stdio"]}}})).unwrap_or_default()
+    }
+
+    /// Settings > MCP (AI assistants): let assistants connect, with the guardrails.
+    pub fn mcp_prefs(&mut self, ui: &mut egui::Ui) -> bool {
+        use egui::RichText;
+        let dim = crate::widgets::DIM();
+        let mut changed = false;
+        ui.heading("MCP (AI assistants)");
+        ui.add_space(6.0);
+        ui.label(RichText::new("AI assistants that speak the Model Context Protocol work live on the project you have open: they see what plays and follow your changes as you make them, and - if you allow it - play, launch clips, edit and save, while you watch and keep working. Only programs on this computer that know the access token can connect.").color(dim));
+        ui.add_space(4.0);
+        if crate::craftdlg::toggle(ui, &mut self.prefs.mcp_enabled, "Allow AI assistants to connect (MCP server)") {
+            changed = true;
+            if self.prefs.mcp_enabled && self.prefs.mcp_token.len() < 16 {
+                self.prefs.mcp_token = new_token();
+            }
+        }
+        ui.add_enabled_ui(self.prefs.mcp_enabled, |ui| {
+            ui.horizontal(|ui| {
+                ui.label("Port (this computer only)");
+                if let Some(v) = crate::craftdlg::num(ui, "MCP port", self.prefs.mcp_port as f64, 1024.0..=65535.0, "") {
+                    self.prefs.mcp_port = v.round() as u16;
+                    changed = true;
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.label("Access token");
+                let shown = if self.prefs.mcp_token.len() > 8 { format!("{}\u{2026}", &self.prefs.mcp_token[..8]) } else { "(none yet)".into() };
+                ui.label(RichText::new(shown).monospace().color(dim));
+                if crate::craftdlg::button(ui, "Copy") {
+                    ui.ctx().copy_text(self.prefs.mcp_token.clone());
+                }
+                if crate::craftdlg::button(ui, "New token") {
+                    self.prefs.mcp_token = new_token();
+                    changed = true;
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.label("Assistants may");
+                let entries: Vec<craft_ui::contract::Entry<u8>> = LEVELS.iter().enumerate().map(|(i, (n, _))| craft_ui::contract::Entry::new(i as u8, *n)).collect();
+                changed |= crate::craftdlg::segments(ui, "Assistants may", &mut self.prefs.mcp_level, &entries);
+            });
+            ui.label(RichText::new(LEVELS[self.prefs.mcp_level.min(3) as usize].1).color(dim).size(10.5));
+            changed |= crate::craftdlg::toggle(ui, &mut self.prefs.mcp_confirm, "Ask me before each change");
+            ui.horizontal(|ui| {
+                ui.label("Most requests a minute");
+                if let Some(v) = crate::craftdlg::num(ui, "Most requests a minute", self.prefs.mcp_rate_per_min as f64, 5.0..=600.0, "") {
+                    self.prefs.mcp_rate_per_min = v.round().max(1.0) as u32;
+                    changed = true;
+                }
+            });
+            ui.label(RichText::new("Assistants never quit AbleCraft, open its dialogs or other programs, or choose where files go: they save and export only inside AbleCraft's MCP folder.").color(dim).size(10.5));
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.label("Status");
+                let st = if self.mcp.status.is_empty() { "Off" } else { self.mcp.status.as_str() };
+                ui.label(RichText::new(st).color(dim));
+            });
+            ui.horizontal(|ui| {
+                if crate::craftdlg::button(ui, "Copy assistant setup") {
+                    ui.ctx().copy_text(self.mcp_client_config());
+                    self.notify("Copied the assistant setup: paste it into the assistant's MCP settings");
+                }
+                if crate::craftdlg::button(ui, "Copy address") {
+                    ui.ctx().copy_text(format!("http://127.0.0.1:{}/mcp", self.prefs.mcp_port));
+                    self.notify("Copied the MCP address: send the token as \"Authorization: Bearer <token>\"");
+                }
+                if crate::craftdlg::button(ui, "Open MCP Folder") {
+                    let dir = crate::prefs::app_dir().join("MCP");
+                    let _ = std::fs::create_dir_all(&dir);
+                    if let Err(e) = craft_platform::open::open_external(&dir.display().to_string()) {
+                        self.notify(&format!("Couldn't open the folder: {e}"));
+                    }
+                }
+            });
+            ui.add_space(6.0);
+            ui.label(RichText::new("Recent activity").strong());
+            egui::Frame::NONE.fill(crate::theme::g(40)).corner_radius(crate::theme::rr(3.0)).inner_margin(6.0).show(ui, |ui| {
+                ui.set_min_size(egui::vec2(ui.available_width(), 96.0));
+                egui::ScrollArea::vertical().id_salt("mcp_log").max_height(96.0).stick_to_bottom(true).auto_shrink([false, false]).show(ui, |ui| {
+                    if self.mcp.log.is_empty() {
+                        ui.label(RichText::new("Nothing yet.").color(dim));
+                    }
+                    for l in self.mcp.log.iter().rev().take(60).collect::<Vec<_>>().into_iter().rev() {
+                        ui.label(RichText::new(l.as_str()).monospace().size(10.5));
+                    }
+                });
+            });
+        });
+        changed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The Allow window says what Ctrl+Z can and can't do for each kind of change.
+    #[test]
+    fn the_allow_window_tells_what_can_be_undone() {
+        let call = |name: &str, args: Value| json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}});
+        assert!(undo_note(&call("export_audio", json!({"file": "a.wav"}))).contains("can't"));
+        assert!(undo_note(&call("save_set", json!({"file": "a"}))).contains("can't"));
+        assert!(undo_note(&call("run_command", json!({"id": "file.save"}))).contains("can't"));
+        assert!(undo_note(&call("new_set", json!({}))).contains("Save As"));
+        assert_eq!(undo_note(&call("add_track", json!({}))), "It can be undone with Ctrl+Z.");
+    }
+
+    /// "New token": the old server is dropped and a new one starts on the same port in the
+    /// same frame - the drop frees the port first, so the new one listens.
+    #[test]
+    fn a_restarted_server_gets_its_port_back() {
+        let first = McpServer::start(0, "a".repeat(32), None).expect("listens");
+        let port = first.port;
+        drop(first);
+        let second = McpServer::start(port, "b".repeat(32), None);
+        assert!(second.is_ok(), "{:?}", second.err());
+    }
+
+    #[test]
+    fn only_this_computer_names_pass() {
+        assert!(local_name("127.0.0.1:4000", 4000, false));
+        assert!(local_name("http://localhost:4000", 4000, true));
+        assert!(!local_name("https://evil.example", 4000, true));
+        assert!(!local_name("evil.example:4000", 4000, false));
+        assert!(!local_name("localhost:4000", 4000, true), "an origin needs its scheme");
+    }
+
+    /// The HTTP server answers only with the token, and hands the message to the app.
+    #[test]
+    fn the_server_wants_the_token_and_hands_messages_on() {
+        let token = new_token();
+        let sv = McpServer::start(0, token.clone(), None).expect("listens");
+        let port = sv.port;
+        let worker = std::thread::spawn(move || {
+            if let Ok(req) = sv.rx.recv_timeout(Duration::from_secs(10)) {
+                let id = req.msg.get("id").cloned().unwrap_or(Value::Null);
+                let _ = req.reply.send(Some(json!({"jsonrpc": "2.0", "id": id, "result": {"protocolVersion": "2025-06-18"}})));
+            }
+            sv
+        });
+        let body = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}}).to_string();
+        let (code, _) = post_in(port, "wrong-token-wrong-token", &body, &mut Link::default()).expect("answers");
+        assert_eq!(code, 401);
+        let mut link = Link::default();
+        let (code, answer) = post_in(port, &token, &body, &mut link).expect("answers");
+        assert_eq!(code, 200, "{answer}");
+        assert!(link.session.is_some(), "initialize starts a session");
+        drop(worker.join());
+    }
+
+    /// Every action is either offered to assistants at a level or held back on purpose: those
+    /// that need the person (a dialog, typing) or quit never run; looking needs less than
+    /// editing, which needs less than starting a new Set.
+    #[test]
+    fn every_action_has_a_level_or_is_held_back() {
+        assert_eq!(command_level("file.quit"), None);
+        assert_eq!(command_level("file.open"), None, "a file picker needs the person");
+        assert_eq!(command_level("edit.rename"), None, "typing needs the person");
+        assert_eq!(command_level("no.such.action"), None);
+        let lv = |id| command_level(id).unwrap_or(9);
+        assert!(lv("view.toggle_main_view") < lv("edit.duplicate") && lv("edit.duplicate") < lv("file.new"));
+        let offered = crate::commands::COMMANDS.iter().filter(|c| command_level(c.id).is_some()).count();
+        assert!(offered * 10 >= crate::commands::COMMANDS.len() * 8, "most actions are offered ({offered})");
+        for c in crate::commands::COMMANDS {
+            if c.label.ends_with("...") {
+                assert_eq!(command_level(c.id), None, "{} opens a dialog", c.id);
+            }
+        }
+    }
+
+    /// Every tool AbleCraft lists has a permission level, and looking needs less than editing,
+    /// which needs less than writing files.
+    #[test]
+    fn every_tool_has_a_level_in_order() {
+        let mut st = crate::mcp::Studio::live(std::env::temp_dir());
+        use craft_mcp_server::Tools;
+        for t in st.list() {
+            let name = t["name"].as_str().unwrap_or("");
+            assert!(crate::mcp::tool_level(name).is_some(), "{name} has no level");
+        }
+        let lv = |n| crate::mcp::tool_level(n).unwrap_or(9);
+        assert!(lv("set_info") < lv("transport") && lv("transport") < lv("add_clip") && lv("add_clip") < lv("save_set"));
+    }
+}

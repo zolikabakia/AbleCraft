@@ -1,0 +1,889 @@
+//! A third batch of AbleCraft's own audio effects, filling the gaps found when the person's
+//! workstation was surveyed: a time-align delay, a speaker cabinet, a channel tone EQ, a
+//! three-line filter delay, a granular delay, a bus compressor, three-band dynamics and a
+//! tempo-synced stutter. Names, controls and sound processing are AbleCraft's own (filters from
+//! the borrowed SoundCraft biquad, ring buffers, envelope followers).
+
+use crate::fx::{Params, SYNC_BEATS, SYNC_NAMES, choice, lin, log, toggle};
+use soundcraft_dsp::biquad::{Biquad, FilterType};
+use soundcraft_dsp::{Category, ParamInfo, Plugin, PluginInfo, Transport, Unit, db_to_gain};
+
+const LP: FilterType = FilterType::LowPass;
+const HP: FilterType = FilterType::HighPass;
+const BP: FilterType = FilterType::BandPass;
+const PK: FilterType = FilterType::Peak;
+const LS: FilterType = FilterType::LowShelf;
+const HS: FilterType = FilterType::HighShelf;
+
+fn bq(kind: FilterType, f: f32, q: f32, g: f32, sr: f32) -> Biquad {
+    Biquad::design(kind, f.clamp(10.0, sr * 0.45), q, g, sr)
+}
+
+fn n_frames(io: &[Vec<f32>], frames: usize) -> (usize, usize) {
+    (io.len().min(2), frames.min(io.iter().map(|c| c.len()).min().unwrap_or(0)))
+}
+
+/// A gain from dB where the bottom of the range means silence.
+fn gain_or_off(db: f32, floor: f32) -> f32 {
+    if db <= floor + 0.05 { 0.0 } else { db_to_gain(db) }
+}
+
+/// Equal-power pan, -1 (left) .. 1 (right).
+fn pan_gains(p: f32) -> (f32, f32) {
+    let a = (p.clamp(-1.0, 1.0) + 1.0) * std::f32::consts::FRAC_PI_4;
+    (a.cos() * std::f32::consts::SQRT_2, a.sin() * std::f32::consts::SQRT_2)
+}
+
+use crate::dsp_common::{Ring, Rng, plugin_basics};
+
+// ------------------------------------------------------------------ Time Align
+
+static ALIGN_PARAMS: [ParamInfo; 3] = [
+    lin("left", "Left Delay", 0.0, 100.0, 0.0, Unit::Ms),
+    lin("right", "Right Delay", 0.0, 100.0, 0.0, Unit::Ms),
+    toggle("link", "Link", true),
+];
+pub static ALIGN_INFO: PluginInfo = PluginInfo { id: "time_align", name: "Time Align", short_name: "Align", category: Category::Delay, params: &ALIGN_PARAMS, is_instrument: false, audiosuite: true };
+
+/// Nudges each side later by up to 100 ms, to line up microphones or speakers.
+pub struct TimeAlign {
+    p: Params,
+    sr: f32,
+    r: [Ring; 2],
+}
+impl TimeAlign {
+    pub fn new() -> Self {
+        Self { p: Params::new(&ALIGN_INFO), sr: 48000.0, r: [Ring::new(5000), Ring::new(5000)] }
+    }
+}
+impl Plugin for TimeAlign {
+    plugin_basics!(ALIGN_INFO);
+    fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
+        self.sr = sr;
+        let len = (sr * 0.11) as usize + 8;
+        self.r = [Ring::new(len), Ring::new(len)];
+    }
+    fn reset(&mut self) {
+        self.r.iter_mut().for_each(Ring::clear);
+    }
+    fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+        let (nc, n) = n_frames(io, frames);
+        let l = self.p.g(0);
+        let r = if self.p.g(2) >= 0.5 { l } else { self.p.g(1) };
+        for (c, ms) in [l, r].into_iter().enumerate().take(nc) {
+            let d = ms * 0.001 * self.sr;
+            for i in 0..n {
+                let x = io[c][i];
+                self.r[c].push(x);
+                io[c][i] = if d < 0.5 { x } else { self.r[c].read(d + 1.0) };
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ Speaker Cabinet
+
+const CAB_SPEAKERS: &[&str] = &["1x12", "2x12", "4x12", "4x10", "4x10 Bass"];
+const CAB_MICS: &[&str] = &["Near On-Axis", "Near Off-Axis", "Far"];
+const CAB_MIC_TYPES: &[&str] = &["Dynamic", "Condenser"];
+static CAB_PARAMS: [ParamInfo; 5] = [
+    choice("speaker", "Speaker", CAB_SPEAKERS, 0),
+    choice("mic", "Microphone", CAB_MICS, 0),
+    choice("mic_type", "Mic Type", CAB_MIC_TYPES, 1),
+    toggle("mono", "Mono Output", true),
+    lin("mix", "Dry/Wet", 0.0, 100.0, 100.0, Unit::Percent),
+];
+pub static CAB_INFO: PluginInfo = PluginInfo { id: "speaker_cab", name: "Speaker Cabinet", short_name: "Cab", category: Category::Harmonic, params: &CAB_PARAMS, is_instrument: false, audiosuite: true };
+
+/// (low cut, high cut, body peak, peak gain dB, peak Q) for each speaker box.
+const CAB_SHAPES: [(f32, f32, f32, f32, f32); 5] = [
+    (95.0, 5200.0, 1900.0, 4.0, 1.4),
+    (80.0, 5600.0, 1600.0, 3.5, 1.2),
+    (70.0, 4800.0, 1300.0, 4.5, 1.1),
+    (75.0, 6200.0, 2300.0, 3.0, 1.3),
+    (40.0, 3800.0, 700.0, 4.0, 0.9),
+];
+
+/// A guitar or bass speaker box heard through a microphone: band-limited, with a resonant
+/// body, darker off-axis, roomier from afar.
+pub struct SpeakerCab {
+    p: Params,
+    sr: f32,
+    f: [[Biquad; 4]; 2],
+    room: [Ring; 2],
+    shape: (usize, usize, usize),
+}
+impl SpeakerCab {
+    pub fn new() -> Self {
+        let b = bq(LP, 1000.0, 0.7, 0.0, 48000.0);
+        let set = [b, b, b, b];
+        Self { p: Params::new(&CAB_INFO), sr: 48000.0, f: [set, set], room: [Ring::new(256), Ring::new(256)], shape: (usize::MAX, 0, 0) }
+    }
+    fn design(&mut self) {
+        let key = (self.p.g(0) as usize, self.p.g(1) as usize, self.p.g(2) as usize);
+        if key == self.shape {
+            return;
+        }
+        self.shape = key;
+        let (hp, mut lp, pf, pg, pq) = CAB_SHAPES[key.0.min(4)];
+        let mut bright = 0.0;
+        match key.1 {
+            1 => lp *= 0.7,
+            2 => {
+                lp *= 0.8;
+                bright -= 1.5;
+            }
+            _ => {}
+        }
+        if key.2 == 1 {
+            bright += 2.5;
+        }
+        for ch in self.f.iter_mut() {
+            ch[0].set(HP, hp, 0.8, 0.0, self.sr);
+            ch[1].set(LP, lp.min(self.sr * 0.45), 0.9, 0.0, self.sr);
+            ch[2].set(PK, pf, pq, pg, self.sr);
+            ch[3].set(HS, 3000.0, 0.7, bright, self.sr);
+        }
+    }
+}
+impl Plugin for SpeakerCab {
+    plugin_basics!(CAB_INFO);
+    fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
+        self.sr = sr;
+        let len = (sr * 0.01) as usize + 8;
+        self.room = [Ring::new(len), Ring::new(len)];
+        self.shape = (usize::MAX, 0, 0);
+    }
+    fn reset(&mut self) {
+        for ch in self.f.iter_mut() {
+            ch.iter_mut().for_each(Biquad::reset);
+        }
+        self.room.iter_mut().for_each(Ring::clear);
+    }
+    fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+        self.design();
+        let (nc, n) = n_frames(io, frames);
+        let wet = self.p.g(4) / 100.0;
+        let far = self.p.g(1) as usize == 2;
+        let mono = self.p.g(3) >= 0.5 && nc == 2;
+        let reflect = 0.0028 * self.sr;
+        for i in 0..n {
+            let mut outs = [0.0f32; 2];
+            for c in 0..nc {
+                let x = if mono { (io[0][i] + io[1][i]) * 0.5 } else { io[c][i] };
+                let mut y = x;
+                for b in self.f[c].iter_mut() {
+                    y = b.process_sample(y);
+                }
+                if far {
+                    // the far microphone also catches the floor bounce
+                    self.room[c].push(y);
+                    y = y * 0.8 + self.room[c].read(reflect) * 0.35;
+                }
+                outs[c] = io[c][i] * (1.0 - wet) + y * wet;
+            }
+            for c in 0..nc {
+                io[c][i] = outs[c];
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ Tone EQ (channel EQ)
+
+static TONE_PARAMS: [ParamInfo; 6] = [
+    toggle("low_cut", "Low Cut", false),
+    lin("low", "Low", -15.0, 15.0, 0.0, Unit::Db),
+    lin("mid", "Mid", -12.0, 12.0, 0.0, Unit::Db),
+    log("mid_freq", "Mid Freq", 120.0, 7500.0, 1500.0, Unit::Hz),
+    lin("high", "High", -15.0, 15.0, 0.0, Unit::Db),
+    lin("output", "Output", -12.0, 12.0, 0.0, Unit::Db),
+];
+pub static TONE_INFO: PluginInfo = PluginInfo { id: "channel_eq", name: "Tone EQ", short_name: "ToneEQ", category: Category::Eq, params: &TONE_PARAMS, is_instrument: false, audiosuite: true };
+
+/// A simple console-style EQ: an optional low cut, a low shelf, a sweepable mid and a high shelf.
+pub struct ToneEq {
+    p: Params,
+    sr: f32,
+    f: [[Biquad; 4]; 2],
+}
+impl ToneEq {
+    pub fn new() -> Self {
+        let b = bq(PK, 1000.0, 0.7, 0.0, 48000.0);
+        let set = [b, b, b, b];
+        Self { p: Params::new(&TONE_INFO), sr: 48000.0, f: [set, set] }
+    }
+}
+impl Plugin for ToneEq {
+    plugin_basics!(TONE_INFO);
+    fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
+        self.sr = sr;
+    }
+    fn reset(&mut self) {
+        for ch in self.f.iter_mut() {
+            ch.iter_mut().for_each(Biquad::reset);
+        }
+    }
+    fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+        let (nc, n) = n_frames(io, frames);
+        let cut = self.p.g(0) >= 0.5;
+        let (lo, mid, mf, hi) = (self.p.g(1), self.p.g(2), self.p.g(3), self.p.g(4));
+        let out = db_to_gain(self.p.g(5));
+        for ch in self.f.iter_mut() {
+            ch[0].set(HP, 80.0, 0.707, 0.0, self.sr);
+            ch[1].set(LS, 100.0, 0.7, lo, self.sr);
+            // the mid widens as it is boosted or cut harder, like a console band
+            ch[2].set(PK, mf, 0.7 + mid.abs() / 24.0, mid, self.sr);
+            ch[3].set(HS, 7000.0, 0.7, hi, self.sr);
+        }
+        for c in 0..nc {
+            for i in 0..n {
+                let mut y = io[c][i];
+                if cut {
+                    y = self.f[c][0].process_sample(y);
+                }
+                for b in self.f[c][1..].iter_mut() {
+                    y = b.process_sample(y);
+                }
+                io[c][i] = y * out;
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ Triple Filter Delay
+
+const FD_STEPS: &[&str] = &["1", "2", "3", "4", "5", "6", "8", "16"];
+const FD_STEP_N: [f32; 8] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0, 16.0];
+/// Writes the filter delay's whole parameter list: nine controls for each of its three lines
+/// (prefix, display name, default sixteenths, pan, volume), then the dry level.
+macro_rules! fd_params {
+    ($( ($p:literal, $name:literal, $step:expr, $pan:expr, $vol:expr) ),*) => {
+        static FD_PARAMS: [ParamInfo; 28] = [
+            $(
+                toggle(concat!($p, "on"), concat!($name, " On"), true),
+                log(concat!($p, "freq"), concat!($name, " Freq"), 50.0, 18000.0, 800.0, Unit::Hz),
+                lin(concat!($p, "width"), concat!($name, " Width"), 0.5, 9.0, 4.0, Unit::None),
+                toggle(concat!($p, "sync"), concat!($name, " Sync"), true),
+                choice(concat!($p, "steps"), concat!($name, " Sixteenths"), FD_STEPS, $step),
+                log(concat!($p, "time"), concat!($name, " Time"), 1.0, 5000.0, 250.0, Unit::Ms),
+                lin(concat!($p, "fb"), concat!($name, " Feedback"), 0.0, 100.0, 30.0, Unit::Percent),
+                lin(concat!($p, "pan"), concat!($name, " Pan"), -50.0, 50.0, $pan, Unit::None),
+                lin(concat!($p, "vol"), concat!($name, " Volume"), -36.0, 12.0, $vol, Unit::Db),
+            )*
+            lin("dry", "Dry", -36.0, 12.0, 0.0, Unit::Db),
+        ];
+    };
+}
+fd_params!(("l_", "L", 2, -50.0, 0.0), ("m_", "L+R", 0, 0.0, -4.0), ("r_", "R", 4, 50.0, 0.0));
+pub static FD_INFO: PluginInfo = PluginInfo { id: "filter_delay", name: "Triple Filter Delay", short_name: "FltDly", category: Category::Delay, params: &FD_PARAMS, is_instrument: false, audiosuite: false };
+
+/// Three delays fed from the left input, both inputs and the right input; each filters what
+/// it repeats, has its own time, feedback, pan and level.
+pub struct FilterDelay {
+    p: Params,
+    sr: f32,
+    tempo: f64,
+    lines: [(Ring, Biquad); 3],
+}
+impl FilterDelay {
+    pub fn new() -> Self {
+        let mk = || (Ring::new(16), bq(BP, 800.0, 1.0, 0.0, 48000.0));
+        Self { p: Params::new(&FD_INFO), sr: 48000.0, tempo: 120.0, lines: [mk(), mk(), mk()] }
+    }
+}
+impl Plugin for FilterDelay {
+    plugin_basics!(FD_INFO);
+    fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
+        self.sr = sr;
+        let len = (sr * 5.2) as usize;
+        for l in self.lines.iter_mut() {
+            l.0 = Ring::new(len);
+        }
+    }
+    fn reset(&mut self) {
+        for l in self.lines.iter_mut() {
+            l.0.clear();
+            l.1.reset();
+        }
+    }
+    fn set_transport(&mut self, t: &Transport) {
+        self.tempo = t.tempo.max(1.0);
+    }
+    fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+        let (nc, n) = n_frames(io, frames);
+        if nc == 0 {
+            return;
+        }
+        let dry = gain_or_off(self.p.g(27), -36.0);
+        let mut set = [(false, 0.0f32, 0.0f32, 0.0f32, 0.0f32); 3];
+        for (k, l) in self.lines.iter_mut().enumerate() {
+            let b = k * 9;
+            let on = self.p.g(b) >= 0.5;
+            let q = (9.5 - self.p.g(b + 2)).max(0.3) * 0.35;
+            l.1.set(BP, self.p.g(b + 1).min(self.sr * 0.45), q, 0.0, self.sr);
+            let secs = if self.p.g(b + 3) >= 0.5 { FD_STEP_N[self.p.g(b + 4) as usize % 8] as f64 * 0.25 * 60.0 / self.tempo } else { self.p.g(b + 5) as f64 * 0.001 };
+            let d = (secs as f32 * self.sr).clamp(1.0, self.sr * 5.0);
+            set[k] = (on, d, self.p.g(b + 6) / 100.0 * 0.95, self.p.g(b + 7) / 50.0, gain_or_off(self.p.g(b + 8), -36.0));
+        }
+        for i in 0..n {
+            let l_in = io[0][i];
+            let r_in = if nc > 1 { io[1][i] } else { l_in };
+            let ins = [l_in, (l_in + r_in) * 0.5, r_in];
+            let (mut ol, mut or) = (l_in * dry, r_in * dry);
+            for (k, l) in self.lines.iter_mut().enumerate() {
+                let (on, d, fb, pan, vol) = set[k];
+                let delayed = l.0.read(d);
+                let x = if on { ins[k] } else { 0.0 };
+                let y = l.1.process_sample(x + delayed * fb);
+                l.0.push(y);
+                let (gl, gr) = pan_gains(pan);
+                ol += delayed * gl * vol;
+                or += delayed * gr * vol;
+            }
+            io[0][i] = ol;
+            if nc > 1 {
+                io[1][i] = or;
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ Granular Delay
+
+static GD_PARAMS: [ParamInfo; 9] = [
+    toggle("sync", "Sync", false),
+    choice("sync_rate", "Sync Rate", SYNC_NAMES, 2),
+    log("time", "Delay Time", 1.0, 1000.0, 100.0, Unit::Ms),
+    lin("spray", "Spray", 0.0, 500.0, 0.0, Unit::Ms),
+    log("frequency", "Frequency", 1.0, 150.0, 60.0, Unit::Hz),
+    lin("pitch", "Pitch", -36.0, 12.0, 0.0, Unit::Semitones),
+    lin("random", "Random Pitch", 0.0, 100.0, 0.0, Unit::Percent),
+    lin("feedback", "Feedback", 0.0, 95.0, 0.0, Unit::Percent),
+    lin("mix", "Dry/Wet", 0.0, 100.0, 50.0, Unit::Percent),
+];
+pub static GD_INFO: PluginInfo = PluginInfo { id: "grain_delay", name: "Granular Delay", short_name: "GrnDly", category: Category::Delay, params: &GD_PARAMS, is_instrument: false, audiosuite: false };
+
+#[derive(Clone, Copy, Default)]
+struct Grain {
+    on: bool,
+    /// how far back it starts reading, in samples
+    back: f32,
+    rate: f32,
+    age: f32,
+    len: f32,
+}
+
+/// Cuts the delayed sound into short overlapping grains that can be re-pitched and scattered.
+pub struct GrainDelay {
+    p: Params,
+    sr: f32,
+    tempo: f64,
+    r: [Ring; 2],
+    grains: [Grain; 6],
+    next: f32,
+    rng: Rng,
+}
+impl GrainDelay {
+    pub fn new() -> Self {
+        Self { p: Params::new(&GD_INFO), sr: 48000.0, tempo: 120.0, r: [Ring::new(16), Ring::new(16)], grains: [Grain::default(); 6], next: 0.0, rng: Rng(0x2545_F491) }
+    }
+}
+impl Plugin for GrainDelay {
+    plugin_basics!(GD_INFO);
+    fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
+        self.sr = sr;
+        let len = (sr * 4.0) as usize;
+        self.r = [Ring::new(len), Ring::new(len)];
+    }
+    fn reset(&mut self) {
+        self.r.iter_mut().for_each(Ring::clear);
+        self.grains = [Grain::default(); 6];
+    }
+    fn set_transport(&mut self, t: &Transport) {
+        self.tempo = t.tempo.max(1.0);
+    }
+    fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+        let (nc, n) = n_frames(io, frames);
+        if nc == 0 {
+            return;
+        }
+        let secs = if self.p.g(0) >= 0.5 { SYNC_BEATS[self.p.g(1) as usize % SYNC_BEATS.len()] * 60.0 / self.tempo } else { self.p.g(2) as f64 * 0.001 };
+        let base = (secs as f32 * self.sr).max(1.0);
+        let spray = self.p.g(3) * 0.001 * self.sr;
+        let every = self.sr / self.p.g(4).max(0.5);
+        let glen = every * 2.0;
+        let (pitch, rnd) = (self.p.g(5), self.p.g(6) / 100.0);
+        let fb = self.p.g(7) / 100.0;
+        let wet = self.p.g(8) / 100.0;
+        for i in 0..n {
+            self.next -= 1.0;
+            if self.next <= 0.0 {
+                self.next += every;
+                if let Some(g) = self.grains.iter_mut().find(|g| !g.on) {
+                    let st = pitch + (self.rng.next() * 2.0 - 1.0) * rnd * 12.0;
+                    let rate = 2f32.powf(st / 12.0);
+                    // a grain that plays faster than real time must start further back
+                    let extra = if rate > 1.0 { (rate - 1.0) * glen } else { 0.0 };
+                    *g = Grain { on: true, back: base + self.rng.next() * spray + extra + 2.0, rate, age: 0.0, len: glen };
+                }
+            }
+            let mut wetv = [0.0f32; 2];
+            for g in self.grains.iter_mut().filter(|g| g.on) {
+                let ph = g.age / g.len;
+                let win = 0.5 - 0.5 * (ph * std::f32::consts::TAU).cos();
+                // reading position moves at `rate` while the buffer moves at 1
+                let d = g.back - g.age * (g.rate - 1.0);
+                for c in 0..nc {
+                    wetv[c] += self.r[c].read(d) * win;
+                }
+                g.age += 1.0;
+                if g.age >= g.len {
+                    g.on = false;
+                }
+            }
+            for c in 0..nc {
+                let x = io[c][i];
+                let w = wetv[c] * 0.8;
+                self.r[c].push(x + (w * fb).clamp(-2.0, 2.0));
+                io[c][i] = x * (1.0 - wet) + w * wet;
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ Bus Compressor
+
+const BC_RATIOS: &[&str] = &["2", "4", "10"];
+const BC_RATIO_V: [f32; 3] = [2.0, 4.0, 10.0];
+const BC_ATTACKS: &[&str] = &["0.01", "0.1", "0.3", "1", "3", "10", "30"];
+const BC_ATTACK_MS: [f32; 7] = [0.01, 0.1, 0.3, 1.0, 3.0, 10.0, 30.0];
+const BC_RELEASES: &[&str] = &["0.1", "0.2", "0.4", "0.6", "0.8", "1.2", "Auto"];
+const BC_RELEASE_S: [f32; 6] = [0.1, 0.2, 0.4, 0.6, 0.8, 1.2];
+static BC_PARAMS: [ParamInfo; 7] = [
+    lin("threshold", "Threshold", -40.0, 0.0, 0.0, Unit::Db),
+    choice("ratio", "Ratio", BC_RATIOS, 0),
+    choice("attack", "Attack (ms)", BC_ATTACKS, 3),
+    choice("release", "Release (s)", BC_RELEASES, 6),
+    lin("makeup", "Makeup", 0.0, 20.0, 0.0, Unit::Db),
+    toggle("soft_clip", "Soft Clip", false),
+    lin("mix", "Dry/Wet", 0.0, 100.0, 100.0, Unit::Percent),
+];
+pub static BC_INFO: PluginInfo = PluginInfo { id: "bus_comp", name: "Bus Compressor", short_name: "BusComp", category: Category::Dynamics, params: &BC_PARAMS, is_instrument: false, audiosuite: true };
+
+/// A gentle mix-bus compressor: stepped ratios and times, a self-adjusting release, an
+/// optional soft clipper and parallel mixing.
+pub struct BusComp {
+    p: Params,
+    sr: f32,
+    gr_fast: f32,
+    gr_slow: f32,
+    /// the last gain reduction in dB, for the meter
+    pub reduction: f32,
+}
+impl BusComp {
+    pub fn new() -> Self {
+        Self { p: Params::new(&BC_INFO), sr: 48000.0, gr_fast: 0.0, gr_slow: 0.0, reduction: 0.0 }
+    }
+}
+fn coef(ms: f32, sr: f32) -> f32 {
+    (-1.0 / (ms.max(0.005) * 0.001 * sr)).exp()
+}
+/// Gain reduction in dB for a level, with a 6 dB soft knee.
+fn reduction_db(level_db: f32, thr: f32, ratio: f32) -> f32 {
+    let knee = 6.0;
+    let over = level_db - thr;
+    if over <= -knee * 0.5 {
+        0.0
+    } else if over >= knee * 0.5 {
+        over * (1.0 - 1.0 / ratio)
+    } else {
+        let x = over + knee * 0.5;
+        (1.0 - 1.0 / ratio) * x * x / (2.0 * knee)
+    }
+}
+impl Plugin for BusComp {
+    plugin_basics!(BC_INFO);
+    fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
+        self.sr = sr;
+    }
+    fn reset(&mut self) {
+        self.gr_fast = 0.0;
+        self.gr_slow = 0.0;
+    }
+    fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+        let (nc, n) = n_frames(io, frames);
+        let thr = self.p.g(0);
+        let ratio = BC_RATIO_V[self.p.g(1) as usize % 3];
+        let att = coef(BC_ATTACK_MS[self.p.g(2) as usize % 7], self.sr);
+        let rel_i = self.p.g(3) as usize;
+        let auto = rel_i >= 6;
+        let rel = coef(BC_RELEASE_S[rel_i.min(5)] * 1000.0, self.sr);
+        let (rel_fast, rel_slow) = (coef(80.0, self.sr), coef(1200.0, self.sr));
+        let makeup = db_to_gain(self.p.g(4));
+        let clip = self.p.g(5) >= 0.5;
+        let wet = self.p.g(6) / 100.0;
+        let mut peak_gr = 0.0f32;
+        for i in 0..n {
+            let mut lvl = 0.0f32;
+            for c in 0..nc {
+                lvl = lvl.max(io[c][i].abs());
+            }
+            let target = reduction_db(20.0 * lvl.max(1e-6).log10(), thr, ratio);
+            let gr = if auto {
+                // a quick and a slow follower: short peaks recover fast, sustained ones slowly
+                let up = |g: &mut f32, r: f32| *g = if target > *g { att * *g + (1.0 - att) * target } else { r * *g + (1.0 - r) * target };
+                up(&mut self.gr_fast, rel_fast);
+                up(&mut self.gr_slow, rel_slow);
+                self.gr_fast.max(self.gr_slow * 0.7)
+            } else {
+                self.gr_fast = if target > self.gr_fast { att * self.gr_fast + (1.0 - att) * target } else { rel * self.gr_fast + (1.0 - rel) * target };
+                self.gr_fast
+            };
+            peak_gr = peak_gr.max(gr);
+            let g = db_to_gain(-gr) * makeup;
+            for c in 0..nc {
+                let x = io[c][i];
+                let mut y = x * g;
+                if clip {
+                    y = y.clamp(-3.0, 3.0);
+                    y = y / (1.0 + (y * y) * 0.08).sqrt() * 1.04;
+                }
+                io[c][i] = x * (1.0 - wet) + y * wet;
+            }
+        }
+        self.reduction = peak_gr;
+    }
+}
+
+// ------------------------------------------------------------------ Three-Band Dynamics
+
+static MB_PARAMS: [ParamInfo; 13] = [
+    log("x_low", "Low Crossover", 50.0, 1000.0, 120.0, Unit::Hz),
+    log("x_high", "High Crossover", 1000.0, 15000.0, 2500.0, Unit::Hz),
+    lin("low_thr", "Low Threshold", -60.0, 0.0, -20.0, Unit::Db),
+    lin("low_ratio", "Low Ratio", 1.0, 20.0, 2.0, Unit::Ratio),
+    lin("low_gain", "Low Gain", -24.0, 24.0, 0.0, Unit::Db),
+    lin("mid_thr", "Mid Threshold", -60.0, 0.0, -20.0, Unit::Db),
+    lin("mid_ratio", "Mid Ratio", 1.0, 20.0, 2.0, Unit::Ratio),
+    lin("mid_gain", "Mid Gain", -24.0, 24.0, 0.0, Unit::Db),
+    lin("high_thr", "High Threshold", -60.0, 0.0, -20.0, Unit::Db),
+    lin("high_ratio", "High Ratio", 1.0, 20.0, 2.0, Unit::Ratio),
+    lin("high_gain", "High Gain", -24.0, 24.0, 0.0, Unit::Db),
+    lin("amount", "Amount", 0.0, 100.0, 100.0, Unit::Percent),
+    lin("output", "Output", -24.0, 24.0, 0.0, Unit::Db),
+];
+pub static MB_INFO: PluginInfo = PluginInfo { id: "multiband_dyn", name: "Three-Band Dynamics", short_name: "3BandDyn", category: Category::Dynamics, params: &MB_PARAMS, is_instrument: false, audiosuite: true };
+
+/// Splits the sound into low, mid and high bands and compresses each on its own.
+pub struct MultibandDyn {
+    p: Params,
+    sr: f32,
+    lo: [[Biquad; 2]; 2],
+    hi: [[Biquad; 2]; 2],
+    env: [f32; 3],
+}
+impl MultibandDyn {
+    pub fn new() -> Self {
+        let l = bq(LP, 120.0, 0.707, 0.0, 48000.0);
+        let h = bq(HP, 2500.0, 0.707, 0.0, 48000.0);
+        Self { p: Params::new(&MB_INFO), sr: 48000.0, lo: [[l, l], [l, l]], hi: [[h, h], [h, h]], env: [0.0; 3] }
+    }
+}
+impl Plugin for MultibandDyn {
+    plugin_basics!(MB_INFO);
+    fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
+        self.sr = sr;
+    }
+    fn reset(&mut self) {
+        for s in self.lo.iter_mut().chain(self.hi.iter_mut()) {
+            s.iter_mut().for_each(Biquad::reset);
+        }
+        self.env = [0.0; 3];
+    }
+    fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+        let (nc, n) = n_frames(io, frames);
+        let fl = self.p.g(0);
+        let fh = self.p.g(1).max(fl * 1.5);
+        for c in 0..2 {
+            for b in self.lo[c].iter_mut() {
+                b.set(LP, fl, 0.707, 0.0, self.sr);
+            }
+            for b in self.hi[c].iter_mut() {
+                b.set(HP, fh.min(self.sr * 0.45), 0.707, 0.0, self.sr);
+            }
+        }
+        let amt = self.p.g(11) / 100.0;
+        let out = db_to_gain(self.p.g(12));
+        let att = coef(5.0, self.sr);
+        let rel = coef(120.0, self.sr);
+        let band = |k: usize| (self.p.g(2 + k * 3), self.p.g(3 + k * 3), db_to_gain(self.p.g(4 + k * 3)));
+        let bands = [band(0), band(1), band(2)];
+        let mut split = vec![[[0.0f32; 3]; 2]; n];
+        for c in 0..nc {
+            for i in 0..n {
+                let x = io[c][i];
+                let l1 = self.lo[c][0].process_sample(x);
+                let low = self.lo[c][1].process_sample(l1);
+                let h1 = self.hi[c][0].process_sample(x);
+                let high = self.hi[c][1].process_sample(h1);
+                split[i][c] = [low, x - low - high, high];
+            }
+        }
+        for i in 0..n {
+            let mut ys = [0.0f32; 2];
+            for k in 0..3 {
+                let lvl = (0..nc).map(|c| split[i][c][k].abs()).fold(0.0f32, f32::max);
+                let (thr, ratio, gain) = bands[k];
+                let target = reduction_db(20.0 * lvl.max(1e-6).log10(), thr, ratio.max(1.0)) * amt;
+                let e = &mut self.env[k];
+                *e = if target > *e { att * *e + (1.0 - att) * target } else { rel * *e + (1.0 - rel) * target };
+                let g = db_to_gain(-*e) * gain;
+                for c in 0..nc {
+                    ys[c] += split[i][c][k] * g;
+                }
+            }
+            for c in 0..nc {
+                io[c][i] = ys[c] * out;
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ Stutter Repeat
+
+const BR_INTERVALS: &[&str] = &["1/32", "1/16", "1/8", "1/4", "1/2", "1 Bar", "2 Bars", "4 Bars"];
+const BR_INTERVAL_B: [f64; 8] = [0.125, 0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0];
+const BR_GRIDS: &[&str] = &["1/32", "1/16", "1/8", "1/4", "1/2", "1 Bar"];
+const BR_GRID_B: [f64; 6] = [0.125, 0.25, 0.5, 1.0, 2.0, 4.0];
+const BR_MODES: &[&str] = &["Mix", "Insert", "Gate"];
+static BR_PARAMS: [ParamInfo; 12] = [
+    choice("interval", "Interval", BR_INTERVALS, 5),
+    lin("offset", "Offset", 0.0, 15.0, 0.0, Unit::None),
+    choice("grid", "Grid", BR_GRIDS, 1),
+    lin("chance", "Chance", 0.0, 100.0, 100.0, Unit::Percent),
+    lin("gate", "Gate", 1.0, 16.0, 8.0, Unit::None),
+    lin("pitch", "Pitch", -48.0, 0.0, 0.0, Unit::Semitones),
+    lin("decay", "Decay", 0.0, 100.0, 0.0, Unit::Percent),
+    choice("mode", "Mode", BR_MODES, 1),
+    lin("volume", "Volume", -36.0, 0.0, 0.0, Unit::Db),
+    toggle("filter", "Filter", false),
+    log("freq", "Filter Freq", 50.0, 18000.0, 1000.0, Unit::Hz),
+    lin("width", "Filter Width", 0.5, 9.0, 4.0, Unit::None),
+];
+pub static BR_INFO: PluginInfo = PluginInfo { id: "beat_repeat", name: "Stutter Repeat", short_name: "Stutter", category: Category::Delay, params: &BR_PARAMS, is_instrument: false, audiosuite: false };
+
+/// On the beat, catches a short slice of the incoming sound and repeats it for a while, in
+/// time with the song: every `interval` (shifted by `offset` sixteenths), with `chance`, it
+/// records one `grid` long and plays it back for `gate` sixteenths.
+pub struct StutterRepeat {
+    p: Params,
+    sr: f32,
+    tempo: f64,
+    quarters: f64,
+    playing: bool,
+    buf: [Vec<f32>; 2],
+    /// samples recorded into the slice so far, and the slice length
+    rec: usize,
+    slice: usize,
+    /// samples left in the current repeat window (0 = not repeating), and samples played
+    left: usize,
+    played: f32,
+    cycle: i64,
+    rng: Rng,
+    filt: [Biquad; 2],
+}
+impl StutterRepeat {
+    pub fn new() -> Self {
+        let b = bq(BP, 1000.0, 1.0, 0.0, 48000.0);
+        Self {
+            p: Params::new(&BR_INFO),
+            sr: 48000.0,
+            tempo: 120.0,
+            quarters: 0.0,
+            playing: false,
+            buf: [vec![], vec![]],
+            rec: 0,
+            slice: 0,
+            left: 0,
+            played: 0.0,
+            cycle: i64::MIN,
+            rng: Rng(0x1234_5679),
+            filt: [b, b],
+        }
+    }
+}
+impl Plugin for StutterRepeat {
+    plugin_basics!(BR_INFO);
+    fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
+        self.sr = sr;
+        // room for one bar at a slow 30 BPM
+        let len = (sr * 8.5) as usize;
+        self.buf = [vec![0.0; len], vec![0.0; len]];
+    }
+    fn reset(&mut self) {
+        self.left = 0;
+        self.rec = 0;
+        self.cycle = i64::MIN;
+        self.filt.iter_mut().for_each(Biquad::reset);
+    }
+    fn set_transport(&mut self, t: &Transport) {
+        self.tempo = t.tempo.max(1.0);
+        self.quarters = t.quarters;
+        if !t.playing {
+            self.left = 0;
+            self.cycle = i64::MIN;
+        }
+        self.playing = t.playing;
+    }
+    fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+        let (nc, n) = n_frames(io, frames);
+        if nc == 0 || self.buf[0].is_empty() {
+            return;
+        }
+        let mode = self.p.g(7) as usize;
+        if !self.playing {
+            if mode == 2 {
+                for ch in io.iter_mut().take(nc) {
+                    ch[..n].iter_mut().for_each(|x| *x = 0.0);
+                }
+            }
+            return;
+        }
+        let beats_per_sample = self.tempo / 60.0 / self.sr as f64;
+        let interval = BR_INTERVAL_B[self.p.g(0) as usize % 8];
+        let offset = self.p.g(1).round() as f64 * 0.25;
+        let grid = BR_GRID_B[self.p.g(2) as usize % 6];
+        let chance = self.p.g(3) / 100.0;
+        let gate_b = self.p.g(4).round() as f64 * 0.25;
+        let rate = 2f32.powf(self.p.g(5) / 12.0);
+        let decay = self.p.g(6) / 100.0;
+        let vol = gain_or_off(self.p.g(8), -36.0);
+        let filt = self.p.g(9) >= 0.5;
+        if filt {
+            let q = (9.5 - self.p.g(11)).max(0.3) * 0.35;
+            for f in self.filt.iter_mut() {
+                f.set(BP, self.p.g(10).min(self.sr * 0.45), q, 0.0, self.sr);
+            }
+        }
+        let cap = self.buf[0].len();
+        for i in 0..n {
+            let q = self.quarters + i as f64 * beats_per_sample;
+            let cyc = ((q - offset) / interval).floor() as i64;
+            if q >= offset && cyc != self.cycle {
+                if self.cycle != i64::MIN && self.rng.next() < chance {
+                    self.slice = ((grid * 60.0 / self.tempo * self.sr as f64) as usize).clamp(16, cap);
+                    self.left = ((gate_b * 60.0 / self.tempo * self.sr as f64) as usize).max(self.slice);
+                    self.rec = 0;
+                    self.played = 0.0;
+                }
+                self.cycle = cyc;
+            }
+            let mut rep = [0.0f32; 2];
+            let mut repeating = false;
+            if self.left > 0 {
+                self.left -= 1;
+                if self.rec < self.slice {
+                    // the first pass is the live sound itself, kept for the repeats
+                    for c in 0..nc {
+                        self.buf[c][self.rec] = io[c][i];
+                    }
+                    self.rec += 1;
+                } else {
+                    repeating = true;
+                    let pos = self.played % self.slice as f32;
+                    let k = (self.played / self.slice as f32).floor();
+                    let fade = (1.0 - decay).powf(k + 1.0);
+                    let idx = pos as usize;
+                    for c in 0..nc {
+                        let mut y = self.buf[c][idx] * fade * vol;
+                        if filt {
+                            y = self.filt[c].process_sample(y);
+                        }
+                        rep[c] = y;
+                    }
+                    self.played += rate;
+                }
+            }
+            for c in 0..nc {
+                let x = io[c][i];
+                io[c][i] = match mode {
+                    0 => x + rep[c],
+                    1 => if repeating { rep[c] } else { x },
+                    _ => rep[c],
+                };
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(p: &mut dyn Plugin, input: &[f32]) -> Vec<f32> {
+        p.prepare(48000.0, input.len(), 2);
+        let mut io = vec![input.to_vec(), input.to_vec()];
+        p.process(&mut io, input.len());
+        io[0].clone()
+    }
+
+    #[test]
+    fn time_align_moves_the_sound_later() {
+        let mut a = TimeAlign::new();
+        a.set_param("left", 10.0);
+        let mut x = vec![0.0; 2000];
+        x[0] = 1.0;
+        let y = run(&mut a, &x);
+        let at = y.iter().position(|v| v.abs() > 0.5).unwrap();
+        assert!((478..=482).contains(&at), "impulse came out at {at}");
+    }
+
+    #[test]
+    fn every_new_effect_stays_finite_and_makes_sound() {
+        let input: Vec<f32> = (0..48000).map(|i| (i as f32 * 0.03).sin() * 0.5).collect();
+        let mut fx: Vec<Box<dyn Plugin>> = vec![
+            Box::new(SpeakerCab::new()),
+            Box::new(ToneEq::new()),
+            Box::new(FilterDelay::new()),
+            Box::new(GrainDelay::new()),
+            Box::new(BusComp::new()),
+            Box::new(MultibandDyn::new()),
+        ];
+        for f in fx.iter_mut() {
+            let y = run(f.as_mut(), &input);
+            assert!(y.iter().all(|v| v.is_finite()), "{} blew up", f.info().name);
+            let e: f32 = y[24000..].iter().map(|v| v * v).sum();
+            assert!(e > 1.0, "{} went silent", f.info().name);
+        }
+    }
+
+    #[test]
+    fn the_bus_compressor_turns_loud_sound_down() {
+        let mut c = BusComp::new();
+        c.set_param("threshold", -30.0);
+        c.set_param("ratio", 2.0);
+        let input = vec![0.9f32; 48000];
+        let y = run(&mut c, &input);
+        assert!(y[47000] < 0.3, "still at {}", y[47000]);
+    }
+
+    #[test]
+    fn the_stutter_repeats_the_slice_it_caught() {
+        let mut s = StutterRepeat::new();
+        s.prepare(48000.0, 48000, 2);
+        s.set_param("interval", 3.0); // every beat
+        s.set_param("grid", 1.0); // a sixteenth slice
+        s.set_param("gate", 4.0); // for a beat
+        s.set_transport(&Transport { playing: true, tempo: 120.0, quarters: 0.999, ..Default::default() });
+        // a ramp, so a repeat is easy to spot: after the slice it starts over
+        let ramp: Vec<f32> = (0..24000).map(|i| i as f32 / 24000.0).collect();
+        let mut io = vec![ramp.clone(), ramp];
+        s.process(&mut io, 24000);
+        // the beat lands 24 samples in; the slice is 6000 samples (a sixteenth at 120 BPM)
+        let start = 24;
+        let a = io[0][start + 6000 + 10];
+        let b = io[0][start + 10];
+        assert!((a - b).abs() < 1e-3, "repeat {a} vs original {b}");
+    }
+}

@@ -1,0 +1,1502 @@
+//! AbleCraft's sound library: an original "Core Library" of drum hits, 808s and loops that
+//! AbleCraft synthesises itself on first start (no third-party audio), its drum kits in the open
+//! `.ackit` kit file format, an index of everything in it for the browser, and the list of known
+//! free libraries people can download and add as folders.
+
+use crate::model::{AudioRef, load_audio};
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+/// Bump when the generated sounds change, so old copies are rebuilt.
+const LIBRARY_VERSION: u32 = 2;
+const SR: u32 = 48_000;
+
+pub fn library_dir() -> PathBuf {
+    crate::prefs::chosen_dir(0).unwrap_or_else(|| crate::prefs::app_dir().join("Core Library"))
+}
+
+/// The person's own library: the same folder layout the original uses for its user library.
+pub fn user_library_dir() -> PathBuf {
+    crate::prefs::chosen_dir(1).unwrap_or_else(|| crate::prefs::app_dir().join("User Library"))
+}
+
+pub const USER_FOLDERS: [&str; 8] = ["Clips", "Defaults", "Grooves", "MIDI Tools", "Presets", "Samples", "Templates", "Tunings"];
+
+/// Makes the User Library folders when they are missing.
+pub fn ensure_user_library() {
+    for f in USER_FOLDERS {
+        let _ = std::fs::create_dir_all(user_library_dir().join(f));
+    }
+}
+
+// ------------------------------------------------------------------ kit files
+
+/// One pad of a kit file.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct KitPad {
+    /// MIDI note (36 = pad 1).
+    pub note: u8,
+    /// Sample file, relative to the kit file's folder when it lives beside it.
+    pub path: String,
+}
+
+/// An AbleCraft drum kit file (`.ackit`): plain JSON, so other tools can read and write it.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct KitFile {
+    pub format: String,
+    pub version: u32,
+    pub name: String,
+    pub pads: Vec<KitPad>,
+}
+
+pub const KIT_EXT: &str = "ackit";
+/// The category of a sampled instrument (.sfz) in a folder.
+pub const SFZ_CAT: &str = "Sampled Instrument";
+
+/// Whether a file is a sampled instrument (.sfz, or a SoundFont .sf2).
+pub fn is_sfz(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("sfz") || e.eq_ignore_ascii_case("sf2"))
+}
+
+/// Reads a kit file and loads its samples into 16 pads.
+pub fn load_kit(path: &Path) -> Result<(String, Vec<Option<AudioRef>>), String> {
+    if is_sfz(path) {
+        return Err(format!("{}: a sampled instrument - drop it on a MIDI track", path.display()));
+    }
+    // a rack or instrument preset saved by another program
+    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("adg") || e.eq_ignore_ascii_case("adv")) {
+        let (name, pads, missing) = load_rack_preset(path)?;
+        if pads.iter().all(Option::is_none) {
+            return Err(if missing.is_empty() {
+                format!("{}: no samples found in it (it may hold synths or effects only)", path.display())
+            } else {
+                format!("{}: none of its {} samples were found ({}...). Put them beside the file or in a Places folder.", path.display(), missing.len(), missing[0])
+            });
+        }
+        return Ok((name, pads));
+    }
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let kit: KitFile = serde_json::from_str(&text).map_err(|e| format!("{}: not a kit file ({e})", path.display()))?;
+    let dir = path.parent().unwrap_or(Path::new("."));
+    let mut pads: Vec<Option<AudioRef>> = vec![None; crate::fx::KIT_PADS];
+    for p in &kit.pads {
+        let Some(i) = p.note.checked_sub(crate::fx::KIT_BASE_NOTE).map(|i| i as usize).filter(|i| *i < crate::fx::KIT_PADS) else { continue };
+        let file = if Path::new(&p.path).is_absolute() { PathBuf::from(&p.path) } else { dir.join(&p.path) };
+        let fs = file.to_string_lossy().to_string();
+        if let Ok(data) = load_audio(&fs) {
+            pads[i] = Some(AudioRef { path: fs, data: Some(data) });
+        }
+    }
+    Ok((kit.name, pads))
+}
+
+/// Reads a rack or instrument preset saved by another program (.adg / .adv: XML, usually
+/// gzip-compressed) for the samples it plays: a drum rack's pads by the note each listens to
+/// (the files' own note numbering is counted down from 128), else its samples in order. A
+/// sample is looked for where the file says, then beside the preset, then by name in the
+/// preset's folder and the browser's Places. Returns the name, the 16 pads, and the names of
+/// samples that couldn't be found.
+pub fn load_rack_preset(path: &Path) -> Result<(String, Vec<Option<AudioRef>>, Vec<String>), String> {
+    let text = read_maybe_gz(path)?;
+    let doc = roxmltree::Document::parse(&text).map_err(|e| format!("{}: not a preset file ({e})", path.display()))?;
+    let dir = path.parent().unwrap_or(Path::new("."));
+    let name = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+    let (pads, missing) = rack_pads(doc.root(), dir);
+    Ok((name, pads, missing))
+}
+
+/// A file of the original's (Set, rack or device preset): XML, usually gzip-compressed.
+pub(crate) fn read_maybe_gz(path: &Path) -> Result<String, String> {
+    use std::io::Read;
+    let raw = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    if raw.starts_with(&[0x1f, 0x8b]) {
+        let mut text = String::new();
+        flate2::read::GzDecoder::new(&raw[..]).read_to_string(&mut text).map_err(|e| format!("{}: can't unpack it ({e})", path.display()))?;
+        Ok(text)
+    } else {
+        Ok(String::from_utf8_lossy(&raw).into_owned())
+    }
+}
+
+/// The sample file a part of a preset or Set refers to: (absolute path, path relative to the
+/// file), either of which may be missing.
+pub(crate) fn sample_paths(n: roxmltree::Node) -> Option<(Option<String>, Option<String>)> {
+    let fr = n.descendants().find(|d| d.has_tag_name("FileRef"))?;
+    let abs = fr.children().find(|d| d.has_tag_name("Path")).and_then(|d| d.attribute("Value")).filter(|v| !v.is_empty()).map(str::to_string);
+    let rel = fr.children().find(|d| d.has_tag_name("RelativePath")).and_then(|d| d.attribute("Value")).filter(|v| !v.is_empty()).map(str::to_string);
+    // older files: the name and the folders as separate elements
+    let rel = rel.or_else(|| {
+        let fname = fr.children().find(|d| d.has_tag_name("Name")).and_then(|d| d.attribute("Value"))?;
+        let dirs: Vec<&str> = fr.descendants().filter(|d| d.has_tag_name("RelativePathElement")).filter_map(|d| d.attribute("Dir")).collect();
+        Some(dirs.iter().chain(std::iter::once(&fname)).copied().collect::<Vec<_>>().join("/"))
+    });
+    (abs.is_some() || rel.is_some()).then_some((abs, rel))
+}
+
+/// Finds a sample a file refers to: where it says, then beside the file (or one folder up),
+/// then by its name in the file's folder and the browser's Places (four folders deep).
+pub(crate) fn locate_sample(abs: &Option<String>, rel: &Option<String>, dir: &Path, places: &[PathBuf]) -> Option<PathBuf> {
+    let mut tries: Vec<PathBuf> = vec![];
+    if let Some(a) = abs {
+        tries.push(PathBuf::from(a));
+    }
+    if let Some(r) = rel {
+        tries.push(dir.join(r));
+        tries.push(dir.join("..").join(r));
+        // a library folder added under Places holds the file at the same relative path
+        for p in places {
+            tries.push(p.join(r));
+        }
+    }
+    // a library that moved (or lives on another drive): the end of the file's own path under
+    // each Places folder - ".../Samples/Loops/Vocal/take.wav" is looked for as
+    // "<place>/Samples/Loops/Vocal/take.wav", then "<place>/Loops/Vocal/take.wav" and so on
+    if let Some(a) = abs {
+        let parts: Vec<&str> = a.split(['/', '\\']).filter(|s| !s.is_empty()).collect();
+        for p in places {
+            for k in (1..parts.len()).take(6) {
+                tries.push(parts[k..].iter().fold(p.clone(), |acc, s| acc.join(s)));
+            }
+        }
+    }
+    if let Some(t) = tries.iter().find(|t| t.is_file()) {
+        return Some(t.clone());
+    }
+    let fname = abs.as_deref().or(rel.as_deref()).and_then(|p| p.rsplit(['/', '\\']).next())?.to_lowercase();
+    for root in std::iter::once(dir.to_path_buf()).chain(places.iter().cloned()) {
+        let mut stack = vec![(root, 0)];
+        while let Some((d, depth)) = stack.pop() {
+            // (folders read through craft-browse: src/places.rs)
+            for e in crate::places::entries(&d) {
+                if e.folder {
+                    if depth < 4 {
+                        stack.push((e.path, depth + 1));
+                    }
+                } else if e.name.to_lowercase() == fname {
+                    return Some(e.path);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// A drum rack's 16 pads (by the note each pad listens to), or any other rack's samples in
+/// order, read from the part of an XML document under `root`; with the names of the samples
+/// that couldn't be found.
+pub(crate) fn rack_pads(root: roxmltree::Node, dir: &Path) -> (Vec<Option<AudioRef>>, Vec<String>) {
+    let value = |n: roxmltree::Node, tag: &str| n.descendants().find(|d| d.has_tag_name(tag)).and_then(|d| d.attribute("Value")).map(str::to_string);
+    let sample_of = sample_paths;
+    let places: Vec<PathBuf> = crate::prefs::Prefs::load().places.iter().map(PathBuf::from).collect();
+    let find = |abs: &Option<String>, rel: &Option<String>| locate_sample(abs, rel, dir, &places);
+    let mut pads: Vec<Option<AudioRef>> = vec![None; crate::fx::KIT_PADS];
+    let mut later: Vec<AudioRef> = vec![];
+    let mut missing: Vec<String> = vec![];
+    let mut load = |abs: &Option<String>, rel: &Option<String>| -> Option<AudioRef> {
+        match find(abs, rel) {
+            Some(f) => {
+                let fs = f.to_string_lossy().to_string();
+                load_audio(&fs).ok().map(|data| AudioRef { path: fs, data: Some(data) })
+            }
+            None => {
+                missing.push(abs.as_deref().or(rel.as_deref()).unwrap_or("?").rsplit(['/', '\\']).next().unwrap_or("?").to_string());
+                None
+            }
+        }
+    };
+    // a drum rack: each pad's branch has the note it listens to and the sample it plays
+    let branches: Vec<roxmltree::Node> = root.descendants().filter(|n| n.is_element() && n.tag_name().name().contains("DrumBranch") && n.descendants().any(|d| d.has_tag_name("ReceivingNote"))).collect();
+    if !branches.is_empty() {
+        for b in branches {
+            let Some((abs, rel)) = sample_of(b) else { continue };
+            let note = value(b, "ReceivingNote").and_then(|v| v.parse::<i32>().ok()).map(|v| if v > 0 { 128 - v } else { v });
+            let Some(a) = load(&abs, &rel) else { continue };
+            match note.and_then(|n| n.checked_sub(crate::fx::KIT_BASE_NOTE as i32)).filter(|i| (0..crate::fx::KIT_PADS as i32).contains(i)) {
+                Some(i) if pads[i as usize].is_none() => pads[i as usize] = Some(a),
+                _ => later.push(a),
+            }
+        }
+    } else {
+        // any other preset: its samples, in order, on the first pads
+        let mut seen = std::collections::HashSet::new();
+        for n in root.descendants().filter(|n| n.has_tag_name("SampleRef")) {
+            if let Some((abs, rel)) = sample_of(n) {
+                if seen.insert((abs.clone(), rel.clone())) {
+                    if let Some(a) = load(&abs, &rel) {
+                        later.push(a);
+                    }
+                }
+            }
+        }
+    }
+    // samples without a pad of their own fill the empty ones
+    for a in later {
+        if let Some(slot) = pads.iter_mut().find(|p| p.is_none()) {
+            *slot = Some(a);
+        }
+    }
+    (pads, missing)
+}
+
+/// Writes a kit file; sample paths inside the kit's folder are stored relative to it.
+pub fn save_kit(path: &Path, name: &str, pads: &[Option<AudioRef>]) -> Result<(), String> {
+    let dir = path.parent().unwrap_or(Path::new("."));
+    let mut out = vec![];
+    for (i, p) in pads.iter().enumerate() {
+        if let Some(a) = p {
+            let ap = Path::new(&a.path);
+            let rel = ap.strip_prefix(dir).map(|r| r.to_string_lossy().replace('\\', "/")).unwrap_or_else(|_| a.path.clone());
+            out.push(KitPad { note: crate::fx::KIT_BASE_NOTE + i as u8, path: rel });
+        }
+    }
+    let kit = KitFile { format: "ablecraft-kit".into(), version: 1, name: name.into(), pads: out };
+    let text = serde_json::to_string_pretty(&kit).map_err(|e| e.to_string())?;
+    crate::files::write_atomic(path, text)
+}
+
+// ------------------------------------------------------------------ device presets
+
+/// An AbleCraft device preset (`.acpreset`): which device, its name and its settings by
+/// control id, as plain JSON. Saved from a device's title bar into the User Library.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PresetFile {
+    pub format: String,
+    pub version: u32,
+    pub name: String,
+    pub kind: String,
+    pub params: Vec<(String, f32)>,
+    #[serde(default)]
+    pub sample: Option<String>,
+}
+
+pub const PRESET_EXT: &str = "acpreset";
+
+/// The User Library folder a device's presets go in, like the original's layout.
+pub fn preset_folder(kind: &str) -> PathBuf {
+    let sub = if crate::fx::is_midi_fx(kind) {
+        "MIDI Effects"
+    } else if crate::fx::info(kind).is_some_and(|i| i.is_instrument) || matches!(kind, "subtractive_synth" | "drum_synth" | "sampler" | "drum_kit") {
+        "Instruments"
+    } else {
+        "Audio Effects"
+    };
+    user_library_dir().join("Presets").join(sub)
+}
+
+/// Saves a device's settings as a preset; a name already taken gets a number added
+/// ("Bass", "Bass 2", ...). Returns the file written.
+pub fn save_device_preset(d: &crate::model::Device) -> Result<PathBuf, String> {
+    let info = d.info().ok_or("This device has no settings to save.")?;
+    let dir = preset_folder(&d.kind);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let base: String = d.display_name().chars().filter(|c| !"\\/:*?\"<>|".contains(*c)).collect();
+    let base = if base.trim().is_empty() { "Preset".to_string() } else { base.trim().to_string() };
+    let mut path = dir.join(format!("{base}.{PRESET_EXT}"));
+    let mut n = 2;
+    while path.exists() {
+        path = dir.join(format!("{base} {n}.{PRESET_EXT}"));
+        n += 1;
+    }
+    let name = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or(base);
+    let params = info.params.iter().zip(&d.params).map(|(p, v)| (p.id.to_string(), *v)).collect();
+    let file = PresetFile { format: "ablecraft-preset".into(), version: 1, name, kind: d.kind.clone(), params, sample: d.sample.as_ref().map(|s| s.path.clone()) };
+    let text = serde_json::to_string_pretty(&file).map_err(|e| e.to_string())?;
+    crate::files::write_atomic(&path, text)?;
+    Ok(path)
+}
+
+fn default_preset_path(kind: &str) -> PathBuf {
+    user_library_dir().join("Defaults").join(format!("{kind}.{PRESET_EXT}"))
+}
+
+/// "Save as Default Preset": the device's current settings become what a fresh copy of this
+/// device starts with.
+pub fn save_default_preset(d: &crate::model::Device) -> Result<(), String> {
+    let info = d.info().ok_or("This device has no settings to save.")?;
+    let path = default_preset_path(&d.kind);
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    let params = info.params.iter().zip(&d.params).map(|(p, v)| (p.id.to_string(), *v)).collect();
+    let file = PresetFile { format: "ablecraft-preset".into(), version: 1, name: String::new(), kind: d.kind.clone(), params, sample: None };
+    let text = serde_json::to_string_pretty(&file).map_err(|e| e.to_string())?;
+    crate::files::write_atomic(&path, text)
+}
+
+/// What "Reset to Defaults" did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reset {
+    /// The controls went back; `saved`: to the settings saved with "Save as Default Preset".
+    Done { saved: bool },
+    /// They were there already: nothing changed.
+    Already,
+    /// The device has no controls to reset (a plug-in that isn't installed, say).
+    Nothing,
+}
+
+/// Whether `d` has controls Reset to Defaults can put back.
+pub fn can_reset(d: &crate::model::Device) -> bool {
+    d.info().is_some_and(|i| !i.params.is_empty())
+}
+
+/// "Reset to Defaults": every control of `d` back to where a fresh copy of the device starts -
+/// the settings saved with "Save as Default Preset" when there are some, otherwise the device's
+/// own defaults. Its sample, pads, zones, chains and mappings stay. Changes nothing (and so
+/// adds no undo step) when the controls are there already or there are none.
+pub fn reset_device(d: &mut crate::model::Device) -> Reset {
+    let Some(info) = d.info().filter(|i| !i.params.is_empty()) else { return Reset::Nothing };
+    let mut fresh = d.clone();
+    fresh.params = info.params.iter().map(|p| p.default).collect();
+    // (says "your saved default" only when one was read: a damaged file is skipped and the
+    // device's own defaults used)
+    let saved = apply_default_preset(&mut fresh);
+    let same = fresh.params.len() == d.params.len() && fresh.params.iter().zip(&d.params).all(|(a, b)| (a - b).abs() < 1e-6);
+    if same {
+        return Reset::Already;
+    }
+    d.params = fresh.params;
+    Reset::Done { saved }
+}
+
+/// Gives a fresh device the settings saved with "Save as Default Preset", if any. True when a
+/// saved default was read (false when there is none, or the file is damaged and was skipped).
+pub fn apply_default_preset(d: &mut crate::model::Device) -> bool {
+    match load_device_preset(&default_preset_path(&d.kind)) {
+        Ok(f) if f.kind.is_empty() || f.kind == d.kind => {
+            // (only the controls the device still has count: a preset none of whose controls
+            // exist any more set nothing, and is not "a saved default")
+            let ids: Vec<&str> = d.info().map(|i| i.params.iter().map(|p| p.id).collect()).unwrap_or_default();
+            let mut any = false;
+            for (id, v) in &f.params {
+                if ids.contains(&id.as_str()) {
+                    d.set(id, *v);
+                    any = true;
+                }
+            }
+            any
+        }
+        _ => false,
+    }
+}
+
+pub fn load_device_preset(path: &Path) -> Result<PresetFile, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    serde_json::from_str(&text).map_err(|e| format!("{}: not a preset file ({e})", path.display()))
+}
+
+// ------------------------------------------------------------------ grooves
+
+/// An AbleCraft groove file (`.acgroove`), as plain JSON: a step grid (in beats), the groove's
+/// length, and for every step how early or late it is played (beats) and how loud (0..1, or
+/// below 0 for a step with nothing on it). Made by Extract Groove(s).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct GrooveFile {
+    pub format: String,
+    pub version: u32,
+    pub name: String,
+    pub grid: f64,
+    pub length: f64,
+    pub timing: Vec<f64>,
+    pub velocity: Vec<f32>,
+}
+
+pub const GROOVE_EXT: &str = "acgroove";
+
+/// Reads where a MIDI clip's notes fall around a 1/16 grid: per step, the average shift of
+/// the notes nearest it and their average loudness.
+pub fn groove_from_notes(name: &str, notes: &[crate::model::Note], length: f64) -> GrooveFile {
+    let grid = 0.25;
+    let steps = ((length / grid).round() as usize).clamp(1, 256);
+    let mut sum = vec![0.0f64; steps];
+    let mut vel = vec![0.0f32; steps];
+    let mut count = vec![0usize; steps];
+    for n in notes {
+        let k = (n.start / grid).round() as i64;
+        let k = k.rem_euclid(steps as i64) as usize;
+        sum[k] += n.start - (n.start / grid).round() * grid;
+        vel[k] += n.vel as f32 / 127.0;
+        count[k] += 1;
+    }
+    let timing = (0..steps).map(|k| if count[k] > 0 { sum[k] / count[k] as f64 } else { 0.0 }).collect();
+    let velocity = (0..steps).map(|k| if count[k] > 0 { vel[k] / count[k] as f32 } else { -1.0 }).collect();
+    GrooveFile { format: "ablecraft-groove".into(), version: 1, name: name.into(), grid, length: steps as f64 * grid, timing, velocity }
+}
+
+/// Reads an audio clip's hits (sudden rises in loudness) and turns them into notes, so a drum
+/// loop's feel can be taken as a groove. `tempo` turns seconds into beats.
+pub fn notes_from_audio(data: &crate::model::AudioData, tempo: f64, length: f64) -> Vec<crate::model::Note> {
+    let step_s = crate::model::PEAK_STEP as f64 / data.sr as f64;
+    let env: Vec<f32> = data.peaks.iter().map(|(lo, hi)| hi.abs().max(lo.abs())).collect();
+    let loudest = env.iter().cloned().fold(0.0f32, f32::max).max(1e-6);
+    let mut out = vec![];
+    let mut last_hit = -1.0f64;
+    for i in 1..env.len() {
+        let rise = env[i] - env[i - 1].max(env.get(i.wrapping_sub(2)).copied().unwrap_or(0.0));
+        let beat = i as f64 * step_s * tempo / 60.0;
+        if beat >= length {
+            break;
+        }
+        // a hit: a clear jump to a fair share of the loudest point, not right after another
+        if rise > 0.18 * loudest && env[i] > 0.25 * loudest && beat - last_hit > 0.1 {
+            let vel = ((env[i] / loudest) * 127.0).round().clamp(1.0, 127.0) as u8;
+            out.push(crate::model::Note { pitch: 60, start: beat, len: 0.25, vel, prob: 1.0, vel_dev: 0, expr: Default::default() });
+            last_hit = beat;
+        }
+    }
+    out
+}
+
+/// Plays `notes` with a groove's feel: each note moves toward its step's timing by `amount`
+/// (0..1) and its loudness toward the step's by `vel_amount`.
+pub fn apply_groove(g: &GrooveFile, notes: &mut [crate::model::Note], amount: f64, vel_amount: f32) {
+    if g.timing.is_empty() || g.grid <= 0.0 {
+        return;
+    }
+    let steps = g.timing.len() as i64;
+    for n in notes.iter_mut() {
+        let k = (n.start / g.grid).round() as i64;
+        let i = k.rem_euclid(steps) as usize;
+        let target = k as f64 * g.grid + g.timing[i];
+        n.start = (n.start + (target - n.start) * amount.clamp(0.0, 1.0)).max(0.0);
+        if let Some(&v) = g.velocity.get(i) {
+            if v >= 0.0 {
+                let gv = v * 127.0;
+                n.vel = (n.vel as f32 + (gv - n.vel as f32) * vel_amount.clamp(0.0, 1.0)).round().clamp(1.0, 127.0) as u8;
+            }
+        }
+    }
+}
+
+/// Saves a groove in User Library > Grooves (a name already taken gets a number added).
+pub fn save_groove(g: &GrooveFile) -> Result<PathBuf, String> {
+    let dir = user_library_dir().join("Grooves");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let base: String = g.name.chars().filter(|c| !"\\/:*?\"<>|".contains(*c)).collect();
+    let base = if base.trim().is_empty() { "Groove".to_string() } else { base.trim().to_string() };
+    let mut path = dir.join(format!("{base}.{GROOVE_EXT}"));
+    let mut n = 2;
+    while path.exists() {
+        path = dir.join(format!("{base} {n}.{GROOVE_EXT}"));
+        n += 1;
+    }
+    let mut g = g.clone();
+    g.name = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or(base);
+    let text = serde_json::to_string_pretty(&g).map_err(|e| e.to_string())?;
+    crate::files::write_atomic(&path, text)?;
+    Ok(path)
+}
+
+pub fn load_groove(path: &Path) -> Result<GrooveFile, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    serde_json::from_str(&text).map_err(|e| format!("{}: not a groove file ({e})", path.display()))
+}
+
+#[cfg(test)]
+mod groove_tests {
+    use super::*;
+    use crate::model::Note;
+
+    fn n(start: f64, vel: u8) -> Note {
+        Note { pitch: 36, start, len: 0.2, vel, prob: 1.0, vel_dev: 0, expr: Default::default() }
+    }
+
+    #[test]
+    fn a_swung_clip_gives_its_swing_back() {
+        // every second 1/16 played 0.05 beats late and softer
+        let mut notes = vec![];
+        for k in 0..16 {
+            let late = if k % 2 == 1 { 0.05 } else { 0.0 };
+            notes.push(n(k as f64 * 0.25 + late, if k % 2 == 1 { 64 } else { 127 }));
+        }
+        let g = groove_from_notes("Swing", &notes, 4.0);
+        assert_eq!(g.timing.len(), 16);
+        assert!((g.timing[1] - 0.05).abs() < 1e-9 && g.timing[0].abs() < 1e-9);
+        assert!((g.velocity[0] - 1.0).abs() < 1e-6 && g.velocity[1] < 0.6);
+        // a straight clip takes the feel on at full amount
+        let mut straight: Vec<Note> = (0..16).map(|k| n(k as f64 * 0.25, 100)).collect();
+        apply_groove(&g, &mut straight, 1.0, 1.0);
+        assert!((straight[3].start - (0.75 + 0.05)).abs() < 1e-9);
+        assert_eq!(straight[0].vel, 127);
+        // at no amount nothing moves
+        let mut same: Vec<Note> = (0..16).map(|k| n(k as f64 * 0.25, 100)).collect();
+        apply_groove(&g, &mut same, 0.0, 0.0);
+        assert!(same.iter().enumerate().all(|(k, x)| (x.start - k as f64 * 0.25).abs() < 1e-12 && x.vel == 100));
+    }
+
+    #[test]
+    fn empty_steps_keep_their_loudness() {
+        let g = groove_from_notes("Sparse", &[n(0.0, 90)], 1.0);
+        assert!(g.velocity[1] < 0.0);
+        let mut v = vec![n(0.25, 50)];
+        apply_groove(&g, &mut v, 1.0, 1.0);
+        assert_eq!(v[0].vel, 50);
+    }
+}
+
+// ------------------------------------------------------------------ tuning files
+
+pub const SCALA_EXT: &str = "scl";
+
+/// Reads a Scala tuning (`.scl`, the open plain-text tuning format): lines starting with `!`
+/// are comments, then a description, the number of notes, and each note's pitch (cents when it
+/// has a decimal point, otherwise a ratio like `3/2` or a whole number), the last one being the
+/// octave. AbleCraft plays twelve-note tunings: returns (description, each note's distance
+/// from equal temperament in cents).
+pub fn parse_scala(text: &str) -> Result<(String, [f32; 12]), String> {
+    let (desc, cents) = parse_scala_scale(text)?;
+    if cents.len() != 12 || (cents[11] - 1200.0).abs() > 0.5 {
+        return Err(format!("this tuning has {} notes to its repeat; it plays as a scale of its own", cents.len()));
+    }
+    let mut dev = [0.0f32; 12];
+    for k in 1..12 {
+        dev[k] = cents[k - 1] - 100.0 * k as f32;
+    }
+    Ok((desc, dev))
+}
+
+/// A Scala tuning of any size: (description, each note's pitch in cents above the first, the
+/// last being the repeat interval - usually the octave, 1200).
+pub fn parse_scala_scale(text: &str) -> Result<(String, Vec<f32>), String> {
+    let mut lines = text.lines().map(str::trim).filter(|l| !l.starts_with('!'));
+    let desc = lines.next().unwrap_or("").to_string();
+    let count: usize = lines.next().and_then(|l| l.split_whitespace().next()).and_then(|n| n.parse().ok()).ok_or("not a Scala tuning (no note count)")?;
+    let mut cents = vec![];
+    for l in lines.filter(|l| !l.is_empty()).take(count) {
+        let tok = l.split_whitespace().next().unwrap_or("");
+        let c = if tok.contains('.') {
+            tok.parse::<f64>().map_err(|_| format!("can't read the pitch \"{tok}\""))?
+        } else {
+            let (a, b) = tok.split_once('/').unwrap_or((tok, "1"));
+            let (a, b): (f64, f64) = (a.parse().map_err(|_| format!("can't read the pitch \"{tok}\""))?, b.parse().map_err(|_| format!("can't read the pitch \"{tok}\""))?);
+            if a <= 0.0 || b <= 0.0 {
+                return Err(format!("can't read the pitch \"{tok}\""));
+            }
+            1200.0 * (a / b).log2()
+        };
+        cents.push(c);
+    }
+    if cents.len() != count {
+        return Err("the tuning file ends early".into());
+    }
+    if count == 0 || count > 128 {
+        return Err(format!("a tuning needs 1 to 128 notes; this one has {count}"));
+    }
+    if cents.last().is_none_or(|p| *p <= 0.0) {
+        return Err("the tuning's repeat interval must be above its first note".into());
+    }
+    Ok((desc, cents.iter().map(|c| *c as f32).collect()))
+}
+
+/// A Scala file of any size.
+pub fn load_scala_scale(path: &Path) -> Result<(String, Vec<f32>), String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    parse_scala_scale(&text)
+}
+
+pub fn load_scala(path: &Path) -> Result<(String, [f32; 12]), String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    parse_scala(&text)
+}
+
+#[cfg(test)]
+mod scala_tests {
+    use super::*;
+
+    #[test]
+    fn a_scala_file_reads_as_twelve_deviations() {
+        let just = "! just.scl\n!\n5-limit just intonation\n 12\n!\n 16/15\n 9/8\n 6/5\n 5/4\n 4/3\n 45/32\n 3/2\n 8/5\n 5/3\n 9/5\n 15/8\n 2/1\n";
+        let (name, dev) = parse_scala(just).unwrap();
+        assert_eq!(name, "5-limit just intonation");
+        let table = crate::model::tuning_table("Just Intonation");
+        for k in 0..12 {
+            assert!((dev[k] - table[k]).abs() < 0.02, "note {k}: {} vs {}", dev[k], table[k]);
+        }
+        // cents lines and an equal temperament
+        let et: String = std::iter::once("12-tet\n12\n".to_string()).chain((1..=12).map(|k| format!("{}.0\n", k * 100))).collect();
+        assert_eq!(parse_scala(&et).unwrap().1, [0.0; 12]);
+        // not twelve notes: not a twelve-note tuning, but a scale of its own; broken: refused
+        assert!(parse_scala("pentatonic\n5\n200.0\n400.0\n700.0\n900.0\n2/1\n").is_err());
+        let (_, five) = parse_scala_scale("pentatonic\n5\n200.0\n400.0\n700.0\n900.0\n2/1\n").unwrap();
+        assert_eq!(five.len(), 5);
+        assert!((five[4] - 1200.0).abs() < 0.01);
+        assert!(parse_scala_scale("broken\n12\n100.0\n").is_err());
+    }
+}
+
+// ------------------------------------------------------------------ the index
+
+/// One file the browser can show.
+#[derive(Clone, Debug)]
+pub struct LibItem {
+    pub path: PathBuf,
+    pub name: String,
+    /// "Kick", "Snare", "808", "Loop", "Kit", ...
+    pub category: String,
+    pub is_kit: bool,
+    pub is_loop: bool,
+}
+
+/// Everything in the Core Library, scanned once after it is made.
+pub fn core_index() -> &'static [LibItem] {
+    static INDEX: OnceLock<Vec<LibItem>> = OnceLock::new();
+    INDEX.get_or_init(|| {
+        let _ = ensure_core_library();
+        ensure_user_library();
+        scan_dir(&library_dir())
+    })
+}
+
+/// Scans a folder (two levels deep) for WAV samples and kit files.
+pub fn scan_dir(dir: &Path) -> Vec<LibItem> {
+    let mut out = vec![];
+    // (folders read through craft-browse: src/places.rs - hidden files left out, natural order)
+    fn walk(d: &Path, depth: u32, cat: Option<&str>, out: &mut Vec<LibItem>) {
+        for e in crate::places::entries(d) {
+            if out.len() > 4000 {
+                return;
+            }
+            let p = e.path;
+            if e.folder {
+                if depth < 3 {
+                    // a file's category falls back to the folder it sits in
+                    walk(&p, depth + 1, Some(&e.name), out);
+                }
+                continue;
+            }
+            let ext = p.extension().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
+            let stem = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+            if ext == KIT_EXT || ext == "adg" || ext == "adv" {
+                out.push(LibItem { name: stem, path: p, category: "Kit".into(), is_kit: true, is_loop: false });
+            } else if ext == "sfz" || ext == "sf2" {
+                // a sampled instrument (it loads like a kit does, as one device)
+                out.push(LibItem { name: stem, path: p, category: SFZ_CAT.into(), is_kit: true, is_loop: false });
+            } else if ext == SCALA_EXT {
+                out.push(LibItem { name: stem, path: p, category: "Tuning".into(), is_kit: false, is_loop: false });
+            } else if ext == GROOVE_EXT {
+                out.push(LibItem { name: stem, path: p, category: "Groove".into(), is_kit: false, is_loop: false });
+            } else if ext == PRESET_EXT {
+                out.push(LibItem { name: stem, path: p, category: "Preset".into(), is_kit: false, is_loop: false });
+            } else if ext == "ablecraft" || ext == "als" {
+                // (Live Sets from the original are listed too, and open the same way)
+                out.push(LibItem { name: format!("{stem}.{ext}"), path: p, category: "Set".into(), is_kit: false, is_loop: false });
+            } else if crate::model::is_audio_ext(ext.as_str()) {
+                let lower = stem.to_lowercase();
+                let is_loop = lower.contains("loop") || lower.contains("bpm");
+                let category = guess_category(&lower).map(str::to_string).or_else(|| cat.map(str::to_string)).unwrap_or_else(|| "Other".into());
+                out.push(LibItem { name: format!("{stem}.{ext}"), path: p, category, is_kit: false, is_loop });
+            }
+        }
+    }
+    walk(dir, 0, None, &mut out);
+    out
+}
+
+/// A genre guessed from a file or clip name (lower case), for the browser's Genres filter.
+pub fn guess_genre(lower: &str) -> Option<&'static str> {
+    let has = |w: &str| lower.contains(w);
+    Some(if has("house") || has("four floor") || has("4 on the floor") || has("deep") {
+        "House"
+    } else if has("techno") || has("industrial") {
+        "Techno"
+    } else if has("trap") || has("hip hop") || has("hiphop") || has("boom bap") || has("rap") {
+        "Hip Hop"
+    } else if has("dnb") || has("drum and bass") || has("drum n bass") || has("jungle") {
+        "Drum & Bass"
+    } else if has("broken") || has("breakbeat") || has("break") {
+        "Breakbeat"
+    } else if has("dubstep") || has("wobble") {
+        "Dubstep"
+    } else if has("lofi") || has("lo-fi") || has("chill") {
+        "Lo-Fi"
+    } else if has("ambient") || has("drone") || has("pad") {
+        "Ambient"
+    } else if has("jazz") || has("swing") {
+        "Jazz"
+    } else if has("funk") || has("disco") {
+        "Funk & Disco"
+    } else if has("rock") || has("metal") || has("punk") {
+        "Rock"
+    } else if has("latin") || has("reggaeton") || has("afro") || has("shaker") || has("conga") {
+        "World"
+    } else if has("pop") {
+        "Pop"
+    } else {
+        return None;
+    })
+}
+
+const KEY_NAMES: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+
+/// A key written in a file name ("Am", "F#m", "Ebmaj", "C major", "D_min"); only keys written
+/// with a mode or an accidental count, so a lone letter ("A Loop") is not taken for a key.
+pub fn guess_key(name: &str) -> Option<String> {
+    let toks: Vec<&str> = name.split(|c: char| !(c.is_ascii_alphanumeric() || c == '#')).filter(|t| !t.is_empty()).collect();
+    for (i, t) in toks.iter().enumerate() {
+        let mut ch = t.chars();
+        let Some(letter) = ch.next().filter(|c| ('A'..='G').contains(c)) else { continue };
+        let rest: String = ch.collect();
+        let (acc, mode_part) = if let Some(r) = rest.strip_prefix('#') {
+            (1, r.to_string())
+        } else if let Some(r) = rest.strip_prefix('b') {
+            (-1, r.to_string())
+        } else {
+            (0, rest.clone())
+        };
+        // a mode right after it, or as the next word ("C major")
+        let next = toks.get(i + 1).map(|s| s.to_lowercase()).unwrap_or_default();
+        let m = mode_part.to_lowercase();
+        let minor = matches!(m.as_str(), "m" | "min" | "minor") || (m.is_empty() && matches!(next.as_str(), "minor" | "min"));
+        let major = matches!(m.as_str(), "maj" | "major" | "M") || (m.is_empty() && matches!(next.as_str(), "major" | "maj"));
+        if !minor && !major && !(acc != 0 && m.is_empty()) {
+            continue;
+        }
+        if !m.is_empty() && !minor && !major {
+            continue;
+        }
+        let base = match letter {
+            'C' => 0,
+            'D' => 2,
+            'E' => 4,
+            'F' => 5,
+            'G' => 7,
+            'A' => 9,
+            _ => 11,
+        };
+        let pc = (base + acc + 12) % 12;
+        return Some(format!("{} {}", KEY_NAMES[pc as usize], if minor { "Minor" } else { "Major" }));
+    }
+    None
+}
+
+/// The key that best fits a clip's notes: the major or minor scale holding the most note
+/// time, its root weighed in (ties go to the major key). None for drum-like clips (a few
+/// repeated pitches) and empty ones.
+pub fn key_of_notes(notes: &[crate::model::Note]) -> Option<String> {
+    let mut w = [0.0f64; 12];
+    for n in notes {
+        w[(n.pitch % 12) as usize] += n.len.max(0.05);
+    }
+    let distinct = w.iter().filter(|v| **v > 0.0).count();
+    if distinct < 3 {
+        return None;
+    }
+    const MAJ: [usize; 7] = [0, 2, 4, 5, 7, 9, 11];
+    const MIN: [usize; 7] = [0, 2, 3, 5, 7, 8, 10];
+    let mut best: Option<(f64, usize, bool)> = None;
+    for root in 0..12 {
+        for (minor, sc) in [(false, &MAJ), (true, &MIN)] {
+            let fit: f64 = sc.iter().map(|d| w[(root + d) % 12]).sum::<f64>() + w[root] * 0.5 + w[(root + 7) % 12] * 0.25;
+            if best.is_none_or(|b| fit > b.0 + 1e-9) {
+                best = Some((fit, root, minor));
+            }
+        }
+    }
+    best.map(|(_, r, m)| format!("{} {}", KEY_NAMES[r], if m { "Minor" } else { "Major" }))
+}
+
+#[cfg(test)]
+mod tag_guess_tests {
+    use super::*;
+    use crate::model::Note;
+
+    #[test]
+    fn keys_and_genres_from_names() {
+        assert_eq!(guess_key("Bass Am 120bpm").as_deref(), Some("A Minor"));
+        assert_eq!(guess_key("pad_F#m_long").as_deref(), Some("F# Minor"));
+        assert_eq!(guess_key("Lead Eb major").as_deref(), Some("D# Major"));
+        assert_eq!(guess_key("Cmaj7 stab").as_deref(), None, "a chord name is not a key");
+        assert_eq!(guess_key("A Loop Four Floor"), None, "a lone letter is not a key");
+        assert_eq!(guess_genre("loop four floor 124 bpm"), Some("House"));
+        assert_eq!(guess_genre("loop trap 140 bpm"), Some("Hip Hop"));
+        assert_eq!(guess_genre("kick 01"), None);
+    }
+
+    #[test]
+    fn a_clip_in_a_minor_reads_as_a_minor() {
+        let n = |pitch: u8, len: f64| Note { pitch, start: 0.0, len, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() };
+        let am = [n(57, 2.0), n(60, 1.0), n(64, 1.0), n(62, 0.5), n(65, 0.5), n(67, 0.5), n(69, 1.5)];
+        assert_eq!(key_of_notes(&am).as_deref(), Some("A Minor"));
+        let c = [n(60, 2.0), n(64, 1.0), n(67, 1.0), n(65, 0.5), n(62, 0.5), n(71, 0.5)];
+        assert_eq!(key_of_notes(&c).as_deref(), Some("C Major"));
+        assert_eq!(key_of_notes(&[n(36, 1.0), n(38, 1.0)]), None);
+    }
+}
+
+/// A drum category from a file name ("kick", "snare", "808", ...).
+pub fn guess_category(lower: &str) -> Option<&'static str> {
+    let has = |w: &str| lower.contains(w);
+    Some(if has("808") {
+        "808"
+    } else if has("kick") || has("bd") {
+        "Kick"
+    } else if has("snare") || has("sd") {
+        "Snare"
+    } else if has("clap") {
+        "Clap"
+    } else if has("hat") || has("hh") {
+        "Hihat"
+    } else if has("crash") || has("ride") || has("cymbal") {
+        "Cymbal"
+    } else if has("tom") {
+        "Tom"
+    } else if has("rim") || has("cowbell") || has("shaker") || has("clave") || has("conga") || has("perc") {
+        "Percussion"
+    } else if has("loop") {
+        "Loop"
+    } else {
+        return None;
+    })
+}
+
+// ------------------------------------------------------------------ free libraries
+
+/// How freely a library's sounds may be used (shown beside it, so the person can tell at a
+/// glance which ones are safe for anything).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Licence {
+    /// Public domain (CC0) or "use for anything": no credit, no limits.
+    Anything,
+    /// Free and royalty-free in your own music, but the sounds themselves can't be resold.
+    RoyaltyFree,
+    /// Each sound or pack has its own licence (pick the CC0 or royalty-free ones).
+    PerSound,
+    /// Free for personal, school and research use only - not in music you release or sell.
+    NonCommercial,
+}
+
+impl Licence {
+    pub fn label(self) -> &'static str {
+        match self {
+            Licence::Anything => "Use in anything",
+            Licence::RoyaltyFree => "Royalty-free",
+            Licence::PerSound => "Check each sound",
+            Licence::NonCommercial => "Not for releases",
+        }
+    }
+}
+
+/// Free sound libraries people can download and add as a folder: well-known, long-running
+/// sources with plain downloads (no installers), each with how freely it may be used. Every
+/// address was checked to answer before it was listed.
+pub const FREE_LIBRARIES: &[(&str, &str, Licence, &str)] = &[
+    ("VCSL (Versilian Community Sample Library)", "Pianos, organs, percussion, strings, winds and odd instruments as plain WAVs", Licence::Anything, "https://github.com/sgossner/VCSL"),
+    ("VSCO 2 Community Edition", "An orchestra: strings, brass, woodwinds, percussion, keys", Licence::Anything, "https://github.com/sgossner/VSCO-2-CE"),
+    ("University of Iowa instrument samples", "Single notes of orchestral instruments and piano, recorded in an anechoic room", Licence::Anything, "https://theremin.music.uiowa.edu/MIS.html"),
+    ("Kenney audio packs", "Game sound packs: clicks, impacts, footsteps, sci-fi and music loops", Licence::Anything, "https://kenney.nl/assets/category:Audio"),
+    ("PDSounds", "Public domain everyday recordings and effects", Licence::Anything, "https://pdsounds.tuxfamily.org"),
+    ("Freesound", "Hundreds of thousands of community sounds; filter by the CC0 licence for no-strings use", Licence::PerSound, "https://freesound.org"),
+    ("SFZ Instruments", "Free multi-sampled instruments (pianos, drums, guitars); each lists its licence", Licence::PerSound, "https://sfzinstruments.github.io"),
+    ("FreePats", "Free instrument sample sets under free licences (CC0, GPL, CC BY)", Licence::PerSound, "https://freepats.zenvoid.org"),
+    ("Hydrogen drum kits", "Many free drum kits; licences vary (GPL, CC)", Licence::PerSound, "http://hydrogen-music.org"),
+    ("OpenGameArt sounds", "Effects, loops and hits; filter by CC0", Licence::PerSound, "https://opengameart.org"),
+    ("Musical Artifacts", "Free soundfonts, SFZ and sample packs, sorted by licence", Licence::PerSound, "https://musical-artifacts.com"),
+    ("Karoryfer Samples", "Free sampled instruments (drums, guitars, brass, oddities) as SFZ with WAVs", Licence::PerSound, "https://www.karoryfer.com/karoryfer-samples"),
+    ("Virtual Playing Orchestra", "A free SFZ orchestra built from several free libraries", Licence::PerSound, "https://virtualplaying.com"),
+    ("DrumGizmo drum kits", "Multi-microphone acoustic drum kits as WAVs (mostly CC BY)", Licence::PerSound, "https://drumgizmo.org/wiki/doku.php?id=kits"),
+    ("Polyphone soundfont library", "Hundreds of free soundfonts, each with its licence", Licence::PerSound, "https://www.polyphone.io/en/soundfonts"),
+    ("Wikimedia Commons audio", "Recordings of instruments, voices and places; each file lists its licence", Licence::PerSound, "https://commons.wikimedia.org/wiki/Category:Audio_files"),
+    ("Internet Archive audio", "A vast archive of recordings and sample collections; check each item", Licence::PerSound, "https://archive.org/details/audio"),
+    ("SoundBible", "Short effects, some public domain, some needing credit", Licence::PerSound, "https://soundbible.com"),
+    ("NASA audio", "Space sounds and mission recordings, mostly free of copyright", Licence::PerSound, "https://www.nasa.gov/audio-and-ringtones/"),
+    ("Bedroom Producers Blog free samples", "A long-running list of free sample packs, each with its terms", Licence::PerSound, "https://bedroomproducersblog.com/free-samples/"),
+    ("Voxengo impulse responses", "Free reverb impulse responses of rooms and spaces (credit needed)", Licence::PerSound, "https://www.voxengo.com/impulses/"),
+    ("EchoThief impulse responses", "Impulse responses of real places: caves, tunnels, halls", Licence::PerSound, "http://www.echothief.com"),
+    ("Sonniss Game Audio bundles", "Gigabytes of pro sound effects given away each year", Licence::RoyaltyFree, "https://sonniss.com/gameaudiogdc"),
+    ("Pixabay sound effects", "Effects and short loops, free without credit", Licence::RoyaltyFree, "https://pixabay.com/sound-effects/"),
+    ("Philharmonia sound samples", "Orchestral notes from a professional orchestra", Licence::RoyaltyFree, "https://www.philharmonia.co.uk/resources/sound-samples"),
+    ("99Sounds", "Free royalty-free packs, mostly effects and textures", Licence::RoyaltyFree, "https://99sounds.org"),
+    ("SampleSwap", "Community loops and hits, royalty-free", Licence::RoyaltyFree, "https://sampleswap.org"),
+    ("MusicRadar SampleRadar", "Large royalty-free sample packs (loops, hits, multis)", Licence::RoyaltyFree, "https://www.musicradar.com/news/tech/free-music-samples-royalty-free-loops-hits-and-multis-to-download-sampleradar"),
+    ("Looperman", "Community loops in every style, free to use in your music", Licence::RoyaltyFree, "https://www.looperman.com/loops"),
+    ("Sample Focus", "Community one-shots and loops, royalty-free (free account)", Licence::RoyaltyFree, "https://samplefocus.com"),
+    ("Mixkit sound effects", "Effects and short music clips, free without credit", Licence::RoyaltyFree, "https://mixkit.co/free-sound-effects/"),
+    ("Zapsplat", "A large effects library, free with credit", Licence::RoyaltyFree, "https://www.zapsplat.com"),
+    ("Free Wave Samples", "Single hits and notes of synths, drums and instruments", Licence::RoyaltyFree, "https://freewavesamples.com"),
+    ("Goldbaby free packs", "Sampled vintage drum machines and tape-processed drums", Licence::RoyaltyFree, "https://www.goldbaby.co.nz/freestuff.html"),
+    ("GeneralUser GS", "A complete General MIDI soundfont, free in your music", Licence::RoyaltyFree, "https://schristiancollins.com/generaluser.php"),
+    ("BBC Sound Effects", "A huge archive of effects and field recordings", Licence::NonCommercial, "https://sound-effects.bbcrewind.co.uk"),
+];
+
+#[cfg(test)]
+mod free_library_tests {
+    use super::*;
+
+    #[test]
+    fn free_libraries_are_listed_safely() {
+        // web addresses only (nothing that runs), no doubles, and the no-limits ones first
+        let mut names = std::collections::HashSet::new();
+        let mut last = 0;
+        for (name, what, lic, url) in FREE_LIBRARIES {
+            assert!(url.starts_with("https://") || url.starts_with("http://"), "{url}");
+            assert!(!url.ends_with(".exe") && !url.ends_with(".msi"), "{url}");
+            assert!(names.insert(*name), "{name} twice");
+            assert!(!what.is_empty() && !lic.label().is_empty());
+            let rank = match lic {
+                Licence::Anything => 0,
+                Licence::PerSound | Licence::RoyaltyFree => 1,
+                Licence::NonCommercial => 2,
+            };
+            assert!(rank >= last, "{name} out of order");
+            last = rank;
+        }
+        assert!(FREE_LIBRARIES.len() >= 12);
+    }
+}
+
+/// Opens a web page in the person's browser (craft-libs' `open_external`: no shell sees the
+/// link, so an `&` in it can't run anything, which `cmd /C start` before allowed on Windows).
+pub fn open_url(url: &str) {
+    if let Err(e) = craft_platform::open::open_external(url) {
+        log::warn!("couldn't open {url}: {e}");
+    }
+}
+
+// ------------------------------------------------------------------ the Core Library
+
+/// Makes the Core Library (WAV files and kits) when it is missing or out of date.
+pub fn ensure_core_library() -> Result<(), String> {
+    let dir = library_dir();
+    let marker = dir.join("library.json");
+    if std::fs::read_to_string(&marker).ok().and_then(|s| s.trim().parse::<u32>().ok()) == Some(LIBRARY_VERSION) {
+        return Ok(());
+    }
+    let hits = core_hits();
+    for (folder, name, data) in &hits {
+        let d = dir.join("Drums").join(folder);
+        std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+        write_wav(&d.join(format!("{name}.wav")), data)?;
+    }
+    // loops, sequenced from the hits
+    let find = |n: &str| hits.iter().find(|h| h.1 == n).map(|h| h.2.clone()).unwrap_or_default();
+    let loops = dir.join("Loops");
+    std::fs::create_dir_all(&loops).map_err(|e| e.to_string())?;
+    for (name, bpm, pat) in LOOPS {
+        let data = render_pattern(*bpm, pat, &find);
+        write_wav(&loops.join(format!("{name}.wav")), &data)?;
+    }
+    // kits
+    let kits = dir.join("Kits");
+    std::fs::create_dir_all(&kits).map_err(|e| e.to_string())?;
+    for (kit, pads) in KITS {
+        let mut list = vec![];
+        for (note, folder, name) in *pads {
+            list.push(KitPad { note: *note, path: format!("../Drums/{folder}/{name}.wav") });
+        }
+        let k = KitFile { format: "ablecraft-kit".into(), version: 1, name: (*kit).into(), pads: list };
+        crate::files::write_atomic(kits.join(format!("{kit}.{KIT_EXT}")), serde_json::to_string_pretty(&k).unwrap_or_default())?;
+    }
+    crate::files::write_atomic(marker, LIBRARY_VERSION.to_string())
+}
+
+/// Kit name and pads: (note, folder, sample name).
+const KITS: &[(&str, &[(u8, &str, &str)])] = &[
+    // (round 88: more drum sets built from the same hits)
+    (
+        "Core Trap Kit",
+        &[
+            (36, "808", "808 Long"),
+            (37, "Percussion", "Rim Click"),
+            (38, "Snare", "Snare Crisp"),
+            (39, "Clap", "Clap Tight"),
+            (40, "Snare", "Snare Snappy"),
+            (42, "Hihat", "Hat Closed Tick"),
+            (44, "Hihat", "Hat Closed Bright"),
+            (46, "Hihat", "Hat Open"),
+            (47, "808", "808 Distorted"),
+            (48, "808", "808 Short"),
+            (49, "Cymbal", "Crash Wash"),
+            (50, "Percussion", "Shaker"),
+        ],
+    ),
+    (
+        "Core House Kit",
+        &[
+            (36, "Kick", "Kick Punch"),
+            (37, "Percussion", "Rim Click"),
+            (38, "Clap", "Clap Wide"),
+            (39, "Clap", "Clap Tight"),
+            (40, "Snare", "Snare Snappy"),
+            (42, "Hihat", "Hat Closed Bright"),
+            (44, "Hihat", "Hat Pedal"),
+            (46, "Hihat", "Hat Open"),
+            (47, "Percussion", "Shaker"),
+            (48, "Percussion", "Conga High"),
+            (49, "Cymbal", "Crash Wash"),
+            (51, "Cymbal", "Ride Ping"),
+        ],
+    ),
+    (
+        "Core Boom Bap Kit",
+        &[
+            (36, "Kick", "Kick Deep"),
+            (37, "Percussion", "Rim Click"),
+            (38, "Snare", "Snare Fat"),
+            (39, "Clap", "Clap Wide"),
+            (41, "Tom", "Tom Low"),
+            (42, "Hihat", "Hat Closed Tick"),
+            (43, "Tom", "Tom Mid"),
+            (44, "Hihat", "Hat Pedal"),
+            (46, "Hihat", "Hat Open"),
+            (49, "Cymbal", "Crash Wash"),
+            (51, "Cymbal", "Ride Ping"),
+        ],
+    ),
+    (
+        "Core Lo-Fi Kit",
+        &[
+            (36, "Kick", "Kick Tight"),
+            (37, "Percussion", "Clave"),
+            (38, "Snare", "Snare Crisp"),
+            (39, "Clap", "Clap Tight"),
+            (42, "Hihat", "Hat Closed Tick"),
+            (44, "Hihat", "Hat Pedal"),
+            (46, "Hihat", "Hat Open"),
+            (47, "Percussion", "Shaker"),
+            (48, "Percussion", "Cowbell"),
+            (51, "Cymbal", "Ride Ping"),
+        ],
+    ),
+    (
+        "Core Percussion Kit",
+        &[
+            (36, "Percussion", "Conga High"),
+            (37, "Percussion", "Rim Click"),
+            (38, "Percussion", "Clave"),
+            (39, "Percussion", "Cowbell"),
+            (40, "Percussion", "Shaker"),
+            (41, "Tom", "Tom Low"),
+            (43, "Tom", "Tom Mid"),
+            (45, "Tom", "Tom High"),
+            (49, "Cymbal", "Crash Wash"),
+            (51, "Cymbal", "Ride Ping"),
+        ],
+    ),
+    (
+        "Core 808 Kit",
+        &[
+            (36, "808", "808 Long"),
+            (37, "Percussion", "Rim Click"),
+            (38, "Snare", "Snare Snappy"),
+            (39, "Clap", "Clap Wide"),
+            (41, "Tom", "Tom Low"),
+            (42, "Hihat", "Hat Closed Tick"),
+            (43, "Tom", "Tom Mid"),
+            (44, "Hihat", "Hat Pedal"),
+            (45, "Tom", "Tom High"),
+            (46, "Hihat", "Hat Open"),
+            (47, "Percussion", "Cowbell"),
+            (48, "808", "808 Short"),
+            (49, "Cymbal", "Crash Wash"),
+            (50, "Percussion", "Clave"),
+            (51, "Cymbal", "Ride Ping"),
+        ],
+    ),
+    (
+        "Core Punch Kit",
+        &[
+            (36, "Kick", "Kick Punch"),
+            (37, "Percussion", "Rim Click"),
+            (38, "Snare", "Snare Fat"),
+            (39, "Clap", "Clap Tight"),
+            (40, "Snare", "Snare Crisp"),
+            (41, "Tom", "Tom Low"),
+            (42, "Hihat", "Hat Closed Bright"),
+            (43, "Tom", "Tom Mid"),
+            (44, "Hihat", "Hat Pedal"),
+            (45, "Tom", "Tom High"),
+            (46, "Hihat", "Hat Open"),
+            (47, "Percussion", "Shaker"),
+            (49, "Cymbal", "Crash Wash"),
+            (51, "Cymbal", "Ride Ping"),
+        ],
+    ),
+    (
+        "Core Deep Kit",
+        &[
+            (36, "Kick", "Kick Deep"),
+            (37, "Kick", "Kick Tight"),
+            (38, "Snare", "Snare Crisp"),
+            (39, "Clap", "Clap Wide"),
+            (42, "Hihat", "Hat Closed Tick"),
+            (44, "Hihat", "Hat Pedal"),
+            (46, "Hihat", "Hat Open"),
+            (47, "Percussion", "Conga High"),
+            (48, "808", "808 Distorted"),
+            (49, "Cymbal", "Crash Wash"),
+        ],
+    ),
+];
+
+/// Loops: name, tempo, and a 2-bar 16th grid per sound ('x' = hit, 'o' = soft hit).
+const LOOPS: &[(&str, f64, &[(&str, &str)])] = &[
+    (
+        "Loop Four Floor 124 bpm",
+        124.0,
+        &[("Kick Punch", "x...x...x...x...x...x...x...x..."), ("Clap Tight", "....x.......x.......x.......x..."), ("Hat Closed Tick", "..x...x...x...x...x...x...x...x."), ("Hat Open", "..............x...............x.")],
+    ),
+    (
+        "Loop Broken 96 bpm",
+        96.0,
+        &[("Kick Deep", "x.....x...x.....x.....x..x......"), ("Snare Fat", "....x.......x.......x.......x..o"), ("Hat Closed Bright", "x.x.x.x.x.x.x.xox.x.x.x.x.x.x.xo")],
+    ),
+    (
+        "Loop Trap 140 bpm",
+        140.0,
+        &[("808 Long", "x.........x.....x.........x....."), ("Snare Snappy", "........x...............x......."), ("Hat Closed Tick", "x.x.x.x.xxx.x.x.x.x.x.x.x.xxxxx.")],
+    ),
+    (
+        "Loop Shaker 110 bpm",
+        110.0,
+        &[("Shaker", "oxoxoxoxoxoxoxoxoxoxoxoxoxoxoxox"), ("Conga High", "...x..x.......x....x..x.......x.")],
+    ),
+];
+
+fn render_pattern(bpm: f64, pat: &[(&str, &str)], find: &dyn Fn(&str) -> Vec<f32>) -> Vec<f32> {
+    let step = SR as f64 * 60.0 / bpm / 4.0;
+    let len = (step * 32.0) as usize;
+    let mut out = vec![0.0f32; len];
+    for (name, grid) in pat {
+        let hit = find(name);
+        for (i, c) in grid.chars().enumerate() {
+            let g = match c {
+                'x' => 0.8,
+                'o' => 0.4,
+                _ => continue,
+            };
+            let at = (i as f64 * step) as usize;
+            for (k, v) in hit.iter().enumerate() {
+                if at + k < len {
+                    out[at + k] += v * g;
+                }
+            }
+        }
+    }
+    let peak = out.iter().fold(0f32, |m, v| m.max(v.abs())).max(1e-6);
+    out.iter().map(|v| v / peak * 0.9).collect()
+}
+
+/// A 16-bit mono WAV of the library's own sounds (craft-audio's WAV writer).
+fn write_wav(path: &Path, data: &[f32]) -> Result<(), String> {
+    let buf = craft_audio::AudioBuffer { sample_rate: SR, channels: vec![data.to_vec()] };
+    let opts = craft_audio::EncodeOptions::new(craft_audio::EncodeFormat::Wav).with_bit_depth(craft_audio::BitDepth::Int16);
+    let bytes = craft_audio::encode(&buf, &opts).map_err(|e| format!("{}: {e}", path.display()))?;
+    crate::files::write_atomic(path, bytes)
+}
+
+// ---- synthesis (all original: simple oscillators, noise and envelopes)
+
+// (the noise is -1..1: `Rng::bi`, the same numbers as this file's own copy gave)
+use crate::dsp_common::Rng;
+
+fn secs(s: f32) -> usize {
+    (s * SR as f32) as usize
+}
+
+/// A pitch-dropping sine with a click: kicks, 808s and toms.
+fn drum_tone(len: f32, f_start: f32, f_end: f32, pitch_decay: f32, amp_decay: f32, click: f32, drive: f32, seed: u32) -> Vec<f32> {
+    let mut rng = Rng(seed);
+    let n = secs(len);
+    let mut phase = 0.0f32;
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        let t = i as f32 / SR as f32;
+        let f = f_end + (f_start - f_end) * (-t / pitch_decay).exp();
+        phase += std::f32::consts::TAU * f / SR as f32;
+        let mut s = phase.sin() * (-t / amp_decay).exp();
+        if t < 0.004 {
+            s += rng.bi() * click * (1.0 - t / 0.004);
+        }
+        let attack = (t / 0.0015).min(1.0);
+        out.push((s * drive).tanh() / drive.tanh() * attack);
+    }
+    out
+}
+
+/// Filtered noise with an envelope: snares, claps, shakers and cymbal wash.
+fn noise_burst(len: f32, decay: f32, hp: f32, lp: f32, seed: u32) -> Vec<f32> {
+    let mut rng = Rng(seed);
+    let n = secs(len);
+    let (mut lo, mut hi_prev, mut hi_out) = (0.0f32, 0.0f32, 0.0f32);
+    let a_lp = 1.0 - (-std::f32::consts::TAU * lp / SR as f32).exp();
+    let a_hp = (-std::f32::consts::TAU * hp / SR as f32).exp();
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        let t = i as f32 / SR as f32;
+        let x = rng.bi();
+        lo += a_lp * (x - lo);
+        hi_out = a_hp * (hi_out + lo - hi_prev);
+        hi_prev = lo;
+        out.push(hi_out * (-t / decay).exp());
+    }
+    out
+}
+
+/// Metallic square-wave cluster: hats, cymbals and cowbells.
+fn metal(len: f32, decay: f32, freqs: &[f32], noise: f32, seed: u32) -> Vec<f32> {
+    let mut rng = Rng(seed);
+    let n = secs(len);
+    let mut out = Vec::with_capacity(n);
+    let mut prev = 0.0f32;
+    for i in 0..n {
+        let t = i as f32 / SR as f32;
+        let mut s = 0.0;
+        for f in freqs {
+            s += if (t * f).fract() < 0.5 { 1.0 } else { -1.0 };
+        }
+        s = s / freqs.len() as f32 + rng.bi() * noise;
+        // a simple high-pass (difference) keeps it bright
+        let y = s - prev;
+        prev = s;
+        out.push(y * (-t / decay).exp() * 0.6);
+    }
+    out
+}
+
+fn mix(a: &[f32], ga: f32, b: &[f32], gb: f32) -> Vec<f32> {
+    (0..a.len().max(b.len())).map(|i| a.get(i).copied().unwrap_or(0.0) * ga + b.get(i).copied().unwrap_or(0.0) * gb).collect()
+}
+
+fn normalize(v: Vec<f32>, peak: f32) -> Vec<f32> {
+    let m = v.iter().fold(0f32, |m, x| m.max(x.abs())).max(1e-6);
+    v.into_iter().map(|x| x / m * peak).collect()
+}
+
+/// Every Core Library hit: (folder, name, mono 48 kHz audio).
+fn core_hits() -> Vec<(&'static str, &'static str, Vec<f32>)> {
+    const HAT: [f32; 6] = [205.3, 304.4, 369.6, 522.7, 540.0, 800.0];
+    let clap = |tight: bool, seed: u32| {
+        let mut v = vec![0.0f32; secs(if tight { 0.25 } else { 0.45 })];
+        for (k, at) in [0.0, 0.011, 0.023].iter().enumerate() {
+            let b = noise_burst(0.02, 0.006, 900.0, 5000.0, seed + k as u32);
+            let o = secs(*at);
+            for (i, x) in b.iter().enumerate() {
+                if o + i < v.len() {
+                    v[o + i] += x;
+                }
+            }
+        }
+        let tail = noise_burst(if tight { 0.22 } else { 0.42 }, if tight { 0.06 } else { 0.14 }, 1000.0, 4500.0, seed + 9);
+        let o = secs(0.03);
+        for (i, x) in tail.iter().enumerate() {
+            if o + i < v.len() {
+                v[o + i] += x * 0.8;
+            }
+        }
+        normalize(v, 0.85)
+    };
+    vec![
+        ("Kick", "Kick Punch", normalize(drum_tone(0.45, 160.0, 52.0, 0.035, 0.16, 0.5, 2.2, 11), 0.95)),
+        ("Kick", "Kick Deep", normalize(drum_tone(0.8, 120.0, 44.0, 0.05, 0.32, 0.25, 1.6, 12), 0.95)),
+        ("Kick", "Kick Tight", normalize(drum_tone(0.25, 210.0, 60.0, 0.02, 0.07, 0.7, 3.0, 13), 0.95)),
+        ("808", "808 Long", normalize(drum_tone(1.8, 110.0, 49.0, 0.06, 0.8, 0.2, 1.4, 21), 0.95)),
+        ("808", "808 Short", normalize(drum_tone(0.6, 120.0, 52.0, 0.05, 0.22, 0.3, 1.8, 22), 0.95)),
+        ("808", "808 Distorted", normalize(drum_tone(1.4, 130.0, 46.0, 0.06, 0.6, 0.3, 5.0, 23), 0.9)),
+        ("Snare", "Snare Snappy", normalize(mix(&drum_tone(0.3, 260.0, 185.0, 0.02, 0.07, 0.0, 1.2, 31), 0.6, &noise_burst(0.3, 0.09, 1200.0, 9000.0, 32), 0.9), 0.9)),
+        ("Snare", "Snare Fat", normalize(mix(&drum_tone(0.4, 220.0, 160.0, 0.03, 0.11, 0.0, 1.5, 33), 0.9, &noise_burst(0.4, 0.14, 600.0, 6000.0, 34), 0.7), 0.9)),
+        ("Snare", "Snare Crisp", normalize(mix(&drum_tone(0.22, 330.0, 240.0, 0.01, 0.04, 0.0, 1.0, 35), 0.4, &noise_burst(0.22, 0.06, 2500.0, 12000.0, 36), 1.0), 0.9)),
+        ("Clap", "Clap Tight", clap(true, 41)),
+        ("Clap", "Clap Wide", clap(false, 45)),
+        ("Hihat", "Hat Closed Tick", normalize(metal(0.12, 0.025, &HAT, 0.3, 51), 0.7)),
+        ("Hihat", "Hat Closed Bright", normalize(metal(0.15, 0.04, &HAT, 0.5, 52), 0.7)),
+        ("Hihat", "Hat Pedal", normalize(metal(0.12, 0.03, &HAT, 0.1, 53), 0.55)),
+        ("Hihat", "Hat Open", normalize(metal(0.7, 0.22, &HAT, 0.4, 54), 0.65)),
+        ("Cymbal", "Crash Wash", normalize(mix(&metal(2.2, 0.8, &[287.0, 431.0, 511.0, 647.0, 853.0, 1097.0], 0.6, 61), 0.7, &noise_burst(2.2, 0.7, 3000.0, 14000.0, 62), 0.5), 0.6)),
+        ("Cymbal", "Ride Ping", normalize(mix(&metal(1.6, 0.6, &[440.0, 587.0, 761.0, 1203.0], 0.15, 63), 1.0, &drum_tone(1.6, 2900.0, 2800.0, 1.0, 0.3, 0.0, 1.0, 64), 0.2), 0.55)),
+        ("Tom", "Tom Low", normalize(drum_tone(0.6, 150.0, 92.0, 0.08, 0.22, 0.2, 1.3, 71), 0.85)),
+        ("Tom", "Tom Mid", normalize(drum_tone(0.5, 200.0, 128.0, 0.07, 0.18, 0.2, 1.3, 72), 0.85)),
+        ("Tom", "Tom High", normalize(drum_tone(0.45, 260.0, 170.0, 0.06, 0.15, 0.2, 1.3, 73), 0.85)),
+        ("Percussion", "Rim Click", normalize(mix(&drum_tone(0.08, 1800.0, 1600.0, 0.01, 0.012, 0.0, 1.0, 81), 1.0, &noise_burst(0.08, 0.008, 2000.0, 9000.0, 82), 0.6), 0.75)),
+        ("Percussion", "Cowbell", normalize(metal(0.4, 0.12, &[540.0, 800.0], 0.0, 83), 0.6)),
+        ("Percussion", "Clave", normalize(drum_tone(0.12, 2500.0, 2450.0, 0.01, 0.03, 0.0, 1.0, 84), 0.7)),
+        ("Percussion", "Shaker", normalize(noise_burst(0.12, 0.035, 4500.0, 14000.0, 85), 0.5)),
+        ("Percussion", "Conga High", normalize(drum_tone(0.35, 420.0, 330.0, 0.02, 0.1, 0.15, 1.2, 86), 0.8)),
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kit_file_round_trip_keeps_pads_and_relative_paths() {
+        let dir = std::env::temp_dir().join(format!("ablecraft_kit_test_{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("s")).unwrap();
+        let wav = dir.join("s").join("kick.wav");
+        write_wav(&wav, &drum_tone(0.1, 150.0, 50.0, 0.02, 0.05, 0.3, 1.5, 1)).unwrap();
+        let mut pads: Vec<Option<AudioRef>> = vec![None; crate::fx::KIT_PADS];
+        pads[0] = Some(AudioRef { path: wav.to_string_lossy().into(), data: None });
+        let kit = dir.join("test.ackit");
+        save_kit(&kit, "Test", &pads).unwrap();
+        let text = std::fs::read_to_string(&kit).unwrap();
+        assert!(text.contains("\"s/kick.wav\""), "stored relative: {text}");
+        let (name, loaded) = load_kit(&kit).unwrap();
+        assert_eq!(name, "Test");
+        assert!(loaded[0].as_ref().and_then(|a| a.data.as_ref()).is_some());
+        assert!(loaded[1].is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn categories_come_from_file_names() {
+        assert_eq!(guess_category("808 long"), Some("808"));
+        assert_eq!(guess_category("my kick 02"), Some("Kick"));
+        assert_eq!(guess_category("hat open"), Some("Hihat"));
+        assert_eq!(guess_category("pad warm"), None);
+    }
+
+    #[test]
+    fn a_rack_preset_from_another_program_loads_as_a_kit() {
+        use std::io::Write;
+        let dir = std::env::temp_dir().join(format!("ablecraft-adg-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(dir.join("Samples"));
+        let tone: Vec<f32> = (0..4800).map(|i| (i as f32 * 0.05).sin() * 0.5).collect();
+        super::write_wav(&dir.join("Samples").join("Kick One.wav"), &tone).unwrap();
+        super::write_wav(&dir.join("Samples").join("Snare Two.wav"), &tone).unwrap();
+        // two pads: the first at note 36 (92 in the file's count from 128), the second at
+        // 38 with only a relative path; a third refers to a sample that isn't there
+        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<Ableton><GroupDevicePreset><Device><DrumGroupDevice><Branches>
+<DrumBranchPreset><DevicePresets><SampleRef><FileRef><Path Value="C:/nowhere/Kick One.wav"/></FileRef></SampleRef></DevicePresets><ZoneSettings><ReceivingNote Value="92"/></ZoneSettings></DrumBranchPreset>
+<DrumBranchPreset><DevicePresets><SampleRef><FileRef><RelativePath Value="Samples/Snare Two.wav"/></FileRef></SampleRef></DevicePresets><ZoneSettings><ReceivingNote Value="90"/></ZoneSettings></DrumBranchPreset>
+<DrumBranchPreset><DevicePresets><SampleRef><FileRef><Path Value="C:/gone/Clap Missing.wav"/></FileRef></SampleRef></DevicePresets><ZoneSettings><ReceivingNote Value="89"/></ZoneSettings></DrumBranchPreset>
+</Branches></DrumGroupDevice></Device></GroupDevicePreset></Ableton>"#;
+        let path = dir.join("Test Kit.adg");
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        gz.write_all(xml.as_bytes()).unwrap();
+        std::fs::write(&path, gz.finish().unwrap()).unwrap();
+        // offered as a kit, and loads: kick on pad 1 (found by name beside it), snare on pad 3
+        assert!(scan_dir(&dir).iter().any(|i| i.is_kit && i.name == "Test Kit"));
+        let (name, pads, missing) = load_rack_preset(&path).unwrap();
+        assert_eq!(name, "Test Kit");
+        // (a pad for every note: ReceivingNote 92 is note 36, C1)
+        assert!(pads[36].as_ref().is_some_and(|a| a.path.ends_with("Kick One.wav")));
+        assert!(pads[38].as_ref().is_some_and(|a| a.path.ends_with("Snare Two.wav")));
+        assert_eq!(missing, vec!["Clap Missing.wav".to_string()]);
+        assert!(load_kit(&path).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn every_kit_pad_names_a_generated_hit() {
+        let hits = core_hits();
+        for (_, pads) in KITS {
+            for (_, folder, name) in *pads {
+                assert!(hits.iter().any(|h| h.0 == *folder && h.1 == *name), "{folder}/{name}");
+            }
+        }
+        for (_, _, pat) in LOOPS {
+            for (name, grid) in *pat {
+                assert!(hits.iter().any(|h| h.1 == *name), "{name}");
+                assert_eq!(grid.len(), 32);
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ similar sounds
+
+/// What a sound is like, for "Show Similar Files": its length (log seconds), loudness (dB),
+/// brightness (how much of it is high: the share of energy in its sample-to-sample change),
+/// attack (log seconds to its peak) and how quickly it fades (share of its energy in the
+/// first tenth). AbleCraft's own measure.
+pub type SoundFeatures = [f32; 5];
+
+/// Measures a sound (mono, its first 4 seconds are enough).
+pub fn features_of(sr: f32, mono: &[f32]) -> SoundFeatures {
+    let n = mono.len().max(1);
+    let len_s = n as f32 / sr.max(1.0);
+    let take = &mono[..mono.len().min((sr * 4.0) as usize)];
+    let energy: f32 = take.iter().map(|v| v * v).sum::<f32>().max(1e-12);
+    let rms_db = 10.0 * (energy / take.len().max(1) as f32).max(1e-12).log10();
+    let diff: f32 = take.windows(2).map(|w| (w[1] - w[0]).powi(2)).sum::<f32>();
+    let bright = (diff / energy).clamp(0.0, 4.0);
+    let (pk_i, _) = take.iter().enumerate().fold((0usize, 0f32), |(bi, bv), (i, v)| if v.abs() > bv { (i, v.abs()) } else { (bi, bv) });
+    let attack = (pk_i as f32 / sr.max(1.0)).max(0.0005);
+    let tenth = (take.len() / 10).max(1);
+    let early: f32 = take[..tenth].iter().map(|v| v * v).sum::<f32>();
+    [len_s.max(0.01).ln(), rms_db / 10.0, bright * 2.0, attack.ln() / 2.0, early / energy * 4.0]
+}
+
+/// How far apart two sounds are (0 = alike).
+pub fn feature_distance(a: &SoundFeatures, b: &SoundFeatures) -> f32 {
+    a.iter().zip(b).map(|(x, y)| (x - y).powi(2)).sum::<f32>().sqrt()
+}
+
+/// A file's features, measured once and kept.
+pub fn file_features(path: &Path) -> Option<SoundFeatures> {
+    use std::sync::Mutex;
+    static CACHE: OnceLock<Mutex<std::collections::HashMap<PathBuf, Option<SoundFeatures>>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(std::collections::HashMap::new()));
+    if let Some(f) = cache.lock().ok()?.get(path) {
+        return *f;
+    }
+    let f = load_audio(&path.to_string_lossy()).ok().map(|a| {
+        let frames = a.frames();
+        let mono: Vec<f32> = (0..frames).map(|i| a.ch.iter().map(|c| c[i]).sum::<f32>() / a.ch.len().max(1) as f32).collect();
+        features_of(a.sr, &mono)
+    });
+    cache.lock().ok()?.insert(path.to_path_buf(), f);
+    f
+}
+
+/// The samples most like `target` among `candidates`, closest first (at most `max`; the target
+/// itself left out).
+pub fn similar_samples(target: &Path, candidates: &[PathBuf], max: usize) -> Vec<PathBuf> {
+    let Some(tf) = file_features(target) else { return vec![] };
+    let others: Vec<&PathBuf> = candidates.iter().filter(|p| p.as_path() != target).collect();
+    let feats = crate::par::map(&others, |p| file_features(p));
+    let mut scored: Vec<(f32, &PathBuf)> = others.iter().zip(feats).filter_map(|(p, f)| f.map(|f| (feature_distance(&tf, &f), *p))).collect();
+    scored.sort_by(|a, b| a.0.total_cmp(&b.0));
+    scored.into_iter().take(max).map(|(_, p)| p.clone()).collect()
+}
+
+#[cfg(test)]
+mod similar_tests {
+    use super::*;
+
+    fn tone(sr: f32, secs: f32, freq: f32, decay: f32) -> Vec<f32> {
+        (0..(sr * secs) as usize).map(|i| {
+            let t = i as f32 / sr;
+            (t * freq * std::f32::consts::TAU).sin() * (-t * decay).exp() * 0.8
+        }).collect()
+    }
+
+    #[test]
+    fn a_short_low_thump_is_nearer_another_thump_than_a_long_bright_pad() {
+        let sr = 48_000.0;
+        let kick_a = features_of(sr, &tone(sr, 0.4, 55.0, 12.0));
+        let kick_b = features_of(sr, &tone(sr, 0.5, 60.0, 10.0));
+        let pad = features_of(sr, &tone(sr, 3.0, 2400.0, 0.1));
+        assert!(feature_distance(&kick_a, &kick_b) < feature_distance(&kick_a, &pad));
+        assert!(feature_distance(&kick_a, &kick_a) < 1e-6);
+    }
+}
+
+#[cfg(test)]
+mod reset_tests {
+    /// Reset to Defaults puts every control back and keeps the device's own things (its
+    /// mapping, here a modulator's target).
+    #[test]
+    fn reset_puts_the_controls_back_and_keeps_the_rest() {
+        let mut s = crate::model::Song::empty();
+        let mut d = s.device("mod_lfo").unwrap();
+        let fresh = d.params.clone();
+        d.set("depth", 90.0);
+        d.set("width", 20.0);
+        d.mod_target = Some((42, 3));
+        let done = super::reset_device(&mut d);
+        assert!(matches!(done, super::Reset::Done { .. }));
+        if done == (super::Reset::Done { saved: false }) {
+            assert_eq!(d.params, fresh);
+        }
+        assert_eq!(d.mod_target, Some((42, 3)));
+        // again: nothing left to change
+        assert_eq!(super::reset_device(&mut d), super::Reset::Already);
+        // a device with no controls (a plug-in that isn't installed) has nothing to reset
+        let mut gone = d.clone();
+        gone.kind = "vst3:missing-plugin".into();
+        gone.params.clear();
+        assert_eq!(super::reset_device(&mut gone), super::Reset::Nothing);
+    }
+}

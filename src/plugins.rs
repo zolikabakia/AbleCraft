@@ -1,0 +1,387 @@
+//! Bridge to the vendored SoundCraft plug-in hosts (from the person's AudioCraft/SoundCraft
+//! project, MIT OR Apache-2.0): third-party CLAP and VST3 plug-ins load as ordinary
+//! [`soundcraft_dsp::Plugin`] devices, exactly like the built-ins, so the engine, the device
+//! panel and the presets treat them the same way. Plug-in ids are `clap:<id>` / `vst3:<id>`.
+//!
+//! Instances are created on the UI thread (VST3 and CLAP expect activation there): every
+//! creation path goes through the engine's `sync` or the browser, both on the UI thread.
+//!
+//! Tests never load the machine's real plug-ins: hosting is off under `cfg(test)` and the
+//! hosts search an empty temporary folder. `ABLECRAFT_NO_PLUGIN_SCAN=1` turns hosting off;
+//! `ABLECRAFT_PLUGIN_PATH` (a PATH-style list) replaces the standard plug-in folders.
+
+use soundcraft_dsp::{Plugin, PluginInfo};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::OnceLock;
+
+/// Set once a hosted (CLAP/VST3) binary has been loaded into this process.
+pub static HOSTED_LOADED: AtomicBool = AtomicBool::new(false);
+
+/// Hosting of third-party plug-ins is off in tests (they must never load the machine's real
+/// plug-ins) and when `ABLECRAFT_NO_PLUGIN_SCAN=1` is set.
+pub fn hosting_disabled() -> bool {
+    static D: OnceLock<bool> = OnceLock::new();
+    *D.get_or_init(|| {
+        cfg!(test)
+            || std::env::var("ABLECRAFT_NO_PLUGIN_SCAN")
+                .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
+                .unwrap_or(false)
+    })
+}
+
+/// The folders to scan instead of the standard CLAP/VST3 folders: `ABLECRAFT_PLUGIN_PATH`
+/// (a PATH-style list), or an empty private folder in tests. `None` means the standard folders.
+pub fn search_override() -> Option<Vec<PathBuf>> {
+    if cfg!(test) {
+        let d = std::env::temp_dir().join(format!("ablecraft-no-plugins-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&d);
+        return Some(vec![d]);
+    }
+    let v = std::env::var_os("ABLECRAFT_PLUGIN_PATH")?;
+    Some(std::env::split_paths(&v).filter(|p| !p.as_os_str().is_empty()).collect())
+}
+
+/// Apply the search-folder policy to both hosts (once per process): the test / environment
+/// override, else the folders chosen in Settings (the standard ones and the person's own).
+pub fn configure() {
+    static DONE: OnceLock<()> = OnceLock::new();
+    DONE.get_or_init(|| {
+        if let Some(dirs) = search_override() {
+            soundcraft_clap_host::set_search_paths(Some(dirs.clone()));
+            soundcraft_vst3_host::set_search_paths(Some(dirs));
+        } else {
+            let p = crate::prefs::Prefs::load();
+            set_folders(p.plugin_std_dirs, &p.plugin_dirs);
+        }
+    });
+}
+
+/// Which folders the hosts scan: the standard CLAP / VST3 folders (when `std`) and `extra`.
+pub fn set_folders(std: bool, extra: &[String]) {
+    if search_override().is_some() {
+        return;
+    }
+    if std && extra.is_empty() {
+        soundcraft_clap_host::set_search_paths(None);
+        soundcraft_vst3_host::set_search_paths(None);
+        return;
+    }
+    let extra: Vec<PathBuf> = extra.iter().map(PathBuf::from).collect();
+    let mut clap: Vec<PathBuf> = if std { soundcraft_clap_host::scan::default_search_paths() } else { vec![] };
+    let mut vst3: Vec<PathBuf> = if std { soundcraft_vst3_host::scan::default_search_paths() } else { vec![] };
+    clap.extend(extra.iter().cloned());
+    vst3.extend(extra);
+    soundcraft_clap_host::set_search_paths(Some(clap));
+    soundcraft_vst3_host::set_search_paths(Some(vst3));
+}
+
+/// True once a hosted plug-in binary was loaded into this process.
+pub fn hosted_loaded() -> bool {
+    HOSTED_LOADED.load(Ordering::Acquire)
+}
+
+/// Gate every call that may load a plug-in binary.
+fn allow_hosting() -> Result<(), String> {
+    if hosting_disabled() {
+        return Err("plug-in hosting is disabled (ABLECRAFT_NO_PLUGIN_SCAN or a test run)".into());
+    }
+    configure();
+    HOSTED_LOADED.store(true, Ordering::Release);
+    Ok(())
+}
+
+/// Whether `id` names a hosted plug-in rather than a built-in device.
+pub fn is_hosted(id: &str) -> bool {
+    id.starts_with(soundcraft_clap_host::ID_PREFIX) || id.starts_with(soundcraft_vst3_host::ID_PREFIX)
+}
+
+/// One plug-in found by a scan.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PluginEntry {
+    pub id: String,
+    pub name: String,
+    pub vendor: String,
+    /// "CLAP" or "VST3".
+    pub format: &'static str,
+    /// "Instrument" or an effect family ("Reverb", "Filter and EQ", ...).
+    pub category: &'static str,
+    /// The plug-in file (or bundle) it was found in, and its version, when the scan said.
+    pub path: String,
+    pub version: String,
+}
+
+/// The names the browser shows for the plug-ins: a name two or more plug-ins share gets its
+/// format after it ("Comp (VST3)"), and when that is shared too, the folder its file sits in
+/// ("Comp (VST3, Plugins)"), so two copies can be told apart.
+pub fn plugin_labels(list: &[PluginEntry]) -> Vec<String> {
+    let key = |e: &PluginEntry| e.name.to_lowercase();
+    let folder = |e: &PluginEntry| {
+        let p = std::path::Path::new(&e.path);
+        // (a VST3 bundle sits in a folder of its own: the one above the bundle names the place)
+        p.parent().and_then(|d| d.file_name()).map(|s| s.to_string_lossy().to_string()).unwrap_or_default()
+    };
+    list.iter()
+        .map(|e| {
+            let same: Vec<&PluginEntry> = list.iter().filter(|o| key(o) == key(e)).collect();
+            if same.len() < 2 {
+                return e.name.clone();
+            }
+            let same_fmt = same.iter().filter(|o| o.format == e.format).count();
+            if same_fmt < 2 {
+                return format!("{} ({})", e.name, e.format);
+            }
+            let f = folder(e);
+            let tail = if !f.is_empty() && same.iter().filter(|o| o.format == e.format && folder(o) == f).count() < 2 {
+                f
+            } else if !e.version.is_empty() {
+                format!("v{}", e.version)
+            } else {
+                e.id.rsplit(':').next().unwrap_or("").chars().take(8).collect()
+            };
+            format!("{} ({}, {tail})", e.name, e.format)
+        })
+        .collect()
+}
+
+/// Where a plug-in comes from, for the browser's hover text.
+pub fn plugin_origin(e: &PluginEntry) -> String {
+    let mut s = format!("{} plug-in", e.format);
+    if !e.vendor.is_empty() {
+        s.push_str(&format!(" by {}", e.vendor));
+    }
+    if !e.version.is_empty() {
+        s.push_str(&format!(", version {}", e.version));
+    }
+    if e.path.is_empty() {
+        s.push_str(". Its file isn't known yet - Options > Rescan Plug-Ins finds it.");
+    } else {
+        s.push_str(&format!(". Loaded from: {}", e.path));
+    }
+    s
+}
+
+/// Opens the folder holding `path` in the system's file browser, with the file picked where the
+/// system can.
+/// (craft-libs' `reveal`: Explorer, Finder, or the Linux file manager over D-Bus with a fallback.
+/// It can wait up to 2 s for D-Bus on Linux, so it runs on a thread of its own.)
+pub fn show_in_folder(path: &str) {
+    let p = std::path::PathBuf::from(path);
+    std::thread::spawn(move || {
+        if let Err(e) = craft_platform::open::reveal(&p) {
+            log::warn!("couldn't show {} in its folder: {e}", p.display());
+        }
+    });
+}
+
+pub(crate) fn cat_name(c: soundcraft_dsp::Category) -> &'static str {
+    use soundcraft_dsp::Category::*;
+    match c {
+        Eq => "Filter and EQ",
+        Dynamics => "Amplitude and Compression",
+        PitchShift => "Time and Pitch",
+        Reverb => "Reverb",
+        Delay => "Delay and Echo",
+        Modulation => "Modulation",
+        Harmonic | Dither | Other => "Special",
+        Instrument => "Instrument",
+    }
+}
+
+/// Scan the standard CLAP and VST3 folders (loads plug-in binaries' entry points; no instances).
+/// Instruments are included: AbleCraft has instrument tracks for them.
+pub fn scan_hosted(rescan: bool) -> Vec<PluginEntry> {
+    let mut v = vec![];
+    if allow_hosting().is_err() {
+        return v;
+    }
+    let clap = if rescan { soundcraft_clap_host::rescan() } else { soundcraft_clap_host::scan() };
+    for d in clap {
+        v.push(PluginEntry { id: d.id, name: d.name, vendor: d.vendor, format: "CLAP", category: cat_name(d.category), path: d.path.to_string_lossy().to_string(), version: d.version });
+    }
+    let vst = if rescan { soundcraft_vst3_host::rescan() } else { soundcraft_vst3_host::scan() };
+    for d in vst {
+        v.push(PluginEntry { id: d.id, name: d.name, vendor: d.vendor, format: "VST3", category: cat_name(d.category), path: d.path.to_string_lossy().to_string(), version: d.version });
+    }
+    v.sort_by(|a, b| a.format.cmp(b.format).then(a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+    save_list(&v);
+    v
+}
+
+/// The plug-in list from the last scan, kept beside the preferences: the browser shows it at
+/// start-up without loading any plug-in (loading every plug-in made opening slow); a plug-in
+/// itself loads only when it is used.
+fn list_path() -> Option<std::path::PathBuf> {
+    Some(crate::prefs::app_dir().join("plugin-list.json"))
+}
+
+fn save_list(v: &[PluginEntry]) {
+    if cfg!(test) {
+        return;
+    }
+    let Some(p) = list_path() else { return };
+    let rows: Vec<serde_json::Value> = v
+        .iter()
+        .map(|e| serde_json::json!({"id": e.id, "name": e.name, "vendor": e.vendor, "format": e.format, "category": e.category, "path": e.path, "version": e.version}))
+        .collect();
+    if let Some(d) = p.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    let _ = crate::files::write_atomic(&p, serde_json::Value::Array(rows).to_string());
+}
+
+/// The plug-in list saved by the last scan (no plug-in is loaded to read it).
+pub fn saved_list() -> Option<Vec<PluginEntry>> {
+    if hosting_disabled() {
+        return None;
+    }
+    let txt = std::fs::read_to_string(list_path()?).ok()?;
+    let rows: Vec<serde_json::Value> = serde_json::from_str(&txt).ok()?;
+    let fixed = |s: &str, known: &[&'static str], fallback: &'static str| -> &'static str {
+        known.iter().find(|k| **k == s).copied().unwrap_or(fallback)
+    };
+    const FORMATS: &[&str] = &["CLAP", "VST3"];
+    const CATS: &[&str] = &[
+        "Filter and EQ",
+        "Amplitude and Compression",
+        "Time and Pitch",
+        "Reverb",
+        "Delay and Echo",
+        "Modulation",
+        "Special",
+        "Instrument",
+    ];
+    let v: Vec<PluginEntry> = rows
+        .iter()
+        .filter_map(|r| {
+            let id = r.get("id")?.as_str()?.to_string();
+            is_hosted(&id).then(|| PluginEntry {
+                id,
+                name: r.get("name").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+                vendor: r.get("vendor").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+                format: fixed(r.get("format").and_then(|x| x.as_str()).unwrap_or(""), FORMATS, "VST3"),
+                category: fixed(r.get("category").and_then(|x| x.as_str()).unwrap_or(""), CATS, "Special"),
+                path: r.get("path").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+                version: r.get("version").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+            })
+        })
+        .collect();
+    Some(v)
+}
+
+/// The plug-ins to show in the browser: the last scan's saved list, or a fresh scan the first
+/// time (never loading a plug-in binary just to list them).
+pub fn list() -> Vec<PluginEntry> {
+    if let Some(v) = saved_list() {
+        return v;
+    }
+    scan_hosted(false)
+}
+
+/// A hosted plug-in's parameter table (loads the plug-in binary the first time).
+pub fn info(id: &str) -> Option<&'static PluginInfo> {
+    if !is_hosted(id) || allow_hosting().is_err() {
+        return None;
+    }
+    if id.starts_with(soundcraft_clap_host::ID_PREFIX) {
+        return soundcraft_clap_host::plugin_info(id);
+    }
+    soundcraft_vst3_host::plugin_info(id)
+}
+
+/// Create a hosted plug-in instance by id. Errors are returned, never panics.
+pub fn create(id: &str) -> Result<Box<dyn Plugin>, String> {
+    if !is_hosted(id) {
+        return Err(format!("not a hosted plug-in: {id}"));
+    }
+    allow_hosting()?;
+    if id.starts_with(soundcraft_clap_host::ID_PREFIX) {
+        soundcraft_clap_host::instantiate(id).map_err(|e| e.to_string())
+    } else {
+        soundcraft_vst3_host::instantiate(id).map_err(|e| e.to_string())
+    }
+}
+
+/// Orderly shutdown on the main thread, after every plug-in instance has been dropped (each
+/// instance's Drop already terminates its component/controller): release the VST3 factories and
+/// run each module's exit (`ExitDll`) while the process is still fully alive. Plug-in libraries
+/// are never unloaded (never FreeLibrary).
+pub fn shutdown_hosting() {
+    if hosted_loaded() {
+        soundcraft_vst3_host::shutdown();
+    }
+}
+
+/// After `shutdown_hosting`, when plug-in binaries were loaded: end the process at once, so the
+/// system does not run the plug-ins' DLL detach code or C++ static destructors on the way out
+/// (some deadlock there). Every file save is atomic and synced, so nothing is pending.
+pub fn finish_without_teardown() -> ! {
+    #[cfg(windows)]
+    {
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GetCurrentProcess() -> *mut core::ffi::c_void;
+            fn TerminateProcess(process: *mut core::ffi::c_void, exit_code: u32) -> i32;
+        }
+        // SAFETY: Win32 calls on this process's own pseudo-handle; does not return on success.
+        unsafe {
+            TerminateProcess(GetCurrentProcess(), 0);
+        }
+    }
+    #[cfg(unix)]
+    {
+        unsafe extern "C" {
+            fn _exit(code: i32) -> !;
+        }
+        // SAFETY: `_exit` ends this process immediately without running exit handlers.
+        unsafe { _exit(0) }
+    }
+    #[allow(unreachable_code)]
+    std::process::exit(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hosted_ids_are_recognised() {
+        assert!(is_hosted("clap:com.vendor.thing"));
+        assert!(is_hosted("vst3:com.vendor.thing"));
+        assert!(!is_hosted("auto_filter"));
+        assert!(!is_hosted("eq_7band"));
+    }
+
+    #[test]
+    fn tests_have_hosting_off_and_no_plugins() {
+        assert!(hosting_disabled(), "tests must never scan the machine's real plug-ins");
+        assert!(search_override().is_some(), "tests scan an empty private folder");
+        assert!(list().is_empty());
+        assert!(scan_hosted(false).is_empty());
+        assert!(info("clap:com.vendor.thing").is_none());
+        assert!(crate::fx::create("clap:com.vendor.thing").is_none());
+    }
+}
+
+#[cfg(test)]
+mod label_tests {
+    use super::*;
+
+    fn e(id: &str, name: &str, format: &'static str, path: &str) -> PluginEntry {
+        PluginEntry { id: id.into(), name: name.into(), vendor: "Maker".into(), format, category: "Reverb", path: path.into(), version: "1.2".into() }
+    }
+
+    #[test]
+    fn same_named_plug_ins_can_be_told_apart() {
+        let list = vec![
+            e("vst3:A", "Doom Comp", "VST3", "C:/Common/VST3/Doom Comp.vst3"),
+            e("clap:a", "Doom Comp", "CLAP", "C:/Common/CLAP/Doom Comp.clap"),
+            e("vst3:B", "Other", "VST3", "C:/x/Other.vst3"),
+        ];
+        assert_eq!(plugin_labels(&list), vec!["Doom Comp (VST3)", "Doom Comp (CLAP)", "Other"]);
+        // two VST3 copies in different folders: the folder tells them apart
+        let list = vec![e("vst3:A", "Doom Comp", "VST3", "C:/Common/VST3/Doom Comp.vst3"), e("vst3:B", "Doom Comp", "VST3", "D:/MyPlugins/Doom Comp.vst3")];
+        assert_eq!(plugin_labels(&list), vec!["Doom Comp (VST3, VST3)", "Doom Comp (VST3, MyPlugins)"]);
+        assert!(plugin_origin(&list[1]).contains("D:/MyPlugins/Doom Comp.vst3"));
+    }
+}

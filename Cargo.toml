@@ -1,0 +1,121 @@
+[package]
+name = "ablecraft"
+# 0.x: a pre-release (alpha) - much works, but it is young and little tried in real use; 1.0
+# is for when it has been used for real music and its Sets' format is settled
+version = "0.3.0"
+edition = "2024"
+license = "MIT"
+description = "AbleCraft: a clip and timeline based music workstation in pure Rust"
+
+[[bin]]
+name = "ablecraft"
+path = "src/main.rs"
+
+[dependencies]
+# Borrowed from the AudioCraft/SoundCraft project (MIT OR Apache-2.0): instruments, effects, meters.
+soundcraft-dsp = { path = "vendor/soundcraft-dsp" }
+# Borrowed from the same project: third-party CLAP and VST3 plug-in hosting.
+soundcraft-clap-host = { path = "vendor/soundcraft-clap-host" }
+soundcraft-vst3-host = { path = "vendor/soundcraft-vst3-host" }
+eframe = { version = "0.37.0", features = ["glow", "wgpu"] }
+egui = "0.37.0"
+cpal = "0.18.2"
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+serde = { version = "1.0", features = ["derive"] }
+# float_roundtrip: a number read back from a saved Set is exactly the one written (without it
+# serde_json's faster reader could be one step off in the last digit, so values drifted a hair
+# with every save and open - found by `ablecraft --stress`)
+serde_json = { version = "1.0", features = ["float_roundtrip"] }
+# craft-libs (storytold/craft-libs, MIT OR Apache-2.0): the audio maths - the FFT (src/fft.rs) and,
+# through vendor/soundcraft-dsp, the filter designs. A copy with its FFT made public:
+# vendor/craft-audio-dsp/VENDORED.md. The plan: docs/CRAFT-LIBS-REFACTOR.md
+craft-audio-dsp = { path = "vendor/craft-audio-dsp" }
+# complex numbers for the FFT code (the FFT itself is craft-audio-dsp's)
+num-complex = "0.4"
+# craft-libs, used as they are from vendor/craft-libs (keep that folder whole: its crates inherit
+# fields from its root Cargo.toml): crash-safe saving (src/files.rs), MIDI files (src/midifile.rs)
+craft-atomic = { path = "vendor/craft-libs/crates/atomic" }
+craft-midi = { path = "vendor/craft-libs/crates/midi" }
+# SoundFonts (.sf2) as Multi Samplers (src/sf2.rs)
+craft-sf2 = { path = "vendor/craft-libs/crates/sf2" }
+# Preferences in config.toml with a backup, damaged-file recovery and migrations (src/prefs.rs)
+craft-settings = { path = "vendor/craft-libs/crates/settings" }
+# the craft-ui runtime (craft_ui::install, the root env, canvas focus, fonts) - the part of craft-ui
+# the ArtCraft guidelines' widgets run on; AbleCraft's own drawing stays its own (src/craftui.rs)
+craft-ui-contract = { path = "vendor/craft-libs/crates/ui-contract" }
+craft-window = { path = "vendor/craft-libs/crates/window", features = ["ui"] }
+craft-host = { path = "vendor/craft-libs/crates/host" }
+craft-theme = { path = "vendor/craft-libs/crates/theme" }
+# the command catalog: ids, menu paths, default keys, conflicts (src/commands.rs)
+craft-keymap = { path = "vendor/craft-libs/crates/keymap", features = ["egui"] }
+craft-menu = { path = "vendor/craft-libs/crates/menu" }
+# file dialogs that never block the window: queued, answered a frame later (src/filedlg.rs)
+craft-dialogs = { path = "vendor/craft-libs/crates/dialogs" }
+# closing and quitting the platform's way, a close held while the Set is unsaved (app.rs `logic`)
+craft-quit = { path = "vendor/craft-libs/crates/quit", features = ["ui"] }
+# the ArtCraft guidelines' widgets and dialog frame, for AbleCraft's dialogs (src/craftdlg.rs)
+craft-ui = { path = "vendor/craft-libs/crates/ui" }
+craft-ui-panels = { path = "vendor/craft-libs/crates/ui-panels" }
+# the control channel: scripted pictures and input for tests and agents (src/control.rs)
+craft-automation = { path = "vendor/craft-libs/crates/automation", features = ["ui"] }
+# the system: links and Show in Folder (open_external, reveal), the log file and crash log
+# (src/main.rs). Already built for craft-automation and craft-browse, so nothing new to download
+craft-platform = { path = "vendor/craft-libs/crates/platform" }
+# `ablecraft --mcp`: an MCP server (JSON-RPC 2.0 over stdio, MCP 2025-06-18) for AI assistants
+# (src/mcp.rs); needs only serde_json
+craft-mcp-server = { path = "vendor/craft-libs/crates/mcp-server" }
+log = "0.4"
+# one AbleCraft at a time: a second launch hands its Set to the running one over a local socket
+# (src/single.rs); the version craft-libs' craft-ipc pins
+interprocess = "=2.4.4"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+# browsing: the standard folders and volumes, lazy folder listings (src/places.rs)
+craft-browse = { path = "vendor/craft-libs/crates/browse" }
+# audio files, read and written with its own pure-Rust codecs (src/model.rs load_audio, the exports
+# in src/engine.rs): reads WAV, AIFF, FLAC, MP3, AAC/ALAC (M4A), Opus and Ogg Vorbis; exports WAV,
+# AIFF, FLAC, Apple Lossless and AAC (M4A), Ogg Vorbis and MP3. Its symphonia fallback is left
+# out, so nothing here needs a download.
+craft-audio = { path = "vendor/craft-libs/crates/audio", default-features = false, features = ["decode-native", "flac-decode", "vorbis-decode", "lossless-encode", "mp3-encode", "aac-encode", "alac-encode", "vorbis-encode"] }
+# MIDI input from keyboards and controllers (playing, and MIDI Map mode).
+midir = "0.11"
+# Reading other programs' rack and kit preset files (.adg / .adv: gzip-compressed XML).
+flate2 = "1.1"
+roxmltree = "0.21"
+
+[dev-dependencies]
+# the FFT used before craft-audio-dsp's, kept only to check the new one gives the same transforms
+rustfft = "6"
+# an independent WAV writer and reader, for tests that check craft-audio against what AbleCraft did before
+hound = "3.5.1"
+# small SoundFont files built in code, for the SoundFont test
+craft-sf2 = { path = "vendor/craft-libs/crates/sf2", features = ["test-support"] }
+# craft-audio's Ogg Vorbis encoder, to make a test file for the Vorbis decoder (tests only)
+craft-audio = { path = "vendor/craft-libs/crates/audio", default-features = false, features = ["vorbis-encode"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+winit = "0.30"
+
+[profile.dev]
+opt-level = 2
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+opt-level = 3
+
+# craft-libs' interface crates are built against storytold's egui fork (egui 0.37 with additions)
+# and its winit fork; AbleCraft uses the same revisions craft-libs at 6c74844 pins in its own
+# workspace [patch], so every craft crate and AbleCraft's own panels share one egui. The sources
+# are vendored in vendor/crates (.cargo/config.toml) like every other crate.
+[patch.crates-io]
+ecolor = { git = "https://github.com/storytold/egui.git", rev = "14c39fed181756be6f357c284354e0ab55b64443" }
+emath = { git = "https://github.com/storytold/egui.git", rev = "14c39fed181756be6f357c284354e0ab55b64443" }
+epaint = { git = "https://github.com/storytold/egui.git", rev = "14c39fed181756be6f357c284354e0ab55b64443" }
+epaint_default_fonts = { git = "https://github.com/storytold/egui.git", rev = "14c39fed181756be6f357c284354e0ab55b64443" }
+egui = { git = "https://github.com/storytold/egui.git", rev = "14c39fed181756be6f357c284354e0ab55b64443" }
+egui-winit = { git = "https://github.com/storytold/egui.git", rev = "14c39fed181756be6f357c284354e0ab55b64443" }
+egui-wgpu = { git = "https://github.com/storytold/egui.git", rev = "14c39fed181756be6f357c284354e0ab55b64443" }
+egui_glow = { git = "https://github.com/storytold/egui.git", rev = "14c39fed181756be6f357c284354e0ab55b64443" }
+eframe = { git = "https://github.com/storytold/egui.git", rev = "14c39fed181756be6f357c284354e0ab55b64443" }
+winit = { git = "https://github.com/storytold/winit.git", rev = "a517b3846ee8457d84ee4975110bfda6797c44dc" }

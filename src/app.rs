@@ -1,0 +1,7358 @@
+//! The AbleCraft window: menus, control bar, panels, keyboard, undo, files.
+
+use crate::engine::{Engine, Glance, LiveEv, Pending, PlayState};
+use crate::model::*;
+use crate::widgets::*;
+use egui::{Align2, Color32, Key, Margin, Rect, Sense, Stroke, StrokeKind, pos2, vec2};
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// Width of the Info View box in the bottom-left corner (measured on the reference pictures).
+pub const INFO_W: f32 = 288.0;
+/// The History panel's width (beside the Info View in the bottom area).
+pub const HISTORY_W: f32 = 230.0;
+/// The Device View's fixed height (measured on the original: about 240 px).
+pub const DEVICE_H: f32 = 240.0;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum View {
+    Session,
+    Arrange,
+}
+
+/// The port number the computer keyboard's notes use in a live note's key (no MIDI port has it).
+pub const KEYS_PORT: usize = usize::MAX;
+
+/// A live note down now (`App::live_key`): its key (MIDI port, channel, pitch), its id and the
+/// tracks its note-on went to.
+pub struct LiveNote {
+    key: (usize, u8, u8),
+    id: u32,
+    routes: Vec<u64>,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ClipSel {
+    Slot(usize, usize),
+    Arr(usize, usize),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum DetailMode {
+    Devices,
+    Clip,
+}
+
+/// Something dragged out of the browser.
+#[derive(Clone, Debug)]
+pub enum BrowserItem {
+    Instrument(usize),
+    Drum(usize),
+    Effect(&'static str),
+    /// An audio effect with one of [`EFFECT_PRESETS`] applied.
+    EffectPreset(usize),
+    Sample(PathBuf),
+    /// A ready-made MIDI clip from the Clips library (index into `App::lib_clips`).
+    Clip(usize),
+    /// A swing groove from [`GROOVES`].
+    Groove(usize),
+    /// A groove saved by Extract Groove(s) (.acgroove in the User Library).
+    UserGroove(PathBuf),
+    /// A starting Set from the Templates library.
+    Template(usize),
+    /// One track of a template (template, track): adds that track to the Set.
+    TemplateTrack(usize, usize),
+    /// A tuning from `TUNINGS`: becomes the Set's tuning.
+    Tuning(usize),
+    /// A Scala tuning file (.scl) in the User Library: becomes the Set's tuning.
+    TuningFile(PathBuf),
+    /// A drum kit file (.ackit): loads a Drum Sampler Kit with its pads filled.
+    Kit(PathBuf),
+    /// A saved Set file (.ablecraft) in the User Library: opens it.
+    SetFile(PathBuf),
+    /// A device preset saved from a device's title bar (.acpreset in the User Library).
+    DevicePreset(PathBuf),
+    /// A hosted third-party plug-in (CLAP or VST3): its id (`clap:...`/`vst3:...`) and name.
+    Plugin { id: String, name: String },
+}
+
+impl BrowserItem {
+    pub fn label(&self, app: &App) -> String {
+        match self {
+            BrowserItem::Instrument(i) => INSTRUMENT_PRESETS[*i].0.to_string(),
+            BrowserItem::Drum(i) => DRUM_PRESETS[*i].0.to_string(),
+            BrowserItem::Effect(k) => device_title(k),
+            BrowserItem::EffectPreset(i) => EFFECT_PRESETS.get(*i).map(|p| p.0.to_string()).unwrap_or_default(),
+            BrowserItem::Sample(p) => p.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default(),
+            BrowserItem::Clip(i) => app.lib_clips.get(*i).map(|c| c.1.clone()).unwrap_or_default(),
+            BrowserItem::Groove(i) => GROOVES.get(*i).map(|g| g.0.to_string()).unwrap_or_default(),
+            BrowserItem::Template(i) => TEMPLATES.get(*i).copied().unwrap_or_default().to_string(),
+            BrowserItem::Tuning(i) => TUNINGS.get(*i).map(|t| t.0.to_string()).unwrap_or_default(),
+            BrowserItem::TuningFile(p) => p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default(),
+            BrowserItem::TemplateTrack(i, k) => crate::browser::template_tracks().get(*i).and_then(|v| v.get(*k)).map(|t| t.0.clone()).unwrap_or_default(),
+            BrowserItem::Kit(p) | BrowserItem::SetFile(p) | BrowserItem::DevicePreset(p) | BrowserItem::UserGroove(p) => p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default(),
+            BrowserItem::Plugin { name, .. } => name.clone(),
+        }
+    }
+}
+
+/// Where a browser item was dropped.
+#[derive(Clone, Copy, Debug)]
+pub enum DropTarget {
+    Track(TrackRef),
+    Slot(usize, usize),
+    ArrLane(usize, f64),
+    NewTrack,
+    /// The empty space right of the tracks, at this scene row (a dropped sample's clip lands there).
+    NewTrackRow(usize),
+    /// The empty space under the Arrangement's tracks, at this beat (a dropped sample's clip
+    /// lands there in the Arrangement).
+    NewTrackAt(f64),
+    Chain,
+}
+
+/// A session clip being dragged to another slot (Ctrl/Alt held = copy instead of move).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ClipDrag {
+    pub ti: usize,
+    pub s: usize,
+}
+
+/// The Set's id in the recovery store (one document per run).
+const AUTOSAVE_DOC: u64 = 1;
+
+/// Something the user asked for that waits on "Save changes?".
+#[derive(Clone, Debug)]
+pub enum Pending2 {
+    New,
+    Open,
+    OpenPath(PathBuf),
+    Quit,
+    Template(usize),
+    /// Help > Open Feature Showcase
+    Showcase,
+    /// Help > Load 3-Minute Demo Song
+    Demo3,
+}
+
+#[derive(Clone, Debug)]
+pub enum Clipboard {
+    Clip(Clip),
+    Notes(Vec<Note>),
+    Arr(ArrClip),
+    /// A range of the timeline on every track (Cut/Copy Time).
+    Time(TimeChunk),
+    /// A device copied from its title bar menu.
+    Device(Device),
+    /// A whole track (track header menu: Cut / Copy), pasted after the selected track.
+    Track(Track),
+}
+
+#[derive(Clone, Debug)]
+pub enum Rename {
+    Track(TrackRef),
+    Scene(usize),
+    Locator(usize),
+    Clip(ClipSel),
+    /// A device on a track, by its uid.
+    Device(TrackRef, u64),
+    /// Edit Info Text of a track, a clip or a device.
+    TrackInfo(TrackRef),
+    ClipInfo(ClipSel),
+    DeviceInfo(TrackRef, u64),
+}
+
+#[derive(Default, Clone)]
+pub struct TrackView {
+    pub playing: Option<PlayState>,
+    pub queued: Option<(Pending, f64)>,
+    pub arr_off: bool,
+    /// The session clip kept ready while the transport is stopped.
+    pub resume: Option<usize>,
+}
+
+/// AbleCraft's version as shown (About, --version): Cargo.toml's, marked as a pre-release
+/// while it is below 1.0.
+pub fn version_text() -> String {
+    let v = env!("CARGO_PKG_VERSION");
+    if v.starts_with("0.") { format!("{v} (alpha)") } else { v.to_string() }
+}
+
+/// Writes a recorded note at `beat0` into `clips` (a lane of the arrangement): into the clip
+/// already there, or a new four-bar "Recording" clip from the bar it starts in.
+#[allow(clippy::too_many_arguments)]
+fn record_into(clips: &mut Vec<ArrClip>, color: [u8; 3], bar: f64, beat0: f64, pitch: u8, len: f64, vel: u8) {
+    let idx = match clips.iter().position(|a| beat0 >= a.start && beat0 < a.start + a.len) {
+        Some(i) => i,
+        None => {
+            let start = (beat0 / bar).floor() * bar;
+            let mut c = Clip::midi("Recording", color, bar * 4.0);
+            c.looping = false;
+            clips.push(ArrClip::new(start, bar * 4.0, c));
+            clips.len() - 1
+        }
+    };
+    let a = &mut clips[idx];
+    let local = beat0 - a.start;
+    let l = a.clip.length.max(0.25);
+    let start = if a.clip.looping { local.rem_euclid(l) } else { local };
+    if !a.clip.looping && start + len > a.clip.length {
+        a.clip.length = ((start + len) / bar).ceil() * bar;
+        a.len = a.len.max(a.clip.length);
+    }
+    a.clip.notes.push(Note { pitch, start, len, vel, prob: 1.0, vel_dev: 0, expr: Default::default() });
+}
+
+/// What the UI read from the engine this frame.
+#[derive(Default, Clone)]
+pub struct RtView {
+    pub playing: bool,
+    pub beat: f64,
+    pub clock: f64,
+    pub tracks: HashMap<u64, TrackView>,
+    pub load: f32,
+    /// Delay Compensation's whole wait (samples) and the engine's sample rate
+    pub pdc_total: usize,
+    pub sr: f32,
+    pub any_override: bool,
+    /// The tempo playing now (it moves with the song's tempo lane).
+    pub tempo: f64,
+}
+
+/// A request made during an edit drag, handled whole once the mouse is released, one per
+/// frame: a save with the action that waited on it ("Save changes?": quit, a new Set, another
+/// Set) - run as it would have run then - or an action alone (its save was for a Set since
+/// replaced), which follows the usual rule for the Set open then.
+pub enum Deferred {
+    Save(Option<PathBuf>, Option<Pending2>),
+    Act(Pending2),
+}
+
+/// What a save did: saved now, waiting for a drag to end (it saves on the release, then runs
+/// the actions waiting on it), or not saved (failed, or a name is being asked for).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SaveOutcome {
+    Saved,
+    Waiting,
+    NotSaved,
+}
+
+/// What a move through the undo history did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HistoryMove {
+    /// It moved this many steps.
+    Moved(usize),
+    /// There was nothing to move to.
+    Nothing,
+    /// A change is still being made (a drag): nothing moved.
+    Busy,
+}
+
+pub struct App {
+    pub song: Song,
+    committed: Song,
+    undo: Vec<Song>,
+    redo: Vec<Song>,
+    /// What each undo / redo step did, for the Undo History window.
+    undo_names: Vec<String>,
+    redo_names: Vec<String>,
+    pub dirty: bool,
+    pending_commit: bool,
+    pub modified: bool,
+    pub engine: Engine,
+    pub rv: RtView,
+    pub view: View,
+    /// The selected track, device, clip, note editor's clip, picked clips and picked notes:
+    /// read through its getters, changed only through its setters (src/selkeep.rs).
+    pub sel: crate::selkeep::Selection,
+    pub detail: DetailMode,
+    pub show_browser: bool,
+    pub show_detail: bool,
+    /// Both bottom views at once: the Clip View on top of the Device View.
+    pub show_second: bool,
+    /// Follow actions enabled for the whole Set (the ▶⋮ button on the Main track).
+    pub follow_actions_on: bool,
+    pub show_mixer: bool,
+    /// Master crossfader position (0 = A, 1 = B).
+    pub xfader: f32,
+    /// Which browser section is open ("Audio Effects", "place:Packs", "folder:<path>"...).
+    pub browser_cat: String,
+    /// Back/forward history of browser sections, and where we are in it.
+    pub browser_hist: Vec<String>,
+    pub browser_hist_i: usize,
+    /// The tag filter column (the orange toggle beside the search field).
+    pub browser_tags_on: bool,
+    pub browser_tags: HashSet<String>,
+    pub browser_open: HashSet<String>,
+    pub lib_clips: Vec<(String, String, Clip)>,
+    /// Options menu state.
+    pub draw_mode: bool,
+    pub click_only_rec: bool,
+    pub audio_on: bool,
+    pub delay_comp: bool,
+    pub chase_notes: bool,
+    /// Options > Lock Envelopes (and the lock button over the track headers): when off, moving
+    /// an arrangement clip takes the automation under it along; when on, automation stays put.
+    pub lock_envelopes: bool,
+    /// The locator clicked last (its triangle lights up; Delete and Ctrl+R work on it).
+    pub sel_locator: Option<usize>,
+    pub solo_in_place: bool,
+    pub launch_q_on: bool,
+    pub saved_quant: f64,
+    pub show_overview: bool,
+    pub show_io: bool,
+    pub show_sends: bool,
+    /// View > Mixer Controls > Track Delay: a delay field under each mixer strip.
+    pub show_delay: bool,
+    pub show_returns: bool,
+    pub highlight_scale: bool,
+    pub browser_preview: bool,
+    /// The last previewed browser item (its name) and its audio, drawn in the preview strip.
+    pub browser_wave: Option<(String, Arc<AudioData>)>,
+    /// Raw preview: a single plain hit/note instead of a short phrase at the Set's tempo.
+    pub browser_raw: bool,
+    /// The Sound Libraries window.
+    pub show_libraries: bool,
+    pub show_undo_history: bool,
+    pub punch_in: bool,
+    pub punch_out: bool,
+    pub overdub: bool,
+    pub auto_arm: bool,
+    pub show_xfader: bool,
+    pub key_map_mode: bool,
+    /// Key Map mode: the mappable controls drawn this frame, and the one picked for a key.
+    pub map_spots: Vec<(Rect, MapTarget)>,
+    pub map_sel: Option<MapTarget>,
+    /// Where the Key Mappings window sat last frame (the overlay leaves it clear).
+    pub km_win_rect: Option<Rect>,
+    /// MIDI keyboards and controllers (every input port, opened at start), and the last value
+    /// each controller knob sent (a button mapping fires as it passes the middle).
+    pub midi_in: Option<crate::midi_in::MidiIn>,
+    /// The external MIDI output ports (a MIDI track's MIDI To can name one).
+    pub midi_out_ports: Vec<String>,
+    /// Following an input's MIDI clock (Sync in Settings).
+    pub clock_follow: crate::midi_in::ClockFollow,
+    /// The control bar's EXT switch: follow the Sync inputs' clock.
+    pub ext_sync: bool,
+    /// Tempo Follower (Tap's right-click menu): the tempo follows the beat on the audio input
+    pub follow_tempo: bool,
+    pub midi_last: HashMap<(u8, u8), u8>,
+    /// When MIDI last came in (any input, the computer keyboard too) and when the tracks last
+    /// sent notes (the engine's count changed), for the control bar's two lights; `ui_now` is
+    /// this frame's time.
+    pub midi_in_at: f64,
+    /// A live MPE controller: the note sounding on each of its member channels (1-15)
+    /// The live notes down now, oldest first: each one's key (port, channel, pitch), id and the
+    /// tracks it went to (its note-off and expression go there too, wherever live input points
+    /// by then).
+    live_notes: Vec<LiveNote>,
+    next_note_id: u32,
+    /// Each MIDI input port's MPE state, by the port's name (src/midi_in.rs `MpeIn`).
+    pub mpe_ports: HashMap<String, crate::midi_in::MpeIn>,
+    pub midi_out_at: f64,
+    pub midi_out_seen: u64,
+    /// The engine's readout as last seen written (count, when): when it stops moving (no sound
+    /// card asking) the screen writes it itself
+    engine_renders: (u64, f64),
+    /// The settings last handed to the engine, and when (they go again when they change, and
+    /// every half second in case the engine was made anew)
+    sent_settings: [f64; 7],
+    settings_at: f64,
+    /// Network Sync while it is on, and what it last agreed with here: the tempo, the
+    /// transport, and the starts / stops from other copies acted on
+    pub netsync: Option<crate::netsync::NetSync>,
+    net_tempo_seen: f64,
+    net_playing_seen: bool,
+    net_run_events: u64,
+    pub ui_now: f64,
+    /// The sound card input could not be opened (not retried every frame), and whether armed
+    /// audio tracks were recording last frame.
+    pub input_failed: bool,
+    /// No audio output since the last notice (said once), and when it was last tried.
+    audio_lost: bool,
+    audio_retry_at: f64,
+    pub was_rec: bool,
+    pub midi_map_mode: bool,
+    /// Recently played keyboard notes (clock in beats, pitch, on, velocity) for Capture MIDI.
+    pub capture_buf: Vec<(f64, u8, bool, u8)>,
+    clip_hold: Option<u64>,
+    pub nudging: bool,
+    pub show_files: bool,
+    /// Clip View tab: 0 = notes, 1 = envelopes, 2 = expression.
+    pub clip_tab: u8,
+    /// The control the clip view's Envelopes tab shows.
+    pub clip_env_target: AutoTarget,
+    pub browser_sel: Option<String>,
+    pub browser_filter: String,
+    /// Show Similar Files: the list shows the samples most like this one (cleared by moving
+    /// to another section).
+    pub browser_similar: Option<PathBuf>,
+    /// A rack's Macro Map mode: the rack (by id) and the macro picked to map (0..7), if any.
+    pub macro_map: Option<(u64, Option<u8>)>,
+    /// A drum pad's effect open for editing: (kit, the effect's id).
+    pub kit_fx_edit: Option<(u64, u64)>,
+    /// The samples found for it (worked out once, when asked).
+    pub browser_similar_found: Vec<PathBuf>,
+    pub sample_dir: Option<PathBuf>,
+    pub sample_files: Vec<PathBuf>,
+    pub keys_on: bool,
+    pub octave: i32,
+    pub velocity: u8,
+    held_keys: HashMap<Key, u8>,
+    /// Notes held down on MIDI keyboards now (channel, note): lit on the piano roll's keys, and
+    /// the MIDI In light stays on while any is held.
+    pub midi_held: std::collections::BTreeSet<(u8, u8)>,
+    rec_notes: HashMap<u8, (f64, f64, u8)>,
+    /// Take lanes: the lane each track records this pass into (a new one per pass; Stop ends it)
+    take_pass: HashMap<u64, usize>,
+    pub record: bool,
+    pub metronome: bool,
+    pub start_marker: f64,
+    pub arr_zoom: f32,
+    /// Arrangement time selection made by dragging across lanes: (start, end) in beats and the
+    /// first and last track it covers.
+    pub arr_sel: Option<(f64, f64, usize, usize)>,
+    /// Arrangement grid: snap on/off, adaptive width (0 widest .. 4 narrowest) or a fixed size in
+    /// beats, and triplets.
+    pub arr_snap: bool,
+    pub arr_adapt: u8,
+    pub arr_fixed: Option<f64>,
+    pub arr_triplet: bool,
+    /// The zoom and scroll before "zoom to time selection", for zooming back.
+    pub arr_zoom_back: Option<(f32, f32)>,
+    /// The time ruler's format: 0 = minutes:seconds, 1..=5 = frames at 24, 25, 30, 29.97 drop
+    /// frame, 29.97 non-drop.
+    pub time_fmt: u8,
+    pub arr_scroll: f32,
+    pub arr_scroll_y: f32,
+    pub session_scroll_x: f32,
+    pub session_scroll_y: f32,
+    pub pr_zoom: f32,
+    pub pr_row_h: f32,
+    /// With Fold on: the row height zoomed to (None = the rows stretched to fill the editor,
+    /// until the person zooms), and the row height and fold state drawn last frame (for zoom).
+    pub pr_fold_h: Option<f32>,
+    pub pr_eff_h: f32,
+    pub pr_eff_folded: bool,
+    /// The note editor's grid rectangle and (clip length, top pitch limit), stored
+    /// every frame it is drawn so keyboard zoom can anchor like the wheel does.
+    pub pr_view: Option<(egui::Rect, f64, f32)>,
+    pub pr_scroll: f32,
+    pub pr_top: f32,
+    pub pr_grid: f64,
+    /// Snap note drawing and drags to the song's scale.
+    pub pr_scale: bool,
+    /// Piano-roll folding: 0 = off, 1 = fold to the clip's pitches, 2 = fold to the scale.
+    pub pr_fold: u8,
+    /// The piano-roll key held down now: the track it plays on and its pitch (so its note-off
+    /// goes to that track whatever is selected by the time it is let go).
+    pub pr_key: Option<(u64, u8)>,
+    pub pr_audition: Option<(u64, u8, f64)>,
+    /// the piano roll's listen toggle: notes and keys you touch are heard
+    pub pr_preview: bool,
+    /// the note editor's insert mark (a beat), set by clicking empty grid
+    pub pr_insert: Option<f64>,
+    /// the lane under the notes shows (and edits) each note's chance instead of its velocity
+    pub pr_lane_chance: bool,
+    /// the note editor was the last place clicked, so the arrow keys move its notes
+    pub pr_focus: bool,
+    /// The last place clicked was the Session / Arrangement view (main_focus) or the device
+    /// chain (dev_focus): the arrow keys then work there.
+    pub main_focus: bool,
+    pub dev_focus: bool,
+    /// The pointer is over the browser (its arrow keys win).
+    pub browser_hover: bool,
+    /// the track whose header was clicked, and the clip selection at that moment: the
+    /// header shows as selected (light blue) until a clip or slot is picked instead
+    pub head_sel_at: Option<(TrackRef, Option<ClipSel>)>,
+    /// Session View: a block of clip slots picked with Shift (arrow keys or click) - its other
+    /// corner (track, scene) and the slot it was drawn to; it holds while that slot stays the
+    /// selected one
+    pub slot_range: Option<((usize, usize), (usize, usize))>,
+    /// Session View: a scene picked by clicking it (light blue in the Main column) and the
+    /// selected track at that moment; picking anything else lets go of it
+    pub sel_scene: Option<(usize, TrackRef)>,
+    /// More tracks picked with the selected one (Ctrl/Shift on the name plates), by id.
+    pub sel_more: Vec<u64>,
+    /// Control surfaces (Mackie Control): the first track on the surface's eight strips, what
+    /// was last sent to it, and the ports it was sent for (a change sends everything again)
+    pub surface_bank: usize,
+    surface_fb: crate::surface::Feedback,
+    surface_ports: Vec<String>,
+    /// Pad grids: the grid's first track and scene, what was last sent, and its ports
+    pub grid_track: usize,
+    pub grid_scene: usize,
+    grid_fb: crate::surface::grid::Feedback,
+    grid_ports: Vec<String>,
+    /// a selection rectangle being dragged in the note editor: where it started
+    /// (beat, row) and the selection it adds to
+    pub pr_marquee: Option<(f64, f32, Vec<usize>)>,
+    /// held open while this copy runs, so other copies know its autosave is not a crash
+    /// The autosave folder as craft-libs' recovery store (`craft_platform::autosave`): this run's
+    /// copy of the Set, and the copies runs that ended badly left (none when taking pictures).
+    pub recovery: Option<std::sync::Arc<craft_platform::autosave::RecoveryStore>>,
+    /// AI assistants connected over MCP (Settings > MCP; src/mcp_live.rs).
+    pub mcp: crate::mcp_live::McpState,
+    /// Counts the Set's changes (each settled edit, undo or redo), so an assistant waiting for
+    /// the person's next change sees one.
+    pub edit_gen: u64,
+    pub path: Option<PathBuf>,
+    pub status: String,
+    tap_times: Vec<f64>,
+    pub renaming: Option<(Rename, String)>,
+    pub meters: HashMap<u64, [f32; 2]>,
+    pub master_meter: [f32; 2],
+    pub drop_zones: Vec<(Rect, DropTarget)>,
+    pub drag: Option<crate::arrange::Drag>,
+    pub show_about: bool,
+    /// Help > Built-In Lessons (which lesson and page) and Help > Read the AbleCraft Manual
+    /// (which section).
+    pub show_lessons: bool,
+    pub lesson_at: (usize, usize),
+    pub show_manual: bool,
+    pub manual_at: usize,
+    pub show_export: bool,
+    pub prefs: crate::prefs::Prefs,
+    pub show_prefs: bool,
+    pub prefs_tab: usize,
+    pub show_shortcuts: bool,
+    /// The system menu bar on macOS (craft-menu, src/menubar.rs); None elsewhere
+    pub native_menu: Option<craft_menu::NativeMenu>,
+    /// File dialogs waiting to show or answer (craft-dialogs, src/filedlg.rs)
+    pub dialogs: craft_dialogs::Dialogs<crate::filedlg::Then>,
+    /// The control channel, when started with --control (craft-automation, src/control.rs)
+    pub control: Option<crate::control::Control>,
+    /// The Groove Pool window.
+    pub show_groove_pool: bool,
+    pub export_opts: crate::engine::ExportOpts,
+    /// An action waiting on "Save changes?".
+    pub pending: Option<Pending2>,
+    pub recover: Option<craft_platform::autosave::RecoveryEntry>,
+    allow_close: bool,
+    last_autosave: f64,
+    /// How many recovery copies this run has written (the revision in their note).
+    autosave_rev: u64,
+    pub clipboard: Option<Clipboard>,
+    /// The track a copied clip came from (for Paste Bounced Audio), by id.
+    pub clip_src: Option<u64>,
+    pub lane_h: HashMap<u64, f32>,
+    /// Which tracks show their automation lane in the arrangement.
+    pub auto_show: HashSet<u64>,
+    /// Which control each track's automation lane draws on.
+    pub auto_sel: HashMap<u64, AutoTarget>,
+    /// Help text for whatever is under the pointer (Info View).
+    pub info: Option<(String, String)>,
+    pub info_last: Option<(String, String)>,
+    pub outputs: Vec<String>,
+    pub toast: Option<(String, f64)>,
+    pub probes: HashMap<u64, crate::engine::Probe>,
+    pub spec_cache: HashMap<u64, Vec<f32>>,
+    pub peak_hold: HashMap<u64, (f32, f64)>,
+    pub mixer_split_y: Option<f32>,
+    /// Top edge of the arrangement's mixer section this frame (for its divider).
+    pub arr_mixer_split_y: Option<f32>,
+    /// The bottom panel was shut from its top edge; remembers what it showed
+    /// (Info View on, which view, both views stacked) so it opens the same way.
+    /// What the bottom panel showed when it was shut: (Info View, the views, which view, both
+    /// views, History panel).
+    pub bottom_hidden_info: Option<(bool, bool, DetailMode, bool, bool)>,
+    /// How many of the oldest undo steps were let go (Settings > File & Folder > Undo steps):
+    /// the earliest step kept is then not the Set as it was opened.
+    pub undo_dropped: usize,
+    /// What the bottom area really shows this frame (a narrow window can leave no room for the
+    /// Info View or the History panel even with their switches on): hover help goes to the
+    /// status line when the Info View isn't on screen, and the buttons light for what shows.
+    pub info_shown: bool,
+    pub history_shown: bool,
+    /// The bottom area's width and the room its views need, last frame (to tell whether a side
+    /// panel fits on its own).
+    pub side_room: (f32, f32),
+    /// The History panel is hidden with the bottom panel (its switch stays on, so it is back
+    /// with the bottom panel, and after a restart).
+    pub history_hidden: bool,
+    /// The same for the Info View: hidden with the bottom panel, its switch left on.
+    pub info_hidden: bool,
+    /// A mouse button is down this frame (read once per frame: whether a drag is going on).
+    pub pointer_down: bool,
+    /// A side panel was just switched on: the bottom area says so if it can't show it, with
+    /// the room it measures when it draws (0 Info View, 1 History panel).
+    pub panel_request: Option<u8>,
+    /// A Set was opened while a mouse button was down: whatever that press still changes
+    /// belongs to opening it, not to an undo step of its own; and egui's drag is stopped.
+    pub fresh_set_hold: bool,
+    pub stop_drag: bool,
+    /// A session clip is being dragged (egui's drag payload), seen once per frame.
+    pub clip_drag_active: bool,
+    /// Where in the history the Set was last saved (steps let go + steps kept), so undoing back
+    /// to it clears the modified mark; `None` when that state can't be reached any more.
+    pub saved_pos: Option<usize>,
+    /// The History panel goes first in the bottom area (it was asked for where both don't fit;
+    /// the Info View's switch stays on and it is back when there is room).
+    pub history_first: bool,
+    /// The frame the engine last got the Set: a newly added plug-in's window opens on a later
+    /// frame, once the engine has made the plug-in.
+    pub engine_synced_frame: u64,
+    /// Requests made during an edit drag (`Deferred`), in order: each is handled whole once the
+    /// mouse is released, one per frame, never under a question or a file picker
+    /// (`queue_blocked`). A save's file `None` is the Set's file when it runs (Ctrl+S after a
+    /// Save As saves the new file).
+    pub save_waiting: std::collections::VecDeque<Deferred>,
+    /// A change only the view needs (a track column's width being dragged): kept as an edit -
+    /// so Undo and Save wait for it - but handed to the engine once, on the release.
+    pub layout_dirty: bool,
+    /// Frames in a row with no mouse button down (the app's own drag is let go after the
+    /// release frame, even when the view that started it doesn't draw again).
+    pub pointer_up_frames: u32,
+    /// Hot-swap on: the device (track, device uid) that the next device loaded from the
+    /// browser replaces.
+    pub hot_swap: Option<(TrackRef, u64)>,
+    pub prefs_dirty: bool,
+    pub zoom_to_song: bool,
+    screenshot: Option<PathBuf>,
+    pub(crate) frame_count: u64,
+    shot_requested: bool,
+    shot_done: Arc<AtomicBool>,
+    /// Open hosted plug-in editor windows (device uid, handle): polled every frame while open,
+    /// dropped when the plug-in's own window closes or its device is deleted.
+    pub(crate) plug_editors: Vec<(u64, Box<dyn soundcraft_dsp::PluginEditor>)>,
+    /// View > Second Window: the mixer in a window of its own (for a second screen).
+    pub second_window: bool,
+    /// Plug-ins just added whose windows open once the engine has made them.
+    pub plugin_open_queue: Vec<(u64, String)>,
+}
+
+impl App {
+    pub fn new(cc: &eframe::CreationContext, screenshot: Option<PathBuf>, open: Option<PathBuf>, arrange: bool) -> Self {
+        // like the original, a new document starts empty; the demo song is under Help > Load Demo Set
+        let mut prefs = if screenshot.is_some() { crate::prefs::Prefs::default() } else { crate::prefs::Prefs::load() };
+        // a new Set's colours: a scheme at random, never the one the last launch had
+        crate::model::note_scheme(prefs.last_color_scheme);
+        // ABLECRAFT_DEMO=1 starts with the demo Set, ABLECRAFT_DEMO=3 with the 3-minute demo song (pictures)
+        let mut song = match std::env::var("ABLECRAFT_DEMO").ok().as_deref().map(str::trim) {
+            Some("3") => crate::demo_song3::song(),
+            Some(_) => demo_song(),
+            None => Song::default_set(),
+        };
+        if screenshot.is_none() && prefs.last_color_scheme != crate::model::last_scheme() {
+            prefs.last_color_scheme = crate::model::last_scheme();
+            prefs.save();
+        }
+        let mut status = String::new();
+        let mut path = None;
+        if let Some(p) = &open {
+            match load_set(p) {
+                Ok(s) => {
+                    song = s;
+                    path = Some(p.clone());
+                    status = format!("Opened {}", p.display());
+                }
+                Err(e) => status = e,
+            }
+        }
+        // ABLECRAFT_ZOOM=2 starts at that interface zoom (for pictures of large scaling)
+        if let Some(z) = std::env::var("ABLECRAFT_ZOOM").ok().and_then(|v| v.trim().parse::<f32>().ok()) {
+            prefs.ui_scale = z.clamp(0.6, 2.0);
+        }
+        // the theme from the preferences (ABLECRAFT_THEME="PhotoCraft Pro (Dark)" picks one for
+        // pictures), with its brightness / saturation trim and its interface font
+        let theme_name = std::env::var("ABLECRAFT_THEME").unwrap_or_else(|_| prefs.theme.clone());
+        crate::theme::set(crate::theme::index_of(&theme_name));
+        crate::theme::set_adjust(prefs.brightness, prefs.saturation);
+        install_theme_font(&cc.egui_ctx);
+        crate::theme::apply(&cc.egui_ctx);
+        // a double-click may take as long as the system allows (Windows: half a second by
+        // default); egui's own 0.3 s turned an ordinary double-click on a clip into two clicks
+        cc.egui_ctx.options_mut(|o| o.input_options.max_double_click_delay = 0.5);
+        App::apply_zoom(&cc.egui_ctx, prefs.ui_scale);
+        // craft-libs' interface runtime on this window (src/craftui.rs): AbleCraft's look stays its own
+        crate::craftui::install(&cc.egui_ctx);
+        // MIDI coming in wakes the window at once (src/midi_in.rs)
+        crate::midi_in::set_waker(&cc.egui_ctx);
+        // the middle button only pans views (src/widgets.rs): taken out of the input after the
+        // runtime's own hook, so neither real nor injected middle presses reach the widgets
+        cc.egui_ctx.add_plugin(crate::widgets::MiddlePan);
+        // macOS: the menus as the system menu bar (craft-menu); nothing elsewhere
+        let native_menu = crate::menubar::install(&cc.egui_ctx);
+        let mut engine = Engine::new(&song);
+        engine.choice = prefs.output_device.clone();
+        engine.input_choice = prefs.input_device.clone();
+        // unsaved work from a run that didn't close normally
+        // (only autosaves whose copy is no longer running: another open AbleCraft's own
+        // autosave is not a crash)
+        // (craft-libs' recovery store: each run holds a file lock in the autosave folder, so a
+        // copy whose run is gone is told from a running copy's on every system)
+        let recovery = if screenshot.is_none() { crate::prefs::open_recovery() } else { None };
+        let recover = match (&recovery, open.is_none()) {
+            (Some(store), true) => store.leftovers().into_iter().find(|e| e.meta.extension.eq_ignore_ascii_case("ablecraft")),
+            _ => None,
+        };
+        let sample_dir = prefs
+            .sample_dir
+            .clone()
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(|h| PathBuf::from(h).join("Music")));
+        let mut app = Self {
+            committed: song.clone(),
+            song,
+            undo: vec![],
+            redo: vec![],
+            undo_names: vec![],
+            redo_names: vec![],
+            dirty: false,
+            pending_commit: false,
+            modified: false,
+            engine,
+            rv: RtView::default(),
+            view: if arrange { View::Arrange } else { View::Session },
+            sel: Default::default(),
+            detail: DetailMode::Devices,
+            show_browser: true,
+            show_detail: true,
+            show_second: false,
+            follow_actions_on: true,
+            show_mixer: true,
+            xfader: 0.5,
+            browser_cat: "Audio Effects".into(),
+            browser_hist: vec!["Audio Effects".into()],
+            browser_hist_i: 0,
+            browser_tags_on: true,
+            browser_tags: HashSet::new(),
+            browser_open: HashSet::new(),
+            lib_clips: library_clips(),
+            draw_mode: false,
+            click_only_rec: false,
+            audio_on: true,
+            delay_comp: true,
+            chase_notes: true,
+            lock_envelopes: false,
+            sel_locator: None,
+            solo_in_place: true,
+            launch_q_on: true,
+            saved_quant: 4.0,
+            show_overview: false,
+            show_io: true,
+            show_sends: true,
+            show_delay: false,
+            show_returns: true,
+            highlight_scale: true,
+            browser_preview: true,
+            browser_wave: None,
+            browser_raw: false,
+            show_libraries: false,
+            show_undo_history: false,
+            punch_in: false,
+            punch_out: false,
+            // the original starts with MIDI overdub off and automation arm on
+            overdub: false,
+            auto_arm: true,
+            show_xfader: false,
+            key_map_mode: false,
+            map_spots: Vec::new(),
+            map_sel: None,
+            km_win_rect: None,
+            midi_in: if std::env::var("ABLECRAFT_NO_MIDI").is_ok() { None } else { Some(crate::midi_in::MidiIn::open()) },
+            midi_out_ports: vec![],
+            clock_follow: Default::default(),
+            ext_sync: true,
+            follow_tempo: false,
+            midi_last: HashMap::new(),
+            midi_in_at: f64::NEG_INFINITY,
+            live_notes: Vec::new(),
+            next_note_id: 0,
+            mpe_ports: HashMap::new(),
+            midi_out_at: f64::NEG_INFINITY,
+            midi_out_seen: 0,
+            engine_renders: (0, 0.0),
+            sent_settings: [f64::NAN; 7],
+            settings_at: 0.0,
+            netsync: None,
+            net_tempo_seen: f64::NAN,
+            net_playing_seen: false,
+            net_run_events: 0,
+            ui_now: 0.0,
+            input_failed: false,
+            audio_lost: false,
+            audio_retry_at: 0.0,
+            was_rec: false,
+            midi_map_mode: false,
+            capture_buf: vec![],
+            clip_hold: None,
+            nudging: false,
+            show_files: false,
+            clip_tab: 0,
+            clip_env_target: AutoTarget::Volume,
+            browser_sel: None,
+            browser_filter: String::new(),
+            browser_similar: None,
+            macro_map: None,
+            kit_fx_edit: None,
+            browser_similar_found: vec![],
+            sample_dir: None,
+            sample_files: vec![],
+            keys_on: prefs.computer_keyboard,
+            octave: prefs.keyboard_octave,
+            velocity: prefs.keyboard_velocity,
+            held_keys: HashMap::new(),
+            midi_held: Default::default(),
+            rec_notes: HashMap::new(),
+            take_pass: HashMap::new(),
+            record: false,
+            metronome: false,
+            start_marker: 0.0,
+            arr_zoom: 18.0,
+            arr_sel: None,
+            arr_snap: true,
+            arr_adapt: 3,
+            arr_fixed: None,
+            arr_triplet: false,
+            arr_zoom_back: None,
+            time_fmt: 0,
+            arr_scroll: 0.0,
+            arr_scroll_y: 0.0,
+            session_scroll_x: 0.0,
+            session_scroll_y: 0.0,
+            pr_zoom: 1.0,
+            pr_row_h: prefs.piano_row_h,
+            pr_fold_h: None,
+            pr_eff_h: 9.0,
+            pr_eff_folded: false,
+            pr_view: None,
+            pr_scroll: 0.0,
+            pr_top: 84.0,
+            pr_grid: 0.25,
+            pr_scale: true,
+            pr_fold: 0,
+            pr_key: None,
+            pr_audition: None,
+            pr_preview: true,
+            pr_insert: None,
+            pr_lane_chance: false,
+            pr_focus: false,
+            main_focus: false,
+            dev_focus: false,
+            browser_hover: false,
+            head_sel_at: None,
+            slot_range: None,
+            sel_scene: None,
+            sel_more: Vec::new(),
+            surface_bank: 0,
+            surface_fb: Default::default(),
+            surface_ports: vec![],
+            grid_track: 0,
+            grid_scene: 0,
+            grid_fb: Default::default(),
+            grid_ports: vec![],
+            pr_marquee: None,
+            recovery,
+            mcp: Default::default(),
+            edit_gen: 0,
+            path,
+            status,
+            tap_times: vec![],
+            renaming: None,
+            meters: HashMap::new(),
+            master_meter: [0.0; 2],
+            drop_zones: vec![],
+            drag: None,
+            show_about: false,
+            show_lessons: false,
+            lesson_at: (0, 0),
+            show_manual: false,
+            manual_at: 0,
+            show_export: false,
+            prefs: prefs.clone(),
+            show_prefs: false,
+            prefs_tab: 0,
+            show_shortcuts: false,
+            native_menu,
+            dialogs: crate::filedlg::queue(&cc.egui_ctx),
+            control: crate::control::start(&cc.egui_ctx, crate::control::PORT_FLAG.get().copied()),
+            show_groove_pool: false,
+            export_opts: crate::engine::ExportOpts { sr: prefs.export_sr, bits: prefs.export_bits, normalize: prefs.export_normalize, format: crate::engine::ExportFormat::from_key(&prefs.export_format).unwrap_or(if prefs.export_mp3 { crate::engine::ExportFormat::Mp3 } else if prefs.export_flac { crate::engine::ExportFormat::Flac } else { crate::engine::ExportFormat::Wav }), kbps: if [128, 192, 224, 256, 320].contains(&prefs.export_kbps) { prefs.export_kbps } else { 320 }, ..Default::default() },
+            pending: None,
+            recover,
+            allow_close: false,
+            last_autosave: 0.0,
+            autosave_rev: 0,
+            clipboard: None,
+            clip_src: None,
+            lane_h: HashMap::new(),
+            auto_show: HashSet::new(),
+            auto_sel: HashMap::new(),
+            info: None,
+            info_last: None,
+            outputs: vec![],
+            toast: None,
+            probes: HashMap::new(),
+            spec_cache: HashMap::new(),
+            peak_hold: HashMap::new(),
+            mixer_split_y: None,
+            arr_mixer_split_y: None,
+            bottom_hidden_info: None,
+            undo_dropped: 0,
+            info_shown: false,
+            history_shown: false,
+            side_room: (0.0, 0.0),
+            history_hidden: false,
+            info_hidden: false,
+            pointer_down: false,
+            panel_request: None,
+            fresh_set_hold: false,
+            stop_drag: false,
+            clip_drag_active: false,
+            saved_pos: Some(0),
+            history_first: false,
+            engine_synced_frame: 0,
+            save_waiting: Default::default(),
+            layout_dirty: false,
+            pointer_up_frames: 0,
+            hot_swap: None,
+            prefs_dirty: false,
+            zoom_to_song: false,
+            screenshot,
+            frame_count: 0,
+            shot_requested: false,
+            shot_done: Arc::new(AtomicBool::new(false)),
+            plug_editors: vec![],
+            second_window: false,
+            plugin_open_queue: vec![],
+        };
+        // diagnostics for pictures: ABLECRAFT_DEMO opens the demo song with a clip selected,
+        // ABLECRAFT_CLIP=1 also opens a tall Clip View on it
+        if std::env::var("ABLECRAFT_DEMO").is_ok() {
+            app.sel.set_clip(Some(ClipSel::Slot(1, 1)));
+            app.sel.set_track(TrackRef::Track(1));
+        }
+        // ABLECRAFT_OPEN=<file> opens a Set at start, for pictures (with ABLECRAFT_NO_SAMPLES a
+        // Live Set is read without loading any of its samples)
+        if let Ok(f) = std::env::var("ABLECRAFT_OPEN") {
+            let p = std::path::PathBuf::from(&f);
+            if std::env::var("ABLECRAFT_NO_SAMPLES").is_ok() {
+                let text = if f.ends_with(".xml") { std::fs::read_to_string(&p).unwrap_or_default() } else { String::new() };
+                if let Ok((s, notes)) = crate::als::parse_als_with(&text, p.parent().unwrap_or(std::path::Path::new(".")), &[], false) {
+                    for uid in &notes.folded {
+                        app.lane_h.insert(*uid, crate::als::FOLDED_LANE_H);
+                    }
+                    app.song = s;
+                    app.committed = app.song.clone();
+                    app.sel.set_clip(None);
+                    app.sel.set_track(TrackRef::Track(0));
+                }
+            } else {
+                app.open_path(&p);
+            }
+        }
+        // ABLECRAFT_SHOT_DIALOG=rename opens the Rename dialog on the first track, =save the Save
+        // changes? question, =about the About
+        // dialog (pictures of the
+        // craft dialogs, src/craftdlg.rs)
+        if std::env::var("ABLECRAFT_SHOT_DIALOG").is_ok_and(|v| v == "save") {
+            app.pending = Some(Pending2::Quit);
+        }
+        if let Some(tab) = std::env::var("ABLECRAFT_SHOT_DIALOG").ok().and_then(|v| match v.as_str() {
+            "settings" => Some(0),
+            "settings-audio" => Some(1),
+            "settings-file" => Some(2),
+            "settings-record" => Some(3),
+            "settings-theme" => Some(4),
+            "settings-plugins" => Some(5),
+            "settings-midi" => Some(6),
+            _ => None,
+        }) {
+            app.show_prefs = true;
+            app.prefs_tab = tab;
+        }
+        if std::env::var("ABLECRAFT_SHOT_DIALOG").is_ok_and(|v| v == "export") {
+            app.show_export = true;
+        }
+        if std::env::var("ABLECRAFT_SHOT_DIALOG").is_ok_and(|v| v == "about") {
+            app.show_about = true;
+        }
+        if std::env::var("ABLECRAFT_SHOT_DIALOG").is_ok_and(|v| v == "rename") {
+            if let Some(t) = app.song.tracks.first() {
+                app.renaming = Some((Rename::Track(TrackRef::Track(0)), t.name.clone()));
+            }
+        }
+        // ABLECRAFT_DELAY=1 shows the Track Delay row with the first track 12.5 ms late
+        if std::env::var("ABLECRAFT_DELAY").is_ok() {
+            app.show_delay = true;
+            if let Some(t) = app.song.tracks.first_mut() {
+                t.delay_ms = 12.5;
+            }
+        }
+        // ABLECRAFT_SPLITPAN=1 puts the second track in Split Stereo Pan Mode, for pictures
+        if std::env::var("ABLECRAFT_SPLITPAN").is_ok() {
+            if let Some(t) = app.song.tracks.get_mut(1) {
+                t.split_pan = true;
+                t.pan_l = -0.5;
+                t.pan_r = 0.8;
+            }
+        }
+        // ABLECRAFT_KITVIEW=1 (with the demo) loads the first Core Library kit on the selected
+        // track and opens its device view, for pictures (=high also scrolls the pads up a bank)
+        if std::env::var("ABLECRAFT_KITVIEW").is_ok() {
+            if let (TrackRef::Track(ti), Some(item)) = (app.sel.track(), crate::library::core_index().iter().find(|i| i.is_kit)) {
+                if let (Ok((name, pads)), Some(mut d)) = (crate::library::load_kit(&item.path), app.song.device("drum_kit")) {
+                    d.preset = name;
+                    d.pads = pads;
+                    d.show_chains = true;
+                    if std::env::var("ABLECRAFT_KITVIEW").is_ok_and(|v| v == "high") {
+                        d.pad_view = 52;
+                    }
+                    // (=fx: the C1 pad gets a Saturator of its own, its editor open)
+                    if std::env::var("ABLECRAFT_KITVIEW").is_ok_and(|v| v == "fx") {
+                        if let Some(sat) = app.song.device("saturator") {
+                            app.kit_fx_edit = Some((d.uid, sat.uid));
+                            d.chains = vec![crate::model::Chain { name: "808 Long".into(), devices: vec![sat], key_lo: 36, key_hi: 36, ..Default::default() }];
+                        }
+                    }
+                    app.song.tracks[ti].devices.retain(|x| !x.is_instrument());
+                    app.song.tracks[ti].devices.insert(0, d);
+                    app.show_detail = true;
+                    app.detail = DetailMode::Devices;
+                }
+            }
+        }
+        // ABLECRAFT_SOLO=1 solos the first track, for pictures of the Solo colour
+        if std::env::var("ABLECRAFT_SOLO").is_ok() {
+            if let Some(t) = app.song.tracks.first_mut() {
+                t.solo = true;
+            }
+        }
+        // ABLECRAFT_LIBS=1 opens the Sound Libraries window (the free libraries list), for pictures
+        if std::env::var("ABLECRAFT_LIBS").is_ok() {
+            app.show_libraries = true;
+        }
+        if std::env::var("ABLECRAFT_CLIP").is_ok() {
+            app.detail = DetailMode::Clip;
+            app.prefs.detail_h = 700.0;
+        }
+        // ABLECRAFT_DRUMCLIP=1 (with the demo) opens the drum track's first clip folded to its
+        // pads, for pictures
+        if std::env::var("ABLECRAFT_DRUMCLIP").is_ok() {
+            if let Some(ti) = (0..app.song.tracks.len()).find(|&i| !app.drum_names(i).is_empty()) {
+                if let Some(s) = app.song.tracks[ti].slots.iter().position(Option::is_some) {
+                    app.sel.set_track(TrackRef::Track(ti));
+                    app.sel.set_clip(Some(ClipSel::Slot(ti, s)));
+                    app.show_detail = true;
+                    app.detail = DetailMode::Clip;
+                    app.prefs.detail_h = 700.0;
+                    app.pr_fold = 1;
+                    // (ABLECRAFT_DRUMCLIP=wide: the clip panel two columns wide)
+                    if std::env::var("ABLECRAFT_DRUMCLIP").is_ok_and(|v| v == "wide") {
+                        app.prefs.clip_panel_w = 2.0 * crate::clippanel::CLIP_COL_W;
+                    }
+                    // (ABLECRAFT_DRUMCLIP=zoom: the pad rows zoomed in, 40 px each, scrolled)
+                    if std::env::var("ABLECRAFT_DRUMCLIP").is_ok_and(|v| v == "zoom") {
+                        app.pr_fold_h = Some(40.0);
+                        app.sel.set_editor(app.sel.clip());
+                        app.pr_top = 8.0;
+                    }
+                }
+            }
+        }
+        // ABLECRAFT_RACK=1 (with the demo) groups the selected track's instrument into a rack
+        // with a second chain (a synth with a chorus), a macro mapped, for pictures
+        if std::env::var("ABLECRAFT_RACK").is_ok() {
+            if let TrackRef::Track(ti) = app.sel.track() {
+                if let (Some(k), Some(mut rack)) = (app.song.tracks[ti].devices.iter().position(|d| d.is_instrument()), app.song.device("rack")) {
+                    let inst = app.song.tracks[ti].devices.remove(k);
+                    let mut second = vec![];
+                    for kind in ["fm_synth", "chorus"] {
+                        let uid = app.song.uid();
+                        if let Some(d) = Device::new(uid, kind) {
+                            second.push(d);
+                        }
+                    }
+                    rack.chains = vec![
+                        crate::model::Chain { name: inst.display_name(), devices: vec![inst], ..Default::default() },
+                        crate::model::Chain { name: "FM Layer".into(), devices: second, vol_db: -6.0, ..Default::default() },
+                    ];
+                    rack.macro_maps = vec![crate::model::MacroMap { mac: 0, chain: 0, dev: 0, param: 5, lo: 0.0, hi: 1.0 }];
+                    rack.set("macro1", 64.0);
+                    rack.macro_vars = vec![("Bright".into(), [100.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]), ("Dark".into(), [20.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])];
+                    // (ABLECRAFT_RACK=map: Macro Map mode on, macro 2 picked)
+                    if std::env::var("ABLECRAFT_RACK").is_ok_and(|v| v == "map") {
+                        app.macro_map = Some((rack.uid, Some(1)));
+                    }
+                    app.song.tracks[ti].devices.insert(k, rack);
+                    app.song.fix();
+                    app.show_detail = true;
+                    app.detail = DetailMode::Devices;
+                }
+            }
+        }
+        // ABLECRAFT_SAMPLER=1 (with the demo) puts a Sampler holding a made-up sample, with a
+        // part picked and a loop, first on the selected track, for pictures
+        if std::env::var("ABLECRAFT_SAMPLER").is_ok() {
+            if let TrackRef::Track(ti) = app.sel.track() {
+                // (ABLECRAFT_SAMPLER=grain: a Grain Cloud with the same made-up sample)
+                let grain = std::env::var("ABLECRAFT_SAMPLER").is_ok_and(|v| v == "grain");
+                if let Some(mut d) = app.song.device(if grain { "grain_cloud" } else { "sampler" }) {
+                    let ch: Vec<f32> = (0..96_000).map(|i| ((i as f32 * 0.031).sin() * 0.6 + (i as f32 * 0.0071).sin() * 0.3) * (1.0 - i as f32 / 96_000.0)).collect();
+                    d.sample = Some(AudioRef { path: "Pad Swell.wav".into(), data: Some(std::sync::Arc::new(crate::model::AudioData::new(48_000.0, vec![ch.clone(), ch]))) });
+                    d.set("start", 12.0);
+                    d.set("end", 78.0);
+                    d.set("loop_mode", 1.0);
+                    d.set("loop_start", 35.0);
+                    d.set("loop_end", 60.0);
+                    app.song.tracks[ti].devices.insert(0, d);
+                    app.song.fix();
+                    app.show_detail = true;
+                    app.detail = DetailMode::Devices;
+                }
+            }
+        }
+        // ABLECRAFT_GROUP=1 puts the second track into a group, for pictures
+        // (ABLECRAFT_GROUP=2 groups tracks 2-4 and then puts track 4 in a group inside that one)
+        if let Ok(v) = std::env::var("ABLECRAFT_GROUP") {
+            if v.trim() == "2" && app.song.tracks.len() > 3 {
+                if let Some(g) = app.song.group_tracks(&[1, 2, 3]) {
+                    app.song.group_tracks(&[g + 3]);
+                }
+                app.sel.set_track(TrackRef::Track(1));
+            } else if app.song.tracks.len() > 1 {
+                app.sel.set_track(TrackRef::Track(1));
+                app.group_selected_track();
+            }
+        }
+        // ABLECRAFT_MODLFO=1 puts an LFO, mapped to the next device's first control, at the
+        // start of the selected track's chain, for pictures
+        // (a list of modulator kinds instead of 1 puts those, e.g. mod_shaper,mod_envmidi)
+        if let Ok(v) = std::env::var("ABLECRAFT_MODLFO") {
+            let kinds: Vec<String> = if v.trim() == "1" { vec!["mod_lfo".into()] } else { v.split(',').map(|k| k.trim().to_string()).collect() };
+            if let TrackRef::Track(ti) = app.sel.track() {
+                for kind in kinds.iter().rev() {
+                    let uid = app.song.uid();
+                    if let Some(mut lfo) = Device::new(uid, kind) {
+                        let after = app.song.tracks[ti].devices.iter().find(|d| !d.is_instrument() && !crate::fx::is_modulator(&d.kind)).map(|d| d.uid);
+                        lfo.mod_target = after.map(|u| (u, 0));
+                        let at = app.song.tracks[ti].devices.iter().position(|d| d.is_instrument()).map(|k| k + 1).unwrap_or(0);
+                        app.song.tracks[ti].devices.insert(at, lfo);
+                        app.song.fix();
+                    }
+                }
+            }
+            app.show_detail = true;
+            app.detail = DetailMode::Devices;
+        }
+        // ABLECRAFT_KEYMAP=1 turns Key Map mode on with a few keys mapped, for pictures
+        if std::env::var("ABLECRAFT_KEYMAP").is_ok() && !app.song.tracks.is_empty() {
+            app.key_map_mode = true;
+            let u = app.song.tracks[0].uid;
+            app.song.key_maps.push(KeyMapping::new("Q", MapTarget::Slot(u, 0)));
+            app.song.key_maps.push(KeyMapping::new("1", MapTarget::Scene(0)));
+            app.song.key_maps.push(KeyMapping::new("M", MapTarget::Activator(u)));
+            app.song.key_maps.push(KeyMapping::new("V", MapTarget::Volume(u)));
+            app.map_sel = Some(MapTarget::Slot(u, 1));
+        }
+        // ABLECRAFT_MIDIMAP=1 turns MIDI Map mode on with two controller mappings, for pictures
+        if std::env::var("ABLECRAFT_MIDIMAP").is_ok() && !app.song.tracks.is_empty() {
+            app.midi_map_mode = true;
+            let u = app.song.tracks[0].uid;
+            app.song.midi_maps.push(MidiMapping { src: MidiSource::Cc { ch: 0, num: 7 }, target: MapTarget::Volume(u), lo: None, hi: None });
+            app.song.midi_maps.push(MidiMapping { src: MidiSource::Note { ch: 9, note: 36 }, target: MapTarget::Slot(u, 0), lo: None, hi: None });
+        }
+        // external MIDI outputs: the engine sends a track's notes to the port its MIDI To names
+        if std::env::var("ABLECRAFT_NO_MIDI").is_err() {
+            let mo = crate::midi_out::MidiOut::open();
+            app.midi_out_ports = mo.ports.clone();
+            let mut rt = app.engine.lock();
+            rt.midi_out = Some(mo.tx);
+            rt.out_ports = mo.ports;
+            drop(rt);
+            app.apply_clock_ports();
+        }
+        // ABLECRAFT_MANUAL=N opens the manual at chapter N (for pictures)
+        if let Ok(v) = std::env::var("ABLECRAFT_MANUAL") {
+            app.show_manual = true;
+            app.manual_at = v.parse().unwrap_or(0);
+        }
+        // ABLECRAFT_LESSONS=1 opens Built-In Lessons and the Undo History after two changes,
+        // for pictures
+        if std::env::var("ABLECRAFT_LESSONS").is_ok() {
+            app.show_lessons = true;
+            app.lesson_at = (1, 1);
+            app.song.tempo += 4.0;
+            app.pending_commit = true;
+            app.commit_now();
+            if let Some(t) = app.song.tracks.get_mut(1) {
+                t.volume_db -= 6.0;
+            }
+            app.pending_commit = true;
+            app.commit_now();
+            app.show_undo_history = true;
+        }
+        // ABLECRAFT_MIDIMON=1 puts a MIDI Monitor first in the selected track's chain and plays
+        // the demo, for pictures
+        if std::env::var("ABLECRAFT_MIDIMON").is_ok() {
+            if let TrackRef::Track(ti) = app.sel.track() {
+                let uid = app.song.uid();
+                if let Some(m) = Device::new(uid, "midi_monitor") {
+                    app.song.tracks[ti].devices.insert(0, m);
+                    app.song.fix();
+                }
+            }
+            app.show_detail = true;
+            app.detail = DetailMode::Devices;
+            app.engine.sync_song(&app.song);
+            app.play();
+        }
+        // ABLECRAFT_ENVELOPE=1 (with the demo and the Clip View) shows the Envelopes tab with a
+        // drawn clip volume envelope, for pictures
+        if std::env::var("ABLECRAFT_ENVELOPE").is_ok() {
+            app.clip_tab = 1;
+            if let Some(sel) = app.sel.clip() {
+                if let Some(c) = app.clip_mut(sel) {
+                    let l = c.length;
+                    c.envelopes = vec![AutoLane {
+                        target: AutoTarget::Volume,
+                        points: vec![AutoPoint { beat: 0.0, value: 1.0 }, AutoPoint { beat: l * 0.5, value: 0.35 }, AutoPoint { beat: l * 0.75, value: 0.8 }, AutoPoint { beat: l, value: 1.0 }], unlinked: 0.0
+                    }];
+                    // (ABLECRAFT_ENVELOPE=unlinked: the envelope loops over three beats of its own)
+                    if std::env::var("ABLECRAFT_ENVELOPE").is_ok_and(|v| v == "unlinked") {
+                        c.envelopes[0].unlinked = 3.0;
+                        c.envelopes[0].points = vec![AutoPoint { beat: 0.0, value: 1.0 }, AutoPoint { beat: 1.5, value: 0.3 }, AutoPoint { beat: 3.0, value: 1.0 }];
+                    }
+                }
+            }
+        }
+        // ABLECRAFT_MPE=1 (with the demo and the Clip View) shows the MPE tab with the first
+        // note picked and a pitch, slide and pressure curve drawn on it, for pictures
+        if std::env::var("ABLECRAFT_MPE").is_ok() {
+            app.clip_tab = 2;
+            if let Some(sel) = app.sel.clip() {
+                if let Some(c) = app.clip_mut(sel) {
+                    if let Some(n) = c.notes.first_mut() {
+                        n.expr.add(0, 0.0, 0.0);
+                        n.expr.add(0, 0.4, 2.0);
+                        n.expr.add(0, 1.0, -1.0);
+                        n.expr.add(1, 0.0, 0.3);
+                        n.expr.add(1, 1.0, 0.9);
+                        n.expr.add(2, 0.2, 0.8);
+                        n.expr.add(2, 0.8, 0.2);
+                    }
+                }
+            }
+            app.sel.set_editor(app.sel.clip());
+            app.sel.set_notes(vec![0]);
+        }
+        // ABLECRAFT_AUDIOCLIP=1 (with the demo) puts a made-up two-second audio loop, warped
+        // at 100 BPM, in the first audio track's first slot and shows it, for pictures
+        if std::env::var("ABLECRAFT_AUDIOCLIP").is_ok() {
+            if let Some(ti) = app.song.tracks.iter().position(|t| t.kind == TrackKind::Audio) {
+                let sr = 44_100.0f32;
+                let ch: Vec<f32> = (0..88_200)
+                    .map(|i| {
+                        let t = (i % 11_025) as f32 / sr;
+                        let n = ((i as u32).wrapping_mul(2_654_435_761) >> 8) as f32 / (1u32 << 24) as f32 * 2.0 - 1.0;
+                        (n * 0.6 + (t * 90.0 * std::f32::consts::TAU).sin()) * (-t * 18.0).exp() * 0.7
+                    })
+                    .collect();
+                let mut c = Clip::midi("Break 100 BPM", app.song.tracks[ti].color, 100.0 * 2.0 / 60.0);
+                c.notes.clear();
+                c.audio = Some(AudioRef { path: "Break 100 BPM.wav".into(), data: Some(std::sync::Arc::new(crate::model::AudioData::new(sr, vec![ch.clone(), ch]))) });
+                c.warp = true;
+                c.warp_bpm = 100.0;
+                // two warp markers, the first pulled a little earlier
+                let t = app.song.tempo;
+                let k = crate::model::add_warp_marker(&mut c, 1.0, t);
+                crate::model::add_warp_marker(&mut c, 2.5, t);
+                crate::model::move_warp_marker(&mut c, k, 0.75);
+                if let Some(sl) = app.song.tracks[ti].slots.get_mut(0) {
+                    *sl = Some(c);
+                }
+                app.sel.set_track(TrackRef::Track(ti));
+                app.sel.set_clip(Some(ClipSel::Slot(ti, 0)));
+                app.show_detail = true;
+                app.detail = DetailMode::Clip;
+            }
+        }
+        // ABLECRAFT_GROOVEPOOL=1 (with the demo) puts a swing groove on the selected clip and
+        // opens the Groove Pool, for pictures
+        if std::env::var("ABLECRAFT_GROOVEPOOL").is_ok() {
+            let gi = app.add_to_groove_pool(crate::model::swing_groove("Swing 16ths 62", 0.25, 62.0));
+            if let Some(sel) = app.sel.clip() {
+                app.assign_groove(sel, Some(gi));
+            }
+            app.show_groove_pool = true;
+        }
+        // ABLECRAFT_EXPORT=mp3 (or aac, ogg, alac, aiff, flac, wav) opens Export Audio in that
+        // format for pictures
+        if let Ok(v) = std::env::var("ABLECRAFT_EXPORT") {
+            app.show_export = true;
+            if let Some(f) = crate::engine::ExportFormat::from_key(v.trim()) {
+                app.export_opts.format = f;
+            }
+        }
+        // ABLECRAFT_SETTINGS=4 opens Settings on that tab for pictures (4 = Theme & Colors)
+        if let Some(t) = std::env::var("ABLECRAFT_SETTINGS").ok().and_then(|v| v.trim().parse::<usize>().ok()) {
+            app.show_prefs = true;
+            app.prefs_tab = t.min(7);
+        }
+        // ABLECRAFT_HELD=60,64,67 shows those notes as held on a MIDI keyboard (the piano
+        // roll's lit keys and the MIDI In light), for pictures
+        if let Ok(v) = std::env::var("ABLECRAFT_HELD") {
+            app.midi_held = v.split(',').filter_map(|n| n.trim().parse::<u8>().ok()).filter(|n| *n < 128).map(|n| (0u8, n)).collect();
+        }
+        // ABLECRAFT_ADDDEV=duo_synth puts that device on the first track (selected) for pictures
+        // (a path to an .sfz file: that sampled instrument, as a Multi Sampler)
+        if let Ok(kind) = std::env::var("ABLECRAFT_ADDDEV") {
+            let dev = if kind.ends_with(".sfz") || kind.ends_with(".sf2") { crate::sfz::load(&mut app.song, std::path::Path::new(kind.trim())).ok().map(|(d, _)| d) } else { app.song.device(kind.trim()) };
+            if let Some(mut d) = dev {
+                // ABLECRAFT_DEVSAMPLE=a.wav gives it that sample (granular, sampler, IR...)
+                if let Ok(f) = std::env::var("ABLECRAFT_DEVSAMPLE") {
+                    if let Ok(data) = crate::model::load_audio(f.trim()) {
+                        d.sample = Some(AudioRef { path: f.trim().into(), data: Some(data) });
+                    }
+                }
+                if let Some(t) = app.song.tracks.first_mut() {
+                    t.devices.push(d);
+                }
+                app.sel.set_track(crate::model::TrackRef::Track(0));
+                app.changed();
+            }
+        }
+        // ABLECRAFT_TAKES=1 gives the second track two take lanes (copies of its clips, part of
+        // the second comped in) for pictures
+        if std::env::var("ABLECRAFT_TAKES").is_ok() {
+            if let Some(t) = app.song.tracks.get_mut(1) {
+                let clips = t.arrangement.clone();
+                for _ in 0..2 {
+                    let k = t.new_take_lane();
+                    t.takes[k].clips = clips.clone();
+                }
+                let bar = 4.0;
+                t.comp_take(0, 0.0, 128.0 * bar);
+                t.comp_take(1, 36.0, 52.0);
+                app.sel.set_track(crate::model::TrackRef::Track(1));
+            }
+        }
+        // ABLECRAFT_MULTI=1 picks the first two tracks' first arrangement clips together (the
+        // second in focus) and opens the note editor, for pictures of multi-clip editing
+        if std::env::var("ABLECRAFT_MULTI").is_ok() && app.song.tracks.len() >= 2 && !app.song.tracks[0].arrangement.is_empty() && !app.song.tracks[1].arrangement.is_empty() {
+            app.sel.set_multi(vec![(0, 0), (1, 0)]);
+            app.sel.set_clip(Some(ClipSel::Arr(1, 0)));
+            app.sel.set_track(crate::model::TrackRef::Track(1));
+            app.show_detail = true;
+            app.detail = DetailMode::Clip;
+        }
+        // ABLECRAFT_BLEND=a.wav;b.wav gives the first track's Cycle Blend those two sources, for
+        // pictures (with ABLECRAFT_ADDDEV=cycle_blend)
+        if let Ok(v) = std::env::var("ABLECRAFT_BLEND") {
+            let zones: Vec<crate::model::Zone> = v.split(';').filter_map(|f| crate::model::load_audio(f.trim()).ok().map(|d| crate::model::Zone::whole(AudioRef { path: f.trim().into(), data: Some(d) }, 60))).collect();
+            if let Some(d) = app.song.tracks.first_mut().and_then(|t| t.devices.iter_mut().find(|d| d.kind == "cycle_blend")) {
+                d.zones = zones;
+                app.changed();
+            }
+        }
+        // ABLECRAFT_GRID=1 shows a pad grid's frame (as if one were set up; not saved), for
+        // pictures
+        if std::env::var("ABLECRAFT_GRID").is_ok() && app.prefs.grid_in.is_empty() {
+            app.prefs.grid_in.push("(picture)".into());
+            app.grid_track = 1;
+        }
+        // ABLECRAFT_INFO=1 opens the Info View for pictures
+        if std::env::var("ABLECRAFT_INFO").is_ok() {
+            app.prefs.show_info = true;
+        }
+        // ABLECRAFT_SELSLOT=t,s selects that session slot for pictures
+        if let Ok(v) = std::env::var("ABLECRAFT_SELSLOT") {
+            let mut it = v.split(',').filter_map(|x| x.trim().parse::<usize>().ok());
+            if let (Some(t), Some(s)) = (it.next(), it.next()) {
+                app.sel.set_clip(Some(ClipSel::Slot(t, s)));
+                app.sel.set_track(TrackRef::Track(t));
+            }
+        }
+        // ABLECRAFT_BOTH=1 shows the Clip View stacked above the Device View for pictures
+        if std::env::var("ABLECRAFT_BOTH").is_ok() {
+            app.show_detail = true;
+            app.show_second = true;
+            app.detail = DetailMode::Clip;
+        }
+        // ABLECRAFT_VIEW=arrange opens the Arrangement View for pictures
+        if std::env::var("ABLECRAFT_VIEW").is_ok_and(|v| v.starts_with("arr")) {
+            app.view = View::Arrange;
+        }
+        // ABLECRAFT_BROWSER=All opens that browser section; ABLECRAFT_OPENDEV=Room Reverb opens a device's presets
+        if let Ok(v) = std::env::var("ABLECRAFT_BROWSER") {
+            app.browser_cat = v.clone();
+            if let Ok(d) = std::env::var("ABLECRAFT_OPENDEV") {
+                app.browser_open.insert(format!("{v}/dev/{d}"));
+            }
+            if let Ok(s) = std::env::var("ABLECRAFT_SEL") {
+                // ABLECRAFT_PREVIEW=1 also previews it (a kit or sample of the Core Library)
+                if std::env::var("ABLECRAFT_PREVIEW").is_ok() {
+                    if let Some(it) = crate::library::core_index().iter().find(|i| i.name == s) {
+                        let item = if it.is_kit { BrowserItem::Kit(it.path.clone()) } else { BrowserItem::Sample(it.path.clone()) };
+                        app.preview_item(&s, &item);
+                    }
+                }
+                app.browser_sel = Some(s);
+            }
+        }
+        // ABLECRAFT_LAUNCH=1 (with the demo) plays one clip and queues a second one for the next bar
+        if std::env::var("ABLECRAFT_DEMO").is_ok() && std::env::var("ABLECRAFT_LAUNCH").is_ok() {
+            app.engine.sync_song(&app.song);
+            app.launch_clip(0, 0);
+            app.engine.lock().clock = 1.0;
+            app.launch_clip(1, 2);
+        }
+        // diagnostics for pictures: ABLECRAFT_TRACK=main selects the main track
+        if let Ok(v) = std::env::var("ABLECRAFT_TRACK") {
+            app.sel.set_track(if v == "main" { TrackRef::Master } else { TrackRef::Track(v.parse().unwrap_or(0)) });
+            app.sel.set_clip(None);
+        }
+        // ABLECRAFT_ADDFX=filter_delay,bus_comp puts those effects on the selected track (for pictures)
+        if let Ok(v) = std::env::var("ABLECRAFT_ADDFX") {
+            if let TrackRef::Track(ti) = app.sel.track() {
+                // (each may carry settings: auto_filter:type=9:morph=30)
+                for item in v.split(',').map(str::trim).filter(|k| !k.is_empty()) {
+                    let mut parts = item.split(':');
+                    let kind = parts.next().unwrap_or_default();
+                    if let Some(mut d) = app.song.device(kind) {
+                        for kv in parts {
+                            if let Some((k, x)) = kv.split_once('=').and_then(|(k, x)| x.parse::<f32>().ok().map(|x| (k, x))) {
+                                d.set(k, x);
+                            }
+                        }
+                        if let Some(t) = app.song.tracks.get_mut(ti) {
+                            t.devices.push(d);
+                        }
+                    }
+                }
+                app.engine.sync_song(&app.song);
+            }
+        }
+        // ABLECRAFT_SECOND=1 opens View > Second Window (the mixer in a window of its own)
+        if std::env::var("ABLECRAFT_SECOND").is_ok() {
+            app.second_window = true;
+        }
+        // ABLECRAFT_CHAINS=1 gives the first track an instrument rack of three chains with its
+        // Chain Mixer open, and makes the second track's column wider (for pictures)
+        if std::env::var("ABLECRAFT_CHAINS").is_ok() && app.song.tracks.len() > 1 {
+            let mut rack = app.song.device("rack");
+            if let Some(r) = rack.as_mut() {
+                for (name, kind) in [("Keys", "epiano"), ("Pad", "subtractive_synth"), ("Bells", "fm_synth")] {
+                    if let Some(d) = app.song.device(kind) {
+                        r.chains.push(crate::model::Chain { name: name.into(), devices: vec![d], ..Default::default() });
+                    }
+                }
+                r.preset = "Layers".into();
+            }
+            if let Some(r) = rack {
+                app.song.tracks[0].devices.insert(0, r);
+                app.song.tracks[0].chains_open = true;
+            }
+            app.song.tracks[1].col_w = 190.0;
+            app.engine.sync_song(&app.song);
+        }
+        // ABLECRAFT_FOLD=1/2 opens the note editor folded (1 = clip pitches, 2 = scale)
+        if let Ok(v) = std::env::var("ABLECRAFT_FOLD") {
+            app.pr_fold = v.parse().unwrap_or(1);
+            app.detail = DetailMode::Clip;
+            if let Some(c) = app.sel.clip() {
+                if let Some(clip) = app.clip_ref(c) {
+                    let mut ps: Vec<u8> = clip.notes.iter().map(|n| n.pitch).collect();
+                    ps.sort_unstable();
+                    ps.dedup();
+                    app.pr_top = if ps.is_empty() { 78.0 } else { (ps.len() - 1) as f32 };
+                }
+            }
+        }
+        // ABLECRAFT_PRZOOM=<factor> starts the note editor with its rows at a
+        // given height (pictures: matches the reference shots of the piano roll
+        // at minimum and maximum zoom, which zoom the rows only - the time
+        // axis stays put, like the original's two separate zooms)
+        if let Ok(v) = std::env::var("ABLECRAFT_PRZOOM") {
+            let f: f32 = v.parse().unwrap_or(1.0);
+            app.pr_row_h = (9.0 * f).clamp(5.0, 240.0);
+            app.prefs.piano_row_h = app.pr_row_h;
+            app.detail = DetailMode::Clip;
+        }
+        // ABLECRAFT_AUTO=<track number|main> opens that track's automation lane for pictures
+        if let Ok(v) = std::env::var("ABLECRAFT_AUTO") {
+            let tr = if v == "main" { TrackRef::Master } else { TrackRef::Track(v.parse().unwrap_or(0)) };
+            if let Some(t) = app.song.track(tr) {
+                let uid = t.uid;
+                let target = t.auto.first().map(|l| l.target).unwrap_or(AutoTarget::Volume);
+                app.auto_show.insert(uid);
+                app.auto_sel.insert(uid, target);
+            }
+            app.view = View::Arrange;
+        }
+        // make (first start) and index the Core Library in the background
+        std::thread::spawn(|| {
+            crate::library::core_index();
+        });
+        if let Some(d) = sample_dir {
+            if screenshot_free(&app) {
+                app.set_sample_dir(d);
+            }
+        }
+        app
+    }
+
+    // -------------------------------------------------------------- edits
+
+    pub fn changed(&mut self) {
+        self.dirty = true;
+    }
+
+    /// After a Set was opened mid-press: what that press still changes becomes part of the
+    /// opened Set (no undo step it never had), until the button comes up.
+    fn hold_fresh_set(&mut self) {
+        if !self.fresh_set_hold {
+            return;
+        }
+        if self.pointer_down {
+            if self.dirty {
+                self.settle_edits();
+                self.changed_outside_history();
+            }
+            self.pending_commit = false;
+            self.committed = self.song.clone();
+        } else {
+            self.fresh_set_hold = false;
+        }
+    }
+
+    /// Hands a changed Set to the engine and marks it for the next undo step.
+    pub(crate) fn settle_edits(&mut self) {
+        if self.layout_dirty {
+            self.layout_dirty = false;
+            self.dirty = true;
+        }
+        if !self.dirty {
+            return;
+        }
+        self.song.fix();
+        self.engine.sync_song(&self.song);
+        self.engine_synced_frame = self.frame_count;
+        self.dirty = false;
+        self.pending_commit = true;
+        self.modified = true;
+        self.edit_gen += 1;
+    }
+
+    /// What the last kept change was ("Add Track", "Change Notes"...), for assistants.
+    pub fn last_change(&self) -> Option<&str> {
+        self.undo_names.last().map(String::as_str)
+    }
+
+    pub(crate) fn commit_now(&mut self) {
+        if self.pending_commit {
+            // (the saved state was among the steps that could be redone: this new step lets go
+            // of them, so it can't be reached again)
+            if self.saved_pos.is_some_and(|p| p > self.history_pos()) {
+                self.saved_pos = None;
+            }
+            let prev = std::mem::replace(&mut self.committed, self.song.clone());
+            self.undo_names.push(crate::model::describe_change(&prev, &self.song));
+            self.undo.push(prev);
+            // (Settings > File & Folder > Undo steps)
+            while self.undo.len() > self.prefs.undo_limit.clamp(10, 2000) as usize {
+                self.undo.remove(0);
+                self.undo_names.remove(0);
+                self.undo_dropped += 1;
+            }
+            self.redo.clear();
+            self.redo_names.clear();
+            self.pending_commit = false;
+        }
+    }
+
+    pub fn undo(&mut self) {
+        self.history_go(true, 1);
+    }
+
+    /// Keeps an edit not yet kept as a step of its own - unless a drag is still making it
+    /// (then false: the step isn't finished). Every path through the history (Undo, Redo, the
+    /// History panel, the Undo History window, assistants) comes here first, so each sees the
+    /// same steps and none throws a change away or splits a drag.
+    pub fn settle_pending(&mut self) -> bool {
+        self.settle_pending_as(true)
+    }
+
+    /// An edit drag going on now: a button held while a change waits to be kept (any drag that
+    /// edits - a knob, a fader, an envelope point, a warp marker, a sample bracket, notes, a
+    /// clip), or the app's own clip drag, or a session clip being carried. One broad rule rather
+    /// than a list of kinds, so a new kind of drag can't slip through. (A button held on a
+    /// scrollbar with nothing changed is no edit drag.)
+    pub fn edit_drag_active(&self) -> bool {
+        // (only while a button is down, so nothing stays blocked after a release the view that
+        // started the drag never saw - outside the window, the view closed mid-drag)
+        self.pointer_down && (self.clip_drag_active || self.change_pending())
+    }
+
+    /// The app's own drag held without a change yet (a locator, a time selection, a clip
+    /// pressed but not moved): it holds places in the Set.
+    pub fn idle_drag_held(&self) -> bool {
+        self.pointer_down && self.drag.is_some()
+    }
+
+    /// Stops egui's drags and a carried clip now (asked when a Set is opened mid-press), so
+    /// nothing drawn later this frame drops a clip by numbers from the Set before.
+    pub fn apply_stop_drag(&mut self, ctx: &egui::Context) {
+        if self.stop_drag {
+            self.stop_drag = false;
+            ctx.stop_dragging();
+            egui::DragAndDrop::clear_payload(ctx);
+            self.clip_drag_active = false;
+        }
+    }
+
+    /// The Set changed without an undo step (recovered work, the Tempo Follower, a tempo from
+    /// the network, a press still going on as a Set opened): it differs from its file, and no
+    /// place in the history is the state saved any more.
+    pub fn changed_outside_history(&mut self) {
+        self.modified = true;
+        self.saved_pos = None;
+    }
+
+    /// Hands the Set to the engine now: an edit being made is settled (fixed up) first; a column
+    /// width being dragged is view-only and stays as it is.
+    pub fn sync_engine_now(&mut self) {
+        if self.dirty {
+            self.settle_edits();
+        } else {
+            self.engine.sync_song(&self.song);
+            self.engine_synced_frame = self.frame_count;
+        }
+    }
+
+    /// A tempo set from outside (the network session, the Tempo Follower): it goes into the
+    /// steps of the history that had the tempo it replaces, so no undo or redo brings an older
+    /// tempo back (and sends it to the whole network session).
+    /// True when it changed the tempo.
+    pub fn tempo_outside_history(&mut self, t: f64) -> bool {
+        // (the tempo it already has - a repeat, or one clamped to the same value: nothing
+        // changed, no unsaved mark, no assistant woken)
+        if (t - self.song.tempo).abs() < 1e-9 {
+            return false;
+        }
+        // (only the steps with the tempo it replaces: a step of the person's own that changed
+        // the tempo - 120 to 140 - still undoes to 120)
+        let old = self.song.tempo;
+        let same = |x: f64| (x - old).abs() < 1e-9;
+        for s in self.undo.iter_mut().chain(self.redo.iter_mut()).chain(std::iter::once(&mut self.committed)) {
+            if same(s.tempo) {
+                s.tempo = t;
+            }
+        }
+        self.song.tempo = t;
+        self.changed_outside_history();
+        // (assistants waiting for changes hear of it)
+        self.edit_gen += 1;
+        true
+    }
+
+    /// Keeping the change in progress would let go of the earliest step kept (the undo limit
+    /// is reached): that row can't be gone back to.
+    pub fn pending_lets_go_earliest(&self) -> bool {
+        self.change_pending() && self.undo.len() >= self.prefs.undo_limit.clamp(10, 2000) as usize
+    }
+
+    /// The history's door, for the person or an assistant: during an edit drag nothing moves
+    /// (false) - Undo, Redo and Save wait until the mouse is released, so no drag is cut, split
+    /// or saved half-way. Otherwise a change not yet kept becomes its step first.
+    fn settle_pending_as(&mut self, person: bool) -> bool {
+        if self.edit_drag_active() {
+            return false;
+        }
+        // a drag that has changed nothing yet: the person's own undo lets it go (it would point
+        // into the Set before); an assistant waits for the person
+        if self.drag.is_some() {
+            if !person && self.idle_drag_held() {
+                return false;
+            }
+            self.drag = None;
+            self.stop_drag = true;
+        }
+        self.settle_edits();
+        self.commit_now();
+        true
+    }
+
+    /// Where in the history the Set is: steps let go plus steps kept.
+    fn history_pos(&self) -> usize {
+        self.undo_dropped + self.undo.len()
+    }
+
+    /// A change not yet kept as a step (it will be, before any move through the history).
+    pub fn change_pending(&self) -> bool {
+        self.dirty || self.pending_commit || self.layout_dirty
+    }
+
+    /// The person holds a drag (one that has changed something, or the app's own drag that
+    /// hasn't yet): assistants' edits, undos and saves wait (Busy) - one gate for all of them.
+    pub fn person_busy(&self) -> bool {
+        self.idle_drag_held() || self.edit_drag_active()
+    }
+
+    /// Goes `k` steps back (or forward, `back` false) and says what happened. The Sets are
+    /// moved between the two lists and only the one arrived at is copied and handed to the
+    /// engine (stepping one at a time copied the whole Set every step). An edit not yet kept
+    /// is kept first (going forward that clears what could be redone, as any new edit does);
+    /// while a drag is still going nothing moves.
+    pub fn history_go(&mut self, back: bool, k: usize) -> HistoryMove {
+        self.history_go_as(back, k, true)
+    }
+
+    /// As `history_go`, for an assistant: it waits (Busy) while the person drags an edit.
+    pub fn history_go_assistant(&mut self, back: bool, k: usize) -> HistoryMove {
+        self.history_go_as(back, k, false)
+    }
+
+    fn history_go_as(&mut self, back: bool, k: usize, person: bool) -> HistoryMove {
+        let word = if back { "Undo" } else { "Redo" };
+        let could_redo = !self.redo.is_empty();
+        if !self.settle_pending_as(person) {
+            self.status = format!("{word} waits until you release the mouse (a change is in progress)");
+            return HistoryMove::Busy;
+        }
+        if !back && could_redo && self.redo.is_empty() {
+            // (the change just kept started a new branch: the steps that could be redone went)
+            self.status = "Nothing to redo: the change just made let go of the steps that could be redone".into();
+            return HistoryMove::Nothing;
+        }
+        let mut moved = 0;
+        for _ in 0..k {
+            let (from, to, names_from, names_to) = if back { (&mut self.undo, &mut self.redo, &mut self.undo_names, &mut self.redo_names) } else { (&mut self.redo, &mut self.undo, &mut self.redo_names, &mut self.undo_names) };
+            let Some(s) = from.pop() else { break };
+            let cur = std::mem::replace(&mut self.song, s);
+            to.push(cur);
+            let name = names_from.pop().unwrap_or_else(|| "Change".into());
+            names_to.push(name);
+            moved += 1;
+        }
+        if moved == 0 {
+            self.status = format!("Nothing to {}", word.to_lowercase());
+            return HistoryMove::Nothing;
+        }
+        self.committed = self.song.clone();
+        self.after_history();
+        self.status = if moved == 1 { word.to_string() } else { format!("{word} {moved} steps") };
+        HistoryMove::Moved(moved)
+    }
+
+    /// Whether the History panel is on (its switch on, and not hidden with the bottom panel).
+    pub fn history_on(&self) -> bool {
+        self.prefs.show_history && !self.history_hidden
+    }
+
+    /// Whether the Info View is on (its switch on, and not hidden with the bottom panel).
+    pub fn info_on(&self) -> bool {
+        self.prefs.show_info && !self.info_hidden
+    }
+
+    /// What the bottom area shows of the side panels, `area_w` wide with `views_min` kept for
+    /// the Clip and Device views: the Info View first, the History panel beside it if there is
+    /// room left. The one place this is decided - drawing and the buttons both ask it.
+    pub fn side_layout(area_w: f32, views_min: f32, info: bool, history: bool) -> (bool, bool) {
+        Self::side_layout_ordered(area_w, views_min, info, history, false)
+    }
+
+    /// As `side_layout`, with History first when `history_first` (it was asked for where both
+    /// don't fit; the Info View then takes what room is left).
+    pub fn side_layout_ordered(area_w: f32, views_min: f32, info: bool, history: bool, history_first: bool) -> (bool, bool) {
+        let (iw, hw) = (INFO_W + 12.0, HISTORY_W + 12.0);
+        if history_first {
+            let show_hist = history && area_w - hw >= views_min;
+            let show_info = info && area_w - iw - if show_hist { hw } else { 0.0 } >= views_min;
+            (show_info, show_hist)
+        } else {
+            let show_info = info && area_w - iw >= views_min;
+            let show_hist = history && area_w - hw - if show_info { iw } else { 0.0 } >= views_min;
+            (show_info, show_hist)
+        }
+    }
+
+    /// Switches the Info View or the History panel on or off (the switch saved at once; on, the
+    /// bottom area says if it has no room for it, measured when it draws).
+    pub fn set_info_view(&mut self, on: bool) {
+        self.prefs.show_info = on;
+        if on {
+            // (asked for now - Settings, its key, the button: it comes first again)
+            self.history_first = false;
+            self.info_hidden = false;
+            self.panel_request = Some(0);
+        }
+        self.prefs_dirty = true;
+    }
+    pub fn set_history_panel(&mut self, on: bool) {
+        self.prefs.show_history = on;
+        if !on {
+            self.history_first = false;
+        }
+        if on {
+            self.history_hidden = false;
+            self.panel_request = Some(1);
+        }
+        self.prefs_dirty = true;
+    }
+
+    /// Shows or hides the History panel (the button, View > History Panel, its keys). Switched
+    /// on but without room: if it fits where the Info View is, the Info View steps aside for it;
+    /// if it doesn't fit even alone, it switches off - each with a message that says so.
+    pub fn toggle_history_panel(&mut self) {
+        // (on but not showing: the bottom area is open and measured this frame, so its room is
+        // current - with the Info View gone, would History fit?)
+        if self.history_on() && !self.history_shown {
+            let (_, alone) = Self::side_layout(self.side_room.0, self.side_room.1, false, true);
+            if self.info_shown && alone {
+                // (the Info View's switch stays on: it is back when the window is wide enough)
+                self.history_first = true;
+                self.status = "History panel shown in the Info View's place (the window is too narrow for both; the Info View is back when there is room)".into();
+            } else {
+                self.set_history_panel(false);
+                self.status = "History panel off: the window is too narrow for it beside the Clip and Device views".into();
+            }
+        } else {
+            let on = !self.history_on();
+            self.set_history_panel(on);
+            if !on {
+                self.history_first = false;
+            }
+        }
+    }
+
+    /// Shows or hides the Info View. It comes first in the bottom area, so switched on but not
+    /// showing means it doesn't fit even alone: then it switches off, saying so.
+    pub fn toggle_info_view(&mut self) {
+        // (History took its place: it fits alone - it comes first again, History after it)
+        let (alone, _) = Self::side_layout(self.side_room.0, self.side_room.1, true, false);
+        if self.info_on() && !self.info_shown && self.history_first && alone {
+            self.history_first = false;
+            self.status = "Info View shown in the History panel's place (the window is too narrow for both)".into();
+        } else if self.info_on() && !self.info_shown {
+            self.set_info_view(false);
+            self.status = "Info View off: the window is too narrow for it beside the Clip and Device views".into();
+        } else {
+            let on = !self.info_on();
+            self.set_info_view(on);
+            // (asked for now: it comes first again)
+            if on {
+                self.history_first = false;
+            }
+        }
+    }
+
+    pub fn redo(&mut self) {
+        self.history_go(false, 1);
+    }
+
+    fn after_history(&mut self) {
+        self.edit_gen += 1;
+        self.song.fix();
+        // (another version of the Set: the selection follows its clips and tracks by their ids,
+        // which the undo steps keep - the clip, not the number it had; src/selkeep.rs)
+        self.keep_selection();
+        self.validate_selection();
+        self.engine.sync_song(&self.song);
+        self.engine_synced_frame = self.frame_count;
+        // (back at the state last saved: not modified)
+        self.modified = self.saved_pos != Some(self.history_pos());
+    }
+
+    pub fn validate_selection(&mut self) {
+        let n = self.song.tracks.len();
+        match self.sel.track() {
+            TrackRef::Track(i) if i >= n => self.sel.set_track(if n > 0 { TrackRef::Track(n - 1) } else { TrackRef::Master }),
+            TrackRef::Return(i) if i >= self.song.returns.len() => self.sel.set_track(TrackRef::Master),
+            _ => {}
+        }
+        // (a slot that is still there stays selected though empty - a cut clip's place to paste
+        // back into; an Arrangement clip that is gone doesn't)
+        if let Some(c) = self.sel.clip() {
+            let there = match c {
+                ClipSel::Slot(t, s) => self.song.tracks.get(t).is_some_and(|tr| s < tr.slots.len()),
+                ClipSel::Arr(..) => self.clip_ref(c).is_some(),
+            };
+            if !there {
+                self.sel.set_clip(None);
+            }
+        }
+        // picked notes past the end of the selected clip's notes go (the setters only when
+        // something changes: a setter means "chosen")
+        let n = self.sel.clip().and_then(|c| self.clip_ref(c)).map_or(0, |c| c.notes.len());
+        if self.sel.notes().iter().any(|&i| i >= n) {
+            self.sel.notes_mut().retain(|&i| i < n);
+        }
+    }
+
+    pub fn clip_ref(&self, c: ClipSel) -> Option<&Clip> {
+        match c {
+            ClipSel::Slot(t, s) => self.song.tracks.get(t)?.slots.get(s)?.as_ref(),
+            ClipSel::Arr(t, i) => self.song.tracks.get(t)?.arrangement.get(i).map(|a| &a.clip),
+        }
+    }
+
+    pub fn clip_mut(&mut self, c: ClipSel) -> Option<&mut Clip> {
+        match c {
+            ClipSel::Slot(t, s) => self.song.tracks.get_mut(t)?.slots.get_mut(s)?.as_mut(),
+            ClipSel::Arr(t, i) => self.song.tracks.get_mut(t)?.arrangement.get_mut(i).map(|a| &mut a.clip),
+        }
+    }
+
+    pub fn track_uid(&self, r: TrackRef) -> Option<u64> {
+        self.song.track(r).map(|t| t.uid)
+    }
+
+    // -------------------------------------------------------------- transport
+
+    pub fn toggle_play(&mut self) {
+        if self.rv.playing {
+            self.stop();
+        } else {
+            self.play();
+        }
+    }
+
+    pub fn play(&mut self) {
+        let mut rt = self.engine.lock();
+        rt.beat = self.start_marker;
+        rt.metronome = self.metronome;
+        rt.play();
+    }
+
+    pub fn stop(&mut self) {
+        let mut rt = self.engine.lock();
+        if !rt.playing {
+            self.start_marker = 0.0;
+        }
+        rt.stop();
+        rt.beat = self.start_marker;
+        self.rec_notes.clear();
+        // the next recording on a track with take lanes starts a new take
+        self.take_pass.clear();
+    }
+
+    pub fn set_position(&mut self, beat: f64) {
+        let b = beat.max(0.0);
+        self.start_marker = b;
+        self.engine.lock().locate(b);
+    }
+
+    /// Which bottom views show: (Clip View, Device View). With `show_second` both do, the Clip
+    /// View on top.
+    pub fn bottom_views(&self) -> (bool, bool) {
+        if !self.show_detail {
+            return (false, false);
+        }
+        if self.show_second {
+            return (true, true);
+        }
+        (self.detail == DetailMode::Clip, self.detail == DetailMode::Devices)
+    }
+
+    /// Makes sure a bottom view is showing (keeping the other one if it was up too).
+    pub fn show_bottom(&mut self, mode: DetailMode) {
+        let (clip, devs) = self.bottom_views();
+        let shown = if mode == DetailMode::Clip { clip } else { devs };
+        if !shown {
+            self.toggle_bottom_view(mode);
+        }
+    }
+
+    /// The bottom-right arrow for one view: shows it, or hides it when it is already up
+    /// (the other view stays if it was shown too).
+    pub fn toggle_bottom_view(&mut self, mode: DetailMode) {
+        let (clip, devs) = self.bottom_views();
+        let (shown, other) = if mode == DetailMode::Clip { (clip, devs) } else { (devs, clip) };
+        if shown {
+            if other {
+                // keep only the other one
+                self.show_second = false;
+                self.detail = if mode == DetailMode::Clip { DetailMode::Devices } else { DetailMode::Clip };
+            } else {
+                self.show_detail = false;
+            }
+        } else if other {
+            // both, stacked (the Clip View always on top)
+            self.show_second = true;
+            self.detail = DetailMode::Clip;
+            self.show_detail = true;
+        } else {
+            self.show_detail = true;
+            self.show_second = false;
+            self.detail = mode;
+        }
+    }
+
+    /// The browser on the left, when shown. Returns its rectangle for the divider.
+    fn browser_panel(&mut self, ui: &mut egui::Ui) -> Option<Rect> {
+        if !self.show_browser {
+            return None;
+        }
+        // (no separator line drawn in the gap between panels - the person's note, round 107: the
+        // padding is the edge)
+        let r = egui::Panel::left("browser")
+            .show_separator_line(false)
+            .exact_size(self.prefs.browser_w)
+            .frame(egui::Frame::new().fill(PANEL()).inner_margin(Margin { left: 10, right: 4, top: 8, bottom: 4 }))
+            .show(ui, |ui| self.browser(ui));
+        Some(r.response.rect)
+    }
+
+    pub fn screenshot_mode(&self) -> bool {
+        self.screenshot.is_some()
+    }
+
+    /// True while any modal or floating dialog window is open.
+    pub fn any_dialog_open(&self) -> bool {
+        self.show_about || self.show_prefs || self.show_export || self.show_shortcuts
+            || self.show_files || self.show_undo_history || self.show_lessons || self.show_manual
+            || self.pending.is_some() || self.recover.is_some() || self.renaming.is_some()
+    }
+
+    /// What Undo would do now: a step kept, or a change not yet kept (it is kept, then undone).
+    pub fn can_undo(&self) -> bool {
+        !self.undo.is_empty() || self.change_pending()
+    }
+
+    /// What Redo would do now (a change not yet kept lets go of the steps that could be redone).
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty() && !self.change_pending()
+    }
+
+    pub fn undo_steps(&self) -> (usize, usize) {
+        (self.undo.len(), self.redo.len())
+    }
+
+    /// The names of the steps that can be undone (oldest first) and redone (next first).
+    pub fn undo_history(&self) -> (Vec<String>, Vec<String>) {
+        (self.undo_names.clone(), self.redo_names.iter().rev().cloned().collect())
+    }
+
+    /// Lets go of notes whose key-up can no longer arrive: the computer keyboard's notes when
+    /// the window loses focus (the key-up goes to the other window), and a piano-roll key that
+    /// was pressed when its editor went away (switching views mid-press) or the mouse button
+    /// came up outside the window. Each sounded on before.
+    fn release_stuck_notes(&mut self, ctx: &egui::Context) {
+        let (focused, down) = ctx.input(|i| (i.focused, i.pointer.primary_down()));
+        if !focused && !self.held_keys.is_empty() {
+            for (_, p) in std::mem::take(&mut self.held_keys) {
+                self.live_note(p, false, 0);
+            }
+        }
+        if !down || !focused {
+            if let Some((uid, p)) = self.pr_key.take() {
+                self.engine.lock().live.push(crate::engine::LiveEv { track: uid, on: false, pitch: p, vel: 0, id: 0 });
+            }
+        }
+    }
+
+    /// The pitches being played live right now (MIDI keyboards and the computer keyboard).
+    pub fn played_pitches(&self) -> std::collections::BTreeSet<u8> {
+        self.midi_held.iter().map(|&(_, n)| n).chain(self.held_keys.values().copied()).collect()
+    }
+
+    pub fn held_keys_empty(&self) -> bool {
+        self.held_keys.is_empty()
+    }
+
+    /// True for a moment after a tap on Tap Tempo, so the button flashes.
+    pub fn tap_flash(&self, now: f64) -> bool {
+        self.tap_times.last().map(|t| now - t < 0.12).unwrap_or(false)
+    }
+
+    /// A beat clock that runs while the transport is stopped (for Capture MIDI timing).
+    pub fn idle_clock(&self) -> f64 {
+        static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        let t = START.get_or_init(std::time::Instant::now).elapsed().as_secs_f64();
+        t * self.song.tempo / 60.0
+    }
+
+    /// Capture MIDI: turns what was just played on the keyboard into a clip, even though
+    /// recording was off. The last phrase (notes after the last gap of 2+ bars) is kept.
+    pub fn capture_midi(&mut self) {
+        let bar = self.song.bar_len();
+        let buf = std::mem::take(&mut self.capture_buf);
+        let mut notes: Vec<Note> = vec![];
+        let mut open: HashMap<u8, (f64, u8)> = HashMap::new();
+        for (t, p, on, v) in &buf {
+            if *on {
+                open.insert(*p, (*t, *v));
+            } else if let Some((t0, v0)) = open.remove(p) {
+                notes.push(Note { pitch: *p, start: t0, len: (t - t0).max(0.05), vel: v0, prob: 1.0, vel_dev: 0, expr: Default::default() });
+            }
+        }
+        notes.sort_by(|a, b| a.start.total_cmp(&b.start));
+        // keep the last phrase
+        let mut cut = 0;
+        for i in 1..notes.len() {
+            if notes[i].start - (notes[i - 1].start + notes[i - 1].len) > bar * 2.0 {
+                cut = i;
+            }
+        }
+        let notes: Vec<Note> = notes.split_off(cut);
+        if notes.is_empty() {
+            self.status = "Capture MIDI: play something on the computer keyboard first.".into();
+            return;
+        }
+        let t0 = (notes[0].start / bar).floor() * bar;
+        let end = notes.iter().map(|n| n.start + n.len).fold(0.0, f64::max);
+        let len = (((end - t0) / bar).ceil().max(1.0)) * bar;
+        let ti = match self.sel.track() {
+            TrackRef::Track(i) if self.song.tracks[i].kind == TrackKind::Midi => i,
+            _ => match self.song.tracks.iter().position(|t| t.kind == TrackKind::Midi) {
+                Some(i) => i,
+                None => self.insert_track(TrackKind::Midi),
+            },
+        };
+        let color = self.song.tracks[ti].color;
+        let mut clip = Clip::midi("Captured", color, len);
+        clip.notes = notes.into_iter().map(|n| Note { start: n.start - t0, ..n }).collect();
+        let slot = match self.song.tracks[ti].slots.iter().position(|s| s.is_none()) {
+            Some(s) => s,
+            None => {
+                self.song.scenes.push(Scene::new(format!("{}", self.song.scenes.len() + 1)));
+                self.song.fix();
+                self.song.scenes.len() - 1
+            }
+        };
+        let n = clip.notes.len();
+        self.song.tracks[ti].slots[slot] = Some(clip);
+        self.sel.set_clip(Some(ClipSel::Slot(ti, slot)));
+        self.sel.set_track(TrackRef::Track(ti));
+        self.status = format!("Captured {n} notes into a new clip on {}", self.song.tracks[ti].name);
+        self.changed();
+    }
+
+    /// Session Record: records a new clip into the selected MIDI track's first empty slot.
+    pub fn session_record(&mut self) {
+        let ti = match self.sel.track() {
+            TrackRef::Track(i) if self.song.tracks[i].kind == TrackKind::Midi => i,
+            _ => {
+                self.status = "Select a MIDI track to record a session clip.".into();
+                return;
+            }
+        };
+        let slot = match self.sel.clip() {
+            Some(ClipSel::Slot(t, s)) if t == ti && self.song.tracks[ti].slots[s].is_none() => s,
+            _ => match self.song.tracks[ti].slots.iter().position(|s| s.is_none()) {
+                Some(s) => s,
+                None => {
+                    self.song.scenes.push(Scene::new(format!("{}", self.song.scenes.len() + 1)));
+                    self.song.fix();
+                    self.song.scenes.len() - 1
+                }
+            },
+        };
+        let bar = self.song.bar_len();
+        let color = self.song.tracks[ti].color;
+        let len = bar * self.prefs.default_clip_bars.max(0.0625);
+        self.song.tracks[ti].arm = true;
+        self.song.tracks[ti].slots[slot] = Some(Clip::midi("Recording", color, len));
+        self.changed();
+        self.engine.sync_song(&self.song);
+        self.launch_clip(ti, slot);
+        if !self.rv.playing {
+            self.play();
+        }
+        self.record = true;
+        self.sel.set_clip(Some(ClipSel::Slot(ti, slot)));
+    }
+
+    pub fn launch_clip(&mut self, t: usize, s: usize) {
+        if let Some(uid) = self.song.tracks.get(t).map(|t| t.uid) {
+            self.engine.lock().launch(uid, s);
+        }
+    }
+
+    pub fn launch_clip_held(&mut self, t: usize, s: usize) {
+        if let Some(uid) = self.song.tracks.get(t).map(|t| t.uid) {
+            self.engine.lock().launch_held(uid, s);
+            self.clip_hold = Some(uid);
+        }
+    }
+
+    fn finish_clip_hold(&mut self, ctx: &egui::Context) {
+        if !ctx.input(|i| i.pointer.primary_down()) {
+            if let Some(uid) = self.clip_hold.take() {
+                self.engine.lock().stop_held(uid);
+            }
+        }
+    }
+
+    /// Starts playback a few bars early with the click on (count-in), recording from the marker.
+    pub fn play_with_count_in(&mut self) {
+        let bars = self.prefs.count_in_bars as f64;
+        let start = self.start_marker;
+        let mut rt = self.engine.lock();
+        rt.beat = start - bars * self.song.bar_len();
+        rt.count_in_end = Some(start);
+        rt.metronome = self.metronome;
+        rt.play();
+    }
+
+    /// Label on the key & scale chip.
+    pub fn song_key_label(&self) -> String {
+        NOTE_NAMES[(self.song.key % 12) as usize].to_string()
+    }
+
+    /// "C Major" style name of the song's key.
+    pub fn song_scale_label(&self) -> String {
+        format!("{} {}", NOTE_NAMES[(self.song.key % 12) as usize], self.song.scale_name())
+    }
+
+    /// Moves selected (or all) notes of the selected MIDI clip onto the song's scale.
+    pub fn snap_notes_to_scale(&mut self) {
+        let sel = self.sel.notes().clone();
+        let Some(c) = self.sel.clip() else { return };
+        let song = self.song.clone();
+        let Some(clip) = self.clip_mut(c) else { return };
+        if clip.is_audio() {
+            self.notify("That is an audio clip");
+            return;
+        }
+        let mut n = 0;
+        for (i, note) in clip.notes.iter_mut().enumerate() {
+            if sel.is_empty() || sel.contains(&i) {
+                let p = song.snap_pitch(note.pitch as i32);
+                if p != note.pitch {
+                    note.pitch = p;
+                    n += 1;
+                }
+            }
+        }
+        self.changed();
+        self.notify(&format!("Moved {n} notes onto {} (scale: {})", self.song_key_label(), song.scale_name()));
+    }
+
+    /// A new scene holding the clips that are playing now.
+    pub fn capture_scene(&mut self) {
+        let playing: Vec<Option<Clip>> = self
+            .song
+            .tracks
+            .iter()
+            .map(|t| {
+                let ps = self.rv.tracks.get(&t.uid).and_then(|v| v.playing)?;
+                t.slots.get(ps.slot).cloned().flatten()
+            })
+            .collect();
+        if playing.iter().all(|c| c.is_none()) {
+            self.notify("No clips are playing to capture");
+            return;
+        }
+        let at = self.song.scenes.len();
+        self.song.scenes.push(Scene { tempo: Some(self.song.tempo), ..Scene::new(format!("Captured {}", at + 1)) });
+        self.song.fix();
+        for (t, c) in playing.into_iter().enumerate() {
+            self.song.tracks[t].slots[at] = c;
+        }
+        self.notify("Captured the playing clips as a new scene");
+        self.changed();
+    }
+
+    pub fn launch_scene(&mut self, s: usize) {
+        if let Some(tempo) = self.song.scenes.get(s).and_then(|sc| sc.tempo) {
+            self.song.tempo = tempo;
+            self.changed();
+        }
+        if let Some((n, d)) = self.song.scenes.get(s).and_then(|sc| sc.sig) {
+            self.song.sig_num = n.max(1);
+            self.song.sig_den = d.max(1);
+            self.changed();
+        }
+        self.engine.lock().launch_scene(s);
+    }
+
+    pub fn tap_tempo(&mut self, now: f64) {
+        self.tap_times.retain(|t| now - t < 2.5);
+        self.tap_times.push(now);
+        if self.tap_times.len() >= 2 {
+            let n = self.tap_times.len();
+            let avg = (self.tap_times[n - 1] - self.tap_times[0]) / (n - 1) as f64;
+            if avg > 0.2 {
+                self.song.tempo = (60.0 / avg).clamp(20.0, 999.0).round();
+                self.changed();
+            }
+        }
+        // optional: a full bar of taps while stopped starts playback at the tapped tempo
+        if self.prefs.tap_starts && !self.rv.playing && self.tap_times.len() >= self.song.sig_num.max(1) as usize {
+            self.tap_times.clear();
+            self.play();
+        }
+    }
+
+    // -------------------------------------------------------------- creation
+
+    pub fn insert_track(&mut self, kind: TrackKind) -> usize {
+        let at = match self.sel.track() {
+            TrackRef::Track(i) => i + 1,
+            _ => self.song.tracks.len(),
+        };
+        let i = self.song.add_track(kind, at);
+        // a track saved as the default for its kind (track menu) sets the devices, colour and
+        // mixer of the new one; it keeps its own id, name and empty slots
+        let saved = match kind {
+            TrackKind::Midi => self.prefs.default_midi_track.clone(),
+            TrackKind::Audio => self.prefs.default_audio_track.clone(),
+            _ => None,
+        };
+        if let Some(d) = saved.and_then(|js| serde_json::from_str::<Track>(&js).ok()).filter(|d| d.kind == kind) {
+            let mut fresh_ids: Vec<u64> = (0..d.devices.len()).map(|_| self.song.uid()).collect();
+            if let Some(t) = self.song.tracks.get_mut(i) {
+                t.devices = d.devices;
+                for dv in &mut t.devices {
+                    dv.uid = fresh_ids.pop().unwrap_or(dv.uid);
+                }
+                t.color = d.color;
+                t.volume_db = d.volume_db;
+                t.pan = d.pan;
+                t.input = d.input;
+                t.in_ch = d.in_ch;
+                t.output = d.output;
+            }
+        }
+        self.sel.set_track(TrackRef::Track(i));
+        self.changed();
+        i
+    }
+
+    pub fn delete_track(&mut self, r: TrackRef) {
+        match r {
+            TrackRef::Track(i) if i < self.song.tracks.len() && self.song.tracks[i].is_group => {
+                // a group goes with everything inside it, as in the original
+                let mut gone = self.song.descendants(self.song.tracks[i].uid);
+                gone.push(i);
+                gone.sort_unstable();
+                for k in gone.into_iter().rev() {
+                    self.song.tracks.remove(k);
+                }
+            }
+            TrackRef::Track(i) if i < self.song.tracks.len() => {
+                self.song.tracks.remove(i);
+                // tracks still named by their number move down one
+                for (j, t) in self.song.tracks.iter_mut().enumerate().skip(i) {
+                    let prefix = format!("{} ", j + 2);
+                    if t.name.starts_with(&prefix) {
+                        t.name = format!("{} {}", j + 1, &t.name[prefix.len()..]);
+                    }
+                }
+            }
+            TrackRef::Return(i) if i < self.song.returns.len() => {
+                self.song.returns.remove(i);
+                for t in &mut self.song.tracks {
+                    if i < t.sends.len() {
+                        t.sends.remove(i);
+                    }
+                }
+            }
+            _ => return,
+        }
+        self.song.fix();
+        self.sel.set_clip(None);
+        self.validate_selection();
+        // (the person's own Delete Track selects the track that moved into its place, as
+        // before: set on purpose, so not followed - see src/selkeep.rs)
+        let t = self.sel.track();
+        self.sel.set_track(t);
+        // (a device number belonged to the deleted track's chain)
+        self.sel.set_device(None);
+        self.changed();
+    }
+
+    pub fn duplicate_track(&mut self, i: usize) {
+        if let Some(t) = self.song.tracks.get(i).cloned() {
+            let mut t = t;
+            t.uid = self.song.uid();
+            for d in &mut t.devices {
+                d.uid = self.song.uid();
+            }
+            t.name = format!("{} Copy", t.name);
+            t.fresh_clip_ids();
+            self.song.tracks.insert(i + 1, t);
+            self.sel.set_track(TrackRef::Track(i + 1));
+            self.changed();
+        }
+    }
+
+    pub fn insert_scene(&mut self) {
+        let at = match self.sel.clip() {
+            Some(ClipSel::Slot(_, s)) => s + 1,
+            _ => self.song.scenes.len(),
+        };
+        self.song.scenes.insert(at, Scene::new(format!("{}", at + 1)));
+        for t in &mut self.song.tracks {
+            t.slots.insert(at.min(t.slots.len()), None);
+            t.no_stop.insert(at.min(t.no_stop.len()), false);
+        }
+        self.song.fix();
+        self.changed();
+    }
+
+    /// Remove Stop Button / Add Stop Button on slot `s` of track `ti`.
+    pub fn toggle_stop_button(&mut self, ti: usize, s: usize) {
+        if let Some(t) = self.song.tracks.get_mut(ti) {
+            if t.no_stop.len() < t.slots.len() {
+                t.no_stop.resize(t.slots.len(), false);
+            }
+            if let Some(v) = t.no_stop.get_mut(s) {
+                *v = !*v;
+                self.changed();
+            }
+        }
+    }
+
+    pub fn delete_scene(&mut self, s: usize) {
+        if self.song.scenes.len() <= 1 || s >= self.song.scenes.len() {
+            return;
+        }
+        self.song.scenes.remove(s);
+        for t in &mut self.song.tracks {
+            if s < t.slots.len() {
+                t.slots.remove(s);
+            }
+            if s < t.no_stop.len() {
+                t.no_stop.remove(s);
+            }
+        }
+        self.sel.set_clip(None);
+        self.changed();
+    }
+
+    /// Renames track `ti` after its first clip or instrument when it still has a default name
+    /// ("3 Audio", "2 MIDI"), the way the original names a track after what lands on it.
+    /// Moves a track to another place in the list (dragging its header). Tracks still named
+    /// by their number ("3 Audio") take their new number, as in the original, and whatever
+    /// was selected stays selected on the same track.
+    pub fn move_track(&mut self, from: usize, to: usize) {
+        let n = self.song.tracks.len();
+        if from >= n || from == to {
+            return;
+        }
+        let to = to.min(n - 1);
+        let uids: Vec<u64> = self.song.tracks.iter().map(|t| t.uid).collect();
+        let t = self.song.tracks.remove(from);
+        self.song.tracks.insert(to, t);
+        // where each old index went
+        let table: Vec<usize> = (0..n).map(|old| self.song.tracks.iter().position(|t| t.uid == uids[old]).unwrap_or(old)).collect();
+        let new_of = |old: usize| -> usize { table.get(old).copied().unwrap_or(old) };
+        for (i, t) in self.song.tracks.iter_mut().enumerate() {
+            let old = uids.iter().position(|u| *u == t.uid).unwrap_or(i);
+            let prefix = format!("{} ", old + 1);
+            if old != i && t.name.starts_with(&prefix) {
+                t.name = format!("{} {}", i + 1, &t.name[prefix.len()..]);
+            }
+        }
+        if let TrackRef::Track(i) = self.sel.track() {
+            self.sel.set_track(TrackRef::Track(new_of(i)));
+        }
+        let old_clip = self.sel.clip();
+        self.sel.set_clip(match self.sel.clip() {
+            Some(ClipSel::Slot(i, s)) => Some(ClipSel::Slot(new_of(i), s)),
+            Some(ClipSel::Arr(i, c)) => Some(ClipSel::Arr(new_of(i), c)),
+            other => other,
+        });
+        self.head_sel_at = match self.head_sel_at {
+            Some((TrackRef::Track(i), c)) if c == old_clip => Some((TrackRef::Track(new_of(i)), self.sel.clip())),
+            Some((TrackRef::Track(_), _)) => None,
+            other => other,
+        };
+        self.changed();
+    }
+
+    pub fn name_track_after(&mut self, ti: usize, what: &str) {
+        if let Some(t) = self.song.tracks.get_mut(ti) {
+            if t.name.ends_with(" Audio") || t.name.ends_with(" MIDI") {
+                t.name = format!("{} {what}", ti + 1);
+            }
+        }
+    }
+
+    /// Can `item` be dropped on track `ti`? (The column lights up while a valid drag hovers it.)
+    pub fn drop_ok(&self, item: &BrowserItem, ti: usize) -> bool {
+        let Some(t) = self.song.tracks.get(ti) else { return false };
+        // a frozen track can't be changed until it is unfrozen
+        if t.frozen.is_some() {
+            return false;
+        }
+        // a group takes audio effects only
+        if t.is_group {
+            return match item {
+                BrowserItem::Effect(k) => !crate::fx::is_midi_fx(k),
+                BrowserItem::Kit(p) => crate::als::preset_is_audio_effect(p),
+                _ => false,
+            };
+        }
+        let empty_midi = t.kind == TrackKind::Midi && t.devices.is_empty() && t.slots.iter().all(Option::is_none) && t.arrangement.is_empty();
+        match item {
+            // (an audio effect rack preset goes anywhere)
+            BrowserItem::Kit(p) => t.kind == TrackKind::Midi || crate::als::preset_is_audio_effect(p),
+            BrowserItem::Instrument(_) | BrowserItem::Drum(_) | BrowserItem::Clip(_) => t.kind == TrackKind::Midi,
+            BrowserItem::Sample(_) => t.kind == TrackKind::Audio || empty_midi,
+            BrowserItem::Effect(k) => !crate::fx::is_midi_fx(k) || t.kind == TrackKind::Midi,
+            BrowserItem::Plugin { id, .. } => {
+                match crate::plugins::info(id).map(|i| i.is_instrument) {
+                    Some(true) => t.kind == TrackKind::Midi,
+                    Some(false) => true,
+                    // unknown plug-in: anywhere, the engine reports why it stays silent
+                    None => true,
+                }
+            }
+            BrowserItem::EffectPreset(_) | BrowserItem::DevicePreset(_) => true,
+            BrowserItem::Groove(_) | BrowserItem::UserGroove(_) | BrowserItem::Template(_) | BrowserItem::SetFile(_) => false,
+            // a template's track goes in after whichever track it is dropped on
+            BrowserItem::TemplateTrack(..) => true,
+            BrowserItem::Tuning(_) | BrowserItem::TuningFile(_) => false,
+        }
+    }
+
+    /// Moves (or, with `copy`, duplicates) a session clip into another slot. A drop in the empty
+    /// space makes a new track of the clip's kind. The target track takes the clip's name when it
+    /// still has its default name.
+    pub fn move_session_clip(&mut self, from: ClipDrag, target: DropTarget, copy: bool) {
+        let Some(clip) = self.song.tracks.get(from.ti).and_then(|t| t.slots.get(from.s)).cloned().flatten() else { return };
+        let kind = if clip.is_audio() { TrackKind::Audio } else { TrackKind::Midi };
+        let (tj, sj) = match target {
+            DropTarget::Slot(tj, sj) => {
+                if (tj, sj) == (from.ti, from.s) {
+                    return;
+                }
+                if self.song.tracks.get(tj).map(|t| t.kind) != Some(kind) {
+                    self.status = format!("{} can only go on a {} track.", clip.name, if kind == TrackKind::Audio { "audio" } else { "MIDI" });
+                    return;
+                }
+                (tj, sj)
+            }
+            DropTarget::NewTrack | DropTarget::NewTrackRow(_) | DropTarget::NewTrackAt(_) => {
+                self.sel.set_track(TrackRef::Track(self.song.tracks.len().saturating_sub(1)));
+                let tj = self.insert_track(kind);
+                let sj = match target {
+                    DropTarget::NewTrackRow(s) => s.min(self.song.scenes.len().saturating_sub(1)),
+                    _ => from.s,
+                };
+                (tj, sj)
+            }
+            _ => return,
+        };
+        if !copy {
+            if let Some(slot) = self.song.tracks.get_mut(from.ti).and_then(|t| t.slots.get_mut(from.s)) {
+                *slot = None;
+            }
+            // a playing clip keeps playing where it lands, from the same place (as in the
+            // original): its play state moves along with it
+            if let (Some(su), Some(du)) = (self.song.tracks.get(from.ti).map(|t| t.uid), self.song.tracks.get(tj).map(|t| t.uid)) {
+                let mut rt = self.engine.lock();
+                let moving = rt.tracks.get(&su).and_then(|t| t.playing).filter(|ps| ps.slot == from.s);
+                if let Some(ps) = moving {
+                    if rt.tracks.contains_key(&du) {
+                        if let Some(t) = rt.tracks.get_mut(&su) {
+                            t.playing = None;
+                        }
+                        if let Some(t) = rt.tracks.get_mut(&du) {
+                            t.playing = Some(crate::engine::PlayState { slot: sj, ..ps });
+                            t.arr_off = true;
+                        }
+                    }
+                }
+            }
+        }
+        let name = clip.name.clone();
+        // (a copy is a clip of its own; a moved clip stays the same clip)
+        let mut clip = clip;
+        if copy {
+            clip.id = crate::model::new_clip_id();
+        }
+        if let Some(slot) = self.song.tracks.get_mut(tj).and_then(|t| t.slots.get_mut(sj)) {
+            *slot = Some(clip);
+        }
+        self.name_track_after(tj, &name);
+        self.sel.set_clip(Some(ClipSel::Slot(tj, sj)));
+        self.sel.set_track(TrackRef::Track(tj));
+        self.changed();
+    }
+
+    pub fn new_midi_clip(&mut self, t: usize, s: usize) {
+        let color = match self.song.tracks.get(t) {
+            Some(tr) if tr.kind == TrackKind::Midi && tr.slots.get(s).map(|x| x.is_none()).unwrap_or(false) => tr.color,
+            _ => return,
+        };
+        let len = self.song.bar_len() * self.prefs.default_clip_bars.max(0.0625);
+        self.song.tracks[t].slots[s] = Some(Clip::midi("MIDI Clip", color, len));
+        self.sel.set_clip(Some(ClipSel::Slot(t, s)));
+        self.sel.set_track(TrackRef::Track(t));
+        self.detail = DetailMode::Clip;
+        self.show_detail = true;
+        self.changed();
+    }
+
+    pub fn delete_selected(&mut self) {
+        // (a locator only when no clip is selected: picking a clip afterwards must win - Del
+        // deleted the old locator instead of the clip before)
+        if self.view == View::Arrange && self.sel.clip().is_none() {
+            if let Some(i) = self.sel_locator.take() {
+                if i < self.song.locators.len() {
+                    self.song.locators.remove(i);
+                    self.changed();
+                    return;
+                }
+            }
+        }
+        // notes only while working in the note editor (left-over selected notes made Del delete
+        // notes instead of the clip just picked in the grid)
+        if self.detail == DetailMode::Clip && self.show_detail && self.pr_focus && !self.sel.notes().is_empty() {
+            if let Some(c) = self.sel.clip() {
+                let mut sel = std::mem::take(self.sel.notes_mut());
+                sel.sort_unstable();
+                if let Some(clip) = self.clip_mut(c) {
+                    for i in sel.into_iter().rev() {
+                        if i < clip.notes.len() {
+                            clip.notes.remove(i);
+                        }
+                    }
+                }
+                self.changed();
+                return;
+            }
+        }
+        // a Shift block of slots: every clip in it
+        if let Some((ts, a, b)) = self.slot_block() {
+            for t in ts {
+                for s in a..=b {
+                    if let Some(slot) = self.song.tracks.get_mut(t).and_then(|tr| tr.slots.get_mut(s)) {
+                        *slot = None;
+                    }
+                }
+            }
+            self.changed();
+            return;
+        }
+        // a picked scene (Main column)
+        if self.view == View::Session && self.main_focus {
+            if let Some(s) = self.picked_scene() {
+                if self.song.scenes.len() > 1 {
+                    self.delete_scene(s);
+                    self.sel_scene = None;
+                }
+                return;
+            }
+        }
+        match self.sel.clip() {
+            Some(ClipSel::Slot(t, s)) => {
+                if let Some(slot) = self.song.tracks.get_mut(t).and_then(|tr| tr.slots.get_mut(s)) {
+                    *slot = None;
+                    self.changed();
+                }
+            }
+            Some(ClipSel::Arr(t, i)) => {
+                if let Some(tr) = self.song.tracks.get_mut(t) {
+                    if i < tr.arrangement.len() {
+                        tr.arrangement.remove(i);
+                        self.sel.set_clip(None);
+                        self.changed();
+                    }
+                }
+            }
+            None => {
+                if let Some(d) = self.sel.device() {
+                    let r = self.sel.track();
+                    if let Some(tr) = self.song.track_mut(r) {
+                        if d < tr.devices.len() {
+                            tr.devices.remove(d);
+                            self.sel.set_device(None);
+                            self.changed();
+                        }
+                    }
+                } else if self.head_sel_at == Some((self.sel.track(), None)) {
+                    // a picked track (its title clicked last): Del deletes it, or every picked
+                    // track; a return track too. Main stays.
+                    match self.sel.track() {
+                        TrackRef::Track(_) => {
+                            let uids: Vec<u64> = self.selected_tracks().iter().filter_map(|&i| self.song.tracks.get(i).map(|t| t.uid)).collect();
+                            for u in uids {
+                                if let Some(i) = self.song.tracks.iter().position(|t| t.uid == u) {
+                                    self.delete_track(TrackRef::Track(i));
+                                }
+                            }
+                            self.sel_more.clear();
+                            self.head_sel_at = None;
+                        }
+                        TrackRef::Return(i) => {
+                            self.delete_track(TrackRef::Return(i));
+                            self.head_sel_at = None;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn duplicate_selected(&mut self) {
+        match self.sel.clip() {
+            Some(ClipSel::Slot(t, s)) => {
+                let Some(mut c) = self.clip_ref(ClipSel::Slot(t, s)).cloned() else { return };
+                // (a copy is a clip of its own)
+                c.id = crate::model::new_clip_id();
+                if s + 1 >= self.song.scenes.len() || self.song.tracks[t].slots[s + 1].is_some() {
+                    self.song.scenes.insert(s + 1, Scene::new(format!("{}", s + 2)));
+                    for tr in &mut self.song.tracks {
+                        tr.slots.insert((s + 1).min(tr.slots.len()), None);
+                        tr.no_stop.insert((s + 1).min(tr.no_stop.len()), false);
+                    }
+                    self.song.fix();
+                }
+                self.song.tracks[t].slots[s + 1] = Some(c);
+                self.sel.set_clip(Some(ClipSel::Slot(t, s + 1)));
+                self.changed();
+            }
+            Some(ClipSel::Arr(t, i)) => {
+                let Some(ac) = self.song.tracks.get(t).and_then(|tr| tr.arrangement.get(i)).cloned() else { return };
+                let mut n = ac.clone();
+                n.clip.id = crate::model::new_clip_id();
+                n.start = ac.start + ac.len;
+                self.song.tracks[t].arrangement.push(n);
+                self.sel.set_clip(Some(ClipSel::Arr(t, self.song.tracks[t].arrangement.len() - 1)));
+                self.changed();
+            }
+            None => {
+                if let TrackRef::Track(i) = self.sel.track() {
+                    self.duplicate_track(i);
+                }
+            }
+        }
+    }
+
+    /// Copies a session clip onto the arrangement at the playhead (or start marker).
+    pub fn clip_to_arrangement(&mut self, t: usize, s: usize) {
+        let Some(mut c) = self.clip_ref(ClipSel::Slot(t, s)).cloned() else { return };
+        c.id = crate::model::new_clip_id();
+        let bar = self.song.bar_len();
+        let at = (self.rv.beat / bar).floor() * bar;
+        let len = c.length;
+        self.song.tracks[t].arrangement.push(ArrClip::new(at, len, c));
+        self.status = format!("Clip placed in the arrangement at bar {}", (at / bar) as i64 + 1);
+        self.changed();
+    }
+
+    // -------------------------------------------------------------- browser actions
+
+    /// Makes the device a browser item stands for (instrument, kit, effect or saved preset),
+    /// without placing it anywhere.
+    pub fn device_from_item(&mut self, item: &BrowserItem) -> Option<Device> {
+        match item {
+            BrowserItem::Instrument(i) => {
+                let p = *INSTRUMENT_PRESETS.get(*i)?;
+                let mut d = self.song.device(p.1)?;
+                apply_preset(&mut d, &p);
+                Some(d)
+            }
+            BrowserItem::Drum(i) => {
+                let p = *DRUM_PRESETS.get(*i)?;
+                let mut d = self.song.device(p.1)?;
+                apply_preset(&mut d, &p);
+                Some(d)
+            }
+            BrowserItem::Kit(path) if crate::library::is_sfz(path) => {
+                // a sampled instrument: one Multi Sampler, a zone per sample
+                let (dev, missing) = crate::sfz::load(&mut self.song, path).map_err(|e| self.status = e).ok()?;
+                if !missing.is_empty() {
+                    self.notify(&format!("{}: {} of its samples weren't found ({}...)", dev.preset, missing.len(), missing[0]));
+                }
+                Some(dev)
+            }
+            BrowserItem::Kit(path) => {
+                // a rack or device preset of the original's: its rack with the chains and their
+                // devices, or its device (a drum rack goes on as a kit, below)
+                if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("adg") || e.eq_ignore_ascii_case("adv")) {
+                    if let Ok((Some(d), notes)) = crate::als::load_preset_device(path, &mut self.song) {
+                        if d.kind != "drum_kit" {
+                            if !notes.skipped_devices.is_empty() {
+                                self.notify(&format!("{}: no AbleCraft version of {}", path.display(), notes.skipped_devices.join(", ")));
+                            }
+                            return Some(d);
+                        }
+                    }
+                }
+                let (name, pads) = crate::library::load_kit(path).map_err(|e| self.status = e).ok()?;
+                let mut d = self.song.device("drum_kit")?;
+                d.preset = name;
+                d.pads = pads;
+                Some(d)
+            }
+            BrowserItem::Effect(k) => {
+                let mut d = self.song.device(k)?;
+                crate::library::apply_default_preset(&mut d);
+                Some(d)
+            }
+            BrowserItem::Plugin { id, name } => {
+                // create once on the UI thread to report a broken plug-in now, not silently later
+                if let Err(e) = crate::plugins::create(id) {
+                    self.notify(&format!("{}: {e}", name));
+                    return None;
+                }
+                let mut d = self.song.device(id)?;
+                d.preset = String::new();
+                // like the original, a plug-in shows its own window as soon as it is added
+                self.plugin_open_queue.push((d.uid, name.clone()));
+                Some(d)
+            }
+            BrowserItem::EffectPreset(i) => {
+                let p = *EFFECT_PRESETS.get(*i)?;
+                let mut d = self.song.device(p.1)?;
+                apply_preset(&mut d, &p);
+                Some(d)
+            }
+            BrowserItem::DevicePreset(path) => {
+                let f = crate::library::load_device_preset(path).map_err(|e| self.status = e).ok()?;
+                let mut d = self.song.device(&f.kind)?;
+                for (id, v) in &f.params {
+                    d.set(id, *v);
+                }
+                if let Some(s) = &f.sample {
+                    if let Ok(data) = load_audio(s) {
+                        d.sample = Some(AudioRef { path: s.clone(), data: Some(data) });
+                    }
+                }
+                d.preset = f.name;
+                Some(d)
+            }
+            _ => None,
+        }
+    }
+
+    /// Switches the theme: every panel, menu and control takes its colours at once, and the
+    /// choice is kept for next time.
+    pub fn set_theme(&mut self, ctx: &egui::Context, i: usize) {
+        crate::theme::set(i);
+        crate::theme::apply(ctx);
+        self.prefs.theme = crate::theme::full_name(i);
+        self.prefs.save();
+        self.notify(&format!("Theme: {}", self.prefs.theme));
+        ctx.request_repaint();
+    }
+
+    /// Turns hot-swap on for a device: the browser opens on the section whose devices can take
+    /// its place (title-bar button, or Q).
+    pub fn start_hot_swap(&mut self, tr: TrackRef, di: usize) {
+        let Some(d) = self.song.track(tr).and_then(|t| t.devices.get(di)) else { return };
+        let loc = if d.is_instrument() {
+            "Instruments"
+        } else if crate::fx::is_midi_fx(&d.kind) {
+            "MIDI Effects"
+        } else {
+            "Audio Effects"
+        };
+        self.hot_swap = Some((tr, d.uid));
+        self.browser_go(loc);
+        self.show_browser = true;
+        self.sel.set_device(Some(di));
+    }
+
+    /// Hot-swap: replaces the device being swapped with `d`, in the same place. Returns false
+    /// when hot-swap is off or its device is gone.
+    fn hot_swap_with(&mut self, d: Device) -> bool {
+        let Some((tr, uid)) = self.hot_swap else { return false };
+        let Some(t) = self.song.track_mut(tr) else {
+            self.hot_swap = None;
+            return false;
+        };
+        let Some(i) = t.devices.iter().position(|x| x.uid == uid) else {
+            self.hot_swap = None;
+            return false;
+        };
+        let (old, name) = (t.devices[i].display_name(), d.display_name());
+        let new_uid = d.uid;
+        t.devices[i] = d;
+        // hot-swap stays on for the new device, so presets can be tried one after another
+        self.hot_swap = Some((tr, new_uid));
+        self.sel.set_device(Some(i));
+        self.status = format!("Swapped {old} for {name}");
+        self.changed();
+        true
+    }
+
+    /// Puts a device on the track a drop (or a double-click in the browser) means. Instruments
+    /// go on MIDI tracks, taking the place of the instrument there, after the MIDI effects;
+    /// MIDI effects go in front of the instrument; audio effects at the end. The empty space
+    /// makes a new track of the right kind. The track's arm is left alone.
+    pub fn place_device(&mut self, d: Device, target: DropTarget) {
+        let name = d.display_name();
+        let midi_track = |s: &Song, i: usize| s.tracks.get(i).is_some_and(|t| t.kind == TrackKind::Midi);
+        let midi_fx = crate::fx::is_midi_fx(&d.kind);
+        let r = if d.is_instrument() {
+            match target {
+                DropTarget::Track(TrackRef::Track(i)) | DropTarget::Slot(i, _) | DropTarget::ArrLane(i, _) if midi_track(&self.song, i) => TrackRef::Track(i),
+                // like the original: an instrument dropped on an audio track does nothing
+                DropTarget::Track(_) | DropTarget::Slot(..) | DropTarget::ArrLane(..) => {
+                    self.status = format!("{name} is an instrument: drop it on a MIDI track, or in the empty space for a new one.");
+                    return;
+                }
+                DropTarget::Chain => match self.sel.track() {
+                    TrackRef::Track(i) if midi_track(&self.song, i) => TrackRef::Track(i),
+                    _ => TrackRef::Track(self.insert_track(TrackKind::Midi)),
+                },
+                DropTarget::NewTrack | DropTarget::NewTrackRow(_) | DropTarget::NewTrackAt(_) => {
+                    self.sel.set_track(TrackRef::Track(self.song.tracks.len().saturating_sub(1)));
+                    TrackRef::Track(self.insert_track(TrackKind::Midi))
+                }
+            }
+        } else {
+            match target {
+                DropTarget::Track(r) => r,
+                DropTarget::Slot(i, _) | DropTarget::ArrLane(i, _) => TrackRef::Track(i),
+                DropTarget::Chain => self.sel.track(),
+                DropTarget::NewTrack | DropTarget::NewTrackRow(_) | DropTarget::NewTrackAt(_) => {
+                    self.sel.set_track(TrackRef::Track(self.song.tracks.len().saturating_sub(1)));
+                    TrackRef::Track(self.insert_track(if midi_fx { TrackKind::Midi } else { TrackKind::Audio }))
+                }
+            }
+        };
+        // what the engine plays as instruments on that track: a hosted plug-in whose description
+        // isn't known here (not scanned in this session, or hosting off) still counts, so the new
+        // instrument replaces it instead of landing behind it unheard
+        let playing_instruments = if d.is_instrument() {
+            let uid = self.song.track(r).map(|t| t.uid).unwrap_or(0);
+            self.engine.lock().instrument_uids(uid)
+        } else {
+            vec![]
+        };
+        let Some(tr) = self.song.track_mut(r) else { return };
+        let after_midi_fx = tr.devices.iter().take_while(|x| crate::fx::is_midi_fx(&x.kind)).count();
+        if d.is_instrument() {
+            tr.devices.retain(|x| !x.is_instrument() && !playing_instruments.contains(&x.uid));
+            let at = tr.devices.iter().take_while(|x| crate::fx::is_midi_fx(&x.kind)).count();
+            tr.devices.insert(at, d);
+            // a track still called "N MIDI" takes the instrument's name
+            if let TrackRef::Track(ti) = r {
+                if tr.name.ends_with(" MIDI") {
+                    tr.name = format!("{} {}", ti + 1, name);
+                }
+            }
+            self.status = format!("Loaded {name} on {}", tr.name);
+            // the track that gets a sound becomes the selected one: while selected (and no
+            // other track is armed) it records from the keyboard and shows record circles in
+            // its empty slots - the automatic arm - without its Arm button being switched on
+            // (the person's note, round 106: dropping things used to arm the track for good)
+            self.sel.set_track(r);
+        } else if midi_fx {
+            if tr.kind != TrackKind::Midi {
+                self.status = format!("{name} is a MIDI effect: drop it on a MIDI track.");
+                return;
+            }
+            tr.devices.insert(after_midi_fx, d);
+            self.status = format!("Added {name} to {}", tr.name);
+        } else {
+            tr.devices.push(d);
+            self.status = format!("Added {name} to {}", tr.name);
+        }
+        self.sel.set_track(r);
+        self.detail = DetailMode::Devices;
+        self.changed();
+    }
+
+    pub fn add_item(&mut self, item: &BrowserItem, target: DropTarget) {
+        // with hot-swap on, a device loaded from the browser (double-click or Enter) takes the
+        // place of the device being swapped
+        if self.hot_swap.is_some() && matches!(target, DropTarget::Chain) {
+            if let Some(d) = self.device_from_item(item) {
+                if self.hot_swap_with(d) {
+                    return;
+                }
+            }
+        }
+        // instruments, kits, effects, hosted plug-ins and saved presets: make the device, then place it
+        if matches!(item, BrowserItem::Instrument(_) | BrowserItem::Drum(_) | BrowserItem::Kit(_) | BrowserItem::Effect(_) | BrowserItem::EffectPreset(_) | BrowserItem::DevicePreset(_) | BrowserItem::Plugin { .. }) {
+            if let Some(d) = self.device_from_item(item) {
+                self.place_device(d, target);
+            }
+            return;
+        }
+        match item {
+            BrowserItem::Plugin { .. } => {}
+            // (handled above)
+            BrowserItem::DevicePreset(_) => {}
+            BrowserItem::Template(i) => {
+                self.request(Pending2::Template(*i));
+            }
+            BrowserItem::Tuning(i) => {
+                // the Set plays in this tuning (from its key); equal temperament clears it
+                let name = TUNINGS.get(*i).map(|t| t.0).unwrap_or("");
+                self.song.tuning = if *i == 0 { String::new() } else { name.to_string() };
+                self.song.tuning_cents.clear();
+                self.song.tuning_scale.clear();
+                self.status = format!("The Set now plays in {name}, from {}", ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"][(self.song.key % 12) as usize]);
+                self.changed();
+            }
+            BrowserItem::TuningFile(p) => match crate::library::load_scala_scale(p) {
+                Ok((_, scale)) => {
+                    let name = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+                    self.song.tuning = name.clone();
+                    // a twelve-note tuning with a 1200-cent octave stays a twelve-note tuning;
+                    // any other plays as a scale of its own, one step per key from the Set's key
+                    if scale.len() == 12 && (scale[11] - 1200.0).abs() <= 0.5 {
+                        self.song.tuning_scale.clear();
+                        self.song.tuning_cents = (0..12).map(|k| if k == 0 { 0.0 } else { scale[k - 1] - 100.0 * k as f32 }).collect();
+                        self.status = format!("The Set now plays in {name}");
+                    } else {
+                        self.song.tuning_cents.clear();
+                        self.song.tuning_scale = scale.clone();
+                        self.status = format!("The Set now plays in {name}: {} notes to its {:.0}-cent repeat, one per key from the Set's key", scale.len(), scale.last().copied().unwrap_or(1200.0));
+                    }
+                    self.changed();
+                }
+                Err(e) => self.notify(&e),
+            },
+            BrowserItem::TemplateTrack(i, k) => {
+                // one track of a template, with its devices, mixer and clips, comes into this Set
+                // (after the track it was dropped on, or the selected one)
+                let src = crate::model::template_song(*i);
+                let Some(mut t) = src.tracks.get(*k).cloned() else { return };
+                // fresh ids; modulators and automation keep pointing at the right copies
+                let mut ids: Vec<(u64, u64)> = vec![(t.uid, self.song.uid())];
+                for d in &t.devices {
+                    ids.push((d.uid, self.song.uid()));
+                }
+                let new_id = |old: u64| ids.iter().find(|(o, _)| *o == old).map(|(_, n)| *n).unwrap_or(old);
+                t.uid = new_id(t.uid);
+                for d in &mut t.devices {
+                    d.uid = new_id(d.uid);
+                    d.mod_target = d.mod_target.map(|(u, p)| (new_id(u), p));
+                    for m in d.mod_more.iter_mut() {
+                        m.0 = new_id(m.0);
+                    }
+                }
+                for l in &mut t.auto {
+                    if let AutoTarget::Device { dev, param } = l.target {
+                        l.target = AutoTarget::Device { dev: new_id(dev), param };
+                    }
+                }
+                t.group = None;
+                t.is_group = false;
+                t.frozen = None;
+                let at = match target {
+                    DropTarget::Track(TrackRef::Track(ti)) | DropTarget::Slot(ti, _) | DropTarget::ArrLane(ti, _) => ti + 1,
+                    _ => match self.sel.track() {
+                        TrackRef::Track(ti) => ti + 1,
+                        _ => self.song.tracks.len(),
+                    },
+                }
+                .min(self.song.tracks.len());
+                let name = t.name.clone();
+                self.song.tracks.insert(at, t);
+                self.song.fix();
+                self.sel.set_track(TrackRef::Track(at));
+                self.detail = DetailMode::Devices;
+                self.status = format!("Added the track {name} from {}", TEMPLATES.get(*i).copied().unwrap_or("a template"));
+                self.changed();
+            }
+            BrowserItem::SetFile(p) => {
+                self.request(Pending2::OpenPath(p.clone()));
+            }
+            BrowserItem::Groove(_) | BrowserItem::UserGroove(_) => {
+                // a groove goes into the Set's Groove Pool and the selected MIDI clip plays with
+                // it (its notes stay as written; Commit in the clip panel makes it permanent)
+                let g = match item {
+                    BrowserItem::Groove(i) => match GROOVES.get(*i) {
+                        Some(&(n, grid, pct)) => crate::model::swing_groove(n, grid, pct),
+                        None => return,
+                    },
+                    BrowserItem::UserGroove(p) => match crate::library::load_groove(p) {
+                        Ok(g) => g,
+                        Err(e) => {
+                            self.notify(&e);
+                            return;
+                        }
+                    },
+                    _ => return,
+                };
+                let name = g.name.clone();
+                let gi = self.add_to_groove_pool(g);
+                match self.sel.clip().filter(|s| self.clip_ref(*s).is_some_and(|c| !c.is_audio())) {
+                    Some(sel) => {
+                        self.assign_groove(sel, Some(gi));
+                        let cname = self.clip_ref(sel).map(|c| c.name.clone()).unwrap_or_default();
+                        self.status = format!("{cname} now plays with the groove {name}");
+                    }
+                    None => self.status = format!("Added {name} to the Groove Pool. Select a MIDI clip and pick it in the clip's Groove chooser."),
+                }
+            }
+            BrowserItem::Clip(i) => {
+                let Some((_, _, clip)) = self.lib_clips.get(*i).cloned() else { return };
+                let midi_track = |s: &Song, i: usize| s.tracks.get(i).map(|t| t.kind == TrackKind::Midi).unwrap_or(false);
+                let ti = match target {
+                    DropTarget::Slot(i, _) | DropTarget::ArrLane(i, _) | DropTarget::Track(TrackRef::Track(i)) if midi_track(&self.song, i) => i,
+                    DropTarget::Chain => match self.sel.track() {
+                        TrackRef::Track(i) if midi_track(&self.song, i) => i,
+                        _ => self.insert_track(TrackKind::Midi),
+                    },
+                    _ => self.insert_track(TrackKind::Midi),
+                };
+                let mut clip = clip;
+                clip.color = self.song.tracks[ti].color;
+                match target {
+                    DropTarget::ArrLane(_, beat) | DropTarget::NewTrackAt(beat) => {
+                        let len = clip.length;
+                        self.song.tracks[ti].arrangement.push(ArrClip::new(beat.max(0.0), len, clip));
+                        self.sel.set_clip(Some(ClipSel::Arr(ti, self.song.tracks[ti].arrangement.len() - 1)));
+                    }
+                    _ => {
+                        let want = if let DropTarget::Slot(_, s) = target { Some(s) } else { None };
+                        let slot = want.or_else(|| self.song.tracks[ti].slots.iter().position(|s| s.is_none())).unwrap_or_else(|| {
+                            self.song.scenes.push(Scene::new(format!("{}", self.song.scenes.len() + 1)));
+                            self.song.fix();
+                            self.song.scenes.len() - 1
+                        });
+                        self.song.tracks[ti].slots[slot] = Some(clip);
+                        self.sel.set_clip(Some(ClipSel::Slot(ti, slot)));
+                    }
+                }
+                self.sel.set_track(TrackRef::Track(ti));
+                if self.song.tracks[ti].devices.is_empty() {
+                    self.status = "Clip added. Load an instrument on this track to hear it.".into();
+                }
+                self.changed();
+            }
+            // (devices of every kind are placed above, by place_device)
+            BrowserItem::Instrument(_) | BrowserItem::Drum(_) | BrowserItem::Kit(_) | BrowserItem::Effect(_) | BrowserItem::EffectPreset(_) => {}
+            BrowserItem::Sample(p) => {
+                let data = match load_audio(&p.to_string_lossy()) {
+                    Ok(d) => d,
+                    Err(e) => {
+                        self.status = e;
+                        return;
+                    }
+                };
+                let name = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+                // warped from the start, at the tempo its name gives or the Set's
+                let bpm = crate::model::bpm_from_name(&name).unwrap_or(self.song.tempo);
+                let beats = data.seconds() * bpm / 60.0;
+                // a Sampler on the chain takes the sample
+                if let DropTarget::Chain = target {
+                    if let Some(tr) = self.song.track_mut(self.sel.track()) {
+                        // a Cycle Blend takes it as source A, then B (a third replaces B)
+                        if let Some(d) = tr.devices.iter_mut().find(|d| d.kind == "cycle_blend") {
+                            let z = crate::model::Zone::whole(AudioRef { path: p.to_string_lossy().into(), data: Some(data) }, 60);
+                            let slot = if d.zones.len() < 2 { d.zones.push(z); d.zones.len() - 1 } else { d.zones[1] = z; 1 };
+                            self.status = format!("Cycle Blend: {name} is source {}", if slot == 0 { "A" } else { "B" });
+                            self.changed();
+                            return;
+                        }
+                        // a Multi Sampler takes it as one more zone
+                        if let Some(d) = tr.devices.iter_mut().find(|d| d.kind == "multi_sampler") {
+                            d.zones.push(crate::zoneview::new_zone(AudioRef { path: p.to_string_lossy().into(), data: Some(data) }));
+                            self.status = format!("Multi Sampler: {name} added as zone {}", d.zones.len());
+                            self.changed();
+                            return;
+                        }
+                        if let Some(d) = tr.devices.iter_mut().find(|d| d.kind == "sampler" || d.kind == "convolution" || d.kind == "drum_sampler" || crate::grain::is_grain(&d.kind)) {
+                            d.sample = Some(AudioRef { path: p.to_string_lossy().into(), data: Some(data) });
+                            self.status = format!("Sampler now plays {name}");
+                            self.changed();
+                            return;
+                        }
+                    }
+                }
+                let audio_track = |s: &Song, i: usize| s.tracks.get(i).map(|t| t.kind == TrackKind::Audio).unwrap_or(false);
+                // like the original: an empty MIDI track (no devices, no clips) turns into an audio
+                // track when a sample is dropped on it; a MIDI track with content refuses the sample
+                let empty_midi = |s: &Song, i: usize| {
+                    s.tracks.get(i).is_some_and(|t| t.kind == TrackKind::Midi && t.devices.is_empty() && t.slots.iter().all(Option::is_none) && t.arrangement.is_empty())
+                };
+                let ti = match target {
+                    DropTarget::Slot(i, _) | DropTarget::ArrLane(i, _) | DropTarget::Track(TrackRef::Track(i)) if audio_track(&self.song, i) => i,
+                    DropTarget::Slot(i, _) | DropTarget::ArrLane(i, _) | DropTarget::Track(TrackRef::Track(i)) if empty_midi(&self.song, i) => {
+                        self.song.tracks[i].kind = TrackKind::Audio;
+                        self.song.tracks[i].monitor = 1;
+                        i
+                    }
+                    DropTarget::Track(_) | DropTarget::Slot(..) | DropTarget::ArrLane(..) => {
+                        self.status = format!("{name} is a sample: drop it on an audio track (or an empty MIDI track), or in the empty space for a new one.");
+                        return;
+                    }
+                    DropTarget::Chain => match self.sel.track() {
+                        TrackRef::Track(i) if audio_track(&self.song, i) => i,
+                        _ => self.insert_track(TrackKind::Audio),
+                    },
+                    DropTarget::NewTrack | DropTarget::NewTrackRow(_) | DropTarget::NewTrackAt(_) => {
+                        self.sel.set_track(TrackRef::Track(self.song.tracks.len().saturating_sub(1)));
+                        self.insert_track(TrackKind::Audio)
+                    }
+                };
+                let color = self.song.tracks[ti].color;
+                let clip = Clip {
+                    id: crate::model::new_clip_id(),
+                    sig: None,
+                    info: String::new(),
+                    name: name.clone(),
+                    color,
+                    length: beats.max(0.25),
+                    looping: true,
+                    launch_mode: LaunchMode::Trigger,
+                    launch_quant: None,
+                    legato: false,
+                    follow_action: FollowAction::None,
+                    follow_after: 1,
+                    launch_velocity: 0, groove: None, envelopes: vec![], loop_start: 0.0, start_marker: 0.0, end_marker: 0.0, tools: vec![], warp: false, warp_bpm: 0.0, warp_mode: 0, warp_markers: vec![], transpose: 0.0, detune: 0.0, audio_groove: None,
+                    notes: vec![],
+                    audio: Some(AudioRef { path: p.to_string_lossy().into(), data: Some(data) }),
+                    gain_db: 0.0,
+                    active: true,
+                };
+                let mut clip = clip;
+                clip.warp = true;
+                clip.warp_bpm = bpm;
+                match target {
+                    DropTarget::ArrLane(_, beat) => {
+                        let len = clip.length;
+                        self.song.tracks[ti].arrangement.push(ArrClip::new(beat.max(0.0), len, clip));
+                        self.sel.set_clip(Some(ClipSel::Arr(ti, self.song.tracks[ti].arrangement.len() - 1)));
+                    }
+                    _ => {
+                        let want = match target {
+                            DropTarget::Slot(_, s) | DropTarget::NewTrackRow(s) => Some(s),
+                            _ => None,
+                        };
+                        let slot = want
+                            .filter(|s| *s < self.song.scenes.len())
+                            .or_else(|| self.song.tracks[ti].slots.iter().position(|s| s.is_none()));
+                        let slot = match slot {
+                            Some(s) => s,
+                            None => {
+                                self.song.scenes.push(Scene::new(format!("{}", self.song.scenes.len() + 1)));
+                                self.song.fix();
+                                self.song.scenes.len() - 1
+                            }
+                        };
+                        self.song.tracks[ti].slots[slot] = Some(clip);
+                        self.sel.set_clip(Some(ClipSel::Slot(ti, slot)));
+                    }
+                }
+                // a track that still has its default name takes the sample's name, like the original
+                self.name_track_after(ti, &name);
+                self.sel.set_track(TrackRef::Track(ti));
+                self.status = format!("Added {name}");
+                self.changed();
+            }
+        }
+    }
+
+    pub fn set_sample_dir(&mut self, d: PathBuf) {
+        let mut files = vec![];
+        fn walk(dir: &std::path::Path, depth: u32, out: &mut Vec<PathBuf>) {
+            let Ok(rd) = std::fs::read_dir(dir) else { return };
+            for e in rd.flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    if depth < 2 {
+                        walk(&p, depth + 1, out);
+                    }
+                } else if p.extension().map(|x| crate::model::is_audio_ext(x.to_string_lossy().to_lowercase().as_str())).unwrap_or(false) && out.len() < 800 {
+                    out.push(p);
+                }
+            }
+        }
+        walk(&d, 0, &mut files);
+        files.sort();
+        self.sample_files = files;
+        self.sample_dir = Some(d);
+    }
+
+    pub fn preview_sample(&mut self, p: &std::path::Path) {
+        match load_audio(&p.to_string_lossy()) {
+            Ok(d) => self.engine.lock().preview = Some((d, 0.0)),
+            Err(e) => self.status = e,
+        }
+    }
+
+    /// A keyboard's other messages (pitch bend, mod wheel, sustain pedal, pressure) go to the
+    /// tracks its notes would play.
+    /// `mpe`: its port speaks MPE now (its member channels are per-note expression).
+    pub fn live_midi(&mut self, msg: [u8; 3], mpe: bool) {
+        let targets = self.live_targets();
+        let mut rt = self.engine.lock();
+        // (with its place among the live notes queued so far: it reaches the instruments there)
+        let at = rt.live.len();
+        for uid in targets {
+            rt.live_midi.push((uid, msg, mpe, at));
+        }
+    }
+
+    /// Port `name`'s MPE state (src/midi_in.rs `MpeIn`): made at its first message, on when the
+    /// port announced MPE before (Settings remembers it by name).
+    fn mpe_port(&mut self, name: &str) -> &mut crate::midi_in::MpeIn {
+        let announced = self.prefs.mpe_ports.iter().any(|n| n == name);
+        self.mpe_ports.entry(name.to_string()).or_insert_with(|| crate::midi_in::MpeIn::new(announced))
+    }
+
+    /// A control message from MIDI port `port` (`name`) for its MPE state: the expression it
+    /// changes goes to the live notes sounding on those channels (by their ids, to the tracks
+    /// they started on), and All Notes Off ends the notes it covers. An announcement (or its
+    /// withdrawal) is remembered by the port's name.
+    fn mpe_control(&mut self, port: usize, name: &str, raw: [u8; 3]) {
+        let mode = self.prefs.mpe_input;
+        let st = self.mpe_port(name);
+        let before = st.announced;
+        let out = st.control(raw, mode);
+        let now = st.announced;
+        if before != now {
+            self.prefs.mpe_ports.retain(|n| n != name);
+            if now {
+                self.prefs.mpe_ports.push(name.to_string());
+            }
+            self.prefs.save();
+        }
+        if !out.expr.is_empty() {
+            let mut rt = self.engine.lock();
+            for (ch, note, lane, value) in out.expr {
+                if let Some(n) = self.live_notes.iter().find(|n| n.key == (port, ch, note)) {
+                    for uid in &n.routes {
+                        rt.queue_note_expr((*uid, n.id, note, lane, value));
+                    }
+                }
+            }
+        }
+        for (ch, note) in out.ended {
+            self.live_key((port, ch, note), false, 0, &[]);
+        }
+    }
+
+    /// MIDI inputs opened again (Rescan): port numbers may differ now, so the notes they had
+    /// down are let go, and each port's MPE state starts again (on for the ports that announced
+    /// MPE before).
+    pub fn midi_rescanned(&mut self) {
+        let keys: Vec<(usize, u8, u8)> = self.live_notes.iter().filter(|n| n.key.0 != KEYS_PORT).map(|n| n.key).collect();
+        for k in keys {
+            self.live_key(k, false, 0, &[]);
+        }
+        self.mpe_ports.clear();
+        self.midi_held.clear();
+    }
+    /// The tracks live input plays: Monitor In, or Auto and armed; else the selected MIDI track.
+    fn live_targets(&self) -> Vec<u64> {
+        let mut targets: Vec<u64> = self.song.tracks.iter().filter(|t| t.kind == TrackKind::Midi && (t.monitor == 0 || (t.monitor == 1 && t.arm))).map(|t| t.uid).collect();
+        if targets.is_empty() {
+            if let Some(t) = self.song.track(self.sel.track()) {
+                if t.kind == TrackKind::Midi && t.monitor != 2 {
+                    targets.push(t.uid);
+                }
+            }
+        }
+        targets
+    }
+
+    /// A note from the computer keyboard (or a key let go by the stuck-note check).
+    pub fn live_note(&mut self, pitch: u8, on: bool, vel: u8) {
+        self.live_key((KEYS_PORT, 0, pitch), on, vel, &[]);
+    }
+
+    /// A live note by its key (MIDI port, channel, pitch): the note gets an id of its own at its
+    /// note-on, which its note-off and expression carry to the instrument; the note-off goes
+    /// where its note-on went (the selected track may have changed since), and a note-on and
+    /// the expression it starts with (`start`: lane, value) reach the engine under one lock, so
+    /// they always land in the same block.
+    pub fn live_key(&mut self, key: (usize, u8, u8), on: bool, vel: u8, start: &[(usize, f32)]) {
+        self.midi_in_at = self.ui_now;
+        let pitch = key.2;
+        // Monitor "In" always hears the keyboard, "Auto" when armed, "Off" never
+        let (targets, id) = if on {
+            // (the same key down again without its note-off: that note ends first)
+            if self.live_notes.iter().any(|n| n.key == key) {
+                self.live_key(key, false, 0, &[]);
+            }
+            self.next_note_id = if self.next_note_id + 1 >= 0x8000_0000 { 1 } else { self.next_note_id + 1 };
+            // (a note-off lost on the way can't make this grow without end: past 256 notes down
+            // the oldest is let go - sent its note-off, not just forgotten)
+            if self.live_notes.len() >= 256 {
+                let oldest = self.live_notes[0].key;
+                self.live_key(oldest, false, 0, &[]);
+            }
+            let note = LiveNote { key, id: self.next_note_id, routes: self.live_targets() };
+            let out = (note.routes.clone(), note.id);
+            self.live_notes.push(note);
+            out
+        } else {
+            // by its key; else (a key whose note-on came another way) the oldest of the pitch
+            let k = self.live_notes.iter().position(|n| n.key == key).or_else(|| self.live_notes.iter().position(|n| n.key.2 == pitch));
+            match k {
+                Some(i) => {
+                    let n = self.live_notes.remove(i);
+                    (n.routes, n.id)
+                }
+                None => (self.live_targets(), 0),
+            }
+        };
+        let mut rt = self.engine.lock();
+        for uid in &targets {
+            rt.live.push(LiveEv { track: *uid, on, pitch, vel, id });
+            for &(lane, value) in start {
+                rt.queue_note_expr((*uid, id, pitch, lane, value));
+            }
+        }
+        let (clock, beat, playing) = (rt.clock, rt.beat, rt.playing);
+        drop(rt);
+        // everything played is remembered for Capture MIDI, even when not recording
+        let t_now = if playing { clock } else { self.idle_clock() };
+        self.capture_buf.push((t_now, pitch, on, vel));
+        if self.capture_buf.len() > 4000 {
+            self.capture_buf.drain(..1000);
+        }
+        if self.record && playing && !on {
+            if let Some((_, b0, _)) = self.rec_notes.get(&pitch) {
+                let (ls, le) = (self.song.loop_start, self.song.loop_start + self.song.loop_len);
+                if (self.punch_in && *b0 < ls) || (self.punch_out && *b0 >= le) {
+                    self.rec_notes.remove(&pitch);
+                }
+            }
+        }
+        if self.record && playing {
+            if on {
+                self.rec_notes.insert(pitch, (clock, beat, vel));
+            } else if let Some((c0, b0, v)) = self.rec_notes.remove(&pitch) {
+                let len = (clock - c0).max(0.05);
+                self.record_note(&targets, pitch, c0, b0, len, v);
+            }
+        }
+    }
+
+    /// Insert Take Lane: an empty take lane on the selected track, the take lanes shown.
+    pub fn insert_take_lane(&mut self) {
+        let TrackRef::Track(ti) = self.sel.track() else {
+            self.notify("Select a track for the take lane");
+            return;
+        };
+        let Some(t) = self.song.tracks.get_mut(ti) else { return };
+        if t.is_group {
+            self.notify("A group track has no takes of its own");
+            return;
+        }
+        let k = t.new_take_lane();
+        let name = t.takes[k].name.clone();
+        self.status = format!("{name} added under {}: record into it, or drag across a take to comp it into the track", t.name);
+        self.changed();
+    }
+
+    /// Show Take Lanes on the selected track (on or off).
+    pub fn toggle_take_lanes(&mut self) {
+        if let TrackRef::Track(ti) = self.sel.track() {
+            if let Some(t) = self.song.tracks.get_mut(ti) {
+                t.show_takes = !t.show_takes;
+                self.changed();
+            }
+        }
+    }
+
+    /// Writes a played note into the clip each armed track is playing, or into the arrangement.
+    fn record_note(&mut self, targets: &[u64], pitch: u8, mut clock0: f64, mut beat0: f64, len: f64, vel: u8) {
+        let bar = self.song.bar_len();
+        // record quantization: pull note starts onto the grid chosen in Preferences
+        let q = self.prefs.record_quant;
+        if q > 0.0 {
+            clock0 = (clock0 / q).round() * q;
+            beat0 = (beat0 / q).round() * q;
+        }
+        for uid in targets {
+            let Some(ti) = self.song.tracks.iter().position(|t| t.uid == *uid) else { continue };
+            let tv = self.rv.tracks.get(uid).cloned().unwrap_or_default();
+            if let Some(ps) = tv.playing {
+                if let Some(Some(clip)) = self.song.tracks[ti].slots.get_mut(ps.slot) {
+                    let l = clip.length.max(0.25);
+                    let start = (clock0 - ps.origin).rem_euclid(l);
+                    let len = len.min(l);
+                    if !self.overdub {
+                        // overdub off: the new take replaces whatever it plays over
+                        clip.notes.retain(|n| n.start + n.len <= start || n.start >= start + len);
+                    }
+                    clip.notes.push(Note { pitch, start, len, vel, prob: 1.0, vel_dev: 0, expr: Default::default() });
+                }
+            } else if !tv.arr_off {
+                let tr = &mut self.song.tracks[ti];
+                let color = tr.color;
+                record_into(&mut tr.arrangement, color, bar, beat0, pitch, len, vel);
+                // take lanes showing: this pass's notes also go into a take of their own, its
+                // part of the timeline comped from it
+                if tr.show_takes {
+                    let lane = match self.take_pass.get(uid) {
+                        Some(&k) if k < tr.takes.len() => k,
+                        _ => {
+                            let k = tr.new_take_lane();
+                            self.take_pass.insert(*uid, k);
+                            k
+                        }
+                    };
+                    record_into(&mut tr.takes[lane].clips, color, bar, beat0, pitch, len, vel);
+                    let end = beat0 + len;
+                    for (k, l) in tr.takes.iter_mut().enumerate() {
+                        l.comped = crate::model::ranges_without(&l.comped, beat0, end);
+                        if k == lane {
+                            l.comped = crate::model::ranges_with(&l.comped, beat0, end);
+                        }
+                    }
+                }
+            }
+        }
+        self.changed();
+    }
+
+    // -------------------------------------------------------------- files
+
+    /// What keeps a request made during a drag waiting after the release: a question or a modal
+    /// step open - "Save changes?", recovery, a name being typed, Export, Settings, an
+    /// assistant's Allow / Deny - or a file picker open or about to show (Open then Quit must not
+    /// run under it). Tool windows (Undo History, the Manual, Lessons, Files) don't.
+    pub fn queue_blocked(&self) -> bool {
+        self.pending.is_some() || self.recover.is_some() || self.renaming.is_some() || self.show_export || self.show_prefs || self.file_dialog_busy() || !self.mcp.pending.is_empty()
+    }
+
+    /// New, Open and Quit go through here: with unsaved changes the "Save changes?" prompt comes first.
+    pub fn request(&mut self, a: Pending2) {
+        if self.modified && self.prefs.ask_save_on_close && self.screenshot.is_none() {
+            self.pending = Some(a);
+        } else {
+            self.do_action(a);
+        }
+    }
+
+    pub fn do_action(&mut self, a: Pending2) {
+        match a {
+            Pending2::New => self.new_set(),
+            Pending2::Open => self.open_dialog(),
+            Pending2::OpenPath(p) => self.open_path(&p),
+            Pending2::Showcase => self.load_showcase(),
+            Pending2::Demo3 => {
+                self.replace_song(crate::demo_song3::song(), None);
+                self.notify("3-Minute Demo Song loaded: press Space to play the arrangement, or launch its eight scenes one by one.");
+            }
+            Pending2::Template(i) => {
+                if i == 1 {
+                    self.load_demo();
+                } else {
+                    self.replace_song(template_song(i), None);
+                    self.notify(&format!("New Set from template: {}", TEMPLATES.get(i).copied().unwrap_or("Default")));
+                }
+            }
+            Pending2::Quit => {
+                // a normal close leaves no copy to recover; the store's lock goes with it
+                if let Some(store) = self.recovery.take() {
+                    let _ = store.discard(AUTOSAVE_DOC);
+                }
+                self.prefs.save();
+                self.allow_close = true;
+            }
+        }
+    }
+
+    fn replace_song(&mut self, s: Song, path: Option<PathBuf>) {
+        self.song = s;
+        self.committed = self.song.clone();
+        self.undo.clear();
+        self.redo.clear();
+        self.undo_names.clear();
+        self.redo_names.clear();
+        self.undo_dropped = 0;
+        self.saved_pos = Some(0);
+        // (a save waiting for a release was for the Set before: it isn't made, so the action
+        // that waited on it must ask - never runs silently on this Set)
+        // (saves made during a drag and not yet run were for the Set before: they aren't made.
+        // Their actions stay, each to follow the usual rule for the Set open then; a notice says
+        // so only when the Set before had unsaved changes - just saved, nothing was lost)
+        let mut lost = false;
+        self.save_waiting = std::mem::take(&mut self.save_waiting)
+            .into_iter()
+            .filter_map(|d| match d {
+                Deferred::Save(_, after) => {
+                    lost = true;
+                    after.map(Deferred::Act)
+                }
+                act => Some(act),
+            })
+            .collect();
+        if lost && self.modified {
+            self.notify("A save asked for during the drag wasn't made: another Set was opened first, and the earlier Set's unsaved changes are gone");
+        }
+        // (an edit not yet kept belonged to the Set before: it would become a step this Set
+        // never had; a drag still going stops, and what the press changes until it lets go
+        // counts as part of opening the Set)
+        self.dirty = false;
+        self.pending_commit = false;
+        // (a column width being dragged belonged to the Set before too)
+        self.layout_dirty = false;
+        self.drag = None;
+        if self.pointer_down {
+            self.fresh_set_hold = true;
+            self.stop_drag = true;
+        }
+        self.fresh_set_view();
+        self.engine.sync_song(&self.song);
+        self.path = path;
+        self.modified = false;
+    }
+
+    /// What another Set starts with on screen, whoever brings it (File > New / Open, or an
+    /// assistant's new_set, load_demo, open_set): playback stopped, nothing selected - no clip,
+    /// no clips picked with it, no time selection, scene, locator or device - the note editor
+    /// let go, and the insert marker at the start (Play would otherwise start far past the end
+    /// of a shorter Set).
+    pub(crate) fn fresh_set_view(&mut self) {
+        self.engine.lock().stop();
+        self.drag = None;
+        self.sel.set_clip(None);
+        self.sel.multi_mut().clear();
+        self.arr_sel = None;
+        self.sel_scene = None;
+        self.sel_locator = None;
+        self.sel.set_device(None);
+        self.head_sel_at = None;
+        self.sel.set_editor(None);
+        self.sel.notes_mut().clear();
+        self.sel.set_track(TrackRef::Track(0));
+        self.start_marker = 0.0;
+        self.validate_selection();
+    }
+
+    pub fn new_set(&mut self) {
+        let saved = crate::prefs::app_dir().join("Default.ablecraft");
+        let s = if saved.exists() { load_set(&saved).unwrap_or_else(|_| Song::default_set()) } else { Song::default_set() };
+        if crate::model::last_scheme() != self.prefs.last_color_scheme {
+            self.prefs.last_color_scheme = crate::model::last_scheme();
+            self.prefs.save();
+        }
+        self.replace_song(s, None);
+        self.notify("New Set");
+    }
+
+    /// Help > Load Demo Set: AbleCraft's own short song.
+    /// Help > Open Feature Showcase: a Set that shows most of AbleCraft (see src/demo.rs);
+    /// hover a track's name for what it shows.
+    pub fn load_showcase(&mut self) {
+        let samples = crate::prefs::app_dir().join("Showcase").join("Samples");
+        let song = crate::demo::showcase_song(&samples);
+        self.replace_song(song, None);
+        self.notify("Feature Showcase loaded: hover a track's name to read what it shows, press Space to play the arrangement or launch the scenes.");
+    }
+
+    pub fn load_demo(&mut self) {
+        self.replace_song(demo_song(), None);
+        self.sel.set_clip(Some(ClipSel::Slot(0, 1)));
+        self.notify("Demo Set loaded. Press Space to play.");
+    }
+
+    pub fn open_dialog(&mut self) {
+        // (Live Sets made by the original open too: they are read into a new AbleCraft Set)
+        let dialog = craft_dialogs::FileDialog::open().filter("Sets", &["ablecraft", "als"]).filter("AbleCraft Set", &["ablecraft"]).filter("Live Set", &["als"]);
+        self.ask_file(dialog, |app, _, p| app.open_path(&p));
+    }
+
+    pub fn open_path(&mut self, p: &std::path::Path) {
+        if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("als")) {
+            match crate::als::load_als(p) {
+                Ok((s, notes)) => {
+                    // opened as a new, unsaved Set (Save asks where to keep it as an AbleCraft
+                    // Set, so the original's file is never written over)
+                    self.replace_song(s, None);
+                    // tracks the file shows folded keep a slim arrangement row
+                    for uid in &notes.folded {
+                        self.lane_h.insert(*uid, crate::als::FOLDED_LANE_H);
+                    }
+                    self.prefs.add_recent(p);
+                    let mut msg = format!("Opened {}", p.display());
+                    if !notes.skipped_devices.is_empty() {
+                        msg += &format!(". No AbleCraft version of: {}", notes.skipped_devices.join(", "));
+                    }
+                    if !notes.missing_samples.is_empty() {
+                        msg += &format!(". {} sample(s) not found (first: {}); add their folder under Places", notes.missing_samples.len(), notes.missing_samples[0]);
+                    }
+                    self.notify(&msg);
+                }
+                Err(e) => self.notify(&e),
+            }
+            return;
+        }
+        match load_set(p) {
+            Ok(s) => {
+                self.replace_song(s, Some(p.to_path_buf()));
+                self.prefs.add_recent(p);
+                self.notify(&format!("Opened {}", p.display()));
+            }
+            Err(e) => self.notify(&e),
+        }
+    }
+
+    pub(crate) fn write_set(&self, p: &std::path::Path) -> Result<(), String> {
+        // staged beside it, flushed and swapped in (craft-atomic), so a crash never leaves half a file
+        crate::files::write_atomic(p, self.set_json()?)
+    }
+
+    /// The Set as saved (an `.ablecraft` file's text).
+    pub(crate) fn set_json(&self) -> Result<String, String> {
+        self.set_json_of(&self.song)
+    }
+
+    /// As `set_json`, for `song` (the open Set, or the last step kept).
+    pub(crate) fn set_json_of(&self, song: &Song) -> Result<String, String> {
+        // hosted plug-ins: take their complete internal state just before saving, so the Set
+        // reopens with every plug-in exactly as it is now (its parameters travel in the blob)
+        let mut song = song.clone();
+        {
+            let mut rt = self.engine.lock();
+            for t in song.all_tracks_mut() {
+                for d in t.devices.iter_mut() {
+                    if crate::plugins::is_hosted(&d.kind) {
+                        d.state = rt.hosted_state(d.uid);
+                    }
+                }
+            }
+        }
+        // compact JSON: about a third the size of indented JSON and quicker to write, which
+        // counts for autosaves of big Sets (`ablecraft --stress` measures both); older indented
+        // Sets open the same
+        serde_json::to_string(&song).map_err(|e| e.to_string())
+    }
+
+    /// Saves; true when it saved now. With no file yet (or Save As) it asks for a name and
+    /// returns false: the Set is saved once the name is chosen (see `save_and`).
+    pub fn save(&mut self, as_new: bool) -> bool {
+        self.save_and(as_new, None)
+    }
+
+    /// As `save`; when it has to ask for a name first, `after` runs once the Set is saved (the
+    /// action that waited on "Save changes?": quit, a new Set, another Set).
+    pub fn save_and(&mut self, as_new: bool, after: Option<Pending2>) -> bool {
+        self.save_and_outcome(as_new, after) == SaveOutcome::Saved
+    }
+
+    /// As `save_and`, saying whether it saved, waits for a drag to end (then `after` runs once
+    /// saved), or didn't save (failed, or a name is being asked for: `after` runs once saved).
+    pub fn save_and_outcome(&mut self, as_new: bool, after: Option<Pending2>) -> SaveOutcome {
+        if as_new || self.path.is_none() {
+            let name = self.path.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "Untitled.ablecraft".into());
+            let dialog = craft_dialogs::FileDialog::save().filter("AbleCraft Set", &["ablecraft"]).file_name(name);
+            self.ask_file(dialog, move |app, _, p| match app.save_to_then(Some(p), after.clone()) {
+                SaveOutcome::Saved => {
+                    if let Some(a) = after {
+                        app.do_action(a);
+                    }
+                }
+                // (it failed: the question comes back for the action, not lost)
+                SaveOutcome::NotSaved => {
+                    if let Some(a) = after {
+                        app.pending = Some(a);
+                    }
+                }
+                SaveOutcome::Waiting => {}
+            });
+            return SaveOutcome::NotSaved;
+        }
+        if self.path.is_none() {
+            return SaveOutcome::NotSaved;
+        }
+        self.save_to_then(None, after)
+    }
+
+    /// Saves to `p` (the Set's file when `None`) now - `Saved` or `NotSaved`, and the caller runs
+    /// or re-asks `after` - or, during an edit drag, `Waiting`: the whole request (save, then
+    /// `after` - the quit, new Set or open that waited on "Save changes?") is handled once the
+    /// mouse is released, and the caller does nothing more.
+    fn save_to_then(&mut self, p: Option<PathBuf>, after: Option<Pending2>) -> SaveOutcome {
+        // during an edit drag nothing is saved half-way: the save waits for the release (the
+        // drag kept as its step first), and then saves the whole change - each request its own
+        // entry, in order, with its own file and action
+        if self.edit_drag_active() {
+            self.status = "Saves when you release the mouse (a change is in progress)".into();
+            self.save_waiting.push_back(Deferred::Save(p, after));
+            return SaveOutcome::Waiting;
+        }
+        match p.or_else(|| self.path.clone()) {
+            Some(p) => if self.save_to(p) { SaveOutcome::Saved } else { SaveOutcome::NotSaved },
+            None => SaveOutcome::NotSaved,
+        }
+    }
+
+    fn save_to(&mut self, mut p: PathBuf) -> bool {
+        if p.extension().is_none() {
+            p.set_extension("ablecraft");
+        }
+        // a change not yet kept becomes its step first, so the saved place in the history is
+        // the state written
+        self.settle_edits();
+        self.commit_now();
+        match self.write_set(&p) {
+            Ok(()) => {
+                self.notify(&format!("Saved {}", p.display()));
+                self.prefs.add_recent(&p);
+                self.path = Some(p);
+                self.saved_pos = Some(self.history_pos());
+                self.modified = false;
+                if let Some(store) = &self.recovery {
+                    let _ = store.discard(AUTOSAVE_DOC);
+                }
+                true
+            }
+            Err(e) => {
+                self.notify(&format!("Could not save: {e}"));
+                false
+            }
+        }
+    }
+
+    pub fn save_copy(&mut self) {
+        let dialog = craft_dialogs::FileDialog::save().filter("AbleCraft Set", &["ablecraft"]).file_name("Copy.ablecraft");
+        self.ask_file(dialog, |app, _, p| match app.write_set(&p) {
+            Ok(()) => app.notify(&format!("Saved a copy as {}", p.display())),
+            Err(e) => app.notify(&format!("Could not save: {e}")),
+        });
+    }
+
+    fn autosave_tick(&mut self, now: f64) {
+        // never while closing: quitting has just removed the autosave on purpose, and
+        // writing it again here would bring up the recovery question on the next start
+        if self.screenshot.is_some() || !self.prefs.autosave || !self.modified || self.recover.is_some() || self.allow_close {
+            return;
+        }
+        if now - self.last_autosave >= self.prefs.autosave_secs.max(10) as f64 {
+            self.last_autosave = now;
+            match self.write_autosave() {
+                Ok(()) => self.notify("Autosaved"),
+                Err(e) => self.notify(&format!("Autosave failed: {e}")),
+            }
+        }
+    }
+
+    /// Writes this run's recovery copy of the Set (with its note: the Set's name and file).
+    pub(crate) fn write_autosave(&mut self) -> Result<(), String> {
+        let Some(store) = self.recovery.clone() else { return Ok(()) };
+        self.autosave_rev += 1;
+        let name = self.path.as_ref().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "Untitled".into());
+        let meta = craft_platform::autosave::RecoveryMeta { name, original: self.path.clone(), extension: "ablecraft".into(), revision: self.autosave_rev, protected: false };
+        store.write(AUTOSAVE_DOC, &meta, self.set_json()?.as_bytes()).map_err(|e| e.to_string())
+    }
+
+    /// The path of this run's recovery copy, if it has written one.
+    pub(crate) fn autosave_file(&self) -> Option<PathBuf> {
+        let store = self.recovery.as_ref()?;
+        Some(store.dir().join(format!("{}.ablecraft", store.key(AUTOSAVE_DOC)))).filter(|p| p.exists())
+    }
+
+    pub fn recover_now(&mut self) {
+        if let Some(entry) = self.recover.take() {
+            match load_set(&entry.path) {
+                Ok(s) => {
+                    self.replace_song(s, None);
+                    // (recovered work isn't in any file: no step of it is "saved")
+                    self.changed_outside_history();
+                    // this run's autosaves now replace that copy; it isn't deleted, so a second
+                    // crash before the next autosave loses nothing
+                    if let Some(store) = &self.recovery {
+                        store.adopt(AUTOSAVE_DOC, &entry);
+                    }
+                    let _ = self.write_autosave();
+                    self.notify("Recovered your unsaved work. Save it to keep it.");
+                }
+                Err(e) => self.notify(&e),
+            }
+        }
+    }
+
+    /// Discard on the recovery question: the copy is deleted.
+    pub fn discard_recovery(&mut self) {
+        if let (Some(entry), Some(store)) = (self.recover.take(), &self.recovery) {
+            let _ = store.remove(&entry);
+        }
+    }
+
+    /// Sets a later launch handed over (src/single.rs): the first Set or Live Set opens (asking
+    /// about unsaved changes, as File > Open does), and the window comes to the front.
+    fn second_launches(&mut self, ctx: &egui::Context) {
+        if self.frame_count == 3 {
+            crate::single::set_window(ctx);
+        }
+        if crate::single::wants_front() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        }
+        for r in crate::single::requests() {
+            let paths = match r {
+                craft_platform::open::Intake::Open(p) => p,
+                craft_platform::open::Intake::OpenFor { paths, .. } => paths,
+                _ => continue,
+            };
+            let set = paths.into_iter().find(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("ablecraft") || e.eq_ignore_ascii_case("als")));
+            if let Some(p) = set {
+                self.request(Pending2::OpenPath(p));
+            }
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        }
+    }
+
+    /// Keeps an eye on the sound card (a few times a second): its problems become notices; an
+    /// output that stopped (unplugged) is opened again, on the chosen device or the default;
+    /// and with no output at all AbleCraft tries again every few seconds and says when sound is
+    /// back.
+    fn audio_watch(&mut self, now: f64) {
+        if !self.frame_count.is_multiple_of(15) {
+            return;
+        }
+        let (problems, lost) = self.engine.take_problems();
+        for p in &problems {
+            self.notify(p);
+        }
+        let silent = !self.engine.is_open();
+        if silent && (lost || now - self.audio_retry_at >= 3.0) {
+            self.audio_retry_at = now;
+            let was_lost = lost || self.audio_lost;
+            self.engine.start_output();
+            if self.engine.is_open() {
+                self.audio_lost = false;
+                self.input_failed = false;
+                let song = self.song.clone();
+                self.engine.sync_song(&song);
+                self.outputs = crate::engine::list_outputs();
+                if was_lost {
+                    self.notify(&format!("Sound is back: playing through {}.", self.engine.device_name));
+                }
+            } else if let Some(e) = self.engine.error.take() {
+                // said once, until sound comes back
+                if !self.audio_lost {
+                    self.notify(&e);
+                }
+                self.audio_lost = true;
+            }
+        }
+    }
+
+    pub fn notify(&mut self, msg: &str) {
+        self.status = msg.to_string();
+        self.toast = Some((msg.to_string(), -1.0));
+    }
+
+    pub fn export(&mut self) {
+        self.show_export = true;
+    }
+
+    pub fn export_now(&mut self) {
+        let f = self.export_opts.format;
+        let flac = f == crate::engine::ExportFormat::Flac;
+        let (label, ext) = (format!("{} audio", f.label()), f.ext());
+        let name = format!("Export.{ext}");
+        self.prefs.export_mp3 = f == crate::engine::ExportFormat::Mp3;
+        self.prefs.export_format = f.key().to_string();
+        self.prefs.export_kbps = self.export_opts.kbps;
+        if self.export_opts.stems {
+            self.export_stems(ext);
+            return;
+        }
+        let dialog = craft_dialogs::FileDialog::save().filter(&label, &[ext]).file_name(&name);
+        self.ask_file(dialog, move |app, _, p| {
+            app.prefs.export_sr = app.export_opts.sr;
+            app.prefs.export_bits = app.export_opts.bits;
+            app.prefs.export_normalize = app.export_opts.normalize;
+            app.prefs.export_flac = flac;
+            app.prefs.save();
+            match crate::engine::export_with(&app.song, &p.to_string_lossy(), &app.export_opts) {
+                Ok((secs, peak)) => app.notify(&format!("Exported {:.1} s (peak {:.1} dB) to {}", secs, peak, p.display())),
+                Err(e) => app.notify(&format!("Export failed: {e}")),
+            }
+        });
+    }
+
+    /// Export with "Main mix and each track": asks for the folder (see `export_stems_to`).
+    fn export_stems(&mut self, ext: &str) {
+        let ext = ext.to_string();
+        let dialog = craft_dialogs::FileDialog::folder().title("Folder for the exported tracks");
+        self.ask_file(dialog, move |app, _, dir| app.export_stems_to(dir, &ext));
+    }
+
+    /// A folder gets the Main mix and one file per track (numbered in the Set's order), all the
+    /// same length so they line up when put together.
+    fn export_stems_to(&mut self, dir: PathBuf, ext: &str) {
+        let safe = |s: &str| -> String { s.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '_' }).collect::<String>().trim().to_string() };
+        let mut opts = self.export_opts;
+        opts.stems = false;
+        // (normalizing each file on its own would change how they add up)
+        opts.normalize = false;
+        let mut n = 0;
+        let mut fails = vec![];
+        // Main and every track rendered side by side over the processor's cores
+        let jobs: Vec<Option<usize>> = std::iter::once(None).chain((0..self.song.tracks.len()).map(Some)).collect();
+        let song = &self.song;
+        let started = std::time::Instant::now();
+        let results = crate::par::map(&jobs, |job| match job {
+            None => crate::engine::export_with(song, &dir.join(format!("Main.{ext}")).to_string_lossy(), &opts).map_err(|e| format!("Main: {e}")),
+            Some(ti) => {
+                let name = format!("{:02} {}.{ext}", ti + 1, safe(&song.tracks[*ti].name));
+                let s = crate::engine::stem_song(song, *ti);
+                crate::engine::export_with(&s, &dir.join(name).to_string_lossy(), &opts).map_err(|e| format!("{}: {e}", song.tracks[*ti].name))
+            }
+        });
+        for r in results {
+            match r {
+                Ok(_) => n += 1,
+                Err(e) => fails.push(e),
+            }
+        }
+        let took = started.elapsed().as_secs_f64();
+        if fails.is_empty() {
+            self.notify(&format!("Exported {n} files to {} in {took:.1} s", dir.display()));
+        } else {
+            self.notify(&format!("Exported {n} files; {} failed ({})", fails.len(), fails[0]));
+        }
+    }
+
+    pub fn export_midi_clip(&mut self) {
+        let Some(c) = self.sel.clip().and_then(|c| self.clip_ref(c)).cloned() else {
+            self.notify("Select a MIDI clip first");
+            return;
+        };
+        if c.is_audio() {
+            self.notify("That is an audio clip");
+            return;
+        }
+        let dialog = craft_dialogs::FileDialog::save().filter("MIDI file", &["mid"]).file_name(format!("{}.mid", c.name));
+        self.ask_file(dialog, move |app, _, p| match crate::engine::export_midi(&c, app.song.tempo, &p.to_string_lossy()) {
+            Ok(()) => app.notify(&format!("Exported {}", p.display())),
+            Err(e) => app.notify(&format!("MIDI export failed: {e}")),
+        });
+    }
+
+    pub fn import_audio(&mut self) {
+        let dialog = craft_dialogs::FileDialog::open_many().filter("Audio files", crate::model::AUDIO_EXTS);
+        self.ask_files(dialog, |app, _, files| {
+            for f in files {
+                let target = match app.sel.clip() {
+                    Some(ClipSel::Slot(t, s)) => DropTarget::Slot(t, s),
+                    _ => match app.sel.track() {
+                        TrackRef::Track(i) if app.view == View::Arrange => DropTarget::ArrLane(i, app.start_marker),
+                        r => DropTarget::Track(r),
+                    },
+                };
+                app.add_item(&BrowserItem::Sample(f), target);
+            }
+        });
+    }
+
+    // -------------------------------------------------------------- clipboard
+
+    pub fn copy(&mut self, cut: bool) {
+        if self.detail == DetailMode::Clip && !self.sel.notes().is_empty() {
+            if let Some(c) = self.sel.clip().and_then(|c| self.clip_ref(c)) {
+                let mut notes: Vec<Note> = self.sel.notes().iter().filter_map(|i| c.notes.get(*i).copied()).collect();
+                let first = notes.iter().map(|n| n.start).fold(f64::MAX, f64::min);
+                for n in &mut notes {
+                    n.start -= first;
+                }
+                self.notify(&format!("Copied {} notes", notes.len()));
+                self.clipboard = Some(Clipboard::Notes(notes));
+                if cut {
+                    self.delete_selected();
+                }
+                return;
+            }
+        }
+        match self.sel.clip() {
+            Some(ClipSel::Slot(t, s)) => {
+                if let Some(c) = self.clip_ref(ClipSel::Slot(t, s)).cloned() {
+                    self.clip_src = self.song.tracks.get(t).map(|tr| tr.uid);
+                    self.clipboard = Some(Clipboard::Clip(c));
+                    self.notify("Copied clip");
+                    if cut {
+                        self.delete_selected();
+                    }
+                }
+            }
+            Some(ClipSel::Arr(t, i)) => {
+                if let Some(a) = self.song.tracks.get(t).and_then(|tr| tr.arrangement.get(i)).cloned() {
+                    self.clip_src = self.song.tracks.get(t).map(|tr| tr.uid);
+                    self.clipboard = Some(Clipboard::Arr(a));
+                    self.notify("Copied clip");
+                    if cut {
+                        self.delete_selected();
+                    }
+                }
+            }
+            None => self.notify("Nothing selected to copy"),
+        }
+    }
+
+    /// The time selection the time commands work on: the loop brace (start, length).
+    pub fn time_range(&self) -> (f64, f64) {
+        // a time selection made in the arrangement wins; otherwise the loop brace
+        if let Some((a, b, _, _)) = self.arr_sel {
+            if b - a > 1e-6 {
+                return (a.max(0.0), (b - a).max(0.0625));
+            }
+        }
+        (self.song.loop_start.max(0.0), self.song.loop_len.max(0.25))
+    }
+
+    /// Cut / Copy / Duplicate / Delete Time on the loop-brace range, on every track at once.
+    pub fn time_edit(&mut self, op: &str) {
+        let (a, len) = self.time_range();
+        match op {
+            "copy" => {
+                self.clipboard = Some(Clipboard::Time(self.song.copy_time(a, len)));
+                self.notify("Copied time");
+                return;
+            }
+            "cut" => {
+                self.clipboard = Some(Clipboard::Time(self.song.copy_time(a, len)));
+                self.song.delete_time(a, len);
+                self.notify("Cut time");
+            }
+            "duplicate" => {
+                self.song.duplicate_time(a, len);
+                // the loop brace moves onto the copy, ready to duplicate again
+                self.song.loop_start = a + len;
+                self.notify("Duplicated time");
+            }
+            "delete" => {
+                self.song.delete_time(a, len);
+                self.notify("Deleted time");
+            }
+            _ => return,
+        }
+        self.sel.set_clip(None);
+        self.changed();
+    }
+
+    pub fn paste(&mut self) {
+        let Some(cb) = self.clipboard.clone() else {
+            self.notify("The clipboard is empty");
+            return;
+        };
+        match cb {
+            Clipboard::Track(t) => {
+                // a fresh copy of the track (new ids for it and its devices) after the selected one
+                let mut t = t;
+                t.uid = self.song.uid();
+                for d in &mut t.devices {
+                    d.uid = self.song.uid();
+                }
+                t.fresh_clip_ids();
+                let at = match self.sel.track() {
+                    TrackRef::Track(i) => (i + 1).min(self.song.tracks.len()),
+                    _ => self.song.tracks.len(),
+                };
+                let name = t.name.clone();
+                self.song.tracks.insert(at, t);
+                self.song.fix();
+                self.sel.set_track(TrackRef::Track(at));
+                self.notify(&format!("Pasted {name}"));
+                self.changed();
+            }
+            Clipboard::Device(d) => {
+                // a copied device goes into the selected track's chain, after the selected device
+                let mut d = d;
+                d.uid = self.song.uid();
+                let Some(t) = self.song.track(self.sel.track()) else { return };
+                if d.is_instrument() && t.kind != TrackKind::Midi {
+                    self.notify("An instrument can only go on a MIDI track");
+                    return;
+                }
+                let at = self.sel.device().map(|i| i + 1).unwrap_or(t.devices.len()).min(t.devices.len());
+                let name = d.display_name();
+                if let Some(t) = self.song.track_mut(self.sel.track()) {
+                    if d.is_instrument() {
+                        t.devices.retain(|x| !x.is_instrument());
+                        let at = t.devices.iter().take_while(|x| crate::fx::is_midi_fx(&x.kind)).count();
+                        t.devices.insert(at, d);
+                    } else {
+                        t.devices.insert(at.min(t.devices.len()), d);
+                    }
+                }
+                self.notify(&format!("Pasted {name}"));
+                self.detail = DetailMode::Devices;
+                self.changed();
+            }
+            Clipboard::Time(chunk) => {
+                // Paste Time: the copied range goes in at the insert marker on every track
+                let at = self.start_marker;
+                self.song.paste_time(at, &chunk);
+                self.notify("Pasted time");
+                self.changed();
+            }
+            Clipboard::Notes(notes) => {
+                let Some(sel) = self.sel.clip() else { return };
+                let at = self.sel.notes().iter().filter_map(|i| self.clip_ref(sel).and_then(|c| c.notes.get(*i)).map(|n| n.start + n.len)).fold(0.0, f64::max);
+                if let Some(c) = self.clip_mut(sel) {
+                    let base = c.notes.len();
+                    for n in &notes {
+                        c.notes.push(Note { start: n.start + at, ..*n });
+                    }
+                    self.sel.set_notes((base..base + notes.len()).collect());
+                }
+                self.changed();
+            }
+            Clipboard::Clip(c) | Clipboard::Arr(ArrClip { clip: c, .. }) => {
+                // (each paste is a clip of its own, not the one copied)
+                let mut c = c;
+                c.id = crate::model::new_clip_id();
+                let bar = self.song.bar_len();
+                match (self.view, self.sel.clip(), self.sel.track()) {
+                    (View::Session, Some(ClipSel::Slot(t, s)), _) => {
+                        let ok = self.song.tracks.get(t).map(|tr| (tr.kind == TrackKind::Audio) == c.is_audio()).unwrap_or(false);
+                        if ok {
+                            self.song.tracks[t].slots[s] = Some(c);
+                            self.changed();
+                        } else {
+                            self.notify("Audio clips go on audio tracks, MIDI clips on MIDI tracks");
+                        }
+                    }
+                    (_, _, TrackRef::Track(t)) => {
+                        let ok = self.song.tracks.get(t).map(|tr| (tr.kind == TrackKind::Audio) == c.is_audio()).unwrap_or(false);
+                        if !ok {
+                            self.notify("Audio clips go on audio tracks, MIDI clips on MIDI tracks");
+                            return;
+                        }
+                        let start = (self.start_marker / bar * 4.0).round() / 4.0 * bar;
+                        // a copied arrangement clip comes back whole - its offset into the clip
+                        // (the right half of a split plays from where it was cut) and its fades -
+                        // as a new clip; a session clip is placed from its start
+                        let placed = match &self.clipboard {
+                            Some(Clipboard::Arr(a)) => ArrClip { start, clip: c, ..a.clone() },
+                            _ => ArrClip::new(start, c.length, c),
+                        };
+                        let (len, id) = (placed.len, placed.clip.id);
+                        // it takes its time on the lane: clips there are cut at its edges and the
+                        // part under it goes (two clips never play over each other on one lane)
+                        self.song.tracks[t].replace_range(start, len, placed);
+                        let k = self.song.tracks[t].arrangement.iter().position(|a| a.clip.id == id).unwrap_or(0);
+                        self.sel.set_clip(Some(ClipSel::Arr(t, k)));
+                        self.set_position(start + len);
+                        self.changed();
+                    }
+                    _ => self.notify("Select a track or a clip slot to paste into"),
+                }
+            }
+        }
+    }
+
+    /// Splits the selected arrangement clip at the insert marker.
+    pub fn split_at_marker(&mut self) {
+        let Some(ClipSel::Arr(t, i)) = self.sel.clip() else {
+            self.notify("Select a clip in the arrangement to split");
+            return;
+        };
+        let at = self.start_marker;
+        let Some(a) = self.song.tracks.get(t).and_then(|tr| tr.arrangement.get(i)).cloned() else { return };
+        if at <= a.start + 1e-6 || at >= a.start + a.len - 1e-6 {
+            self.notify("Put the insert marker inside the clip to split it");
+            return;
+        }
+        // (a fade the cut runs through carries on in the other piece: no dip or jump at the cut)
+        let (first, second) = a.split(at);
+        self.song.tracks[t].arrangement[i] = first;
+        self.song.tracks[t].arrangement.push(second);
+        self.sel.set_clip(Some(ClipSel::Arr(t, self.song.tracks[t].arrangement.len() - 1)));
+        self.notify("Split clip");
+        self.changed();
+    }
+
+    pub fn add_locator(&mut self) {
+        let b = if self.rv.playing { self.rv.beat } else { self.start_marker };
+        let bar = self.song.bar_len();
+        let b = (b / bar * 4.0).round() / 4.0 * bar;
+        let n = self.song.locators.len() + 1;
+        self.song.locators.push(Locator { beat: b, name: format!("Locator {n}") });
+        self.song.locators.sort_by(|a, b| a.beat.total_cmp(&b.beat));
+        self.changed();
+    }
+
+    /// Previous / Next Locator: the nearest locator before or after the play position; with
+    /// none there, the song start (previous) or the song end (next), as in the original.
+    pub fn jump_locator(&mut self, dir: i32) {
+        let cur = if self.rv.playing { self.rv.beat } else { self.start_marker };
+        let mut beats: Vec<f64> = self.song.locators.iter().map(|l| l.beat).collect();
+        beats.sort_by(|a, b| a.total_cmp(b));
+        let target = if dir > 0 {
+            beats.iter().copied().find(|b| *b > cur + 1e-6).or_else(|| {
+                let end = self.song.arrangement_end();
+                (end > cur + 1e-6).then_some(end)
+            })
+        } else {
+            beats.iter().rev().copied().find(|b| *b < cur - 1e-6).or_else(|| (cur > 1e-6).then_some(0.0))
+        };
+        if let Some(b) = target {
+            if self.rv.playing {
+                self.engine.lock().locate(b);
+            } else {
+                self.set_position(b);
+            }
+        }
+    }
+
+    /// Freeze Track (`keep` = true) or Bounce Track in Place (`keep` = false): the track's
+    /// arrangement is rendered through its devices to a WAV file (in the Set's Samples/Frozen
+    /// folder, or AbleCraft's own folder while the Set is unsaved), and the track plays that
+    /// audio as one clip instead of its devices. A frozen track keeps its original, so Unfreeze
+    /// brings everything back; Flatten (or Bounce in Place) makes the audio permanent.
+    pub fn freeze_track(&mut self, ti: usize, keep: bool) {
+        let Some(t) = self.song.tracks.get(ti).cloned() else { return };
+        if t.frozen.is_some() {
+            return;
+        }
+        let has_session = t.slots.iter().any(Option::is_some);
+        if t.arrangement.is_empty() && !has_session {
+            self.notify("The track has no clips to render");
+            return;
+        }
+        let sr = (self.engine.lock().sr as u32).max(8000);
+        let dir = match &self.path {
+            Some(p) => p.parent().map(|d| d.join("Samples").join("Frozen")).unwrap_or_else(|| crate::prefs::app_dir().join("Frozen")),
+            None => crate::prefs::app_dir().join("Frozen"),
+        };
+        let _ = std::fs::create_dir_all(&dir);
+        let safe: String = t.name.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '_' }).collect();
+        let word = if keep { "Freeze" } else { "Bounce" };
+        // writes one render and reads it back as an audio clip shaped like `like`
+        let to_clip = |data: &[f32], beats: f64, file: String, like: Option<&Clip>| -> Result<Clip, String> {
+            let path = dir.join(file).to_string_lossy().to_string();
+            crate::engine::write_render(data, &path, sr).map_err(|e| format!("Couldn't write the rendered audio: {e}"))?;
+            let audio = crate::model::load_audio(&path).map_err(|e| format!("Couldn't read the rendered audio back: {e}"))?;
+            let mut c = match like {
+                // a session clip keeps its name, colour and launch settings; it plays the audio
+                Some(l) => l.clone(),
+                None => Clip {
+                    id: crate::model::new_clip_id(),
+                    sig: None,
+                    info: String::new(),
+                    name: t.name.clone(),
+                    color: t.color,
+                    length: beats,
+                    looping: false,
+                    launch_mode: LaunchMode::Trigger,
+                    launch_quant: None,
+                    legato: false,
+                    follow_action: FollowAction::None,
+                    follow_after: 1,
+                    launch_velocity: 0, groove: None, envelopes: vec![], loop_start: 0.0, start_marker: 0.0, end_marker: 0.0, tools: vec![], warp: false, warp_bpm: 0.0, warp_mode: 0, warp_markers: vec![], transpose: 0.0, detune: 0.0, audio_groove: None,
+                    notes: vec![],
+                    audio: None,
+                    gain_db: 0.0,
+                    active: true,
+                },
+            };
+            c.notes.clear();
+            c.length = beats;
+            c.gain_db = 0.0;
+            c.audio = Some(AudioRef { path, data: Some(audio) });
+            Ok(c)
+        };
+        // the arrangement, as one clip from the song start
+        let mut arr = Vec::new();
+        if !t.arrangement.is_empty() {
+            let r = crate::engine::render_track(&self.song, ti, sr).and_then(|(data, beats)| to_clip(&data, beats, format!("{} {word} {}.wav", safe.trim(), t.uid), None).map(|c| (c, beats)));
+            match r {
+                Ok((clip, beats)) => arr.push(ArrClip::new(0.0, beats, clip)),
+                Err(e) => {
+                    self.notify(&e);
+                    return;
+                }
+            }
+        }
+        // each session clip on its own, into the same slot
+        let mut slots: Vec<Option<Clip>> = vec![None; t.slots.len()];
+        // (the clips are rendered side by side over the processor's cores)
+        let filled: Vec<usize> = (0..t.slots.len()).filter(|&s| t.slots[s].is_some()).collect();
+        let song = &self.song;
+        let renders = crate::par::map(&filled, |&s| crate::engine::render_session_clip(song, ti, s, sr));
+        for (&s, rendered) in filled.iter().zip(renders) {
+            let Some(c) = t.slots[s].as_ref() else { continue };
+            let r = rendered.and_then(|(data, beats)| to_clip(&data, beats, format!("{} {word} {} Slot {}.wav", safe.trim(), t.uid, s + 1), Some(c)));
+            match r {
+                Ok(fc) => slots[s] = Some(fc),
+                Err(e) => {
+                    self.notify(&e);
+                    return;
+                }
+            }
+        }
+        if let Some(tt) = self.song.tracks.get_mut(ti) {
+            if keep {
+                tt.frozen = Some(Box::new(t.clone()));
+            }
+            tt.kind = TrackKind::Audio;
+            tt.devices.clear();
+            tt.arrangement = arr;
+            tt.slots = slots;
+            tt.auto.retain(|l| !matches!(l.target, AutoTarget::Device { .. }));
+        }
+        self.sel.set_clip(None);
+        self.notify(&format!("{} {}", if keep { "Froze" } else { "Bounced" }, t.name));
+        self.changed();
+    }
+
+    /// Renders `clip` through track `ti`'s devices (alone, full level) into a WAV in the bounce
+    /// folder and returns it as an audio clip with the clip's name, colour and launch settings.
+    pub fn bounce_clip(&mut self, ti: usize, clip: &Clip) -> Result<Clip, String> {
+        let mut s = self.song.clone();
+        let t = s.tracks.get_mut(ti).ok_or("No such track")?;
+        if t.slots.is_empty() {
+            t.slots.push(None);
+        }
+        t.slots[0] = Some(clip.clone());
+        let uid = t.uid;
+        let safe: String = t.name.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '_' }).collect();
+        let sr = (self.engine.lock().sr as u32).max(8000);
+        let (data, beats) = crate::engine::render_session_clip(&s, ti, 0, sr)?;
+        let dir = match &self.path {
+            Some(p) => p.parent().map(|d| d.join("Samples").join("Bounced")).unwrap_or_else(|| crate::prefs::app_dir().join("Bounced")),
+            None => crate::prefs::app_dir().join("Bounced"),
+        };
+        let _ = std::fs::create_dir_all(&dir);
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+        let path = dir.join(format!("{} Bounce {uid} {stamp}.wav", safe.trim())).to_string_lossy().to_string();
+        crate::engine::write_render(&data, &path, sr).map_err(|e| format!("Couldn't write the bounced audio: {e}"))?;
+        let audio = crate::model::load_audio(&path).map_err(|e| format!("Couldn't read the bounced audio back: {e}"))?;
+        let mut c = clip.clone();
+        c.notes.clear();
+        c.length = beats;
+        c.gain_db = 0.0;
+        c.audio = Some(AudioRef { path, data: Some(audio) });
+        Ok(c)
+    }
+
+    /// Puts a groove into the Set's Groove Pool (once: a groove already there by that name is
+    /// reused) and returns its place in the pool.
+    pub fn add_to_groove_pool(&mut self, g: crate::library::GrooveFile) -> usize {
+        if let Some(i) = self.song.groove_pool.iter().position(|p| p.groove.name == g.name) {
+            return i;
+        }
+        self.song.groove_pool.push(crate::model::PoolGroove::new(g));
+        self.changed();
+        self.song.groove_pool.len() - 1
+    }
+
+    /// Gives clip `sel` a pool groove to play with (None takes it off); its notes stay as written.
+    pub fn assign_groove(&mut self, sel: ClipSel, g: Option<usize>) {
+        if let Some(c) = self.clip_mut(sel) {
+            if !c.is_audio() {
+                c.groove = g;
+                self.changed();
+            }
+        }
+    }
+
+    /// Commit: the clip's notes take on its groove for good, and the groove comes off it.
+    pub fn commit_groove(&mut self, sel: ClipSel) {
+        let (pool, amt) = (self.song.groove_pool.clone(), self.song.groove_amount);
+        if let Some(c) = self.clip_mut(sel) {
+            if let Some(pg) = c.groove.and_then(|g| pool.get(g)) {
+                c.notes = crate::model::groove_notes(&c.notes, pg, amt);
+                c.groove = None;
+                self.changed();
+            }
+        }
+    }
+
+    /// Takes groove `i` out of the pool; clips using it lose it, later ones move down one.
+    pub fn remove_pool_groove(&mut self, i: usize) {
+        if i >= self.song.groove_pool.len() {
+            return;
+        }
+        self.song.groove_pool.remove(i);
+        let fix = |c: &mut Clip| {
+            c.groove = match c.groove {
+                Some(g) if g == i => None,
+                Some(g) if g > i => Some(g - 1),
+                other => other,
+            };
+        };
+        for t in self.song.tracks.iter_mut() {
+            for c in t.slots.iter_mut().flatten() {
+                fix(c);
+            }
+            for a in t.arrangement.iter_mut() {
+                fix(&mut a.clip);
+            }
+        }
+        self.changed();
+    }
+
+    /// Extract Groove(s): the selected clip's feel (how early or late each 1/16 step is played,
+    /// and how loud) is saved as a groove in User Library > Grooves, ready to apply to other
+    /// clips from the browser. An audio clip's hits are found from its loudness.
+    pub fn extract_groove(&mut self, sel: ClipSel) {
+        let Some(c) = self.clip_ref(sel).cloned() else { return };
+        let notes = match c.audio.as_ref().and_then(|a| a.data.as_ref()) {
+            Some(data) => crate::library::notes_from_audio(data, self.song.tempo, c.length),
+            None => c.notes.clone(),
+        };
+        if notes.is_empty() {
+            self.notify("The clip has no notes or hits to take a groove from");
+            return;
+        }
+        let g = crate::library::groove_from_notes(&c.name, &notes, c.length.max(0.25));
+        match crate::library::save_groove(&g) {
+            Ok(path) => {
+                crate::browser::refresh_folders();
+                let name = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+                // like the original, an extracted groove lands in the Groove Pool too
+                let mut g = g.clone();
+                g.name = name.clone();
+                self.add_to_groove_pool(g);
+                self.notify(&format!("Extracted groove \"{name}\" into User Library > Grooves"));
+            }
+            Err(e) => self.notify(&format!("Couldn't save the groove: {e}")),
+        }
+    }
+
+    /// Bounce to New Track (Ctrl+B): the selected clip, played through its track's devices,
+    /// becomes audio on a new audio track right after it (same slot, or same place in the
+    /// arrangement). The original clip and track stay as they are.
+    pub fn bounce_to_new_track(&mut self) {
+        let (ti, clip, at) = match self.sel.clip() {
+            Some(ClipSel::Slot(t, s)) => match self.clip_ref(ClipSel::Slot(t, s)).cloned() {
+                Some(c) => (t, c, Err(s)),
+                None => return,
+            },
+            Some(ClipSel::Arr(t, i)) => match self.song.tracks.get(t).and_then(|tr| tr.arrangement.get(i)).cloned() {
+                Some(a) => (t, a.clip.clone(), Ok(a)),
+                None => return,
+            },
+            None => {
+                self.notify("Select a clip to bounce");
+                return;
+            }
+        };
+        let bounced = match self.bounce_clip(ti, &clip) {
+            Ok(c) => c,
+            Err(e) => {
+                self.notify(&e);
+                return;
+            }
+        };
+        let src = &self.song.tracks[ti];
+        let (color, name, group) = (src.color, src.name.clone(), src.group);
+        let ni = self.song.add_track(TrackKind::Audio, ti + 1);
+        {
+            let nt = &mut self.song.tracks[ni];
+            nt.color = color;
+            nt.name = format!("{name} Bounce");
+            nt.group = group;
+        }
+        self.song.fix();
+        match at {
+            Err(s) => {
+                self.song.tracks[ni].slots[s] = Some(bounced);
+                self.sel.set_clip(Some(ClipSel::Slot(ni, s)));
+            }
+            Ok(a) => {
+                let len = if clip.looping { a.len } else { bounced.length };
+                self.song.tracks[ni].arrangement.push(ArrClip::new(a.start, len, bounced));
+                self.sel.set_clip(Some(ClipSel::Arr(ni, 0)));
+            }
+        }
+        self.sel.set_track(TrackRef::Track(ni));
+        self.notify(&format!("Bounced {} to a new track", clip.name));
+        self.changed();
+    }
+
+    /// Paste Bounced Audio (Ctrl+Alt+V): the copied clip, played through the track it was
+    /// copied from, is pasted as audio where a paste would go (an audio track's slot or the
+    /// arrangement at the insert marker).
+    pub fn paste_bounced_audio(&mut self) {
+        let clip = match &self.clipboard {
+            Some(Clipboard::Clip(c)) | Some(Clipboard::Arr(ArrClip { clip: c, .. })) => c.clone(),
+            _ => {
+                self.notify("Copy a clip first, then paste it as bounced audio");
+                return;
+            }
+        };
+        let Some(ti) = self.clip_src.and_then(|u| self.song.tracks.iter().position(|t| t.uid == u)) else {
+            self.notify("The track the clip was copied from is gone");
+            return;
+        };
+        let bounced = match self.bounce_clip(ti, &clip) {
+            Ok(c) => c,
+            Err(e) => {
+                self.notify(&e);
+                return;
+            }
+        };
+        let keep = self.clipboard.take();
+        self.clipboard = Some(Clipboard::Clip(bounced));
+        self.paste();
+        self.clipboard = keep;
+    }
+
+    /// Group Tracks (Ctrl+G): the selected track goes into a new group track put just before it
+    /// (a track already in a group moves into the new one). The group hears its members (Monitor
+    /// In) and plays them through its own devices and fader.
+    pub fn group_selected_track(&mut self) {
+        let sel = self.selected_tracks();
+        let Some(gi) = self.song.group_tracks(&sel) else { return };
+        self.sel.set_track(TrackRef::Track(gi));
+        self.sel_more.clear();
+        self.sel.set_clip(None);
+        self.head_sel_at = Some((self.sel.track(), None));
+        self.changed();
+    }
+
+    /// A click on a track's name plate (Session or Arrangement): selects it, or with Ctrl adds
+    /// or removes it, with Shift picks every shown track from the selected one to it.
+    /// A double-click on a track's title: the Device View with that track's devices opens, or
+    /// closes when it already shows them.
+    pub fn toggle_track_devices(&mut self, tr: TrackRef) {
+        let showing = self.show_detail && self.detail == DetailMode::Devices && self.sel.track() == tr;
+        self.sel.set_track(tr);
+        if showing {
+            self.show_detail = false;
+        } else {
+            self.show_detail = true;
+            self.detail = DetailMode::Devices;
+        }
+    }
+
+    pub fn pick_track_header(&mut self, tr: TrackRef, mods: egui::Modifiers) {
+        let head_active = self.head_sel_at == Some((self.sel.track(), self.sel.clip()));
+        if let (true, true, TrackRef::Track(ti), TrackRef::Track(anchor)) = (mods.command || mods.shift, head_active, tr, self.sel.track()) {
+            let uid = self.song.tracks[ti].uid;
+            if mods.shift {
+                let vis = self.visible_tracks();
+                let (a, b) = (vis.iter().position(|&v| v == anchor), vis.iter().position(|&v| v == ti));
+                if let (Some(a), Some(b)) = (a, b) {
+                    self.sel_more = vis[a.min(b)..=a.max(b)].iter().map(|&v| self.song.tracks[v].uid).collect();
+                }
+            } else if ti != anchor {
+                if let Some(k) = self.sel_more.iter().position(|u| *u == uid) {
+                    self.sel_more.remove(k);
+                } else {
+                    self.sel_more.push(uid);
+                }
+            }
+            return;
+        }
+        self.sel.set_track(tr);
+        self.sel_more.clear();
+        self.sel.set_device(None);
+        self.detail = DetailMode::Devices;
+        // picking a track lets go of the picked clip (like the original), so Del then works
+        // on the track
+        self.sel.set_clip(None);
+        self.sel_scene = None;
+        self.head_sel_at = Some((tr, self.sel.clip()));
+    }
+
+    /// The scene picked in the Main column, while nothing else has been picked since.
+    pub fn picked_scene(&self) -> Option<usize> {
+        match self.sel_scene {
+            Some((s, tr)) if self.sel.clip().is_none() && tr == self.sel.track() && s < self.song.scenes.len() => Some(s),
+            _ => None,
+        }
+    }
+
+    /// Picks scene `s` (as a click on it does): the clip slot and track name plate let go.
+    pub fn pick_scene(&mut self, s: usize) {
+        self.sel.set_clip(None);
+        self.slot_range = None;
+        self.head_sel_at = None;
+        self.sel_more.clear();
+        self.sel_scene = Some((s, self.sel.track()));
+    }
+
+    /// The block of clip slots picked with Shift: the shown tracks it spans and its first and
+    /// last scene; None when only one slot (or none) is picked.
+    pub fn slot_block(&self) -> Option<(Vec<usize>, usize, usize)> {
+        let ((ta, sa), (tb, sb)) = self.slot_range?;
+        if self.sel.clip() != Some(ClipSel::Slot(tb, sb)) || (ta, sa) == (tb, sb) {
+            return None;
+        }
+        let vis = self.visible_tracks();
+        let (a, b) = (vis.iter().position(|&v| v == ta)?, vis.iter().position(|&v| v == tb)?);
+        Some((vis[a.min(b)..=a.max(b)].to_vec(), sa.min(sb), sa.max(sb)))
+    }
+
+    /// Whether slot (track `ti`, scene `s`) is picked: the selected one or inside a Shift block.
+    pub fn slot_picked(&self, ti: usize, s: usize) -> bool {
+        self.sel.clip() == Some(ClipSel::Slot(ti, s)) || self.slot_range.is_some() && self.slot_block().is_some_and(|(ts, a, b)| ts.contains(&ti) && (a..=b).contains(&s))
+    }
+
+    /// Shift+click on a slot: a block from the selected slot to this one.
+    pub fn extend_slot_block(&mut self, ti: usize, s: usize) {
+        let anchor = match (self.slot_block(), self.sel.clip()) {
+            (Some(_), _) => self.slot_range.map(|r| r.0),
+            (None, Some(ClipSel::Slot(t, s0))) => Some((t, s0)),
+            _ => None,
+        };
+        self.sel.set_clip(Some(ClipSel::Slot(ti, s)));
+        self.sel.set_track(TrackRef::Track(ti));
+        self.slot_range = anchor.map(|a| (a, (ti, s)));
+    }
+
+    /// Whether track `tr`'s name plate shows as picked (light blue).
+    pub fn header_picked(&self, tr: TrackRef) -> bool {
+        let head_active = self.head_sel_at == Some((self.sel.track(), self.sel.clip()));
+        if !head_active {
+            return false;
+        }
+        if self.sel.track() == tr {
+            return true;
+        }
+        match tr {
+            TrackRef::Track(i) => self.song.tracks.get(i).is_some_and(|t| self.sel_more.contains(&t.uid)),
+            _ => false,
+        }
+    }
+
+    /// The tracks picked together: the selected track plus those Ctrl- or Shift-clicked on
+    /// their name plates while the name plates are what is selected.
+    pub fn selected_tracks(&self) -> Vec<usize> {
+        let TrackRef::Track(ti) = self.sel.track() else { return Vec::new() };
+        let mut v = vec![ti];
+        if self.head_sel_at == Some((self.sel.track(), self.sel.clip())) {
+            v.extend(self.sel_more.iter().filter_map(|u| self.song.tracks.iter().position(|t| t.uid == *u)));
+        }
+        v.sort_unstable();
+        v.dedup();
+        v
+    }
+
+    /// Ungroup: the group track goes; what was inside it moves up a level (to Main at the top).
+    pub fn ungroup(&mut self, gi: usize) {
+        if self.song.ungroup(gi) {
+            self.sel.set_track(TrackRef::Track(gi.min(self.song.tracks.len().saturating_sub(1))));
+            self.sel_more.clear();
+            self.sel.set_clip(None);
+            self.changed();
+        }
+    }
+
+    /// Puts track `ti` into group `gid` (or takes it out with None); a group takes everything
+    /// inside it along.
+    pub fn set_track_group(&mut self, ti: usize, gid: Option<u64>) {
+        if let Some(ni) = self.song.set_group(ti, gid) {
+            self.sel.set_track(TrackRef::Track(ni));
+            self.sel_more.clear();
+            self.sel.set_clip(None);
+            self.changed();
+        }
+    }
+
+    /// The tracks shown as columns and lanes: whatever sits in a folded group (at any depth) is
+    /// hidden.
+    pub fn visible_tracks(&self) -> Vec<usize> {
+        let folded: Vec<u64> = self.song.tracks.iter().filter(|t| t.is_group && t.group_folded).map(|t| t.uid).collect();
+        (0..self.song.tracks.len()).filter(|&i| !self.song.ancestors(i).iter().any(|g| folded.contains(g))).collect()
+    }
+
+    /// The sounding tracks inside group track `gi` (at any depth).
+    pub fn group_members(&self, gi: usize) -> Vec<usize> {
+        let Some(uid) = self.song.tracks.get(gi).filter(|t| t.is_group).map(|t| t.uid) else { return Vec::new() };
+        self.song.descendants(uid).into_iter().filter(|&i| !self.song.tracks[i].is_group).collect()
+    }
+
+    /// A group's slot launch button: plays the clips in row `s` of every track inside the group
+    /// and stops the ones with nothing there, like a scene launch for just those tracks.
+    pub fn launch_group_row(&mut self, gi: usize, s: usize) {
+        let uids: Vec<u64> = self.group_members(gi).into_iter().map(|i| self.song.tracks[i].uid).collect();
+        if !uids.is_empty() {
+            self.engine.lock().launch_row(s, &uids);
+        }
+    }
+
+    /// A stop button: stops the track, or for a group every track inside it.
+    pub fn stop_track_or_group(&mut self, uid: u64) {
+        let gi = self.song.tracks.iter().position(|t| t.uid == uid && t.is_group);
+        let uids: Vec<u64> = match gi {
+            Some(gi) => self.group_members(gi).into_iter().map(|i| self.song.tracks[i].uid).collect(),
+            None => vec![uid],
+        };
+        // a track recording into a slot finishes its take first
+        for u in &uids {
+            if self.engine.lock().slot_rec.contains_key(u) {
+                self.finish_slot_take(*u);
+            }
+        }
+        let mut e = self.engine.lock();
+        for u in uids {
+            e.stop_track(u);
+        }
+    }
+
+    /// Unfreeze Track: the track goes back to how it was before freezing.
+    pub fn unfreeze_track(&mut self, ti: usize) {
+        if let Some(tt) = self.song.tracks.get_mut(ti) {
+            if let Some(orig) = tt.frozen.take() {
+                let (vol, pan, mute, solo, sends) = (tt.volume_db, tt.pan, tt.mute, tt.solo, tt.sends.clone());
+                *tt = *orig;
+                // mixer moves made while frozen stay
+                tt.volume_db = vol;
+                tt.pan = pan;
+                tt.mute = mute;
+                tt.solo = solo;
+                tt.sends = sends;
+                self.song.fix();
+                self.changed();
+            }
+        }
+    }
+
+    /// Flatten: a frozen track keeps its rendered audio for good.
+    pub fn flatten_track(&mut self, ti: usize) {
+        if let Some(tt) = self.song.tracks.get_mut(ti) {
+            if tt.frozen.take().is_some() {
+                self.changed();
+            }
+        }
+    }
+
+    /// Create Fade: short fades at both ends of the selected arrangement audio clip.
+    pub fn create_fade(&mut self) {
+        let Some(ClipSel::Arr(ti, ci)) = self.sel.clip() else { return };
+        let short = (0.004 * self.song.tempo / 60.0).max(1.0 / 16.0);
+        if let Some(a) = self.song.tracks.get_mut(ti).and_then(|t| t.arrangement.get_mut(ci)) {
+            if a.clip.is_audio() {
+                let before = (a.fade_in, a.fade_out, a.fade_in_from, a.fade_out_to);
+                // only a fade shorter than the short one is lengthened to it (a longer fade the
+                // person drew stays as drawn), and only into the room the other leaves - as
+                // dragging a handle does - so the two never overlap and dip the middle
+                let room = |other: f64, len: f64| (len - other.min(len)).max(0.0);
+                if a.fade_in < short {
+                    a.fade_in = a.fade_in.max(short.min(a.len * 0.5).min(room(a.fade_out, a.len)));
+                }
+                if a.fade_out < short {
+                    a.fade_out = a.fade_out.max(short.min(a.len * 0.5).min(room(a.fade_in, a.len)));
+                }
+                // from and to silence, also on a piece cut out of a longer fade, which carried a
+                // level (and may run past the piece's end): Create Fades is for the clicks at the
+                // ends
+                if a.fade_in_from > 0.0 {
+                    a.fade_in_from = 0.0;
+                    a.fade_in = a.fade_in.min(a.len);
+                }
+                if a.fade_out_to > 0.0 {
+                    a.fade_out_to = 0.0;
+                    a.fade_out = a.fade_out.min(a.len);
+                }
+                // (such a fade made to start at silence may now meet the other: both shortened
+                // in proportion so they fit; fades drawn by hand never overlap, so stay)
+                if a.fade_in + a.fade_out > a.len + 1e-9 {
+                    let k = a.len / (a.fade_in + a.fade_out);
+                    a.fade_in *= k;
+                    a.fade_out *= k;
+                }
+                // (nothing to do: no change, no empty undo step)
+                if (a.fade_in, a.fade_out, a.fade_in_from, a.fade_out_to) != before {
+                    self.changed();
+                }
+            }
+        }
+    }
+
+    /// Whether Create Fade can work now (an arrangement audio clip is selected).
+    pub fn can_create_fade(&self) -> bool {
+        matches!(self.sel.clip(), Some(ClipSel::Arr(ti, ci)) if self.song.tracks.get(ti).and_then(|t| t.arrangement.get(ci)).is_some_and(|a| a.clip.is_audio()))
+    }
+
+    /// The locator at the play position, if there is one (within a hair).
+    pub fn locator_here(&self) -> Option<usize> {
+        let cur = if self.rv.playing { self.rv.beat } else { self.start_marker };
+        self.song.locators.iter().position(|l| (l.beat - cur).abs() < 1e-6)
+    }
+
+    /// Set / Delete Locator: adds a locator at the play position, or removes the one there.
+    pub fn set_or_delete_locator(&mut self) {
+        if let Some(i) = self.locator_here() {
+            let name = self.song.locators.remove(i).name;
+            self.notify(&format!("Deleted locator {name}"));
+        } else {
+            let cur = if self.rv.playing { self.rv.beat } else { self.start_marker };
+            // new locators are numbered, like the original's
+            let mut n = self.song.locators.len() + 1;
+            while self.song.locators.iter().any(|l| l.name == n.to_string()) {
+                n += 1;
+            }
+            self.song.locators.push(Locator { beat: cur, name: n.to_string() });
+            self.song.locators.sort_by(|a, b| a.beat.total_cmp(&b.beat));
+        }
+        self.changed();
+    }
+
+    pub fn select_all(&mut self) {
+        if self.detail == DetailMode::Clip {
+            if let Some(c) = self.sel.clip().and_then(|c| self.clip_ref(c)) {
+                self.sel.set_notes((0..c.notes.len()).collect());
+            }
+        }
+    }
+
+    pub fn quantize_selected(&mut self) {
+        let g = self.pr_grid;
+        let sel = self.sel.notes().clone();
+        // an audio clip: its hits moved onto the grid by warp markers
+        let tempo = self.song.tempo;
+        if let Some(c) = self.sel.clip().and_then(|c| self.clip_mut(c)).filter(|c| c.is_audio()) {
+            let n = crate::editops::quantize_audio(c, g, 1.0, tempo);
+            self.changed();
+            self.notify(&format!("Quantized {n} hits of the audio onto the grid"));
+            return;
+        }
+        if let Some(c) = self.sel.clip().and_then(|c| self.clip_mut(c)) {
+            for (i, n) in c.notes.iter_mut().enumerate() {
+                if sel.is_empty() || sel.contains(&i) {
+                    n.start = (n.start / g).round() * g;
+                }
+            }
+            self.changed();
+            self.notify("Quantized");
+        }
+    }
+    // -------------------------------------------------------------- keyboard
+
+    /// Opens a hosted plug-in's own editor window, or closes it when it is open.
+    pub fn toggle_plugin_window(&mut self, uid: u64, name: &str) {
+        if let Some(k) = self.plug_editors.iter().position(|(u, _)| *u == uid) {
+            let (_, mut ed) = self.plug_editors.remove(k);
+            // (the plug-in may leave its own drawing context behind: AbleCraft's comes back)
+            let _keep = crate::glkeep::GlKeep::new();
+            ed.close();
+            drop(ed);
+            return;
+        }
+        self.open_plugin_window(uid, name);
+    }
+
+    /// Opens (or raises) a hosted plug-in's own editor window.
+    pub fn open_plugin_window(&mut self, uid: u64, name: &str) {
+        let _keep = crate::glkeep::GlKeep::new();
+        let res = {
+            let mut rt = self.engine.lock();
+            let r = rt.open_editor(uid);
+            let h = if r.is_ok() { rt.editor_handle(uid) } else { None };
+            (r, h)
+        };
+        match res {
+            (Ok(()), Some(h)) => {
+                if !self.plug_editors.iter().any(|(u, _)| *u == uid) {
+                    self.plug_editors.push((uid, h));
+                }
+            }
+            (Err(e), _) => self.notify(&format!("{name}: {e}")),
+            _ => {}
+        }
+    }
+
+    /// Auto-arm, like the original: while no track is armed by hand, the selected MIDI track
+    /// that has an instrument is ready to record - its empty slots show record circles and it
+    /// hears the keyboard.
+    pub fn auto_armed(&self, ti: usize) -> bool {
+        let Some(t) = self.song.tracks.get(ti) else { return false };
+        self.sel.track() == TrackRef::Track(ti)
+            && t.kind == TrackKind::Midi
+            && !t.is_group
+            && t.frozen.is_none()
+            && t.devices.iter().any(|d| d.is_instrument())
+            && !self.song.tracks.iter().any(|o| o.arm)
+    }
+
+    /// Remembers whether the last click landed in `area` (the Session or Arrangement view).
+    pub fn note_focus(&mut self, ui: &egui::Ui, area: Rect) {
+        if ui.input(|i| i.pointer.any_pressed()) {
+            if let Some(pp) = ui.input(|i| i.pointer.interact_pos()) {
+                self.main_focus = area.contains(pp);
+            }
+        }
+    }
+
+    /// The arrow keys outside the note editor and the browser (which handle their own), in the
+    /// panel last clicked, as the original's documentation describes them:
+    /// - Session View: move the selected clip slot (Up/Down between scenes, Left/Right between
+    ///   the shown tracks); Enter launches it.
+    /// - Arrangement View: Left/Right move the insert marker (or the time selection) by the
+    ///   grid, Shift+Left/Right extend or shorten the time selection; Up/Down select the track
+    ///   above or below (the time selection follows).
+    /// - Device View: Left/Right select the previous or next device in the chain.
+    /// Returns whether the key was used.
+    pub fn arrow_key(&mut self, key: Key, shift: bool) -> bool {
+        let (dx, dy): (i64, i64) = match key {
+            Key::ArrowLeft => (-1, 0),
+            Key::ArrowRight => (1, 0),
+            Key::ArrowUp => (0, -1),
+            Key::ArrowDown => (0, 1),
+            _ => return false,
+        };
+        if self.pr_focus && self.show_detail && self.detail == DetailMode::Clip {
+            return false;
+        }
+        if self.dev_focus && self.show_detail && self.detail == DetailMode::Devices {
+            if dx != 0 {
+                let n = self.song.track(self.sel.track()).map(|t| t.devices.len()).unwrap_or(0);
+                if n > 0 {
+                    let cur = self.sel.device().map(|d| d as i64).unwrap_or(if dx > 0 { -1 } else { n as i64 });
+                    self.sel.set_device(Some((cur + dx).clamp(0, n as i64 - 1) as usize));
+                }
+                return true;
+            }
+            return false;
+        }
+        if !self.main_focus {
+            return false;
+        }
+        match self.view {
+            View::Session => {
+                let vis = self.visible_tracks();
+                if vis.is_empty() {
+                    return false;
+                }
+                let n_sc = self.song.scenes.len().max(1);
+                let cur = if let Some(sc) = self.picked_scene() {
+                    SessPick::Scene(sc)
+                } else if let (true, TrackRef::Track(t)) = (self.sel.clip().is_none() && self.head_sel_at == Some((self.sel.track(), None)), self.sel.track()) {
+                    SessPick::Head(t)
+                } else {
+                    match self.sel.clip() {
+                        Some(ClipSel::Slot(t, s)) => SessPick::Slot(t, s),
+                        // nothing picked yet: the selected track's first slot is where a step starts
+                        _ => SessPick::Slot(if let TrackRef::Track(t) = self.sel.track() { t } else { vis[0] }, 0),
+                    }
+                };
+                let fresh = !matches!(self.sel.clip(), Some(ClipSel::Slot(..))) && matches!(cur, SessPick::Slot(..));
+                let anchor = self.slot_block().and(self.slot_range.map(|r| r.0));
+                let (next, anchor) = session_step(if fresh { SessPick::Start(match cur { SessPick::Slot(t, _) => t, _ => vis[0] }) } else { cur }, anchor, dx, dy, shift, &vis, n_sc);
+                match next {
+                    SessPick::Scene(sc) => self.pick_scene(sc),
+                    SessPick::Head(t) => self.pick_track_header(TrackRef::Track(t), egui::Modifiers::NONE),
+                    SessPick::Slot(t, s) => {
+                        self.sel.set_clip(Some(ClipSel::Slot(t, s)));
+                        self.sel.set_track(TrackRef::Track(t));
+                        self.sel_scene = None;
+                        self.slot_range = anchor.map(|a| (a, (t, s)));
+                        self.sel_more.clear();
+                    }
+                    _ => {}
+                }
+                true
+            }
+            View::Arrange => {
+                let g = self.arr_grid();
+                if dx != 0 {
+                    let d = dx as f64 * g;
+                    match self.arr_sel {
+                        // Shift: the selection's end moves (it grows or shrinks by a grid step)
+                        Some((a, b, t0, t1)) if shift => {
+                            let nb = (b + d).max(a + g);
+                            self.arr_sel = Some((a, nb, t0, t1));
+                        }
+                        // a time selection moves along
+                        Some((a, b, t0, t1)) => {
+                            let na = (a + d).max(0.0);
+                            self.arr_sel = Some((na, na + (b - a), t0, t1));
+                            self.set_position(na);
+                        }
+                        None if shift => {
+                            // a selection grows from the insert marker
+                            let a = self.start_marker;
+                            let ti = if let TrackRef::Track(t) = self.sel.track() { t } else { 0 };
+                            if d > 0.0 {
+                                self.arr_sel = Some((a, a + d, ti, ti));
+                            } else if a + d >= 0.0 {
+                                self.arr_sel = Some((a + d, a, ti, ti));
+                            }
+                        }
+                        None => {
+                            let nb = ((self.start_marker / g).round() * g + d).max(0.0);
+                            self.set_position(nb);
+                        }
+                    }
+                    return true;
+                }
+                // Up / Down: the track above or below; a time selection moves with it
+                let vis = self.visible_tracks();
+                if vis.is_empty() {
+                    return false;
+                }
+                let cur = match self.sel.track() {
+                    TrackRef::Track(t) => vis.iter().position(|&v| v == t).unwrap_or(0) as i64,
+                    _ => 0,
+                };
+                let nt = vis[(cur + dy).clamp(0, vis.len() as i64 - 1) as usize];
+                self.sel.set_track(TrackRef::Track(nt));
+                self.sel.set_clip(None);
+                if let Some((a, b, t0, t1)) = self.arr_sel {
+                    self.arr_sel = Some(if shift { (a, b, t0.min(nt), t1.max(nt)) } else { (a, b, nt, nt) });
+                }
+                true
+            }
+        }
+    }
+
+    /// A mappable control drawn this frame (only collected in Key Map mode).
+    pub fn map_spot(&mut self, r: Rect, t: MapTarget) {
+        if (self.key_map_mode || self.midi_map_mode) && r.width() > 1.0 && r.height() > 1.0 {
+            self.map_spots.push((r, t));
+        }
+    }
+
+    /// What a mapped key does: the same as clicking its control.
+    pub fn run_mapping(&mut self, t: MapTarget) {
+        self.run_mapping_in(t, (0.0, 1.0));
+    }
+
+    /// A mapped key with its Min..Max range (0..1 of a knob's travel).
+    pub fn run_mapping_in(&mut self, t: MapTarget, (lo, hi): (f32, f32)) {
+        let ti_of = |app: &App, u: u64| app.song.tracks.iter().position(|x| x.uid == u);
+        if let MapTarget::Volume(u) | MapTarget::Pan(u) | MapTarget::Send(u, _) = t {
+            // the mixer's knobs flip between the mapping's Min and Max
+            let song = &mut self.song;
+            let Some(tr) = song.tracks.iter_mut().chain(song.returns.iter_mut()).chain(std::iter::once(&mut song.master)).find(|x| x.uid == u) else { return };
+            let target = match t {
+                MapTarget::Volume(_) => AutoTarget::Volume,
+                MapTarget::Pan(_) => AutoTarget::Pan,
+                MapTarget::Send(_, k) => AutoTarget::Send(k as usize),
+                _ => return,
+            };
+            let cur = target.current_norm(tr).unwrap_or(0.0);
+            let next = crate::model::flip_norm(cur, lo, hi);
+            match target {
+                AutoTarget::Volume => tr.volume_db = target.denorm(tr, next).unwrap_or(tr.volume_db),
+                AutoTarget::Pan => tr.pan = target.denorm(tr, next).unwrap_or(tr.pan),
+                AutoTarget::Send(k) => {
+                    if let Some(sv) = tr.sends.get_mut(k) {
+                        *sv = next.clamp(0.0, 1.0);
+                    }
+                }
+                _ => {}
+            }
+            self.changed();
+            return;
+        }
+        match t {
+            MapTarget::Slot(u, s) => {
+                if let Some(ti) = ti_of(self, u) {
+                    if self.song.tracks[ti].slots.get(s).is_some_and(|c| c.is_some()) {
+                        self.launch_clip(ti, s);
+                    } else {
+                        self.stop_track_or_group(u);
+                    }
+                }
+            }
+            MapTarget::Scene(s) => {
+                if s < self.song.scenes.len() {
+                    self.launch_scene(s);
+                }
+            }
+            MapTarget::TrackStop(u) => self.stop_track_or_group(u),
+            MapTarget::StopAll => self.engine.lock().stop_all_clips(),
+            MapTarget::Activator(u) | MapTarget::Solo(u) | MapTarget::Arm(u) => {
+                let Some(ti) = ti_of(self, u) else { return };
+                let tr = &mut self.song.tracks[ti];
+                match t {
+                    MapTarget::Activator(_) => tr.mute = !tr.mute,
+                    MapTarget::Solo(_) => tr.solo = !tr.solo,
+                    _ => tr.arm = !tr.arm,
+                }
+                self.changed();
+            }
+            MapTarget::Play => {
+                if self.rv.playing {
+                    self.stop();
+                }
+                self.play();
+            }
+            MapTarget::Stop => self.stop(),
+            MapTarget::DeviceOn(du) | MapTarget::DeviceParam(du, _) => {
+                let song = &mut self.song;
+                let dev = song.tracks.iter_mut().chain(song.returns.iter_mut()).chain(std::iter::once(&mut song.master)).flat_map(|t| t.devices.iter_mut()).find(|d| d.uid == du);
+                let Some(d) = dev else { return };
+                match t {
+                    MapTarget::DeviceOn(_) => d.on = !d.on,
+                    MapTarget::DeviceParam(_, k) => {
+                        let Some(pi) = d.info().and_then(|i| i.params.get(k as usize)) else { return };
+                        let Some(v) = d.params.get_mut(k as usize) else { return };
+                        *v = crate::model::key_press_value_in(pi, *v, lo, hi);
+                    }
+                    _ => {}
+                }
+                self.changed();
+            }
+            MapTarget::Volume(_) | MapTarget::Pan(_) | MapTarget::Send(..) => {}
+        }
+    }
+
+    /// MIDI from keyboards and controllers, each frame: in MIDI Map mode with a control picked,
+    /// the next knob or pad becomes its mapping; a mapped knob sets its control between Min and
+    /// Max (a mapped pad or key works a button); other notes play the monitored tracks like the
+    /// computer keyboard does.
+    /// One clock message from an input set to Sync: ticks set the tempo, Start plays from the
+    /// beginning, Continue from where Song Position put it, Stop stops.
+    pub fn follow_clock(&mut self, port: usize, m: [u8; 3], stamp: u64) {
+        if !self.ext_sync {
+            return;
+        }
+        use craft_midi::sync::SyncMessage;
+        match SyncMessage::parse(&m) {
+            Some(SyncMessage::Clock) => {
+                if let Some(bpm) = self.clock_follow.tick(port, stamp) {
+                    let bpm = (bpm * 100.0).round() / 100.0;
+                    if (bpm - self.song.tempo).abs() >= 0.1 && (20.0..=999.0).contains(&bpm) {
+                        self.song.tempo = bpm;
+                        self.changed();
+                    }
+                }
+            }
+            Some(SyncMessage::Start) => {
+                self.clock_follow.reset();
+                self.set_position(0.0);
+                if !self.rv.playing {
+                    self.play();
+                }
+            }
+            Some(SyncMessage::Continue) => {
+                if !self.rv.playing {
+                    self.play();
+                }
+            }
+            Some(SyncMessage::Stop) => {
+                if self.rv.playing {
+                    self.stop();
+                }
+            }
+            // song position: sixteenths from the start
+            Some(SyncMessage::Position(spp)) => self.set_position(spp as f64 / 4.0),
+            None => {}
+        }
+    }
+
+    /// A control surface's action: its strips work the bank's eight tracks.
+    pub fn surface_act(&mut self, a: crate::surface::Act) {
+        use crate::surface::Act;
+        let n = self.song.tracks.len();
+        let track = |app: &Self, strip: usize| -> Option<usize> { (app.surface_bank + strip < n).then_some(app.surface_bank + strip) };
+        match a {
+            Act::Volume { strip, db } => {
+                if let Some(t) = track(self, strip) {
+                    self.song.tracks[t].volume_db = db;
+                    self.changed();
+                }
+            }
+            Act::MasterVolume(db) => {
+                self.song.master.volume_db = db;
+                self.changed();
+            }
+            Act::Pan { strip, steps } => {
+                if let Some(t) = track(self, strip) {
+                    let p = &mut self.song.tracks[t].pan;
+                    *p = (*p + steps as f32 * 0.02).clamp(-1.0, 1.0);
+                    self.changed();
+                }
+            }
+            Act::PanCentre(strip) => {
+                if let Some(t) = track(self, strip) {
+                    self.song.tracks[t].pan = 0.0;
+                    self.changed();
+                }
+            }
+            Act::Arm(strip) | Act::Solo(strip) | Act::Mute(strip) => {
+                if let Some(t) = track(self, strip) {
+                    let tr = &mut self.song.tracks[t];
+                    match a {
+                        Act::Arm(_) => tr.arm = !tr.arm,
+                        Act::Solo(_) => tr.solo = !tr.solo,
+                        _ => tr.mute = !tr.mute,
+                    }
+                    self.changed();
+                }
+            }
+            Act::Select(strip) => {
+                if let Some(t) = track(self, strip) {
+                    self.sel.set_track(TrackRef::Track(t));
+                }
+            }
+            Act::BankLeft => self.surface_bank = self.surface_bank.saturating_sub(8),
+            Act::BankRight => {
+                if self.surface_bank + 8 < n {
+                    self.surface_bank += 8;
+                }
+            }
+            Act::ChannelLeft => self.surface_bank = self.surface_bank.saturating_sub(1),
+            Act::ChannelRight => {
+                if self.surface_bank + 1 < n {
+                    self.surface_bank += 1;
+                }
+            }
+            Act::Play => self.play(),
+            Act::Stop => self.stop(),
+            Act::Record => self.toggle_record(),
+            Act::Rewind | Act::Forward => {
+                let bar = self.song.bar_len();
+                let at = if self.rv.playing { self.rv.beat } else { self.start_marker };
+                let to = if a == Act::Rewind { ((at - 1e-6) / bar).floor() * bar } else { (at / bar).floor() * bar + bar };
+                self.set_position(to.max(0.0));
+            }
+            Act::Jog(steps) => {
+                // a quarter beat a step
+                let at = if self.rv.playing { self.rv.beat } else { self.start_marker };
+                self.set_position((at + steps as f64 * 0.25).max(0.0));
+            }
+            Act::Cycle => {
+                self.song.loop_on = !self.song.loop_on;
+                self.changed();
+            }
+            Act::Click => self.metronome = !self.metronome,
+            Act::Undo => self.undo(),
+            Act::Save => {
+                self.save(false);
+            }
+        }
+    }
+
+    /// A pad grid's action: its pads launch the Session View's clips in the grid's window (an
+    /// empty pad stops its track), the scene buttons the scenes; the arrows move the window.
+    pub fn grid_act(&mut self, a: crate::surface::grid::Act) {
+        use crate::surface::grid::Act;
+        let (nt, ns) = (self.song.tracks.len(), self.song.scenes.len());
+        match a {
+            Act::Pad { col, row } => {
+                let (t, s) = (self.grid_track + col, self.grid_scene + row);
+                let Some(tr) = self.song.tracks.get(t) else { return };
+                if tr.slots.get(s).is_some_and(|c| c.is_some()) {
+                    self.launch_clip(t, s);
+                } else {
+                    let uid = tr.uid;
+                    self.engine.lock().stop_track(uid);
+                }
+            }
+            Act::Scene(row) => {
+                if self.grid_scene + row < ns {
+                    self.launch_scene(self.grid_scene + row);
+                }
+            }
+            Act::Up => self.grid_scene = self.grid_scene.saturating_sub(1),
+            Act::Down => {
+                if self.grid_scene + 1 < ns {
+                    self.grid_scene += 1;
+                }
+            }
+            Act::Left => self.grid_track = self.grid_track.saturating_sub(1),
+            Act::Right => {
+                if self.grid_track + 1 < nt {
+                    self.grid_track += 1;
+                }
+            }
+        }
+    }
+
+    /// Brings every pad grid up to date: each pad's clip empty, there, playing, queued or
+    /// recording; the scene buttons lit where a scene row has clips.
+    pub fn grid_feedback(&mut self) {
+        use crate::surface::grid::{Cell, View};
+        if self.prefs.grid_in != self.grid_ports {
+            self.grid_ports = self.prefs.grid_in.clone();
+            self.grid_fb.reset();
+        }
+        if self.grid_ports.is_empty() {
+            return;
+        }
+        let rec: std::collections::HashMap<u64, usize> = self.engine.lock().slot_rec.clone();
+        let mut v = View::default();
+        for row in 0..8 {
+            let s = self.grid_scene + row;
+            for col in 0..8 {
+                let Some(t) = self.song.tracks.get(self.grid_track + col) else { continue };
+                let tv = self.rv.tracks.get(&t.uid).cloned().unwrap_or_default();
+                let has = t.slots.get(s).is_some_and(|c| c.is_some());
+                v.cells[row][col] = if rec.get(&t.uid) == Some(&s) {
+                    Cell::Recording
+                } else if tv.playing.is_some_and(|p| p.slot == s) {
+                    Cell::Playing
+                } else if matches!(tv.queued, Some((crate::engine::Pending::Launch(q), _)) if q == s) {
+                    Cell::Queued
+                } else if has {
+                    Cell::Clip
+                } else {
+                    Cell::Empty
+                };
+                if has {
+                    v.scenes[row] = true;
+                }
+            }
+        }
+        let msgs = self.grid_fb.update(&v);
+        if msgs.is_empty() {
+            return;
+        }
+        let outs: Vec<usize> = self.grid_ports.iter().filter_map(|name| crate::surface::matching_output(name, &self.midi_out_ports)).collect();
+        let rt = self.engine.lock();
+        if let Some(tx) = rt.midi_out.as_ref() {
+            for &port in &outs {
+                for m in &msgs {
+                    let _ = tx.send((port, *m));
+                }
+            }
+        }
+    }
+
+    /// Brings every control surface up to date: its strips (the bank's tracks), the master
+    /// fader and the transport lights, out of the output port that goes with its input.
+    pub fn surface_feedback(&mut self) {
+        if self.prefs.surface_in != self.surface_ports {
+            self.surface_ports = self.prefs.surface_in.clone();
+            self.surface_fb.reset();
+        }
+        if self.surface_ports.is_empty() {
+            return;
+        }
+        let n = self.song.tracks.len();
+        if self.surface_bank >= n {
+            self.surface_bank = n.saturating_sub(1) / 8 * 8;
+        }
+        let mut v = crate::surface::View { master_db: self.song.master.volume_db, playing: self.rv.playing, recording: self.record, cycle: self.song.loop_on, click: self.metronome, ..Default::default() };
+        for k in 0..8 {
+            if let Some(t) = self.song.tracks.get(self.surface_bank + k) {
+                v.strips[k] = Some(crate::surface::Strip { db: t.volume_db, pan: t.pan, mute: t.mute, solo: t.solo, arm: t.arm, selected: self.sel.track() == TrackRef::Track(self.surface_bank + k) });
+            }
+        }
+        let msgs = self.surface_fb.update(&v);
+        if msgs.is_empty() {
+            return;
+        }
+        let outs: Vec<usize> = self.surface_ports.iter().filter_map(|name| crate::surface::matching_output(name, &self.midi_out_ports)).collect();
+        let rt = self.engine.lock();
+        if let Some(tx) = rt.midi_out.as_ref() {
+            for &port in &outs {
+                for m in &msgs {
+                    let _ = tx.send((port, *m));
+                }
+            }
+        }
+    }
+
+    /// Tells the engine which output ports send MIDI clock (the ticked Sync boxes).
+    pub fn apply_clock_ports(&mut self) {
+        let want: Vec<usize> = self.midi_out_ports.iter().enumerate().filter(|(_, n)| self.prefs.clock_out.contains(n)).map(|(i, _)| i).collect();
+        let mut rt = self.engine.lock();
+        if rt.clock_ports != want {
+            rt.clock_ports = want;
+        }
+    }
+
+    pub fn handle_midi(&mut self) {
+        use crate::midi_in::{Msg, parse};
+        let Some(mi) = self.midi_in.as_ref() else { return };
+        // ports switched off in Settings > Link, Tempo & MIDI are not heard
+        let off: Vec<usize> = mi.ports.iter().enumerate().filter(|(_, n)| self.prefs.midi_off.contains(n)).map(|(i, _)| i).collect();
+        let sync: Vec<usize> = mi.ports.iter().enumerate().filter(|(_, n)| self.prefs.sync_in.contains(n)).map(|(i, _)| i).collect();
+        let surfaces: Vec<usize> = mi.ports.iter().enumerate().filter(|(_, n)| self.prefs.surface_in.contains(n)).map(|(i, _)| i).collect();
+        let grids: Vec<usize> = mi.ports.iter().enumerate().filter(|(_, n)| self.prefs.grid_in.contains(n)).map(|(i, _)| i).collect();
+        let all: Vec<(usize, [u8; 3], u64)> = mi.poll().into_iter().filter(|(i, _, _)| !off.contains(i)).collect();
+        // clock, start, stop and song position: followed from inputs set to Sync, otherwise
+        // ignored (they do not light the MIDI In indicator)
+        let mut msgs: Vec<(usize, [u8; 3])> = vec![];
+        let mut surface_msgs: Vec<[u8; 3]> = vec![];
+        let mut grid_msgs: Vec<[u8; 3]> = vec![];
+        for (port, m, stamp) in all {
+            if m[0] < 0xF0 && grids.contains(&port) {
+                // a pad grid launches clips and scenes
+                grid_msgs.push(m);
+            } else if m[0] < 0xF0 && surfaces.contains(&port) {
+                // a control surface works the mixer and transport, not notes or MIDI Map
+                surface_msgs.push(m);
+            } else if m[0] >= 0xF0 {
+                if sync.contains(&port) {
+                    self.follow_clock(port, m, stamp);
+                }
+            } else {
+                msgs.push((port, m));
+            }
+        }
+        if !msgs.is_empty() || !surface_msgs.is_empty() || !grid_msgs.is_empty() {
+            self.midi_in_at = self.ui_now;
+        }
+        for m in grid_msgs {
+            if let Some(a) = crate::surface::grid::decode(m) {
+                self.grid_act(a);
+            }
+        }
+        for m in surface_msgs {
+            if let Some(a) = crate::surface::decode(m) {
+                self.surface_act(a);
+            }
+        }
+        let names: Vec<String> = self.midi_in.as_ref().map(|m| m.ports.clone()).unwrap_or_default();
+        for (port, raw) in msgs {
+            let msg = parse(raw);
+            let name = names.get(port).cloned().unwrap_or_default();
+            // which keys are down (for the piano roll and the MIDI In light)
+            match msg {
+                Msg::NoteOn { ch, note, .. } => {
+                    self.midi_held.insert((ch, note));
+                }
+                Msg::NoteOff { ch, note } => {
+                    self.midi_held.remove(&(ch, note));
+                }
+                // All Notes Off / All Sound Off: nothing is held any more
+                Msg::Cc { ch, num: 120 | 123, .. } => self.midi_held.retain(|&(c, _)| c != ch),
+                _ => {}
+            }
+            // (notes are taken below, by key; the rest go to the port's MPE state)
+            if !matches!(msg, Msg::NoteOn { .. } | Msg::NoteOff { .. }) {
+                self.mpe_control(port, &name, raw);
+            }
+            // (this port speaks MPE now - Settings read at each message, so a change of setting
+            // counts at once: its channels 2-16's bend, slide and pressure then reach a per-note
+            // instrument only per note)
+            let mode = self.prefs.mpe_input;
+            let mpe = self.mpe_port(&name).active(mode);
+            let src = match msg {
+                Msg::Cc { ch, num, .. } => Some(MidiSource::Cc { ch, num }),
+                Msg::NoteOn { ch, note, .. } => Some(MidiSource::Note { ch, note }),
+                _ => None,
+            };
+            // MIDI Map mode: the first knob, fader, pad or key moved becomes the picked
+            // control's mapping
+            if self.midi_map_mode {
+                if let (Some(t), Some(src)) = (self.map_sel, src) {
+                    self.song.midi_maps.retain(|m| m.target != t && m.src != src);
+                    self.song.midi_maps.push(MidiMapping { src, target: t, lo: None, hi: None });
+                    self.status = format!("{} mapped", src.label());
+                    self.changed();
+                }
+                continue;
+            }
+            let lookup = |s: MidiSource| -> Vec<(MapTarget, (f32, f32))> { self.song.midi_maps.iter().filter(|m| m.src == s).map(|m| (m.target, m.range())).collect() };
+            match msg {
+                Msg::Cc { ch, num, val } => {
+                    let maps = lookup(MidiSource::Cc { ch, num });
+                    // an unmapped controller (mod wheel, sustain pedal...) plays on the instruments
+                    if maps.is_empty() {
+                        self.live_midi(raw, mpe);
+                    }
+                    let before = self.midi_last.insert((ch, num), val).unwrap_or(0);
+                    for (t, (lo, hi)) in maps {
+                        if target_has_range(t) || matches!(t, MapTarget::DeviceParam(..)) {
+                            self.set_mapping_value(t, lo + (hi - lo) * val as f32 / 127.0);
+                        } else if before < 64 && val >= 64 {
+                            // a button: works as the knob passes the middle (a pad sending
+                            // 127 / 0 works on each press)
+                            self.run_mapping(t);
+                        }
+                    }
+                }
+                Msg::NoteOn { ch, note, vel } => {
+                    let maps = lookup(MidiSource::Note { ch, note });
+                    if maps.is_empty() {
+                        // the note starts with what its channel sent just before it (MPE)
+                        let mode = self.prefs.mpe_input;
+                        let start = self.mpe_port(&name).note_on(ch, note, mode);
+                        self.live_key((port, ch, note), true, vel.max(1), &start);
+                    }
+                    for (t, range) in maps {
+                        self.run_mapping_in(t, range);
+                    }
+                }
+                Msg::NoteOff { ch, note } => {
+                    if lookup(MidiSource::Note { ch, note }).is_empty() {
+                        self.mpe_port(&name).note_off(ch, note);
+                        self.live_key((port, ch, note), false, 0, &[]);
+                    }
+                }
+                // pitch bend, channel and key pressure play on the instruments
+                Msg::Other => {
+                    if matches!(raw[0] & 0xF0, 0xE0 | 0xD0 | 0xA0) {
+                        self.live_midi(raw, mpe);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The sound card input, each frame: opened once an audio track wants it (armed, or Monitor
+    /// In, with In set to Ext. In); armed tracks record while Record is on and the transport
+    /// runs; when recording stops their takes become audio clips in the arrangement.
+    pub fn audio_input_tick(&mut self) {
+        let slot_recs: Vec<u64> = self.engine.lock().slot_rec.keys().copied().collect();
+        // session slot takes end when the transport halts (or their track is disarmed)
+        for uid in &slot_recs {
+            let armed = self.song.tracks.iter().any(|t| t.uid == *uid && t.arm);
+            if !self.rv.playing || !armed {
+                self.finish_slot_take(*uid);
+            }
+        }
+        // (an External Audio Effect needs the input too: its return comes in there)
+        let wants = !slot_recs.is_empty()
+            || self.song.tracks.iter().any(|t| crate::engine::ext_input(t) && (t.arm || t.monitor == 0))
+            || self.song.all_tracks().any(|t| t.devices.iter().any(|d| d.on && (d.kind == "ext_fx" || d.kind == "ext_inst")))
+            // (the External Instrument's synth comes back there, and the Tempo Follower listens)
+            || self.follow_tempo;
+        if wants && !self.engine.input_open() && !self.input_failed {
+            match self.engine.start_input() {
+                Ok(()) => self.status = format!("Listening to {}", self.engine.input_name),
+                Err(e) => {
+                    self.input_failed = true;
+                    self.notify(&format!("No sound card input: {e}"));
+                }
+            }
+        }
+        if !wants && self.engine.input_open() {
+            self.engine.stop_input();
+        }
+        if !wants {
+            self.input_failed = false;
+        }
+        let rec = self.record && self.rv.playing && self.engine.input_open();
+        let takes = {
+            let mut rt = self.engine.lock();
+            rt.rec_on = rec;
+            if self.was_rec && !rec {
+                // slot takes stay for their slots
+                let keep: Vec<u64> = rt.slot_rec.keys().copied().collect();
+                let mut all = std::mem::take(&mut rt.takes);
+                for u in keep {
+                    if let Some(tk) = all.remove(&u) {
+                        rt.takes.insert(u, tk);
+                    }
+                }
+                all
+            } else {
+                HashMap::new()
+            }
+        };
+        self.was_rec = rec;
+        if !takes.is_empty() {
+            self.place_audio_takes(takes);
+        }
+    }
+
+    /// Session record into an empty slot of an armed audio track: its input is recorded until
+    /// the slot's button is clicked again, the track is stopped or the transport stops; the
+    /// take then becomes a looping clip in that slot and plays on.
+    pub fn audio_record_into_slot(&mut self, ti: usize, s: usize) {
+        let Some(t) = self.song.tracks.get(ti) else { return };
+        let uid = t.uid;
+        if self.engine.lock().slot_rec.get(&uid) == Some(&s) {
+            self.finish_slot_take(uid);
+            return;
+        }
+        if !self.engine.input_open() {
+            if let Err(e) = self.engine.start_input() {
+                self.notify(&format!("No sound card input: {e}"));
+                return;
+            }
+        }
+        // recording starts on the next launch quantization step (at once when the transport
+        // starts for it)
+        let stopped = !self.rv.playing;
+        if stopped {
+            self.play();
+        }
+        self.engine.lock().begin_slot_rec(uid, s, stopped);
+        self.sel.set_clip(Some(ClipSel::Slot(ti, s)));
+        self.sel.set_track(TrackRef::Track(ti));
+        self.status = "Recording into the slot: click its button again (or stop the track) to finish.".into();
+    }
+
+    /// Ends a session slot take: the recording becomes a looping clip in its slot.
+    pub fn finish_slot_take(&mut self, uid: u64) {
+        let (slot, take) = {
+            let mut rt = self.engine.lock();
+            let Some(s) = rt.slot_rec.remove(&uid) else { return };
+            (s, rt.takes.remove(&uid))
+        };
+        let Some((_, data)) = take else { return };
+        let Some(ti) = self.song.tracks.iter().position(|t| t.uid == uid) else { return };
+        // drop the frames the input arrived late by
+        let (sr, lat) = {
+            let rt = self.engine.lock();
+            (rt.sr as f64, rt.rec_latency)
+        };
+        let lat = (lat as f64 + self.prefs.driver_comp_ms as f64 * sr / 1000.0).max(0.0) as usize;
+        let (_, data) = crate::model::trim_take(0.0, &data, 1.0, lat, None, None);
+        if let Some(mut clip) = self.take_to_clip(ti, &data) {
+            clip.looping = true;
+            if let Some(sl) = self.song.tracks[ti].slots.get_mut(slot) {
+                *sl = Some(clip);
+            }
+            self.changed();
+            self.engine.sync_song(&self.song);
+            if self.rv.playing {
+                self.launch_clip(ti, slot);
+            }
+            self.notify("Recorded an audio clip");
+        }
+    }
+
+    /// A recorded take (interleaved stereo frames) saved as a WAV in the Set's Samples/Recorded
+    /// folder and read back as an audio clip named after the track.
+    fn take_to_clip(&mut self, ti: usize, data: &[f32]) -> Option<Clip> {
+        if data.len() < 2 * 256 {
+            return None;
+        }
+        let sr = (self.engine.lock().sr as u32).max(8000);
+        let dir = match &self.path {
+            Some(p) => p.parent().map(|d| d.join("Samples").join("Recorded")).unwrap_or_else(|| crate::prefs::app_dir().join("Recorded")),
+            None => crate::prefs::app_dir().join("Recorded"),
+        };
+        let _ = std::fs::create_dir_all(&dir);
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+        let t = &self.song.tracks[ti];
+        let safe: String = t.name.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '_' }).collect();
+        let path = dir.join(format!("{} Take {stamp}.wav", safe.trim())).to_string_lossy().to_string();
+        if let Err(e) = crate::engine::write_render(data, &path, sr) {
+            self.notify(&format!("Couldn't save the recording: {e}"));
+            return None;
+        }
+        let audio = crate::model::load_audio(&path).ok()?;
+        let beats = (data.len() / 2) as f64 / sr as f64 * self.song.tempo / 60.0;
+        let mut clip = Clip::midi(&format!("{} Take", t.name), t.color, beats);
+        clip.notes.clear();
+        clip.looping = false;
+        clip.audio = Some(AudioRef { path, data: Some(audio) });
+        // a recording is warped at the tempo it was played at
+        clip.warp = true;
+        clip.warp_bpm = self.song.tempo;
+        Some(clip)
+    }
+
+    /// Recorded takes (track id -> start beat, interleaved stereo frames) written as WAV files
+    /// in the Set's Samples/Recorded folder and placed as audio clips where they began.
+    pub fn place_audio_takes(&mut self, takes: HashMap<u64, (f64, Vec<f32>)>) {
+        let mut made = 0;
+        // latency (measured, plus Driver Error Compensation) and the punch-in / punch-out points
+        let (sr, lat) = {
+            let rt = self.engine.lock();
+            (rt.sr as f64, rt.rec_latency)
+        };
+        let lat = (lat as f64 + self.prefs.driver_comp_ms as f64 * sr / 1000.0).max(0.0) as usize;
+        let fpb = sr * 60.0 / self.song.tempo.max(1.0);
+        let (ls, le) = (self.song.loop_start, self.song.loop_start + self.song.loop_len);
+        let pin = self.punch_in.then_some(ls);
+        let pout = (self.punch_out && self.song.loop_len > 0.0).then_some(le);
+        for (uid, (start, data)) in takes {
+            let (start, data) = crate::model::trim_take(start, &data, fpb, lat, pin, pout);
+            let Some(ti) = self.song.tracks.iter().position(|t| t.uid == uid) else { continue };
+            let Some(clip) = self.take_to_clip(ti, &data) else { continue };
+            let len = clip.length;
+            let ac = ArrClip::new(start, len, clip);
+            let tr = &mut self.song.tracks[ti];
+            if tr.show_takes {
+                // take lanes showing: the take gets a lane of its own and is comped in over
+                // whatever was in the main lane there
+                let k = tr.new_take_lane();
+                tr.takes[k].clips.push(ac);
+                tr.comp_take(k, start, start + len);
+            } else {
+                tr.arrangement.push(ac);
+            }
+            made += 1;
+        }
+        if made > 0 {
+            self.notify(&format!("Recorded {made} audio take{}", if made == 1 { "" } else { "s" }));
+            self.changed();
+        }
+    }
+
+    /// A knob mapping's control set to `norm` (0..1 of its travel).
+    pub fn set_mapping_value(&mut self, t: MapTarget, norm: f32) {
+        let norm = norm.clamp(0.0, 1.0);
+        let song = &mut self.song;
+        match t {
+            MapTarget::DeviceParam(du, k) => {
+                let dev = song.tracks.iter_mut().chain(song.returns.iter_mut()).chain(std::iter::once(&mut song.master)).flat_map(|x| x.devices.iter_mut()).find(|d| d.uid == du);
+                let Some(d) = dev else { return };
+                let Some(pi) = d.info().and_then(|i| i.params.get(k as usize)) else { return };
+                if let Some(v) = d.params.get_mut(k as usize) {
+                    let nv = pi.from_normalized(norm);
+                    *v = match pi.unit {
+                        soundcraft_dsp::Unit::Choice | soundcraft_dsp::Unit::Toggle => nv.round(),
+                        _ => nv,
+                    };
+                }
+            }
+            MapTarget::Volume(u) | MapTarget::Pan(u) | MapTarget::Send(u, _) => {
+                let Some(tr) = song.tracks.iter_mut().chain(song.returns.iter_mut()).chain(std::iter::once(&mut song.master)).find(|x| x.uid == u) else { return };
+                match t {
+                    MapTarget::Volume(_) => tr.volume_db = AutoTarget::Volume.denorm(tr, norm).unwrap_or(tr.volume_db),
+                    MapTarget::Pan(_) => tr.pan = AutoTarget::Pan.denorm(tr, norm).unwrap_or(tr.pan),
+                    MapTarget::Send(_, k) => {
+                        if let Some(sv) = tr.sends.get_mut(k as usize) {
+                            *sv = norm;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            _ => return,
+        }
+        self.changed();
+    }
+
+    /// A mapping's control in words, for the Key Mappings list ("2 Bass: Solo",
+    /// "Saturator: Drive", "Scene 3").
+    pub fn describe_target(&self, t: MapTarget) -> String {
+        let song = &self.song;
+        let all = || song.tracks.iter().chain(song.returns.iter()).chain(std::iter::once(&song.master));
+        let tname = |u: u64| all().find(|x| x.uid == u).map(|x| x.name.clone()).unwrap_or_else(|| "(gone)".into());
+        let dev = |du: u64| all().flat_map(|x| x.devices.iter()).find(|d| d.uid == du);
+        match t {
+            MapTarget::Slot(u, s) => format!("{}: Slot {}", tname(u), s + 1),
+            MapTarget::Scene(s) => format!("Scene {}", s + 1),
+            MapTarget::TrackStop(u) => format!("{}: Stop", tname(u)),
+            MapTarget::StopAll => "Stop All Clips".into(),
+            MapTarget::Activator(u) => format!("{}: Activator", tname(u)),
+            MapTarget::Solo(u) => format!("{}: Solo", tname(u)),
+            MapTarget::Arm(u) => format!("{}: Arm", tname(u)),
+            MapTarget::Play => "Play".into(),
+            MapTarget::Stop => "Stop".into(),
+            MapTarget::DeviceOn(du) => dev(du).map(|d| format!("{}: On", d.display_name())).unwrap_or_else(|| "(gone)".into()),
+            MapTarget::DeviceParam(du, k) => dev(du)
+                .and_then(|d| d.info().and_then(|i| i.params.get(k as usize)).map(|pi| format!("{}: {}", d.display_name(), pi.name)))
+                .unwrap_or_else(|| "(gone)".into()),
+            MapTarget::Volume(u) => format!("{}: Volume", tname(u)),
+            MapTarget::Pan(u) => format!("{}: Pan", tname(u)),
+            MapTarget::Send(u, k) => format!("{}: Send {}", tname(u), (b'A' + k % 26) as char),
+        }
+    }
+
+    /// Key Map mode's overlay: every mappable control tinted orange with its key, the picked
+    /// one outlined; a click picks a control for the next key.
+    pub fn key_map_overlay(&mut self, ctx: &egui::Context) {
+        if !self.key_map_mode && !self.midi_map_mode {
+            self.map_spots.clear();
+            self.map_sel = None;
+            return;
+        }
+        // Key Map mode is orange; MIDI Map mode blue, showing each control's MIDI source
+        let midi = self.midi_map_mode;
+        let (base, edge) = if midi { ((70u8, 130u8, 255u8), Color32::from_rgb(110, 160, 255)) } else { ((255, 150, 40), Color32::from_rgb(255, 170, 70)) };
+        let spots = std::mem::take(&mut self.map_spots);
+        egui::Area::new(egui::Id::new("keymap_overlay")).order(egui::Order::Foreground).fixed_pos(pos2(0.0, 0.0)).interactable(true).show(ctx, |ui| {
+            let p = ui.painter().clone();
+            for (k, (r, t)) in spots.iter().enumerate() {
+                if self.km_win_rect.is_some_and(|w| w.intersects(*r)) {
+                    continue;
+                }
+                let picked = self.map_sel == Some(*t);
+                let key = if midi { self.song.midi_maps.iter().find(|m| m.target == *t).map(|m| m.src.label()) } else { self.song.key_maps.iter().find(|m| m.target == *t).map(|m| m.key.clone()) };
+                p.rect_filled(*r, 2.0, Color32::from_rgba_unmultiplied(base.0, base.1, base.2, if key.is_some() { 120 } else { 70 }));
+                p.rect_stroke(*r, 2.0, Stroke::new(if picked { 2.0 } else { 1.0 }, if picked { Color32::WHITE } else { edge }), egui::StrokeKind::Inside);
+                if let Some(kn) = key {
+                    let g = p.layout_no_wrap(kn, egui::FontId::proportional(11.0), Color32::WHITE);
+                    let br = Rect::from_center_size(r.center(), g.size() + egui::vec2(6.0, 2.0));
+                    p.rect_filled(br, 2.0, Color32::from_rgb(40, 30, 20));
+                    p.galley(br.min + egui::vec2(3.0, 1.0), g, Color32::WHITE);
+                }
+                let resp = ui.interact(*r, egui::Id::new(("kmspot", k)), Sense::CLICK);
+                if resp.clicked() {
+                    self.map_sel = Some(*t);
+                    self.status = if midi { "Move a knob or fader, or hit a pad or key, on your MIDI controller for this control.".into() } else { "Press a key for this control (Backspace clears it, Esc lets go).".into() };
+                }
+            }
+        });
+    }
+
+    fn handle_keys(&mut self, ctx: &egui::Context) {
+        // Only a focused text field may swallow shortcuts. The invisible focus
+        // sink holds focus the rest of the time, and Tab only switches views.
+        let typing = ctx.text_edit_focused() || self.renaming.is_some();
+        let events = ctx.input(|i| i.events.clone());
+        if !typing && !ctx.any_popup_open() {
+            for e in &events {
+                let egui::Event::Key { key: Key::Tab, pressed: true, repeat: false, modifiers, .. } = e else { continue };
+                ctx.input_mut(|i| { i.consume_key(*modifiers, Key::Tab); });
+                if modifiers.shift {
+                    self.toggle_detail_mode();
+                } else {
+                    self.toggle_view();
+                }
+                ctx.request_repaint();
+                return;
+            }
+        }
+        for e in events {
+            let egui::Event::Key { key, physical_key, pressed, repeat, modifiers, .. } = e else { continue };
+            if typing {
+                continue;
+            }
+            // the computer MIDI keyboard goes by where a key sits, not the letter printed on
+            // it (like the original): on a QWERTZ keyboard the key left of X is still octave
+            // down and the one between T and U still plays G#
+            let pkey = physical_key.unwrap_or(key);
+            let cmd = modifiers.command;
+            // Key Map mode with a control picked: the next key becomes its key (Backspace or
+            // Del clears it, Esc lets go of the control)
+            if self.key_map_mode && pressed && !repeat && !cmd && !modifiers.alt {
+                if let Some(t) = self.map_sel {
+                    match key {
+                        Key::Escape => self.map_sel = None,
+                        Key::Delete | Key::Backspace => {
+                            self.song.key_maps.retain(|m| m.target != t);
+                            self.changed();
+                        }
+                        _ => {
+                            self.song.key_maps.retain(|m| m.target != t);
+                            self.song.key_maps.push(KeyMapping::new(key.name(), t));
+                            self.status = format!("Key {} mapped", key.name());
+                            self.changed();
+                        }
+                    }
+                    continue;
+                }
+            }
+            // a mapped key works its control (keys the computer MIDI keyboard plays stay notes)
+            if !self.key_map_mode && pressed && !repeat && !cmd && !modifiers.alt && !modifiers.shift {
+                let name = key.name();
+                let plays_notes = self.keys_on && computer_keyboard_key(&format!("{key:?}"));
+                let targets: Vec<(MapTarget, (f32, f32))> = self.song.key_maps.iter().filter(|m| m.key == name).map(|m| (m.target, m.range())).collect();
+                if !targets.is_empty() && !plays_notes {
+                    for (t, range) in targets {
+                        self.run_mapping_in(t, range);
+                    }
+                    continue;
+                }
+            }
+            if pressed && !repeat && !cmd && !modifiers.alt && !modifiers.shift {
+                let key_name = format!("{key:?}");
+                if key_name == self.prefs.key_play {
+                    self.toggle_play();
+                    continue;
+                }
+                if key_name == self.prefs.key_record {
+                    self.toggle_record();
+                    continue;
+                }
+                // with the computer MIDI keyboard on, only its own keys are taken; other
+                // letters (B for Draw Mode, say) keep working
+                let free_key = !self.keys_on || !computer_keyboard_key(&key_name);
+                if free_key && key_name == self.prefs.key_metronome {
+                    self.metronome = !self.metronome;
+                    continue;
+                }
+                if free_key && key_name == self.prefs.key_draw {
+                    self.draw_mode = !self.draw_mode;
+                    continue;
+                }
+            }
+            // every key that names a catalogued command goes through craft-libs' keymap
+            // (src/commands.rs, src/command_run.rs): Ctrl and Alt keys, and the plain keys no
+            // note playing uses (Space, Enter, Home, Delete, F9-F11)
+            if pressed && !repeat && self.key_command(ctx, key, &modifiers) {
+                continue;
+            }
+            if cmd || modifiers.alt {
+                continue;
+            }
+            if pressed && !repeat {
+                match key {
+                    // + / - zoom the open editor, one axis at a time: plain
+                    // changes the row height, Shift changes the time zoom.
+                    Key::Plus | Key::Equals if modifiers.shift => {
+                        self.zoom_editor(1.25, true);
+                        continue;
+                    }
+                    Key::Minus if modifiers.shift => {
+                        self.zoom_editor(1.0 / 1.25, true);
+                        continue;
+                    }
+                    Key::Plus | Key::Equals => {
+                        self.zoom_editor(1.25, false);
+                        continue;
+                    }
+                    Key::Minus => {
+                        self.zoom_editor(1.0 / 1.25, false);
+                        continue;
+                    }
+                    // the arrow keys in the panel last clicked (the browser and the note editor
+                    // handle their own)
+                    Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown if !modifiers.command && !modifiers.alt && !self.browser_hover => {
+                        if self.arrow_key(key, modifiers.shift) {
+                            continue;
+                        }
+                    }
+
+                    Key::Delete | Key::Backspace => {
+                        self.delete_selected();
+                        continue;
+                    }
+                    // ? (the original's shortcut) and I (the person's) show or hide the Info View
+                    // in every view
+                    Key::Questionmark => {
+                        self.toggle_info_view();
+                        continue;
+                    }
+                    Key::I if !modifiers.shift && !modifiers.alt && !modifiers.command => {
+                        self.toggle_info_view();
+                        continue;
+                    }
+                    // M always toggles the computer keyboard, like the original
+                    Key::M => {
+                        self.keys_on = !self.keys_on;
+                        self.prefs.computer_keyboard = self.keys_on;
+                        self.prefs.save();
+                        self.status = if self.keys_on { "Computer MIDI Keyboard on: letters play notes.".into() } else { "Computer MIDI Keyboard off: letters are shortcuts again.".into() };
+                        continue;
+                    }
+                    _ => {}
+                }
+                // letters are shortcuts (A, B, C, F, G, K, O, S, Z, X) unless the computer MIDI
+                // keyboard is on and plays that letter; B stays Draw Mode either way
+                if !self.keys_on || !computer_keyboard_key(&format!("{pkey:?}")) {
+                    let handled = match key {
+                        Key::A => {
+                            self.toggle_automation_mode();
+                            true
+                        }
+                        Key::B => {
+                            self.draw_mode = !self.draw_mode;
+                            true
+                        }
+                        Key::C => {
+                            self.arm_selected();
+                            true
+                        }
+                        Key::S => {
+                            self.solo_selected();
+                            true
+                        }
+                        // Q: hot-swap the selected device (the first one when none is selected)
+                        Key::Q => {
+                            if self.hot_swap.is_some() {
+                                self.hot_swap = None;
+                            } else {
+                                self.start_hot_swap(self.sel.track(), self.sel.device().unwrap_or(0));
+                            }
+                            true
+                        }
+                        Key::Escape if self.hot_swap.is_some() => {
+                            self.hot_swap = None;
+                            true
+                        }
+                        // X: zoom back from a time selection (arrangement)
+                        Key::X if self.view == View::Arrange && self.arr_zoom_back.is_some() => {
+                            if let Some((z, s)) = self.arr_zoom_back.take() {
+                                self.arr_zoom = z;
+                                self.arr_scroll = s;
+                            }
+                            true
+                        }
+                        // 0: deactivate / activate the selected clip
+                        Key::Num0 if self.sel.clip().is_some() => {
+                            if let Some(c) = self.sel.clip().and_then(|s| self.clip_mut(s)) {
+                                c.active = !c.active;
+                            }
+                            self.changed();
+                            true
+                        }
+                        Key::O => {
+                            self.metronome = !self.metronome;
+                            true
+                        }
+                        Key::K => {
+                            self.highlight_scale = !self.highlight_scale;
+                            true
+                        }
+                        Key::F => {
+                            self.pr_fold = if self.pr_fold == 1 { 0 } else { 1 };
+                            self.pr_fold_h = None;
+                            self.sel.set_editor(None);
+                            true
+                        }
+                        Key::G => {
+                            self.pr_fold = if self.pr_fold == 2 { 0 } else { 2 };
+                            self.pr_fold_h = None;
+                            self.sel.set_editor(None);
+                            true
+                        }
+                        Key::Z => {
+                            self.arr_zoom = (self.arr_zoom * 1.5).min(400.0);
+                            true
+                        }
+                        Key::X => {
+                            self.arr_zoom = (self.arr_zoom / 1.5).max(1.5);
+                            true
+                        }
+                        _ => false,
+                    };
+                    if handled {
+                        continue;
+                    }
+                }
+            }
+            if !self.keys_on || modifiers.alt {
+                continue;
+            }
+            const MAP: [(Key, u8); 18] = [
+                (Key::A, 0), (Key::W, 1), (Key::S, 2), (Key::E, 3), (Key::D, 4), (Key::F, 5), (Key::T, 6), (Key::G, 7), (Key::Y, 8),
+                (Key::H, 9), (Key::U, 10), (Key::J, 11), (Key::K, 12), (Key::O, 13), (Key::L, 14), (Key::P, 15), (Key::Semicolon, 16), (Key::Quote, 17),
+            ];
+            if pressed && !repeat {
+                match pkey {
+                    Key::Z => {
+                        self.octave = (self.octave - 1).max(-2);
+                        self.status = format!("Computer keyboard octave: C{}", self.octave);
+                        continue;
+                    }
+                    Key::X => {
+                        self.octave = (self.octave + 1).min(8);
+                        self.status = format!("Computer keyboard octave: C{}", self.octave);
+                        continue;
+                    }
+                    Key::C => {
+                        self.velocity = self.velocity.saturating_sub(20).max(1);
+                        self.status = format!("Computer keyboard velocity: {}", self.velocity);
+                        continue;
+                    }
+                    Key::V => {
+                        self.velocity = (self.velocity + 20).min(127);
+                        self.status = format!("Computer keyboard velocity: {}", self.velocity);
+                        continue;
+                    }
+                    _ => {}
+                }
+            }
+            if let Some((_, off)) = MAP.iter().find(|(k, _)| *k == pkey) {
+                if pressed && !repeat && !self.held_keys.contains_key(&pkey) {
+                    let p = ((self.octave + 2) * 12 + *off as i32).clamp(0, 127) as u8;
+                    self.held_keys.insert(pkey, p);
+                    self.live_note(p, true, self.velocity);
+                } else if !pressed {
+                    if let Some(p) = self.held_keys.remove(&pkey) {
+                        self.live_note(p, false, 0);
+                    }
+                }
+            }
+        }
+    }
+
+    // -------------------------------------------------------------- bars
+
+    fn read_engine(&mut self, now: f64) {
+        // Meters, position and the tracks' playing state come from the engine's readout,
+        // without its lock (the sound card's callback writes it after each block). The lock is
+        // taken only to hand over changed settings, to write the readout when no sound card is
+        // asking, and - without waiting - for the device views' analysis.
+        let mut g = self.engine.glance();
+        if g.renders != self.engine_renders.0 {
+            self.engine_renders = (g.renders, now);
+        }
+        let stale = !self.engine.has_stream() || now - self.engine_renders.1 > 0.1;
+        let settings = [
+            self.metronome as u8 as f64,
+            self.xfader as f64,
+            self.prefs.click_vol as f64,
+            self.prefs.click_sound as f64,
+            self.prefs.click_div,
+            self.follow_actions_on as u8 as f64,
+            self.follow_tempo as u8 as f64,
+        ];
+        let resend = settings != self.sent_settings || now - self.settings_at > 0.5;
+        let want_probes = self.show_detail && self.detail == DetailMode::Devices;
+        if let Some(mut rt) = if stale || resend { Some(self.engine.lock()) } else if want_probes { self.engine.try_lock() } else { None } {
+            if stale || resend {
+                rt.metronome = self.metronome;
+                rt.xfader = self.xfader;
+                rt.click_vol = self.prefs.click_vol;
+                rt.click_sound = self.prefs.click_sound;
+                rt.click_div = self.prefs.click_div;
+                rt.follow_actions = self.follow_actions_on;
+                rt.follow = self.follow_tempo;
+                self.sent_settings = settings;
+                self.settings_at = now;
+            }
+            if stale {
+                rt.publish();
+                let fresh = self.engine.glance();
+                g = Glance {
+                    master: [g.master[0].max(fresh.master[0]), g.master[1].max(fresh.master[1])],
+                    followed: g.followed.or(fresh.followed),
+                    ..fresh
+                };
+            }
+            // analysis for the device views of the selected track
+            if want_probes {
+                self.probes.clear();
+                if let Some(t) = self.song.track(self.sel.track()) {
+                    for d in &t.devices {
+                        if let Some(p) = rt.probe(t.uid, d.uid) {
+                            self.probes.insert(d.uid, p);
+                        }
+                    }
+                }
+            }
+        }
+        if !want_probes {
+            self.probes.clear();
+        }
+        self.rv.playing = g.playing;
+        self.rv.beat = g.beat;
+        self.rv.clock = g.clock;
+        self.rv.load = g.load;
+        // Tempo Follower: the engine moved the tempo - the Set takes it (not as an undo step)
+        if let Some(t) = g.followed {
+            // (the tempo the engine plays: clamped as it clamps it)
+            let t = t.clamp(20.0, 999.0);
+            // (the engine set it itself; the Set goes again only when one was handed over after
+            // the follower moved the tempo - that one had the old tempo. Not on every followed
+            // beat, not for hand-overs from before)
+            // (a Set handed over without a count leaves the engine's count unknown, so it never
+            // matches: then too. Not compared with the glance's tempo - read at another moment
+            // than the follower's, it could send an older tempo back)
+            if self.tempo_outside_history(t) && self.engine.syncs() != g.followed_syncs {
+                self.sync_engine_now();
+            }
+        }
+        self.rv.pdc_total = g.pdc_total;
+        self.rv.sr = g.sr;
+        self.rv.any_override = g.any_override;
+        self.rv.tempo = g.tempo;
+        crate::model::set_ui_tempo(self.song.tempo);
+        // the MIDI Out light: the tracks played notes since the last frame
+        if g.notes_sent != self.midi_out_seen {
+            self.midi_out_seen = g.notes_sent;
+            self.midi_out_at = self.ui_now;
+        }
+        // the tracks' playing state and meters, from their cells
+        self.rv.tracks.clear();
+        let mut m = Vec::new();
+        for (uid, cell) in self.engine.track_cells() {
+            let (playing, queued, arr_off, resume) = cell.state();
+            self.rv.tracks.insert(*uid, TrackView { playing, queued, arr_off, resume });
+            m.push((*uid, cell.take_peak()));
+        }
+        let mp = g.master;
+        // hosted plug-in editors: service the plug-ins' GUI requests, notice windows the user
+        // closed, and take the parameter edits made in them (clamped into range by Device::set)
+        let Self { plug_editors, song, .. } = self;
+        // (servicing a plug-in's window - and its closing, when the person shuts it - can switch
+        // the drawing context away from AbleCraft's window: it is put back after; the person
+        // saw a black window after closing a plug-in)
+        let _keep = (!plug_editors.is_empty()).then(crate::glkeep::GlKeep::new);
+        plug_editors.retain_mut(|(uid, ed)| {
+            let edits = ed.idle();
+            for (pid, v) in edits {
+                for t in song.all_tracks_mut() {
+                    if let Some(d) = t.devices.iter_mut().find(|d| d.uid == *uid) {
+                        d.set(&pid, v);
+                        break;
+                    }
+                }
+            }
+            ed.is_open() && song.all_tracks().any(|t| t.devices.iter().any(|d| d.uid == *uid))
+        });
+        for (k, v) in m {
+            let e = self.meters.entry(k).or_insert([0.0; 2]);
+            for c in 0..2 {
+                e[c] = (e[c] * 0.86).max(v[c]);
+            }
+            let pk = v[0].max(v[1]);
+            let h = self.peak_hold.entry(k).or_insert((0.0, now));
+            if pk >= h.0 || now - h.1 > 1.5 {
+                *h = (pk, now);
+            }
+        }
+        for c in 0..2 {
+            self.master_meter[c] = (self.master_meter[c] * 0.86).max(mp[c]);
+        }
+        let pk = mp[0].max(mp[1]);
+        let h = self.peak_hold.entry(self.song.master.uid).or_insert((0.0, now));
+        if pk >= h.0 || now - h.1 > 1.5 {
+            *h = (pk, now);
+        }
+    }
+
+    /// Network Sync, once a frame: starts or stops it with its setting, sends a tempo or a start /
+    /// stop made here to the other copies, and takes theirs.
+    fn net_frame(&mut self) {
+        if self.prefs.net_sync != self.netsync.is_some() {
+            self.netsync = self.prefs.net_sync.then(|| crate::netsync::NetSync::start(self.engine.readout(), crate::netsync::PORT, false));
+            self.net_tempo_seen = f64::NAN;
+            self.net_playing_seen = self.rv.playing;
+        }
+        let Some(ns) = self.netsync.as_ref() else { return };
+        let mut st = ns.state();
+        st.start_stop = self.prefs.net_start_stop;
+        st.quantum = self.song.bar_len();
+        if self.net_tempo_seen.is_nan() {
+            // just switched on: this copy's tempo until it hears the session's
+            st.tempo = self.song.tempo;
+            self.net_tempo_seen = self.song.tempo;
+        }
+        let mut retempo = None;
+        if (self.song.tempo - self.net_tempo_seen).abs() > 1e-9 {
+            // changed here
+            st.set_tempo(self.song.tempo);
+            self.net_tempo_seen = self.song.tempo;
+        } else if (st.tempo - self.net_tempo_seen).abs() > 1e-9 {
+            // changed by another copy
+            self.net_tempo_seen = st.tempo;
+            retempo = Some(st.tempo);
+        }
+        // the transport: started or stopped here goes out; from another copy, it is followed
+        let mut run = None;
+        if self.rv.playing != self.net_playing_seen {
+            self.net_playing_seen = self.rv.playing;
+            if st.start_stop && st.run != self.rv.playing {
+                st.set_run(self.rv.playing);
+            }
+        }
+        if st.run_events != self.net_run_events {
+            self.net_run_events = st.run_events;
+            if st.run != self.rv.playing {
+                run = Some(st.run);
+            }
+        }
+        drop(st);
+        if let Some(t) = retempo {
+            // (to the engine at once - not as an edit, which made an empty undo step and let go
+            // of what could be redone; assistants waiting for changes hear of it)
+            // (a peer sending the same tempo again: nothing to hand over)
+            if self.tempo_outside_history(t) {
+                self.sync_engine_now();
+            }
+        }
+        match run {
+            Some(true) => self.play(),
+            Some(false) => self.stop(),
+            None => {}
+        }
+    }
+
+    /// Records help text for the Info View when `resp` is hovered.
+    pub fn hint(&mut self, resp: &egui::Response, title: &str, text: &str) {
+        if resp.hovered() {
+            self.info = Some((title.to_string(), text.to_string()));
+        }
+    }
+
+    /// A draggable divider. Returns the new size.
+    pub(crate) fn splitter(&mut self, ui: &mut egui::Ui, id: &str, r: Rect, vertical: bool) -> f32 {
+        let resp = self.splitter_resp(ui, id, r, vertical, Sense::DRAG);
+        if vertical { resp.drag_delta().x } else { resp.drag_delta().y }
+    }
+    /// Shuts the bottom panel, remembering what it showed.
+    pub fn close_bottom(&mut self) {
+        if self.show_detail || self.info_on() || self.history_on() {
+            self.bottom_hidden_info = Some((self.info_on(), self.show_detail, self.detail, self.show_second, self.history_on()));
+        }
+        // (the Info View's and the History panel's switches stay on - they are only hidden
+        // with the panel - so they are back after a restart, and when the panel opens again)
+        if self.prefs.show_info {
+            self.info_hidden = true;
+        }
+        if self.prefs.show_history {
+            self.history_hidden = true;
+        }
+        self.show_detail = false;
+    }
+    /// Opens the bottom panel the way it was when it was shut (the Device View
+    /// if nothing was remembered).
+    pub fn open_bottom(&mut self) {
+        match self.bottom_hidden_info.take() {
+            Some((info, detail, mode, second, history)) if info || detail || history => {
+                self.info_hidden = !info;
+                self.history_hidden = !history;
+                self.show_detail = detail;
+                self.detail = mode;
+                self.show_second = second;
+            }
+            _ => {
+                self.show_detail = true;
+                self.show_second = false;
+                self.detail = DetailMode::Devices;
+            }
+        }
+    }
+    pub(crate) fn splitter_resp(&mut self, ui: &mut egui::Ui, id: &str, r: Rect, vertical: bool, sense: Sense) -> egui::Response {
+        let resp = ui.interact(r, egui::Id::new(("split", id)), sense);
+        let hot = resp.hovered() || resp.dragged();
+        if hot {
+            ui.ctx().set_cursor_icon(if vertical { egui::CursorIcon::ResizeHorizontal } else { egui::CursorIcon::ResizeVertical });
+            let lp = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new(("splitp", id))));
+            let line = if vertical { Rect::from_center_size(r.center(), vec2(2.0, r.height())) } else { Rect::from_center_size(r.center(), vec2(r.width(), 2.0)) };
+            lp.rect_filled(line, 0.0, shade(ACCENT(), if resp.dragged() { 1.0 } else { 0.6 }));
+            self.info = Some(("Divider".into(), "Drag to resize this panel. Sizes are remembered.".into()));
+        }
+        resp
+    }
+    fn handle_drop(&mut self, ctx: &egui::Context) {
+        if let Some(item) = egui::DragAndDrop::payload::<BrowserItem>(ctx) {
+            // ghost label under the pointer
+            if let Some(p) = ctx.pointer_interact_pos() {
+                let text = item.label(self);
+                let lp = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("dnd_ghost")));
+                let r = Rect::from_min_size(p + vec2(12.0, 6.0), vec2(text.len() as f32 * 6.5 + 12.0, 18.0));
+                lp.rect_filled(r, crate::theme::rr(2.0), shade(ACCENT(), 0.85));
+                lp.text(r.left_center() + vec2(6.0, 0.0), Align2::LEFT_CENTER, text, small(), Color32::BLACK);
+                // in the session the target column lights up instead (drawn by the session view)
+                if self.view != View::Session {
+                    for (zr, _) in &self.drop_zones {
+                        if zr.contains(p) {
+                            lp.rect_stroke(*zr, 0.0, Stroke::new(1.5, ACCENT()), StrokeKind::Inside);
+                            break;
+                        }
+                    }
+                }
+            }
+            if ctx.input(|i| i.pointer.any_released()) {
+                let pos = ctx.pointer_interact_pos();
+                if let Some(item) = egui::DragAndDrop::take_payload::<BrowserItem>(ctx) {
+                    if let Some(p) = pos {
+                        let target = self.drop_zones.iter().rev().find(|(r, _)| r.contains(p)).map(|(_, t)| *t);
+                        if let Some(t) = target {
+                            self.add_item(&item, t);
+                        }
+                    }
+                }
+            }
+        }
+        // a session clip dragged to another slot: move, or copy with Ctrl/Alt
+        if let Some(d) = egui::DragAndDrop::payload::<ClipDrag>(ctx) {
+            let d = *d;
+            // (the session view draws the dragged clip's see-through copy)
+
+            if ctx.input(|i| i.pointer.any_released()) {
+                let pos = ctx.pointer_interact_pos();
+                let copy = ctx.input(|i| i.modifiers.ctrl || i.modifiers.alt);
+                if egui::DragAndDrop::take_payload::<ClipDrag>(ctx).is_some() {
+                    if let Some(p) = pos {
+                        if let Some(t) = self.drop_zones.iter().rev().find(|(r, _)| r.contains(p)).map(|(_, t)| *t) {
+                            self.move_session_clip(d, t, copy);
+                        }
+                    }
+                }
+            }
+        }
+        // files dragged in from the desktop
+        let dropped = ctx.input(|i| i.raw.dropped_files.clone());
+        for f in dropped {
+            let p = f.path().to_path_buf();
+            if !p.as_os_str().is_empty() {
+                let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+                // onto the track under the pointer, else a new track
+                let target = ctx
+                    .pointer_hover_pos()
+                    .and_then(|pp| self.drop_zones.iter().rev().find(|(r, _)| r.contains(pp)).map(|(_, t)| *t))
+                    .unwrap_or(DropTarget::NewTrack);
+                if crate::model::is_audio_ext(ext.as_str()) {
+                    self.add_item(&BrowserItem::Sample(p), target);
+                } else if matches!(ext.as_str(), "sfz" | "sf2" | "ackit" | "adg" | "adv") {
+                    // a sampled instrument, a kit or a rack preset
+                    self.add_item(&BrowserItem::Kit(p), target);
+                } else if ext == "mid" || ext == "midi" {
+                    // a MIDI file: its parts become new MIDI tracks
+                    self.import_midi_path(&p);
+                } else if ext == "als" {
+                    // a Live Set from the original, dropped in: read into a new Set
+                    self.open_path(&p);
+                } else if ext == "ablecraft" {
+                    // (opened like File > Open: a fresh undo history, the recent list)
+                    self.open_path(&p);
+                }
+            }
+        }
+    }
+
+    fn screenshot_tick(&mut self, ctx: &egui::Context) {
+        let Some(path) = self.screenshot.clone() else { return };
+        ctx.request_repaint();
+        if self.frame_count >= 120 && !self.shot_requested {
+            self.shot_requested = true;
+            let done = self.shot_done.clone();
+            ctx.request_screenshot(move |img| {
+                let [w, h] = img.size;
+                let mut bytes = Vec::with_capacity(w * h * 4);
+                for p in &img.pixels {
+                    bytes.extend_from_slice(&[p.r(), p.g(), p.b(), 255]);
+                }
+                if let Some(parent) = path.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                if let Some(buf) = image::RgbaImage::from_raw(w as u32, h as u32, bytes) {
+                    if let Err(e) = buf.save(&path) {
+                        log::warn!("screenshot save failed: {e}");
+                    }
+                }
+                done.store(true, Ordering::SeqCst);
+            });
+        }
+        if self.shot_done.load(Ordering::SeqCst) || self.frame_count > 3000 {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+    }
+
+}
+
+fn screenshot_free(app: &App) -> bool {
+    app.screenshot.is_none()
+}
+
+pub fn load_set(p: &std::path::Path) -> Result<Song, String> {
+    let text = std::fs::read_to_string(p).map_err(|e| format!("Could not open {}: {e}", p.display()))?;
+    let mut s: Song = serde_json::from_str(&text).map_err(|e| format!("Not an AbleCraft set: {e}"))?;
+    // (an expression lane can hold 8 points; a file saying more is held to that)
+    for c in s.tracks.iter_mut().flat_map(|t| t.slots.iter_mut().flatten().chain(t.arrangement.iter_mut().map(|a| &mut a.clip)).chain(t.takes.iter_mut().flat_map(|l| l.clips.iter_mut().map(|a| &mut a.clip)))) {
+        for n in &mut c.notes {
+            n.expr.tidy();
+        }
+    }
+    s.fix();
+    let errs = s.reload_audio();
+    if let Some(e) = errs.first() {
+        log::warn!("missing audio: {e}");
+    }
+    Ok(s)
+}
+
+impl App {
+    /// View > Second Window: the mixer (every track's strip, the returns and Main) in a window
+    /// of its own, to put on a second screen; closing that window turns it off again. Where the
+    /// system can't open another window, it shows as a panel inside the main one.
+    pub fn second_window_ui(&mut self, ctx: &egui::Context) {
+        if !self.second_window {
+            return;
+        }
+        let vid = egui::ViewportId::from_hash_of("ablecraft_second_window");
+        let builder = egui::ViewportBuilder::default().with_title("AbleCraft - Mixer").with_inner_size([1200.0, 460.0]).with_min_inner_size([400.0, 300.0]);
+        ctx.show_viewport_immediate(vid, builder, |ui, _class| {
+            // (drop targets measured in the other window mustn't catch drops in this one)
+            let keep = self.drop_zones.len();
+            egui::CentralPanel::default().frame(egui::Frame::NONE.fill(crate::widgets::WIN())).show(ui, |ui| {
+                let r = ui.max_rect();
+                self.mixer_row(ui, r);
+            });
+            if ui.ctx().input(|i| i.viewport().close_requested()) {
+                self.second_window = false;
+            }
+            self.drop_zones.truncate(keep);
+        });
+    }
+}
+
+impl eframe::App for App {
+    /// Closing the window, through craft-libs' `craft-quit` (here rather than in `ui`: eframe runs
+    /// `logic` also while the window is minimized or hidden). With unsaved changes the close is
+    /// held and AbleCraft's own Save / Don't Save / Cancel question shows; Quit then ends the app
+    /// the platform's way (on macOS through the system, which closing the window itself can crash).
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // whether a mouse button is down, read once for the frame (the history asks it)
+        self.pointer_down = ctx.input(|i| i.pointer.any_down());
+        // (the release frame is the view's, to finish its drag; after it the drag is over even
+        // if that view never drew again - the mouse let go outside, the view closed)
+        self.pointer_up_frames = if self.pointer_down { 0 } else { self.pointer_up_frames.saturating_add(1) };
+        if self.pointer_up_frames >= 2 {
+            self.drag = None;
+        }
+        self.apply_stop_drag(ctx);
+        self.clip_drag_active = egui::DragAndDrop::payload::<ClipDrag>(ctx).is_some();
+        // the control channel's waiting requests (src/control.rs)
+        self.control_logic(ctx);
+        // AI assistants (src/mcp_live.rs): here rather than in `ui`, so they work in real time
+        // even while the window is minimized (eframe then runs only this); their edits reach the
+        // engine and the undo history at once
+        // (a column width dragged: to the engine once, when the button is up)
+        if self.layout_dirty && !self.pointer_down {
+            self.layout_dirty = false;
+            self.dirty = true;
+        }
+        if self.screenshot.is_none() {
+            self.mcp_logic(ctx);
+            if self.dirty {
+                self.settle_edits();
+            }
+            self.hold_fresh_set();
+            if self.pending_commit && !ctx.input(|i| i.pointer.any_down()) {
+                self.commit_now();
+            }
+        }
+        // requests made during a drag, after the release: one per frame, each handled whole as it
+        // would have been then - saved, its action runs; not saved, its question is back - never
+        // under a question or a file picker
+        if !self.save_waiting.is_empty() && !self.pointer_down && !self.edit_drag_active() && !self.queue_blocked() {
+            match self.save_waiting.pop_front() {
+                Some(Deferred::Save(p, after)) => {
+                    let saved = match p.or_else(|| self.path.clone()) {
+                        Some(p) => self.save_to(p),
+                        None => false,
+                    };
+                    match after {
+                        Some(a) if saved => self.do_action(a),
+                        Some(a) => self.pending = Some(a),
+                        None => {}
+                    }
+                }
+                Some(Deferred::Act(a)) => self.request(a),
+                None => {}
+            }
+        }
+        let picture = self.screenshot.is_some();
+        let unsaved = self.modified && self.prefs.ask_save_on_close && !self.allow_close && !picture;
+        if craft_quit::intercept_close(ctx, unsaved) {
+            self.pending = Some(Pending2::Quit);
+        } else if ctx.input(|i| i.viewport().close_requested()) && !self.allow_close && !picture {
+            self.do_action(Pending2::Quit);
+        }
+        if self.allow_close {
+            // (the system's quit is asked for once; elsewhere the window closes itself)
+            static SYSTEM_QUIT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+            if !*SYSTEM_QUIT.get_or_init(craft_quit::quit) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+        }
+    }
+
+    fn raw_input_hook(&mut self, ctx: &egui::Context, _raw: &mut egui::RawInput) {
+        // craft-libs' runtime reads its root values before every pass (src/craftui.rs)
+        crate::craftui::root_input(ctx);
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        let now = ctx.input(|i| i.time);
+        self.ui_now = now;
+        // (kept every frame: restored window state can bring egui's 0.3 s back)
+        if ctx.options(|o| o.input_options.max_double_click_delay) < 0.5 {
+            ctx.options_mut(|o| o.input_options.max_double_click_delay = 0.5);
+        }
+        self.frame_count += 1;
+        // the selection stays with its clips and tracks across last frame's edits and this
+        // pass's assistant calls, before any key or click acts on it (src/selkeep.rs)
+        self.keep_selection();
+        if self.frame_count == 2 && self.screenshot.is_none() {
+            self.engine.start_output();
+            if let Some(e) = self.engine.error.take() {
+                self.notify(&e);
+            }
+            let song = self.song.clone();
+            self.engine.sync_song(&song);
+            self.outputs = crate::engine::list_outputs();
+        }
+        if self.frame_count > 2 && self.screenshot.is_none() {
+            self.audio_watch(now);
+            self.second_launches(&ctx);
+        }
+        // (closing the window and quitting: `logic`, through craft-quit)
+        // ---- focus sink -------------------------------------------------
+        // An invisible widget pair that is created first every frame and holds
+        // keyboard focus whenever no text field needs it. The lock filter set
+        // here swallows Tab and the arrow keys, so egui's built-in focus
+        // traversal can never grab the menu bar: Tab only switches workviews
+        // (handle_keys). The second sink catches the one-frame window after a
+        // refocus, when the first sink's filter is still egui's default.
+        {
+            let sink_a = egui::Id::new("focus_sink");
+            let sink_b = egui::Id::new("focus_sink2");
+            let sink_rect = || egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1.0, 1.0));
+            let resp_a = ui.interact(sink_rect(), sink_a, egui::Sense::focusable_noninteractive());
+            let _resp_b = ui.interact(sink_rect(), sink_b, egui::Sense::focusable_noninteractive());
+            // the sink is the window's document canvas for craft-libs' runtime (src/craftui.rs)
+            crate::craftui::canvas(&ctx, sink_a);
+            let focused = ctx.memory(|m| m.focused());
+            if focused.is_none() {
+                resp_a.request_focus();
+            }
+            // while a sink holds focus it eats every traversal key
+            let filter = egui::EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape: true };
+            ctx.memory_mut(|m| {
+                m.set_focus_lock_filter(sink_a, filter);
+                m.set_focus_lock_filter(sink_b, filter);
+            });
+            // stray focus (a menu-bar button after its menu closed, a device
+            // chooser) goes back to the sink, unless a dialog is open
+            if let Some(id) = focused {
+                if id != sink_a && id != sink_b && !self.any_dialog_open() && !ctx.any_popup_open() && !ctx.text_edit_focused() {
+                    ctx.memory_mut(|m| m.surrender_focus(id));
+                    resp_a.request_focus();
+                }
+            }
+        }
+        if self.frame_count < 5 {
+            App::apply_zoom(&ctx, self.prefs.ui_scale);
+            // pictures: make the window the size of the reference screenshots, in screen pixels
+            if self.screenshot.is_some() && self.frame_count == 3 {
+                // (with ABLECRAFT_ZOOM the window keeps its size in pixels, so a large interface
+                // zoom leaves the layout less room, as on a high-scaling screen)
+                let zenv = std::env::var("ABLECRAFT_ZOOM").ok().and_then(|v| v.trim().parse::<f32>().ok()).map(|z| z.clamp(0.6, 2.0) / crate::prefs::Prefs::default().ui_scale.max(0.1)).unwrap_or(1.0);
+                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(vec2(2558.0, 1378.0) / ctx.zoom_factor() / ctx.native_pixels_per_point().unwrap_or(1.0) * ctx.pixels_per_point() / zenv));
+            }
+        }
+        self.screenshot_tick(&ctx);
+        self.read_engine(now);
+        self.net_frame();
+        self.handle_keys(&ctx);
+        self.apply_stop_drag(&ctx);
+        // file dialogs (craft-dialogs, src/filedlg.rs): answers run, then a queued one shows
+        self.file_dialogs_frame(&ctx, _frame);
+        // macOS: the system menu bar's chosen items (src/menubar.rs)
+        if let Some(mut menu) = self.native_menu.take() {
+            for id in crate::menubar::commands_chosen(&mut menu, &ctx, self.any_dialog_open()) {
+                self.run_command(&ctx, &id);
+            }
+            self.native_menu = Some(menu);
+        }
+        // (the browser sets this again while the pointer is over it)
+        self.browser_hover = false;
+        self.handle_midi();
+        self.apply_stop_drag(&ctx);
+        self.release_stuck_notes(&ctx);
+        self.surface_feedback();
+        self.grid_feedback();
+        self.audio_input_tick();
+        self.finish_clip_hold(&ctx);
+        self.autosave_tick(now);
+        self.drop_zones.clear();
+        self.info_last = self.info.take();
+        self.second_window_ui(&ctx);
+
+        self.edge_resize(&ctx);
+        egui::Panel::top("titlebar")
+            .exact_size(28.0)
+            .frame(egui::Frame::new().fill(crate::theme::g(32)))
+            .show(ui, |ui| self.title_bar(ui, &ctx));
+        egui::Panel::top("menubar")
+            .exact_size(34.0)
+            .frame(egui::Frame::new().fill(PANEL()).inner_margin(Margin { left: 2, right: 4, top: 3, bottom: 3 }))
+            .show(ui, |ui| self.menu_bar(ui));
+        egui::Panel::top("control")
+            .exact_size(38.0)
+            .frame(egui::Frame::new().fill(PANEL()).inner_margin(Margin::symmetric(6, 4)))
+            .show(ui, |ui| self.control_bar(ui, &ctx));
+        egui::Panel::bottom("status")
+            .show_separator_line(false)
+            .exact_size(34.0)
+            .frame(egui::Frame::new().fill(PANEL()).inner_margin(Margin { left: 10, right: 8, top: 5, bottom: 5 }))
+            .show(ui, |ui| self.status_bar(ui));
+        let full = ui.max_rect();
+        // what is left between the control bar and the status bar
+        let free = ui.available_rect_before_wrap();
+        // the views above the bottom panel keep room for the browser's search and a few rows and
+        // the clip grid's header and rows, even at large interface zooms
+        let max_detail = (free.height().min(full.height() - 160.0) - 190.0).max(110.0);
+        self.prefs.detail_h = self.prefs.detail_h.clamp(110.0, max_detail);
+        self.prefs.browser_w = self.prefs.browser_w.clamp(150.0, (full.width() * 0.5).max(160.0));
+        let mut detail_rect = None;
+        // Full-Height Browser: the browser goes in first, so it reaches down beside the Detail View
+        let mut browser_rect = None;
+        if self.prefs.full_height_browser {
+            browser_rect = self.browser_panel(ui);
+        }
+        // Like the original: the Clip View and the Device View can show together, stacked. The
+        // Clip View (on top) is the part that resizes; the Device View keeps a fixed height and
+        // has only two states, shown or hidden.
+        let (clip_shown, devs_shown) = self.bottom_views();
+        let devs_h = if devs_shown { DEVICE_H } else { 0.0 };
+        let clip_h = if clip_shown { self.prefs.detail_h.min((max_detail - devs_h).max(110.0)) } else { 0.0 };
+        // (the bottom panel opened another way than its divider - a double-clicked clip, the
+        // View menu: the side panels hidden with it come back too)
+        if self.show_detail {
+            self.info_hidden = false;
+            self.history_hidden = false;
+        }
+        let side_panels = self.info_on() || self.history_on();
+        self.info_shown = false;
+        self.history_shown = false;
+        let panel_h = (clip_h + devs_h).max(if side_panels && !self.show_detail { DEVICE_H } else { 0.0 });
+        let mut split_rect: Option<Rect> = None;
+        if self.show_detail || side_panels {
+            let r = egui::Panel::bottom("detail")
+                .show_separator_line(false)
+                .exact_size(panel_h)
+                .frame(egui::Frame::new().fill(PANEL()).inner_margin(Margin { left: 10, right: 8, top: 4, bottom: 2 }))
+                .show(ui, |ui| {
+                    // the Info View sits in the bottom-left corner, the views beside it
+                    let mut area = ui.max_rect();
+                    // on a narrow window the side panels give way (History first) so the Clip
+                    // and Device views keep room to work in
+                    // (each side panel takes its width, a 2-point inset and a 10-point gap; with the
+                    // views shut a panel must still fit whole, not be cut at the window's edge)
+                    let views_min = if self.show_detail { 420.0 } else { 0.0 };
+                    self.side_room = (area.width(), views_min);
+                    let (show_info, show_hist) = Self::side_layout_ordered(area.width(), views_min, self.info_on(), self.history_on(), self.history_first);
+                    // a panel just switched on that has no room: say so now, with this frame's room
+                    match self.panel_request.take() {
+                        Some(0) if !show_info => self.status = "Info View on, but the window is too narrow to show it beside the Clip and Device views".into(),
+                        Some(1) if !show_hist && show_info => self.status = "History panel on, but there is no room for it beside the Info View and the Clip and Device views".into(),
+                        Some(1) if !show_hist => self.status = "History panel on, but the window is too narrow to show it beside the Clip and Device views".into(),
+                        _ => {}
+                    }
+                    self.info_shown = show_info;
+                    self.history_shown = show_hist;
+                    if show_info {
+                        let ir = Rect::from_min_size(area.min + vec2(2.0, 0.0), vec2(INFO_W, area.height()));
+                        self.info_view(ui, ir);
+                        area.min.x = ir.right() + 10.0;
+                    }
+                    // the History panel beside it (src/actions.rs)
+                    if show_hist {
+                        let hr = Rect::from_min_size(area.min + vec2(2.0, 0.0), vec2(HISTORY_W, area.height()));
+                        self.history_view(ui, hr);
+                        area.min.x = hr.right() + 10.0;
+                    }
+                    if clip_shown && devs_shown {
+                        let top = Rect::from_min_max(area.min, pos2(area.right(), area.top() + clip_h - 6.0));
+                        let bot = Rect::from_min_max(pos2(area.left(), area.top() + clip_h), area.max);
+                        let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(top));
+                        cui.set_clip_rect(top.expand(2.0));
+                        self.detail_view_mode(&mut cui, DetailMode::Clip);
+                        let mut dui = ui.new_child(egui::UiBuilder::new().max_rect(bot));
+                        dui.set_clip_rect(bot.expand(2.0));
+                        self.detail_view_mode(&mut dui, DetailMode::Devices);
+                        split_rect = Some(Rect::from_min_max(pos2(area.left(), top.bottom()), pos2(area.right(), bot.top())));
+                    } else if self.show_detail {
+                        let mode = if clip_shown { DetailMode::Clip } else { DetailMode::Devices };
+                        let mut dui = ui.new_child(egui::UiBuilder::new().max_rect(area));
+                        dui.set_clip_rect(area.expand(2.0));
+                        self.detail_view_mode(&mut dui, mode);
+                    }
+                });
+            detail_rect = Some(r.response.rect);
+        }
+        if !self.prefs.full_height_browser {
+            browser_rect = self.browser_panel(ui);
+        }
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(PANEL()).inner_margin(Margin { left: 4, right: 8, top: 8, bottom: 4 }))
+            .show(ui, |ui| {
+                let r = ui.max_rect();
+                ui.painter().rect_filled(r, crate::theme::rr(4.0), WIN());
+                let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(r.shrink(1.0)));
+                cui.set_clip_rect(r.shrink(1.0));
+                match self.view {
+                    View::Session => self.session_view(&mut cui),
+                    View::Arrange => self.arrange_view(&mut cui),
+                }
+                // the view is drawn square; what lies outside the rounded corners (a track
+                // title's colour poked out there) gets the background colour again
+                // (no outline: the gap around the panel is its edge; the dividers light up
+                // only under the pointer - the person's note, round 95)
+                crate::widgets::mask_corners(ui.painter(), r, crate::theme::rr(4.0) + 0.5, PANEL());
+            });
+        // dividers last, so they sit on top of everything they border
+        // the bottom panel's top edge. It is one handle (one id) whether the panel is open
+        // or shut, so a drag that shuts the panel keeps hold of it: pulling back up while
+        // still holding opens it again. Shut, the handle sits just above the status bar.
+        // With the Clip View up it resizes it (dragging on past the smallest size hides
+        // it); with only the Device View it cannot go higher, and dragging it down shuts
+        // the panel together with the Info View. A double-click shuts or opens it.
+        {
+            let open = detail_rect.is_some();
+            let h = match detail_rect {
+                Some(r) => Rect::from_center_size(pos2(r.center().x, r.top()), vec2(r.width(), 7.0)),
+                None => Rect::from_min_max(pos2(free.left(), free.bottom() - 7.0), free.max),
+            };
+            // (shut, there is no grey grip drawn: the edge above the status bar still takes
+            // hold and lights up under the pointer)
+            let resp = self.splitter_resp(ui, "detail", h, false, Sense::click_and_drag());
+            let d = resp.drag_delta().y;
+            let pull_id = egui::Id::new("detail_pull");
+            let hid_id = egui::Id::new("detail_pull_hid_clip");
+            let mut pulled: f32 = ui.ctx().data(|dd| dd.get_temp(pull_id)).unwrap_or(0.0);
+            let mut hid_clip: bool = ui.ctx().data(|dd| dd.get_temp(hid_id)).unwrap_or(false);
+            if resp.double_clicked() {
+                if open {
+                    self.close_bottom();
+                } else {
+                    self.open_bottom();
+                }
+                pulled = 0.0;
+                hid_clip = false;
+            } else if d != 0.0 {
+                if !open {
+                    // shut: pulling up (in the same drag or a new one) opens it again
+                    pulled = (pulled + d).min(0.0);
+                    if pulled < -30.0 {
+                        self.open_bottom();
+                        pulled = 0.0;
+                        // it opens where the pointer is (its top edge under the mouse) rather
+                        // than jumping to its old height; from then on it follows the drag
+                        if let Some(py) = ui.ctx().pointer_interact_pos().map(|p| p.y) {
+                            let (clip_on, devs_on) = self.bottom_views();
+                            if clip_on {
+                                let devs = if devs_on { DEVICE_H } else { 0.0 };
+                                let max_clip = (max_detail - devs).max(110.0);
+                                self.prefs.detail_h = (free.bottom() - py - devs).clamp(110.0, max_clip);
+                            }
+                        }
+                    }
+                } else if clip_shown {
+                    let max_clip = (max_detail - if devs_shown { DEVICE_H } else { 0.0 }).max(110.0);
+                    let before = self.prefs.detail_h;
+                    self.prefs.detail_h = (self.prefs.detail_h - d).clamp(110.0, max_clip);
+                    let overshoot = if before <= 110.0 && d > 0.0 { d } else { 0.0 };
+                    pulled += overshoot;
+                    if pulled > 60.0 {
+                        self.toggle_bottom_view(DetailMode::Clip);
+                        pulled = 0.0;
+                        hid_clip = true;
+                    }
+                } else {
+                    // only the Device View (or the Info View): it shuts when pulled down; if this
+                    // same drag hid the Clip View, pulling back up brings that back
+                    pulled = if hid_clip { pulled + d } else { (pulled + d).max(0.0) };
+                    if hid_clip && pulled < -30.0 {
+                        self.toggle_bottom_view(DetailMode::Clip);
+                        pulled = 0.0;
+                        hid_clip = false;
+                        // the piano roll comes back with its top edge under the pointer, not at
+                        // its old height, and keeps following the drag
+                        if let Some(py) = ui.ctx().pointer_interact_pos().map(|p| p.y) {
+                            let (_, devs_on) = self.bottom_views();
+                            let devs = if devs_on { DEVICE_H } else { 0.0 };
+                            let max_clip = (max_detail - devs).max(110.0);
+                            self.prefs.detail_h = (free.bottom() - py - devs).clamp(110.0, max_clip);
+                        }
+                    } else if pulled > 60.0 {
+                        self.close_bottom();
+                        pulled = 0.0;
+                    }
+                }
+            } else if !resp.dragged() {
+                pulled = 0.0;
+                hid_clip = false;
+            }
+            ui.ctx().data_mut(|dd| {
+                dd.insert_temp(pull_id, pulled);
+                dd.insert_temp(hid_id, hid_clip);
+            });
+            if resp.hovered() {
+                self.info = Some((
+                    "Bottom Panel Edge".into(),
+                    if open && !clip_shown {
+                        "Drag down to shut the bottom panel; keep holding and pull back up to bring it back, or drag up the grip it leaves above the status bar. Double-click to shut or open it.".into()
+                    } else if open {
+                        "Drag to resize the Clip View; drag down past its smallest size to hide it, and further to shut the panel. Keep holding and pull back up to bring it back. Double-click to shut the panel.".into()
+                    } else {
+                        "Drag up, or double-click, to open the bottom panel again the way it was.".into()
+                    },
+                ));
+            }
+        }
+        if detail_rect.is_some() {
+            // the border between the two views: dragging it down far enough hides the Device View
+            if let Some(sr) = split_rect {
+                let id = egui::Id::new("clipdev_split");
+                let resp = ui.interact(sr, id, Sense::DRAG);
+                if resp.hovered() || resp.dragged() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
+                    ui.painter().rect_filled(sr, 0.0, Color32::from_rgba_unmultiplied(255, 255, 255, 30));
+                }
+                let pulled: f32 = ui.ctx().data(|d| d.get_temp(id)).unwrap_or(0.0);
+                if resp.dragged() {
+                    let np = pulled + resp.drag_delta().y;
+                    ui.ctx().data_mut(|d| d.insert_temp(id, np));
+                    if np > 60.0 {
+                        self.show_second = false;
+                        self.detail = DetailMode::Clip;
+                        ui.ctx().data_mut(|d| d.remove::<f32>(id));
+                    }
+                } else if pulled != 0.0 {
+                    ui.ctx().data_mut(|d| d.remove::<f32>(id));
+                }
+                self.hint(&resp, "Clip / Device Border", "The Device View keeps its height. Drag this border down to hide the Device View; the arrow at the bottom right brings it back.");
+            }
+        }
+        if let Some(r) = browser_rect {
+            let h = Rect::from_center_size(pos2(r.right(), r.center().y), vec2(7.0, r.height()));
+            let d = self.splitter(ui, "browser", h, true);
+            if d != 0.0 {
+                self.prefs.browser_w = (self.prefs.browser_w + d).clamp(150.0, (full.width() * 0.5).max(160.0));
+            }
+        }
+        // (the session mixer has a fixed height, like the original: no divider above it)
+        // the arrangement's mixer section: its top edge drags between the two minimums
+        if self.view == View::Arrange && self.show_mixer {
+            if let Some(y) = self.arr_mixer_split_y {
+                let left = browser_rect.map(|r| r.right()).unwrap_or(full.left());
+                let h = Rect::from_min_max(pos2(left, y - 4.0), pos2(full.right(), y + 3.0));
+                let d = self.splitter(ui, "arrmixer", h, false);
+                if d != 0.0 {
+                    self.prefs.arr_mixer_h -= d;
+                }
+            }
+        }
+        if ctx.input(|i| i.pointer.any_released()) && self.frame_count > 3 && self.screenshot.is_none() {
+            // remember panel sizes
+            self.prefs_dirty = true;
+        }
+        if self.prefs_dirty && !ctx.input(|i| i.pointer.any_down()) {
+            self.prefs_dirty = false;
+            self.prefs.save();
+        }
+        crate::craftdlg::set_room(ctx.content_rect().height());
+        self.windows(&ctx);
+        self.extra_windows(&ctx);
+        self.help_windows(&ctx);
+        self.libraries_window(&ctx);
+        if self.screenshot.is_none() {
+            self.mcp_confirm_window(&ctx);
+        }
+        self.handle_drop(&ctx);
+        self.draw_toast(&ctx, now);
+
+        if self.dirty {
+            self.settle_edits();
+        } else if !self.plugin_open_queue.is_empty() && self.frame_count > self.engine_synced_frame {
+            // the engine has the new plug-ins by now: open their windows (if they were kept)
+            for (uid, name) in std::mem::take(&mut self.plugin_open_queue) {
+                if self.song.all_tracks().any(|t| t.devices.iter().any(|d| d.uid == uid)) {
+                    self.open_plugin_window(uid, &name);
+                }
+            }
+        }
+        self.hold_fresh_set();
+        if self.pending_commit && !ctx.input(|i| i.pointer.any_down()) {
+            self.commit_now();
+        }
+        let title = format!("AbleCraft - {}{}", self.path.as_ref().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "Untitled".into()), if self.modified { "*" } else { "" });
+        if self.frame_count % 30 == 1 {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
+        }
+        if self.rv.playing || self.engine.lock().preview.is_some() || self.master_meter[0] > 0.001 || self.toast.is_some() || self.record {
+            ctx.request_repaint_after(std::time::Duration::from_millis(16));
+        } else {
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        }
+        // the control channel (src/control.rs): due pictures, and input this pass handled
+        self.control_ui(&ctx);
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        if self.screenshot.is_none() {
+            self.prefs.save();
+        }
+    }
+}
+
+/// The focus sink, proven headlessly against the real egui: a raw Tab event can
+/// never hand keyboard focus to the menu bar (or any other widget) while the
+/// sink holds focus, and without the sink it would (that is the bug the person
+/// saw: "pressing tab multiple times makes me go over the top menu").
+#[cfg(test)]
+mod focus_tests {
+    use egui::{Context, Event, Key, RawInput};
+
+    const SINK_A: &str = "focus_sink";
+    const SINK_B: &str = "focus_sink2";
+
+    fn pass(ctx: &mut Context, input: RawInput, f: impl FnOnce(&Context, &mut egui::Ui)) {
+        ctx.begin_pass(input);
+        let ui = &mut egui::Ui::new(
+            ctx.clone(),
+            egui::Id::new("root"),
+            egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(800.0, 600.0))),
+        );
+        f(ctx, ui);
+        // A headless pass renders nothing, so its font-texture delta stays
+        // unapplied; drop it the way egui's own docs do instead of tripping
+        // epaint's unapplied-delta assert in debug test builds.
+        ctx.end_pass().drop_without_applying_deltas();
+    }
+
+    fn tab_press(shift: bool) -> RawInput {
+        let mut input = RawInput::default();
+        input.events.push(Event::Key {
+            key: Key::Tab,
+            physical_key: Some(Key::Tab),
+            pressed: true,
+            repeat: false,
+            modifiers: if shift { egui::Modifiers::SHIFT } else { egui::Modifiers::NONE },
+        });
+        input
+    }
+
+    fn is_sink(id: Option<egui::Id>) -> bool {
+        id == Some(egui::Id::new(SINK_A)) || id == Some(egui::Id::new(SINK_B))
+    }
+
+    /// The app's sink block: two invisible widgets first, then the menu bar's
+    /// focusable buttons, plus the reclaim of any stray focus.
+    fn sink_frame(ctx: &Context, ui: &mut egui::Ui) {
+        let a = egui::Id::new(SINK_A);
+        let b = egui::Id::new(SINK_B);
+        let rect = || egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1.0, 1.0));
+        let resp_a = ui.interact(rect(), a, egui::Sense::focusable_noninteractive());
+        let _resp_b = ui.interact(rect(), b, egui::Sense::focusable_noninteractive());
+        let focused = ctx.memory(|m| m.focused());
+        if focused.is_none() {
+            resp_a.request_focus();
+        }
+        let filter = egui::EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape: true };
+        ctx.memory_mut(|m| {
+            m.set_focus_lock_filter(a, filter);
+            m.set_focus_lock_filter(b, filter);
+        });
+        if let Some(id) = focused {
+            if !is_sink(Some(id)) && !ctx.text_edit_focused() {
+                ctx.memory_mut(|m| m.surrender_focus(id));
+                resp_a.request_focus();
+            }
+        }
+        // the menu bar's focusable buttons come after the sinks
+        let _ = ui.button("File");
+        let _ = ui.button("Edit");
+    }
+
+    #[test]
+    fn without_the_sinks_tab_grabs_the_first_button() {
+        // positive control: the failure mode the person reported really exists
+        let mut ctx = Context::default();
+        pass(&mut ctx, RawInput::default(), |_ctx, ui| {
+            let _ = ui.button("File");
+        });
+        pass(&mut ctx, tab_press(false), |ctx, ui| {
+            let _ = ui.button("File");
+            let focused = ctx.memory(|m| m.focused());
+            assert!(focused.is_some(), "control: egui grabs a widget on raw Tab when nothing holds focus");
+            assert!(!is_sink(focused), "control: the grabbed widget is a real one");
+        });
+    }
+
+    #[test]
+    fn the_sinks_hold_focus_through_tab_presses() {
+        let mut ctx = Context::default();
+        // frame 1: sink A requests focus, frame 2: its filter locks in
+        pass(&mut ctx, RawInput::default(), sink_frame);
+        pass(&mut ctx, RawInput::default(), sink_frame);
+        // from here on Tab (and Shift+Tab) never leaves the sinks
+        for shift in [false, true, false, true, false] {
+            pass(&mut ctx, tab_press(shift), |ctx, ui| {
+                sink_frame(ctx, ui);
+                assert!(is_sink(ctx.memory(|m| m.focused())), "focus must stay on a sink, never the menu bar");
+                assert!(!ctx.text_edit_focused(), "the sink is not a text field, so shortcuts stay live");
+            });
+        }
+    }
+
+    #[test]
+    fn even_a_tab_in_the_refocus_window_lands_on_a_sink() {
+        // egui gives a freshly focused widget a default filter for one frame,
+        // so a Tab in that exact frame can try to escape. The second sink is
+        // the next interested widget, so focus can never reach the menu bar.
+        let mut ctx = Context::default();
+        pass(&mut ctx, RawInput::default(), sink_frame);
+        // Tab immediately: the escape window itself
+        pass(&mut ctx, tab_press(false), |ctx, ui| {
+            sink_frame(ctx, ui);
+        });
+        let after_escape = ctx.memory(|m| m.focused());
+        assert!(after_escape.is_some(), "the traversal moved focus somewhere");
+        assert!(is_sink(after_escape), "even the escape lands on an invisible sink, not the menu bar");
+        // and it stays on a sink (whichever one caught the escape)
+        pass(&mut ctx, RawInput::default(), sink_frame);
+        pass(&mut ctx, RawInput::default(), sink_frame);
+        assert!(is_sink(ctx.memory(|m| m.focused())), "a sink keeps focus after the window");
+    }
+
+    fn key_press(key: Key) -> RawInput {
+        let mut input = RawInput::default();
+        input.events.push(Event::Key { key, physical_key: Some(key), pressed: true, repeat: false, modifiers: egui::Modifiers::NONE });
+        input
+    }
+
+    /// With craft-libs' runtime installed (src/craftui.rs), its root values set before every
+    /// pass as the window's raw_input_hook does, and the sink declared as the document canvas:
+    /// the keys AbleCraft's shortcuts and editors use still reach it, and focus stays on the sink.
+    #[test]
+    fn with_the_craft_runtime_the_keys_still_reach_ablecraft() {
+        let mut ctx = Context::default();
+        crate::craftui::install(&ctx);
+        // (frames go through egui's own pass runner, as in the window: the runtime's hooks run there)
+        let frame = |ctx: &mut Context, input: RawInput, check: &mut dyn FnMut(&Context)| {
+            crate::craftui::root_input(ctx);
+            let c = ctx.clone();
+            ctx.run_ui(input, |ui| {
+                sink_frame(&c, ui);
+                crate::craftui::canvas(&c, egui::Id::new(SINK_A));
+                check(&c);
+            })
+            // (headless: nothing renders, so the font texture deltas are dropped, as `pass` does)
+            .drop_without_applying_deltas();
+        };
+        // AbleCraft's own zoom (View > Zoom): the runtime must keep it, not reset it to 1 (it did,
+        // and every panel drew a quarter larger)
+        ctx.set_zoom_factor(0.8);
+        for _ in 0..3 {
+            frame(&mut ctx, RawInput::default(), &mut |_| {});
+        }
+        assert!((ctx.zoom_factor() - 0.8).abs() < 1e-4, "zoom kept: {}", ctx.zoom_factor());
+        for key in [Key::Space, Key::Escape, Key::Tab, Key::ArrowLeft, Key::ArrowUp, Key::Delete, Key::Enter, Key::F9] {
+            let mut got = false;
+            frame(&mut ctx, key_press(key), &mut |ctx| got = ctx.input(|i| i.key_pressed(key)) || (key == Key::Escape && crate::craftui::escape(ctx)));
+            assert!(got, "{key:?} reaches AbleCraft with the runtime installed");
+            frame(&mut ctx, RawInput::default(), &mut |_| {});
+            assert!(is_sink(ctx.memory(|m| m.focused())), "after {key:?} focus is still on the sink");
+        }
+    }
+
+    #[test]
+    fn focus_returns_to_the_sink_after_a_text_field() {
+        let mut ctx = Context::default();
+        pass(&mut ctx, RawInput::default(), sink_frame);
+        // a text field takes focus (like the browser search field, which is
+        // recreated every frame while the browser is open)
+        let mut text = String::from("x");
+        pass(&mut ctx, RawInput::default(), |ctx, ui| {
+            let resp = ui.add(egui::TextEdit::singleline(&mut text).id(egui::Id::new("testfield")));
+            resp.request_focus();
+            sink_frame(ctx, ui);
+        });
+        assert!(ctx.text_edit_focused(), "the text field should hold focus");
+        // the field goes away (search closed): focus is free for a frame,
+        // then the sink claims it again before the menu bar can
+        pass(&mut ctx, RawInput::default(), sink_frame);
+        let free = ctx.memory(|m| m.focused());
+        assert!(free.is_none() || is_sink(free), "after the field closes, no real widget holds focus");
+        pass(&mut ctx, tab_press(false), |ctx, ui| {
+            sink_frame(ctx, ui);
+            assert!(is_sink(ctx.memory(|m| m.focused())), "focus is back on a sink");
+        });
+    }
+}
+
+/// The letters the computer MIDI keyboard plays or uses (notes, octave, velocity).
+fn computer_keyboard_key(name: &str) -> bool {
+    matches!(
+        name.to_ascii_uppercase().as_str(),
+        "A" | "W" | "S" | "E" | "D" | "F" | "T" | "G" | "Y" | "H" | "U" | "J" | "K" | "O" | "L" | "P" | ";" | "'" | "SEMICOLON" | "QUOTE" | "Z" | "X" | "C" | "V"
+    )
+}
+
+/// The interface font: Inter, the Craft apps' interface face (OFL-1.1, bundled in assets/fonts,
+/// drawn a little smaller as they do), in every theme.
+pub(crate) fn install_theme_font(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::default();
+    let tweak = |scale: f32| egui::epaint::text::FontTweak { scale, ..Default::default() };
+    fonts.font_data.insert("inter".into(), std::sync::Arc::new(egui::FontData::from_static(include_bytes!("../assets/fonts/Inter-Regular.ttf")).tweak(tweak(0.92))));
+    fonts.font_data.insert("inter-semibold".into(), std::sync::Arc::new(egui::FontData::from_static(include_bytes!("../assets/fonts/Inter-SemiBold.ttf")).tweak(tweak(0.92))));
+    fonts.families.entry(egui::FontFamily::Proportional).or_default().insert(0, "inter".into());
+    let fallback = fonts.families.get(&egui::FontFamily::Proportional).cloned().unwrap_or_default();
+    let mut semi = vec!["inter-semibold".to_string()];
+    semi.extend(fallback);
+    fonts.families.insert(egui::FontFamily::Name("semibold".into()), semi);
+    ctx.set_fonts(fonts);
+}
+
+
+/// Where the Session View's keyboard focus sits, for the arrow keys.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SessPick {
+    /// a clip slot (track, scene)
+    Slot(usize, usize),
+    /// a track's name plate
+    Head(usize),
+    /// a scene in the Main column
+    Scene(usize),
+    /// nothing picked yet on this track: the first step lands on its first slot
+    Start(usize),
+}
+
+/// One arrow-key step in the Session View, as the person's running copy of the original does it
+/// (round 143): Up/Down/Left/Right move between slots; Up from the top slot picks the track's
+/// name plate and Down from there comes back; Shift grows a block of slots from where it began
+/// (`anchor`, returned for the new block); a picked scene steps up and down the Main column and
+/// Left goes back into the grid on the last shown track. `vis` is the shown tracks in order.
+pub fn session_step(cur: SessPick, anchor: Option<(usize, usize)>, dx: i64, dy: i64, shift: bool, vis: &[usize], n_sc: usize) -> (SessPick, Option<(usize, usize)>) {
+    let last = n_sc.max(1) as i64 - 1;
+    let along = |t: usize, d: i64| {
+        let vi = vis.iter().position(|&v| v == t).unwrap_or(0) as i64;
+        vis[(vi + d).clamp(0, vis.len() as i64 - 1) as usize]
+    };
+    match cur {
+        SessPick::Scene(sc) => {
+            if dy != 0 {
+                (SessPick::Scene((sc as i64 + dy).clamp(0, last) as usize), None)
+            } else if dx < 0 {
+                (SessPick::Slot(*vis.last().unwrap(), sc), None)
+            } else {
+                (cur, None)
+            }
+        }
+        SessPick::Head(t) => {
+            if dy > 0 {
+                (SessPick::Slot(t, 0), None)
+            } else if dx != 0 {
+                (SessPick::Head(along(t, dx)), None)
+            } else {
+                (cur, None)
+            }
+        }
+        SessPick::Start(t) => {
+            // (the first step from nothing picked: down from the top like before)
+            let s = dy.clamp(0, last) as usize;
+            (SessPick::Slot(along(t, dx), s), None)
+        }
+        SessPick::Slot(t, s) => {
+            if dy < 0 && s == 0 && !shift {
+                return (SessPick::Head(t), None);
+            }
+            let nt = along(t, dx);
+            let ns = (s as i64 + dy).clamp(0, last) as usize;
+            let anchor = if shift { Some(anchor.unwrap_or((t, s))) } else { None };
+            (SessPick::Slot(nt, ns), anchor)
+        }
+    }
+}
+
+#[cfg(test)]
+mod session_step_tests {
+    use super::*;
+
+    #[test]
+    fn arrows_walk_the_grid_like_the_original() {
+        let vis = [0, 1, 2, 3];
+        // Down, then Right
+        let (p, a) = session_step(SessPick::Slot(0, 0), None, 0, 1, false, &vis, 8);
+        assert_eq!((p, a), (SessPick::Slot(0, 1), None));
+        let (p, _) = session_step(p, None, 1, 0, false, &vis, 8);
+        assert_eq!(p, SessPick::Slot(1, 1));
+        // the edges hold
+        assert_eq!(session_step(SessPick::Slot(3, 7), None, 1, 1, false, &vis, 8).0, SessPick::Slot(3, 7));
+        // Up from the top slot picks the name plate; Down comes back to the first slot
+        let (p, _) = session_step(SessPick::Slot(2, 0), None, 0, -1, false, &vis, 8);
+        assert_eq!(p, SessPick::Head(2));
+        assert_eq!(session_step(p, None, 1, 0, false, &vis, 8).0, SessPick::Head(3));
+        assert_eq!(session_step(p, None, 0, 1, false, &vis, 8).0, SessPick::Slot(2, 0));
+        // hidden tracks (a folded group's members) are stepped over
+        assert_eq!(session_step(SessPick::Slot(0, 3), None, 1, 0, false, &[0, 4, 5], 8).0, SessPick::Slot(4, 3));
+    }
+
+    #[test]
+    fn shift_arrows_grow_a_block_of_slots() {
+        let vis = [0, 1, 2, 3];
+        // from slot (1, 1): Shift+Down then Shift+Right, the block keeps its corner at (1, 1)
+        let (p, a) = session_step(SessPick::Slot(1, 1), None, 0, 1, true, &vis, 8);
+        assert_eq!((p, a), (SessPick::Slot(1, 2), Some((1, 1))));
+        let (p, a) = session_step(p, a, 1, 0, true, &vis, 8);
+        assert_eq!((p, a), (SessPick::Slot(2, 2), Some((1, 1))));
+        // Shift+Up at the top grows upward instead of leaving for the name plate
+        assert_eq!(session_step(SessPick::Slot(1, 0), None, 0, -1, true, &vis, 8).0, SessPick::Slot(1, 0));
+        // an arrow without Shift lets the block go
+        assert_eq!(session_step(p, a, 0, 1, false, &vis, 8).1, None);
+    }
+
+    #[test]
+    fn a_picked_scene_steps_up_and_down() {
+        let vis = [0, 1, 2];
+        assert_eq!(session_step(SessPick::Scene(2), None, 0, 1, false, &vis, 8).0, SessPick::Scene(3));
+        assert_eq!(session_step(SessPick::Scene(0), None, 0, -1, false, &vis, 8).0, SessPick::Scene(0));
+        assert_eq!(session_step(SessPick::Scene(7), None, 0, 1, false, &vis, 8).0, SessPick::Scene(7));
+        // Left goes back into the grid on the last track, same row
+        assert_eq!(session_step(SessPick::Scene(4), None, -1, 0, false, &vis, 8).0, SessPick::Slot(2, 4));
+    }
+}
+
+#[cfg(test)]
+mod side_layout_tests {
+    use super::*;
+
+    /// The bottom area's side panels: the Info View first, History beside it only with room
+    /// left, each alone when the other is off, neither on a window too narrow - and never
+    /// wider than the area.
+    #[test]
+    fn side_panels_take_only_the_room_there_is() {
+        let both = INFO_W + HISTORY_W + 24.0;
+        assert_eq!(App::side_layout(both + 420.0, 420.0, true, true), (true, true));
+        assert_eq!(App::side_layout(both + 400.0, 420.0, true, true), (true, false), "History gives way first");
+        assert_eq!(App::side_layout(HISTORY_W + 12.0 + 420.0, 420.0, false, true), (false, true));
+        // (History is narrower: it can fit where the Info View can't)
+        assert_eq!(App::side_layout(INFO_W + 400.0, 420.0, true, true), (false, true));
+        assert_eq!(App::side_layout(HISTORY_W + 400.0, 420.0, true, true), (false, false));
+        // the views shut: they still must fit whole
+        assert_eq!(App::side_layout(HISTORY_W, 0.0, false, true), (false, false));
+        assert_eq!(App::side_layout(HISTORY_W + 12.0, 0.0, false, true), (false, true));
+    }
+
+    /// History asked for where both don't fit goes first; the Info View, its switch still on,
+    /// is back beside it once the window is wide enough.
+    #[test]
+    fn history_first_keeps_the_info_view_switched_on() {
+        let both = INFO_W + HISTORY_W + 24.0;
+        assert_eq!(App::side_layout_ordered(both + 400.0, 420.0, true, true, true), (false, true));
+        assert_eq!(App::side_layout_ordered(both + 420.0, 420.0, true, true, true), (true, true));
+        assert_eq!(App::side_layout_ordered(HISTORY_W + 400.0, 420.0, true, true, true), (false, false));
+    }
+}

@@ -1,0 +1,545 @@
+//! Network Sync: AbleCraft copies on the same network (or the same computer) share one tempo,
+//! keep their beats in step and - when Start/Stop Sync is on - start and stop together.
+//!
+//! AbleCraft's own small protocol over UDP (it doesn't talk to other programs): every copy
+//! sends a short message five times a second (and at once when something changes) to the
+//! network's broadcast address and to every copy it has heard of. The first copy on a computer
+//! listens on port 20809; others take any free port and are found through the messages, which
+//! also pass on the addresses each copy knows.
+//!
+//! - Tempo: the last change wins, everywhere. Each change carries a stamp (a counter one above
+//!   the highest seen, and the id of the copy that made it); a copy takes any tempo whose stamp
+//!   is higher than its own. A copy that joins takes the session's tempo.
+//! - Beats: while playing, each copy measures how far its beat is from the others' within a bar
+//!   (the quantum) and plays a touch faster or slower (at most 5 %) until it is in step. A copy
+//!   that starts playing while others play waits (or skips a little) so that it starts in step.
+//! - Start / stop: like the tempo, the last start or stop wins - for the copies that have Start/
+//!   Stop Sync on.
+
+use crate::engine::{Readout, now_ns};
+use std::collections::HashMap;
+use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, UdpSocket};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+/// The port the first copy on a computer listens on.
+pub const PORT: u16 = 20809;
+const MAGIC: [u8; 4] = *b"ACNS";
+const VERSION: u8 = 1;
+const SEND_EVERY: Duration = Duration::from_millis(200);
+/// A copy not heard from for this long has gone.
+const PEER_TIMEOUT: Duration = Duration::from_millis(1500);
+/// Most addresses one message passes on.
+const MAX_GOSSIP: usize = 16;
+
+/// Which change is newer: a counter, then the id of the copy that made it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Stamp(pub u64, pub u64);
+
+/// One message.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Packet {
+    pub id: u64,
+    /// the copy is leaving
+    pub bye: bool,
+    pub tempo: f64,
+    pub tempo_st: Stamp,
+    /// the session's transport (Start/Stop Sync) and its stamp
+    pub run: bool,
+    pub run_st: Stamp,
+    /// the copy's own transport, and where its beat is in the bar (beats) and how fast it moves
+    /// (beats a second)
+    pub playing: bool,
+    pub phase: f64,
+    pub bps: f64,
+    pub quantum: f64,
+    /// copies it knows of
+    pub peers: Vec<SocketAddrV4>,
+}
+
+impl Packet {
+    pub fn encode(&self) -> Vec<u8> {
+        let mut b = Vec::with_capacity(96 + self.peers.len() * 6);
+        b.extend_from_slice(&MAGIC);
+        b.push(VERSION);
+        b.push(self.bye as u8 | (self.run as u8) << 1 | (self.playing as u8) << 2);
+        b.extend_from_slice(&self.id.to_le_bytes());
+        b.extend_from_slice(&self.tempo.to_le_bytes());
+        b.extend_from_slice(&self.tempo_st.0.to_le_bytes());
+        b.extend_from_slice(&self.tempo_st.1.to_le_bytes());
+        b.extend_from_slice(&self.run_st.0.to_le_bytes());
+        b.extend_from_slice(&self.run_st.1.to_le_bytes());
+        b.extend_from_slice(&self.phase.to_le_bytes());
+        b.extend_from_slice(&self.bps.to_le_bytes());
+        b.extend_from_slice(&self.quantum.to_le_bytes());
+        let n = self.peers.len().min(MAX_GOSSIP);
+        b.push(n as u8);
+        for a in &self.peers[..n] {
+            b.extend_from_slice(&a.ip().octets());
+            b.extend_from_slice(&a.port().to_le_bytes());
+        }
+        b
+    }
+
+    pub fn decode(b: &[u8]) -> Option<Packet> {
+        if b.len() < 79 || b[..4] != MAGIC || b[4] != VERSION {
+            return None;
+        }
+        let u = |at: usize| u64::from_le_bytes(b[at..at + 8].try_into().unwrap());
+        let f = |at: usize| f64::from_le_bytes(b[at..at + 8].try_into().unwrap());
+        let flags = b[5];
+        let n = b[78] as usize;
+        if b.len() < 79 + n * 6 {
+            return None;
+        }
+        let peers = (0..n)
+            .map(|k| {
+                let at = 79 + k * 6;
+                SocketAddrV4::new(Ipv4Addr::new(b[at], b[at + 1], b[at + 2], b[at + 3]), u16::from_le_bytes([b[at + 4], b[at + 5]]))
+            })
+            .collect();
+        let p = Packet {
+            bye: flags & 1 != 0,
+            run: flags & 2 != 0,
+            playing: flags & 4 != 0,
+            id: u(6),
+            tempo: f(14),
+            tempo_st: Stamp(u(22), u(30)),
+            run_st: Stamp(u(38), u(46)),
+            phase: f(54),
+            bps: f(62),
+            quantum: f(70),
+            peers,
+        };
+        // nonsense from a stray sender is ignored
+        let ok = p.tempo.is_finite() && (20.0..=999.0).contains(&p.tempo) && p.phase.is_finite() && p.bps.is_finite() && p.quantum.is_finite() && p.quantum > 0.0;
+        ok.then_some(p)
+    }
+}
+
+/// `x` brought into -q/2 .. q/2.
+pub fn wrap(x: f64, q: f64) -> f64 {
+    (x + q / 2.0).rem_euclid(q) - q / 2.0
+}
+
+/// How much faster (or, below zero, slower) to play to close a gap of `err` beats: half the gap
+/// a second's worth at most 5 %, nothing for a gap too small to hear.
+pub fn trim_for(err: f64) -> f64 {
+    if err.abs() < 0.002 { 0.0 } else { (err * 0.5).clamp(-0.05, 0.05) }
+}
+
+/// Where a group of copies' beats are in the bar, from each one's: the first one's, moved by the
+/// average of the others' differences from it (so beats on either side of the bar line agree).
+pub fn session_phase(phases: &[f64], q: f64) -> Option<f64> {
+    let p0 = *phases.first()?;
+    let d = phases.iter().map(|p| wrap(p - p0, q)).sum::<f64>() / phases.len() as f64;
+    Some((p0 + d).rem_euclid(q))
+}
+
+/// What the app and the network thread share.
+#[derive(Debug)]
+pub struct State {
+    pub id: u64,
+    pub tempo: f64,
+    pub tempo_st: Stamp,
+    pub run: bool,
+    pub run_st: Stamp,
+    /// Start/Stop Sync on here
+    pub start_stop: bool,
+    /// the Set's bar length in beats
+    pub quantum: f64,
+    /// how many other copies are connected
+    pub peers: usize,
+    /// how many starts and stops came from the other copies (the app acts on each)
+    pub run_events: u64,
+    /// the port listened on, and why it couldn't, if it couldn't
+    pub port: u16,
+    pub error: Option<String>,
+    /// nothing heard yet: the first copy heard from gives its tempo (joining a session)
+    fresh: bool,
+    /// send now
+    dirty: bool,
+}
+
+impl State {
+    fn new(id: u64) -> Self {
+        Self {
+            id,
+            tempo: 120.0,
+            tempo_st: Stamp(0, id),
+            run: false,
+            run_st: Stamp(0, id),
+            start_stop: false,
+            quantum: 4.0,
+            peers: 0,
+            run_events: 0,
+            port: 0,
+            error: None,
+            fresh: true,
+            dirty: true,
+        }
+    }
+
+    /// The person changed the tempo here: it goes to the session.
+    pub fn set_tempo(&mut self, t: f64) {
+        if (t - self.tempo).abs() > 1e-9 {
+            self.tempo = t;
+            self.tempo_st = Stamp(self.tempo_st.0 + 1, self.id);
+            self.dirty = true;
+        }
+    }
+
+    /// The transport started or stopped here (with Start/Stop Sync on): it goes to the session.
+    pub fn set_run(&mut self, run: bool) {
+        if run != self.run {
+            self.run = run;
+            self.run_st = Stamp(self.run_st.0.max(self.tempo_st.0) + 1, self.id);
+            self.dirty = true;
+        }
+    }
+
+    /// Takes what is newer in another copy's message.
+    pub fn take(&mut self, p: &Packet) {
+        if p.bye {
+            return;
+        }
+        let fresh = std::mem::take(&mut self.fresh);
+        if p.tempo_st > self.tempo_st || fresh {
+            self.tempo = p.tempo;
+            self.tempo_st = self.tempo_st.max(p.tempo_st);
+            if fresh {
+                self.tempo_st = p.tempo_st;
+            }
+        }
+        if p.run_st > self.run_st {
+            // joining: the session's start/stop is known but not acted on
+            if !fresh && self.start_stop && p.run != self.run {
+                self.run_events += 1;
+            }
+            if self.start_stop || fresh {
+                self.run = p.run;
+            }
+            self.run_st = p.run_st;
+        }
+    }
+}
+
+struct Peer {
+    addr: SocketAddr,
+    seen: Instant,
+    playing: bool,
+    phase: f64,
+    bps: f64,
+}
+
+/// A running Network Sync (its thread stops, saying goodbye, when this is dropped).
+pub struct NetSync {
+    pub state: Arc<Mutex<State>>,
+    stop: Arc<AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl NetSync {
+    /// Starts sharing tempo and beats through the engine's readout: on the network (`port`,
+    /// broadcast) or, with `local_only`, among copies on this computer only.
+    pub fn start(readout: Arc<Readout>, port: u16, local_only: bool) -> Self {
+        let id = {
+            use std::hash::{BuildHasher, Hasher};
+            let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+            h.write_u64(now_ns());
+            h.write_u32(std::process::id());
+            h.finish() | 1
+        };
+        let state = Arc::new(Mutex::new(State::new(id)));
+        let stop = Arc::new(AtomicBool::new(false));
+        let (st, sp) = (state.clone(), stop.clone());
+        let thread = std::thread::Builder::new().name("ablecraft-netsync".into()).spawn(move || run(st, sp, readout, port, local_only)).ok();
+        Self { state, stop, thread }
+    }
+
+    pub fn state(&self) -> std::sync::MutexGuard<'_, State> {
+        match self.state.lock() {
+            Ok(g) => g,
+            Err(p) => p.into_inner(),
+        }
+    }
+}
+
+impl Drop for NetSync {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+fn bind(port: u16, local_only: bool) -> std::io::Result<(UdpSocket, bool)> {
+    let ip = if local_only { Ipv4Addr::LOCALHOST } else { Ipv4Addr::UNSPECIFIED };
+    match UdpSocket::bind(SocketAddrV4::new(ip, port)) {
+        Ok(s) => Ok((s, true)),
+        Err(_) => Ok((UdpSocket::bind(SocketAddrV4::new(ip, 0))?, false)),
+    }
+}
+
+fn run(state: Arc<Mutex<State>>, stop: Arc<AtomicBool>, readout: Arc<Readout>, port: u16, local_only: bool) {
+    let lock = || match state.lock() {
+        Ok(g) => g,
+        Err(p) => p.into_inner(),
+    };
+    let (mut sock, mut holds) = match bind(port, local_only) {
+        Ok(x) => x,
+        Err(e) => {
+            lock().error = Some(e.to_string());
+            return;
+        }
+    };
+    let setup = |s: &UdpSocket| {
+        let _ = s.set_read_timeout(Some(Duration::from_millis(20)));
+        if !local_only {
+            let _ = s.set_broadcast(true);
+        }
+    };
+    setup(&sock);
+    lock().port = sock.local_addr().map(|a| a.port()).unwrap_or(0);
+    let mut fixed: Vec<SocketAddr> = vec![SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, port))];
+    if !local_only {
+        fixed.push(SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::BROADCAST, port)));
+    }
+    let mut peers: HashMap<u64, Peer> = HashMap::new();
+    // addresses heard of from others (and when last mentioned)
+    let mut known: HashMap<SocketAddr, Instant> = HashMap::new();
+    let mut last_send = Instant::now() - SEND_EVERY;
+    let mut last_bind = Instant::now();
+    let mut buf = [0u8; 512];
+    while !stop.load(Ordering::Relaxed) {
+        // what came in
+        let mut first = true;
+        loop {
+            if !first {
+                let _ = sock.set_nonblocking(true);
+            }
+            let got = sock.recv_from(&mut buf);
+            if !first {
+                let _ = sock.set_nonblocking(false);
+            }
+            first = false;
+            let (n, from) = match got {
+                Ok(x) => x,
+                // (Windows reports a message that found nobody at an address this way)
+                Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset => continue,
+                Err(_) => break,
+            };
+            let Some(p) = Packet::decode(&buf[..n]) else { continue };
+            let st = lock();
+            if p.id == st.id {
+                continue;
+            }
+            if p.bye {
+                peers.remove(&p.id);
+                continue;
+            }
+            let q = st.quantum.max(0.25);
+            drop(st);
+            let now = Instant::now();
+            for a in &p.peers {
+                known.insert(SocketAddr::V4(*a), now);
+            }
+            peers.insert(p.id, Peer { addr: from, seen: now, playing: p.playing, phase: p.phase, bps: p.bps });
+            // the session's beat is known to the engine before a start in this message reaches
+            // the app (which starts the transport in step with it)
+            let (session, bps) = session_now(&peers, q, now);
+            readout.set_session(session.map(|s| (s, now_ns(), bps, q)));
+            lock().take(&p);
+        }
+        let now = Instant::now();
+        peers.retain(|_, p| now.duration_since(p.seen) < PEER_TIMEOUT);
+        known.retain(|_, t| now.duration_since(*t) < PEER_TIMEOUT * 3);
+        // the well-known port freed up (its copy quit): take it, so newcomers find this one
+        if !holds && now.duration_since(last_bind) > Duration::from_secs(3) {
+            last_bind = now;
+            if let Ok(s) = UdpSocket::bind(SocketAddrV4::new(if local_only { Ipv4Addr::LOCALHOST } else { Ipv4Addr::UNSPECIFIED }, port)) {
+                setup(&s);
+                sock = s;
+                holds = true;
+                lock().port = port;
+            }
+        }
+        // the beats: the session's place in the bar, and how far this copy is from it
+        let q = lock().quantum.max(0.25);
+        let (session, bps) = session_now(&peers, q, now);
+        readout.set_session(session.map(|s| (s, now_ns(), bps, q)));
+        let local = readout.local_clock();
+        let trim = match (session, local) {
+            (Some(s), Some((c, _))) => trim_for(wrap(s - c.rem_euclid(q), q)),
+            _ => 0.0,
+        };
+        readout.set_trim(trim);
+        // what goes out
+        let mut st = lock();
+        st.peers = peers.len();
+        if st.dirty || now.duration_since(last_send) >= SEND_EVERY {
+            st.dirty = false;
+            last_send = now;
+            let (playing, phase, lbps) = match local {
+                Some((c, b)) => (true, c.rem_euclid(q), b),
+                None => (false, 0.0, 0.0),
+            };
+            let p = Packet {
+                id: st.id,
+                bye: false,
+                tempo: st.tempo,
+                tempo_st: st.tempo_st,
+                run: st.run,
+                run_st: st.run_st,
+                playing,
+                phase,
+                bps: lbps,
+                quantum: q,
+                peers: peers.values().filter_map(|p| if let SocketAddr::V4(a) = p.addr { Some(a) } else { None }).take(MAX_GOSSIP).collect(),
+            };
+            drop(st);
+            let bytes = p.encode();
+            for a in targets(&fixed, &peers, &known) {
+                let _ = sock.send_to(&bytes, a);
+            }
+        }
+    }
+    // goodbye
+    let st = lock();
+    let p = Packet { id: st.id, bye: true, tempo: st.tempo, tempo_st: st.tempo_st, run: st.run, run_st: st.run_st, playing: false, phase: 0.0, bps: 0.0, quantum: st.quantum.max(0.25), peers: vec![] };
+    drop(st);
+    let bytes = p.encode();
+    for a in targets(&fixed, &peers, &known) {
+        let _ = sock.send_to(&bytes, a);
+    }
+    readout.set_session(None);
+    readout.set_trim(0.0);
+}
+
+/// The playing copies' place in the bar now (from what they last said, moved on by the time
+/// since), and their speed.
+fn session_now(peers: &HashMap<u64, Peer>, q: f64, now: Instant) -> (Option<f64>, f64) {
+    let phases: Vec<f64> = peers
+        .values()
+        .filter(|p| p.playing)
+        .map(|p| (p.phase + now.duration_since(p.seen).as_secs_f64() * p.bps).rem_euclid(q))
+        .collect();
+    let bps = peers.values().filter(|p| p.playing).map(|p| p.bps).next().unwrap_or(0.0);
+    (session_phase(&phases, q), bps)
+}
+
+fn targets(fixed: &[SocketAddr], peers: &HashMap<u64, Peer>, known: &HashMap<SocketAddr, Instant>) -> Vec<SocketAddr> {
+    let mut v: Vec<SocketAddr> = fixed.to_vec();
+    for a in peers.values().map(|p| p.addr).chain(known.keys().copied()) {
+        if !v.contains(&a) {
+            v.push(a);
+        }
+    }
+    v
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn packet() -> Packet {
+        Packet {
+            id: 42,
+            bye: false,
+            tempo: 128.5,
+            tempo_st: Stamp(3, 7),
+            run: true,
+            run_st: Stamp(2, 9),
+            playing: true,
+            phase: 1.25,
+            bps: 2.1,
+            quantum: 4.0,
+            peers: vec![SocketAddrV4::new(Ipv4Addr::new(192, 168, 1, 20), 50123)],
+        }
+    }
+
+    #[test]
+    fn messages_go_there_and_back() {
+        let p = packet();
+        assert_eq!(Packet::decode(&p.encode()), Some(p.clone()));
+        // other data and a nonsense tempo are ignored
+        assert_eq!(Packet::decode(b"hello"), None);
+        let mut bad = p;
+        bad.tempo = f64::NAN;
+        assert_eq!(Packet::decode(&bad.encode()), None);
+    }
+
+    #[test]
+    fn beats_are_compared_within_the_bar() {
+        assert!((wrap(3.9, 4.0) + 0.1).abs() < 1e-9);
+        assert!((wrap(-3.9, 4.0) - 0.1).abs() < 1e-9);
+        // copies just either side of the bar line agree on the bar line
+        let s = session_phase(&[3.95, 0.05], 4.0).unwrap();
+        assert!(wrap(s, 4.0).abs() < 1e-9, "{s}");
+        assert_eq!(trim_for(0.001), 0.0);
+        assert!(trim_for(0.04) > 0.0 && trim_for(-0.04) < 0.0);
+        assert_eq!(trim_for(3.0), 0.05);
+    }
+
+    #[test]
+    fn the_last_change_wins() {
+        let mut a = State::new(1);
+        let mut b = State::new(2);
+        a.start_stop = true;
+        b.start_stop = true;
+        b.set_tempo(90.0);
+        // a joins: it takes the session's tempo, and doesn't start for an old start
+        b.set_run(true);
+        let msg = |s: &State| Packet { id: s.id, tempo: s.tempo, tempo_st: s.tempo_st, run: s.run, run_st: s.run_st, ..packet() };
+        a.take(&msg(&b));
+        assert_eq!(a.tempo, 90.0);
+        assert_eq!(a.run_events, 0);
+        a.set_tempo(140.0);
+        b.take(&msg(&a));
+        assert_eq!(b.tempo, 140.0, "a's newer change wins");
+        // an older message changes nothing
+        let old = Packet { tempo: 70.0, tempo_st: Stamp(0, 99), ..msg(&a) };
+        b.take(&old);
+        assert_eq!(b.tempo, 140.0);
+        // a stop made on b reaches a, as an event to act on
+        b.set_run(false);
+        a.take(&msg(&b));
+        assert!(!a.run);
+        assert_eq!(a.run_events, 1);
+        // without Start/Stop Sync the stop is not taken
+        let mut c = State::new(3);
+        c.take(&msg(&a));
+        c.run = true;
+        b.set_run(true);
+        b.set_run(false);
+        c.take(&msg(&b));
+        assert!(c.run && c.run_events == 0);
+    }
+
+    #[test]
+    fn two_copies_find_each_other_and_share_the_tempo() {
+        // both on this computer only, on a port of the test's own
+        let port = 20000 + (std::process::id() % 9000) as u16;
+        let ra = Arc::new(Readout::default());
+        let rb = Arc::new(Readout::default());
+        let a = NetSync::start(ra, port, true);
+        let b = NetSync::start(rb, port, true);
+        let wait = |f: &dyn Fn() -> bool| {
+            let t = Instant::now();
+            while !f() && t.elapsed() < Duration::from_secs(5) {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            f()
+        };
+        assert!(wait(&|| a.state().peers == 1 && b.state().peers == 1), "they find each other");
+        assert!(a.state().port == port || b.state().port == port, "one listens on the shared port");
+        a.state().set_tempo(133.0);
+        assert!(wait(&|| (b.state().tempo - 133.0).abs() < 1e-9), "the tempo reaches the other copy");
+        b.state().set_tempo(97.0);
+        assert!(wait(&|| (a.state().tempo - 97.0).abs() < 1e-9), "and back");
+        drop(b);
+        assert!(wait(&|| a.state().peers == 0), "a copy leaving says so");
+    }
+}

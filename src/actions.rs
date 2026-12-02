@@ -1,0 +1,472 @@
+//! Small actions behind menu entries and shortcuts, plus two small windows
+//! (File Manager, Undo History).
+
+use crate::app::{App, ClipSel, DetailMode, Rename, View};
+use crate::model::*;
+use crate::widgets::*;
+use egui::{Align2, Color32, Id, Rect, Sense, pos2, vec2};
+
+impl App {
+    pub fn toggle_view(&mut self) {
+        self.view = if self.view == View::Session { View::Arrange } else { View::Session };
+    }
+
+    pub fn toggle_detail_mode(&mut self) {
+        self.show_detail = true;
+        self.detail = if self.detail == DetailMode::Clip { DetailMode::Devices } else { DetailMode::Clip };
+    }
+
+    /// Zoom In/Out (+/-): the person's rule — plain + and - change the row
+    /// height only, Shift+plus and Shift+minus change the time zoom only. In
+    /// the arrangement the +/- zooms the timeline.
+    pub fn zoom_editor(&mut self, f: f32, shift: bool) {
+        if self.show_detail && self.detail == DetailMode::Clip && self.pr_view.is_some() {
+            let anchor = self.pr_view.map(|(g, _, _)| g.center()).unwrap();
+            if shift {
+                self.pr_zoom_h_at(f, anchor);
+                self.status = format!("Clip time zoom: {:.2}", self.pr_zoom);
+            } else {
+                self.pr_zoom_v_at(f, anchor);
+                self.status = format!("Clip zoom: {:.0} px per row", self.pr_row_h);
+            }
+        } else if self.view == View::Arrange {
+            self.arr_zoom = (self.arr_zoom * f).clamp(1.5, 400.0);
+            self.status = format!("Arrangement zoom: {:.0} px per bar", self.arr_zoom * self.song.bar_len() as f32);
+        }
+    }
+
+    pub fn expand_detail(&mut self) {
+        self.show_detail = true;
+        self.prefs.detail_h = if self.prefs.detail_h < 400.0 { 640.0 } else { 240.0 };
+    }
+
+    pub fn focus_search(&mut self, ctx: &egui::Context) {
+        self.show_browser = true;
+        ctx.data_mut(|d| d.insert_temp(egui::Id::new("focus_search"), true));
+    }
+
+    pub fn set_ui_zoom(&mut self, ctx: &egui::Context, z: f32) {
+        let z = z.clamp(0.6, 2.0);
+        self.prefs.ui_scale = z;
+        Self::apply_zoom(ctx, z);
+        self.prefs.save();
+    }
+
+    /// 100% means one screen pixel per unit, like the original, whatever the system's
+    /// display scaling is; the user's zoom setting multiplies that.
+    pub fn apply_zoom(ctx: &egui::Context, z: f32) {
+        let native = ctx.native_pixels_per_point().unwrap_or(1.0).max(0.5);
+        let want = z.clamp(0.6, 2.0) / native;
+        if (ctx.zoom_factor() - want).abs() > 1e-3 {
+            ctx.set_zoom_factor(want);
+        }
+    }
+
+    /// Automation Mode: shows every track's automation lane in the timeline.
+    pub fn automation_mode(&self) -> bool {
+        !self.auto_show.is_empty()
+    }
+
+    pub fn toggle_automation_mode(&mut self) {
+        if self.auto_show.is_empty() {
+            let uids: Vec<u64> = self.song.tracks.iter().map(|t| t.uid).collect();
+            self.auto_show.extend(uids);
+            self.view = View::Arrange;
+        } else {
+            self.auto_show.clear();
+        }
+    }
+
+    pub fn toggle_record(&mut self) {
+        self.record = !self.record;
+        if self.record && !self.rv.playing {
+            if self.prefs.count_in_bars > 0 {
+                self.play_with_count_in();
+            } else {
+                self.play();
+            }
+        }
+    }
+
+    /// Shift+Space: carries on from where playback stopped.
+    pub fn continue_play(&mut self) {
+        let b = self.rv.beat;
+        let mut rt = self.engine.lock();
+        rt.beat = b;
+        rt.metronome = self.metronome;
+        rt.play();
+    }
+
+    /// Ctrl+L: loop the arrangement's time selection, or the selected arrangement clip.
+    pub fn loop_selected_clip(&mut self) {
+        if let Some((a, b, _, _)) = self.arr_sel.filter(|(a, b, _, _)| b - a > 1e-6) {
+            self.song.loop_start = a;
+            self.song.loop_len = b - a;
+            self.song.loop_on = true;
+            self.changed();
+            return;
+        }
+        if let Some(ClipSel::Arr(t, i)) = self.sel.clip() {
+            if let Some(a) = self.song.tracks.get(t).and_then(|tr| tr.arrangement.get(i)) {
+                self.song.loop_start = a.start;
+                self.song.loop_len = a.len;
+                self.song.loop_on = true;
+                self.changed();
+            }
+        }
+    }
+
+    /// Ctrl+R: renames whatever is selected: a clip, else a device (in the Device View), else
+    /// the track.
+    pub fn rename_selected(&mut self) {
+        if self.view == crate::app::View::Arrange {
+            if let Some(i) = self.sel_locator.filter(|i| *i < self.song.locators.len()) {
+                self.renaming = Some((crate::app::Rename::Locator(i), self.song.locators[i].name.clone()));
+                return;
+            }
+        }
+        if let Some(sel) = self.sel.clip() {
+            if let Some(c) = self.clip_ref(sel) {
+                self.renaming = Some((Rename::Clip(sel), c.name.clone()));
+                return;
+            }
+        }
+        if self.detail == crate::app::DetailMode::Devices {
+            if let Some(d) = self.sel.device().and_then(|i| self.song.track(self.sel.track()).and_then(|t| t.devices.get(i))) {
+                self.renaming = Some((Rename::Device(self.sel.track(), d.uid), d.display_name()));
+                return;
+            }
+        }
+        if let Some(t) = self.song.track(self.sel.track()) {
+            self.renaming = Some((Rename::Track(self.sel.track()), t.name.clone()));
+        }
+    }
+
+    pub fn solo_selected(&mut self) {
+        let tr = self.sel.track();
+        let on = self.song.track(tr).map(|t| !t.solo).unwrap_or(false);
+        for t in &mut self.song.tracks {
+            t.solo = false;
+        }
+        if let Some(t) = self.song.track_mut(tr) {
+            t.solo = on;
+        }
+        self.changed();
+    }
+
+    pub fn arm_selected(&mut self) {
+        if let Some(t) = self.song.track_mut(self.sel.track()) {
+            if matches!(t.kind, TrackKind::Midi | TrackKind::Audio) {
+                t.arm = !t.arm;
+            }
+        }
+        self.changed();
+    }
+
+    pub fn insert_empty_midi_clip(&mut self) {
+        // in the arrangement: over the time selection, or one bar at the insert mark
+        if self.view == crate::app::View::Arrange {
+            if let TrackRef::Track(t) = self.sel.track() {
+                if self.song.tracks.get(t).is_some_and(|x| x.kind == TrackKind::Midi) {
+                    let (start, len) = match self.arr_sel {
+                        Some((a, b, _, _)) if b - a > 1e-6 => (a, b - a),
+                        _ => (self.start_marker, self.song.bar_len()),
+                    };
+                    self.arr_new_midi_clip(t, start, len);
+                    return;
+                }
+            }
+            self.status = "Select a MIDI track first.".into();
+            return;
+        }
+        if let Some(ClipSel::Slot(t, s)) = self.sel.clip() {
+            if self.song.tracks.get(t).map(|x| x.kind == TrackKind::Midi && x.slots[s].is_none()).unwrap_or(false) {
+                self.new_midi_clip(t, s);
+                return;
+            }
+        }
+        if let TrackRef::Track(t) = self.sel.track() {
+            if self.song.tracks[t].kind == TrackKind::Midi {
+                if let Some(s) = self.song.tracks[t].slots.iter().position(|x| x.is_none()) {
+                    self.new_midi_clip(t, s);
+                    return;
+                }
+            }
+        }
+        self.status = "Select an empty slot on a MIDI track first.".into();
+    }
+
+    pub fn select_neighbor_track(&mut self, dir: i32) {
+        let n = self.song.tracks.len() as i32;
+        let cur = match self.sel.track() {
+            TrackRef::Track(i) => i as i32,
+            _ => 0,
+        };
+        if n > 0 {
+            self.sel.set_track(TrackRef::Track((cur + dir).rem_euclid(n) as usize));
+            self.sel.set_clip(None);
+        }
+    }
+
+    const QUANTS: [f64; 8] = [0.125, 0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0];
+
+    pub fn step_launch_quant(&mut self, dir: i32) {
+        let cur = if self.song.quant > 0.0 { self.song.quant } else { self.saved_quant };
+        let i = Self::QUANTS.iter().position(|q| (*q - cur).abs() < 1e-9).unwrap_or(5) as i32;
+        self.song.quant = Self::QUANTS[(i + dir).clamp(0, 7) as usize];
+        self.changed();
+    }
+
+    pub fn toggle_launch_quant(&mut self) {
+        if self.song.quant > 0.0 {
+            self.saved_quant = self.song.quant;
+            self.song.quant = 0.0;
+        } else {
+            self.song.quant = if self.saved_quant > 0.0 { self.saved_quant } else { 4.0 };
+        }
+        self.changed();
+    }
+
+    pub fn toggle_audio_engine(&mut self) {
+        self.audio_on = !self.audio_on;
+        if self.audio_on {
+            self.engine.restart(self.prefs.output_device.clone());
+            self.status = "Audio engine on.".into();
+        } else {
+            self.engine.lock().stop();
+            self.engine.close();
+            self.status = "Audio engine off. Turn it back on from Options.".into();
+        }
+    }
+
+    /// Saves the current Set as the one File > New starts from.
+    /// Save Set As Template: a copy of this Set in the User Library's Templates folder, where
+    /// the browser lists it (double-click opens it as a new start).
+    pub fn save_template(&mut self) {
+        let dir = crate::library::user_library_dir().join("Templates");
+        let _ = std::fs::create_dir_all(&dir);
+        let base = self.path.as_ref().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "My Template".into());
+        let mut p = dir.join(format!("{base}.ablecraft"));
+        let mut k = 2;
+        while p.exists() {
+            p = dir.join(format!("{base} {k}.ablecraft"));
+            k += 1;
+        }
+        match self.write_set(&p) {
+            Ok(()) => {
+                crate::browser::refresh_folders();
+                self.notify(&format!("Saved as a template: User Library > Templates > {}", p.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default()));
+            }
+            Err(e) => self.notify(&format!("Could not save the template: {e}")),
+        }
+    }
+
+    /// Invert Selection: in the open MIDI clip, the selected notes become unselected and the
+    /// rest selected.
+    pub fn invert_selection(&mut self) {
+        let Some(n) = self.sel.clip().and_then(|c| self.clip_ref(c)).map(|c| c.notes.len()) else { return };
+        let sel: std::collections::HashSet<usize> = self.sel.notes().iter().copied().collect();
+        self.sel.set_notes((0..n).filter(|i| !sel.contains(i)).collect());
+        self.detail = crate::app::DetailMode::Clip;
+    }
+
+    pub fn save_default_set(&mut self) {
+        let p = crate::prefs::app_dir().join("Default.ablecraft");
+        if let Some(d) = p.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        match serde_json::to_string(&self.song) {
+            Ok(s) => match crate::files::write_atomic(&p, s) {
+                Ok(_) => self.notify("Saved as the default Set. File > New Set starts from it."),
+                Err(e) => self.notify(&format!("Could not save the default Set: {e}")),
+            },
+            Err(e) => self.notify(&format!("Could not save the default Set: {e}")),
+        }
+    }
+
+    pub fn extra_windows(&mut self, ctx: &egui::Context) {
+        if self.show_files {
+            let mut open = true;
+            crate::craftdlg::tool_window(ctx, "files", "File Manager", &mut open, [460.0, 320.0], crate::craftdlg::Place::Middle, |ui| {
+                ui.label(egui::RichText::new("Audio files used by this Set").color(DIM()));
+                ui.separator();
+                let mut any = false;
+                egui::ScrollArea::vertical().id_salt("files_list").show(ui, |ui| {
+                    for t in &self.song.tracks {
+                        let clips = t.slots.iter().flatten().chain(t.arrangement.iter().map(|a| &a.clip));
+                        for c in clips {
+                            if let Some(a) = &c.audio {
+                                any = true;
+                                let ok = a.data.is_some();
+                                ui.horizontal(|ui| {
+                                    ui.label(egui::RichText::new(if ok { "OK" } else { "Missing" }).color(if ok { GREEN } else { RED }));
+                                    ui.label(format!("{}  ({})", a.path, t.name));
+                                });
+                            }
+                        }
+                    }
+                });
+                if !any {
+                    ui.label("This Set doesn't use any audio files.");
+                }
+            });
+            self.show_files = open;
+        }
+        if self.show_undo_history {
+            // (the floating window; the History panel in the bottom area shows the same)
+            // (nothing is kept from here - this is drawing code; a change not yet kept shows as
+            // a row of its own, and a click goes through the history's door, which keeps it
+            // first: the numbers below count it)
+            let pending = self.change_pending();
+            let (u, r) = self.undo_steps();
+            let mut open = true;
+            let (done, ahead) = self.undo_history();
+            // a click on a step goes back (or forward) to just after it
+            let mut go: Option<(bool, usize)> = None;
+            let place = crate::craftdlg::Place::At(Align2::RIGHT_TOP, ctx.content_rect().right_top() + vec2(-24.0, 112.0));
+            crate::craftdlg::tool_window(ctx, "undo_history", "Undo History", &mut open, [280.0, 320.0], place, |ui| {
+                ui.label(egui::RichText::new("Click a step to go back to just after it; greyed steps can be redone.").small().color(crate::theme::g(160)));
+                ui.add_space(4.0);
+                egui::ScrollArea::vertical().max_height(260.0).stick_to_bottom(true).show(ui, |ui| {
+                    // the Set as it was opened, then every step in order
+                    // (with the oldest steps let go, the first row is the earliest step kept, not
+                    // the Set as it was opened)
+                    // (at the undo limit, keeping the change in progress lets go of this row: it
+                    // can't be gone back to)
+                    let gone = self.pending_lets_go_earliest();
+                    let first = if self.undo_dropped > 0 { format!("Earliest kept ({} older let go)", self.undo_dropped) } else { "Set opened".to_string() };
+                    let first = if gone { egui::RichText::new(format!("{first} - let go when the change is kept")).color(crate::theme::g(80)) } else { egui::RichText::new(first) };
+                    let extra = pending as usize;
+                    if ui.selectable_label(done.is_empty() && !pending, first).clicked() && (!done.is_empty() || pending) && !gone {
+                        go = Some((true, done.len() + extra));
+                    }
+                    for (i, n) in done.iter().enumerate() {
+                        let current = i + 1 == done.len() && !pending;
+                        if ui.selectable_label(current, format!("{}. {n}", i + 1)).clicked() && !current {
+                            go = Some((true, done.len() - 1 - i + extra));
+                        }
+                    }
+                    if pending {
+                        let _ = ui.selectable_label(true, format!("{}. (change in progress)", done.len() + 1));
+                    }
+                    // (with a change in progress the steps that could be redone are let go once it
+                    // is kept: they can't be clicked)
+                    for (j, n) in ahead.iter().enumerate() {
+                        let t = egui::RichText::new(format!("{}. {n}", done.len() + extra + j + 1)).color(crate::theme::g(if pending { 80 } else { 110 }));
+                        if ui.selectable_label(false, t).clicked() && !pending {
+                            go = Some((false, j + 1));
+                        }
+                    }
+                });
+                ui.separator();
+                ui.horizontal(|ui| {
+                    // (handled once after the window: the frame lays its body out twice)
+                    if ui.add_enabled(u > 0 || pending, egui::Button::new("Undo").min_size(vec2(70.0, 0.0))).clicked() {
+                        go = Some((true, 1));
+                    }
+                    if ui.add_enabled(r > 0 && !pending, egui::Button::new("Redo").min_size(vec2(70.0, 0.0))).clicked() {
+                        go = Some((false, 1));
+                    }
+                    ui.label(egui::RichText::new(format!("{u} back, {r} ahead")).small().color(crate::theme::g(150)));
+                });
+            });
+            if let Some((back, k)) = go {
+                self.history_go(back, k);
+            }
+            self.show_undo_history = open;
+        }
+    }
+}
+
+impl App {
+    /// The History panel in `r` (the bottom area, beside the Info View): the Set as it was
+    /// opened, then every step taken, newest at the bottom; the current step marked, the steps
+    /// that can be redone greyed. A click on a step goes back (or forward) to just after it;
+    /// Undo and Redo below.
+    pub fn history_view(&mut self, ui: &mut egui::Ui, r: Rect) {
+        let p = ui.painter().with_clip_rect(r);
+        p.rect_filled(r, crate::theme::rr(2.0), crate::theme::g(54));
+        let strip = Rect::from_min_size(r.min, vec2(r.width(), 20.0));
+        p.rect_filled(strip, egui::CornerRadius { nw: 2, ne: 2, sw: 0, se: 0 }, crate::theme::g(70));
+        // (nothing is kept from here - this is drawing code, and keeping a change hands the Set
+        // to the engine mid-frame; a change not yet kept shows as a row of its own, and a click
+        // goes through the history's door, which keeps it first: the numbers count it)
+        let pending = self.change_pending();
+        let extra = pending as usize;
+        let gone = self.pending_lets_go_earliest();
+        let (done, ahead) = self.undo_history();
+        let (u, rd) = self.undo_steps();
+        let dropped = self.undo_dropped;
+        p.text(pos2(strip.left() + 7.0, strip.center().y), Align2::LEFT_CENTER, "History", egui::FontId::proportional(12.5), crate::theme::g(222));
+        p.text(pos2(strip.right() - 7.0, strip.center().y), Align2::RIGHT_CENTER, format!("{u} back, {rd} ahead"), egui::FontId::proportional(10.5), crate::theme::g(170));
+        let foot = Rect::from_min_max(pos2(r.left(), r.bottom() - 26.0), r.max);
+        let list = Rect::from_min_max(pos2(r.left() + 2.0, strip.bottom() + 2.0), pos2(r.right() - 2.0, foot.top() - 2.0));
+        let mut go: Option<(bool, usize)> = None;
+        let mut lui = ui.new_child(egui::UiBuilder::new().max_rect(list));
+        lui.set_clip_rect(list);
+        egui::ScrollArea::vertical().id_salt("history_panel").auto_shrink([false, false]).stick_to_bottom(true).show(&mut lui, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let w = ui.available_width();
+            let row = |ui: &mut egui::Ui, text: String, current: bool, later: bool| -> egui::Response {
+                let (rr, resp) = ui.allocate_exact_size(vec2(w, 18.0), Sense::click());
+                let fill = if current { crate::theme::sel_row() } else if resp.hovered() { crate::theme::g(64) } else { Color32::TRANSPARENT };
+                ui.painter().rect_filled(rr, 0.0, fill);
+                let col = if later { crate::theme::g(120) } else if current { crate::theme::g(255) } else { crate::theme::g(210) };
+                ui.painter().with_clip_rect(rr).text(pos2(rr.left() + 6.0, rr.center().y), Align2::LEFT_CENTER, text, egui::FontId::proportional(12.0), col);
+                resp
+            };
+            // (with the oldest steps let go - Settings > File & Folder > Undo steps - the first
+            // row is the earliest step kept, not the Set as it was opened)
+            // (at the undo limit, keeping the change in progress lets go of this row: greyed,
+            // it can't be gone back to)
+            let first = if dropped > 0 { format!("Earliest kept ({dropped} older let go)") } else { "Set opened".to_string() };
+            let first = if gone { format!("{first} - let go when the change is kept") } else { first };
+            if row(ui, first, done.is_empty() && !pending, gone).clicked() && (!done.is_empty() || pending) && !gone {
+                go = Some((true, done.len() + extra));
+            }
+            for (i, n) in done.iter().enumerate() {
+                let current = i + 1 == done.len() && !pending;
+                if row(ui, format!("{}. {n}", i + 1), current, false).clicked() && !current {
+                    go = Some((true, done.len() - 1 - i + extra));
+                }
+            }
+            if pending {
+                let _ = row(ui, format!("{}. (change in progress)", done.len() + 1), true, false);
+            }
+            // (with a change in progress the steps that could be redone are let go once it is
+            // kept: they can't be clicked)
+            for (j, n) in ahead.iter().enumerate() {
+                if row(ui, format!("{}. {n}", done.len() + extra + j + 1), false, true).clicked() && !pending {
+                    go = Some((false, j + 1));
+                }
+            }
+        });
+        let hr = ui.interact(list, Id::new("history_panel_hint"), Sense::hover());
+        self.hint(&hr, "History", "Every step you took, newest at the bottom. Click one to go back to just after it; greyed steps come after the current one and can be redone.");
+        // Undo and Redo
+        let half = (foot.width() - 12.0) / 2.0;
+        let ub = Rect::from_min_size(pos2(foot.left() + 4.0, foot.top() + 3.0), vec2(half, 20.0));
+        let rb = Rect::from_min_size(pos2(ub.right() + 4.0, foot.top() + 3.0), vec2(half, 20.0));
+        // (greyed, and not answering, with nothing to undo or redo)
+        let button = |ui: &mut egui::Ui, id: &str, r: Rect, label: &str, live: bool| -> egui::Response {
+            let resp = ui.interact(r, Id::new(id), if live { Sense::click() } else { Sense::hover() });
+            let fill = if !live { crate::theme::g(44) } else if resp.hovered() { crate::theme::g(80) } else { crate::theme::g(64) };
+            ui.painter().rect_filled(r, crate::theme::rr(3.0), fill);
+            ui.painter().text(r.center(), Align2::CENTER_CENTER, label, egui::FontId::proportional(12.0), if live { crate::theme::g(225) } else { crate::theme::g(110) });
+            resp
+        };
+        let ur = button(ui, "history_undo", ub, "Undo", u > 0 || pending);
+        let rr = button(ui, "history_redo", rb, "Redo", rd > 0 && !pending);
+        self.hint(&ur, "Undo", &format!("Goes one step back ({}).", crate::commands::keys("edit.undo")));
+        self.hint(&rr, "Redo", &format!("Goes one step forward again ({}).", crate::commands::keys("edit.redo")));
+        if ur.clicked() && (u > 0 || pending) {
+            go = Some((true, 1));
+        }
+        if rr.clicked() && rd > 0 && !pending {
+            go = Some((false, 1));
+        }
+        if let Some((back, k)) = go {
+            self.history_go(back, k);
+        }
+    }
+}
