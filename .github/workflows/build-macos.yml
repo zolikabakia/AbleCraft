@@ -33,9 +33,18 @@ jobs:
         env:
           SIGN_IDENTITY: "-"
         run: |
-          sh tools/package-macos.sh
+          set -o pipefail
+          sh tools/package-macos.sh 2>&1 | tee build.log
           VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           mv "dist/AbleCraft-$VERSION-macos.dmg" "dist/AbleCraft-$VERSION-macos-${{ matrix.arch }}.dmg"
+
+      - name: Show the build errors
+        # posts the compiler's error lines as annotations, readable on the run's summary page
+        if: failure()
+        run: |
+          # (one annotation each, lines joined: GitHub keeps 10 annotations per step)
+          echo "::error title=Errors::$(grep -E '^error|^ *--> |could not|panicked|ld: |Undefined symbols|clang: error|No such file' build.log | head -40 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+          echo "::error title=End of the log::$(tail -30 build.log | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
 
       - name: Upload macOS ${{ matrix.arch }} build
         uses: actions/upload-artifact@v4

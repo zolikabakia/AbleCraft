@@ -1,0 +1,36 @@
+# name: AbleCraft
+# repo: AbleCraft
+# Everything needed to build AbleCraft on Windows, macOS and Linux.
+# Packaged into F:\Claude_Stuff\Main\AbleCraft.
+Cargo.toml
+Cargo.lock
+ATTRIBUTION.md
+README.md
+LICENSE
+.gitignore
+.gitattributes
+# How to build, and the Linux build script (checks what is missing, then builds offline)
+BUILDING.md
+build-linux.sh
+# The build script: gives the Windows program its icon (Cargo runs it on every system)
+build.rs
+# The packaging scripts (tools/package-windows.sh, package-appimage.sh, package-macos.sh) and
+# the checks BUILDING.md names
+tools/
+# GitHub Actions: the macOS builds (Apple silicon and Intel)
+.github/
+# Points Cargo at the vendored crates in vendor/crates (offline build)
+.cargo/config.toml
+src/
+assets/
+# The manual's chapters and pictures: built into the program (include_str! / include_bytes!
+# in src/docs.rs) - without this folder the build stops
+docs/
+# The golden sound recording the tests compare every device with (src/golden.rs)
+tests/
+# The Feature Showcase Set the manual points to (demo/AbleCraft Feature Showcase.ablecraft)
+demo/
+# Vendored dependencies: crates.io sources and the soundcraft path crates
+vendor/
+# Never package build output
+!target/
