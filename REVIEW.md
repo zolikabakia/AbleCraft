@@ -51,8 +51,8 @@ How each part is done:
 | 3 | Files: open, import, export | `als`, `library`, `sf2`, `sfz`, `multisamp`, `drumsamp`, `convert`, `stems`, `mp3enc`, `files`, `filedlg`, `places`, `prefs`, `single` | ~7,100 | 2026-12-03 13:23 UTC, `98281ca` | #34–43; #3 still present |
 | 4 | Instruments and effects | `inst`, `inst/duo`, `grain`, `fx`–`fx5`, `fx_sweep`, `cycleblend`, `convo`, `transform` | ~11,200 | 2026-12-03 13:28 UTC, `98281ca` | #44–53 |
 | 5 | Song model and editing | `model`, `editops`, `selkeep`, `actions`, `follow`, `demo`, `demo_song3` | ~7,400 | 2026-12-03 13:32 UTC, `98281ca` | #54–64 (#64 is in `app.rs`, seen in passing) |
-| 6a | Interface: main views | `app`, `arrange`, `session`, `detail` | ~15,500 | In progress | |
-| 6b | Interface: panels and dialogs | `browser`, `clippanel`, `controlbar`, `craftdlg`, `craftui`, `device_about`, `device_modes`, `devview`, `dialogs`, `docs`, `glkeep`, `grainview`, `help`, `icons`, `kitview`, `menubar`, `menus`, `rackview`, `theme`, `widgets`, `zoneview` | ~13,500 | | |
+| 6a | Interface: main views | `app`, `arrange`, `session`, `detail` | ~15,500 | 2026-12-03 13:38 UTC, `98281ca` | #65–72; #56 and #64 confirmed |
+| 6b | Interface: panels and dialogs | `browser`, `clippanel`, `controlbar`, `craftdlg`, `craftui`, `device_about`, `device_modes`, `devview`, `dialogs`, `docs`, `glkeep`, `grainview`, `help`, `icons`, `kitview`, `menubar`, `menus`, `rackview`, `theme`, `widgets`, `zoneview` | ~13,500 | In progress | |
 | 7 | Tests and the rest | the test modules in `engine.rs` (from line 5399, skipped in part 1), `golden`, `stress`, `codec_tests`, `bench`, `main` and any file not listed above | | | |
 
 Each part is one careful read, not a proof: findings come from reading the code, not running it,
@@ -85,6 +85,14 @@ until a test shows them.
 | 30 | MIDI | Medium | Sending MIDI out can stall the audio thread, and its queue has no limit | Open | 2026-12-03 13:18 | | |
 | 28 | Interface | Medium | A clip with a huge length freezes the window | Open | 2026-12-03 13:18 | | |
 | 33 | Interface | Low | Settings > MCP can crash on a hand-edited token | Open | 2026-12-03 13:18 | | |
+| 68 | Interface | High | Every save and autosave holds the audio lock while plug-ins give their state | Open | 2026-12-03 13:38 | | |
+| 65 | Interface | Medium | Deleting or inserting a scene while clips play switches tracks to other clips | Open | 2026-12-03 13:38 | | |
+| 66 | Interface | Medium | The note editor copies the whole Set every frame when folded to the scale | Open | 2026-12-03 13:38 | | |
+| 67 | Interface | Medium | A very long note or clip freezes the editors | Open | 2026-12-03 13:38 | | |
+| 69 | Interface | Medium | Capture Scene's copies share ids with the originals, so edits hit the wrong clip | Open | 2026-12-03 13:38 | | |
+| 70 | Interface | Low | Hot-swap can put an instrument on an audio track, or a second one on a MIDI track | Open | 2026-12-03 13:38 | | |
+| 71 | Interface | Low | Dragging a track header in Session View ignores groups | Open | 2026-12-03 13:38 | | |
+| 72 | Interface | Low | Deleting a device leaves its automation lanes and modulator targets behind | Open | 2026-12-03 13:38 | | |
 | 3 | Files | Medium | A compressed Set or preset can unpack to any size (gzip bomb) | Open | 2026-12-03 02:32 | | |
 | 34 | Files | High | Opening a Set or preset with bad loop values crashes AbleCraft | Open | 2026-12-03 13:23 | | |
 | 36 | Files | High | On Windows, a Set or SFZ can make AbleCraft send your sign-in to another computer | Open | 2026-12-03 13:23 | | |
@@ -114,7 +122,7 @@ until a test shows them.
 | 59 | Song model and editing | Medium | Changing a warped clip's BPM leaves its warp markers behind | Open | 2026-12-03 13:32 | | |
 | 60 | Song model and editing | Medium | The tempo follower does heavy work on the audio thread once a second | Open | 2026-12-03 13:32 | | |
 | 61 | Song model and editing | Medium | Insert MIDI Clip crashes when the Set has no tracks | Open | 2026-12-03 13:32 | | |
-| 64 | Song model and editing | Medium | A pasted track's automation and modulators still point at the original's devices | Open | 2026-12-03 13:32 | | |
+| 64 | Song model and editing | Medium | A pasted or duplicated track's automation and modulators still point at the original's devices | Open | 2026-12-03 13:32 | | |
 | 62 | Song model and editing | Low | Consolidate keeps notes that are never heard | Open | 2026-12-03 13:32 | | |
 | 63 | Song model and editing | Low | Grouping tracks from different groups splits another group | Open | 2026-12-03 13:32 | | |
 | 12 | Build and release | High | Recording is silent in the macOS builds | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
@@ -457,6 +465,110 @@ preferences file panics when byte 8 falls inside a character, as Settings > MCP 
 
 **Fix:** `self.prefs.mcp_token.chars().take(8).collect::<String>()`.
 
+### - [ ] 65. Deleting or inserting a scene while clips play switches tracks to other clips (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:38 UTC, commit `98281ca` (part 6a of the full `src/` review)
+
+`src/app.rs:2401`: `delete_scene`, `insert_scene` and the scene insert in `duplicate_selected`
+(`:2692`) shift every track's slots, but the engine's playing slot (`PlayState.slot`) and queued
+launches keep their old numbers, and `sync_song` only checks whether that slot is now empty. A clip
+plays in scene 3 and scene 4 has a clip on that track: delete scene 1, and the scene 4 clip plays
+instead. Insert a scene above a playing clip: it stops, or the clip from the row above plays.
+
+**Fix:** after changing the slot lists, take the engine lock and shift each track's playing and
+queued slot numbers the same way, as `move_session_clip` already does (`:2540`).
+
+### - [ ] 66. The note editor copies the whole Set every frame when folded to the scale (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:38 UTC, commit `98281ca`
+
+`src/detail.rs:1475`: with Fold set to the scale, the note editor calls `self.song.clone()` every
+frame to ask `in_scale`, which needs only the key and scale. On a big Set that copies everything 60
+times a second: stutter, CPU and memory taken from the audio. The same clone is at `:899` and in
+`snap_notes_to_scale` (`src/app.rs:2205`).
+
+**Fix:** borrow `self.song`, or copy just the key and scale.
+
+### - [ ] 67. A very long note or clip freezes the editors (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:38 UTC, commit `98281ca`
+
+The same kind of loop as #28, in three more places: E+click to split a note scans every grid step of
+the note's length (`src/detail.rs:2172`); the clip envelope editor draws one grid line per beat over
+the clip length (`:1119`, `while b <= len`); and arrangement loop seams draw one line per loop pass
+(`src/arrange.rs:520`). A note of 1e9 beats (imported, or made by an assistant) hangs E+click; near
+1e16 the envelope loop never ends, because `b += 1.0` stops changing `b`.
+
+**Fix:** search for the split only near the click, draw only visible grid lines with a cap, and
+start the seam loop at the first visible pass with a cap (as `draw_clip_body_at` does with 256).
+With #28's limits on note and clip lengths, these become safe too.
+
+### - [ ] 68. Every save and autosave holds the audio lock while plug-ins give their state (High)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:38 UTC, commit `98281ca`
+
+`src/app.rs:3690` (`set_json_of`) holds the engine lock while it asks every hosted plug-in for its
+whole state, then copies the Set, turns it into JSON and writes it on the interface thread.
+Autosave does this every `autosave_secs`. With a few sample-based plug-ins whose state is several
+MB, every autosave makes the audio click, and on a big Set the window freezes for the write.
+
+**Fix:** take each plug-in's state with a short lock (or `try_lock`) and let go between plug-ins;
+serialize and write a copy on a worker thread.
+
+### - [ ] 69. Capture Scene's copies share ids with the originals, so edits hit the wrong clip (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:38 UTC, commit `98281ca`
+
+`src/app.rs:2244`: Capture Scene puts copies of the playing clips into the new scene without new
+ids, though every other copy calls `new_clip_id`. `selkeep` finds a selected clip by the first clip
+on the track with its id (`src/selkeep.rs:265`), so after an edit on a captured clip the selection
+and Clip View jump to the original, and the next note edit changes the original.
+
+**Fix:** `c.id = crate::model::new_clip_id()` on each captured clip.
+
+### - [ ] 70. Hot-swap can put an instrument on an audio track, or a second one on a MIDI track (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:38 UTC, commit `98281ca`
+
+`src/app.rs:2849` (`hot_swap_with`) replaces a device with anything from the browser, without the
+checks `place_device` and Paste Device make (instruments only on MIDI tracks, one instrument, MIDI
+effects before it). Hot-swap an EQ on an audio track for a synth, or an Arpeggiator on a MIDI track
+for a second synth.
+
+**Fix:** refuse those swaps in `hot_swap_with`, or send the swap through `place_device`'s rules.
+
+### - [ ] 71. Dragging a track header in Session View ignores groups (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:38 UTC, commit `98281ca`
+
+`src/app.rs:2423` (`move_track`) moves one row: a group header moves without its tracks, a grouped
+track can leave its group's range with its group still set, and the drop place counts raw track
+numbers while the drag (`src/session.rs:921`) measures shown columns, which leave out folded tracks.
+Dragging a folded group one column moves it in between its own children (as in #63).
+
+**Fix:** move a group together with its tracks, update `t.group` (or forbid leaving the group), and
+turn shown-column steps into track numbers.
+
+### - [ ] 72. Deleting a device leaves its automation lanes and modulator targets behind (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:38 UTC, commit `98281ca`
+
+`src/app.rs:2652` (Del in `delete_selected`) and the device menu's Delete (`src/detail.rs:141`) only
+remove the device; `Song::fix` does not clean up. Its automation lanes and Clip View envelopes stay
+as orphans, and modulators keep a dead target that, after an id collision (#64), can land on
+another device.
+
+**Fix:** when a device is removed, drop lanes and envelopes on its id (racked devices included) and
+remove it from every `mod_target` and `mod_more`.
+
 ## Files
 
 ### - [ ] 3. A compressed Set or preset can unpack to any size (Medium)
@@ -779,6 +891,7 @@ saves and reopens a Set with a take and a racked Simpler.
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:32 UTC, commit `98281ca`
+- **Re-checked:** 2026-12-03 13:38 UTC, confirmed in part 6a, the returns' own sends included
 
 `src/model.rs:2444`: sends are tied to returns by position. Deleting return *i* (`src/app.rs:2338`)
 removes `sends[i]` from the regular tracks only; the returns' own sends are cut by `Song::fix`'s
@@ -879,18 +992,23 @@ is inserted where the first pick was. With G = [A, B, C] and D ungrouped, groupi
 **Fix:** when the parents differ, insert after the last track of the first pick's outermost group,
 or use the common parent.
 
-### - [ ] 64. A pasted track's automation and modulators still point at the original's devices (Medium)
+### - [ ] 64. A pasted or duplicated track's automation and modulators still point at the original's devices (Medium)
 
 - **Status:** Open
-- **Found:** 2026-12-03 13:32 UTC, commit `98281ca` (in `src/app.rs`, seen in passing during part 5;
-  to be confirmed in part 6)
+- **Found:** 2026-12-03 13:32 UTC, commit `98281ca` (in `src/app.rs`, seen in passing during part 5)
+- **Re-checked:** 2026-12-03 13:38 UTC, confirmed in part 6a, and in six places, not one
 
-Pasting a track gives its devices new ids, but its device automation lanes and modulator targets
-keep the old ids, so they control the original track's devices (or nothing). Devices inside racks
-keep their old ids, so two devices in the Set share an id.
+Pasting a track gives its top-level devices new ids, but its device automation lanes
+(`AutoTarget::Device`), `mod_target` and `mod_more` keep the old ids, so they control the original
+track's devices (or nothing), and devices inside racks keep their old ids, so two devices in the
+Set share one. Duplicate Track A, change the copy's Reverb lane: A's Reverb moves, and the copy's
+LFO still drives A's filter. The same gap is in: Paste Track (`src/app.rs:4116`), Duplicate Track
+(`:2359`), Duplicate Return (`src/session.rs:1881`), a new track from a saved default track
+(`src/app.rs:2297`, rack ids), Paste Device (`:4142`, modulator targets) and adding a track from a
+template (`:3005`, rack ids).
 
-**Fix:** when pasting, map every old device id to its new one (racks included) and rewrite the
-automation and modulator targets through that map.
+**Fix:** one helper that gives every device a new id, recursing into chains, and rewrites lanes,
+`mod_target` and `mod_more` through the old-to-new map; use it on all six paths.
 
 ## Build and release
 
