@@ -29,6 +29,34 @@ all in UTC:
 
 Status is one of **Open**, **Fixed, not yet verified** and **Verified**.
 
+## Full review of `src/`: order and progress
+
+`src/` (about 69,800 lines in 80 files) is read in full, one part at a time, in this order. The
+order is by how much harm a bug can do: the audio engine first (dropouts, freezes, lost notes),
+then everything that takes input from outside (the network, files from anywhere), and the
+interface last (its bugs mostly look wrong rather than lose work).
+
+How each part is done:
+
+- Every line of the part's files is read as it is on `main`, not only recent changes.
+- Findings are added to this file with the next free numbers, under their category, with the date
+  found. Findings already listed are re-checked, and their **Re-checked** date is updated.
+- The review only reads. Code is changed only when a fix is asked for, as a separate change.
+- When a part is done, its row below gets the date, the commit read and the finding numbers.
+
+| Part | Area | Files | Lines | Done | Findings |
+|---|---|---|---|---|---|
+| 1 | Audio engine | `engine`, `par`, `oversample`, `dsp_common`, `fft` | ~8,600 | 2026-12-03 13:10 UTC, `98281ca` | #17–25; #1, #5 still present |
+| 2 | Network, MCP, MIDI | `netsync`, `mcp`, `mcp_live`, `midi_in`, `midi_out`, `midifile`, `mpe`, `surface`, `control`, `plugins`, `command_run`, `commands` | ~5,700 | 2026-12-03 13:18 UTC, `98281ca` | #26–33; #2, #6, #7, #8 still present |
+| 3 | Files: open, import, export | `als`, `library`, `sf2`, `sfz`, `multisamp`, `drumsamp`, `convert`, `stems`, `mp3enc`, `files`, `filedlg`, `places`, `prefs`, `single` | ~7,100 | 2026-12-03 13:23 UTC, `98281ca` | #34–43; #3 still present |
+| 4 | Instruments and effects | `inst`, `inst/duo`, `grain`, `fx`–`fx5`, `fx_sweep`, `cycleblend`, `convo`, `transform` | ~11,200 | In progress | |
+| 5 | Song model and editing | `model`, `editops`, `selkeep`, `actions`, `follow`, `demo`, `demo_song3` | ~7,400 | | |
+| 6 | Interface | `app`, `arrange`, `session`, `detail`, `browser`, `clippanel`, `controlbar`, `dialogs`, `menus`, `theme`, `widgets` and the other views (may be split in two) | ~29,000 | | |
+| 7 | Tests and the rest | the test modules in `engine.rs` (from line 5399, skipped in part 1), `golden`, `stress`, `codec_tests`, `bench`, `main` and any file not listed above | | | |
+
+Each part is one careful read, not a proof: findings come from reading the code, not running it,
+until a test shows them.
+
 ## Summary
 
 | # | Category | Priority | Finding | Status | Found | Fixed | Verified |
