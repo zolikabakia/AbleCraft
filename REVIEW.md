@@ -52,8 +52,8 @@ How each part is done:
 | 4 | Instruments and effects | `inst`, `inst/duo`, `grain`, `fx`–`fx5`, `fx_sweep`, `cycleblend`, `convo`, `transform` | ~11,200 | 2026-12-03 13:28 UTC, `98281ca` | #44–53 |
 | 5 | Song model and editing | `model`, `editops`, `selkeep`, `actions`, `follow`, `demo`, `demo_song3` | ~7,400 | 2026-12-03 13:32 UTC, `98281ca` | #54–64 (#64 is in `app.rs`, seen in passing) |
 | 6a | Interface: main views | `app`, `arrange`, `session`, `detail` | ~15,500 | 2026-12-03 13:38 UTC, `98281ca` | #65–72; #56 and #64 confirmed |
-| 6b | Interface: panels and dialogs | `browser`, `clippanel`, `controlbar`, `craftdlg`, `craftui`, `device_about`, `device_modes`, `devview`, `dialogs`, `docs`, `glkeep`, `grainview`, `help`, `icons`, `kitview`, `menubar`, `menus`, `rackview`, `theme`, `widgets`, `zoneview` | ~13,500 | In progress | |
-| 7 | Tests and the rest | the test modules in `engine.rs` (from line 5399, skipped in part 1), `golden`, `stress`, `codec_tests`, `bench`, `main` and any file not listed above | | | |
+| 6b | Interface: panels and dialogs | `browser`, `clippanel`, `controlbar`, `craftdlg`, `craftui`, `device_about`, `device_modes`, `devview`, `dialogs`, `docs`, `glkeep`, `grainview`, `help`, `icons`, `kitview`, `menubar`, `menus`, `rackview`, `theme`, `widgets`, `zoneview` | ~13,500 | 2026-12-03 13:43 UTC, `98281ca` | #73–82 |
+| 7 | Tests and the rest | the test modules in `engine.rs` (from line 5399, skipped in part 1), `golden`, `stress`, `codec_tests`, `bench`, `main`, `build.rs` and the golden data in `tests/` (every other file in `src/` is in a part above) | ~5,000 | In progress | |
 
 Each part is one careful read, not a proof: findings come from reading the code, not running it,
 until a test shows them.
@@ -93,6 +93,16 @@ until a test shows them.
 | 70 | Interface | Low | Hot-swap can put an instrument on an audio track, or a second one on a MIDI track | Open | 2026-12-03 13:38 | | |
 | 71 | Interface | Low | Dragging a track header in Session View ignores groups | Open | 2026-12-03 13:38 | | |
 | 72 | Interface | Low | Deleting a device leaves its automation lanes and modulator targets behind | Open | 2026-12-03 13:38 | | |
+| 73 | Interface | Medium | Typing "nan" as the tempo sets a NaN tempo | Open | 2026-12-03 13:43 | | |
+| 74 | Interface | Medium | Extract Chain on a return or main track deletes the chain | Open | 2026-12-03 13:43 | | |
+| 75 | Interface | Medium | The browser reads folders from disk every frame in Current Project and User Library | Open | 2026-12-03 13:43 | | |
+| 79 | Interface | Medium | A rack's Auto Select fills the undo history while you play | Open | 2026-12-03 13:43 | | |
+| 76 | Interface | Low | Show Similar Files freezes the window while it analyses every sample | Open | 2026-12-03 13:43 | | |
+| 77 | Interface | Low | The Groove chooser reads every groove file every frame while open | Open | 2026-12-03 13:43 | | |
+| 78 | Interface | Low | The Date Modified column asks the disk for every file's date every frame | Open | 2026-12-03 13:43 | | |
+| 80 | Interface | Low | A very short fader jumps to +6 dB when pressed | Open | 2026-12-03 13:43 | | |
+| 81 | Interface | Low | The Rename dialog can rename the wrong clip or track if the Set changes | Open | 2026-12-03 13:43 | | |
+| 82 | Interface | Low | The interface takes the engine lock every frame to read the sample rate | Open | 2026-12-03 13:43 | | |
 | 3 | Files | Medium | A compressed Set or preset can unpack to any size (gzip bomb) | Open | 2026-12-03 02:32 | | |
 | 34 | Files | High | Opening a Set or preset with bad loop values crashes AbleCraft | Open | 2026-12-03 13:23 | | |
 | 36 | Files | High | On Windows, a Set or SFZ can make AbleCraft send your sign-in to another computer | Open | 2026-12-03 13:23 | | |
@@ -568,6 +578,124 @@ another device.
 
 **Fix:** when a device is removed, drop lanes and envelopes on its id (racked devices included) and
 remove it from every `mod_target` and `mod_more`.
+
+### - [ ] 73. Typing "nan" as the tempo sets a NaN tempo (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:43 UTC, commit `98281ca` (part 6b of the full `src/` review)
+
+`src/controlbar.rs:422`: `parse::<f64>()` accepts "nan", and `NaN.clamp(20.0, 999.0)` stays NaN,
+so the 20–999 limit does not apply. `Song::fix` does not check the tempo (#58), so the NaN reaches
+the engine and is saved in the Set: every beat and time calculation becomes NaN.
+
+**Fix:** accept a typed value only when `v.is_finite()`, here and in every other typed number
+field; the same helper as #35.
+
+### - [ ] 74. Extract Chain on a return or main track deletes the chain (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:43 UTC, commit `98281ca`
+
+`src/rackview.rs:281`: only a rack on a regular track makes the new track, but
+`drop_chain = Some(ci)` runs either way, so on a return or the main track the chain and its devices
+are removed and nothing says why. Only Undo brings them back.
+
+**Fix:** set `drop_chain` only when the new track was made; otherwise grey out the menu item or
+show a note.
+
+### - [ ] 75. The browser reads folders from disk every frame in Current Project and User Library (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:43 UTC, commit `98281ca`
+
+`src/browser.rs:889`: with Places > Current Project open, `rows_for` lists up to three folder levels
+of the Set's folder (`wav_files_in(dir, 400)`) on every frame, with no cache; Places > User Library
+runs `create_dir_all` for every user folder every frame (`:664`). A Set in a big folder or on a
+network drive makes the interface stutter.
+
+**Fix:** cache the lists as `folder_items` does, and refresh them in `refresh_folders()`.
+
+### - [ ] 76. Show Similar Files freezes the window while it analyses every sample (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:43 UTC, commit `98281ca`
+
+`src/browser.rs:1705`: Show Similar Files scans every Places folder and opens and analyses every
+candidate before it returns, on the interface thread and with no cap. With a library of thousands
+of samples the window stops responding until it is done.
+
+**Fix:** run it on a worker thread with a progress note, and cap the candidates (or reuse cached
+features).
+
+### - [ ] 77. The Groove chooser reads every groove file every frame while open (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:43 UTC, commit `98281ca`
+
+`src/clippanel.rs:520`: the menu calls `scan_dir` and `load_groove` on every file in
+`User Library/Grooves` on each frame it is open, so with many grooves the menu lags.
+
+**Fix:** build the list once when the menu opens, or cache it and refresh in `refresh_folders`.
+
+### - [ ] 78. The Date Modified column asks the disk for every file's date every frame (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:43 UTC, commit `98281ca`
+
+`src/browser.rs:1639`: every row is drawn each frame and calls `std::fs::metadata`, so a folder with
+thousands of files makes thousands of file-system calls a frame; slow on network drives.
+
+**Fix:** cache the dates per path, as `file_size` already does for sizes.
+
+### - [ ] 79. A rack's Auto Select fills the undo history while you play (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:43 UTC, commit `98281ca`
+
+`src/rackview.rs:50`: each time the playing chain changes, the code sets `nd.sel_chain` and
+`*changed = true`, which becomes an undo step. Playing across key-split chains fills the history
+with chain selections, pushing real edits out past the undo limit, and marks an untouched Set as
+needing a save.
+
+**Fix:** keep the auto-selected chain as view state, not as an edit.
+
+### - [ ] 80. A very short fader jumps to +6 dB when pressed (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:43 UTC, commit `98281ca`
+
+`src/widgets.rs:453`: when the fader is 8 points tall or less, its track height is 0 or negative;
+with no pointer movement `0/0` is NaN, `clamp` keeps it, and `meter_db(NaN)` falls through to 6.0.
+Squeeze the mixer and press a fader without moving: +6 dB.
+
+**Fix:** skip the drag maths unless the height is above 1, and keep the old value when the result
+is not finite.
+
+### - [ ] 81. The Rename dialog can rename the wrong clip or track if the Set changes (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:43 UTC, commit `98281ca`
+
+`src/dialogs.rs:1090`: the dialog remembers its target by position (`ClipSel::Slot(t, s)`,
+`TrackRef`). If tracks, scenes or clips move while it is open (an assistant's edit over MCP, or an
+undo), OK names whatever is now at that position.
+
+**Fix:** store the clip's, track's or scene's id and look it up again on OK, or close the dialog
+when the Set changes.
+
+### - [ ] 82. The interface takes the engine lock every frame to read the sample rate (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:43 UTC, commit `98281ca`
+
+`src/controlbar.rs:899` reads `self.engine.lock().sr` on every frame, and `src/browser.rs:1779`
+locks the engine every frame while a preview waveform shows. The interface then waits on audio
+blocks, and the audio thread can wait on the interface.
+
+**Fix:** read `self.rv.sr`, as `:866` already does, and report the preview position through `rv`.
+
+The browser has no rename, delete or move actions on files (it only adds and removes Places
+folders), so it cannot lose files.
 
 ## Files
 
