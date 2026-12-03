@@ -112,6 +112,7 @@ files and the checklist for its area.
 | 6a | Interface: main views | `app`, `arrange`, `session`, `detail` | ~15,500 | 2026-12-03 13:38 UTC, `98281ca` | #65–72; #56 and #64 confirmed |
 | 6b | Interface: panels and dialogs | `browser`, `clippanel`, `controlbar`, `craftdlg`, `craftui`, `device_about`, `device_modes`, `devview`, `dialogs`, `docs`, `glkeep`, `grainview`, `help`, `icons`, `kitview`, `menubar`, `menus`, `rackview`, `theme`, `widgets`, `zoneview` | ~13,500 | 2026-12-03 13:43 UTC, `98281ca` | #73–82 |
 | 7 | Tests and the rest | the test modules in `engine.rs` (from line 5399, skipped in part 1), `golden`, `stress`, `codec_tests`, `bench`, `main`, `build.rs` and the golden data in `tests/` (every other file in `src/` is in a part above) | ~5,000 | 2026-12-03 13:47 UTC, `98281ca` | #83–96 |
+| 8 | Tools, build scripts and workflows | `tools/`, `build-linux.sh`, `.github/` | ~1,500 | 2026-12-03 14:03 UTC, `cf199d9` | #97–112; #14–16 still present, #11–13 fixed in the code |
 
 The full read of `src/` was finished on 2026-12-03 at 13:47 UTC, at commit `98281ca`: 80 new
 findings (#17–96), and every earlier open finding re-checked and still present.
@@ -124,7 +125,7 @@ until a test shows them.
 Every finding, by category and then priority. Work from the top of a category, or pick all the
 **High** ones first; open the finding's section below for where it is and how to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; fill in **Verified** once
-it is checked. On 2026-12-03 the list holds 11 High, 46 Medium and 38 Low findings and one Info,
+it is checked. On 2026-12-03 the list holds 13 High, 51 Medium and 47 Low findings and one Info,
 one of them verified.
 
 | # | Category | Priority | Finding | Status | Found | Fixed | Verified |
@@ -220,9 +221,25 @@ one of them verified.
 | 13 | Build and release | Medium | A release mixes builds from different commits | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 11 | Build and release | Medium | A second macOS workflow builds every push twice | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 16 | Build and release | Medium | The Windows program is not signed, so SmartScreen warns about it | Open | 2026-12-03 12:13 | | |
+| 98 | Build and release | High | A commit whose tests fail is still published as the Latest release | Open | 2026-12-03 14:03 | | |
+| 103 | Build and release | High | The macOS builds are not notarized, so macOS blocks them | Open | 2026-12-03 14:03 | | |
+| 97 | Build and release | Medium | Running Build by hand on any branch publishes that branch as the Latest release | Open | 2026-12-03 14:03 | | |
+| 100 | Build and release | Medium | The Linux release is packed by an unpinned, unchecked download | Open | 2026-12-03 14:03 | | |
+| 105 | Build and release | Low | One Build run can cancel another branch's, and Build has no token limits | Open | 2026-12-03 14:03 | | |
+| 107 | Build and release | Low | The release job and the packaging scripts read the version differently | Open | 2026-12-03 14:03 | | |
 | 4 | CI | Medium | CI never ran the tests | Verified | 2026-12-03 02:32 | 2026-12-03 02:32 | 2026-12-03 02:51 |
 | 14 | CI | Low | The review report points to a full list that does not exist | Open | 2026-12-03 11:50 | | |
 | 15 | CI | Low | A failure before the build shows "No such file" instead of the real error | Open | 2026-12-03 11:50 | | |
+| 99 | CI | Medium | A branch name with a quote can overwrite or close another branch's fix list | Open | 2026-12-03 14:03 | | |
+| 101 | CI | Medium | If clippy cannot run, the fix list says "0 findings" | Open | 2026-12-03 14:03 | | |
+| 106 | CI | Low | Two quick pushes to a new branch can make two fix-list issues | Open | 2026-12-03 14:03 | | |
+| 108 | CI | Low | A cut-off report keeps empty lint headings | Open | 2026-12-03 14:03 | | |
+| 109 | CI | Low | The fix-list issue never says whether the tests passed | Open | 2026-12-03 14:03 | | |
+| 102 | Tools and check scripts | Medium | The check scripts cannot fail | Open | 2026-12-03 14:03 | | |
+| 104 | Tools and check scripts | Low | `single-instance-check.py` crashes with NameError when AbleCraft doesn't start | Open | 2026-12-03 14:03 | | |
+| 110 | Tools and check scripts | Low | `mcp-batch-undo-check.py` crashes on an error answer | Open | 2026-12-03 14:03 | | |
+| 111 | Tools and check scripts | Low | `remove-unused-files.ps1`: the soundcraft-dsp part is stale and its module test can misfire | Open | 2026-12-03 14:03 | | |
+| 112 | Tools and check scripts | Low | The packaging and check scripts leave temporary folders behind | Open | 2026-12-03 14:03 | | |
 | 9 | Code quality | Low | About 290 clippy findings, all style | Open | 2026-12-03 02:32 | | |
 | 10 | Dependencies | Low | `url` 2.5.8 has a known hole; one crate is yanked | Open | 2026-12-03 02:51 | | |
 
@@ -1396,6 +1413,7 @@ warning is printed. The rest of `build.rs` (paths, platform checks) is fine.
 
 - **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 11:50 UTC, commit `3f195e3`
+- **Re-checked:** 2026-12-03 14:03 UTC, the entitlement is in the code (part 8); waiting for a try-out on a Mac
 - **Fixed:** 2026-12-03 11:55 UTC
 - **Verified:** waiting for a CI macOS build, then recording on a Mac
 
@@ -1414,6 +1432,7 @@ arm a track and record: macOS should ask for the microphone, and the clip should
 
 - **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 11:50 UTC, commit `3f195e3`
+- **Re-checked:** 2026-12-03 14:03 UTC, the new release logic is in the code (part 8); waiting for a push to `main`
 - **Fixed:** 2026-12-03 11:55 UTC
 - **Verified:** waiting for the next push to `main`
 
@@ -1433,6 +1452,7 @@ Releases page shows `v<version>-<commit>` as Latest, with all four files and the
 
 - **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 11:50 UTC, commit `3f195e3` (untracked file in the working tree)
+- **Re-checked:** 2026-12-03 14:03 UTC, the file is gone from the code (part 8); waiting for a CI run to verify
 - **Fixed:** 2026-12-03 11:55 UTC
 - **Verified:** waiting for the next push to `main`
 
@@ -1449,6 +1469,7 @@ macOS jobs.
 
 - **Status:** Open
 - **Found:** 2026-12-03 12:13 UTC, commit `3f195e3`
+- **Re-checked:** 2026-12-03 14:03 UTC, still present (part 8); see also #103 for macOS
 
 `tools/package-windows.sh` copies `ablecraft.exe` to `dist/` unsigned, and the `windows` job in
 `.github/workflows/build.yml` uploads it as it is. Windows SmartScreen shows "Windows protected
@@ -1471,6 +1492,80 @@ certificate no longer skips this). Options, as of December 2026 (check prices an
 Apply to SignPath first; Certum if it is not accepted. **To verify:** the downloaded `.exe` shows
 the publisher under Properties → Digital Signatures, and `signtool verify /pa` passes on it.
 
+### - [ ] 97. Running Build by hand on any branch publishes that branch as the Latest release (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 14:03 UTC, commit `cf199d9` (part 8: `tools/`, `build-linux.sh`, `.github/`)
+
+`.github/workflows/build.yml:6`: `workflow_dispatch` can start on any branch, and the `release` job
+does not check which one. Dispatching Build on `feature/x` to try a build makes
+`v<version>-<commit>` from that unreviewed branch the Latest download.
+
+**Fix:** `if: github.ref == 'refs/heads/main'` on the `release` job.
+
+### - [ ] 98. A commit whose tests fail is still published as the Latest release (High)
+
+- **Status:** Open
+- **Found:** 2026-12-03 14:03 UTC, commit `cf199d9`
+
+`.github/workflows/build.yml:101`: the `release` job waits only for the three package builds. The
+tests run in the separate Review workflow, which Build does not wait for, so a push to `main` that
+breaks a test still becomes the Latest release.
+
+**Fix:** add a `tests` job (`cargo test --release --offline --locked`) to `build.yml` and put it in
+the `release` job's `needs`.
+
+### - [ ] 100. The Linux release is packed by an unpinned, unchecked download (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 14:03 UTC, commit `cf199d9`
+
+`tools/package-appimage.sh:39` downloads appimagetool from the moving `continuous` tag on every CI
+build, with no version or checksum. If it changes, breaks or is tampered with upstream, the next
+AppImage ships packed by it, or the Linux build fails for reasons outside the repository.
+
+**Fix:** download a tagged release and check its sha256 before running it, or cache a known-good
+copy.
+
+### - [ ] 103. The macOS builds are not notarized, so macOS blocks them (High)
+
+- **Status:** Open
+- **Found:** 2026-12-03 14:03 UTC, commit `cf199d9`
+
+`tools/package-macos.sh:80`: CI signs ad hoc (`SIGN_IDENTITY: "-"`), and even with a Developer ID
+the app is never sent to Apple's notary service or stapled. On macOS 15 a downloaded build shows
+"Apple could not verify AbleCraft", and the right-click > Open way round, which the script's header
+recommends, no longer works. The macOS counterpart of #16.
+
+**Fix:** with a Developer ID (Apple Developer Program), notarize the `.dmg`
+(`xcrun notarytool submit --wait`, then `xcrun stapler staple`). Until then, tell users in the
+header and the release notes to use System Settings > Privacy & Security > Open Anyway.
+
+### - [ ] 105. One Build run can cancel another branch's, and Build has no token limits (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 14:03 UTC, commit `cf199d9`
+
+`.github/workflows/build.yml:8`: one concurrency group, `build`, with cancel-in-progress, so a run on
+any branch cancels `main`'s, release included. `build.yml` has no top-level `permissions:`, so its
+build jobs get the repository's default token, which `actions/checkout` leaves in `.git/config`
+where `build.rs` and tests can read it; in `review.yml` the `tests` job gets `issues: write` it
+does not need.
+
+**Fix:** `group: build-${{ github.ref }}`; top-level `permissions: contents: read` in `build.yml`;
+`issues: write` only on the jobs that write issues.
+
+### - [ ] 107. The release job and the packaging scripts read the version differently (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 14:03 UTC, commit `cf199d9`
+
+`.github/workflows/build.yml:119` accepts `version="x"` and a comment after it; the `package-*.sh`
+scripts and `build.yml:33` need exactly `version = "x"`, and keep any text after the closing quote.
+With `version = "0.4.0" # beta`, the files are named `0.4.0 # beta` and the tag `0.4.0`.
+
+**Fix:** one strict pattern everywhere (`[^"]*`), and stop with an error when the version is empty.
+
 ## CI
 
 ### - [x] 4. CI never ran the tests (Medium)
@@ -1490,6 +1585,7 @@ as `docs/CRAFT-LIBS-REFACTOR.md` describes for Linux. It now runs on every branc
 
 - **Status:** Open
 - **Found:** 2026-12-03 11:50 UTC, commit `3f195e3`
+- **Re-checked:** 2026-12-03 14:03 UTC, still present at `.github/review-report.py:117` (part 8)
 
 `.github/review-report.py:116`: when the issue body limit is reached, the report says "... and N
 more (full list in the run's `review-report` artifact)". But the artifact is the same cut-off
@@ -1502,6 +1598,7 @@ the message to say the list was cut.
 
 - **Status:** Open
 - **Found:** 2026-12-03 11:50 UTC, commit `3f195e3`
+- **Re-checked:** 2026-12-03 14:03 UTC, still present in all three "Show the build errors" steps (part 8)
 
 `.github/workflows/build.yml`, the "Show the build errors" steps (macOS, Linux and Windows): they
 run on any `failure()`, but `build.log` only exists once the build step has started. If checkout,
@@ -1510,6 +1607,140 @@ the Rust install or the cache step fails, the annotation reads
 
 **Fix:** give the build steps an `id: build` and run the error step only with
 `if: failure() && steps.build.outcome == 'failure'`, or start it with `[ -f build.log ] || exit 0`.
+
+### - [ ] 99. A branch name with a quote can overwrite or close another branch's fix list (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 14:03 UTC, commit `cf199d9`
+
+`.github/workflows/review.yml:62`: the issue title, which holds the branch name, is pasted into the
+`--jq` filter and the search string. Git allows `"` in branch names: a branch named `a" or "b` makes
+the filter always true, so the first issue found (main's, say) gets this branch's report as its
+body; on delete (`:107`) it gets closed. No branch name reaches a shell command directly; it comes
+in through `env:`, which is right.
+
+**Fix:** compare against an environment variable in jq,
+`--jq 'map(select(.title == env.TITLE))[0].number // empty'` with `TITLE` exported, and leave the
+quotes out of the search.
+
+### - [ ] 101. If clippy cannot run, the fix list says "0 findings" (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 14:03 UTC, commit `cf199d9`
+
+`.github/workflows/review.yml:43`: `cargo clippy ... > clippy.json || true` hides the exit code, and
+`review-report.py` reads a file with no compiler messages as a clean result. An out-of-date
+`Cargo.lock` or a missing vendored crate makes clippy fail, and the branch's issue is rewritten to
+say there is nothing to fix.
+
+**Fix:** keep clippy's exit status, and fail the step (or write "clippy did not run") when it fails
+and `clippy.json` has no compiler messages.
+
+### - [ ] 106. Two quick pushes to a new branch can make two fix-list issues (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 14:03 UTC, commit `cf199d9`
+
+`.github/workflows/review.yml:61`: the lookup uses GitHub's issue search, which can lag behind a
+new issue and returns 30 results at most, so a second run soon after the first creates a second
+issue with the same title.
+
+**Fix:** label the issues and list them by label (`gh issue list --label ... --state all
+--limit 1000`), then match the exact title.
+
+### - [ ] 108. A cut-off report keeps empty lint headings (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 14:03 UTC, commit `cf199d9`
+
+`.github/review-report.py:107`: a lint's heading is added before the length check, so when the
+limit is reached the last kinds show as headings with nothing under them; the count also leaves
+out one newline per line (about 400 characters). Related to #14.
+
+**Fix:** add a heading only when its first item fits, and count `len(line) + 1`.
+
+### - [ ] 109. The fix-list issue never says whether the tests passed (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 14:03 UTC, commit `cf199d9`
+
+`.github/review-report.py:86`: this file says the issue covers "the test run", but the tests are a
+separate job whose result never reaches the report. A branch with failing tests has an issue that
+looks fine.
+
+**Fix:** make the issue step wait for `tests` and pass its result into the report, or change this
+file's description of the issue.
+
+## Tools and check scripts
+
+The cleanup script `tools/remove-unused-files.ps1` was checked closely: it reads each crate's
+name and version from its own `Cargo.toml`, matches them against `Cargo.lock`, and stops if the
+lock lists fewer than 300 packages, so it cannot delete the wrong vendored crate (see #111 for its
+one weak spot).
+
+### - [ ] 102. The check scripts cannot fail (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 14:03 UTC, commit `cf199d9`
+
+`tools/linux-feature-check.sh:39` has no `set -e`, checks no result and ends with an `echo`;
+`tools/mcp-batch-undo-check.py:45` prints "(expected 100)" but never compares;
+`tools/single-instance-check.py:52` prints PASS or FAIL but exits 0 either way; `tools/mcp-check.py`
+only prints the answers. A change that breaks batch undo prints `tempo after the batch: 140
+(expected 100)` and still reports success.
+
+**Fix:** count the failures and exit with 1 when there is one (wrong tempo, FAIL printed, a missing
+reply, an empty screenshot).
+
+### - [ ] 104. `single-instance-check.py` crashes with NameError when AbleCraft doesn't start (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 14:03 UTC, commit `cf199d9`
+
+`tools/single-instance-check.py:37`: `state` is only set on success and the wait loop has no
+`else`, so a failed start ends in `NameError: state`, hiding the cause. `tools/capture-popups.py:48`
+spins 60 times without sleeping when `app.state` answers not-ok; both catch only `OSError`, not
+the JSONDecodeError of a connection closed early.
+
+**Fix:** set `state = None` first, add `else: sys.exit("AbleCraft did not start")`, sleep on every
+pass, and catch `ValueError` too.
+
+### - [ ] 110. `mcp-batch-undo-check.py` crashes on an error answer (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 14:03 UTC, commit `cf199d9`
+
+`tools/mcp-batch-undo-check.py:41`: `for r in out: r["id"]` assumes a list of answers, and `:44`
+assumes success. If the server answers the batch with one error object, the loop runs over the
+dict's keys and raises TypeError, and the server's message is lost.
+
+**Fix:** check `isinstance(out, list)`; otherwise print the answer and fail.
+
+### - [ ] 111. `remove-unused-files.ps1`: the soundcraft-dsp part is stale and its module test can misfire (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 14:03 UTC, commit `cf199d9`
+
+`tools/remove-unused-files.ps1:39`: the five module files it looks for are already gone, and its
+pattern does not see `pub(crate) mod x;`, `pub(super) mod x;` or `#[cfg(..)] mod x;` as a
+declaration, so a file brought back that way would be listed as unused and deleted by `-Apply`.
+`:44`'s `Substring($app.Length + 1)` also throws on paths `Resolve-Path` returns for a network share.
+
+**Fix:** drop the soundcraft-dsp part, or match
+`^\s*(#\[[^\]]*\]\s*)*(pub(\([^)]*\))?\s+)?mod\s+$m\b`; use `Resolve-Path -Relative` or
+`.ProviderPath` for display.
+
+### - [ ] 112. The packaging and check scripts leave temporary folders behind (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 14:03 UTC, commit `cf199d9`
+
+`tools/package-macos.sh:23` and `tools/package-appimage.sh:14` never remove their `mktemp -d`
+folders (a full app copy each run), and the Python checks (`mcp-check`, `mcp-batch-undo-check`,
+`single-instance-check`, `capture-popups`) leave their temporary AbleCraft homes.
+
+**Fix:** `trap 'rm -rf "$WORK"' EXIT` in the shell scripts, `shutil.rmtree(home, ignore_errors=True)`
+in each Python script's `finally`.
 
 ## Code quality
 
