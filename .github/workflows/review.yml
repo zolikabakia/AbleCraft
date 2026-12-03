@@ -1,19 +1,16 @@
 name: Review
 
-# Lints this project's own code (clippy), checks its dependencies for known security holes
-# (cargo audit) and runs the tests, on every push to any branch. Each branch has its own fix
-# list: the issue "Automated review: fix list (<branch>)", so a branch never overwrites main's.
-# The same report is on each run's summary page. When a branch is deleted its issue is closed.
-# vendor/ is not reviewed.
+# Lints this project's own code (clippy) and checks its dependencies for known security holes
+# (cargo audit) on every push to main. The fix list is shown on the run's summary page and kept
+# up to date in the issue "Automated review: fix list". vendor/ is not reviewed.
 
 on:
   push:
-    branches: ['**']
-  delete:
+    branches: [main]
   workflow_dispatch:
 
 concurrency:
-  group: review-${{ github.event_name == 'delete' && github.event.ref || github.ref_name }}
+  group: review
   cancel-in-progress: true
 
 permissions:
@@ -22,7 +19,6 @@ permissions:
 
 jobs:
   review:
-    if: github.event_name != 'delete'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -51,22 +47,13 @@ jobs:
         with:
           name: review-report
           path: review-report.md
-      - name: Update this branch's fix-list issue
+      - name: Update the fix-list issue
         env:
           GH_TOKEN: ${{ github.token }}
-          BRANCH: ${{ github.ref_name }}
         run: |
-          title="Automated review: fix list ($BRANCH)"
-          find_issue() {
-            gh issue list --state all --search "in:title \"$1\"" --json number,title \
-              --jq "map(select(.title == \"$1\"))[0].number // empty"
-          }
-          n=$(find_issue "$title")
-          if [ -z "$n" ] && [ "$BRANCH" = main ]; then
-            # main's list was called "Automated review: fix list" before lists were per branch
-            n=$(find_issue "Automated review: fix list")
-            [ -n "$n" ] && gh issue edit "$n" --title "$title"
-          fi
+          title="Automated review: fix list"
+          n=$(gh issue list --state all --search "in:title \"$title\"" --json number,title \
+              --jq "map(select(.title == \"$title\"))[0].number // empty")
           if [ -n "$n" ]; then
             gh issue edit "$n" --body-file review-report.md
             gh issue reopen "$n" 2>/dev/null || true
@@ -75,7 +62,6 @@ jobs:
           fi
 
   tests:
-    if: github.event_name != 'delete'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -90,21 +76,3 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Run the tests
         run: cargo test --release --offline --locked
-
-  close-branch-list:
-    # a deleted branch's fix list is closed (not deleted), so its history stays readable
-    if: github.event_name == 'delete' && github.event.ref_type == 'branch'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Close the deleted branch's fix-list issue
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          BRANCH: ${{ github.event.ref }}
-        run: |
-          title="Automated review: fix list ($BRANCH)"
-          n=$(gh issue list --state open --search "in:title \"$title\"" --json number,title \
-              --jq "map(select(.title == \"$title\"))[0].number // empty")
-          if [ -n "$n" ]; then
-            gh issue close "$n" --comment "Branch \`$BRANCH\` was deleted."
-          fi

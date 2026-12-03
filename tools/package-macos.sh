@@ -66,19 +66,7 @@ cat > "$APP/Contents/Info.plist" <<EOF
 </plist>
 EOF
 if [ -n "$SIGN_IDENTITY" ]; then
-    # the hardened runtime blocks the microphone unless the app asks for audio input here
-    # (without it recording is silent and macOS never shows the permission prompt)
-    cat > "$WORK/entitlements.plist" <<EOF
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>com.apple.security.device.audio-input</key><true/>
-</dict>
-</plist>
-EOF
-    codesign --force --deep --options runtime --entitlements "$WORK/entitlements.plist" \
-        --sign "$SIGN_IDENTITY" "$APP"
+    codesign --force --deep --options runtime --sign "$SIGN_IDENTITY" "$APP"
 fi
 # the disk image: the app beside a shortcut to Applications, to drag it across
 STAGE="$WORK/stage"
