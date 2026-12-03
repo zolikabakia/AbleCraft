@@ -1,3 +1,16 @@
 /target
 /shots
 /dist
+
+# Local working data, not source
+/reference
+/ableton-screenshots
+/capture
+/inbox
+/pinned
+/investigation.cany
+/agent-session.jsonl
+/build-activity.log
+/craft.json
+/feed.json
+/usage.json
