@@ -53,7 +53,10 @@ How each part is done:
 | 5 | Song model and editing | `model`, `editops`, `selkeep`, `actions`, `follow`, `demo`, `demo_song3` | ~7,400 | 2026-12-03 13:32 UTC, `98281ca` | #54–64 (#64 is in `app.rs`, seen in passing) |
 | 6a | Interface: main views | `app`, `arrange`, `session`, `detail` | ~15,500 | 2026-12-03 13:38 UTC, `98281ca` | #65–72; #56 and #64 confirmed |
 | 6b | Interface: panels and dialogs | `browser`, `clippanel`, `controlbar`, `craftdlg`, `craftui`, `device_about`, `device_modes`, `devview`, `dialogs`, `docs`, `glkeep`, `grainview`, `help`, `icons`, `kitview`, `menubar`, `menus`, `rackview`, `theme`, `widgets`, `zoneview` | ~13,500 | 2026-12-03 13:43 UTC, `98281ca` | #73–82 |
-| 7 | Tests and the rest | the test modules in `engine.rs` (from line 5399, skipped in part 1), `golden`, `stress`, `codec_tests`, `bench`, `main`, `build.rs` and the golden data in `tests/` (every other file in `src/` is in a part above) | ~5,000 | In progress | |
+| 7 | Tests and the rest | the test modules in `engine.rs` (from line 5399, skipped in part 1), `golden`, `stress`, `codec_tests`, `bench`, `main`, `build.rs` and the golden data in `tests/` (every other file in `src/` is in a part above) | ~5,000 | 2026-12-03 13:47 UTC, `98281ca` | #83–96 |
+
+The full read of `src/` was finished on 2026-12-03 at 13:47 UTC, at commit `98281ca`: 80 new
+findings (#17–96), and every earlier open finding re-checked and still present.
 
 Each part is one careful read, not a proof: findings come from reading the code, not running it,
 until a test shows them.
@@ -103,6 +106,20 @@ until a test shows them.
 | 80 | Interface | Low | A very short fader jumps to +6 dB when pressed | Open | 2026-12-03 13:43 | | |
 | 81 | Interface | Low | The Rename dialog can rename the wrong clip or track if the Set changes | Open | 2026-12-03 13:43 | | |
 | 82 | Interface | Low | The interface takes the engine lock every frame to read the sample rate | Open | 2026-12-03 13:43 | | |
+| 86 | Tests and startup | High | If the DirectX/Vulkan/Metal renderer can't start, AbleCraft never opens again | Open | 2026-12-03 13:47 | | |
+| 83 | Tests and startup | Medium | The "sounds the same with threads" tests can pass without testing anything | Open | 2026-12-03 13:47 | | |
+| 88 | Tests and startup | Medium | `--export` can export the demo song instead and still report success | Open | 2026-12-03 13:47 | | |
+| 89 | Tests and startup | Medium | The device golden test checks nothing for 19 of its runs | Open | 2026-12-03 13:47 | | |
+| 90 | Tests and startup | Medium | The worst findings (#1, #17, #34, #55) have no test | Open | 2026-12-03 13:47 | | |
+| 84 | Tests and startup | Low | `new_devices_are_made_outside_the_lock` fails at random | Open | 2026-12-03 13:47 | | |
+| 85 | Tests and startup | Low | The Network Sync test depends on timing | Open | 2026-12-03 13:47 | | |
+| 87 | Tests and startup | Low | A second launch drops `--control` and `--arrangement` | Open | 2026-12-03 13:47 | | |
+| 91 | Tests and startup | Low | Any value of ABLECRAFT_WRITE_GOLDEN rewrites the golden data | Open | 2026-12-03 13:47 | | |
+| 92 | Tests and startup | Low | Command-line typos are read as Set names | Open | 2026-12-03 13:47 | | |
+| 93 | Tests and startup | Low | The codec and export tests only check the left channel | Open | 2026-12-03 13:47 | | |
+| 94 | Tests and startup | Low | A test opens the machine's real audio devices | Open | 2026-12-03 13:47 | | |
+| 95 | Tests and startup | Low | The benchmark sends note-offs on the wrong channel | Open | 2026-12-03 13:47 | | |
+| 96 | Tests and startup | Low | A missing icon file builds the Windows exe without its icon, silently | Open | 2026-12-03 13:47 | | |
 | 3 | Files | Medium | A compressed Set or preset can unpack to any size (gzip bomb) | Open | 2026-12-03 02:32 | | |
 | 34 | Files | High | Opening a Set or preset with bad loop values crashes AbleCraft | Open | 2026-12-03 13:23 | | |
 | 36 | Files | High | On Windows, a Set or SFZ can make AbleCraft send your sign-in to another computer | Open | 2026-12-03 13:23 | | |
@@ -1137,6 +1154,177 @@ template (`:3005`, rack ids).
 
 **Fix:** one helper that gives every device a new id, recursing into chains, and rewrites lanes,
 `mod_target` and `mod_more` through the old-to-new map; use it on all six paths.
+
+## Tests and startup
+
+### - [ ] 83. The "sounds the same with threads" tests can pass without testing anything (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:47 UTC, commit `98281ca` (part 7 of the full `src/` review)
+
+`src/engine.rs:7753` (`sharing_tracks_out_sounds_the_same`) and `:7816`
+(`groups_sidechains_and_routing_share_out_and_sound_the_same`) write the global `perf::THREADS` and
+read the global `perf::PARALLEL_BLOCKS` while cargo runs tests in parallel; `perf::threads()` is
+read on every render (`:2616`), and `Prefs::load()` (reached from `als.rs` and `library.rs` code)
+also writes THREADS, REST and FLUSH_DENORMALS from the machine's real settings, because no test
+sets ABLECRAFT_HOME. One test's "1 thread" render can run with 8 threads, so a parallel render is
+compared with another parallel render and a threading bug goes unseen; or it fails for no reason.
+
+**Fix:** pass the thread count into the `Rt` (or hold a test-wide lock around these globals), count
+parallel blocks on the `Rt`, and set ABLECRAFT_HOME to a temporary folder for the test run.
+
+### - [ ] 84. `new_devices_are_made_outside_the_lock` fails at random (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:47 UTC, commit `98281ca`
+
+`src/engine.rs:7160`: it compares the process-wide `PREPARED_USED` counter before and after its own
+`sync_song` calls, but any other test syncing a Set with new devices at the same time adds to it
+(`:3795`), and `assert_eq!` fails although nothing is wrong.
+
+**Fix:** count on the `Rt`, or have `sync_song` return how many ready-made devices it used.
+
+### - [ ] 85. The Network Sync test depends on timing (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:47 UTC, commit `98281ca`
+
+`src/engine.rs:7066` (`network_sync_starts_in_step_and_trims_the_speed`) stamps the session with
+`now_ns()` and checks within 0.05 beats at 2 beats a second, about 25 ms. A busy CI runner that
+pauses the test thread longer than that fails it.
+
+**Fix:** pass the clock in (`now` into `set_session`, `play` and `local_clock`), or widen the
+tolerance.
+
+### - [ ] 86. If the DirectX/Vulkan/Metal renderer can't start, AbleCraft never opens again (High)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:47 UTC, commit `98281ca`
+
+`src/main.rs:279`: when wgpu is chosen in Settings and the graphics driver can't start it,
+`run_native` returns an error, `main` returns it, and there is no fallback to OpenGL. The choice is
+saved, so every later start fails the same way, with no window and no visible message (only
+standard error), unless the person knows to set ABLECRAFT_GRAPHICS. Likely on a virtual machine,
+over Remote Desktop, or with an old graphics card.
+
+**Fix:** when `run_native` fails with wgpu, log the error, reset the setting and run again with
+OpenGL (`Renderer::Glow`); log any `run_native` error to the log file.
+
+### - [ ] 87. A second launch drops `--control` and `--arrangement` (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:47 UTC, commit `98281ca`
+
+`src/main.rs:262`: when AbleCraft is already running, a new launch hands over only the Set paths
+and quits with exit code 0. `ablecraft --control 0 song.ablecraft` from a script then never opens
+a control port, and the script waits or fails to connect.
+
+**Fix:** skip the single-instance hand-off when `--control` is given (as for `--screenshot`), or
+pass those options along with the paths.
+
+### - [ ] 88. `--export` can export the demo song instead and still report success (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:47 UTC, commit `98281ca`
+
+`src/main.rs:128`: the Set path is used only if it comes before `--export`, and a Set that fails to
+open quietly becomes the demo song (`load_set(p).unwrap_or_else(|_| model::demo_song())`). Every
+command-line mode also returns success on failure. `ablecraft --export out.wav mysong.ablecraft`
+writes the demo song; `ablecraft broken.ablecraft --export out.wav` prints "exported 12.3 s" of the
+demo song; both exit with 0.
+
+**Fix:** read all the arguments before acting, report a load error, and exit with a non-zero code
+whenever export, docs, make-demo or make-demo3 fails.
+
+### - [ ] 89. The device golden test checks nothing for 19 of its runs (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:47 UTC, commit `98281ca`
+
+`src/golden.rs:151` (`every_device_sounds_as_recorded`): in `tests/golden/devices.json` the runs for
+sampler, multi_sampler, drum_kit, drum_sampler, drum_synth, grain_cloud, grain_player, cycle_blend
+and ext_inst (default and moved), and tuner@moved, are all exactly zero: the sample instruments get
+no sample, and drum_synth gets C3, which it doesn't play. A change to how they sound still passes.
+
+**Fix:** load a fixed generated sample into the sample-based instruments, play a note the drum
+instruments use (such as 36), and make recording fail when an instrument's run is all silent.
+
+### - [ ] 90. The worst findings (#1, #17, #34, #55) have no test (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:47 UTC, commit `98281ca`
+
+No test runs a device that panics on a worker (#1); no engine test turns the arrangement loop on
+and checks a note on the loop start on every pass (#17); the `.als` tests open only valid loop
+values, not -1e308 or -inf (#34); and the `relink_missing` test (`src/model.rs:4243`) and the
+`reload_audio` path have no take-lane clip or racked Simpler (#55). The whole suite is green with
+all four bugs in the code, and a fix could break again unnoticed.
+
+**Fix:** add each finding's test together with its fix, failing before the fix and passing after.
+
+### - [ ] 91. Any value of ABLECRAFT_WRITE_GOLDEN rewrites the golden data (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:47 UTC, commit `98281ca`
+
+`src/golden.rs:140`: the golden tests check `var_os(..).is_some()`, so `ABLECRAFT_WRITE_GOLDEN=0`
+or an empty value also rewrites `tests/golden/*.json` from the current code and passes. A changed
+sound is then recorded as correct and committed.
+
+**Fix:** re-record only when the value is exactly `1`, and warn (or fail on CI) when recording.
+
+### - [ ] 92. Command-line typos are read as Set names (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:47 UTC, commit `98281ca`
+
+`src/main.rs:242`: any unknown argument becomes a Set to open, including a typo such as
+`--screenshoot` or the `-psn_0_…` argument older macOS adds on a Finder launch; `--screenshot` with
+no value is ignored. Logging also starts before the arguments are read, so every `--version`,
+`--help`, `--mcp-stdio` or `--export` run rotates the logs and can push a crashed GUI run's log out.
+
+**Fix:** reject unknown arguments that start with `-` (exit 2 with the usage), require a value for
+`--screenshot`, and start the file log only for the GUI and long-running modes.
+
+### - [ ] 93. The codec and export tests only check the left channel (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:47 UTC, commit `98281ca`
+
+`src/codec_tests.rs:73` and `:97`, and `src/engine.rs:6414`, never look at channel 1, so a writer
+that swaps or duplicates channels passes.
+
+**Fix:** put a different signal in each channel and check both.
+
+### - [ ] 94. A test opens the machine's real audio devices (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:47 UTC, commit `98281ca`
+
+`src/engine.rs:5407` (`missing_audio_devices_are_reported`) opens the real output and input, so
+what it does depends on the machine it runs on.
+
+**Fix:** test the reporting with a stand-in device list, not the real hardware.
+
+### - [ ] 95. The benchmark sends note-offs on the wrong channel (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:47 UTC, commit `98281ca`
+
+`src/bench.rs:266` sends the note-off on channel 0 and the note-on on channel 1, so voices can pile
+up and the profile measures more voices than intended.
+
+**Fix:** send both on the same channel.
+
+### - [ ] 96. A missing icon file builds the Windows exe without its icon, silently (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:47 UTC, commit `98281ca`
+
+`build.rs`: if `assets/icon/ablecraft.res` is missing, the exe is built without its icon and no
+warning is printed. The rest of `build.rs` (paths, platform checks) is fine.
+
+**Fix:** print `cargo:warning=` when the file is missing, or fail the release build.
 
 ## Build and release
 
