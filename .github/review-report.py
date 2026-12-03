@@ -78,9 +78,10 @@ def main():
     adv = audit(sys.argv[2]) if len(sys.argv) > 2 else None
     repo, sha = os.environ.get("GITHUB_REPOSITORY", ""), os.environ.get("GITHUB_SHA", "")[:7]
     errors = sum(1 for i in items if i["level"] == "error")
-    out = ["<!-- automated review -->", "# Automated review: fix list", ""]
-    out.append(f"Updated by the Review workflow{f' for commit `{sha}`' if sha else ''}. "
-               f"Manual review findings are in [REVIEW.md](https://github.com/{repo}/blob/main/REVIEW.md)." if repo else "Manual review findings are in REVIEW.md.")
+    branch = os.environ.get("GITHUB_REF_NAME", "")
+    out = ["<!-- automated review -->", f"# Automated review: fix list{f' ({branch})' if branch else ''}", ""]
+    out.append(f"Updated by the Review workflow{f' for commit `{sha}`' if sha else ''}{f' on branch `{branch}`' if branch else ''}. "
+               f"Manual review findings are in [REVIEW.md](https://github.com/{repo}/blob/{branch or 'main'}/REVIEW.md)." if repo else "Manual review findings are in REVIEW.md.")
     out.append("")
     out.append(f"**{len(items)} lint findings** ({errors} errors) in this project's own code (checked on Linux: code for Windows or macOS only can show as unused); "
                + ("**no known vulnerable dependencies**." if adv == [] else

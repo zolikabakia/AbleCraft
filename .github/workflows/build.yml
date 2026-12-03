@@ -95,9 +95,10 @@ jobs:
           if-no-files-found: error
 
   release:
-    # puts every file that built on the Releases page (v<version> from Cargo.toml)
+    # puts the builds on the Releases page, one release per commit: v<version>-<commit>, marked
+    # Latest. Only when every platform built, so a release never mixes files from different
+    # commits, and its tag always points at the commit its files were built from.
     needs: [macos, linux, windows]
-    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -116,5 +117,12 @@ jobs:
         run: |
           ls out/* >/dev/null 2>&1 || { echo "nothing was built"; exit 1; }
           V=$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' Cargo.toml | head -1)
-          gh release view "v$V" >/dev/null 2>&1 || gh release create "v$V" --target "$GITHUB_SHA" --title "AbleCraft $V" --notes "Windows, macOS (Apple silicon and Intel) and Linux builds."
-          gh release upload "v$V" out/* --clobber
+          S=${GITHUB_SHA::7}
+          T="v$V-$S"
+          if gh release view "$T" >/dev/null 2>&1; then
+            # the same commit built again (run by hand): its files replace the earlier ones
+            gh release upload "$T" out/* --clobber
+          else
+            gh release create "$T" out/* --target "$GITHUB_SHA" --latest --title "AbleCraft $V ($S)" \
+              --notes "Windows, macOS (Apple silicon and Intel) and Linux builds of commit $S."
+          fi
