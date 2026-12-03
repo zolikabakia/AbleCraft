@@ -16,6 +16,68 @@ MCP file access is confined to its folder, Network Sync packets are length-check
 numbers validated, and the screen reads meters without taking the audio lock. The findings below
 are about failure paths, limits and the build pipeline.
 
+## Instructions for code reviews
+
+Every code review of this project (`/code-review`, a full read of a part, or a review by hand)
+ends with **all of its findings written into this file**, so they can be worked on later. A
+finding that is only in a chat, a pull request comment or a log does not count as recorded.
+
+1. **Scope.** AbleCraft's own code: `src/`, `build.rs`, `build-linux.sh`, `tools/`, `.github/`.
+   Not `vendor/`. Read the files in full when asked for a full review, not only the latest changes.
+2. **Report everything.** Run `/code-review` with `--max-findings all`, so no finding is cut by
+   the default limit of 10.
+3. **Known findings.** Before adding one, look for it in the Work list. If it is already there,
+   don't add it again: update its **Re-checked** line (date, and "still present" or what changed).
+   If it is gone from the code, set its status to "Fixed, not yet verified" with the date seen.
+4. **New findings.** Each one gets:
+   - the next free number (numbers are never reused or changed);
+   - a row in the **Work list** below, under its category, with the higher priorities first;
+   - a section under its category heading, in this form:
+
+     ```
+     ### - [ ] N. What goes wrong, in a few words (Priority)
+
+     - **Status:** Open
+     - **Found:** YYYY-MM-DD HH:MM UTC, commit `abc1234` (which review)
+
+     `src/file.rs:123`: what goes wrong, why, and a concrete example of it happening.
+
+     **Fix:** what to change.
+     ```
+   A category that does not exist yet gets a new heading.
+5. **Priority.** **High:** a crash, lost or damaged work, a security hole, or audio failing in
+   normal use. **Medium:** a wrong result, dropouts or a freeze in a plausible case. **Low:** an
+   edge case, a slow path or tidying. **Info:** by design, worth knowing.
+6. **A review only reads.** It changes no code. A fix is its own change, asked for separately;
+   when it goes in, tick the box, set **Fixed** with the date, and later **Verified** (see below).
+7. **Update the progress table** when a part of the full review is done (date, commit, numbers).
+8. **Commit REVIEW.md on a branch and open a pull request**; never push straight to `main`.
+   Reviews read this file from `main`, so merge it before the next review.
+
+Project rules every review checks:
+
+- A file from anywhere (a Set, preset, sample, SoundFont, SFZ, MIDI file) must never crash
+  AbleCraft, hang it, or make it use up memory or disk.
+- The audio thread never allocates, locks for long, waits, does file or network work, or panics.
+- NaN and infinite values never reach the engine, the mix or a saved Set.
+- Every change to the Set goes through Undo; ids stay unique and references follow inserts and
+  deletes.
+- Input from the network, MCP, MIDI or the command line is untrusted: limit sizes, counts and
+  ranges.
+
+What to look for in each area:
+
+| Area | Look for |
+|---|---|
+| Audio engine | Allocation, locks, waiting or panics on the audio thread; data races; NaN, overflow, denormals, division by zero; unsafe code that isn't sound; loop and timing edges |
+| Network, MCP, MIDI | Untrusted packets and requests: sign-in, Host/Origin, size and count limits, paths and links; damaged or huge MIDI data; plug-in loading; running commands |
+| Files | Damaged, truncated or hostile files; huge sizes and counts; overflow and indexing; paths, network paths and links; half-written files losing a Set (write to a temporary file, then rename); export correctness |
+| Instruments and effects | Work in `process` and `set_param` (both run on the audio thread); zero lengths and sample rates; NaN in feedback and filters; sample-rate changes; notes that never end; out-of-range settings |
+| Song model and editing | Undo restoring exactly; stale ids and indices after inserting, deleting or moving; what `Song::fix` repairs; clip and note maths at zero, negative, NaN and huge values |
+| Interface | Crashes from stale selections and non-ASCII text; NaN in drawing; loops sized by user data; disk, big copies or the engine lock every frame; edits that skip Undo |
+| Tests and startup | Tests that cannot fail or fail at random; missing tests for known findings; command-line and startup errors |
+| Build and CI | Workflows building twice or publishing mixed builds; permissions; signing; error reporting |
+
 ## How findings are tracked
 
 Every finding keeps its number for good (new ones get the next number) and has these dates,
@@ -36,13 +98,9 @@ order is by how much harm a bug can do: the audio engine first (dropouts, freeze
 then everything that takes input from outside (the network, files from anywhere), and the
 interface last (its bugs mostly look wrong rather than lose work).
 
-How each part is done:
-
-- Every line of the part's files is read as it is on `main`, not only recent changes.
-- Findings are added to this file with the next free numbers, under their category, with the date
-  found. Findings already listed are re-checked, and their **Re-checked** date is updated.
-- The review only reads. Code is changed only when a fix is asked for, as a separate change.
-- When a part is done, its row below gets the date, the commit read and the finding numbers.
+Each part is done as the instructions above say: every line read as it is on `main`, findings
+written into this file, and the part's row below filled in. To review a part again, use the same
+files and the checklist for its area.
 
 | Part | Area | Files | Lines | Done | Findings |
 |---|---|---|---|---|---|
@@ -61,7 +119,13 @@ findings (#17–96), and every earlier open finding re-checked and still present
 Each part is one careful read, not a proof: findings come from reading the code, not running it,
 until a test shows them.
 
-## Summary
+## Work list
+
+Every finding, by category and then priority. Work from the top of a category, or pick all the
+**High** ones first; open the finding's section below for where it is and how to fix it. When a
+fix goes in, fill in **Fixed** here and in its section, and tick its box; fill in **Verified** once
+it is checked. On 2026-12-03 the list holds 11 High, 46 Medium and 38 Low findings and one Info,
+one of them verified.
 
 | # | Category | Priority | Finding | Status | Found | Fixed | Verified |
 |---|---|---|---|---|---|---|---|
