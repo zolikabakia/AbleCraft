@@ -5,6 +5,10 @@ on:
     branches: [main]
   workflow_dispatch:
 
+concurrency:
+  group: build
+  cancel-in-progress: true
+
 jobs:
   macos:
     strategy:
@@ -89,3 +93,28 @@ jobs:
           name: ablecraft-windows-x86_64
           path: dist/*.exe
           if-no-files-found: error
+
+  release:
+    # puts every file that built on the Releases page (v<version> from Cargo.toml)
+    needs: [macos, linux, windows]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: Cargo.toml
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls out/* >/dev/null 2>&1 || { echo "nothing was built"; exit 1; }
+          V=$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' Cargo.toml | head -1)
+          gh release view "v$V" >/dev/null 2>&1 || gh release create "v$V" --target "$GITHUB_SHA" --title "AbleCraft $V" --notes "Windows, macOS (Apple silicon and Intel) and Linux builds."
+          gh release upload "v$V" out/* --clobber
