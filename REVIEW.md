@@ -35,6 +35,15 @@ Status is one of **Open**, **Fixed, not yet verified** and **Verified**.
 |---|---|---|---|---|---|---|---|
 | 1 | Audio engine | High | A panic in a worker thread freezes the audio thread for good | Open | 2026-12-03 02:32 | | |
 | 5 | Audio engine | Low | The worker pool allocates on the audio thread every block | Open | 2026-12-03 02:32 | | |
+| 17 | Audio engine | High | The arrangement loop drops notes on its first beat | Open | 2026-12-03 13:10 | | |
+| 18 | Audio engine | Medium | Long recordings reallocate the take on the audio thread | Open | 2026-12-03 13:10 | | |
+| 20 | Audio engine | Medium | Many more allocations on the audio thread every block | Open | 2026-12-03 13:10 | | |
+| 21 | Audio engine | Medium | The output waits on a lock shared with the input callback | Open | 2026-12-03 13:10 | | |
+| 22 | Audio engine | Medium | An Arpeggiator switched off and on keeps released keys and bursts notes | Open | 2026-12-03 13:10 | | |
+| 19 | Audio engine | Low | The worker threads are started on the audio thread | Open | 2026-12-03 13:10 | | |
+| 23 | Audio engine | Low | Launching a scene with a tempo clones the whole Set under the lock | Open | 2026-12-03 13:10 | | |
+| 24 | Audio engine | Low | A Hi-Quality effect on a wider bus allocates on the audio thread | Open | 2026-12-03 13:10 | | |
+| 25 | Audio engine | Low | The FFT quietly takes a lock, or skips the transform, on bad input | Open | 2026-12-03 13:10 | | |
 | 2 | Security and network | Medium | Network Sync takes gossiped addresses without limit or check | Open | 2026-12-03 02:32 | | |
 | 6 | Security and network | Low | Access tokens come from a hasher, not the system's random source | Open | 2026-12-03 02:32 | | |
 | 7 | Security and network | Low | A symbolic link in the MCP folder leads outside it | Open | 2026-12-03 02:32 | | |
@@ -56,7 +65,7 @@ Status is one of **Open**, **Fixed, not yet verified** and **Verified**.
 
 - **Status:** Open
 - **Found:** 2026-12-03 02:32 UTC, commit `735e2e3`
-- **Re-checked:** 2026-12-03 11:50 UTC, still present
+- **Re-checked:** 2026-12-03 13:10 UTC, still present (part 1 of the full review)
 
 `src/engine.rs:298` (`Pool::new`) and `Pool::run`: each worker runs `job.run()` and then
 sends "done". If a track's device code panics on a worker (an index out of range in a DSP routine,
@@ -76,7 +85,7 @@ jobs the audio thread runs itself. Add a test with a device that panics and asse
 
 - **Status:** Open
 - **Found:** 2026-12-03 02:32 UTC, commit `735e2e3`
-- **Re-checked:** 2026-12-03 11:50 UTC, still present
+- **Re-checked:** 2026-12-03 13:10 UTC, still present (part 1 of the full review)
 
 `src/engine.rs:317`: `let mut mine = vec![];` is filled every block. An allocation on the audio
 thread can wait on the memory allocator's lock.
@@ -84,6 +93,131 @@ thread can wait on the memory allocator's lock.
 **Fix:** keep a `Vec<DevJob>` in the pool (or in `Rt`) and `clear()` it each block, or run the
 local jobs straight from the `jobs` slice by index (`k % (w + 1) == 0`) plus a small fixed array
 for the ones a full queue sent back.
+
+### - [ ] 17. The arrangement loop drops notes on its first beat (High)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:10 UTC, commit `98281ca` (part 1 of the full `src/` review)
+
+`src/engine.rs:2583` (`render_chunk`): the block that crosses the loop end only emits notes up to
+the end (`a_lim`), but the playhead still moves forward by the whole block (`self.beat += span`),
+and the wrap at `:2563` only subtracts `loop_len`. So the next block starts at
+`loop_start + overshoot`, and a note exactly on the loop start fails `g < lo` in `emit_notes`.
+Audio clips also play a short piece from past the loop end.
+
+Example: loop 0–16 beats, a note at beat 0, 44.1 kHz. The block covering 15.999–16.002 stops at
+16.0, the next starts at about 0.0015, and the downbeat note is never played on any repeat.
+
+**Fix:** split the block at the loop end, so the next block starts exactly at `loop_start`; or,
+when wrapping, also emit notes and mix audio for the rest of the block from `loop_start`. Add a
+test with a note on the loop start that must sound on every pass.
+
+### - [ ] 18. Long recordings reallocate the take on the audio thread (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:10 UTC, commit `98281ca`
+
+`src/engine.rs:2886`: each take is a `Vec<f32>` grown with `push` in the audio callback, under the
+engine lock. Every time it doubles, the whole take is copied there: on a 10-minute stereo take at
+48 kHz (about 230 MB) one copy moves about 128 MB in a single callback, tens of milliseconds
+against a 1–5 ms buffer, so both the output and the recording glitch.
+
+**Fix:** pass the input to a writer thread through a lock-free ring, or record into fixed chunks
+that another thread reserves ahead of time.
+
+### - [ ] 19. The worker threads are started on the audio thread (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:10 UTC, commit `98281ca`
+
+`src/engine.rs:2644`: `Pool::new(threads - 1)` is called from `render_chunk`, so the operating
+system threads are created (and their names formatted) in the audio callback, under the engine
+lock: the first time multithreading starts, and whenever the thread setting changes during
+playback. That can take milliseconds and drop a buffer.
+
+**Fix:** build or resize the pool on the interface side (in `sync_with`, or when `perf::THREADS`
+changes) and only hand it over under the lock.
+
+### - [ ] 20. Many more allocations on the audio thread every block (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:10 UTC, commit `98281ca`
+
+Beyond #5, the audio thread allocates on every block in: `process_rack` (`src/engine.rs:4432`,
+two `vec![0.0; n]` per rack), `mix_out` (`:3367`, `send_vals`), `render_chunk` (`:2587`,
+`send_pre`; `:2665`/`:2671`, `taps`/`audio_in`), `modulate` (`:1819`, a clone of `mod_targets`;
+`:1701`, `notes`), `input_channels` (`:1660`, a `to_vec` per monitored or Ext track, used at
+`:2870`/`:4146`/`:4187`), `expression_msgs` (`:3637`), the Arpeggiator's `keys`/`seq`
+(`:1562`–`:1566`), Chord's `shifts` (`:1176`), and `lag_block`/`sline` when a delay length
+changes (`:788`/`:3389`). About 750 blocks a second, several allocations each: any wait on the
+allocator's lock (the interface freeing a big Set, say) becomes a dropout.
+
+**Fix:** fixed `[f32; CHUNK]` arrays, or scratch buffers kept in `DevRt`/`TrackRt`/`Rt` and cleared
+each block. Fix together with #5.
+
+### - [ ] 21. The output waits on a lock shared with the input callback (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:10 UTC, commit `98281ca`
+
+`src/engine.rs:2548`: every chunk takes a blocking `lock()` on the sound-card input FIFO, which the
+input callback also holds while it pushes a whole buffer and trims it (`:4756`–`:4764`). The input
+callback can run on a lower-priority thread, so with an armed or monitored audio track the output
+can miss its deadline (priority inversion).
+
+**Fix:** a lock-free single-producer, single-consumer ring for the input; at least `try_lock`, and
+count a busy lock as an input underrun.
+
+### - [ ] 22. An Arpeggiator switched off and on keeps released keys and bursts notes (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:10 UTC, commit `98281ca`
+
+`src/engine.rs:1558`: while a timed MIDI effect (Arpeggiator, Note Repeat) is off,
+`midi_fx_timed_apply` is skipped (`:2915`), so its held keys miss their note-offs and
+`st.next_step` keeps an old frame. When it is switched on again it plays keys no longer held, and
+the `while let Some(at) = st.next_step` loop fires one step per missed interval, all at offset 0:
+after 10 s off at 1/16 notes, about 80 note-ons in one block.
+
+**Fix:** when the device is switched off or skipped, clear `held`, `next_step` and `sounding`, and
+send note-offs for what it was playing; clamp `next_step` to at least `frame0` before the loop.
+
+### - [ ] 23. Launching a scene with a tempo clones the whole Set under the lock (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:10 UTC, commit `98281ca`
+
+`src/engine.rs:2203` (`launch_scene`): `(*song).clone()` of the whole Set, and freeing the old
+`Arc<Song>`, both happen under the engine lock. The comment on `sync_with` measures this as 27 ms
+on the stress-test Set, so the audio callback waits on `rt.lock()` and drops out.
+
+**Fix:** keep the tempo in a field outside `Song`, or use `Arc::make_mut` when the count is 1, or
+prepare the new Song before taking the lock, as `sync_song_counted` does.
+
+### - [ ] 24. A Hi-Quality effect on a wider bus allocates on the audio thread (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:10 UTC, commit `98281ca`
+
+`src/oversample.rs:234`: `widen()` pushes new `Lane`s, `big` buffers and key vectors in `process`
+when an effect gets more channels than it was prepared for (more than 6), and an effect that was
+never prepared runs `prepare_room` there (`:230`).
+
+**Fix:** prepare for the widest bus the engine can send, or have the engine call `prepare` with the
+real channel count when it syncs.
+
+### - [ ] 25. The FFT quietly takes a lock, or skips the transform, on bad input (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:10 UTC, commit `98281ca`
+
+`src/fft.rs:222`: `process_with_scratch` falls back to `process()`, which locks `self.scratch`,
+when the caller's scratch is too small (a `Scratch::default()`, say), so a spectral effect can
+take a mutex on every block without anyone noticing. And `run` returns without transforming when
+the buffer is shorter than the plan, so the caller reads its input back as if it were a spectrum.
+
+**Fix:** `debug_assert!` the scratch size instead of falling back to the lock, and make a short
+buffer an assertion or an error, not a silent no-op.
 
 ## Security and network
 
