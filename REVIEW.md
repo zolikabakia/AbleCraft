@@ -48,6 +48,14 @@ Status is one of **Open**, **Fixed, not yet verified** and **Verified**.
 | 6 | Security and network | Low | Access tokens come from a hasher, not the system's random source | Open | 2026-12-03 02:32 | | |
 | 7 | Security and network | Low | A symbolic link in the MCP folder leads outside it | Open | 2026-12-03 02:32 | | |
 | 8 | Security and network | Info | Anyone on the network can change tempo and start/stop | Open | 2026-12-03 02:32 | | |
+| 26 | Security and network | High | One forged Network Sync packet stops playback | Open | 2026-12-03 13:18 | | |
+| 27 | Security and network | Medium | One packet freezes the session's tempo for good | Open | 2026-12-03 13:18 | | |
+| 29 | Security and network | Medium | A stream of UDP packets stops Network Sync from sending | Open | 2026-12-03 13:18 | | |
+| 31 | Security and network | Low | The MCP server accepts `Origin: null` and a missing Host | Open | 2026-12-03 13:18 | | |
+| 32 | Security and network | Low | A link in the Automation folder lets screenshots be written outside it | Open | 2026-12-03 13:18 | | |
+| 30 | MIDI | Medium | Sending MIDI out can stall the audio thread, and its queue has no limit | Open | 2026-12-03 13:18 | | |
+| 28 | Interface | Medium | A clip with a huge length freezes the window | Open | 2026-12-03 13:18 | | |
+| 33 | Interface | Low | Settings > MCP can crash on a hand-edited token | Open | 2026-12-03 13:18 | | |
 | 3 | Files | Medium | A compressed Set or preset can unpack to any size (gzip bomb) | Open | 2026-12-03 02:32 | | |
 | 12 | Build and release | High | Recording is silent in the macOS builds | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 13 | Build and release | Medium | A release mixes builds from different commits | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
@@ -225,7 +233,7 @@ buffer an assertion or an error, not a silent no-op.
 
 - **Status:** Open
 - **Found:** 2026-12-03 02:32 UTC, commit `735e2e3`
-- **Re-checked:** 2026-12-03 11:50 UTC, still present
+- **Re-checked:** 2026-12-03 13:18 UTC, still present (part 2 of the full review)
 
 `src/netsync.rs:345`: every address in a received packet's peer list goes into `known`, and
 `targets()` (`:433`) sends each message to every known address, five times a second, for 4.5 s
@@ -244,7 +252,7 @@ sender's own subnet. Cap `known` and `peers` (for example 32 each, dropping the 
 
 - **Status:** Open
 - **Found:** 2026-12-03 02:32 UTC, commit `735e2e3`
-- **Re-checked:** 2026-12-03 11:50 UTC, still present
+- **Re-checked:** 2026-12-03 13:18 UTC, still present (part 2); the Network Sync id at `src/netsync.rs:247` is made the same way
 
 `src/mcp_live.rs:478` (`new_token`, also used for session ids) builds tokens from `RandomState`
 hashes of the time and the process id. `RandomState`'s keys are random, so this is hard to guess in
@@ -256,7 +264,7 @@ practice, but it is not a cryptographic generator.
 
 - **Status:** Open
 - **Found:** 2026-12-03 02:32 UTC, commit `735e2e3`
-- **Re-checked:** 2026-12-03 11:50 UTC, still present
+- **Re-checked:** 2026-12-03 13:18 UTC, still present (part 2); the same gap is in `src/control.rs:75`, see #32
 
 `src/mcp.rs:90` (`inside`) refuses `..`, absolute paths and drive letters, but a link inside the MCP
 folder (`mixes -> /home/me`) still lets `open_set`, `save_set` and `export_audio` reach other
@@ -270,12 +278,124 @@ link (`symlink_metadata`).
 
 - **Status:** Open
 - **Found:** 2026-12-03 02:32 UTC, commit `735e2e3`
+- **Re-checked:** 2026-12-03 13:18 UTC, still present (part 2); a forged "bye" packet (`src/netsync.rs:339`) also removes any peer from the list
 
 By design (as with Ableton Link) Network Sync has no pairing or password: with it on, any device on
 the same network can set the tempo and, when Start/Stop Sync is on, start and stop the transport.
 
 **Fix:** say so next to the Network Sync setting. If it matters later, add an optional shared
 session name or key that packets must carry (an HMAC over the packet with the key).
+
+### - [ ] 26. One forged Network Sync packet stops playback (High)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:18 UTC, commit `98281ca` (part 2 of the full `src/` review)
+
+`src/netsync.rs:116` (`Packet::decode`) only checks that `phase` and `bps` are finite. With
+`phase = bps = f64::MAX`, `session_now` (`:427`) overflows to infinity, `rem_euclid` makes it NaN,
+and `trim_for` (`:375`) passes the NaN through (`NaN.abs() < 0.002` is false, and `clamp` keeps
+NaN). `readout.set_trim(NaN)` reaches the audio thread (`src/engine.rs:2540`,
+`bpf = tempo * (1 + trim)`), the playhead becomes NaN and stays NaN: clips and automation stop
+until the transport is reset.
+
+**Fix:** in `decode`, refuse a `bps` outside about 0–20 and a `phase` outside 0–quantum; have
+`set_trim` store 0 for any value that is not finite.
+
+### - [ ] 27. One packet freezes the session's tempo for good (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:18 UTC, commit `98281ca`
+
+`src/netsync.rs:188`: `take` copies any larger tempo stamp, so one packet with
+`tempo_st.0 = u64::MAX` sets it everywhere (every copy passes it on). `set_tempo` then computes
+`self.tempo_st.0 + 1`: in release builds that wraps to 0, so every later tempo change has the
+lowest stamp and is undone by the next packet; in debug builds it panics while holding the state
+lock. `set_run` (`:197`) has the same `+ 1`, so start/stop locks the same way. It lasts until every
+copy on the network restarts.
+
+**Fix:** in `decode`, refuse stamp counters above a sane limit (say 2^48); use `saturating_add` in
+`set_tempo` and `set_run`.
+
+### - [ ] 29. A stream of UDP packets stops Network Sync from sending (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:18 UTC, commit `98281ca`
+
+`src/netsync.rs:319`: the receive loop only ends when `recv_from` returns an error. While packets
+keep arriving (even ones that fail `decode`), the sending, peer expiry and trim update below it
+never run. Junk sent to port 20809 faster than it is read makes the other copies drop this one,
+and its own peer list and trim go stale.
+
+**Fix:** handle at most a fixed number of datagrams per round (say 64) or a time budget, then go on
+to sending and expiry.
+
+### - [ ] 31. The MCP server accepts `Origin: null` and a missing Host (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:18 UTC, commit `98281ca`
+
+`src/mcp_live.rs:357`: `Origin: null` is what sandboxed iframes, `data:` and `file://` pages send,
+so the Origin check does not keep that web content out, and a request without a Host header is
+accepted too. The access token still blocks such requests, so only one layer is weakened. The rest
+of the MCP server held up: size and time limits, Host and token checks, connection slots and the
+permission checks are sound.
+
+**Fix:** refuse `Origin: null`, and refuse requests without a Host header (HTTP/1.1 requires it).
+
+### - [ ] 32. A link in the Automation folder lets screenshots be written outside it (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:18 UTC, commit `98281ca`
+
+`src/control.rs:75` (`write_shot`) refuses `..`, absolute paths and drive letters, but joins the name
+to `Automation/` without checking for links, the same gap as #7. With `Automation/out -> ~/.config`,
+`ui.screenshot {path: "out/autostart.png"}` writes outside the folder.
+
+**Fix:** as for #7: canonicalize the parent folder, check it is still under `Automation/`, and
+refuse when the target is itself a link. One shared helper for both.
+
+## MIDI
+
+### - [ ] 30. Sending MIDI out can stall the audio thread, and its queue has no limit (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:18 UTC, commit `98281ca`
+
+`src/midi_out.rs:21`: the engine's `send_midi_out` (`src/engine.rs:3754`) calls `tx.send` on an
+unbounded `std::sync::mpsc::channel` for every note and controller message. That channel allocates
+a new block every few dozen messages, on the audio thread, and `ext_on.push` there can allocate too.
+If the port's send blocks (a stuck driver or virtual port), messages pile up until memory runs out.
+MIDI input, MIDI files, control-surface and pad decoding showed no panics on bad data.
+
+**Fix:** a fixed-size lock-free ring that drops on overflow, and give `ext_on` its capacity up
+front.
+
+## Interface
+
+### - [ ] 28. A clip with a huge length freezes the window (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:18 UTC, commit `98281ca`
+
+`src/mpe.rs:34`: the MPE tab draws bar lines with `while b <= len { b += bar }`, where `len` is the
+clip's length or its last note's end, and nothing limits either: `parse_notes` (`src/mcp.rs:149`)
+takes any finite `start` and `length`, `set_clip_notes` (`src/mcp.rs:516`) any `bars >= 0.25`, and
+imported MIDI files can place notes far out. Near 1e16 beats `b += bar` stops changing `b`, so the
+loop never ends; well below that it still draws billions of lines a frame. An assistant at Edit
+level sending `start: 1e300` is enough.
+
+**Fix:** limit note start, note length and clip length in `parse_notes`, `set_clip_notes` and the
+MIDI import (for example to `MAX_BAR` bars), and draw only the visible bar lines (or cap the count).
+
+### - [ ] 33. Settings > MCP can crash on a hand-edited token (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:18 UTC, commit `98281ca`
+
+`src/mcp_live.rs:1652`: `&self.prefs.mcp_token[..8]` slices bytes, so a non-ASCII token in the
+preferences file panics when byte 8 falls inside a character, as Settings > MCP draws.
+
+**Fix:** `self.prefs.mcp_token.chars().take(8).collect::<String>()`.
 
 ## Files
 
