@@ -22,12 +22,13 @@ are about failure paths and limits.
 | 1 | High | Audio engine | A panic in a worker thread freezes the audio thread for good |
 | 2 | Medium | Network Sync | Gossiped addresses are taken without limit or check |
 | 3 | Medium | Files | A compressed Set or preset can unpack to any size (gzip bomb) |
-| 4 | Medium | Tests | CI never runs the tests |
+| 4 | Medium | Tests | CI never ran the tests (fixed: all pass) |
 | 5 | Low | Audio engine | The worker pool allocates on the audio thread every block |
 | 6 | Low | Security | Access tokens come from a hasher, not the system's random source |
 | 7 | Low | MCP | A symbolic link in the MCP folder leads outside it |
 | 8 | Info | Network Sync | Anyone on the network can change tempo and start/stop |
-| 9 | Low | Lints | 352 clippy findings, all style |
+| 9 | Low | Lints | About 290 clippy findings, all style |
+| 10 | Low | Dependencies | `url` 2.5.8 has a known hole; one crate is yanked |
 
 ### - [ ] 1. A panic in a worker thread freezes the audio thread (High)
 
@@ -70,14 +71,14 @@ files downloaded from anywhere.
 **Fix:** `GzDecoder::new(&raw[..]).take(LIMIT + 1).read_to_string(...)` with a limit such as
 512 MB, and return "too big to open" when more than `LIMIT` bytes come out.
 
-### - [ ] 4. CI never runs the tests (Medium)
+### - [x] 4. CI never runs the tests (Medium)
 
 The workflows build the packages but never run `cargo test`, so the 322 tests (golden devices,
 export formats, codecs, the stress tests) only run when someone remembers to.
 
 **Fix:** done in this change: the Review workflow has a `tests` job running
 `cargo test --release --offline --locked`, as `docs/CRAFT-LIBS-REFACTOR.md` describes for Linux.
-Tick this when it passes.
+First run: all pass.
 
 ### - [ ] 5. The worker pool allocates on the audio thread (Low)
 
@@ -116,11 +117,24 @@ session name or key that packets must carry (an HMAC over the packet with the ke
 
 ### - [ ] 9. Clippy findings (Low)
 
-A clippy run on Linux finds 352 lints in the project's own code, all style: `collapsible_if` 228,
-`needless_range_loop` 99, `type_complexity` 12, `too_many_arguments` 6 and a few single ones.
+The Review workflow's clippy run finds about 290 lints in the project's own code, all style:
+`collapsible_if` 228, `needless_range_loop` 40, `type_complexity` 12, `too_many_arguments` 6 and a few single ones.
 The one marked as a likely bug, `approx_constant` at `src/inst.rs:130`, is a false alarm: 0.6931472
 is a coefficient of a `2^x` polynomial, not a mistyped `LN_2`; add `#[allow(clippy::approx_constant)]`
 with a comment.
 
 The full list with locations is in the issue "Automated review: fix list".
 `cargo clippy --fix --allow-dirty` applies the mechanical ones; run the tests after.
+
+### - [ ] 10. Dependencies: one advisory to fix, some to watch (Low)
+
+From cargo audit (the issue "Automated review: fix list" keeps this current):
+
+- **`url` 2.5.8, RUSTSEC-2026-0592:** a stack overflow in `Url::origin()` on nested `blob:` URLs.
+  It comes in through `eframe` -> `egui-winit` -> `webbrowser` (opening links), so AbleCraft
+  only meets it with URLs it opens itself. **Fix:** `cargo update -p url --precise 2.5.9`, then
+  re-vendor (`cargo vendor` into `vendor/crates`, as the vendoring notes describe) and build with
+  `--offline --locked`.
+- **`pin-project-lite` 0.2.17 is yanked:** `cargo update -p pin-project-lite` with the same re-vendor.
+- **Unmaintained** (`chrono`, `ttf-parser`, `zbus_names`, `zvariant`, `zvariant_derive`): all come
+  in through other libraries. Nothing to do now; replace them if their parent crates do.
