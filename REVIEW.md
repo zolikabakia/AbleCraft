@@ -49,8 +49,8 @@ How each part is done:
 | 1 | Audio engine | `engine`, `par`, `oversample`, `dsp_common`, `fft` | ~8,600 | 2026-12-03 13:10 UTC, `98281ca` | #17–25; #1, #5 still present |
 | 2 | Network, MCP, MIDI | `netsync`, `mcp`, `mcp_live`, `midi_in`, `midi_out`, `midifile`, `mpe`, `surface`, `control`, `plugins`, `command_run`, `commands` | ~5,700 | 2026-12-03 13:18 UTC, `98281ca` | #26–33; #2, #6, #7, #8 still present |
 | 3 | Files: open, import, export | `als`, `library`, `sf2`, `sfz`, `multisamp`, `drumsamp`, `convert`, `stems`, `mp3enc`, `files`, `filedlg`, `places`, `prefs`, `single` | ~7,100 | 2026-12-03 13:23 UTC, `98281ca` | #34–43; #3 still present |
-| 4 | Instruments and effects | `inst`, `inst/duo`, `grain`, `fx`–`fx5`, `fx_sweep`, `cycleblend`, `convo`, `transform` | ~11,200 | In progress | |
-| 5 | Song model and editing | `model`, `editops`, `selkeep`, `actions`, `follow`, `demo`, `demo_song3` | ~7,400 | | |
+| 4 | Instruments and effects | `inst`, `inst/duo`, `grain`, `fx`–`fx5`, `fx_sweep`, `cycleblend`, `convo`, `transform` | ~11,200 | 2026-12-03 13:28 UTC, `98281ca` | #44–53 |
+| 5 | Song model and editing | `model`, `editops`, `selkeep`, `actions`, `follow`, `demo`, `demo_song3` | ~7,400 | In progress | |
 | 6 | Interface | `app`, `arrange`, `session`, `detail`, `browser`, `clippanel`, `controlbar`, `dialogs`, `menus`, `theme`, `widgets` and the other views (may be split in two) | ~29,000 | | |
 | 7 | Tests and the rest | the test modules in `engine.rs` (from line 5399, skipped in part 1), `golden`, `stress`, `codec_tests`, `bench`, `main` and any file not listed above | | | |
 
@@ -95,6 +95,16 @@ until a test shows them.
 | 41 | Files | Medium | Loading a second SoundFont can replace the samples a saved Set uses | Open | 2026-12-03 13:23 | | |
 | 42 | Files | Low | A hostile SoundFont can fill the disk | Open | 2026-12-03 13:23 | | |
 | 43 | Files | Low | Separate Stems on a long file can run out of memory | Open | 2026-12-03 13:23 | | |
+| 44 | Instruments and effects | High | Automating the Convolution Reverb rebuilds it on the audio thread every block | Open | 2026-12-03 13:28 | | |
+| 47 | Instruments and effects | Medium | One NaN sample stays in the effects' feedback loops for good | Open | 2026-12-03 13:28 | | |
+| 45 | Instruments and effects | Medium | Grain Studio allocates hundreds of strings on the audio thread every block | Open | 2026-12-03 13:28 | | |
+| 46 | Instruments and effects | Medium | Pitch Correct does nothing at 96 kHz and above | Open | 2026-12-03 13:28 | | |
+| 48 | Instruments and effects | Medium | Resonators, Three-Band Dynamics and the Vocoder allocate on the audio thread | Open | 2026-12-03 13:28 | | |
+| 49 | Instruments and effects | Medium | Loading a sample into Cycle Blend stalls the audio | Open | 2026-12-03 13:28 | | |
+| 52 | Instruments and effects | Medium | A synced Tempo Echo longer than 4.5 s is cut short, and Wobble reads past it | Open | 2026-12-03 13:28 | | |
+| 53 | Instruments and effects | Medium | Clip transforms crash on a selection that points past the last note | Open | 2026-12-03 13:28 | | |
+| 50 | Instruments and effects | Low | With the sustain pedal down, the Duo Synth's held-note list grows without limit | Open | 2026-12-03 13:28 | | |
+| 51 | Instruments and effects | Low | Automating a drum kit macro allocates a string per mapping | Open | 2026-12-03 13:28 | | |
 | 12 | Build and release | High | Recording is silent in the macOS builds | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 13 | Build and release | Medium | A release mixes builds from different commits | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 11 | Build and release | Medium | A second macOS workflow builds every push twice | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
@@ -582,6 +592,141 @@ complex stem spectra for the whole file at once. A 60-minute stereo 48 kHz recor
 
 **Fix:** refuse clips past a set length, or process in overlapping chunks: the medians only look
 ±8 frames ahead, so masks and inverse transforms can run block by block.
+
+## Instruments and effects
+
+The engine calls a device's `set_param` on the audio thread for automation and modulators, so
+anything `set_param` does counts as audio-thread work.
+
+### - [ ] 44. Automating the Convolution Reverb rebuilds it on the audio thread every block (High)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:28 UTC, commit `98281ca` (part 4 of the full `src/` review)
+
+`src/convo.rs:293`: `set_param` calls `rebuild()` whenever Decay, Predelay, Low Cut or High Cut
+changes. That builds the impulse response again (up to 10 s of samples, allocated and filtered),
+runs an FFT of every partition on other threads (`crate::par::map`) and reallocates all lanes. With
+an LFO or automation on one of them, that happens every 64-frame block: continuous dropouts, and the
+reverb's tail resets each block.
+
+**Fix:** have `set_param` only record the new settings; build the partitions on a thread that is
+not the audio thread and swap the finished lanes in.
+
+### - [ ] 45. Grain Studio allocates hundreds of strings on the audio thread every block (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:28 UTC, commit `98281ca`
+
+`src/grain.rs:643`: `studio_value` calls `self.g(&mod_id(t, s))`, and `mod_id` is a `format!`, once
+for each of 8 sources; `settle()` calls `studio_value` about 13 times per sounding voice per
+sub-block. 16 held voices make about 1,700 allocations every 64 frames.
+
+**Fix:** work out the 88 modulation-amount indices once in `of()` (a `[[usize; 8]; 11]` table) and
+read `self.p.g(idx)` directly.
+
+### - [ ] 46. Pitch Correct does nothing at 96 kHz and above (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:28 UTC, commit `98281ca`
+
+`src/fx4.rs:1612` (`analyse`): 1,024 half-rate samples go to `detect_pitch(&self.work, sr * 0.5)`.
+At 96 kHz the longest period is 800 samples, leaving a 224-sample window (under the 256 needed); at
+192 kHz none. Pitch detection always fails, so the voice passes through unchanged at any setting.
+Each analysis also allocates two `Vec`s (`d`, `cm` at `:516`/`:526`) on the audio thread.
+
+**Fix:** size the window and the decimation from the sample rate (decimate to about 24 kHz), and
+keep the pitch-detection buffers in `PitchCorrect`.
+
+### - [ ] 47. One NaN sample stays in the effects' feedback loops for good (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:28 UTC, commit `98281ca`
+
+`src/fx.rs:785`: AbleCraft's own delay lines and filter states never clear values that are not
+finite, and the engine does not clean device output. One NaN in (from a hosted plug-in, or a NaN
+setting as in #35) is written into the Tempo Echo's buffer and comes back every delay period until
+the device is reset. The same in FilterDelay (`src/fx3.rs:339`), Resonators (`src/fx2.rs:557`),
+GrainDelay (`src/fx3.rs:448`), MultiDrive (`src/fx4.rs:872`), Chorus (`src/fx4.rs:229`), DualReverb
+(`src/fx4.rs:998`), the AutoFilter filter and comb (`src/fx.rs:444`, `:513`) and the Duo Synth's
+filter (`src/inst/duo.rs:450`).
+
+**Fix:** write `if x.is_finite() { x } else { 0.0 }` (or a flush helper, as the vendored DSP has)
+into every feedback write and recursive state. A guard on each device's output in the engine
+would also stop one device from spreading NaN to the rest of the mix.
+
+### - [ ] 48. Resonators, Three-Band Dynamics and the Vocoder allocate on the audio thread (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:28 UTC, commit `98281ca`
+
+Resonators collects `lens` into a `Vec<usize>` every block (`src/fx2.rs:541`); Three-Band Dynamics
+builds `vec![[[0.0; 3]; 2]; n]` every block (`src/fx3.rs:622`); the Vocoder's `design()` builds 32
+new filters in new `Vec`s whenever Low Band, High Band or Formant moves, so every block while one is
+automated (`src/fx4.rs:700`).
+
+**Fix:** a `[usize; RES_N]` array, a split buffer sized in `prepare`, and `set()` on the existing
+filters in place.
+
+### - [ ] 49. Loading a sample into Cycle Blend stalls the audio (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:28 UTC, commit `98281ca`
+
+`src/cycleblend.rs:369`: `set_sample` runs the whole analysis (a mono copy, pitch tracking over up
+to 8 s, up to 20,000 cycle extractions), and `sync_with` calls it while holding the engine lock,
+which the audio thread needs. Dropping an 8 s sample onto a zone during playback makes the audio
+wait tens to hundreds of milliseconds.
+
+**Fix:** analyse in `prepare_devices` or on the interface side, and hand `set_sample` a ready
+`Arc<Analysis>`.
+
+### - [ ] 50. With the sustain pedal down, the Duo Synth's held-note list grows without limit (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:28 UTC, commit `98281ca`
+
+`src/inst/duo.rs:306`: `note_off_id` adds every `(note, id)` pair not already listed, and each new
+note id is new, so a long pedalled passage passes the 128 entries reserved and reallocates on the
+audio thread, growing for as long as the pedal is down. The other instruments go by pitch only,
+which caps them at 128.
+
+**Fix:** keep one `(note, 0)` entry per pitch when one exists or the list is full (`queue_note`
+already releases the whole pitch).
+
+### - [ ] 51. Automating a drum kit macro allocates a string per mapping (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:28 UTC, commit `98281ca`
+
+`src/fx.rs:1166` (`apply_macros`) builds `format!("macro{}", mac + 1)` for each mapping on every
+`set_param` of a macro: a kit with 16 mappings and an LFO on Macro 1 makes 16 allocations a block.
+
+**Fix:** read the macro by index, `self.p.g(4 + mac as usize)` (macro1–8 are settings 4–11).
+
+### - [ ] 52. A synced Tempo Echo longer than 4.5 s is cut short, and Wobble reads past it (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:28 UTC, commit `98281ca`
+
+`src/fx.rs:727`: the delay buffer holds 4.5 s, but sync allows up to 2 bars, which is longer below
+about 107 BPM; the time is clamped to the buffer, so at 90 BPM a 2-bar echo comes at 4.5 s instead
+of 5.33 s. Wobble then adds up to 0.004 × sample rate on top, past the end, and `read()` gets a
+negative position and reads near the write head: clicks.
+
+**Fix:** size the buffer for the longest synced time at the lowest tempo (or clamp and show it),
+and clamp `cur + wob` to `len - 2` in `read`.
+
+### - [ ] 53. Clip transforms crash on a selection that points past the last note (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:28 UTC, commit `98281ca`
+
+`src/transform.rs:222`: Ornament, Strum (through `chord_groups`, `:75`), Span, Recombine, Velocity
+Shaper, Time Warp and Connect index `c.notes[i]` directly, while Chop, Quantize and Glue check. If
+notes are deleted (by another edit or undo) while a selection with higher indices is kept, running
+one of them crashes AbleCraft.
+
+**Fix:** drop selection indices `>= c.notes.len()` once, at the start of each tool or in the caller.
 
 ## Build and release
 
