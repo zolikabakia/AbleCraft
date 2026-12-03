@@ -50,8 +50,9 @@ How each part is done:
 | 2 | Network, MCP, MIDI | `netsync`, `mcp`, `mcp_live`, `midi_in`, `midi_out`, `midifile`, `mpe`, `surface`, `control`, `plugins`, `command_run`, `commands` | ~5,700 | 2026-12-03 13:18 UTC, `98281ca` | #26–33; #2, #6, #7, #8 still present |
 | 3 | Files: open, import, export | `als`, `library`, `sf2`, `sfz`, `multisamp`, `drumsamp`, `convert`, `stems`, `mp3enc`, `files`, `filedlg`, `places`, `prefs`, `single` | ~7,100 | 2026-12-03 13:23 UTC, `98281ca` | #34–43; #3 still present |
 | 4 | Instruments and effects | `inst`, `inst/duo`, `grain`, `fx`–`fx5`, `fx_sweep`, `cycleblend`, `convo`, `transform` | ~11,200 | 2026-12-03 13:28 UTC, `98281ca` | #44–53 |
-| 5 | Song model and editing | `model`, `editops`, `selkeep`, `actions`, `follow`, `demo`, `demo_song3` | ~7,400 | In progress | |
-| 6 | Interface | `app`, `arrange`, `session`, `detail`, `browser`, `clippanel`, `controlbar`, `dialogs`, `menus`, `theme`, `widgets` and the other views (may be split in two) | ~29,000 | | |
+| 5 | Song model and editing | `model`, `editops`, `selkeep`, `actions`, `follow`, `demo`, `demo_song3` | ~7,400 | 2026-12-03 13:32 UTC, `98281ca` | #54–64 (#64 is in `app.rs`, seen in passing) |
+| 6a | Interface: main views | `app`, `arrange`, `session`, `detail` | ~15,500 | In progress | |
+| 6b | Interface: panels and dialogs | `browser`, `clippanel`, `controlbar`, `craftdlg`, `craftui`, `device_about`, `device_modes`, `devview`, `dialogs`, `docs`, `glkeep`, `grainview`, `help`, `icons`, `kitview`, `menubar`, `menus`, `rackview`, `theme`, `widgets`, `zoneview` | ~13,500 | | |
 | 7 | Tests and the rest | the test modules in `engine.rs` (from line 5399, skipped in part 1), `golden`, `stress`, `codec_tests`, `bench`, `main` and any file not listed above | | | |
 
 Each part is one careful read, not a proof: findings come from reading the code, not running it,
@@ -105,6 +106,17 @@ until a test shows them.
 | 53 | Instruments and effects | Medium | Clip transforms crash on a selection that points past the last note | Open | 2026-12-03 13:28 | | |
 | 50 | Instruments and effects | Low | With the sustain pedal down, the Duo Synth's held-note list grows without limit | Open | 2026-12-03 13:28 | | |
 | 51 | Instruments and effects | Low | Automating a drum kit macro allocates a string per mapping | Open | 2026-12-03 13:28 | | |
+| 54 | Song model and editing | High | Cut, Delete, Insert and Paste Time leave tempo, Main, return and take lanes behind | Open | 2026-12-03 13:32 | | |
+| 55 | Song model and editing | High | Take lanes and samples inside racks are silent after a Set is reopened | Open | 2026-12-03 13:32 | | |
+| 56 | Song model and editing | Medium | Deleting a return leaves sends, send automation and mappings on the wrong return | Open | 2026-12-03 13:32 | | |
+| 57 | Song model and editing | Medium | Paste Time puts automation on whichever lane is in the same position | Open | 2026-12-03 13:32 | | |
+| 58 | Song model and editing | Medium | A Set can hand out duplicate ids, and a 0 time signature or tempo is not repaired | Open | 2026-12-03 13:32 | | |
+| 59 | Song model and editing | Medium | Changing a warped clip's BPM leaves its warp markers behind | Open | 2026-12-03 13:32 | | |
+| 60 | Song model and editing | Medium | The tempo follower does heavy work on the audio thread once a second | Open | 2026-12-03 13:32 | | |
+| 61 | Song model and editing | Medium | Insert MIDI Clip crashes when the Set has no tracks | Open | 2026-12-03 13:32 | | |
+| 64 | Song model and editing | Medium | A pasted track's automation and modulators still point at the original's devices | Open | 2026-12-03 13:32 | | |
+| 62 | Song model and editing | Low | Consolidate keeps notes that are never heard | Open | 2026-12-03 13:32 | | |
+| 63 | Song model and editing | Low | Grouping tracks from different groups splits another group | Open | 2026-12-03 13:32 | | |
 | 12 | Build and release | High | Recording is silent in the macOS builds | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 13 | Build and release | Medium | A release mixes builds from different commits | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 11 | Build and release | Medium | A second macOS workflow builds every push twice | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
@@ -727,6 +739,158 @@ notes are deleted (by another edit or undo) while a selection with higher indice
 one of them crashes AbleCraft.
 
 **Fix:** drop selection indices `>= c.notes.len()` once, at the start of each tool or in the caller.
+
+## Song model and editing
+
+The undo history is capped (`prefs.undo_limit`, 10–2000), so it cannot grow without limit.
+
+### - [ ] 54. Cut, Delete, Insert and Paste Time leave tempo, Main, return and take lanes behind (High)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:32 UTC, commit `98281ca` (part 5 of the full `src/` review)
+
+`src/model.rs:2750` (`delete_time`, `insert_time`, `paste_time`) moves only the regular tracks'
+clips and automation, and the locators. The Main track's tempo and volume lanes, the returns'
+automation, the time signature changes and the take lanes (their clips and comped ranges) stay
+where they were. Delete bars 8–16 of a Set with a tempo ramp at bar 32: the music moves 8 bars
+earlier, the ramp does not, and the drop plays at the wrong tempo; a 3/4 change lands in the wrong
+bar; take lanes no longer line up, so comping copies the wrong audio.
+
+**Fix:** shift `master.auto`, `returns[*].auto`, `sig_changes` and `takes[*].clips` / `comped` in
+all three, the same way as the track lanes.
+
+### - [ ] 55. Take lanes and samples inside racks are silent after a Set is reopened (High)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:32 UTC, commit `98281ca`
+
+`src/model.rs:2569` (`reload_audio`), and `relink_missing` (`:2523`): the audio data is not saved
+in the Set (`#[serde(skip)]`) and is loaded again on open, but only for slots, arrangement clips and
+top-level devices. Take-lane clips (`t.takes[*].clips`) and devices inside racks
+(`d.chains[*].devices`) are skipped. Record three takes, save and reopen: the takes are silent, and
+comping puts a clip with no sound into the main lane. A Simpler or drum kit inside an Instrument
+Rack is silent too, and File > Relink never finds it. The files are still on disk; only loading
+them is missing.
+
+**Fix:** walk the take-lane clips, and the chains recursively, in both functions. Add a test that
+saves and reopens a Set with a take and a racked Simpler.
+
+### - [ ] 56. Deleting a return leaves sends, send automation and mappings on the wrong return (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:32 UTC, commit `98281ca`
+
+`src/model.rs:2444`: sends are tied to returns by position. Deleting return *i* (`src/app.rs:2338`)
+removes `sends[i]` from the regular tracks only; the returns' own sends are cut by `Song::fix`'s
+`resize`, which drops the last value instead of the deleted one. `AutoTarget::Send(k)` lanes and
+`MapTarget::Send(_, k)` mappings are not shifted for k > i, nor removed for k = i. Delete return A of
+A, B, C: a lane on Send C now points at a send that no longer exists, a lane on Send B drives what
+was C, and return B keeps the wrong send values.
+
+**Fix:** when return *i* is deleted, remove `sends[i]` from the returns too, drop or shift Send
+lanes and mappings, and have `fix` remove Send lanes past the last return.
+
+### - [ ] 57. Paste Time puts automation on whichever lane is in the same position (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:32 UTC, commit `98281ca`
+
+`src/model.rs:2815`: automation is matched to lanes by position in `t.auto`, not by what the lane
+controls. Copy time on a track with lanes [Volume, Filter Freq], delete the Volume lane, paste: the
+volume points go into Filter Freq and push the cutoff near its maximum. A lane missing on the paste
+side is dropped without a word.
+
+**Fix:** keep the `AutoTarget` with each lane in `TimeChunk`, and on paste find or create the lane
+by target (`ensure_auto`).
+
+### - [ ] 58. A Set can hand out duplicate ids, and a 0 time signature or tempo is not repaired (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:32 UTC, commit `98281ca`
+
+`src/model.rs:2179` (`Song::fix`) never raises `next_uid` above the ids already in the Set. A
+hand-edited Set (or one from another tool) with `next_uid: 2` and tracks 3–6 gives the next
+inserted track id 3, the same as an existing one, and selection, groups, automation and modulator
+targets then mix the two up. `fix` also leaves `sig_num`/`sig_den` of 0 and a tempo of 0 or NaN, so
+`bar_len()` can be 0 and Import MIDI makes 0-length clips (`src/editops.rs:556`).
+
+**Fix:** in `fix`, set `next_uid` to more than the largest track, return, Main and device id
+(devices inside racks included), and clamp the time signature and tempo.
+
+### - [ ] 59. Changing a warped clip's BPM leaves its warp markers behind (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:32 UTC, commit `98281ca`
+
+`src/model.rs:1763` (`set_warp_bpm`) scales the length, loop start and markers, but not the warp
+markers or the clip envelopes, though its comment says the markers scale with it. A clip at 120 BPM
+with a marker pinning a hit at beat 2, set to 60 BPM: the length doubles, the marker stays at beat 2,
+so the hit plays in the wrong place and the loop drifts.
+
+**Fix:** multiply each warp marker's beat (and the envelope points) by the same factor.
+
+### - [ ] 60. The tempo follower does heavy work on the audio thread once a second (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:32 UTC, commit `98281ca`
+
+`src/follow.rs:82`: `TempoFollower::estimate` runs inside `feed` from `render_chunk`
+(`src/engine.rs:2527`) once a second, allocates two `Vec`s and computes a whole autocorrelation in
+one block (at 192 kHz about 3 million multiply-adds); `TempoFollower::new` allocates its ring on
+that thread too. A dropout once a second on a small buffer. Separately, `lag_lo - 1` underflows when
+`lag_lo` is 0 (a sample rate below about 853 Hz).
+
+**Fix:** keep the buffers allocated up front, spread the correlation over several blocks or move it
+to a worker thread, and use `lag_lo.max(1)`.
+
+### - [ ] 61. Insert MIDI Clip crashes when the Set has no tracks (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:32 UTC, commit `98281ca`
+
+`src/actions.rs:189` (`insert_empty_midi_clip`) uses `self.song.tracks[t]`, and `:183` `x.slots[s]`,
+directly, while the lines around them use `.get()`. In a Set or template with no tracks, the
+Insert MIDI Clip shortcut in Session View panics ("index out of bounds: the len is 0").
+
+**Fix:** `self.song.tracks.get(t)` and `x.slots.get(s)`.
+
+### - [ ] 62. Consolidate keeps notes that are never heard (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:32 UTC, commit `98281ca`
+
+`src/editops.rs:27` (`arr_clip_notes`) reads a non-looping clip up to `c.length` instead of its End
+marker (`clip_end(c)`), and does not cut notes at the loop end, so the consolidated clip has notes
+playback never reaches (End at 4, notes at 5–7: they come back) and notes that overlap the next pass.
+A huge length from a file makes the loop at `:32` produce a huge number of notes.
+
+**Fix:** use `clip_end(c)` for the first pass, cut note lengths at the loop end, and cap the length.
+
+### - [ ] 63. Grouping tracks from different groups splits another group (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:32 UTC, commit `98281ca`
+
+`src/model.rs:2245`: when the picked tracks have different parents, the new group gets no parent but
+is inserted where the first pick was. With G = [A, B, C] and D ungrouped, grouping B and D gives
+[G, A, New(B, D), C]: C is still in G but sits after a top-level group, so folding G and later moves
+(`set_group`, `:2296`) put tracks in the wrong places.
+
+**Fix:** when the parents differ, insert after the last track of the first pick's outermost group,
+or use the common parent.
+
+### - [ ] 64. A pasted track's automation and modulators still point at the original's devices (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:32 UTC, commit `98281ca` (in `src/app.rs`, seen in passing during part 5;
+  to be confirmed in part 6)
+
+Pasting a track gives its devices new ids, but its device automation lanes and modulator targets
+keep the old ids, so they control the original track's devices (or nothing). Devices inside racks
+keep their old ids, so two devices in the Set share an id.
+
+**Fix:** when pasting, map every old device id to its new one (racks included) and rewrite the
+automation and modulator targets through that map.
 
 ## Build and release
 
