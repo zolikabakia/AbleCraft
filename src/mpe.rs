@@ -30,11 +30,13 @@ impl App {
         let b2x = |b: f64| top.left() + (b / len) as f32 * top.width();
         let p2y = |pitch: u8| top.bottom() - ((pitch - lo) as f32 + 1.0) * (top.height() / rows);
         let bar = self.song.clip_bar_len(nc);
-        let mut b = 0.0;
-        while b <= len + 1e-9 {
-            let x = b2x(b);
+        // (counted, not summed - a step too small for a huge length never ends - and at most
+        // one line per two pixels)
+        let lines = (len / bar.max(1e-6)).floor().max(0.0) as usize;
+        let every = (lines / (top.width() / 2.0).max(1.0) as usize).max(1);
+        for k in (0..=lines).step_by(every) {
+            let x = b2x(k as f64 * bar);
             p.line_segment([pos2(x, top.top()), pos2(x, top.bottom())], Stroke::new(1.0, crate::theme::g(46)));
-            b += bar;
         }
         let picked = self.sel.notes().first().copied().filter(|k| *k < nc.notes.len());
         let tresp = ui.interact(top, Id::new("mpe_notes"), Sense::click());

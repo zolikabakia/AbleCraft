@@ -144,18 +144,47 @@ pub(crate) fn sample_paths(n: roxmltree::Node) -> Option<(Option<String>, Option
 }
 
 /// Whether `p` is a network or device path (Windows: `\\server\share\...`, `\\?\...`,
-/// `\\.\...`, or the same with forward slashes). Touching one makes Windows connect to that
+/// `\\.\...`, the NT form `\??\...`, or the same with forward slashes; anything else Windows
+/// reads as a prefix but a plain drive letter). Touching one makes Windows connect to that
 /// computer and hand it the person's sign-in (NTLM), and can stall until the network times out.
 pub fn is_network_path(p: &Path) -> bool {
+    if !cfg!(windows) {
+        return false;
+    }
     let s = p.to_string_lossy();
     let b = s.as_bytes();
-    cfg!(windows) && b.len() >= 2 && matches!(b[0], b'\\' | b'/') && matches!(b[1], b'\\' | b'/')
+    let slash = |c: u8| c == b'\\' || c == b'/';
+    if (b.len() >= 2 && slash(b[0]) && slash(b[1])) || (b.len() >= 4 && slash(b[0]) && b[1] == b'?' && b[2] == b'?' && slash(b[3])) {
+        return true;
+    }
+    matches!(p.components().next(), Some(std::path::Component::Prefix(x)) if !matches!(x.kind(), std::path::Prefix::Disk(_)))
 }
 
+/// The computer a network path names (`\\server\share\...` -> "server", lower case).
+fn server_of(p: &Path) -> Option<String> {
+    let s = p.to_string_lossy();
+    let rest = s.trim_start_matches(['\\', '/']);
+    let rest = rest.strip_prefix(r"?\UNC\").or_else(|| rest.strip_prefix("?/UNC/")).unwrap_or(rest);
+    rest.split(['\\', '/']).next().filter(|x| !x.is_empty() && !matches!(*x, "?" | "." | "??")).map(|x| x.to_lowercase())
+}
+
+/// Network paths a Set or file named that weren't opened (`may_open` said no), for the
+/// interface to tell the person after opening.
+pub static REFUSED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
 /// Whether a file a Set, preset, kit or SFZ names may be opened: any local path, and a network
-/// path only inside one of `roots` - folders the person chose (the file's own folder, Places).
+/// path only inside one of `roots` - folders the person chose (the file's own folder, Places) -
+/// or on the same computer as one (a Set on `\\nas\projects`, its samples on `\\nas\samples`).
 pub fn may_open(p: &Path, roots: &[&Path]) -> bool {
-    !is_network_path(p) || roots.iter().any(|r| is_network_path(r) && p.starts_with(r))
+    let ok = !is_network_path(p) || roots.iter().any(|r| is_network_path(r) && (p.starts_with(r) || (server_of(r).is_some() && server_of(r) == server_of(p))));
+    if !ok {
+        if let Ok(mut g) = REFUSED.lock() {
+            if g.len() < 64 {
+                g.push(p.to_string_lossy().to_string());
+            }
+        }
+    }
+    ok
 }
 
 /// Finds a sample a file refers to: where it says, then beside the file (or one folder up),
@@ -536,12 +565,17 @@ mod network_path_tests {
     fn network_paths_from_files_are_refused() {
         assert!(may_open(Path::new("C:/Samples/kick.wav"), &[]));
         if cfg!(windows) {
-            for p in [r"\\attacker.example\s\kick.wav", "//attacker.example/s/kick.wav", r"\\?\UNC\x\y.wav", r"\\.\pipe\x"] {
+            // (and the NT form, with either slash - #219)
+            for p in [r"\\attacker.example\s\kick.wav", "//attacker.example/s/kick.wav", r"\\?\UNC\x\y.wav", r"\\.\pipe\x", r"\??\UNC\attacker.example\s\kick.wav", "/??/UNC/x/y.wav"] {
                 assert!(is_network_path(Path::new(p)), "{p}");
                 assert!(!may_open(Path::new(p), &[Path::new("C:/Sets")]), "{p}");
             }
             // inside a network folder the person opened the Set from: allowed
             assert!(may_open(Path::new(r"\\nas\music\set\kick.wav"), &[Path::new(r"\\nas\music\set")]));
+            // another share on the same computer as the Set: allowed; another computer: not (#226)
+            assert!(may_open(Path::new(r"\\NAS\samples\kick.wav"), &[Path::new(r"\\nas\projects")]));
+            assert!(!may_open(Path::new(r"\\attacker\samples\kick.wav"), &[Path::new(r"\\nas\projects")]));
+            assert!(!is_network_path(Path::new(r"C:\Samples\kick.wav")) && !is_network_path(Path::new("Samples/kick.wav")));
             // a sample lookup never tries it
             let found = locate_sample(&Some(r"\\attacker.example\s\kick.wav".into()), &None, Path::new("C:/nowhere"), &[]);
             assert!(found.is_none());

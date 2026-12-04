@@ -53,7 +53,14 @@ pub struct Convolver {
     /// A response being built on the builder thread (`BUILDER`) for a control changed while
     /// sound plays: what it is for, and where the finished lanes are left
     building: Option<Key>,
-    done: Arc<std::sync::Mutex<Option<(Key, Vec<Lane>)>>>,
+    done: Arc<std::sync::Mutex<Option<Built>>>,
+    /// The builder's queue (taken when the reverb is made, on the interface's side: the thread
+    /// is never started from the audio thread), which responses are current (bumped by every
+    /// build done here, so one asked for before it is thrown away), and partitions waiting to
+    /// go to the builder to be freed (when its queue was full)
+    tx: std::sync::mpsc::SyncSender<ToBuilder>,
+    generation: u64,
+    trash: Option<Vec<Lane>>,
     /// Whether sound has gone through it (before that, and offline, a response is built at
     /// once - the first blocks, and a render, always have the right one)
     started: bool,
@@ -63,12 +70,16 @@ pub struct Convolver {
 /// What a response is built from: decay, predelay, low cut, high cut, sample rate, a file?
 type Key = (f32, f32, f32, f32, f32, bool);
 
+/// A finished response: which generation, what it was built from, its lanes.
+type Built = (u64, Key, Vec<Lane>);
+
 /// A response to build, for the builder thread.
 struct Job {
+    generation: u64,
     key: Key,
     src: Option<Arc<dyn SampleSource>>,
     fwd: Arc<Fft>,
-    done: Arc<std::sync::Mutex<Option<(Key, Vec<Lane>)>>>,
+    done: Arc<std::sync::Mutex<Option<Built>>>,
 }
 
 /// What goes to the builder thread: a response to build, or lanes let go (freed there, not on
@@ -78,12 +89,13 @@ enum ToBuilder {
     Free(#[allow(dead_code)] Vec<Lane>),
 }
 
-/// The thread that builds responses for controls changed while sound plays (made at first use;
-/// a bounded queue, so handing it work asks for no memory).
-static BUILDER: std::sync::OnceLock<std::sync::Mutex<std::sync::mpsc::SyncSender<ToBuilder>>> = std::sync::OnceLock::new();
+/// The thread that builds responses for controls changed while sound plays (made with the first
+/// reverb, on the interface's side; a bounded queue, so handing it work asks for no memory).
+static BUILDER: std::sync::OnceLock<std::sync::mpsc::SyncSender<ToBuilder>> = std::sync::OnceLock::new();
 
-fn builder() -> Option<std::sync::mpsc::SyncSender<ToBuilder>> {
-    let tx = BUILDER.get_or_init(|| {
+fn builder() -> std::sync::mpsc::SyncSender<ToBuilder> {
+    BUILDER
+        .get_or_init(|| {
         let (tx, rx) = std::sync::mpsc::sync_channel::<ToBuilder>(64);
         let _ = std::thread::Builder::new().name("ablecraft-convolution".into()).spawn(move || {
             while let Ok(m) = rx.recv() {
@@ -91,14 +103,14 @@ fn builder() -> Option<std::sync::mpsc::SyncSender<ToBuilder>> {
                     let ir = response_of(j.key, j.src.as_ref());
                     let lanes = lanes_of(&ir, &j.fwd);
                     if let Ok(mut g) = j.done.lock() {
-                        *g = Some((j.key, lanes));
+                        *g = Some((j.generation, j.key, lanes));
                     }
                 }
             }
         });
-        std::sync::Mutex::new(tx)
-    });
-    tx.try_lock().ok().map(|g| g.clone())
+        tx
+        })
+        .clone()
 }
 
 /// Bins kept per spectrum: a real signal's spectrum above the middle mirrors the half below.
@@ -126,6 +138,9 @@ impl Convolver {
             done: Arc::new(std::sync::Mutex::new(None)),
             started: false,
             offline: false,
+            tx: builder(),
+            generation: 0,
+            trash: None,
         };
         c.work = c.fwd.scratch();
         c.rebuild();
@@ -149,6 +164,11 @@ impl Convolver {
         self.pos = 0;
         self.built = self.key();
         self.building = None;
+        // (a build asked for before this one is out of date - another file, another rate)
+        self.generation += 1;
+        if let Ok(mut g) = self.done.lock() {
+            *g = None;
+        }
     }
 
     /// A control that shapes the response changed: built at once before any sound and offline;
@@ -164,10 +184,27 @@ impl Convolver {
 
     fn ask_build(&mut self) {
         let key = self.key();
-        let job = Job { key, src: self.src.clone(), fwd: self.fwd.clone(), done: self.done.clone() };
-        if let Some(tx) = builder() {
-            if tx.try_send(ToBuilder::Build(job)).is_ok() {
-                self.building = Some(key);
+        let job = Job { generation: self.generation, key, src: self.src.clone(), fwd: self.fwd.clone(), done: self.done.clone() };
+        if self.tx.try_send(ToBuilder::Build(job)).is_ok() {
+            self.building = Some(key);
+        }
+    }
+
+    /// Partitions let go, to the builder thread to be freed there; kept for a later block when
+    /// its queue is full (never freed here on the audio thread).
+    fn let_go(&mut self, lanes: Vec<Lane>) {
+        if let Err(std::sync::mpsc::TrySendError::Full(ToBuilder::Free(back))) = self.tx.try_send(ToBuilder::Free(lanes)) {
+            // (one waiting already: it goes first, the newer one waits)
+            if self.trash.is_none() {
+                self.trash = Some(back);
+            } else {
+                let older = self.trash.replace(back);
+                if let Some(o) = older {
+                    if let Err(std::sync::mpsc::TrySendError::Full(ToBuilder::Free(o))) = self.tx.try_send(ToBuilder::Free(o)) {
+                        // (both can't wait: the queue is full for long - kept until it drains)
+                        self.trash.as_mut().unwrap().extend(o);
+                    }
+                }
             }
         }
     }
@@ -176,14 +213,22 @@ impl Convolver {
     /// already in the delay line stays (the tail goes on). The old partitions are freed on the
     /// builder thread. Another build is asked for when the controls moved on meanwhile.
     fn take_built(&mut self) {
+        if let Some(t) = self.trash.take() {
+            self.let_go(t);
+        }
         if self.building.is_none() {
             if self.key() != self.built && self.started && !self.offline {
                 self.ask_build();
             }
             return;
         }
-        let Some((key, mut lanes)) = self.done.try_lock().ok().and_then(|mut g| g.take()) else { return };
+        let Some((generation, key, mut lanes)) = self.done.try_lock().ok().and_then(|mut g| g.take()) else { return };
         self.building = None;
+        if generation != self.generation {
+            // (asked for before a file was loaded or the rate changed: thrown away)
+            self.let_go(lanes);
+            return;
+        }
         for (new, old) in lanes.iter_mut().zip(self.lanes.iter_mut()) {
             if new.fdl.len() == old.fdl.len() {
                 // (the same length: the old line is moved over whole)
@@ -204,9 +249,7 @@ impl Convolver {
         }
         let old = std::mem::replace(&mut self.lanes, lanes);
         self.built = key;
-        if let Some(tx) = builder() {
-            let _ = tx.try_send(ToBuilder::Free(old));
-        }
+        self.let_go(old);
         if self.key() != self.built {
             self.ask_build();
         }

@@ -160,10 +160,11 @@ With `version = "0.4.0" # beta`, the files are named `0.4.0 # beta` and the tag 
 
 **Fix:** one strict pattern everywhere (`[^"]*`), and stop with an error when the version is empty.
 
-### - [ ] 305. The macOS build is likely to refuse third-party plug-ins (High)
+### - [x] 305. The macOS build is likely to refuse third-party plug-ins (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 8, third pass)
+- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). `com.apple.security.cs.disable-library-validation` added to the entitlements. Not yet tried with a vendor-signed plug-in on a Mac.
 
 `tools/package-macos.sh:80`: `codesign --options runtime` turns on the hardened runtime, whose library validation admits only Apple's or the app's own team's libraries, and CI signs ad hoc (`SIGN_IDENTITY: "-"`, `build.yml:29`) with only `audio-input` entitled. A vendor-signed CLAP or VST3 then fails with "different Team IDs".
 

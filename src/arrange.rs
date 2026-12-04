@@ -491,7 +491,9 @@ impl App {
             }
             let tv = self.rv.tracks.get(&self.song.tracks[ti].uid).cloned().unwrap_or_default();
             for ci in 0..self.song.tracks[ti].arrangement.len() {
-                let ac = &self.song.tracks[ti].arrangement[ci];
+                // (a clip's menu can delete or cut it mid-loop: the clips after it are drawn
+                // next frame)
+                let Some(ac) = self.song.tracks[ti].arrangement.get(ci) else { break };
                 let r = Rect::from_min_max(pos2(b2x(ac.start), ly + 1.0), pos2(b2x(ac.start + ac.len), ly + h - 2.0));
                 if r.right() < lanes_left || r.left() > lanes_right || r.bottom() < lanes_top || r.top() > area.bottom() {
                     continue;
@@ -515,12 +517,21 @@ impl App {
                 let body = Rect::from_min_max(pos2(r.left() + inset, hr.bottom() + 1.0), pos2(r.right() - inset, r.bottom() - inset));
                 draw_clip_body_at(&lp.with_clip_rect(body.intersect(lanes_rect).intersect(timeline)), body, &ac.clip, ac.len, ac.offset, self.song.tempo, ink);
                 // loop seams
+                // (from the first pass on screen, and at most 512: a short loop in a very long
+                // clip has millions)
                 if ac.clip.looping && ac.clip.length < ac.len {
-                    let mut k = ac.clip.length;
-                    while k < ac.len - 1e-6 {
+                    let step = ac.clip.length.max(0.25);
+                    let vis = ((x2b(lanes_left) - ac.start) / step).floor().max(1.0);
+                    let mut k = vis * step;
+                    let mut drawn = 0;
+                    while k < ac.len - 1e-6 && drawn < 512 {
                         let x = b2x(ac.start + k);
+                        if x > lanes_right {
+                            break;
+                        }
                         lp.line_segment([pos2(x, hr.bottom()), pos2(x, r.bottom())], Stroke::new(1.0, shade(col, 0.7)));
-                        k += ac.clip.length.max(0.25);
+                        k += step;
+                        drawn += 1;
                     }
                 }
                 // a frozen track's clips are tinted icy blue
@@ -853,7 +864,8 @@ impl App {
                                 // keep the order: a point may slide between its neighbours but not past them
                                 let lo = if idx > 0 { lane.points[idx - 1].beat } else { 0.0 };
                                 let hi = if idx + 1 < lane.points.len() { lane.points[idx + 1].beat } else { f64::INFINITY };
-                                let nb = snap(pointer_beat).max(0.0).clamp(lo, hi);
+                                // (`max`/`min`, not `clamp`: points out of order can't panic)
+                                let nb = snap(pointer_beat).max(0.0).max(lo).min(hi.max(lo));
                                 if (lane.points[idx].beat - nb).abs() > 1e-9 || (lane.points[idx].value - value).abs() > 1e-6 {
                                     lane.points[idx].beat = nb;
                                     lane.points[idx].value = value;
@@ -1196,7 +1208,8 @@ impl App {
         let scrub = ui.interact(loc_r, Id::new("loc_scrub"), Sense::CLICK | Sense::DRAG);
         let mut tri_hot = false;
         for li in 0..self.song.locators.len() {
-            let l = self.song.locators[li].clone();
+            // (its menu can delete one mid-loop: the rest are drawn next frame)
+            let Some(l) = self.song.locators.get(li).cloned() else { break };
             let x = b2x(l.beat);
             if x < lanes_left - 200.0 || x > lanes_right {
                 continue;
@@ -1263,7 +1276,7 @@ impl App {
         // time signature changes: a small "n/d" tag at each, on the right of the locator row's
         // line; right-click to pick another signature or delete it
         for si in 0..self.song.sig_changes.len() {
-            let c = self.song.sig_changes[si].clone();
+            let Some(c) = self.song.sig_changes.get(si).cloned() else { break };
             let x = b2x(c.beat);
             if x < lanes_left - 40.0 || x > lanes_right {
                 continue;

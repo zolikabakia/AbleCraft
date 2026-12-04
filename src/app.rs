@@ -259,6 +259,12 @@ pub struct App {
     redo_names: Vec<String>,
     pub dirty: bool,
     pending_commit: bool,
+    /// Changes to the Set's structure asked for from a menu while the views draw (delete,
+    /// duplicate or group a track, insert or delete a scene): made once the frame is drawn - made
+    /// at once, the loops drawing the rest of the tracks or scenes would read past the end
+    later: Vec<Box<dyn FnOnce(&mut App)>>,
+    /// How many device failures (panics while sound played) have been told about
+    panics_told: usize,
     pub modified: bool,
     pub engine: Engine,
     pub rv: RtView,
@@ -701,6 +707,8 @@ impl App {
             redo_names: vec![],
             dirty: false,
             pending_commit: false,
+            later: Vec::new(),
+            panics_told: 0,
             modified: false,
             engine,
             rv: RtView::default(),
@@ -1846,6 +1854,7 @@ impl App {
     fn after_history(&mut self) {
         self.edit_gen += 1;
         self.song.fix();
+        self.end_device_modes();
         // (another version of the Set: the selection follows its clips and tracks by their ids,
         // which the undo steps keep - the clip, not the number it had; src/selkeep.rs)
         self.keep_selection();
@@ -2241,7 +2250,11 @@ impl App {
         self.song.scenes.push(Scene { tempo: Some(self.song.tempo), ..Scene::new(format!("Captured {}", at + 1)) });
         self.song.fix();
         for (t, c) in playing.into_iter().enumerate() {
-            self.song.tracks[t].slots[at] = c;
+            // (each copy a clip of its own: sharing the original's id, edits would follow it)
+            self.song.tracks[t].slots[at] = c.map(|mut c| {
+                c.id = crate::model::new_clip_id();
+                c
+            });
         }
         self.notify("Captured the playing clips as a new scene");
         self.changed();
@@ -2294,12 +2307,11 @@ impl App {
             _ => None,
         };
         if let Some(d) = saved.and_then(|js| serde_json::from_str::<Track>(&js).ok()).filter(|d| d.kind == kind) {
-            let mut fresh_ids: Vec<u64> = (0..d.devices.len()).map(|_| self.song.uid()).collect();
+            // (fresh ids for every device, inside racks too, modulators following)
+            let mut devices = d.devices;
+            self.song.renew_device_ids(&mut devices);
             if let Some(t) = self.song.tracks.get_mut(i) {
-                t.devices = d.devices;
-                for dv in &mut t.devices {
-                    dv.uid = fresh_ids.pop().unwrap_or(dv.uid);
-                }
+                t.devices = devices;
                 t.color = d.color;
                 t.volume_db = d.volume_db;
                 t.pan = d.pan;
@@ -2314,6 +2326,7 @@ impl App {
     }
 
     pub fn delete_track(&mut self, r: TrackRef) {
+        self.end_device_modes();
         match r {
             TrackRef::Track(i) if i < self.song.tracks.len() && self.song.tracks[i].is_group => {
                 // a group goes with everything inside it, as in the original
@@ -2335,12 +2348,7 @@ impl App {
                 }
             }
             TrackRef::Return(i) if i < self.song.returns.len() => {
-                self.song.returns.remove(i);
-                for t in &mut self.song.tracks {
-                    if i < t.sends.len() {
-                        t.sends.remove(i);
-                    }
-                }
+                self.song.remove_return(i);
             }
             _ => return,
         }
@@ -2360,9 +2368,10 @@ impl App {
         if let Some(t) = self.song.tracks.get(i).cloned() {
             let mut t = t;
             t.uid = self.song.uid();
-            for d in &mut t.devices {
-                d.uid = self.song.uid();
-            }
+            // (every device a new id - inside racks too - with the copy's lanes and modulators
+            // pointing at its own devices, not the original's)
+            let map = self.song.renew_device_ids(&mut t.devices);
+            crate::model::remap_lanes(&mut t.auto, &map);
             t.name = format!("{} Copy", t.name);
             t.fresh_clip_ids();
             self.song.tracks.insert(i + 1, t);
@@ -2381,8 +2390,25 @@ impl App {
             t.slots.insert(at.min(t.slots.len()), None);
             t.no_stop.insert(at.min(t.no_stop.len()), false);
         }
+        self.shift_engine_slots(|s| Some(if s >= at { s + 1 } else { s }));
         self.song.fix();
         self.changed();
+    }
+
+    /// The engine's playing, waiting and resuming slot numbers moved as the Set's rows were
+    /// (`f`: a slot's new number, None for a row that went): a playing clip keeps playing - not
+    /// the clip now in its old row.
+    fn shift_engine_slots(&mut self, f: impl Fn(usize) -> Option<usize>) {
+        let mut rt = self.engine.lock();
+        for tr in rt.tracks.values_mut() {
+            if let Some(ps) = tr.playing {
+                tr.playing = f(ps.slot).map(|slot| crate::engine::PlayState { slot, ..ps });
+            }
+            if let Some((crate::engine::Pending::Launch(s), at)) = tr.queued {
+                tr.queued = f(s).map(|s| (crate::engine::Pending::Launch(s), at));
+            }
+            tr.resume = tr.resume.and_then(&f);
+        }
     }
 
     /// Remove Stop Button / Add Stop Button on slot `s` of track `ti`.
@@ -2398,6 +2424,11 @@ impl App {
         }
     }
 
+    /// Runs `f` once this frame's views are drawn (see `App::later`).
+    pub(crate) fn after_frame(&mut self, f: impl FnOnce(&mut App) + 'static) {
+        self.later.push(Box::new(f));
+    }
+
     pub fn delete_scene(&mut self, s: usize) {
         if self.song.scenes.len() <= 1 || s >= self.song.scenes.len() {
             return;
@@ -2411,6 +2442,8 @@ impl App {
                 t.no_stop.remove(s);
             }
         }
+        let gone = s;
+        self.shift_engine_slots(move |k| if k == gone { None } else if k > gone { Some(k - 1) } else { Some(k) });
         self.sel.set_clip(None);
         self.changed();
     }
@@ -2582,7 +2615,7 @@ impl App {
     }
 
     /// Deletes the selected notes from their clip (false: no notes or no clip selected).
-    fn delete_selected_notes(&mut self) -> bool {
+    pub(crate) fn delete_selected_notes(&mut self) -> bool {
         let Some(c) = self.sel.clip() else { return false };
         if self.sel.notes().is_empty() {
             return false;
@@ -2703,6 +2736,8 @@ impl App {
                         tr.slots.insert((s + 1).min(tr.slots.len()), None);
                         tr.no_stop.insert((s + 1).min(tr.no_stop.len()), false);
                     }
+                    let at = s + 1;
+                    self.shift_engine_slots(move |k| Some(if k >= at { k + 1 } else { k }));
                     self.song.fix();
                 }
                 self.song.tracks[t].slots[s + 1] = Some(c);
@@ -3012,24 +3047,10 @@ impl App {
                 let src = crate::model::template_song(*i);
                 let Some(mut t) = src.tracks.get(*k).cloned() else { return };
                 // fresh ids; modulators and automation keep pointing at the right copies
-                let mut ids: Vec<(u64, u64)> = vec![(t.uid, self.song.uid())];
-                for d in &t.devices {
-                    ids.push((d.uid, self.song.uid()));
-                }
-                let new_id = |old: u64| ids.iter().find(|(o, _)| *o == old).map(|(_, n)| *n).unwrap_or(old);
-                t.uid = new_id(t.uid);
-                for d in &mut t.devices {
-                    d.uid = new_id(d.uid);
-                    d.mod_target = d.mod_target.map(|(u, p)| (new_id(u), p));
-                    for m in d.mod_more.iter_mut() {
-                        m.0 = new_id(m.0);
-                    }
-                }
-                for l in &mut t.auto {
-                    if let AutoTarget::Device { dev, param } = l.target {
-                        l.target = AutoTarget::Device { dev: new_id(dev), param };
-                    }
-                }
+                // (inside racks too: `renew_device_ids`)
+                t.uid = self.song.uid();
+                let map = self.song.renew_device_ids(&mut t.devices);
+                crate::model::remap_lanes(&mut t.auto, &map);
                 t.group = None;
                 t.is_group = false;
                 t.frozen = None;
@@ -3596,8 +3617,17 @@ impl App {
     /// no clips picked with it, no time selection, scene, locator or device - the note editor
     /// let go, and the insert marker at the start (Play would otherwise start far past the end
     /// of a shorter Set).
+    /// Hot-swap, macro mapping and a kit pad's effects being edited end (another Set, an undo
+    /// step, a deleted track: the device ids they name may now be another device).
+    pub(crate) fn end_device_modes(&mut self) {
+        self.hot_swap = None;
+        self.macro_map = None;
+        self.kit_fx_edit = None;
+    }
+
     pub(crate) fn fresh_set_view(&mut self) {
         self.engine.lock().stop();
+        self.end_device_modes();
         self.drag = None;
         self.sel.set_clip(None);
         self.sel.multi_mut().clear();
@@ -3671,11 +3701,21 @@ impl App {
             }
             return;
         }
+        if let Ok(mut g) = crate::library::REFUSED.lock() {
+            g.clear();
+        }
         match load_set(p) {
             Ok(s) => {
                 self.replace_song(s, Some(p.to_path_buf()));
                 self.prefs.add_recent(p);
-                self.notify(&format!("Opened {}", p.display()));
+                // samples on another computer the Set named weren't opened (that would send the
+                // person's sign-in there): said, with the way to allow them
+                let refused = crate::library::REFUSED.lock().map(|mut g| std::mem::take(&mut *g)).unwrap_or_default();
+                if let Some(first) = refused.first() {
+                    self.notify(&format!("Opened {}. {} sample(s) on another computer weren't opened (first: {first}): add their folder under Places, then use Locate Missing Samples.", p.display(), refused.len()));
+                } else {
+                    self.notify(&format!("Opened {}", p.display()));
+                }
             }
             Err(e) => self.notify(&e),
         }
@@ -3710,7 +3750,13 @@ impl App {
             }
         }
         for t in song.all_tracks_mut() {
-            hosted(&mut t.devices, &mut |d| d.state = self.engine.lock().hosted_state(d.uid));
+            // (a plug-in not running here - not installed on this machine, hosting off - keeps
+            // the state it was saved with: else its sound would be lost on the next save)
+            hosted(&mut t.devices, &mut |d| {
+                if let Some(s) = self.engine.lock().hosted_state(d.uid) {
+                    d.state = Some(s);
+                }
+            });
         }
         // compact JSON: about a third the size of indented JSON and quicker to write, which
         // counts for autosaves of big Sets (`ablecraft --stress` measures both); older indented
@@ -4136,9 +4182,8 @@ impl App {
                 // a fresh copy of the track (new ids for it and its devices) after the selected one
                 let mut t = t;
                 t.uid = self.song.uid();
-                for d in &mut t.devices {
-                    d.uid = self.song.uid();
-                }
+                let map = self.song.renew_device_ids(&mut t.devices);
+                crate::model::remap_lanes(&mut t.auto, &map);
                 t.fresh_clip_ids();
                 let at = match self.sel.track() {
                     TrackRef::Track(i) => (i + 1).min(self.song.tracks.len()),
@@ -4154,7 +4199,7 @@ impl App {
             Clipboard::Device(d) => {
                 // a copied device goes into the selected track's chain, after the selected device
                 let mut d = d;
-                d.uid = self.song.uid();
+                self.song.renew_device_ids(std::slice::from_mut(&mut d));
                 let Some(t) = self.song.track(self.sel.track()) else { return };
                 if d.is_instrument() && t.kind != TrackKind::Midi {
                     self.notify("An instrument can only go on a MIDI track");
@@ -6495,6 +6540,11 @@ pub fn load_set(p: &std::path::Path) -> Result<Song, String> {
         }
     }
     s.fix();
+    // (ids past 2^52 can only come from a damaged or hand-made file: the next ones handed out
+    // would wrap round onto ids in use)
+    if s.next_uid > 1 << 52 {
+        return Err("This Set is damaged: an id in it is out of range.".into());
+    }
     // (network paths only inside the Set's own folder or a Places folder)
     let places: Vec<std::path::PathBuf> = crate::prefs::Prefs::load().places.iter().map(std::path::PathBuf::from).collect();
     let roots: Vec<&std::path::Path> = p.parent().into_iter().chain(places.iter().map(|x| x.as_path())).collect();
@@ -6989,6 +7039,16 @@ impl eframe::App for App {
         }
         self.handle_drop(&ctx);
         self.draw_toast(&ctx, now);
+        // (structural changes asked for while the views drew)
+        for f in std::mem::take(&mut self.later) {
+            f(self);
+        }
+        // a device whose code failed while sound played: it was switched off; said once each
+        let panics = crate::engine::DSP_PANICS.load(Ordering::Relaxed);
+        if panics > self.panics_told {
+            self.panics_told = panics;
+            self.notify("A device stopped working and was switched off (the rest of the Set plays on). Save your work; switching the device off and on again tries it once more.");
+        }
 
         if self.dirty {
             self.settle_edits();

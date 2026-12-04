@@ -310,28 +310,34 @@ builds (release builds wrap and fall back to 4 beats).
 
 **Fix:** `q.saturating_add(1)`.
 
-### - [ ] 218. A single SFZ define can still use up all memory before the size check runs (Medium)
+### - [x] 218. A single SFZ define can still use up all memory before the size check runs (Medium)
 
-- **Status:** Open
+- **Status:** Verified
 - **Found:** 2026-12-04 06:00 UTC, commit `f42c86a` (review of the fixes in pull request #7)
+- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). The new length is worked out before replacing, and a define's value is limited to 4 KB.
+- **Verified:** 2026-12-04 07:33 UTC, by the test `a_hostile_sfz_is_bounded`
 
 `src/sfz.rs:151`: the size limit added for #38 is checked only after `clean.replace(k, v)` has built the whole new string. A 10 MB file with `#define $A` set to a 1 MB value and about 4.5 million `$A` uses makes one `replace` try to build about 4.5 TB, so AbleCraft runs out of memory and is killed before the check. #38's test does not cover a large define value.
 
 **Fix:** before replacing, work out the new length (`clean.matches(k).count() * (v.len() - k.len())`, saturating) and refuse the file if it would pass the limit; also cap a define value's length.
 
-### - [ ] 219. On Windows, `\??\` paths still let a Set reach another computer (High)
+### - [x] 219. On Windows, `\??\` paths still let a Set reach another computer (High)
 
-- **Status:** Open
+- **Status:** Verified
 - **Found:** 2026-12-04 06:00 UTC, commit `f42c86a` (review of the fixes in pull request #7)
+- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). `\??\` (either slash) and every Windows prefix but a drive letter count as network or device paths.
+- **Verified:** 2026-12-04 07:33 UTC, by the test `network_paths_from_files_are_refused`
 
 `src/library.rs:149`: `is_network_path` (the fix for #36) only spots paths that start with two slashes, but Windows also accepts NT paths starting with `\??\`, which Rust passes on unchanged. A downloaded .als naming `\??\UNC\attacker.example\s\kick.wav` gets through `may_open`, and `is_file()` opens an SMB connection that sends the user's NTLM hash.
 
 **Fix:** allow only paths whose first component is a plain drive letter (`Prefix::Disk`) or relative, or at least also treat `\??\` and `\\?\` (either slash) as network or device paths.
 
-### - [ ] 226. A Set whose samples are on another network share reopens silent, and saving keeps it that way (High)
+### - [x] 226. A Set whose samples are on another network share reopens silent, and saving keeps it that way (High)
 
-- **Status:** Open
+- **Status:** Verified
 - **Found:** 2026-12-04 06:00 UTC, commit `f42c86a` (review of the fixes in pull request #7)
+- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). Paths on the same computer as the Set's folder (or a Places folder) are allowed; after opening, the person is told how many were refused, with the first path and what to do (`library::REFUSED`).
+- **Verified:** 2026-12-04 07:33 UTC, by the test `network_paths_from_files_are_refused`
 
 `src/model.rs:2614`: `reload_audio` now refuses any network path outside the Set's folder and the Places folders (from the fix for #36), and `load_set` only logs the first error. A Set at `\\nas\projects\song.ablecraft` with samples in `\\nas\samples\` reopens with every clip silent; the only sign is a `log::warn`, and saving keeps clips with no audio.
 
@@ -418,10 +424,11 @@ builds (release builds wrap and fall back to 4 beats).
 
 **Fix:** test for `"M"` against the mode text before lowercasing.
 
-### - [ ] 262. Locate Missing Samples still reaches network computers a Set names (High)
+### - [x] 262. Locate Missing Samples still reaches network computers a Set names (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 06:30 UTC, commit `53c9200` (part 5, third pass)
+- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). Locate Missing Samples looks in the sample's own folder only when it is on this computer.
 
 `src/model.rs:2589`: `relink_missing` passes the sample's own parent folder as `dir` to `locate_sample`, which trusts `dir`, so `may_open` accepts a UNC path and the name search walks that share four folders deep. A Set naming `\\attacker\share\kick.wav` is refused on open, but File > Locate Missing Samples then opens the share and Windows sends the person's NTLM sign-in. Gets round the fix for #36 (see also #219).
 

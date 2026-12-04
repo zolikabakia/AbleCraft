@@ -34,6 +34,9 @@ struct DevRt {
     /// A working buffer: a sidechain key waiting (Delay Compensation), a drum kit's pad playing
     /// apart - made when the device syncs, so the audio thread asks for no memory
     work: Vec<Vec<f32>>,
+    /// Its code panicked: switched off from then on (silent for an instrument, passed through
+    /// for an effect) until it is made again - not run, and panicking, every block
+    faulted: bool,
     /// Delay Compensation inside a drum kit whose pads have effects: lines for the plain pads,
     /// for the pads' sum before the kit's returns join, and one per pad played on its own
     kit_lag: Vec<(Vec<Vec<f32>>, usize)>,
@@ -2643,7 +2646,10 @@ impl Rt {
         let (a0, c0) = (self.beat, self.clock);
         // (the block just back at the loop start - a hair past it, `loop_cut` - also plays the
         // notes from the loop start itself)
-        let e0 = if wrapped { song.loop_start.min(a0) } else { a0 };
+        // (only the hair `loop_cut` leaves - two frames' worth at most: a playhead that wrapped
+        // from further past the end, or a loop end dragged left of it, plays on from where it is
+        // instead of firing every note it skipped at once)
+        let e0 = if wrapped && a0 - song.loop_start <= 2.0 * bpf { song.loop_start.min(a0) } else { a0 };
         let chase_now = playing && self.chase && self.chase_pending;
         if playing {
             self.chase_pending = false;
@@ -3883,7 +3889,7 @@ fn sync_devices(mut old: Vec<DevRt>, devices: &[Device], sr: f32, offline: bool)
                         }
                         let instrument = p.info().is_instrument;
                         let scope = if crate::fx::wants_scope(&d.kind) { vec![0.0; SCOPE_LEN] } else { vec![] };
-                        let mut dr = DevRt { sounding: Vec::new(), retiring: None, quiet: 0, uid: d.uid, kind: d.kind.clone(), hit_chain: None, returns: vec![], kit_sep: vec![], sc_src: None, sc_lag: 0, sc_line: vec![], sc_pos: 0, kit_lag: vec![], work: vec![], hq, plugin: p, instrument, on: true, cache: vec![], sample_ptr: 0, scope, scope_pos: 0, gr: 0.0, peak: 0.0, points: Vec::with_capacity(96), mfx: MidiFxState::default(), mod_targets: vec![], mod_phase: 0.0, mod_env: 0.0, mod_out: 0.0, mod_src: [0.0, 0.0, 0.5, 0.0, 0.0, 0.0], mod_stage: 0, mod_held: 0, chains: vec![], macro_maps: vec![] };
+                        let mut dr = DevRt { sounding: Vec::new(), retiring: None, quiet: 0, uid: d.uid, kind: d.kind.clone(), hit_chain: None, returns: vec![], kit_sep: vec![], sc_src: None, sc_lag: 0, sc_line: vec![], sc_pos: 0, kit_lag: vec![], work: vec![], faulted: false, hq, plugin: p, instrument, on: true, cache: vec![], sample_ptr: 0, scope, scope_pos: 0, gr: 0.0, peak: 0.0, points: Vec::with_capacity(96), mfx: MidiFxState::default(), mod_targets: vec![], mod_phase: 0.0, mod_env: 0.0, mod_out: 0.0, mod_src: [0.0, 0.0, 0.5, 0.0, 0.0, 0.0], mod_stage: 0, mod_held: 0, chains: vec![], macro_maps: vec![] };
                         if trust_plugin {
                             let info = dr.plugin.info();
                             dr.cache = info.params.iter().map(|pi| dr.plugin.param(pi.id).unwrap_or(pi.default)).collect();
@@ -3921,6 +3927,11 @@ fn sync_devices(mut old: Vec<DevRt>, devices: &[Device], sr: f32, offline: bool)
                 // switched on again)
                 if dr.retiring.as_ref().is_some_and(|r| r.left == 0) || !d.on {
                     dr.retiring = None;
+                }
+                // (one that failed is tried again once it is switched off and on)
+                if !d.on && dr.faulted {
+                    dr.faulted = false;
+                    dr.plugin.reset();
                 }
                 if dr.on && !d.on && dr.instrument {
                     dr.plugin.all_notes_off();
@@ -4176,7 +4187,15 @@ fn kit_with_pad_fx(d: &mut DevRt, buf: &mut [Vec<f32>], n: usize, transport: &Tr
 fn run_devices(tr: &mut TrackRt, t: &Track, ctl: &[Ctl], transport: &Transport, song: &Song, frame0: u64, sr: f32, n: usize, playing: bool, c0: f64, sc_bus: &HashMap<u64, Vec<Vec<f32>>>, ext: Option<(&mut Vec<Vec<f32>>, &Vec<Vec<f32>>)>) {
     // Track Tuning: the track's instruments play in its own tuning (on whichever thread runs it)
     let tuning = tr.tuning.take();
-    soundcraft_dsp::with_tuning(tuning.as_deref(), || run_devices_tuned(tr, t, ctl, transport, song, frame0, sr, n, playing, c0, sc_bus, ext));
+    // (a panic in a device's code is caught here, on every path - the worker pool, one thread,
+    // the External Audio Effect's track: the track is silent for the block and the audio goes on)
+    let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| soundcraft_dsp::with_tuning(tuning.as_deref(), || run_devices_tuned(tr, t, ctl, transport, song, frame0, sr, n, playing, c0, sc_bus, ext)))).is_ok();
+    if !ok {
+        DSP_PANICS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        for c in tr.buf.iter_mut() {
+            c.fill(0.0);
+        }
+    }
     tr.tuning = tuning;
 }
 
@@ -4225,6 +4244,13 @@ fn run_devices_tuned(tr: &mut TrackRt, t: &Track, ctl: &[Ctl], transport: &Trans
             if !d.on {
                 continue;
             }
+            if d.faulted {
+                for c in tr.buf.iter_mut() {
+                    let m = n.min(c.len());
+                    c[..m].fill(0.0);
+                }
+                continue;
+            }
             // a MIDI keyboard's pitch bend, mod wheel, sustain pedal and pressure, for a track
             // hearing live input
             deliver(&mut *d.plugin, &mut d.sounding, &tr.events, ctl, &tr.live_held, n);
@@ -4237,10 +4263,17 @@ fn run_devices_tuned(tr: &mut TrackRt, t: &Track, ctl: &[Ctl], transport: &Trans
             }
             // instruments replace the buffer contents with their output (a drum kit with pads
             // that have their own effects plays those through them)
-            if d.kind == "drum_kit" && !d.kit_sep.is_empty() {
-                kit_with_pad_fx(d, &mut tr.buf, n, transport, sr);
-            } else {
-                d.plugin.process(&mut tr.buf, n);
+            // (a panic in its code switches it off: see `DevRt::faulted`)
+            let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                if d.kind == "drum_kit" && !d.kit_sep.is_empty() {
+                    kit_with_pad_fx(d, &mut tr.buf, n, transport, sr);
+                } else {
+                    d.plugin.process(&mut tr.buf, n);
+                }
+            }))
+            .is_ok();
+            if !ok {
+                fault(d, &mut tr.buf);
             }
             probe_update(d, &tr.buf, n);
         } else if d.on && d.kind == "ext_fx" {
@@ -4393,7 +4426,21 @@ fn ring_out(d: &mut DevRt, buf: &mut [Vec<f32>], n: usize) {
 /// silence out for a few blocks in a row (its reverb or echo tail has died away) is skipped
 /// until sound comes in again, which saves a lot in a big Set where most tracks are quiet at
 /// any moment. Hosted plug-ins always run (some make sound of their own).
+/// A device whose code panicked: switched off from now on (`DevRt::faulted`), its block silent,
+/// and counted for the interface to say so.
+fn fault(d: &mut DevRt, buf: &mut [Vec<f32>]) {
+    d.faulted = true;
+    DSP_PANICS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    for c in buf.iter_mut() {
+        c.fill(0.0);
+    }
+}
+
 fn run_effect(d: &mut DevRt, buf: &mut [Vec<f32>], n: usize, sc: Option<&Vec<Vec<f32>>>) {
+    // (one that panicked before is passed by: the sound goes on through)
+    if d.faulted {
+        return;
+    }
     // (an old instance still ringing out keeps the effect awake)
     let ringing = d.retiring.as_ref().is_some_and(|r| r.left > 0);
     let rest_ok = perf::REST.load(std::sync::atomic::Ordering::Relaxed) && may_rest(&d.kind) && sc.is_none() && !ringing;
@@ -4401,11 +4448,19 @@ fn run_effect(d: &mut DevRt, buf: &mut [Vec<f32>], n: usize, sc: Option<&Vec<Vec
     if in_quiet && d.quiet >= 3 {
         return;
     }
-    if let Some(k) = sc {
-        d.plugin.sidechain(k, n);
+    // (a panic in the effect's code is caught: silence for the block, the audio goes on - for
+    // the returns' and the Main track's effects too, which no other guard covers)
+    let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if let Some(k) = sc {
+            d.plugin.sidechain(k, n);
+        }
+        d.plugin.process(buf, n);
+        ring_out(d, buf, n);
+    }))
+    .is_ok();
+    if !ok {
+        fault(d, buf);
     }
-    d.plugin.process(buf, n);
-    ring_out(d, buf, n);
     d.quiet = if in_quiet && is_quiet(buf, n) { d.quiet.saturating_add(1) } else { 0 };
 }
 
@@ -5023,10 +5078,14 @@ impl Engine {
         let fmt = sup.sample_format();
         let config: cpal::StreamConfig = sup.config();
         self.channels = config.channels as usize;
+        let mut restart_input = false;
         {
             let mut rt = self.lock();
             let sr = config.sample_rate as f32;
             if (rt.sr - sr).abs() > 0.5 {
+                // (the input was opened for the old rate - its format, its converter: opened
+                // again below for the new one, else takes would play at the wrong speed)
+                restart_input = self.input_stream.is_some();
                 let song = (*rt.song).clone();
                 let metronome = rt.metronome;
                 let readout = rt.readout.clone();
@@ -5039,6 +5098,12 @@ impl Engine {
                 if self.input_stream.is_some() {
                     rt.input_fifo = Some(self.fifo.clone());
                 }
+            }
+        }
+        if restart_input {
+            self.stop_input();
+            if let Err(e) = self.start_input() {
+                self.problem(format!("The audio input couldn't be opened again at the new rate: {e}"));
             }
         }
         let stream = match fmt {
@@ -7860,6 +7925,69 @@ mod tempo_automation_tests {
         rt.render(96_000);
         assert!(rt.song.tempo > 150.0, "{}", rt.song.tempo);
         assert!(rt.beat > 4.5, "{}", rt.beat);
+    }
+}
+
+#[cfg(test)]
+mod panic_tests {
+    use super::*;
+
+    /// An effect whose code panics in `process`.
+    struct Breaks;
+    impl Plugin for Breaks {
+        fn info(&self) -> &'static soundcraft_dsp::PluginInfo {
+            crate::fx::info("gain").unwrap()
+        }
+        fn prepare(&mut self, _: f32, _: usize, _: usize) {}
+        fn reset(&mut self) {}
+        fn set_param(&mut self, _: &str, _: f32) -> bool {
+            false
+        }
+        fn param(&self, _: &str) -> Option<f32> {
+            None
+        }
+        fn process(&mut self, _: &mut [Vec<f32>], _: usize) {
+            panic!("a device broke (on purpose, in a test)");
+        }
+    }
+
+    /// A device whose code panics - on a track rendered on one thread, on a return, on the Main
+    /// track - never stops the audio: the block goes on, that sound is silent (#1, #227).
+    #[test]
+    fn a_panicking_device_never_stops_the_audio() {
+        let mut s = Song::empty();
+        let a = s.add_track(TrackKind::Audio, 0);
+        for t in [&mut s.tracks[a]] {
+            t.devices.push(crate::model::Device::new(900, "gain").unwrap());
+        }
+        s.add_return();
+        let r = s.returns.len() - 1;
+        s.returns[r].devices.push(crate::model::Device::new(901, "gain").unwrap());
+        s.master.devices.push(crate::model::Device::new(902, "gain").unwrap());
+        s.fix();
+        let mut rt = Rt::new(&s, 48_000.0);
+        let (ua, ur, um) = (s.tracks[a].uid, s.returns[r].uid, s.master.uid);
+        for u in [ua, ur, um] {
+            if let Some(tr) = rt.tracks.get_mut(&u) {
+                for d in tr.devs.iter_mut() {
+                    d.plugin = Box::new(Breaks);
+                }
+            }
+        }
+        let before = DSP_PANICS.load(std::sync::atomic::Ordering::Relaxed);
+        rt.play();
+        rt.render(4_800);
+        rt.render(4_800);
+        // each of the three failed once and was switched off - not run, and failing, every block
+        // (#225)
+        // (four devices: a new return comes with its own reverb)
+        let broken: usize = [ua, ur, um].iter().map(|u| rt.tracks[u].devs.len()).sum();
+        assert_eq!(broken, 4);
+        assert_eq!(DSP_PANICS.load(std::sync::atomic::Ordering::Relaxed) - before, broken, "each failure caught once");
+        assert!(rt.out.iter().all(|v| v.is_finite()));
+        for u in [ua, ur, um] {
+            assert!(rt.tracks[&u].devs.iter().all(|d| d.faulted));
+        }
     }
 }
 

@@ -259,9 +259,8 @@ impl App {
         if let Some(ci) = dup_chain {
             let mut c = nd.chains[ci].clone();
             c.name = format!("{} Copy", c.name);
-            for dv in c.devices.iter_mut() {
-                dv.uid = self.song.uid();
-            }
+            // (every device in it a new id, inside racks and kit returns too)
+            self.song.renew_device_ids(&mut c.devices);
             nd.chains.insert(ci + 1, c);
             *changed = true;
         }
@@ -277,8 +276,12 @@ impl App {
                 t.volume_db = c.vol_db;
                 t.pan = c.pan;
                 self.notify(&format!("Chain \"{}\" is on a track of its own now.", c.name));
+                // (the chain leaves the rack only when the new track was made: on a return or
+                // the Main track it stays, and that is said)
+                drop_chain = Some(ci);
+            } else {
+                self.notify("Extract Chain makes a new track, so it works on a rack on a regular track.");
             }
-            drop_chain = Some(ci);
         }
         if let Some(ci) = drop_chain {
             nd.chains.remove(ci);

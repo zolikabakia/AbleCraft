@@ -545,6 +545,12 @@ impl App {
             self.notify("The MIDI file has no notes");
             return;
         }
+        // (each part becomes a track: a small file can name tens of thousands)
+        const MAX_PARTS: usize = 64;
+        if f.parts.len() > MAX_PARTS {
+            self.notify(&format!("{}: {} parts - AbleCraft imports MIDI files with up to {MAX_PARTS}.", path.display(), f.parts.len()));
+            return;
+        }
         let stem = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "MIDI".into());
         let bar = self.song.bar_len();
         let arrange = self.view == View::Arrange;

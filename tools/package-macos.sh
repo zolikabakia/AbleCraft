@@ -67,13 +67,16 @@ cat > "$APP/Contents/Info.plist" <<EOF
 EOF
 if [ -n "$SIGN_IDENTITY" ]; then
     # the hardened runtime blocks the microphone unless the app asks for audio input here
-    # (without it recording is silent and macOS never shows the permission prompt)
+    # (without it recording is silent and macOS never shows the permission prompt); and its
+    # library validation admits only Apple's and the app's own team's code, so third-party
+    # plug-ins (VST3, CLAP, AU signed by their makers) would be refused without the last key
     cat > "$WORK/entitlements.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
     <key>com.apple.security.device.audio-input</key><true/>
+    <key>com.apple.security.cs.disable-library-validation</key><true/>
 </dict>
 </plist>
 EOF

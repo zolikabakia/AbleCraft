@@ -40,11 +40,12 @@ them is missing.
 **Fix:** walk the take-lane clips, and the chains recursively, in both functions. Add a test that
 saves and reopens a Set with a take and a racked Simpler.
 
-### - [ ] 56. Deleting a return leaves sends, send automation and mappings on the wrong return (Medium)
+### - [x] 56. Deleting a return leaves sends, send automation and mappings on the wrong return (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:32 UTC, commit `98281ca`
 - **Re-checked:** 2026-12-03 13:38 UTC, confirmed in part 6a, the returns' own sends included
+- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). `Song::remove_return` removes the send from every track (returns too), drops or shifts Send lanes and mappings; `fix` drops Send lanes past the last return.
 
 `src/model.rs:2444`: sends are tied to returns by position. Deleting return *i* (`src/app.rs:2338`)
 removes `sends[i]` from the regular tracks only; the returns' own sends are cut by `Song::fix`'s
@@ -150,11 +151,13 @@ is inserted where the first pick was. With G = [A, B, C] and D ungrouped, groupi
 **Fix:** when the parents differ, insert after the last track of the first pick's outermost group,
 or use the common parent.
 
-### - [ ] 64. A pasted or duplicated track's automation and modulators still point at the original's devices (Medium)
+### - [x] 64. A pasted or duplicated track's automation and modulators still point at the original's devices (Medium)
 
-- **Status:** Open
+- **Status:** Verified
 - **Found:** 2026-12-03 13:32 UTC, commit `98281ca` (in `src/app.rs`, seen in passing during part 5)
 - **Re-checked:** 2026-12-03 13:38 UTC, confirmed in part 6a, and in six places, not one
+- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). `Song::renew_device_ids` renews every device id at any depth and retargets modulators; `remap_lanes` follows for lanes. Used by Paste Track, Duplicate Track, Duplicate Return, Paste Device, template tracks and default tracks.
+- **Verified:** 2026-12-04 07:33 UTC, by the test `a_copy_points_at_its_own_devices`
 
 Pasting a track gives its top-level devices new ids, but its device automation lanes
 (`AutoTarget::Device`), `mod_target` and `mod_more` keep the old ids, so they control the original
@@ -196,10 +199,11 @@ Return A breaks a "B-Delay" input.
 **Fix:** store routing by track and return id, or rewrite every input and output tag when tracks
 are renamed, inserted or deleted.
 
-### - [ ] 148. Save as Default Set drops hosted plug-ins' settings (Medium)
+### - [x] 148. Save as Default Set drops hosted plug-ins' settings (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). Save as Default Set writes `set_json`, with hosted plug-ins' state.
 
 `src/actions.rs:278` writes `serde_json::to_string(&self.song)` directly instead of `set_json_of`
 (`src/app.rs:3687`), which first asks each running plug-in for its state. File > New then opens
@@ -230,10 +234,11 @@ order. A Set with such a lane opens fine and crashes on the first drag.
 
 **Fix:** sort and clamp each lane's points in `tidy`, and use `t.max(lo).min(hi.max(lo))` in `set`.
 
-### - [ ] 151. A small hostile MIDI file can hang Import MIDI File (Medium)
+### - [x] 151. A small hostile MIDI file can hang Import MIDI File (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). Import MIDI File refuses files with more than 64 parts, and says so.
 
 `src/editops.rs:552`: nothing limits the parts `midifile::parse` returns (every track chunk × 16
 channels), and each becomes a track through `insert_track`, which renames every later track and
@@ -304,10 +309,12 @@ from the Groove Pool and clip envelopes disappear and the clip sounds different.
 
 **Fix:** make the fill a one-bar clip holding only the roll from beat 0, or place it with `offset: 12.0`.
 
-### - [ ] 264. Delete, Cut, Insert and Paste Time bend automation outside the edited range (Medium)
+### - [x] 264. Delete, Cut, Insert and Paste Time bend automation outside the edited range (Medium)
 
-- **Status:** Open
+- **Status:** Verified
 - **Found:** 2026-12-04 06:30 UTC, commit `53c9200` (part 5, third pass)
+- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). Delete and Insert Time hold the values at their edges; Copy Time takes the edge values with the range, and Paste Time replaces the held gap.
+- **Verified:** 2026-12-04 07:33 UTC, by the test `time_edits_keep_edges_signatures_and_locators`
 
 `src/model.rs:2775`: `delete_time_in` drops the points inside [a, b) and `insert_time_in` shifts later ones, but neither adds points at the edges, so the segment across the edit is re-interpolated; `copy_time` (`:2828`) copies only points strictly inside. Volume points (0, 0.0) and (100, 1.0), Delete Time 10–90: at beat 10 the volume is 0.5 where the audio now there played at 0.9.
 
@@ -331,37 +338,44 @@ from the Groove Pool and clip envelopes disappear and the clip sounds different.
 
 **Fix:** keep the existing markers and add hit pins between them (skipping hits too close to a kept marker), or ask before replacing them.
 
-### - [ ] 267. Delete Time drops the time signature in force after the cut (Medium)
+### - [x] 267. Delete Time drops the time signature in force after the cut (Medium)
 
-- **Status:** Open
+- **Status:** Verified
 - **Found:** 2026-12-04 06:30 UTC, commit `53c9200` (part 5, third pass)
+- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). The last change inside the cut moves to its start (a change at its end wins).
+- **Verified:** 2026-12-04 07:33 UTC, by the test `time_edits_keep_edges_signatures_and_locators`
 
 `src/model.rs:2842`: a change inside (a, b) is removed outright, so what follows b reverts to the earlier signature, and a change at b moves onto one kept at a. 4/4 with a 3/4 change at beat 32, Delete Time 30–34: everything after is counted in 4/4. Changes at 16 and 24, Delete Time 16–24: two changes at beat 16.
 
 **Fix:** carry the last change inside the range to beat a (replacing any there), then dedup by beat.
 
-### - [ ] 268. Cut Time then Paste Time loses the range's time signatures and locators (Medium)
+### - [x] 268. Cut Time then Paste Time loses the range's time signatures and locators (Medium)
 
-- **Status:** Open
+- **Status:** Verified
 - **Found:** 2026-12-04 06:30 UTC, commit `53c9200` (part 5, third pass)
+- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). `TimeChunk` carries the range's signature changes and locators.
+- **Verified:** 2026-12-04 07:33 UTC, by the test `time_edits_keep_edges_signatures_and_locators`
 
 `src/model.rs:2823`: `copy_time`'s `TimeChunk` holds only clips and automation, while `delete_time` removes signature changes and locators in the range. A locator "Drop" and a 7/8 change at beat 40, Cut Time 32–48, Paste Time at 64: both are gone for good.
 
 **Fix:** add the range's signature changes and locators to `TimeChunk` (relative to `a`) and insert them in `paste_time`.
 
-### - [ ] 269. A Set with time signature changes out of order gets wrong bars (Medium)
+### - [x] 269. A Set with time signature changes out of order gets wrong bars (Medium)
 
-- **Status:** Open
+- **Status:** Verified
 - **Found:** 2026-12-04 06:30 UTC, commit `53c9200` (part 5, third pass)
+- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). `Song::fix` sorts the changes and keeps one per beat (`tidy_sigs`).
+- **Verified:** 2026-12-04 07:33 UTC, by the test `time_edits_keep_edges_signatures_and_locators`
 
 `src/model.rs:2463`: `Song::fix` drops non-finite and negative beats but never sorts or dedups `sig_changes`, while `bar_info` stops at the first change past the beat and `sig_at` searches from the end. Changes [{64, 3/4}, {16, 6/8}]: the 6/8 at 16 is never applied, so bars, grid and metronome are wrong from beat 16.
 
 **Fix:** in `fix`, sort `sig_changes` by beat (`total_cmp`) and dedup on the same beat, keeping the last.
 
-### - [ ] 270. A Set with an id near the maximum crashes debug builds or reuses ids (Medium)
+### - [x] 270. A Set with an id near the maximum crashes debug builds or reuses ids (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 06:30 UTC, commit `53c9200` (part 5, third pass)
+- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). Opening refuses a Set with an id past 2^52; `uid` saturates, the colour index can't overflow, `sel_pad` saturates.
 
 `src/model.rs:2191`: `fix` raises `next_uid` to the largest id in the file with no cap, then `uid()` does `next_uid += 1` and `add_track` computes `uid as usize * 5` (`:2510`); `migrate_kit_pads` adds 36 to `sel_pad` unchecked (`:171`). With a device uid of 18446744073709551615, the first Add Track panics in debug and in release wraps to 0 and 1, the Main track's id.
 

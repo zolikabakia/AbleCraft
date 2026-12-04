@@ -971,3 +971,14 @@ Worked from REVIEW.md (each fix ticked there, with its Fixed date, and Verified 
 - A failed DirectX/Vulkan/Metal start sets Graphics back to OpenGL (#86; restarting automatically was refused by the session's approvals).
 - Not done: the CI items (#98, #103) - editing the workflow was refused by the session's approvals; #16/#103 need signing certificates.
 - 399 tests pass; both sound golden tests unchanged.
+## Round 85 - REVIEW.md third pass: the High findings and their follow-ups
+
+Worked from REVIEW.md and review/ (each fix ticked there with its Fixed date; Verified where a test shows it):
+- No device panic stops the audio on any path, and a device that panics is switched off and reported (#227, #225).
+- Menus that change the Set's structure while the views draw no longer crash them: track and scene menus wait until the frame is drawn (`App::after_frame`), the clip, locator and signature loops stop when an item is gone, and point drags use `max`/`min` with lanes tidied in `Song::fix` (#259, #260, #277-#280). Edit > Delete with notes selected deletes the notes (#261).
+- Network paths: `\??\` and other prefixes refused, same-computer shares allowed, the person told what was refused, Locate Missing never trusts a network folder a Set names (#219, #226, #262); hosted plug-ins keep their saved state when not running here (#258).
+- Convolution Reverb: builder started on the interface side, old partitions never freed on the audio thread, stale builds thrown away (#222-#224); SFZ defines checked before replacing (#218); the input reopens when the output's rate changes (#220); the loop-start catch-up only for `loop_cut`'s hair (#221).
+- Time edits keep automation edges, the signature after a cut, and a cut range's signatures and locators; signature changes sorted (#264, #267-#269); ids past 2^52 refused (#270).
+- Copies get new device ids at any depth with lanes and modulators following (#64, #293); Capture Scene, Extract Chain, hot-swap, Duplicate Loop, Save as Default Set, MIDI import part limit, return deletion, scene edits while playing (#69, #74, #163, #172, #148, #151, #56, #65); huge clip and note lengths limited and the editors' loops bounded (#28, #67).
+- macOS entitlements allow third-party plug-ins (#305). Not done: the workflow items (#98, #103, #97...), which this session's approvals don't allow editing, and signing (#16, #103).
+- 402 tests pass; both sound golden tests unchanged.

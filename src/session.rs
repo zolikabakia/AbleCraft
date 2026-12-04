@@ -1098,8 +1098,10 @@ impl App {
                         ui.close();
                     }
                     if ui.button("Insert Scene").clicked() {
-                        self.sel.set_clip(Some(ClipSel::Slot(ti, s)));
-                        self.insert_scene();
+                        self.after_frame(move |a| {
+                            a.sel.set_clip(Some(ClipSel::Slot(ti, s)));
+                            a.insert_scene();
+                        });
                         ui.close();
                     }
                     let no_stop = self.song.tracks[ti].no_stop.get(s).copied().unwrap_or(false);
@@ -1349,11 +1351,13 @@ impl App {
                 self.renaming = Some((Rename::Scene(s), name.clone()));
             }
             if item(ui, "Insert Scene", &crate::commands::keys("create.scene"), true) {
-                self.sel.set_clip(Some(ClipSel::Slot(0, s)));
-                self.insert_scene();
+                self.after_frame(move |a| {
+                    a.sel.set_clip(Some(ClipSel::Slot(0, s)));
+                    a.insert_scene();
+                });
             }
             if item(ui, "Delete", "Del", self.song.scenes.len() > 1) {
-                self.delete_scene(s);
+                self.after_frame(move |a| a.delete_scene(s));
             }
             ui.separator();
             // the scene's own tempo and time signature, taken from the Set's current ones
@@ -1676,23 +1680,24 @@ impl App {
         let chan = matches!(tr, TrackRef::Track(_));
         let main = t.kind == TrackKind::Master;
         if !main {
+            // (structural changes wait until the views are drawn: `after_frame`)
             if item(ui, "Cut", &crate::commands::keys("edit.cut"), chan) {
                 self.clipboard = Some(crate::app::Clipboard::Track(t.clone()));
-                self.delete_track(tr);
+                self.after_frame(move |a| a.delete_track(tr));
             }
             if item(ui, "Copy", &crate::commands::keys("edit.copy"), chan) {
                 self.clipboard = Some(crate::app::Clipboard::Track(t.clone()));
                 self.notify(&format!("Copied {}", t.name));
             }
             if item(ui, "Duplicate", &crate::commands::keys("edit.duplicate"), true) {
-                match tr {
-                    TrackRef::Track(i) => self.duplicate_track(i),
-                    TrackRef::Return(i) => self.duplicate_return(i),
+                self.after_frame(move |a| match tr {
+                    TrackRef::Track(i) => a.duplicate_track(i),
+                    TrackRef::Return(i) => a.duplicate_return(i),
                     TrackRef::Master => {}
-                }
+                });
             }
             if item(ui, "Delete", "Del", true) {
-                self.delete_track(tr);
+                self.after_frame(move |a| a.delete_track(tr));
             }
             ui.separator();
             if item(ui, "Rename", &crate::commands::keys("edit.rename"), true) {
@@ -1770,14 +1775,16 @@ impl App {
             let picked = self.selected_tracks();
             let many = picked.len() > 1 && picked.contains(&ti);
             if item(ui, "Group Tracks", &crate::commands::keys("edit.group"), true) {
-                if !many {
-                    self.sel.set_track(tr);
-                    self.sel_more.clear();
-                }
-                self.group_selected_track();
+                self.after_frame(move |a| {
+                    if !many {
+                        a.sel.set_track(tr);
+                        a.sel_more.clear();
+                    }
+                    a.group_selected_track();
+                });
             }
             if t.is_group && item(ui, "Ungroup Tracks", &crate::commands::keys("edit.ungroup"), true) {
-                self.ungroup(ti);
+                self.after_frame(move |a| a.ungroup(ti));
             }
             // put the track into an existing group (not itself or one inside it), or take it
             // out of the one it is in (a level up)
@@ -1792,13 +1799,13 @@ impl App {
             if !many {
                 for (gid, gname) in groups {
                     if item(ui, &format!("Move into {gname}"), "", true) {
-                        self.set_track_group(ti, Some(gid));
+                        self.after_frame(move |a| a.set_track_group(ti, Some(gid)));
                     }
                 }
                 if let Some(g) = t.group {
                     let up = self.song.tracks.iter().find(|o| o.uid == g).and_then(|o| o.group);
                     if item(ui, "Take out of Group", "", true) {
-                        self.set_track_group(ti, up);
+                        self.after_frame(move |a| a.set_track_group(ti, up));
                     }
                 }
             }
@@ -1882,9 +1889,8 @@ impl App {
     pub fn duplicate_return(&mut self, i: usize) {
         let Some(mut t) = self.song.returns.get(i).cloned() else { return };
         t.uid = self.song.uid();
-        for d in &mut t.devices {
-            d.uid = self.song.uid();
-        }
+        let map = self.song.renew_device_ids(&mut t.devices);
+        crate::model::remap_lanes(&mut t.auto, &map);
         t.name = format!("{} Copy", t.name);
         self.song.returns.push(t);
         let n = self.song.returns.len();

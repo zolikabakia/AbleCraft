@@ -276,7 +276,9 @@ impl App {
         if let Some(d) = p.parent() {
             let _ = std::fs::create_dir_all(d);
         }
-        match serde_json::to_string(&self.song) {
+        // (as a save: hosted plug-ins give their state first, so File > New brings them back as
+        // they are now)
+        match self.set_json() {
             Ok(s) => match crate::files::write_atomic(&p, s) {
                 Ok(_) => self.notify("Saved as the default Set. File > New Set starts from it."),
                 Err(e) => self.notify(&format!("Could not save the default Set: {e}")),

@@ -3,11 +3,12 @@
 Each finding in this category, in full. The rules for recording findings, the review's
 progress and the Work list of every finding are in [`REVIEW.md`](../REVIEW.md).
 
-### - [ ] 28. A clip with a huge length freezes the window (Medium)
+### - [x] 28. A clip with a huge length freezes the window (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:18 UTC, commit `98281ca`
 - **Re-checked:** 2026-12-04 05:02 UTC, still present (part 2, second pass)
+- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). `Song::fix` limits clip lengths, markers, notes and arrangement positions to `MAX_BEATS` (a million beats); the MPE tab counts its bar lines and draws at most one per two pixels.
 
 `src/mpe.rs:34`: the MPE tab draws bar lines with `while b <= len { b += bar }`, where `len` is the
 clip's length or its last note's end, and nothing limits either: `parse_notes` (`src/mcp.rs:149`)
@@ -30,10 +31,11 @@ preferences file panics when byte 8 falls inside a character, as Settings > MCP 
 
 **Fix:** `self.prefs.mcp_token.chars().take(8).collect::<String>()`.
 
-### - [ ] 65. Deleting or inserting a scene while clips play switches tracks to other clips (Medium)
+### - [x] 65. Deleting or inserting a scene while clips play switches tracks to other clips (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:38 UTC, commit `98281ca` (part 6a of the full `src/` review)
+- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). Inserting, deleting and duplicating into a new scene move the engine's playing, waiting and resuming slots too (`shift_engine_slots`).
 
 `src/app.rs:2401`: `delete_scene`, `insert_scene` and the scene insert in `duplicate_selected`
 (`:2692`) shift every track's slots, but the engine's playing slot (`PlayState.slot`) and queued
@@ -56,11 +58,12 @@ times a second: stutter, CPU and memory taken from the audio. The same clone is 
 
 **Fix:** borrow `self.song`, or copy just the key and scale.
 
-### - [ ] 67. A very long note or clip freezes the editors (Medium)
+### - [x] 67. A very long note or clip freezes the editors (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:38 UTC, commit `98281ca`
 - **Re-checked:** 2026-12-03 14:25 UTC, still present; a fourth place: the note editor's beat lines (`src/detail.rs:1726`) draw every bar of a zoomed-out long clip (second pass of part 6a)
+- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). The envelope grid counts its lines (at most one per two pixels), loop seams start at the first visible pass (at most 512), E+click looks only near the click; lengths are limited as for #28.
 
 The same kind of loop as #28, in three more places: E+click to split a note scans every grid step of
 the note's length (`src/detail.rs:2172`); the clip envelope editor draws one grid line per beat over
@@ -86,10 +89,11 @@ MB, every autosave makes the audio click, and on a big Set the window freezes fo
 **Fix:** take each plug-in's state with a short lock (or `try_lock`) and let go between plug-ins;
 serialize and write a copy on a worker thread.
 
-### - [ ] 69. Capture Scene's copies share ids with the originals, so edits hit the wrong clip (Medium)
+### - [x] 69. Capture Scene's copies share ids with the originals, so edits hit the wrong clip (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:38 UTC, commit `98281ca`
+- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). Captured clips get new ids.
 
 `src/app.rs:2244`: Capture Scene puts copies of the playing clips into the new scene without new
 ids, though every other copy calls `new_clip_id`. `selkeep` finds a selected clip by the first clip
@@ -149,10 +153,11 @@ the engine and is saved in the Set: every beat and time calculation becomes NaN.
 **Fix:** accept a typed value only when `v.is_finite()`, here and in every other typed number
 field; the same helper as #35.
 
-### - [ ] 74. Extract Chain on a return or main track deletes the chain (Medium)
+### - [x] 74. Extract Chain on a return or main track deletes the chain (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:43 UTC, commit `98281ca`
+- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). The chain is removed only when the new track was made; otherwise a note says why.
 
 `src/rackview.rs:281`: only a rack on a regular track makes the new track, but
 `drop_chain = Some(ci)` runs either way, so on a return or the main track the chain and its devices
@@ -334,10 +339,11 @@ clip on a frozen track is dropped by Unfreeze.
 
 **Fix:** skip group and frozen tracks as drop or paste destinations in all three places.
 
-### - [ ] 163. Hot-swap stays on after another Set is opened (Medium)
+### - [x] 163. Hot-swap stays on after another Set is opened (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). Hot-swap, macro mapping and kit pad effects editing end on a new Set, an undo step and Delete Track (`end_device_modes`).
 
 `src/app.rs:3592`: `hot_swap` is never cleared by opening a Set, Undo or Delete Track. Device ids
 are small per-Set counters, so the next browser double-click can replace a device in the new Set
@@ -438,10 +444,11 @@ start, start and end markers or envelopes. A clip looping 4–8 stretched /2 loo
 
 **Fix:** scale the loop start, markers and envelope points by the same factor.
 
-### - [ ] 172. Duplicate Loop ignores the loop start (Medium)
+### - [x] 172. Duplicate Loop ignores the loop start (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). Only the loop's notes are copied, after the loop.
 
 `src/clippanel.rs:404` copies the notes from 0 to the length and doubles it, ignoring the loop
 start, so a clip with an intro at 0–4 and loop 4–8 gets the intro again at 8–12 inside the loop.
@@ -549,73 +556,81 @@ both modes take the same click.
 
 **Fix:** read `self.rv.playing` and `self.rv.beat`, as the rest of the snapshot already does with `self.rv.tracks`.
 
-### - [ ] 258. Saving erases the stored state of a hosted plug-in that isn't running here (High)
+### - [x] 258. Saving erases the stored state of a hosted plug-in that isn't running here (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 06:27 UTC, commit `53c9200` (part 6a, third pass)
+- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). A hosted plug-in with no running instance keeps the state it was saved with.
 
 `src/app.rs:3713`: `set_json_of` sets `d.state = hosted_state(d.uid)` for every hosted device, now including those in racks and kit returns (the fix for #68). `hosted_state` is None when the engine has no instance: the plug-in isn't installed, hosting is off, or `fx::create` failed. A Set with a VST3 in an Instrument Rack, opened on a machine without that VST3, writes `state: null` on the next autosave or Ctrl+S; back on the original machine the plug-in starts at its default patch and the sound is lost.
 
 **Fix:** keep the stored state when the engine has none (`if let Some(s) = rt.hosted_state(d.uid) { d.state = Some(s) }`), for top-level devices too.
 
-### - [ ] 259. Dragging a clip envelope's last point can crash AbleCraft (High)
+### - [x] 259. Dragging a clip envelope's last point can crash AbleCraft (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 06:27 UTC, commit `53c9200` (part 6a, third pass)
+- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). `max`/`min` instead of `clamp`.
 
 `src/detail.rs:1223`: for the last point `hi` is the envelope length and `lo` the previous point's beat, but points past the end are never trimmed, so `lo > hi` after the clip is shortened or the unlinked Envelope Length is dragged down (`:1091` allows 1 beat), and `f64::clamp` panics. On a 4-beat clip with points at 3 and 3.5, shorten it to 2 beats and drag the last point: AbleCraft crashes and unsaved work is lost.
 
 **Fix:** use `x.max(lo).min(hi.max(lo))`, as `model::move_warp_marker` does, or trim and sort envelope points when the length changes.
 
-### - [ ] 260. Dragging an automation point crashes on a Set with points out of order or NaN (High)
+### - [x] 260. Dragging an automation point crashes on a Set with points out of order or NaN (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 06:27 UTC, commit `53c9200` (part 6a, third pass)
+- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). `max`/`min` instead of `clamp`; `Song::fix` drops non-finite points and sorts every automation lane and clip envelope.
 
 `src/arrange.rs:856`: `snap(..).clamp(lo, hi)` takes `lo` and `hi` from the neighbouring points, and `Song::fix` never sorts `track.auto` or drops non-finite points, so a hand-edited or hostile Set with a Volume lane at beats [8, 4, 12] (or a NaN beat) makes `f64::clamp` panic when a point is dragged. Breaks the rule that a file must never crash AbleCraft.
 
 **Fix:** sort lanes and drop non-finite points in `Song::fix`, and use `.max(lo).min(hi.max(lo))` here.
 
-### - [ ] 261. Edit > Delete from the menu deletes the whole clip while notes are selected (Medium)
+### - [x] 261. Edit > Delete from the menu deletes the whole clip while notes are selected (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 06:27 UTC, commit `53c9200` (part 6a, third pass)
+- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). The menu's Delete removes the selected notes while the note editor is open, as Cut does.
 
 `src/app.rs:2618`: clicking the menu bar sets `pr_focus` to false (`src/detail.rs:2366`), so `delete_selected` skips the notes and removes the clip. Commit `686a37a` fixed this for Cut (#157) but not for Delete (`src/menus.rs:417` and the `edit.delete` command). Undo brings the clip back.
 
 **Fix:** in the menu's Delete and `edit.delete`, call `delete_selected_notes()` first while the note editor is open, as Cut does.
 
-### - [ ] 277. Delete or Cut from an arrangement clip's menu crashes AbleCraft (High)
+### - [x] 277. Delete or Cut from an arrangement clip's menu crashes AbleCraft (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6a, full re-read)
+- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). The clip loop reads each clip with `get` and stops when one is gone.
 
 `src/arrange.rs:494`: the clip loop runs `for ci in 0..arrangement.len()` with the length taken once, and the menu (`:661`, `:673`) removes clip `ci` inside the loop, so a later pass indexes past the end. With clips 0, 1 and 2 on a track, Delete on clip 0 panics at `arrangement[2]`; unsaved work is lost. egui's `Popup::show` runs the menu inline, in the middle of the loop.
 
 **Fix:** record the menu's action and apply it after the loop, or use `get()` at the top of each pass.
 
-### - [ ] 278. Deleting or ungrouping a track from Session View's name plate crashes AbleCraft (High)
+### - [x] 278. Deleting or ungrouping a track from Session View's name plate crashes AbleCraft (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6a, full re-read)
+- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). The track menu's Cut, Duplicate, Delete, Group, Ungroup and group moves wait until the frame is drawn (`App::after_frame`).
 
 `src/session.rs:275`: `cols` is built before the loop, and `track_header` (`:257`) runs `track_menu`, which deletes or ungroups at once; later passes index `self.song.tracks[ti]` with old indices (`:275`, `:296`, `:303`). Deleting a return from its header does the same at `:526`. Four visible tracks, Delete on track 1: `tracks[3]` panics.
 
 **Fix:** defer the menu's structural changes until the view is drawn, or rebuild `cols` and use `get()`.
 
-### - [ ] 279. Deleting a scene from its menu crashes AbleCraft when a row below is visible (High)
+### - [x] 279. Deleting a scene from its menu crashes AbleCraft when a row below is visible (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6a, full re-read)
+- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). Insert Scene and Delete Scene from the scene menu wait until the frame is drawn (`App::after_frame`).
 
 `src/session.rs:1305`: the loop at `:566` runs to the `n_scenes` counted before drawing, `delete_scene` runs inside the menu (`:1356`), and the next `scene_slot` indexes `self.song.scenes[s]` past the end. Eight scenes on screen, Delete scene 3: `scenes[7]` panics.
 
 **Fix:** defer the deletion until after the loop, or use `scenes.get(s)` and return early in `scene_slot`.
 
-### - [ ] 280. Deleting a locator or time signature change from its menu crashes AbleCraft (High)
+### - [x] 280. Deleting a locator or time signature change from its menu crashes AbleCraft (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6a, full re-read)
+- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). The locator and time signature loops read with `get` and stop when an item is gone.
 
 `src/arrange.rs:1199`: `for li in 0..self.song.locators.len()` fixes its range and the menu removes `locators[li]` (`:1257`), so a later pass reads out of range; Delete Time Signature Change (`:1290`) does the same to `sig_changes` (`:1266`). Three locators, Delete the first: `locators[2]` panics.
 
@@ -729,10 +744,12 @@ both modes take the same click.
 
 **Fix:** carry each source note's `prob`, `vel_dev` and `expr` through `ps`/`seq` into the new notes.
 
-### - [ ] 293. Duplicate Chain leaves nested devices sharing ids with the original (Medium)
+### - [x] 293. Duplicate Chain leaves nested devices sharing ids with the original (Medium)
 
-- **Status:** Open
+- **Status:** Verified
 - **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6b, third pass)
+- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). Duplicate Chain uses `renew_device_ids`.
+- **Verified:** 2026-12-04 07:33 UTC, by the test `a_copy_points_at_its_own_devices`
 
 `src/rackview.rs:263`: only the chain's top-level devices get new uids, not those inside racks, kit pads and kit returns. A chain holding a Drum Kit with a Reverb on its Return A, duplicated: clicking one Reverb opens the other, and automation or hosted state goes to whichever is found first.
 

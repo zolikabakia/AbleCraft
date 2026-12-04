@@ -1115,15 +1115,19 @@ impl App {
         p.rect_filled(area, 0.0, crate::theme::g(30));
         // grid: beats and bars, with bar numbers above
         let bar = self.song.bar_len();
-        let mut b = 0.0;
-        while b <= len + 1e-9 {
+        // (counted, not summed - a step too small for a huge length never ends - and at most
+        // one line per two pixels: beats, or bars when beats would be closer)
+        let step = if len > (area.width() / 2.0) as f64 { bar.max(1.0) } else { 1.0 };
+        let lines = (len / step).floor().max(0.0) as usize;
+        let every = (lines / (area.width() / 2.0).max(1.0) as usize).max(1);
+        for k in (0..=lines).step_by(every) {
+            let b = k as f64 * step;
             let x = b2x(b);
             let is_bar = (b / bar - (b / bar).round()).abs() < 1e-9;
             p.line_segment([pos2(x, area.top()), pos2(x, area.bottom())], Stroke::new(1.0, crate::theme::g(if is_bar { 62 } else { 42 })));
             if is_bar {
                 p.text(pos2(x + 3.0, area.top() - 9.0), Align2::LEFT_CENTER, format!("{}", (b / bar).round() as i64 + 1), egui::FontId::proportional(11.0), crate::theme::g(150));
             }
-            b += 1.0;
         }
         // the clip's notes or waveform, faint
         crate::arrange::draw_clip_body(&p, area.shrink2(vec2(0.0, 6.0)), nc, len, self.song.tempo, Color32::from_rgba_unmultiplied(200, 200, 210, 40));
@@ -1220,7 +1224,10 @@ impl App {
                     // a point stays between its neighbours
                     let lo = if k > 0 { ps[k - 1].beat } else { 0.0 };
                     let hi = if k + 1 < ps.len() { ps[k + 1].beat } else { len };
-                    ps[k].beat = if fine { x2b(pos.x).clamp(lo, hi) } else { snap(x2b(pos.x)).clamp(lo, hi) };
+                    // (`max`/`min`, not `clamp`: neighbours out of order - a point past a shortened
+                    // envelope's end - can't panic)
+                    let b = if fine { x2b(pos.x) } else { snap(x2b(pos.x)) };
+                    ps[k].beat = b.max(lo).min(hi.max(lo));
                     ps[k].value = y2v(pos.y);
                     changed = true;
                 }
@@ -2170,8 +2177,10 @@ impl App {
                 if let Some(pp) = pointer {
                     // the grid line inside the note nearest the click
                     let click = x2b(pp.x);
-                    let first = ((n.start + 1e-6) / g).ceil() as i64;
-                    let last = ((n.start + n.len - 1e-6) / g).floor() as i64;
+                    // (only the lines near the click: a very long note has billions)
+                    let near = (click / g).round() as i64;
+                    let first = (((n.start + 1e-6) / g).ceil() as i64).max(near - 2);
+                    let last = (((n.start + n.len - 1e-6) / g).floor() as i64).min(near + 2);
                     let at = (first..=last)
                         .map(|k| k as f64 * g)
                         .filter(|b| *b > n.start + 1e-6 && *b < n.start + n.len - 1e-6)

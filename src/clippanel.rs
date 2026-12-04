@@ -407,10 +407,14 @@ impl App {
             if midi {
                 let dresp = flat_btn(ui, Rect::from_min_size(pos2(lx, y), vec2(w - 20.0, 16.0)), Id::new("cp_dupl"), "Duplicate", false, true);
                 if dresp.clicked() {
+                    // (the loop's notes - from the loop start - copied after it; an intro before
+                    // the loop start isn't played again inside the loop)
                     let l = nc.length;
-                    let copy: Vec<Note> = nc.notes.iter().filter(|n| n.start < l).map(|n| Note { start: n.start + l, ..*n }).collect();
+                    let ls = if nc.looping { nc.loop_start.clamp(0.0, l) } else { 0.0 };
+                    let span = l - ls;
+                    let copy: Vec<Note> = nc.notes.iter().filter(|n| n.start >= ls && n.start < l).map(|n| Note { start: n.start + span, ..*n }).collect();
                     nc.notes.extend(copy);
-                    nc.length = l * 2.0;
+                    nc.length = l + span;
                     *changed = true;
                 }
                 self.hint(&dresp, "Duplicate Loop", "Doubles the loop and copies its notes into the new half.");

@@ -312,37 +312,43 @@ buffer an assertion or an error, not a silent no-op.
 
 **Fix:** set `rt.chase_pending = true` (or call `rt.play()`) after positioning.
 
-### - [ ] 220. After the output device changes rate, recording runs at the wrong speed again (Medium)
+### - [x] 220. After the output device changes rate, recording runs at the wrong speed again (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 06:00 UTC, commit `f42c86a` (review of the fixes in pull request #7)
+- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). `open()` opens the input again when the output's rate changes.
 
 `src/engine.rs:4845`: `start_input` reads the output rate once and builds the input format and the `Resample` step from it (the fix for #204). `open()` rebuilds `Rt` at a new rate but keeps the running input stream and its queue. Input at 48 kHz, output switched from 48 to 44.1 kHz: takes play about 8.8 % slow and low, and the input queue overflows.
 
 **Fix:** when `open()` changes `rt.sr` while an input stream runs, stop and restart the input, or update the resampler's step.
 
-### - [ ] 221. Starting just past the loop end fires up to a beat of notes at once (Medium)
+### - [x] 221. Starting just past the loop end fires up to a beat of notes at once (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 06:00 UTC, commit `f42c86a` (review of the fixes in pull request #7)
+- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). The notes from the loop start are played only when the wrap overshot by at most two frames.
 
 `src/engine.rs:2646`: after any wrap (the fix for #17), `e0` is set to `loop_start`, so `emit_notes` plays every note from the loop start up to the wrapped position, all at offset 0. The wrap takes any playhead up to a beat past the end, not only `loop_cut`'s small overshoot. Loop 0–16 with 1/16 hi-hats and the playhead at 16.9 (or the loop end dragged left of the playhead): the hats at 0, 0.25, 0.5 and 0.75 sound together.
 
 **Fix:** move `e0` back only by the overshoot `loop_cut` can leave (when `a0 - loop_start` is under a frame or two of beats); otherwise keep `e0 = a0`.
 
-### - [ ] 225. A device that panics every block panics hundreds of times a second, and nobody is told (Medium)
+### - [x] 225. A device that panics every block panics hundreds of times a second, and nobody is told (Medium)
 
-- **Status:** Open
+- **Status:** Verified
 - **Found:** 2026-12-04 06:00 UTC, commit `f42c86a` (review of the fixes in pull request #7)
+- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). A device that panics is switched off (`DevRt::faulted`) until it is switched off and on; the interface says so once per failure.
+- **Verified:** 2026-12-04 07:33 UTC, by the test `a_panicking_device_never_stops_the_audio`
 
 `src/engine.rs:275`: `run_guarded` (the fix for #1) silences only that block. The device is not marked faulted, the default panic hook writes to stderr (a lock and allocation) on the audio and worker threads each time, and `DSP_PANICS` is never read. #1's fix asked for the track to be marked faulted and reported through `problems`; the comment saying the message "went to the log" is wrong, as no hook is installed. A routine that indexes out of range every block gives a silent track, piling dropouts and no explanation.
 
 **Fix:** after a panic, mark the track or device faulted and skip it from then on; have the interface read `DSP_PANICS` and report it.
 
-### - [ ] 227. Device code outside the worker pool is still not guarded against panics (High)
+### - [x] 227. Device code outside the worker pool is still not guarded against panics (High)
 
-- **Status:** Open
+- **Status:** Verified
 - **Found:** 2026-12-04 06:00 UTC, commit `f42c86a` (review of the fixes in pull request #7)
+- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). Every path that runs device code catches a panic: `run_devices` (one thread, the External Audio Effect's track, the workers), `run_effect` (returns and the Main track included) and the instrument call.
+- **Verified:** 2026-12-04 07:33 UTC, by the test `a_panicking_device_never_stops_the_audio`
 
 `src/engine.rs:3123`: #1 is marked fixed ("caught on the workers and the audio thread"), but the single-thread path (`run_devices` when not parallel), External Audio Effect tracks (`here`), the returns and the Main track run device code without `catch_unwind`. With threads set to 1, or a panicking device on a return, the panic unwinds through the audio callback and the audio stops.
 

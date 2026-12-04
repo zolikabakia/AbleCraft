@@ -129,7 +129,8 @@ pub fn parse(text: &str) -> Vec<Region> {
             let mut parts = rest.split_whitespace();
             // (at most 256: a file can't make the replacing below run near forever)
             if let (Some(k), Some(v)) = (parts.next(), parts.next()) {
-                if defines.len() < 256 {
+                // (a value up to 4 KB: a define is a name or a number, not a book)
+                if defines.len() < 256 && v.len() <= 4096 {
                     defines.push((k.to_string(), v.to_string()));
                 }
             }
@@ -147,11 +148,15 @@ pub fn parse(text: &str) -> Vec<Region> {
     // size - and a few MB - the file is refused rather than filling the memory)
     let limit = text.len().saturating_mul(4).saturating_add(4 << 20);
     for (k, v) in &defines {
-        if clean.contains(k.as_str()) {
-            clean = clean.replace(k.as_str(), v);
-            if clean.len() > limit {
+        // (the new length worked out first: one define used millions of times would make
+        // `replace` ask for terabytes before any check after it)
+        let uses = clean.matches(k.as_str()).count();
+        if uses > 0 {
+            let grows = uses.saturating_mul(v.len().saturating_sub(k.len()));
+            if clean.len().saturating_add(grows) > limit {
                 return vec![];
             }
+            clean = clean.replace(k.as_str(), v);
         }
     }
     type Ops = HashMap<String, String>;
@@ -325,6 +330,12 @@ mod tests {
         bomb.push_str("#define $D00 xx\n<region> sample=$D29.wav\n");
         let t0 = std::time::Instant::now();
         assert!(parse(&bomb).is_empty());
+        assert!(t0.elapsed() < std::time::Duration::from_secs(5));
+        // one define with a long value used very often: refused before the text is built (#218)
+        let mut wide = format!("#define $A {}\n<region> sample=", "x".repeat(4000));
+        wide.push_str(&"$A".repeat(400_000));
+        let t0 = std::time::Instant::now();
+        assert!(parse(&wide).is_empty());
         assert!(t0.elapsed() < std::time::Duration::from_secs(5));
         // many regions under a big <global>
         let mut big = String::from("<global>");

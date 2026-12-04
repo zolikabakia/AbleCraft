@@ -415,7 +415,11 @@ impl App {
             self.duplicate_selected();
         }
         if item(ui, "Delete", &crate::commands::keys("edit.delete"), has_clip || track_sel) {
-            self.delete_selected();
+            // (the menu bar takes the note editor's focus: with the editor open and notes
+            // selected, the notes go - as Cut does - not the whole clip)
+            if !(self.detail == DetailMode::Clip && self.show_detail && self.delete_selected_notes()) {
+                self.delete_selected();
+            }
         }
         ui.separator();
         if item(ui, "Select All", &crate::commands::keys("edit.select_all"), midi_clip) {
