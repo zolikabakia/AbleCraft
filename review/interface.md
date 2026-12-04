@@ -548,3 +548,39 @@ both modes take the same click.
 `src/mcp_live.rs:1001`: `live_snapshot` reads `self.engine.lock().playing` and `live_state` reads `rt.playing` and `rt.beat`; `mcp_logic` repaints every 100 ms during `wait_for_change`, so the interface and the audio callback wait on each other, which risks dropouts with small buffers. The same pattern as #82.
 
 **Fix:** read `self.rv.playing` and `self.rv.beat`, as the rest of the snapshot already does with `self.rv.tracks`.
+
+### - [ ] 258. Saving erases the stored state of a hosted plug-in that isn't running here (High)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:27 UTC, commit `53c9200` (part 6a, third pass)
+
+`src/app.rs:3713`: `set_json_of` sets `d.state = hosted_state(d.uid)` for every hosted device, now including those in racks and kit returns (the fix for #68). `hosted_state` is None when the engine has no instance: the plug-in isn't installed, hosting is off, or `fx::create` failed. A Set with a VST3 in an Instrument Rack, opened on a machine without that VST3, writes `state: null` on the next autosave or Ctrl+S; back on the original machine the plug-in starts at its default patch and the sound is lost.
+
+**Fix:** keep the stored state when the engine has none (`if let Some(s) = rt.hosted_state(d.uid) { d.state = Some(s) }`), for top-level devices too.
+
+### - [ ] 259. Dragging a clip envelope's last point can crash AbleCraft (High)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:27 UTC, commit `53c9200` (part 6a, third pass)
+
+`src/detail.rs:1223`: for the last point `hi` is the envelope length and `lo` the previous point's beat, but points past the end are never trimmed, so `lo > hi` after the clip is shortened or the unlinked Envelope Length is dragged down (`:1091` allows 1 beat), and `f64::clamp` panics. On a 4-beat clip with points at 3 and 3.5, shorten it to 2 beats and drag the last point: AbleCraft crashes and unsaved work is lost.
+
+**Fix:** use `x.max(lo).min(hi.max(lo))`, as `model::move_warp_marker` does, or trim and sort envelope points when the length changes.
+
+### - [ ] 260. Dragging an automation point crashes on a Set with points out of order or NaN (High)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:27 UTC, commit `53c9200` (part 6a, third pass)
+
+`src/arrange.rs:856`: `snap(..).clamp(lo, hi)` takes `lo` and `hi` from the neighbouring points, and `Song::fix` never sorts `track.auto` or drops non-finite points, so a hand-edited or hostile Set with a Volume lane at beats [8, 4, 12] (or a NaN beat) makes `f64::clamp` panic when a point is dragged. Breaks the rule that a file must never crash AbleCraft.
+
+**Fix:** sort lanes and drop non-finite points in `Song::fix`, and use `.max(lo).min(hi.max(lo))` here.
+
+### - [ ] 261. Edit > Delete from the menu deletes the whole clip while notes are selected (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:27 UTC, commit `53c9200` (part 6a, third pass)
+
+`src/app.rs:2618`: clicking the menu bar sets `pr_focus` to false (`src/detail.rs:2366`), so `delete_selected` skips the notes and removes the clip. Commit `686a37a` fixed this for Cut (#157) but not for Delete (`src/menus.rs:417` and the `edit.delete` command). Undo brings the clip back.
+
+**Fix:** in the menu's Delete and `edit.delete`, call `delete_selected_notes()` first while the note editor is open, as Cut does.

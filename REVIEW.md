@@ -115,7 +115,7 @@ files and the checklist for its area.
 | 3 | Files: open, import, export | `als`, `library`, `sf2`, `sfz`, `multisamp`, `drumsamp`, `convert`, `stems`, `mp3enc`, `files`, `filedlg`, `places`, `prefs`, `single` | ~7,100 | 2026-12-03 13:23 UTC, `98281ca` | #34–43; #3 still present. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #113–126; #36 wider. Third pass 2026-12-04 06:23 UTC, `53c9200`: #232–243 |
 | 4 | Instruments and effects | `inst`, `inst/duo`, `grain`, `fx`–`fx5`, `fx_sweep`, `cycleblend`, `convo`, `transform` | ~11,200 | 2026-12-03 13:28 UTC, `98281ca` | #44–53. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #127–145. Third pass 2026-12-04 06:23 UTC, `53c9200`: #244–257 |
 | 5 | Song model and editing | `model`, `editops`, `selkeep`, `actions`, `follow`, `demo`, `demo_song3` | ~7,400 | 2026-12-03 13:32 UTC, `98281ca` | #54–64 (#64 is in `app.rs`, seen in passing). Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #146–155 |
-| 6a | Interface: main views | `app`, `arrange`, `session`, `detail` | ~15,500 | 2026-12-03 13:38 UTC, `98281ca` | #65–72; #56 and #64 confirmed. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #156–165; #67, #82 wider |
+| 6a | Interface: main views | `app`, `arrange`, `session`, `detail` | ~15,500 | 2026-12-03 13:38 UTC, `98281ca` | #65–72; #56 and #64 confirmed. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #156–165; #67, #82 wider. Third pass 2026-12-04 06:27 UTC, `53c9200`: #258–261 (read by risk rather than every line) |
 | 6b | Interface: panels and dialogs | `browser`, `clippanel`, `controlbar`, `craftdlg`, `craftui`, `device_about`, `device_modes`, `devview`, `dialogs`, `docs`, `glkeep`, `grainview`, `help`, `icons`, `kitview`, `menubar`, `menus`, `rackview`, `theme`, `widgets`, `zoneview` | ~13,500 | 2026-12-03 13:43 UTC, `98281ca` | #73–82. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #166–179 |
 | 7 | Tests and the rest | the test modules in `engine.rs` (from line 5399, skipped in part 1), `golden`, `stress`, `codec_tests`, `bench`, `main`, `build.rs` and the golden data in `tests/` (every other file in `src/` is in a part above) | ~5,000 | 2026-12-03 13:47 UTC, `98281ca` | #83–96. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #180–191; #90 wider |
 | 8 | Tools, build scripts and workflows | `tools/`, `build-linux.sh`, `.github/` | ~1,500 | 2026-12-03 14:03 UTC, `cf199d9` | #97–112; #14–16 still present, #11–13 fixed in the code |
@@ -143,8 +143,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; fill in **Verified** once
-it is checked. On 2026-12-04 the list holds 23 High, 123 Medium and 110 Low findings
-and 1 Info: 217 open, 5 fixed in part, 23 fixed and not yet verified, 12 verified.
+it is checked. On 2026-12-04 the list holds 26 High, 124 Medium and 110 Low findings
+and 1 Info: 221 open, 5 fixed in part, 23 fixed and not yet verified, 12 verified.
 
 | # | Category | Priority | Finding | Status | Found | Fixed | Verified |
 |---|---|---|---|---|---|---|---|
@@ -222,6 +222,9 @@ and 1 Info: 217 open, 5 fixed in part, 23 fixed and not yet verified, 12 verifie
 | 157 | Interface | High | Cut with notes selected can delete the whole clip | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-04 05:42 |  |
 | 158 | Interface | High | Dropping a Set file on the window throws away unsaved changes | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-04 05:42 |  |
 | 166 | Interface | High | Locate Missing Samples skips Undo and the save prompt | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-04 05:42 |  |
+| 258 | Interface | High | Saving erases the stored state of a hosted plug-in that isn't running here | Open | 2026-12-04 06:27 | | |
+| 259 | Interface | High | Dragging a clip envelope's last point can crash AbleCraft | Open | 2026-12-04 06:27 | | |
+| 260 | Interface | High | Dragging an automation point crashes on a Set with points out of order or NaN | Open | 2026-12-04 06:27 | | |
 | 159 | Interface | Medium | Cut on a group track loses the tracks inside it | Open | 2026-12-03 14:25 | | |
 | 160 | Interface | Medium | Unfreezing after scene edits puts clips in the wrong scenes | Open | 2026-12-03 14:25 | | |
 | 161 | Interface | Medium | Moving an arrangement clip sweeps up automation it passes over | Open | 2026-12-03 14:25 | | |
@@ -235,6 +238,7 @@ and 1 Info: 217 open, 5 fixed in part, 23 fixed and not yet verified, 12 verifie
 | 171 | Interface | Medium | Stretch ×2 or /2 leaves the loop and markers behind | Open | 2026-12-03 14:25 | | |
 | 172 | Interface | Medium | Duplicate Loop ignores the loop start | Open | 2026-12-03 14:25 | | |
 | 173 | Interface | Medium | Collect All and Save collects nothing | Open | 2026-12-03 14:25 | | |
+| 261 | Interface | Medium | Edit > Delete from the menu deletes the whole clip while notes are selected | Open | 2026-12-04 06:27 | | |
 | 165 | Interface | Low | Automation points snap to the grid with Snap off | Open | 2026-12-03 14:25 | | |
 | 174 | Interface | Low | The Drum Synth's pads can leave a note held | Open | 2026-12-03 14:25 | | |
 | 175 | Interface | Low | Cycle Blend's view caches analyses by memory address | Open | 2026-12-03 14:25 | | |
@@ -411,7 +415,7 @@ and 1 Info: 217 open, 5 fixed in part, 23 fixed and not yet verified, 12 verifie
 - [Audio engine](review/audio-engine.md) (30)
 - [Security and network](review/security-and-network.md) (19)
 - [MIDI](review/midi.md) (1)
-- [Interface](review/interface.md) (47)
+- [Interface](review/interface.md) (51)
 - [Files](review/files.md) (35)
 - [Instruments and effects](review/instruments-and-effects.md) (49)
 - [Song model and editing](review/song-model-and-editing.md) (22)
