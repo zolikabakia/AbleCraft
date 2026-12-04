@@ -104,7 +104,7 @@ files and the checklist for its area.
 
 | Part | Area | Files | Lines | Done | Findings |
 |---|---|---|---|---|---|
-| 1 | Audio engine | `engine`, `par`, `oversample`, `dsp_common`, `fft` | ~8,600 | 2026-12-03 13:10 UTC, `98281ca` | #17–25; #1, #5 still present |
+| 1 | Audio engine | `engine`, `par`, `oversample`, `dsp_common`, `fft` | ~8,600 | 2026-12-03 13:10 UTC, `98281ca` | #17–25; #1, #5 still present. Second pass 2026-12-04 05:05 UTC, `3c2e5d3`: #203–217; #1, #5, #17–25 still present |
 | 2 | Network, MCP, MIDI | `netsync`, `mcp`, `mcp_live`, `midi_in`, `midi_out`, `midifile`, `mpe`, `surface`, `control`, `plugins`, `command_run`, `commands` | ~5,700 | 2026-12-03 13:18 UTC, `98281ca` | #26–33; #2, #6, #7, #8 still present. Second pass 2026-12-04 05:02 UTC, `3c2e5d3`: #192–202; #2, #6–8, #26–33 still present |
 | 3 | Files: open, import, export | `als`, `library`, `sf2`, `sfz`, `multisamp`, `drumsamp`, `convert`, `stems`, `mp3enc`, `files`, `filedlg`, `places`, `prefs`, `single` | ~7,100 | 2026-12-03 13:23 UTC, `98281ca` | #34–43; #3 still present. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #113–126; #36 wider |
 | 4 | Instruments and effects | `inst`, `inst/duo`, `grain`, `fx`–`fx5`, `fx_sweep`, `cycleblend`, `convo`, `transform` | ~11,200 | 2026-12-03 13:28 UTC, `98281ca` | #44–53. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #127–145 |
@@ -121,7 +121,8 @@ The first pass reported at most 10 findings per part, and parts 3–7 reached th
 were read again in full with `--max-findings all` on 2026-12-03 at 14:25 UTC, at commit `bfb3e93`:
 79 more findings (#113–191), with #36, #67, #82 and #90 found to reach further. Parts 1 and 2
 returned fewer than 10, but were read again with no limit as well, since the instructions now
-ask for it: part 2 on 2026-12-04 at 05:02 UTC, at commit `3c2e5d3`: 11 more findings (#192–202). Part 8 was read with no limit from the start.
+ask for it, on 2026-12-04 at commit `3c2e5d3`: part 2 at 05:02 UTC, 11 more findings (#192–202),
+and part 1 at 05:05 UTC, 15 more (#203–217). Part 8 was read with no limit from the start.
 
 Each part is one careful read, not a proof: findings come from reading the code, not running it,
 until a test shows them.
@@ -131,7 +132,7 @@ until a test shows them.
 Every finding, by category and then priority. Work from the top of a category, or pick all the
 **High** ones first; open the finding's section below for where it is and how to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; fill in **Verified** once
-it is checked. On 2026-12-04 the list holds 19 High, 96 Medium and 86 Low findings and one Info,
+it is checked. On 2026-12-04 the list holds 20 High, 106 Medium and 90 Low findings and one Info,
 one of them verified.
 
 | # | Category | Priority | Finding | Status | Found | Fixed | Verified |
@@ -139,14 +140,29 @@ one of them verified.
 | 1 | Audio engine | High | A panic in a worker thread freezes the audio thread for good | Open | 2026-12-03 02:32 | | |
 | 5 | Audio engine | Low | The worker pool allocates on the audio thread every block | Open | 2026-12-03 02:32 | | |
 | 17 | Audio engine | High | The arrangement loop drops notes on its first beat | Open | 2026-12-03 13:10 | | |
+| 204 | Audio engine | High | Recording plays at the wrong speed and pitch when input and output rates differ | Open | 2026-12-04 05:05 | | |
 | 18 | Audio engine | Medium | Long recordings reallocate the take on the audio thread | Open | 2026-12-03 13:10 | | |
 | 20 | Audio engine | Medium | Many more allocations on the audio thread every block | Open | 2026-12-03 13:10 | | |
 | 21 | Audio engine | Medium | The output waits on a lock shared with the input callback | Open | 2026-12-03 13:10 | | |
 | 22 | Audio engine | Medium | An Arpeggiator switched off and on keeps released keys and bursts notes | Open | 2026-12-03 13:10 | | |
+| 203 | Audio engine | Medium | A delay or reverb can switch itself off before its echo comes out | Open | 2026-12-04 05:05 | | |
+| 205 | Audio engine | Medium | Reopening the output at another sample rate drops MIDI out, chase and plug-in state | Open | 2026-12-04 05:05 | | |
+| 206 | Audio engine | Medium | Notes hang when a pitch-changing MIDI effect changes while a key is held | Open | 2026-12-04 05:05 | | |
+| 207 | Audio engine | Medium | Deleting or reordering a rack chain rebuilds the later chains' devices under the audio lock | Open | 2026-12-04 05:05 | | |
+| 208 | Audio engine | Medium | Export, freeze and bounce are cut short or padded when the Set has a tempo lane | Open | 2026-12-04 05:05 | | |
+| 209 | Audio engine | Medium | Automation and modulators on a return track's devices do nothing | Open | 2026-12-04 05:05 | | |
+| 210 | Audio engine | Medium | An Arpeggiator Gate above 100 % makes repeated notes shorter | Open | 2026-12-04 05:05 | | |
+| 211 | Audio engine | Medium | MIDI Echo sends note-offs for echoes that never sounded, cutting later notes | Open | 2026-12-04 05:05 | | |
+| 212 | Audio engine | Medium | Devices on the Main track get automation late, no modulators and no sidechain | Open | 2026-12-04 05:05 | | |
+| 213 | Audio engine | Medium | Muting a chain in a MIDI Effect Rack while notes play leaves notes hanging | Open | 2026-12-04 05:05 | | |
 | 19 | Audio engine | Low | The worker threads are started on the audio thread | Open | 2026-12-03 13:10 | | |
 | 23 | Audio engine | Low | Launching a scene with a tempo clones the whole Set under the lock | Open | 2026-12-03 13:10 | | |
 | 24 | Audio engine | Low | A Hi-Quality effect on a wider bus allocates on the audio thread | Open | 2026-12-03 13:10 | | |
 | 25 | Audio engine | Low | The FFT quietly takes a lock, or skips the transform, on bad input | Open | 2026-12-03 13:10 | | |
+| 214 | Audio engine | Low | Changing a track's MIDI To port during a note leaves it stuck on the old synth | Open | 2026-12-04 05:05 | | |
+| 215 | Audio engine | Low | Launching a scene also launches deactivated clips | Open | 2026-12-04 05:05 | | |
+| 216 | Audio engine | Low | A return track's sends to other returns are silently dropped | Open | 2026-12-04 05:05 | | |
+| 217 | Audio engine | Low | Exporting the loop range leaves out notes that began before the loop | Open | 2026-12-04 05:05 | | |
 | 2 | Security and network | Medium | Network Sync takes gossiped addresses without limit or check | Open | 2026-12-03 02:32 | | |
 | 6 | Security and network | Low | Access tokens come from a hasher, not the system's random source | Open | 2026-12-03 02:32 | | |
 | 7 | Security and network | Low | A symbolic link in the MCP folder leads outside it | Open | 2026-12-03 02:32 | | |
@@ -345,7 +361,7 @@ one of them verified.
 
 - **Status:** Open
 - **Found:** 2026-12-03 02:32 UTC, commit `735e2e3`
-- **Re-checked:** 2026-12-03 13:10 UTC, still present (part 1 of the full review)
+- **Re-checked:** 2026-12-04 05:05 UTC, still present (part 1, second pass)
 
 `src/engine.rs:298` (`Pool::new`) and `Pool::run`: each worker runs `job.run()` and then
 sends "done". If a track's device code panics on a worker (an index out of range in a DSP routine,
@@ -365,7 +381,7 @@ jobs the audio thread runs itself. Add a test with a device that panics and asse
 
 - **Status:** Open
 - **Found:** 2026-12-03 02:32 UTC, commit `735e2e3`
-- **Re-checked:** 2026-12-03 13:10 UTC, still present (part 1 of the full review)
+- **Re-checked:** 2026-12-04 05:05 UTC, still present (part 1, second pass)
 
 `src/engine.rs:317`: `let mut mine = vec![];` is filled every block. An allocation on the audio
 thread can wait on the memory allocator's lock.
@@ -378,6 +394,7 @@ for the ones a full queue sent back.
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:10 UTC, commit `98281ca` (part 1 of the full `src/` review)
+- **Re-checked:** 2026-12-04 05:05 UTC, still present (part 1, second pass)
 
 `src/engine.rs:2583` (`render_chunk`): the block that crosses the loop end only emits notes up to
 the end (`a_lim`), but the playhead still moves forward by the whole block (`self.beat += span`),
@@ -396,6 +413,7 @@ test with a note on the loop start that must sound on every pass.
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:10 UTC, commit `98281ca`
+- **Re-checked:** 2026-12-04 05:05 UTC, still present (part 1, second pass)
 
 `src/engine.rs:2886`: each take is a `Vec<f32>` grown with `push` in the audio callback, under the
 engine lock. Every time it doubles, the whole take is copied there: on a 10-minute stereo take at
@@ -409,6 +427,7 @@ that another thread reserves ahead of time.
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:10 UTC, commit `98281ca`
+- **Re-checked:** 2026-12-04 05:05 UTC, still present (part 1, second pass)
 
 `src/engine.rs:2644`: `Pool::new(threads - 1)` is called from `render_chunk`, so the operating
 system threads are created (and their names formatted) in the audio callback, under the engine
@@ -422,6 +441,7 @@ changes) and only hand it over under the lock.
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:10 UTC, commit `98281ca`
+- **Re-checked:** 2026-12-04 05:05 UTC, still present (part 1, second pass)
 
 Beyond #5, the audio thread allocates on every block in: `process_rack` (`src/engine.rs:4432`,
 two `vec![0.0; n]` per rack), `mix_out` (`:3367`, `send_vals`), `render_chunk` (`:2587`,
@@ -439,6 +459,7 @@ each block. Fix together with #5.
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:10 UTC, commit `98281ca`
+- **Re-checked:** 2026-12-04 05:05 UTC, still present (part 1, second pass)
 
 `src/engine.rs:2548`: every chunk takes a blocking `lock()` on the sound-card input FIFO, which the
 input callback also holds while it pushes a whole buffer and trims it (`:4756`–`:4764`). The input
@@ -452,6 +473,7 @@ count a busy lock as an input underrun.
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:10 UTC, commit `98281ca`
+- **Re-checked:** 2026-12-04 05:05 UTC, still present (part 1, second pass)
 
 `src/engine.rs:1558`: while a timed MIDI effect (Arpeggiator, Note Repeat) is off,
 `midi_fx_timed_apply` is skipped (`:2915`), so its held keys miss their note-offs and
@@ -466,6 +488,7 @@ send note-offs for what it was playing; clamp `next_step` to at least `frame0` b
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:10 UTC, commit `98281ca`
+- **Re-checked:** 2026-12-04 05:05 UTC, still present (part 1, second pass)
 
 `src/engine.rs:2203` (`launch_scene`): `(*song).clone()` of the whole Set, and freeing the old
 `Arc<Song>`, both happen under the engine lock. The comment on `sync_with` measures this as 27 ms
@@ -478,6 +501,7 @@ prepare the new Song before taking the lock, as `sync_song_counted` does.
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:10 UTC, commit `98281ca`
+- **Re-checked:** 2026-12-04 05:05 UTC, still present (part 1, second pass)
 
 `src/oversample.rs:234`: `widen()` pushes new `Lane`s, `big` buffers and key vectors in `process`
 when an effect gets more channels than it was prepared for (more than 6), and an effect that was
@@ -490,6 +514,7 @@ real channel count when it syncs.
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:10 UTC, commit `98281ca`
+- **Re-checked:** 2026-12-04 05:05 UTC, still present (part 1, second pass)
 
 `src/fft.rs:222`: `process_with_scratch` falls back to `process()`, which locks `self.scratch`,
 when the caller's scratch is too small (a `Scratch::default()`, say), so a spectral effect can
@@ -498,6 +523,141 @@ the buffer is shorter than the plan, so the caller reads its input back as if it
 
 **Fix:** `debug_assert!` the scratch size instead of falling back to the lock, and make a short
 buffer an assertion or an error, not a silent no-op.
+
+### - [ ] 203. A delay or reverb can switch itself off before its echo comes out (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 05:05 UTC, commit `3c2e5d3` (part 1, second pass with no finding limit)
+
+`src/engine.rs:4306` (`run_effect`) rests an effect after 3 blocks (192 samples) of silence in and out, but a Tempo Echo's first repeat, a reverb's predelay or a frozen echo loop can be silent much longer. A short drum hit into Tempo Echo at 500 ms leaves about 24,000 silent samples before the first repeat, so the effect rests and the echo is lost; its stale buffer then plays at the wrong time when new sound wakes it.
+
+**Fix:** rest only after the output has been quiet for at least the effect's tail (`tail_samples()` plus latency, or the delay buffer's length), and never while Freeze is on.
+
+### - [ ] 204. Recording plays at the wrong speed and pitch when input and output rates differ (High)
+
+- **Status:** Open
+- **Found:** 2026-12-04 05:05 UTC, commit `3c2e5d3` (part 1, second pass with no finding limit)
+
+`src/engine.rs:4746`: `start_input` opens the input at its own default rate and `render_chunk` reads one input frame per output frame, with no resampling and no check. A USB microphone at 44.1 kHz with speakers at 48 kHz gives takes that play about 8.8 % fast and high, and the input queue keeps running dry, so monitoring crackles.
+
+**Fix:** open the input at the output's rate (a supported config with `sample_rate == rt.sr`), resample, or refuse with a clear message.
+
+### - [ ] 205. Reopening the output at another sample rate drops MIDI out, chase and plug-in state (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 05:05 UTC, commit `3c2e5d3` (part 1, second pass with no finding limit)
+
+`src/engine.rs:4926`: `*rt = Rt::new(&song, sr)` keeps only the metronome, readout and input queue; `midi_out`, `out_ports`, `clock_ports` and `chase` are lost (the app sets the MIDI ones only at startup). `rt.song` is already the grooved copy, so the groove is applied twice, and hosted plug-ins go back to their last-saved state. Switching from a 44.1 kHz interface to 48 kHz headphones stops external synths and MIDI clock for the rest of the session.
+
+**Fix:** rebuild from the UI's own Set (or `sync_song`) and carry over `midi_out`, `out_ports`, `clock_ports`, `chase` and the device instances, or have the UI apply them again after a reopen.
+
+### - [ ] 206. Notes hang when a pitch-changing MIDI effect changes while a key is held (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 05:05 UTC, commit `3c2e5d3` (part 1, second pass with no finding limit)
+
+`src/engine.rs:462` (`deliver_notes`) finds the sounding note by its id but sends the note-off at the new pitch `e.pitch`, not the one it started at. Hold C3 through Pitch +5 (F3 sounds), move Semi to +7 or switch Pitch off, let go: the note-off goes to G3 or C3 and the Subtractive Synth keeps F3 sounding until Stop.
+
+**Fix:** when a note is matched by id, send `note_off_id` with the stored pitch `sounding[k].0`.
+
+### - [ ] 207. Deleting or reordering a rack chain rebuilds the later chains' devices under the audio lock (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 05:05 UTC, commit `3c2e5d3` (part 1, second pass with no finding limit)
+
+`src/engine.rs:3976`: old chains are matched to new ones by position, and `prepare_devices` (`:3678`) skips device ids the engine already has, so moved devices are created, prepared and analysed in `sync_devices` under the engine lock. The same applies to kit returns (`:3993`) and a device moved to another track or rack. Deleting chain A of [A, B] where B holds a Cycle Blend and a hosted reverb stalls the audio, cuts the reverb tail and loses the plug-in's unsaved state.
+
+**Fix:** pool all of the rack's old chain devices by id before rebuilding, and have `prepare_devices` also prepare devices whose place (track, rack, chain) changed.
+
+### - [ ] 208. Export, freeze and bounce are cut short or padded when the Set has a tempo lane (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 05:05 UTC, commit `3c2e5d3` (part 1, second pass with no finding limit)
+
+`src/engine.rs:5161`: the length is worked out from the static `song.tempo`, but rendering follows the tempo lane (`render_chunk`, `:2511`); `render_track` (`:5280`) does the same for freeze and bounce. A 64-bar song at 120 BPM that drops to 90 BPM for its second half exports 128 s and misses about the last 32 s.
+
+**Fix:** render until `rt.beat >= end`, then add the tail frames, instead of a fixed frame count.
+
+### - [ ] 209. Automation and modulators on a return track's devices do nothing (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 05:05 UTC, commit `3c2e5d3` (part 1, second pass with no finding limit)
+
+`src/engine.rs:3116`: the returns' loop only calls `run_keyed`; it never calls `apply_device_auto` with the return's `auto` lanes, nor `modulate` for its modulators. Automation drawn for Reverb Decay on Return A, or an LFO on a return's filter cutoff, is ignored in playback.
+
+**Fix:** in the return loop, run the same modulator and automation steps as for tracks (`run_devices_tuned`), with `a0` while playing.
+
+### - [ ] 210. An Arpeggiator Gate above 100 % makes repeated notes shorter (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 05:05 UTC, commit `3c2e5d3` (part 1, second pass with no finding limit)
+
+`src/engine.rs:1620`: each step queues a note-off at `at + gate`, which lands after the next step has started the same pitch again, clears `st.sounding` and cuts the new note. With one key held at Gate 150 %, every note after the first is cut half a step in; Chord style (`:1615`) double-triggers and then cuts its voices.
+
+**Fix:** don't queue a gate note-off past the next step for a note the step-boundary note-off already ends, or drop pending note-offs for a pitch when it starts again.
+
+### - [ ] 211. MIDI Echo sends note-offs for echoes that never sounded, cutting later notes (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 05:05 UTC, commit `3c2e5d3` (part 1, second pass with no finding limit)
+
+`src/engine.rs:1317`: the `vel < 1` break only applies to note-ons, so every original note-off still queues `repeats` echo note-offs; for an id not sounding, `deliver_notes` falls back to the oldest note of that pitch. With Feedback 0 % and Repeats 8, playing the same key again soon after releasing it ends the new note early.
+
+**Fix:** remember how many copies each note-on actually made (by id) and queue only that many note-offs.
+
+### - [ ] 212. Devices on the Main track get automation late, no modulators and no sidechain (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 05:05 UTC, commit `3c2e5d3` (part 1, second pass with no finding limit)
+
+`src/engine.rs:3141`: Main's automation is applied after `run_effect`, so a block late; modulators on Main never run; and a sidechain on a Main device is passed `None` (`sc_wanted` leaves Main out). A compressor on Main keyed from the kick never ducks, and an LFO on a Main EQ does nothing.
+
+**Fix:** on Main, apply automation and run modulators before the devices, and pass the sidechain through `run_keyed` with Main's uid in `sc_wanted`.
+
+### - [ ] 213. Muting a chain in a MIDI Effect Rack while notes play leaves notes hanging (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 05:05 UTC, commit `3c2e5d3` (part 1, second pass with no finding limit)
+
+`src/engine.rs:4369`: a muted chain is skipped completely, so note-offs for notes it changed never reach the instrument, and note-offs a timed effect in it was holding back (Note Length, Echo) never come out. With chain A (Pitch +12) and chain B, hold C3, mute A, release: C4 hangs until Stop.
+
+**Fix:** keep feeding note-offs, and running the pending queue, through muted chains; drop only their note-ons.
+
+### - [ ] 214. Changing a track's MIDI To port during a note leaves it stuck on the old synth (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 05:05 UTC, commit `3c2e5d3` (part 1, second pass with no finding limit)
+
+`src/engine.rs:3762`: the note-off goes to the new port, `ext_on` has no matching entry, and the clean-up at `:2966` never runs while playing with an output set. Switching MIDI To from Synth A to Synth B mid-note leaves Synth A ringing until the transport stops.
+
+**Fix:** when a track's port or channel changes, send note-offs for its `ext_on` entries on the old port, and match note-offs on port, channel and pitch.
+
+### - [ ] 215. Launching a scene also launches deactivated clips (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 05:05 UTC, commit `3c2e5d3` (part 1, second pass with no finding limit)
+
+`src/engine.rs:2212` (`launch_scene`) only checks `is_some()`, while `launch` refuses inactive clips and `launch_row` treats them as empty. A deactivated clip in the scene stops the track's playing clip and runs silently, and can still fire follow actions.
+
+**Fix:** check `c.active` the same way as `launch_row`.
+
+### - [ ] 216. A return track's sends to other returns are silently dropped (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 05:05 UTC, commit `3c2e5d3` (part 1, second pass with no finding limit)
+
+`src/engine.rs:3130`: `mix_out` for returns gets an empty bus list, so `ret.get_mut(si)` is always `None`, though the model keeps send values for returns (see #56). Turning up Return A's send to Return B sends nothing.
+
+**Fix:** mix return-to-return sends (guarding against feedback loops), or remove and hide those sends.
+
+### - [ ] 217. Exporting the loop range leaves out notes that began before the loop (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 05:05 UTC, commit `3c2e5d3` (part 1, second pass with no finding limit)
+
+`src/engine.rs:5159`: `export_with` sets `rt.playing = true` directly instead of calling `play()`, so `chase_pending` stays false even with Chase MIDI Notes on. A pad chord held from bar 1 through bar 9, exported with a loop of bars 5–9, has no pad until the next note-on.
+
+**Fix:** set `rt.chase_pending = true` (or call `rt.play()`) after positioning.
 
 ## Security and network
 
