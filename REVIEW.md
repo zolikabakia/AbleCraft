@@ -105,7 +105,7 @@ files and the checklist for its area.
 | Part | Area | Files | Lines | Done | Findings |
 |---|---|---|---|---|---|
 | 1 | Audio engine | `engine`, `par`, `oversample`, `dsp_common`, `fft` | ~8,600 | 2026-12-03 13:10 UTC, `98281ca` | #17–25; #1, #5 still present |
-| 2 | Network, MCP, MIDI | `netsync`, `mcp`, `mcp_live`, `midi_in`, `midi_out`, `midifile`, `mpe`, `surface`, `control`, `plugins`, `command_run`, `commands` | ~5,700 | 2026-12-03 13:18 UTC, `98281ca` | #26–33; #2, #6, #7, #8 still present |
+| 2 | Network, MCP, MIDI | `netsync`, `mcp`, `mcp_live`, `midi_in`, `midi_out`, `midifile`, `mpe`, `surface`, `control`, `plugins`, `command_run`, `commands` | ~5,700 | 2026-12-03 13:18 UTC, `98281ca` | #26–33; #2, #6, #7, #8 still present. Second pass 2026-12-04 05:02 UTC, `3c2e5d3`: #192–202; #2, #6–8, #26–33 still present |
 | 3 | Files: open, import, export | `als`, `library`, `sf2`, `sfz`, `multisamp`, `drumsamp`, `convert`, `stems`, `mp3enc`, `files`, `filedlg`, `places`, `prefs`, `single` | ~7,100 | 2026-12-03 13:23 UTC, `98281ca` | #34–43; #3 still present. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #113–126; #36 wider |
 | 4 | Instruments and effects | `inst`, `inst/duo`, `grain`, `fx`–`fx5`, `fx_sweep`, `cycleblend`, `convo`, `transform` | ~11,200 | 2026-12-03 13:28 UTC, `98281ca` | #44–53. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #127–145 |
 | 5 | Song model and editing | `model`, `editops`, `selkeep`, `actions`, `follow`, `demo`, `demo_song3` | ~7,400 | 2026-12-03 13:32 UTC, `98281ca` | #54–64 (#64 is in `app.rs`, seen in passing). Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #146–155 |
@@ -120,7 +120,8 @@ findings (#17–96), and every earlier open finding re-checked and still present
 The first pass reported at most 10 findings per part, and parts 3–7 reached that limit, so they
 were read again in full with `--max-findings all` on 2026-12-03 at 14:25 UTC, at commit `bfb3e93`:
 79 more findings (#113–191), with #36, #67, #82 and #90 found to reach further. Parts 1 and 2
-returned fewer than 10, so nothing was cut there. Part 8 was read with no limit from the start.
+returned fewer than 10, but were read again with no limit as well, since the instructions now
+ask for it: part 2 on 2026-12-04 at 05:02 UTC, at commit `3c2e5d3`: 11 more findings (#192–202). Part 8 was read with no limit from the start.
 
 Each part is one careful read, not a proof: findings come from reading the code, not running it,
 until a test shows them.
@@ -130,7 +131,7 @@ until a test shows them.
 Every finding, by category and then priority. Work from the top of a category, or pick all the
 **High** ones first; open the finding's section below for where it is and how to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; fill in **Verified** once
-it is checked. On 2026-12-03 the list holds 19 High, 91 Medium and 80 Low findings and one Info,
+it is checked. On 2026-12-04 the list holds 19 High, 96 Medium and 86 Low findings and one Info,
 one of them verified.
 
 | # | Category | Priority | Finding | Status | Found | Fixed | Verified |
@@ -153,10 +154,18 @@ one of them verified.
 | 26 | Security and network | High | One forged Network Sync packet stops playback | Open | 2026-12-03 13:18 | | |
 | 27 | Security and network | Medium | One packet freezes the session's tempo for good | Open | 2026-12-03 13:18 | | |
 | 29 | Security and network | Medium | A stream of UDP packets stops Network Sync from sending | Open | 2026-12-03 13:18 | | |
+| 192 | Security and network | Medium | A copy joining Network Sync can switch the session to its own tempo | Open | 2026-12-04 05:02 | | |
+| 193 | Security and network | Medium | Copies with different time signatures never get in step and keep nudging each other's speed | Open | 2026-12-04 05:02 | | |
+| 194 | Security and network | Medium | An assistant can put instruments and MIDI effects where the interface would not | Open | 2026-12-04 05:02 | | |
+| 195 | Security and network | Medium | In live mode, an assistant's `save_set` saves hosted plug-ins at their last-saved patch | Open | 2026-12-04 05:02 | | |
+| 196 | Security and network | Medium | An assistant's `export_audio` starts hosted plug-ins off the UI thread, with stale state | Open | 2026-12-04 05:02 | | |
 | 31 | Security and network | Low | The MCP server accepts `Origin: null` and a missing Host | Open | 2026-12-03 13:18 | | |
 | 32 | Security and network | Low | A link in the Automation folder lets screenshots be written outside it | Open | 2026-12-03 13:18 | | |
 | 125 | Security and network | Low | The single-instance listener can be stalled or made to use up memory | Open | 2026-12-03 14:25 | | |
 | 126 | Security and network | Low | On Windows, another user can take over AbleCraft's hand-over pipe | Open | 2026-12-03 14:25 | | |
+| 199 | Security and network | Low | At the Edit level an assistant can record from the microphone, which the permission text does not say | Open | 2026-12-04 05:02 | | |
+| 200 | Security and network | Low | The Allow window describes `file.new` as writing a file, but it replaces the open Set | Open | 2026-12-04 05:02 | | |
+| 201 | Security and network | Low | An assistant can still focus the browser search box through `navigate.browser` | Open | 2026-12-04 05:02 | | |
 | 30 | MIDI | Medium | Sending MIDI out can stall the audio thread, and its queue has no limit | Open | 2026-12-03 13:18 | | |
 | 28 | Interface | Medium | A clip with a huge length freezes the window | Open | 2026-12-03 13:18 | | |
 | 33 | Interface | Low | Settings > MCP can crash on a hand-edited token | Open | 2026-12-03 13:18 | | |
@@ -202,6 +211,9 @@ one of them verified.
 | 177 | Interface | Low | A theme test races the other theme tests | Open | 2026-12-03 14:25 | | |
 | 178 | Interface | Low | The status bar's clip overview copies the whole clip every frame | Open | 2026-12-03 14:25 | | |
 | 179 | Interface | Low | Edit MIDI Map from the menu leaves Key Map on | Open | 2026-12-03 14:25 | | |
+| 197 | Interface | Low | The MPE tab freezes the window on a Set with a time signature of 0 | Open | 2026-12-04 05:02 | | |
+| 198 | Interface | Low | The Plug-Ins browser reads and parses the plug-in list from disk every frame | Open | 2026-12-04 05:02 | | |
+| 202 | Interface | Low | While an assistant waits for a change, the interface takes the engine lock ten times a second | Open | 2026-12-04 05:02 | | |
 | 86 | Tests and startup | High | If the DirectX/Vulkan/Metal renderer can't start, AbleCraft never opens again | Open | 2026-12-03 13:47 | | |
 | 83 | Tests and startup | Medium | The "sounds the same with threads" tests can pass without testing anything | Open | 2026-12-03 13:47 | | |
 | 88 | Tests and startup | Medium | `--export` can export the demo song instead and still report success | Open | 2026-12-03 13:47 | | |
@@ -493,7 +505,7 @@ buffer an assertion or an error, not a silent no-op.
 
 - **Status:** Open
 - **Found:** 2026-12-03 02:32 UTC, commit `735e2e3`
-- **Re-checked:** 2026-12-03 13:18 UTC, still present (part 2 of the full review)
+- **Re-checked:** 2026-12-04 05:02 UTC, still present (part 2, second pass)
 
 `src/netsync.rs:345`: every address in a received packet's peer list goes into `known`, and
 `targets()` (`:433`) sends each message to every known address, five times a second, for 4.5 s
@@ -512,7 +524,7 @@ sender's own subnet. Cap `known` and `peers` (for example 32 each, dropping the 
 
 - **Status:** Open
 - **Found:** 2026-12-03 02:32 UTC, commit `735e2e3`
-- **Re-checked:** 2026-12-03 13:18 UTC, still present (part 2); the Network Sync id at `src/netsync.rs:247` is made the same way
+- **Re-checked:** 2026-12-04 05:02 UTC, still present (part 2, second pass); the Network Sync id at `src/netsync.rs:247` is made the same way
 
 `src/mcp_live.rs:478` (`new_token`, also used for session ids) builds tokens from `RandomState`
 hashes of the time and the process id. `RandomState`'s keys are random, so this is hard to guess in
@@ -524,7 +536,7 @@ practice, but it is not a cryptographic generator.
 
 - **Status:** Open
 - **Found:** 2026-12-03 02:32 UTC, commit `735e2e3`
-- **Re-checked:** 2026-12-03 13:18 UTC, still present (part 2); the same gap is in `src/control.rs:75`, see #32
+- **Re-checked:** 2026-12-04 05:02 UTC, still present (part 2, second pass); the same gap is in `src/control.rs:75`, see #32
 
 `src/mcp.rs:90` (`inside`) refuses `..`, absolute paths and drive letters, but a link inside the MCP
 folder (`mixes -> /home/me`) still lets `open_set`, `save_set` and `export_audio` reach other
@@ -538,7 +550,7 @@ link (`symlink_metadata`).
 
 - **Status:** Open
 - **Found:** 2026-12-03 02:32 UTC, commit `735e2e3`
-- **Re-checked:** 2026-12-03 13:18 UTC, still present (part 2); a forged "bye" packet (`src/netsync.rs:339`) also removes any peer from the list
+- **Re-checked:** 2026-12-04 05:02 UTC, still present (part 2, second pass); a forged "bye" packet (`src/netsync.rs:339`) also removes any peer from the list
 
 By design (as with Ableton Link) Network Sync has no pairing or password: with it on, any device on
 the same network can set the tempo and, when Start/Stop Sync is on, start and stop the transport.
@@ -550,6 +562,7 @@ session name or key that packets must carry (an HMAC over the packet with the ke
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:18 UTC, commit `98281ca` (part 2 of the full `src/` review)
+- **Re-checked:** 2026-12-04 05:02 UTC, still present (part 2, second pass)
 
 `src/netsync.rs:116` (`Packet::decode`) only checks that `phase` and `bps` are finite. With
 `phase = bps = f64::MAX`, `session_now` (`:427`) overflows to infinity, `rem_euclid` makes it NaN,
@@ -565,6 +578,7 @@ until the transport is reset.
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:18 UTC, commit `98281ca`
+- **Re-checked:** 2026-12-04 05:02 UTC, still present (part 2, second pass)
 
 `src/netsync.rs:188`: `take` copies any larger tempo stamp, so one packet with
 `tempo_st.0 = u64::MAX` sets it everywhere (every copy passes it on). `set_tempo` then computes
@@ -580,6 +594,7 @@ copy on the network restarts.
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:18 UTC, commit `98281ca`
+- **Re-checked:** 2026-12-04 05:02 UTC, still present (part 2, second pass)
 
 `src/netsync.rs:319`: the receive loop only ends when `recv_from` returns an error. While packets
 keep arriving (even ones that fail `decode`), the sending, peer expiry and trim update below it
@@ -593,6 +608,7 @@ to sending and expiry.
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:18 UTC, commit `98281ca`
+- **Re-checked:** 2026-12-04 05:02 UTC, still present (part 2, second pass)
 
 `src/mcp_live.rs:357`: `Origin: null` is what sandboxed iframes, `data:` and `file://` pages send,
 so the Origin check does not keep that web content out, and a request without a Host header is
@@ -606,6 +622,7 @@ permission checks are sound.
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:18 UTC, commit `98281ca`
+- **Re-checked:** 2026-12-04 05:02 UTC, still present (part 2, second pass)
 
 `src/control.rs:75` (`write_shot`) refuses `..`, absolute paths and drive letters, but joins the name
 to `Automation/` without checking for links, the same gap as #7. With `Automation/out -> ~/.config`,
@@ -640,12 +657,85 @@ receives every launch's Set paths, and AbleCraft never opens.
 current user only and `FILE_FLAG_FIRST_PIPE_INSTANCE`, and check the server's user before handing
 paths over.
 
+### - [ ] 192. A copy joining Network Sync can switch the session to its own tempo (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 05:02 UTC, commit `3c2e5d3` (part 2, second pass with no finding limit)
+
+`src/netsync.rs:207` (`State::take`): `fresh` is cleared only when a packet is heard, so a copy that has played alone is still fresh when a second copy appears. Both then take each other's tempo and stamp, and the higher id decides. Copy A plays alone at 128 BPM; copy B starts at 100 BPM. If A's id is lower, A keeps 100 and B moves to 100: the running session jumps to the newcomer's tempo, about half the time. Even when it settles back, A's tempo flickers for about 200 ms during playback.
+
+**Fix:** clear `fresh` once a copy has sent for a while without hearing anyone, or carry a "joined" flag or start time in the packet so only the newer copy takes the other's tempo.
+
+### - [ ] 193. Copies with different time signatures never get in step and keep nudging each other's speed (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 05:02 UTC, commit `3c2e5d3` (part 2, second pass with no finding limit)
+
+`src/netsync.rs:427`: each packet carries the sender's `quantum`, but the receiver wraps the peer's phase with its own (`session_now` `rem_euclid(q)`, then `trim_for(wrap(s - c, q))`). With A in 3/4 and B in 4/4, both at 120 BPM, B sees A's phase run 0→3 and jump to 0 while its own runs 0→4. The error swings by up to a beat each bar, so the trim switches between +5 % and −5 % and both copies audibly speed up and slow down.
+
+**Fix:** use `p.quantum` per peer and compare beats modulo a common quantum (the beat phase modulo 1 when the quanta differ), or send an absolute beat count.
+
+### - [ ] 194. An assistant can put instruments and MIDI effects where the interface would not (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 05:02 UTC, commit `3c2e5d3` (part 2, second pass with no finding limit)
+
+`src/mcp.rs:313`: `add_device` and `add_track` push whatever `make_device` returns onto the end of the chain, skipping the rules `place_device` and Paste Device enforce (an instrument only on a MIDI track and replacing the old one, MIDI effects before the instrument). `add_track {kind:'audio', sound:'Sub Bass'}` gives an audio track with a synth; `add_device` of a second synth on a MIDI track puts it behind the effects, where it is never heard; an arpeggiator added this way lands after the instrument and does nothing. The same class as #70.
+
+**Fix:** apply `place_device`'s rules in `add_device` and `add_track`, or refuse those cases with an error the assistant can read.
+
+### - [ ] 195. In live mode, an assistant's `save_set` saves hosted plug-ins at their last-saved patch (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 05:02 UTC, commit `3c2e5d3` (part 2, second pass with no finding limit)
+
+`src/mcp.rs:450` writes `serde_json::to_string(&self.song)`, skipping `App::set_json_of`, which asks the engine for each CLAP/VST3 plug-in's state first. The person tweaks a VST3 synth without saving, an assistant calls `save_set {file:'mix'}`, and MCP/mix.ablecraft reopens with the old patch (or the defaults if the Set was never saved). The same gap as #148.
+
+**Fix:** in live mode, save through `set_json_of`, for example by handling `save_set` in `mcp_live.rs` the way `export_audio` is handled.
+
+### - [ ] 196. An assistant's `export_audio` starts hosted plug-ins off the UI thread, with stale state (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 05:02 UTC, commit `3c2e5d3` (part 2, second pass with no finding limit)
+
+`src/mcp_live.rs:1496`: `export_with` runs `Rt::new_offline` and `sync` on the `mcp-export` worker thread, which call `plugins::create` there, though `src/plugins.rs` says instances must be created on the UI thread (VST3 and CLAP expect activation there). The cloned Set's `d.state` is also not refreshed from the engine. With a VST3 instrument in the Set, some plug-ins crash or deadlock, taking AbleCraft and unsaved work with them; those that survive render the patch from the last save, not the one playing.
+
+**Fix:** before handing the copy to the worker, fill each hosted device's `state` the way `set_json_of` does; create the hosted instances on the UI thread, or refuse an MCP export while the Set has hosted plug-ins.
+
+### - [ ] 199. At the Edit level an assistant can record from the microphone, which the permission text does not say (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 05:02 UTC, commit `3c2e5d3` (part 2, second pass with no finding limit)
+
+`src/mcp_live.rs:70`: `edit.arm_track`, `playback.record_arrangement` and `playback.record_session` are offered at level 2, but the Edit text in `LEVELS` lists only tracks, devices, clips, notes, mixing, tempo and key. With Edit and "Ask me" off, an assistant can select an audio track, arm it and record the room into the Set; at Full, `export_audio` can then write it to a file.
+
+**Fix:** hold back arm and record from assistants (`command_level` → None), or give them their own level, and say so in the Allow window and Settings > MCP.
+
+### - [ ] 200. The Allow window describes `file.new` as writing a file, but it replaces the open Set (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 05:02 UTC, commit `3c2e5d3` (part 2, second pass with no finding limit)
+
+`src/mcp_live.rs:751`: `undo_note` treats every `file.*` command as a file write, so `run_command {id:'file.new'}` is shown as "It writes a file, which Ctrl+Z can't take back". It goes through `request_new` and, unlike the `new_set` tool, does not keep the old Set as an undo step. The person allows what reads as a save and their Set is closed and replaced by an empty one.
+
+**Fix:** give `file.new` the same "It replaces your Set…" note as `new_set` (with the correct undo wording), and keep "writes a file" for `file.save`.
+
+### - [ ] 201. An assistant can still focus the browser search box through `navigate.browser` (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 05:02 UTC, commit `3c2e5d3` (part 2, second pass with no finding limit)
+
+`src/command_run.rs:128`: `command_level` holds back `view.search_browser` because it types for the person, but `navigate.browser` (level 1) runs the same `focus_search(ctx)`. At "Play & navigate", an assistant running it while the person plays the computer MIDI keyboard sends their next keystrokes into the search box instead of playing notes.
+
+**Fix:** make `navigate.browser` show the browser without focusing the search field, or hold it back in `command_level` too.
+
 ## MIDI
 
 ### - [ ] 30. Sending MIDI out can stall the audio thread, and its queue has no limit (Medium)
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:18 UTC, commit `98281ca`
+- **Re-checked:** 2026-12-04 05:02 UTC, still present (part 2, second pass)
 
 `src/midi_out.rs:21`: the engine's `send_midi_out` (`src/engine.rs:3754`) calls `tx.send` on an
 unbounded `std::sync::mpsc::channel` for every note and controller message. That channel allocates
@@ -662,6 +752,7 @@ front.
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:18 UTC, commit `98281ca`
+- **Re-checked:** 2026-12-04 05:02 UTC, still present (part 2, second pass)
 
 `src/mpe.rs:34`: the MPE tab draws bar lines with `while b <= len { b += bar }`, where `len` is the
 clip's length or its last note's end, and nothing limits either: `parse_notes` (`src/mcp.rs:149`)
@@ -677,6 +768,7 @@ MIDI import (for example to `MAX_BAR` bars), and draw only the visible bar lines
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:18 UTC, commit `98281ca`
+- **Re-checked:** 2026-12-04 05:02 UTC, still present (part 2, second pass)
 
 `src/mcp_live.rs:1652`: `&self.prefs.mcp_token[..8]` slices bytes, so a non-ASCII token in the
 preferences file panics when byte 8 falls inside a character, as Settings > MCP draws.
@@ -1168,6 +1260,33 @@ note; with 100,000 notes that is stutter and memory churn.
 both modes take the same click.
 
 **Fix:** set `key_map_mode = false` and `map_sel = None` there, as the control bar does.
+
+### - [ ] 197. The MPE tab freezes the window on a Set with a time signature of 0 (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 05:02 UTC, commit `3c2e5d3` (part 2, second pass with no finding limit)
+
+`src/mpe.rs:34`: `clip_bar_len` returns `bar_len()`, which is 0 when `sig_num` is 0, so `b += bar` never moves and `while b <= len` never ends. `Song::fix` does not repair a 0 signature (#58). Open a hand-edited or foreign Set with `sig_num: 0`, select a MIDI clip and open Clip View > MPE: the window stops answering and unsaved work is lost. A different trigger from #28's huge length.
+
+**Fix:** `let bar = self.song.clip_bar_len(nc).max(1.0/16.0)`, cap the number of lines, and clamp the signature in `Song::fix` (#58).
+
+### - [ ] 198. The Plug-Ins browser reads and parses the plug-in list from disk every frame (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 05:02 UTC, commit `3c2e5d3` (part 2, second pass with no finding limit)
+
+`src/plugins.rs:274`: `rows_for` runs every frame (`src/browser.rs:1128`) and calls `plugins::list()` (a file read and JSON parse) and `plugin_labels`, which lower-cases every name against every other name: about 4 million string allocations a frame with 2,000 plug-ins, so the interface stutters. If the list file can't be read or written, `scan_hosted` and `save_list` (an atomic write and sync) run every frame instead. The same pattern as #75.
+
+**Fix:** cache the list and labels in the App, and refresh them only after a scan or rescan.
+
+### - [ ] 202. While an assistant waits for a change, the interface takes the engine lock ten times a second (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 05:02 UTC, commit `3c2e5d3` (part 2, second pass with no finding limit)
+
+`src/mcp_live.rs:1001`: `live_snapshot` reads `self.engine.lock().playing` and `live_state` reads `rt.playing` and `rt.beat`; `mcp_logic` repaints every 100 ms during `wait_for_change`, so the interface and the audio callback wait on each other, which risks dropouts with small buffers. The same pattern as #82.
+
+**Fix:** read `self.rv.playing` and `self.rv.beat`, as the rest of the snapshot already does with `self.rv.tracks`.
 
 ## Files
 
