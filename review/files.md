@@ -417,3 +417,12 @@ builds (release builds wrap and fall back to 4 beats).
 `src/library.rs:812`: the mode is lowercased before matching, so the `"M"` arm never matches and `Pad CM 90bpm.wav` is tagged C Minor.
 
 **Fix:** test for `"M"` against the mode text before lowercasing.
+
+### - [ ] 262. Locate Missing Samples still reaches network computers a Set names (High)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:30 UTC, commit `53c9200` (part 5, third pass)
+
+`src/model.rs:2589`: `relink_missing` passes the sample's own parent folder as `dir` to `locate_sample`, which trusts `dir`, so `may_open` accepts a UNC path and the name search walks that share four folders deep. A Set naming `\\attacker\share\kick.wav` is refused on open, but File > Locate Missing Samples then opens the share and Windows sends the person's NTLM sign-in. Gets round the fix for #36 (see also #219).
+
+**Fix:** pass the Set's own folder (or nothing) as `dir`, and skip any path where `library::is_network_path` is true unless it is inside one of the Places.

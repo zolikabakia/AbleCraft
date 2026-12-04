@@ -294,3 +294,129 @@ from the Groove Pool and clip envelopes disappear and the clip sounds different.
 `src/model.rs:2449`: `devices()` walks only the live tracks, never `t.frozen`, so the `next_uid` repair (the fix for #58) can still hand out an id a frozen original uses. In a hand-edited Set with a low `next_uid`, a new device takes such an id and Unfreeze brings back a second device with it, so automation and modulators hit the wrong one.
 
 **Fix:** also walk `t.frozen` (its uid, devices and chains) when working out the highest id.
+
+### - [ ] 263. The 3-minute demo's drum fill bars play only four kicks (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:30 UTC, commit `53c9200` (part 5, third pass)
+
+`src/demo_song3.rs:85`: the `fill` clip is a 16-beat copy of `kick` with the snare roll and toms at beats 12–16, but it is placed for one bar with offset 0 (`:215`, `:220`, `:221`), so bars 16, 63 and 64 play only beats 0–4, the kicks.
+
+**Fix:** make the fill a one-bar clip holding only the roll from beat 0, or place it with `offset: 12.0`.
+
+### - [ ] 264. Delete, Cut, Insert and Paste Time bend automation outside the edited range (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:30 UTC, commit `53c9200` (part 5, third pass)
+
+`src/model.rs:2775`: `delete_time_in` drops the points inside [a, b) and `insert_time_in` shifts later ones, but neither adds points at the edges, so the segment across the edit is re-interpolated; `copy_time` (`:2828`) copies only points strictly inside. Volume points (0, 0.0) and (100, 1.0), Delete Time 10–90: at beat 10 the volume is 0.5 where the audio now there played at 0.9.
+
+**Fix:** before cutting or inserting, add points holding `value_at(a)` and `value_at(b)` (and at `at` and `at + len` for insert), and copy the edge values into the chunk.
+
+### - [ ] 265. Slice to New MIDI Track can make a track with two instruments (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:30 UTC, commit `53c9200` (part 5, third pass)
+
+`src/editops.rs:318`: `insert_track` applies the saved default MIDI track's devices, then the slicer pushes a drum kit after them. With a Poly Synth as the default, the new track holds [Poly Synth, Drum Sampler Kit] and the slices are wrong or not heard. The same as #236 for Convert.
+
+**Fix:** drop the instruments from the new track before adding the kit, or put the kit in the instrument's place.
+
+### - [ ] 266. Audio Quantize throws away hand-placed warp markers (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:30 UTC, commit `53c9200` (part 5, third pass)
+
+`src/editops.rs:153`: `quantize_audio` starts `pins` from the beat-0 markers only and overwrites `c.warp_markers` with them plus the hit pins, so markers at beats 8 and 12 on a warped vocal disappear and the audio between is stretched differently. Only Undo brings them back.
+
+**Fix:** keep the existing markers and add hit pins between them (skipping hits too close to a kept marker), or ask before replacing them.
+
+### - [ ] 267. Delete Time drops the time signature in force after the cut (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:30 UTC, commit `53c9200` (part 5, third pass)
+
+`src/model.rs:2842`: a change inside (a, b) is removed outright, so what follows b reverts to the earlier signature, and a change at b moves onto one kept at a. 4/4 with a 3/4 change at beat 32, Delete Time 30–34: everything after is counted in 4/4. Changes at 16 and 24, Delete Time 16–24: two changes at beat 16.
+
+**Fix:** carry the last change inside the range to beat a (replacing any there), then dedup by beat.
+
+### - [ ] 268. Cut Time then Paste Time loses the range's time signatures and locators (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:30 UTC, commit `53c9200` (part 5, third pass)
+
+`src/model.rs:2823`: `copy_time`'s `TimeChunk` holds only clips and automation, while `delete_time` removes signature changes and locators in the range. A locator "Drop" and a 7/8 change at beat 40, Cut Time 32–48, Paste Time at 64: both are gone for good.
+
+**Fix:** add the range's signature changes and locators to `TimeChunk` (relative to `a`) and insert them in `paste_time`.
+
+### - [ ] 269. A Set with time signature changes out of order gets wrong bars (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:30 UTC, commit `53c9200` (part 5, third pass)
+
+`src/model.rs:2463`: `Song::fix` drops non-finite and negative beats but never sorts or dedups `sig_changes`, while `bar_info` stops at the first change past the beat and `sig_at` searches from the end. Changes [{64, 3/4}, {16, 6/8}]: the 6/8 at 16 is never applied, so bars, grid and metronome are wrong from beat 16.
+
+**Fix:** in `fix`, sort `sig_changes` by beat (`total_cmp`) and dedup on the same beat, keeping the last.
+
+### - [ ] 270. A Set with an id near the maximum crashes debug builds or reuses ids (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:30 UTC, commit `53c9200` (part 5, third pass)
+
+`src/model.rs:2191`: `fix` raises `next_uid` to the largest id in the file with no cap, then `uid()` does `next_uid += 1` and `add_track` computes `uid as usize * 5` (`:2510`); `migrate_kit_pads` adds 36 to `sel_pad` unchecked (`:171`). With a device uid of 18446744073709551615, the first Add Track panics in debug and in release wraps to 0 and 1, the Main track's id.
+
+**Fix:** refuse or remap ids above a sane limit on load, use `checked_add`/`wrapping_mul` for the colour index, and `saturating_add` for `sel_pad`.
+
+### - [ ] 271. Every loaded sample is kept in memory twice (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:30 UTC, commit `53c9200` (part 5, third pass)
+
+`src/model.rs:412`: `AudioData::new` keeps the channels in `ch` and clones them into `sample.channels`, so 2 GB of decoded stems needs 4 GB and a large Set runs out of memory on an 8 GB machine where it would fit.
+
+**Fix:** keep the samples once: have `ch` read through `sample.channels`, or move it into the `SampleBuffer` and drop the field.
+
+### - [ ] 272. Slice to New MIDI Track slices audio the clip never plays (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:30 UTC, commit `53c9200` (part 5, third pass)
+
+`src/editops.rs:231`: a slot clip is sliced from the start marker to `c.length`, ignoring a non-looping clip's End (`clip_end`), and a looping arrangement clip longer than its loop reads straight through the audio instead of wrapping as `clip_pos` does. An 8-beat clip with End at 4 makes 8 pads, 4 of unheard audio.
+
+**Fix:** map beats through `clip_pos`/`clip_end` before `audio_secs`.
+
+### - [ ] 273. Changing a warped clip's BPM leaves its clip envelopes behind (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:30 UTC, commit `53c9200` (part 5, third pass)
+
+`src/model.rs:1774`: `set_warp_bpm` scales length, loop start and markers but not `c.envelopes`, so a Transposition jump at beat 4 stays at 4 when halving the BPM moves the hit to 8. With `warp_bpm` 0 it takes the unclamped request as the old tempo, so asking for 10 BPM doubles the length. Related to #59.
+
+**Fix:** scale the envelope points (and linked lanes' `unlinked` lengths) by `k`, and use the clamped value for `old` when `warp_bpm` is 0.
+
+### - [ ] 274. The File Manager leaves out most of the samples a Set uses (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:30 UTC, commit `53c9200` (part 5, third pass)
+
+`src/actions.rs:296`: it walks only slot and arrangement clips, not take lanes, Sampler, Drum Kit and Multi Sampler samples (in racks too) or frozen originals, so a kit with missing pads shows "This Set doesn't use any audio files."
+
+**Fix:** list them through `Song::audio_refs_mut`, or a read-only twin of it.
+
+### - [ ] 275. The solo shortcut does not unsolo return tracks (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:30 UTC, commit `53c9200` (part 5, third pass)
+
+`src/actions.rs:148`: `solo_selected` clears `solo` only on `song.tracks`, so a soloed return stays soloed alongside the newly soloed track.
+
+**Fix:** clear `solo` on `song.returns` too, and do nothing for the Main track.
+
+### - [ ] 276. The arm shortcut on a return or Main adds an empty undo step (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:30 UTC, commit `53c9200` (part 5, third pass)
+
+`src/actions.rs:163`: `arm_selected` calls `self.changed()` even when nothing was armed, adding a "Change" row to the history and marking the Set unsaved.
+
+**Fix:** call `changed()` only when `t.arm` was flipped.

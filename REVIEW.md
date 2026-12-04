@@ -114,7 +114,7 @@ files and the checklist for its area.
 | 2 | Network, MCP, MIDI | `netsync`, `mcp`, `mcp_live`, `midi_in`, `midi_out`, `midifile`, `mpe`, `surface`, `control`, `plugins`, `command_run`, `commands` | ~5,700 | 2026-12-03 13:18 UTC, `98281ca` | #26–33; #2, #6, #7, #8 still present. Second pass 2026-12-04 05:02 UTC, `3c2e5d3`: #192–202; #2, #6–8, #26–33 still present |
 | 3 | Files: open, import, export | `als`, `library`, `sf2`, `sfz`, `multisamp`, `drumsamp`, `convert`, `stems`, `mp3enc`, `files`, `filedlg`, `places`, `prefs`, `single` | ~7,100 | 2026-12-03 13:23 UTC, `98281ca` | #34–43; #3 still present. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #113–126; #36 wider. Third pass 2026-12-04 06:23 UTC, `53c9200`: #232–243 |
 | 4 | Instruments and effects | `inst`, `inst/duo`, `grain`, `fx`–`fx5`, `fx_sweep`, `cycleblend`, `convo`, `transform` | ~11,200 | 2026-12-03 13:28 UTC, `98281ca` | #44–53. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #127–145. Third pass 2026-12-04 06:23 UTC, `53c9200`: #244–257 |
-| 5 | Song model and editing | `model`, `editops`, `selkeep`, `actions`, `follow`, `demo`, `demo_song3` | ~7,400 | 2026-12-03 13:32 UTC, `98281ca` | #54–64 (#64 is in `app.rs`, seen in passing). Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #146–155 |
+| 5 | Song model and editing | `model`, `editops`, `selkeep`, `actions`, `follow`, `demo`, `demo_song3` | ~7,400 | 2026-12-03 13:32 UTC, `98281ca` | #54–64 (#64 is in `app.rs`, seen in passing). Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #146–155. Third pass 2026-12-04 06:30 UTC, `53c9200`: #262–276 |
 | 6a | Interface: main views | `app`, `arrange`, `session`, `detail` | ~15,500 | 2026-12-03 13:38 UTC, `98281ca` | #65–72; #56 and #64 confirmed. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #156–165; #67, #82 wider. Third pass 2026-12-04 06:27 UTC, `53c9200`: #258–261 (read by risk rather than every line) |
 | 6b | Interface: panels and dialogs | `browser`, `clippanel`, `controlbar`, `craftdlg`, `craftui`, `device_about`, `device_modes`, `devview`, `dialogs`, `docs`, `glkeep`, `grainview`, `help`, `icons`, `kitview`, `menubar`, `menus`, `rackview`, `theme`, `widgets`, `zoneview` | ~13,500 | 2026-12-03 13:43 UTC, `98281ca` | #73–82. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #166–179 |
 | 7 | Tests and the rest | the test modules in `engine.rs` (from line 5399, skipped in part 1), `golden`, `stress`, `codec_tests`, `bench`, `main`, `build.rs` and the golden data in `tests/` (every other file in `src/` is in a part above) | ~5,000 | 2026-12-03 13:47 UTC, `98281ca` | #83–96. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #180–191; #90 wider |
@@ -143,8 +143,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; fill in **Verified** once
-it is checked. On 2026-12-04 the list holds 26 High, 124 Medium and 110 Low findings
-and 1 Info: 221 open, 5 fixed in part, 23 fixed and not yet verified, 12 verified.
+it is checked. On 2026-12-04 the list holds 27 High, 133 Medium and 115 Low findings
+and 1 Info: 236 open, 5 fixed in part, 23 fixed and not yet verified, 12 verified.
 
 | # | Category | Priority | Finding | Status | Found | Fixed | Verified |
 |---|---|---|---|---|---|---|---|
@@ -290,6 +290,7 @@ and 1 Info: 221 open, 5 fixed in part, 23 fixed and not yet verified, 12 verifie
 | 113 | Files | High | A Live Set with a grouped return track crashes AbleCraft | Verified | 2026-12-03 14:25 | 2026-12-04 05:42 | 2026-12-04 05:42 |
 | 219 | Files | High | On Windows, `\??\` paths still let a Set reach another computer | Open | 2026-12-04 06:00 | | |
 | 226 | Files | High | A Set whose samples are on another network share reopens silent, and saving keeps it that way | Open | 2026-12-04 06:00 | | |
+| 262 | Files | High | Locate Missing Samples still reaches network computers a Set names | Open | 2026-12-04 06:30 | | |
 | 114 | Files | Medium | A Set can load notes with a NaN or huge start or length | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-04 05:42 |  |
 | 115 | Files | Medium | A Set's audio clip can play at infinite or NaN gain or pitch | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-04 05:42 |  |
 | 116 | Files | Medium | An SFZ with a "nan" value loads a zone that outputs NaN | Verified | 2026-12-03 14:25 | 2026-12-04 05:42 | 2026-12-04 05:42 |
@@ -378,10 +379,24 @@ and 1 Info: 221 open, 5 fixed in part, 23 fixed and not yet verified, 12 verifie
 | 151 | Song model and editing | Medium | A small hostile MIDI file can hang Import MIDI File | Open | 2026-12-03 14:25 | | |
 | 152 | Song model and editing | Medium | Devices two racks deep in an older Set can crash the device panel | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-04 05:42 |  |
 | 153 | Song model and editing | Medium | Consolidated audio drifts out of time when the tempo changes | Open | 2026-12-03 14:25 | | |
+| 263 | Song model and editing | Medium | The 3-minute demo's drum fill bars play only four kicks | Open | 2026-12-04 06:30 | | |
+| 264 | Song model and editing | Medium | Delete, Cut, Insert and Paste Time bend automation outside the edited range | Open | 2026-12-04 06:30 | | |
+| 265 | Song model and editing | Medium | Slice to New MIDI Track can make a track with two instruments | Open | 2026-12-04 06:30 | | |
+| 266 | Song model and editing | Medium | Audio Quantize throws away hand-placed warp markers | Open | 2026-12-04 06:30 | | |
+| 267 | Song model and editing | Medium | Delete Time drops the time signature in force after the cut | Open | 2026-12-04 06:30 | | |
+| 268 | Song model and editing | Medium | Cut Time then Paste Time loses the range's time signatures and locators | Open | 2026-12-04 06:30 | | |
+| 269 | Song model and editing | Medium | A Set with time signature changes out of order gets wrong bars | Open | 2026-12-04 06:30 | | |
+| 270 | Song model and editing | Medium | A Set with an id near the maximum crashes debug builds or reuses ids | Open | 2026-12-04 06:30 | | |
+| 271 | Song model and editing | Medium | Every loaded sample is kept in memory twice | Open | 2026-12-04 06:30 | | |
 | 149 | Song model and editing | Low | In the small demo Set, editing a duplicated clip jumps to its twin | Open | 2026-12-03 14:25 | | |
 | 154 | Song model and editing | Low | Consolidating MIDI clips drops their groove and envelopes | Open | 2026-12-03 14:25 | | |
 | 155 | Song model and editing | Low | The Showcase's Info text gets the Fill's follow action backwards | Open | 2026-12-03 14:25 | | |
 | 228 | Song model and editing | Low | `Song::fix` still misses the device ids inside a frozen track's original | Open | 2026-12-04 06:00 | | |
+| 272 | Song model and editing | Low | Slice to New MIDI Track slices audio the clip never plays | Open | 2026-12-04 06:30 | | |
+| 273 | Song model and editing | Low | Changing a warped clip's BPM leaves its clip envelopes behind | Open | 2026-12-04 06:30 | | |
+| 274 | Song model and editing | Low | The File Manager leaves out most of the samples a Set uses | Open | 2026-12-04 06:30 | | |
+| 275 | Song model and editing | Low | The solo shortcut does not unsolo return tracks | Open | 2026-12-04 06:30 | | |
+| 276 | Song model and editing | Low | The arm shortcut on a return or Main adds an empty undo step | Open | 2026-12-04 06:30 | | |
 | 12 | Build and release | High | Recording is silent in the macOS builds | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 13 | Build and release | Medium | A release mixes builds from different commits | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 11 | Build and release | Medium | A second macOS workflow builds every push twice | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
@@ -416,9 +431,9 @@ and 1 Info: 221 open, 5 fixed in part, 23 fixed and not yet verified, 12 verifie
 - [Security and network](review/security-and-network.md) (19)
 - [MIDI](review/midi.md) (1)
 - [Interface](review/interface.md) (51)
-- [Files](review/files.md) (35)
+- [Files](review/files.md) (36)
 - [Instruments and effects](review/instruments-and-effects.md) (49)
-- [Song model and editing](review/song-model-and-editing.md) (22)
+- [Song model and editing](review/song-model-and-editing.md) (36)
 - [Tests and startup](review/tests-and-startup.md) (27)
 - [Build and release](review/build-and-release.md) (10)
 - [CI](review/ci.md) (8)
