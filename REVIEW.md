@@ -137,10 +137,10 @@ one of them verified.
 
 | # | Category | Priority | Finding | Status | Found | Fixed | Verified |
 |---|---|---|---|---|---|---|---|
-| 1 | Audio engine | High | A panic in a worker thread freezes the audio thread for good | Open | 2026-12-03 02:32 | | |
-| 5 | Audio engine | Low | The worker pool allocates on the audio thread every block | Open | 2026-12-03 02:32 | | |
-| 17 | Audio engine | High | The arrangement loop drops notes on its first beat | Open | 2026-12-03 13:10 | | |
-| 204 | Audio engine | High | Recording plays at the wrong speed and pitch when input and output rates differ | Open | 2026-12-04 05:05 | | |
+| 1 | Audio engine | High | A panic in a worker thread freezes the audio thread for good | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-04 05:42 |  |
+| 5 | Audio engine | Low | The worker pool allocates on the audio thread every block | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-04 05:42 |  |
+| 17 | Audio engine | High | The arrangement loop drops notes on its first beat | Verified | 2026-12-03 13:10 | 2026-12-04 05:42 | 2026-12-04 05:42 |
+| 204 | Audio engine | High | Recording plays at the wrong speed and pitch when input and output rates differ | Fixed, not yet verified | 2026-12-04 05:05 | 2026-12-04 05:42 |  |
 | 18 | Audio engine | Medium | Long recordings reallocate the take on the audio thread | Open | 2026-12-03 13:10 | | |
 | 20 | Audio engine | Medium | Many more allocations on the audio thread every block | Open | 2026-12-03 13:10 | | |
 | 21 | Audio engine | Medium | The output waits on a lock shared with the input callback | Open | 2026-12-03 13:10 | | |
@@ -167,7 +167,7 @@ one of them verified.
 | 6 | Security and network | Low | Access tokens come from a hasher, not the system's random source | Open | 2026-12-03 02:32 | | |
 | 7 | Security and network | Low | A symbolic link in the MCP folder leads outside it | Open | 2026-12-03 02:32 | | |
 | 8 | Security and network | Info | Anyone on the network can change tempo and start/stop | Open | 2026-12-03 02:32 | | |
-| 26 | Security and network | High | One forged Network Sync packet stops playback | Open | 2026-12-03 13:18 | | |
+| 26 | Security and network | High | One forged Network Sync packet stops playback | Verified | 2026-12-03 13:18 | 2026-12-04 05:42 | 2026-12-04 05:42 |
 | 27 | Security and network | Medium | One packet freezes the session's tempo for good | Open | 2026-12-03 13:18 | | |
 | 29 | Security and network | Medium | A stream of UDP packets stops Network Sync from sending | Open | 2026-12-03 13:18 | | |
 | 192 | Security and network | Medium | A copy joining Network Sync can switch the session to its own tempo | Open | 2026-12-04 05:02 | | |
@@ -185,7 +185,7 @@ one of them verified.
 | 30 | MIDI | Medium | Sending MIDI out can stall the audio thread, and its queue has no limit | Open | 2026-12-03 13:18 | | |
 | 28 | Interface | Medium | A clip with a huge length freezes the window | Open | 2026-12-03 13:18 | | |
 | 33 | Interface | Low | Settings > MCP can crash on a hand-edited token | Open | 2026-12-03 13:18 | | |
-| 68 | Interface | High | Every save and autosave holds the audio lock while plug-ins give their state | Open | 2026-12-03 13:38 | | |
+| 68 | Interface | High | Every save and autosave holds the audio lock while plug-ins give their state | Fixed, not yet verified | 2026-12-03 13:38 | 2026-12-04 05:42 |  |
 | 65 | Interface | Medium | Deleting or inserting a scene while clips play switches tracks to other clips | Open | 2026-12-03 13:38 | | |
 | 66 | Interface | Medium | The note editor copies the whole Set every frame when folded to the scale | Open | 2026-12-03 13:38 | | |
 | 67 | Interface | Medium | A very long note or clip freezes the editors | Open | 2026-12-03 13:38 | | |
@@ -193,7 +193,7 @@ one of them verified.
 | 70 | Interface | Low | Hot-swap can put an instrument on an audio track, or a second one on a MIDI track | Open | 2026-12-03 13:38 | | |
 | 71 | Interface | Low | Dragging a track header in Session View ignores groups | Open | 2026-12-03 13:38 | | |
 | 72 | Interface | Low | Deleting a device leaves its automation lanes and modulator targets behind | Open | 2026-12-03 13:38 | | |
-| 73 | Interface | Medium | Typing "nan" as the tempo sets a NaN tempo | Open | 2026-12-03 13:43 | | |
+| 73 | Interface | Medium | Typing "nan" as the tempo sets a NaN tempo | Fixed, not yet verified | 2026-12-03 13:43 | 2026-12-04 05:42 |  |
 | 74 | Interface | Medium | Extract Chain on a return or main track deletes the chain | Open | 2026-12-03 13:43 | | |
 | 75 | Interface | Medium | The browser reads folders from disk every frame in Current Project and User Library | Open | 2026-12-03 13:43 | | |
 | 79 | Interface | Medium | A rack's Auto Select fills the undo history while you play | Open | 2026-12-03 13:43 | | |
@@ -203,10 +203,10 @@ one of them verified.
 | 80 | Interface | Low | A very short fader jumps to +6 dB when pressed | Open | 2026-12-03 13:43 | | |
 | 81 | Interface | Low | The Rename dialog can rename the wrong clip or track if the Set changes | Open | 2026-12-03 13:43 | | |
 | 82 | Interface | Low | The interface takes the engine lock every frame to read the sample rate | Open | 2026-12-03 13:43 | | |
-| 156 | Interface | High | Dragging the loop brace's start handle can crash AbleCraft | Open | 2026-12-03 14:25 | | |
-| 157 | Interface | High | Cut with notes selected can delete the whole clip | Open | 2026-12-03 14:25 | | |
-| 158 | Interface | High | Dropping a Set file on the window throws away unsaved changes | Open | 2026-12-03 14:25 | | |
-| 166 | Interface | High | Locate Missing Samples skips Undo and the save prompt | Open | 2026-12-03 14:25 | | |
+| 156 | Interface | High | Dragging the loop brace's start handle can crash AbleCraft | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-04 05:42 |  |
+| 157 | Interface | High | Cut with notes selected can delete the whole clip | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-04 05:42 |  |
+| 158 | Interface | High | Dropping a Set file on the window throws away unsaved changes | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-04 05:42 |  |
+| 166 | Interface | High | Locate Missing Samples skips Undo and the save prompt | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-04 05:42 |  |
 | 159 | Interface | Medium | Cut on a group track loses the tracks inside it | Open | 2026-12-03 14:25 | | |
 | 160 | Interface | Medium | Unfreezing after scene edits puts clips in the wrong scenes | Open | 2026-12-03 14:25 | | |
 | 161 | Interface | Medium | Moving an arrangement clip sweeps up automation it passes over | Open | 2026-12-03 14:25 | | |
@@ -230,7 +230,7 @@ one of them verified.
 | 197 | Interface | Low | The MPE tab freezes the window on a Set with a time signature of 0 | Open | 2026-12-04 05:02 | | |
 | 198 | Interface | Low | The Plug-Ins browser reads and parses the plug-in list from disk every frame | Open | 2026-12-04 05:02 | | |
 | 202 | Interface | Low | While an assistant waits for a change, the interface takes the engine lock ten times a second | Open | 2026-12-04 05:02 | | |
-| 86 | Tests and startup | High | If the DirectX/Vulkan/Metal renderer can't start, AbleCraft never opens again | Open | 2026-12-03 13:47 | | |
+| 86 | Tests and startup | High | If the DirectX/Vulkan/Metal renderer can't start, AbleCraft never opens again | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-04 05:42 |  |
 | 83 | Tests and startup | Medium | The "sounds the same with threads" tests can pass without testing anything | Open | 2026-12-03 13:47 | | |
 | 88 | Tests and startup | Medium | `--export` can export the demo song instead and still report success | Open | 2026-12-03 13:47 | | |
 | 89 | Tests and startup | Medium | The device golden test checks nothing for 19 of its runs | Open | 2026-12-03 13:47 | | |
@@ -256,37 +256,37 @@ one of them verified.
 | 189 | Tests and startup | Low | The benchmark report says "best of three" but runs five | Open | 2026-12-03 14:25 | | |
 | 190 | Tests and startup | Low | The codec tests leave their files in the temp folder | Open | 2026-12-03 14:25 | | |
 | 191 | Tests and startup | Low | A test helper returns a constant that looks like a measurement | Open | 2026-12-03 14:25 | | |
-| 3 | Files | Medium | A compressed Set or preset can unpack to any size (gzip bomb) | Open | 2026-12-03 02:32 | | |
-| 34 | Files | High | Opening a Set or preset with bad loop values crashes AbleCraft | Open | 2026-12-03 13:23 | | |
-| 36 | Files | High | On Windows, a Set or SFZ can make AbleCraft send your sign-in to another computer | Open | 2026-12-03 13:23 | | |
-| 35 | Files | Medium | A Set can load with a NaN tempo, volume or setting | Open | 2026-12-03 13:23 | | |
-| 37 | Files | Medium | A small Set can use up all memory through its track and scene counts | Open | 2026-12-03 13:23 | | |
-| 38 | Files | Medium | A small SFZ can hang AbleCraft or use up its memory | Open | 2026-12-03 13:23 | | |
+| 3 | Files | Medium | A compressed Set or preset can unpack to any size (gzip bomb) | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-04 05:42 |  |
+| 34 | Files | High | Opening a Set or preset with bad loop values crashes AbleCraft | Verified | 2026-12-03 13:23 | 2026-12-04 05:42 | 2026-12-04 05:42 |
+| 36 | Files | High | On Windows, a Set or SFZ can make AbleCraft send your sign-in to another computer | Verified | 2026-12-03 13:23 | 2026-12-04 05:42 | 2026-12-04 05:42 |
+| 35 | Files | Medium | A Set can load with a NaN tempo, volume or setting | Fixed, not yet verified | 2026-12-03 13:23 | 2026-12-04 05:42 |  |
+| 37 | Files | Medium | A small Set can use up all memory through its track and scene counts | Fixed, not yet verified | 2026-12-03 13:23 | 2026-12-04 05:42 |  |
+| 38 | Files | Medium | A small SFZ can hang AbleCraft or use up its memory | Verified | 2026-12-03 13:23 | 2026-12-04 05:42 | 2026-12-04 05:42 |
 | 39 | Files | Medium | A Set with many missing samples can freeze AbleCraft while it opens | Open | 2026-12-03 13:23 | | |
 | 40 | Files | Medium | Load IR on a return or main track always fails | Open | 2026-12-03 13:23 | | |
 | 41 | Files | Medium | Loading a second SoundFont can replace the samples a saved Set uses | Open | 2026-12-03 13:23 | | |
 | 42 | Files | Low | A hostile SoundFont can fill the disk | Open | 2026-12-03 13:23 | | |
 | 43 | Files | Low | Separate Stems on a long file can run out of memory | Open | 2026-12-03 13:23 | | |
-| 113 | Files | High | A Live Set with a grouped return track crashes AbleCraft | Open | 2026-12-03 14:25 | | |
-| 114 | Files | Medium | A Set can load notes with a NaN or huge start or length | Open | 2026-12-03 14:25 | | |
-| 115 | Files | Medium | A Set's audio clip can play at infinite or NaN gain or pitch | Open | 2026-12-03 14:25 | | |
-| 116 | Files | Medium | An SFZ with a "nan" value loads a zone that outputs NaN | Open | 2026-12-03 14:25 | | |
-| 117 | Files | Medium | A Scala tuning file can set NaN or infinite pitches | Open | 2026-12-03 14:25 | | |
+| 113 | Files | High | A Live Set with a grouped return track crashes AbleCraft | Verified | 2026-12-03 14:25 | 2026-12-04 05:42 | 2026-12-04 05:42 |
+| 114 | Files | Medium | A Set can load notes with a NaN or huge start or length | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-04 05:42 |  |
+| 115 | Files | Medium | A Set's audio clip can play at infinite or NaN gain or pitch | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-04 05:42 |  |
+| 116 | Files | Medium | An SFZ with a "nan" value loads a zone that outputs NaN | Verified | 2026-12-03 14:25 | 2026-12-04 05:42 | 2026-12-04 05:42 |
+| 117 | Files | Medium | A Scala tuning file can set NaN or infinite pitches | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-04 05:42 |  |
 | 118 | Files | Medium | Convert to MIDI puts notes at the wrong times on looped or warped clips | Open | 2026-12-03 14:25 | | |
-| 119 | Files | Medium | A large SFZ can freeze AbleCraft while it is read | Open | 2026-12-03 14:25 | | |
+| 119 | Files | Medium | A large SFZ can freeze AbleCraft while it is read | Verified | 2026-12-03 14:25 | 2026-12-04 05:42 | 2026-12-04 05:42 |
 | 120 | Files | Low | Convert to MIDI freezes the window on a long clip | Open | 2026-12-03 14:25 | | |
 | 121 | Files | Low | A SoundFont sample below 8 kHz plays too high and too fast | Open | 2026-12-03 14:25 | | |
 | 122 | Files | Low | A groove file's values are not checked | Open | 2026-12-03 14:25 | | |
-| 123 | Files | Low | A Set's song positions are not limited | Open | 2026-12-03 14:25 | | |
-| 124 | Files | Low | A huge GlobalQuantisation crashes debug builds | Open | 2026-12-03 14:25 | | |
-| 44 | Instruments and effects | High | Automating the Convolution Reverb rebuilds it on the audio thread every block | Open | 2026-12-03 13:28 | | |
+| 123 | Files | Low | A Set's song positions are not limited | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-04 05:42 |  |
+| 124 | Files | Low | A huge GlobalQuantisation crashes debug builds | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-04 05:42 |  |
+| 44 | Instruments and effects | High | Automating the Convolution Reverb rebuilds it on the audio thread every block | Verified | 2026-12-03 13:28 | 2026-12-04 05:42 | 2026-12-04 05:42 |
 | 47 | Instruments and effects | Medium | One NaN sample stays in the effects' feedback loops for good | Open | 2026-12-03 13:28 | | |
 | 45 | Instruments and effects | Medium | Grain Studio allocates hundreds of strings on the audio thread every block | Open | 2026-12-03 13:28 | | |
 | 46 | Instruments and effects | Medium | Pitch Correct does nothing at 96 kHz and above | Open | 2026-12-03 13:28 | | |
 | 48 | Instruments and effects | Medium | Resonators, Three-Band Dynamics and the Vocoder allocate on the audio thread | Open | 2026-12-03 13:28 | | |
 | 49 | Instruments and effects | Medium | Loading a sample into Cycle Blend stalls the audio | Open | 2026-12-03 13:28 | | |
 | 52 | Instruments and effects | Medium | A synced Tempo Echo longer than 4.5 s is cut short, and Wobble reads past it | Open | 2026-12-03 13:28 | | |
-| 53 | Instruments and effects | Medium | Clip transforms crash on a selection that points past the last note | Open | 2026-12-03 13:28 | | |
+| 53 | Instruments and effects | Medium | Clip transforms crash on a selection that points past the last note | Fixed, not yet verified | 2026-12-03 13:28 | 2026-12-04 05:42 |  |
 | 50 | Instruments and effects | Low | With the sustain pedal down, the Duo Synth's held-note list grows without limit | Open | 2026-12-03 13:28 | | |
 | 51 | Instruments and effects | Low | Automating a drum kit macro allocates a string per mapping | Open | 2026-12-03 13:28 | | |
 | 127 | Instruments and effects | Medium | Pitch Correct's dry and wet sound arrive 15 ms apart | Open | 2026-12-03 14:25 | | |
@@ -307,23 +307,23 @@ one of them verified.
 | 142 | Instruments and effects | Low | String Physics plays low notes sharp at high sample rates | Open | 2026-12-03 14:25 | | |
 | 143 | Instruments and effects | Low | Cycle Blend's Blend mode is silent with only sample B | Open | 2026-12-03 14:25 | | |
 | 144 | Instruments and effects | Low | Dual Reverb's last reflections clamp at maximum Predelay and Size | Open | 2026-12-03 14:25 | | |
-| 54 | Song model and editing | High | Cut, Delete, Insert and Paste Time leave tempo, Main, return and take lanes behind | Open | 2026-12-03 13:32 | | |
-| 55 | Song model and editing | High | Take lanes and samples inside racks are silent after a Set is reopened | Open | 2026-12-03 13:32 | | |
+| 54 | Song model and editing | High | Cut, Delete, Insert and Paste Time leave tempo, Main, return and take lanes behind | Verified | 2026-12-03 13:32 | 2026-12-04 05:42 | 2026-12-04 05:42 |
+| 55 | Song model and editing | High | Take lanes and samples inside racks are silent after a Set is reopened | Verified | 2026-12-03 13:32 | 2026-12-04 05:42 | 2026-12-04 05:42 |
 | 56 | Song model and editing | Medium | Deleting a return leaves sends, send automation and mappings on the wrong return | Open | 2026-12-03 13:32 | | |
-| 57 | Song model and editing | Medium | Paste Time puts automation on whichever lane is in the same position | Open | 2026-12-03 13:32 | | |
-| 58 | Song model and editing | Medium | A Set can hand out duplicate ids, and a 0 time signature or tempo is not repaired | Open | 2026-12-03 13:32 | | |
+| 57 | Song model and editing | Medium | Paste Time puts automation on whichever lane is in the same position | Verified | 2026-12-03 13:32 | 2026-12-04 05:42 | 2026-12-04 05:42 |
+| 58 | Song model and editing | Medium | A Set can hand out duplicate ids, and a 0 time signature or tempo is not repaired | Fixed, not yet verified | 2026-12-03 13:32 | 2026-12-04 05:42 |  |
 | 59 | Song model and editing | Medium | Changing a warped clip's BPM leaves its warp markers behind | Open | 2026-12-03 13:32 | | |
 | 60 | Song model and editing | Medium | The tempo follower does heavy work on the audio thread once a second | Open | 2026-12-03 13:32 | | |
-| 61 | Song model and editing | Medium | Insert MIDI Clip crashes when the Set has no tracks | Open | 2026-12-03 13:32 | | |
+| 61 | Song model and editing | Medium | Insert MIDI Clip crashes when the Set has no tracks | Fixed, not yet verified | 2026-12-03 13:32 | 2026-12-04 05:42 |  |
 | 64 | Song model and editing | Medium | A pasted or duplicated track's automation and modulators still point at the original's devices | Open | 2026-12-03 13:32 | | |
 | 62 | Song model and editing | Low | Consolidate keeps notes that are never heard | Open | 2026-12-03 13:32 | | |
 | 63 | Song model and editing | Low | Grouping tracks from different groups splits another group | Open | 2026-12-03 13:32 | | |
-| 146 | Song model and editing | High | A frozen track saved, reopened and unfrozen comes back silent | Open | 2026-12-03 14:25 | | |
+| 146 | Song model and editing | High | A frozen track saved, reopened and unfrozen comes back silent | Verified | 2026-12-03 14:25 | 2026-12-04 05:42 | 2026-12-04 05:42 |
 | 147 | Song model and editing | Medium | Inserting a track can move another track's routing onto the new track | Open | 2026-12-03 14:25 | | |
 | 148 | Song model and editing | Medium | Save as Default Set drops hosted plug-ins' settings | Open | 2026-12-03 14:25 | | |
-| 150 | Song model and editing | Medium | Dragging an MPE point crashes on a Set with points out of order | Open | 2026-12-03 14:25 | | |
+| 150 | Song model and editing | Medium | Dragging an MPE point crashes on a Set with points out of order | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-04 05:42 |  |
 | 151 | Song model and editing | Medium | A small hostile MIDI file can hang Import MIDI File | Open | 2026-12-03 14:25 | | |
-| 152 | Song model and editing | Medium | Devices two racks deep in an older Set can crash the device panel | Open | 2026-12-03 14:25 | | |
+| 152 | Song model and editing | Medium | Devices two racks deep in an older Set can crash the device panel | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-04 05:42 |  |
 | 153 | Song model and editing | Medium | Consolidated audio drifts out of time when the tempo changes | Open | 2026-12-03 14:25 | | |
 | 149 | Song model and editing | Low | In the small demo Set, editing a duplicated clip jumps to its twin | Open | 2026-12-03 14:25 | | |
 | 154 | Song model and editing | Low | Consolidating MIDI clips drops their groove and envelopes | Open | 2026-12-03 14:25 | | |
@@ -357,11 +357,12 @@ one of them verified.
 
 ## Audio engine
 
-### - [ ] 1. A panic in a worker thread freezes the audio thread (High)
+### - [x] 1. A panic in a worker thread freezes the audio thread (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 02:32 UTC, commit `735e2e3`
 - **Re-checked:** 2026-12-04 05:05 UTC, still present (part 1, second pass)
+- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). Device code that panics is caught on the workers and the audio thread (the track is silent for the block, `DSP_PANICS` counts it); the audio thread no longer waits for good. No test yet: no device panics on purpose.
 
 `src/engine.rs:298` (`Pool::new`) and `Pool::run`: each worker runs `job.run()` and then
 sends "done". If a track's device code panics on a worker (an index out of range in a DSP routine,
@@ -377,11 +378,12 @@ always send "done" (with `ok`). On a failure, mark that track as faulted (silenc
 "<device> stopped working" through `problems`) instead of running it again. Do the same around the
 jobs the audio thread runs itself. Add a test with a device that panics and assert `run` returns.
 
-### - [ ] 5. The worker pool allocates on the audio thread (Low)
+### - [x] 5. The worker pool allocates on the audio thread (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 02:32 UTC, commit `735e2e3`
 - **Re-checked:** 2026-12-04 05:05 UTC, still present (part 1, second pass)
+- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). The jobs a full queue sends back are kept in a fixed array; no allocation.
 
 `src/engine.rs:317`: `let mut mine = vec![];` is filled every block. An allocation on the audio
 thread can wait on the memory allocator's lock.
@@ -390,11 +392,13 @@ thread can wait on the memory allocator's lock.
 local jobs straight from the `jobs` slice by index (`k % (w + 1) == 0`) plus a small fixed array
 for the ones a full queue sent back.
 
-### - [ ] 17. The arrangement loop drops notes on its first beat (High)
+### - [x] 17. The arrangement loop drops notes on its first beat (High)
 
-- **Status:** Open
+- **Status:** Verified
 - **Found:** 2026-12-03 13:10 UTC, commit `98281ca` (part 1 of the full `src/` review)
 - **Re-checked:** 2026-12-04 05:05 UTC, still present (part 1, second pass)
+- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). A block that would cross the loop end stops there (`loop_cut`), and the block after the wrap plays notes from the loop start itself.
+- **Verified:** 2026-12-04 05:42 UTC, by the test `the_arrangement_loop_plays_its_first_beat_every_time`
 
 `src/engine.rs:2583` (`render_chunk`): the block that crosses the loop end only emits notes up to
 the end (`a_lim`), but the playhead still moves forward by the whole block (`self.beat += span`),
@@ -533,10 +537,11 @@ buffer an assertion or an error, not a silent no-op.
 
 **Fix:** rest only after the output has been quiet for at least the effect's tail (`tail_samples()` plus latency, or the delay buffer's length), and never while Freeze is on.
 
-### - [ ] 204. Recording plays at the wrong speed and pitch when input and output rates differ (High)
+### - [x] 204. Recording plays at the wrong speed and pitch when input and output rates differ (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 05:05 UTC, commit `3c2e5d3` (part 1, second pass with no finding limit)
+- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). The input is opened at the output's rate when the card can; otherwise it is converted as it comes in (`Resample`, tested by `an_input_at_another_rate_is_converted`). Not tried on hardware with two rates.
 
 `src/engine.rs:4746`: `start_input` opens the input at its own default rate and `render_chunk` reads one input frame per output frame, with no resampling and no check. A USB microphone at 44.1 kHz with speakers at 48 kHz gives takes that play about 8.8 % fast and high, and the input queue keeps running dry, so monitoring crackles.
 
@@ -718,11 +723,13 @@ the same network can set the tempo and, when Start/Stop Sync is on, start and st
 **Fix:** say so next to the Network Sync setting. If it matters later, add an optional shared
 session name or key that packets must carry (an HMAC over the packet with the key).
 
-### - [ ] 26. One forged Network Sync packet stops playback (High)
+### - [x] 26. One forged Network Sync packet stops playback (High)
 
-- **Status:** Open
+- **Status:** Verified
 - **Found:** 2026-12-03 13:18 UTC, commit `98281ca` (part 2 of the full `src/` review)
 - **Re-checked:** 2026-12-04 05:02 UTC, still present (part 2, second pass)
+- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). `decode` refuses bps outside 0-20, quantum outside 0-1024 and a phase outside 0..quantum; `set_trim` stores 0 for a value that is not finite.
+- **Verified:** 2026-12-04 05:42 UTC, by the test `messages_go_there_and_back`
 
 `src/netsync.rs:116` (`Packet::decode`) only checks that `phase` and `bps` are finite. With
 `phase = bps = f64::MAX`, `session_now` (`:427`) overflows to infinity, `rem_euclid` makes it NaN,
@@ -977,10 +984,11 @@ the clip length (`:1119`, `while b <= len`); and arrangement loop seams draw one
 start the seam loop at the first visible pass with a cap (as `draw_clip_body_at` does with 256).
 With #28's limits on note and clip lengths, these become safe too.
 
-### - [ ] 68. Every save and autosave holds the audio lock while plug-ins give their state (High)
+### - [x] 68. Every save and autosave holds the audio lock while plug-ins give their state (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:38 UTC, commit `98281ca`
+- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). The engine lock is taken for one plug-in at a time and let go between them (none at all without hosted plug-ins); plug-ins inside racks are found too. The JSON is still written on the interface thread.
 
 `src/app.rs:3690` (`set_json_of`) holds the engine lock while it asks every hosted plug-in for its
 whole state, then copies the Set, turns it into JSON and writes it on the interface thread.
@@ -1040,10 +1048,11 @@ another device.
 **Fix:** when a device is removed, drop lanes and envelopes on its id (racked devices included) and
 remove it from every `mod_target` and `mod_more`.
 
-### - [ ] 73. Typing "nan" as the tempo sets a NaN tempo (Medium)
+### - [x] 73. Typing "nan" as the tempo sets a NaN tempo (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:43 UTC, commit `98281ca` (part 6b of the full `src/` review)
+- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). The typed tempo and typed bar.beat.sixteenth positions accept finite numbers only.
 
 `src/controlbar.rs:422`: `parse::<f64>()` accepts "nan", and `NaN.clamp(20.0, 999.0)` stays NaN,
 so the 20–999 limit does not apply. `Song::fix` does not check the tempo (#58), so the NaN reaches
@@ -1159,20 +1168,22 @@ blocks, and the audio thread can wait on the interface.
 The browser has no rename, delete or move actions on files (it only adds and removes Places
 folders), so it cannot lose files.
 
-### - [ ] 156. Dragging the loop brace's start handle can crash AbleCraft (High)
+### - [x] 156. Dragging the loop brace's start handle can crash AbleCraft (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93` (second pass of part 6a)
+- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). `min`/`max` instead of `clamp`, which cannot panic.
 
 `src/arrange.rs:837`: `snap(beat).clamp(0.0, end - grid)` panics when the loop is shorter than one
 grid step (a 1-bar loop with a 2-bar fixed grid, or zoomed far out), and unsaved work is lost.
 
 **Fix:** `.max(0.0).min((end - grid.min(end)).max(0.0))`, or limit the step to the loop's length.
 
-### - [ ] 157. Cut with notes selected can delete the whole clip (High)
+### - [x] 157. Cut with notes selected can delete the whole clip (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). Cut deletes the copied notes themselves (`delete_selected_notes`), whatever has the focus.
 
 `src/app.rs:4042`: Cut copies the selected notes, then calls `delete_selected()`, which deletes
 notes only while the note editor has focus. Choosing Edit > Cut from the menu bar takes the focus
@@ -1180,10 +1191,11 @@ away, so the whole clip is deleted while only the notes go to the clipboard.
 
 **Fix:** in Cut's notes branch, remove the selected notes from the clip directly.
 
-### - [ ] 158. Dropping a Set file on the window throws away unsaved changes (High)
+### - [x] 158. Dropping a Set file on the window throws away unsaved changes (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). Dropped Sets go through `Pending2::OpenPath`, which asks "Save changes?" first.
 
 `src/app.rs:6432` (`handle_drop`) calls `open_path` directly, while File > Open and the browser ask
 "Save changes?" first; `replace_song` also clears Undo. An hour of unsaved work is gone (only an
@@ -1266,10 +1278,11 @@ on grid lines (while dragging them is free).
 
 **Fix:** pass the view's snap setting into `auto_lane_ui`.
 
-### - [ ] 166. Locate Missing Samples skips Undo and the save prompt (High)
+### - [x] 166. Locate Missing Samples skips Undo and the save prompt (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93` (second pass of part 6b)
+- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). Locate Missing Samples marks the Set changed: an undo step and the save prompt.
 
 `src/browser.rs:1978` (`relink_from`) changes sample paths and loads the audio without marking the
 Set as changed, and the undo copy still holds the old paths with no audio. The next edit and Undo
@@ -1450,11 +1463,12 @@ both modes take the same click.
 
 ## Files
 
-### - [ ] 3. A compressed Set or preset can unpack to any size (Medium)
+### - [x] 3. A compressed Set or preset can unpack to any size (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 02:32 UTC, commit `735e2e3`
 - **Re-checked:** 2026-12-03 13:23 UTC, still present (part 3 of the full review)
+- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). Unpacking stops at 512 MB with "too big to open".
 
 `src/library.rs:115` (`read_maybe_gz`, used for `.als` Sets and `.adg`/`.adv` presets): the gzip
 stream is unpacked with `read_to_string` and no limit. A small file (a few MB) built to unpack to
@@ -1464,10 +1478,12 @@ files downloaded from anywhere.
 **Fix:** `GzDecoder::new(&raw[..]).take(LIMIT + 1).read_to_string(...)` with a limit such as
 512 MB, and return "too big to open" when more than `LIMIT` bytes come out.
 
-### - [ ] 34. Opening a Set or preset with bad loop values crashes AbleCraft (High)
+### - [x] 34. Opening a Set or preset with bad loop values crashes AbleCraft (High)
 
-- **Status:** Open
+- **Status:** Verified
 - **Found:** 2026-12-03 13:23 UTC, commit `98281ca` (part 3 of the full `src/` review)
+- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). Loop values that are not finite or past a million beats are left out, and `min`/`max` replaces `clamp`.
+- **Verified:** 2026-12-04 05:42 UTC, by the test `a_hostile_set_opens_without_a_crash`
 
 `src/als.rs:1071` (`read_clip`): `c.start_marker = (...).clamp(0.0, c.length - 0.0625)` panics when
 the upper bound is below 0 or NaN, and the loop values come from the file unchecked. A MidiClip with
@@ -1479,10 +1495,11 @@ AbleCraft down, against the never-crash rule.
 before the arithmetic, and use `.max(0.0).min(hi.max(0.0))` instead of `clamp`, which can never
 panic. Add a test that opens such a clip.
 
-### - [ ] 35. A Set can load with a NaN tempo, volume or setting (Medium)
+### - [x] 35. A Set can load with a NaN tempo, volume or setting (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:23 UTC, commit `98281ca`
+- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). Every number read from a Live Set goes through `fin`, which refuses values that are not finite.
 
 `src/als.rs:487`: Rust's number parser accepts "NaN" and "inf", and `clamp` passes NaN straight
 through. The tempo (`:487`), track volume, pan and sends (`:580`–`:589`), chain volume and pan
@@ -1494,11 +1511,13 @@ the main output.
 **Fix:** parse numbers through one helper that refuses values that are not finite
 (`.filter(|v| v.is_finite())`) before clamping.
 
-### - [ ] 36. On Windows, a Set or SFZ can make AbleCraft send your sign-in to another computer (High)
+### - [x] 36. On Windows, a Set or SFZ can make AbleCraft send your sign-in to another computer (High)
 
-- **Status:** Open
+- **Status:** Verified
 - **Found:** 2026-12-03 13:23 UTC, commit `98281ca`
 - **Re-checked:** 2026-12-03 14:25 UTC, still present; also in drum kits (`load_kit`, `src/library.rs:85`, any absolute pad path) and `.acpreset` samples (second pass of part 3)
+- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). Network and device paths a Set, kit, preset or SFZ names are never touched unless they are inside the file's own folder or a Places folder (`library::may_open`, used by `locate_sample`, `reload_audio`, kits, SFZ and `.acpreset`). A mapped network drive letter is not detected.
+- **Verified:** 2026-12-04 05:42 UTC, by the test `network_paths_from_files_are_refused`
 
 `src/library.rs:163` (`locate_sample`) calls `is_file()` on whatever absolute `FileRef/Path` a Set
 or preset names, and `src/sfz.rs:240` does the same with `dir.join(sample)`. A network path such as
@@ -1509,10 +1528,11 @@ sign-in hash, and the window also stalls until the network times out.
 paths, and absolute paths on a network drive; for relative paths, refuse `..` steps that lead out of
 the Set's folder.
 
-### - [ ] 37. A small Set can use up all memory through its track and scene counts (Medium)
+### - [x] 37. A small Set can use up all memory through its track and scene counts (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:23 UTC, commit `98281ca`
+- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). Live Sets with more than 1,000 tracks or scenes are refused, and slots past 1,000 are not made.
 
 `src/als.rs:531`: nothing limits the number of scenes or tracks, and every track's slots are
 resized to the largest count (`t.slots.resize(rows, None)` at `:673`, and again in `Song::fix`), so
@@ -1522,10 +1542,12 @@ memory grows as tracks × scenes. A few MB of gzip that unpacks to 200,000 scene
 **Fix:** cap scenes and tracks while parsing (for example 1,000 each) and refuse the Set past that.
 Do it together with #3.
 
-### - [ ] 38. A small SFZ can hang AbleCraft or use up its memory (Medium)
+### - [x] 38. A small SFZ can hang AbleCraft or use up its memory (Medium)
 
-- **Status:** Open
+- **Status:** Verified
 - **Found:** 2026-12-03 13:23 UTC, commit `98281ca`
+- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). At most 256 defines; the file is refused once the text grows past four times its size plus 4 MB.
+- **Verified:** 2026-12-04 05:42 UTC, by the test `a_hostile_sfz_is_bounded`
 
 `src/sfz.rs:143`: `#define` replacements run one after another over the whole text, with no limit on
 how many there are or how far the text grows, and a define's value can name another define. 26
@@ -1597,10 +1619,12 @@ complex stem spectra for the whole file at once. A 60-minute stereo 48 kHz recor
 **Fix:** refuse clips past a set length, or process in overlapping chunks: the medians only look
 ±8 frames ahead, so masks and inverse transforms can run block by block.
 
-### - [ ] 113. A Live Set with a grouped return track crashes AbleCraft (High)
+### - [x] 113. A Live Set with a grouped return track crashes AbleCraft (High)
 
-- **Status:** Open
+- **Status:** Verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93` (second pass of part 3)
+- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). Only regular tracks keep a group link, and it is set with `get_mut`.
+- **Verified:** 2026-12-04 05:42 UTC, by the test `a_hostile_set_opens_without_a_crash`
 
 `src/als.rs:649`: the group link is stored with the index `song.tracks.len()` (`:639`) before the
 track is moved to the returns (`:642`), so for a return with a TrackGroupId other than -1 it points
@@ -1609,10 +1633,11 @@ track takes the return's group instead. A downloaded `.als` takes AbleCraft down
 
 **Fix:** record the group link only for regular tracks, and use `song.tracks.get_mut(ti)`.
 
-### - [ ] 114. A Set can load notes with a NaN or huge start or length (Medium)
+### - [x] 114. A Set can load notes with a NaN or huge start or length (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). Notes keep only finite starts and lengths up to a million beats.
 
 `src/als.rs:1237` (`read_notes`) only refuses `start < 0.0 || len <= 0.0`, which is false for NaN,
 and keeps "1e300" and "inf". A NaN length makes a note that never ends; a huge one freezes the
@@ -1621,10 +1646,11 @@ editors (#28, #67). #35 covers tempo, mixer, device and automation values, not n
 **Fix:** keep a note only when its start and length are finite and within a sane bound (`MAX_BAR`
 bars); clamp velocity and probability after the finite check.
 
-### - [ ] 115. A Set's audio clip can play at infinite or NaN gain or pitch (Medium)
+### - [x] 115. A Set's audio clip can play at infinite or NaN gain or pitch (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). Clip gain is held to -70..+24 dB, transpose to +-48 and detune to +-50, after the finite check.
 
 `src/als.rs:1107`: SampleVolume, PitchCoarse and PitchFine go into `gain_db`, `transpose` and
 `detune` unchecked. SampleVolume "1e300" gives about 6000 dB, so the clip is mixed at infinite
@@ -1633,10 +1659,12 @@ gain and the main output turns into inf/NaN; PitchCoarse "1e30" gives an infinit
 **Fix:** drop values that are not finite; clamp gain to −70…+24 dB, transpose to ±48 and detune
 to ±50.
 
-### - [ ] 116. An SFZ with a "nan" value loads a zone that outputs NaN (Medium)
+### - [x] 116. An SFZ with a "nan" value loads a zone that outputs NaN (Medium)
 
-- **Status:** Open
+- **Status:** Verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). `num` keeps only finite values.
+- **Verified:** 2026-12-04 05:42 UTC, by the test `a_hostile_sfz_is_bounded`
 
 `src/sfz.rs:161` (`num`) parses with `parse::<f32>()`, which accepts "nan" and "inf", and `clamp`
 keeps NaN. `volume=nan`, `pan=nan`, `tune=nan` or `transpose=nan` makes the Multi Sampler's zone
@@ -1644,10 +1672,11 @@ gain or step NaN, so every key in the zone feeds NaN into the mix and the voice 
 
 **Fix:** keep only finite values in `num` before clamping (the same helper as #35).
 
-### - [ ] 117. A Scala tuning file can set NaN or infinite pitches (Medium)
+### - [x] 117. A Scala tuning file can set NaN or infinite pitches (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). A pitch that is not finite or beyond +-12,000 cents is refused.
 
 `src/library.rs:571`: ratios and cents are parsed with `f64::parse`, which accepts "nan", "inf" and
 `1.e999`, and the later checks are false for NaN, so a line `nan/1` loads and notes on that degree
@@ -1667,10 +1696,12 @@ stretched to 8 bars puts every hit 8 times later than in the audio.
 **Fix:** map each frame back to beats through the clip's warp mapping; for looped clips convert
 one pass and repeat it, or refuse them.
 
-### - [ ] 119. A large SFZ can freeze AbleCraft while it is read (Medium)
+### - [x] 119. A large SFZ can freeze AbleCraft while it is read (Medium)
 
-- **Status:** Open
+- **Status:** Verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). Regions stop at `MAX_REGIONS`, settings per header at 1,024, and inherited settings are looked up, not copied.
+- **Verified:** 2026-12-04 05:42 UTC, by the test `a_hostile_sfz_is_bounded`
 
 `src/sfz.rs:155`: `finish` copies the global, master and group settings for every region, and
 `parse` does not limit regions (`MAX_REGIONS` only applies later, in `load`). A 10 MB file with a
@@ -1713,10 +1744,11 @@ freeze). `load_groove` takes the file as it is.
 **Fix:** in `load_groove`, refuse a grid outside 1/64–4 beats, timing beyond ±grid, and velocities
 outside −1…1.
 
-### - [ ] 123. A Set's song positions are not limited (Low)
+### - [x] 123. A Set's song positions are not limited (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). Locators, the loop and arrangement clip positions are held to a million beats (and finite, through `fin`).
 
 `src/als.rs:498`: locator times, the transport loop (`:505`–`:506`) and arrangement clip start and
 end (`:631`–`:636`) only go through `.max(0.0)`, which keeps infinity and 1e300. A clip starting
@@ -1725,10 +1757,11 @@ length of 1e300 never wraps.
 
 **Fix:** drop values that are not finite and clamp positions to `MAX_BAR` bars.
 
-### - [ ] 124. A huge GlobalQuantisation crashes debug builds (Low)
+### - [x] 124. A huge GlobalQuantisation crashes debug builds (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). `saturating_add`.
 
 `src/als.rs:514`: `quant_beats(q + 1)` overflows for `i64::MAX`, which panics in debug and test
 builds (release builds wrap and fall back to 4 beats).
@@ -1740,10 +1773,12 @@ builds (release builds wrap and fall back to 4 beats).
 The engine calls a device's `set_param` on the audio thread for automation and modulators, so
 anything `set_param` does counts as audio-thread work.
 
-### - [ ] 44. Automating the Convolution Reverb rebuilds it on the audio thread every block (High)
+### - [x] 44. Automating the Convolution Reverb rebuilds it on the audio thread every block (High)
 
-- **Status:** Open
+- **Status:** Verified
 - **Found:** 2026-12-03 13:28 UTC, commit `98281ca` (part 4 of the full `src/` review)
+- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). While sound plays, a changed control has the response built on a builder thread and swapped in by `process` (the delay line kept, so the tail goes on; old partitions freed on that thread). Before any sound and offline it is still built at once, so renders and the golden data are unchanged.
+- **Verified:** 2026-12-04 05:42 UTC, by the test `a_control_moved_while_playing_builds_off_the_audio_thread`
 
 `src/convo.rs:293`: `set_param` calls `rebuild()` whenever Decay, Predelay, Low Cut or High Cut
 changes. That builds the impulse response again (up to 10 s of samples, allocated and filtered),
@@ -1858,10 +1893,11 @@ negative position and reads near the write head: clicks.
 **Fix:** size the buffer for the longest synced time at the lowest tempo (or clamp and show it),
 and clamp `cur + wob` to `len - 2` in `read`.
 
-### - [ ] 53. Clip transforms crash on a selection that points past the last note (Medium)
+### - [x] 53. Clip transforms crash on a selection that points past the last note (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:28 UTC, commit `98281ca`
+- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). The selection handed to the tools keeps only notes the clip has, each once (`target_notes`).
 
 `src/transform.rs:222`: Ornament, Strum (through `chord_groups`, `:75`), Span, Recombine, Velocity
 Shaper, Time Warp and Connect index `c.notes[i]` directly, while Chop, Quantize and Glue check. If
@@ -2071,10 +2107,12 @@ Size is about 0.35 s, so those taps all read the oldest sample.
 
 The undo history is capped (`prefs.undo_limit`, 10–2000), so it cannot grow without limit.
 
-### - [ ] 54. Cut, Delete, Insert and Paste Time leave tempo, Main, return and take lanes behind (High)
+### - [x] 54. Cut, Delete, Insert and Paste Time leave tempo, Main, return and take lanes behind (High)
 
-- **Status:** Open
+- **Status:** Verified
 - **Found:** 2026-12-03 13:32 UTC, commit `98281ca` (part 5 of the full `src/` review)
+- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). Cut, Delete, Insert and Paste Time move the returns' and the Main track's lanes (tempo too), take lanes with their comped ranges, and time signature changes.
+- **Verified:** 2026-12-04 05:42 UTC, by the test `time_edits_move_every_lane`
 
 `src/model.rs:2750` (`delete_time`, `insert_time`, `paste_time`) moves only the regular tracks'
 clips and automation, and the locators. The Main track's tempo and volume lanes, the returns'
@@ -2086,10 +2124,12 @@ bar; take lanes no longer line up, so comping copies the wrong audio.
 **Fix:** shift `master.auto`, `returns[*].auto`, `sig_changes` and `takes[*].clips` / `comped` in
 all three, the same way as the track lanes.
 
-### - [ ] 55. Take lanes and samples inside racks are silent after a Set is reopened (High)
+### - [x] 55. Take lanes and samples inside racks are silent after a Set is reopened (High)
 
-- **Status:** Open
+- **Status:** Verified
 - **Found:** 2026-12-03 13:32 UTC, commit `98281ca`
+- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). `Song::audio_refs_mut` walks take lanes, racks and kit returns at any depth and frozen originals; `reload_audio` and `relink_missing` use it.
+- **Verified:** 2026-12-04 05:42 UTC, by the test `reopening_loads_takes_racks_and_frozen_tracks`
 
 `src/model.rs:2569` (`reload_audio`), and `relink_missing` (`:2523`): the audio data is not saved
 in the Set (`#[serde(skip)]`) and is loaded again on open, but only for slots, arrangement clips and
@@ -2118,10 +2158,12 @@ was C, and return B keeps the wrong send values.
 **Fix:** when return *i* is deleted, remove `sends[i]` from the returns too, drop or shift Send
 lanes and mappings, and have `fix` remove Send lanes past the last return.
 
-### - [ ] 57. Paste Time puts automation on whichever lane is in the same position (Medium)
+### - [x] 57. Paste Time puts automation on whichever lane is in the same position (Medium)
 
-- **Status:** Open
+- **Status:** Verified
 - **Found:** 2026-12-03 13:32 UTC, commit `98281ca`
+- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). `TimeChunk` keeps each lane's target; Paste Time finds or makes the lane by target.
+- **Verified:** 2026-12-04 05:42 UTC, by the test `time_edits_move_every_lane`
 
 `src/model.rs:2815`: automation is matched to lanes by position in `t.auto`, not by what the lane
 controls. Copy time on a track with lanes [Volume, Filter Freq], delete the Volume lane, paste: the
@@ -2131,10 +2173,11 @@ side is dropped without a word.
 **Fix:** keep the `AutoTarget` with each lane in `TimeChunk`, and on paste find or create the lane
 by target (`ensure_auto`).
 
-### - [ ] 58. A Set can hand out duplicate ids, and a 0 time signature or tempo is not repaired (Medium)
+### - [x] 58. A Set can hand out duplicate ids, and a 0 time signature or tempo is not repaired (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:32 UTC, commit `98281ca`
+- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). `Song::fix` raises `next_uid` past every track and device id (racks included) and repairs a tempo that is not finite or out of range and time signatures of 0 or not a power of two.
 
 `src/model.rs:2179` (`Song::fix`) never raises `next_uid` above the ids already in the Set. A
 hand-edited Set (or one from another tool) with `next_uid: 2` and tracks 3–6 gives the next
@@ -2171,10 +2214,11 @@ that thread too. A dropout once a second on a small buffer. Separately, `lag_lo 
 **Fix:** keep the buffers allocated up front, spread the correlation over several blocks or move it
 to a worker thread, and use `lag_lo.max(1)`.
 
-### - [ ] 61. Insert MIDI Clip crashes when the Set has no tracks (Medium)
+### - [x] 61. Insert MIDI Clip crashes when the Set has no tracks (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:32 UTC, commit `98281ca`
+- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). `get` instead of indexing.
 
 `src/actions.rs:189` (`insert_empty_midi_clip`) uses `self.song.tracks[t]`, and `:183` `x.slots[s]`,
 directly, while the lines around them use `.get()`. In a Set or template with no tracks, the
@@ -2225,10 +2269,12 @@ template (`:3005`, rack ids).
 **Fix:** one helper that gives every device a new id, recursing into chains, and rewrites lanes,
 `mod_target` and `mod_more` through the old-to-new map; use it on all six paths.
 
-### - [ ] 146. A frozen track saved, reopened and unfrozen comes back silent (High)
+### - [x] 146. A frozen track saved, reopened and unfrozen comes back silent (High)
 
-- **Status:** Open
+- **Status:** Verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93` (second pass of part 5)
+- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). Fixed with #55: the frozen original's samples are loaded too.
+- **Verified:** 2026-12-04 05:42 UTC, by the test `reopening_loads_takes_racks_and_frozen_tracks`
 
 `src/model.rs:2579`: as #55, `reload_audio` and `relink_missing` never look inside `Track::frozen`
 (the original track kept for Unfreeze), and audio is not saved in the Set, so after a reopen
@@ -2273,10 +2319,11 @@ follows the id to the other copy and the next note edit changes it (as #69).
 
 **Fix:** call `s.fix()` at the end of `demo_song`, and make clip ids unique in `replace_song`.
 
-### - [ ] 150. Dragging an MPE point crashes on a Set with points out of order (Medium)
+### - [x] 150. Dragging an MPE point crashes on a Set with points out of order (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). `Expr::tidy` puts points in order, within 0..1 and finite; `set` uses `max`/`min`.
 
 `src/model.rs:297` (`Expr::set`) calls `t.clamp(lo, hi)` with the neighbours' positions, which
 panics when they are out of order, and loading only runs `Expr::tidy`, which fixes counts, not
@@ -2296,10 +2343,11 @@ freezes the window for good.
 
 **Fix:** refuse files with more than a fixed number of parts (say 64), and say so.
 
-### - [ ] 152. Devices two racks deep in an older Set can crash the device panel (Medium)
+### - [x] 152. Devices two racks deep in an older Set can crash the device panel (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). `Song::fix` walks racks and kit returns at any depth, on every track including Main.
 
 `src/model.rs:2431`: `Song::fix` fills in missing controls (`fill_params`, whose comment says a
 short list crashed the panel) and runs `migrate_kit_pads` only on top-level devices and one chain
@@ -2380,10 +2428,11 @@ pauses the test thread longer than that fails it.
 **Fix:** pass the clock in (`now` into `set_session`, `play` and `local_clock`), or widen the
 tolerance.
 
-### - [ ] 86. If the DirectX/Vulkan/Metal renderer can't start, AbleCraft never opens again (High)
+### - [x] 86. If the DirectX/Vulkan/Metal renderer can't start, AbleCraft never opens again (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:47 UTC, commit `98281ca`
+- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). When DirectX/Vulkan/Metal can't start, the Graphics setting goes back to OpenGL and the error is printed, so the next start opens. An automatic restart in the same launch was not done (a change to restart the program was refused by this session's approvals).
 
 `src/main.rs:279`: when wgpu is chosen in Settings and the graphics driver can't start it,
 `run_native` returns an error, `main` returns it, and there is no fallback to OpenGL. The choice is

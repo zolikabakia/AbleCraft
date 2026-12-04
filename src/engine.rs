@@ -264,7 +264,28 @@ struct DevJob {
 // the jobs; the audio thread sends the jobs and waits for all of them before it goes on
 unsafe impl Send for DevJob {}
 
+/// How many times a track's devices panicked while sound played (each time the track's block
+/// is silenced and the audio goes on; the panic's message went to the log).
+pub static DSP_PANICS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 impl DevJob {
+    /// `run`, with a panic in a device's code caught: the track is silent for the block and
+    /// the audio goes on (a panic on a worker would otherwise leave the audio thread waiting
+    /// for good, holding the engine lock).
+    fn run_guarded(self) {
+        // SAFETY: see `DevJob`
+        let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe { self.run() })).is_ok();
+        if !ok {
+            DSP_PANICS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            // SAFETY: as `run` - this job's track is still this job's alone
+            unsafe {
+                for c in (*self.tr).buf.iter_mut() {
+                    c.fill(0.0);
+                }
+            }
+        }
+    }
+
     /// SAFETY: see `DevJob`: the pointers are alive and this track's state is used by this
     /// job alone until `Pool::run` returns.
     unsafe fn run(self) {
@@ -294,8 +315,9 @@ impl Pool {
                 let _ = std::thread::Builder::new().name(format!("ablecraft-dsp-{k}")).spawn(move || {
                     while let Some(job) = spin_recv(&rx, WORKER_SPIN) {
                         flush_denormals();
-                        // SAFETY: see `DevJob`
-                        unsafe { job.run() };
+                        // (always answered, even when a device's code panics: else the audio
+                        // thread would wait for this job for good)
+                        job.run_guarded();
                         let _ = done_tx.send(());
                     }
                 });
@@ -314,19 +336,30 @@ impl Pool {
     fn run(&self, jobs: &[DevJob]) {
         let w = self.senders.len();
         let mut sent = 0;
-        let mut mine = vec![];
+        // (the jobs a full queue sent back, kept here without asking for memory; past the room,
+        // one is run at once)
+        let mut back = [0usize; 64];
+        let mut nb = 0;
         for (k, job) in jobs.iter().enumerate() {
             // (job 0, then every (w+1)th, stays here)
             let slot = k % (w + 1);
-            if slot == 0 || self.senders[slot - 1].try_send(*job).is_err() {
-                mine.push(*job);
-            } else {
+            if slot == 0 {
+                continue;
+            }
+            if self.senders[slot - 1].try_send(*job).is_ok() {
                 sent += 1;
+            } else if nb < back.len() {
+                back[nb] = k;
+                nb += 1;
+            } else {
+                job.run_guarded();
             }
         }
-        for job in mine {
-            // SAFETY: see `DevJob`
-            unsafe { job.run() };
+        for job in jobs.iter().step_by(w + 1) {
+            job.run_guarded();
+        }
+        for &k in &back[..nb] {
+            jobs[k].run_guarded();
         }
         for _ in 0..sent {
             let _ = spin_recv(&self.done, DONE_SPIN);
@@ -629,10 +662,12 @@ impl Readout {
 
     /// Network Sync: play this much faster (a fraction; below zero slower).
     pub fn set_trim(&self, t: f64) {
+        // (a value that isn't a number would stop the playhead for good: none)
+        let t = if t.is_finite() { t } else { 0.0 };
         self.rate_trim.store(t.to_bits(), std::sync::atomic::Ordering::Relaxed);
     }
 
-    fn trim(&self) -> f64 {
+    pub(crate) fn trim(&self) -> f64 {
         f64::from_bits(self.rate_trim.load(std::sync::atomic::Ordering::Relaxed))
     }
 
@@ -2023,8 +2058,22 @@ impl Rt {
     /// A hosted plug-in's complete internal state (an opaque blob), taken just before the Set is
     /// saved so it can be restored when the Set reopens. May allocate: never called in realtime.
     pub fn hosted_state(&mut self, uid: u64) -> Option<Vec<u8>> {
+        // (inside racks and kit returns too, at any depth)
+        fn find(ds: &mut [DevRt], uid: u64) -> Option<&mut DevRt> {
+            for d in ds.iter_mut() {
+                if d.uid == uid {
+                    return Some(d);
+                }
+                for c in d.chains.iter_mut().chain(d.returns.iter_mut()) {
+                    if let Some(x) = find(&mut c.devs, uid) {
+                        return Some(x);
+                    }
+                }
+            }
+            None
+        }
         for tr in self.tracks.values_mut() {
-            if let Some(d) = tr.devs.iter_mut().find(|d| d.uid == uid) {
+            if let Some(d) = find(&mut tr.devs, uid) {
                 return d.plugin.save_state();
             }
         }
@@ -2401,7 +2450,7 @@ impl Rt {
         }
         let mut done = 0;
         while done < frames {
-            let n = (frames - done).min(CHUNK);
+            let n = self.loop_cut((frames - done).min(CHUNK));
             self.render_chunk(n);
             for i in 0..n {
                 self.out[(done + i) * 2] = self.master_buf[0][i];
@@ -2505,6 +2554,22 @@ impl Rt {
         self.pdc.clone()
     }
 
+    /// `n` frames, or fewer: a block that would cross the arrangement loop's end stops at it
+    /// (to within a frame), so the next block starts back at the loop start - not a block's
+    /// worth past it, where the note on the loop's first beat would be passed over.
+    fn loop_cut(&self, n: usize) -> usize {
+        let song = &self.song;
+        if !self.playing || !song.loop_on || song.loop_len <= 0.0 {
+            return n;
+        }
+        let end = song.loop_start + song.loop_len;
+        let bpf = song.tempo * self.nudge * (1.0 + self.readout.trim()) / 60.0 / self.sr as f64;
+        if !(bpf > 0.0) || self.beat >= end || self.beat + n as f64 * bpf <= end {
+            return n;
+        }
+        (((end - self.beat) / bpf).ceil() as usize).clamp(1, n)
+    }
+
     fn render_chunk(&mut self, n: usize) {
         // the song's tempo lane: while playing, the tempo follows it block by block
         if self.playing {
@@ -2557,10 +2622,12 @@ impl Rt {
         }
 
         // arrangement loop
+        let mut wrapped = false;
         if playing && song.loop_on && song.loop_len > 0.0 {
             let end = song.loop_start + song.loop_len;
             if self.beat >= end && self.beat < end + 1.0 {
                 self.beat -= song.loop_len;
+                wrapped = true;
                 for t in &song.tracks {
                     if let Some(tr) = self.tracks.get_mut(&t.uid) {
                         if tr.playing.is_none() {
@@ -2574,6 +2641,9 @@ impl Rt {
             }
         }
         let (a0, c0) = (self.beat, self.clock);
+        // (the block just back at the loop start - a hair past it, `loop_cut` - also plays the
+        // notes from the loop start itself)
+        let e0 = if wrapped { song.loop_start.min(a0) } else { a0 };
         let chase_now = playing && self.chase && self.chase_pending;
         if playing {
             self.chase_pending = false;
@@ -2781,7 +2851,7 @@ impl Rt {
                             if chase_now {
                                 chase_notes(&ac.clip, origin, s, e, a0, bpf, frame0, &mut tr.events, &mut tr.held);
                             }
-                            emit_notes(&ac.clip, origin, s, e, a0, a_lim, bpf, n, frame0, &mut tr.events, &mut tr.held);
+                            emit_notes(&ac.clip, origin, s, e, e0, a_lim, bpf, n, frame0, &mut tr.events, &mut tr.held);
                         }
                     }
                 }
@@ -4224,6 +4294,31 @@ fn run_keyed(d: &mut DevRt, buf: &mut [Vec<f32>], n: usize, sc: Option<&Vec<Vec<
     }
 }
 
+/// The sound card input brought to the output's rate as it comes in (when the card can't run
+/// at it): a straight line between the input's frames, `step` input frames per output frame.
+struct Resample {
+    step: f64,
+    pos: f64,
+    prev: [f32; 2],
+}
+
+impl Resample {
+    /// One input frame in; the output frames that fall up to it out.
+    fn feed(&mut self, cur: [f32; 2], mut out: impl FnMut([f32; 2])) {
+        if (self.step - 1.0).abs() < 1e-12 {
+            out(cur);
+            return;
+        }
+        while self.pos <= 1.0 {
+            let k = self.pos as f32;
+            out([self.prev[0] + (cur[0] - self.prev[0]) * k, self.prev[1] + (cur[1] - self.prev[1]) * k]);
+            self.pos += self.step;
+        }
+        self.pos -= 1.0;
+        self.prev = cur;
+    }
+}
+
 /// Whether the first `n` samples of every channel are silent (below -120 dB).
 fn is_quiet(buf: &[Vec<f32>], n: usize) -> bool {
     buf.iter().all(|c| c[..n.min(c.len())].iter().all(|v| v.abs() < 1e-6))
@@ -4743,13 +4838,26 @@ impl Engine {
         if let Some(name) = missing {
             self.problem(format!("The audio input chosen in Settings, {name}, isn't connected: listening to {} instead.", self.input_name));
         }
-        let sup = device.default_input_config().map_err(|e| e.to_string())?;
+        // the input at the output's rate when the card can (the engine reads one input frame per
+        // output frame): its default format at that rate, else any format at it; else the
+        // default, brought to the output's rate as it comes in (a take at another rate would play
+        // fast and high, and monitoring would crackle as the queue ran dry)
+        let out_sr = (self.lock().sr as u32).max(1);
+        let default = device.default_input_config().map_err(|e| e.to_string())?;
+        let at_rate = |want: Option<cpal::SampleFormat>| {
+            device.supported_input_configs().ok().and_then(|mut cs| cs.find(|c| want.is_none_or(|f| c.sample_format() == f) && c.min_sample_rate() <= out_sr && out_sr <= c.max_sample_rate())).map(|c| c.with_sample_rate(out_sr))
+        };
+        let sup = if default.sample_rate() == out_sr { default } else { at_rate(Some(default.sample_format())).or_else(|| at_rate(None)).unwrap_or(default) };
         let fmt = sup.sample_format();
         let config: cpal::StreamConfig = sup.config();
         let chans = (config.channels as usize).max(1);
-        let keep = (config.sample_rate as usize / 2).max(4096);
+        let keep = (out_sr as usize / 2).max(4096);
         let fifo = self.fifo.clone();
-        fn push<T: cpal::SizedSample>(fifo: &Mutex<std::collections::VecDeque<[f32; 2]>>, data: &[T], chans: usize, keep: usize)
+        let mut rate = Resample { step: config.sample_rate as f64 / out_sr as f64, pos: 0.0, prev: [0.0; 2] };
+        if config.sample_rate != out_sr {
+            log::warn!("audio input at {} Hz, output at {out_sr} Hz: the input is converted", config.sample_rate);
+        }
+        fn push<T: cpal::SizedSample>(fifo: &Mutex<std::collections::VecDeque<[f32; 2]>>, data: &[T], chans: usize, keep: usize, rate: &mut Resample)
         where
             f32: cpal::FromSample<T>,
         {
@@ -4757,7 +4865,7 @@ impl Engine {
             for fr in data.chunks(chans) {
                 let l: f32 = cpal::FromSample::from_sample_(fr[0]);
                 let r: f32 = if chans > 1 { cpal::FromSample::from_sample_(fr[1]) } else { l };
-                q.push_back([l, r]);
+                rate.feed([l, r], |x| q.push_back(x));
             }
             while q.len() > keep {
                 q.pop_front();
@@ -4773,10 +4881,10 @@ impl Engine {
             }
         };
         let stream = match fmt {
-            cpal::SampleFormat::F32 => device.build_input_stream(config, move |d: &[f32], _: &cpal::InputCallbackInfo| push(&fifo, d, chans, keep), err, None),
-            cpal::SampleFormat::I16 => device.build_input_stream(config, move |d: &[i16], _: &cpal::InputCallbackInfo| push(&fifo, d, chans, keep), err, None),
-            cpal::SampleFormat::U16 => device.build_input_stream(config, move |d: &[u16], _: &cpal::InputCallbackInfo| push(&fifo, d, chans, keep), err, None),
-            cpal::SampleFormat::I32 => device.build_input_stream(config, move |d: &[i32], _: &cpal::InputCallbackInfo| push(&fifo, d, chans, keep), err, None),
+            cpal::SampleFormat::F32 => device.build_input_stream(config, move |d: &[f32], _: &cpal::InputCallbackInfo| push(&fifo, d, chans, keep, &mut rate), err, None),
+            cpal::SampleFormat::I16 => device.build_input_stream(config, move |d: &[i16], _: &cpal::InputCallbackInfo| push(&fifo, d, chans, keep, &mut rate), err, None),
+            cpal::SampleFormat::U16 => device.build_input_stream(config, move |d: &[u16], _: &cpal::InputCallbackInfo| push(&fifo, d, chans, keep, &mut rate), err, None),
+            cpal::SampleFormat::I32 => device.build_input_stream(config, move |d: &[i32], _: &cpal::InputCallbackInfo| push(&fifo, d, chans, keep, &mut rate), err, None),
             other => return Err(format!("unsupported input format {other}")),
         }
         .map_err(|e| e.to_string())?;
@@ -5741,6 +5849,58 @@ mod routing_engine_tests {
             // (without the ring-out a reverb falls to under a third; a delay with no tail said to
             // nothing)
             assert!(switched > kept * 0.7, "{kind} switched: the tail goes on ({switched} against {kept})");
+        }
+    }
+
+    /// A 44.1 kHz input with a 48 kHz output is converted: a second of input gives a second of
+    /// output, at the same pitch (#204).
+    #[test]
+    fn an_input_at_another_rate_is_converted() {
+        let mut r = Resample { step: 44_100.0 / 48_000.0, pos: 0.0, prev: [0.0; 2] };
+        let mut out = vec![];
+        for i in 0..44_100 {
+            let v = (i as f32 * 440.0 / 44_100.0 * std::f32::consts::TAU).sin();
+            r.feed([v, v], |x| out.push(x[0]));
+        }
+        assert!((out.len() as i64 - 48_000).abs() <= 1, "{} frames", out.len());
+        // 440 Hz at 48 kHz: 440 upward zero crossings in the second
+        let ups = out.windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count();
+        assert!((ups as i64 - 440).abs() <= 1, "{ups}");
+        // the same rate passes through untouched
+        let mut same = Resample { step: 1.0, pos: 0.0, prev: [0.0; 2] };
+        let mut n = 0;
+        same.feed([0.5, 0.5], |x| {
+            assert_eq!(x, [0.5, 0.5]);
+            n += 1;
+        });
+        assert_eq!(n, 1);
+    }
+
+    /// The arrangement loop plays the note on its first beat on every pass (#17): the block
+    /// that crosses the loop end stops there, and the next plays from the loop start itself.
+    /// Tried at tempos that don't divide evenly into blocks.
+    #[test]
+    fn the_arrangement_loop_plays_its_first_beat_every_time() {
+        for tempo in [120.0, 97.3, 173.0] {
+            let (mut s, ua, _, _) = set();
+            s.tempo = tempo;
+            let ai = s.tracks.iter().position(|t| t.uid == ua).unwrap();
+            let mut c = Clip::midi("loop", [0, 0, 0], 4.0);
+            c.notes = vec![crate::model::Note { pitch: 60, start: 0.0, len: 0.5, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() }];
+            s.tracks[ai].arrangement.push(crate::model::ArrClip { start: 0.0, len: 4.0, clip: c, offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0 });
+            s.loop_on = true;
+            s.loop_start = 0.0;
+            s.loop_len = 4.0;
+            let mut rt = Rt::new(&s, 44_100.0);
+            rt.play();
+            // four passes and a bit
+            let frames = (4.0 * 4.0 * 60.0 / tempo * 44_100.0) as usize + 1_000;
+            let mut done = 0;
+            while done < frames {
+                rt.render(441);
+                done += 441;
+            }
+            assert_eq!(rt.notes_sent, 5, "tempo {tempo}: one note per pass");
         }
     }
 

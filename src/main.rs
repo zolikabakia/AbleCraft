@@ -282,6 +282,7 @@ fn main() -> eframe::Result<()> {
         None => screenshot.is_none() && prefs::Prefs::load().graphics == 1,
     };
     let renderer = if wgpu { eframe::Renderer::Wgpu } else { eframe::Renderer::Glow };
+    let shots = screenshot.is_some();
     #[allow(unused_mut)]
     let mut options = eframe::NativeOptions { viewport, renderer, ..Default::default() };
     #[cfg(target_os = "macos")]
@@ -300,6 +301,20 @@ fn main() -> eframe::Result<()> {
     // release the VST3 factories and run each module's exit on the main thread, and when a
     // plug-in binary was ever loaded, end the process without running the plug-ins' DLL detach
     // code (some deadlock there)
+    // DirectX / Vulkan / Metal couldn't start (a virtual machine, Remote Desktop, an old card):
+    // the Graphics setting goes back to OpenGL, so the next start opens - else every start would
+    // fail the same way, with no window
+    if let Err(e) = &result {
+        eprintln!("AbleCraft couldn't open its window: {e}");
+        if wgpu && !shots {
+            let mut p = prefs::Prefs::load();
+            if p.graphics == 1 {
+                p.graphics = 0;
+                p.save();
+                eprintln!("Graphics set back to OpenGL: start AbleCraft again");
+            }
+        }
+    }
     plugins::shutdown_hosting();
     if plugins::hosted_loaded() {
         plugins::finish_without_teardown();

@@ -43,13 +43,62 @@ pub struct Convolver {
     inv: Arc<Fft>,
     lanes: Vec<Lane>,
     pos: usize,
-    /// what the response was built from: (decay, predelay, low cut, high cut, sample rate, a file?)
-    built: (f32, f32, f32, f32, f32, bool),
+    /// what the response was built from
+    built: Key,
     scratch: Vec<Complex32>,
     /// the two sides' summed spectra (bins 0..=BLOCK: a real sound's other half mirrors them)
     yl: Vec<Complex32>,
     yr: Vec<Complex32>,
     work: Scratch,
+    /// A response being built on the builder thread (`BUILDER`) for a control changed while
+    /// sound plays: what it is for, and where the finished lanes are left
+    building: Option<Key>,
+    done: Arc<std::sync::Mutex<Option<(Key, Vec<Lane>)>>>,
+    /// Whether sound has gone through it (before that, and offline, a response is built at
+    /// once - the first blocks, and a render, always have the right one)
+    started: bool,
+    offline: bool,
+}
+
+/// What a response is built from: decay, predelay, low cut, high cut, sample rate, a file?
+type Key = (f32, f32, f32, f32, f32, bool);
+
+/// A response to build, for the builder thread.
+struct Job {
+    key: Key,
+    src: Option<Arc<dyn SampleSource>>,
+    fwd: Arc<Fft>,
+    done: Arc<std::sync::Mutex<Option<(Key, Vec<Lane>)>>>,
+}
+
+/// What goes to the builder thread: a response to build, or lanes let go (freed there, not on
+/// the audio thread).
+enum ToBuilder {
+    Build(Job),
+    Free(#[allow(dead_code)] Vec<Lane>),
+}
+
+/// The thread that builds responses for controls changed while sound plays (made at first use;
+/// a bounded queue, so handing it work asks for no memory).
+static BUILDER: std::sync::OnceLock<std::sync::Mutex<std::sync::mpsc::SyncSender<ToBuilder>>> = std::sync::OnceLock::new();
+
+fn builder() -> Option<std::sync::mpsc::SyncSender<ToBuilder>> {
+    let tx = BUILDER.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::sync_channel::<ToBuilder>(64);
+        let _ = std::thread::Builder::new().name("ablecraft-convolution".into()).spawn(move || {
+            while let Ok(m) = rx.recv() {
+                if let ToBuilder::Build(j) = m {
+                    let ir = response_of(j.key, j.src.as_ref());
+                    let lanes = lanes_of(&ir, &j.fwd);
+                    if let Ok(mut g) = j.done.lock() {
+                        *g = Some((j.key, lanes));
+                    }
+                }
+            }
+        });
+        std::sync::Mutex::new(tx)
+    });
+    tx.try_lock().ok().map(|g| g.clone())
 }
 
 /// Bins kept per spectrum: a real signal's spectrum above the middle mirrors the half below.
@@ -73,92 +122,94 @@ impl Convolver {
             yl: vec![Complex32::default(); HALF],
             yr: vec![Complex32::default(); HALF],
             work: Scratch::default(),
+            building: None,
+            done: Arc::new(std::sync::Mutex::new(None)),
+            started: false,
+            offline: false,
         };
         c.work = c.fwd.scratch();
         c.rebuild();
         c
     }
 
-    fn key(&self) -> (f32, f32, f32, f32, f32, bool) {
+    fn key(&self) -> Key {
         (self.p.g(0), self.p.g(1), self.p.g(2), self.p.g(3), self.sr, self.src.is_some())
     }
 
-    /// The impulse response in use, per channel (two), at the running sample rate: the loaded
-    /// file's (read at its own rate, stepped to ours), else the made room.
+    /// The impulse response in use, per channel (two), at the running sample rate.
     pub fn response(&self) -> Vec<Vec<f32>> {
-        let sr = self.sr;
-        let max = (MAX_SECS * sr) as usize;
-        let mut ch: Vec<Vec<f32>> = match &self.src {
-            Some(s) if s.frames() > 0 => {
-                let ratio = s.sample_rate().max(1.0) / sr;
-                let frames = ((s.frames() as f32 / ratio) as usize).min(max);
-                (0..s.num_channels().clamp(1, 2))
-                    .map(|c| {
-                        let d = s.channel(c).unwrap_or(&[]);
-                        (0..frames)
-                            .map(|i| {
-                                let x = i as f32 * ratio;
-                                let k = x as usize;
-                                let f = x - k as f32;
-                                d.get(k).copied().unwrap_or(0.0) * (1.0 - f) + d.get(k + 1).copied().unwrap_or(0.0) * f
-                            })
-                            .collect()
-                    })
-                    .collect()
-            }
-            _ => made_room(self.p.g(0), sr),
-        };
-        if ch.len() == 1 {
-            ch.push(ch[0].clone());
-        }
-        // the predelay (less the block the convolution already waits), then the tone controls
-        let pre = ((self.p.g(1) * 0.001 * sr) as usize).saturating_sub(BLOCK);
-        for c in ch.iter_mut() {
-            let mut v = vec![0.0; pre];
-            v.extend_from_slice(c);
-            v.truncate(max);
-            let mut hp = Biquad::design(FilterType::HighPass, self.p.g(2), 0.707, 0.0, sr);
-            let mut lp = Biquad::design(FilterType::LowPass, self.p.g(3).min(sr * 0.45), 0.707, 0.0, sr);
-            for x in v.iter_mut() {
-                *x = lp.process_sample(hp.process_sample(*x));
-            }
-            *c = v;
-        }
-        // as loud as the sound it is fed, whatever the response's own level
-        let energy: f32 = ch.iter().map(|c| c.iter().map(|x| x * x).sum::<f32>()).sum::<f32>() / 2.0;
-        let g = if energy > 1e-12 { 0.7 / energy.sqrt() } else { 0.0 };
-        for c in ch.iter_mut() {
-            c.iter_mut().for_each(|x| *x *= g);
-        }
-        ch
+        response_of(self.key(), self.src.as_ref())
     }
 
-    /// Builds the response's partitions (on the interface's thread: on loading a file or
-    /// changing a control that shapes the response).
+    /// Builds the response's partitions at once (on loading a file, preparing, before any
+    /// sound, offline).
     fn rebuild(&mut self) {
         let ir = self.response();
-        let n = BLOCK * 2;
-        let parts = ir.iter().map(|c| c.len()).max().unwrap_or(0).div_ceil(BLOCK).max(1);
-        self.lanes = ir
-            .iter()
-            .map(|c| {
-                // (the partitions transformed side by side over the processor's cores)
-                let ks: Vec<usize> = (0..parts).collect();
-                let fwd = &self.fwd;
-                let h: Vec<Vec<Complex32>> = crate::par::map(&ks, |&k| {
-                    let mut buf = vec![Complex32::default(); n];
-                    for (i, b) in buf.iter_mut().take(BLOCK).enumerate() {
-                        b.re = c.get(k * BLOCK + i).copied().unwrap_or(0.0);
-                    }
-                    fwd.process(&mut buf);
-                    buf.truncate(HALF);
-                    buf
-                });
-                Lane { h, fdl: vec![vec![Complex32::default(); HALF]; parts], fdl_pos: 0, prev: vec![0.0; BLOCK], acc: vec![0.0; BLOCK], out: vec![0.0; BLOCK] }
-            })
-            .collect();
+        self.lanes = lanes_of(&ir, &self.fwd);
         self.pos = 0;
         self.built = self.key();
+        self.building = None;
+    }
+
+    /// A control that shapes the response changed: built at once before any sound and offline;
+    /// while sound plays, on the builder thread (it can take tens of milliseconds - every block,
+    /// under automation), swapped in by `process` when ready.
+    fn response_changed(&mut self) {
+        if !self.started || self.offline {
+            self.rebuild();
+        } else if self.building.is_none() {
+            self.ask_build();
+        }
+    }
+
+    fn ask_build(&mut self) {
+        let key = self.key();
+        let job = Job { key, src: self.src.clone(), fwd: self.fwd.clone(), done: self.done.clone() };
+        if let Some(tx) = builder() {
+            if tx.try_send(ToBuilder::Build(job)).is_ok() {
+                self.building = Some(key);
+            }
+        }
+    }
+
+    /// A response built on the builder thread, swapped in: the partitions change, the sound
+    /// already in the delay line stays (the tail goes on). The old partitions are freed on the
+    /// builder thread. Another build is asked for when the controls moved on meanwhile.
+    fn take_built(&mut self) {
+        if self.building.is_none() {
+            if self.key() != self.built && self.started && !self.offline {
+                self.ask_build();
+            }
+            return;
+        }
+        let Some((key, mut lanes)) = self.done.try_lock().ok().and_then(|mut g| g.take()) else { return };
+        self.building = None;
+        for (new, old) in lanes.iter_mut().zip(self.lanes.iter_mut()) {
+            if new.fdl.len() == old.fdl.len() {
+                // (the same length: the old line is moved over whole)
+                std::mem::swap(&mut new.fdl, &mut old.fdl);
+                new.fdl_pos = old.fdl_pos;
+            } else {
+                // (a new length: the newest part of the line, as much as fits)
+                let (pn, po) = (new.fdl.len(), old.fdl.len());
+                for k in 0..pn.min(po) {
+                    let src = (old.fdl_pos + k) % po;
+                    new.fdl[k].copy_from_slice(&old.fdl[src]);
+                }
+                new.fdl_pos = 0;
+            }
+            new.prev.copy_from_slice(&old.prev);
+            new.acc.copy_from_slice(&old.acc);
+            new.out.copy_from_slice(&old.out);
+        }
+        let old = std::mem::replace(&mut self.lanes, lanes);
+        self.built = key;
+        if let Some(tx) = builder() {
+            let _ = tx.try_send(ToBuilder::Free(old));
+        }
+        if self.key() != self.built {
+            self.ask_build();
+        }
     }
 
     /// One block through both sides at once: the two sides packed into one complex transform
@@ -233,6 +284,79 @@ impl Convolver {
     }
 }
 
+/// The impulse response for `key` (decay, predelay, low cut, high cut, sample rate, a file?),
+/// per channel (two): the loaded file's (read at its own rate, stepped to the running one), else
+/// the made room; then the predelay and the tone controls.
+fn response_of(key: Key, src: Option<&Arc<dyn SampleSource>>) -> Vec<Vec<f32>> {
+    let (decay, predelay, lowcut, highcut, sr, _) = key;
+    let max = (MAX_SECS * sr) as usize;
+    let mut ch: Vec<Vec<f32>> = match src {
+        Some(s) if s.frames() > 0 => {
+            let ratio = s.sample_rate().max(1.0) / sr;
+            let frames = ((s.frames() as f32 / ratio) as usize).min(max);
+            (0..s.num_channels().clamp(1, 2))
+                .map(|c| {
+                    let d = s.channel(c).unwrap_or(&[]);
+                    (0..frames)
+                        .map(|i| {
+                            let x = i as f32 * ratio;
+                            let k = x as usize;
+                            let f = x - k as f32;
+                            d.get(k).copied().unwrap_or(0.0) * (1.0 - f) + d.get(k + 1).copied().unwrap_or(0.0) * f
+                        })
+                        .collect()
+                })
+                .collect()
+        }
+        _ => made_room(decay, sr),
+    };
+    if ch.len() == 1 {
+        ch.push(ch[0].clone());
+    }
+    // the predelay (less the block the convolution already waits), then the tone controls
+    let pre = ((predelay * 0.001 * sr) as usize).saturating_sub(BLOCK);
+    for c in ch.iter_mut() {
+        let mut v = vec![0.0; pre];
+        v.extend_from_slice(c);
+        v.truncate(max);
+        let mut hp = Biquad::design(FilterType::HighPass, lowcut, 0.707, 0.0, sr);
+        let mut lp = Biquad::design(FilterType::LowPass, highcut.min(sr * 0.45), 0.707, 0.0, sr);
+        for x in v.iter_mut() {
+            *x = lp.process_sample(hp.process_sample(*x));
+        }
+        *c = v;
+    }
+    // as loud as the sound it is fed, whatever the response's own level
+    let energy: f32 = ch.iter().map(|c| c.iter().map(|x| x * x).sum::<f32>()).sum::<f32>() / 2.0;
+    let g = if energy > 1e-12 { 0.7 / energy.sqrt() } else { 0.0 };
+    for c in ch.iter_mut() {
+        c.iter_mut().for_each(|x| *x *= g);
+    }
+    ch
+}
+
+/// The response's partitions in the frequency domain, one lane per channel (the partitions
+/// transformed side by side over the processor's cores).
+fn lanes_of(ir: &[Vec<f32>], fwd: &Fft) -> Vec<Lane> {
+    let n = BLOCK * 2;
+    let parts = ir.iter().map(|c| c.len()).max().unwrap_or(0).div_ceil(BLOCK).max(1);
+    ir.iter()
+        .map(|c| {
+            let ks: Vec<usize> = (0..parts).collect();
+            let h: Vec<Vec<Complex32>> = crate::par::map(&ks, |&k| {
+                let mut buf = vec![Complex32::default(); n];
+                for (i, b) in buf.iter_mut().take(BLOCK).enumerate() {
+                    b.re = c.get(k * BLOCK + i).copied().unwrap_or(0.0);
+                }
+                fwd.process(&mut buf);
+                buf.truncate(HALF);
+                buf
+            });
+            Lane { h, fdl: vec![vec![Complex32::default(); HALF]; parts], fdl_pos: 0, prev: vec![0.0; BLOCK], acc: vec![0.0; BLOCK], out: vec![0.0; BLOCK] }
+        })
+        .collect()
+}
+
 /// A room made from noise: two slightly different noises (so the sides differ), dying away over
 /// `decay` seconds (-60 dB) and growing darker as they die, after a few early reflections.
 pub fn made_room(decay: f32, sr: f32) -> Vec<Vec<f32>> {
@@ -291,7 +415,7 @@ impl Plugin for Convolver {
         let ok = self.p.set(id, v);
         // a control that shapes the response builds it again (only when it really changed)
         if ok && id != "mix" && self.key() != self.built {
-            self.rebuild();
+            self.response_changed();
         }
         ok
     }
@@ -303,7 +427,15 @@ impl Plugin for Convolver {
         self.rebuild();
         true
     }
+    fn set_offline(&mut self, offline: bool) {
+        self.offline = offline;
+        if offline && self.key() != self.built {
+            self.rebuild();
+        }
+    }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+        self.started = true;
+        self.take_built();
         let nc = io.len().min(2).min(self.lanes.len());
         let n = frames.min(io.first().map(|c| c.len()).unwrap_or(0));
         let mix = self.p.g(4) / 100.0;
@@ -359,6 +491,42 @@ mod tests {
             // the right side (its own response) too
             assert!((out_r[BLOCK + k] - ir[1][k]).abs() < 1e-3, "right at {k}: {} vs {}", out_r[BLOCK + k], ir[1][k]);
         }
+    }
+
+    /// A control that shapes the response, moved while sound plays (automation, an LFO): the
+    /// response is built on the builder thread, not in `set_param` on the audio thread, and
+    /// swapped in when ready - with the tail still sounding (#44). Before any sound it is built
+    /// at once.
+    #[test]
+    fn a_control_moved_while_playing_builds_off_the_audio_thread() {
+        let mut c = Convolver::new();
+        c.prepare(48000.0, 512, 2);
+        c.set_param("mix", 100.0);
+        c.set_param("decay", 3.0);
+        assert_eq!(c.built, c.key(), "before any sound: built at once");
+        // a burst of sound, so a tail rings
+        let mut io = vec![vec![0.5f32; 512]; 2];
+        c.process(&mut io, 512);
+        for _ in 0..8 {
+            let mut io = vec![vec![0.0f32; 512]; 2];
+            c.process(&mut io, 512);
+        }
+        c.set_param("lowcut", 300.0);
+        assert!(c.building.is_some() && c.built != c.key(), "playing: handed to the builder");
+        let mut heard = 0.0f32;
+        let t0 = std::time::Instant::now();
+        while c.built != c.key() && t0.elapsed() < std::time::Duration::from_secs(20) {
+            let mut io = vec![vec![0.0f32; 512]; 2];
+            c.process(&mut io, 512);
+            heard = io[0].iter().fold(heard, |m, v| m.max(v.abs()));
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert_eq!(c.built, c.key(), "the new response is swapped in");
+        // the tail goes on after the swap
+        let mut io = vec![vec![0.0f32; 512]; 2];
+        c.process(&mut io, 512);
+        let after = io[0].iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        assert!(heard > 1e-4 && after > 1e-5, "the tail rings on: {heard} then {after}");
     }
 
     #[test]

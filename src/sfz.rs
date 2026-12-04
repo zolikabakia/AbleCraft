@@ -127,8 +127,11 @@ pub fn parse(text: &str) -> Vec<Region> {
         let t = l.trim_start();
         if let Some(rest) = t.strip_prefix("#define") {
             let mut parts = rest.split_whitespace();
+            // (at most 256: a file can't make the replacing below run near forever)
             if let (Some(k), Some(v)) = (parts.next(), parts.next()) {
-                defines.push((k.to_string(), v.to_string()));
+                if defines.len() < 256 {
+                    defines.push((k.to_string(), v.to_string()));
+                }
             }
             continue;
         }
@@ -140,8 +143,16 @@ pub fn parse(text: &str) -> Vec<Region> {
     }
     // (longest names first, so $NOTE2 isn't taken for $NOTE)
     defines.sort_by_key(|(k, _)| std::cmp::Reverse(k.len()));
+    // (a define naming another can double the text each time: past a few times the file's own
+    // size - and a few MB - the file is refused rather than filling the memory)
+    let limit = text.len().saturating_mul(4).saturating_add(4 << 20);
     for (k, v) in &defines {
-        clean = clean.replace(k.as_str(), v);
+        if clean.contains(k.as_str()) {
+            clean = clean.replace(k.as_str(), v);
+            if clean.len() > limit {
+                return vec![];
+            }
+        }
     }
     type Ops = HashMap<String, String>;
     let (mut global, mut master, mut group, mut control): (Ops, Ops, Ops, Ops) = Default::default();
@@ -149,23 +160,24 @@ pub fn parse(text: &str) -> Vec<Region> {
     let mut header = String::new();
     let mut cur: Ops = HashMap::new();
     let finish = |header: &str, cur: &Ops, global: &Ops, master: &Ops, group: &Ops, control: &Ops, regions: &mut Vec<Region>| {
-        if header != "region" {
+        // (at most `MAX_REGIONS`: a huge file stops there)
+        if header != "region" || regions.len() >= MAX_REGIONS {
             return;
         }
-        let mut all: Ops = global.clone();
-        all.extend(master.clone());
-        all.extend(group.clone());
-        all.extend(cur.clone());
-        let Some(sample) = all.get("sample").filter(|s| !s.is_empty()) else { return };
+        // (each setting looked up level by level - the region's own first - not copied: a big
+        // <global> copied into every one of many regions froze the window)
+        let get = |k: &str| cur.get(k).or_else(|| group.get(k)).or_else(|| master.get(k)).or_else(|| global.get(k));
+        let Some(sample) = get("sample").filter(|s| !s.is_empty()) else { return };
         let path = format!("{}{}", control.get("default_path").map(String::as_str).unwrap_or(""), sample).replace('\\', "/");
-        let num = |k: &str| all.get(k).and_then(|v| v.trim().parse::<f32>().ok());
-        let note = |k: &str| all.get(k).and_then(|v| note_value(v));
+        // (a finite number only: "nan" parses, and passes through `clamp` into the zone's gain)
+        let num = |k: &str| get(k).and_then(|v| v.trim().parse::<f32>().ok()).filter(|v| v.is_finite());
+        let note = |k: &str| get(k).and_then(|v| note_value(v));
         let key = note("key");
         let lokey = note("lokey").or(key).unwrap_or(0);
         let hikey = note("hikey").or(key).unwrap_or(127);
         let center = note("pitch_keycenter").or(key).unwrap_or(60);
         let vel = |k: &str, d: u8| num(k).map(|v| v.clamp(1.0, 127.0) as u8).unwrap_or(d);
-        let looped = all.get("loop_mode").is_some_and(|m| m.starts_with("loop_continuous") || m.starts_with("loop_sustain"));
+        let looped = get("loop_mode").is_some_and(|m| m.starts_with("loop_continuous") || m.starts_with("loop_sustain"));
         regions.push(Region {
             sample: path,
             lokey: lokey.min(hikey),
@@ -187,7 +199,13 @@ pub fn parse(text: &str) -> Vec<Region> {
             Some(p) => (&rest[..p], Some(p)),
             None => (rest, None),
         };
-        cur.extend(opcodes(body));
+        // (at most 1,024 settings per header, and no more after `MAX_REGIONS` regions)
+        if cur.len() < 1024 {
+            cur.extend(opcodes(body).into_iter().take(1024));
+        }
+        if regions.len() >= MAX_REGIONS {
+            break;
+        }
         let Some(p) = next else { break };
         let Some(q) = rest[p..].find('>') else { break };
         // a new header: the last one is done
@@ -240,7 +258,8 @@ pub fn load(song: &mut Song, path: &Path) -> Result<(Device, Vec<String>), Strin
     let mut files: Vec<String> = regions.iter().take(MAX_REGIONS).map(|r| dir.join(&r.sample).to_string_lossy().to_string()).collect();
     files.sort();
     files.dedup();
-    let loaded = crate::par::map(&files, |f| crate::model::load_audio(f).ok());
+    // (a network path the SFZ names outside its own folder is never touched: `may_open`)
+    let loaded = crate::par::map(&files, |f| if crate::library::may_open(Path::new(f), &[dir]) { crate::model::load_audio(f).ok() } else { None });
     let mut cache: HashMap<String, Option<Arc<AudioData>>> = files.into_iter().zip(loaded).collect();
     let mut missing = vec![];
     let mut release: Option<f32> = None;
@@ -288,6 +307,35 @@ pub fn load(song: &mut Song, path: &Path) -> Result<(Device, Vec<String>), Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A hostile SFZ: "nan" values don't reach a zone (#116), defines that double each other
+    /// are refused before they fill the memory (#38), and the regions stop at `MAX_REGIONS`
+    /// with a big <global> looked up, not copied (#119).
+    #[test]
+    fn a_hostile_sfz_is_bounded() {
+        let r = parse("<region> sample=a.wav volume=nan pan=inf tune=-inf transpose=NaN");
+        assert_eq!(r.len(), 1);
+        assert!(r[0].volume == 0.0 && r[0].pan == 0.0 && r[0].tune == 0.0 && r[0].transpose == 0.0);
+        // 30 defines, each twice the next: about 2^30 times the text, if let run
+        // (names of one length, the outermost first: replaced in that order, each doubles)
+        let mut bomb = String::new();
+        for k in (1..30).rev() {
+            bomb.push_str(&format!("#define $D{k:02} $D{:02}$D{:02}\n", k - 1, k - 1));
+        }
+        bomb.push_str("#define $D00 xx\n<region> sample=$D29.wav\n");
+        let t0 = std::time::Instant::now();
+        assert!(parse(&bomb).is_empty());
+        assert!(t0.elapsed() < std::time::Duration::from_secs(5));
+        // many regions under a big <global>
+        let mut big = String::from("<global>");
+        for k in 0..2_000 {
+            big.push_str(&format!(" x{k}=1"));
+        }
+        for _ in 0..(MAX_REGIONS + 500) {
+            big.push_str("\n<region> sample=s.wav");
+        }
+        assert_eq!(parse(&big).len(), MAX_REGIONS);
+    }
 
     #[test]
     fn note_names_read_like_the_format() {

@@ -2581,6 +2581,26 @@ impl App {
         self.changed();
     }
 
+    /// Deletes the selected notes from their clip (false: no notes or no clip selected).
+    fn delete_selected_notes(&mut self) -> bool {
+        let Some(c) = self.sel.clip() else { return false };
+        if self.sel.notes().is_empty() {
+            return false;
+        }
+        let mut sel = std::mem::take(self.sel.notes_mut());
+        sel.sort_unstable();
+        sel.dedup();
+        if let Some(clip) = self.clip_mut(c) {
+            for i in sel.into_iter().rev() {
+                if i < clip.notes.len() {
+                    clip.notes.remove(i);
+                }
+            }
+        }
+        self.changed();
+        true
+    }
+
     pub fn delete_selected(&mut self) {
         // (a locator only when no clip is selected: picking a clip afterwards must win - Del
         // deleted the old locator instead of the clip before)
@@ -2595,20 +2615,8 @@ impl App {
         }
         // notes only while working in the note editor (left-over selected notes made Del delete
         // notes instead of the clip just picked in the grid)
-        if self.detail == DetailMode::Clip && self.show_detail && self.pr_focus && !self.sel.notes().is_empty() {
-            if let Some(c) = self.sel.clip() {
-                let mut sel = std::mem::take(self.sel.notes_mut());
-                sel.sort_unstable();
-                if let Some(clip) = self.clip_mut(c) {
-                    for i in sel.into_iter().rev() {
-                        if i < clip.notes.len() {
-                            clip.notes.remove(i);
-                        }
-                    }
-                }
-                self.changed();
-                return;
-            }
+        if self.detail == DetailMode::Clip && self.show_detail && self.pr_focus && self.delete_selected_notes() {
+            return;
         }
         // a Shift block of slots: every clip in it
         if let Some((ts, a, b)) = self.slot_block() {
@@ -3687,16 +3695,22 @@ impl App {
     pub(crate) fn set_json_of(&self, song: &Song) -> Result<String, String> {
         // hosted plug-ins: take their complete internal state just before saving, so the Set
         // reopens with every plug-in exactly as it is now (its parameters travel in the blob)
+        // (the engine's lock is taken for one plug-in at a time and let go between them, so the
+        // audio isn't held up while several give large states; a Set without hosted plug-ins
+        // doesn't take it at all - every autosave runs this)
         let mut song = song.clone();
-        {
-            let mut rt = self.engine.lock();
-            for t in song.all_tracks_mut() {
-                for d in t.devices.iter_mut() {
-                    if crate::plugins::is_hosted(&d.kind) {
-                        d.state = rt.hosted_state(d.uid);
-                    }
+        fn hosted(ds: &mut [crate::model::Device], take: &mut dyn FnMut(&mut crate::model::Device)) {
+            for d in ds {
+                if crate::plugins::is_hosted(&d.kind) {
+                    take(d);
+                }
+                for c in d.chains.iter_mut().chain(d.kit_returns.iter_mut()) {
+                    hosted(&mut c.devices, take);
                 }
             }
+        }
+        for t in song.all_tracks_mut() {
+            hosted(&mut t.devices, &mut |d| d.state = self.engine.lock().hosted_state(d.uid));
         }
         // compact JSON: about a third the size of indented JSON and quicker to write, which
         // counts for autosaves of big Sets (`ablecraft --stress` measures both); older indented
@@ -4038,8 +4052,10 @@ impl App {
                 }
                 self.notify(&format!("Copied {} notes", notes.len()));
                 self.clipboard = Some(Clipboard::Notes(notes));
+                // (the notes themselves - not "whatever is selected": from the menu bar the note
+                // editor has lost the focus, and the whole clip would go)
                 if cut {
-                    self.delete_selected();
+                    self.delete_selected_notes();
                 }
                 return;
             }
@@ -6426,12 +6442,10 @@ impl App {
                 } else if ext == "mid" || ext == "midi" {
                     // a MIDI file: its parts become new MIDI tracks
                     self.import_midi_path(&p);
-                } else if ext == "als" {
-                    // a Live Set from the original, dropped in: read into a new Set
-                    self.open_path(&p);
-                } else if ext == "ablecraft" {
-                    // (opened like File > Open: a fresh undo history, the recent list)
-                    self.open_path(&p);
+                } else if ext == "als" || ext == "ablecraft" {
+                    // a Set (or a Live Set from the original, read into a new Set), opened like
+                    // File > Open: "Save changes?" first, then a fresh undo history
+                    self.request(Pending2::OpenPath(p));
                 }
             }
         }
@@ -6481,7 +6495,10 @@ pub fn load_set(p: &std::path::Path) -> Result<Song, String> {
         }
     }
     s.fix();
-    let errs = s.reload_audio();
+    // (network paths only inside the Set's own folder or a Places folder)
+    let places: Vec<std::path::PathBuf> = crate::prefs::Prefs::load().places.iter().map(std::path::PathBuf::from).collect();
+    let roots: Vec<&std::path::Path> = p.parent().into_iter().chain(places.iter().map(|x| x.as_path())).collect();
+    let errs = s.reload_audio(&roots);
     if let Some(e) = errs.first() {
         log::warn!("missing audio: {e}");
     }

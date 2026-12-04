@@ -113,7 +113,9 @@ impl Packet {
             peers,
         };
         // nonsense from a stray sender is ignored
-        let ok = p.tempo.is_finite() && (20.0..=999.0).contains(&p.tempo) && p.phase.is_finite() && p.bps.is_finite() && p.quantum.is_finite() && p.quantum > 0.0;
+        // (each number within what a real session can have: a forged huge one would overflow the
+        // session's clock into NaN)
+        let ok = (20.0..=999.0).contains(&p.tempo) && (0.0..=20.0).contains(&p.bps) && p.quantum > 0.0 && p.quantum <= 1024.0 && (0.0..=p.quantum).contains(&p.phase);
         ok.then_some(p)
     }
 }
@@ -466,9 +468,20 @@ mod tests {
         assert_eq!(Packet::decode(&p.encode()), Some(p.clone()));
         // other data and a nonsense tempo are ignored
         assert_eq!(Packet::decode(b"hello"), None);
-        let mut bad = p;
+        let mut bad = p.clone();
         bad.tempo = f64::NAN;
         assert_eq!(Packet::decode(&bad.encode()), None);
+        // a forged packet with huge (finite) numbers would overflow the session's clock into NaN
+        // and stop the playhead (#26): refused
+        for (phase, bps, quantum) in [(f64::MAX, f64::MAX, 4.0), (1.0, 1e9, 4.0), (-1.0, 2.0, 4.0), (5.0, 2.0, 4.0), (1.0, 2.0, 1e300)] {
+            let mut forged = p.clone();
+            (forged.phase, forged.bps, forged.quantum) = (phase, bps, quantum);
+            assert_eq!(Packet::decode(&forged.encode()), None, "{phase} {bps} {quantum}");
+        }
+        // and a trim that isn't a number never reaches the engine
+        let r = crate::engine::Readout::default();
+        r.set_trim(f64::NAN);
+        assert_eq!(r.trim(), 0.0);
     }
 
     #[test]
