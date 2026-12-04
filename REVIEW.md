@@ -124,6 +124,10 @@ returned fewer than 10, but were read again with no limit as well, since the ins
 ask for it, on 2026-12-04 at commit `3c2e5d3`: part 2 at 05:02 UTC, 11 more findings (#192–202),
 and part 1 at 05:05 UTC, 15 more (#203–217). Part 8 was read with no limit from the start.
 
+The fixes for 36 findings (commit `686a37a`, merged in pull request #7) were reviewed on
+2026-12-04 at 06:00 UTC, at commit `f42c86a`: 14 new findings (#218–231), five of them gaps in
+those fixes, so #1, #36, #38, #58 and #204 are marked "Fixed in part".
+
 Each part is one careful read, not a proof: findings come from reading the code, not running it,
 until a test shows them.
 
@@ -132,15 +136,16 @@ until a test shows them.
 Every finding, by category and then priority. Work from the top of a category, or pick all the
 **High** ones first; open the finding's section below for where it is and how to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; fill in **Verified** once
-it is checked. On 2026-12-04 the list holds 20 High, 106 Medium and 90 Low findings and one Info,
-one of them verified.
+it is checked. On 2026-12-04 the list holds 23 High, 113 Medium and 94 Low findings
+and 1 Info: 191 open, 5 fixed in part, 23 fixed and not yet verified, 12 verified.
 
 | # | Category | Priority | Finding | Status | Found | Fixed | Verified |
 |---|---|---|---|---|---|---|---|
-| 1 | Audio engine | High | A panic in a worker thread freezes the audio thread for good | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-04 05:42 |  |
+| 1 | Audio engine | High | A panic in a worker thread freezes the audio thread for good | Fixed in part, see #227 | 2026-12-03 02:32 | 2026-12-04 05:42 | |
 | 5 | Audio engine | Low | The worker pool allocates on the audio thread every block | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-04 05:42 |  |
 | 17 | Audio engine | High | The arrangement loop drops notes on its first beat | Verified | 2026-12-03 13:10 | 2026-12-04 05:42 | 2026-12-04 05:42 |
-| 204 | Audio engine | High | Recording plays at the wrong speed and pitch when input and output rates differ | Fixed, not yet verified | 2026-12-04 05:05 | 2026-12-04 05:42 |  |
+| 204 | Audio engine | High | Recording plays at the wrong speed and pitch when input and output rates differ | Fixed in part, see #220 | 2026-12-04 05:05 | 2026-12-04 05:42 | |
+| 227 | Audio engine | High | Device code outside the worker pool is still not guarded against panics | Open | 2026-12-04 06:00 | | |
 | 18 | Audio engine | Medium | Long recordings reallocate the take on the audio thread | Open | 2026-12-03 13:10 | | |
 | 20 | Audio engine | Medium | Many more allocations on the audio thread every block | Open | 2026-12-03 13:10 | | |
 | 21 | Audio engine | Medium | The output waits on a lock shared with the input callback | Open | 2026-12-03 13:10 | | |
@@ -155,6 +160,9 @@ one of them verified.
 | 211 | Audio engine | Medium | MIDI Echo sends note-offs for echoes that never sounded, cutting later notes | Open | 2026-12-04 05:05 | | |
 | 212 | Audio engine | Medium | Devices on the Main track get automation late, no modulators and no sidechain | Open | 2026-12-04 05:05 | | |
 | 213 | Audio engine | Medium | Muting a chain in a MIDI Effect Rack while notes play leaves notes hanging | Open | 2026-12-04 05:05 | | |
+| 220 | Audio engine | Medium | After the output device changes rate, recording runs at the wrong speed again | Open | 2026-12-04 06:00 | | |
+| 221 | Audio engine | Medium | Starting just past the loop end fires up to a beat of notes at once | Open | 2026-12-04 06:00 | | |
+| 225 | Audio engine | Medium | A device that panics every block panics hundreds of times a second, and nobody is told | Open | 2026-12-04 06:00 | | |
 | 19 | Audio engine | Low | The worker threads are started on the audio thread | Open | 2026-12-03 13:10 | | |
 | 23 | Audio engine | Low | Launching a scene with a tempo clones the whole Set under the lock | Open | 2026-12-03 13:10 | | |
 | 24 | Audio engine | Low | A Hi-Quality effect on a wider bus allocates on the audio thread | Open | 2026-12-03 13:10 | | |
@@ -256,29 +264,35 @@ one of them verified.
 | 189 | Tests and startup | Low | The benchmark report says "best of three" but runs five | Open | 2026-12-03 14:25 | | |
 | 190 | Tests and startup | Low | The codec tests leave their files in the temp folder | Open | 2026-12-03 14:25 | | |
 | 191 | Tests and startup | Low | A test helper returns a constant that looks like a measurement | Open | 2026-12-03 14:25 | | |
+| 229 | Tests and startup | Low | Any window error switches the Graphics setting back to OpenGL | Open | 2026-12-04 06:00 | | |
 | 3 | Files | Medium | A compressed Set or preset can unpack to any size (gzip bomb) | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-04 05:42 |  |
 | 34 | Files | High | Opening a Set or preset with bad loop values crashes AbleCraft | Verified | 2026-12-03 13:23 | 2026-12-04 05:42 | 2026-12-04 05:42 |
-| 36 | Files | High | On Windows, a Set or SFZ can make AbleCraft send your sign-in to another computer | Verified | 2026-12-03 13:23 | 2026-12-04 05:42 | 2026-12-04 05:42 |
+| 36 | Files | High | On Windows, a Set or SFZ can make AbleCraft send your sign-in to another computer | Fixed in part, see #219 | 2026-12-03 13:23 | 2026-12-04 05:42 | |
 | 35 | Files | Medium | A Set can load with a NaN tempo, volume or setting | Fixed, not yet verified | 2026-12-03 13:23 | 2026-12-04 05:42 |  |
 | 37 | Files | Medium | A small Set can use up all memory through its track and scene counts | Fixed, not yet verified | 2026-12-03 13:23 | 2026-12-04 05:42 |  |
-| 38 | Files | Medium | A small SFZ can hang AbleCraft or use up its memory | Verified | 2026-12-03 13:23 | 2026-12-04 05:42 | 2026-12-04 05:42 |
+| 38 | Files | Medium | A small SFZ can hang AbleCraft or use up its memory | Fixed in part, see #218 | 2026-12-03 13:23 | 2026-12-04 05:42 | |
 | 39 | Files | Medium | A Set with many missing samples can freeze AbleCraft while it opens | Open | 2026-12-03 13:23 | | |
 | 40 | Files | Medium | Load IR on a return or main track always fails | Open | 2026-12-03 13:23 | | |
 | 41 | Files | Medium | Loading a second SoundFont can replace the samples a saved Set uses | Open | 2026-12-03 13:23 | | |
 | 42 | Files | Low | A hostile SoundFont can fill the disk | Open | 2026-12-03 13:23 | | |
 | 43 | Files | Low | Separate Stems on a long file can run out of memory | Open | 2026-12-03 13:23 | | |
 | 113 | Files | High | A Live Set with a grouped return track crashes AbleCraft | Verified | 2026-12-03 14:25 | 2026-12-04 05:42 | 2026-12-04 05:42 |
+| 219 | Files | High | On Windows, `\??\` paths still let a Set reach another computer | Open | 2026-12-04 06:00 | | |
+| 226 | Files | High | A Set whose samples are on another network share reopens silent, and saving keeps it that way | Open | 2026-12-04 06:00 | | |
 | 114 | Files | Medium | A Set can load notes with a NaN or huge start or length | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-04 05:42 |  |
 | 115 | Files | Medium | A Set's audio clip can play at infinite or NaN gain or pitch | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-04 05:42 |  |
 | 116 | Files | Medium | An SFZ with a "nan" value loads a zone that outputs NaN | Verified | 2026-12-03 14:25 | 2026-12-04 05:42 | 2026-12-04 05:42 |
 | 117 | Files | Medium | A Scala tuning file can set NaN or infinite pitches | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-04 05:42 |  |
 | 118 | Files | Medium | Convert to MIDI puts notes at the wrong times on looped or warped clips | Open | 2026-12-03 14:25 | | |
 | 119 | Files | Medium | A large SFZ can freeze AbleCraft while it is read | Verified | 2026-12-03 14:25 | 2026-12-04 05:42 | 2026-12-04 05:42 |
+| 218 | Files | Medium | A single SFZ define can still use up all memory before the size check runs | Open | 2026-12-04 06:00 | | |
 | 120 | Files | Low | Convert to MIDI freezes the window on a long clip | Open | 2026-12-03 14:25 | | |
 | 121 | Files | Low | A SoundFont sample below 8 kHz plays too high and too fast | Open | 2026-12-03 14:25 | | |
 | 122 | Files | Low | A groove file's values are not checked | Open | 2026-12-03 14:25 | | |
 | 123 | Files | Low | A Set's song positions are not limited | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-04 05:42 |  |
 | 124 | Files | Low | A huge GlobalQuantisation crashes debug builds | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-04 05:42 |  |
+| 230 | Files | Low | A Set past 512 MB unpacked can report bad text instead of "too big" | Open | 2026-12-04 06:00 | | |
+| 231 | Files | Low | The SFZ cap of 1,024 settings per header lets about 2,047 through | Open | 2026-12-04 06:00 | | |
 | 44 | Instruments and effects | High | Automating the Convolution Reverb rebuilds it on the audio thread every block | Verified | 2026-12-03 13:28 | 2026-12-04 05:42 | 2026-12-04 05:42 |
 | 47 | Instruments and effects | Medium | One NaN sample stays in the effects' feedback loops for good | Open | 2026-12-03 13:28 | | |
 | 45 | Instruments and effects | Medium | Grain Studio allocates hundreds of strings on the audio thread every block | Open | 2026-12-03 13:28 | | |
@@ -301,6 +315,9 @@ one of them verified.
 | 136 | Instruments and effects | Medium | After one correction, Pitch Correct comb-filters the sound | Open | 2026-12-03 14:25 | | |
 | 138 | Instruments and effects | Medium | The granular instruments and Cycle Blend ignore the Set's tuning | Open | 2026-12-03 14:25 | | |
 | 141 | Instruments and effects | Medium | The Hi-Hat and Cymbal Synths move two octaves per octave | Open | 2026-12-03 14:25 | | |
+| 222 | Instruments and effects | Medium | The Convolution Reverb starts its builder thread on the audio thread | Open | 2026-12-04 06:00 | | |
+| 223 | Instruments and effects | Medium | Old reverb partitions can still be freed on the audio thread | Open | 2026-12-04 06:00 | | |
+| 224 | Instruments and effects | Medium | The reverb can keep the previous IR file's sound after a new file is loaded | Open | 2026-12-04 06:00 | | |
 | 137 | Instruments and effects | Low | Vinyl, Tube Drive and Pedal add a DC offset | Open | 2026-12-03 14:25 | | |
 | 139 | Instruments and effects | Low | Spectral Delay's longest time shrinks at high sample rates | Open | 2026-12-03 14:25 | | |
 | 140 | Instruments and effects | Low | Grain Stream and Studio can allocate on the audio thread while a key is held | Open | 2026-12-03 14:25 | | |
@@ -311,7 +328,7 @@ one of them verified.
 | 55 | Song model and editing | High | Take lanes and samples inside racks are silent after a Set is reopened | Verified | 2026-12-03 13:32 | 2026-12-04 05:42 | 2026-12-04 05:42 |
 | 56 | Song model and editing | Medium | Deleting a return leaves sends, send automation and mappings on the wrong return | Open | 2026-12-03 13:32 | | |
 | 57 | Song model and editing | Medium | Paste Time puts automation on whichever lane is in the same position | Verified | 2026-12-03 13:32 | 2026-12-04 05:42 | 2026-12-04 05:42 |
-| 58 | Song model and editing | Medium | A Set can hand out duplicate ids, and a 0 time signature or tempo is not repaired | Fixed, not yet verified | 2026-12-03 13:32 | 2026-12-04 05:42 |  |
+| 58 | Song model and editing | Medium | A Set can hand out duplicate ids, and a 0 time signature or tempo is not repaired | Fixed in part, see #228 | 2026-12-03 13:32 | 2026-12-04 05:42 | |
 | 59 | Song model and editing | Medium | Changing a warped clip's BPM leaves its warp markers behind | Open | 2026-12-03 13:32 | | |
 | 60 | Song model and editing | Medium | The tempo follower does heavy work on the audio thread once a second | Open | 2026-12-03 13:32 | | |
 | 61 | Song model and editing | Medium | Insert MIDI Clip crashes when the Set has no tracks | Fixed, not yet verified | 2026-12-03 13:32 | 2026-12-04 05:42 |  |
@@ -328,6 +345,7 @@ one of them verified.
 | 149 | Song model and editing | Low | In the small demo Set, editing a duplicated clip jumps to its twin | Open | 2026-12-03 14:25 | | |
 | 154 | Song model and editing | Low | Consolidating MIDI clips drops their groove and envelopes | Open | 2026-12-03 14:25 | | |
 | 155 | Song model and editing | Low | The Showcase's Info text gets the Fill's follow action backwards | Open | 2026-12-03 14:25 | | |
+| 228 | Song model and editing | Low | `Song::fix` still misses the device ids inside a frozen track's original | Open | 2026-12-04 06:00 | | |
 | 12 | Build and release | High | Recording is silent in the macOS builds | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 13 | Build and release | Medium | A release mixes builds from different commits | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 11 | Build and release | Medium | A second macOS workflow builds every push twice | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
@@ -357,12 +375,13 @@ one of them verified.
 
 ## Audio engine
 
-### - [x] 1. A panic in a worker thread freezes the audio thread (High)
+### - [ ] 1. A panic in a worker thread freezes the audio thread (High)
 
-- **Status:** Fixed, not yet verified
+- **Status:** Fixed in part, see #227
 - **Found:** 2026-12-03 02:32 UTC, commit `735e2e3`
 - **Re-checked:** 2026-12-04 05:05 UTC, still present (part 1, second pass)
-- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). Device code that panics is caught on the workers and the audio thread (the track is silent for the block, `DSP_PANICS` counts it); the audio thread no longer waits for good. No test yet: no device panics on purpose.
+- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. Device code that panics is caught on the workers and the audio thread (the track is silent for the block, `DSP_PANICS` counts it); the audio thread no longer waits for good. No test yet: no device panics on purpose.
+- **Reopened:** 2026-12-04 06:00 UTC: the review of the fixes found the fix incomplete, see #227
 
 `src/engine.rs:298` (`Pool::new`) and `Pool::run`: each worker runs `job.run()` and then
 sends "done". If a track's device code panics on a worker (an index out of range in a DSP routine,
@@ -383,7 +402,7 @@ jobs the audio thread runs itself. Add a test with a device that panics and asse
 - **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 02:32 UTC, commit `735e2e3`
 - **Re-checked:** 2026-12-04 05:05 UTC, still present (part 1, second pass)
-- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). The jobs a full queue sends back are kept in a fixed array; no allocation.
+- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. The jobs a full queue sends back are kept in a fixed array; no allocation.
 
 `src/engine.rs:317`: `let mut mine = vec![];` is filled every block. An allocation on the audio
 thread can wait on the memory allocator's lock.
@@ -397,7 +416,7 @@ for the ones a full queue sent back.
 - **Status:** Verified
 - **Found:** 2026-12-03 13:10 UTC, commit `98281ca` (part 1 of the full `src/` review)
 - **Re-checked:** 2026-12-04 05:05 UTC, still present (part 1, second pass)
-- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). A block that would cross the loop end stops there (`loop_cut`), and the block after the wrap plays notes from the loop start itself.
+- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. A block that would cross the loop end stops there (`loop_cut`), and the block after the wrap plays notes from the loop start itself.
 - **Verified:** 2026-12-04 05:42 UTC, by the test `the_arrangement_loop_plays_its_first_beat_every_time`
 
 `src/engine.rs:2583` (`render_chunk`): the block that crosses the loop end only emits notes up to
@@ -537,11 +556,12 @@ buffer an assertion or an error, not a silent no-op.
 
 **Fix:** rest only after the output has been quiet for at least the effect's tail (`tail_samples()` plus latency, or the delay buffer's length), and never while Freeze is on.
 
-### - [x] 204. Recording plays at the wrong speed and pitch when input and output rates differ (High)
+### - [ ] 204. Recording plays at the wrong speed and pitch when input and output rates differ (High)
 
-- **Status:** Fixed, not yet verified
+- **Status:** Fixed in part, see #220
 - **Found:** 2026-12-04 05:05 UTC, commit `3c2e5d3` (part 1, second pass with no finding limit)
-- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). The input is opened at the output's rate when the card can; otherwise it is converted as it comes in (`Resample`, tested by `an_input_at_another_rate_is_converted`). Not tried on hardware with two rates.
+- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. The input is opened at the output's rate when the card can; otherwise it is converted as it comes in (`Resample`, tested by `an_input_at_another_rate_is_converted`). Not tried on hardware with two rates.
+- **Reopened:** 2026-12-04 06:00 UTC: the review of the fixes found the fix incomplete, see #220
 
 `src/engine.rs:4746`: `start_input` opens the input at its own default rate and `render_chunk` reads one input frame per output frame, with no resampling and no check. A USB microphone at 44.1 kHz with speakers at 48 kHz gives takes that play about 8.8 % fast and high, and the input queue keeps running dry, so monitoring crackles.
 
@@ -664,6 +684,42 @@ buffer an assertion or an error, not a silent no-op.
 
 **Fix:** set `rt.chase_pending = true` (or call `rt.play()`) after positioning.
 
+### - [ ] 220. After the output device changes rate, recording runs at the wrong speed again (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:00 UTC, commit `f42c86a` (review of the fixes in pull request #7)
+
+`src/engine.rs:4845`: `start_input` reads the output rate once and builds the input format and the `Resample` step from it (the fix for #204). `open()` rebuilds `Rt` at a new rate but keeps the running input stream and its queue. Input at 48 kHz, output switched from 48 to 44.1 kHz: takes play about 8.8 % slow and low, and the input queue overflows.
+
+**Fix:** when `open()` changes `rt.sr` while an input stream runs, stop and restart the input, or update the resampler's step.
+
+### - [ ] 221. Starting just past the loop end fires up to a beat of notes at once (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:00 UTC, commit `f42c86a` (review of the fixes in pull request #7)
+
+`src/engine.rs:2646`: after any wrap (the fix for #17), `e0` is set to `loop_start`, so `emit_notes` plays every note from the loop start up to the wrapped position, all at offset 0. The wrap takes any playhead up to a beat past the end, not only `loop_cut`'s small overshoot. Loop 0–16 with 1/16 hi-hats and the playhead at 16.9 (or the loop end dragged left of the playhead): the hats at 0, 0.25, 0.5 and 0.75 sound together.
+
+**Fix:** move `e0` back only by the overshoot `loop_cut` can leave (when `a0 - loop_start` is under a frame or two of beats); otherwise keep `e0 = a0`.
+
+### - [ ] 225. A device that panics every block panics hundreds of times a second, and nobody is told (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:00 UTC, commit `f42c86a` (review of the fixes in pull request #7)
+
+`src/engine.rs:275`: `run_guarded` (the fix for #1) silences only that block. The device is not marked faulted, the default panic hook writes to stderr (a lock and allocation) on the audio and worker threads each time, and `DSP_PANICS` is never read. #1's fix asked for the track to be marked faulted and reported through `problems`; the comment saying the message "went to the log" is wrong, as no hook is installed. A routine that indexes out of range every block gives a silent track, piling dropouts and no explanation.
+
+**Fix:** after a panic, mark the track or device faulted and skip it from then on; have the interface read `DSP_PANICS` and report it.
+
+### - [ ] 227. Device code outside the worker pool is still not guarded against panics (High)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:00 UTC, commit `f42c86a` (review of the fixes in pull request #7)
+
+`src/engine.rs:3123`: #1 is marked fixed ("caught on the workers and the audio thread"), but the single-thread path (`run_devices` when not parallel), External Audio Effect tracks (`here`), the returns and the Main track run device code without `catch_unwind`. With threads set to 1, or a panicking device on a return, the panic unwinds through the audio callback and the audio stops.
+
+**Fix:** wrap those `run_devices`/`run_effect` calls the same way as `Pool::run`.
+
 ## Security and network
 
 ### - [ ] 2. Network Sync takes gossiped addresses without limit or check (Medium)
@@ -728,7 +784,7 @@ session name or key that packets must carry (an HMAC over the packet with the ke
 - **Status:** Verified
 - **Found:** 2026-12-03 13:18 UTC, commit `98281ca` (part 2 of the full `src/` review)
 - **Re-checked:** 2026-12-04 05:02 UTC, still present (part 2, second pass)
-- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). `decode` refuses bps outside 0-20, quantum outside 0-1024 and a phase outside 0..quantum; `set_trim` stores 0 for a value that is not finite.
+- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. `decode` refuses bps outside 0-20, quantum outside 0-1024 and a phase outside 0..quantum; `set_trim` stores 0 for a value that is not finite.
 - **Verified:** 2026-12-04 05:42 UTC, by the test `messages_go_there_and_back`
 
 `src/netsync.rs:116` (`Packet::decode`) only checks that `phase` and `bps` are finite. With
@@ -988,7 +1044,7 @@ With #28's limits on note and clip lengths, these become safe too.
 
 - **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:38 UTC, commit `98281ca`
-- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). The engine lock is taken for one plug-in at a time and let go between them (none at all without hosted plug-ins); plug-ins inside racks are found too. The JSON is still written on the interface thread.
+- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. The engine lock is taken for one plug-in at a time and let go between them (none at all without hosted plug-ins); plug-ins inside racks are found too. The JSON is still written on the interface thread.
 
 `src/app.rs:3690` (`set_json_of`) holds the engine lock while it asks every hosted plug-in for its
 whole state, then copies the Set, turns it into JSON and writes it on the interface thread.
@@ -1052,7 +1108,7 @@ remove it from every `mod_target` and `mod_more`.
 
 - **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:43 UTC, commit `98281ca` (part 6b of the full `src/` review)
-- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). The typed tempo and typed bar.beat.sixteenth positions accept finite numbers only.
+- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. The typed tempo and typed bar.beat.sixteenth positions accept finite numbers only.
 
 `src/controlbar.rs:422`: `parse::<f64>()` accepts "nan", and `NaN.clamp(20.0, 999.0)` stays NaN,
 so the 20–999 limit does not apply. `Song::fix` does not check the tempo (#58), so the NaN reaches
@@ -1172,7 +1228,7 @@ folders), so it cannot lose files.
 
 - **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93` (second pass of part 6a)
-- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). `min`/`max` instead of `clamp`, which cannot panic.
+- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. `min`/`max` instead of `clamp`, which cannot panic.
 
 `src/arrange.rs:837`: `snap(beat).clamp(0.0, end - grid)` panics when the loop is shorter than one
 grid step (a 1-bar loop with a 2-bar fixed grid, or zoomed far out), and unsaved work is lost.
@@ -1183,7 +1239,7 @@ grid step (a 1-bar loop with a 2-bar fixed grid, or zoomed far out), and unsaved
 
 - **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). Cut deletes the copied notes themselves (`delete_selected_notes`), whatever has the focus.
+- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. Cut deletes the copied notes themselves (`delete_selected_notes`), whatever has the focus.
 
 `src/app.rs:4042`: Cut copies the selected notes, then calls `delete_selected()`, which deletes
 notes only while the note editor has focus. Choosing Edit > Cut from the menu bar takes the focus
@@ -1195,7 +1251,7 @@ away, so the whole clip is deleted while only the notes go to the clipboard.
 
 - **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). Dropped Sets go through `Pending2::OpenPath`, which asks "Save changes?" first.
+- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. Dropped Sets go through `Pending2::OpenPath`, which asks "Save changes?" first.
 
 `src/app.rs:6432` (`handle_drop`) calls `open_path` directly, while File > Open and the browser ask
 "Save changes?" first; `replace_song` also clears Undo. An hour of unsaved work is gone (only an
@@ -1282,7 +1338,7 @@ on grid lines (while dragging them is free).
 
 - **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93` (second pass of part 6b)
-- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). Locate Missing Samples marks the Set changed: an undo step and the save prompt.
+- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. Locate Missing Samples marks the Set changed: an undo step and the save prompt.
 
 `src/browser.rs:1978` (`relink_from`) changes sample paths and loads the audio without marking the
 Set as changed, and the undo copy still holds the old paths with no audio. The next edit and Undo
@@ -1468,7 +1524,7 @@ both modes take the same click.
 - **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 02:32 UTC, commit `735e2e3`
 - **Re-checked:** 2026-12-03 13:23 UTC, still present (part 3 of the full review)
-- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). Unpacking stops at 512 MB with "too big to open".
+- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. Unpacking stops at 512 MB with "too big to open".
 
 `src/library.rs:115` (`read_maybe_gz`, used for `.als` Sets and `.adg`/`.adv` presets): the gzip
 stream is unpacked with `read_to_string` and no limit. A small file (a few MB) built to unpack to
@@ -1482,7 +1538,7 @@ files downloaded from anywhere.
 
 - **Status:** Verified
 - **Found:** 2026-12-03 13:23 UTC, commit `98281ca` (part 3 of the full `src/` review)
-- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). Loop values that are not finite or past a million beats are left out, and `min`/`max` replaces `clamp`.
+- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. Loop values that are not finite or past a million beats are left out, and `min`/`max` replaces `clamp`.
 - **Verified:** 2026-12-04 05:42 UTC, by the test `a_hostile_set_opens_without_a_crash`
 
 `src/als.rs:1071` (`read_clip`): `c.start_marker = (...).clamp(0.0, c.length - 0.0625)` panics when
@@ -1499,7 +1555,7 @@ panic. Add a test that opens such a clip.
 
 - **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:23 UTC, commit `98281ca`
-- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). Every number read from a Live Set goes through `fin`, which refuses values that are not finite.
+- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. Every number read from a Live Set goes through `fin`, which refuses values that are not finite.
 
 `src/als.rs:487`: Rust's number parser accepts "NaN" and "inf", and `clamp` passes NaN straight
 through. The tempo (`:487`), track volume, pan and sends (`:580`–`:589`), chain volume and pan
@@ -1511,13 +1567,14 @@ the main output.
 **Fix:** parse numbers through one helper that refuses values that are not finite
 (`.filter(|v| v.is_finite())`) before clamping.
 
-### - [x] 36. On Windows, a Set or SFZ can make AbleCraft send your sign-in to another computer (High)
+### - [ ] 36. On Windows, a Set or SFZ can make AbleCraft send your sign-in to another computer (High)
 
-- **Status:** Verified
+- **Status:** Fixed in part, see #219
 - **Found:** 2026-12-03 13:23 UTC, commit `98281ca`
 - **Re-checked:** 2026-12-03 14:25 UTC, still present; also in drum kits (`load_kit`, `src/library.rs:85`, any absolute pad path) and `.acpreset` samples (second pass of part 3)
-- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). Network and device paths a Set, kit, preset or SFZ names are never touched unless they are inside the file's own folder or a Places folder (`library::may_open`, used by `locate_sample`, `reload_audio`, kits, SFZ and `.acpreset`). A mapped network drive letter is not detected.
-- **Verified:** 2026-12-04 05:42 UTC, by the test `network_paths_from_files_are_refused`
+- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. Network and device paths a Set, kit, preset or SFZ names are never touched unless they are inside the file's own folder or a Places folder (`library::may_open`, used by `locate_sample`, `reload_audio`, kits, SFZ and `.acpreset`). A mapped network drive letter is not detected.
+- **Verified (withdrawn):** 2026-12-04 05:42 UTC, by the test `network_paths_from_files_are_refused`
+- **Reopened:** 2026-12-04 06:00 UTC: the review of the fixes found the fix incomplete, see #219
 
 `src/library.rs:163` (`locate_sample`) calls `is_file()` on whatever absolute `FileRef/Path` a Set
 or preset names, and `src/sfz.rs:240` does the same with `dir.join(sample)`. A network path such as
@@ -1532,7 +1589,7 @@ the Set's folder.
 
 - **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:23 UTC, commit `98281ca`
-- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). Live Sets with more than 1,000 tracks or scenes are refused, and slots past 1,000 are not made.
+- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. Live Sets with more than 1,000 tracks or scenes are refused, and slots past 1,000 are not made.
 
 `src/als.rs:531`: nothing limits the number of scenes or tracks, and every track's slots are
 resized to the largest count (`t.slots.resize(rows, None)` at `:673`, and again in `Song::fix`), so
@@ -1542,12 +1599,13 @@ memory grows as tracks × scenes. A few MB of gzip that unpacks to 200,000 scene
 **Fix:** cap scenes and tracks while parsing (for example 1,000 each) and refuse the Set past that.
 Do it together with #3.
 
-### - [x] 38. A small SFZ can hang AbleCraft or use up its memory (Medium)
+### - [ ] 38. A small SFZ can hang AbleCraft or use up its memory (Medium)
 
-- **Status:** Verified
+- **Status:** Fixed in part, see #218
 - **Found:** 2026-12-03 13:23 UTC, commit `98281ca`
-- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). At most 256 defines; the file is refused once the text grows past four times its size plus 4 MB.
-- **Verified:** 2026-12-04 05:42 UTC, by the test `a_hostile_sfz_is_bounded`
+- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. At most 256 defines; the file is refused once the text grows past four times its size plus 4 MB.
+- **Verified (withdrawn):** 2026-12-04 05:42 UTC, by the test `a_hostile_sfz_is_bounded`
+- **Reopened:** 2026-12-04 06:00 UTC: the review of the fixes found the fix incomplete, see #218
 
 `src/sfz.rs:143`: `#define` replacements run one after another over the whole text, with no limit on
 how many there are or how far the text grows, and a define's value can name another define. 26
@@ -1623,7 +1681,7 @@ complex stem spectra for the whole file at once. A 60-minute stereo 48 kHz recor
 
 - **Status:** Verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93` (second pass of part 3)
-- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). Only regular tracks keep a group link, and it is set with `get_mut`.
+- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. Only regular tracks keep a group link, and it is set with `get_mut`.
 - **Verified:** 2026-12-04 05:42 UTC, by the test `a_hostile_set_opens_without_a_crash`
 
 `src/als.rs:649`: the group link is stored with the index `song.tracks.len()` (`:639`) before the
@@ -1637,7 +1695,7 @@ track takes the return's group instead. A downloaded `.als` takes AbleCraft down
 
 - **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). Notes keep only finite starts and lengths up to a million beats.
+- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. Notes keep only finite starts and lengths up to a million beats.
 
 `src/als.rs:1237` (`read_notes`) only refuses `start < 0.0 || len <= 0.0`, which is false for NaN,
 and keeps "1e300" and "inf". A NaN length makes a note that never ends; a huge one freezes the
@@ -1650,7 +1708,7 @@ bars); clamp velocity and probability after the finite check.
 
 - **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). Clip gain is held to -70..+24 dB, transpose to +-48 and detune to +-50, after the finite check.
+- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. Clip gain is held to -70..+24 dB, transpose to +-48 and detune to +-50, after the finite check.
 
 `src/als.rs:1107`: SampleVolume, PitchCoarse and PitchFine go into `gain_db`, `transpose` and
 `detune` unchecked. SampleVolume "1e300" gives about 6000 dB, so the clip is mixed at infinite
@@ -1663,7 +1721,7 @@ to ±50.
 
 - **Status:** Verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). `num` keeps only finite values.
+- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. `num` keeps only finite values.
 - **Verified:** 2026-12-04 05:42 UTC, by the test `a_hostile_sfz_is_bounded`
 
 `src/sfz.rs:161` (`num`) parses with `parse::<f32>()`, which accepts "nan" and "inf", and `clamp`
@@ -1676,7 +1734,7 @@ gain or step NaN, so every key in the zone feeds NaN into the mix and the voice 
 
 - **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). A pitch that is not finite or beyond +-12,000 cents is refused.
+- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. A pitch that is not finite or beyond +-12,000 cents is refused.
 
 `src/library.rs:571`: ratios and cents are parsed with `f64::parse`, which accepts "nan", "inf" and
 `1.e999`, and the later checks are false for NaN, so a line `nan/1` loads and notes on that degree
@@ -1700,7 +1758,7 @@ one pass and repeat it, or refuse them.
 
 - **Status:** Verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). Regions stop at `MAX_REGIONS`, settings per header at 1,024, and inherited settings are looked up, not copied.
+- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. Regions stop at `MAX_REGIONS`, settings per header at 1,024, and inherited settings are looked up, not copied.
 - **Verified:** 2026-12-04 05:42 UTC, by the test `a_hostile_sfz_is_bounded`
 
 `src/sfz.rs:155`: `finish` copies the global, master and group settings for every region, and
@@ -1748,7 +1806,7 @@ outside −1…1.
 
 - **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). Locators, the loop and arrangement clip positions are held to a million beats (and finite, through `fin`).
+- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. Locators, the loop and arrangement clip positions are held to a million beats (and finite, through `fin`).
 
 `src/als.rs:498`: locator times, the transport loop (`:505`–`:506`) and arrangement clip start and
 end (`:631`–`:636`) only go through `.max(0.0)`, which keeps infinity and 1e300. A clip starting
@@ -1761,12 +1819,57 @@ length of 1e300 never wraps.
 
 - **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). `saturating_add`.
+- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. `saturating_add`.
 
 `src/als.rs:514`: `quant_beats(q + 1)` overflows for `i64::MAX`, which panics in debug and test
 builds (release builds wrap and fall back to 4 beats).
 
 **Fix:** `q.saturating_add(1)`.
+
+### - [ ] 218. A single SFZ define can still use up all memory before the size check runs (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:00 UTC, commit `f42c86a` (review of the fixes in pull request #7)
+
+`src/sfz.rs:151`: the size limit added for #38 is checked only after `clean.replace(k, v)` has built the whole new string. A 10 MB file with `#define $A` set to a 1 MB value and about 4.5 million `$A` uses makes one `replace` try to build about 4.5 TB, so AbleCraft runs out of memory and is killed before the check. #38's test does not cover a large define value.
+
+**Fix:** before replacing, work out the new length (`clean.matches(k).count() * (v.len() - k.len())`, saturating) and refuse the file if it would pass the limit; also cap a define value's length.
+
+### - [ ] 219. On Windows, `\??\` paths still let a Set reach another computer (High)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:00 UTC, commit `f42c86a` (review of the fixes in pull request #7)
+
+`src/library.rs:149`: `is_network_path` (the fix for #36) only spots paths that start with two slashes, but Windows also accepts NT paths starting with `\??\`, which Rust passes on unchanged. A downloaded .als naming `\??\UNC\attacker.example\s\kick.wav` gets through `may_open`, and `is_file()` opens an SMB connection that sends the user's NTLM hash.
+
+**Fix:** allow only paths whose first component is a plain drive letter (`Prefix::Disk`) or relative, or at least also treat `\??\` and `\\?\` (either slash) as network or device paths.
+
+### - [ ] 226. A Set whose samples are on another network share reopens silent, and saving keeps it that way (High)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:00 UTC, commit `f42c86a` (review of the fixes in pull request #7)
+
+`src/model.rs:2614`: `reload_audio` now refuses any network path outside the Set's folder and the Places folders (from the fix for #36), and `load_set` only logs the first error. A Set at `\\nas\projects\song.ablecraft` with samples in `\\nas\samples\` reopens with every clip silent; the only sign is a `log::warn`, and saving keeps clips with no audio.
+
+**Fix:** tell the person which paths were refused (for example in the missing-samples note, with a way to allow the share or add it to Places), or allow paths on the same server as the Set's folder.
+
+### - [ ] 230. A Set past 512 MB unpacked can report bad text instead of "too big" (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:00 UTC, commit `f42c86a` (review of the fixes in pull request #7)
+
+`src/library.rs:119` (the fix for #3): `take(LIMIT + 1)` can stop inside a multi-byte UTF-8 character, and `read_to_string` then fails before the size check, so a gzip bomb with non-ASCII text near the limit says "stream did not contain valid UTF-8".
+
+**Fix:** read into a `Vec<u8>` with `take(LIMIT + 1)`, check the length, then convert to text.
+
+### - [ ] 231. The SFZ cap of 1,024 settings per header lets about 2,047 through (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:00 UTC, commit `f42c86a` (review of the fixes in pull request #7)
+
+`src/sfz.rs:204`: while `cur.len() < 1024`, up to 1,024 more are added at once, so a header with 1,023 settings followed by 1,024 more ends with 2,047.
+
+**Fix:** `take(1024 - cur.len())`.
 
 ## Instruments and effects
 
@@ -1777,7 +1880,7 @@ anything `set_param` does counts as audio-thread work.
 
 - **Status:** Verified
 - **Found:** 2026-12-03 13:28 UTC, commit `98281ca` (part 4 of the full `src/` review)
-- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). While sound plays, a changed control has the response built on a builder thread and swapped in by `process` (the delay line kept, so the tail goes on; old partitions freed on that thread). Before any sound and offline it is still built at once, so renders and the golden data are unchanged.
+- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. While sound plays, a changed control has the response built on a builder thread and swapped in by `process` (the delay line kept, so the tail goes on; old partitions freed on that thread). Before any sound and offline it is still built at once, so renders and the golden data are unchanged.
 - **Verified:** 2026-12-04 05:42 UTC, by the test `a_control_moved_while_playing_builds_off_the_audio_thread`
 
 `src/convo.rs:293`: `set_param` calls `rebuild()` whenever Decay, Predelay, Low Cut or High Cut
@@ -1897,7 +2000,7 @@ and clamp `cur + wob` to `len - 2` in `read`.
 
 - **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:28 UTC, commit `98281ca`
-- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). The selection handed to the tools keeps only notes the clip has, each once (`target_notes`).
+- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. The selection handed to the tools keeps only notes the clip has, each once (`target_notes`).
 
 `src/transform.rs:222`: Ornament, Strum (through `chord_groups`, `:75`), Span, Recombine, Velocity
 Shaper, Time Warp and Connect index `c.notes[i]` directly, while Chop, Quantize and Glue check. If
@@ -2103,6 +2206,33 @@ Size is about 0.35 s, so those taps all read the oldest sample.
 
 **Fix:** size the buffer for the longest predelay plus the last tap, with a margin.
 
+### - [ ] 222. The Convolution Reverb starts its builder thread on the audio thread (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:00 UTC, commit `f42c86a` (review of the fixes in pull request #7)
+
+`src/convo.rs:86`: the first control change while sound plays reaches `builder()` from `set_param`/`process` on the audio thread, and `get_or_init` creates the channel and spawns the `ablecraft-convolution` thread there, under the engine lock. With Decay automated, the first change can drop out the buffer. From the fix for #44.
+
+**Fix:** create the builder thread when the plug-in is made or prepared (UI side); on the audio thread only `try_lock` and clone the sender.
+
+### - [ ] 223. Old reverb partitions can still be freed on the audio thread (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:00 UTC, commit `f42c86a` (review of the fixes in pull request #7)
+
+`src/convo.rs:208`: `tx.try_send(ToBuilder::Free(old))` drops the message, and the megabytes of lanes in it, right there when the 64-slot queue is full or `builder()` returns None because another convolver holds the `try_lock`. Several convolution reverbs with LFOs on Low Cut fill the queue with Build jobs, and a swap's Free then deallocates in the audio callback. From the fix for #44.
+
+**Fix:** keep lanes that couldn't be sent in a slot on the Convolver and retry the hand-off on later blocks.
+
+### - [ ] 224. The reverb can keep the previous IR file's sound after a new file is loaded (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:00 UTC, commit `f42c86a` (review of the fixes in pull request #7)
+
+`src/convo.rs:178`: `rebuild()` sets `building = None` but neither clears `done` nor marks a build in flight as stale, and `Key` records only whether a file is loaded, not which. With file A playing, move Low Cut (a job with A starts), load file B, move Low Cut away and back before the job ends: `take_built` takes A's lanes, sees `key() == built`, and keeps A's response while B is shown. From the fix for #44.
+
+**Fix:** add a generation counter (bumped in `rebuild`/`prepare`) to `Job` and its result, drop older generations, and clear `done` in `rebuild`.
+
 ## Song model and editing
 
 The undo history is capped (`prefs.undo_limit`, 10–2000), so it cannot grow without limit.
@@ -2111,7 +2241,7 @@ The undo history is capped (`prefs.undo_limit`, 10–2000), so it cannot grow wi
 
 - **Status:** Verified
 - **Found:** 2026-12-03 13:32 UTC, commit `98281ca` (part 5 of the full `src/` review)
-- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). Cut, Delete, Insert and Paste Time move the returns' and the Main track's lanes (tempo too), take lanes with their comped ranges, and time signature changes.
+- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. Cut, Delete, Insert and Paste Time move the returns' and the Main track's lanes (tempo too), take lanes with their comped ranges, and time signature changes.
 - **Verified:** 2026-12-04 05:42 UTC, by the test `time_edits_move_every_lane`
 
 `src/model.rs:2750` (`delete_time`, `insert_time`, `paste_time`) moves only the regular tracks'
@@ -2128,7 +2258,7 @@ all three, the same way as the track lanes.
 
 - **Status:** Verified
 - **Found:** 2026-12-03 13:32 UTC, commit `98281ca`
-- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). `Song::audio_refs_mut` walks take lanes, racks and kit returns at any depth and frozen originals; `reload_audio` and `relink_missing` use it.
+- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. `Song::audio_refs_mut` walks take lanes, racks and kit returns at any depth and frozen originals; `reload_audio` and `relink_missing` use it.
 - **Verified:** 2026-12-04 05:42 UTC, by the test `reopening_loads_takes_racks_and_frozen_tracks`
 
 `src/model.rs:2569` (`reload_audio`), and `relink_missing` (`:2523`): the audio data is not saved
@@ -2162,7 +2292,7 @@ lanes and mappings, and have `fix` remove Send lanes past the last return.
 
 - **Status:** Verified
 - **Found:** 2026-12-03 13:32 UTC, commit `98281ca`
-- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). `TimeChunk` keeps each lane's target; Paste Time finds or makes the lane by target.
+- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. `TimeChunk` keeps each lane's target; Paste Time finds or makes the lane by target.
 - **Verified:** 2026-12-04 05:42 UTC, by the test `time_edits_move_every_lane`
 
 `src/model.rs:2815`: automation is matched to lanes by position in `t.auto`, not by what the lane
@@ -2173,11 +2303,12 @@ side is dropped without a word.
 **Fix:** keep the `AutoTarget` with each lane in `TimeChunk`, and on paste find or create the lane
 by target (`ensure_auto`).
 
-### - [x] 58. A Set can hand out duplicate ids, and a 0 time signature or tempo is not repaired (Medium)
+### - [ ] 58. A Set can hand out duplicate ids, and a 0 time signature or tempo is not repaired (Medium)
 
-- **Status:** Fixed, not yet verified
+- **Status:** Fixed in part, see #228
 - **Found:** 2026-12-03 13:32 UTC, commit `98281ca`
-- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). `Song::fix` raises `next_uid` past every track and device id (racks included) and repairs a tempo that is not finite or out of range and time signatures of 0 or not a power of two.
+- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. `Song::fix` raises `next_uid` past every track and device id (racks included) and repairs a tempo that is not finite or out of range and time signatures of 0 or not a power of two.
+- **Reopened:** 2026-12-04 06:00 UTC: the review of the fixes found the fix incomplete, see #228
 
 `src/model.rs:2179` (`Song::fix`) never raises `next_uid` above the ids already in the Set. A
 hand-edited Set (or one from another tool) with `next_uid: 2` and tracks 3–6 gives the next
@@ -2218,7 +2349,7 @@ to a worker thread, and use `lag_lo.max(1)`.
 
 - **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:32 UTC, commit `98281ca`
-- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). `get` instead of indexing.
+- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. `get` instead of indexing.
 
 `src/actions.rs:189` (`insert_empty_midi_clip`) uses `self.song.tracks[t]`, and `:183` `x.slots[s]`,
 directly, while the lines around them use `.get()`. In a Set or template with no tracks, the
@@ -2273,7 +2404,7 @@ template (`:3005`, rack ids).
 
 - **Status:** Verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93` (second pass of part 5)
-- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). Fixed with #55: the frozen original's samples are loaded too.
+- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. Fixed with #55: the frozen original's samples are loaded too.
 - **Verified:** 2026-12-04 05:42 UTC, by the test `reopening_loads_takes_racks_and_frozen_tracks`
 
 `src/model.rs:2579`: as #55, `reload_audio` and `relink_missing` never look inside `Track::frozen`
@@ -2323,7 +2454,7 @@ follows the id to the other copy and the next note edit changes it (as #69).
 
 - **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). `Expr::tidy` puts points in order, within 0..1 and finite; `set` uses `max`/`min`.
+- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. `Expr::tidy` puts points in order, within 0..1 and finite; `set` uses `max`/`min`.
 
 `src/model.rs:297` (`Expr::set`) calls `t.clamp(lo, hi)` with the neighbours' positions, which
 panics when they are out of order, and loading only runs `Expr::tidy`, which fixes counts, not
@@ -2347,7 +2478,7 @@ freezes the window for good.
 
 - **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). `Song::fix` walks racks and kit returns at any depth, on every track including Main.
+- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. `Song::fix` walks racks and kit returns at any depth, on every track including Main.
 
 `src/model.rs:2431`: `Song::fix` fills in missing controls (`fill_params`, whose comment says a
 short list crashed the panel) and runs `migrate_kit_pads` only on top-level devices and one chain
@@ -2386,6 +2517,15 @@ from the Groove Pool and clip envelopes disappear and the clip sounds different.
 `FollowAction::Previous` (`:292`).
 
 **Fix:** change the text, or use `FollowAction::Next`.
+
+### - [ ] 228. `Song::fix` still misses the device ids inside a frozen track's original (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:00 UTC, commit `f42c86a` (review of the fixes in pull request #7)
+
+`src/model.rs:2449`: `devices()` walks only the live tracks, never `t.frozen`, so the `next_uid` repair (the fix for #58) can still hand out an id a frozen original uses. In a hand-edited Set with a low `next_uid`, a new device takes such an id and Unfreeze brings back a second device with it, so automation and modulators hit the wrong one.
+
+**Fix:** also walk `t.frozen` (its uid, devices and chains) when working out the highest id.
 
 ## Tests and startup
 
@@ -2432,7 +2572,7 @@ tolerance.
 
 - **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:47 UTC, commit `98281ca`
-- **Fixed:** 2026-12-04 05:42 UTC, on top of commit `2810a7b` (not yet committed). When DirectX/Vulkan/Metal can't start, the Graphics setting goes back to OpenGL and the error is printed, so the next start opens. An automatic restart in the same launch was not done (a change to restart the program was refused by this session's approvals).
+- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. When DirectX/Vulkan/Metal can't start, the Graphics setting goes back to OpenGL and the error is printed, so the next start opens. An automatic restart in the same launch was not done (a change to restart the program was refused by this session's approvals).
 
 `src/main.rs:279`: when wgpu is chosen in Settings and the graphics driver can't start it,
 `run_native` returns an error, `main` returns it, and there is no fallback to OpenGL. The choice is
@@ -2687,6 +2827,15 @@ setting seems to do nothing.
 value is always 0.0 and every caller ignores it.
 
 **Fix:** return only the peak.
+
+### - [ ] 229. Any window error switches the Graphics setting back to OpenGL (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:00 UTC, commit `f42c86a` (review of the fixes in pull request #7)
+
+`src/main.rs:307` (the fix for #86) resets the setting on any `Err` from eframe, and also when wgpu was chosen by `ABLECRAFT_GRAPHICS` rather than the setting. An event-loop error unrelated to wgpu changes the person's DirectX choice without asking. The block also sits between the comment about releasing VST3 factories and the code it describes.
+
+**Fix:** reset only for renderer start-up errors, and only when the setting chose wgpu; move the block above that comment.
 
 ## Build and release
 
