@@ -1,0 +1,550 @@
+# Code review findings: Interface
+
+Each finding in this category, in full. The rules for recording findings, the review's
+progress and the Work list of every finding are in [`REVIEW.md`](../REVIEW.md).
+
+### - [ ] 28. A clip with a huge length freezes the window (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:18 UTC, commit `98281ca`
+- **Re-checked:** 2026-12-04 05:02 UTC, still present (part 2, second pass)
+
+`src/mpe.rs:34`: the MPE tab draws bar lines with `while b <= len { b += bar }`, where `len` is the
+clip's length or its last note's end, and nothing limits either: `parse_notes` (`src/mcp.rs:149`)
+takes any finite `start` and `length`, `set_clip_notes` (`src/mcp.rs:516`) any `bars >= 0.25`, and
+imported MIDI files can place notes far out. Near 1e16 beats `b += bar` stops changing `b`, so the
+loop never ends; well below that it still draws billions of lines a frame. An assistant at Edit
+level sending `start: 1e300` is enough.
+
+**Fix:** limit note start, note length and clip length in `parse_notes`, `set_clip_notes` and the
+MIDI import (for example to `MAX_BAR` bars), and draw only the visible bar lines (or cap the count).
+
+### - [ ] 33. Settings > MCP can crash on a hand-edited token (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:18 UTC, commit `98281ca`
+- **Re-checked:** 2026-12-04 05:02 UTC, still present (part 2, second pass)
+
+`src/mcp_live.rs:1652`: `&self.prefs.mcp_token[..8]` slices bytes, so a non-ASCII token in the
+preferences file panics when byte 8 falls inside a character, as Settings > MCP draws.
+
+**Fix:** `self.prefs.mcp_token.chars().take(8).collect::<String>()`.
+
+### - [ ] 65. Deleting or inserting a scene while clips play switches tracks to other clips (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:38 UTC, commit `98281ca` (part 6a of the full `src/` review)
+
+`src/app.rs:2401`: `delete_scene`, `insert_scene` and the scene insert in `duplicate_selected`
+(`:2692`) shift every track's slots, but the engine's playing slot (`PlayState.slot`) and queued
+launches keep their old numbers, and `sync_song` only checks whether that slot is now empty. A clip
+plays in scene 3 and scene 4 has a clip on that track: delete scene 1, and the scene 4 clip plays
+instead. Insert a scene above a playing clip: it stops, or the clip from the row above plays.
+
+**Fix:** after changing the slot lists, take the engine lock and shift each track's playing and
+queued slot numbers the same way, as `move_session_clip` already does (`:2540`).
+
+### - [ ] 66. The note editor copies the whole Set every frame when folded to the scale (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:38 UTC, commit `98281ca`
+
+`src/detail.rs:1475`: with Fold set to the scale, the note editor calls `self.song.clone()` every
+frame to ask `in_scale`, which needs only the key and scale. On a big Set that copies everything 60
+times a second: stutter, CPU and memory taken from the audio. The same clone is at `:899` and in
+`snap_notes_to_scale` (`src/app.rs:2205`).
+
+**Fix:** borrow `self.song`, or copy just the key and scale.
+
+### - [ ] 67. A very long note or clip freezes the editors (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:38 UTC, commit `98281ca`
+- **Re-checked:** 2026-12-03 14:25 UTC, still present; a fourth place: the note editor's beat lines (`src/detail.rs:1726`) draw every bar of a zoomed-out long clip (second pass of part 6a)
+
+The same kind of loop as #28, in three more places: E+click to split a note scans every grid step of
+the note's length (`src/detail.rs:2172`); the clip envelope editor draws one grid line per beat over
+the clip length (`:1119`, `while b <= len`); and arrangement loop seams draw one line per loop pass
+(`src/arrange.rs:520`). A note of 1e9 beats (imported, or made by an assistant) hangs E+click; near
+1e16 the envelope loop never ends, because `b += 1.0` stops changing `b`.
+
+**Fix:** search for the split only near the click, draw only visible grid lines with a cap, and
+start the seam loop at the first visible pass with a cap (as `draw_clip_body_at` does with 256).
+With #28's limits on note and clip lengths, these become safe too.
+
+### - [x] 68. Every save and autosave holds the audio lock while plug-ins give their state (High)
+
+- **Status:** Fixed, not yet verified
+- **Found:** 2026-12-03 13:38 UTC, commit `98281ca`
+- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. The engine lock is taken for one plug-in at a time and let go between them (none at all without hosted plug-ins); plug-ins inside racks are found too. The JSON is still written on the interface thread.
+
+`src/app.rs:3690` (`set_json_of`) holds the engine lock while it asks every hosted plug-in for its
+whole state, then copies the Set, turns it into JSON and writes it on the interface thread.
+Autosave does this every `autosave_secs`. With a few sample-based plug-ins whose state is several
+MB, every autosave makes the audio click, and on a big Set the window freezes for the write.
+
+**Fix:** take each plug-in's state with a short lock (or `try_lock`) and let go between plug-ins;
+serialize and write a copy on a worker thread.
+
+### - [ ] 69. Capture Scene's copies share ids with the originals, so edits hit the wrong clip (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:38 UTC, commit `98281ca`
+
+`src/app.rs:2244`: Capture Scene puts copies of the playing clips into the new scene without new
+ids, though every other copy calls `new_clip_id`. `selkeep` finds a selected clip by the first clip
+on the track with its id (`src/selkeep.rs:265`), so after an edit on a captured clip the selection
+and Clip View jump to the original, and the next note edit changes the original.
+
+**Fix:** `c.id = crate::model::new_clip_id()` on each captured clip.
+
+### - [ ] 70. Hot-swap can put an instrument on an audio track, or a second one on a MIDI track (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:38 UTC, commit `98281ca`
+
+`src/app.rs:2849` (`hot_swap_with`) replaces a device with anything from the browser, without the
+checks `place_device` and Paste Device make (instruments only on MIDI tracks, one instrument, MIDI
+effects before it). Hot-swap an EQ on an audio track for a synth, or an Arpeggiator on a MIDI track
+for a second synth.
+
+**Fix:** refuse those swaps in `hot_swap_with`, or send the swap through `place_device`'s rules.
+
+### - [ ] 71. Dragging a track header in Session View ignores groups (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:38 UTC, commit `98281ca`
+
+`src/app.rs:2423` (`move_track`) moves one row: a group header moves without its tracks, a grouped
+track can leave its group's range with its group still set, and the drop place counts raw track
+numbers while the drag (`src/session.rs:921`) measures shown columns, which leave out folded tracks.
+Dragging a folded group one column moves it in between its own children (as in #63).
+
+**Fix:** move a group together with its tracks, update `t.group` (or forbid leaving the group), and
+turn shown-column steps into track numbers.
+
+### - [ ] 72. Deleting a device leaves its automation lanes and modulator targets behind (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:38 UTC, commit `98281ca`
+
+`src/app.rs:2652` (Del in `delete_selected`) and the device menu's Delete (`src/detail.rs:141`) only
+remove the device; `Song::fix` does not clean up. Its automation lanes and Clip View envelopes stay
+as orphans, and modulators keep a dead target that, after an id collision (#64), can land on
+another device.
+
+**Fix:** when a device is removed, drop lanes and envelopes on its id (racked devices included) and
+remove it from every `mod_target` and `mod_more`.
+
+### - [x] 73. Typing "nan" as the tempo sets a NaN tempo (Medium)
+
+- **Status:** Fixed, not yet verified
+- **Found:** 2026-12-03 13:43 UTC, commit `98281ca` (part 6b of the full `src/` review)
+- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. The typed tempo and typed bar.beat.sixteenth positions accept finite numbers only.
+
+`src/controlbar.rs:422`: `parse::<f64>()` accepts "nan", and `NaN.clamp(20.0, 999.0)` stays NaN,
+so the 20–999 limit does not apply. `Song::fix` does not check the tempo (#58), so the NaN reaches
+the engine and is saved in the Set: every beat and time calculation becomes NaN.
+
+**Fix:** accept a typed value only when `v.is_finite()`, here and in every other typed number
+field; the same helper as #35.
+
+### - [ ] 74. Extract Chain on a return or main track deletes the chain (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:43 UTC, commit `98281ca`
+
+`src/rackview.rs:281`: only a rack on a regular track makes the new track, but
+`drop_chain = Some(ci)` runs either way, so on a return or the main track the chain and its devices
+are removed and nothing says why. Only Undo brings them back.
+
+**Fix:** set `drop_chain` only when the new track was made; otherwise grey out the menu item or
+show a note.
+
+### - [ ] 75. The browser reads folders from disk every frame in Current Project and User Library (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:43 UTC, commit `98281ca`
+
+`src/browser.rs:889`: with Places > Current Project open, `rows_for` lists up to three folder levels
+of the Set's folder (`wav_files_in(dir, 400)`) on every frame, with no cache; Places > User Library
+runs `create_dir_all` for every user folder every frame (`:664`). A Set in a big folder or on a
+network drive makes the interface stutter.
+
+**Fix:** cache the lists as `folder_items` does, and refresh them in `refresh_folders()`.
+
+### - [ ] 76. Show Similar Files freezes the window while it analyses every sample (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:43 UTC, commit `98281ca`
+
+`src/browser.rs:1705`: Show Similar Files scans every Places folder and opens and analyses every
+candidate before it returns, on the interface thread and with no cap. With a library of thousands
+of samples the window stops responding until it is done.
+
+**Fix:** run it on a worker thread with a progress note, and cap the candidates (or reuse cached
+features).
+
+### - [ ] 77. The Groove chooser reads every groove file every frame while open (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:43 UTC, commit `98281ca`
+
+`src/clippanel.rs:520`: the menu calls `scan_dir` and `load_groove` on every file in
+`User Library/Grooves` on each frame it is open, so with many grooves the menu lags.
+
+**Fix:** build the list once when the menu opens, or cache it and refresh in `refresh_folders`.
+
+### - [ ] 78. The Date Modified column asks the disk for every file's date every frame (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:43 UTC, commit `98281ca`
+
+`src/browser.rs:1639`: every row is drawn each frame and calls `std::fs::metadata`, so a folder with
+thousands of files makes thousands of file-system calls a frame; slow on network drives.
+
+**Fix:** cache the dates per path, as `file_size` already does for sizes.
+
+### - [ ] 79. A rack's Auto Select fills the undo history while you play (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:43 UTC, commit `98281ca`
+
+`src/rackview.rs:50`: each time the playing chain changes, the code sets `nd.sel_chain` and
+`*changed = true`, which becomes an undo step. Playing across key-split chains fills the history
+with chain selections, pushing real edits out past the undo limit, and marks an untouched Set as
+needing a save.
+
+**Fix:** keep the auto-selected chain as view state, not as an edit.
+
+### - [ ] 80. A very short fader jumps to +6 dB when pressed (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:43 UTC, commit `98281ca`
+
+`src/widgets.rs:453`: when the fader is 8 points tall or less, its track height is 0 or negative;
+with no pointer movement `0/0` is NaN, `clamp` keeps it, and `meter_db(NaN)` falls through to 6.0.
+Squeeze the mixer and press a fader without moving: +6 dB.
+
+**Fix:** skip the drag maths unless the height is above 1, and keep the old value when the result
+is not finite.
+
+### - [ ] 81. The Rename dialog can rename the wrong clip or track if the Set changes (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:43 UTC, commit `98281ca`
+
+`src/dialogs.rs:1090`: the dialog remembers its target by position (`ClipSel::Slot(t, s)`,
+`TrackRef`). If tracks, scenes or clips move while it is open (an assistant's edit over MCP, or an
+undo), OK names whatever is now at that position.
+
+**Fix:** store the clip's, track's or scene's id and look it up again on OK, or close the dialog
+when the Set changes.
+
+### - [ ] 82. The interface takes the engine lock every frame to read the sample rate (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 13:43 UTC, commit `98281ca`
+- **Re-checked:** 2026-12-03 14:25 UTC, still present, and in more places: every device display reads `engine.lock().sr` (`src/detail.rs:578`), Session View locks once per visible empty slot of armed audio tracks (`src/session.rs:318`), and `audio_input_tick`, `grid_feedback` and the repaint check lock every frame (`src/app.rs:5559`, `:5590`, `:5342`, `:6994`) (second pass of part 6a)
+
+`src/controlbar.rs:899` reads `self.engine.lock().sr` on every frame, and `src/browser.rs:1779`
+locks the engine every frame while a preview waveform shows. The interface then waits on audio
+blocks, and the audio thread can wait on the interface.
+
+**Fix:** read `self.rv.sr`, as `:866` already does, and report the preview position through `rv`.
+
+The browser has no rename, delete or move actions on files (it only adds and removes Places
+folders), so it cannot lose files.
+
+### - [x] 156. Dragging the loop brace's start handle can crash AbleCraft (High)
+
+- **Status:** Fixed, not yet verified
+- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93` (second pass of part 6a)
+- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. `min`/`max` instead of `clamp`, which cannot panic.
+
+`src/arrange.rs:837`: `snap(beat).clamp(0.0, end - grid)` panics when the loop is shorter than one
+grid step (a 1-bar loop with a 2-bar fixed grid, or zoomed far out), and unsaved work is lost.
+
+**Fix:** `.max(0.0).min((end - grid.min(end)).max(0.0))`, or limit the step to the loop's length.
+
+### - [x] 157. Cut with notes selected can delete the whole clip (High)
+
+- **Status:** Fixed, not yet verified
+- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. Cut deletes the copied notes themselves (`delete_selected_notes`), whatever has the focus.
+
+`src/app.rs:4042`: Cut copies the selected notes, then calls `delete_selected()`, which deletes
+notes only while the note editor has focus. Choosing Edit > Cut from the menu bar takes the focus
+away, so the whole clip is deleted while only the notes go to the clipboard.
+
+**Fix:** in Cut's notes branch, remove the selected notes from the clip directly.
+
+### - [x] 158. Dropping a Set file on the window throws away unsaved changes (High)
+
+- **Status:** Fixed, not yet verified
+- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. Dropped Sets go through `Pending2::OpenPath`, which asks "Save changes?" first.
+
+`src/app.rs:6432` (`handle_drop`) calls `open_path` directly, while File > Open and the browser ask
+"Save changes?" first; `replace_song` also clears Undo. An hour of unsaved work is gone (only an
+older autosave may remain).
+
+**Fix:** `self.request(Pending2::OpenPath(p))` for dropped Set files.
+
+### - [ ] 159. Cut on a group track loses the tracks inside it (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+
+`src/session.rs:1681`: the track menu's Cut copies only the group header, then deletes the group
+with all its tracks; Paste brings back an empty group. Copy has the same gap.
+
+**Fix:** copy the group with its tracks and paste them together, or disable Cut and Copy for groups.
+
+### - [ ] 160. Unfreezing after scene edits puts clips in the wrong scenes (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+
+`src/app.rs:4773`: Unfreeze restores the frozen copy, but deleting, inserting or duplicating scenes
+(`:2405`, `:2379`) shifts only `t.slots`, never `t.frozen.slots`, so the clips come back one row off.
+
+**Fix:** apply every scene insert or delete to the frozen copy too.
+
+### - [ ] 161. Moving an arrangement clip sweeps up automation it passes over (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+
+`src/arrange.rs:753`: with Lock Envelopes off, each drag frame moves the points under the clip's
+current position, so points the clip slides over are carried along: a volume dip at beats 8–9 ends
+up at 20–21 after dragging a clip from 0 to 16.
+
+**Fix:** record which points were under the clip when the drag starts, and move only those.
+
+### - [ ] 162. A clip dropped or pasted onto a group or frozen track disappears (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+
+`src/arrange.rs:729`: moving a clip between lanes only compares the track kind, and group tracks
+are Audio; `move_session_clip` (`src/app.rs:2516`) and Paste (`:4188`, `:4197`) don't check groups
+or frozen tracks either. A group lane draws only its members' clips, so the clip can't be seen; a
+clip on a frozen track is dropped by Unfreeze.
+
+**Fix:** skip group and frozen tracks as drop or paste destinations in all three places.
+
+### - [ ] 163. Hot-swap stays on after another Set is opened (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+
+`src/app.rs:3592`: `hot_swap` is never cleared by opening a Set, Undo or Delete Track. Device ids
+are small per-Set counters, so the next browser double-click can replace a device in the new Set
+the person never chose.
+
+**Fix:** clear `hot_swap`, `macro_map` and `kit_fx_edit` in `fresh_set_view`, `after_history` and
+`delete_track`.
+
+### - [ ] 164. Import Audio with several files keeps only the last (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+
+`src/app.rs:4018`: every file goes to the same selected slot, each replacing the one before; in the
+Arrangement they stack at the same position. Importing kick, snare and hat keeps only hat.
+
+**Fix:** put the rest in the next empty slots, or one after another on the timeline.
+
+### - [ ] 165. Automation points snap to the grid with Snap off (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+
+`src/arrange.rs:1808`: `auto_lane_ui` has its own snap that ignores Snap to Grid, so new points land
+on grid lines (while dragging them is free).
+
+**Fix:** pass the view's snap setting into `auto_lane_ui`.
+
+### - [x] 166. Locate Missing Samples skips Undo and the save prompt (High)
+
+- **Status:** Fixed, not yet verified
+- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93` (second pass of part 6b)
+- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. Locate Missing Samples marks the Set changed: an undo step and the save prompt.
+
+`src/browser.rs:1978` (`relink_from`) changes sample paths and loads the audio without marking the
+Set as changed, and the undo copy still holds the old paths with no audio. The next edit and Undo
+makes every relinked sample silent again, and closing right after asks nothing, so the new paths
+are lost.
+
+**Fix:** mark the Set changed and update the committed copy (and undo snapshots), or reload missing
+audio after every history move.
+
+### - [ ] 167. Settings > Audio lists the system's inputs every frame (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+
+`src/dialogs.rs:347` calls `list_inputs()`, which makes an audio host and lists every input device,
+on each frame; the page also locks the engine twice a frame (`:361`, `:377`), and the MIDI page
+calls `apply_clock_ports()` every frame (`:515`). The window stutters while the page is open.
+
+**Fix:** list the inputs when the page opens (and on rescan), and read the sample rate and latency
+from `self.rv`.
+
+### - [ ] 168. The browser does work that grows with the square of the list, every frame (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+
+`src/browser.rs:197` (`display_order`) scans every row for each top-level row, and with filters
+shown `would_show` (`:1248`) and `pass` (`:1383`) scan every row per tag chip, building strings. A
+folder of 20,000 WAVs is about 4e8 steps a frame: the window freezes.
+
+**Fix:** group children by parent in one pass, and work out the tag sets once per list.
+
+### - [ ] 169. Arpeggiate on a very long note hangs or runs out of memory (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+
+`src/clippanel.rs:1395`: Arpeggiate makes `len / rate` notes per chord with no cap, so a 1e9-beat
+note at 1/32 makes 8e9 notes. The same kind as #134.
+
+**Fix:** cap the count (by the clip length, and at an absolute limit), and skip lengths that are
+not finite.
+
+### - [ ] 170. Rack macro mappings move to the wrong chain or device (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+
+`src/rackview.rs:259`: Duplicate Chain inserts the copy after the original without shifting the
+macro mappings on later chains (Delete Chain does shift them), and Add Device (`:446`) and a browser
+drop (`:461`) put MIDI effects at the front without shifting the device numbers. A macro on chain
+B's filter ends up moving the copy's device; a macro on a Reverb ends up on the Synth.
+
+**Fix:** when a chain or device is inserted, raise the chain and device numbers of every mapping at
+or after the insert point.
+
+### - [ ] 171. Stretch ×2 or /2 leaves the loop and markers behind (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+
+`src/clippanel.rs:889`: stretching the whole clip scales its length and notes but not the loop
+start, start and end markers or envelopes. A clip looping 4–8 stretched /2 loops a sliver; ×2 loops
+4–16 with the notes at 8–16.
+
+**Fix:** scale the loop start, markers and envelope points by the same factor.
+
+### - [ ] 172. Duplicate Loop ignores the loop start (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+
+`src/clippanel.rs:404` copies the notes from 0 to the length and doubles it, ignoring the loop
+start, so a clip with an intro at 0–4 and loop 4–8 gets the intro again at 8–12 inside the loop.
+
+**Fix:** copy only the loop's notes, shifted by the loop's span, and grow the length by that span.
+
+### - [ ] 173. Collect All and Save collects nothing (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+
+`src/menus.rs:367`: File > Collect All and Save only saves; no sample is copied into the project
+folder. Moving the folder to another computer leaves every outside sample missing, though the
+person believed it was collected.
+
+**Fix:** copy outside samples into the Set's Samples folder and rewrite their paths before saving,
+or rename or grey out the entry until that exists.
+
+### - [ ] 174. The Drum Synth's pads can leave a note held (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+
+`src/devview.rs:746`: a pad sends its note-off only when released over the same pad; press, drag
+off and release, and the note stays held.
+
+**Fix:** remember the pressed pad and send its note-off on any release.
+
+### - [ ] 175. Cycle Blend's view caches analyses by memory address (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+
+`src/zoneview.rs:271` keys the analysis by the sample's pointer address: entries are never removed,
+the analysis runs on the interface thread (a freeze per new sample), and a new sample at a freed
+address shows the old sample's analysis.
+
+**Fix:** keep the analysis with the audio data, drop it with the sample, and analyse off the
+interface thread (with #49).
+
+### - [ ] 176. Loading Cycle Blend's source B also fills an empty A (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+
+`src/zoneview.rs:321`: Load... on B with no A also puts the sample in A, though the comment says A
+stays as it is, so blending is a no-op until A is replaced.
+
+**Fix:** leave A empty, or say so in the comment and the hint.
+
+### - [ ] 177. A theme test races the other theme tests (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+
+`src/craftui.rs:153` (`every_theme_makes_a_craft_theme`) changes the global theme and Look trims
+without taking `theme::tests::turn()`, which the other theme tests take, so they fail at random.
+
+**Fix:** take `crate::theme::tests::turn()` (made `pub(crate)`) at the start of the test.
+
+### - [ ] 178. The status bar's clip overview copies the whole clip every frame (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+
+`src/controlbar.rs:1055` clones the selected clip with all its notes each frame and draws every
+note; with 100,000 notes that is stutter and memory churn.
+
+**Fix:** borrow the clip, and draw only as many notes as the overview's width can show.
+
+### - [ ] 179. Edit MIDI Map from the menu leaves Key Map on (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+
+`src/menus.rs:835` turns MIDI Map mode on without turning Key Map off, unlike the control bar, so
+both modes take the same click.
+
+**Fix:** set `key_map_mode = false` and `map_sel = None` there, as the control bar does.
+
+### - [ ] 197. The MPE tab freezes the window on a Set with a time signature of 0 (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 05:02 UTC, commit `3c2e5d3` (part 2, second pass with no finding limit)
+
+`src/mpe.rs:34`: `clip_bar_len` returns `bar_len()`, which is 0 when `sig_num` is 0, so `b += bar` never moves and `while b <= len` never ends. `Song::fix` does not repair a 0 signature (#58). Open a hand-edited or foreign Set with `sig_num: 0`, select a MIDI clip and open Clip View > MPE: the window stops answering and unsaved work is lost. A different trigger from #28's huge length.
+
+**Fix:** `let bar = self.song.clip_bar_len(nc).max(1.0/16.0)`, cap the number of lines, and clamp the signature in `Song::fix` (#58).
+
+### - [ ] 198. The Plug-Ins browser reads and parses the plug-in list from disk every frame (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 05:02 UTC, commit `3c2e5d3` (part 2, second pass with no finding limit)
+
+`src/plugins.rs:274`: `rows_for` runs every frame (`src/browser.rs:1128`) and calls `plugins::list()` (a file read and JSON parse) and `plugin_labels`, which lower-cases every name against every other name: about 4 million string allocations a frame with 2,000 plug-ins, so the interface stutters. If the list file can't be read or written, `scan_hosted` and `save_list` (an atomic write and sync) run every frame instead. The same pattern as #75.
+
+**Fix:** cache the list and labels in the App, and refresh them only after a scan or rescan.
+
+### - [ ] 202. While an assistant waits for a change, the interface takes the engine lock ten times a second (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 05:02 UTC, commit `3c2e5d3` (part 2, second pass with no finding limit)
+
+`src/mcp_live.rs:1001`: `live_snapshot` reads `self.engine.lock().playing` and `live_state` reads `rt.playing` and `rt.beat`; `mcp_logic` repaints every 100 ms during `wait_for_change`, so the interface and the audio callback wait on each other, which risks dropouts with small buffers. The same pattern as #82.
+
+**Fix:** read `self.rv.playing` and `self.rv.beat`, as the rest of the snapshot already does with `self.rv.tracks`.

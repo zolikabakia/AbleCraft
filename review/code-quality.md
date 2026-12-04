@@ -1,0 +1,30 @@
+# Code review findings: Code quality
+
+Each finding in this category, in full. The rules for recording findings, the review's
+progress and the Work list of every finding are in [`REVIEW.md`](../REVIEW.md).
+
+### - [ ] 9. Clippy findings (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 02:32 UTC, commit `735e2e3` (count updated 02:51 UTC, commit `044252c`)
+
+The Review workflow's clippy run finds about 290 lints in the project's own code, all style:
+`collapsible_if` 228, `needless_range_loop` 40, `type_complexity` 12, `too_many_arguments` 6 and a few single ones.
+The one marked as a likely bug, `approx_constant` at `src/inst.rs:130`, is a false alarm: 0.6931472
+is a coefficient of a `2^x` polynomial, not a mistyped `LN_2`; add `#[allow(clippy::approx_constant)]`
+with a comment.
+
+The full list with locations is in the issue "Automated review: fix list (main)".
+`cargo clippy --fix --allow-dirty` applies the mechanical ones; run the tests after.
+
+### - [ ] 145. The `TUNE` table is written but never read (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93` (second pass of part 4)
+
+`src/inst.rs:104`: `set_tuning_table` fills `TUNE` every time the Set changes, but `mtof` reads
+`soundcraft_dsp::tune_cents`; and `mtof`'s doc comment sits above `fexp`. No audible fault, but
+misleading.
+
+**Fix:** remove `TUNE` and `set_tuning_table` (and its call at `src/engine.rs:2084`), and move the
+comment to `mtof`.
