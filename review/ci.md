@@ -105,3 +105,21 @@ looks fine.
 
 **Fix:** make the issue step wait for `tests` and pass its result into the report, or change this
 file's description of the issue.
+
+### - [ ] 308. The review workflow can miss its fix-list issue and open a duplicate (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 8, third pass)
+
+`.github/workflows/review.yml:61`: `gh issue list --search` returns 30 results by default, and the phrase search for one branch also matches branches whose names start with it; the legacy lookup (`:67`) and close-branch-list (`:106`) are the same. Past 30 such issues, a second "fix list (main)" is created.
+
+**Fix:** pass `--limit 1000` (or page), or keep the issue number per branch in a label or hidden marker.
+
+### - [ ] 309. Third-party actions are pinned to movable tags (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 8, third pass)
+
+`.github/workflows/review.yml:39` and `build.yml:25`–`26`, `:50`, `:57`, `:78`–`79`: `taiki-e/install-action`, `dtolnay/rust-toolchain` and `Swatinem/rust-cache` run by tag with a write-scoped token (`issues: write`, and the build jobs' artifacts that become the release). A moved tag runs someone else's code there.
+
+**Fix:** pin them to full commit SHAs and let Dependabot update them.

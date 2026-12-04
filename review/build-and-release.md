@@ -159,3 +159,39 @@ scripts and `build.yml:33` need exactly `version = "x"`, and keep any text after
 With `version = "0.4.0" # beta`, the files are named `0.4.0 # beta` and the tag `0.4.0`.
 
 **Fix:** one strict pattern everywhere (`[^"]*`), and stop with an error when the version is empty.
+
+### - [ ] 305. The macOS build is likely to refuse third-party plug-ins (High)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 8, third pass)
+
+`tools/package-macos.sh:80`: `codesign --options runtime` turns on the hardened runtime, whose library validation admits only Apple's or the app's own team's libraries, and CI signs ad hoc (`SIGN_IDENTITY: "-"`, `build.yml:29`) with only `audio-input` entitled. A vendor-signed CLAP or VST3 then fails with "different Team IDs".
+
+**Fix:** add `com.apple.security.cs.disable-library-validation` to the entitlements, and check that a plug-in loads in the CI .dmg.
+
+### - [ ] 306. The Linux AppImage needs glibc 2.38 or newer (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 8, third pass)
+
+`.github/workflows/build.yml:47` builds on `ubuntu-24.04` and the AppImage does not bundle glibc, so on Ubuntu 22.04 or Debian 12 it fails at once with "GLIBC_2.38 not found".
+
+**Fix:** build the Linux release on an older base (ubuntu-22.04 or a manylinux/Debian 11 container), or state the minimum glibc in BUILDING.md and the release notes.
+
+### - [ ] 312. The AppImage script assumes x86_64 (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 8, third pass)
+
+`tools/package-appimage.sh:45` downloads `appimagetool-x86_64` and sets `ARCH=x86_64` whatever the machine, so on aarch64 it fails with "Exec format error" or mislabels the file.
+
+**Fix:** take the architecture from `uname -m`, or stop with a clear message on anything but x86_64.
+
+### - [ ] 314. The advice for opening the unsigned macOS app no longer works (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 8, third pass)
+
+`tools/package-macos.sh:9` says right-click > Open, which macOS 15 Sequoia no longer accepts; the person must use System Settings > Privacy & Security > Open Anyway.
+
+**Fix:** update the comment, and any copy in BUILDING.md or the release notes, to the Sequoia steps.

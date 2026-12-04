@@ -584,3 +584,192 @@ both modes take the same click.
 `src/app.rs:2618`: clicking the menu bar sets `pr_focus` to false (`src/detail.rs:2366`), so `delete_selected` skips the notes and removes the clip. Commit `686a37a` fixed this for Cut (#157) but not for Delete (`src/menus.rs:417` and the `edit.delete` command). Undo brings the clip back.
 
 **Fix:** in the menu's Delete and `edit.delete`, call `delete_selected_notes()` first while the note editor is open, as Cut does.
+
+### - [ ] 277. Delete or Cut from an arrangement clip's menu crashes AbleCraft (High)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6a, full re-read)
+
+`src/arrange.rs:494`: the clip loop runs `for ci in 0..arrangement.len()` with the length taken once, and the menu (`:661`, `:673`) removes clip `ci` inside the loop, so a later pass indexes past the end. With clips 0, 1 and 2 on a track, Delete on clip 0 panics at `arrangement[2]`; unsaved work is lost. egui's `Popup::show` runs the menu inline, in the middle of the loop.
+
+**Fix:** record the menu's action and apply it after the loop, or use `get()` at the top of each pass.
+
+### - [ ] 278. Deleting or ungrouping a track from Session View's name plate crashes AbleCraft (High)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6a, full re-read)
+
+`src/session.rs:275`: `cols` is built before the loop, and `track_header` (`:257`) runs `track_menu`, which deletes or ungroups at once; later passes index `self.song.tracks[ti]` with old indices (`:275`, `:296`, `:303`). Deleting a return from its header does the same at `:526`. Four visible tracks, Delete on track 1: `tracks[3]` panics.
+
+**Fix:** defer the menu's structural changes until the view is drawn, or rebuild `cols` and use `get()`.
+
+### - [ ] 279. Deleting a scene from its menu crashes AbleCraft when a row below is visible (High)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6a, full re-read)
+
+`src/session.rs:1305`: the loop at `:566` runs to the `n_scenes` counted before drawing, `delete_scene` runs inside the menu (`:1356`), and the next `scene_slot` indexes `self.song.scenes[s]` past the end. Eight scenes on screen, Delete scene 3: `scenes[7]` panics.
+
+**Fix:** defer the deletion until after the loop, or use `scenes.get(s)` and return early in `scene_slot`.
+
+### - [ ] 280. Deleting a locator or time signature change from its menu crashes AbleCraft (High)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6a, full re-read)
+
+`src/arrange.rs:1199`: `for li in 0..self.song.locators.len()` fixes its range and the menu removes `locators[li]` (`:1257`), so a later pass reads out of range; Delete Time Signature Change (`:1290`) does the same to `sig_changes` (`:1266`). Three locators, Delete the first: `locators[2]` panics.
+
+**Fix:** apply these deletions after their loops, or use `get()` and stop when the item is gone.
+
+### - [ ] 281. MIDI clock, mapped knobs and control surfaces flood the undo history (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6a, full re-read)
+
+`src/app.rs:5199`: external MIDI changes the Set through `changed()`, which commits an undo step on every frame. MIDI clock tempo (`:5199`–`:5201`), mapped CCs via `set_mapping_value` (`:5535`–`:5788`) and Mackie faders in `surface_act` (`:5234`) each add a stream of steps; a 3-second knob sweep makes about 180, pushing the person's edits out at the 100-step limit and clearing Redo. The comment at `:1606` says outside tempo changes shouldn't be undo steps, but only the network and Tempo Follower use `tempo_outside_history`.
+
+**Fix:** send MIDI clock tempo through `tempo_outside_history`, and gather controller and surface moves into one step committed after the input has been idle briefly.
+
+### - [ ] 282. An effect dropped onto a frozen track is lost at Unfreeze (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6a, full re-read)
+
+`src/app.rs:6403`: `handle_drop` calls `add_item` without asking `drop_ok` (which only lights the column), and `place_device` (`:2949`) never checks `frozen`; double-clicking a device into the chain of a selected frozen track does the same. Unfreeze then does `*tt = *orig`, and the effect and its settings are gone without notice.
+
+**Fix:** refuse drops and chain loads on frozen tracks in `add_item`/`place_device`, with the same rules as `drop_ok`.
+
+### - [ ] 283. Clicking the beat ruler while playing skips note chasing (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6a, full re-read)
+
+`src/arrange.rs:1092` sets `engine.beat` directly instead of calling `locate()`, unlike `set_position`, `jump_locator` and scrubbing. A long note at the new place doesn't sound, and the old chord rings on to its old end times.
+
+**Fix:** call `self.engine.lock().locate(b)`.
+
+### - [ ] 284. Paste Device puts MIDI effects on audio tracks and anything on frozen tracks (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6a, full re-read)
+
+`src/app.rs:4159` only refuses instruments on non-MIDI tracks; an Arpeggiator pastes onto Main, and any device onto a frozen track, where Unfreeze later drops it.
+
+**Fix:** apply the same checks as `place_device` and `drop_ok`.
+
+### - [ ] 285. Tracks made from a saved default track keep the original's modulator targets (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6a, full re-read)
+
+`src/app.rs:2297`: the default MIDI or Audio track's devices get fresh ids, but modulators' `mod_target`/`mod_more` and the track's automation keep the original ids, so a new track's LFO is unmapped or moves the original track's filter.
+
+**Fix:** remap the ids as the TemplateTrack branch does (`:3015`–`:3032`), or reuse that code.
+
+### - [ ] 286. Narrow Grid from a 1-bar grid always jumps to 2 beats (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6a, full re-read)
+
+`src/arrange.rs:1605`: in 2/4 it does nothing, and in 1/4 it widens the grid from 1 to 2 beats.
+
+**Fix:** when `f == bar`, halve it, or pick the next fixed grid below `bar`.
+
+### - [ ] 287. The selected locator index goes stale when locators are added or removed (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6a, full re-read)
+
+`src/app.rs:4868`: `sel_locator` is not updated after push-and-sort (`:4268`, `:4878`) or removal, so with locators at bars 2 and 4, selecting bar 4 and then setting one at bar 1 makes Del delete the bar-2 locator.
+
+**Fix:** re-find the selected locator after sorting and removal (by beat and name, as LocatorMove does at `:827`), or clear it.
+
+### - [ ] 288. Duplicate on a group track copies only the empty group (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6a, full re-read)
+
+`src/app.rs:2359`: the tracks inside stay in the original group, so the copy is a silent empty group between the original and its members.
+
+**Fix:** duplicate the group with its `descendants`, fresh ids and the copies' `group` pointing at the new group, or refuse with a notice.
+
+### - [ ] 289. Settings > Plug-Ins reads the plug-in list from disk every frame (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6b, third pass)
+
+`src/dialogs.rs:716` calls `plugins::list().len()` every frame, a file read and JSON parse (`src/plugins.rs:238`), or a whole `scan_hosted` when the file can't be read. #198 in a second place.
+
+**Fix:** cache the count or list in the App and refresh it after Rescan, Add Folder or Remove.
+
+### - [ ] 290. With Settings open, the interface takes the engine lock several times a frame (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6b, third pass)
+
+`src/dialogs.rs:361` (sample rate), `:377` (`rec_latency`) and `apply_clock_ports()` at `:515` (`src/app.rs:5435`) lock every frame. The same pattern as #82, in places #82 doesn't list.
+
+**Fix:** read `self.rv.sr`, keep the latency in the read-only view, and call `apply_clock_ports` only when a Sync toggle changes.
+
+### - [ ] 291. Arpeggiate on a clip with many notes freezes the window (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6b, third pass)
+
+`src/clippanel.rs:1382`: with no selection `tgt` holds every note, `keep` runs `tgt.contains(i)` per note and grouping by start (`:1374`) is quadratic too: a 100,000-note clip is about 1e10 comparisons. Separate from #169's long notes.
+
+**Fix:** mark targets in a `Vec<bool>` or set, and group with a map keyed on the rounded start.
+
+### - [ ] 292. Arpeggiate throws away probability, velocity range and MPE (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6b, third pass)
+
+`src/clippanel.rs:1405`: every new note gets `prob: 1.0, vel_dev: 0` and default `expr`, while the other transforms keep them; only Undo brings them back.
+
+**Fix:** carry each source note's `prob`, `vel_dev` and `expr` through `ps`/`seq` into the new notes.
+
+### - [ ] 293. Duplicate Chain leaves nested devices sharing ids with the original (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6b, third pass)
+
+`src/rackview.rs:263`: only the chain's top-level devices get new uids, not those inside racks, kit pads and kit returns. A chain holding a Drum Kit with a Reverb on its Return A, duplicated: clicking one Reverb opens the other, and automation or hosted state goes to whichever is found first.
+
+**Fix:** renew uids recursively through `chains` and `kit_returns`, as `Song::fix` walks them.
+
+### - [ ] 294. The test tone's audio is freed on the audio thread (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6b, third pass)
+
+`src/dialogs.rs:878`: `test_tone` hands the engine the only `Arc` to its audio, and the engine drops it (`src/engine.rs:3354`), freeing about 270 KB in the callback. Browser previews avoid this because `browser_wave` keeps a reference.
+
+**Fix:** keep a clone of the Arc in the App, or have the engine hand finished previews back.
+
+### - [ ] 295. Dragging the time signature denominator from 32 or 64 jumps elsewhere (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6b, third pass)
+
+`src/controlbar.rs:467`: the list is `[1, 2, 4, 8, 16]` and `position(...).unwrap_or(2)` treats 32 or 64 as 4, so 7/32 steps to 7/8 or 7/2; `src/clippanel.rs:487` is the same.
+
+**Fix:** add 32 and 64 to both lists, or find the nearest entry.
+
+### - [ ] 296. Deleting a chain above the selected one selects a different chain (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6b, third pass)
+
+`src/rackview.rs:289`: Drop Chain only clamps `sel_chain`, so with C selected, deleting A selects B. Deleting the last zone (`src/zoneview.rs:241`) leaves the selection past the end and the zone editor disappears.
+
+**Fix:** decrement `sel_chain` when `ci < sel_chain` (and reset `sel_in_chain`); clamp the zone selection after removal.
+
+### - [ ] 297. An extreme number in a bar.beat.sixteenth field overflows (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6b, third pass)
+
+`src/controlbar.rs:176`: the text is parsed as `i64` and `(v[0] - off)` overflows for `i64::MIN`, panicking debug builds.
+
+**Fix:** parse within a small range, or use `saturating_sub`.

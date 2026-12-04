@@ -310,3 +310,66 @@ value is always 0.0 and every caller ignores it.
 `src/main.rs:307` (the fix for #86) resets the setting on any `Err` from eframe, and also when wgpu was chosen by `ABLECRAFT_GRAPHICS` rather than the setting. An event-loop error unrelated to wgpu changes the person's DirectX choice without asking. The block also sits between the comment about releasing VST3 factories and the code it describes.
 
 **Fix:** reset only for renderer start-up errors, and only when the setting chose wgpu; move the block above that comment.
+
+### - [ ] 298. The edit fuzz never plays most of the Sets it makes (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 7, third pass)
+
+`src/stress.rs:315`: slot clips are never launched and the arrangement moves 256 frames every 4 steps, so the 600-step test renders about 0.8 s: clips at beats 2–63 and every session clip's notes are never played, and a clip that makes NaN or panics passes `random_edits_keep_the_set_whole`.
+
+**Fix:** launch some filled slots (or a scene) and jump `rt.beat` to the placed clips, or render longer, before checking `rt.out`.
+
+### - [ ] 299. The stress report's "Wait now" column times a sync with nothing to do (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 7, third pass)
+
+`src/stress.rs:352`: each round applies the change with `rt.sync(&s)`, then times `rt.sync_with(&s, copy)` on the same, already-synced Set, so the report compares a real edit with a no-op.
+
+**Fix:** change the Set before each timed call so both columns measure a real edit.
+
+### - [ ] 300. `--export` writes only the loop when the Set was saved with the loop on (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 7, third pass)
+
+`src/main.rs:140` picks the range from `song.loop_on` and offers no option for the whole song: a 3-minute Set saved with a 4-bar loop on exports 7.5 s.
+
+**Fix:** export the whole arrangement by default and add `--loop`, or at least print the range exported.
+
+### - [ ] 301. `--export` writes WAV data under any unknown extension (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 7, third pass)
+
+`src/main.rs:138`: `from_key(e).unwrap_or(ExportFormat::Wav)` turns `mix.mp4` or a typo like `mix.flc` into a WAV with that name and exits 0.
+
+**Fix:** exit with an error listing the accepted extensions, or add `.wav` and say so.
+
+### - [ ] 302. The stacked stress Set is not mixed as its comment says (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 7, third pass)
+
+`src/stress.rs:43`: only the added copies are turned down, and the kept volume automation sets the fader anyway, so with `demo_song3`'s fade lanes all 64 copies play at full level and the capacity test renders a heavily clipped mix.
+
+**Fix:** turn down every copy, and scale or remove the copied volume lanes.
+
+### - [ ] 303. `--profile` lists the External Instrument stand-in as a real device (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 7, third pass)
+
+`src/bench.rs:288` leaves out `ext_fx` but not `ext_inst`, both `fx4::Modulator` stubs (`src/fx.rs:1418`), so it shows an instrument costing ~0 ns.
+
+**Fix:** skip every `ext_` id, as `stress::edit_fuzz` does.
+
+### - [ ] 304. Re-recording the demo Set golden file fails without `tests/golden/` (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 7, third pass)
+
+`src/golden.rs:202`: `the_demo_set_renders_as_recorded` writes without creating the folder; if it runs before the device test, `ABLECRAFT_WRITE_GOLDEN=1` panics with "No such file or directory".
+
+**Fix:** call `create_dir_all` on the parent first, as `every_device_sounds_as_recorded` does.

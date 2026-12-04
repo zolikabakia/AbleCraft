@@ -115,10 +115,10 @@ files and the checklist for its area.
 | 3 | Files: open, import, export | `als`, `library`, `sf2`, `sfz`, `multisamp`, `drumsamp`, `convert`, `stems`, `mp3enc`, `files`, `filedlg`, `places`, `prefs`, `single` | ~7,100 | 2026-12-03 13:23 UTC, `98281ca` | #34–43; #3 still present. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #113–126; #36 wider. Third pass 2026-12-04 06:23 UTC, `53c9200`: #232–243 |
 | 4 | Instruments and effects | `inst`, `inst/duo`, `grain`, `fx`–`fx5`, `fx_sweep`, `cycleblend`, `convo`, `transform` | ~11,200 | 2026-12-03 13:28 UTC, `98281ca` | #44–53. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #127–145. Third pass 2026-12-04 06:23 UTC, `53c9200`: #244–257 |
 | 5 | Song model and editing | `model`, `editops`, `selkeep`, `actions`, `follow`, `demo`, `demo_song3` | ~7,400 | 2026-12-03 13:32 UTC, `98281ca` | #54–64 (#64 is in `app.rs`, seen in passing). Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #146–155. Third pass 2026-12-04 06:30 UTC, `53c9200`: #262–276 |
-| 6a | Interface: main views | `app`, `arrange`, `session`, `detail` | ~15,500 | 2026-12-03 13:38 UTC, `98281ca` | #65–72; #56 and #64 confirmed. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #156–165; #67, #82 wider. Third pass 2026-12-04 06:27 UTC, `53c9200`: #258–261 (read by risk rather than every line) |
-| 6b | Interface: panels and dialogs | `browser`, `clippanel`, `controlbar`, `craftdlg`, `craftui`, `device_about`, `device_modes`, `devview`, `dialogs`, `docs`, `glkeep`, `grainview`, `help`, `icons`, `kitview`, `menubar`, `menus`, `rackview`, `theme`, `widgets`, `zoneview` | ~13,500 | 2026-12-03 13:43 UTC, `98281ca` | #73–82. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #166–179 |
-| 7 | Tests and the rest | the test modules in `engine.rs` (from line 5399, skipped in part 1), `golden`, `stress`, `codec_tests`, `bench`, `main`, `build.rs` and the golden data in `tests/` (every other file in `src/` is in a part above) | ~5,000 | 2026-12-03 13:47 UTC, `98281ca` | #83–96. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #180–191; #90 wider |
-| 8 | Tools, build scripts and workflows | `tools/`, `build-linux.sh`, `.github/` | ~1,500 | 2026-12-03 14:03 UTC, `cf199d9` | #97–112; #14–16 still present, #11–13 fixed in the code |
+| 6a | Interface: main views | `app`, `arrange`, `session`, `detail` | ~15,500 | 2026-12-03 13:38 UTC, `98281ca` | #65–72; #56 and #64 confirmed. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #156–165; #67, #82 wider. Third pass 2026-12-04 06:27 UTC, `53c9200`: #258–261 (read by risk rather than every line); full re-read 2026-12-04 06:42 UTC, `53c9200`: #277–288 |
+| 6b | Interface: panels and dialogs | `browser`, `clippanel`, `controlbar`, `craftdlg`, `craftui`, `device_about`, `device_modes`, `devview`, `dialogs`, `docs`, `glkeep`, `grainview`, `help`, `icons`, `kitview`, `menubar`, `menus`, `rackview`, `theme`, `widgets`, `zoneview` | ~13,500 | 2026-12-03 13:43 UTC, `98281ca` | #73–82. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #166–179. Third pass 2026-12-04 06:42 UTC, `53c9200`: #289–297 |
+| 7 | Tests and the rest | the test modules in `engine.rs` (from line 5399, skipped in part 1), `golden`, `stress`, `codec_tests`, `bench`, `main`, `build.rs` and the golden data in `tests/` (every other file in `src/` is in a part above) | ~5,000 | 2026-12-03 13:47 UTC, `98281ca` | #83–96. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #180–191; #90 wider. Third pass 2026-12-04 06:42 UTC, `53c9200`: #298–304 |
+| 8 | Tools, build scripts and workflows | `tools/`, `build-linux.sh`, `.github/` | ~1,500 | 2026-12-03 14:03 UTC, `cf199d9` | #97–112; #14–16 still present, #11–13 fixed in the code. Third pass 2026-12-04 06:42 UTC, `53c9200`: #305–315; #14–16 and #97–112 still present |
 
 The full read of `src/` was finished on 2026-12-03 at 13:47 UTC, at commit `98281ca`: 80 new
 findings (#17–96), and every earlier open finding re-checked and still present.
@@ -134,6 +134,10 @@ The fixes for 36 findings (commit `686a37a`, merged in pull request #7) were rev
 2026-12-04 at 06:00 UTC, at commit `f42c86a`: 14 new findings (#218–231), five of them gaps in
 those fixes, so #1, #36, #38, #58 and #204 are marked "Fixed in part".
 
+A third round, parts 3 to 8, ran on 2026-12-04 from 06:23 to 06:42 UTC at commit `53c9200`
+(parts 1 and 2 had their no-limit pass that morning): 84 new findings, #232–315. Its first read of
+part 6a went by risk, so 6a was read again in full.
+
 Each part is one careful read, not a proof: findings come from reading the code, not running it,
 until a test shows them.
 
@@ -143,8 +147,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; fill in **Verified** once
-it is checked. On 2026-12-04 the list holds 27 High, 133 Medium and 115 Low findings
-and 1 Info: 236 open, 5 fixed in part, 23 fixed and not yet verified, 12 verified.
+it is checked. On 2026-12-04 the list holds 32 High, 143 Medium and 139 Low findings
+and 1 Info: 275 open, 5 fixed in part, 23 fixed and not yet verified, 12 verified.
 
 | # | Category | Priority | Finding | Status | Found | Fixed | Verified |
 |---|---|---|---|---|---|---|---|
@@ -225,6 +229,10 @@ and 1 Info: 236 open, 5 fixed in part, 23 fixed and not yet verified, 12 verifie
 | 258 | Interface | High | Saving erases the stored state of a hosted plug-in that isn't running here | Open | 2026-12-04 06:27 | | |
 | 259 | Interface | High | Dragging a clip envelope's last point can crash AbleCraft | Open | 2026-12-04 06:27 | | |
 | 260 | Interface | High | Dragging an automation point crashes on a Set with points out of order or NaN | Open | 2026-12-04 06:27 | | |
+| 277 | Interface | High | Delete or Cut from an arrangement clip's menu crashes AbleCraft | Open | 2026-12-04 06:42 | | |
+| 278 | Interface | High | Deleting or ungrouping a track from Session View's name plate crashes AbleCraft | Open | 2026-12-04 06:42 | | |
+| 279 | Interface | High | Deleting a scene from its menu crashes AbleCraft when a row below is visible | Open | 2026-12-04 06:42 | | |
+| 280 | Interface | High | Deleting a locator or time signature change from its menu crashes AbleCraft | Open | 2026-12-04 06:42 | | |
 | 159 | Interface | Medium | Cut on a group track loses the tracks inside it | Open | 2026-12-03 14:25 | | |
 | 160 | Interface | Medium | Unfreezing after scene edits puts clips in the wrong scenes | Open | 2026-12-03 14:25 | | |
 | 161 | Interface | Medium | Moving an arrangement clip sweeps up automation it passes over | Open | 2026-12-03 14:25 | | |
@@ -239,6 +247,12 @@ and 1 Info: 236 open, 5 fixed in part, 23 fixed and not yet verified, 12 verifie
 | 172 | Interface | Medium | Duplicate Loop ignores the loop start | Open | 2026-12-03 14:25 | | |
 | 173 | Interface | Medium | Collect All and Save collects nothing | Open | 2026-12-03 14:25 | | |
 | 261 | Interface | Medium | Edit > Delete from the menu deletes the whole clip while notes are selected | Open | 2026-12-04 06:27 | | |
+| 281 | Interface | Medium | MIDI clock, mapped knobs and control surfaces flood the undo history | Open | 2026-12-04 06:42 | | |
+| 282 | Interface | Medium | An effect dropped onto a frozen track is lost at Unfreeze | Open | 2026-12-04 06:42 | | |
+| 283 | Interface | Medium | Clicking the beat ruler while playing skips note chasing | Open | 2026-12-04 06:42 | | |
+| 291 | Interface | Medium | Arpeggiate on a clip with many notes freezes the window | Open | 2026-12-04 06:42 | | |
+| 292 | Interface | Medium | Arpeggiate throws away probability, velocity range and MPE | Open | 2026-12-04 06:42 | | |
+| 293 | Interface | Medium | Duplicate Chain leaves nested devices sharing ids with the original | Open | 2026-12-04 06:42 | | |
 | 165 | Interface | Low | Automation points snap to the grid with Snap off | Open | 2026-12-03 14:25 | | |
 | 174 | Interface | Low | The Drum Synth's pads can leave a note held | Open | 2026-12-03 14:25 | | |
 | 175 | Interface | Low | Cycle Blend's view caches analyses by memory address | Open | 2026-12-03 14:25 | | |
@@ -249,6 +263,17 @@ and 1 Info: 236 open, 5 fixed in part, 23 fixed and not yet verified, 12 verifie
 | 197 | Interface | Low | The MPE tab freezes the window on a Set with a time signature of 0 | Open | 2026-12-04 05:02 | | |
 | 198 | Interface | Low | The Plug-Ins browser reads and parses the plug-in list from disk every frame | Open | 2026-12-04 05:02 | | |
 | 202 | Interface | Low | While an assistant waits for a change, the interface takes the engine lock ten times a second | Open | 2026-12-04 05:02 | | |
+| 284 | Interface | Low | Paste Device puts MIDI effects on audio tracks and anything on frozen tracks | Open | 2026-12-04 06:42 | | |
+| 285 | Interface | Low | Tracks made from a saved default track keep the original's modulator targets | Open | 2026-12-04 06:42 | | |
+| 286 | Interface | Low | Narrow Grid from a 1-bar grid always jumps to 2 beats | Open | 2026-12-04 06:42 | | |
+| 287 | Interface | Low | The selected locator index goes stale when locators are added or removed | Open | 2026-12-04 06:42 | | |
+| 288 | Interface | Low | Duplicate on a group track copies only the empty group | Open | 2026-12-04 06:42 | | |
+| 289 | Interface | Low | Settings > Plug-Ins reads the plug-in list from disk every frame | Open | 2026-12-04 06:42 | | |
+| 290 | Interface | Low | With Settings open, the interface takes the engine lock several times a frame | Open | 2026-12-04 06:42 | | |
+| 294 | Interface | Low | The test tone's audio is freed on the audio thread | Open | 2026-12-04 06:42 | | |
+| 295 | Interface | Low | Dragging the time signature denominator from 32 or 64 jumps elsewhere | Open | 2026-12-04 06:42 | | |
+| 296 | Interface | Low | Deleting a chain above the selected one selects a different chain | Open | 2026-12-04 06:42 | | |
+| 297 | Interface | Low | An extreme number in a bar.beat.sixteenth field overflows | Open | 2026-12-04 06:42 | | |
 | 86 | Tests and startup | High | If the DirectX/Vulkan/Metal renderer can't start, AbleCraft never opens again | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-04 05:42 |  |
 | 83 | Tests and startup | Medium | The "sounds the same with threads" tests can pass without testing anything | Open | 2026-12-03 13:47 | | |
 | 88 | Tests and startup | Medium | `--export` can export the demo song instead and still report success | Open | 2026-12-03 13:47 | | |
@@ -266,6 +291,8 @@ and 1 Info: 236 open, 5 fixed in part, 23 fixed and not yet verified, 12 verifie
 | 180 | Tests and startup | Medium | The sound comparisons in tests miss NaN | Open | 2026-12-03 14:25 | | |
 | 181 | Tests and startup | Medium | 68 device golden runs are just the input passed through | Open | 2026-12-03 14:25 | | |
 | 182 | Tests and startup | Medium | The device golden test skips devices missing from the recording | Open | 2026-12-03 14:25 | | |
+| 298 | Tests and startup | Medium | The edit fuzz never plays most of the Sets it makes | Open | 2026-12-04 06:42 | | |
+| 300 | Tests and startup | Medium | `--export` writes only the loop when the Set was saved with the loop on | Open | 2026-12-04 06:42 | | |
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Open | 2026-12-03 14:25 | | |
 | 184 | Tests and startup | Low | The edit fuzz copies #56's bug and cannot see that kind of damage | Open | 2026-12-03 14:25 | | |
 | 185 | Tests and startup | Low | Command-line options take the next option as their value | Open | 2026-12-03 14:25 | | |
@@ -276,6 +303,11 @@ and 1 Info: 236 open, 5 fixed in part, 23 fixed and not yet verified, 12 verifie
 | 190 | Tests and startup | Low | The codec tests leave their files in the temp folder | Open | 2026-12-03 14:25 | | |
 | 191 | Tests and startup | Low | A test helper returns a constant that looks like a measurement | Open | 2026-12-03 14:25 | | |
 | 229 | Tests and startup | Low | Any window error switches the Graphics setting back to OpenGL | Open | 2026-12-04 06:00 | | |
+| 299 | Tests and startup | Low | The stress report's "Wait now" column times a sync with nothing to do | Open | 2026-12-04 06:42 | | |
+| 301 | Tests and startup | Low | `--export` writes WAV data under any unknown extension | Open | 2026-12-04 06:42 | | |
+| 302 | Tests and startup | Low | The stacked stress Set is not mixed as its comment says | Open | 2026-12-04 06:42 | | |
+| 303 | Tests and startup | Low | `--profile` lists the External Instrument stand-in as a real device | Open | 2026-12-04 06:42 | | |
+| 304 | Tests and startup | Low | Re-recording the demo Set golden file fails without `tests/golden/` | Open | 2026-12-04 06:42 | | |
 | 3 | Files | Medium | A compressed Set or preset can unpack to any size (gzip bomb) | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-04 05:42 |  |
 | 34 | Files | High | Opening a Set or preset with bad loop values crashes AbleCraft | Verified | 2026-12-03 13:23 | 2026-12-04 05:42 | 2026-12-04 05:42 |
 | 36 | Files | High | On Windows, a Set or SFZ can make AbleCraft send your sign-in to another computer | Fixed in part, see #219 | 2026-12-03 13:23 | 2026-12-04 05:42 | |
@@ -403,23 +435,34 @@ and 1 Info: 236 open, 5 fixed in part, 23 fixed and not yet verified, 12 verifie
 | 16 | Build and release | Medium | The Windows program is not signed, so SmartScreen warns about it | Open | 2026-12-03 12:13 | | |
 | 98 | Build and release | High | A commit whose tests fail is still published as the Latest release | Open | 2026-12-03 14:03 | | |
 | 103 | Build and release | High | The macOS builds are not notarized, so macOS blocks them | Open | 2026-12-03 14:03 | | |
+| 305 | Build and release | High | The macOS build is likely to refuse third-party plug-ins | Open | 2026-12-04 06:42 | | |
 | 97 | Build and release | Medium | Running Build by hand on any branch publishes that branch as the Latest release | Open | 2026-12-03 14:03 | | |
 | 100 | Build and release | Medium | The Linux release is packed by an unpinned, unchecked download | Open | 2026-12-03 14:03 | | |
+| 306 | Build and release | Medium | The Linux AppImage needs glibc 2.38 or newer | Open | 2026-12-04 06:42 | | |
 | 105 | Build and release | Low | One Build run can cancel another branch's, and Build has no token limits | Open | 2026-12-03 14:03 | | |
 | 107 | Build and release | Low | The release job and the packaging scripts read the version differently | Open | 2026-12-03 14:03 | | |
+| 312 | Build and release | Low | The AppImage script assumes x86_64 | Open | 2026-12-04 06:42 | | |
+| 314 | Build and release | Low | The advice for opening the unsigned macOS app no longer works | Open | 2026-12-04 06:42 | | |
 | 4 | CI | Medium | CI never ran the tests | Verified | 2026-12-03 02:32 | 2026-12-03 02:32 | 2026-12-03 02:51 |
 | 14 | CI | Low | The review report points to a full list that does not exist | Open | 2026-12-03 11:50 | | |
 | 15 | CI | Low | A failure before the build shows "No such file" instead of the real error | Open | 2026-12-03 11:50 | | |
 | 99 | CI | Medium | A branch name with a quote can overwrite or close another branch's fix list | Open | 2026-12-03 14:03 | | |
 | 101 | CI | Medium | If clippy cannot run, the fix list says "0 findings" | Open | 2026-12-03 14:03 | | |
+| 309 | CI | Medium | Third-party actions are pinned to movable tags | Open | 2026-12-04 06:42 | | |
 | 106 | CI | Low | Two quick pushes to a new branch can make two fix-list issues | Open | 2026-12-03 14:03 | | |
 | 108 | CI | Low | A cut-off report keeps empty lint headings | Open | 2026-12-03 14:03 | | |
 | 109 | CI | Low | The fix-list issue never says whether the tests passed | Open | 2026-12-03 14:03 | | |
+| 308 | CI | Low | The review workflow can miss its fix-list issue and open a duplicate | Open | 2026-12-04 06:42 | | |
 | 102 | Tools and check scripts | Medium | The check scripts cannot fail | Open | 2026-12-03 14:03 | | |
 | 104 | Tools and check scripts | Low | `single-instance-check.py` crashes with NameError when AbleCraft doesn't start | Open | 2026-12-03 14:03 | | |
 | 110 | Tools and check scripts | Low | `mcp-batch-undo-check.py` crashes on an error answer | Open | 2026-12-03 14:03 | | |
 | 111 | Tools and check scripts | Low | `remove-unused-files.ps1`: the soundcraft-dsp part is stale and its module test can misfire | Open | 2026-12-03 14:03 | | |
 | 112 | Tools and check scripts | Low | The packaging and check scripts leave temporary folders behind | Open | 2026-12-03 14:03 | | |
+| 307 | Tools and check scripts | Low | On Windows the single-instance check hands over to the person's own AbleCraft | Open | 2026-12-04 06:42 | | |
+| 310 | Tools and check scripts | Low | capture-popups' startup wait can crash or not wait at all | Open | 2026-12-04 06:42 | | |
+| 311 | Tools and check scripts | Low | mcp-check crashes with a traceback instead of saying what failed | Open | 2026-12-04 06:42 | | |
+| 313 | Tools and check scripts | Low | linux-feature-check finds nothing when run outside the repository root | Open | 2026-12-04 06:42 | | |
+| 315 | Tools and check scripts | Low | capture-popups passes any extra word in a wheel step as a key flag | Open | 2026-12-04 06:42 | | |
 | 9 | Code quality | Low | About 290 clippy findings, all style | Open | 2026-12-03 02:32 | | |
 | 145 | Code quality | Low | The `TUNE` table is written but never read | Open | 2026-12-03 14:25 | | |
 | 243 | Code quality | Low | A settings doc comment sits on the wrong field | Open | 2026-12-04 06:23 | | |
@@ -430,13 +473,13 @@ and 1 Info: 236 open, 5 fixed in part, 23 fixed and not yet verified, 12 verifie
 - [Audio engine](review/audio-engine.md) (30)
 - [Security and network](review/security-and-network.md) (19)
 - [MIDI](review/midi.md) (1)
-- [Interface](review/interface.md) (51)
+- [Interface](review/interface.md) (72)
 - [Files](review/files.md) (36)
 - [Instruments and effects](review/instruments-and-effects.md) (49)
 - [Song model and editing](review/song-model-and-editing.md) (36)
-- [Tests and startup](review/tests-and-startup.md) (27)
-- [Build and release](review/build-and-release.md) (10)
-- [CI](review/ci.md) (8)
-- [Tools and check scripts](review/tools-and-check-scripts.md) (5)
+- [Tests and startup](review/tests-and-startup.md) (34)
+- [Build and release](review/build-and-release.md) (14)
+- [CI](review/ci.md) (10)
+- [Tools and check scripts](review/tools-and-check-scripts.md) (10)
 - [Code quality](review/code-quality.md) (3)
 - [Dependencies](review/dependencies.md) (1)
