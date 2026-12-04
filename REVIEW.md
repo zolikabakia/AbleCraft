@@ -138,6 +138,10 @@ A third round, parts 3 to 8, ran on 2026-12-04 from 06:23 to 06:42 UTC at commit
 (parts 1 and 2 had their no-limit pass that morning): 84 new findings, #232–315. Its first read of
 part 6a went by risk, so 6a was read again in full.
 
+The fixes for 16 findings from the third round (commit `7cc2736`, on `main`) were reviewed on
+2026-12-04 at 11:50 UTC with `--max-findings all`: 14 new findings (#316–329), two of them gaps in
+those fixes, so #65 and #225 are marked "Fixed in part".
+
 Each part is one careful read, not a proof: findings come from reading the code, not running it,
 until a test shows them.
 
@@ -147,8 +151,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; fill in **Verified** once
-it is checked. On 2026-12-04 the list holds 32 High, 143 Medium and 139 Low findings
-and 1 Info: 275 open, 5 fixed in part, 23 fixed and not yet verified, 12 verified.
+it is checked. On 2026-12-04 the list holds 32 High, 152 Medium and 143 Low findings
+and 2 Info: 289 open, 7 fixed in part, 22 fixed and not yet verified, 11 verified.
 
 | # | Category | Priority | Finding | Status | Found | Fixed | Verified |
 |---|---|---|---|---|---|---|---|
@@ -173,7 +177,9 @@ and 1 Info: 275 open, 5 fixed in part, 23 fixed and not yet verified, 12 verifie
 | 213 | Audio engine | Medium | Muting a chain in a MIDI Effect Rack while notes play leaves notes hanging | Open | 2026-12-04 05:05 | | |
 | 220 | Audio engine | Medium | After the output device changes rate, recording runs at the wrong speed again | Fixed, not yet verified | 2026-12-04 06:00 | 2026-12-04 07:33 |  |
 | 221 | Audio engine | Medium | Starting just past the loop end fires up to a beat of notes at once | Fixed, not yet verified | 2026-12-04 06:00 | 2026-12-04 07:33 |  |
-| 225 | Audio engine | Medium | A device that panics every block panics hundreds of times a second, and nobody is told | Verified | 2026-12-04 06:00 | 2026-12-04 07:33 | 2026-12-04 07:33 |
+| 225 | Audio engine | Medium | A device that panics every block panics hundreds of times a second, and nobody is told | Fixed in part, see #316 | 2026-12-04 06:00 | 2026-12-04 07:33 | |
+| 316 | Audio engine | Medium | A device inside a rack chain that panics is never switched off | Open | 2026-12-04 11:50 | | |
+| 319 | Audio engine | Medium | A slower tempo just past the loop end can still skip the loop's first note | Open | 2026-12-04 11:50 | | |
 | 19 | Audio engine | Low | The worker threads are started on the audio thread | Open | 2026-12-03 13:10 | | |
 | 23 | Audio engine | Low | Launching a scene with a tempo clones the whole Set under the lock | Open | 2026-12-03 13:10 | | |
 | 24 | Audio engine | Low | A Hi-Quality effect on a wider bus allocates on the audio thread | Open | 2026-12-03 13:10 | | |
@@ -205,7 +211,7 @@ and 1 Info: 275 open, 5 fixed in part, 23 fixed and not yet verified, 12 verifie
 | 28 | Interface | Medium | A clip with a huge length freezes the window | Fixed, not yet verified | 2026-12-03 13:18 | 2026-12-04 07:33 |  |
 | 33 | Interface | Low | Settings > MCP can crash on a hand-edited token | Open | 2026-12-03 13:18 | | |
 | 68 | Interface | High | Every save and autosave holds the audio lock while plug-ins give their state | Fixed, not yet verified | 2026-12-03 13:38 | 2026-12-04 05:42 |  |
-| 65 | Interface | Medium | Deleting or inserting a scene while clips play switches tracks to other clips | Fixed, not yet verified | 2026-12-03 13:38 | 2026-12-04 07:33 |  |
+| 65 | Interface | Medium | Deleting or inserting a scene while clips play switches tracks to other clips | Fixed in part, see #324 | 2026-12-03 13:38 | 2026-12-04 07:33 |  |
 | 66 | Interface | Medium | The note editor copies the whole Set every frame when folded to the scale | Open | 2026-12-03 13:38 | | |
 | 67 | Interface | Medium | A very long note or clip freezes the editors | Fixed, not yet verified | 2026-12-03 13:38 | 2026-12-04 07:33 |  |
 | 69 | Interface | Medium | Capture Scene's copies share ids with the originals, so edits hit the wrong clip | Fixed, not yet verified | 2026-12-03 13:38 | 2026-12-04 07:33 |  |
@@ -253,6 +259,11 @@ and 1 Info: 275 open, 5 fixed in part, 23 fixed and not yet verified, 12 verifie
 | 291 | Interface | Medium | Arpeggiate on a clip with many notes freezes the window | Open | 2026-12-04 06:42 | | |
 | 292 | Interface | Medium | Arpeggiate throws away probability, velocity range and MPE | Open | 2026-12-04 06:42 | | |
 | 293 | Interface | Medium | Duplicate Chain leaves nested devices sharing ids with the original | Verified | 2026-12-04 06:42 | 2026-12-04 07:33 | 2026-12-04 07:33 |
+| 317 | Interface | Medium | After a scene insert or delete, the engine plays shifted slots against the old Set until the frame ends | Open | 2026-12-04 11:50 | | |
+| 318 | Interface | Medium | Edit > Delete deletes leftover selected notes instead of the track or clip just picked | Open | 2026-12-04 11:50 | | |
+| 322 | Interface | Medium | Deleting the scene whose clip is playing leaves its notes sounding | Open | 2026-12-04 11:50 | | |
+| 324 | Interface | Medium | Undo and Redo of a scene insert or delete still switch playing tracks to other clips | Open | 2026-12-04 11:50 | | |
+| 325 | Interface | Medium | MIDI and key mappings to a clip slot or scene stay on the old row after a scene insert or delete | Open | 2026-12-04 11:50 | | |
 | 165 | Interface | Low | Automation points snap to the grid with Snap off | Open | 2026-12-03 14:25 | | |
 | 174 | Interface | Low | The Drum Synth's pads can leave a note held | Open | 2026-12-03 14:25 | | |
 | 175 | Interface | Low | Cycle Blend's view caches analyses by memory address | Open | 2026-12-03 14:25 | | |
@@ -274,6 +285,8 @@ and 1 Info: 275 open, 5 fixed in part, 23 fixed and not yet verified, 12 verifie
 | 295 | Interface | Low | Dragging the time signature denominator from 32 or 64 jumps elsewhere | Open | 2026-12-04 06:42 | | |
 | 296 | Interface | Low | Deleting a chain above the selected one selects a different chain | Open | 2026-12-04 06:42 | | |
 | 297 | Interface | Low | An extreme number in a bar.beat.sixteenth field overflows | Open | 2026-12-04 06:42 | | |
+| 327 | Interface | Low | `Song::fix` now checks every note and lane on every frame with a pending edit | Open | 2026-12-04 11:50 | | |
+| 328 | Interface | Low | A menu action queued in the same frame as a dropped Set hits the new Set | Open | 2026-12-04 11:50 | | |
 | 86 | Tests and startup | High | If the DirectX/Vulkan/Metal renderer can't start, AbleCraft never opens again | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-04 05:42 |  |
 | 83 | Tests and startup | Medium | The "sounds the same with threads" tests can pass without testing anything | Open | 2026-12-03 13:47 | | |
 | 88 | Tests and startup | Medium | `--export` can export the demo song instead and still report success | Open | 2026-12-03 13:47 | | |
@@ -344,6 +357,7 @@ and 1 Info: 275 open, 5 fixed in part, 23 fixed and not yet verified, 12 verifie
 | 239 | Files | Low | Two SoundFont samples differing only in rate are written to the same file | Open | 2026-12-04 06:23 | | |
 | 240 | Files | Low | Automation point times from a Live Set are not limited | Open | 2026-12-04 06:23 | | |
 | 241 | Files | Low | A key written with a capital M for major is read as minor | Open | 2026-12-04 06:23 | | |
+| 326 | Files | Low | The count of samples on another computer can be wrong | Open | 2026-12-04 11:50 | | |
 | 44 | Instruments and effects | High | Automating the Convolution Reverb rebuilds it on the audio thread every block | Verified | 2026-12-03 13:28 | 2026-12-04 05:42 | 2026-12-04 05:42 |
 | 47 | Instruments and effects | Medium | One NaN sample stays in the effects' feedback loops for good | Open | 2026-12-03 13:28 | | |
 | 45 | Instruments and effects | Medium | Grain Studio allocates hundreds of strings on the audio thread every block | Open | 2026-12-03 13:28 | | |
@@ -393,6 +407,7 @@ and 1 Info: 275 open, 5 fixed in part, 23 fixed and not yet verified, 12 verifie
 | 255 | Instruments and effects | Low | Euclidean's status line reports Hits as set, not as used | Open | 2026-12-04 06:23 | | |
 | 256 | Instruments and effects | Low | Chop's status line counts the notes it skipped | Open | 2026-12-04 06:23 | | |
 | 257 | Instruments and effects | Low | In benchmark mode the Frequency Shifter shifts by twice the amount | Open | 2026-12-04 06:23 | | |
+| 321 | Instruments and effects | Low | The Convolution Reverb can allocate on the audio thread when its builder queue is full | Open | 2026-12-04 11:50 | | |
 | 54 | Song model and editing | High | Cut, Delete, Insert and Paste Time leave tempo, Main, return and take lanes behind | Verified | 2026-12-03 13:32 | 2026-12-04 05:42 | 2026-12-04 05:42 |
 | 55 | Song model and editing | High | Take lanes and samples inside racks are silent after a Set is reopened | Verified | 2026-12-03 13:32 | 2026-12-04 05:42 | 2026-12-04 05:42 |
 | 56 | Song model and editing | Medium | Deleting a return leaves sends, send automation and mappings on the wrong return | Fixed, not yet verified | 2026-12-03 13:32 | 2026-12-04 07:33 |  |
@@ -420,6 +435,8 @@ and 1 Info: 275 open, 5 fixed in part, 23 fixed and not yet verified, 12 verifie
 | 269 | Song model and editing | Medium | A Set with time signature changes out of order gets wrong bars | Verified | 2026-12-04 06:30 | 2026-12-04 07:33 | 2026-12-04 07:33 |
 | 270 | Song model and editing | Medium | A Set with an id near the maximum crashes debug builds or reuses ids | Fixed, not yet verified | 2026-12-04 06:30 | 2026-12-04 07:33 |  |
 | 271 | Song model and editing | Medium | Every loaded sample is kept in memory twice | Open | 2026-12-04 06:30 | | |
+| 320 | Song model and editing | Medium | Paste Time and Duplicate Time can start or leave the pasted piece in the wrong time signature | Open | 2026-12-04 11:50 | | |
+| 323 | Song model and editing | Medium | A copied track's clip envelopes still name the original's devices | Open | 2026-12-04 11:50 | | |
 | 149 | Song model and editing | Low | In the small demo Set, editing a duplicated clip jumps to its twin | Open | 2026-12-03 14:25 | | |
 | 154 | Song model and editing | Low | Consolidating MIDI clips drops their groove and envelopes | Open | 2026-12-03 14:25 | | |
 | 155 | Song model and editing | Low | The Showcase's Info text gets the Fill's follow action backwards | Open | 2026-12-03 14:25 | | |
@@ -466,20 +483,21 @@ and 1 Info: 275 open, 5 fixed in part, 23 fixed and not yet verified, 12 verifie
 | 9 | Code quality | Low | About 290 clippy findings, all style | Open | 2026-12-03 02:32 | | |
 | 145 | Code quality | Low | The `TUNE` table is written but never read | Open | 2026-12-03 14:25 | | |
 | 243 | Code quality | Low | A settings doc comment sits on the wrong field | Open | 2026-12-04 06:23 | | |
+| 329 | Code quality | Info | The fix commits reached `main` without a pull request | Open | 2026-12-04 11:50 | | |
 | 10 | Dependencies | Low | `url` 2.5.8 has a known hole; one crate is yanked | Open | 2026-12-03 02:51 | | |
 
 ## Findings in full, by category
 
-- [Audio engine](review/audio-engine.md) (30)
+- [Audio engine](review/audio-engine.md) (32)
 - [Security and network](review/security-and-network.md) (19)
 - [MIDI](review/midi.md) (1)
-- [Interface](review/interface.md) (72)
-- [Files](review/files.md) (36)
-- [Instruments and effects](review/instruments-and-effects.md) (49)
-- [Song model and editing](review/song-model-and-editing.md) (36)
+- [Interface](review/interface.md) (79)
+- [Files](review/files.md) (37)
+- [Instruments and effects](review/instruments-and-effects.md) (50)
+- [Song model and editing](review/song-model-and-editing.md) (38)
 - [Tests and startup](review/tests-and-startup.md) (34)
 - [Build and release](review/build-and-release.md) (14)
 - [CI](review/ci.md) (10)
 - [Tools and check scripts](review/tools-and-check-scripts.md) (10)
-- [Code quality](review/code-quality.md) (3)
+- [Code quality](review/code-quality.md) (4)
 - [Dependencies](review/dependencies.md) (1)

@@ -527,3 +527,12 @@ Size is about 0.35 s, so those taps all read the oldest sample.
 `src/fx5.rs:187`: with `ctrl() == 1` the angle is `self.phase + step * i`, but `self.phase` already advances by `step` every sample (`:201`), so a 100 Hz shift comes out as 200 Hz and the benchmark measures a different sound.
 
 **Fix:** use `self.phase` alone in that branch.
+
+### - [ ] 321. The Convolution Reverb can allocate on the audio thread when its builder queue is full (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 11:50 UTC, commit `7cc2736` (review of the fixes in commit `7cc2736`)
+
+`src/convo.rs:205`: when the builder queue is full twice in a row, `let_go` merges the old partitions into the waiting ones with `Vec::extend`, which can allocate; `process` and `set_param` run it on the audio thread. Example: several Convolution Reverbs automated at once fill the 64-entry queue, `trash.extend(o)` grows the Vec, and the block may drop out.
+
+**Fix:** keep a fixed number of waiting slots (e.g. a small array of `Option<Vec<Lane>>`), or wait for the next block instead of merging.

@@ -37,3 +37,12 @@ comment to `mtof`.
 `src/prefs.rs:59`: the "Appearance trims" comment about brightness and saturation is above `default_midi_track`; `brightness` and `saturation` have none.
 
 **Fix:** move those lines down to `brightness`.
+
+### - [ ] 329. The fix commits reached `main` without a pull request (Info)
+
+- **Status:** Open
+- **Found:** 2026-12-04 11:50 UTC, commit `7cc2736` (review of the fixes in commit `7cc2736`)
+
+`REVIEW.md` rule 8 and CLAUDE.md ask for work on a branch and a pull request. Commits `ead2d30e` to `7cc27361` (the third review round and its fixes) went to `main` by fast-forward, with no merge commit or pull request. The person asked by name on 2026-12-04 for these changes to be pushed to `main`, so this is by design. Nothing to fix; noted so the history is clear.
+
+**Fix:** none needed. Keep using a branch and a pull request unless `main` is asked for by name.

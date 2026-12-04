@@ -433,3 +433,12 @@ builds (release builds wrap and fall back to 4 beats).
 `src/model.rs:2589`: `relink_missing` passes the sample's own parent folder as `dir` to `locate_sample`, which trusts `dir`, so `may_open` accepts a UNC path and the name search walks that share four folders deep. A Set naming `\\attacker\share\kick.wav` is refused on open, but File > Locate Missing Samples then opens the share and Windows sends the person's NTLM sign-in. Gets round the fix for #36 (see also #219).
 
 **Fix:** pass the Set's own folder (or nothing) as `dir`, and skip any path where `library::is_network_path` is true unless it is inside one of the Places.
+
+### - [ ] 326. The count of samples on another computer can be wrong (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 11:50 UTC, commit `7cc2736` (review of the fixes in commit `7cc2736`)
+
+`src/library.rs:931`: `REFUSED` gets one entry per refusing `may_open` call, so a sample used by 10 clips counts 10 (up to the cap of 64), and refusals from other threads in the same window (SFZ loads through `par::map`, browser previews) count for this Set too. Example: a Set with one refused network loop used in 12 clips reports "12 sample(s) on another computer weren't opened".
+
+**Fix:** keep the entries unique (a set) and count only refusals made by this load, e.g. by returning them from `reload_audio`.

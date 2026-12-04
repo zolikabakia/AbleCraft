@@ -434,3 +434,21 @@ from the Groove Pool and clip envelopes disappear and the clip sounds different.
 `src/actions.rs:163`: `arm_selected` calls `self.changed()` even when nothing was armed, adding a "Change" row to the history and marking the Set unsaved.
 
 **Fix:** call `changed()` only when `t.arm` was flipped.
+
+### - [ ] 320. Paste Time and Duplicate Time can start or leave the pasted piece in the wrong time signature (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 11:50 UTC, commit `7cc2736` (review of the fixes in commit `7cc2736`)
+
+`src/model.rs:3077`: Paste Time and Duplicate Time now bring the range's time signature changes (#268), but not the signature in force at the range start, and nothing restores the signature after the pasted piece; `copy_time` (`src/model.rs:3260`) takes only changes with `beat >= a`. Example: a 4/4 Set with 3/4 at beat 4 and 4/4 at 12. Copy Time [8,16) and paste at 32, where 4/4 is in force: beats 32-36, a copy of 3/4 music, play in 4/4. Or copy [4,10) and paste at 32: everything after beat 38 becomes 3/4.
+
+**Fix:** in `copy_time`, add a change at beat 0 with `sig_at(a)`; in `paste_time`, add one at `at + len` with the signature in force at `at` before the insert, unless a change is already there.
+
+### - [ ] 323. A copied track's clip envelopes still name the original's devices (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 11:50 UTC, commit `7cc2736` (review of the fixes in commit `7cc2736`)
+
+`src/app.rs:2370` (also :3051, :4184 and `src/session.rs:1891`): Duplicate Track, Paste Track, Duplicate Return and template tracks renew device ids and remap `t.auto`, but clip envelopes (`Clip::envelopes`, which can target `AutoTarget::Device { dev }`) keep the old ids, so in the copy they control nothing. Example: a MIDI clip with an envelope on its synth's cutoff; after Duplicate Track the copy plays with a fixed cutoff.
+
+**Fix:** call `remap_lanes(&mut c.envelopes, &map)` for every clip in the copied track's slots, arrangement and takes.

@@ -31,11 +31,12 @@ preferences file panics when byte 8 falls inside a character, as Settings > MCP 
 
 **Fix:** `self.prefs.mcp_token.chars().take(8).collect::<String>()`.
 
-### - [x] 65. Deleting or inserting a scene while clips play switches tracks to other clips (Medium)
+### - [ ] 65. Deleting or inserting a scene while clips play switches tracks to other clips (Medium)
 
-- **Status:** Fixed, not yet verified
+- **Status:** Fixed in part, see #324
 - **Found:** 2026-12-03 13:38 UTC, commit `98281ca` (part 6a of the full `src/` review)
 - **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). Inserting, deleting and duplicating into a new scene move the engine's playing, waiting and resuming slots too (`shift_engine_slots`).
+- **Reopened:** 2026-12-04 11:50 UTC: the review of the fixes in `7cc2736` found that Undo and Redo of a scene insert or delete do not shift the slots, see #324
 
 `src/app.rs:2401`: `delete_scene`, `insert_scene` and the scene insert in `duplicate_selected`
 (`:2692`) shift every track's slots, but the engine's playing slot (`PlayState.slot`) and queued
@@ -790,3 +791,66 @@ both modes take the same click.
 `src/controlbar.rs:176`: the text is parsed as `i64` and `(v[0] - off)` overflows for `i64::MIN`, panicking debug builds.
 
 **Fix:** parse within a small range, or use `saturating_sub`.
+
+### - [ ] 317. After a scene insert or delete, the engine plays shifted slots against the old Set until the frame ends (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 11:50 UTC, commit `7cc2736` (review of the fixes in commit `7cc2736`)
+
+`src/app.rs:2401`: inserting or deleting a scene renumbers the engine's playing and queued slots at once (`shift_engine_slots`), but the engine gets the new Set only in `settle_edits` at the end of the frame. An audio block rendered in between reads the shifted slot from the old Set's rows: it can play another clip's notes, or stop the track for good when that old slot holds a one-shot clip that has already ended (`src/engine.rs:2831`, `tr.playing = None`). Example: a track plays scene 4's looping clip and scene 1 is deleted; a block renders with slot 3 against the old Set, where slot 3 is an ended one-shot clip, and the track stops.
+
+**Fix:** shift the slots and swap in the new Set under one engine lock, e.g. in `sync_song` or right after it.
+
+### - [ ] 318. Edit > Delete deletes leftover selected notes instead of the track or clip just picked (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 11:50 UTC, commit `7cc2736` (review of the fixes in commit `7cc2736`)
+
+`src/menus.rs:418`: Edit > Delete now deletes selected notes whenever the Clip View is open, without the `pr_focus` check `delete_selected` uses (`src/app.rs:2651`). That check exists so leftover notes are not deleted in place of what the person just picked. Example: select notes in a clip, click a track header or another clip, then choose Edit > Delete: the old notes are deleted and the track or clip stays.
+
+**Fix:** delete notes only when the note editor last had focus, e.g. keep `pr_focus` from before the menu opened and test it here.
+
+### - [ ] 322. Deleting the scene whose clip is playing leaves its notes sounding (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 11:50 UTC, commit `7cc2736` (review of the fixes in commit `7cc2736`)
+
+`src/app.rs:2446`: when the playing clip's scene is deleted, `tr.playing` is set to `None` in the engine directly, skipping the cleanup `sync_song` does for a deleted clip (`src/engine.rs:2116`-2121: `held.clear()` and `notes_off()` on every device). Not confirmed by running it: notes already sounding should keep ringing until their own ends, and an audio clip is cut without the usual stop. Example: a pad clip with 8-bar notes plays in scene 2; deleting scene 2 stops the clip but its notes go on for up to 8 bars.
+
+**Fix:** when the shift maps a playing slot to none, also clear `held` and call `notes_off()` on the track's devices, or leave that case to `sync_song`.
+
+### - [ ] 324. Undo and Redo of a scene insert or delete still switch playing tracks to other clips (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 11:50 UTC, commit `7cc2736` (review of the fixes in commit `7cc2736`)
+
+`src/app.rs:1743`: `shift_engine_slots` is called only from `insert_scene`, `delete_scene` and duplicate, not from `after_history`, so Undo or Redo of those changes moves the rows without moving the engine's slots, and #65 still happens through the history. Example: delete scene 1 while scene 3's clip plays (it correctly moves to row 2), then Undo: the engine still plays row 2, now a different clip. This is the part of #65 that the fix missed.
+
+**Fix:** in `after_history`, map each track's playing clip to its row in the restored Set by clip id, or compare scene ids before and after and shift.
+
+### - [ ] 325. MIDI and key mappings to a clip slot or scene stay on the old row after a scene insert or delete (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 11:50 UTC, commit `7cc2736` (review of the fixes in commit `7cc2736`)
+
+`src/session.rs:1483`: `MapTarget::Slot(u64, usize)` and `MapTarget::Scene(usize)` hold row numbers that are not shifted when a scene is inserted or deleted, though the engine's slots now are. Example: a pad mapped to launch scene 5; after deleting scene 2 it launches what was scene 6.
+
+**Fix:** shift or remove these mappings in `insert_scene` and `delete_scene`, as `remove_return` now does for Send mappings.
+
+### - [ ] 327. `Song::fix` now checks every note and lane on every frame with a pending edit (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 11:50 UTC, commit `7cc2736` (review of the fixes in commit `7cc2736`)
+
+`src/model.rs:2506`: `Song::fix` now goes through every note of every clip and sorts every automation lane and envelope, and `settle_edits` calls it on every frame with a pending edit, every frame of a drag included. Not measured: in a big Set (the stress Set's 128x64 clips) this may take milliseconds per frame, so a fader drag stutters.
+
+**Fix:** do the full cleanup when a Set, preset or MCP edit comes in, not in the per-frame settle path.
+
+### - [ ] 328. A menu action queued in the same frame as a dropped Set hits the new Set (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 11:50 UTC, commit `7cc2736` (review of the fixes in commit `7cc2736`)
+
+`src/app.rs:7043`: deferred menu actions (`later`) run after `handle_drop` and the dialog windows in the same frame, and they hold track and scene index numbers. If a dropped Set replaces the song in that frame, a queued delete, duplicate or group acts on a track or scene of the newly opened Set. Example: choosing Delete from a track menu in the same frame a Set file is dropped deletes track i of the new Set.
+
+**Fix:** run `later` before `handle_drop` and the windows, or clear it in `replace_song`.
