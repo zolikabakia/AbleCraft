@@ -362,3 +362,165 @@ Size is about 0.35 s, so those taps all read the oldest sample.
 `src/convo.rs:178`: `rebuild()` sets `building = None` but neither clears `done` nor marks a build in flight as stale, and `Key` records only whether a file is loaded, not which. With file A playing, move Low Cut (a job with A starts), load file B, move Low Cut away and back before the job ends: `take_built` takes A's lanes, sees `key() == built`, and keeps A's response while B is shown. From the fix for #44.
 
 **Fix:** add a generation counter (bumped in `rebuild`/`prepare`) to `Job` and its result, drop older generations, and clear `done` in `rebuild`.
+
+### - [ ] 233. Multi Sampler: with the pedal down, a key struck again is cut off at pedal-up (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 3, third pass)
+
+`src/multisamp.rs:142`: `release()` adds the note to `pedal_held`, but `start()` never takes it out, so pedal-up releases the new voice too. Pedal down, play C4, release, play C4 again and hold, lift the pedal: the held C4 fades out. The same bug as #131, here in the Multi Sampler (also used for SFZ and SoundFont instruments).
+
+**Fix:** in `start()`, remove `note` from `pedal_held`, or release at pedal-up only the voices that were released while it was down.
+
+### - [ ] 234. Any zone change stops every note the Multi Sampler is playing, with a click (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 3, third pass)
+
+`src/multisamp.rs:170`: the engine (`src/engine.rs:4004`) sends `zone_clear` and all the zones again whenever the hash over the zones changes, and `zone_clear` resets all 48 voices. Holding a chord on an SFZ piano while dragging one zone's Tune or Gain stops every note dead, with a click on every step of the drag.
+
+**Fix:** update the zones in place in `zone_clear` and keep the voices, or release them with a short fade; stop a voice only when its zone no longer exists.
+
+### - [ ] 235. The Multi Sampler and One-Shot Sampler allocate on the audio thread (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 3, third pass)
+
+`src/multisamp.rs:143`: `pedal_held` starts as `vec![]`, so its first push under the pedal allocates, and `events` reserves only 64 entries that `note_on`/`note_off` push past in a dense block. The One-Shot Sampler's `events` (`src/drumsamp.rs:64`, 32 entries) is the same. A fast arpeggio or a chord through MIDI Echo reallocates inside `process`.
+
+**Fix:** reserve 128 entries for `pedal_held` in `new()`, and cap `events`, dropping events past the cap instead of growing.
+
+### - [ ] 242. Stop cuts the One-Shot Sampler's hits with a click (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 3, third pass)
+
+`src/drumsamp.rs:114`: `all_notes_off` only shortens `end`, so a long 808 drops from full level to zero in one sample about 10 ms after Stop; the comment says hits "ring out fast instead of cutting them".
+
+**Fix:** fade `amp` over about 10 ms and end the voice when it is near zero.
+
+### - [ ] 244. One NaN sample in an impulse response makes the Convolution Reverb output NaN for good (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 4, third pass)
+
+`src/convo.rs:330`: `response_of` sums the energy (NaN), `g` becomes 0, and NaN × 0 is still NaN, so every partition and every block after it is NaN: the track, the mix and an export. Cycle Blend's `analyse` and the granular instruments play the same file as NaN too, because `load_audio`/`AudioData::new` never clean samples.
+
+**Fix:** replace non-finite samples with 0 once in `load_audio`, and make sure `g` is finite.
+
+### - [ ] 245. Pitch Correct allocates on the audio thread about 47 times a second (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 4, third pass)
+
+`src/fx4.rs:516`: `process` calls `analyse` every 1,024 samples (`:1672`), which calls `detect_pitch` (`:1612`), which builds two new `vec![..; tmax + 1]` (`:516`, `:526`) each time.
+
+**Fix:** give Pitch Correct its own scratch buffers sized in `prepare`, and pass them to a `detect_pitch` that doesn't allocate (the interface can keep the allocating wrapper).
+
+### - [ ] 246. Spectral Delay, Blur and Resonator mix the dry sound one sample early (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 4, third pass)
+
+`src/fx4.rs:1167` (and `:1262` Blur, `:1377` Resonator): `Ring::read(d)` returns the sample d−1 back (TimeAlign reads `d + 1.0` for this), so `dry[c].read(FFT_N)` is delayed 1,023 samples while the wet path and the reported `latency()` are 1,024. At Blur's default 70 % or any 50 % mix the passed-through part is about 0.5·(x[n] + x[n−1]): −3 dB at 12 kHz and a notch at Nyquist.
+
+**Fix:** read `FFT_N as f32 + 1.0`.
+
+### - [ ] 247. Looper Overdub at Half or Double speed damages the loop (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 4, third pass)
+
+`src/fx4.rs:643`: each output sample writes the input only to `i0 = floor(pos)`. At Half speed each slot is written twice (input +6 dB, older layers scaled by Feedback twice); at Double speed every other slot gets no input, so the overdub is zero-stuffed and buzzes with an image near Nyquist.
+
+**Fix:** when overdubbing, write the input into every loop sample the read head crosses this step, applying Feedback once per slot.
+
+### - [ ] 248. String Physics ignores pitch bend and vibrato on notes already sounding (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 4, third pass)
+
+`src/inst.rs:983`: the string length `len` is set once from `mtof(note + bend)` at note-on and never updated, while FM, Wavetable, E-Piano, Mallet and the Duo's Plucked engine follow the bend. Moving the pitch or mod wheel on a held note does nothing.
+
+**Fix:** keep each voice's note and recompute `len` from `sr / mtof(note + bend)` once a block (clamped as now), as `mal_tune` does.
+
+### - [ ] 249. Cycle Blend ignores pitch bend, the mod wheel and All Notes Off (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 4, third pass)
+
+`src/cycleblend.rs:345`: it has no `midi` handler, so only note-on/off reach it; `f_note` (`:460`) is the plain note. Bending does nothing, and CC 123 from a controller leaves held voices sounding.
+
+**Fix:** add a `midi` method keeping a bend (with an RPN 0 range) and handling CC 120/123, and apply the bend to `f_note`.
+
+### - [ ] 250. The Connect transform can freeze the window on two notes far apart (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 4, third pass)
+
+`src/transform.rs:313`: the loop adds a passing note every Rate step across the whole gap with no limit, and notes may start up to a million beats in (#114's fix). Notes at beats 0 and 900,000 with Connect at 1/32 push about 7 million notes on the UI thread. The same kind of problem as #134, in a Transform.
+
+**Fix:** cap the notes added and the gap walked, and say so in the status line.
+
+### - [ ] 251. The granular instruments ignore All Notes Off and All Sound Off (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 4, third pass)
+
+`src/grain.rs:966`: `Granular::midi` handles only bend, RPN, CC 74 and pressure, so CC 120/123 never reaches `all_notes_off`; a Grain Stream with Hold on or stuck notes keeps sounding while an FM Synth on the same input stops.
+
+**Fix:** handle `0xB0` with CC 120 or 123 by calling `all_notes_off`, clearing slide and pressure as `basics!` does.
+
+### - [ ] 252. Granular Delay reads past its 4-second buffer at high pitch and low Frequency (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 4, third pass)
+
+`src/fx3.rs:427`: `extra = (rate - 1) * glen` reaches 3 × 96,000 samples (Pitch +12, Random Pitch 100 %, Frequency 1 Hz); `Ring::read` clamps to `n - 2`, so grains replay 4-second-old audio at the wrong pitch for part of their length.
+
+**Fix:** limit `glen` (or the rate used for `extra`) so the read stays inside the ring, or size the ring for the worst case in `prepare`.
+
+### - [ ] 253. The spectral effects move their whole input window every sample (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 4, third pass)
+
+`src/fx4.rs:1049`: `Stft::tick` runs `self.inp.copy_within(1.., 0)` on 1,024 samples per sample, about 49 million floats a second per channel, and each spectral effect runs two. A few on a 48–96 kHz Set take a real share of the audio thread.
+
+**Fix:** keep `inp` as a ring with a write index and unroll it into `buf` only when a frame is due (every HOP samples).
+
+### - [ ] 254. Stacks' Chord Every shows a quarter of the real value (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 4, third pass)
+
+`src/transform.rs:472`: the chooser uses `Fmt::Step` ("1/32" to "1/2") but `stacks` multiplies the step by 4, so the default "1/4" writes one chord per bar.
+
+**Fix:** give Stacks its own labels ("1/8" … "2 Bars"), or drop the `* 4.0` and change the default.
+
+### - [ ] 255. Euclidean's status line reports Hits as set, not as used (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 4, third pass)
+
+`src/transform.rs:441`: `euclid` clamps hits to steps, but the message prints the raw value: Steps 8, Hits 20 says "Generated a 20-in-8 pattern".
+
+**Fix:** print `hits.min(steps)`.
+
+### - [ ] 256. Chop's status line counts the notes it skipped (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 4, third pass)
+
+`src/transform.rs:138`: it reports `tgt.len()`, but notes whose parts would be under 1/64 beat are skipped: "Chopped 10 notes" when two were cut.
+
+**Fix:** count only the notes actually chopped.
+
+### - [ ] 257. In benchmark mode the Frequency Shifter shifts by twice the amount (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 4, third pass)
+
+`src/fx5.rs:187`: with `ctrl() == 1` the angle is `self.phase + step * i`, but `self.phase` already advances by `step` every sample (`:201`), so a 100 Hz shift comes out as 200 Hz and the benchmark measures a different sound.
+
+**Fix:** use `self.phase` alone in that branch.

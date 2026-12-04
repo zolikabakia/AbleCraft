@@ -112,8 +112,8 @@ files and the checklist for its area.
 |---|---|---|---|---|---|
 | 1 | Audio engine | `engine`, `par`, `oversample`, `dsp_common`, `fft` | ~8,600 | 2026-12-03 13:10 UTC, `98281ca` | #17–25; #1, #5 still present. Second pass 2026-12-04 05:05 UTC, `3c2e5d3`: #203–217; #1, #5, #17–25 still present |
 | 2 | Network, MCP, MIDI | `netsync`, `mcp`, `mcp_live`, `midi_in`, `midi_out`, `midifile`, `mpe`, `surface`, `control`, `plugins`, `command_run`, `commands` | ~5,700 | 2026-12-03 13:18 UTC, `98281ca` | #26–33; #2, #6, #7, #8 still present. Second pass 2026-12-04 05:02 UTC, `3c2e5d3`: #192–202; #2, #6–8, #26–33 still present |
-| 3 | Files: open, import, export | `als`, `library`, `sf2`, `sfz`, `multisamp`, `drumsamp`, `convert`, `stems`, `mp3enc`, `files`, `filedlg`, `places`, `prefs`, `single` | ~7,100 | 2026-12-03 13:23 UTC, `98281ca` | #34–43; #3 still present. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #113–126; #36 wider |
-| 4 | Instruments and effects | `inst`, `inst/duo`, `grain`, `fx`–`fx5`, `fx_sweep`, `cycleblend`, `convo`, `transform` | ~11,200 | 2026-12-03 13:28 UTC, `98281ca` | #44–53. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #127–145 |
+| 3 | Files: open, import, export | `als`, `library`, `sf2`, `sfz`, `multisamp`, `drumsamp`, `convert`, `stems`, `mp3enc`, `files`, `filedlg`, `places`, `prefs`, `single` | ~7,100 | 2026-12-03 13:23 UTC, `98281ca` | #34–43; #3 still present. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #113–126; #36 wider. Third pass 2026-12-04 06:23 UTC, `53c9200`: #232–243 |
+| 4 | Instruments and effects | `inst`, `inst/duo`, `grain`, `fx`–`fx5`, `fx_sweep`, `cycleblend`, `convo`, `transform` | ~11,200 | 2026-12-03 13:28 UTC, `98281ca` | #44–53. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #127–145. Third pass 2026-12-04 06:23 UTC, `53c9200`: #244–257 |
 | 5 | Song model and editing | `model`, `editops`, `selkeep`, `actions`, `follow`, `demo`, `demo_song3` | ~7,400 | 2026-12-03 13:32 UTC, `98281ca` | #54–64 (#64 is in `app.rs`, seen in passing). Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #146–155 |
 | 6a | Interface: main views | `app`, `arrange`, `session`, `detail` | ~15,500 | 2026-12-03 13:38 UTC, `98281ca` | #65–72; #56 and #64 confirmed. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #156–165; #67, #82 wider |
 | 6b | Interface: panels and dialogs | `browser`, `clippanel`, `controlbar`, `craftdlg`, `craftui`, `device_about`, `device_modes`, `devview`, `dialogs`, `docs`, `glkeep`, `grainview`, `help`, `icons`, `kitview`, `menubar`, `menus`, `rackview`, `theme`, `widgets`, `zoneview` | ~13,500 | 2026-12-03 13:43 UTC, `98281ca` | #73–82. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #166–179 |
@@ -143,8 +143,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; fill in **Verified** once
-it is checked. On 2026-12-04 the list holds 23 High, 113 Medium and 94 Low findings
-and 1 Info: 191 open, 5 fixed in part, 23 fixed and not yet verified, 12 verified.
+it is checked. On 2026-12-04 the list holds 23 High, 123 Medium and 110 Low findings
+and 1 Info: 217 open, 5 fixed in part, 23 fixed and not yet verified, 12 verified.
 
 | # | Category | Priority | Finding | Status | Found | Fixed | Verified |
 |---|---|---|---|---|---|---|---|
@@ -293,6 +293,9 @@ and 1 Info: 191 open, 5 fixed in part, 23 fixed and not yet verified, 12 verifie
 | 118 | Files | Medium | Convert to MIDI puts notes at the wrong times on looped or warped clips | Open | 2026-12-03 14:25 | | |
 | 119 | Files | Medium | A large SFZ can freeze AbleCraft while it is read | Verified | 2026-12-03 14:25 | 2026-12-04 05:42 | 2026-12-04 05:42 |
 | 218 | Files | Medium | A single SFZ define can still use up all memory before the size check runs | Open | 2026-12-04 06:00 | | |
+| 232 | Files | Medium | Opening a Set decodes the same sample again for every clip that uses it | Open | 2026-12-04 06:23 | | |
+| 236 | Files | Medium | Convert to New MIDI Track can put two instruments on one track | Open | 2026-12-04 06:23 | | |
+| 237 | Files | Medium | Dragging a SoundFont or SFZ over an audio track reads the whole file on the UI thread | Open | 2026-12-04 06:23 | | |
 | 120 | Files | Low | Convert to MIDI freezes the window on a long clip | Open | 2026-12-03 14:25 | | |
 | 121 | Files | Low | A SoundFont sample below 8 kHz plays too high and too fast | Open | 2026-12-03 14:25 | | |
 | 122 | Files | Low | A groove file's values are not checked | Open | 2026-12-03 14:25 | | |
@@ -300,6 +303,10 @@ and 1 Info: 191 open, 5 fixed in part, 23 fixed and not yet verified, 12 verifie
 | 124 | Files | Low | A huge GlobalQuantisation crashes debug builds | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-04 05:42 |  |
 | 230 | Files | Low | A Set past 512 MB unpacked can report bad text instead of "too big" | Open | 2026-12-04 06:00 | | |
 | 231 | Files | Low | The SFZ cap of 1,024 settings per header lets about 2,047 through | Open | 2026-12-04 06:00 | | |
+| 238 | Files | Low | A huge octave in an SFZ note name overflows | Open | 2026-12-04 06:23 | | |
+| 239 | Files | Low | Two SoundFont samples differing only in rate are written to the same file | Open | 2026-12-04 06:23 | | |
+| 240 | Files | Low | Automation point times from a Live Set are not limited | Open | 2026-12-04 06:23 | | |
+| 241 | Files | Low | A key written with a capital M for major is read as minor | Open | 2026-12-04 06:23 | | |
 | 44 | Instruments and effects | High | Automating the Convolution Reverb rebuilds it on the audio thread every block | Verified | 2026-12-03 13:28 | 2026-12-04 05:42 | 2026-12-04 05:42 |
 | 47 | Instruments and effects | Medium | One NaN sample stays in the effects' feedback loops for good | Open | 2026-12-03 13:28 | | |
 | 45 | Instruments and effects | Medium | Grain Studio allocates hundreds of strings on the audio thread every block | Open | 2026-12-03 13:28 | | |
@@ -325,12 +332,30 @@ and 1 Info: 191 open, 5 fixed in part, 23 fixed and not yet verified, 12 verifie
 | 222 | Instruments and effects | Medium | The Convolution Reverb starts its builder thread on the audio thread | Open | 2026-12-04 06:00 | | |
 | 223 | Instruments and effects | Medium | Old reverb partitions can still be freed on the audio thread | Open | 2026-12-04 06:00 | | |
 | 224 | Instruments and effects | Medium | The reverb can keep the previous IR file's sound after a new file is loaded | Open | 2026-12-04 06:00 | | |
+| 233 | Instruments and effects | Medium | Multi Sampler: with the pedal down, a key struck again is cut off at pedal-up | Open | 2026-12-04 06:23 | | |
+| 234 | Instruments and effects | Medium | Any zone change stops every note the Multi Sampler is playing, with a click | Open | 2026-12-04 06:23 | | |
+| 235 | Instruments and effects | Medium | The Multi Sampler and One-Shot Sampler allocate on the audio thread | Open | 2026-12-04 06:23 | | |
+| 244 | Instruments and effects | Medium | One NaN sample in an impulse response makes the Convolution Reverb output NaN for good | Open | 2026-12-04 06:23 | | |
+| 245 | Instruments and effects | Medium | Pitch Correct allocates on the audio thread about 47 times a second | Open | 2026-12-04 06:23 | | |
+| 246 | Instruments and effects | Medium | Spectral Delay, Blur and Resonator mix the dry sound one sample early | Open | 2026-12-04 06:23 | | |
+| 247 | Instruments and effects | Medium | Looper Overdub at Half or Double speed damages the loop | Open | 2026-12-04 06:23 | | |
 | 137 | Instruments and effects | Low | Vinyl, Tube Drive and Pedal add a DC offset | Open | 2026-12-03 14:25 | | |
 | 139 | Instruments and effects | Low | Spectral Delay's longest time shrinks at high sample rates | Open | 2026-12-03 14:25 | | |
 | 140 | Instruments and effects | Low | Grain Stream and Studio can allocate on the audio thread while a key is held | Open | 2026-12-03 14:25 | | |
 | 142 | Instruments and effects | Low | String Physics plays low notes sharp at high sample rates | Open | 2026-12-03 14:25 | | |
 | 143 | Instruments and effects | Low | Cycle Blend's Blend mode is silent with only sample B | Open | 2026-12-03 14:25 | | |
 | 144 | Instruments and effects | Low | Dual Reverb's last reflections clamp at maximum Predelay and Size | Open | 2026-12-03 14:25 | | |
+| 242 | Instruments and effects | Low | Stop cuts the One-Shot Sampler's hits with a click | Open | 2026-12-04 06:23 | | |
+| 248 | Instruments and effects | Low | String Physics ignores pitch bend and vibrato on notes already sounding | Open | 2026-12-04 06:23 | | |
+| 249 | Instruments and effects | Low | Cycle Blend ignores pitch bend, the mod wheel and All Notes Off | Open | 2026-12-04 06:23 | | |
+| 250 | Instruments and effects | Low | The Connect transform can freeze the window on two notes far apart | Open | 2026-12-04 06:23 | | |
+| 251 | Instruments and effects | Low | The granular instruments ignore All Notes Off and All Sound Off | Open | 2026-12-04 06:23 | | |
+| 252 | Instruments and effects | Low | Granular Delay reads past its 4-second buffer at high pitch and low Frequency | Open | 2026-12-04 06:23 | | |
+| 253 | Instruments and effects | Low | The spectral effects move their whole input window every sample | Open | 2026-12-04 06:23 | | |
+| 254 | Instruments and effects | Low | Stacks' Chord Every shows a quarter of the real value | Open | 2026-12-04 06:23 | | |
+| 255 | Instruments and effects | Low | Euclidean's status line reports Hits as set, not as used | Open | 2026-12-04 06:23 | | |
+| 256 | Instruments and effects | Low | Chop's status line counts the notes it skipped | Open | 2026-12-04 06:23 | | |
+| 257 | Instruments and effects | Low | In benchmark mode the Frequency Shifter shifts by twice the amount | Open | 2026-12-04 06:23 | | |
 | 54 | Song model and editing | High | Cut, Delete, Insert and Paste Time leave tempo, Main, return and take lanes behind | Verified | 2026-12-03 13:32 | 2026-12-04 05:42 | 2026-12-04 05:42 |
 | 55 | Song model and editing | High | Take lanes and samples inside racks are silent after a Set is reopened | Verified | 2026-12-03 13:32 | 2026-12-04 05:42 | 2026-12-04 05:42 |
 | 56 | Song model and editing | Medium | Deleting a return leaves sends, send automation and mappings on the wrong return | Open | 2026-12-03 13:32 | | |
@@ -378,6 +403,7 @@ and 1 Info: 191 open, 5 fixed in part, 23 fixed and not yet verified, 12 verifie
 | 112 | Tools and check scripts | Low | The packaging and check scripts leave temporary folders behind | Open | 2026-12-03 14:03 | | |
 | 9 | Code quality | Low | About 290 clippy findings, all style | Open | 2026-12-03 02:32 | | |
 | 145 | Code quality | Low | The `TUNE` table is written but never read | Open | 2026-12-03 14:25 | | |
+| 243 | Code quality | Low | A settings doc comment sits on the wrong field | Open | 2026-12-04 06:23 | | |
 | 10 | Dependencies | Low | `url` 2.5.8 has a known hole; one crate is yanked | Open | 2026-12-03 02:51 | | |
 
 ## Findings in full, by category
@@ -386,12 +412,12 @@ and 1 Info: 191 open, 5 fixed in part, 23 fixed and not yet verified, 12 verifie
 - [Security and network](review/security-and-network.md) (19)
 - [MIDI](review/midi.md) (1)
 - [Interface](review/interface.md) (47)
-- [Files](review/files.md) (28)
-- [Instruments and effects](review/instruments-and-effects.md) (31)
+- [Files](review/files.md) (35)
+- [Instruments and effects](review/instruments-and-effects.md) (49)
 - [Song model and editing](review/song-model-and-editing.md) (22)
 - [Tests and startup](review/tests-and-startup.md) (27)
 - [Build and release](review/build-and-release.md) (10)
 - [CI](review/ci.md) (8)
 - [Tools and check scripts](review/tools-and-check-scripts.md) (5)
-- [Code quality](review/code-quality.md) (2)
+- [Code quality](review/code-quality.md) (3)
 - [Dependencies](review/dependencies.md) (1)

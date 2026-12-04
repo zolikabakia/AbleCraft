@@ -28,3 +28,12 @@ misleading.
 
 **Fix:** remove `TUNE` and `set_tuning_table` (and its call at `src/engine.rs:2084`), and move the
 comment to `mtof`.
+
+### - [ ] 243. A settings doc comment sits on the wrong field (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 3, third pass)
+
+`src/prefs.rs:59`: the "Appearance trims" comment about brightness and saturation is above `default_midi_track`; `brightness` and `saturation` have none.
+
+**Fix:** move those lines down to `brightness`.

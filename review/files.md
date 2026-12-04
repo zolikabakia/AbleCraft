@@ -354,3 +354,66 @@ builds (release builds wrap and fall back to 4 beats).
 `src/sfz.rs:204`: while `cur.len() < 1024`, up to 1,024 more are added at once, so a header with 1,023 settings followed by 1,024 more ends with 2,047.
 
 **Fix:** `take(1024 - cur.len())`.
+
+### - [ ] 232. Opening a Set decodes the same sample again for every clip that uses it (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 3, third pass)
+
+`src/als.rs:405`: `Ctx::sample` calls `load_audio` for each clip and sampler with no cache by path; `library::rack_pads` (`src/library.rs:227`) and `Song::reload_audio` do the same. A Set with a 3-minute stereo 48 kHz loop (about 70 MB decoded) in 60 clips decodes it 60 times, about 4 GB plus 60 sets of peaks, and can run out of memory.
+
+**Fix:** keep a `HashMap<PathBuf, Arc<AudioData>>` for the whole load and hand out clones of the `Arc`.
+
+### - [ ] 236. Convert to New MIDI Track can put two instruments on one track (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 3, third pass)
+
+`src/convert.rs:231`: `insert_track` has already applied the saved Default MIDI Track's devices, then `t.devices.push(dev)` adds the converter's instrument after them. With a default MIDI track holding an instrument and effects, Convert Drums gives that instrument and its effects followed by a Drum Synth, so two instruments play and the effects don't reach the new one.
+
+**Fix:** replace any instrument on the new track, or put the converter's instrument first and remove the default's.
+
+### - [ ] 237. Dragging a SoundFont or SFZ over an audio track reads the whole file on the UI thread (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 3, third pass)
+
+`src/als.rs:361`: `preset_is_audio_effect` runs for every `BrowserItem::Kit`, which includes .sf2, .sfz and .ackit, not only .adg/.adv. It reads the full file (up to 512 MB unpacked) into a lossy string on the UI thread, so dragging a 400 MB .sf2 over an audio track freezes the window for seconds and briefly doubles memory.
+
+**Fix:** return false at once unless the extension is adg or adv.
+
+### - [ ] 238. A huge octave in an SFZ note name overflows (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 3, third pass)
+
+`src/sfz.rs:64`: `note_value` parses the octave as an `i32`, so `(oct + 1) * 12` overflows: `lokey=c2000000000` panics a debug build while loading and gives an arbitrary key in release.
+
+**Fix:** refuse octaves outside -1..=9 before the arithmetic, or use `checked_mul`/`checked_add`.
+
+### - [ ] 239. Two SoundFont samples differing only in rate are written to the same file (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 3, third pass)
+
+`src/sf2.rs:59`: the cache key is `(s, e, rate)` but the extracted file name leaves out the rate, so the second region overwrites the first's WAV. The zone sounds right after loading (the audio is in memory) but plays at the wrong pitch and speed once the Set is saved and reopened.
+
+**Fix:** put the rate in the file name (`{s}-{e}-{rate}.wav`), or leave it out of the key.
+
+### - [ ] 240. Automation point times from a Live Set are not limited (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 3, third pass)
+
+`src/als.rs:97`: only `.max(0.0)` is applied, unlike every other song position (#123's fix), so `<FloatEvent Time="1e300" .../>` loads a lane ending at 1e300 beats; `clip_envelopes` is the same. Scaling or moving points then works near overflow.
+
+**Fix:** `(t + shift).clamp(0.0, 1e6)`.
+
+### - [ ] 241. A key written with a capital M for major is read as minor (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 3, third pass)
+
+`src/library.rs:812`: the mode is lowercased before matching, so the `"M"` arm never matches and `Pad CM 90bpm.wav` is tagged C Minor.
+
+**Fix:** test for `"M"` against the mode text before lowercasing.
