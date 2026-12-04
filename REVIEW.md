@@ -146,6 +146,12 @@ The fixes in commit `56a9cb3` (on `main`) were reviewed on 2026-12-04 at 12:39 U
 `--max-findings all`: 12 new findings (#330–341). Five fixes did not work or brought a problem back, so
 #223, #261, #318, #319, #321, #326 and #327 are marked "Fixed in part".
 
+From here on, reviews are targeted, not full passes. On 2026-12-04 at 14:34 UTC, at commit `9fdf8f8`,
+`engine.rs` (by risk: device sync, clip following, the loop, panic guards, the render pass, reopening
+the output) and `als.rs` (in full, without its tests) were reviewed with `--max-findings all`: 9 new
+findings (#343–351); #227 and #225 are marked "Fixed in part"; #205, #240, #330, #332, #333 and
+#338 still present; #221's fix checked and in place (`src/engine.rs:2699`).
+
 Each part is one careful read, not a proof: findings come from reading the code, not running it,
 until a test shows them.
 
@@ -155,8 +161,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; fill in **Verified** once
-it is checked. On 2026-12-04 the list holds 32 High, 159 Medium and 149 Low findings
-and 2 Info: 251 open, 8 fixed in part, 50 fixed and not yet verified, 33 verified.
+it is checked. On 2026-12-04 the list holds 32 High, 165 Medium and 152 Low findings
+and 2 Info: 260 open, 10 fixed in part, 50 fixed and not yet verified, 31 verified.
 
 | # | Category | Priority | Finding | Status | Found | Fixed | Verified |
 |---|---|---|---|---|---|---|---|
@@ -164,7 +170,7 @@ and 2 Info: 251 open, 8 fixed in part, 50 fixed and not yet verified, 33 verifie
 | 5 | Audio engine | Low | The worker pool allocates on the audio thread every block | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-04 05:42 |  |
 | 17 | Audio engine | High | The arrangement loop drops notes on its first beat | Verified | 2026-12-03 13:10 | 2026-12-04 05:42 | 2026-12-04 05:42 |
 | 204 | Audio engine | High | Recording plays at the wrong speed and pitch when input and output rates differ | Fixed in part, see #220 | 2026-12-04 05:05 | 2026-12-04 05:42 | |
-| 227 | Audio engine | High | Device code outside the worker pool is still not guarded against panics | Verified | 2026-12-04 06:00 | 2026-12-04 07:33 | 2026-12-04 07:33 |
+| 227 | Audio engine | High | Device code outside the worker pool is still not guarded against panics | Fixed in part | 2026-12-04 06:00 | 2026-12-04 07:33 | |
 | 18 | Audio engine | Medium | Long recordings reallocate the take on the audio thread | Open | 2026-12-03 13:10 | | |
 | 20 | Audio engine | Medium | Many more allocations on the audio thread every block | Open | 2026-12-03 13:10 | | |
 | 21 | Audio engine | Medium | The output waits on a lock shared with the input callback | Open | 2026-12-03 13:10 | | |
@@ -181,11 +187,14 @@ and 2 Info: 251 open, 8 fixed in part, 50 fixed and not yet verified, 33 verifie
 | 213 | Audio engine | Medium | Muting a chain in a MIDI Effect Rack while notes play leaves notes hanging | Open | 2026-12-04 05:05 | | |
 | 220 | Audio engine | Medium | After the output device changes rate, recording runs at the wrong speed again | Fixed, not yet verified | 2026-12-04 06:00 | 2026-12-04 07:33 |  |
 | 221 | Audio engine | Medium | Starting just past the loop end fires up to a beat of notes at once | Fixed, not yet verified | 2026-12-04 06:00 | 2026-12-04 07:33 |  |
-| 225 | Audio engine | Medium | A device that panics every block panics hundreds of times a second, and nobody is told | Verified | 2026-12-04 06:00 | 2026-12-04 12:23 | 2026-12-04 12:23 |
+| 225 | Audio engine | Medium | A device that panics every block panics hundreds of times a second, and nobody is told | Fixed in part, see #343 | 2026-12-04 06:00 | 2026-12-04 12:23 | |
 | 316 | Audio engine | Medium | A device inside a rack chain that panics is never switched off | Verified | 2026-12-04 11:50 | 2026-12-04 12:23 | 2026-12-04 12:23 |
 | 319 | Audio engine | Medium | A slower tempo just past the loop end can still skip the loop's first note | Fixed in part, see #330 | 2026-12-04 11:50 | 2026-12-04 12:23 | |
 | 330 | Audio engine | Medium | The fix for #319 never takes effect: the loop-end flag is cleared before the wrap | Open | 2026-12-04 12:39 | | |
 | 332 | Audio engine | Medium | A playing clip stops when a copy with the same id is added before it | Open | 2026-12-04 12:39 | | |
+| 343 | Audio engine | Medium | An instrument that panics on a note or a modulator update is never switched off | Open | 2026-12-04 14:34 | | |
+| 344 | Audio engine | Medium | Switching off a crashed device can crash the interface | Open | 2026-12-04 14:34 | | |
+| 346 | Audio engine | Medium | After the output device changes rate, the Groove Pool is applied twice | Open | 2026-12-04 14:34 | | |
 | 19 | Audio engine | Low | The worker threads are started on the audio thread | Open | 2026-12-03 13:10 | | |
 | 23 | Audio engine | Low | Launching a scene with a tempo clones the whole Set under the lock | Open | 2026-12-03 13:10 | | |
 | 24 | Audio engine | Low | A Hi-Quality effect on a wider bus allocates on the audio thread | Open | 2026-12-03 13:10 | | |
@@ -195,6 +204,8 @@ and 2 Info: 251 open, 8 fixed in part, 50 fixed and not yet verified, 33 verifie
 | 216 | Audio engine | Low | A return track's sends to other returns are silently dropped | Open | 2026-12-04 05:05 | | |
 | 217 | Audio engine | Low | Exporting the loop range leaves out notes that began before the loop | Open | 2026-12-04 05:05 | | |
 | 338 | Audio engine | Low | Syncing the engine searches the old track list once per track, under the lock | Open | 2026-12-04 12:39 | | |
+| 345 | Audio engine | Low | A crashed device still counts its latency, so its track is out of time | Open | 2026-12-04 14:34 | | |
+| 350 | Audio engine | Low | Play can start a clip that was deactivated while the transport was stopped | Open | 2026-12-04 14:34 | | |
 | 2 | Security and network | Medium | Network Sync takes gossiped addresses without limit or check | Open | 2026-12-03 02:32 | | |
 | 6 | Security and network | Low | Access tokens come from a hasher, not the system's random source | Open | 2026-12-03 02:32 | | |
 | 7 | Security and network | Low | A symbolic link in the MCP folder leads outside it | Open | 2026-12-03 02:32 | | |
@@ -358,6 +369,9 @@ and 2 Info: 251 open, 8 fixed in part, 50 fixed and not yet verified, 33 verifie
 | 232 | Files | Medium | Opening a Set decodes the same sample again for every clip that uses it | Open | 2026-12-04 06:23 | | |
 | 236 | Files | Medium | Convert to New MIDI Track can put two instruments on one track | Open | 2026-12-04 06:23 | | |
 | 237 | Files | Medium | Dragging a SoundFont or SFZ over an audio track reads the whole file on the UI thread | Open | 2026-12-04 06:23 | | |
+| 347 | Files | Medium | Huge warp marker times in a Live Set can put NaN into the mix | Open | 2026-12-04 14:34 | | |
+| 348 | Files | Medium | Notes before a MIDI clip's beat 0 are lost when a Live Set is opened | Open | 2026-12-04 14:34 | | |
+| 349 | Files | Medium | The Main track's automation is not imported from a Live Set | Open | 2026-12-04 14:34 | | |
 | 120 | Files | Low | Convert to MIDI freezes the window on a long clip | Open | 2026-12-03 14:25 | | |
 | 121 | Files | Low | A SoundFont sample below 8 kHz plays too high and too fast | Open | 2026-12-03 14:25 | | |
 | 122 | Files | Low | A groove file's values are not checked | Open | 2026-12-03 14:25 | | |
@@ -500,21 +514,22 @@ and 2 Info: 251 open, 8 fixed in part, 50 fixed and not yet verified, 33 verifie
 | 145 | Code quality | Low | The `TUNE` table is written but never read | Open | 2026-12-03 14:25 | | |
 | 243 | Code quality | Low | A settings doc comment sits on the wrong field | Open | 2026-12-04 06:23 | | |
 | 339 | Code quality | Low | `remap_track`'s doc comment starts with another function's text | Open | 2026-12-04 12:39 | | |
+| 351 | Code quality | Low | `run_effect`'s doc comment sits on `fault` | Open | 2026-12-04 14:34 | | |
 | 329 | Code quality | Info | The fix commits reached `main` without a pull request | Open | 2026-12-04 11:50 | | |
 | 10 | Dependencies | Low | `url` 2.5.8 has a known hole; one crate is yanked | Open | 2026-12-03 02:51 | | |
 
 ## Findings in full, by category
 
-- [Audio engine](review/audio-engine.md) (35)
+- [Audio engine](review/audio-engine.md) (40)
 - [Security and network](review/security-and-network.md) (19)
 - [MIDI](review/midi.md) (1)
 - [Interface](review/interface.md) (83)
-- [Files](review/files.md) (38)
+- [Files](review/files.md) (41)
 - [Instruments and effects](review/instruments-and-effects.md) (51)
 - [Song model and editing](review/song-model-and-editing.md) (39)
 - [Tests and startup](review/tests-and-startup.md) (35)
 - [Build and release](review/build-and-release.md) (15)
 - [CI](review/ci.md) (10)
 - [Tools and check scripts](review/tools-and-check-scripts.md) (10)
-- [Code quality](review/code-quality.md) (5)
+- [Code quality](review/code-quality.md) (6)
 - [Dependencies](review/dependencies.md) (1)

@@ -883,6 +883,7 @@ both modes take the same click.
 
 - **Status:** Open
 - **Found:** 2026-12-04 12:39 UTC, commit `56a9cb3` (review of the fixes in commit `56a9cb3`)
+- **Re-checked:** 2026-12-04 14:34 UTC, still present (`src/engine.rs:2144`, targeted review of `engine.rs`)
 
 `src/engine.rs:2144`: the removed `shift_engine_slots` shifted every queued `Pending::Launch(s)`; the new code shifts it only when the old slot held a clip (`id_at(s).is_some()`), so a launch on an empty slot, which stops the track, keeps its old row number, which may now hold a clip. Example: a track plays clip A in row 0; click the empty slot in row 1 to stop at the bar, then Insert Scene at row 0 before the bar: A moves to row 1, the queue stays `Launch(1)`, and A restarts instead of the track stopping.
 

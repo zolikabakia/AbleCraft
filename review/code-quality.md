@@ -56,3 +56,12 @@ comment to `mtof`.
 `src/model.rs:2899`: `remap_track` was put between `delete_time_in`'s orphaned comment ("`[a, a+len)` taken out of one track's timeline ... the gap closed.") and its own doc, so rustdoc and hovers show both.
 
 **Fix:** move the orphaned two lines onto `delete_time_in` (`src/model.rs` near 2941).
+
+### - [ ] 351. `run_effect`'s doc comment sits on `fault` (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 14:34 UTC, commit `9fdf8f8` (targeted review of `engine.rs` and `als.rs`)
+
+`src/engine.rs:4472`: the new `fault` function was put below `run_effect`'s doc comment ("Runs an audio effect on `buf` - unless it is resting..."), so that text joins `fault`'s own and `run_effect` has none. The same slip as #339.
+
+**Fix:** move lines 4472-4475 down to just above `fn run_effect`.

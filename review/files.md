@@ -414,6 +414,7 @@ builds (release builds wrap and fall back to 4 beats).
 
 - **Status:** Open
 - **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 3, third pass)
+- **Re-checked:** 2026-12-04 14:34 UTC, still present (targeted review of `als.rs`)
 
 `src/als.rs:97`: only `.max(0.0)` is applied, unlike every other song position (#123's fix), so `<FloatEvent Time="1e300" .../>` loads a lane ending at 1e300 beats; `clip_envelopes` is the same. Scaling or moving points then works near overflow.
 
@@ -457,3 +458,30 @@ builds (release builds wrap and fall back to 4 beats).
 `src/library.rs:506`: `REFUSED` holds at most 64 distinct paths and `src/app.rs:3715` shows `refused.len()` as the count. Example: a Set with 200 samples on a network share opens with "64 sample(s) on another computer weren't opened". This is the part of #326 that the fix missed.
 
 **Fix:** keep a separate count of distinct refused paths and show the real total, or "64 or more".
+
+### - [ ] 347. Huge warp marker times in a Live Set can put NaN into the mix (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 14:34 UTC, commit `9fdf8f8` (targeted review of `engine.rs` and `als.rs`)
+
+`src/als.rs:1128`: warp markers can carry any finite time, up to about 1e308: `fin` accepts them, `warp_pins` stores them, and `Song::sanitize` never checks `warp_markers`. The difference between two such markers overflows to infinity, so the stretch maths divides infinity by infinity. Example: `SecTime="-1e308" BeatTime="0"` and `SecTime="1e308" BeatTime="1e308"` give a slope of NaN, and the audio clip sends NaN into the mix.
+
+**Fix:** drop markers outside ±MAX_BEATS beats and ±1e6 seconds in `read_clip`, and check `warp_markers` (finite, in order) in `Song::sanitize`.
+
+### - [ ] 348. Notes before a MIDI clip's beat 0 are lost when a Live Set is opened (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 14:34 UTC, commit `9fdf8f8` (targeted review of `engine.rs` and `als.rs`)
+
+`src/als.rs:1274`: `read_notes` drops every note with `start < 0`, but `read_clip` then moves the whole clip later by `shift`, which would have put those notes at 0 or later. Example: a clip with LoopStart=-4 and notes at -4..0 opens with `shift = 4`; the notes should play at 0..4 but are missing, so the clip's first bar is silent.
+
+**Fix:** pass `shift` into `read_notes` and test `start + shift < 0`, or drop negative notes only after the shift.
+
+### - [ ] 349. The Main track's automation is not imported from a Live Set (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 14:34 UTC, commit `9fdf8f8` (targeted review of `engine.rs` and `als.rs`)
+
+`src/als.rs:688`: for the Main track `parse_als_with` reads only the devices and never calls `read_automation`, so Main's volume and pan automation and its devices' automation are dropped, and the device lanes `apply_settings` sets up for Main devices are thrown away. Example: a Set with a Main volume fade-out, or a filter sweep on a Main-track device, opens without it, and nothing says it was dropped.
+
+**Fix:** clear `notes.auto_map`, add Main's mixer volume and pan as is done for tracks, and set `mt.auto = read_automation(m, &notes.auto_map)`.
