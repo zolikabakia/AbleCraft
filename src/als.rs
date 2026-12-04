@@ -83,13 +83,13 @@ fn envelope_lanes(envs: roxmltree::Node, tag: &str, map: &[(String, AutoTarget, 
         let Some(events) = child(env, "Automation").and_then(|a| child(a, "Events")) else { continue };
         let mut points: Vec<AutoPoint> = vec![];
         for e in events.children().filter(|c| c.is_element()) {
-            let Some(t) = e.attribute("Time").and_then(|v| v.parse::<f64>().ok()) else { continue };
+            let Some(t) = e.attribute("Time").and_then(|v| fin::<f64>(&v)) else { continue };
             let v = match e.attribute("Value") {
                 Some("true") => 1.0,
                 Some("false") => 0.0,
-                Some(x) => match x.parse::<f32>() {
-                    Ok(v) => v,
-                    Err(_) => continue,
+                Some(x) => match fin::<f32>(x) {
+                    Some(v) => v,
+                    None => continue,
                 },
                 None => continue,
             };
@@ -420,8 +420,20 @@ fn val<'a>(n: roxmltree::Node<'a, '_>, tag: &str) -> Option<&'a str> {
     child(n, tag).and_then(|c| c.attribute("Value"))
 }
 
+/// The most tracks (returns and groups included) and scenes a Live Set may have: every track
+/// has a slot per scene, so a small file saying 2,000 tracks and 200,000 scenes would ask for
+/// hundreds of GB.
+const MAX_TRACKS: usize = 1_000;
+const MAX_SCENES: usize = 1_000;
+
 fn num(n: roxmltree::Node, tag: &str) -> Option<f64> {
-    val(n, tag).and_then(|v| v.parse().ok())
+    val(n, tag).and_then(fin::<f64>)
+}
+
+/// A number from the file - only a finite one: Rust's parser takes "NaN" and "inf", and a NaN
+/// slips through `clamp` into the tempo, the mix or a note (and from there into the engine).
+fn fin<T: std::str::FromStr + Into<f64> + Copy>(s: &str) -> Option<T> {
+    s.trim().parse::<T>().ok().filter(|x| (*x).into().is_finite())
 }
 
 /// A parameter's set value: `<Tag><Manual Value=".."/></Tag>`.
@@ -483,7 +495,7 @@ pub fn parse_als_with(text: &str, dir: &Path, places: &[PathBuf], load: bool) ->
     let main = child(live, "MainTrack").or_else(|| child(live, "MasterTrack"));
     if let Some(m) = main {
         if let Some(mixer) = m.descendants().find(|d| d.has_tag_name("Mixer")) {
-            if let Some(t) = manual(mixer, "Tempo").and_then(|v| v.parse::<f64>().ok()) {
+            if let Some(t) = manual(mixer, "Tempo").and_then(|v| fin::<f64>(&v)) {
                 song.tempo = t.clamp(20.0, 999.0);
             }
             if let Some(v) = manual(mixer, "TimeSignature").and_then(|v| v.parse::<i64>().ok()) {
@@ -495,15 +507,16 @@ pub fn parse_als_with(text: &str, dir: &Path, places: &[PathBuf], load: bool) ->
     if let Some(list) = child(live, "Locators").and_then(|l| child(l, "Locators")) {
         for l in list.children().filter(|c| c.has_tag_name("Locator")) {
             if let Some(t) = num(l, "Time") {
-                song.locators.push(Locator { beat: t.max(0.0), name: val(l, "Name").unwrap_or("").to_string() });
+                song.locators.push(Locator { beat: t.clamp(0.0, 1e6), name: val(l, "Name").unwrap_or("").to_string() });
             }
         }
         song.locators.sort_by(|a, b| a.beat.total_cmp(&b.beat));
     }
     if let Some(tr) = child(live, "Transport") {
         if let (Some(s), Some(l)) = (num(tr, "LoopStart"), num(tr, "LoopLength")) {
-            song.loop_start = s.max(0.0);
-            song.loop_len = l.max(1.0);
+            // (held to a million beats, like every song position read)
+            song.loop_start = s.clamp(0.0, 1e6);
+            song.loop_len = l.clamp(1.0, 1e6);
         }
         song.loop_on = val(tr, "LoopOn") == Some("true");
     }
@@ -511,7 +524,7 @@ pub fn parse_als_with(text: &str, dir: &Path, places: &[PathBuf], load: bool) ->
     // (the Set's chooser is the clips' one without its first entry, Global: seen on the
     // person's Set, where 4 reads as 1 Bar in the original)
     if let Some(q) = val(live, "GlobalQuantisation").and_then(|v| v.parse::<i64>().ok()) {
-        song.quant = quant_beats(q + 1).unwrap_or(4.0);
+        song.quant = quant_beats(q.saturating_add(1)).unwrap_or(4.0);
     }
     // the Set's key and scale, and whether scale awareness is on
     if let Some(si) = child(live, "ScaleInformation") {
@@ -529,6 +542,10 @@ pub fn parse_als_with(text: &str, dir: &Path, places: &[PathBuf], load: bool) ->
     // scenes
     if let Some(sc) = child(live, "Scenes") {
         let names: Vec<String> = sc.children().filter(|c| c.has_tag_name("Scene")).map(|s| val(s, "Name").unwrap_or("").to_string()).collect();
+        // (memory grows as tracks times scenes: a file past the limits is refused)
+        if names.len() > MAX_SCENES {
+            return Err(format!("This Live Set has {} scenes; AbleCraft opens Sets with up to {MAX_SCENES}.", names.len()));
+        }
         if !names.is_empty() {
             song.scenes = names.iter().enumerate().map(|(i, n)| Scene::new(if n.is_empty() { format!("{}", i + 1) } else { n.clone() })).collect();
         }
@@ -538,6 +555,10 @@ pub fn parse_als_with(text: &str, dir: &Path, places: &[PathBuf], load: bool) ->
     let mut id_to_uid: Vec<(String, u64)> = vec![];
     let mut group_of: Vec<(usize, String)> = vec![];
     let mut returns: Vec<Track> = vec![];
+    let count = tracks.children().filter(|c| c.is_element()).count();
+    if count > MAX_TRACKS {
+        return Err(format!("This Live Set has {count} tracks; AbleCraft opens Sets with up to {MAX_TRACKS}."));
+    }
     for tn in tracks.children().filter(|c| c.is_element()) {
         let tag = tn.tag_name().name();
         let (kind, is_group, is_return) = match tag {
@@ -576,17 +597,17 @@ pub fn parse_als_with(text: &str, dir: &Path, places: &[PathBuf], load: bool) ->
                     }
                 }
             }
-            if let Some(v) = manual(mixer, "Volume").and_then(|v| v.parse::<f32>().ok()) {
+            if let Some(v) = manual(mixer, "Volume").and_then(|v| fin::<f32>(&v)) {
                 t.volume_db = if v <= 0.000_4 { -70.0 } else { (20.0 * v.log10()).clamp(-70.0, 6.0) };
             }
-            if let Some(v) = manual(mixer, "Pan").and_then(|v| v.parse::<f32>().ok()) {
+            if let Some(v) = manual(mixer, "Pan").and_then(|v| fin::<f32>(&v)) {
                 t.pan = v.clamp(-1.0, 1.0);
             }
             if manual(mixer, "Speaker").as_deref() == Some("false") {
                 t.mute = true;
             }
             if let Some(sends) = child(mixer, "Sends") {
-                t.sends = sends.children().filter(|c| c.has_tag_name("TrackSendHolder")).map(|h| manual(h, "Send").and_then(|v| v.parse::<f32>().ok()).map(|v| if v <= 0.000_4 { 0.0 } else { v.clamp(0.0, 1.0) }).unwrap_or(0.0)).collect();
+                t.sends = sends.children().filter(|c| c.has_tag_name("TrackSendHolder")).map(|h| manual(h, "Send").and_then(|v| fin::<f32>(&v)).map(|v| if v <= 0.000_4 { 0.0 } else { v.clamp(0.0, 1.0) }).unwrap_or(0.0)).collect();
             }
         }
         // armed for recording, and monitoring (In / Auto / Off: the same order as AbleCraft's)
@@ -621,22 +642,29 @@ pub fn parse_als_with(text: &str, dir: &Path, places: &[PathBuf], load: bool) ->
                 let idx = slot.and_then(|s| s.parent().map(|p| p.children().filter(|c| c.has_tag_name("ClipSlot")).position(|c| c == s))).flatten().unwrap_or(slot_i);
                 slot_i = idx + 1;
                 if t.slots.len() <= idx {
+                    if idx >= MAX_SCENES {
+                        continue;
+                    }
                     t.slots.resize(idx + 1, None);
                 }
                 t.slots[idx] = Some(clip);
             } else {
                 // on the timeline: from CurrentStart to CurrentEnd (song beats), playing the
                 // clip from its start marker
-                let start = cn.attribute("Time").and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
+                let start = cn.attribute("Time").and_then(|v| fin::<f64>(&v)).unwrap_or(0.0);
                 let cs = num(cn, "CurrentStart").unwrap_or(start);
                 let ce = num(cn, "CurrentEnd").unwrap_or(cs + clip.length);
-                let len = (ce - cs).max(0.0625);
+                // (song positions held to a million beats: past that a clip would freeze the views)
+                let cs = cs.clamp(0.0, 1e6);
+                let len = (ce - cs).clamp(0.0625, 1e6);
                 let offset = clip.start_marker;
                 let (fi, fo) = if clip.is_audio() { fades(cn, song.tempo, len) } else { (0.0, 0.0) };
                 t.arrangement.push(ArrClip { start: cs.max(0.0), len, clip, offset: offset.max(0.0), fade_in: fi, fade_out: fo, fade_in_from: 0.0, fade_out_to: 0.0 });
             }
         }
-        if let Some(g) = child(tn, "TrackGroupId").and_then(|g| g.attribute("Value")).filter(|v| *v != "-1") {
+        // (a return can't be in a group here: only a regular track's link is kept - one kept for
+        // a return would point past the tracks, or at the next one)
+        if let Some(g) = child(tn, "TrackGroupId").and_then(|g| g.attribute("Value")).filter(|v| *v != "-1" && !is_return) {
             group_of.push((song.tracks.len(), g.to_string()));
         }
         if is_return {
@@ -646,7 +674,10 @@ pub fn parse_als_with(text: &str, dir: &Path, places: &[PathBuf], load: bool) ->
         }
     }
     for (ti, gid) in group_of {
-        song.tracks[ti].group = id_to_uid.iter().find(|(id, _)| *id == gid).map(|(_, u)| *u);
+        let g = id_to_uid.iter().find(|(id, _)| *id == gid).map(|(_, u)| *u);
+        if let Some(t) = song.tracks.get_mut(ti) {
+            t.group = g;
+        }
     }
     if !returns.is_empty() {
         song.returns = returns;
@@ -722,13 +753,13 @@ fn read_device(dn: roxmltree::Node, t: &mut Track, song: &mut Song, cx: &Ctx, no
                 }
             }
             let mixer = child(b, "MixerDevice");
-            let gain = mixer.and_then(|m| manual(m, "Volume")).and_then(|v| v.parse::<f32>().ok()).unwrap_or(1.0);
+            let gain = mixer.and_then(|m| manual(m, "Volume")).and_then(|v| fin::<f32>(&v)).unwrap_or(1.0);
             let name = child(b, "Name").and_then(|n| val(n, "EffectiveName").or_else(|| n.attribute("Value"))).unwrap_or("Chain").to_string();
             let mut ch = Chain {
                 name,
                 devices: holder.devices,
                 vol_db: if gain <= 0.000_4 { -70.0 } else { (20.0 * gain.log10()).clamp(-70.0, 6.0) },
-                pan: mixer.and_then(|m| manual(m, "Panorama")).and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0).clamp(-1.0, 1.0),
+                pan: mixer.and_then(|m| manual(m, "Panorama")).and_then(|v| fin::<f32>(&v)).unwrap_or(0.0).clamp(-1.0, 1.0),
                 mute: mixer.and_then(|m| manual(m, "Speaker")).as_deref() == Some("false"),
                 solo: val(b, "IsSoloed") == Some("true"),
                 ..Default::default()
@@ -751,7 +782,7 @@ fn read_device(dn: roxmltree::Node, t: &mut Track, song: &mut Song, cx: &Ctx, no
         let mut keys: Vec<(String, String)> = (0..8).map(|k| (format!("MacroControls.{k}"), format!("macro{}", k + 1))).collect();
         keys.push(("ChainSelector".into(), "chain_sel".into()));
         for (key, id) in keys {
-            if let Some(v) = manual(dn, &key).and_then(|v| v.parse::<f32>().ok()) {
+            if let Some(v) = manual(dn, &key).and_then(|v| fin::<f32>(&v)) {
                 rk.set(&id, v.clamp(0.0, 127.0));
             }
             if let (Some(aid), Some((k, pi))) = (auto_id(dn, &key), rk_params.iter().enumerate().find(|(_, p)| p.id == id)) {
@@ -814,7 +845,7 @@ fn read_device(dn: roxmltree::Node, t: &mut Track, song: &mut Song, cx: &Ctx, no
             // a band-pass, notch or morph filter keeps its circuit in a field of its own
             let ty = d.get("type").unwrap_or(0.0) as usize;
             if (2..=4).contains(&ty) {
-                if let Some(v) = child(dn, "CircuitBpNoMo").and_then(|c| child(c, "Manual")).and_then(|m| m.attribute("Value")).and_then(|v| v.parse::<f32>().ok()) {
+                if let Some(v) = child(dn, "CircuitBpNoMo").and_then(|c| child(c, "Manual")).and_then(|m| m.attribute("Value")).and_then(|v| fin::<f32>(&v)) {
                     d.set("circuit", v);
                 }
             }
@@ -890,7 +921,7 @@ fn apply_settings(dn: roxmltree::Node, tag: &str, d: &mut Device, notes: &mut Al
             }
         }
     };
-    if let (Some(v), Some((lo, hi))) = (manual(dn, "DryWet").and_then(|v| v.parse::<f32>().ok()), range("mix")) {
+    if let (Some(v), Some((lo, hi))) = (manual(dn, "DryWet").and_then(|v| fin::<f32>(&v)), range("mix")) {
         if lo == 0.0 && hi == 100.0 {
             d.set("mix", (v * 100.0).clamp(0.0, 100.0));
             follow("DryWet", "mix", Conv::Scale(100.0));
@@ -902,16 +933,16 @@ fn apply_settings(dn: roxmltree::Node, tag: &str, d: &mut Device, notes: &mut Al
         let v = match raw.as_str() {
             "true" => 1.0,
             "false" => 0.0,
-            r => match r.parse::<f32>() {
-                Ok(v) => v,
-                Err(_) => continue,
+            r => match fin::<f32>(r) {
+                Some(v) => v,
+                None => continue,
             },
         };
         let x = conv_value(conv, v, lo);
         d.set(id, x.clamp(lo, hi));
     }
     // a crackle turned all the way down is no crackle at all
-    if tag == "Vinyl" && manual(dn, "CracleVolume").and_then(|v| v.parse::<f32>().ok()).is_some_and(|v| v <= 1e-4) {
+    if tag == "Vinyl" && manual(dn, "CracleVolume").and_then(|v| fin::<f32>(&v)).is_some_and(|v| v <= 1e-4) {
         d.set("crackle", 0.0);
     }
 }
@@ -1013,7 +1044,7 @@ fn mxd_param(dn: roxmltree::Node, name: &str) -> Option<f32> {
         .find(|d| child(*d, "Name").and_then(|n| n.attribute("Value")) == Some(name))
         .and_then(|d| child(d, "Timeable").and_then(|t| child(t, "Manual")).or_else(|| d.descendants().find(|x| x.has_tag_name("Manual"))))
         .and_then(|m| m.attribute("Value"))
-        .and_then(|v| v.parse().ok())
+        .and_then(fin::<f32>)
 }
 
 /// A plug-in device's name in the file, and whether it is a VST3.
@@ -1052,7 +1083,9 @@ fn read_clip(cn: roxmltree::Node, tempo: f64, cx: &Ctx, notes: &mut AlsNotes) ->
     let warped = !audio || val(cn, "IsWarped") != Some("false");
     let to_beats = |v: f64| if warped { v } else { v * tempo / 60.0 };
     let lp = child(cn, "Loop");
-    let lnum = |tag: &str| lp.and_then(|l| num(l, tag)).map(to_beats);
+    // (a value that isn't a number, or is past a million beats, is left out: the sums below
+    // must stay finite)
+    let lnum = |tag: &str| lp.and_then(|l| num(l, tag)).map(to_beats).filter(|v| v.is_finite() && v.abs() <= 1e6);
     let loop_on = lp.and_then(|l| val(l, "LoopOn")) != Some("false");
     // the file's clip region (checked on the person's own Set): LoopStart..LoopEnd is the
     // loop when looping, else the start and end markers; StartRelative moves the start marker
@@ -1068,7 +1101,8 @@ fn read_clip(cn: roxmltree::Node, tempo: f64, cx: &Ctx, notes: &mut AlsNotes) ->
     c.looping = loop_on;
     c.length = le + shift;
     c.loop_start = if loop_on { ls + shift } else { 0.0 };
-    c.start_marker = (ls + start_rel + shift).clamp(0.0, c.length - 0.0625);
+    // (`max`/`min`, not `clamp`: no bound order can make it panic)
+    c.start_marker = (ls + start_rel + shift).min(c.length - 0.0625).max(0.0);
     // launching
     c.launch_mode = match val(cn, "LaunchMode") {
         Some("1") => LaunchMode::Gate,
@@ -1091,7 +1125,7 @@ fn read_clip(cn: roxmltree::Node, tempo: f64, cx: &Ctx, notes: &mut AlsNotes) ->
             let marks: Vec<(f64, f64)> = cn
                 .descendants()
                 .filter(|d| d.has_tag_name("WarpMarker"))
-                .filter_map(|m| Some((m.attribute("SecTime")?.parse().ok()?, m.attribute("BeatTime")?.parse().ok()?)))
+                .filter_map(|m| Some((fin::<f64>(m.attribute("SecTime")?)?, fin::<f64>(m.attribute("BeatTime")?)?)))
                 .collect();
             c.warp_bpm = clip_bpm(&marks).unwrap_or(tempo);
             c.warp_markers = warp_pins(&marks, shift, c.warp_bpm);
@@ -1103,14 +1137,15 @@ fn read_clip(cn: roxmltree::Node, tempo: f64, cx: &Ctx, notes: &mut AlsNotes) ->
                 _ => 4,
             };
         }
+        // (held to what a clip's controls reach: a huge gain or pitch would put inf into the mix)
         if let Some(g) = num(cn, "SampleVolume") {
-            c.gain_db = if g <= 0.0 { -70.0 } else { (20.0 * g.log10()) as f32 };
+            c.gain_db = if g <= 0.0 { -70.0 } else { ((20.0 * g.log10()) as f32).clamp(-70.0, 24.0) };
         }
         if let Some(p) = num(cn, "PitchCoarse") {
-            c.transpose = p as f32;
+            c.transpose = (p as f32).clamp(-48.0, 48.0);
         }
         if let Some(p) = num(cn, "PitchFine") {
-            c.detune = p as f32;
+            c.detune = (p as f32).clamp(-50.0, 50.0);
         }
     } else {
         c.notes = read_notes(cn);
@@ -1220,7 +1255,7 @@ fn read_notes(cn: roxmltree::Node) -> Vec<Note> {
         let pts: Vec<(f32, f32)> = list
             .descendants()
             .filter(|e| e.has_tag_name("PerNoteEvent"))
-            .filter_map(|e| Some((e.attribute("TimeOffset")?.parse::<f32>().ok()?, e.attribute("Value")?.parse::<f32>().ok()? * scale)))
+            .filter_map(|e| Some((fin::<f32>(e.attribute("TimeOffset")?)?, fin::<f32>(e.attribute("Value")?)? * scale)))
             .collect();
         if !pts.is_empty() {
             exprs.entry(id.to_string()).or_default().push((lane, pts));
@@ -1232,9 +1267,11 @@ fn read_notes(cn: roxmltree::Node) -> Vec<Note> {
             if ev.attribute("IsEnabled") == Some("false") {
                 continue;
             }
-            let f = |k: &str| ev.attribute(k).and_then(|v| v.parse::<f64>().ok());
+            let f = |k: &str| ev.attribute(k).and_then(|v| fin::<f64>(&v));
             let (Some(start), Some(len)) = (f("Time"), f("Duration")) else { continue };
-            if start < 0.0 || len <= 0.0 {
+            // (finite already; and within a sane span: a note a million beats long would freeze
+            // the editors)
+            if start < 0.0 || len <= 0.0 || start > 1e6 || len > 1e6 {
                 continue;
             }
             out.push(Note {
@@ -1273,6 +1310,34 @@ fn note_expr(lanes: &[(usize, Vec<(f32, f32)>)], len: f32) -> Expr {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A hostile Set never takes AbleCraft down: loop values that are huge, infinite or make
+    /// the clip empty (#34), and a return track in a group, before a regular track (#113).
+    #[test]
+    fn a_hostile_set_opens_without_a_crash() {
+        let clip = |ls: &str, le: &str| {
+            format!(
+                r#"<ClipSlot Id="0"><ClipSlot><Value><MidiClip Id="0" Time="0"><Name Value="x"/><Loop><LoopStart Value="{ls}"/>{le}<StartRelative Value="0"/><LoopOn Value="true"/></Loop><Notes><KeyTracks/></Notes></MidiClip></Value></ClipSlot></ClipSlot>"#
+            )
+        };
+        let slots: String = [clip("-1e308", ""), clip("-inf", ""), clip("nan", "<LoopEnd Value=\"nan\"/>"), clip("1e300", "<LoopEnd Value=\"-1e300\"/>")].concat();
+        let set = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<Ableton MajorVersion="5" MinorVersion="12.0_12049"><LiveSet><Tracks>
+<GroupTrack Id="20"><Name><EffectiveName Value="G"/><UserName Value=""/></Name><TrackGroupId Value="-1"/><DeviceChain/></GroupTrack>
+<MidiTrack Id="8"><Name><EffectiveName Value="1 Keys"/><UserName Value=""/></Name><TrackGroupId Value="20"/><DeviceChain><MainSequencer><ClipSlotList>{slots}</ClipSlotList></MainSequencer></DeviceChain></MidiTrack>
+<ReturnTrack Id="30"><Name><EffectiveName Value="A-Reverb"/><UserName Value=""/></Name><TrackGroupId Value="20"/><DeviceChain/></ReturnTrack>
+<MidiTrack Id="9"><Name><EffectiveName Value="2 Bass"/><UserName Value=""/></Name><TrackGroupId Value="-1"/><DeviceChain/></MidiTrack>
+</Tracks></LiveSet></Ableton>"#
+        );
+        let (song, _) = parse_als_with(&set, Path::new("."), &[], false).expect("opens");
+        for c in song.tracks.iter().flat_map(|t| t.slots.iter().flatten()) {
+            assert!(c.length.is_finite() && c.start_marker.is_finite() && c.loop_start.is_finite(), "{} {} {}", c.length, c.start_marker, c.loop_start);
+        }
+        // the track after the grouped return keeps its own (no) group
+        let bass = song.tracks.iter().find(|t| t.name == "2 Bass").expect("bass");
+        assert_eq!(bass.group, None);
+    }
 
     /// A small Set in the file's layout: a MIDI track with a session clip and an arrangement
     /// clip, a drum rack and a reverb, an audio track whose sample is missing, a group, a

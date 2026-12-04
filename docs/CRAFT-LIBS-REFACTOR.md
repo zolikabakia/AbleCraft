@@ -961,3 +961,13 @@ The reviewer's main risk: Duo and Grain release a voice only by its id, and seve
 - Hi-Quality on a bus wider than prepared for gets room for its other channels once (`Oversampled::widen`), keeping the prepared ones' state, instead of passing them dry and early. (The engine's widest bus is six channels.)
 - A line run together by an earlier edit (fx3.rs, the Filter Delay's parameter list and its info) is split.
 - 391 tests pass; both sound golden tests unchanged.
+## Round 84 - REVIEW.md: the High findings and the crash and NaN ones
+
+Worked from REVIEW.md (each fix ticked there, with its Fixed date, and Verified where a test shows it):
+- Crashes from files: bad loop values (#34), a grouped return (#113), NaN/inf anywhere in a Live Set (`fin`, #35, #114, #115), huge positions (#123, #124), track and scene counts (#37), gzip bombs (#3), SFZ define bombs, huge SFZ files and NaN values (#38, #119, #116), Scala NaN pitches (#117).
+- Network paths named by Sets, kits, presets and SFZ files are never touched outside folders the person chose (#36).
+- Audio engine: a panicking device no longer freezes the audio thread (#1, and #5's allocation); the arrangement loop plays its first beat every pass (#17); an input at another rate is opened at the output's or converted (#204); Network Sync refuses forged numbers (#26); saving takes the audio lock per plug-in (#68); the Convolution Reverb builds responses off the audio thread while playing (#44).
+- Editing: Cut with notes selected cuts only the notes (#157); dropping a Set asks to save first (#158); Locate Missing Samples is an undo step (#166); the loop brace can't panic (#156); time edits move tempo, Main, return and take lanes and signature changes, and paste automation by target (#54, #57); samples in takes, racks and frozen tracks load on reopen (#55, #146); `Song::fix` repairs ids, tempo, signatures and devices at any depth (#58, #152); typed tempo and positions refuse NaN (#73); MPE points kept in order (#150); Insert MIDI Clip with no tracks (#61); stale tool selections (#53).
+- A failed DirectX/Vulkan/Metal start sets Graphics back to OpenGL (#86; restarting automatically was refused by the session's approvals).
+- Not done: the CI items (#98, #103) - editing the workflow was refused by the session's approvals; #16/#103 need signing certificates.
+- 399 tests pass; both sound golden tests unchanged.

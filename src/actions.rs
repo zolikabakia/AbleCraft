@@ -180,13 +180,14 @@ impl App {
             return;
         }
         if let Some(ClipSel::Slot(t, s)) = self.sel.clip() {
-            if self.song.tracks.get(t).map(|x| x.kind == TrackKind::Midi && x.slots[s].is_none()).unwrap_or(false) {
+            if self.song.tracks.get(t).is_some_and(|x| x.kind == TrackKind::Midi && x.slots.get(s).is_some_and(|c| c.is_none())) {
                 self.new_midi_clip(t, s);
                 return;
             }
         }
         if let TrackRef::Track(t) = self.sel.track() {
-            if self.song.tracks[t].kind == TrackKind::Midi {
+            // (a Set with no tracks: nothing to insert into - not a crash)
+            if self.song.tracks.get(t).is_some_and(|x| x.kind == TrackKind::Midi) {
                 if let Some(s) = self.song.tracks[t].slots.iter().position(|x| x.is_none()) {
                     self.new_midi_clip(t, s);
                     return;

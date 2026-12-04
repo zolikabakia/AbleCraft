@@ -834,7 +834,8 @@ impl App {
                 }
                 Drag::LoopStart if down => {
                     let end = self.song.loop_start + self.song.loop_len;
-                    let ns = snap(pointer_beat).clamp(0.0, end - grid);
+                    // (`min`/`max`, not `clamp`: a loop shorter than a grid step can't panic)
+                    let ns = snap(pointer_beat).min(end - grid.min(end)).max(0.0);
                     self.song.loop_start = ns;
                     self.song.loop_len = end - ns;
                     self.changed();

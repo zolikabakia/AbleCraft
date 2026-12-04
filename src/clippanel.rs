@@ -109,7 +109,14 @@ fn label(p: &egui::Painter, at: egui::Pos2, t: &str) {
 impl App {
     /// Indices of the notes an edit applies to: the selection, or every note.
     fn target_notes(&self, c: &Clip) -> Vec<usize> {
-        if self.sel.notes().is_empty() { (0..c.notes.len()).collect() } else { self.sel.notes().iter().copied().filter(|i| *i < c.notes.len()).collect() }
+        if self.sel.notes().is_empty() {
+            return (0..c.notes.len()).collect();
+        }
+        // (only notes the clip still has, each once: the tools index the notes directly)
+        let mut v: Vec<usize> = self.sel.notes().iter().copied().filter(|i| *i < c.notes.len()).collect();
+        v.sort_unstable();
+        v.dedup();
+        v
     }
 
     /// A tool's settings, two to a row (a label above each field; drag to change, Choice

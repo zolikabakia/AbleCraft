@@ -216,6 +216,16 @@ impl Expr {
     pub fn tidy(&mut self) {
         for l in 0..3 {
             self.n[l] = self.count(l) as u8;
+            // (each point within the note and finite, in order: a file can say anything, and
+            // dragging a point between neighbours out of order would panic)
+            let n = self.n[l] as usize;
+            for p in self.pts[l][..n].iter_mut() {
+                p[0] = if p[0].is_finite() { p[0].clamp(0.0, 1.0) } else { 0.0 };
+                if !p[1].is_finite() {
+                    p[1] = 0.0;
+                }
+            }
+            self.pts[l][..n].sort_by(|a, b| a[0].total_cmp(&b[0]));
         }
     }
     /// The expression cut at `f` (0..1 through the note) for a note split there: each half
@@ -294,7 +304,8 @@ impl Expr {
         }
         let lo = if k > 0 { self.pts[l][k - 1][0] } else { 0.0 };
         let hi = if k + 1 < n { self.pts[l][k + 1][0] } else { 1.0 };
-        self.pts[l][k] = [t.clamp(lo, hi), v];
+        // (`max`/`min`, not `clamp`: neighbours out of order can't panic)
+        self.pts[l][k] = [t.max(lo).min(hi.max(lo)), v];
     }
 }
 
@@ -2415,29 +2426,41 @@ impl Song {
         self.unique_clip_ids();
         let n = self.scenes.len();
         let r = self.returns.len();
-        // drum kits from before every note had a pad
-        for t in self.tracks.iter_mut().chain(self.returns.iter_mut()) {
-            for d in &mut t.devices {
+        // every device, inside racks and kit returns at any depth, on every track (the Main
+        // track too): drum kits from before every note had a pad get their pads moved, and
+        // devices saved before a control was added get its default (the panel reads every
+        // control; a short list crashed it); and the largest id in use
+        fn devices(ds: &mut [Device], top: &mut u64) {
+            for d in ds {
+                *top = (*top).max(d.uid);
                 migrate_kit_pads(d);
-                for c in &mut d.chains {
-                    for cd in &mut c.devices {
-                        migrate_kit_pads(cd);
-                    }
-                }
-            }
-        }
-        // devices saved before a control was added have fewer values: the new ones get their
-        // defaults (the panel reads every control; a short list crashed it)
-        for t in self.tracks.iter_mut().chain(self.returns.iter_mut()).chain(std::iter::once(&mut self.master)) {
-            for d in &mut t.devices {
                 d.fill_params();
-                for c in &mut d.chains {
-                    for cd in &mut c.devices {
-                        cd.fill_params();
-                    }
+                for c in d.chains.iter_mut().chain(d.kit_returns.iter_mut()) {
+                    devices(&mut c.devices, top);
                 }
             }
         }
+        let mut top = 0u64;
+        for t in self.all_tracks_mut() {
+            top = top.max(t.uid);
+            devices(&mut t.devices, &mut top);
+        }
+        // (ids handed out next are past every one in use: a Set from elsewhere could say less)
+        self.next_uid = self.next_uid.max(top);
+        // a tempo and time signature every beat calculation can use
+        if !self.tempo.is_finite() {
+            self.tempo = 120.0;
+        }
+        self.tempo = self.tempo.clamp(20.0, 999.0);
+        let sig = |num: &mut u32, den: &mut u32| {
+            *num = (*num).clamp(1, 99);
+            *den = if den.is_power_of_two() { (*den).clamp(1, 64) } else { 4 };
+        };
+        sig(&mut self.sig_num, &mut self.sig_den);
+        for s in self.sig_changes.iter_mut() {
+            sig(&mut s.num, &mut s.den);
+        }
+        self.sig_changes.retain(|s| s.beat.is_finite() && s.beat >= 0.0);
         for t in &mut self.tracks {
             t.slots.resize(n, None);
             t.no_stop.resize(n, false);
@@ -2516,14 +2539,50 @@ impl Song {
         self.fix();
     }
 
-    /// Reloads audio files referenced by the song (after opening a saved set).
+    /// Every sample the Set refers to: clips in slots, on the timeline and in take lanes, the
+    /// devices' samples, pads and zones - inside racks and kit returns too, at any depth - and
+    /// the same inside a frozen track's kept original (for Unfreeze).
+    pub fn audio_refs_mut(&mut self, f: &mut dyn FnMut(&mut AudioRef)) {
+        fn devices(ds: &mut [Device], f: &mut dyn FnMut(&mut AudioRef)) {
+            for d in ds {
+                if let Some(a) = &mut d.sample {
+                    f(a);
+                }
+                for a in d.pads.iter_mut().flatten() {
+                    f(a);
+                }
+                for z in d.zones.iter_mut() {
+                    f(&mut z.sample);
+                }
+                for c in d.chains.iter_mut().chain(d.kit_returns.iter_mut()) {
+                    devices(&mut c.devices, f);
+                }
+            }
+        }
+        fn track(t: &mut Track, f: &mut dyn FnMut(&mut AudioRef)) {
+            let clips = t.slots.iter_mut().flatten().chain(t.arrangement.iter_mut().map(|c| &mut c.clip)).chain(t.takes.iter_mut().flat_map(|l| l.clips.iter_mut().map(|c| &mut c.clip)));
+            for c in clips {
+                if let Some(a) = &mut c.audio {
+                    f(a);
+                }
+            }
+            devices(&mut t.devices, f);
+            if let Some(fz) = t.frozen.as_deref_mut() {
+                track(fz, f);
+            }
+        }
+        for t in self.all_tracks_mut() {
+            track(t, f);
+        }
+    }
+
     /// Looks again for every sample the Set refers to but hasn't got (a Set opened from another
     /// program or computer), in `folders` (and their subfolders): by the end of its own path,
     /// then by its name. Returns how many were found and how many are still missing.
     pub fn relink_missing(&mut self, folders: &[std::path::PathBuf]) -> (usize, usize) {
         let mut found = 0;
         let mut missing = 0;
-        let mut fix = |a: &mut AudioRef| {
+        self.audio_refs_mut(&mut |a: &mut AudioRef| {
             if a.data.is_some() || a.path.is_empty() {
                 return;
             }
@@ -2539,66 +2598,28 @@ impl Song {
                 }
                 None => missing += 1,
             }
-        };
-        for t in self.all_tracks_mut() {
-            for c in t.slots.iter_mut().flatten() {
-                if let Some(a) = &mut c.audio {
-                    fix(a);
-                }
-            }
-            for c in &mut t.arrangement {
-                if let Some(a) = &mut c.clip.audio {
-                    fix(a);
-                }
-            }
-            for d in &mut t.devices {
-                if let Some(a) = &mut d.sample {
-                    fix(a);
-                }
-                for a in d.pads.iter_mut().flatten() {
-                    fix(a);
-                }
-                for z in d.zones.iter_mut() {
-                    fix(&mut z.sample);
-                }
-            }
-        }
+        });
         (found, missing)
     }
 
-    pub fn reload_audio(&mut self) -> Vec<String> {
+    /// Loads the audio of every sample the Set refers to (after opening a saved Set: the audio
+    /// itself isn't in the file). A network path is only opened inside one of `roots` (the
+    /// Set's own folder, the Places): a Set from anywhere can't make AbleCraft connect to
+    /// another computer (`library::may_open`). Returns the errors.
+    pub fn reload_audio(&mut self, roots: &[&std::path::Path]) -> Vec<String> {
         let mut errors = vec![];
-        let mut load = |a: &mut AudioRef| {
+        self.audio_refs_mut(&mut |a: &mut AudioRef| {
             if a.data.is_none() && !a.path.is_empty() {
+                if !crate::library::may_open(std::path::Path::new(&a.path), roots) {
+                    errors.push(format!("{}: a network path, not opened", a.path));
+                    return;
+                }
                 match load_audio(&a.path) {
                     Ok(d) => a.data = Some(d),
                     Err(e) => errors.push(e),
                 }
             }
-        };
-        for t in self.all_tracks_mut() {
-            for c in t.slots.iter_mut().flatten() {
-                if let Some(a) = &mut c.audio {
-                    load(a);
-                }
-            }
-            for c in &mut t.arrangement {
-                if let Some(a) = &mut c.clip.audio {
-                    load(a);
-                }
-            }
-            for d in &mut t.devices {
-                if let Some(a) = &mut d.sample {
-                    load(a);
-                }
-                for a in d.pads.iter_mut().flatten() {
-                    load(a);
-                }
-                for z in d.zones.iter_mut() {
-                    load(&mut z.sample);
-                }
-            }
-        }
+        });
         errors
     }
 }
@@ -2611,8 +2632,9 @@ impl Song {
 #[derive(Clone, Debug)]
 pub struct TimeChunk {
     pub len: f64,
-    /// (track uid, clips with starts relative to the range start, automation per lane)
-    pub tracks: Vec<(u64, Vec<ArrClip>, Vec<Vec<AutoPoint>>)>,
+    /// (track uid - the returns' and the Main track's too - clips with starts relative to the
+    /// range start, and each automation lane's points by what the lane controls)
+    pub tracks: Vec<(u64, Vec<ArrClip>, Vec<(AutoTarget, Vec<AutoPoint>)>)>,
 }
 
 /// A take lane: one recording pass (or a lane made with Insert Take Lane), its clips on the
@@ -2731,40 +2753,96 @@ fn clips_in(clips: &[ArrClip], a: f64, b: f64) -> Vec<ArrClip> {
         .collect()
 }
 
+/// `[a, a+len)` taken out of one track's timeline (its clips, automation and take lanes), the
+/// gap closed.
+fn delete_time_in(t: &mut Track, a: f64, len: f64) {
+    let b = a + len;
+    let cut = |clips: &mut Vec<ArrClip>| {
+        split_clips_at(clips, a);
+        split_clips_at(clips, b);
+        clips.retain(|c| !(c.start >= a - 1e-9 && c.start + c.len <= b + 1e-9));
+        for c in clips.iter_mut() {
+            if c.start >= b - 1e-9 {
+                c.start -= len;
+            }
+        }
+    };
+    cut(&mut t.arrangement);
+    for l in &mut t.takes {
+        cut(&mut l.clips);
+        l.comped = ranges_without(&l.comped, a, b).into_iter().map(|(s, e)| if s >= b - 1e-9 { (s - len, e - len) } else { (s, e) }).collect();
+    }
+    for l in &mut t.auto {
+        l.points.retain(|p| !(p.beat >= a && p.beat < b));
+        for p in &mut l.points {
+            if p.beat >= b {
+                p.beat -= len;
+            }
+        }
+    }
+}
+
+/// A gap of `len` opened at `at` in one track's timeline (clips, automation, take lanes).
+fn insert_time_in(t: &mut Track, at: f64, len: f64) {
+    let open = |clips: &mut Vec<ArrClip>| {
+        split_clips_at(clips, at);
+        for c in clips.iter_mut() {
+            if c.start >= at - 1e-9 {
+                c.start += len;
+            }
+        }
+    };
+    open(&mut t.arrangement);
+    for l in &mut t.takes {
+        open(&mut l.clips);
+        let mut comped = Vec::with_capacity(l.comped.len() + 1);
+        for &(s, e) in &l.comped {
+            if s >= at - 1e-9 {
+                comped.push((s + len, e + len));
+            } else if e > at + 1e-9 {
+                comped.push((s, at));
+                comped.push((at + len, e + len));
+            } else {
+                comped.push((s, e));
+            }
+        }
+        l.comped = comped;
+    }
+    for l in &mut t.auto {
+        for p in &mut l.points {
+            if p.beat >= at {
+                p.beat += len;
+            }
+        }
+    }
+}
+
 impl Song {
-    /// Copies `[a, a+len)` of every track (clips and automation).
+    /// Copies `[a, a+len)` of every track (clips and automation; the returns' and the Main
+    /// track's automation - tempo too - included).
     pub fn copy_time(&self, a: f64, len: f64) -> TimeChunk {
         let b = a + len;
         let tracks = self
-            .tracks
-            .iter()
+            .all_tracks()
             .map(|t| {
-                let pts = t.auto.iter().map(|l| l.points.iter().filter(|p| p.beat >= a && p.beat < b).map(|p| AutoPoint { beat: p.beat - a, value: p.value }).collect()).collect();
+                let pts = t.auto.iter().map(|l| (l.target, l.points.iter().filter(|p| p.beat >= a && p.beat < b).map(|p| AutoPoint { beat: p.beat - a, value: p.value }).collect())).collect();
                 (t.uid, clips_in(&t.arrangement, a, b), pts)
             })
             .collect();
         TimeChunk { len, tracks }
     }
 
-    /// Removes `[a, a+len)` from every track and closes the gap.
+    /// Removes `[a, a+len)` from every track - the returns, the Main track (its tempo lane),
+    /// take lanes, time signature changes and locators too - and closes the gap.
     pub fn delete_time(&mut self, a: f64, len: f64) {
         let b = a + len;
-        for t in &mut self.tracks {
-            split_clips_at(&mut t.arrangement, a);
-            split_clips_at(&mut t.arrangement, b);
-            t.arrangement.retain(|c| !(c.start >= a - 1e-9 && c.start + c.len <= b + 1e-9));
-            for c in &mut t.arrangement {
-                if c.start >= b - 1e-9 {
-                    c.start -= len;
-                }
-            }
-            for l in &mut t.auto {
-                l.points.retain(|p| !(p.beat >= a && p.beat < b));
-                for p in &mut l.points {
-                    if p.beat >= b {
-                        p.beat -= len;
-                    }
-                }
+        for t in self.all_tracks_mut() {
+            delete_time_in(t, a, len);
+        }
+        self.sig_changes.retain(|s| !(s.beat > a && s.beat < b));
+        for s in &mut self.sig_changes {
+            if s.beat >= b {
+                s.beat -= len;
             }
         }
         self.locators.retain(|l| !(l.beat >= a && l.beat < b));
@@ -2775,21 +2853,15 @@ impl Song {
         }
     }
 
-    /// Opens a gap of `len` at `at` on every track (later content moves right).
+    /// Opens a gap of `len` at `at` on every track (later content moves right - on the returns,
+    /// the Main track, take lanes, time signature changes and locators too).
     pub fn insert_time(&mut self, at: f64, len: f64) {
-        for t in &mut self.tracks {
-            split_clips_at(&mut t.arrangement, at);
-            for c in &mut t.arrangement {
-                if c.start >= at - 1e-9 {
-                    c.start += len;
-                }
-            }
-            for l in &mut t.auto {
-                for p in &mut l.points {
-                    if p.beat >= at {
-                        p.beat += len;
-                    }
-                }
+        for t in self.all_tracks_mut() {
+            insert_time_in(t, at, len);
+        }
+        for s in &mut self.sig_changes {
+            if s.beat >= at && s.beat > 0.0 {
+                s.beat += len;
             }
         }
         for l in &mut self.locators {
@@ -2799,11 +2871,13 @@ impl Song {
         }
     }
 
-    /// Inserts a copied chunk at `at`, pushing later content right.
+    /// Inserts a copied chunk at `at`, pushing later content right. Automation goes to the lane
+    /// that controls the same thing (made when it isn't there), whatever order the lanes are in.
     pub fn paste_time(&mut self, at: f64, chunk: &TimeChunk) {
         self.insert_time(at, chunk.len);
+        let end = at + chunk.len;
         for (uid, clips, lanes) in &chunk.tracks {
-            let Some(t) = self.tracks.iter_mut().find(|t| t.uid == *uid) else { continue };
+            let Some(t) = self.all_tracks_mut().find(|t| t.uid == *uid) else { continue };
             for c in clips {
                 let mut c = c.clone();
                 c.start += at;
@@ -2811,11 +2885,13 @@ impl Song {
                 c.clip.id = new_clip_id();
                 t.arrangement.push(c);
             }
-            for (li, pts) in lanes.iter().enumerate() {
-                if let Some(l) = t.auto.get_mut(li) {
-                    l.points.extend(pts.iter().map(|p| AutoPoint { beat: p.beat + at, value: p.value }));
-                    l.points.sort_by(|x, y| x.beat.total_cmp(&y.beat));
+            for (target, pts) in lanes {
+                if pts.is_empty() {
+                    continue;
                 }
+                let l = t.ensure_auto(*target, end);
+                l.points.extend(pts.iter().map(|p| AutoPoint { beat: p.beat + at, value: p.value }));
+                l.points.sort_by(|x, y| x.beat.total_cmp(&y.beat));
             }
             t.arrangement.sort_by(|x, y| x.start.total_cmp(&y.start));
         }
@@ -2831,6 +2907,40 @@ impl Song {
 #[cfg(test)]
 mod time_tests {
     use super::*;
+
+    /// Delete Time moves everything after the range: the Main track's tempo lane, a time
+    /// signature change and a take lane with its comped range (#54); Paste Time puts automation
+    /// on the lane that controls the same thing, even after lanes were removed (#57).
+    #[test]
+    fn time_edits_move_every_lane() {
+        let mut s = Song::empty();
+        let a = s.add_track(TrackKind::Audio, 0);
+        s.master.auto.push(AutoLane { target: AutoTarget::Tempo, points: vec![AutoPoint { beat: 0.0, value: 0.2 }, AutoPoint { beat: 128.0, value: 0.8 }], unlinked: 0.0 });
+        s.sig_changes.push(SigChange { beat: 64.0, num: 3, den: 4 });
+        let clip = ArrClip { start: 40.0, len: 8.0, clip: Clip::midi("t", [0, 0, 0], 8.0), offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0 };
+        s.tracks[a].takes = vec![TakeLane { name: "Take 1".into(), clips: vec![clip], comped: vec![(40.0, 48.0)] }];
+        s.delete_time(32.0, 32.0);
+        assert_eq!(s.master.auto[0].points[1].beat, 96.0, "the tempo ramp moves");
+        assert_eq!(s.sig_changes.last().map(|c| c.beat), Some(32.0), "the 3/4 change moves");
+        assert!(s.tracks[a].takes[0].clips.is_empty() && s.tracks[a].takes[0].comped.is_empty(), "the take inside the range goes");
+        s.insert_time(0.0, 16.0);
+        assert_eq!(s.master.auto[0].points[1].beat, 112.0);
+        assert_eq!(s.sig_changes.last().map(|c| c.beat), Some(48.0));
+        // by target: [Volume, Pan] copied, Volume deleted, pasted - Pan gets Pan's points
+        let mut s = Song::empty();
+        let a = s.add_track(TrackKind::Audio, 0);
+        s.tracks[a].auto = vec![
+            AutoLane { target: AutoTarget::Volume, points: vec![AutoPoint { beat: 1.0, value: 0.9 }], unlinked: 0.0 },
+            AutoLane { target: AutoTarget::Pan, points: vec![AutoPoint { beat: 2.0, value: 0.1 }], unlinked: 0.0 },
+        ];
+        let chunk = s.copy_time(0.0, 4.0);
+        s.tracks[a].auto.remove(0);
+        s.paste_time(8.0, &chunk);
+        let pan = s.tracks[a].auto_lane(AutoTarget::Pan).unwrap();
+        assert!(pan.points.iter().any(|p| p.beat == 10.0 && p.value == 0.1) && !pan.points.iter().any(|p| p.value == 0.9), "{:?}", pan.points);
+        let vol = s.tracks[a].auto_lane(AutoTarget::Volume).expect("the volume lane is made again");
+        assert!(vol.points.iter().any(|p| p.beat == 9.0 && p.value == 0.9));
+    }
 
     /// An undo step keeps a whole copy of the Set, but recorded sound is shared between the
     /// copies (`AudioRef.data` is an `Arc`), so a step is only the notes, automation and settings.
@@ -4295,6 +4405,68 @@ mod step_note_tests {
         assert_eq!(step_note(&notes, 2, true, true), None);
         assert_eq!(step_note(&notes, 2, false, true), Some(0));
         assert_eq!(step_note(&notes, 3, true, true), None);
+    }
+}
+
+#[cfg(test)]
+mod reload_tests {
+    use super::*;
+
+    /// Reopening a Set loads every sample it refers to: a take lane's clip, a drum kit inside an
+    /// Instrument Rack, and a frozen track's kept original (#55, #146). Locate Missing Samples
+    /// walks the same ones.
+    #[test]
+    fn reopening_loads_takes_racks_and_frozen_tracks() {
+        // a tiny 16-bit mono wav
+        let dir = std::env::temp_dir().join(format!("ablecraft-reload-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let wav = dir.join("hit.wav");
+        let pcm: Vec<u8> = (0..480i16).flat_map(|i| ((i % 50) * 400).to_le_bytes()).collect();
+        let mut b = Vec::new();
+        b.extend_from_slice(b"RIFF");
+        b.extend_from_slice(&(36 + pcm.len() as u32).to_le_bytes());
+        b.extend_from_slice(b"WAVEfmt ");
+        b.extend_from_slice(&16u32.to_le_bytes());
+        b.extend_from_slice(&1u16.to_le_bytes());
+        b.extend_from_slice(&1u16.to_le_bytes());
+        b.extend_from_slice(&48_000u32.to_le_bytes());
+        b.extend_from_slice(&96_000u32.to_le_bytes());
+        b.extend_from_slice(&2u16.to_le_bytes());
+        b.extend_from_slice(&16u16.to_le_bytes());
+        b.extend_from_slice(b"data");
+        b.extend_from_slice(&(pcm.len() as u32).to_le_bytes());
+        b.extend_from_slice(&pcm);
+        std::fs::write(&wav, b).unwrap();
+        let r = || AudioRef { path: wav.to_string_lossy().to_string(), data: None };
+        let clip = || {
+            let mut c = Clip::midi("a", [0, 0, 0], 4.0);
+            c.audio = Some(r());
+            c
+        };
+        let mut s = Song::empty();
+        let a = s.add_track(TrackKind::Audio, 0);
+        s.tracks[a].takes = vec![TakeLane { name: "Take 1".into(), clips: vec![ArrClip { start: 0.0, len: 4.0, clip: clip(), offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0 }], comped: vec![] }];
+        let m = s.add_track(TrackKind::Midi, 1);
+        let mut kit = s.device("drum_kit").unwrap();
+        kit.pads = vec![None; crate::fx::KIT_PADS];
+        kit.pads[36] = Some(r());
+        let mut rack = s.device("rack").unwrap();
+        rack.chains = vec![Chain { name: "Kit".into(), devices: vec![kit], ..Default::default() }];
+        s.tracks[m].devices.push(rack);
+        let f = s.add_track(TrackKind::Audio, 2);
+        let mut original = s.tracks[f].clone();
+        original.slots[0] = Some(clip());
+        s.tracks[f].frozen = Some(Box::new(original));
+        let count = |s: &mut Song| {
+            let (mut with, mut without) = (0, 0);
+            s.audio_refs_mut(&mut |a| if a.data.is_some() { with += 1 } else { without += 1 });
+            (with, without)
+        };
+        assert_eq!(count(&mut s), (0, 3), "three samples to find");
+        let errors = s.reload_audio(&[]);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(count(&mut s), (3, 0), "all three loaded");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

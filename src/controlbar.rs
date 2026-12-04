@@ -237,7 +237,7 @@ fn type_in(ui: &mut egui::Ui, id: Id, r: Rect, open_with: Option<String>) -> Opt
 /// Reads "bar.beat.sixteenth" (dots, commas, spaces or colons between; missing parts count as 1)
 /// as a position in beats. `len` makes it a length instead (parts count from 0).
 pub fn parse_bbs(s: &str, bar_len: f64, beat_len: f64, len: bool) -> Option<f64> {
-    let parts: Vec<f64> = s.split(['.', ',', ' ', ':']).filter(|p| !p.is_empty()).map(|p| p.trim().parse::<f64>()).collect::<Result<_, _>>().ok()?;
+    let parts: Vec<f64> = s.split(['.', ',', ' ', ':']).filter(|p| !p.is_empty()).map(|p| p.trim().parse::<f64>().ok().filter(|v| v.is_finite() && v.abs() <= 1e6)).collect::<Option<_>>()?;
     if parts.is_empty() || parts.len() > 3 {
         return None;
     }
@@ -419,7 +419,8 @@ impl App {
         }
         let tresp = if dresp.hovered() { dresp.clone() } else { iresp.clone() };
         if let Some(s) = type_in(ui, tid, tf, start) {
-            if let Ok(v) = s.trim().replace(',', ".").parse::<f64>() {
+            // (a finite number only: "nan" parses, and passes through `clamp`)
+            if let Some(v) = s.trim().replace(',', ".").parse::<f64>().ok().filter(|v| v.is_finite()) {
                 self.song.tempo = v.clamp(20.0, 999.0);
                 self.changed();
             }

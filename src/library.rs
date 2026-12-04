@@ -83,6 +83,9 @@ pub fn load_kit(path: &Path) -> Result<(String, Vec<Option<AudioRef>>), String> 
     for p in &kit.pads {
         let Some(i) = p.note.checked_sub(crate::fx::KIT_BASE_NOTE).map(|i| i as usize).filter(|i| *i < crate::fx::KIT_PADS) else { continue };
         let file = if Path::new(&p.path).is_absolute() { PathBuf::from(&p.path) } else { dir.join(&p.path) };
+        if !may_open(&file, &[dir]) {
+            continue;
+        }
         let fs = file.to_string_lossy().to_string();
         if let Ok(data) = load_audio(&fs) {
             pads[i] = Some(AudioRef { path: fs, data: Some(data) });
@@ -111,8 +114,14 @@ pub(crate) fn read_maybe_gz(path: &Path) -> Result<String, String> {
     use std::io::Read;
     let raw = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     if raw.starts_with(&[0x1f, 0x8b]) {
+        // (unpacked up to 512 MB: a small file built to unpack to tens of GB would use up the
+        // memory)
+        const LIMIT: u64 = 512 << 20;
         let mut text = String::new();
-        flate2::read::GzDecoder::new(&raw[..]).read_to_string(&mut text).map_err(|e| format!("{}: can't unpack it ({e})", path.display()))?;
+        flate2::read::GzDecoder::new(&raw[..]).take(LIMIT + 1).read_to_string(&mut text).map_err(|e| format!("{}: can't unpack it ({e})", path.display()))?;
+        if text.len() as u64 > LIMIT {
+            return Err(format!("{}: too big to open (it unpacks to more than 512 MB)", path.display()));
+        }
         Ok(text)
     } else {
         Ok(String::from_utf8_lossy(&raw).into_owned())
@@ -132,6 +141,21 @@ pub(crate) fn sample_paths(n: roxmltree::Node) -> Option<(Option<String>, Option
         Some(dirs.iter().chain(std::iter::once(&fname)).copied().collect::<Vec<_>>().join("/"))
     });
     (abs.is_some() || rel.is_some()).then_some((abs, rel))
+}
+
+/// Whether `p` is a network or device path (Windows: `\\server\share\...`, `\\?\...`,
+/// `\\.\...`, or the same with forward slashes). Touching one makes Windows connect to that
+/// computer and hand it the person's sign-in (NTLM), and can stall until the network times out.
+pub fn is_network_path(p: &Path) -> bool {
+    let s = p.to_string_lossy();
+    let b = s.as_bytes();
+    cfg!(windows) && b.len() >= 2 && matches!(b[0], b'\\' | b'/') && matches!(b[1], b'\\' | b'/')
+}
+
+/// Whether a file a Set, preset, kit or SFZ names may be opened: any local path, and a network
+/// path only inside one of `roots` - folders the person chose (the file's own folder, Places).
+pub fn may_open(p: &Path, roots: &[&Path]) -> bool {
+    !is_network_path(p) || roots.iter().any(|r| is_network_path(r) && p.starts_with(r))
 }
 
 /// Finds a sample a file refers to: where it says, then beside the file (or one folder up),
@@ -160,7 +184,10 @@ pub(crate) fn locate_sample(abs: &Option<String>, rel: &Option<String>, dir: &Pa
             }
         }
     }
-    if let Some(t) = tries.iter().find(|t| t.is_file()) {
+    // (a network path the file names is never touched - unless it is in the file's own folder
+    // or a Places folder: see `may_open`)
+    let roots: Vec<&Path> = std::iter::once(dir).chain(places.iter().map(|p| p.as_path())).collect();
+    if let Some(t) = tries.iter().find(|t| may_open(t, &roots) && t.is_file()) {
         return Some(t.clone());
     }
     let fname = abs.as_deref().or(rel.as_deref()).and_then(|p| p.rsplit(['/', '\\']).next())?.to_lowercase();
@@ -382,7 +409,13 @@ pub fn apply_default_preset(d: &mut crate::model::Device) -> bool {
 
 pub fn load_device_preset(path: &Path) -> Result<PresetFile, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    serde_json::from_str(&text).map_err(|e| format!("{}: not a preset file ({e})", path.display()))
+    let mut f: PresetFile = serde_json::from_str(&text).map_err(|e| format!("{}: not a preset file ({e})", path.display()))?;
+    // (a network path for its sample, outside the preset's own folder, is never touched)
+    let dir = path.parent().unwrap_or(Path::new("."));
+    if f.sample.as_deref().is_some_and(|s| !may_open(Path::new(s), &[dir])) {
+        f.sample = None;
+    }
+    Ok(f)
 }
 
 // ------------------------------------------------------------------ grooves
@@ -493,6 +526,30 @@ pub fn load_groove(path: &Path) -> Result<GrooveFile, String> {
 }
 
 #[cfg(test)]
+mod network_path_tests {
+    use super::*;
+
+    /// A Set, kit, preset or SFZ naming a network or device path never makes AbleCraft touch it
+    /// (Windows would connect and hand over the sign-in) - unless it is in a folder the person
+    /// chose; local paths are always fine (#36).
+    #[test]
+    fn network_paths_from_files_are_refused() {
+        assert!(may_open(Path::new("C:/Samples/kick.wav"), &[]));
+        if cfg!(windows) {
+            for p in [r"\\attacker.example\s\kick.wav", "//attacker.example/s/kick.wav", r"\\?\UNC\x\y.wav", r"\\.\pipe\x"] {
+                assert!(is_network_path(Path::new(p)), "{p}");
+                assert!(!may_open(Path::new(p), &[Path::new("C:/Sets")]), "{p}");
+            }
+            // inside a network folder the person opened the Set from: allowed
+            assert!(may_open(Path::new(r"\\nas\music\set\kick.wav"), &[Path::new(r"\\nas\music\set")]));
+            // a sample lookup never tries it
+            let found = locate_sample(&Some(r"\\attacker.example\s\kick.wav".into()), &None, Path::new("C:/nowhere"), &[]);
+            assert!(found.is_none());
+        }
+    }
+}
+
+#[cfg(test)]
 mod groove_tests {
     use super::*;
     use crate::model::Note;
@@ -574,6 +631,11 @@ pub fn parse_scala_scale(text: &str) -> Result<(String, Vec<f32>), String> {
             }
             1200.0 * (a / b).log2()
         };
+        // (only a finite pitch within ten octaves either way: "nan/1" or "1e999" would give a
+        // note no frequency)
+        if !c.is_finite() || c.abs() > 12_000.0 {
+            return Err(format!("can't read the pitch \"{tok}\""));
+        }
         cents.push(c);
     }
     if cents.len() != count {

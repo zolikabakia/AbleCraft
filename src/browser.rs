@@ -1976,7 +1976,11 @@ impl App {
         }
         let folders: Vec<std::path::PathBuf> = self.prefs.places.iter().map(std::path::PathBuf::from).collect();
         let (found, missing) = self.song.relink_missing(&folders);
-        self.engine.sync_song(&self.song);
+        // (an edit like any other: an undo step - so an Undo later doesn't bring back the old
+        // paths without their sound - and the "Save changes?" prompt)
+        if found > 0 {
+            self.changed();
+        }
         self.notify(&if missing == 0 {
             format!("Found all {found} missing samples.")
         } else {
