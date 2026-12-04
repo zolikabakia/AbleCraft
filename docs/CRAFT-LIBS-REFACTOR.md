@@ -990,3 +990,29 @@ Worked from REVIEW.md and review/ (each fix ticked there with its Fixed date; Ve
 - Paste and Duplicate Time bring the signature in force at the range start and restore the one in force after the piece (#320); copied tracks' clip envelopes follow the new device ids (`remap_track`, #323); `fix` counts frozen originals' ids (#228).
 - `Song::sanitize` holds the every-note, every-point cleanup, run when a Set comes in, for assistant edits and after edits with the pointer up - not on every frame of a drag (#327). The Convolution Reverb keeps up to four waiting partition sets in fixed slots (#321); refused network paths are listed once each (#326).
 - 403 tests pass; both sound golden tests unchanged.
+## Round 87 - the review of round 86's fixes and the targeted engine/als review (#330-#351)
+
+- The loop-end flag is taken by the wrapping block (#330; the new tempo-drop test fails without it), completing #319.
+- Crashed devices: notes, expression, transport and modulator updates are inside the per-device guard (#343, completing #225 and #227); retrying one can't crash the interface (#344); its latency stops counting (#345).
+- Session clips: library drops get new ids and a renumbered playing clip keeps its row (#332); a queued stop follows its scene (#333); Play skips a deactivated clip (#350); the old-track lookup in sync is by place first (#338).
+- The grooved copy drops its pool, so a rate change can't groove twice (#346).
+- Edit > Delete: the note editor keeps its focus through menu clicks (#331, completing #261 and #318).
+- `sanitize` runs once per committed edit (`commit_now`) and on what comes from outside; `settle_edits` only `fix`es (#335, #337, completing #327); the fuzz uses `sanitize` (#340).
+- Convolution Reverb: no swap while every waiting slot is taken, so partitions are never freed on the audio thread (#334, completing #223 and #321).
+- Copies: `renew_copy_ids` covers a frozen track's kept original (#336).
+- Live Sets: warp markers bounded (#347), notes before a clip's beat 0 kept (#348), the Main track's automation imported (#349). Refused network samples past 64 say "64 or more" (#341). Two doc comments put back on their functions (#339, #351).
+- Not done: #342 (installers and in-app updates on three platforms - a new feature), the workflow items, signing.
+- 406 tests pass; both sound golden tests unchanged.
+## Round 88 - the automated fix list (clippy)
+
+- The fix list for this branch: the clippy error (a hand-typed ln 2 in `fexp`, now `std::f32::consts::LN_2`: the same f32, the golden sound unchanged), the negated float comparison in `loop_cut`, 229 collapsible `if`s and the needless borrows (`cargo clippy --fix`), 14 complex types given names (`CellState`, `Ext`, `ChunkTrack`, `RackPreset`, `KitDef`, `LoopDef`, `Later` and local ones), 6 long argument lists allowed as the code already does, two `Default` field assignments, a redundant rebinding and a doc list item.
+- The index-style loops in the sound code (99) are allowed crate-wide in `main.rs`, with the reason: they step several buffers in lockstep, and rewriting them would risk the sound for no gain.
+- `cargo clippy --all-targets` is clean on Windows; Linux-only code is checked by CI.
+- Not done: the dependency advisories (url 2.5.9 and the yanked pin-project-lite need new crates downloaded into vendor/; the unmaintained ones come through egui and the Linux system libraries).
+- 406 tests pass; both sound golden tests unchanged.
+## Round 89 - the fix list's dependencies, and clippy on Linux
+
+- `cargo clippy --all-targets` for the Linux target (run here with a stand-in `pkg-config`, check only) is clean too: the four lint kinds only Linux showed are gone with round 88's fixes.
+- Dependencies: `url` 2.5.9 (RUSTSEC-2026-0592), the `form_urlencoded` 1.2.3 it needs, and `pin-project-lite` 0.2.19 (the earlier ones are yanked) replace their vendored copies: each download checked against the crates.io index's SHA-256, `.cargo-checksum.json` written as cargo does, `Cargo.lock` updated; `vendor/crates/** -text` keeps their bytes. The build stays `--offline --locked`.
+- Left: the "unmaintained" notices (chrono through AbleCraft and craft-libs; ttf-parser and the zbus/zvariant crates through winit's and egui's Linux code).
+- 406 tests pass; both sound golden tests unchanged.

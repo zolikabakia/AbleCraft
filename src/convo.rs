@@ -194,8 +194,8 @@ impl Convolver {
     /// its queue is full (never freed here on the audio thread).
     fn let_go(&mut self, lanes: Vec<Lane>) {
         if let Err(std::sync::mpsc::TrySendError::Full(ToBuilder::Free(back))) = self.tx.try_send(ToBuilder::Free(lanes)) {
-            // (kept in a free waiting slot - a few fixed ones, nothing asked for; with all four
-            // taken, the queue has been full for many blocks, and this one is let go here)
+            // (kept in a free waiting slot - a few fixed ones, nothing asked for; `take_built`
+            // makes sure one is free before it lets anything go)
             if let Some(slot) = self.trash.iter_mut().find(|s| s.is_none()) {
                 *slot = Some(back);
             }
@@ -210,6 +210,12 @@ impl Convolver {
             if let Some(t) = self.trash[k].take() {
                 self.let_go(t);
             }
+        }
+        // (with every waiting slot taken - the builder's queue full for many blocks - nothing is
+        // swapped or asked for until one frees: the old partitions always have somewhere to wait,
+        // and are never freed here on the audio thread)
+        if self.trash.iter().all(|s| s.is_some()) {
+            return;
         }
         if self.building.is_none() {
             if self.key() != self.built && self.started && !self.offline {

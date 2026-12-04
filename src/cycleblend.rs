@@ -485,8 +485,8 @@ impl Plugin for CycleBlend {
                 }
                 let mut y = s * v.amp;
                 // the attack: the source's own start, in tune with the note, fading into the cycles
-                if let Some(a) = k_src.as_ref().filter(|a| !a.attack.is_empty()) {
-                    if v.t < atk_len {
+                if let Some(a) = k_src.as_ref().filter(|a| !a.attack.is_empty())
+                    && v.t < atk_len {
                         let pos = v.atk as usize;
                         let atk = if pos + 1 < a.attack.len() {
                             let fr = (v.atk - pos as f64) as f32;
@@ -498,7 +498,6 @@ impl Plugin for CycleBlend {
                         y = atk * (1.0 - x) + y * x;
                         v.atk += (f_note / a.median.max(1.0) * a.sr * isr) as f64;
                     }
-                }
                 let velg = 1.0 - sens + sens * v.vel;
                 out += y * v.env * velg;
                 v.ph = crate::inst::fr(v.ph + f_note * v.ratio * isr);

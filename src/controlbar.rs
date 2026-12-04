@@ -98,12 +98,11 @@ fn field_focus(ui: &mut egui::Ui, id: Id, resp: &egui::Response) -> (bool, Optio
     if focused && !typing(ui, id) {
         ui.input_mut(|i| {
             i.events.retain(|e| {
-                if let egui::Event::Text(t) = e {
-                    if start.is_none() && !t.is_empty() && t.chars().all(|c| c.is_ascii_digit() || c == '.' || c == ',') {
+                if let egui::Event::Text(t) = e
+                    && start.is_none() && !t.is_empty() && t.chars().all(|c| c.is_ascii_digit() || c == '.' || c == ',') {
                         start = Some(t.clone());
                         return false;
                     }
-                }
                 true
             })
         });
@@ -123,6 +122,7 @@ const MAX_BARS: f64 = 9999.0;
 
 /// `reset` is what a double-click on any part sets (position and loop start: bar 1; loop
 /// length: 4 bars).
+#[allow(clippy::too_many_arguments)]
 fn bbs_field(ui: &mut egui::Ui, p: &egui::Painter, id: Id, r: Rect, beat: f64, bl: f64, length: bool, editable: bool, reset: f64) -> (Option<f64>, Option<egui::Response>) {
     let b = beat.max(0.0);
     let bars = (b / bl).floor();
@@ -1008,11 +1008,10 @@ impl App {
             p.line_segment([pos2(slot.center().x, slot.top() - 2.0), pos2(slot.center().x, slot.bottom() + 2.0)], Stroke::new(1.0, crate::theme::g(96)));
             let hx = slot.left() + self.xfader * (slot.width() - 14.0);
             p.rect_filled(Rect::from_min_size(pos2(hx, slot.top() - 3.0), vec2(14.0, slot.height() + 6.0)), crate::theme::rr(2.0), ACCENT());
-            if resp.dragged() || resp.clicked() {
-                if let Some(pos) = ui.input(|i| i.pointer.hover_pos()) {
+            if (resp.dragged() || resp.clicked())
+                && let Some(pos) = ui.input(|i| i.pointer.hover_pos()) {
                     self.xfader = ((pos.x - slot.left()) / (slot.width() - 14.0)).clamp(0.0, 1.0);
                 }
-            }
             if resp.double_clicked() {
                 self.xfader = 0.5;
             }

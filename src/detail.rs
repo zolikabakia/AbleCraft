@@ -106,11 +106,10 @@ impl App {
 
     fn device_chain(&mut self, ui: &mut egui::Ui) {
         // a click here makes the arrow keys pick devices
-        if ui.input(|i| i.pointer.any_pressed()) {
-            if let Some(pp) = ui.input(|i| i.pointer.interact_pos()) {
+        if ui.input(|i| i.pointer.any_pressed())
+            && let Some(pp) = ui.input(|i| i.pointer.interact_pos()) {
                 self.dev_focus = ui.max_rect().contains(pp);
             }
-        }
         let tr = self.sel.track();
         let Some(t) = self.song.track(tr) else { return };
         let n = t.devices.len();
@@ -836,11 +835,10 @@ impl App {
                     let wr = ui.interact(wave, Id::new(("smp_wave", d.uid)), Sense::click_and_drag());
                     let anchor = Id::new(("smp_anchor", d.uid));
                     if !grabbed {
-                        if wr.drag_started() {
-                            if let Some(pp) = wr.interact_pointer_pos() {
+                        if wr.drag_started()
+                            && let Some(pp) = wr.interact_pointer_pos() {
                                 ui.ctx().data_mut(|dd| dd.insert_temp(anchor, x2f(pp.x)));
                             }
-                        }
                         if let (true, Some(pp)) = (wr.dragged(), wr.interact_pointer_pos()) {
                             let a: f32 = ui.ctx().data(|dd| dd.get_temp(anchor)).unwrap_or(0.0);
                             let b = x2f(pp.x);
@@ -1068,12 +1066,11 @@ impl App {
         p.rect_filled(lk, crate::theme::rr(2.0), lfill);
         let ltxt = if unl > 0.0 { crate::theme::btn_text(lfill) } else if li0.is_some() { crate::theme::ink(TEXT(), lfill) } else { crate::theme::ink_dim(crate::theme::g(110), lfill) };
         p.text(lk.center(), Align2::CENTER_CENTER, if unl > 0.0 { "Unlinked" } else { "Linked" }, egui::FontId::proportional(11.5), ltxt);
-        if lresp.clicked() {
-            if let Some(i) = li0 {
+        if lresp.clicked()
+            && let Some(i) = li0 {
                 nc.envelopes[i].unlinked = if unl > 0.0 { 0.0 } else { nc.length.max(0.25) };
                 changed = true;
             }
-        }
         self.hint(&lresp, "Linked / Unlinked", "Linked, the envelope follows the clip's position and loop. Unlinked (lit), it runs from when the clip started and loops over its own length - drag the length beside it.");
         if unl > 0.0 {
             let lr = Rect::from_min_size(pos2(lk.right() + 6.0, c1.top()), vec2(80.0, 16.0));
@@ -1086,19 +1083,17 @@ impl App {
                 let acc: f32 = ui.ctx().data(|d| d.get_temp(acc_id).unwrap_or(0.0)) - rr.drag_delta().y;
                 let steps = (acc / 6.0).trunc();
                 ui.ctx().data_mut(|d| d.insert_temp(acc_id, acc - steps * 6.0));
-                if steps != 0.0 {
-                    if let Some(i) = li0 {
+                if steps != 0.0
+                    && let Some(i) = li0 {
                         nc.envelopes[i].unlinked = (unl + steps as f64).clamp(1.0, 256.0);
                         changed = true;
                     }
-                }
             }
-            if rr.double_clicked() {
-                if let Some(i) = li0 {
+            if rr.double_clicked()
+                && let Some(i) = li0 {
                     nc.envelopes[i].unlinked = nc.length.max(0.25);
                     changed = true;
                 }
-            }
             self.hint(&rr, "Envelope Length", "How long the unlinked envelope is before it loops: drag up or down by beats; double-click for the clip's length.");
         }
 
@@ -1178,17 +1173,16 @@ impl App {
             p.text(pos + vec2(10.0, -10.0), Align2::LEFT_BOTTOM, shown, egui::FontId::proportional(11.0), TEXT());
         }
         if resp.double_clicked() {
-            if let (Some(pos), Some(i)) = (resp.interact_pointer_pos(), li) {
-                if let Some(k) = near(pos) {
+            if let (Some(pos), Some(i)) = (resp.interact_pointer_pos(), li)
+                && let Some(k) = near(pos) {
                     nc.envelopes[i].points.remove(k);
                     if nc.envelopes[i].points.is_empty() {
                         nc.envelopes.remove(i);
                     }
                     changed = true;
                 }
-            }
-        } else if resp.drag_started() || resp.clicked() {
-            if let Some(pos) = resp.interact_pointer_pos() {
+        } else if (resp.drag_started() || resp.clicked())
+            && let Some(pos) = resp.interact_pointer_pos() {
                 let i = match nc.envelopes.iter().position(|l| l.target == target) {
                     Some(i) => i,
                     None => {
@@ -1213,7 +1207,6 @@ impl App {
                 ui.ctx().data_mut(|d| d.insert_temp(drag_id, k));
                 changed = true;
             }
-        }
         if resp.dragged() {
             let k = ui.ctx().data(|d| d.get_temp::<usize>(drag_id));
             let i = nc.envelopes.iter().position(|l| l.target == target);
@@ -1340,8 +1333,8 @@ impl App {
             }
             // a double-click elsewhere adds one (on the sixteenth grid unless Shift is held)
             let bg = ui.interact(r, Id::new("warp_bg"), Sense::click());
-            if bg.double_clicked() && !changed {
-                if let Some(pp) = bg.interact_pointer_pos() {
+            if bg.double_clicked() && !changed
+                && let Some(pp) = bg.interact_pointer_pos() {
                     let free = ui.input(|i| i.modifiers.shift);
                     let b = x2b(pp.x).clamp(0.0, len);
                     let b = if free { b } else { (b * 4.0).round() / 4.0 };
@@ -1350,7 +1343,6 @@ impl App {
                         changed = true;
                     }
                 }
-            }
             if let Some(pp) = bg.hover_pos() {
                 // the tempo of the stretch under the pointer
                 let b = x2b(pp.x);
@@ -1428,8 +1420,8 @@ impl App {
         if rz.hovered() || rz.dragged() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
         }
-        if rz.dragged() {
-            if let (Some((g, len, _)), Some(origin)) = (self.pr_view, ui.input(|i| i.pointer.press_origin())) {
+        if rz.dragged()
+            && let (Some((g, len, _)), Some(origin)) = (self.pr_view, ui.input(|i| i.pointer.press_origin())) {
                 let dl = rz.drag_delta();
                 if dl.y.abs() > 0.0 {
                     self.pr_zoom_h_at((dl.y * 0.012).exp(), pos2(origin.x, g.center().y));
@@ -1439,7 +1431,6 @@ impl App {
                     self.pr_scroll = (self.pr_scroll as f64 - dl.x as f64 / ppb).max(0.0) as f32;
                 }
             }
-        }
         self.hint(&rz, "Beat Ruler", "Drag down to zoom in on the time (the columns), up to zoom out, sideways to scroll. The loop brace and the start and end markers on it drag as before.");
         // the strip between the ruler and the notes, and the listen button
         // above the keys: when it is pushed in, the keys you click and the
@@ -1530,8 +1521,8 @@ impl App {
         // the view. The ticks come from the raw events, so nothing else
         // (smoothed deltas, scroll areas, other panels) can re-interpret the
         // same notch and make the zoom jump back.
-        if let Some(hp) = ui.input(|i| i.pointer.hover_pos()) {
-            if r.contains(hp) {
+        if let Some(hp) = ui.input(|i| i.pointer.hover_pos())
+            && r.contains(hp) {
                 let mut v_step = 0.0f32;
                 let mut h_step = 0.0f32;
                 let mut pinch = 1.0f32;
@@ -1606,7 +1597,6 @@ impl App {
                     self.pr_top = (self.pr_top + d.y / row_h).clamp(lo, max_top);
                 }
             }
-        }
         // a middle-button drag pans the notes: sideways in time, up and down in pitch
         if let Some(d) = crate::widgets::middle_drag(ui, r) {
             self.pr_scroll = (self.pr_scroll - d.x / ppb as f32).max(0.0);
@@ -1788,11 +1778,10 @@ impl App {
             changed = true;
         }
         let grab_id = Id::new("pr_loop_grab");
-        if r_m.drag_started() {
-            if let Some(pp) = r_m.interact_pointer_pos() {
+        if r_m.drag_started()
+            && let Some(pp) = r_m.interact_pointer_pos() {
                 ui.ctx().data_mut(|d| d.insert_temp(grab_id, x2b(pp.x) - clip.loop_start));
             }
-        }
         if let (Some(pp), true) = (r_m.interact_pointer_pos(), r_m.dragged()) {
             let grab: f64 = ui.ctx().data(|d| d.get_temp(grab_id).unwrap_or(0.0));
             let span = clip.length - clip.loop_start;
@@ -1861,14 +1850,13 @@ impl App {
         }
         // pressing on empty grid and dragging draws a selection rectangle; the notes
         // it touches are selected as you go (Shift or Ctrl adds to the selection)
-        if !draw && bresp.drag_started() {
-            if let Some(pp) = bresp.interact_pointer_pos() {
+        if !draw && bresp.drag_started()
+            && let Some(pp) = bresp.interact_pointer_pos() {
                 let add = ui.input(|i| i.modifiers.shift || i.modifiers.command);
                 let base = if add { self.sel.notes().clone() } else { Vec::new() };
                 self.pr_marquee = Some((x2b(pp.x), y2row(pp.y), base));
                 self.pr_insert = None;
             }
-        }
         if let Some((b0, r0, base)) = self.pr_marquee.clone() {
             match ui.input(|i| i.pointer.interact_pos()) {
                 Some(pp) if ui.input(|i| i.pointer.primary_down()) => {
@@ -1896,8 +1884,8 @@ impl App {
                 _ => self.pr_marquee = None,
             }
         }
-        if bresp.double_clicked() && !draw {
-            if let Some(pp) = bresp.interact_pointer_pos() {
+        if bresp.double_clicked() && !draw
+            && let Some(pp) = bresp.interact_pointer_pos() {
                 // the scale only tints rows: a note goes exactly where it is placed
                 let pitch = y2p(pp.y).clamp(0.0, 127.0) as u8;
                 let start = (x2b(pp.x) / g).floor() * g;
@@ -1910,10 +1898,9 @@ impl App {
                     }
                 }
             }
-        }
         // Draw Mode: pressing on an empty part of the grid starts painting notes
-        if draw && bresp.hovered() && ui.input(|i| i.pointer.primary_pressed()) && !matches!(self.drag, Some(Drag::NoteDraw { .. })) {
-            if let Some(pp) = ui.input(|i| i.pointer.interact_pos()) {
+        if draw && bresp.hovered() && ui.input(|i| i.pointer.primary_pressed()) && !matches!(self.drag, Some(Drag::NoteDraw { .. }))
+            && let Some(pp) = ui.input(|i| i.pointer.interact_pos()) {
                 let col = (x2b(pp.x) / g).floor() as i64;
                 let pitch = y2p(pp.y).clamp(0.0, 127.0) as u8;
                 if col >= 0 {
@@ -1927,7 +1914,6 @@ impl App {
                     }
                 }
             }
-        }
         // the octave-label strip left of the keys works like a ruler for pitch, as measured on the
         // person's running copy of the original: a plain magnifier under the pointer; held down
         // the pointer hides, up/down moves the notes with the pointer (about 0.75 rows per pixel:
@@ -1944,15 +1930,14 @@ impl App {
         // the rows grow or shrink around it, and vertical movement scrolls from there. Every
         // frame works from where the drag began (not from the last frame), so it never jitters.
         let grab_id = Id::new("pr_note_ruler_grab");
-        if lresp.drag_started() {
-            if let (Some(pp), Some((grid, _, _))) = (lresp.interact_pointer_pos(), self.pr_view) {
+        if lresp.drag_started()
+            && let (Some(pp), Some((grid, _, _))) = (lresp.interact_pointer_pos(), self.pr_view) {
                 // (folded rows - a drum track's pads - start from the height they are drawn at)
                 let h0 = if self.pr_eff_folded { self.pr_eff_h } else { self.pr_row_h }.clamp(5.0, 240.0);
                 // (pr_top is the pitch at the grid's top edge; pitches fall down the screen)
                 let pitch0 = self.pr_top - (pp.y - grid.top()) / h0;
                 ui.ctx().data_mut(|d| d.insert_temp(grab_id, (pp, h0, pitch0)));
             }
-        }
         if lresp.dragged() {
             let grab: Option<(egui::Pos2, f32, f32)> = ui.ctx().data(|d| d.get_temp(grab_id));
             if let (Some((p0, h0, pitch0)), Some(now), Some((grid, _, max_top))) = (grab, lresp.interact_pointer_pos(), self.pr_view) {
@@ -2005,8 +1990,8 @@ impl App {
         }
         // pressing a key also selects every note of that pitch, like the original (Shift adds
         // them to the notes already selected)
-        if kresp.drag_started() || (kresp.clicked() && held_key.is_none()) {
-            if let Some(pp) = kresp.interact_pointer_pos() {
+        if (kresp.drag_started() || (kresp.clicked() && held_key.is_none()))
+            && let Some(pp) = kresp.interact_pointer_pos() {
                 let pitch = y2p(pp.y).clamp(0.0, 127.0) as u8;
                 let of_pitch: Vec<usize> = clip.notes.iter().enumerate().filter(|(_, n)| n.pitch == pitch).map(|(i, _)| i).collect();
                 if !ui.input(|i| i.modifiers.shift) {
@@ -2018,7 +2003,6 @@ impl App {
                     }
                 }
             }
-        }
         if kresp.clicked() && held_key.is_none() {
             // a click too quick to be seen held still plays a short note
             if let (Some(pp), Some(uid)) = (kresp.interact_pointer_pos(), uid) {
@@ -2048,12 +2032,11 @@ impl App {
         } else if let Some((ou, old)) = self.pr_key.take() {
             self.engine.lock().live.push(crate::engine::LiveEv { track: ou, on: false, pitch: old, vel: 0, id: 0 });
         }
-        if let Some((u, pitch, t0)) = self.pr_audition {
-            if now_t - t0 > 0.25 {
+        if let Some((u, pitch, t0)) = self.pr_audition
+            && now_t - t0 > 0.25 {
                 self.engine.lock().live.push(crate::engine::LiveEv { track: u, on: false, pitch, vel: 0, id: 0 });
                 self.pr_audition = None;
             }
-        }
 
         // multi-clip editing: the other picked arrangement clips' notes, greyed, where they fall
         // against this clip in the song; a click on one brings its clip into focus
@@ -2209,11 +2192,10 @@ impl App {
                 } else if add && resp.clicked() {
                     self.sel.notes_mut().retain(|x| *x != i);
                 }
-                if resp.clicked() && !add {
-                    if let Some(u) = uid {
+                if resp.clicked() && !add
+                    && let Some(u) = uid {
                         self.pr_hear(u, n.pitch, now_t);
                     }
-                }
             }
             if resp.double_clicked() && !draw {
                 remove = Some(i);
@@ -2292,12 +2274,11 @@ impl App {
                         if let Some(next) = clip.notes.iter().filter(|o| o.pitch == n.pitch && o.start > n.start + 1e-9).map(|o| o.start).reduce(f64::min) {
                             nl = nl.min(next - n.start).max(MIN_NOTE_LEN);
                         }
-                        if let Some(n) = clip.notes.get_mut(k) {
-                            if (n.len - nl).abs() > 1e-9 {
+                        if let Some(n) = clip.notes.get_mut(k)
+                            && (n.len - nl).abs() > 1e-9 {
                                 n.len = nl;
                                 changed = true;
                             }
-                        }
                     }
                 }
                 Drag::NoteStart { grab, orig } if down => {
@@ -2320,15 +2301,14 @@ impl App {
                     if col >= 0 {
                         if let Some(&(_, idx)) = cols.iter().find(|(c, _)| *c == col) {
                             // the step already has its note: it follows the pointer's row
-                            if let Some(n) = clip.notes.get_mut(idx) {
-                                if n.pitch != pitch {
+                            if let Some(n) = clip.notes.get_mut(idx)
+                                && n.pitch != pitch {
                                     n.pitch = pitch;
                                     changed = true;
                                     if let Some(u) = uid {
                                         self.pr_hear(u, pitch, now_t);
                                     }
                                 }
-                            }
                         } else {
                             // one note for every step the pointer crossed since the last one
                             let last = cols.last().map(|c| c.0).unwrap_or(col);
@@ -2371,11 +2351,15 @@ impl App {
         // the arrow keys work on the selected notes while the note editor was the last
         // place clicked: Up/Down a semitone (Shift: an octave), Left/Right a grid step
         // (Shift: shorter or longer by a grid step)
-        if ui.input(|i| i.pointer.any_pressed()) {
-            if let Some(pp) = ui.input(|i| i.pointer.interact_pos()) {
-                self.pr_focus = r.contains(pp);
+        // (a click on the menu bar or in an open menu - a popup, above the views - leaves it as
+        // it was: choosing Edit > Delete there acts on what was being worked on)
+        if ui.input(|i| i.pointer.any_pressed())
+            && let Some(pp) = ui.input(|i| i.pointer.interact_pos()) {
+                let on_menu = self.menu_bar_rect.contains(pp) || ui.ctx().layer_id_at(pp).is_some_and(|l| matches!(l.order, egui::Order::Foreground | egui::Order::Tooltip | egui::Order::Debug));
+                if !on_menu {
+                    self.pr_focus = r.contains(pp);
+                }
             }
-        }
         if self.pr_focus && !self.sel.notes().is_empty() && self.drag.is_none() && !ui.ctx().text_edit_focused() {
             let (up, dn, lf, rt, sh, ctrl, alt) = ui.input(|i| {
                 (
@@ -2498,8 +2482,8 @@ impl App {
         }
         // the insert mark: a light blue line through the notes and velocities, with a
         // small marker at the top
-        if self.sel.notes().is_empty() && self.drag.is_none() {
-            if let Some(b) = self.pr_insert {
+        if self.sel.notes().is_empty() && self.drag.is_none()
+            && let Some(b) = self.pr_insert {
                 let x = b2x(b);
                 if x >= grid_r.left() && x <= grid_r.right() {
                     p.line_segment([pos2(x, strip.top()), pos2(x, r.bottom())], Stroke::new(1.0, NOTE_SEL()));
@@ -2510,7 +2494,6 @@ impl App {
                     ));
                 }
             }
-        }
         // a thin guide line at the edge being moved, down through the velocity lane
         let guide = match &self.drag {
             Some(Drag::Note { orig, .. }) => orig.iter().filter_map(|(k, ..)| clip.notes.get(*k)).map(|n| n.start).reduce(f64::min),
@@ -2573,8 +2556,8 @@ impl App {
             vp.circle_filled(pos2(x, y), 2.5, c);
         }
         let vresp = ui.interact(vel_r, Id::new("pr_vel"), Sense::CLICK | Sense::DRAG);
-        if vresp.is_pointer_button_down_on() {
-            if let Some(pp) = vresp.interact_pointer_pos() {
+        if vresp.is_pointer_button_down_on()
+            && let Some(pp) = vresp.interact_pointer_pos() {
                 let f = ((vel_r.bottom() - 3.0 - pp.y) / (vel_r.height() - 6.0)).clamp(0.0, 1.0);
                 let best = clip.notes.iter().enumerate().filter(|(_, n)| (b2x(n.start) - pp.x).abs() < 5.0).map(|(i, _)| i).collect::<Vec<_>>();
                 for i in best {
@@ -2597,7 +2580,6 @@ impl App {
                     }
                 }
             }
-        }
         // playhead
         if let Some(ph) = self.clip_playhead(sel, len) {
             let x = b2x(ph);

@@ -346,11 +346,12 @@ Size is about 0.35 s, so those taps all read the oldest sample.
 
 **Fix:** create the builder thread when the plug-in is made or prepared (UI side); on the audio thread only `try_lock` and clone the sender.
 
-### - [ ] 223. Old reverb partitions can still be freed on the audio thread (Medium)
+### - [x] 223. Old reverb partitions can still be freed on the audio thread (Medium)
 
-- **Status:** Fixed in part, see #334
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 06:00 UTC, commit `f42c86a` (review of the fixes in pull request #7)
 - **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). Partitions the queue can't take are kept and handed over on later blocks.
+- **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). Completed by #334.
 - **Reopened:** 2026-12-04 12:39 UTC: the review of the fixes in `56a9cb3` found the fix incomplete, see #334
 
 `src/convo.rs:208`: `tx.try_send(ToBuilder::Free(old))` drops the message, and the megabytes of lanes in it, right there when the 64-slot queue is full or `builder()` returns None because another convolver holds the `try_lock`. Several convolution reverbs with LFOs on Low Cut fill the queue with Build jobs, and a swap's Free then deallocates in the audio callback. From the fix for #44.
@@ -529,21 +530,23 @@ Size is about 0.35 s, so those taps all read the oldest sample.
 
 **Fix:** use `self.phase` alone in that branch.
 
-### - [ ] 321. The Convolution Reverb can allocate on the audio thread when its builder queue is full (Low)
+### - [x] 321. The Convolution Reverb can allocate on the audio thread when its builder queue is full (Low)
 
-- **Status:** Fixed in part, see #334
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 11:50 UTC, commit `7cc2736` (review of the fixes in commit `7cc2736`)
 - **Fixed:** 2026-12-04 12:23 UTC, on top of commit `abcd2cd` (not yet committed). Four fixed waiting slots; no `extend`.
+- **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). Completed by #334.
 - **Reopened:** 2026-12-04 12:39 UTC: the review of the fixes in `56a9cb3` found the fix incomplete, see #334
 
 `src/convo.rs:205`: when the builder queue is full twice in a row, `let_go` merges the old partitions into the waiting ones with `Vec::extend`, which can allocate; `process` and `set_param` run it on the audio thread. Example: several Convolution Reverbs automated at once fill the 64-entry queue, `trash.extend(o)` grows the Vec, and the block may drop out.
 
 **Fix:** keep a fixed number of waiting slots (e.g. a small array of `Option<Vec<Lane>>`), or wait for the next block instead of merging.
 
-### - [ ] 334. Old reverb partitions can be freed on the audio thread again when the waiting slots are full (Medium)
+### - [x] 334. Old reverb partitions can be freed on the audio thread again when the waiting slots are full (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 12:39 UTC, commit `56a9cb3` (review of the fixes in commit `56a9cb3`)
+- **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). `take_built` swaps nothing while every waiting slot is taken, so old partitions always have somewhere to wait and are never freed on the audio thread.
 
 `src/convo.rs:187`: in `let_go`, when the builder queue is full and all four `trash` slots are taken, `back` goes out of scope and its `Vec<Lane>` is freed on the audio thread, as the comment admits (#223 again; the fix for #321 traded the allocation for this). Example: automating the Convolution Reverb's size or impulse quickly while the builder thread is slow (big impulse, busy CPU) fills the four slots, and the fifth `let_go` frees a large partition set in the audio callback, causing a dropout.
 

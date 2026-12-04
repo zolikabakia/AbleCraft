@@ -185,7 +185,9 @@ fn every_control_changes_the_sound() {
                 sets.push(set);
             }
         }
-        let starts: Vec<(Vec<(usize, f32)>, Vec<f32>)> = sets.into_iter().filter_map(|set| render(kind, &set).map(|out| (set, out))).collect();
+        // (each setting set, and what it renders)
+        type Start = (Vec<(usize, f32)>, Vec<f32>);
+        let starts: Vec<Start> = sets.into_iter().filter_map(|set| render(kind, &set).map(|out| (set, out))).collect();
         for (k, pi) in info.params.iter().enumerate() {
             // (Grain Studio's modulation amounts have their own test, in src/grain.rs)
             if not_for_sound(kind, pi.id) || (kind == "grain_studio" && pi.id.starts_with("m_")) {

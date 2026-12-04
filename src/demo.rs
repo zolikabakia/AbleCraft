@@ -93,8 +93,8 @@ pub fn showcase_song(samples: &Path) -> Song {
         t.info = i.into();
     }
     // the audio track gets its loop
-    if let Some(path) = make_loop(samples) {
-        if let Ok(data) = load_audio(&path) {
+    if let Some(path) = make_loop(samples)
+        && let Ok(data) = load_audio(&path) {
             let mut c = Clip::midi("Drum Loop", CLIP_COLORS[11], 8.0);
             c.audio = Some(AudioRef { path, data: Some(data) });
             c.warp = true;
@@ -115,7 +115,6 @@ pub fn showcase_song(samples: &Path) -> Song {
             t.slots[3] = Some(c.clone());
             t.arrangement.push(place(&c, 32.0, 24.0));
         }
-    }
 
     // 6 Rhodes: Electric Piano chords, strummed, with a Chord effect adding a fifth on top
     let ri = s.add_track(TrackKind::Midi, s.tracks.len());
@@ -215,13 +214,12 @@ pub fn showcase_song(samples: &Path) -> Song {
     let ki = s.add_track(TrackKind::Midi, s.tracks.len());
     let kit_file = crate::library::core_index().iter().find(|i| i.is_kit && i.category != crate::library::SFZ_CAT).map(|i| i.path.clone());
     let mut kit = s.device("drum_kit");
-    if let (Some(k), Some(f)) = (kit.as_mut(), kit_file) {
-        if let Ok((name, pads)) = crate::library::load_kit(&f) {
+    if let (Some(k), Some(f)) = (kit.as_mut(), kit_file)
+        && let Ok((name, pads)) = crate::library::load_kit(&f) {
             k.pads = pads;
             k.pads_by_note = true;
             k.preset = name;
         }
-    }
     let chance = s.device("midi_chance").map(|mut d| {
         d.set("chance", 80.0);
         d.set("keep", 100.0);
@@ -312,12 +310,11 @@ pub fn showcase_song(samples: &Path) -> Song {
     // the Rhodes and the bells in one group
     let rh = s.tracks.iter().position(|t| t.name == "6 Rhodes");
     let fb = s.tracks.iter().position(|t| t.name == "7 FM Bells");
-    if let (Some(a), Some(b)) = (rh, fb) {
-        if let Some(g) = s.group_tracks(&[a, b]) {
+    if let (Some(a), Some(b)) = (rh, fb)
+        && let Some(g) = s.group_tracks(&[a, b]) {
             s.tracks[g].name = "Keys Group".into();
             s.tracks[g].info = "A group track: the Rhodes and the bells are mixed together here (fold it with its triangle).".into();
         }
-    }
     s.fix();
     s
 }

@@ -54,11 +54,10 @@ pub fn take_middle_button(raw: &mut egui::RawInput) {
     m.delta = Vec2::ZERO;
     raw.events.retain(|e| match e {
         egui::Event::PointerMoved(p) => {
-            if m.down {
-                if let Some(l) = m.last {
+            if m.down
+                && let Some(l) = m.last {
                     m.delta += *p - l;
                 }
-            }
             m.last = Some(*p);
             true
         }
@@ -521,11 +520,10 @@ pub fn is_black(p: u8) -> bool {
 pub fn endless_drag_dy(ui: &egui::Ui, resp: &Response, id: egui::Id) -> f32 {
     let grab_key = id.with("endless_grab");
     let raw_key = id.with("endless_raw");
-    if resp.drag_started() {
-        if let Some(p) = resp.interact_pointer_pos() {
+    if resp.drag_started()
+        && let Some(p) = resp.interact_pointer_pos() {
             ui.ctx().data_mut(|d| d.insert_temp(grab_key, p));
         }
-    }
     let mut dy = 0.0;
     if resp.dragged() {
         let raw: Vec<f32> = ui.input(|i| i.raw.events.iter().filter_map(|e| if let egui::Event::MouseMoved(d) = e { Some(d.y) } else { None }).collect());

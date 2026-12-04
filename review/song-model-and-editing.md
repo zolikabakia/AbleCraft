@@ -459,10 +459,11 @@ from the Groove Pool and clip envelopes disappear and the clip sounds different.
 
 **Fix:** call `remap_lanes(&mut c.envelopes, &map)` for every clip in the copied track's slots, arrangement and takes.
 
-### - [ ] 336. A copied frozen track keeps the source track's device ids in its frozen original (Medium)
+### - [x] 336. A copied frozen track keeps the source track's device ids in its frozen original (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 12:39 UTC, commit `56a9cb3` (review of the fixes in commit `56a9cb3`)
+- **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). `Song::renew_copy_ids` renews the frozen original's device ids and lanes too; used by every track copy path.
 
 `src/app.rs:2381` (also :3046, :4183 and `src/session.rs:1890`): Duplicate Track and the paste and return-copy paths renew only `t.devices` and remap only the visible lanes and clips; `t.frozen`'s devices, lanes and clips keep the source's ids. Example: freeze track A, duplicate it, unfreeze the copy: its devices come back with track A's ids, so automation, modulators and the device panel aimed at one hit the other.
 

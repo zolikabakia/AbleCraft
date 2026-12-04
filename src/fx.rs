@@ -1515,7 +1515,7 @@ pub fn instruments() -> Vec<&'static PluginInfo> {
 /// Every device AbleCraft offers - instruments, effects, MIDI effects, modulators - once each
 /// (the manual's Device Reference lists them).
 pub fn all_devices() -> Vec<&'static PluginInfo> {
-    let mut v: Vec<&'static PluginInfo> = OWN.iter().copied().collect();
+    let mut v: Vec<&'static PluginInfo> = OWN.to_vec();
     v.extend(soundcraft_dsp::plugins().iter().copied().filter(|i| !NOT_OFFERED.contains(&i.id) && !OWN.iter().any(|o| o.id == i.id)));
     v
 }

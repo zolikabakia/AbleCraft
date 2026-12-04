@@ -55,8 +55,8 @@ impl App {
                 p.circle_filled(pos2(nr.left() + 2.0, nr.top() + 2.0), 2.0, Color32::WHITE);
             }
         }
-        if tresp.clicked() {
-            if let Some(pp) = tresp.interact_pointer_pos() {
+        if tresp.clicked()
+            && let Some(pp) = tresp.interact_pointer_pos() {
                 let hit = nc.notes.iter().enumerate().filter(|(_, n)| {
                     let x0 = b2x(n.start);
                     let x1 = b2x(n.start + n.len).max(x0 + 3.0);
@@ -65,7 +65,6 @@ impl App {
                 }).map(|(k, _)| k).next_back();
                 self.sel.set_notes(hit.into_iter().collect());
             }
-        }
         self.hint(&tresp, "Notes", "Click a note to draw its expression in the lanes below.");
 
         // ---- the picked note's lanes
@@ -132,12 +131,11 @@ impl App {
                     let i = near(pp).or_else(|| nc.notes[k].expr.add(l, x2t(pp.x), y2v(pp.y)));
                     ui.ctx().data_mut(|d| d.insert_temp(grab_id, i));
                     changed |= i.is_some();
-                } else if resp.dragged() {
-                    if let Some(i) = ui.ctx().data(|d| d.get_temp::<Option<usize>>(grab_id)).flatten() {
+                } else if resp.dragged()
+                    && let Some(i) = ui.ctx().data(|d| d.get_temp::<Option<usize>>(grab_id)).flatten() {
                         nc.notes[k].expr.set(l, i, x2t(pp.x), y2v(pp.y));
                         changed = true;
                     }
-                }
             }
             if let Some(pp) = resp.hover_pos() {
                 let t = x2t(pp.x);

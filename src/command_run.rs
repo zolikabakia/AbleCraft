@@ -323,6 +323,15 @@ impl App {
     }
 }
 
+impl App {
+    /// Fold to Notes (1) or to Scale (2) on, or off when it is already on.
+    fn toggle_fold(&mut self, fold: u8) {
+        self.pr_fold = if self.pr_fold == fold { 0 } else { fold };
+        self.pr_fold_h = None;
+        self.sel.set_editor(None);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use craft_keymap::{Active, Chord, Key, Lookup, Mods, Platform};
@@ -340,7 +349,9 @@ mod tests {
     #[test]
     fn keys_reach_their_commands() {
         let (c, a, s) = (true, true, true);
-        let cases: &[((bool, bool, bool, Key), &str, &str)] = &[
+        // (Ctrl, Alt, Shift, key), the view, the command
+        type Case = ((bool, bool, bool, Key), &'static str, &'static str);
+        let cases: &[Case] = &[
             ((c, false, false, Key::S), "Session", "file.save"),
             ((c, false, s, Key::S), "Session", "file.save_as"),
             ((c, false, false, Key::I), "Arrangement", "edit.insert_silence"),
@@ -390,14 +401,5 @@ mod tests {
                 assert!(src.contains(&format!("\"{}\"", c.id)), "{} ({}) has no case in run_command", c.id, c.keys);
             }
         }
-    }
-}
-
-impl App {
-    /// Fold to Notes (1) or to Scale (2) on, or off when it is already on.
-    fn toggle_fold(&mut self, fold: u8) {
-        self.pr_fold = if self.pr_fold == fold { 0 } else { fold };
-        self.pr_fold_h = None;
-        self.sel.set_editor(None);
     }
 }

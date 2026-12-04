@@ -249,6 +249,9 @@ pub enum HistoryMove {
     Busy,
 }
 
+/// A change to the Set's structure waiting for the frame to be drawn (`App::after_frame`).
+pub(crate) type Later = Box<dyn FnOnce(&mut App)>;
+
 pub struct App {
     pub song: Song,
     committed: Song,
@@ -262,7 +265,7 @@ pub struct App {
     /// Changes to the Set's structure asked for from a menu while the views draw (delete,
     /// duplicate or group a track, insert or delete a scene): made once the frame is drawn - made
     /// at once, the loops drawing the rest of the tracks or scenes would read past the end
-    later: Vec<Box<dyn FnOnce(&mut App)>>,
+    later: Vec<Later>,
     /// How many device failures (panics while sound played) have been told about
     panics_told: usize,
     pub modified: bool,
@@ -463,9 +466,9 @@ pub struct App {
     pub pr_lane_chance: bool,
     /// the note editor was the last place clicked, so the arrow keys move its notes
     pub pr_focus: bool,
-    /// `pr_focus` as it was when no menu was open (clicking the menu bar takes the note
-    /// editor's focus; Edit > Delete asks whether it had it before)
-    pub pr_focus_before_menu: bool,
+    /// Where the menu bar is (a click there, or in an open menu, leaves the note editor's
+    /// focus as it was: Edit > Delete deletes the notes when the editor had it)
+    pub menu_bar_rect: egui::Rect,
     /// The last place clicked was the Session / Arrangement view (main_focus) or the device
     /// chain (dev_focus): the arrow keys then work there.
     pub main_focus: bool,
@@ -840,7 +843,7 @@ impl App {
             pr_insert: None,
             pr_lane_chance: false,
             pr_focus: false,
-            pr_focus_before_menu: false,
+            menu_bar_rect: egui::Rect::NOTHING,
             main_focus: false,
             dev_focus: false,
             browser_hover: false,
@@ -981,11 +984,10 @@ impl App {
         if std::env::var("ABLECRAFT_SHOT_DIALOG").is_ok_and(|v| v == "about") {
             app.show_about = true;
         }
-        if std::env::var("ABLECRAFT_SHOT_DIALOG").is_ok_and(|v| v == "rename") {
-            if let Some(t) = app.song.tracks.first() {
+        if std::env::var("ABLECRAFT_SHOT_DIALOG").is_ok_and(|v| v == "rename")
+            && let Some(t) = app.song.tracks.first() {
                 app.renaming = Some((Rename::Track(TrackRef::Track(0)), t.name.clone()));
             }
-        }
         // ABLECRAFT_DELAY=1 shows the Track Delay row with the first track 12.5 ms late
         if std::env::var("ABLECRAFT_DELAY").is_ok() {
             app.show_delay = true;
@@ -994,18 +996,17 @@ impl App {
             }
         }
         // ABLECRAFT_SPLITPAN=1 puts the second track in Split Stereo Pan Mode, for pictures
-        if std::env::var("ABLECRAFT_SPLITPAN").is_ok() {
-            if let Some(t) = app.song.tracks.get_mut(1) {
+        if std::env::var("ABLECRAFT_SPLITPAN").is_ok()
+            && let Some(t) = app.song.tracks.get_mut(1) {
                 t.split_pan = true;
                 t.pan_l = -0.5;
                 t.pan_r = 0.8;
             }
-        }
         // ABLECRAFT_KITVIEW=1 (with the demo) loads the first Core Library kit on the selected
         // track and opens its device view, for pictures (=high also scrolls the pads up a bank)
-        if std::env::var("ABLECRAFT_KITVIEW").is_ok() {
-            if let (TrackRef::Track(ti), Some(item)) = (app.sel.track(), crate::library::core_index().iter().find(|i| i.is_kit)) {
-                if let (Ok((name, pads)), Some(mut d)) = (crate::library::load_kit(&item.path), app.song.device("drum_kit")) {
+        if std::env::var("ABLECRAFT_KITVIEW").is_ok()
+            && let (TrackRef::Track(ti), Some(item)) = (app.sel.track(), crate::library::core_index().iter().find(|i| i.is_kit))
+                && let (Ok((name, pads)), Some(mut d)) = (crate::library::load_kit(&item.path), app.song.device("drum_kit")) {
                     d.preset = name;
                     d.pads = pads;
                     d.show_chains = true;
@@ -1013,25 +1014,21 @@ impl App {
                         d.pad_view = 52;
                     }
                     // (=fx: the C1 pad gets a Saturator of its own, its editor open)
-                    if std::env::var("ABLECRAFT_KITVIEW").is_ok_and(|v| v == "fx") {
-                        if let Some(sat) = app.song.device("saturator") {
+                    if std::env::var("ABLECRAFT_KITVIEW").is_ok_and(|v| v == "fx")
+                        && let Some(sat) = app.song.device("saturator") {
                             app.kit_fx_edit = Some((d.uid, sat.uid));
                             d.chains = vec![crate::model::Chain { name: "808 Long".into(), devices: vec![sat], key_lo: 36, key_hi: 36, ..Default::default() }];
                         }
-                    }
                     app.song.tracks[ti].devices.retain(|x| !x.is_instrument());
                     app.song.tracks[ti].devices.insert(0, d);
                     app.show_detail = true;
                     app.detail = DetailMode::Devices;
                 }
-            }
-        }
         // ABLECRAFT_SOLO=1 solos the first track, for pictures of the Solo colour
-        if std::env::var("ABLECRAFT_SOLO").is_ok() {
-            if let Some(t) = app.song.tracks.first_mut() {
+        if std::env::var("ABLECRAFT_SOLO").is_ok()
+            && let Some(t) = app.song.tracks.first_mut() {
                 t.solo = true;
             }
-        }
         // ABLECRAFT_LIBS=1 opens the Sound Libraries window (the free libraries list), for pictures
         if std::env::var("ABLECRAFT_LIBS").is_ok() {
             app.show_libraries = true;
@@ -1042,9 +1039,9 @@ impl App {
         }
         // ABLECRAFT_DRUMCLIP=1 (with the demo) opens the drum track's first clip folded to its
         // pads, for pictures
-        if std::env::var("ABLECRAFT_DRUMCLIP").is_ok() {
-            if let Some(ti) = (0..app.song.tracks.len()).find(|&i| !app.drum_names(i).is_empty()) {
-                if let Some(s) = app.song.tracks[ti].slots.iter().position(Option::is_some) {
+        if std::env::var("ABLECRAFT_DRUMCLIP").is_ok()
+            && let Some(ti) = (0..app.song.tracks.len()).find(|&i| !app.drum_names(i).is_empty())
+                && let Some(s) = app.song.tracks[ti].slots.iter().position(Option::is_some) {
                     app.sel.set_track(TrackRef::Track(ti));
                     app.sel.set_clip(Some(ClipSel::Slot(ti, s)));
                     app.show_detail = true;
@@ -1062,13 +1059,11 @@ impl App {
                         app.pr_top = 8.0;
                     }
                 }
-            }
-        }
         // ABLECRAFT_RACK=1 (with the demo) groups the selected track's instrument into a rack
         // with a second chain (a synth with a chorus), a macro mapped, for pictures
-        if std::env::var("ABLECRAFT_RACK").is_ok() {
-            if let TrackRef::Track(ti) = app.sel.track() {
-                if let (Some(k), Some(mut rack)) = (app.song.tracks[ti].devices.iter().position(|d| d.is_instrument()), app.song.device("rack")) {
+        if std::env::var("ABLECRAFT_RACK").is_ok()
+            && let TrackRef::Track(ti) = app.sel.track()
+                && let (Some(k), Some(mut rack)) = (app.song.tracks[ti].devices.iter().position(|d| d.is_instrument()), app.song.device("rack")) {
                     let inst = app.song.tracks[ti].devices.remove(k);
                     let mut second = vec![];
                     for kind in ["fm_synth", "chorus"] {
@@ -1093,12 +1088,10 @@ impl App {
                     app.show_detail = true;
                     app.detail = DetailMode::Devices;
                 }
-            }
-        }
         // ABLECRAFT_SAMPLER=1 (with the demo) puts a Sampler holding a made-up sample, with a
         // part picked and a loop, first on the selected track, for pictures
-        if std::env::var("ABLECRAFT_SAMPLER").is_ok() {
-            if let TrackRef::Track(ti) = app.sel.track() {
+        if std::env::var("ABLECRAFT_SAMPLER").is_ok()
+            && let TrackRef::Track(ti) = app.sel.track() {
                 // (ABLECRAFT_SAMPLER=grain: a Grain Cloud with the same made-up sample)
                 let grain = std::env::var("ABLECRAFT_SAMPLER").is_ok_and(|v| v == "grain");
                 if let Some(mut d) = app.song.device(if grain { "grain_cloud" } else { "sampler" }) {
@@ -1115,7 +1108,6 @@ impl App {
                     app.detail = DetailMode::Devices;
                 }
             }
-        }
         // ABLECRAFT_GROUP=1 puts the second track into a group, for pictures
         // (ABLECRAFT_GROUP=2 groups tracks 2-4 and then puts track 4 in a group inside that one)
         if let Ok(v) = std::env::var("ABLECRAFT_GROUP") {
@@ -1215,8 +1207,8 @@ impl App {
         // drawn clip volume envelope, for pictures
         if std::env::var("ABLECRAFT_ENVELOPE").is_ok() {
             app.clip_tab = 1;
-            if let Some(sel) = app.sel.clip() {
-                if let Some(c) = app.clip_mut(sel) {
+            if let Some(sel) = app.sel.clip()
+                && let Some(c) = app.clip_mut(sel) {
                     let l = c.length;
                     c.envelopes = vec![AutoLane {
                         target: AutoTarget::Volume,
@@ -1228,15 +1220,14 @@ impl App {
                         c.envelopes[0].points = vec![AutoPoint { beat: 0.0, value: 1.0 }, AutoPoint { beat: 1.5, value: 0.3 }, AutoPoint { beat: 3.0, value: 1.0 }];
                     }
                 }
-            }
         }
         // ABLECRAFT_MPE=1 (with the demo and the Clip View) shows the MPE tab with the first
         // note picked and a pitch, slide and pressure curve drawn on it, for pictures
         if std::env::var("ABLECRAFT_MPE").is_ok() {
             app.clip_tab = 2;
-            if let Some(sel) = app.sel.clip() {
-                if let Some(c) = app.clip_mut(sel) {
-                    if let Some(n) = c.notes.first_mut() {
+            if let Some(sel) = app.sel.clip()
+                && let Some(c) = app.clip_mut(sel)
+                    && let Some(n) = c.notes.first_mut() {
                         n.expr.add(0, 0.0, 0.0);
                         n.expr.add(0, 0.4, 2.0);
                         n.expr.add(0, 1.0, -1.0);
@@ -1245,15 +1236,13 @@ impl App {
                         n.expr.add(2, 0.2, 0.8);
                         n.expr.add(2, 0.8, 0.2);
                     }
-                }
-            }
             app.sel.set_editor(app.sel.clip());
             app.sel.set_notes(vec![0]);
         }
         // ABLECRAFT_AUDIOCLIP=1 (with the demo) puts a made-up two-second audio loop, warped
         // at 100 BPM, in the first audio track's first slot and shows it, for pictures
-        if std::env::var("ABLECRAFT_AUDIOCLIP").is_ok() {
-            if let Some(ti) = app.song.tracks.iter().position(|t| t.kind == TrackKind::Audio) {
+        if std::env::var("ABLECRAFT_AUDIOCLIP").is_ok()
+            && let Some(ti) = app.song.tracks.iter().position(|t| t.kind == TrackKind::Audio) {
                 let sr = 44_100.0f32;
                 let ch: Vec<f32> = (0..88_200)
                     .map(|i| {
@@ -1280,7 +1269,6 @@ impl App {
                 app.show_detail = true;
                 app.detail = DetailMode::Clip;
             }
-        }
         // ABLECRAFT_GROOVEPOOL=1 (with the demo) puts a swing groove on the selected clip and
         // opens the Groove Pool, for pictures
         if std::env::var("ABLECRAFT_GROOVEPOOL").is_ok() {
@@ -1314,11 +1302,10 @@ impl App {
             let dev = if kind.ends_with(".sfz") || kind.ends_with(".sf2") { crate::sfz::load(&mut app.song, std::path::Path::new(kind.trim())).ok().map(|(d, _)| d) } else { app.song.device(kind.trim()) };
             if let Some(mut d) = dev {
                 // ABLECRAFT_DEVSAMPLE=a.wav gives it that sample (granular, sampler, IR...)
-                if let Ok(f) = std::env::var("ABLECRAFT_DEVSAMPLE") {
-                    if let Ok(data) = crate::model::load_audio(f.trim()) {
+                if let Ok(f) = std::env::var("ABLECRAFT_DEVSAMPLE")
+                    && let Ok(data) = crate::model::load_audio(f.trim()) {
                         d.sample = Some(AudioRef { path: f.trim().into(), data: Some(data) });
                     }
-                }
                 if let Some(t) = app.song.tracks.first_mut() {
                     t.devices.push(d);
                 }
@@ -1328,8 +1315,8 @@ impl App {
         }
         // ABLECRAFT_TAKES=1 gives the second track two take lanes (copies of its clips, part of
         // the second comped in) for pictures
-        if std::env::var("ABLECRAFT_TAKES").is_ok() {
-            if let Some(t) = app.song.tracks.get_mut(1) {
+        if std::env::var("ABLECRAFT_TAKES").is_ok()
+            && let Some(t) = app.song.tracks.get_mut(1) {
                 let clips = t.arrangement.clone();
                 for _ in 0..2 {
                     let k = t.new_take_lane();
@@ -1340,7 +1327,6 @@ impl App {
                 t.comp_take(1, 36.0, 52.0);
                 app.sel.set_track(crate::model::TrackRef::Track(1));
             }
-        }
         // ABLECRAFT_MULTI=1 picks the first two tracks' first arrangement clips together (the
         // second in focus) and opens the note editor, for pictures of multi-clip editing
         if std::env::var("ABLECRAFT_MULTI").is_ok() && app.song.tracks.len() >= 2 && !app.song.tracks[0].arrangement.is_empty() && !app.song.tracks[1].arrangement.is_empty() {
@@ -1395,12 +1381,11 @@ impl App {
             }
             if let Ok(s) = std::env::var("ABLECRAFT_SEL") {
                 // ABLECRAFT_PREVIEW=1 also previews it (a kit or sample of the Core Library)
-                if std::env::var("ABLECRAFT_PREVIEW").is_ok() {
-                    if let Some(it) = crate::library::core_index().iter().find(|i| i.name == s) {
+                if std::env::var("ABLECRAFT_PREVIEW").is_ok()
+                    && let Some(it) = crate::library::core_index().iter().find(|i| i.name == s) {
                         let item = if it.is_kit { BrowserItem::Kit(it.path.clone()) } else { BrowserItem::Sample(it.path.clone()) };
                         app.preview_item(&s, &item);
                     }
-                }
                 app.browser_sel = Some(s);
             }
         }
@@ -1417,8 +1402,8 @@ impl App {
             app.sel.set_clip(None);
         }
         // ABLECRAFT_ADDFX=filter_delay,bus_comp puts those effects on the selected track (for pictures)
-        if let Ok(v) = std::env::var("ABLECRAFT_ADDFX") {
-            if let TrackRef::Track(ti) = app.sel.track() {
+        if let Ok(v) = std::env::var("ABLECRAFT_ADDFX")
+            && let TrackRef::Track(ti) = app.sel.track() {
                 // (each may carry settings: auto_filter:type=9:morph=30)
                 for item in v.split(',').map(str::trim).filter(|k| !k.is_empty()) {
                     let mut parts = item.split(':');
@@ -1436,7 +1421,6 @@ impl App {
                 }
                 app.engine.sync_song(&app.song);
             }
-        }
         // ABLECRAFT_SECOND=1 opens View > Second Window (the mixer in a window of its own)
         if std::env::var("ABLECRAFT_SECOND").is_ok() {
             app.second_window = true;
@@ -1464,14 +1448,13 @@ impl App {
         if let Ok(v) = std::env::var("ABLECRAFT_FOLD") {
             app.pr_fold = v.parse().unwrap_or(1);
             app.detail = DetailMode::Clip;
-            if let Some(c) = app.sel.clip() {
-                if let Some(clip) = app.clip_ref(c) {
+            if let Some(c) = app.sel.clip()
+                && let Some(clip) = app.clip_ref(c) {
                     let mut ps: Vec<u8> = clip.notes.iter().map(|n| n.pitch).collect();
                     ps.sort_unstable();
                     ps.dedup();
                     app.pr_top = if ps.is_empty() { 78.0 } else { (ps.len() - 1) as f32 };
                 }
-            }
         }
         // ABLECRAFT_PRZOOM=<factor> starts the note editor with its rows at a
         // given height (pictures: matches the reference shots of the piano roll
@@ -1498,11 +1481,10 @@ impl App {
         std::thread::spawn(|| {
             crate::library::core_index();
         });
-        if let Some(d) = sample_dir {
-            if screenshot_free(&app) {
+        if let Some(d) = sample_dir
+            && screenshot_free(&app) {
                 app.set_sample_dir(d);
             }
-        }
         app
     }
 
@@ -1539,13 +1521,10 @@ impl App {
         if !self.dirty {
             return;
         }
-        // (the full check of every note and point once the pointer is up - an assistant's edit,
-        // a typed value, the end of a drag - not on every frame of a drag)
-        if self.pointer_down {
-            self.song.fix();
-        } else {
-            self.song.sanitize();
-        }
+        // (the quick repairs only, on every frame of an edit: the full check runs once the edit
+        // is committed - `commit_now` - and on whatever comes in from outside: a Set, an import,
+        // an assistant)
+        self.song.fix();
         self.engine.sync_song(&self.song);
         self.engine_synced_frame = self.frame_count;
         self.dirty = false;
@@ -1561,6 +1540,12 @@ impl App {
 
     pub(crate) fn commit_now(&mut self) {
         if self.pending_commit {
+            // (the full check of every note and point, once per finished edit - a drag, a run of
+            // knob turns - before it becomes an undo step; the engine gets the Set again only
+            // when it repaired something)
+            if self.song.sanitize() {
+                self.engine.sync_song(&self.song);
+            }
             // (the saved state was among the steps that could be redone: this new step lets go
             // of them, so it can't be reached again)
             if self.saved_pos.is_some_and(|p| p > self.history_pos()) {
@@ -2056,11 +2041,10 @@ impl App {
                 self.live_note(p, false, 0);
             }
         }
-        if !down || !focused {
-            if let Some((uid, p)) = self.pr_key.take() {
+        if (!down || !focused)
+            && let Some((uid, p)) = self.pr_key.take() {
                 self.engine.lock().live.push(crate::engine::LiveEv { track: uid, on: false, pitch: p, vel: 0, id: 0 });
             }
-        }
     }
 
     /// The pitches being played live right now (MIDI keyboards and the computer keyboard).
@@ -2189,11 +2173,10 @@ impl App {
     }
 
     fn finish_clip_hold(&mut self, ctx: &egui::Context) {
-        if !ctx.input(|i| i.pointer.primary_down()) {
-            if let Some(uid) = self.clip_hold.take() {
+        if !ctx.input(|i| i.pointer.primary_down())
+            && let Some(uid) = self.clip_hold.take() {
                 self.engine.lock().stop_held(uid);
             }
-        }
     }
 
     /// Starts playback a few bars early with the click on (count-in), recording from the marker.
@@ -2380,8 +2363,7 @@ impl App {
             t.uid = self.song.uid();
             // (every device a new id - inside racks too - with the copy's lanes and modulators
             // pointing at its own devices, not the original's)
-            let map = self.song.renew_device_ids(&mut t.devices);
-            crate::model::remap_track(&mut t, &map);
+            self.song.renew_copy_ids(&mut t);
             t.name = format!("{} Copy", t.name);
             t.fresh_clip_ids();
             self.song.tracks.insert(i + 1, t);
@@ -2486,11 +2468,10 @@ impl App {
     }
 
     pub fn name_track_after(&mut self, ti: usize, what: &str) {
-        if let Some(t) = self.song.tracks.get_mut(ti) {
-            if t.name.ends_with(" Audio") || t.name.ends_with(" MIDI") {
+        if let Some(t) = self.song.tracks.get_mut(ti)
+            && (t.name.ends_with(" Audio") || t.name.ends_with(" MIDI")) {
                 t.name = format!("{} {what}", ti + 1);
             }
-        }
     }
 
     /// Can `item` be dropped on track `ti`? (The column lights up while a valid drag hovers it.)
@@ -2568,8 +2549,8 @@ impl App {
             if let (Some(su), Some(du)) = (self.song.tracks.get(from.ti).map(|t| t.uid), self.song.tracks.get(tj).map(|t| t.uid)) {
                 let mut rt = self.engine.lock();
                 let moving = rt.tracks.get(&su).and_then(|t| t.playing).filter(|ps| ps.slot == from.s);
-                if let Some(ps) = moving {
-                    if rt.tracks.contains_key(&du) {
+                if let Some(ps) = moving
+                    && rt.tracks.contains_key(&du) {
                         if let Some(t) = rt.tracks.get_mut(&su) {
                             t.playing = None;
                         }
@@ -2578,7 +2559,6 @@ impl App {
                             t.arr_off = true;
                         }
                     }
-                }
             }
         }
         let name = clip.name.clone();
@@ -2633,15 +2613,13 @@ impl App {
     pub fn delete_selected(&mut self) {
         // (a locator only when no clip is selected: picking a clip afterwards must win - Del
         // deleted the old locator instead of the clip before)
-        if self.view == View::Arrange && self.sel.clip().is_none() {
-            if let Some(i) = self.sel_locator.take() {
-                if i < self.song.locators.len() {
+        if self.view == View::Arrange && self.sel.clip().is_none()
+            && let Some(i) = self.sel_locator.take()
+                && i < self.song.locators.len() {
                     self.song.locators.remove(i);
                     self.changed();
                     return;
                 }
-            }
-        }
         // notes only while working in the note editor (left-over selected notes made Del delete
         // notes instead of the clip just picked in the grid)
         if self.detail == DetailMode::Clip && self.show_detail && self.pr_focus && self.delete_selected_notes() {
@@ -2660,15 +2638,14 @@ impl App {
             return;
         }
         // a picked scene (Main column)
-        if self.view == View::Session && self.main_focus {
-            if let Some(s) = self.picked_scene() {
+        if self.view == View::Session && self.main_focus
+            && let Some(s) = self.picked_scene() {
                 if self.song.scenes.len() > 1 {
                     self.delete_scene(s);
                     self.sel_scene = None;
                 }
                 return;
             }
-        }
         match self.sel.clip() {
             Some(ClipSel::Slot(t, s)) => {
                 if let Some(slot) = self.song.tracks.get_mut(t).and_then(|tr| tr.slots.get_mut(s)) {
@@ -2677,24 +2654,22 @@ impl App {
                 }
             }
             Some(ClipSel::Arr(t, i)) => {
-                if let Some(tr) = self.song.tracks.get_mut(t) {
-                    if i < tr.arrangement.len() {
+                if let Some(tr) = self.song.tracks.get_mut(t)
+                    && i < tr.arrangement.len() {
                         tr.arrangement.remove(i);
                         self.sel.set_clip(None);
                         self.changed();
                     }
-                }
             }
             None => {
                 if let Some(d) = self.sel.device() {
                     let r = self.sel.track();
-                    if let Some(tr) = self.song.track_mut(r) {
-                        if d < tr.devices.len() {
+                    if let Some(tr) = self.song.track_mut(r)
+                        && d < tr.devices.len() {
                             tr.devices.remove(d);
                             self.sel.set_device(None);
                             self.changed();
                         }
-                    }
                 } else if self.head_sel_at == Some((self.sel.track(), None)) {
                     // a picked track (its title clicked last): Del deletes it, or every picked
                     // track; a return track too. Main stays.
@@ -2798,16 +2773,14 @@ impl App {
             BrowserItem::Kit(path) => {
                 // a rack or device preset of the original's: its rack with the chains and their
                 // devices, or its device (a drum rack goes on as a kit, below)
-                if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("adg") || e.eq_ignore_ascii_case("adv")) {
-                    if let Ok((Some(d), notes)) = crate::als::load_preset_device(path, &mut self.song) {
-                        if d.kind != "drum_kit" {
+                if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("adg") || e.eq_ignore_ascii_case("adv"))
+                    && let Ok((Some(d), notes)) = crate::als::load_preset_device(path, &mut self.song)
+                        && d.kind != "drum_kit" {
                             if !notes.skipped_devices.is_empty() {
                                 self.notify(&format!("{}: no AbleCraft version of {}", path.display(), notes.skipped_devices.join(", ")));
                             }
                             return Some(d);
                         }
-                    }
-                }
                 let (name, pads) = crate::library::load_kit(path).map_err(|e| self.status = e).ok()?;
                 let mut d = self.song.device("drum_kit")?;
                 d.preset = name;
@@ -2843,11 +2816,10 @@ impl App {
                 for (id, v) in &f.params {
                     d.set(id, *v);
                 }
-                if let Some(s) = &f.sample {
-                    if let Ok(data) = load_audio(s) {
+                if let Some(s) = &f.sample
+                    && let Ok(data) = load_audio(s) {
                         d.sample = Some(AudioRef { path: s.clone(), data: Some(data) });
                     }
-                }
                 d.preset = f.name;
                 Some(d)
             }
@@ -2958,11 +2930,10 @@ impl App {
             let at = tr.devices.iter().take_while(|x| crate::fx::is_midi_fx(&x.kind)).count();
             tr.devices.insert(at, d);
             // a track still called "N MIDI" takes the instrument's name
-            if let TrackRef::Track(ti) = r {
-                if tr.name.ends_with(" MIDI") {
+            if let TrackRef::Track(ti) = r
+                && tr.name.ends_with(" MIDI") {
                     tr.name = format!("{} {}", ti + 1, name);
                 }
-            }
             self.status = format!("Loaded {name} on {}", tr.name);
             // the track that gets a sound becomes the selected one: while selected (and no
             // other track is armed) it records from the keyboard and shows record circles in
@@ -2988,13 +2959,11 @@ impl App {
     pub fn add_item(&mut self, item: &BrowserItem, target: DropTarget) {
         // with hot-swap on, a device loaded from the browser (double-click or Enter) takes the
         // place of the device being swapped
-        if self.hot_swap.is_some() && matches!(target, DropTarget::Chain) {
-            if let Some(d) = self.device_from_item(item) {
-                if self.hot_swap_with(d) {
+        if self.hot_swap.is_some() && matches!(target, DropTarget::Chain)
+            && let Some(d) = self.device_from_item(item)
+                && self.hot_swap_with(d) {
                     return;
                 }
-            }
-        }
         // instruments, kits, effects, hosted plug-ins and saved presets: make the device, then place it
         if matches!(item, BrowserItem::Instrument(_) | BrowserItem::Drum(_) | BrowserItem::Kit(_) | BrowserItem::Effect(_) | BrowserItem::EffectPreset(_) | BrowserItem::DevicePreset(_) | BrowserItem::Plugin { .. }) {
             if let Some(d) = self.device_from_item(item) {
@@ -3045,8 +3014,7 @@ impl App {
                 // fresh ids; modulators and automation keep pointing at the right copies
                 // (inside racks too: `renew_device_ids`)
                 t.uid = self.song.uid();
-                let map = self.song.renew_device_ids(&mut t.devices);
-                crate::model::remap_track(&mut t, &map);
+                self.song.renew_copy_ids(&mut t);
                 t.group = None;
                 t.is_group = false;
                 t.frozen = None;
@@ -3098,7 +3066,10 @@ impl App {
                 }
             }
             BrowserItem::Clip(i) => {
-                let Some((_, _, clip)) = self.lib_clips.get(*i).cloned() else { return };
+                let Some((_, _, mut clip)) = self.lib_clips.get(*i).cloned() else { return };
+                // (each drop a clip of its own: the same id twice would renumber one already
+                // in the Set - perhaps the one playing)
+                clip.id = crate::model::new_clip_id();
                 let midi_track = |s: &Song, i: usize| s.tracks.get(i).map(|t| t.kind == TrackKind::Midi).unwrap_or(false);
                 let ti = match target {
                     DropTarget::Slot(i, _) | DropTarget::ArrLane(i, _) | DropTarget::Track(TrackRef::Track(i)) if midi_track(&self.song, i) => i,
@@ -3108,7 +3079,6 @@ impl App {
                     },
                     _ => self.insert_track(TrackKind::Midi),
                 };
-                let mut clip = clip;
                 clip.color = self.song.tracks[ti].color;
                 match target {
                     DropTarget::ArrLane(_, beat) | DropTarget::NewTrackAt(beat) => {
@@ -3148,8 +3118,8 @@ impl App {
                 let bpm = crate::model::bpm_from_name(&name).unwrap_or(self.song.tempo);
                 let beats = data.seconds() * bpm / 60.0;
                 // a Sampler on the chain takes the sample
-                if let DropTarget::Chain = target {
-                    if let Some(tr) = self.song.track_mut(self.sel.track()) {
+                if let DropTarget::Chain = target
+                    && let Some(tr) = self.song.track_mut(self.sel.track()) {
                         // a Cycle Blend takes it as source A, then B (a third replaces B)
                         if let Some(d) = tr.devices.iter_mut().find(|d| d.kind == "cycle_blend") {
                             let z = crate::model::Zone::whole(AudioRef { path: p.to_string_lossy().into(), data: Some(data) }, 60);
@@ -3172,7 +3142,6 @@ impl App {
                             return;
                         }
                     }
-                }
                 let audio_track = |s: &Song, i: usize| s.tracks.get(i).map(|t| t.kind == TrackKind::Audio).unwrap_or(false);
                 // like the original: an empty MIDI track (no devices, no clips) turns into an audio
                 // track when a sample is dropped on it; a MIDI track with content refuses the sample
@@ -3351,13 +3320,11 @@ impl App {
     /// The tracks live input plays: Monitor In, or Auto and armed; else the selected MIDI track.
     fn live_targets(&self) -> Vec<u64> {
         let mut targets: Vec<u64> = self.song.tracks.iter().filter(|t| t.kind == TrackKind::Midi && (t.monitor == 0 || (t.monitor == 1 && t.arm))).map(|t| t.uid).collect();
-        if targets.is_empty() {
-            if let Some(t) = self.song.track(self.sel.track()) {
-                if t.kind == TrackKind::Midi && t.monitor != 2 {
+        if targets.is_empty()
+            && let Some(t) = self.song.track(self.sel.track())
+                && t.kind == TrackKind::Midi && t.monitor != 2 {
                     targets.push(t.uid);
                 }
-            }
-        }
         targets
     }
 
@@ -3417,14 +3384,13 @@ impl App {
         if self.capture_buf.len() > 4000 {
             self.capture_buf.drain(..1000);
         }
-        if self.record && playing && !on {
-            if let Some((_, b0, _)) = self.rec_notes.get(&pitch) {
+        if self.record && playing && !on
+            && let Some((_, b0, _)) = self.rec_notes.get(&pitch) {
                 let (ls, le) = (self.song.loop_start, self.song.loop_start + self.song.loop_len);
                 if (self.punch_in && *b0 < ls) || (self.punch_out && *b0 >= le) {
                     self.rec_notes.remove(&pitch);
                 }
             }
-        }
         if self.record && playing {
             if on {
                 self.rec_notes.insert(pitch, (clock, beat, vel));
@@ -3454,12 +3420,11 @@ impl App {
 
     /// Show Take Lanes on the selected track (on or off).
     pub fn toggle_take_lanes(&mut self) {
-        if let TrackRef::Track(ti) = self.sel.track() {
-            if let Some(t) = self.song.tracks.get_mut(ti) {
+        if let TrackRef::Track(ti) = self.sel.track()
+            && let Some(t) = self.song.tracks.get_mut(ti) {
                 t.show_takes = !t.show_takes;
                 self.changed();
             }
-        }
     }
 
     /// Writes a played note into the clip each armed track is playing, or into the arrangement.
@@ -3712,7 +3677,9 @@ impl App {
                 // person's sign-in there): said, with the way to allow them
                 let refused = crate::library::REFUSED.lock().map(|mut g| std::mem::take(&mut *g)).unwrap_or_default();
                 if let Some(first) = refused.first() {
-                    self.notify(&format!("Opened {}. {} sample(s) on another computer weren't opened (first: {first}): add their folder under Places, then use Locate Missing Samples.", p.display(), refused.len()));
+                    // (the list keeps 64: past that, said as "64 or more")
+                    let count = if refused.len() >= 64 { "64 or more".to_string() } else { refused.len().to_string() };
+                    self.notify(&format!("Opened {}. {count} sample(s) on another computer weren't opened (first: {first}): add their folder under Places, then use Locate Missing Samples.", p.display()));
                 } else {
                     self.notify(&format!("Opened {}", p.display()));
                 }
@@ -4089,8 +4056,8 @@ impl App {
     // -------------------------------------------------------------- clipboard
 
     pub fn copy(&mut self, cut: bool) {
-        if self.detail == DetailMode::Clip && !self.sel.notes().is_empty() {
-            if let Some(c) = self.sel.clip().and_then(|c| self.clip_ref(c)) {
+        if self.detail == DetailMode::Clip && !self.sel.notes().is_empty()
+            && let Some(c) = self.sel.clip().and_then(|c| self.clip_ref(c)) {
                 let mut notes: Vec<Note> = self.sel.notes().iter().filter_map(|i| c.notes.get(*i).copied()).collect();
                 let first = notes.iter().map(|n| n.start).fold(f64::MAX, f64::min);
                 for n in &mut notes {
@@ -4105,7 +4072,6 @@ impl App {
                 }
                 return;
             }
-        }
         match self.sel.clip() {
             Some(ClipSel::Slot(t, s)) => {
                 if let Some(c) = self.clip_ref(ClipSel::Slot(t, s)).cloned() {
@@ -4134,11 +4100,10 @@ impl App {
     /// The time selection the time commands work on: the loop brace (start, length).
     pub fn time_range(&self) -> (f64, f64) {
         // a time selection made in the arrangement wins; otherwise the loop brace
-        if let Some((a, b, _, _)) = self.arr_sel {
-            if b - a > 1e-6 {
+        if let Some((a, b, _, _)) = self.arr_sel
+            && b - a > 1e-6 {
                 return (a.max(0.0), (b - a).max(0.0625));
             }
-        }
         (self.song.loop_start.max(0.0), self.song.loop_len.max(0.25))
     }
 
@@ -4182,8 +4147,7 @@ impl App {
                 // a fresh copy of the track (new ids for it and its devices) after the selected one
                 let mut t = t;
                 t.uid = self.song.uid();
-                let map = self.song.renew_device_ids(&mut t.devices);
-                crate::model::remap_track(&mut t, &map);
+                self.song.renew_copy_ids(&mut t);
                 t.fresh_clip_ids();
                 let at = match self.sel.track() {
                     TrackRef::Track(i) => (i + 1).min(self.song.tracks.len()),
@@ -4481,24 +4445,22 @@ impl App {
 
     /// Gives clip `sel` a pool groove to play with (None takes it off); its notes stay as written.
     pub fn assign_groove(&mut self, sel: ClipSel, g: Option<usize>) {
-        if let Some(c) = self.clip_mut(sel) {
-            if !c.is_audio() {
+        if let Some(c) = self.clip_mut(sel)
+            && !c.is_audio() {
                 c.groove = g;
                 self.changed();
             }
-        }
     }
 
     /// Commit: the clip's notes take on its groove for good, and the groove comes off it.
     pub fn commit_groove(&mut self, sel: ClipSel) {
         let (pool, amt) = (self.song.groove_pool.clone(), self.song.groove_amount);
-        if let Some(c) = self.clip_mut(sel) {
-            if let Some(pg) = c.groove.and_then(|g| pool.get(g)) {
+        if let Some(c) = self.clip_mut(sel)
+            && let Some(pg) = c.groove.and_then(|g| pool.get(g)) {
                 c.notes = crate::model::groove_notes(&c.notes, pg, amt);
                 c.groove = None;
                 self.changed();
             }
-        }
     }
 
     /// Takes groove `i` out of the pool; clips using it lose it, later ones move down one.
@@ -4828,8 +4790,8 @@ impl App {
 
     /// Unfreeze Track: the track goes back to how it was before freezing.
     pub fn unfreeze_track(&mut self, ti: usize) {
-        if let Some(tt) = self.song.tracks.get_mut(ti) {
-            if let Some(orig) = tt.frozen.take() {
+        if let Some(tt) = self.song.tracks.get_mut(ti)
+            && let Some(orig) = tt.frozen.take() {
                 let (vol, pan, mute, solo, sends) = (tt.volume_db, tt.pan, tt.mute, tt.solo, tt.sends.clone());
                 *tt = *orig;
                 // mixer moves made while frozen stay
@@ -4841,24 +4803,22 @@ impl App {
                 self.song.fix();
                 self.changed();
             }
-        }
     }
 
     /// Flatten: a frozen track keeps its rendered audio for good.
     pub fn flatten_track(&mut self, ti: usize) {
-        if let Some(tt) = self.song.tracks.get_mut(ti) {
-            if tt.frozen.take().is_some() {
+        if let Some(tt) = self.song.tracks.get_mut(ti)
+            && tt.frozen.take().is_some() {
                 self.changed();
             }
-        }
     }
 
     /// Create Fade: short fades at both ends of the selected arrangement audio clip.
     pub fn create_fade(&mut self) {
         let Some(ClipSel::Arr(ti, ci)) = self.sel.clip() else { return };
         let short = (0.004 * self.song.tempo / 60.0).max(1.0 / 16.0);
-        if let Some(a) = self.song.tracks.get_mut(ti).and_then(|t| t.arrangement.get_mut(ci)) {
-            if a.clip.is_audio() {
+        if let Some(a) = self.song.tracks.get_mut(ti).and_then(|t| t.arrangement.get_mut(ci))
+            && a.clip.is_audio() {
                 let before = (a.fade_in, a.fade_out, a.fade_in_from, a.fade_out_to);
                 // only a fade shorter than the short one is lengthened to it (a longer fade the
                 // person drew stays as drawn), and only into the room the other leaves - as
@@ -4893,7 +4853,6 @@ impl App {
                     self.changed();
                 }
             }
-        }
     }
 
     /// Whether Create Fade can work now (an arrangement audio clip is selected).
@@ -4926,11 +4885,10 @@ impl App {
     }
 
     pub fn select_all(&mut self) {
-        if self.detail == DetailMode::Clip {
-            if let Some(c) = self.sel.clip().and_then(|c| self.clip_ref(c)) {
+        if self.detail == DetailMode::Clip
+            && let Some(c) = self.sel.clip().and_then(|c| self.clip_ref(c)) {
                 self.sel.set_notes((0..c.notes.len()).collect());
             }
-        }
     }
 
     pub fn quantize_selected(&mut self) {
@@ -5004,11 +4962,10 @@ impl App {
 
     /// Remembers whether the last click landed in `area` (the Session or Arrangement view).
     pub fn note_focus(&mut self, ui: &egui::Ui, area: Rect) {
-        if ui.input(|i| i.pointer.any_pressed()) {
-            if let Some(pp) = ui.input(|i| i.pointer.interact_pos()) {
+        if ui.input(|i| i.pointer.any_pressed())
+            && let Some(pp) = ui.input(|i| i.pointer.interact_pos()) {
                 self.main_focus = area.contains(pp);
             }
-        }
     }
 
     /// The arrow keys outside the note editor and the browser (which handle their own), in the
@@ -5019,6 +4976,7 @@ impl App {
     ///   grid, Shift+Left/Right extend or shorten the time selection; Up/Down select the track
     ///   above or below (the time selection follows).
     /// - Device View: Left/Right select the previous or next device in the chain.
+    ///
     /// Returns whether the key was used.
     pub fn arrow_key(&mut self, key: Key, shift: bool) -> bool {
         let (dx, dy): (i64, i64) = match key {
@@ -5680,12 +5638,11 @@ impl App {
             self.finish_slot_take(uid);
             return;
         }
-        if !self.engine.input_open() {
-            if let Err(e) = self.engine.start_input() {
+        if !self.engine.input_open()
+            && let Err(e) = self.engine.start_input() {
                 self.notify(&format!("No sound card input: {e}"));
                 return;
             }
-        }
         // recording starts on the next launch quantization step (at once when the transport
         // starts for it)
         let stopped = !self.rv.playing;
@@ -5927,8 +5884,8 @@ impl App {
             let cmd = modifiers.command;
             // Key Map mode with a control picked: the next key becomes its key (Backspace or
             // Del clears it, Esc lets go of the control)
-            if self.key_map_mode && pressed && !repeat && !cmd && !modifiers.alt {
-                if let Some(t) = self.map_sel {
+            if self.key_map_mode && pressed && !repeat && !cmd && !modifiers.alt
+                && let Some(t) = self.map_sel {
                     match key {
                         Key::Escape => self.map_sel = None,
                         Key::Delete | Key::Backspace => {
@@ -5944,7 +5901,6 @@ impl App {
                     }
                     continue;
                 }
-            }
             // a mapped key works its control (keys the computer MIDI keyboard plays stay notes)
             if !self.key_map_mode && pressed && !repeat && !cmd && !modifiers.alt && !modifiers.shift {
                 let name = key.name();
@@ -6161,11 +6117,10 @@ impl App {
                     let p = ((self.octave + 2) * 12 + *off as i32).clamp(0, 127) as u8;
                     self.held_keys.insert(pkey, p);
                     self.live_note(p, true, self.velocity);
-                } else if !pressed {
-                    if let Some(p) = self.held_keys.remove(&pkey) {
+                } else if !pressed
+                    && let Some(p) = self.held_keys.remove(&pkey) {
                         self.live_note(p, false, 0);
                     }
-                }
             }
         }
     }
@@ -6441,14 +6396,13 @@ impl App {
             }
             if ctx.input(|i| i.pointer.any_released()) {
                 let pos = ctx.pointer_interact_pos();
-                if let Some(item) = egui::DragAndDrop::take_payload::<BrowserItem>(ctx) {
-                    if let Some(p) = pos {
+                if let Some(item) = egui::DragAndDrop::take_payload::<BrowserItem>(ctx)
+                    && let Some(p) = pos {
                         let target = self.drop_zones.iter().rev().find(|(r, _)| r.contains(p)).map(|(_, t)| *t);
                         if let Some(t) = target {
                             self.add_item(&item, t);
                         }
                     }
-                }
             }
         }
         // a session clip dragged to another slot: move, or copy with Ctrl/Alt
@@ -6459,13 +6413,11 @@ impl App {
             if ctx.input(|i| i.pointer.any_released()) {
                 let pos = ctx.pointer_interact_pos();
                 let copy = ctx.input(|i| i.modifiers.ctrl || i.modifiers.alt);
-                if egui::DragAndDrop::take_payload::<ClipDrag>(ctx).is_some() {
-                    if let Some(p) = pos {
-                        if let Some(t) = self.drop_zones.iter().rev().find(|(r, _)| r.contains(p)).map(|(_, t)| *t) {
+                if egui::DragAndDrop::take_payload::<ClipDrag>(ctx).is_some()
+                    && let Some(p) = pos
+                        && let Some(t) = self.drop_zones.iter().rev().find(|(r, _)| r.contains(p)).map(|(_, t)| *t) {
                             self.move_session_clip(d, t, copy);
                         }
-                    }
-                }
             }
         }
         // files dragged in from the desktop
@@ -6511,11 +6463,10 @@ impl App {
                 if let Some(parent) = path.parent() {
                     let _ = std::fs::create_dir_all(parent);
                 }
-                if let Some(buf) = image::RgbaImage::from_raw(w as u32, h as u32, bytes) {
-                    if let Err(e) = buf.save(&path) {
+                if let Some(buf) = image::RgbaImage::from_raw(w as u32, h as u32, bytes)
+                    && let Err(e) = buf.save(&path) {
                         log::warn!("screenshot save failed: {e}");
                     }
-                }
                 done.store(true, Ordering::SeqCst);
             });
         }
@@ -6710,12 +6661,11 @@ impl eframe::App for App {
             });
             // stray focus (a menu-bar button after its menu closed, a device
             // chooser) goes back to the sink, unless a dialog is open
-            if let Some(id) = focused {
-                if id != sink_a && id != sink_b && !self.any_dialog_open() && !ctx.any_popup_open() && !ctx.text_edit_focused() {
+            if let Some(id) = focused
+                && id != sink_a && id != sink_b && !self.any_dialog_open() && !ctx.any_popup_open() && !ctx.text_edit_focused() {
                     ctx.memory_mut(|m| m.surrender_focus(id));
                     resp_a.request_focus();
                 }
-            }
         }
         if self.frame_count < 5 {
             App::apply_zoom(&ctx, self.prefs.ui_scale);
@@ -7011,8 +6961,8 @@ impl eframe::App for App {
         }
         // (the session mixer has a fixed height, like the original: no divider above it)
         // the arrangement's mixer section: its top edge drags between the two minimums
-        if self.view == View::Arrange && self.show_mixer {
-            if let Some(y) = self.arr_mixer_split_y {
+        if self.view == View::Arrange && self.show_mixer
+            && let Some(y) = self.arr_mixer_split_y {
                 let left = browser_rect.map(|r| r.right()).unwrap_or(full.left());
                 let h = Rect::from_min_max(pos2(left, y - 4.0), pos2(full.right(), y + 3.0));
                 let d = self.splitter(ui, "arrmixer", h, false);
@@ -7020,7 +6970,6 @@ impl eframe::App for App {
                     self.prefs.arr_mixer_h -= d;
                 }
             }
-        }
         if ctx.input(|i| i.pointer.any_released()) && self.frame_count > 3 && self.screenshot.is_none() {
             // remember panel sizes
             self.prefs_dirty = true;
@@ -7142,12 +7091,11 @@ mod focus_tests {
             m.set_focus_lock_filter(a, filter);
             m.set_focus_lock_filter(b, filter);
         });
-        if let Some(id) = focused {
-            if !is_sink(Some(id)) && !ctx.text_edit_focused() {
+        if let Some(id) = focused
+            && !is_sink(Some(id)) && !ctx.text_edit_focused() {
                 ctx.memory_mut(|m| m.surrender_focus(id));
                 resp_a.request_focus();
             }
-        }
         // the menu bar's focusable buttons come after the sinks
         let _ = ui.button("File");
         let _ = ui.button("Edit");

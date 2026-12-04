@@ -184,11 +184,10 @@ impl App {
             }
         }
         // stored on the clip only once they are changed here (just looking changes nothing)
-        if vals != shown {
-            if nc.tool_set(&skey, vals.clone()) {
+        if vals != shown
+            && nc.tool_set(&skey, vals.clone()) {
                 *changed = true;
             }
-        }
         let br = Rect::from_min_size(pos2(rx, *y), vec2(half, 16.0));
         let b = flat_btn(ui, br, Id::new(("toolgo", key)), action, false, true);
         self.hint(&b, tool.name, tool.help);
@@ -196,6 +195,7 @@ impl App {
         b.clicked().then_some(vals)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn section(&mut self, ui: &mut egui::Ui, p: &egui::Painter, x: f32, w: f32, y: &mut f32, key: &str, title: &str) -> bool {
         // like the original: the arrow on the right opens or closes the section (and opening it
         // scrolls it into view); a click on the title only marks it, a double-click also toggles
@@ -262,11 +262,10 @@ impl App {
         if let Some(to) = ui.ctx().data_mut(|d| d.remove_temp::<f32>(Id::new("clippanel_scroll_to"))) {
             scroll = to;
         }
-        if let Some(hp) = ui.input(|i| i.pointer.hover_pos()) {
-            if r.contains(hp) {
+        if let Some(hp) = ui.input(|i| i.pointer.hover_pos())
+            && r.contains(hp) {
                 scroll = (scroll - ui.input(|i| i.smooth_scroll_delta.y)).max(0.0);
             }
-        }
         let mut y = r.top() + 2.0 - scroll;
         // where the panel's content starts on screen, so an opened section can scroll itself in
         ui.ctx().data_mut(|d| d.insert_temp(Id::new("clippanel_origin"), y));
@@ -279,11 +278,10 @@ impl App {
         p.text(pos2(tr.left() + 20.0, tr.center().y), Align2::LEFT_CENTER, &nc.name, FontId::proportional(12.5), text_on(col));
         let tresp = ui.interact(tr.intersect(r), Id::new("clipname"), Sense::CLICK);
         // a double-click on the clip's name renames it (like Ctrl+R)
-        if tresp.double_clicked() {
-            if let Some(sel) = self.sel.clip() {
+        if tresp.double_clicked()
+            && let Some(sel) = self.sel.clip() {
                 self.renaming = Some((crate::app::Rename::Clip(sel), nc.name.clone()));
             }
-        }
         egui::Popup::context_menu(&tresp).style(crate::menus::dark_menu).show(|ui| {
             ui.label("Clip Colour");
             ui.horizontal_wrapped(|ui| {
@@ -441,12 +439,11 @@ impl App {
                     nc.length = b + span.max(0.25);
                     *changed = true;
                 }
-                if let (true, Some(b)) = (set_l.clicked(), ph) {
-                    if b > nc.loop_start + 0.125 {
+                if let (true, Some(b)) = (set_l.clicked(), ph)
+                    && b > nc.loop_start + 0.125 {
                         nc.length = b;
                         *changed = true;
                     }
-                }
             }
             y += 15.0;
             // Position: where the loop starts (bar . beat . sixteenth); Length: how long it is
@@ -529,11 +526,10 @@ impl App {
                     ui.separator();
                     let mut lib: Vec<crate::library::GrooveFile> = GROOVES.iter().map(|g| crate::model::swing_groove(g.0, g.1, g.2)).collect();
                     for it in crate::library::scan_dir(&crate::library::user_library_dir().join("Grooves")) {
-                        if it.category == "Groove" {
-                            if let Ok(g) = crate::library::load_groove(&it.path) {
+                        if it.category == "Groove"
+                            && let Ok(g) = crate::library::load_groove(&it.path) {
                                 lib.push(g);
                             }
-                        }
                     }
                     ui.menu_button("Add from Library", |ui| {
                         for g in lib {
@@ -1100,11 +1096,10 @@ impl App {
                 d.insert_temp(rate_id, rate);
                 d.insert_temp(gate_id, gate);
             });
-            if (style, steps, dist, rate, gate) != arp_before {
-                if nc.tool_set("tf:Arpeggiate", vec![style as i32, steps, dist, rate as i32, gate]) {
+            if (style, steps, dist, rate, gate) != arp_before
+                && nc.tool_set("tf:Arpeggiate", vec![style as i32, steps, dist, rate as i32, gate]) {
                     *changed = true;
                 }
-            }
             if tb.clicked() {
                 let tgt = self.target_notes(nc);
                 let n = arpeggiate(nc, &tgt, style, steps, dist, rates[rate].1, gate as f64 / 100.0);
@@ -1372,7 +1367,9 @@ fn arpeggiate(c: &mut Clip, tgt: &[usize], style: usize, steps: i32, dist: i32, 
     if tgt.is_empty() {
         return 0;
     }
-    let mut groups: Vec<(f64, f64, Vec<(u8, u8)>)> = vec![];
+    // (start, end, notes as (pitch, velocity))
+    type Group = (f64, f64, Vec<(u8, u8)>);
+    let mut groups: Vec<Group> = vec![];
     for &k in tgt {
         let n = c.notes[k];
         match groups.iter_mut().find(|g| (g.0 - n.start).abs() < 1e-6) {

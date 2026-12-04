@@ -280,10 +280,6 @@ impl App {
     // ------------------------------------------------------------ menus
 
     pub fn menu_bar(&mut self, ui: &mut egui::Ui) {
-        // (drawn before the views: while no menu is open, the note editor's focus as it is)
-        if !ui.ctx().any_popup_open() {
-            self.pr_focus_before_menu = self.pr_focus;
-        }
         let has_clip = self.sel.clip().and_then(|c| self.clip_ref(c)).is_some();
         let midi_clip = self.sel.clip().and_then(|c| self.clip_ref(c)).map(|c| !c.is_audio()).unwrap_or(false);
         let arr_clip = matches!(self.sel.clip(), Some(ClipSel::Arr(..)));
@@ -297,6 +293,8 @@ impl App {
             s.visuals.widgets.hovered.weak_bg_fill = HOVER();
             s.visuals.widgets.open.weak_bg_fill = HOVER();
         };
+        // (where it is: a click on it doesn't take the note editor's focus - `menu_bar_rect`)
+        self.menu_bar_rect = ui.max_rect();
         egui::MenuBar::new().config(cfg).style(bar_style).ui(ui, |ui| {
             ui.menu_button(bar_label("File"), |ui| self.file_menu(ui, midi_clip));
             ui.menu_button(bar_label("Edit"), |ui| self.edit_menu(ui, has_clip, midi_clip, arr_clip, track_sel));
@@ -421,7 +419,7 @@ impl App {
         if item(ui, "Delete", &crate::commands::keys("edit.delete"), has_clip || track_sel) {
             // (the menu bar takes the note editor's focus: with the editor open and notes
             // selected, the notes go - as Cut does - not the whole clip)
-            if !(self.detail == DetailMode::Clip && self.show_detail && self.pr_focus_before_menu && self.delete_selected_notes()) {
+            if !(self.detail == DetailMode::Clip && self.show_detail && self.pr_focus && self.delete_selected_notes()) {
                 self.delete_selected();
             }
         }
@@ -444,11 +442,10 @@ impl App {
             self.group_selected_track();
         }
         let sel_group = sel_ti.filter(|&ti| self.song.tracks.get(ti).is_some_and(|t| t.is_group));
-        if item(ui, "Ungroup", &crate::commands::keys("edit.ungroup"), sel_group.is_some()) {
-            if let Some(ti) = sel_group {
+        if item(ui, "Ungroup", &crate::commands::keys("edit.ungroup"), sel_group.is_some())
+            && let Some(ti) = sel_group {
                 self.ungroup(ti);
             }
-        }
         ui.separator();
         if item(ui, "Split", &crate::commands::keys("edit.split"), arr_clip) {
             self.split_at_marker();
@@ -470,21 +467,18 @@ impl App {
         let freezable = sel_ti.filter(|&ti| self.song.tracks.get(ti).is_some_and(|t| !t.is_group && (!t.arrangement.is_empty() || t.slots.iter().any(Option::is_some))));
         let frozen = sel_ti.is_some_and(|ti| self.song.tracks.get(ti).is_some_and(|t| t.frozen.is_some()));
         if frozen {
-            if item(ui, "Unfreeze Track", &crate::commands::keys("edit.freeze_track"), true) {
-                if let Some(ti) = sel_ti {
+            if item(ui, "Unfreeze Track", &crate::commands::keys("edit.freeze_track"), true)
+                && let Some(ti) = sel_ti {
                     self.unfreeze_track(ti);
                 }
-            }
-        } else if item(ui, "Freeze Track", &crate::commands::keys("edit.freeze_track"), freezable.is_some()) {
-            if let Some(ti) = freezable {
+        } else if item(ui, "Freeze Track", &crate::commands::keys("edit.freeze_track"), freezable.is_some())
+            && let Some(ti) = freezable {
                 self.freeze_track(ti, true);
             }
-        }
-        if item(ui, "Bounce Track in Place", "", freezable.is_some() && !frozen) {
-            if let Some(ti) = freezable {
+        if item(ui, "Bounce Track in Place", "", freezable.is_some() && !frozen)
+            && let Some(ti) = freezable {
                 self.freeze_track(ti, false);
             }
-        }
         ui.separator();
         // time commands: they work on the loop brace's range, on every track at once
         let arr = self.view == View::Arrange;

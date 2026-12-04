@@ -3,10 +3,12 @@
 Each finding in this category, in full. The rules for recording findings, the review's
 progress and the Work list of every finding are in [`REVIEW.md`](../REVIEW.md).
 
-### - [ ] 9. Clippy findings (Low)
+### - [x] 9. Clippy findings (Low)
 
-- **Status:** Open
+- **Status:** Verified
 - **Found:** 2026-12-03 02:32 UTC, commit `735e2e3` (count updated 02:51 UTC, commit `044252c`)
+- **Fixed:** 2026-12-04 16:20 UTC, on top of commit `f9c1368` (not yet committed). The fix list worked through: the one error (a hand-typed ln 2, now `LN_2`, same sound), the negated comparison, every collapsible `if` and needless borrow (`cargo clippy --fix`), the complex types named, the long argument lists allowed as elsewhere, the two `Default` fields and the doc list item. The index-style loops in the sound code are allowed crate-wide, with the reason in `main.rs`. Linux-only code is checked by CI.
+- **Verified:** 2026-12-04 16:20 UTC, by the test `cargo clippy --all-targets` (no warnings on Windows)
 
 The Review workflow's clippy run finds about 290 lints in the project's own code, all style:
 `collapsible_if` 228, `needless_range_loop` 40, `type_complexity` 12, `too_many_arguments` 6 and a few single ones.
@@ -48,19 +50,21 @@ comment to `mtof`.
 
 **Fix:** none needed. Keep using a branch and a pull request unless `main` is asked for by name.
 
-### - [ ] 339. `remap_track`'s doc comment starts with another function's text (Low)
+### - [x] 339. `remap_track`'s doc comment starts with another function's text (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 12:39 UTC, commit `56a9cb3` (review of the fixes in commit `56a9cb3`)
+- **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). The orphaned lines moved onto `delete_time_in`.
 
 `src/model.rs:2899`: `remap_track` was put between `delete_time_in`'s orphaned comment ("`[a, a+len)` taken out of one track's timeline ... the gap closed.") and its own doc, so rustdoc and hovers show both.
 
 **Fix:** move the orphaned two lines onto `delete_time_in` (`src/model.rs` near 2941).
 
-### - [ ] 351. `run_effect`'s doc comment sits on `fault` (Low)
+### - [x] 351. `run_effect`'s doc comment sits on `fault` (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 14:34 UTC, commit `9fdf8f8` (targeted review of `engine.rs` and `als.rs`)
+- **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). `run_effect`'s doc comment moved back onto it.
 
 `src/engine.rs:4472`: the new `fault` function was put below `run_effect`'s doc comment ("Runs an audio effect on `buf` - unless it is resting..."), so that text joins `fault`'s own and `run_effect` has none. The same slip as #339.
 

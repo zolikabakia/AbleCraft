@@ -100,7 +100,10 @@ pub fn load_kit(path: &Path) -> Result<(String, Vec<Option<AudioRef>>), String> 
 /// sample is looked for where the file says, then beside the preset, then by name in the
 /// preset's folder and the browser's Places. Returns the name, the 16 pads, and the names of
 /// samples that couldn't be found.
-pub fn load_rack_preset(path: &Path) -> Result<(String, Vec<Option<AudioRef>>, Vec<String>), String> {
+/// A rack preset read for its samples: its name, the pads, and the samples not found.
+pub type RackPreset = (String, Vec<Option<AudioRef>>, Vec<String>);
+
+pub fn load_rack_preset(path: &Path) -> Result<RackPreset, String> {
     let text = read_maybe_gz(path)?;
     let doc = roxmltree::Document::parse(&text).map_err(|e| format!("{}: not a preset file ({e})", path.display()))?;
     let dir = path.parent().unwrap_or(Path::new("."));
@@ -279,13 +282,11 @@ pub(crate) fn rack_pads(root: roxmltree::Node, dir: &Path) -> (Vec<Option<AudioR
         // any other preset: its samples, in order, on the first pads
         let mut seen = std::collections::HashSet::new();
         for n in root.descendants().filter(|n| n.has_tag_name("SampleRef")) {
-            if let Some((abs, rel)) = sample_of(n) {
-                if seen.insert((abs.clone(), rel.clone())) {
-                    if let Some(a) = load(&abs, &rel) {
+            if let Some((abs, rel)) = sample_of(n)
+                && seen.insert((abs.clone(), rel.clone()))
+                    && let Some(a) = load(&abs, &rel) {
                         later.push(a);
                     }
-                }
-            }
         }
     }
     // samples without a pad of their own fill the empty ones
@@ -523,12 +524,11 @@ pub fn apply_groove(g: &GrooveFile, notes: &mut [crate::model::Note], amount: f6
         let i = k.rem_euclid(steps) as usize;
         let target = k as f64 * g.grid + g.timing[i];
         n.start = (n.start + (target - n.start) * amount.clamp(0.0, 1.0)).max(0.0);
-        if let Some(&v) = g.velocity.get(i) {
-            if v >= 0.0 {
+        if let Some(&v) = g.velocity.get(i)
+            && v >= 0.0 {
                 let gv = v * 127.0;
                 n.vel = (n.vel as f32 + (gv - n.vel as f32) * vel_amount.clamp(0.0, 1.0)).round().clamp(1.0, 127.0) as u8;
             }
-        }
     }
 }
 
@@ -1087,8 +1087,11 @@ pub fn ensure_core_library() -> Result<(), String> {
     crate::files::write_atomic(marker, LIBRARY_VERSION.to_string())
 }
 
+/// A built-in kit: its name and pads (note, folder, sample name).
+type KitDef = (&'static str, &'static [(u8, &'static str, &'static str)]);
+
 /// Kit name and pads: (note, folder, sample name).
-const KITS: &[(&str, &[(u8, &str, &str)])] = &[
+const KITS: &[KitDef] = &[
     // (round 88: more drum sets built from the same hits)
     (
         "Core Trap Kit",
@@ -1226,8 +1229,11 @@ const KITS: &[(&str, &[(u8, &str, &str)])] = &[
     ),
 ];
 
+/// A built-in loop: name, tempo, and a grid per sound.
+type LoopDef = (&'static str, f64, &'static [(&'static str, &'static str)]);
+
 /// Loops: name, tempo, and a 2-bar 16th grid per sound ('x' = hit, 'o' = soft hit).
-const LOOPS: &[(&str, f64, &[(&str, &str)])] = &[
+const LOOPS: &[LoopDef] = &[
     (
         "Loop Four Floor 124 bpm",
         124.0,
@@ -1292,6 +1298,7 @@ fn secs(s: f32) -> usize {
 }
 
 /// A pitch-dropping sine with a click: kicks, 808s and toms.
+#[allow(clippy::too_many_arguments)]
 fn drum_tone(len: f32, f_start: f32, f_end: f32, pitch_decay: f32, amp_decay: f32, click: f32, drive: f32, seed: u32) -> Vec<f32> {
     let mut rng = Rng(seed);
     let n = secs(len);

@@ -103,11 +103,10 @@ pub fn check(s: &Song) -> Result<(), String> {
         if t.slots.len() != n || t.sends.len() != s.returns.len() {
             return Err(format!("{}: {} slots for {n} scenes, {} sends for {} returns", t.name, t.slots.len(), t.sends.len(), s.returns.len()));
         }
-        if let Some(g) = t.group {
-            if !s.tracks.iter().any(|o| o.uid == g && o.is_group) {
+        if let Some(g) = t.group
+            && !s.tracks.iter().any(|o| o.uid == g && o.is_group) {
                 return Err(format!("{} is in a group that is gone", t.name));
             }
-        }
         for c in t.slots.iter().flatten().chain(t.arrangement.iter().map(|a| &a.clip)) {
             if !(c.length.is_finite() && c.length > 0.0) || c.notes.iter().any(|x| !x.start.is_finite() || !x.len.is_finite() || x.pitch > 127) {
                 return Err(format!("{}: a clip with a bad length or note", t.name));
@@ -179,14 +178,13 @@ fn edit(s: &mut Song, d: &mut Dice, kinds: &[&'static str]) -> &'static str {
             let nd = s.tracks[i].devices.len();
             if nd > 0 {
                 let k = d.below(nd);
-                if let Some(info) = s.tracks[i].devices[k].info() {
-                    if !info.params.is_empty() {
+                if let Some(info) = s.tracks[i].devices[k].info()
+                    && !info.params.is_empty() {
                         let pi = &info.params[d.below(info.params.len())];
                         let v = pi.min + (pi.max - pi.min) * d.unit() as f32;
                         let id = pi.id;
                         s.tracks[i].devices[k].set(id, v);
                     }
-                }
             }
             "turn a device's control"
         }
@@ -305,7 +303,7 @@ pub fn edit_fuzz(steps: usize, seed: u64) -> Result<FuzzResult, String> {
                 redo.clear();
                 let what = edit(&mut s, &mut d, &kinds);
                 *out.kinds.entry(what).or_default() += 1;
-                s.fix();
+                s.sanitize();
             }
         }
         out.max_tracks = out.max_tracks.max(s.tracks.len());
@@ -322,7 +320,7 @@ pub fn edit_fuzz(steps: usize, seed: u64) -> Result<FuzzResult, String> {
         if step % 50 == 0 {
             let text = serde_json::to_string(&s).map_err(|e| format!("step {step}: save: {e}"))?;
             let mut back: Song = serde_json::from_str(&text).map_err(|e| format!("step {step}: open: {e}"))?;
-            back.fix();
+            back.sanitize();
             let notes = |s: &Song| s.tracks.iter().map(|t| t.slots.iter().flatten().map(|c| c.notes.len()).sum::<usize>() + t.arrangement.iter().map(|a| a.clip.notes.len()).sum::<usize>()).sum::<usize>();
             let again = serde_json::to_string(&back).unwrap_or_default();
             if back.tracks.len() != s.tracks.len() || notes(&back) != notes(&s) || again != text {
@@ -386,7 +384,7 @@ pub fn run() -> String {
     for (c, t, dv, f) in &rows {
         r += &format!("| {c} | {t} | {dv} | {f:.1}x |\n");
     }
-    let ok = rows.iter().filter(|x| x.3 >= 1.5).next_back();
+    let ok = rows.iter().rfind(|x| x.3 >= 1.5);
     if let Some((_, t, dv, f)) = ok {
         r += &format!("\nLargest Set with room to spare (at least 1.5x real time): **{t} tracks, {dv} devices** ({f:.1}x), on {cores} logical cores.\n");
     }

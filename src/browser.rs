@@ -344,7 +344,8 @@ impl App {
     /// Raw is on, otherwise a one-bar phrase at the Set's tempo.
     fn render_preview(&mut self, item: &BrowserItem) -> Option<std::sync::Arc<AudioData>> {
         let sr = self.engine.lock().sr.max(8000.0);
-        let (kind, params, pads): (&str, &[(&str, f32)], Vec<Option<AudioRef>>) = match item {
+        type Preview<'a> = (&'a str, &'a [(&'a str, f32)], Vec<Option<AudioRef>>);
+        let (kind, params, pads): Preview = match item {
             BrowserItem::Instrument(i) => (INSTRUMENT_PRESETS.get(*i)?.1, INSTRUMENT_PRESETS.get(*i)?.2, vec![]),
             BrowserItem::Drum(i) => (DRUM_PRESETS.get(*i)?.1, DRUM_PRESETS.get(*i)?.2, vec![]),
             // (a sampled instrument has no quick preview)
@@ -923,11 +924,10 @@ impl App {
                 }
             }
             // Content Options > Show File Extensions
-            if !self.prefs.show_ext && matches!(r.item, Some(BrowserItem::Sample(_))) {
-                if let Some(stem) = r.name.rsplit_once('.').map(|(s, _)| s.to_string()) {
+            if !self.prefs.show_ext && matches!(r.item, Some(BrowserItem::Sample(_)))
+                && let Some(stem) = r.name.rsplit_once('.').map(|(s, _)| s.to_string()) {
                     r.name = stem;
                 }
-            }
         }
         (rows, note)
     }
@@ -1635,11 +1635,10 @@ impl App {
                     rp.text(pos2(cx + 5.0, rr.center().y), Align2::LEFT_CENTER, icon_kind(r.icon), FontId::proportional(12.0), if sel { crate::theme::btn_text(SEL_FILL()) } else { DIM() });
                 }
                 let cell_col = if sel { crate::theme::btn_text(SEL_FILL()) } else { DIM() };
-                if let Some(cx) = date_x {
-                    if let Some(d) = item_file(&item).and_then(|p| std::fs::metadata(p).ok()).and_then(|m| m.modified().ok()) {
+                if let Some(cx) = date_x
+                    && let Some(d) = item_file(&item).and_then(|p| std::fs::metadata(p).ok()).and_then(|m| m.modified().ok()) {
                         rp.text(pos2(cx + 5.0, rr.center().y), Align2::LEFT_CENTER, date_text(d), FontId::proportional(12.0), cell_col);
                     }
-                }
                 if let (Some(cx), Some(rk)) = (rank_x, ranks.get(&r.name)) {
                     rp.text(pos2(cx + 5.0, rr.center().y), Align2::LEFT_CENTER, rk.to_string(), FontId::proportional(12.0), cell_col);
                 }
@@ -1691,12 +1690,11 @@ impl App {
                         self.add_item(&item, DropTarget::Chain);
                         ui.close();
                     }
-                    if let Some(f) = &file {
-                        if ui.button("Show in Folder").clicked() {
+                    if let Some(f) = &file
+                        && ui.button("Show in Folder").clicked() {
                             crate::plugins::show_in_folder(f);
                             ui.close();
                         }
-                    }
                     if let BrowserItem::Sample(path) = &item {
                         // the samples that sound most like this one, closest first
                         if ui.button("Show Similar Files").clicked() {
@@ -1949,12 +1947,11 @@ impl App {
         } else if left {
             if kids {
                 self.browser_open.remove(&key);
-            } else if nested {
-                if let Some(parent) = r.parent.clone() {
+            } else if nested
+                && let Some(parent) = r.parent.clone() {
                     self.browser_open.remove(&format!("{cat}/dev/{parent}"));
                     self.browser_sel = Some(parent);
                 }
-            }
         }
     }
 

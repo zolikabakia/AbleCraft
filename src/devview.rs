@@ -208,12 +208,11 @@ pub fn device_display(ui: &mut egui::Ui, r: Rect, d: &Device, probe: Option<&cra
                         }
                     }
                 }
-                if resp.double_clicked() {
-                    if let (Some(kw), Some(kd)) = (pidx(d, "width"), pidx(d, "depth")) {
+                if resp.double_clicked()
+                    && let (Some(kw), Some(kd)) = (pidx(d, "width"), pidx(d, "depth")) {
                         edits.push((kw, 50.0));
                         edits.push((kd, 50.0));
                     }
-                }
                 resp.on_hover_text("Drag sideways to change Width (where the wave turns), up and down to change Depth. Shift for fine steps; double-click puts both back.");
             } else if d.kind == "mod_shaper" {
                 // two cycles of the shape, at its depth
@@ -264,14 +263,13 @@ pub fn device_display(ui: &mut egui::Ui, r: Rect, d: &Device, probe: Option<&cra
                 p.text(c, Align2::CENTER_CENTER, *lab, egui::FontId::proportional(9.0), crate::theme::on_fill(if hot { crate::theme::g(255) } else { shade(col, 0.85) }));
                 if resp.double_clicked() {
                     for name in [*fi, *gi] {
-                        if let Some(k) = pidx(d, name) {
-                            if let Some(def) = d.info().map(|i| i.params[k].default) {
+                        if let Some(k) = pidx(d, name)
+                            && let Some(def) = d.info().map(|i| i.params[k].default) {
                                 edits.push((k, def));
                             }
-                        }
                     }
-                } else if resp.dragged() {
-                    if let Some(pp) = resp.interact_pointer_pos() {
+                } else if resp.dragged()
+                    && let Some(pp) = resp.interact_pointer_pos() {
                         if let Some(k) = pidx(d, fi) {
                             edits.push((k, x2f(inner, pp.x)));
                         }
@@ -279,7 +277,6 @@ pub fn device_display(ui: &mut egui::Ui, r: Rect, d: &Device, probe: Option<&cra
                             edits.push((k, ((inner.center().y - pp.y) / (inner.height() * 0.5) * 24.0).clamp(-24.0, 24.0)));
                         }
                     }
-                }
                 if hot {
                     resp.on_hover_text(format!("{} Hz, {:+.1} dB. Drag to move.", f.round(), g));
                 }
@@ -323,16 +320,15 @@ pub fn device_display(ui: &mut egui::Ui, r: Rect, d: &Device, probe: Option<&cra
             let rsp = ui.interact(hr, Id::new(("afh", d.uid)), Sense::click_and_drag());
             if rsp.double_clicked() {
                 for name in ["freq", "res"] {
-                    if let Some(k) = pidx(d, name) {
-                        if let Some(def) = d.info().map(|i| i.params[k].default) {
+                    if let Some(k) = pidx(d, name)
+                        && let Some(def) = d.info().map(|i| i.params[k].default) {
                             edits.push((k, def));
                         }
-                    }
                 }
             }
             p.circle_filled(hc, 6.0, if rsp.hovered() || rsp.dragged() { crate::theme::g(255) } else { col });
-            if rsp.dragged() {
-                if let Some(pp) = rsp.interact_pointer_pos() {
+            if rsp.dragged()
+                && let Some(pp) = rsp.interact_pointer_pos() {
                     if let Some(k) = pidx(d, "freq") {
                         edits.push((k, x2f(inner, pp.x).clamp(26.0, 19900.0)));
                     }
@@ -341,7 +337,6 @@ pub fn device_display(ui: &mut egui::Ui, r: Rect, d: &Device, probe: Option<&cra
                         edits.push((k, (cur - rsp.drag_delta().y * 0.6).clamp(0.0, 100.0)));
                     }
                 }
-            }
             rsp.on_hover_text("Drag sideways for frequency, up/down for resonance; double-click resets both");
         }
         "tuner" => {
@@ -419,20 +414,17 @@ pub fn device_display(ui: &mut egui::Ui, r: Rect, d: &Device, probe: Option<&cra
             let tx = to_pt(th, lo).x;
             p.line_segment([pos2(tx, tr.top()), pos2(tx, tr.bottom())], Stroke::new(1.0, shade(col, 0.5)));
             let rsp = ui.interact(tr, Id::new(("dynh", d.uid)), Sense::click_and_drag());
-            if rsp.double_clicked() {
-                if let Some(k) = pidx(d, "threshold") {
-                    if let Some(def) = d.info().map(|i| i.params[k].default) {
+            if rsp.double_clicked()
+                && let Some(k) = pidx(d, "threshold")
+                    && let Some(def) = d.info().map(|i| i.params[k].default) {
                         edits.push((k, def));
                     }
-                }
-            }
-            if rsp.dragged() {
-                if let Some(k) = pidx(d, "threshold") {
+            if rsp.dragged()
+                && let Some(k) = pidx(d, "threshold") {
                     let info = d.info().map(|i| &i.params[k]);
                     let (mn, mx) = info.map(|p| (p.min, p.max)).unwrap_or((-60.0, 0.0));
                     edits.push((k, (th + rsp.drag_delta().x * 0.25 - rsp.drag_delta().y * 0.25).clamp(mn, mx)));
                 }
-            }
             rsp.on_hover_text(format!("Threshold {th:.1} dB. Drag to change it; double-click resets it."));
             // gain reduction meter
             let gm = Rect::from_min_max(pos2(tr.right() + 10.0, inner.top()), pos2(tr.right() + 22.0, inner.bottom()));
@@ -599,11 +591,10 @@ pub fn device_display(ui: &mut egui::Ui, r: Rect, d: &Device, probe: Option<&cra
                 p.rect_filled(br, crate::theme::rr(1.0), if on { col } else { crate::theme::g(24) });
                 p.rect_stroke(br, crate::theme::rr(1.0), Stroke::new(1.0, col), StrokeKind::Inside);
                 p.text(br.center(), Align2::CENTER_CENTER, *name, egui::FontId::proportional(11.0), if on { crate::theme::btn_text(col) } else { col });
-                if resp.clicked() {
-                    if let Some(i) = pidx(d, "mode") {
+                if resp.clicked()
+                    && let Some(i) = pidx(d, "mode") {
                         edits.push((i, k as f32));
                     }
-                }
             }
             // one line under the buttons: the high-pass switch and its frequency, then Width
             // (Offset and Shape in Vibrato)
@@ -612,11 +603,10 @@ pub fn device_display(ui: &mut egui::Ui, r: Rect, d: &Device, probe: Option<&cra
             let sw = Rect::from_min_size(pos2(inner.left() + 3.0, ry + 2.0), vec2(9.0, 9.0));
             let sresp = ui.interact(sw.expand(3.0), Id::new(("chhp", d.uid)), Sense::click());
             p.rect_filled(sw, 0.0, if hp_on { col } else { crate::theme::g(60) });
-            if sresp.clicked() {
-                if let Some(i) = pidx(d, "hp_on") {
+            if sresp.clicked()
+                && let Some(i) = pidx(d, "hp_on") {
                     edits.push((i, if hp_on { 0.0 } else { 1.0 }));
                 }
-            }
             sresp.on_hover_text("High-pass on what goes into the chorus (keeps the low end clean)");
             p.text(pos2(inner.left() + 16.0, ry + 6.5), Align2::LEFT_CENTER, format!("{:.1} Hz", pval(d, "hp_freq")), tiny(), if hp_on { col } else { DIM() });
             let lx = inner.left() + inner.width() * 0.4;

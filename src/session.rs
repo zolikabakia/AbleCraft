@@ -182,8 +182,8 @@ impl App {
         let content_w = total_w + 96.0;
         let io_h = if self.show_mixer && mixer_fits && io_fits { IO_H } else { 0.0 };
         let show_mixer = self.show_mixer && mixer_fits;
-        if let Some(p) = ui.input(|i| i.pointer.hover_pos()) {
-            if area.contains(p) {
+        if let Some(p) = ui.input(|i| i.pointer.hover_pos())
+            && area.contains(p) {
                 let d = ui.input(|i| i.smooth_scroll_delta);
                 let shift = ui.input(|i| i.modifiers.shift);
                 if shift {
@@ -195,7 +195,6 @@ impl App {
                     }
                 }
             }
-        }
         // a middle-button drag pans the grid: sideways through the tracks anywhere, up and down
         // through the scenes when it starts on the clip slots
         if let Some(d) = crate::widgets::middle_drag(ui, area) {
@@ -377,8 +376,8 @@ impl App {
             let tv = self.rv.tracks.get(&uid).cloned().unwrap_or_default();
             let num_col = crate::theme::g(150);
             let mut drew = false;
-            if let Some(ps) = tv.playing {
-                if let Some(c) = self.song.tracks[ti].slots.get(ps.slot).and_then(|c| c.as_ref()) {
+            if let Some(ps) = tv.playing
+                && let Some(c) = self.song.tracks[ti].slots.get(ps.slot).and_then(|c| c.as_ref()) {
                     drew = true;
                     if c.looping {
                         let len = c.length.max(0.25);
@@ -416,7 +415,6 @@ impl App {
                         tp.text(pos2(st.left() + 2.0, st.center().y), Align2::LEFT_CENTER, format!("{}:{:02}", left / 60, left % 60), tiny(), TEXT());
                     }
                 }
-            }
             if !drew && !tv.arr_off {
                 // the arrangement around the playback position, as the original shows it: a
                 // window of about 20 beats at 4.5 px a beat - the line moves in from the start
@@ -456,8 +454,8 @@ impl App {
         // a session clip being dragged: like the original, a see-through copy of the clip
         // sits in the slot it would land in (no column lights up); off the grid it simply
         // follows the pointer
-        if let (Some(cd), Some(p)) = (clip_drag, drag_pos) {
-            if let Some(c) = self.song.tracks.get(cd.ti).and_then(|t| t.slots.get(cd.s)).and_then(|c| c.as_ref()) {
+        if let (Some(cd), Some(p)) = (clip_drag, drag_pos)
+            && let Some(c) = self.song.tracks.get(cd.ti).and_then(|t| t.slots.get(cd.s)).and_then(|c| c.as_ref()) {
                 let col = col_at(&widths, p.x - tracks_area.left() + self.session_scroll_x);
                 let row = ((p.y - slots_top + self.session_scroll_y) / SLOT_H).floor();
                 let snapped = (tracks_area.contains(p) && slots_rect.contains(p) && row >= 0.0)
@@ -482,8 +480,7 @@ impl App {
                     // copying: a small plus at the end
                     lp.text(pos2(gr.right() - 6.0, gr.center().y), Align2::CENTER_CENTER, "+", small(), Color32::WHITE);
                 }
-            }
-        }        // empty space where a new track can be dropped (kept invisible like the original); a
+            }        // empty space where a new track can be dropped (kept invisible like the original); a
         // sample dropped there lands in the scene row under the pointer
         let ex = tracks_area.left() + total_w - self.session_scroll_x;
         if ex < tracks_area.right() - 20.0 {
@@ -685,11 +682,10 @@ impl App {
         for &ti in vis {
             out.push((ti, None));
             let t = &self.song.tracks[ti];
-            if t.chains_open {
-                if let Some((_, list)) = crate::model::chain_mixer(t) {
+            if t.chains_open
+                && let Some((_, list)) = crate::model::chain_mixer(t) {
                     out.extend((0..list.len()).map(|k| (ti, Some(k))));
                 }
-            }
         }
         out
     }
@@ -915,8 +911,8 @@ impl App {
             if resp.dragged() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
             }
-            if resp.drag_stopped() {
-                if let Some(pp) = ui.input(|i| i.pointer.interact_pos()) {
+            if resp.drag_stopped()
+                && let Some(pp) = ui.input(|i| i.pointer.interact_pos()) {
                     let steps = ((pp.x - r.center().x) / r.width()).round() as i64;
                     let to = (ti as i64 + steps).clamp(0, self.song.tracks.len() as i64 - 1) as usize;
                     if to != ti {
@@ -924,7 +920,6 @@ impl App {
                         return;
                     }
                 }
-            }
         }
         // like the original: a double-click shows or hides the track's devices (rename with
         // Ctrl+R or the menu)
@@ -987,14 +982,13 @@ impl App {
                 if c.is_audio() {
                     crate::icons::draw(p, Rect::from_center_size(pos2(tile.right() - 9.0, tile.center().y), vec2(11.0, 11.0)), &crate::icons::BARS, shade(text_on(fill), 0.9));
                 }
-                if is_playing {
-                    if let Some(ps) = tv.playing {
+                if is_playing
+                    && let Some(ps) = tv.playing {
                         let prog = ((self.rv.clock - ps.origin) / c.length.max(0.25)).rem_euclid(1.0) as f32;
                         let full = tile.right() - 3.0 - (pill.right() + 3.0);
                         let br = Rect::from_min_size(pos2(pill.right() + 3.0, tile.bottom() - 3.0), vec2(full * prog, 2.0));
                         p.rect_filled(br, 1.0, shade(fill, 0.45));
                     }
-                }
                 if selected {
                     let sel_edge = if crate::theme::is_dark() { Color32::WHITE } else { Color32::from_rgb(20, 20, 24) };
                     p.rect_stroke(tile, rad, Stroke::new(1.5, sel_edge), StrokeKind::Inside);
@@ -1819,8 +1813,8 @@ impl App {
         });
         let first_slot = t.slots.iter().position(Option::is_some);
         let can_select = chan && if arrangement { span.is_some() } else { first_slot.is_some() || span.is_some() };
-        if item(ui, "Select Track Content", "", can_select) {
-            if let TrackRef::Track(i) = tr {
+        if item(ui, "Select Track Content", "", can_select)
+            && let TrackRef::Track(i) = tr {
                 if arrangement || first_slot.is_none() {
                     if let Some((a, b)) = span {
                         self.arr_sel = Some((a, b, i, i));
@@ -1831,7 +1825,6 @@ impl App {
                     self.sel.set_track(tr);
                 }
             }
-        }
         if arrangement {
             ui.separator();
             let is_track = matches!(tr, TrackRef::Track(_)) && !t.is_group;
@@ -1889,8 +1882,7 @@ impl App {
     pub fn duplicate_return(&mut self, i: usize) {
         let Some(mut t) = self.song.returns.get(i).cloned() else { return };
         t.uid = self.song.uid();
-        let map = self.song.renew_device_ids(&mut t.devices);
-        crate::model::remap_track(&mut t, &map);
+        self.song.renew_copy_ids(&mut t);
         t.name = format!("{} Copy", t.name);
         self.song.returns.push(t);
         let n = self.song.returns.len();
@@ -2285,11 +2277,10 @@ impl App {
             }
             if is_chan {
                 let rr = Rect::from_min_size(pos2(x0 + 14.0, by + 43.0), vec2(28.0, 16.0));
-                if !t.is_group {
-                    if let TrackRef::Track(_) = tr {
+                if !t.is_group
+                    && let TrackRef::Track(_) = tr {
                         self.map_spot(rr.intersect(clip), MapTarget::Arm(t.uid));
                     }
-                }
                 let is_midi = t.kind == TrackKind::Midi;
                 // a group track records nothing itself, so it has no Arm button
                 if rr.intersects(clip)

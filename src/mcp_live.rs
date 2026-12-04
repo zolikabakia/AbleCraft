@@ -396,12 +396,11 @@ fn serve(mut stream: TcpStream, token: &str, port: u16, tx: &mpsc::Sender<McpReq
         return respond(&mut stream, "413 Payload Too Large", "text/plain", "", "");
     };
     let header_version = header("mcp-protocol-version").map(str::to_string);
-    if let Some(v) = &header_version {
-        if !SUPPORTED_VERSIONS.contains(&v.as_str()) {
+    if let Some(v) = &header_version
+        && !SUPPORTED_VERSIONS.contains(&v.as_str()) {
             let err = rpc_error(&Value::Null, -32600, &format!("unsupported MCP-Protocol-Version {v}; AbleCraft speaks {}", SUPPORTED_VERSIONS.join(", ")));
             return respond(&mut stream, "400 Bad Request", "application/json", &err.to_string(), "");
         }
-    }
     if header("content-type").is_some_and(|c| !c.to_ascii_lowercase().starts_with("application/json")) {
         return respond(&mut stream, "415 Unsupported Media Type", "text/plain", "send application/json", "");
     }
@@ -443,13 +442,12 @@ fn serve(mut stream: TcpStream, token: &str, port: u16, tx: &mpsc::Sender<McpReq
     match rrx.recv_timeout(answer_wait(&msg_kind) + Duration::from_secs(15)) {
         Ok(Some(v)) => {
             let mut extra = String::new();
-            if is_init {
-                if let Some(pv) = v.pointer("/result/protocolVersion").and_then(|x| x.as_str()) {
+            if is_init
+                && let Some(pv) = v.pointer("/result/protocolVersion").and_then(|x| x.as_str()) {
                     let sid = new_token()[..32].to_string();
                     extra = format!("Mcp-Session-Id: {sid}\r\n");
                     add_session(sessions, sid, pv);
                 }
-            }
             respond(&mut stream, "200 OK", "application/json", &v.to_string(), &extra)
         }
         Ok(None) => respond(&mut stream, "202 Accepted", "text/plain", "", ""),
@@ -1578,8 +1576,8 @@ impl App {
         // usual, and a change it didn't list (one the permission level allowed only after the
         // window opened, say) isn't run at all - unless "Allow all" is on now
         let mut shown = false;
-        if let Some(list) = self.mcp.listed.as_mut() {
-            if call_level(name, args).is_some_and(|l| l >= 2) {
+        if let Some(list) = self.mcp.listed.as_mut()
+            && call_level(name, args).is_some_and(|l| l >= 2) {
                 match list.iter().position(|(n, a)| n == name && a == args) {
                     Some(k) => {
                         list.remove(k);
@@ -1589,7 +1587,6 @@ impl App {
                     None => {}
                 }
             }
-        }
         let level = self.prefs.mcp_level.min(3);
         // (a tool AbleCraft doesn't have is answered by the protocol: "no such tool")
         let need = match call_level(name, args) {

@@ -122,15 +122,14 @@ impl App {
                 let shown = (view..view + 16).contains(&note);
                 let filled = pad_name(d, note).is_some();
                 p.rect_filled(cell, 0.0, if filled { crate::theme::g(200) } else if shown { crate::theme::g(110) } else { crate::theme::g(52) });
-                if let Some(pp) = oresp.interact_pointer_pos() {
-                    if (oresp.clicked() || oresp.dragged()) && pp.y >= cell.top() - 1.0 && pp.y <= cell.bottom() + 1.0 && c % 4 == 0 {
+                if let Some(pp) = oresp.interact_pointer_pos()
+                    && (oresp.clicked() || oresp.dragged()) && pp.y >= cell.top() - 1.0 && pp.y <= cell.bottom() + 1.0 && c % 4 == 0 {
                         let start = (note / 4 * 4).min(crate::fx::KIT_PADS - 16) as u8;
                         if start != nd.pad_view {
                             nd.pad_view = start;
                             *changed = true;
                         }
                     }
-                }
             }
         }
         self.hint(&oresp, "Pad Overview", "All 128 pads (every note), 16 to a block, lowest at the bottom. Light: pads with a sample. Click or drag to choose which 16 the pads show.");
@@ -186,8 +185,8 @@ impl App {
                 }
             }
             // a sample dropped from the browser fills the pad
-            if let (Some(BrowserItem::Sample(path)), Some(pp)) = (&drop_item, pointer) {
-                if pr.contains(pp) {
+            if let (Some(BrowserItem::Sample(path)), Some(pp)) = (&drop_item, pointer)
+                && pr.contains(pp) {
                     p.rect_stroke(pr.expand(1.0), crate::theme::rr(1.0), Stroke::new(1.5, ACCENT()), StrokeKind::Outside);
                     if released {
                         match load_audio(&path.to_string_lossy()) {
@@ -204,7 +203,6 @@ impl App {
                         }
                     }
                 }
-            }
             self.hint(
                 &nresp,
                 &format!("Pad {} ({})", i + 1, note_name(note)),
@@ -430,13 +428,12 @@ impl App {
                         }
                     });
                 });
-                if let Some(id) = add {
-                    if let Some(dv) = self.device_from_item(&BrowserItem::Effect(id)) {
+                if let Some(id) = add
+                    && let Some(dv) = self.device_from_item(&BrowserItem::Effect(id)) {
                         self.kit_fx_edit = Some((d.uid, dv.uid));
                         nd.kit_returns[k].devices.push(dv);
                         *changed = true;
                     }
-                }
                 if let Some(j) = remove {
                     nd.kit_returns[k].devices.remove(j);
                     *changed = true;
@@ -530,8 +527,8 @@ impl App {
                     }
                 });
             });
-            if let Some(id) = add_fx {
-                if let Some(dv) = self.device_from_item(&BrowserItem::Effect(id)) {
+            if let Some(id) = add_fx
+                && let Some(dv) = self.device_from_item(&BrowserItem::Effect(id)) {
                     let at = match nd.chains.iter().position(|c| c.key_lo as usize == i && c.key_hi as usize == i) {
                         Some(k) => k,
                         None => {
@@ -543,7 +540,6 @@ impl App {
                     nd.chains[at].devices.push(dv);
                     *changed = true;
                 }
-            }
             if let (Some(k), Some(ci)) = (remove_fx, ci) {
                 nd.chains[ci].devices.remove(k);
                 if nd.chains[ci].devices.is_empty() {

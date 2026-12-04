@@ -44,11 +44,10 @@ impl MidiIn {
                     if !msg.is_empty() {
                         let _ = tx.send((idx, [msg[0], msg.get(1).copied().unwrap_or(0), msg.get(2).copied().unwrap_or(0)], stamp));
                         // (clock ticks don't wake it: 24 a beat would keep it busy for nothing)
-                        if msg[0] < 0xF0 {
-                            if let Some(c) = WAKE.get() {
+                        if msg[0] < 0xF0
+                            && let Some(c) = WAKE.get() {
                                 c.request_repaint();
                             }
-                        }
                     }
                 },
                 (),

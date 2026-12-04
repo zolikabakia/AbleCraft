@@ -287,8 +287,8 @@ pub fn join_wrapped(text: &str) -> Vec<String> {
         }
         let tt = t.trim_start();
         let starts = t.is_empty() || tt.starts_with('#') || tt.starts_with('|') || tt.starts_with("- ") || tt.starts_with("![") || numbered(tt);
-        if !starts {
-            if let Some(last) = out.last_mut() {
+        if !starts
+            && let Some(last) = out.last_mut() {
                 let l = last.trim_start();
                 if !last.is_empty() && !l.starts_with('#') && !l.starts_with('|') && !l.starts_with("```") && !l.starts_with("![") {
                     last.push(' ');
@@ -296,7 +296,6 @@ pub fn join_wrapped(text: &str) -> Vec<String> {
                     continue;
                 }
             }
-        }
         out.push(t.to_string());
     }
     out

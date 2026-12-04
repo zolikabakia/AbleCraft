@@ -374,10 +374,11 @@ value is always 0.0 and every caller ignores it.
 
 **Fix:** call `create_dir_all` on the parent first, as `every_device_sounds_as_recorded` does.
 
-### - [ ] 340. The edit fuzz still uses `fix()` where the app now uses `sanitize()` (Low)
+### - [x] 340. The edit fuzz still uses `fix()` where the app now uses `sanitize()` (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 12:39 UTC, commit `56a9cb3` (review of the fixes in commit `56a9cb3`)
+- **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). The fuzz calls `sanitize` after each edit and after reading the saved text back.
 
 `src/stress.rs:308`: after each edit and on the save round trip (line 325) the fuzz calls `fix()`, but the app now runs `sanitize()` after edits and `load_set` runs it on load. Example: a fuzz edit that leaves an out-of-order envelope point or a huge note passes through `fix()` untouched, so the fuzz checks and renders a Set the app would have cleaned, and the round trip no longer matches `load_set`.
 

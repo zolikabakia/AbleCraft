@@ -1243,16 +1243,15 @@ impl Device {
     /// Gives every control the device has no value for yet (it was saved before the control
     /// was added) its default.
     pub fn fill_params(&mut self) {
-        if let Some(info) = self.info() {
-            if self.params.len() < info.params.len() {
+        if let Some(info) = self.info()
+            && self.params.len() < info.params.len() {
                 let have = self.params.len();
                 self.params.extend(info.params[have..].iter().map(|p| p.default));
             }
-        }
     }
     pub fn set(&mut self, id: &str, v: f32) {
-        if let Some(info) = self.info() {
-            if let Some(i) = info.params.iter().position(|p| p.id == id) {
+        if let Some(info) = self.info()
+            && let Some(i) = info.params.iter().position(|p| p.id == id) {
                 // (a device saved before a control was added has fewer values: fill them in)
                 if self.params.len() < info.params.len() {
                     let have = self.params.len();
@@ -1260,7 +1259,6 @@ impl Device {
                 }
                 self.params[i] = info.params[i].clamp(v);
             }
-        }
     }
     /// A control's value by its id (its default when the device has no value for it yet).
     pub fn get(&self, id: &str) -> Option<f32> {
@@ -1928,6 +1926,9 @@ pub fn grooved(song: &Song) -> Song {
             fix(&mut a.clip);
         }
     }
+    // (applied: the copy keeps no pool, so grooving it again - the engine rebuilt from its own
+    // copy when the output's rate changes - changes nothing; the engine never reads the pool)
+    s.groove_pool.clear();
     s
 }
 
@@ -2222,6 +2223,19 @@ impl Song {
         map
     }
 
+    /// A copied track's devices get new ids, its lanes and clip envelopes following - and the
+    /// same for a frozen track's kept original, so Unfreeze on the copy brings back devices of
+    /// its own, not the source track's.
+    pub fn renew_copy_ids(&mut self, t: &mut Track) {
+        let map = self.renew_device_ids(&mut t.devices);
+        remap_track(t, &map);
+        if let Some(fz) = t.frozen.as_deref_mut() {
+            fz.uid = t.uid;
+            let map = self.renew_device_ids(&mut fz.devices);
+            remap_track(fz, &map);
+        }
+    }
+
     pub fn uid(&mut self) -> u64 {
         // (`fix` keeps ids far below the top, so this never wraps round to one in use)
         self.next_uid = self.next_uid.saturating_add(1);
@@ -2321,11 +2335,10 @@ impl Song {
             return Some(ti);
         }
         let inside = if is_group { self.descendants(uid) } else { Vec::new() };
-        if let Some(g) = gid {
-            if g == uid || inside.iter().any(|&d| self.tracks[d].uid == g) || !self.tracks.iter().any(|o| o.uid == g && o.is_group) {
+        if let Some(g) = gid
+            && (g == uid || inside.iter().any(|&d| self.tracks[d].uid == g) || !self.tracks.iter().any(|o| o.uid == g && o.is_group)) {
                 return None;
             }
-        }
         // leaving towards the outside (out of the group, or into one of its own groups)?
         let leaving = old.is_some_and(|o| gid.is_none() || self.tracks.iter().position(|x| x.uid == o).is_some_and(|oi| self.ancestors(oi).contains(&gid.unwrap_or(0))));
         let mut block = vec![ti];
@@ -2498,36 +2511,61 @@ impl Song {
     /// drag; this runs when a Set comes in and after an edit is done): automation lanes and
     /// clip envelopes finite and in order, and clip, note and timeline lengths the editors can
     /// draw.
-    pub fn sanitize(&mut self) {
-        fn tidy_lanes(lanes: &mut [AutoLane]) {
+    pub fn sanitize(&mut self) -> bool {
+        // (whether anything was repaired: the caller hands the engine the Set again only then)
+        let mut changed = false;
+        fn tidy_lanes(lanes: &mut [AutoLane], changed: &mut bool) {
             for l in lanes {
+                let n = l.points.len();
                 l.points.retain(|p| p.beat.is_finite() && p.value.is_finite());
+                *changed |= l.points.len() != n;
                 if !l.points.is_sorted_by(|a, b| a.beat <= b.beat) {
                     l.points.sort_by(|a, b| a.beat.total_cmp(&b.beat));
+                    *changed = true;
                 }
             }
         }
+        fn held(v: &mut f64, lo: f64, hi: f64, or: f64, changed: &mut bool) {
+            let w = if v.is_finite() { v.clamp(lo, hi) } else { or };
+            if w != *v {
+                *v = w;
+                *changed = true;
+            }
+        }
         for t in self.all_tracks_mut() {
-            tidy_lanes(&mut t.auto);
+            tidy_lanes(&mut t.auto, &mut changed);
             for a in t.arrangement.iter_mut().chain(t.takes.iter_mut().flat_map(|l| l.clips.iter_mut())) {
-                a.start = if a.start.is_finite() { a.start.clamp(0.0, MAX_BEATS) } else { 0.0 };
-                a.len = if a.len.is_finite() { a.len.clamp(1.0 / 16.0, MAX_BEATS) } else { 4.0 };
+                held(&mut a.start, 0.0, MAX_BEATS, 0.0, &mut changed);
+                held(&mut a.len, 1.0 / 16.0, MAX_BEATS, 4.0, &mut changed);
             }
             for c in t.slots.iter_mut().flatten().chain(t.arrangement.iter_mut().map(|a| &mut a.clip)).chain(t.takes.iter_mut().flat_map(|l| l.clips.iter_mut().map(|a| &mut a.clip))) {
-                tidy_lanes(&mut c.envelopes);
+                tidy_lanes(&mut c.envelopes, &mut changed);
+                // (warp markers finite, within reach, and in order: a stretch between two huge
+                // ones divides infinity by infinity)
+                let n = c.warp_markers.len();
+                c.warp_markers.retain(|m| m.iter().all(|v| v.is_finite() && v.abs() <= MAX_BEATS));
+                changed |= c.warp_markers.len() != n;
+                if !c.warp_markers.is_sorted_by(|a, b| a[0] <= b[0]) {
+                    c.warp_markers.sort_by(|a, b| a[0].total_cmp(&b[0]));
+                    changed = true;
+                }
                 // (a length and notes the editors can draw: a note or clip a million times too
                 // long froze them - from a file, an import or an assistant)
-                c.length = if c.length.is_finite() { c.length.clamp(1.0 / 16.0, MAX_BEATS) } else { 4.0 };
+                held(&mut c.length, 1.0 / 16.0, MAX_BEATS, 4.0, &mut changed);
                 for v in [&mut c.loop_start, &mut c.start_marker, &mut c.end_marker] {
-                    *v = if v.is_finite() { v.clamp(0.0, MAX_BEATS) } else { 0.0 };
+                    held(v, 0.0, MAX_BEATS, 0.0, &mut changed);
                 }
+                let n = c.notes.len();
                 c.notes.retain(|n| n.start.is_finite() && n.len.is_finite() && n.len > 0.0 && (0.0..=MAX_BEATS).contains(&n.start));
-                for n in c.notes.iter_mut() {
-                    n.len = n.len.min(MAX_BEATS);
+                changed |= c.notes.len() != n;
+                for n in c.notes.iter_mut().filter(|n| n.len > MAX_BEATS) {
+                    n.len = MAX_BEATS;
+                    changed = true;
                 }
             }
         }
         self.fix();
+        changed
     }
 
     /// The Set-wide values `fix` repairs.
@@ -2624,11 +2662,10 @@ impl Song {
         self.key_maps.retain(|m| row(&m.target).is_none_or(|s| f(s).is_some()));
         self.midi_maps.retain(|m| row(&m.target).is_none_or(|s| f(s).is_some()));
         for t in self.key_maps.iter_mut().map(|m| &mut m.target).chain(self.midi_maps.iter_mut().map(|m| &mut m.target)) {
-            if let MapTarget::Slot(_, s) | MapTarget::Scene(s) = t {
-                if let Some(n) = f(*s) {
+            if let MapTarget::Slot(_, s) | MapTarget::Scene(s) = t
+                && let Some(n) = f(*s) {
                     *s = n;
                 }
-            }
         }
     }
 
@@ -2646,22 +2683,20 @@ impl Song {
             }
             t.auto.retain(|l| l.target != AutoTarget::Send(i));
             for l in t.auto.iter_mut() {
-                if let AutoTarget::Send(k) = &mut l.target {
-                    if *k > i {
+                if let AutoTarget::Send(k) = &mut l.target
+                    && *k > i {
                         *k -= 1;
                     }
-                }
             }
         }
         let gone = |t: &MapTarget| matches!(t, MapTarget::Send(_, k) if *k as usize == i);
         self.key_maps.retain(|m| !gone(&m.target));
         self.midi_maps.retain(|m| !gone(&m.target));
         for t in self.key_maps.iter_mut().map(|m| &mut m.target).chain(self.midi_maps.iter_mut().map(|m| &mut m.target)) {
-            if let MapTarget::Send(_, k) = t {
-                if *k as usize > i {
+            if let MapTarget::Send(_, k) = t
+                && *k as usize > i {
                     *k -= 1;
                 }
-            }
         }
         self.fix();
     }
@@ -2769,13 +2804,16 @@ impl Song {
 // Cut/Copy/Paste/Duplicate/Delete Time work on a range of the timeline on every track at once:
 // clips crossing the range edges are split, later clips, automation points and locators move.
 
+/// One track's part of a `TimeChunk`: its uid, its clips, and each lane's points by target.
+pub type ChunkTrack = (u64, Vec<ArrClip>, Vec<(AutoTarget, Vec<AutoPoint>)>);
+
 /// A range of the arrangement taken out (or copied) of every track, for Paste Time.
 #[derive(Clone, Debug)]
 pub struct TimeChunk {
     pub len: f64,
     /// (track uid - the returns' and the Main track's too - clips with starts relative to the
     /// range start, and each automation lane's points by what the lane controls)
-    pub tracks: Vec<(u64, Vec<ArrClip>, Vec<(AutoTarget, Vec<AutoPoint>)>)>,
+    pub tracks: Vec<ChunkTrack>,
     /// The range's time signature changes and locators (relative to its start)
     pub sigs: Vec<SigChange>,
     pub locators: Vec<Locator>,
@@ -2897,8 +2935,6 @@ fn clips_in(clips: &[ArrClip], a: f64, b: f64) -> Vec<ArrClip> {
         .collect()
 }
 
-/// `[a, a+len)` taken out of one track's timeline (its clips, automation and take lanes), the
-/// gap closed.
 /// A copied track's lanes - its automation, and every clip's envelopes (slots, timeline, take
 /// lanes) - pointed at its renewed device ids (`Song::renew_device_ids`).
 pub fn remap_track(t: &mut Track, map: &[(u64, u64)]) {
@@ -2911,11 +2947,10 @@ pub fn remap_track(t: &mut Track, map: &[(u64, u64)]) {
 /// Points automation lanes at renewed device ids (`Song::renew_device_ids`).
 pub fn remap_lanes(lanes: &mut [AutoLane], map: &[(u64, u64)]) {
     for l in lanes {
-        if let AutoTarget::Device { dev, .. } = &mut l.target {
-            if let Some(m) = map.iter().find(|m| m.0 == *dev) {
+        if let AutoTarget::Device { dev, .. } = &mut l.target
+            && let Some(m) = map.iter().find(|m| m.0 == *dev) {
                 *dev = m.1;
             }
-        }
     }
 }
 
@@ -2938,6 +2973,8 @@ pub fn tidy_sigs(s: &mut Vec<SigChange>) {
     *s = out;
 }
 
+/// `[a, a+len)` taken out of one track's timeline (its clips, automation and take lanes), the
+/// gap closed.
 fn delete_time_in(t: &mut Track, a: f64, len: f64) {
     let b = a + len;
     let cut = |clips: &mut Vec<ArrClip>| {
@@ -3389,8 +3426,7 @@ mod time_tests {
         e.remove(0, EXPR_PTS - 1);
         assert_eq!(e.lane(0).len(), EXPR_PTS - 1);
         assert!(e.add(0, 0.5, 0.0).is_some());
-        let mut f = Expr::default();
-        f.n = [200, 9, 0];
+        let mut f = Expr { n: [200, 9, 0], ..Default::default() };
         f.tidy();
         assert_eq!(f.n, [EXPR_PTS as u8, EXPR_PTS as u8, 0]);
     }
@@ -4296,11 +4332,10 @@ pub fn routing_plan(song: &Song) -> RoutePlan {
         }
         match t.kind {
             TrackKind::Midi => {
-                if let Some(s) = track_by_tag(song, &t.input) {
-                    if song.tracks[s].kind == TrackKind::Midi && link(&mut edges, s, i) {
+                if let Some(s) = track_by_tag(song, &t.input)
+                    && song.tracks[s].kind == TrackKind::Midi && link(&mut edges, s, i) {
                         plan.midi_from[i] = Some(s);
                     }
-                }
             }
             TrackKind::Audio => {
                 let inp = t.input.as_str();
@@ -4308,11 +4343,10 @@ pub fn routing_plan(song: &Song) -> RoutePlan {
                     plan.audio_from[i] = Some(AudioSrc::Main);
                 } else if let Some(k) = song.returns.iter().enumerate().position(|(k, r)| format!("{}-{}", (b'A' + k as u8 % 26) as char, r.name.split_once(' ').map(|(_, x)| x).unwrap_or(&r.name)) == inp) {
                     plan.audio_from[i] = Some(AudioSrc::Return(k));
-                } else if let Some(s) = track_by_tag(song, inp) {
-                    if link(&mut edges, s, i) {
+                } else if let Some(s) = track_by_tag(song, inp)
+                    && link(&mut edges, s, i) {
                         plan.audio_from[i] = Some(AudioSrc::Track(s));
                     }
-                }
             }
             _ => {}
         }

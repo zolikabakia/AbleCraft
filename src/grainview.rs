@@ -64,6 +64,7 @@ impl App {
     /// One control of a device in `cell`: its name, a knob (or a switch, or a drop-down) and its
     /// value. A control that does nothing in the device's current mode is dimmed, and the Info
     /// View says why (src/device_modes.rs).
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn param_cell(&mut self, ui: &mut egui::Ui, p: &Painter, cell: Rect, d: &Device, nd: &mut Device, i: usize, changed: &mut bool) {
         let Some(info) = d.info() else { return };
         let Some(pi) = info.params.get(i) else { return };
@@ -139,6 +140,7 @@ impl App {
     }
 
     /// The cell of control `id` (nothing when the device has no such control).
+    #[allow(clippy::too_many_arguments)]
     fn cell_by_id(&mut self, ui: &mut egui::Ui, p: &Painter, cell: Rect, d: &Device, nd: &mut Device, id: &str, changed: &mut bool) {
         if let Some(i) = index_of(d, id) {
             self.param_cell(ui, p, cell, d, nd, i, changed);
@@ -303,14 +305,13 @@ impl App {
             };
             self.hint(&fr, what, &format!("{:.1} % into the sample ({:.2} s). Drag to move it; double-click to put it back.", f * 100.0, f * secs));
         }
-        if !grabbed {
-            if let (true, Some(pp)) = (resp.dragged() || resp.clicked(), resp.interact_pointer_pos()) {
+        if !grabbed
+            && let (true, Some(pp)) = (resp.dragged() || resp.clicked(), resp.interact_pointer_pos()) {
                 let at = x2f(pp.x);
                 let v = if ds { at } else { ((at - rs) / rl).clamp(0.0, 1.0) };
                 nd.set(pos_id, v * 100.0);
                 *changed = true;
             }
-        }
         if ds {
             self.hint(&resp, "Start", &format!("Where each hit starts: {:.1} % into {:.2} s. Click or drag along the sample; the shaded part is what a hit plays - drag its E flag to change Length.", pos * 100.0, secs));
         } else {

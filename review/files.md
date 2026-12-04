@@ -439,48 +439,56 @@ builds (release builds wrap and fall back to 4 beats).
 
 **Fix:** pass the Set's own folder (or nothing) as `dir`, and skip any path where `library::is_network_path` is true unless it is inside one of the Places.
 
-### - [ ] 326. The count of samples on another computer can be wrong (Low)
+### - [x] 326. The count of samples on another computer can be wrong (Low)
 
-- **Status:** Fixed in part, see #341
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 11:50 UTC, commit `7cc2736` (review of the fixes in commit `7cc2736`)
 - **Fixed:** 2026-12-04 12:23 UTC, on top of commit `abcd2cd` (not yet committed). Each refused path is listed once.
+- **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). Completed by #341.
 - **Reopened:** 2026-12-04 12:39 UTC: the review of the fixes in `56a9cb3` found the fix incomplete, see #341
 
 `src/library.rs:931`: `REFUSED` gets one entry per refusing `may_open` call, so a sample used by 10 clips counts 10 (up to the cap of 64), and refusals from other threads in the same window (SFZ loads through `par::map`, browser previews) count for this Set too. Example: a Set with one refused network loop used in 12 clips reports "12 sample(s) on another computer weren't opened".
 
 **Fix:** keep the entries unique (a set) and count only refusals made by this load, e.g. by returning them from `reload_audio`.
 
-### - [ ] 341. The count of samples on another computer stops at 64 (Low)
+### - [x] 341. The count of samples on another computer stops at 64 (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 12:39 UTC, commit `56a9cb3` (review of the fixes in commit `56a9cb3`)
+- **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). Past 64 the count says "64 or more".
 
 `src/library.rs:506`: `REFUSED` holds at most 64 distinct paths and `src/app.rs:3715` shows `refused.len()` as the count. Example: a Set with 200 samples on a network share opens with "64 sample(s) on another computer weren't opened". This is the part of #326 that the fix missed.
 
 **Fix:** keep a separate count of distinct refused paths and show the real total, or "64 or more".
 
-### - [ ] 347. Huge warp marker times in a Live Set can put NaN into the mix (Medium)
+### - [x] 347. Huge warp marker times in a Live Set can put NaN into the mix (Medium)
 
-- **Status:** Open
+- **Status:** Verified
 - **Found:** 2026-12-04 14:34 UTC, commit `9fdf8f8` (targeted review of `engine.rs` and `als.rs`)
+- **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). Warp markers past a million seconds or beats are left out on import; `sanitize` keeps warp markers finite, within reach and in order.
+- **Verified:** 2026-12-04 15:43 UTC, by the test `early_notes_main_automation_and_warp_markers`
 
 `src/als.rs:1128`: warp markers can carry any finite time, up to about 1e308: `fin` accepts them, `warp_pins` stores them, and `Song::sanitize` never checks `warp_markers`. The difference between two such markers overflows to infinity, so the stretch maths divides infinity by infinity. Example: `SecTime="-1e308" BeatTime="0"` and `SecTime="1e308" BeatTime="1e308"` give a slope of NaN, and the audio clip sends NaN into the mix.
 
 **Fix:** drop markers outside ±MAX_BEATS beats and ±1e6 seconds in `read_clip`, and check `warp_markers` (finite, in order) in `Song::sanitize`.
 
-### - [ ] 348. Notes before a MIDI clip's beat 0 are lost when a Live Set is opened (Medium)
+### - [x] 348. Notes before a MIDI clip's beat 0 are lost when a Live Set is opened (Medium)
 
-- **Status:** Open
+- **Status:** Verified
 - **Found:** 2026-12-04 14:34 UTC, commit `9fdf8f8` (targeted review of `engine.rs` and `als.rs`)
+- **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). `read_notes` keeps notes that the clip's shift brings to 0 or later.
+- **Verified:** 2026-12-04 15:43 UTC, by the test `early_notes_main_automation_and_warp_markers`
 
 `src/als.rs:1274`: `read_notes` drops every note with `start < 0`, but `read_clip` then moves the whole clip later by `shift`, which would have put those notes at 0 or later. Example: a clip with LoopStart=-4 and notes at -4..0 opens with `shift = 4`; the notes should play at 0..4 but are missing, so the clip's first bar is silent.
 
 **Fix:** pass `shift` into `read_notes` and test `start + shift < 0`, or drop negative notes only after the shift.
 
-### - [ ] 349. The Main track's automation is not imported from a Live Set (Medium)
+### - [x] 349. The Main track's automation is not imported from a Live Set (Medium)
 
-- **Status:** Open
+- **Status:** Verified
 - **Found:** 2026-12-04 14:34 UTC, commit `9fdf8f8` (targeted review of `engine.rs` and `als.rs`)
+- **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). The Main track's mixer volume and pan and its devices' automation are imported.
+- **Verified:** 2026-12-04 15:43 UTC, by the test `early_notes_main_automation_and_warp_markers`
 
 `src/als.rs:688`: for the Main track `parse_als_with` reads only the devices and never calls `read_automation`, so Main's volume and pan automation and its devices' automation are dropped, and the device lanes `apply_settings` sets up for Main devices are thrown away. Example: a Set with a Main volume fade-out, or a filter sweep on a Main-track device, opens without it, and nothing says it was dropped.
 

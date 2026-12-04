@@ -1,5 +1,10 @@
 //! AbleCraft: a clip and timeline based music workstation in pure Rust.
 #![allow(deprecated, dead_code)]
+// (the sound code steps through channels and samples by index, reading and writing several
+// buffers in step - `io[c][i]` beside a state per channel; that is the clearest form for it,
+// and rewriting its loops as iterators would risk the sound the golden tests check for no
+// gain. Every other clippy lint stays on.)
+#![allow(clippy::needless_range_loop)]
 
 mod actions;
 mod als;

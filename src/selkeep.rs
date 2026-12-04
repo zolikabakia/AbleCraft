@@ -127,8 +127,8 @@ impl Selection {
         if let Some(m) = memo.as_ref().filter(|m| m.edit_gen != edit_gen) {
             // the track (a return too): by its id, or none (Main) when it is gone - and then no
             // device either
-            if !chosen.track && !matches!(self.track, TrackRef::Master) {
-                if let Some(uid) = m.track_uid {
+            if !chosen.track && !matches!(self.track, TrackRef::Master)
+                && let Some(uid) = m.track_uid {
                     let now = song.tracks.iter().position(|t| t.uid == uid).map(TrackRef::Track).or_else(|| song.returns.iter().position(|t| t.uid == uid).map(TrackRef::Return));
                     match now {
                         Some(r) => self.track = r,
@@ -140,7 +140,6 @@ impl Selection {
                         }
                     }
                 }
-            }
             // the device: by its id on the same track; a number left from another track's chain
             // goes
             if !chosen.device {
@@ -153,16 +152,14 @@ impl Selection {
                 }
             }
             // the clip, the note editor's clip and the clips picked with it: each by identity
-            if !chosen.clip {
-                if let (Some(p), Some(at)) = (m.clip, self.clip) {
+            if !chosen.clip
+                && let (Some(p), Some(at)) = (m.clip, self.clip) {
                     self.clip = find_place(song, p, at);
                 }
-            }
-            if !chosen.editor {
-                if let (Some(p), Some(at)) = (m.editor, self.editor) {
+            if !chosen.editor
+                && let (Some(p), Some(at)) = (m.editor, self.editor) {
                     self.editor = find_place(song, p, at);
                 }
-            }
             if !chosen.multi {
                 self.multi = self
                     .multi
@@ -261,11 +258,10 @@ fn find_place(song: &Song, p: Place, was: ClipSel) -> Option<ClipSel> {
         ClipSel::Slot(..) => {
             let t = t?;
             let slots = &song.tracks[t].slots;
-            if let Some(id) = p.clip {
-                if let Some(s) = slots.iter().position(|c| c.as_ref().is_some_and(|c| c.id == id)) {
+            if let Some(id) = p.clip
+                && let Some(s) = slots.iter().position(|c| c.as_ref().is_some_and(|c| c.id == id)) {
                     return Some(ClipSel::Slot(t, s));
                 }
-            }
             let s = song.scenes.iter().position(|sc| Some(sc.id) == p.scene)?;
             (s < slots.len()).then_some(ClipSel::Slot(t, s))
         }

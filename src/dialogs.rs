@@ -31,7 +31,9 @@ impl App {
         }
         // the same list serves both modes: keys in Key Map mode, MIDI sources in MIDI Map mode
         let midi = self.midi_map_mode;
-        let rows: Vec<(usize, String, String, bool, (f32, f32))> = if midi {
+        // (index, source, target, enabled, range)
+        type Row = (usize, String, String, bool, (f32, f32));
+        let rows: Vec<Row> = if midi {
             self.song.midi_maps.iter().enumerate().map(|(i, m)| (i, m.src.label(), self.describe_target(m.target), crate::model::target_has_range(m.target), m.range())).collect()
         } else {
             self.song.key_maps.iter().enumerate().map(|(i, m)| (i, m.key.clone(), self.describe_target(m.target), m.has_range(), m.range())).collect()

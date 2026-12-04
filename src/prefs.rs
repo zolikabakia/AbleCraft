@@ -457,10 +457,7 @@ mod tests {
     #[test]
     fn old_preferences_are_imported_and_kept() {
         let d = temp_dir("import");
-        let mut old = Prefs::default();
-        old.theme = "PhotoCraft Pro (Dark)".into();
-        old.ui_scale = 1.25;
-        old.places = vec!["D:/Samples".into()];
+        let mut old = Prefs { theme: "PhotoCraft Pro (Dark)".into(), ui_scale: 1.25, places: vec!["D:/Samples".into()], ..Default::default() };
         old.user_tags.insert("Kick One".into(), vec!["Punchy".into()]);
         std::fs::write(d.join("Preferences.json"), serde_json::to_string(&old).unwrap()).unwrap();
         let mut s = open_store(d.clone());

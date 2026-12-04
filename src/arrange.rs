@@ -201,8 +201,8 @@ impl App {
         let x2b = move |x: f32| ((x - lanes_left) / zoom + scroll) as f64;
 
         // wheel: scroll / zoom
-        if let Some(p) = ui.input(|i| i.pointer.hover_pos()) {
-            if area.contains(p) {
+        if let Some(p) = ui.input(|i| i.pointer.hover_pos())
+            && area.contains(p) {
                 let zd = ui.input(|i| i.zoom_delta());
                 if (zd - 1.0).abs() > 1e-4 && p.x < lanes_right {
                     let at = x2b(p.x);
@@ -217,13 +217,12 @@ impl App {
                         ui.input_mut(|i| {
                             let mut consumed = false;
                             i.raw.events.retain(|e| {
-                                if let egui::Event::MouseWheel { delta, modifiers, .. } = e {
-                                    if modifiers.alt {
+                                if let egui::Event::MouseWheel { delta, modifiers, .. } = e
+                                    && modifiers.alt {
                                         tick += delta.y + delta.x;
                                         consumed = true;
                                         return false;
                                     }
-                                }
                                 true
                             });
                             if consumed {
@@ -250,7 +249,6 @@ impl App {
                     }
                 }
             }
-        }
         // a middle-button drag pans the Arrangement in both directions (time and tracks)
         if let Some(d) = crate::widgets::middle_drag(ui, timeline) {
             self.arr_scroll = (self.arr_scroll - d.x / self.arr_zoom).max(0.0);
@@ -388,11 +386,10 @@ impl App {
         // the time selection: a blue-grey band over the tracks it covers, like the original
         if let Some((a, b, t0, t1)) = self.arr_sel {
             for (tr, kind, ly, h) in &lanes {
-                if let TrackRef::Track(i) = tr {
-                    if *i >= t0 && *i <= t1 && *kind == LaneKind::Clips {
+                if let TrackRef::Track(i) = tr
+                    && *i >= t0 && *i <= t1 && *kind == LaneKind::Clips {
                         lp.rect_filled(Rect::from_min_max(pos2(b2x(a), *ly), pos2(b2x(b), ly + h - 1.0)), 0.0, crate::theme::sel_row_or(Color32::from_rgb(62, 76, 84)));
                     }
-                }
             }
         }
 
@@ -433,33 +430,30 @@ impl App {
                 }
             }
             // dragging across lanes selects time on the tracks it passes
-            if resp.drag_started() {
-                if let (TrackRef::Track(ti), Some(x)) = (tr, at) {
+            if resp.drag_started()
+                && let (TrackRef::Track(ti), Some(x)) = (tr, at) {
                     self.sel.set_track(tr);
                     self.sel.set_clip(None);
                     self.drag = Some(Drag::TimeSel { beat: x, track: ti });
                     self.arr_sel = Some((x, x, ti, ti));
                 }
-            }
             // double-clicking an empty MIDI lane makes a one-bar MIDI clip at the grid line
             // under the pointer and opens it
-            if resp.double_clicked() && kind == TrackKind::Midi {
-                if let (TrackRef::Track(ti), Some(p)) = (tr, resp.interact_pointer_pos()) {
+            if resp.double_clicked() && kind == TrackKind::Midi
+                && let (TrackRef::Track(ti), Some(p)) = (tr, resp.interact_pointer_pos()) {
                     let g = if snap_on { grid } else { 0.25 };
                     let start = ((x2b(p.x) / g).floor() * g).max(0.0);
                     self.arr_new_midi_clip(ti, start, bar);
                 }
-            }
             egui::Popup::context_menu(&resp).style(crate::menus::dark_menu).show(|ui| self.arr_lane_menu(ui, tr));
             self.hint(&resp, "Arrangement Lane", "Click to set the insert mark; drag to select time across tracks; double-click a MIDI track to make an empty clip. Right-click for the grid, loop and clip commands. Alt+wheel zooms.");
         }
         // the insert mark: a cyan line in the selected track's lane while nothing is selected
-        if self.arr_sel.is_none() && !self.rv.playing {
-            if let Some((_, _, ly, h)) = lanes.iter().find(|(tr, kind, _, _)| *tr == self.sel.track() && *kind == LaneKind::Clips) {
+        if self.arr_sel.is_none() && !self.rv.playing
+            && let Some((_, _, ly, h)) = lanes.iter().find(|(tr, kind, _, _)| *tr == self.sel.track() && *kind == LaneKind::Clips) {
                 let x = b2x(self.start_marker);
                 lp.line_segment([pos2(x, *ly), pos2(x, ly + h - 1.0)], Stroke::new(1.0, INSERT));
             }
-        }
 
         // clips
         let pointer_beat = hover.map(|p| x2b(p.x)).unwrap_or(0.0);
@@ -563,11 +557,10 @@ impl App {
                     if self.sel.multi().contains(&(ti, ci)) && self.sel.clip() != Some(ClipSel::Arr(ti, ci)) {
                         self.sel.multi_mut().retain(|x| *x != (ti, ci));
                     } else {
-                        if let Some(ClipSel::Arr(a, b)) = self.sel.clip() {
-                            if !self.sel.multi().contains(&(a, b)) {
+                        if let Some(ClipSel::Arr(a, b)) = self.sel.clip()
+                            && !self.sel.multi().contains(&(a, b)) {
                                 self.sel.multi_mut().push((a, b));
                             }
-                        }
                         if !self.sel.multi().contains(&(ti, ci)) {
                             self.sel.multi_mut().push((ti, ci));
                         }
@@ -588,8 +581,8 @@ impl App {
                 if resp.double_clicked() {
                     self.show_detail = true;
                 }
-                if resp.drag_started() {
-                    if self.song.tracks[ti].frozen.is_none() {
+                if resp.drag_started()
+                    && self.song.tracks[ti].frozen.is_none() {
                         // Alt or Ctrl as the drag begins: duplicate - a copy stays behind and the
                         // dragged one moves
                         let copy = ui.input(|i| i.modifiers.alt || i.modifiers.ctrl);
@@ -604,7 +597,6 @@ impl App {
                         }
                         self.drag = Some(Drag::ArrMove { track: ti, idx: ci, grab: pointer_beat - self.song.tracks[ti].arrangement[ci].start, copy });
                     }
-                }
                 if eresp.drag_started() {
                     self.sel.set_clip(Some(ClipSel::Arr(ti, ci)));
                     if self.song.tracks[ti].frozen.is_none() {
@@ -701,19 +693,17 @@ impl App {
                         self.create_fade();
                     }
                     ui.separator();
-                    if ctx_item(ui, "Loop Selection", &crate::commands::keys("edit.loop_selection"), true) {
-                        if let Some(a) = self.song.tracks[ti].arrangement.get(ci) {
+                    if ctx_item(ui, "Loop Selection", &crate::commands::keys("edit.loop_selection"), true)
+                        && let Some(a) = self.song.tracks[ti].arrangement.get(ci) {
                             self.song.loop_start = a.start;
                             self.song.loop_len = a.len;
                             self.song.loop_on = true;
                             self.changed();
                         }
-                    }
-                    if ctx_item(ui, "Select Clip Time", "", true) {
-                        if let Some(a) = self.song.tracks[ti].arrangement.get(ci) {
+                    if ctx_item(ui, "Select Clip Time", "", true)
+                        && let Some(a) = self.song.tracks[ti].arrangement.get(ci) {
                             self.arr_sel = Some((a.start, a.start + a.len, ti, ti));
                         }
-                    }
                     let cur = self.song.tracks[ti].arrangement.get(ci).map(|a| a.clip.color).unwrap_or([0; 3]);
                     ui.separator();
                     if let Some(c) = crate::session::color_grid(ui, cur) {
@@ -736,11 +726,10 @@ impl App {
                     let mut dst = track;
                     if let Some(p) = hover {
                         for (tr, kind, ly, h) in &lanes {
-                            if let TrackRef::Track(o) = tr {
-                                if *kind == LaneKind::Clips && p.y >= *ly && p.y < ly + h && self.song.tracks[*o].kind == self.song.tracks[track].kind {
+                            if let TrackRef::Track(o) = tr
+                                && *kind == LaneKind::Clips && p.y >= *ly && p.y < ly + h && self.song.tracks[*o].kind == self.song.tracks[track].kind {
                                     dst = *o;
                                 }
-                            }
                         }
                     }
                     if idx < self.song.tracks[track].arrangement.len() {
@@ -824,12 +813,11 @@ impl App {
                 }
                 Drag::LocatorMove { idx, grab } if down => {
                     let nb = snap(pointer_beat - grab).max(0.0);
-                    if let Some(l) = self.song.locators.get_mut(idx) {
-                        if (l.beat - nb).abs() > 1e-9 {
+                    if let Some(l) = self.song.locators.get_mut(idx)
+                        && (l.beat - nb).abs() > 1e-9 {
                             l.beat = nb;
                             self.changed();
                         }
-                    }
                 }
                 Drag::LocatorMove { idx, .. } => {
                     // keep the locators in order, and the moved one selected
@@ -859,8 +847,8 @@ impl App {
                 Drag::AutoPoint { tr, li, idx, area } if down => {
                     if let Some(p) = hover {
                         let value = ((area.bottom() - AUTO_PAD - p.y) / (area.height() - AUTO_PAD * 2.0)).clamp(0.0, 1.0);
-                        if let Some(lane) = self.song.track_mut(tr).and_then(|t| t.auto.get_mut(li)) {
-                            if idx < lane.points.len() {
+                        if let Some(lane) = self.song.track_mut(tr).and_then(|t| t.auto.get_mut(li))
+                            && idx < lane.points.len() {
                                 // keep the order: a point may slide between its neighbours but not past them
                                 let lo = if idx > 0 { lane.points[idx - 1].beat } else { 0.0 };
                                 let hi = if idx + 1 < lane.points.len() { lane.points[idx + 1].beat } else { f64::INFINITY };
@@ -872,7 +860,6 @@ impl App {
                                     self.changed();
                                 }
                             }
-                        }
                     }
                 }
                 Drag::TimeSel { beat, track } if down => {
@@ -889,11 +876,10 @@ impl App {
                             }
                         }
                         // below the last track the selection keeps the last track
-                        if let Some((o, bottom)) = last {
-                            if p.y >= bottom {
+                        if let Some((o, bottom)) = last
+                            && p.y >= bottom {
                                 over = o;
                             }
-                        }
                     }
                     let (a, b) = (beat.min(x), beat.max(x));
                     let sel = Some((a, b, track.min(over), track.max(over)));
@@ -967,11 +953,10 @@ impl App {
             op.rect_stroke(Rect::from_min_max(pos2(vx0, ov.top() + 1.5), pos2(vx1.max(vx0 + 4.0), ov.bottom() - 1.5)), crate::theme::rr(2.0), Stroke::new(2.0, crate::theme::g(150)), egui::StrokeKind::Inside);
         }
         let oresp = ui.interact(ov, Id::new("arr_overview"), Sense::CLICK | Sense::DRAG);
-        if oresp.drag_started() {
-            if let Some(p) = oresp.interact_pointer_pos() {
+        if oresp.drag_started()
+            && let Some(p) = oresp.interact_pointer_pos() {
                 ui.ctx().data_mut(|d| d.insert_temp(Id::new("ov_grab"), (p, self.arr_scroll, self.arr_zoom)));
             }
-        }
         if oresp.dragged() {
             let grab: Option<(egui::Pos2, f32, f32)> = ui.ctx().data(|d| d.get_temp(Id::new("ov_grab")));
             if let (Some((p0, s0, z0)), Some(now)) = (grab, oresp.interact_pointer_pos()) {
@@ -1097,8 +1082,8 @@ impl App {
         // the beat ruler: click to place the play position; drag left/right to scroll and up/down
         // to zoom (down zooms in), around the point grabbed; double-click zooms to the selection
         let rresp = ui.interact(ruler, Id::new("ruler"), Sense::CLICK | Sense::DRAG);
-        if rresp.clicked() {
-            if let Some(p) = rresp.interact_pointer_pos() {
+        if rresp.clicked()
+            && let Some(p) = rresp.interact_pointer_pos() {
                 let b = snap(x2b(p.x)).max(0.0);
                 if self.rv.playing {
                     self.engine.lock().beat = b;
@@ -1107,15 +1092,13 @@ impl App {
                     self.set_position(b);
                 }
             }
-        }
         // as on the original: a magnifier under the pointer, hidden while held; down zooms in and
         // up zooms out around the beat grabbed (about 2x per 18 pixels), left/right drags the
         // song along. Worked out from where the drag began, so it never jitters.
-        if rresp.drag_started() {
-            if let Some(p) = rresp.interact_pointer_pos() {
+        if rresp.drag_started()
+            && let Some(p) = rresp.interact_pointer_pos() {
                 ui.ctx().data_mut(|d| d.insert_temp(Id::new("ruler_grab"), (x2b(p.x), p, self.arr_zoom)));
             }
-        }
         if rresp.dragged() {
             let grab: Option<(f64, egui::Pos2, f32)> = ui.ctx().data(|d| d.get_temp(Id::new("ruler_grab")));
             if let (Some((gb, p0, z0)), Some(now)) = (grab, rresp.interact_pointer_pos()) {
@@ -1315,15 +1298,14 @@ impl App {
                 crate::icons::draw(&lp, ir, &crate::icons::SPEAKER, Color32::WHITE);
             }
         }
-        if !tri_hot && (scrub.clicked() || scrub.dragged()) {
-            if let Some(p) = scrub.interact_pointer_pos() {
+        if !tri_hot && (scrub.clicked() || scrub.dragged())
+            && let Some(p) = scrub.interact_pointer_pos() {
                 let b = snap(x2b(p.x)).max(0.0);
                 self.set_position(b);
                 if !self.rv.playing {
                     self.play();
                 }
             }
-        }
         if !tri_hot {
             self.hint(&scrub, "Scrub Area", "Click to play from this point; drag to scrub through the song.");
         }
@@ -1422,11 +1404,10 @@ impl App {
             let uid = t.uid;
             let resp = ui.interact(r, Id::new(("take_lane", uid, k)), Sense::click_and_drag());
             let did = Id::new(("take_drag", uid, k));
-            if resp.drag_started() {
-                if let Some(p) = resp.interact_pointer_pos() {
+            if resp.drag_started()
+                && let Some(p) = resp.interact_pointer_pos() {
                     ui.ctx().data_mut(|d| d.insert_temp(did, snap(x2b(p.x)).max(0.0)));
                 }
-            }
             let from: Option<f64> = ui.ctx().data(|d| d.get_temp(did));
             if let (true, Some(a), Some(p)) = (resp.dragged(), from, resp.interact_pointer_pos()) {
                 let b = snap(x2b(p.x)).max(0.0);
@@ -1440,12 +1421,11 @@ impl App {
                 }
                 ui.ctx().data_mut(|d| d.remove::<f64>(did));
             }
-            if resp.clicked() {
-                if let Some(p) = resp.interact_pointer_pos() {
+            if resp.clicked()
+                && let Some(p) = resp.interact_pointer_pos() {
                     let at = x2b(p.x);
                     comp = lane.clips.iter().find(|c| at >= c.start && at < c.start + c.len).map(|c| (c.start, c.start + c.len));
                 }
-            }
             let name = lane.name.clone();
             egui::Popup::context_menu(&resp).style(crate::menus::dark_menu).show(|ui| {
                 if crate::menus::ctx_item(ui, "Comp This Whole Take", "", true) {
@@ -1460,13 +1440,12 @@ impl App {
                     self.changed();
                 }
             });
-            if let Some((a, b)) = comp {
-                if b > a + 1e-6 {
+            if let Some((a, b)) = comp
+                && b > a + 1e-6 {
                     self.song.tracks[ti].comp_take(k, a, b);
                     self.status = format!("{name}: bars {:.0} to {:.0} comped into the track", a / bar + 1.0, b / bar + 1.0);
                     self.changed();
                 }
-            }
             self.hint(&resp, &name, "A take lane: drag across part of it (or click one of its clips) to put that part into the track's main lane - comping. Its lit parts are the ones the track plays from this take. Right-click to comp it all or delete it.");
         }
 
@@ -1552,12 +1531,11 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
             tp.add(egui::Shape::convex_polygon(vec![pos2(x - 4.0, tr_r.top() + 6.0), pos2(x + 4.0, tr_r.top() + 6.0), pos2(x, tr_r.top())], INSERT, Stroke::NONE));
         }
         let resp = ui.interact(tr_r, Id::new("time_ruler"), Sense::CLICK);
-        if resp.clicked() {
-            if let Some(p) = resp.interact_pointer_pos() {
+        if resp.clicked()
+            && let Some(p) = resp.interact_pointer_pos() {
                 self.arr_sel = None;
                 self.set_position(x2b(p.x).max(0.0));
             }
-        }
         let has_sel = self.arr_sel.is_some();
         egui::Popup::context_menu(&resp).style(crate::menus::dark_menu).show(|ui| {
             use crate::menus::{ctx_check, ctx_item};
@@ -1630,22 +1608,20 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
         use crate::menus::{ctx_check, ctx_item};
         let bar = self.song.bar_len();
         let midi = self.song.track(tr).is_some_and(|t| t.kind == TrackKind::Midi);
-        if ctx_item(ui, "Zoom Back from Time Selection", &crate::commands::keys("arrange.zoom_back"), self.arr_zoom_back.is_some()) {
-            if let Some((z, s)) = self.arr_zoom_back.take() {
+        if ctx_item(ui, "Zoom Back from Time Selection", &crate::commands::keys("arrange.zoom_back"), self.arr_zoom_back.is_some())
+            && let Some((z, s)) = self.arr_zoom_back.take() {
                 self.arr_zoom = z;
                 self.arr_scroll = s;
             }
-        }
         ui.separator();
-        if ctx_item(ui, "Insert Empty MIDI Clip", &crate::commands::keys("create.midi_clip"), midi) {
-            if let TrackRef::Track(ti) = tr {
+        if ctx_item(ui, "Insert Empty MIDI Clip", &crate::commands::keys("create.midi_clip"), midi)
+            && let TrackRef::Track(ti) = tr {
                 let (start, len) = match self.arr_sel {
                     Some((a, b, _, _)) if b - a > 1e-6 => (a, b - a),
                     _ => (self.start_marker, bar),
                 };
                 self.arr_new_midi_clip(ti, start, len);
             }
-        }
         ui.separator();
         let loop_label = if self.song.loop_on && self.arr_sel.is_none() { "Deactivate Loop" } else { "Activate Loop" };
         if ctx_item(ui, loop_label, &crate::commands::keys("edit.loop_selection"), true) {
@@ -1923,8 +1899,8 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
             self.sel.set_track(tr);
             // like the original: clicking the dashed line of a lane that doesn't exist
             // yet inserts its first breakpoint
-            if lane_idx.is_none() {
-                if let Some(pos) = lresp.interact_pointer_pos() {
+            if lane_idx.is_none()
+                && let Some(pos) = lresp.interact_pointer_pos() {
                     let gy = v2y(ghost_v);
                     if (pos.y - gy).abs() < 5.0 {
                         let beat = snap(x2b(pos.x)).max(0.0);
@@ -1937,13 +1913,11 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
                         }
                     }
                 }
-            }
         }
-        if lresp.double_clicked() {
-            if let Some(pos) = lresp.interact_pointer_pos() {
+        if lresp.double_clicked()
+            && let Some(pos) = lresp.interact_pointer_pos() {
                 self.add_auto_point(tr, target, snap(x2b(pos.x)).max(0.0), y2v(pos.y));
             }
-        }
         self.hint(&lresp, "Automation Lane", "Double-click to drop a point; drag points to shape the movement; double-click a point to remove it. Right-click for more options.");
         egui::Popup::context_menu(&lresp).style(crate::menus::dark_menu).show(|ui| {
             if ui.button("Add Point Here").clicked() {
@@ -1986,9 +1960,9 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
                 if pres.drag_started() {
                     self.drag = Some(Drag::AutoPoint { tr, li, idx, area: vis });
                 }
-                if pres.double_clicked() {
-                    if let Some(t) = self.song.track_mut(tr) {
-                        if let Some(lane) = t.auto.get_mut(li) {
+                if pres.double_clicked()
+                    && let Some(t) = self.song.track_mut(tr)
+                        && let Some(lane) = t.auto.get_mut(li) {
                             if lane.points.len() > 2 {
                                 lane.points.remove(idx);
                                 self.changed();
@@ -1996,18 +1970,14 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
                                 self.notify("An envelope keeps at least two points; drag them instead");
                             }
                         }
-                    }
-                }
                 egui::Popup::context_menu(&pres).style(crate::menus::dark_menu).show(|ui| {
                     if ui.button("Delete Point").clicked() {
-                        if let Some(t) = self.song.track_mut(tr) {
-                            if let Some(lane) = t.auto.get_mut(li) {
-                                if lane.points.len() > 2 {
+                        if let Some(t) = self.song.track_mut(tr)
+                            && let Some(lane) = t.auto.get_mut(li)
+                                && lane.points.len() > 2 {
                                     lane.points.remove(idx);
                                     self.changed();
                                 }
-                            }
-                        }
                         ui.close();
                     }
                 });
@@ -2163,8 +2133,8 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
             outs.extend(["-", "Configure..."].map(String::from));
             let now = if self.song.surround { crate::model::SURROUND_OUT.to_string() } else { pair_name(self.song.main_out as usize) };
             let fr = Rect::from_min_max(pos2(fr0.left() + 12.0, fr0.top()), fr0.max);
-            if fr.intersects(clip) {
-                if let Some(v) = self.io_drop(ui, &fp, fr, clip, ("arr_mainout", 0), &now, &outs, false) {
+            if fr.intersects(clip)
+                && let Some(v) = self.io_drop(ui, &fp, fr, clip, ("arr_mainout", 0), &now, &outs, false) {
                     if v == crate::model::SURROUND_OUT {
                         self.song.surround = true;
                         self.song.main_out = 0;
@@ -2175,7 +2145,6 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
                         self.changed();
                     }
                 }
-            }
         } else {
             // the session clip this track plays instead of its arrangement (or, stopped there,
             // a lit field): a click hands the track back to the arrangement
@@ -2400,8 +2369,8 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
             let auto_on = self.auto_show.contains(&uid);
             if !folded && fits(1) && (auto_on || ui.input(|i| i.pointer.hover_pos()).is_some_and(|pp| vis.contains(pp))) {
                 let au = Rect::from_min_size(pos2(plate.left() + 4.0, row_y(1)), vec2(18.0, 15.0));
-                if au.intersects(clip) {
-                    if toggle_box(ui, Id::new(("aauto", uid)), au, auto_on, "A", SEL()).on_hover_text("Show or hide this track's automation lane").clicked() {
+                if au.intersects(clip)
+                    && toggle_box(ui, Id::new(("aauto", uid)), au, auto_on, "A", SEL()).on_hover_text("Show or hide this track's automation lane").clicked() {
                         if auto_on {
                             self.auto_show.remove(&uid);
                         } else {
@@ -2410,7 +2379,6 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
                             self.auto_sel.entry(uid).or_insert(dflt);
                         }
                     }
-                }
             }
         }
         // the meter: MIDI activity as a column of dots on a MIDI track without an instrument,

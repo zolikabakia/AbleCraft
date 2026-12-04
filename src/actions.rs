@@ -106,37 +106,33 @@ impl App {
             self.changed();
             return;
         }
-        if let Some(ClipSel::Arr(t, i)) = self.sel.clip() {
-            if let Some(a) = self.song.tracks.get(t).and_then(|tr| tr.arrangement.get(i)) {
+        if let Some(ClipSel::Arr(t, i)) = self.sel.clip()
+            && let Some(a) = self.song.tracks.get(t).and_then(|tr| tr.arrangement.get(i)) {
                 self.song.loop_start = a.start;
                 self.song.loop_len = a.len;
                 self.song.loop_on = true;
                 self.changed();
             }
-        }
     }
 
     /// Ctrl+R: renames whatever is selected: a clip, else a device (in the Device View), else
     /// the track.
     pub fn rename_selected(&mut self) {
-        if self.view == crate::app::View::Arrange {
-            if let Some(i) = self.sel_locator.filter(|i| *i < self.song.locators.len()) {
+        if self.view == crate::app::View::Arrange
+            && let Some(i) = self.sel_locator.filter(|i| *i < self.song.locators.len()) {
                 self.renaming = Some((crate::app::Rename::Locator(i), self.song.locators[i].name.clone()));
                 return;
             }
-        }
-        if let Some(sel) = self.sel.clip() {
-            if let Some(c) = self.clip_ref(sel) {
+        if let Some(sel) = self.sel.clip()
+            && let Some(c) = self.clip_ref(sel) {
                 self.renaming = Some((Rename::Clip(sel), c.name.clone()));
                 return;
             }
-        }
-        if self.detail == crate::app::DetailMode::Devices {
-            if let Some(d) = self.sel.device().and_then(|i| self.song.track(self.sel.track()).and_then(|t| t.devices.get(i))) {
+        if self.detail == crate::app::DetailMode::Devices
+            && let Some(d) = self.sel.device().and_then(|i| self.song.track(self.sel.track()).and_then(|t| t.devices.get(i))) {
                 self.renaming = Some((Rename::Device(self.sel.track(), d.uid), d.display_name()));
                 return;
             }
-        }
         if let Some(t) = self.song.track(self.sel.track()) {
             self.renaming = Some((Rename::Track(self.sel.track()), t.name.clone()));
         }
@@ -155,19 +151,18 @@ impl App {
     }
 
     pub fn arm_selected(&mut self) {
-        if let Some(t) = self.song.track_mut(self.sel.track()) {
-            if matches!(t.kind, TrackKind::Midi | TrackKind::Audio) {
+        if let Some(t) = self.song.track_mut(self.sel.track())
+            && matches!(t.kind, TrackKind::Midi | TrackKind::Audio) {
                 t.arm = !t.arm;
             }
-        }
         self.changed();
     }
 
     pub fn insert_empty_midi_clip(&mut self) {
         // in the arrangement: over the time selection, or one bar at the insert mark
         if self.view == crate::app::View::Arrange {
-            if let TrackRef::Track(t) = self.sel.track() {
-                if self.song.tracks.get(t).is_some_and(|x| x.kind == TrackKind::Midi) {
+            if let TrackRef::Track(t) = self.sel.track()
+                && self.song.tracks.get(t).is_some_and(|x| x.kind == TrackKind::Midi) {
                     let (start, len) = match self.arr_sel {
                         Some((a, b, _, _)) if b - a > 1e-6 => (a, b - a),
                         _ => (self.start_marker, self.song.bar_len()),
@@ -175,24 +170,21 @@ impl App {
                     self.arr_new_midi_clip(t, start, len);
                     return;
                 }
-            }
             self.status = "Select a MIDI track first.".into();
             return;
         }
-        if let Some(ClipSel::Slot(t, s)) = self.sel.clip() {
-            if self.song.tracks.get(t).is_some_and(|x| x.kind == TrackKind::Midi && x.slots.get(s).is_some_and(|c| c.is_none())) {
+        if let Some(ClipSel::Slot(t, s)) = self.sel.clip()
+            && self.song.tracks.get(t).is_some_and(|x| x.kind == TrackKind::Midi && x.slots.get(s).is_some_and(|c| c.is_none())) {
                 self.new_midi_clip(t, s);
                 return;
             }
-        }
         if let TrackRef::Track(t) = self.sel.track() {
             // (a Set with no tracks: nothing to insert into - not a crash)
-            if self.song.tracks.get(t).is_some_and(|x| x.kind == TrackKind::Midi) {
-                if let Some(s) = self.song.tracks[t].slots.iter().position(|x| x.is_none()) {
+            if self.song.tracks.get(t).is_some_and(|x| x.kind == TrackKind::Midi)
+                && let Some(s) = self.song.tracks[t].slots.iter().position(|x| x.is_none()) {
                     self.new_midi_clip(t, s);
                     return;
                 }
-            }
         }
         self.status = "Select an empty slot on a MIDI track first.".into();
     }

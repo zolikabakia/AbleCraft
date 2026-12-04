@@ -200,11 +200,10 @@ fn keymap_for(platform: Platform) -> Keymap {
 pub fn keys(id: &str) -> String {
     let Some(cmd) = COMMANDS.iter().find(|c| c.id == id) else { return String::new() };
     let first = cmd.keys.split('|').next().unwrap_or("");
-    if Platform::current().is_mac() {
-        if let Some(b) = keymap().bindings(&CommandRef::new(id)).first() {
+    if Platform::current().is_mac()
+        && let Some(b) = keymap().bindings(&CommandRef::new(id)).first() {
             return b.trigger.display(Platform::Mac);
         }
-    }
     first.to_string()
 }
 

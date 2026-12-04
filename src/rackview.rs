@@ -46,15 +46,13 @@ impl App {
             *changed = true;
         }
         self.hint(&asr, "Auto Select", "When on, the chain list selects whichever chain takes the notes you play (by its key and velocity zones and the Chain Selector), so its devices show up as you play.");
-        if d.auto_select {
-            if let Some(ci) = self.probes.get(&d.uid).and_then(|pr| pr.chain).filter(|ci| *ci < d.chains.len()) {
-                if ci != d.sel_chain {
+        if d.auto_select
+            && let Some(ci) = self.probes.get(&d.uid).and_then(|pr| pr.chain).filter(|ci| *ci < d.chains.len())
+                && ci != d.sel_chain {
                     nd.sel_chain = ci;
                     nd.sel_in_chain = 0;
                     *changed = true;
                 }
-            }
-        }
         // what the chain list shows: the mix (On, Solo, volume, pan), or one kind of zone
         let mode_id = Id::new(("rk_mode", d.uid));
         let mut mode: u8 = ui.ctx().data(|dd| dd.get_temp(mode_id).unwrap_or(0));
@@ -197,13 +195,12 @@ impl App {
                 p.rect_filled(zr, crate::theme::rr(1.0), if sel { ACCENT() } else { shade(ACCENT(), 0.7) });
                 let zresp = ui.interact(track, Id::new(("rk_zone", d.uid, ci, mode)), Sense::click_and_drag());
                 let grab_id = Id::new(("rk_zone_grab", d.uid, ci, mode));
-                if zresp.drag_started() {
-                    if let Some(pp) = zresp.interact_pointer_pos() {
+                if zresp.drag_started()
+                    && let Some(pp) = zresp.interact_pointer_pos() {
                         // 0 = low edge, 1 = high edge, 2 = the whole zone (with where it was grabbed)
                         let what = if (pp.x - zr.left()).abs() < 5.0 { 0.0 } else if (pp.x - zr.right()).abs() < 5.0 { 1.0 } else { 2.0 };
                         ui.ctx().data_mut(|dd| dd.insert_temp(grab_id, (what, x2v(pp.x) - lo)));
                     }
-                }
                 if let (true, Some(pp)) = (zresp.dragged(), zresp.interact_pointer_pos()) {
                     let (what, off): (f32, f32) = ui.ctx().data(|dd| dd.get_temp(grab_id)).unwrap_or((2.0, 0.0));
                     let v = x2v(pp.x);
@@ -454,22 +451,20 @@ impl App {
         }
         // an instrument or effect dragged in from the browser joins this chain (MIDI effects
         // before the instrument, the rest at the end)
-        if let (Some(item), Some(pp)) = (egui::DragAndDrop::payload::<crate::app::BrowserItem>(ui.ctx()).map(|a| (*a).clone()), ui.input(|i| i.pointer.hover_pos())) {
-            if devs_r.contains(pp) && !matches!(item, crate::app::BrowserItem::Sample(_) | crate::app::BrowserItem::Clip(_) | crate::app::BrowserItem::Template(_) | crate::app::BrowserItem::SetFile(_)) {
+        if let (Some(item), Some(pp)) = (egui::DragAndDrop::payload::<crate::app::BrowserItem>(ui.ctx()).map(|a| (*a).clone()), ui.input(|i| i.pointer.hover_pos()))
+            && devs_r.contains(pp) && !matches!(item, crate::app::BrowserItem::Sample(_) | crate::app::BrowserItem::Clip(_) | crate::app::BrowserItem::Template(_) | crate::app::BrowserItem::SetFile(_)) {
                 p.rect_stroke(devs_r.shrink(1.0), crate::theme::rr(2.0), Stroke::new(1.5, ACCENT()), egui::StrokeKind::Inside);
                 if ui.input(|i| i.pointer.any_released()) {
-                    if let Some(dv) = self.device_from_item(&item) {
-                        if let Some(c) = nd.chains.get_mut(ci) {
+                    if let Some(dv) = self.device_from_item(&item)
+                        && let Some(c) = nd.chains.get_mut(ci) {
                             let at = if crate::fx::is_midi_fx(&dv.kind) { c.devices.iter().take_while(|x| crate::fx::is_midi_fx(&x.kind)).count() } else { c.devices.len() };
                             c.devices.insert(at, dv);
                             nd.sel_in_chain = at;
                             *changed = true;
                         }
-                    }
                     egui::DragAndDrop::clear_payload(ui.ctx());
                 }
             }
-        }
         if ch.devices.is_empty() {
             p.text(pos2(devs_r.left() + 4.0, devs_r.top() + 34.0), Align2::LEFT_CENTER, "This chain is empty: Add Device puts an instrument or effect in it, or drag one in from the browser.", tiny(), DIM());
             return;

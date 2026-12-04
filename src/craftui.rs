@@ -124,11 +124,10 @@ pub fn craft_theme() -> Option<std::sync::Arc<craft_theme::ThemeDef>> {
     static CACHE: std::sync::Mutex<Cached> = std::sync::Mutex::new(None);
     let json = craft_theme_json();
     let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((key, theme)) = cache.as_ref() {
-        if *key == json {
+    if let Some((key, theme)) = cache.as_ref()
+        && *key == json {
             return theme.clone();
         }
-    }
     let theme = match craft_theme::format::parse(json.as_bytes()) {
         Ok(file) => Some(std::sync::Arc::new(file.theme)),
         Err(e) => {

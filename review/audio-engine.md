@@ -336,12 +336,14 @@ buffer an assertion or an error, not a silent no-op.
 
 **Fix:** move `e0` back only by the overshoot `loop_cut` can leave (when `a0 - loop_start` is under a frame or two of beats); otherwise keep `e0 = a0`.
 
-### - [ ] 225. A device that panics every block panics hundreds of times a second, and nobody is told (Medium)
+### - [x] 225. A device that panics every block panics hundreds of times a second, and nobody is told (Medium)
 
-- **Status:** Fixed in part, see #343
+- **Status:** Verified
 - **Found:** 2026-12-04 06:00 UTC, commit `f42c86a` (review of the fixes in pull request #7)
 - **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). A device that panics is switched off (`DevRt::faulted`) until it is switched off and on; the interface says so once per failure.
 - **Fixed:** 2026-12-04 12:23 UTC, on top of commit `abcd2cd` (not yet committed). Completed by #316: devices in rack chains are switched off too.
+- **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). Completed by #343.
+- **Verified:** 2026-12-04 15:43 UTC, by the test `an_instrument_failing_on_a_note_is_switched_off`
 - **Reopened:** 2026-12-04 11:50 UTC: the review of the fixes in `7cc2736` found that devices inside rack chains are not switched off, see #316. The test `a_panicking_device_never_stops_the_audio` still passes for devices on a track.
 - **Reopened:** 2026-12-04 14:34 UTC: a targeted review of `engine.rs` found that a panic in `deliver`, `modulate` and the other calls outside `process` does not switch the device off, see #343
 
@@ -349,11 +351,13 @@ buffer an assertion or an error, not a silent no-op.
 
 **Fix:** after a panic, mark the track or device faulted and skip it from then on; have the interface read `DSP_PANICS` and report it.
 
-### - [ ] 227. Device code outside the worker pool is still not guarded against panics (High)
+### - [x] 227. Device code outside the worker pool is still not guarded against panics (High)
 
-- **Status:** Fixed in part
+- **Status:** Verified
 - **Found:** 2026-12-04 06:00 UTC, commit `f42c86a` (review of the fixes in pull request #7)
 - **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). Every path that runs device code catches a panic: `run_devices` (one thread, the External Audio Effect's track, the workers), `run_effect` (returns and the Main track included) and the instrument call.
+- **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). Completed by #343.
+- **Verified:** 2026-12-04 15:43 UTC, by the test `a_panicking_device_never_stops_the_audio`, `an_instrument_failing_on_a_note_is_switched_off`
 - **Reopened:** 2026-12-04 14:34 UTC, still present in part (targeted review of `engine.rs`): device code run directly in `render_chunk` is outside every `catch_unwind`: the MIDI-effect pass (`apply_midi_rack`, `midi_fx_timed_apply`, `midi_fx_apply`, `cc_control_msgs`, `src/engine.rs:3031`-3072), `mpe_shape` (3166), automation's `set_param` through `apply_device_auto` (3111, 3147, 3269) and `transport_to` on return and Main devices (3240, 3262). A panic there, for example in an automated `set_param` or an Arpeggiator, still stops the audio. Fix: wrap those steps and the return and Main device loops in `catch_unwind`, and switch the failing device off with `fault`.
 
 `src/engine.rs:3123`: #1 is marked fixed ("caught on the workers and the audio thread"), but the single-thread path (`run_devices` when not parallel), External Audio Effect tracks (`here`), the returns and the Main track run device code without `catch_unwind`. With threads set to 1, or a panicking device on a return, the panic unwinds through the audio callback and the audio stops.
@@ -371,87 +375,99 @@ buffer an assertion or an error, not a silent no-op.
 
 **Fix:** wrap each chain device's work in `catch_unwind` and call `fault(dv, ..)`; skip a device whose `dv.faulted` is set; put `ch.buf` back if a nested rack unwinds.
 
-### - [ ] 319. A slower tempo just past the loop end can still skip the loop's first note (Medium)
+### - [x] 319. A slower tempo just past the loop end can still skip the loop's first note (Medium)
 
-- **Status:** Fixed in part, see #330
+- **Status:** Verified
 - **Found:** 2026-12-04 11:50 UTC, commit `7cc2736` (review of the fixes in commit `7cc2736`)
 - **Fixed:** 2026-12-04 12:23 UTC, on top of commit `abcd2cd` (not yet committed). `loop_cut` records that it stopped a block at the loop end (`Rt::cut_at_loop`), and the wrap after it plays from the loop start whatever the tempo now.
+- **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). Completed by #330.
+- **Verified:** 2026-12-04 15:43 UTC, by the test `the_loop_start_plays_when_the_tempo_drops_past_the_end`
 - **Reopened:** 2026-12-04 12:39 UTC: the review of the fixes in `56a9cb3` found the fix incomplete, see #330
 
 `src/engine.rs:2652`: the new 2-frame limit (#221) uses this block's beats-per-frame, but `loop_cut` sized the overshoot with the previous block's tempo. Not confirmed by running it: `render_chunk` reads the tempo lane at the beat already past the loop end before it wraps, so if the tempo there is under about half the loop's tempo, the overshoot can exceed `2*bpf`, `e0` stays at `a0` and the note on the loop's first beat is skipped (#17 again). Example: an arrangement loop over a 160 BPM section with tempo automation dropping to 70 BPM right after the loop end.
 
 **Fix:** have `loop_cut` record that it cut at the loop end and test that flag here, or compare against the beats-per-frame `loop_cut` used.
 
-### - [ ] 330. The fix for #319 never takes effect: the loop-end flag is cleared before the wrap (Medium)
+### - [x] 330. The fix for #319 never takes effect: the loop-end flag is cleared before the wrap (Medium)
 
-- **Status:** Open
+- **Status:** Verified
 - **Found:** 2026-12-04 12:39 UTC, commit `56a9cb3` (review of the fixes in commit `56a9cb3`)
 - **Re-checked:** 2026-12-04 14:34 UTC, still present (`src/engine.rs:2698`, targeted review of `engine.rs`)
+- **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). The flag is taken only by the block that wraps (and cleared when stopped); the new test, with a tempo lane dropping from 233 to 60 BPM after the loop end, fails without this fix.
+- **Verified:** 2026-12-04 15:43 UTC, by the test `the_loop_start_plays_when_the_tempo_drops_past_the_end`
 
 `src/engine.rs:2616`: `render` calls `loop_cut`, which sets `cut_at_loop`, and then `render_chunk` for that same cut block, and `render_chunk` clears the flag with `std::mem::take` (line 2698) although that block has not wrapped yet. The next block, the one that wraps, starts at or past the loop end, so `loop_cut` returns early without setting the flag and `from_cut` is always false. Example: an arrangement loop over a 160 BPM section with tempo automation dropping to 70 BPM right after the loop end still skips the loop's first note (#17, #319).
 
 **Fix:** take the flag only when the block wraps (`let from_cut = wrapped && std::mem::take(&mut self.cut_at_loop)`), or set it after `render_chunk` returns; add a test with a tempo lane that drops below half the tempo after the loop end.
 
-### - [ ] 332. A playing clip stops when a copy with the same id is added before it (Medium)
+### - [x] 332. A playing clip stops when a copy with the same id is added before it (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 12:39 UTC, commit `56a9cb3` (review of the fixes in commit `56a9cb3`)
 - **Re-checked:** 2026-12-04 14:34 UTC, still present (targeted review of `engine.rs`)
+- **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). Clips dropped from the library get a new id each time; `sync_with` keeps a playing clip that was renumbered when its row still holds the same clip.
 
 `src/engine.rs:2130`: `Rt::sync` now follows a playing clip by id, and `Song::unique_clip_ids` keeps an id on its first occurrence in track and slot order and renumbers later ones, so when a copy lands earlier, the clip that is playing gets the new id. Dropping a browser clip is one way in (`src/app.rs:3100`-3126): `lib_clips[i]` is cloned with the same id on every drop. Example: drop library clip X on track 3 and launch it, then drop X on track 1: track 3's clip is renumbered, `sync` cannot find it, and it stops. Dropped on the same track above it, the play state moves to the new copy instead.
 
 **Fix:** give every clip placed from the library (and any other copying path) a `new_clip_id()`; also make `sync` fall back to the old slot when the clip there is unchanged, or make `unique_clip_ids` keep ids on clips already in the Set.
 
-### - [ ] 338. Syncing the engine searches the old track list once per track, under the lock (Low)
+### - [x] 338. Syncing the engine searches the old track list once per track, under the lock (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 12:39 UTC, commit `56a9cb3` (review of the fixes in commit `56a9cb3`)
 - **Re-checked:** 2026-12-04 14:34 UTC, still present (targeted review of `engine.rs`)
+- **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). Each old track is looked for at its own place first (one list made per sync).
 
 `src/engine.rs:2127`: `Rt::sync_with` searches `old_song.all_tracks()` linearly for each track, which grows with the square of the track count, and it runs under the engine lock on every sync, which is every frame of a knob drag. Example: a Set with hundreds of tracks does tracks² uid comparisons per frame while holding the audio lock.
 
 **Fix:** try the same index first, or build a uid-to-index map once outside the per-track loop, ideally before the lock is taken, in `sync_song`.
 
-### - [ ] 343. An instrument that panics on a note or a modulator update is never switched off (Medium)
+### - [x] 343. An instrument that panics on a note or a modulator update is never switched off (Medium)
 
-- **Status:** Open
+- **Status:** Verified
 - **Found:** 2026-12-04 14:34 UTC, commit `9fdf8f8` (targeted review of `engine.rs` and `als.rs`)
+- **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). Note delivery, note expression, the transport and modulator updates run inside the per-device guard (on tracks and in rack chains); a failure switches the device off.
+- **Verified:** 2026-12-04 15:43 UTC, by the test `an_instrument_failing_on_a_note_is_switched_off`
 
 `src/engine.rs:4303`: only `process` is inside the per-device `catch_unwind`. `deliver` (note on and off, controllers), `note_expression_id`, `transport_to` and `modulate` are caught only by the outer guard in `run_devices`, which never sets `faulted`. Example: a synth that panics in `note_on` silences the whole track on every block with a note, and `DSP_PANICS` keeps rising for as long as notes play, which is what #225 meant to end.
 
 **Fix:** put `deliver`, `note_expression_id` and `transport_to` inside the same per-device `catch_unwind` and call `fault(d, ..)` on failure; do the same for `modulate` and the rack-chain `deliver` in `process_rack`.
 
-### - [ ] 344. Switching off a crashed device can crash the interface (Medium)
+### - [x] 344. Switching off a crashed device can crash the interface (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 14:34 UTC, commit `9fdf8f8` (targeted review of `engine.rs` and `als.rs`)
+- **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). `reset` and `all_notes_off` on a failed device run with a panic caught; if either fails again, the device stays switched off.
 
 `src/engine.rs:3979`: `sync_devices` calls `dr.plugin.reset()` (and then `all_notes_off()`) on a faulted device on the interface thread, under the engine lock, with no `catch_unwind`, and that device is already known to panic. Example: a device whose state was damaged by its own panic panics again in `reset()` when the person switches it off to retry it; the interface thread panics while holding the engine lock, and AbleCraft goes down.
 
 **Fix:** wrap `reset()` and `all_notes_off()` in `catch_unwind`; if either panics, keep `faulted` set, or drop the instance and make a new one.
 
-### - [ ] 346. After the output device changes rate, the Groove Pool is applied twice (Medium)
+### - [x] 346. After the output device changes rate, the Groove Pool is applied twice (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 14:34 UTC, commit `9fdf8f8` (targeted review of `engine.rs` and `als.rs`)
+- **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). The engine's grooved copy keeps no Groove Pool, so grooving it again when the output's rate changes changes nothing.
 
 `src/engine.rs:5154`: `open` rebuilds the engine from `(*rt.song).clone()`, which is already the grooved copy, and `Rt::new` grooves it again; the tempo that the tempo lane or the follower moved to is baked in too. Example: a Set with swing on its clips is playing when the output changes from 44.1 to 48 kHz: the notes get the swing twice and sound late until the next edit syncs the engine again.
 
 **Fix:** rebuild from the plain Set (keep it in `Rt`, or have the caller pass it), not from `rt.song`.
 
-### - [ ] 345. A crashed device still counts its latency, so its track is out of time (Low)
+### - [x] 345. A crashed device still counts its latency, so its track is out of time (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 14:34 UTC, commit `9fdf8f8` (targeted review of `engine.rs` and `als.rs`)
+- **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). A device switched off by a failure counts no latency, as an off device.
 
 `src/engine.rs:2122`: after `fault` switches a device off, its sound passes through with no delay, but `chain_devs_latency` and `dev_latency` in `pdc_for` still count its latency. Example: a lookahead limiter with 5 ms of latency panics on a track; from then on that track arrives 5 ms early against the rest of the Set.
 
 **Fix:** count a faulted device's latency as 0, as an off device is counted, so the waits are worked out again.
 
-### - [ ] 350. Play can start a clip that was deactivated while the transport was stopped (Low)
+### - [x] 350. Play can start a clip that was deactivated while the transport was stopped (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 14:34 UTC, commit `9fdf8f8` (targeted review of `engine.rs` and `als.rs`)
+- **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). Play doesn't resume a clip that was deactivated meanwhile.
 
 `src/engine.rs:2394`: `play()` turns `tr.resume` into a playing clip without the `!c.active` check `launch` makes, and `sync` follows the resume row by id without checking it either. Example: a clip plays, the transport stops, the person deactivates the clip and presses Play: the clip is silent, but Session View shows it playing, the track leaves the arrangement, and its follow action launches the next clip.
 
