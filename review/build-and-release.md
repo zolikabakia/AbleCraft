@@ -1,0 +1,161 @@
+# Code review findings: Build and release
+
+Each finding in this category, in full. The rules for recording findings, the review's
+progress and the Work list of every finding are in [`REVIEW.md`](../REVIEW.md).
+
+### - [x] 12. Recording is silent in the macOS builds (High)
+
+- **Status:** Fixed, not yet verified
+- **Found:** 2026-12-03 11:50 UTC, commit `3f195e3`
+- **Re-checked:** 2026-12-03 14:03 UTC, the entitlement is in the code (part 8); waiting for a try-out on a Mac
+- **Fixed:** 2026-12-03 11:55 UTC
+- **Verified:** waiting for a CI macOS build, then recording on a Mac
+
+`tools/package-macos.sh` signed the app with the hardened runtime (`--options runtime`) but without
+an entitlements file. Under the hardened runtime macOS blocks microphone input unless the app has
+`com.apple.security.device.audio-input`. The CI builds sign this way (`SIGN_IDENTITY: "-"`), so an
+armed track recorded silence and macOS never showed the permission prompt that
+`NSMicrophoneUsageDescription` is there for.
+
+**Fix:** the script now writes an entitlements file with `com.apple.security.device.audio-input`
+and passes it to `codesign --entitlements`. **To verify:** install the `.dmg` from the next CI run,
+arm a track and record: macOS should ask for the microphone, and the clip should have sound.
+`codesign -d --entitlements - /Applications/AbleCraft.app` should list the entitlement.
+
+### - [x] 13. A release mixes builds from different commits (Medium)
+
+- **Status:** Fixed, not yet verified
+- **Found:** 2026-12-03 11:50 UTC, commit `3f195e3`
+- **Re-checked:** 2026-12-03 14:03 UTC, the new release logic is in the code (part 8); waiting for a push to `main`
+- **Fixed:** 2026-12-03 11:55 UTC
+- **Verified:** waiting for the next push to `main`
+
+`.github/workflows/build.yml` (`release` job) made the release and tag `v<version>` once, at the
+first commit with that version, and every later push uploaded over its files with `--clobber`. The
+job also ran when a platform failed (`if: !cancelled()`), so only the platforms that built were
+replaced. After five pushes at 0.3.0 with a failed macOS build on the fifth, `v0.3.0` held Windows
+and Linux files from push 5, macOS files from push 4, and a tag pointing at push 1's source.
+
+**Fix:** the release job now runs only when every build succeeded, and each commit gets its own
+release and tag, `v<version>-<commit>` (for example `v0.3.0-3f195e3`), marked Latest. Building the
+same commit again by hand replaces that release's files. Nothing is deleted: older releases stay,
+and can be removed by hand on the Releases page. **To verify:** after the next push to `main`, the
+Releases page shows `v<version>-<commit>` as Latest, with all four files and the tag on that commit.
+
+### - [x] 11. A second macOS workflow builds every push twice (Medium)
+
+- **Status:** Fixed, not yet verified
+- **Found:** 2026-12-03 11:50 UTC, commit `3f195e3` (untracked file in the working tree)
+- **Re-checked:** 2026-12-03 14:03 UTC, the file is gone from the code (part 8); waiting for a CI run to verify
+- **Fixed:** 2026-12-03 11:55 UTC
+- **Verified:** waiting for the next push to `main`
+
+`.github/workflows/build-macos.yml` was an old copy of the `macos` job in `build.yml` (same matrix,
+script and artifact names), left over from before commit `c67a9cc` merged the builds into one
+workflow. Once committed, every push would run four Mac builds instead of two, without a
+concurrency group to cancel older runs and with the default token permissions, and its `.dmg`
+files would never reach the Releases page.
+
+**Fix:** the file is deleted. **To verify:** the next push to `main` starts one Build run with two
+macOS jobs.
+
+### - [ ] 16. The Windows program is not signed, so SmartScreen warns about it (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 12:13 UTC, commit `3f195e3`
+- **Re-checked:** 2026-12-03 14:03 UTC, still present (part 8); see also #103 for macOS
+
+`tools/package-windows.sh` copies `ablecraft.exe` to `dist/` unsigned, and the `windows` job in
+`.github/workflows/build.yml` uploads it as it is. Windows SmartScreen shows "Windows protected
+your PC" (unknown publisher) for every download, and some antivirus programs flag it.
+
+**Fix:** sign the `.exe` in the `windows` job, after `package-windows.sh` and before the upload,
+with a timestamp, and keep the certificate's login in the repository's secrets. Use the same
+certificate for every release: SmartScreen builds trust per certificate as people install it, so
+the warning fades over the first weeks or months, not on the first signed release (an EV
+certificate no longer skips this). Options, as of December 2026 (check prices and rules first):
+
+- **SignPath Foundation:** free for open-source projects. Everything shipped, `vendor/` included,
+  must be open source, builds must come from the repository, and everyone on the team needs
+  two-factor sign-in. The publisher shows as "SignPath Foundation". It has a GitHub Action.
+- **Certum Open Source Code Signing** (the cloud version, SimplySign): about €69 for the first year,
+  publisher "Open Source Developer, &lt;name&gt;". Signed with `signtool`.
+- **Azure Artifact Signing** (Trusted Signing): $9.99 a month, with an official GitHub Action, but
+  individual developers must be in the US or Canada; elsewhere only registered organizations.
+
+Apply to SignPath first; Certum if it is not accepted. **To verify:** the downloaded `.exe` shows
+the publisher under Properties → Digital Signatures, and `signtool verify /pa` passes on it.
+
+### - [ ] 97. Running Build by hand on any branch publishes that branch as the Latest release (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 14:03 UTC, commit `cf199d9` (part 8: `tools/`, `build-linux.sh`, `.github/`)
+
+`.github/workflows/build.yml:6`: `workflow_dispatch` can start on any branch, and the `release` job
+does not check which one. Dispatching Build on `feature/x` to try a build makes
+`v<version>-<commit>` from that unreviewed branch the Latest download.
+
+**Fix:** `if: github.ref == 'refs/heads/main'` on the `release` job.
+
+### - [ ] 98. A commit whose tests fail is still published as the Latest release (High)
+
+- **Status:** Open
+- **Found:** 2026-12-03 14:03 UTC, commit `cf199d9`
+
+`.github/workflows/build.yml:101`: the `release` job waits only for the three package builds. The
+tests run in the separate Review workflow, which Build does not wait for, so a push to `main` that
+breaks a test still becomes the Latest release.
+
+**Fix:** add a `tests` job (`cargo test --release --offline --locked`) to `build.yml` and put it in
+the `release` job's `needs`.
+
+### - [ ] 100. The Linux release is packed by an unpinned, unchecked download (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-03 14:03 UTC, commit `cf199d9`
+
+`tools/package-appimage.sh:39` downloads appimagetool from the moving `continuous` tag on every CI
+build, with no version or checksum. If it changes, breaks or is tampered with upstream, the next
+AppImage ships packed by it, or the Linux build fails for reasons outside the repository.
+
+**Fix:** download a tagged release and check its sha256 before running it, or cache a known-good
+copy.
+
+### - [ ] 103. The macOS builds are not notarized, so macOS blocks them (High)
+
+- **Status:** Open
+- **Found:** 2026-12-03 14:03 UTC, commit `cf199d9`
+
+`tools/package-macos.sh:80`: CI signs ad hoc (`SIGN_IDENTITY: "-"`), and even with a Developer ID
+the app is never sent to Apple's notary service or stapled. On macOS 15 a downloaded build shows
+"Apple could not verify AbleCraft", and the right-click > Open way round, which the script's header
+recommends, no longer works. The macOS counterpart of #16.
+
+**Fix:** with a Developer ID (Apple Developer Program), notarize the `.dmg`
+(`xcrun notarytool submit --wait`, then `xcrun stapler staple`). Until then, tell users in the
+header and the release notes to use System Settings > Privacy & Security > Open Anyway.
+
+### - [ ] 105. One Build run can cancel another branch's, and Build has no token limits (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 14:03 UTC, commit `cf199d9`
+
+`.github/workflows/build.yml:8`: one concurrency group, `build`, with cancel-in-progress, so a run on
+any branch cancels `main`'s, release included. `build.yml` has no top-level `permissions:`, so its
+build jobs get the repository's default token, which `actions/checkout` leaves in `.git/config`
+where `build.rs` and tests can read it; in `review.yml` the `tests` job gets `issues: write` it
+does not need.
+
+**Fix:** `group: build-${{ github.ref }}`; top-level `permissions: contents: read` in `build.yml`;
+`issues: write` only on the jobs that write issues.
+
+### - [ ] 107. The release job and the packaging scripts read the version differently (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-03 14:03 UTC, commit `cf199d9`
+
+`.github/workflows/build.yml:119` accepts `version="x"` and a comment after it; the `package-*.sh`
+scripts and `build.yml:33` need exactly `version = "x"`, and keep any text after the closing quote.
+With `version = "0.4.0" # beta`, the files are named `0.4.0 # beta` and the tag `0.4.0`.
+
+**Fix:** one strict pattern everywhere (`[^"]*`), and stop with an error when the version is empty.
