@@ -280,6 +280,10 @@ impl App {
     // ------------------------------------------------------------ menus
 
     pub fn menu_bar(&mut self, ui: &mut egui::Ui) {
+        // (drawn before the views: while no menu is open, the note editor's focus as it is)
+        if !ui.ctx().any_popup_open() {
+            self.pr_focus_before_menu = self.pr_focus;
+        }
         let has_clip = self.sel.clip().and_then(|c| self.clip_ref(c)).is_some();
         let midi_clip = self.sel.clip().and_then(|c| self.clip_ref(c)).map(|c| !c.is_audio()).unwrap_or(false);
         let arr_clip = matches!(self.sel.clip(), Some(ClipSel::Arr(..)));
@@ -417,7 +421,7 @@ impl App {
         if item(ui, "Delete", &crate::commands::keys("edit.delete"), has_clip || track_sel) {
             // (the menu bar takes the note editor's focus: with the editor open and notes
             // selected, the notes go - as Cut does - not the whole clip)
-            if !(self.detail == DetailMode::Clip && self.show_detail && self.delete_selected_notes()) {
+            if !(self.detail == DetailMode::Clip && self.show_detail && self.pr_focus_before_menu && self.delete_selected_notes()) {
                 self.delete_selected();
             }
         }

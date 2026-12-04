@@ -72,11 +72,12 @@ side is dropped without a word.
 **Fix:** keep the `AutoTarget` with each lane in `TimeChunk`, and on paste find or create the lane
 by target (`ensure_auto`).
 
-### - [ ] 58. A Set can hand out duplicate ids, and a 0 time signature or tempo is not repaired (Medium)
+### - [x] 58. A Set can hand out duplicate ids, and a 0 time signature or tempo is not repaired (Medium)
 
-- **Status:** Fixed in part, see #228
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:32 UTC, commit `98281ca`
 - **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. `Song::fix` raises `next_uid` past every track and device id (racks included) and repairs a tempo that is not finite or out of range and time signatures of 0 or not a power of two.
+- **Fixed:** 2026-12-04 12:23 UTC, on top of commit `abcd2cd` (not yet committed). Completed by #228.
 - **Reopened:** 2026-12-04 06:00 UTC: the review of the fixes found the fix incomplete, see #228
 
 `src/model.rs:2179` (`Song::fix`) never raises `next_uid` above the ids already in the Set. A
@@ -291,10 +292,11 @@ from the Groove Pool and clip envelopes disappear and the clip sounds different.
 
 **Fix:** change the text, or use `FollowAction::Next`.
 
-### - [ ] 228. `Song::fix` still misses the device ids inside a frozen track's original (Low)
+### - [x] 228. `Song::fix` still misses the device ids inside a frozen track's original (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 06:00 UTC, commit `f42c86a` (review of the fixes in pull request #7)
+- **Fixed:** 2026-12-04 12:23 UTC, on top of commit `abcd2cd` (not yet committed). `fix` also counts the ids in a frozen track's kept original.
 
 `src/model.rs:2449`: `devices()` walks only the live tracks, never `t.frozen`, so the `next_uid` repair (the fix for #58) can still hand out an id a frozen original uses. In a hand-edited Set with a low `next_uid`, a new device takes such an id and Unfreeze brings back a second device with it, so automation and modulators hit the wrong one.
 
@@ -435,19 +437,23 @@ from the Groove Pool and clip envelopes disappear and the clip sounds different.
 
 **Fix:** call `changed()` only when `t.arm` was flipped.
 
-### - [ ] 320. Paste Time and Duplicate Time can start or leave the pasted piece in the wrong time signature (Medium)
+### - [x] 320. Paste Time and Duplicate Time can start or leave the pasted piece in the wrong time signature (Medium)
 
-- **Status:** Open
+- **Status:** Verified
 - **Found:** 2026-12-04 11:50 UTC, commit `7cc2736` (review of the fixes in commit `7cc2736`)
+- **Fixed:** 2026-12-04 12:23 UTC, on top of commit `abcd2cd` (not yet committed). Copy Time takes the signature in force at the range start; Paste Time puts the signature in force where it pastes back after the piece (edge changes that change nothing are left out).
+- **Verified:** 2026-12-04 12:23 UTC, by the test `time_edits_keep_edges_signatures_and_locators`
 
 `src/model.rs:3077`: Paste Time and Duplicate Time now bring the range's time signature changes (#268), but not the signature in force at the range start, and nothing restores the signature after the pasted piece; `copy_time` (`src/model.rs:3260`) takes only changes with `beat >= a`. Example: a 4/4 Set with 3/4 at beat 4 and 4/4 at 12. Copy Time [8,16) and paste at 32, where 4/4 is in force: beats 32-36, a copy of 3/4 music, play in 4/4. Or copy [4,10) and paste at 32: everything after beat 38 becomes 3/4.
 
 **Fix:** in `copy_time`, add a change at beat 0 with `sig_at(a)`; in `paste_time`, add one at `at + len` with the signature in force at `at` before the insert, unless a change is already there.
 
-### - [ ] 323. A copied track's clip envelopes still name the original's devices (Medium)
+### - [x] 323. A copied track's clip envelopes still name the original's devices (Medium)
 
-- **Status:** Open
+- **Status:** Verified
 - **Found:** 2026-12-04 11:50 UTC, commit `7cc2736` (review of the fixes in commit `7cc2736`)
+- **Fixed:** 2026-12-04 12:23 UTC, on top of commit `abcd2cd` (not yet committed). `remap_track` remaps the copied track's clip envelopes (slots, timeline, takes) as well as its lanes.
+- **Verified:** 2026-12-04 12:23 UTC, by the test `a_copy_points_at_its_own_devices`
 
 `src/app.rs:2370` (also :3051, :4184 and `src/session.rs:1891`): Duplicate Track, Paste Track, Duplicate Return and template tracks renew device ids and remap `t.auto`, but clip envelopes (`Clip::envelopes`, which can target `AutoTarget::Device { dev }`) keep the old ids, so in the copy they control nothing. Example: a MIDI clip with an envelope on its synth's cutoff; after Duplicate Track the copy plays with a fixed cutoff.
 

@@ -705,7 +705,7 @@ pub fn parse_als_with(text: &str, dir: &Path, places: &[PathBuf], load: bool) ->
         t.sends.resize(n_ret, 0.0);
         t.arrangement.sort_by(|a, b| a.start.total_cmp(&b.start));
     }
-    song.fix();
+    song.sanitize();
     notes.skipped_devices.sort();
     notes.skipped_devices.dedup();
     Ok((song, notes))

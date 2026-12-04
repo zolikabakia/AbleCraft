@@ -425,6 +425,9 @@ pub struct PlayState {
     pub slot: usize,
     pub origin: f64,
     pub started_at: f64,
+    /// The playing clip's id (`Clip::id`; 0: not known): followed to its row when the Set's
+    /// rows change (scenes inserted or deleted, an undo step, a clip dragged)
+    pub clip: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -590,6 +593,7 @@ impl TrackCell {
             slot: slot as usize - 1,
             origin: f64::from_bits(self.origin.load(Relaxed)),
             started_at: f64::from_bits(self.started.load(Relaxed)),
+            clip: 0,
         });
         let queued = match self.queued.load(Relaxed) {
             0 => None,
@@ -1046,6 +1050,8 @@ pub struct Rt {
     pub live_note_expr: Vec<crate::midi_in::NoteExpr>,
     /// How many notes the tracks have played (it only grows; the MIDI Out light watches it).
     pub notes_sent: u64,
+    /// `loop_cut` stopped the last block at the arrangement loop's end (the next one wraps)
+    cut_at_loop: bool,
     /// MIDI output to external synths (none while bouncing or freezing) and the names of its
     /// ports, matched against a track's MIDI To
     pub midi_out: Option<std::sync::mpsc::Sender<crate::midi_out::OutMsg>>,
@@ -1981,6 +1987,7 @@ impl Rt {
             live_midi: Vec::with_capacity(64),
             live_note_expr: Vec::new(),
             notes_sent: 0,
+            cut_at_loop: false,
             midi_out: None,
             out_ports: vec![],
             clock_ports: vec![],
@@ -2103,6 +2110,9 @@ impl Rt {
         let offline = self.offline;
         let mut alive = Vec::new();
         let mut changed = false;
+        // (the Set the engine played until now: a playing clip is followed to its row in the
+        // new one by its id)
+        let old_song = self.song.clone();
         for t in song.all_tracks() {
             alive.push(t.uid);
             let tr = self.tracks.entry(t.uid).or_insert_with(|| {
@@ -2111,6 +2121,36 @@ impl Rt {
             });
             tr.devs = sync_devices(std::mem::take(&mut tr.devs), &t.devices, sr, offline);
             tr.tuning = crate::model::track_tuning_table(song, t).map(Box::new);
+            // a playing, waiting or resuming clip is followed to its row in the new Set by its id
+            // (scenes inserted or deleted, an undo step): it plays on there - not the clip now in
+            // its old row; one that is gone stops, its notes let go
+            let old_t = old_song.all_tracks().find(|o| o.uid == t.uid);
+            let id_at = |s: usize| old_t.and_then(|o| o.slots.get(s)).and_then(|c| c.as_ref()).map(|c| c.id);
+            let row_of = |s: usize| id_at(s).and_then(|id| t.slots.iter().position(|c| c.as_ref().is_some_and(|c| c.id == id)));
+            if let Some(ps) = tr.playing.filter(|ps| ps.clip != 0) {
+                {
+                    match t.slots.iter().position(|c| c.as_ref().is_some_and(|c| c.id == ps.clip)) {
+                        Some(ns) => tr.playing = Some(PlayState { slot: ns, ..ps }),
+                        None => {
+                            tr.playing = None;
+                            tr.held.clear();
+                            for d in &mut tr.devs {
+                                d.notes_off();
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some((Pending::Launch(s), at)) = tr.queued {
+                if id_at(s).is_some() {
+                    tr.queued = row_of(s).map(|ns| (Pending::Launch(ns), at));
+                }
+            }
+            if let Some(s) = tr.resume {
+                if id_at(s).is_some() {
+                    tr.resume = row_of(s);
+                }
+            }
             // a session clip that was deleted stops
             if let Some(ps) = tr.playing {
                 if t.slots.get(ps.slot).map(|s| s.is_none()).unwrap_or(true) {
@@ -2349,10 +2389,12 @@ impl Rt {
             self.chase_pending = true;
             // the session clips kept ready at the last stop start again from their beginning
             let at = self.clock;
-            for tr in self.tracks.values_mut() {
+            let song = self.song.clone();
+            for (uid, tr) in self.tracks.iter_mut() {
                 if let Some(s) = tr.resume.take() {
                     if tr.playing.is_none() && tr.queued.is_none() {
-                        tr.playing = Some(PlayState { slot: s, origin: at, started_at: at });
+                        let clip = song.all_tracks().find(|t| t.uid == *uid).and_then(|t| t.slots.get(s)).and_then(|c| c.as_ref()).map_or(0, |c| c.id);
+                        tr.playing = Some(PlayState { slot: s, origin: at, started_at: at, clip });
                         tr.arr_off = true;
                     }
                 }
@@ -2560,7 +2602,7 @@ impl Rt {
     /// `n` frames, or fewer: a block that would cross the arrangement loop's end stops at it
     /// (to within a frame), so the next block starts back at the loop start - not a block's
     /// worth past it, where the note on the loop's first beat would be passed over.
-    fn loop_cut(&self, n: usize) -> usize {
+    fn loop_cut(&mut self, n: usize) -> usize {
         let song = &self.song;
         if !self.playing || !song.loop_on || song.loop_len <= 0.0 {
             return n;
@@ -2570,6 +2612,8 @@ impl Rt {
         if !(bpf > 0.0) || self.beat >= end || self.beat + n as f64 * bpf <= end {
             return n;
         }
+        // (remembered: the next block wraps from this cut, whatever the tempo then)
+        self.cut_at_loop = true;
         (((end - self.beat) / bpf).ceil() as usize).clamp(1, n)
     }
 
@@ -2649,7 +2693,10 @@ impl Rt {
         // (only the hair `loop_cut` leaves - two frames' worth at most: a playhead that wrapped
         // from further past the end, or a loop end dragged left of it, plays on from where it is
         // instead of firing every note it skipped at once)
-        let e0 = if wrapped && a0 - song.loop_start <= 2.0 * bpf { song.loop_start.min(a0) } else { a0 };
+        // (`loop_cut` stopped the last block at the loop end: the tempo now may differ from the
+        // one it measured with, so the cut itself is what counts, not a guess from this block's)
+        let from_cut = std::mem::take(&mut self.cut_at_loop);
+        let e0 = if wrapped && (from_cut || a0 - song.loop_start <= 2.0 * bpf) { song.loop_start.min(a0) } else { a0 };
         let chase_now = playing && self.chase && self.chase_pending;
         if playing {
             self.chase_pending = false;
@@ -2810,7 +2857,7 @@ impl Rt {
                             }
                             let len = clip.map(|c| c.length.max(0.0625)).unwrap_or(1.0);
                             let origin = if legato { at - at.rem_euclid(len) } else { at };
-                            tr.playing = Some(PlayState { slot, origin, started_at: at });
+                            tr.playing = Some(PlayState { slot, origin, started_at: at, clip: clip.map_or(0, |c| c.id) });
                             tr.arr_off = true;
                         }
                         Pending::Stop => {
@@ -4616,23 +4663,41 @@ fn process_rack(d: &mut DevRt, events: &[Ev], ctl: &[Ctl], notes: NoteCtx, buf: 
                 }
                 continue;
             }
-            if dv.instrument && !dv.kind.eq("rack") {
-                // as on a track: two same-pitch live notes held apart, each note's own expression
-                deliver(&mut *dv.plugin, &mut dv.sounding, &evs, ctl, notes.held, n);
-                if !notes.expr.is_empty() && dv.plugin.per_note_expression() {
-                    for &(note, id, bend, slide, press) in notes.expr {
-                        dv.plugin.note_expression_id(note, id, bend, slide, press);
+            // (one that failed before: an instrument is silent, an effect passed by)
+            if dv.faulted {
+                if dv.instrument {
+                    for c in ch.buf.iter_mut() {
+                        let m = n.min(c.len());
+                        c[..m].fill(0.0);
                     }
                 }
-                dv.plugin.process(&mut ch.buf, n);
-            } else if dv.kind == "rack" {
-                // a rack inside a rack
-                let mut b = std::mem::take(&mut ch.buf);
-                process_rack(dv, &evs, ctl, notes, &mut b, n, transport, song, frame0, sr);
-                ch.buf = b;
-            } else {
-                dv.plugin.process(&mut ch.buf, n);
-                ring_out(dv, &mut ch.buf, n);
+                continue;
+            }
+            // (its work with a panic caught: the device is switched off - `DevRt::faulted` - and
+            // the chain's buffer is always put back, a rack inside a rack's too)
+            let mut b = std::mem::take(&mut ch.buf);
+            let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                if dv.instrument && !dv.kind.eq("rack") {
+                    // as on a track: two same-pitch live notes held apart, each note's own expression
+                    deliver(&mut *dv.plugin, &mut dv.sounding, &evs, ctl, notes.held, n);
+                    if !notes.expr.is_empty() && dv.plugin.per_note_expression() {
+                        for &(note, id, bend, slide, press) in notes.expr {
+                            dv.plugin.note_expression_id(note, id, bend, slide, press);
+                        }
+                    }
+                    dv.plugin.process(&mut b, n);
+                } else if dv.kind == "rack" {
+                    // a rack inside a rack
+                    process_rack(dv, &evs, ctl, notes, &mut b, n, transport, song, frame0, sr);
+                } else {
+                    dv.plugin.process(&mut b, n);
+                    ring_out(dv, &mut b, n);
+                }
+            }))
+            .is_ok();
+            ch.buf = b;
+            if !ok {
+                fault(dv, &mut ch.buf);
             }
             probe_update(dv, &ch.buf, n);
         }
@@ -5915,6 +5980,52 @@ mod routing_engine_tests {
             // nothing)
             assert!(switched > kept * 0.7, "{kind} switched: the tail goes on ({switched} against {kept})");
         }
+    }
+
+    /// A playing clip is followed to its row by its id when the Set's rows change - a scene
+    /// deleted above it, the step undone - and a clip whose row is deleted stops (#65, #317,
+    /// #322, #324).
+    #[test]
+    fn a_playing_clip_is_followed_by_its_id() {
+        let (mut s, ua, _, _) = set();
+        let ai = s.tracks.iter().position(|t| t.uid == ua).unwrap();
+        while s.scenes.len() < 4 {
+            s.scenes.push(crate::model::Scene::new("x"));
+        }
+        s.fix();
+        let clip = |name: &str| {
+            let mut c = Clip::midi(name, [0, 0, 0], 4.0);
+            c.notes = vec![crate::model::Note { pitch: 60, start: 0.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() }];
+            c
+        };
+        s.tracks[ai].slots[1] = Some(clip("one"));
+        s.tracks[ai].slots[2] = Some(clip("two"));
+        s.fix();
+        let two = s.tracks[ai].slots[2].as_ref().unwrap().id;
+        let mut rt = Rt::new(&s, 48_000.0);
+        rt.play();
+        rt.launch(ua, 2);
+        rt.render(48_000);
+        assert_eq!(rt.tracks[&ua].playing.map(|p| p.slot), Some(2));
+        // scene 0 deleted: "two" is now in row 1, and plays on there (not "one")
+        let before = s.clone();
+        for t in s.tracks.iter_mut() {
+            t.slots.remove(0);
+        }
+        s.scenes.remove(0);
+        rt.sync(&s);
+        assert_eq!(rt.tracks[&ua].playing.map(|p| (p.slot, p.clip)), Some((1, two)));
+        // undone: back to row 2
+        rt.sync(&before);
+        assert_eq!(rt.tracks[&ua].playing.map(|p| p.slot), Some(2));
+        // its own row deleted: it stops
+        let mut gone = before.clone();
+        for t in gone.tracks.iter_mut() {
+            t.slots.remove(2);
+        }
+        gone.scenes.remove(2);
+        rt.sync(&gone);
+        assert!(rt.tracks[&ua].playing.is_none());
     }
 
     /// A 44.1 kHz input with a 48 kHz output is converted: a second of input gives a second of
@@ -7974,6 +8085,23 @@ mod panic_tests {
                 }
             }
         }
+        // and a synth inside an Instrument Rack's chain on a MIDI track (#316)
+        let mut s2 = Song::empty();
+        let m = s2.add_track(TrackKind::Midi, 0);
+        let mut rack = s2.device("rack").unwrap();
+        rack.chains = vec![crate::model::Chain { name: "Synth".into(), devices: vec![s2.device("subtractive_synth").unwrap()], ..Default::default() }];
+        s2.tracks[m].devices.push(rack);
+        s2.tracks[m].monitor = 0;
+        let mut rt2 = Rt::new(&s2, 48_000.0);
+        let um2 = s2.tracks[m].uid;
+        rt2.tracks.get_mut(&um2).unwrap().devs[0].chains[0].devs[0].plugin = Box::new(Breaks);
+        let before = DSP_PANICS.load(std::sync::atomic::Ordering::Relaxed);
+        rt2.live.push(LiveEv { track: um2, on: true, pitch: 60, vel: 100, id: 0 });
+        rt2.render(4_800);
+        rt2.render(4_800);
+        assert_eq!(DSP_PANICS.load(std::sync::atomic::Ordering::Relaxed) - before, 1, "the racked synth failed once");
+        assert!(rt2.tracks[&um2].devs[0].chains[0].devs[0].faulted);
+        assert!(rt2.tracks[&um2].devs[0].chains[0].buf.iter().all(|c| !c.is_empty()), "the chain's buffer is put back");
         let before = DSP_PANICS.load(std::sync::atomic::Ordering::Relaxed);
         rt.play();
         rt.render(4_800);

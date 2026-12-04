@@ -178,9 +178,11 @@ pub static REFUSED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::n
 pub fn may_open(p: &Path, roots: &[&Path]) -> bool {
     let ok = !is_network_path(p) || roots.iter().any(|r| is_network_path(r) && (p.starts_with(r) || (server_of(r).is_some() && server_of(r) == server_of(p))));
     if !ok {
+        // (each path once: a sample used by many clips is one sample)
         if let Ok(mut g) = REFUSED.lock() {
-            if g.len() < 64 {
-                g.push(p.to_string_lossy().to_string());
+            let s = p.to_string_lossy().to_string();
+            if g.len() < 64 && !g.contains(&s) {
+                g.push(s);
             }
         }
     }

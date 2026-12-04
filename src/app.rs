@@ -463,6 +463,9 @@ pub struct App {
     pub pr_lane_chance: bool,
     /// the note editor was the last place clicked, so the arrow keys move its notes
     pub pr_focus: bool,
+    /// `pr_focus` as it was when no menu was open (clicking the menu bar takes the note
+    /// editor's focus; Edit > Delete asks whether it had it before)
+    pub pr_focus_before_menu: bool,
     /// The last place clicked was the Session / Arrangement view (main_focus) or the device
     /// chain (dev_focus): the arrow keys then work there.
     pub main_focus: bool,
@@ -837,6 +840,7 @@ impl App {
             pr_insert: None,
             pr_lane_chance: false,
             pr_focus: false,
+            pr_focus_before_menu: false,
             main_focus: false,
             dev_focus: false,
             browser_hover: false,
@@ -1535,7 +1539,13 @@ impl App {
         if !self.dirty {
             return;
         }
-        self.song.fix();
+        // (the full check of every note and point once the pointer is up - an assistant's edit,
+        // a typed value, the end of a drag - not on every frame of a drag)
+        if self.pointer_down {
+            self.song.fix();
+        } else {
+            self.song.sanitize();
+        }
         self.engine.sync_song(&self.song);
         self.engine_synced_frame = self.frame_count;
         self.dirty = false;
@@ -2371,7 +2381,7 @@ impl App {
             // (every device a new id - inside racks too - with the copy's lanes and modulators
             // pointing at its own devices, not the original's)
             let map = self.song.renew_device_ids(&mut t.devices);
-            crate::model::remap_lanes(&mut t.auto, &map);
+            crate::model::remap_track(&mut t, &map);
             t.name = format!("{} Copy", t.name);
             t.fresh_clip_ids();
             self.song.tracks.insert(i + 1, t);
@@ -2390,25 +2400,11 @@ impl App {
             t.slots.insert(at.min(t.slots.len()), None);
             t.no_stop.insert(at.min(t.no_stop.len()), false);
         }
-        self.shift_engine_slots(|s| Some(if s >= at { s + 1 } else { s }));
+        // (the engine follows playing clips to their rows by id when it gets the new Set; keys
+        // and controllers mapped to a row move with it)
+        self.song.remap_scene_rows(|s| Some(if s >= at { s + 1 } else { s }));
         self.song.fix();
         self.changed();
-    }
-
-    /// The engine's playing, waiting and resuming slot numbers moved as the Set's rows were
-    /// (`f`: a slot's new number, None for a row that went): a playing clip keeps playing - not
-    /// the clip now in its old row.
-    fn shift_engine_slots(&mut self, f: impl Fn(usize) -> Option<usize>) {
-        let mut rt = self.engine.lock();
-        for tr in rt.tracks.values_mut() {
-            if let Some(ps) = tr.playing {
-                tr.playing = f(ps.slot).map(|slot| crate::engine::PlayState { slot, ..ps });
-            }
-            if let Some((crate::engine::Pending::Launch(s), at)) = tr.queued {
-                tr.queued = f(s).map(|s| (crate::engine::Pending::Launch(s), at));
-            }
-            tr.resume = tr.resume.and_then(&f);
-        }
     }
 
     /// Remove Stop Button / Add Stop Button on slot `s` of track `ti`.
@@ -2443,7 +2439,7 @@ impl App {
             }
         }
         let gone = s;
-        self.shift_engine_slots(move |k| if k == gone { None } else if k > gone { Some(k - 1) } else { Some(k) });
+        self.song.remap_scene_rows(move |k| if k == gone { None } else if k > gone { Some(k - 1) } else { Some(k) });
         self.sel.set_clip(None);
         self.changed();
     }
@@ -2737,7 +2733,7 @@ impl App {
                         tr.no_stop.insert((s + 1).min(tr.no_stop.len()), false);
                     }
                     let at = s + 1;
-                    self.shift_engine_slots(move |k| Some(if k >= at { k + 1 } else { k }));
+                    self.song.remap_scene_rows(move |k| Some(if k >= at { k + 1 } else { k }));
                     self.song.fix();
                 }
                 self.song.tracks[t].slots[s + 1] = Some(c);
@@ -3050,7 +3046,7 @@ impl App {
                 // (inside racks too: `renew_device_ids`)
                 t.uid = self.song.uid();
                 let map = self.song.renew_device_ids(&mut t.devices);
-                crate::model::remap_lanes(&mut t.auto, &map);
+                crate::model::remap_track(&mut t, &map);
                 t.group = None;
                 t.is_group = false;
                 t.frozen = None;
@@ -3567,7 +3563,11 @@ impl App {
     }
 
     fn replace_song(&mut self, s: Song, path: Option<PathBuf>) {
+        // (menu actions waiting for the frame's end named the old Set's tracks and scenes)
+        self.later.clear();
         self.song = s;
+        // (a Set from anywhere: every note and point checked once, as it comes in)
+        self.song.sanitize();
         self.committed = self.song.clone();
         self.undo.clear();
         self.redo.clear();
@@ -4183,7 +4183,7 @@ impl App {
                 let mut t = t;
                 t.uid = self.song.uid();
                 let map = self.song.renew_device_ids(&mut t.devices);
-                crate::model::remap_lanes(&mut t.auto, &map);
+                crate::model::remap_track(&mut t, &map);
                 t.fresh_clip_ids();
                 let at = match self.sel.track() {
                     TrackRef::Track(i) => (i + 1).min(self.song.tracks.len()),
@@ -6539,7 +6539,7 @@ pub fn load_set(p: &std::path::Path) -> Result<Song, String> {
             n.expr.tidy();
         }
     }
-    s.fix();
+    s.sanitize();
     // (ids past 2^52 can only come from a damaged or hand-made file: the next ones handed out
     // would wrap round onto ids in use)
     if s.next_uid > 1 << 52 {

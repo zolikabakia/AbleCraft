@@ -2364,7 +2364,8 @@ impl App {
                     }
                     ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
                 }
-                Drag::Note { .. } | Drag::NoteResize { .. } | Drag::NoteStart { .. } | Drag::NoteDraw { .. } | Drag::NoteVel { .. } => self.drag = None,                _ => {}
+                Drag::Note { .. } | Drag::NoteResize { .. } | Drag::NoteStart { .. } | Drag::NoteDraw { .. } | Drag::NoteVel { .. } => self.drag = None,
+                _ => {}
             }
         }
         // the arrow keys work on the selected notes while the note editor was the last

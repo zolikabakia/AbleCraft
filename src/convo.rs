@@ -60,7 +60,7 @@ pub struct Convolver {
     /// go to the builder to be freed (when its queue was full)
     tx: std::sync::mpsc::SyncSender<ToBuilder>,
     generation: u64,
-    trash: Option<Vec<Lane>>,
+    trash: [Option<Vec<Lane>>; 4],
     /// Whether sound has gone through it (before that, and offline, a response is built at
     /// once - the first blocks, and a render, always have the right one)
     started: bool,
@@ -140,7 +140,7 @@ impl Convolver {
             offline: false,
             tx: builder(),
             generation: 0,
-            trash: None,
+            trash: [None, None, None, None],
         };
         c.work = c.fwd.scratch();
         c.rebuild();
@@ -194,17 +194,10 @@ impl Convolver {
     /// its queue is full (never freed here on the audio thread).
     fn let_go(&mut self, lanes: Vec<Lane>) {
         if let Err(std::sync::mpsc::TrySendError::Full(ToBuilder::Free(back))) = self.tx.try_send(ToBuilder::Free(lanes)) {
-            // (one waiting already: it goes first, the newer one waits)
-            if self.trash.is_none() {
-                self.trash = Some(back);
-            } else {
-                let older = self.trash.replace(back);
-                if let Some(o) = older {
-                    if let Err(std::sync::mpsc::TrySendError::Full(ToBuilder::Free(o))) = self.tx.try_send(ToBuilder::Free(o)) {
-                        // (both can't wait: the queue is full for long - kept until it drains)
-                        self.trash.as_mut().unwrap().extend(o);
-                    }
-                }
+            // (kept in a free waiting slot - a few fixed ones, nothing asked for; with all four
+            // taken, the queue has been full for many blocks, and this one is let go here)
+            if let Some(slot) = self.trash.iter_mut().find(|s| s.is_none()) {
+                *slot = Some(back);
             }
         }
     }
@@ -213,8 +206,10 @@ impl Convolver {
     /// already in the delay line stays (the tail goes on). The old partitions are freed on the
     /// builder thread. Another build is asked for when the controls moved on meanwhile.
     fn take_built(&mut self) {
-        if let Some(t) = self.trash.take() {
-            self.let_go(t);
+        for k in 0..self.trash.len() {
+            if let Some(t) = self.trash[k].take() {
+                self.let_go(t);
+            }
         }
         if self.building.is_none() {
             if self.key() != self.built && self.started && !self.offline {

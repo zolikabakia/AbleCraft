@@ -2460,7 +2460,6 @@ impl Song {
     /// Keeps slots and sends in step with scenes and returns.
     pub fn fix(&mut self) {
         self.unique_clip_ids();
-        let n = self.scenes.len();
         let r = self.returns.len();
         // every device, inside racks and kit returns at any depth, on every track (the Main
         // track too): drum kits from before every note had a pad get their pads moved, and
@@ -2478,19 +2477,38 @@ impl Song {
         }
         // automation lanes and clip envelopes: finite points, in order (dragging a point between
         // neighbours out of order would panic, and a NaN beat breaks every lookup)
-        fn tidy_lanes(lanes: &mut [AutoLane]) {
-            for l in lanes {
-                l.points.retain(|p| p.beat.is_finite() && p.value.is_finite());
-                l.points.sort_by(|a, b| a.beat.total_cmp(&b.beat));
-            }
-        }
         let mut top = 0u64;
         for t in self.all_tracks_mut() {
             top = top.max(t.uid);
             devices(&mut t.devices, &mut top);
-            tidy_lanes(&mut t.auto);
+            // (and a frozen track's kept original: Unfreeze brings its ids back)
+            if let Some(fz) = t.frozen.as_deref_mut() {
+                top = top.max(fz.uid);
+                devices(&mut fz.devices, &mut top);
+            }
             // (a Send lane for a return that isn't there drives nothing)
             t.auto.retain(|l| !matches!(l.target, AutoTarget::Send(k) if k >= r));
+        }
+        // (ids handed out next are past every one in use: a Set from elsewhere could say less)
+        self.next_uid = self.next_uid.max(top);
+        self.fix_set_wide();
+    }
+
+    /// The cleanup that reads every note and point (`fix` runs on every edit, every frame of a
+    /// drag; this runs when a Set comes in and after an edit is done): automation lanes and
+    /// clip envelopes finite and in order, and clip, note and timeline lengths the editors can
+    /// draw.
+    pub fn sanitize(&mut self) {
+        fn tidy_lanes(lanes: &mut [AutoLane]) {
+            for l in lanes {
+                l.points.retain(|p| p.beat.is_finite() && p.value.is_finite());
+                if !l.points.is_sorted_by(|a, b| a.beat <= b.beat) {
+                    l.points.sort_by(|a, b| a.beat.total_cmp(&b.beat));
+                }
+            }
+        }
+        for t in self.all_tracks_mut() {
+            tidy_lanes(&mut t.auto);
             for a in t.arrangement.iter_mut().chain(t.takes.iter_mut().flat_map(|l| l.clips.iter_mut())) {
                 a.start = if a.start.is_finite() { a.start.clamp(0.0, MAX_BEATS) } else { 0.0 };
                 a.len = if a.len.is_finite() { a.len.clamp(1.0 / 16.0, MAX_BEATS) } else { 4.0 };
@@ -2509,8 +2527,12 @@ impl Song {
                 }
             }
         }
-        // (ids handed out next are past every one in use: a Set from elsewhere could say less)
-        self.next_uid = self.next_uid.max(top);
+        self.fix();
+    }
+
+    /// The Set-wide values `fix` repairs.
+    fn fix_set_wide(&mut self) {
+        let (n, r) = (self.scenes.len(), self.returns.len());
         // a tempo and time signature every beat calculation can use
         if !self.tempo.is_finite() {
             self.tempo = 120.0;
@@ -2590,6 +2612,24 @@ impl Song {
         self.tracks.insert(at, t);
         self.fix();
         at
+    }
+
+    /// Keys and controllers mapped to a clip slot or a scene follow their row when scenes are
+    /// inserted or deleted (`f`: a row's new number; None: the row went, and so do they).
+    pub fn remap_scene_rows(&mut self, f: impl Fn(usize) -> Option<usize>) {
+        let row = |t: &MapTarget| match t {
+            MapTarget::Slot(_, s) | MapTarget::Scene(s) => Some(*s),
+            _ => None,
+        };
+        self.key_maps.retain(|m| row(&m.target).is_none_or(|s| f(s).is_some()));
+        self.midi_maps.retain(|m| row(&m.target).is_none_or(|s| f(s).is_some()));
+        for t in self.key_maps.iter_mut().map(|m| &mut m.target).chain(self.midi_maps.iter_mut().map(|m| &mut m.target)) {
+            if let MapTarget::Slot(_, s) | MapTarget::Scene(s) = t {
+                if let Some(n) = f(*s) {
+                    *s = n;
+                }
+            }
+        }
     }
 
     /// Removes return `i`: every track's send to it (the returns' own too), the Send lanes and
@@ -2859,6 +2899,15 @@ fn clips_in(clips: &[ArrClip], a: f64, b: f64) -> Vec<ArrClip> {
 
 /// `[a, a+len)` taken out of one track's timeline (its clips, automation and take lanes), the
 /// gap closed.
+/// A copied track's lanes - its automation, and every clip's envelopes (slots, timeline, take
+/// lanes) - pointed at its renewed device ids (`Song::renew_device_ids`).
+pub fn remap_track(t: &mut Track, map: &[(u64, u64)]) {
+    remap_lanes(&mut t.auto, map);
+    for c in t.slots.iter_mut().flatten().chain(t.arrangement.iter_mut().map(|a| &mut a.clip)).chain(t.takes.iter_mut().flat_map(|l| l.clips.iter_mut().map(|a| &mut a.clip))) {
+        remap_lanes(&mut c.envelopes, map);
+    }
+}
+
 /// Points automation lanes at renewed device ids (`Song::renew_device_ids`).
 pub fn remap_lanes(lanes: &mut [AutoLane], map: &[(u64, u64)]) {
     for l in lanes {
@@ -2994,7 +3043,10 @@ impl Song {
                 (t.uid, clips_in(&t.arrangement, a, b), pts)
             })
             .collect();
-        let sigs = self.sig_changes.iter().filter(|s| s.beat >= a && s.beat < b).map(|s| SigChange { beat: s.beat - a, ..s.clone() }).collect();
+        // (with the signature in force at its start, so it is pasted in that one)
+        let (num, den) = self.sig_at(a);
+        let mut sigs: Vec<SigChange> = vec![SigChange { beat: 0.0, num, den }];
+        sigs.extend(self.sig_changes.iter().filter(|s| s.beat > a && s.beat < b).map(|s| SigChange { beat: s.beat - a, ..s.clone() }));
         let locators = self.locators.iter().filter(|l| l.beat >= a && l.beat < b).map(|l| Locator { beat: l.beat - a, ..l.clone() }).collect();
         TimeChunk { len, tracks, sigs, locators }
     }
@@ -3050,6 +3102,8 @@ impl Song {
     /// Inserts a copied chunk at `at`, pushing later content right. Automation goes to the lane
     /// that controls the same thing (made when it isn't there), whatever order the lanes are in.
     pub fn paste_time(&mut self, at: f64, chunk: &TimeChunk) {
+        // (the signature in force where it goes comes back after the pasted piece)
+        let (num, den) = self.sig_at(at);
         self.insert_time(at, chunk.len);
         let end = at + chunk.len;
         for (uid, clips, lanes) in &chunk.tracks {
@@ -3074,8 +3128,23 @@ impl Song {
             t.arrangement.sort_by(|x, y| x.start.total_cmp(&y.start));
         }
         // the range's time signature changes and locators come with it
+        let end = at + chunk.len;
+        if !chunk.sigs.is_empty() && !self.sig_changes.iter().any(|s| (s.beat - end).abs() < 1e-9) {
+            self.sig_changes.push(SigChange { beat: end, num, den });
+        }
         self.sig_changes.extend(chunk.sigs.iter().map(|s| SigChange { beat: s.beat + at, ..s.clone() }));
         tidy_sigs(&mut self.sig_changes);
+        // (one of those added at the piece's edges that says what is already in force is left
+        // out; the Set's own changes stay as they are)
+        let mut cur = (self.sig_num, self.sig_den);
+        self.sig_changes.retain(|s| {
+            let edge = (s.beat - at).abs() < 1e-9 || (s.beat - end).abs() < 1e-9;
+            let keep = !edge || (s.num, s.den) != cur;
+            if keep {
+                cur = (s.num, s.den);
+            }
+            keep
+        });
         self.locators.extend(chunk.locators.iter().map(|l| Locator { beat: l.beat + at, ..l.clone() }));
         self.locators.sort_by(|x, y| x.beat.total_cmp(&y.beat));
     }
@@ -3117,7 +3186,18 @@ mod time_tests {
         s.delete_time(32.0, 16.0);
         s.paste_time(64.0, &chunk);
         assert!(s.sig_changes.iter().any(|c| c.beat == 72.0 && c.num == 7));
+        // (the piece starts in the 4/4 it was cut from, and the 7/8 in force where it went -
+        // carried there by the cut - comes back after it, #320)
+        assert_eq!(s.sig_at(64.0), (4, 4));
+        assert_eq!(s.sig_at(80.0), (7, 8));
         assert!(s.locators.iter().any(|l| l.beat == 72.0 && l.name == "Drop"));
+        // a piece copied from inside a 3/4 stretch is pasted in 3/4 (#320)
+        let mut s = Song::empty();
+        s.sig_changes = vec![SigChange { beat: 4.0, num: 3, den: 4 }, SigChange { beat: 12.0, num: 4, den: 4 }];
+        let chunk = s.copy_time(8.0, 3.0);
+        s.paste_time(32.0, &chunk);
+        assert_eq!(s.sig_at(32.0), (3, 4));
+        assert_eq!(s.sig_at(35.0), (4, 4));
         // out of order in a file: put in order
         let mut s = Song::empty();
         s.sig_changes = vec![SigChange { beat: 64.0, num: 3, den: 4 }, SigChange { beat: 16.0, num: 6, den: 8 }];
@@ -4646,14 +4726,19 @@ mod copy_id_tests {
         lfo.mod_target = Some((verb_uid, 0));
         s.tracks[a].devices = vec![rack, lfo];
         s.tracks[a].auto = vec![AutoLane { target: AutoTarget::Device { dev: verb_uid, param: 1 }, points: vec![], unlinked: 0.0 }];
+        // (and a clip envelope on it, #323)
+        let mut c = Clip::midi("c", [0, 0, 0], 4.0);
+        c.envelopes = vec![AutoLane { target: AutoTarget::Device { dev: verb_uid, param: 2 }, points: vec![], unlinked: 0.0 }];
+        s.tracks[a].slots[0] = Some(c);
         let mut copy = s.tracks[a].clone();
         let map = s.renew_device_ids(&mut copy.devices);
-        remap_lanes(&mut copy.auto, &map);
+        remap_track(&mut copy, &map);
         let new_verb = map.iter().find(|m| m.0 == verb_uid).map(|m| m.1).expect("the nested reverb is renewed");
         assert_ne!(new_verb, verb_uid);
         assert_eq!(copy.devices[0].chains[0].devices[0].kit_returns[0].devices[0].uid, new_verb);
         assert_eq!(copy.devices[1].mod_target, Some((new_verb, 0)));
         assert_eq!(copy.auto[0].target, AutoTarget::Device { dev: new_verb, param: 1 });
+        assert_eq!(copy.slots[0].as_ref().unwrap().envelopes[0].target, AutoTarget::Device { dev: new_verb, param: 2 });
     }
 }
 

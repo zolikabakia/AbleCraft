@@ -1890,7 +1890,7 @@ impl App {
         let Some(mut t) = self.song.returns.get(i).cloned() else { return };
         t.uid = self.song.uid();
         let map = self.song.renew_device_ids(&mut t.devices);
-        crate::model::remap_lanes(&mut t.auto, &map);
+        crate::model::remap_track(&mut t, &map);
         t.name = format!("{} Copy", t.name);
         self.song.returns.push(t);
         let n = self.song.returns.len();

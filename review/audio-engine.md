@@ -3,12 +3,14 @@
 Each finding in this category, in full. The rules for recording findings, the review's
 progress and the Work list of every finding are in [`REVIEW.md`](../REVIEW.md).
 
-### - [ ] 1. A panic in a worker thread freezes the audio thread (High)
+### - [x] 1. A panic in a worker thread freezes the audio thread (High)
 
-- **Status:** Fixed in part, see #227
+- **Status:** Verified
 - **Found:** 2026-12-03 02:32 UTC, commit `735e2e3`
 - **Re-checked:** 2026-12-04 05:05 UTC, still present (part 1, second pass)
 - **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. Device code that panics is caught on the workers and the audio thread (the track is silent for the block, `DSP_PANICS` counts it); the audio thread no longer waits for good. No test yet: no device panics on purpose.
+- **Fixed:** 2026-12-04 12:23 UTC, on top of commit `abcd2cd` (not yet committed). Completed by #227 and #316: every path that runs device code catches a panic.
+- **Verified:** 2026-12-04 12:23 UTC, by the test `a_panicking_device_never_stops_the_audio`
 - **Reopened:** 2026-12-04 06:00 UTC: the review of the fixes found the fix incomplete, see #227
 
 `src/engine.rs:298` (`Pool::new`) and `Pool::run`: each worker runs `job.run()` and then
@@ -332,11 +334,13 @@ buffer an assertion or an error, not a silent no-op.
 
 **Fix:** move `e0` back only by the overshoot `loop_cut` can leave (when `a0 - loop_start` is under a frame or two of beats); otherwise keep `e0 = a0`.
 
-### - [ ] 225. A device that panics every block panics hundreds of times a second, and nobody is told (Medium)
+### - [x] 225. A device that panics every block panics hundreds of times a second, and nobody is told (Medium)
 
-- **Status:** Fixed in part, see #316
+- **Status:** Verified
 - **Found:** 2026-12-04 06:00 UTC, commit `f42c86a` (review of the fixes in pull request #7)
 - **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). A device that panics is switched off (`DevRt::faulted`) until it is switched off and on; the interface says so once per failure.
+- **Fixed:** 2026-12-04 12:23 UTC, on top of commit `abcd2cd` (not yet committed). Completed by #316: devices in rack chains are switched off too.
+- **Verified:** 2026-12-04 12:23 UTC, by the test `a_panicking_device_never_stops_the_audio`
 - **Reopened:** 2026-12-04 11:50 UTC: the review of the fixes in `7cc2736` found that devices inside rack chains are not switched off, see #316. The test `a_panicking_device_never_stops_the_audio` still passes for devices on a track.
 
 `src/engine.rs:275`: `run_guarded` (the fix for #1) silences only that block. The device is not marked faulted, the default panic hook writes to stderr (a lock and allocation) on the audio and worker threads each time, and `DSP_PANICS` is never read. #1's fix asked for the track to be marked faulted and reported through `problems`; the comment saying the message "went to the log" is wrong, as no hook is installed. A routine that indexes out of range every block gives a silent track, piling dropouts and no explanation.
@@ -354,19 +358,22 @@ buffer an assertion or an error, not a silent no-op.
 
 **Fix:** wrap those `run_devices`/`run_effect` calls the same way as `Pool::run`.
 
-### - [ ] 316. A device inside a rack chain that panics is never switched off (Medium)
+### - [x] 316. A device inside a rack chain that panics is never switched off (Medium)
 
-- **Status:** Open
+- **Status:** Verified
 - **Found:** 2026-12-04 11:50 UTC, commit `7cc2736` (review of the fixes in commit `7cc2736`)
+- **Fixed:** 2026-12-04 12:23 UTC, on top of commit `abcd2cd` (not yet committed). Each device in a rack chain runs with a panic caught: it is switched off (`fault`), skipped from then on, and the chain's buffer is always put back.
+- **Verified:** 2026-12-04 12:23 UTC, by the test `a_panicking_device_never_stops_the_audio`
 
 `src/engine.rs:4627`: the chain code (here, at :4634, and the nested rack at :4630) calls `process` without `catch_unwind`, so only the outer catch in `run_devices` catches a panic there. The device is never marked `faulted`: the whole track goes silent, `DSP_PANICS` rises every block, and the toast at `src/app.rs:7048` is shown again every frame. A panic in a nested rack also leaves `ch.buf` empty after `mem::take`, so later blocks panic on `ch.buf[0][i]` even if the first fault was a one-off. Example: an Instrument Rack whose synth panics in `process` silences the track for good and prints a few hundred panics a second from the audio thread. This is the part of #225 that the fix missed.
 
 **Fix:** wrap each chain device's work in `catch_unwind` and call `fault(dv, ..)`; skip a device whose `dv.faulted` is set; put `ch.buf` back if a nested rack unwinds.
 
-### - [ ] 319. A slower tempo just past the loop end can still skip the loop's first note (Medium)
+### - [x] 319. A slower tempo just past the loop end can still skip the loop's first note (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 11:50 UTC, commit `7cc2736` (review of the fixes in commit `7cc2736`)
+- **Fixed:** 2026-12-04 12:23 UTC, on top of commit `abcd2cd` (not yet committed). `loop_cut` records that it stopped a block at the loop end (`Rt::cut_at_loop`), and the wrap after it plays from the loop start whatever the tempo now.
 
 `src/engine.rs:2652`: the new 2-frame limit (#221) uses this block's beats-per-frame, but `loop_cut` sized the overshoot with the previous block's tempo. Not confirmed by running it: `render_chunk` reads the tempo lane at the beat already past the loop end before it wraps, so if the tempo there is under about half the loop's tempo, the overshoot can exceed `2*bpf`, `e0` stays at `a0` and the note on the loop's first beat is skipped (#17 again). Example: an arrangement loop over a 160 BPM section with tempo automation dropping to 70 BPM right after the loop end.
 

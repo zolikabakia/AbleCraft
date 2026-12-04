@@ -982,3 +982,11 @@ Worked from REVIEW.md and review/ (each fix ticked there with its Fixed date; Ve
 - Copies get new device ids at any depth with lanes and modulators following (#64, #293); Capture Scene, Extract Chain, hot-swap, Duplicate Loop, Save as Default Set, MIDI import part limit, return deletion, scene edits while playing (#69, #74, #163, #172, #148, #151, #56, #65); huge clip and note lengths limited and the editors' loops bounded (#28, #67).
 - macOS entitlements allow third-party plug-ins (#305). Not done: the workflow items (#98, #103, #97...), which this session's approvals don't allow editing, and signing (#16, #103).
 - 402 tests pass; both sound golden tests unchanged.
+## Round 86 - the review of round 85's fixes (#316-#328)
+
+- Devices inside rack chains: a panic is caught per device, the device switched off, the chain's buffer put back (#316) - which completes #1 and #225.
+- Session clips: `PlayState` holds the playing clip's id, and the engine follows it to its row whenever it gets a new Set - scene insert and delete, duplicate, Undo and Redo - under one lock; a clip whose row is gone stops with its notes let go (#317, #322, #324, completing #65). The hand-made slot shifting is gone; key and MIDI mappings to slots and scenes move with their rows (`remap_scene_rows`, #325).
+- The loop wrap trusts `loop_cut`'s own record of the cut (#319); Edit > Delete deletes notes only when the note editor had the focus before the menu opened (#318); queued menu actions are dropped when another Set opens (#328).
+- Paste and Duplicate Time bring the signature in force at the range start and restore the one in force after the piece (#320); copied tracks' clip envelopes follow the new device ids (`remap_track`, #323); `fix` counts frozen originals' ids (#228).
+- `Song::sanitize` holds the every-note, every-point cleanup, run when a Set comes in, for assistant edits and after edits with the pointer up - not on every frame of a drag (#327). The Convolution Reverb keeps up to four waiting partition sets in fixed slots (#321); refused network paths are listed once each (#326).
+- 403 tests pass; both sound golden tests unchanged.

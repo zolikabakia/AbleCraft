@@ -528,10 +528,11 @@ Size is about 0.35 s, so those taps all read the oldest sample.
 
 **Fix:** use `self.phase` alone in that branch.
 
-### - [ ] 321. The Convolution Reverb can allocate on the audio thread when its builder queue is full (Low)
+### - [x] 321. The Convolution Reverb can allocate on the audio thread when its builder queue is full (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 11:50 UTC, commit `7cc2736` (review of the fixes in commit `7cc2736`)
+- **Fixed:** 2026-12-04 12:23 UTC, on top of commit `abcd2cd` (not yet committed). Four fixed waiting slots; no `extend`.
 
 `src/convo.rs:205`: when the builder queue is full twice in a row, `let_go` merges the old partitions into the waiting ones with `Vec::extend`, which can allocate; `process` and `set_param` run it on the audio thread. Example: several Convolution Reverbs automated at once fill the 64-entry queue, `trash.extend(o)` grows the Vec, and the block may drop out.
 

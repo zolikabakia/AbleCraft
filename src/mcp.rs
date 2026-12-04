@@ -193,7 +193,7 @@ impl Studio {
         match f(&mut self.song) {
             Ok(msg) => {
                 self.keep_for_undo(before);
-                self.song.fix();
+                self.song.sanitize();
                 Ok(msg)
             }
             Err(e) => {
@@ -365,7 +365,7 @@ impl Studio {
                             while s.scenes.len() <= sc && s.scenes.len() < 256 {
                                 s.scenes.push(Scene::new(format!("{}", s.scenes.len() + 1)));
                             }
-                            s.fix();
+                            s.sanitize();
                             *s.tracks[ti].slots.get_mut(sc).ok_or("too many scenes")? = Some(c);
                             Ok(format!("Put {cname} ({count} notes) in scene {sc} of track {ti}."))
                         }

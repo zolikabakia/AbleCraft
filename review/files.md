@@ -51,12 +51,14 @@ the main output.
 **Fix:** parse numbers through one helper that refuses values that are not finite
 (`.filter(|v| v.is_finite())`) before clamping.
 
-### - [ ] 36. On Windows, a Set or SFZ can make AbleCraft send your sign-in to another computer (High)
+### - [x] 36. On Windows, a Set or SFZ can make AbleCraft send your sign-in to another computer (High)
 
-- **Status:** Fixed in part, see #219
+- **Status:** Verified
 - **Found:** 2026-12-03 13:23 UTC, commit `98281ca`
 - **Re-checked:** 2026-12-03 14:25 UTC, still present; also in drum kits (`load_kit`, `src/library.rs:85`, any absolute pad path) and `.acpreset` samples (second pass of part 3)
 - **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. Network and device paths a Set, kit, preset or SFZ names are never touched unless they are inside the file's own folder or a Places folder (`library::may_open`, used by `locate_sample`, `reload_audio`, kits, SFZ and `.acpreset`). A mapped network drive letter is not detected.
+- **Fixed:** 2026-12-04 12:23 UTC, on top of commit `abcd2cd` (not yet committed). Completed by #219, #226 and #262.
+- **Verified:** 2026-12-04 12:23 UTC, by the test `network_paths_from_files_are_refused`
 - **Verified (withdrawn):** 2026-12-04 05:42 UTC, by the test `network_paths_from_files_are_refused`
 - **Reopened:** 2026-12-04 06:00 UTC: the review of the fixes found the fix incomplete, see #219
 
@@ -83,11 +85,13 @@ memory grows as tracks × scenes. A few MB of gzip that unpacks to 200,000 scene
 **Fix:** cap scenes and tracks while parsing (for example 1,000 each) and refuse the Set past that.
 Do it together with #3.
 
-### - [ ] 38. A small SFZ can hang AbleCraft or use up its memory (Medium)
+### - [x] 38. A small SFZ can hang AbleCraft or use up its memory (Medium)
 
-- **Status:** Fixed in part, see #218
+- **Status:** Verified
 - **Found:** 2026-12-03 13:23 UTC, commit `98281ca`
 - **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. At most 256 defines; the file is refused once the text grows past four times its size plus 4 MB.
+- **Fixed:** 2026-12-04 12:23 UTC, on top of commit `abcd2cd` (not yet committed). Completed by #218.
+- **Verified:** 2026-12-04 12:23 UTC, by the test `a_hostile_sfz_is_bounded`
 - **Verified (withdrawn):** 2026-12-04 05:42 UTC, by the test `a_hostile_sfz_is_bounded`
 - **Reopened:** 2026-12-04 06:00 UTC: the review of the fixes found the fix incomplete, see #218
 
@@ -434,10 +438,11 @@ builds (release builds wrap and fall back to 4 beats).
 
 **Fix:** pass the Set's own folder (or nothing) as `dir`, and skip any path where `library::is_network_path` is true unless it is inside one of the Places.
 
-### - [ ] 326. The count of samples on another computer can be wrong (Low)
+### - [x] 326. The count of samples on another computer can be wrong (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 11:50 UTC, commit `7cc2736` (review of the fixes in commit `7cc2736`)
+- **Fixed:** 2026-12-04 12:23 UTC, on top of commit `abcd2cd` (not yet committed). Each refused path is listed once.
 
 `src/library.rs:931`: `REFUSED` gets one entry per refusing `may_open` call, so a sample used by 10 clips counts 10 (up to the cap of 64), and refusals from other threads in the same window (SFZ loads through `par::map`, browser previews) count for this Set too. Example: a Set with one refused network loop used in 12 clips reports "12 sample(s) on another computer weren't opened".
 
