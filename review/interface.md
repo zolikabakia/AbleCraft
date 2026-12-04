@@ -589,11 +589,12 @@ both modes take the same click.
 
 **Fix:** sort lanes and drop non-finite points in `Song::fix`, and use `.max(lo).min(hi.max(lo))` here.
 
-### - [x] 261. Edit > Delete from the menu deletes the whole clip while notes are selected (Medium)
+### - [ ] 261. Edit > Delete from the menu deletes the whole clip while notes are selected (Medium)
 
-- **Status:** Fixed, not yet verified
+- **Status:** Fixed in part, see #331
 - **Found:** 2026-12-04 06:27 UTC, commit `53c9200` (part 6a, third pass)
 - **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). The menu's Delete removes the selected notes while the note editor is open, as Cut does.
+- **Reopened:** 2026-12-04 12:39 UTC: the review of the fixes in `56a9cb3` found the fix incomplete, see #331
 
 `src/app.rs:2618`: clicking the menu bar sets `pr_focus` to false (`src/detail.rs:2366`), so `delete_selected` skips the notes and removes the clip. Commit `686a37a` fixed this for Cut (#157) but not for Delete (`src/menus.rs:417` and the `edit.delete` command). Undo brings the clip back.
 
@@ -805,11 +806,12 @@ both modes take the same click.
 
 **Fix:** shift the slots and swap in the new Set under one engine lock, e.g. in `sync_song` or right after it.
 
-### - [x] 318. Edit > Delete deletes leftover selected notes instead of the track or clip just picked (Medium)
+### - [ ] 318. Edit > Delete deletes leftover selected notes instead of the track or clip just picked (Medium)
 
-- **Status:** Fixed, not yet verified
+- **Status:** Fixed in part, see #331
 - **Found:** 2026-12-04 11:50 UTC, commit `7cc2736` (review of the fixes in commit `7cc2736`)
 - **Fixed:** 2026-12-04 12:23 UTC, on top of commit `abcd2cd` (not yet committed). Edit > Delete deletes notes only when the note editor had the focus when the menu opened (`pr_focus_before_menu`).
+- **Reopened:** 2026-12-04 12:39 UTC: the review of the fixes in `56a9cb3` found the fix incomplete, see #331
 
 `src/menus.rs:418`: Edit > Delete now deletes selected notes whenever the Clip View is open, without the `pr_focus` check `delete_selected` uses (`src/app.rs:2651`). That check exists so leftover notes are not deleted in place of what the person just picked. Example: select notes in a clip, click a track header or another clip, then choose Edit > Delete: the old notes are deleted and the track or clip stays.
 
@@ -847,11 +849,12 @@ both modes take the same click.
 
 **Fix:** shift or remove these mappings in `insert_scene` and `delete_scene`, as `remove_return` now does for Send mappings.
 
-### - [x] 327. `Song::fix` now checks every note and lane on every frame with a pending edit (Low)
+### - [ ] 327. `Song::fix` now checks every note and lane on every frame with a pending edit (Low)
 
-- **Status:** Fixed, not yet verified
+- **Status:** Fixed in part, see #335
 - **Found:** 2026-12-04 11:50 UTC, commit `7cc2736` (review of the fixes in commit `7cc2736`)
 - **Fixed:** 2026-12-04 12:23 UTC, on top of commit `abcd2cd` (not yet committed). The per-note and per-point cleanup moved to `Song::sanitize`, run when a Set comes in, for assistant edits and after edits made with the pointer up; `fix` (every drag frame) no longer does it.
+- **Reopened:** 2026-12-04 12:39 UTC: the review of the fixes in `56a9cb3` found the fix incomplete, see #335
 
 `src/model.rs:2506`: `Song::fix` now goes through every note of every clip and sorts every automation lane and envelope, and `settle_edits` calls it on every frame with a pending edit, every frame of a drag included. Not measured: in a big Set (the stress Set's 128x64 clips) this may take milliseconds per frame, so a fader drag stutters.
 
@@ -866,3 +869,39 @@ both modes take the same click.
 `src/app.rs:7043`: deferred menu actions (`later`) run after `handle_drop` and the dialog windows in the same frame, and they hold track and scene index numbers. If a dropped Set replaces the song in that frame, a queued delete, duplicate or group acts on a track or scene of the newly opened Set. Example: choosing Delete from a track menu in the same frame a Set file is dropped deletes track i of the new Set.
 
 **Fix:** run `later` before `handle_drop` and the windows, or clear it in `replace_song`.
+
+### - [ ] 331. Edit > Delete with notes selected deletes the whole clip again (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 12:39 UTC, commit `56a9cb3` (review of the fixes in commit `56a9cb3`)
+
+`src/menus.rs:284`: the new check `ui.ctx().any_popup_open()` reads this pass's open popups, which egui clears at the start of the pass and fills only as popups are shown. `menu_bar` runs first in the frame, so the check is always false and `pr_focus_before_menu` copies `pr_focus` every frame. The click that opens the Edit menu makes `src/detail.rs:2376` clear `pr_focus`, so on the next frame the saved value is false too. Example: select notes in the note editor, open Edit, choose Delete: `delete_selected()` deletes the whole clip (#261 and #318 again).
+
+**Fix:** read the previous pass (`ctx.prev_pass_state`, or `egui::Popup::is_any_open`/memory), or remember `pr_focus` at the moment a press lands outside the note editor instead of copying it every frame.
+
+### - [ ] 333. A queued stop on an empty slot is not moved when scenes are inserted or deleted (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 12:39 UTC, commit `56a9cb3` (review of the fixes in commit `56a9cb3`)
+
+`src/engine.rs:2144`: the removed `shift_engine_slots` shifted every queued `Pending::Launch(s)`; the new code shifts it only when the old slot held a clip (`id_at(s).is_some()`), so a launch on an empty slot, which stops the track, keeps its old row number, which may now hold a clip. Example: a track plays clip A in row 0; click the empty slot in row 1 to stop at the bar, then Insert Scene at row 0 before the bar: A moves to row 1, the queue stays `Launch(1)`, and A restarts instead of the track stopping.
+
+**Fix:** when the old slot was empty, map the row by position (pass the row mapping, or compare the old and new slot layouts) instead of leaving `s` unchanged.
+
+### - [ ] 335. Edits made without a mouse button held still run the full check every frame (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 12:39 UTC, commit `56a9cb3` (review of the fixes in commit `56a9cb3`)
+
+`src/app.rs:1544`: the fix for #327 skips `sanitize` only while the pointer is down. Mouse-wheel changes on knobs, MIDI-mapped controllers and control surfaces (#281), held arrow keys moving notes and typed nudges still walk every note, lane and envelope in the Set on every frame they settle. Example: on the stress test's giant Set, turning a MIDI-mapped knob makes the interface stutter.
+
+**Fix:** run `sanitize` only for edits that can bring in outside data (load, import, paste, assistant), or once when an edit run is committed (`pending_commit` flushed), not on every settle.
+
+### - [ ] 337. The end of a drag can reach the undo history without the full check (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 12:39 UTC, commit `56a9cb3` (review of the fixes in commit `56a9cb3`)
+
+`src/app.rs:1544`: edits made while the pointer is down get only `fix()`. If the release frame makes no further change, `dirty` is false, `settle_edits` returns early and `sanitize` never runs, so the undo step is committed without it, though the comment says the end of a drag gets the full check. Example: drag notes; the last frame with the button down settles with `fix()` only, and nothing more happens on release.
+
+**Fix:** on the frame the pointer is released, run `sanitize` if any `fix`-only settle happened during the press.

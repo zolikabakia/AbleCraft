@@ -438,12 +438,22 @@ builds (release builds wrap and fall back to 4 beats).
 
 **Fix:** pass the Set's own folder (or nothing) as `dir`, and skip any path where `library::is_network_path` is true unless it is inside one of the Places.
 
-### - [x] 326. The count of samples on another computer can be wrong (Low)
+### - [ ] 326. The count of samples on another computer can be wrong (Low)
 
-- **Status:** Fixed, not yet verified
+- **Status:** Fixed in part, see #341
 - **Found:** 2026-12-04 11:50 UTC, commit `7cc2736` (review of the fixes in commit `7cc2736`)
 - **Fixed:** 2026-12-04 12:23 UTC, on top of commit `abcd2cd` (not yet committed). Each refused path is listed once.
+- **Reopened:** 2026-12-04 12:39 UTC: the review of the fixes in `56a9cb3` found the fix incomplete, see #341
 
 `src/library.rs:931`: `REFUSED` gets one entry per refusing `may_open` call, so a sample used by 10 clips counts 10 (up to the cap of 64), and refusals from other threads in the same window (SFZ loads through `par::map`, browser previews) count for this Set too. Example: a Set with one refused network loop used in 12 clips reports "12 sample(s) on another computer weren't opened".
 
 **Fix:** keep the entries unique (a set) and count only refusals made by this load, e.g. by returning them from `reload_audio`.
+
+### - [ ] 341. The count of samples on another computer stops at 64 (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 12:39 UTC, commit `56a9cb3` (review of the fixes in commit `56a9cb3`)
+
+`src/library.rs:506`: `REFUSED` holds at most 64 distinct paths and `src/app.rs:3715` shows `refused.len()` as the count. Example: a Set with 200 samples on a network share opens with "64 sample(s) on another computer weren't opened". This is the part of #326 that the fix missed.
+
+**Fix:** keep a separate count of distinct refused paths and show the real total, or "64 or more".

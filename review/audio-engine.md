@@ -369,12 +369,40 @@ buffer an assertion or an error, not a silent no-op.
 
 **Fix:** wrap each chain device's work in `catch_unwind` and call `fault(dv, ..)`; skip a device whose `dv.faulted` is set; put `ch.buf` back if a nested rack unwinds.
 
-### - [x] 319. A slower tempo just past the loop end can still skip the loop's first note (Medium)
+### - [ ] 319. A slower tempo just past the loop end can still skip the loop's first note (Medium)
 
-- **Status:** Fixed, not yet verified
+- **Status:** Fixed in part, see #330
 - **Found:** 2026-12-04 11:50 UTC, commit `7cc2736` (review of the fixes in commit `7cc2736`)
 - **Fixed:** 2026-12-04 12:23 UTC, on top of commit `abcd2cd` (not yet committed). `loop_cut` records that it stopped a block at the loop end (`Rt::cut_at_loop`), and the wrap after it plays from the loop start whatever the tempo now.
+- **Reopened:** 2026-12-04 12:39 UTC: the review of the fixes in `56a9cb3` found the fix incomplete, see #330
 
 `src/engine.rs:2652`: the new 2-frame limit (#221) uses this block's beats-per-frame, but `loop_cut` sized the overshoot with the previous block's tempo. Not confirmed by running it: `render_chunk` reads the tempo lane at the beat already past the loop end before it wraps, so if the tempo there is under about half the loop's tempo, the overshoot can exceed `2*bpf`, `e0` stays at `a0` and the note on the loop's first beat is skipped (#17 again). Example: an arrangement loop over a 160 BPM section with tempo automation dropping to 70 BPM right after the loop end.
 
 **Fix:** have `loop_cut` record that it cut at the loop end and test that flag here, or compare against the beats-per-frame `loop_cut` used.
+
+### - [ ] 330. The fix for #319 never takes effect: the loop-end flag is cleared before the wrap (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 12:39 UTC, commit `56a9cb3` (review of the fixes in commit `56a9cb3`)
+
+`src/engine.rs:2616`: `render` calls `loop_cut`, which sets `cut_at_loop`, and then `render_chunk` for that same cut block, and `render_chunk` clears the flag with `std::mem::take` (line 2698) although that block has not wrapped yet. The next block, the one that wraps, starts at or past the loop end, so `loop_cut` returns early without setting the flag and `from_cut` is always false. Example: an arrangement loop over a 160 BPM section with tempo automation dropping to 70 BPM right after the loop end still skips the loop's first note (#17, #319).
+
+**Fix:** take the flag only when the block wraps (`let from_cut = wrapped && std::mem::take(&mut self.cut_at_loop)`), or set it after `render_chunk` returns; add a test with a tempo lane that drops below half the tempo after the loop end.
+
+### - [ ] 332. A playing clip stops when a copy with the same id is added before it (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 12:39 UTC, commit `56a9cb3` (review of the fixes in commit `56a9cb3`)
+
+`src/engine.rs:2130`: `Rt::sync` now follows a playing clip by id, and `Song::unique_clip_ids` keeps an id on its first occurrence in track and slot order and renumbers later ones, so when a copy lands earlier, the clip that is playing gets the new id. Dropping a browser clip is one way in (`src/app.rs:3100`-3126): `lib_clips[i]` is cloned with the same id on every drop. Example: drop library clip X on track 3 and launch it, then drop X on track 1: track 3's clip is renumbered, `sync` cannot find it, and it stops. Dropped on the same track above it, the play state moves to the new copy instead.
+
+**Fix:** give every clip placed from the library (and any other copying path) a `new_clip_id()`; also make `sync` fall back to the old slot when the clip there is unchanged, or make `unique_clip_ids` keep ids on clips already in the Set.
+
+### - [ ] 338. Syncing the engine searches the old track list once per track, under the lock (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 12:39 UTC, commit `56a9cb3` (review of the fixes in commit `56a9cb3`)
+
+`src/engine.rs:2127`: `Rt::sync_with` searches `old_song.all_tracks()` linearly for each track, which grows with the square of the track count, and it runs under the engine lock on every sync, which is every frame of a knob drag. Example: a Set with hundreds of tracks does tracks² uid comparisons per frame while holding the audio lock.
+
+**Fix:** try the same index first, or build a uid-to-index map once outside the per-track loop, ideally before the lock is taken, in `sync_song`.

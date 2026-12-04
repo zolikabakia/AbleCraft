@@ -458,3 +458,12 @@ from the Groove Pool and clip envelopes disappear and the clip sounds different.
 `src/app.rs:2370` (also :3051, :4184 and `src/session.rs:1891`): Duplicate Track, Paste Track, Duplicate Return and template tracks renew device ids and remap `t.auto`, but clip envelopes (`Clip::envelopes`, which can target `AutoTarget::Device { dev }`) keep the old ids, so in the copy they control nothing. Example: a MIDI clip with an envelope on its synth's cutoff; after Duplicate Track the copy plays with a fixed cutoff.
 
 **Fix:** call `remap_lanes(&mut c.envelopes, &map)` for every clip in the copied track's slots, arrangement and takes.
+
+### - [ ] 336. A copied frozen track keeps the source track's device ids in its frozen original (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 12:39 UTC, commit `56a9cb3` (review of the fixes in commit `56a9cb3`)
+
+`src/app.rs:2381` (also :3046, :4183 and `src/session.rs:1890`): Duplicate Track and the paste and return-copy paths renew only `t.devices` and remap only the visible lanes and clips; `t.frozen`'s devices, lanes and clips keep the source's ids. Example: freeze track A, duplicate it, unfreeze the copy: its devices come back with track A's ids, so automation, modulators and the device panel aimed at one hit the other.
+
+**Fix:** also run `renew_device_ids` and `remap_track` on `t.frozen`, or clear it as the path at :3046 does.
