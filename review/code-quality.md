@@ -45,6 +45,7 @@ comment to `mtof`.
 - **Status:** Open
 - **Found:** 2026-12-04 11:50 UTC, commit `7cc2736` (review of the fixes in commit `7cc2736`)
 - **Re-checked:** 2026-12-04 12:39 UTC: again for commits `abcd2cd` and `56a9cb3`, which went to `main` by fast-forward. The person again asked by name for the changes to go to `main`, so this is still by design.
+- **Re-checked:** 2026-12-04 18:59 UTC: again for commits `f9c1368` and `d4ce62c`; the person asked by name ("push the updates to main"), so still by design.
 
 `REVIEW.md` rule 8 and CLAUDE.md ask for work on a branch and a pull request. Commits `ead2d30e` to `7cc27361` (the third review round and its fixes) went to `main` by fast-forward, with no merge commit or pull request. The person asked by name on 2026-12-04 for these changes to be pushed to `main`, so this is by design. Nothing to fix; noted so the history is clear.
 
@@ -69,3 +70,12 @@ comment to `mtof`.
 `src/engine.rs:4472`: the new `fault` function was put below `run_effect`'s doc comment ("Runs an audio effect on `buf` - unless it is resting..."), so that text joins `fault`'s own and `run_effect` has none. The same slip as #339.
 
 **Fix:** move lines 4472-4475 down to just above `fn run_effect`.
+
+### - [ ] 359. `run_devices`' doc comment starts with a stray line about rack chains (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 18:59 UTC, commit `d4ce62c` (review of the fixes in commit `d4ce62c`)
+
+`src/engine.rs:4253`: "/// A rack's chain while it plays: its devices, its mix, and its own buffer." sits above `run_devices`' description, so rustdoc and hovers show it as the function's first sentence. The same slip as #339 and #351.
+
+**Fix:** move the line to the rack-chain struct it describes, or delete it.

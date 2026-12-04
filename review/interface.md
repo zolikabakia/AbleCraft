@@ -883,22 +883,24 @@ both modes take the same click.
 
 **Fix:** read the previous pass (`ctx.prev_pass_state`, or `egui::Popup::is_any_open`/memory), or remember `pr_focus` at the moment a press lands outside the note editor instead of copying it every frame.
 
-### - [x] 333. A queued stop on an empty slot is not moved when scenes are inserted or deleted (Medium)
+### - [ ] 333. A queued stop on an empty slot is not moved when scenes are inserted or deleted (Medium)
 
-- **Status:** Fixed, not yet verified
+- **Status:** Fixed in part, see #352
 - **Found:** 2026-12-04 12:39 UTC, commit `56a9cb3` (review of the fixes in commit `56a9cb3`)
 - **Re-checked:** 2026-12-04 14:34 UTC, still present (`src/engine.rs:2144`, targeted review of `engine.rs`)
 - **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). A queued launch on an empty slot is followed by its scene's id.
+- **Reopened:** 2026-12-04 18:59 UTC: the review of the fixes in `d4ce62c` found the fix incomplete, see #352
 
 `src/engine.rs:2144`: the removed `shift_engine_slots` shifted every queued `Pending::Launch(s)`; the new code shifts it only when the old slot held a clip (`id_at(s).is_some()`), so a launch on an empty slot, which stops the track, keeps its old row number, which may now hold a clip. Example: a track plays clip A in row 0; click the empty slot in row 1 to stop at the bar, then Insert Scene at row 0 before the bar: A moves to row 1, the queue stays `Launch(1)`, and A restarts instead of the track stopping.
 
 **Fix:** when the old slot was empty, map the row by position (pass the row mapping, or compare the old and new slot layouts) instead of leaving `s` unchanged.
 
-### - [x] 335. Edits made without a mouse button held still run the full check every frame (Low)
+### - [ ] 335. Edits made without a mouse button held still run the full check every frame (Low)
 
-- **Status:** Fixed, not yet verified
+- **Status:** Fixed in part, see #354
 - **Found:** 2026-12-04 12:39 UTC, commit `56a9cb3` (review of the fixes in commit `56a9cb3`)
 - **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). `settle_edits` runs only `fix`; `sanitize` runs once per committed edit (`commit_now`) and on what comes in from outside.
+- **Reopened:** 2026-12-04 18:59 UTC: the review of the fixes in `d4ce62c` found the fix incomplete, see #354
 
 `src/app.rs:1544`: the fix for #327 skips `sanitize` only while the pointer is down. Mouse-wheel changes on knobs, MIDI-mapped controllers and control surfaces (#281), held arrow keys moving notes and typed nudges still walk every note, lane and envelope in the Set on every frame they settle. Example: on the stress test's giant Set, turning a MIDI-mapped knob makes the interface stutter.
 
@@ -913,3 +915,21 @@ both modes take the same click.
 `src/app.rs:1544`: edits made while the pointer is down get only `fix()`. If the release frame makes no further change, `dirty` is false, `settle_edits` returns early and `sanitize` never runs, so the undo step is committed without it, though the comment says the end of a drag gets the full check. Example: drag notes; the last frame with the button down settles with `fix()` only, and nothing more happens on release.
 
 **Fix:** on the frame the pointer is released, run `sanitize` if any `fix`-only settle happened during the press.
+
+### - [ ] 352. A stop queued on an empty slot becomes a clip launch when that scene is deleted (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 18:59 UTC, commit `d4ce62c` (review of the fixes in commit `d4ce62c`)
+
+`src/engine.rs:2171`: when the old scene of a queued `Launch(s)` on an empty slot is gone, `empty_row(s)` returns `None` and `tr.queued` stays `Launch(s)`, which now points at the row that moved up. The comment above it says the row is counted "from the clips around it", but the code maps it by scene id. Example: track A plays a clip; the person clicks A's empty slot in scene 3 to stop at the next bar, then deletes scene 3; old scene 4, with clip X, is now row 3, and at the bar A launches X instead of stopping.
+
+**Fix:** when `empty_row(s)` is `None`, clear `tr.queued` or turn it into a stop, and correct the comment.
+
+### - [ ] 354. Edits made without the mouse reach the engine before they are checked (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 18:59 UTC, commit `d4ce62c` (review of the fixes in commit `d4ce62c`)
+
+`src/app.rs:1527`: `settle_edits` used to run `sanitize()` before `sync_song` when the pointer was up; now it runs only `fix()` and syncs, and `sanitize()` runs later in `commit_now`, which re-syncs only if it repaired something. In between, the audio thread can render with NaN or huge note, clip or warp marker values, against the rule that NaN never reaches the engine. Example: a typed value or keyboard edit gives a clip a NaN loop marker or a 1e30-beat note; the engine renders blocks from it before `commit_now` cleans it up.
+
+**Fix:** sanitize before syncing when the pointer is up, as before, or skip the engine sync in `settle_edits` when `commit_now` runs in the same frame.

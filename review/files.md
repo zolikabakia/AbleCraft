@@ -483,13 +483,22 @@ builds (release builds wrap and fall back to 4 beats).
 
 **Fix:** pass `shift` into `read_notes` and test `start + shift < 0`, or drop negative notes only after the shift.
 
-### - [x] 349. The Main track's automation is not imported from a Live Set (Medium)
+### - [ ] 349. The Main track's automation is not imported from a Live Set (Medium)
 
-- **Status:** Verified
+- **Status:** Fixed in part, see #356
 - **Found:** 2026-12-04 14:34 UTC, commit `9fdf8f8` (targeted review of `engine.rs` and `als.rs`)
 - **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). The Main track's mixer volume and pan and its devices' automation are imported.
-- **Verified:** 2026-12-04 15:43 UTC, by the test `early_notes_main_automation_and_warp_markers`
+- **Reopened:** 2026-12-04 18:59 UTC: the review of the fixes in `d4ce62c` found the fix incomplete, see #356
 
 `src/als.rs:688`: for the Main track `parse_als_with` reads only the devices and never calls `read_automation`, so Main's volume and pan automation and its devices' automation are dropped, and the device lanes `apply_settings` sets up for Main devices are thrown away. Example: a Set with a Main volume fade-out, or a filter sweep on a Main-track device, opens without it, and nothing says it was dropped.
 
 **Fix:** clear `notes.auto_map`, add Main's mixer volume and pan as is done for tracks, and set `mt.auto = read_automation(m, &notes.auto_map)`.
+
+### - [ ] 356. Tempo automation from a Live Set is still dropped (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 18:59 UTC, commit `d4ce62c` (review of the fixes in commit `d4ce62c`)
+
+`src/als.rs:691`: the new Main-track `auto_map` (#349) maps only the mixer's Volume and Pan, not the Tempo control's automation target, though AbleCraft has `AutoTarget::Tempo`. Example: a Live Set with a tempo ramp from 120 to 140 BPM opens at a fixed 120 BPM with no tempo lane, and nothing says so.
+
+**Fix:** add `auto_id(mixer, "Tempo")` with a conversion from Live's BPM values to `tempo_to_norm`.

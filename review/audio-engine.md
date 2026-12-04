@@ -186,12 +186,13 @@ buffer an assertion or an error, not a silent no-op.
 
 **Fix:** rest only after the output has been quiet for at least the effect's tail (`tail_samples()` plus latency, or the delay buffer's length), and never while Freeze is on.
 
-### - [ ] 204. Recording plays at the wrong speed and pitch when input and output rates differ (High)
+### - [x] 204. Recording plays at the wrong speed and pitch when input and output rates differ (High)
 
-- **Status:** Fixed in part, see #220
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 05:05 UTC, commit `3c2e5d3` (part 1, second pass with no finding limit)
 - **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. The input is opened at the output's rate when the card can; otherwise it is converted as it comes in (`Resample`, tested by `an_input_at_another_rate_is_converted`). Not tried on hardware with two rates.
 - **Reopened:** 2026-12-04 06:00 UTC: the review of the fixes found the fix incomplete, see #220
+- **Fixed:** 2026-12-04 07:33 UTC, with #220 (the rate is followed again after the output device changes rate). Status brought in line on 2026-12-04 18:59 UTC; still not tried on hardware with two rates.
 
 `src/engine.rs:4746`: `start_input` opens the input at its own default rate and `render_chunk` reads one input frame per output frame, with no resampling and no check. A USB microphone at 44.1 kHz with speakers at 48 kHz gives takes that play about 8.8 % fast and high, and the input queue keeps running dry, so monitoring crackles.
 
@@ -388,13 +389,13 @@ buffer an assertion or an error, not a silent no-op.
 
 **Fix:** have `loop_cut` record that it cut at the loop end and test that flag here, or compare against the beats-per-frame `loop_cut` used.
 
-### - [x] 330. The fix for #319 never takes effect: the loop-end flag is cleared before the wrap (Medium)
+### - [ ] 330. The fix for #319 never takes effect: the loop-end flag is cleared before the wrap (Medium)
 
-- **Status:** Verified
+- **Status:** Fixed in part, see #353
 - **Found:** 2026-12-04 12:39 UTC, commit `56a9cb3` (review of the fixes in commit `56a9cb3`)
 - **Re-checked:** 2026-12-04 14:34 UTC, still present (`src/engine.rs:2698`, targeted review of `engine.rs`)
 - **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). The flag is taken only by the block that wraps (and cleared when stopped); the new test, with a tempo lane dropping from 233 to 60 BPM after the loop end, fails without this fix.
-- **Verified:** 2026-12-04 15:43 UTC, by the test `the_loop_start_plays_when_the_tempo_drops_past_the_end`
+- **Reopened:** 2026-12-04 18:59 UTC: the review of the fixes in `d4ce62c` found the fix incomplete, see #353
 
 `src/engine.rs:2616`: `render` calls `loop_cut`, which sets `cut_at_loop`, and then `render_chunk` for that same cut block, and `render_chunk` clears the flag with `std::mem::take` (line 2698) although that block has not wrapped yet. The next block, the one that wraps, starts at or past the loop end, so `loop_cut` returns early without setting the flag and `from_cut` is always false. Example: an arrangement loop over a 160 BPM section with tempo automation dropping to 70 BPM right after the loop end still skips the loop's first note (#17, #319).
 
@@ -453,11 +454,12 @@ buffer an assertion or an error, not a silent no-op.
 
 **Fix:** rebuild from the plain Set (keep it in `Rt`, or have the caller pass it), not from `rt.song`.
 
-### - [x] 345. A crashed device still counts its latency, so its track is out of time (Low)
+### - [ ] 345. A crashed device still counts its latency, so its track is out of time (Low)
 
-- **Status:** Fixed, not yet verified
+- **Status:** Fixed in part, see #358
 - **Found:** 2026-12-04 14:34 UTC, commit `9fdf8f8` (targeted review of `engine.rs` and `als.rs`)
 - **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). A device switched off by a failure counts no latency, as an off device.
+- **Reopened:** 2026-12-04 18:59 UTC: the review of the fixes in `d4ce62c` found the fix incomplete, see #358
 
 `src/engine.rs:2122`: after `fault` switches a device off, its sound passes through with no delay, but `chain_devs_latency` and `dev_latency` in `pdc_for` still count its latency. Example: a lookahead limiter with 5 ms of latency panics on a track; from then on that track arrives 5 ms early against the rest of the Set.
 
@@ -472,3 +474,39 @@ buffer an assertion or an error, not a silent no-op.
 `src/engine.rs:2394`: `play()` turns `tr.resume` into a playing clip without the `!c.active` check `launch` makes, and `sync` follows the resume row by id without checking it either. Example: a clip plays, the transport stops, the person deactivates the clip and presses Play: the clip is silent, but Session View shows it playing, the track leaves the arrangement, and its follow action launches the next clip.
 
 **Fix:** skip a resume slot whose clip is not `active`.
+
+### - [ ] 353. The loop-end flag can outlive its block and fire a burst of notes on a later wrap (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 18:59 UTC, commit `d4ce62c` (review of the fixes in commit `d4ce62c`)
+
+`src/engine.rs:2722`: since the fix for #330, `cut_at_loop` is taken only by a block that wraps and cleared only on stop; `locate()` and turning the loop off do not clear it. A later wrap that `loop_cut` did not cause then still sees `from_cut`, sets `e0` to `loop_start`, and plays every note from the loop start up to the playhead at once (#221 again). Example: a cut falls exactly at the end of an audio callback, so the flag stays set; before the next callback the person clicks the ruler half a beat past the loop end, and the loop's first half beat of notes sounds together.
+
+**Fix:** clear `cut_at_loop` in `locate()` and in any block that does not wrap, or keep the cut's beat and check that `a0` matches it.
+
+### - [ ] 355. A different clip with the same name, length and note count takes over the playing one mid-clip (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 18:59 UTC, commit `d4ce62c` (review of the fixes in commit `d4ce62c`)
+
+`src/engine.rs:2148`: the `same_here` fallback (for #332) treats a clip as the same when its name, length, note count and audio path match, not its notes. Pasting or dropping a different clip with matching details onto the playing slot keeps the track playing from the old position instead of stopping, and `tr.held` is not cleared, so the old clip's held notes keep sounding. Example: "Clip" (4 bars, 16 notes) plays in slot 2 and another "Clip" (4 bars, 16 notes, other pitches) is pasted there.
+
+**Fix:** compare the notes or a content hash, or use the fallback only for clips `Song::unique_clip_ids` renumbered, e.g. by passing its old-to-new id map to `sync`.
+
+### - [ ] 357. A device whose `reset()` keeps panicking is retried on every edit, uncounted (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 18:59 UTC, commit `d4ce62c` (review of the fixes in commit `d4ce62c`)
+
+`src/engine.rs:4002`: while a faulted device is switched off, `faulted` stays set, so every later `sync_devices` (each edit, on the interface thread, under the engine lock) calls `reset()` again inside `catch_unwind`. Each panic runs the panic hook and logs, and `DSP_PANICS` is not counted, so the person is never told. Example: a plug-in that panics in both `process` and `reset` re-panics on every edit while the screen shows it as merely off.
+
+**Fix:** after one failed retry, don't retry until the device is switched on and off again (e.g. a `retried` flag), and count the panic.
+
+### - [ ] 358. A crashed rack keeps running while Delay Compensation counts it as 0 (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-04 18:59 UTC, commit `d4ce62c` (review of the fixes in commit `d4ce62c`)
+
+`src/engine.rs:861`: `dev_latency` now returns 0 for a faulted device (#345), but `run_devices_tuned` (near line 4303) still calls `process_rack` for a rack whenever `d.on`, without checking `d.faulted`. Example: a rack with a lookahead device in one chain faults in `transport_to`; its sound still comes out delayed, but its track is no longer compensated, so it plays late.
+
+**Fix:** pass the sound through instead of calling `process_rack` when `d.faulted`, or keep counting a rack's latency while it still runs.
