@@ -155,8 +155,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; fill in **Verified** once
-it is checked. On 2026-12-04 the list holds 32 High, 158 Medium and 149 Low findings
-and 2 Info: 250 open, 8 fixed in part, 50 fixed and not yet verified, 33 verified.
+it is checked. On 2026-12-04 the list holds 32 High, 159 Medium and 149 Low findings
+and 2 Info: 251 open, 8 fixed in part, 50 fixed and not yet verified, 33 verified.
 
 | # | Category | Priority | Finding | Status | Found | Fixed | Verified |
 |---|---|---|---|---|---|---|---|
@@ -471,6 +471,7 @@ and 2 Info: 250 open, 8 fixed in part, 50 fixed and not yet verified, 33 verifie
 | 97 | Build and release | Medium | Running Build by hand on any branch publishes that branch as the Latest release | Open | 2026-12-03 14:03 | | |
 | 100 | Build and release | Medium | The Linux release is packed by an unpinned, unchecked download | Open | 2026-12-03 14:03 | | |
 | 306 | Build and release | Medium | The Linux AppImage needs glibc 2.38 or newer | Open | 2026-12-04 06:42 | | |
+| 342 | Build and release | Medium | Installing a newer version gives no update prompt, and the install location is not remembered | Open | 2026-12-04 12:58 | | |
 | 105 | Build and release | Low | One Build run can cancel another branch's, and Build has no token limits | Open | 2026-12-03 14:03 | | |
 | 107 | Build and release | Low | The release job and the packaging scripts read the version differently | Open | 2026-12-03 14:03 | | |
 | 312 | Build and release | Low | The AppImage script assumes x86_64 | Open | 2026-12-04 06:42 | | |
@@ -512,7 +513,7 @@ and 2 Info: 250 open, 8 fixed in part, 50 fixed and not yet verified, 33 verifie
 - [Instruments and effects](review/instruments-and-effects.md) (51)
 - [Song model and editing](review/song-model-and-editing.md) (39)
 - [Tests and startup](review/tests-and-startup.md) (35)
-- [Build and release](review/build-and-release.md) (14)
+- [Build and release](review/build-and-release.md) (15)
 - [CI](review/ci.md) (10)
 - [Tools and check scripts](review/tools-and-check-scripts.md) (10)
 - [Code quality](review/code-quality.md) (5)

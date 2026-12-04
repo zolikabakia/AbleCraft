@@ -196,3 +196,18 @@ With `version = "0.4.0" # beta`, the files are named `0.4.0 # beta` and the tag 
 `tools/package-macos.sh:9` says right-click > Open, which macOS 15 Sequoia no longer accepts; the person must use System Settings > Privacy & Security > Open Anyway.
 
 **Fix:** update the comment, and any copy in BUILDING.md or the release notes, to the Sequoia steps.
+
+### - [ ] 342. Installing a newer version gives no update prompt, and the install location is not remembered (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-04 12:58 UTC, commit `56a9cb3` (asked for by the person: a feature request, not a code reading)
+
+`tools/package-windows.sh`, `tools/package-macos.sh`, `assets/linux/install.sh`: there is no installer and no update path. The Windows release is one standalone `.exe` that runs wherever it is saved; the macOS release is an `.app` dragged into place; on Linux, `install.sh` always copies to `~/.local/bin`, and the AppImage runs from wherever it is. Nothing records where AbleCraft was installed or which version is there, and AbleCraft never checks for a newer release. Example: someone has 0.3.0 in `D:\Music\AbleCraft` and downloads 0.4.0: they get a second copy in Downloads, the old one stays where shortcuts point, and nothing tells them which is which.
+
+**Fix:**
+- **An installer that knows about updates.** On each platform (Windows installer, macOS app/pkg, Linux `install.sh` and AppImage), the installer looks for an installed AbleCraft first. If there is an older version, it asks "Update AbleCraft 0.3.0 to 0.4.0?" and replaces it in place. If the same or a newer version is there, it says so and asks before reinstalling or downgrading.
+- **Choose the install location and remember it.** The first install asks where to install, with each platform's usual folder as the default. The choice is saved: on Windows under `HKCU\Software\AbleCraft` (`InstallDir`, `Version`), on macOS and Linux in a small file in AbleCraft's settings folder. Later updates use the saved place without asking again, with an option to change it.
+- **A safe update.** Ask to close a running AbleCraft first (the single-instance lock, `src/single.rs`, can tell). Keep settings, the User Library, plug-in lists and MCP tokens. Update shortcuts, the Start menu or app-menu entry, the icon and file associations. Offer an uninstall that removes what was installed and, only if asked, the settings.
+- **Update prompts in AbleCraft itself.** At start, at most once a day and with a setting to turn it off, AbleCraft checks the latest GitHub release. If it is newer, a prompt says so with "Update now", "Later" and "Skip this version"; "Update now" downloads the installer for this platform, checks it against the release's checksum and runs it with the saved location. The check sends nothing about the person but the version.
+- Tie in with #16 and #103 (signing and notarization), so the installer and the downloaded update are not blocked by SmartScreen or Gatekeeper.
+
