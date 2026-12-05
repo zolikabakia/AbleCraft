@@ -5,9 +5,8 @@
 //! in the Session: two panels, so one shadows the other only where it applies).
 //!
 //! The text each command shows is AbleCraft's own, as its menus have always shown it (matching
-//! the reference pictures); on macOS it is craft-keymap's ⌘ form of the same keys. Dispatching
-//! the keys through the keymap (instead of AbleCraft's own key handler) is the next step of the
-//! move, `docs/CRAFT-LIBS-REFACTOR.md` phase 4.
+//! the reference pictures); on macOS it is craft-keymap's ⌘ form of the same keys. The keys are
+//! dispatched through this keymap in `command_run.rs` (`docs/CRAFT-LIBS-REFACTOR.md` phase 4).
 
 use craft_keymap::{Binding, CommandDef, CommandRef, Keymap, Platform, Scope, Scopes};
 use std::sync::LazyLock;

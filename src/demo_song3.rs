@@ -81,15 +81,14 @@ pub fn song() -> Song {
         }
     }
     full.notes.push(n(36, 15.75, 0.25, 96));
-    // a one-bar roll into the next section: snare sixteenths growing louder, then toms
-    let mut fill = kick.clone();
-    fill.name = "Fill".into();
-    fill.notes.retain(|x| x.start < 12.0);
+    // a one-bar roll into the next section: snare sixteenths growing louder, then toms (a
+    // clip of one bar, as it is placed: a longer one would play only its first bar)
+    let mut fill = Clip::midi("Fill", col(0), BAR);
     for k in 0..12 {
-        fill.notes.push(n(38, 12.0 + k as f64 * 0.25, 0.2, 60 + k as u8 * 5));
+        fill.notes.push(n(38, k as f64 * 0.25, 0.2, 60 + k as u8 * 5));
     }
     for (k, p) in [50u8, 48, 45, 45].iter().enumerate() {
-        fill.notes.push(n(*p, 15.0 + k as f64 * 0.25, 0.25, 110));
+        fill.notes.push(n(*p, 3.0 + k as f64 * 0.25, 0.25, 110));
     }
     let mut crash = Clip::midi("Crash", col(0), four);
     crash.notes.push(n(49, 0.0, 2.0, 110));
@@ -289,6 +288,20 @@ pub fn song() -> Song {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Each placed Fill plays the whole roll and the toms in its one bar (not the first bar of
+    /// a longer clip: only kicks).
+    #[test]
+    fn the_fill_bars_play_the_roll() {
+        let s = song();
+        let fills: Vec<&ArrClip> = s.tracks.iter().flat_map(|t| t.arrangement.iter()).filter(|a| a.clip.name == "Fill").collect();
+        assert_eq!(fills.len(), 3);
+        for a in fills {
+            let heard: Vec<u8> = a.clip.notes.iter().filter(|x| x.start >= a.offset && x.start < a.offset + a.len).map(|x| x.pitch).collect();
+            assert_eq!(heard.iter().filter(|p| **p == 38).count(), 12, "the snare roll at bar {}", a.start / BAR);
+            assert!(heard.contains(&50) && heard.contains(&45), "and the toms");
+        }
+    }
 
     /// Every sound is found by name, the song is exactly 96 bars (3:00 at 128 BPM), and a
     /// render of it has sound in every section and fades out at the end.

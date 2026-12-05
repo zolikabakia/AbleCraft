@@ -866,8 +866,8 @@ static MVEL_PARAMS: [ParamInfo; 8] = [
 ];
 pub static MIDI_VELOCITY_INFO: PluginInfo = PluginInfo { id: "midi_velocity", name: "Velocity", short_name: "Velocity", category: Category::Other, params: &MVEL_PARAMS, is_instrument: false, audiosuite: false };
 
-static MMON_PARAMS: [ParamInfo; 1] = [toggle("hold", "Hold", false)];
 /// MIDI Monitor: the notes pass through unchanged; its display lists what goes by.
+static MMON_PARAMS: [ParamInfo; 1] = [toggle("hold", "Hold", false)];
 static MCC_PARAMS: [ParamInfo; 7] = [
     lin("modwheel", "Mod Wheel", 0.0, 127.0, 0.0, Unit::None),
     lin("bend", "Pitch Bend", -100.0, 100.0, 0.0, Unit::Percent),
@@ -1504,7 +1504,6 @@ pub const NOT_OFFERED: [&str; 14] = [
     "de_esser", "rectifier", "subharmonic", "ring_mod", "plate_reverb", "eq_1band", "channel_strip",
 ];
 
-/// Every audio effect offered (not instrument, not MIDI effect), own ones first.
 /// Every instrument AbleCraft has (its own and the borrowed ones), for menus.
 pub fn instruments() -> Vec<&'static PluginInfo> {
     let mut v: Vec<&'static PluginInfo> = OWN.iter().copied().filter(|i| i.is_instrument).collect();
@@ -1520,6 +1519,7 @@ pub fn all_devices() -> Vec<&'static PluginInfo> {
     v
 }
 
+/// Every audio effect offered (not instrument, not MIDI effect), own ones first.
 pub fn effects() -> Vec<&'static PluginInfo> {
     let mut v: Vec<&'static PluginInfo> = OWN.iter().copied().filter(|i| !is_midi_fx(i.id) && !is_modulator(i.id) && !i.is_instrument).collect();
     // (a borrowed effect AbleCraft has its own version of - the Chorus - is listed once, as ours)

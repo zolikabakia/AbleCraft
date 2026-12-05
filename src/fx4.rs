@@ -400,8 +400,6 @@ impl Plugin for Modulator {
     fn process(&mut self, _io: &mut [Vec<f32>], _frames: usize) {}
 }
 
-/// The LFO's value (-1..1) at `phase` (0..1, any number of cycles); Random holds one random
-/// level per cycle.
 /// A hashed value -1..1 for integer `k` (the random shapes and the jitter).
 fn hash_unit(k: i64, salt: u64) -> f32 {
     let mut h = (k as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0xD1B5_4A32_D192_ED03 ^ salt;
@@ -452,6 +450,8 @@ pub fn lfo_wave(shape: usize, phase: f64, width: f32, jitter: f32, steps: f32, o
     (v + offset / 100.0).clamp(-1.0, 1.0)
 }
 
+/// The LFO's value (-1..1) at `phase` (0..1, any number of cycles); Random holds one random
+/// level per cycle.
 pub fn lfo_shape(shape: usize, phase: f64) -> f32 {
     let f = phase.rem_euclid(1.0) as f32;
     match shape {

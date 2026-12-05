@@ -215,8 +215,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-remove the finding. On 2026-12-05 the list holds 19 High, 165 Medium and 211 Low findings
-and 2 Info: 294 open, 0 fixed in part and 103 fixed and not yet verified
+remove the finding. On 2026-12-05 the list holds 19 High, 158 Medium and 193 Low findings
+and 2 Info: 237 open, 0 fixed in part and 135 fixed and not yet verified
 (verified findings are removed, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -234,8 +234,6 @@ one leaves its group.
 | 205 | Audio engine | Medium | Reopening the output at another sample rate drops MIDI out, chase and plug-in state | Fixed, not yet verified | 2026-12-04 05:05 | 2026-12-05 16:05 |  |
 | 207 | Audio engine | Medium | Deleting or reordering a rack chain rebuilds the later chains' devices under the audio lock | Open | 2026-12-04 05:05 | | |
 | 208 | Audio engine | Medium | Export, freeze and bounce are cut short or padded when the Set has a tempo lane | Open | 2026-12-04 05:05 | | |
-| 209 | Audio engine | Medium | Automation and modulators on a return track's devices do nothing | Open | 2026-12-04 05:05 | | |
-| 212 | Audio engine | Medium | Devices on the Main track get automation late, no modulators and no sidechain | Open | 2026-12-04 05:05 | | |
 | 220 | Audio engine | Medium | After the output device changes rate, recording runs at the wrong speed again | Fixed, not yet verified | 2026-12-04 06:00 | 2026-12-04 07:33 |  |
 | 221 | Audio engine | Medium | Starting just past the loop end fires up to a beat of notes at once | Fixed, not yet verified | 2026-12-04 06:00 | 2026-12-04 07:33 |  |
 | 330 | Audio engine | Medium | The fix for #319 never takes effect: the loop-end flag is cleared before the wrap | Fixed, not yet verified | 2026-12-04 12:39 | 2026-12-05 15:30 |  |
@@ -247,7 +245,6 @@ one leaves its group.
 | 23 | Audio engine | Low | Launching a scene with a tempo clones the whole Set under the lock | Open | 2026-12-03 13:10 | | |
 | 24 | Audio engine | Low | A Hi-Quality effect on a wider bus allocates on the audio thread | Open | 2026-12-03 13:10 | | |
 | 25 | Audio engine | Low | The FFT quietly takes a lock, or skips the transform, on bad input | Open | 2026-12-03 13:10 | | |
-| 216 | Audio engine | Low | A return track's sends to other returns are silently dropped | Open | 2026-12-04 05:05 | | |
 | 217 | Audio engine | Low | Exporting the loop range leaves out notes that began before the loop | Fixed, not yet verified | 2026-12-04 05:05 | 2026-12-05 16:05 |  |
 | 338 | Audio engine | Low | Syncing the engine searches the old track list once per track, under the lock | Fixed, not yet verified | 2026-12-04 12:39 | 2026-12-04 15:43 |  |
 | 345 | Audio engine | Low | A crashed device still counts its latency, so its track is out of time | Fixed, not yet verified | 2026-12-04 14:34 | 2026-12-05 15:30 |  |
@@ -258,8 +255,7 @@ one leaves its group.
 | 2 | Security and network | Medium | Network Sync takes gossiped addresses without limit or check | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-05 16:46 |  |
 | 361 | Security and network | Medium | Nothing limits how many devices or notes an assistant adds in one call | Open | 2026-12-05 12:33 | | |
 | 364 | Security and network | Medium | `map_modulator` maps to the wrong control on a plug-in with more than 256 parameters | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 16:46 |  |
-| 6 | Security and network | Low | Access tokens come from a hasher, not the system's random source | Open | 2026-12-03 02:32 | | |
-| 7 | Security and network | Low | A symbolic link in the MCP folder leads outside it | Open | 2026-12-03 02:32 | | |
+| 6 | Security and network | Low | Access tokens come from a hasher, not the system's random source | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-05 22:43 |  |
 | 365 | Security and network | Low | MCP tools count bars from 1 in `live_state` and from 0 everywhere else | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 16:46 |  |
 | 366 | Security and network | Low | An MCP export that outlasts the HTTP wait keeps rendering and blocks every later export | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 16:46 |  |
 | 368 | Security and network | Low | Network Sync shows as on with no error when its thread cannot start | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 16:46 |  |
@@ -270,28 +266,20 @@ one leaves its group.
 | 194 | Security and network | Medium | An assistant can put instruments and MIDI effects where the interface would not | Open | 2026-12-04 05:02 | | |
 | 195 | Security and network | Medium | In live mode, an assistant's `save_set` saves hosted plug-ins at their last-saved patch | Fixed, not yet verified | 2026-12-04 05:02 | 2026-12-05 16:46 |  |
 | 196 | Security and network | Medium | An assistant's `export_audio` starts hosted plug-ins off the UI thread, with stale state | Fixed, not yet verified | 2026-12-04 05:02 | 2026-12-05 16:46 |  |
-| 31 | Security and network | Low | The MCP server accepts `Origin: null` and a missing Host | Open | 2026-12-03 13:18 | | |
-| 32 | Security and network | Low | A link in the Automation folder lets screenshots be written outside it | Open | 2026-12-03 13:18 | | |
-| 125 | Security and network | Low | The single-instance listener can be stalled or made to use up memory | Open | 2026-12-03 14:25 | | |
+| 125 | Security and network | Low | The single-instance listener can be stalled or made to use up memory | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-05 22:43 |  |
 | 126 | Security and network | Low | On Windows, another user can take over AbleCraft's hand-over pipe | Open | 2026-12-03 14:25 | | |
-| 199 | Security and network | Low | At the Edit level an assistant can record from the microphone, which the permission text does not say | Open | 2026-12-04 05:02 | | |
-| 200 | Security and network | Low | The Allow window describes `file.new` as writing a file, but it replaces the open Set | Open | 2026-12-04 05:02 | | |
-| 201 | Security and network | Low | An assistant can still focus the browser search box through `navigate.browser` | Open | 2026-12-04 05:02 | | |
 | 30 | MIDI | Medium | Sending MIDI out can stall the audio thread, and its queue has no limit | Open | 2026-12-03 13:18 | | |
-| 360 | MIDI | Medium | With EXT sync on, an external MIDI Start, Stop or Continue waits for the next redraw | Open | 2026-12-05 12:33 | | |
-| 416 | MIDI | Medium | On Windows, Rescan MIDI Inputs drops every keyboard that was already connected | Open | 2026-12-05 13:27 | | |
+| 416 | MIDI | Medium | On Windows, Rescan MIDI Inputs drops every keyboard that was already connected | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-05 22:28 |  |
 | 438 | MIDI | Medium | Quitting or turning the audio engine off leaves notes sounding on an external synth | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 16:05 |  |
-| 369 | MIDI | Low | A MIDI port plugged in while the inputs open can be opened twice or skipped | Open | 2026-12-05 12:33 | | |
-| 444 | MIDI | Low | If opening the MIDI outputs takes more than 3 s, AbleCraft starts with none | Open | 2026-12-05 14:21 | | |
+| 369 | MIDI | Low | A MIDI port plugged in while the inputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 22:28 |  |
+| 444 | MIDI | Low | If opening the MIDI outputs takes more than 3 s, AbleCraft starts with none | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 22:28 |  |
 | 28 | Interface | Medium | A clip with a huge length freezes the window | Fixed, not yet verified | 2026-12-03 13:18 | 2026-12-04 07:33 |  |
-| 363 | Interface | Medium | The first plug-in folder change of a session rescans the old folders | Open | 2026-12-05 12:33 | | |
+| 363 | Interface | Medium | The first plug-in folder change of a session rescans the old folders | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 21:13 |  |
 | 402 | Interface | Medium | Cut on a Shift-selected block of clip slots copies one clip but deletes them all | Open | 2026-12-05 13:19 | | |
 | 404 | Interface | Medium | Ungroup on a rack can stack several instruments on one track and drops the chain mix and macros | Open | 2026-12-05 13:19 | | |
 | 415 | Interface | Medium | View > Zoom In makes the interface smaller on a display scaled above 100 % | Open | 2026-12-05 13:27 | | |
-| 417 | Interface | Medium | Expand All Folders leaves nested folders closed | Open | 2026-12-05 13:27 | | |
-| 418 | Interface | Medium | The metronome's '1 Bar' rhythm keeps the bar length from when it was picked | Open | 2026-12-05 13:27 | | |
-| 419 | Interface | Medium | Files added to a Places folder never appear until AbleCraft restarts | Open | 2026-12-05 13:27 | | |
-| 33 | Interface | Low | Settings > MCP can crash on a hand-edited token | Open | 2026-12-03 13:18 | | |
+| 419 | Interface | Medium | Files added to a Places folder never appear until AbleCraft restarts | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-05 21:59 |  |
+| 33 | Interface | Low | Settings > MCP can crash on a hand-edited token | Fixed, not yet verified | 2026-12-03 13:18 | 2026-12-05 22:43 |  |
 | 68 | Interface | High | Every save and autosave holds the audio lock while plug-ins give their state | Fixed, not yet verified | 2026-12-03 13:38 | 2026-12-04 05:42 |  |
 | 66 | Interface | Medium | The note editor copies the whole Set every frame when folded to the scale | Open | 2026-12-03 13:38 | | |
 | 67 | Interface | Medium | A very long note or clip freezes the editors | Fixed, not yet verified | 2026-12-03 13:38 | 2026-12-04 07:33 |  |
@@ -302,8 +290,8 @@ one leaves its group.
 | 73 | Interface | Medium | Typing "nan" as the tempo sets a NaN tempo | Fixed, not yet verified | 2026-12-03 13:43 | 2026-12-04 05:42 |  |
 | 74 | Interface | Medium | Extract Chain on a return or main track deletes the chain | Fixed, not yet verified | 2026-12-03 13:43 | 2026-12-04 07:33 |  |
 | 75 | Interface | Medium | The browser reads folders from disk every frame in Current Project and User Library | Open | 2026-12-03 13:43 | | |
-| 79 | Interface | Medium | A rack's Auto Select fills the undo history while you play | Open | 2026-12-03 13:43 | | |
-| 76 | Interface | Low | Show Similar Files freezes the window while it analyses every sample | Open | 2026-12-03 13:43 | | |
+| 79 | Interface | Medium | A rack's Auto Select fills the undo history while you play | Fixed, not yet verified | 2026-12-03 13:43 | 2026-12-05 18:47 |  |
+| 76 | Interface | Low | Show Similar Files freezes the window while it analyses every sample | Fixed, not yet verified | 2026-12-03 13:43 | 2026-12-05 21:59 |  |
 | 77 | Interface | Low | The Groove chooser reads every groove file every frame while open | Open | 2026-12-03 13:43 | | |
 | 78 | Interface | Low | The Date Modified column asks the disk for every file's date every frame | Open | 2026-12-03 13:43 | | |
 | 80 | Interface | Low | A very short fader jumps to +6 dB when pressed | Open | 2026-12-03 13:43 | | |
@@ -320,7 +308,7 @@ one leaves its group.
 | 278 | Interface | High | Deleting or ungrouping a track from Session View's name plate crashes AbleCraft | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-04 07:33 |  |
 | 279 | Interface | High | Deleting a scene from its menu crashes AbleCraft when a row below is visible | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-04 07:33 |  |
 | 280 | Interface | High | Deleting a locator or time signature change from its menu crashes AbleCraft | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-04 07:33 |  |
-| 159 | Interface | Medium | Cut on a group track loses the tracks inside it | Open | 2026-12-03 14:25 | | |
+| 159 | Interface | Medium | Cut on a group track loses the tracks inside it | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-05 19:27 |  |
 | 160 | Interface | Medium | Unfreezing after scene edits puts clips in the wrong scenes | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-05 17:28 |  |
 | 161 | Interface | Medium | Moving an arrangement clip sweeps up automation it passes over | Open | 2026-12-03 14:25 | | |
 | 162 | Interface | Medium | A clip dropped or pasted onto a group or frozen track disappears | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-05 17:28 |  |
@@ -334,7 +322,7 @@ one leaves its group.
 | 172 | Interface | Medium | Duplicate Loop ignores the loop start | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-04 07:33 |  |
 | 173 | Interface | Medium | Collect All and Save collects nothing | Open | 2026-12-03 14:25 | | |
 | 261 | Interface | Medium | Edit > Delete from the menu deletes the whole clip while notes are selected | Fixed, not yet verified | 2026-12-04 06:27 | 2026-12-04 15:43 |  |
-| 281 | Interface | Medium | MIDI clock, mapped knobs and control surfaces flood the undo history | Open | 2026-12-04 06:42 | | |
+| 281 | Interface | Medium | MIDI clock, mapped knobs and control surfaces flood the undo history | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-05 18:47 |  |
 | 282 | Interface | Medium | An effect dropped onto a frozen track is lost at Unfreeze | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-05 17:28 |  |
 | 283 | Interface | Medium | Clicking the beat ruler while playing skips note chasing | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-05 16:05 |  |
 | 291 | Interface | Medium | Arpeggiate on a clip with many notes freezes the window | Open | 2026-12-04 06:42 | | |
@@ -349,7 +337,7 @@ one leaves its group.
 | 176 | Interface | Low | Loading Cycle Blend's source B also fills an empty A | Open | 2026-12-03 14:25 | | |
 | 177 | Interface | Low | A theme test races the other theme tests | Open | 2026-12-03 14:25 | | |
 | 178 | Interface | Low | The status bar's clip overview copies the whole clip every frame | Open | 2026-12-03 14:25 | | |
-| 179 | Interface | Low | Edit MIDI Map from the menu leaves Key Map on | Open | 2026-12-03 14:25 | | |
+| 179 | Interface | Low | Edit MIDI Map from the menu leaves Key Map on | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-05 18:47 |  |
 | 197 | Interface | Low | The MPE tab freezes the window on a Set with a time signature of 0 | Fixed, not yet verified | 2026-12-04 05:02 | 2026-12-05 15:30 |  |
 | 198 | Interface | Low | The Plug-Ins browser reads and parses the plug-in list from disk every frame | Open | 2026-12-04 05:02 | | |
 | 202 | Interface | Low | While an assistant waits for a change, the interface takes the engine lock ten times a second | Open | 2026-12-04 05:02 | | |
@@ -357,7 +345,7 @@ one leaves its group.
 | 285 | Interface | Low | Tracks made from a saved default track keep the original's modulator targets | Open | 2026-12-04 06:42 | | |
 | 286 | Interface | Low | Narrow Grid from a 1-bar grid always jumps to 2 beats | Open | 2026-12-04 06:42 | | |
 | 287 | Interface | Low | The selected locator index goes stale when locators are added or removed | Open | 2026-12-04 06:42 | | |
-| 288 | Interface | Low | Duplicate on a group track copies only the empty group | Open | 2026-12-04 06:42 | | |
+| 288 | Interface | Low | Duplicate on a group track copies only the empty group | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-05 19:27 |  |
 | 289 | Interface | Low | Settings > Plug-Ins reads the plug-in list from disk every frame | Open | 2026-12-04 06:42 | | |
 | 290 | Interface | Low | With Settings open, the interface takes the engine lock several times a frame | Open | 2026-12-04 06:42 | | |
 | 294 | Interface | Low | The test tone's audio is freed on the audio thread | Open | 2026-12-04 06:42 | | |
@@ -371,31 +359,31 @@ one leaves its group.
 | 405 | Interface | Low | Dragging an arrangement clip can leave two clips playing over each other on one lane | Open | 2026-12-05 13:19 | | |
 | 406 | Interface | Low | A clip drag moves whichever clip now sits at the dragged clip's old index | Open | 2026-12-05 13:19 | | |
 | 407 | Interface | Low | Dragging a playing session clip to the empty area makes a new track and stops the clip | Open | 2026-12-05 13:19 | | |
-| 409 | Interface | Low | Duplicate Time with a time selection moves the loop brace | Open | 2026-12-05 13:19 | | |
+| 409 | Interface | Low | Duplicate Time with a time selection moves the loop brace | Fixed, not yet verified | 2026-12-05 13:19 | 2026-12-05 19:27 |  |
 | 410 | Interface | Low | A Ctrl+drag on notes that ends where it started leaves a duplicate on top of each note | Open | 2026-12-05 13:19 | | |
-| 411 | Interface | Low | Copy to Arrangement during a count-in places the clip before the song start | Open | 2026-12-05 13:19 | | |
+| 411 | Interface | Low | Copy to Arrangement during a count-in places the clip before the song start | Fixed, not yet verified | 2026-12-05 13:19 | 2026-12-05 19:27 |  |
 | 412 | Interface | Low | Copied notes can be pasted into an audio clip, where they stay hidden but are saved | Open | 2026-12-05 13:19 | | |
-| 413 | Interface | Low | Snap to Scale adds an undo step and marks the Set unsaved when no note moved | Open | 2026-12-05 13:19 | | |
+| 413 | Interface | Low | Snap to Scale adds an undo step and marks the Set unsaved when no note moved | Fixed, not yet verified | 2026-12-05 13:19 | 2026-12-05 18:47 |  |
 | 414 | Interface | Low | With tap-to-start on and a 1/x time signature, the first tap starts playback at the old tempo | Open | 2026-12-05 13:19 | | |
-| 420 | Interface | Low | Options > Edit Key Map opens Settings every time, even when turning Key Map off | Open | 2026-12-05 13:27 | | |
+| 420 | Interface | Low | Options > Edit Key Map opens Settings every time, even when turning Key Map off | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-05 18:47 |  |
 | 421 | Interface | Low | The Clip panel's Start, End, Position and Length can show an impossible sixteenth | Open | 2026-12-05 13:27 | | |
 | 422 | Interface | Low | Extract Chain can make an audio track with MIDI effects, or a track with two instruments | Open | 2026-12-05 13:27 | | |
 | 423 | Interface | Low | Dragging a rack from the browser into a chain nests a rack inside a rack | Open | 2026-12-05 13:27 | | |
 | 424 | Interface | Low | An effect added to an empty drum pad names its chain after the wrong note | Open | 2026-12-05 13:27 | | |
 | 425 | Interface | Low | The drum pad panel's Volume knob jumps a quiet pad up and can store a macro's value | Open | 2026-12-05 13:27 | | |
 | 426 | Interface | Low | The metronome popup's Volume goes to 200 %, Settings' slider only to 150 % | Open | 2026-12-05 13:27 | | |
-| 440 | Interface | Low | Enter in the Arrangement can launch a Session clip | Open | 2026-12-05 14:21 | | |
-| 441 | Interface | Low | Choosing another Play or Record key in Settings does not free Space or F9 | Open | 2026-12-05 14:21 | | |
-| 442 | Interface | Low | Launch Quantization '1 Bar' (Ctrl+9) keeps the bar length from when it was pressed | Open | 2026-12-05 14:21 | | |
+| 440 | Interface | Low | Enter in the Arrangement can launch a Session clip | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 18:47 |  |
+| 441 | Interface | Low | Choosing another Play or Record key in Settings does not free Space or F9 | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 18:47 |  |
+| 442 | Interface | Low | Launch Quantization '1 Bar' (Ctrl+9) keeps the bar length from when it was pressed | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 20:24 |  |
 | 443 | Interface | Low | A quick drag on an MPE point can add a new point instead of moving it | Open | 2026-12-05 14:21 | | |
-| 445 | Interface | Low | Insert Silence and Paste Time run outside the Arrangement from the menu bar or `app.command` | Open | 2026-12-05 14:21 | | |
+| 445 | Interface | Low | Insert Silence and Paste Time run outside the Arrangement from the menu bar or `app.command` | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 19:27 |  |
 | 448 | Interface | Low | The MPE tab builds a curve for every note with expression each frame, visible or not | Open | 2026-12-05 14:21 | | |
 | 86 | Tests and startup | High | If the DirectX/Vulkan/Metal renderer can't start, AbleCraft never opens again | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-04 05:42 |  |
 | 83 | Tests and startup | Medium | The "sounds the same with threads" tests can pass without testing anything | Open | 2026-12-03 13:47 | | |
 | 88 | Tests and startup | Medium | `--export` can export the demo song instead and still report success | Open | 2026-12-03 13:47 | | |
 | 89 | Tests and startup | Medium | The device golden test checks nothing for 19 of its runs | Open | 2026-12-03 13:47 | | |
 | 90 | Tests and startup | Medium | The worst findings (#1, #17, #34, #55) have no test | Open | 2026-12-03 13:47 | | |
-| 439 | Tests and startup | Medium | The command-line modes can hang on exit after loading a hosted plug-in | Open | 2026-12-05 14:21 | | |
+| 439 | Tests and startup | Medium | The command-line modes can hang on exit after loading a hosted plug-in | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 21:13 |  |
 | 84 | Tests and startup | Low | `new_devices_are_made_outside_the_lock` fails at random | Open | 2026-12-03 13:47 | | |
 | 85 | Tests and startup | Low | The Network Sync test depends on timing | Open | 2026-12-03 13:47 | | |
 | 87 | Tests and startup | Low | A second launch drops `--control` and `--arrangement` | Open | 2026-12-03 13:47 | | |
@@ -410,7 +398,7 @@ one leaves its group.
 | 182 | Tests and startup | Medium | The device golden test skips devices missing from the recording | Open | 2026-12-03 14:25 | | |
 | 298 | Tests and startup | Medium | The edit fuzz never plays most of the Sets it makes | Open | 2026-12-04 06:42 | | |
 | 300 | Tests and startup | Medium | `--export` writes only the loop when the Set was saved with the loop on | Open | 2026-12-04 06:42 | | |
-| 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Open | 2026-12-03 14:25 | | |
+| 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
 | 184 | Tests and startup | Low | The edit fuzz copies #56's bug and cannot see that kind of damage | Open | 2026-12-03 14:25 | | |
 | 185 | Tests and startup | Low | Command-line options take the next option as their value | Open | 2026-12-03 14:25 | | |
 | 186 | Tests and startup | Low | `--stress` and `--profile` hide write errors and problems | Open | 2026-12-03 14:25 | | |
@@ -494,8 +482,8 @@ one leaves its group.
 | 134 | Instruments and effects | Medium | The Generate tools freeze or run out of memory on a very long clip | Open | 2026-12-03 14:25 | | |
 | 135 | Instruments and effects | Medium | The Snare Synth's second partial clicks every cycle | Open | 2026-12-03 14:25 | | |
 | 136 | Instruments and effects | Medium | After one correction, Pitch Correct comb-filters the sound | Open | 2026-12-03 14:25 | | |
-| 138 | Instruments and effects | Medium | The granular instruments and Cycle Blend ignore the Set's tuning | Open | 2026-12-03 14:25 | | |
-| 141 | Instruments and effects | Medium | The Hi-Hat and Cymbal Synths move two octaves per octave | Open | 2026-12-03 14:25 | | |
+| 138 | Instruments and effects | Medium | The granular instruments and Cycle Blend ignore the Set's tuning | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-05 20:15 |  |
+| 141 | Instruments and effects | Medium | The Hi-Hat and Cymbal Synths move two octaves per octave | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-05 20:15 |  |
 | 222 | Instruments and effects | Medium | The Convolution Reverb starts its builder thread on the audio thread | Fixed, not yet verified | 2026-12-04 06:00 | 2026-12-04 07:33 |  |
 | 223 | Instruments and effects | Medium | Old reverb partitions can still be freed on the audio thread | Fixed, not yet verified | 2026-12-04 06:00 | 2026-12-04 15:43 |  |
 | 224 | Instruments and effects | Medium | The reverb can keep the previous IR file's sound after a new file is loaded | Fixed, not yet verified | 2026-12-04 06:00 | 2026-12-04 07:33 |  |
@@ -510,7 +498,7 @@ one leaves its group.
 | 137 | Instruments and effects | Low | Vinyl, Tube Drive and Pedal add a DC offset | Open | 2026-12-03 14:25 | | |
 | 139 | Instruments and effects | Low | Spectral Delay's longest time shrinks at high sample rates | Open | 2026-12-03 14:25 | | |
 | 140 | Instruments and effects | Low | Grain Stream and Studio can allocate on the audio thread while a key is held | Open | 2026-12-03 14:25 | | |
-| 142 | Instruments and effects | Low | String Physics plays low notes sharp at high sample rates | Open | 2026-12-03 14:25 | | |
+| 142 | Instruments and effects | Low | String Physics plays low notes sharp at high sample rates | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-05 20:15 |  |
 | 143 | Instruments and effects | Low | Cycle Blend's Blend mode is silent with only sample B | Open | 2026-12-03 14:25 | | |
 | 144 | Instruments and effects | Low | Dual Reverb's last reflections clamp at maximum Predelay and Size | Open | 2026-12-03 14:25 | | |
 | 242 | Instruments and effects | Low | Stop cuts the One-Shot Sampler's hits with a click | Open | 2026-12-04 06:23 | | |
@@ -528,45 +516,38 @@ one leaves its group.
 | 376 | Instruments and effects | Low | The Multi Sampler applies the sustain pedal and All Notes Off ahead of earlier notes in the same block | Open | 2026-12-05 12:55 | | |
 | 389 | Instruments and effects | Low | If the Convolution Reverb's builder thread dies, the reverb stops updating and frees partitions on the audio thread | Open | 2026-12-05 13:13 | | |
 | 392 | Instruments and effects | Low | The Auto Filter allocates on the audio thread the first time it gets a sidechain key | Open | 2026-12-05 13:13 | | |
-| 395 | Instruments and effects | Low | In a non-equal tuning, bending a note past half a semitone makes its pitch jump | Open | 2026-12-05 13:13 | | |
 | 397 | Instruments and effects | Low | A burst of notes on a Plucked Duo Synth can overload one audio block | Open | 2026-12-05 13:13 | | |
 | 58 | Song model and editing | Medium | A Set can hand out duplicate ids, and a 0 time signature or tempo is not repaired | Fixed, not yet verified | 2026-12-03 13:32 | 2026-12-04 12:23 |  |
 | 59 | Song model and editing | Medium | Changing a warped clip's BPM leaves its warp markers behind | Open | 2026-12-03 13:32 | | |
 | 60 | Song model and editing | Medium | The tempo follower does heavy work on the audio thread once a second | Open | 2026-12-03 13:32 | | |
 | 61 | Song model and editing | Medium | Insert MIDI Clip crashes when the Set has no tracks | Fixed, not yet verified | 2026-12-03 13:32 | 2026-12-04 05:42 |  |
-| 381 | Song model and editing | Medium | Cut Time then Paste Time loses the take-lane recordings in the range | Open | 2026-12-05 13:01 | | |
 | 382 | Song model and editing | Medium | Consolidate brings back the notes of deactivated clips | Open | 2026-12-05 13:01 | | |
-| 383 | Song model and editing | Medium | Moving to another track keeps the old track's device number selected | Open | 2026-12-05 13:01 | | |
+| 383 | Song model and editing | Medium | Moving to another track keeps the old track's device number selected | Fixed, not yet verified | 2026-12-05 13:01 | 2026-12-05 18:47 |  |
 | 401 | Song model and editing | Medium | Unfreeze throws away the name, group, routing and automation changed while the track was frozen | Fixed, not yet verified | 2026-12-05 13:19 | 2026-12-05 17:28 |  |
 | 403 | Song model and editing | Medium | Notes recorded into the right half of a split arrangement clip land in a part that never plays | Open | 2026-12-05 13:19 | | |
 | 62 | Song model and editing | Low | Consolidate keeps notes that are never heard | Open | 2026-12-03 13:32 | | |
-| 63 | Song model and editing | Low | Grouping tracks from different groups splits another group | Open | 2026-12-03 13:32 | | |
 | 147 | Song model and editing | Medium | Inserting a track can move another track's routing onto the new track | Open | 2026-12-03 14:25 | | |
 | 148 | Song model and editing | Medium | Save as Default Set drops hosted plug-ins' settings | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-04 07:33 |  |
 | 150 | Song model and editing | Medium | Dragging an MPE point crashes on a Set with points out of order | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-04 05:42 |  |
 | 151 | Song model and editing | Medium | A small hostile MIDI file can hang Import MIDI File | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-04 07:33 |  |
 | 152 | Song model and editing | Medium | Devices two racks deep in an older Set can crash the device panel | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-04 05:42 |  |
 | 153 | Song model and editing | Medium | Consolidated audio drifts out of time when the tempo changes | Open | 2026-12-03 14:25 | | |
-| 263 | Song model and editing | Medium | The 3-minute demo's drum fill bars play only four kicks | Open | 2026-12-04 06:30 | | |
 | 265 | Song model and editing | Medium | Slice to New MIDI Track can make a track with two instruments | Open | 2026-12-04 06:30 | | |
 | 266 | Song model and editing | Medium | Audio Quantize throws away hand-placed warp markers | Open | 2026-12-04 06:30 | | |
 | 270 | Song model and editing | Medium | A Set with an id near the maximum crashes debug builds or reuses ids | Fixed, not yet verified | 2026-12-04 06:30 | 2026-12-04 07:33 |  |
 | 271 | Song model and editing | Medium | Every loaded sample is kept in memory twice | Open | 2026-12-04 06:30 | | |
 | 336 | Song model and editing | Medium | A copied frozen track keeps the source track's device ids in its frozen original | Fixed, not yet verified | 2026-12-04 12:39 | 2026-12-04 15:43 |  |
-| 149 | Song model and editing | Low | In the small demo Set, editing a duplicated clip jumps to its twin | Open | 2026-12-03 14:25 | | |
 | 154 | Song model and editing | Low | Consolidating MIDI clips drops their groove and envelopes | Open | 2026-12-03 14:25 | | |
-| 155 | Song model and editing | Low | The Showcase's Info text gets the Fill's follow action backwards | Open | 2026-12-03 14:25 | | |
 | 228 | Song model and editing | Low | `Song::fix` still misses the device ids inside a frozen track's original | Fixed, not yet verified | 2026-12-04 06:00 | 2026-12-04 12:23 |  |
 | 272 | Song model and editing | Low | Slice to New MIDI Track slices audio the clip never plays | Open | 2026-12-04 06:30 | | |
 | 273 | Song model and editing | Low | Changing a warped clip's BPM leaves its clip envelopes behind | Open | 2026-12-04 06:30 | | |
-| 274 | Song model and editing | Low | The File Manager leaves out most of the samples a Set uses | Open | 2026-12-04 06:30 | | |
-| 275 | Song model and editing | Low | The solo shortcut does not unsolo return tracks | Open | 2026-12-04 06:30 | | |
-| 276 | Song model and editing | Low | The arm shortcut on a return or Main adds an empty undo step | Open | 2026-12-04 06:30 | | |
+| 275 | Song model and editing | Low | The solo shortcut does not unsolo return tracks | Fixed, not yet verified | 2026-12-04 06:30 | 2026-12-05 18:47 |  |
+| 276 | Song model and editing | Low | The arm shortcut on a return or Main adds an empty undo step | Fixed, not yet verified | 2026-12-04 06:30 | 2026-12-05 18:47 |  |
 | 384 | Song model and editing | Low | Automation on a device in a drum kit's return chain has no name, start value or effect | Open | 2026-12-05 13:01 | | |
 | 385 | Song model and editing | Low | The selection check hashes every note of the selected clip each frame | Open | 2026-12-05 13:01 | | |
-| 386 | Song model and editing | Low | Consolidate Time to New Scene adds an empty scene when there is nothing to consolidate | Open | 2026-12-05 13:01 | | |
+| 386 | Song model and editing | Low | Consolidate Time to New Scene adds an empty scene when there is nothing to consolidate | Fixed, not yet verified | 2026-12-05 13:01 | 2026-12-05 18:47 |  |
 | 387 | Song model and editing | Low | Import MIDI File in Session View loses the clips when the Set has no scenes | Open | 2026-12-05 13:01 | | |
-| 388 | Song model and editing | Low | With a return or the Main track selected, the next- and previous-track keys jump to the wrong track | Open | 2026-12-05 13:01 | | |
+| 388 | Song model and editing | Low | With a return or the Main track selected, the next- and previous-track keys jump to the wrong track | Fixed, not yet verified | 2026-12-05 13:01 | 2026-12-05 18:47 |  |
 | 12 | Build and release | High | Recording is silent in the macOS builds | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 13 | Build and release | Medium | A release mixes builds from different commits | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 11 | Build and release | Medium | A second macOS workflow builds every push twice | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
@@ -612,29 +593,23 @@ one leaves its group.
 | 313 | Tools and check scripts | Low | linux-feature-check finds nothing when run outside the repository root | Open | 2026-12-04 06:42 | | |
 | 315 | Tools and check scripts | Low | capture-popups passes any extra word in a wheel step as a key flag | Open | 2026-12-04 06:42 | | |
 | 436 | Tools and check scripts | Low | remove-unused-files.ps1 cuts the first letter off every path when the repository is at a drive root | Open | 2026-12-05 14:19 | | |
-| 145 | Code quality | Low | The `TUNE` table is written but never read | Open | 2026-12-03 14:25 | | |
-| 243 | Code quality | Low | A settings doc comment sits on the wrong field | Open | 2026-12-04 06:23 | | |
 | 339 | Code quality | Low | `remap_track`'s doc comment starts with another function's text | Fixed, not yet verified | 2026-12-04 12:39 | 2026-12-04 15:43 |  |
 | 351 | Code quality | Low | `run_effect`'s doc comment sits on `fault` | Fixed, not yet verified | 2026-12-04 14:34 | 2026-12-04 15:43 |  |
-| 359 | Code quality | Low | `run_devices`' doc comment starts with a stray line about rack chains | Open | 2026-12-04 18:59 | | |
-| 399 | Code quality | Low | Four doc comments sit on the wrong item | Open | 2026-12-05 13:13 | | |
-| 449 | Code quality | Low | Three doc comments about the command catalog are out of date | Open | 2026-12-05 14:21 | | |
-| 450 | Code quality | Low | The plug-in shutdown comment in `main.rs` sits above the graphics fallback | Open | 2026-12-05 14:21 | | |
 | 329 | Code quality | Info | The fix commits reached `main` without a pull request | Open | 2026-12-04 11:50 | | |
 | 10 | Dependencies | Low | `url` 2.5.8 has a known hole; one crate is yanked | Fixed, not yet verified | 2026-12-03 02:51 | 2026-12-04 21:10 |  |
 
 ## Findings in full, by category
 
-- [Audio engine](review/audio-engine.md) (30)
-- [Security and network](review/security-and-network.md) (22)
-- [MIDI](review/midi.md) (6)
-- [Interface](review/interface.md) (107)
+- [Audio engine](review/audio-engine.md) (27)
+- [Security and network](review/security-and-network.md) (16)
+- [MIDI](review/midi.md) (5)
+- [Interface](review/interface.md) (105)
 - [Files](review/files.md) (37)
-- [Instruments and effects](review/instruments-and-effects.md) (60)
-- [Song model and editing](review/song-model-and-editing.md) (37)
+- [Instruments and effects](review/instruments-and-effects.md) (59)
+- [Song model and editing](review/song-model-and-editing.md) (31)
 - [Tests and startup](review/tests-and-startup.md) (43)
 - [Build and release](review/build-and-release.md) (21)
 - [CI](review/ci.md) (13)
 - [Tools and check scripts](review/tools-and-check-scripts.md) (11)
-- [Code quality](review/code-quality.md) (9)
+- [Code quality](review/code-quality.md) (3)
 - [Dependencies](review/dependencies.md) (1)

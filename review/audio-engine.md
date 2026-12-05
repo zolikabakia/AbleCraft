@@ -167,33 +167,6 @@ buffer an assertion or an error, not a silent no-op.
 
 **Fix:** render until `rt.beat >= end`, then add the tail frames, instead of a fixed frame count.
 
-### - [ ] 209. Automation and modulators on a return track's devices do nothing (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-04 05:05 UTC, commit `3c2e5d3` (part 1, second pass with no finding limit)
-
-`src/engine.rs:3116`: the returns' loop only calls `run_keyed`; it never calls `apply_device_auto` with the return's `auto` lanes, nor `modulate` for its modulators. Automation drawn for Reverb Decay on Return A, or an LFO on a return's filter cutoff, is ignored in playback.
-
-**Fix:** in the return loop, run the same modulator and automation steps as for tracks (`run_devices_tuned`), with `a0` while playing.
-
-### - [ ] 212. Devices on the Main track get automation late, no modulators and no sidechain (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-04 05:05 UTC, commit `3c2e5d3` (part 1, second pass with no finding limit)
-
-`src/engine.rs:3141`: Main's automation is applied after `run_effect`, so a block late; modulators on Main never run; and a sidechain on a Main device is passed `None` (`sc_wanted` leaves Main out). A compressor on Main keyed from the kick never ducks, and an LFO on a Main EQ does nothing.
-
-**Fix:** on Main, apply automation and run modulators before the devices, and pass the sidechain through `run_keyed` with Main's uid in `sc_wanted`.
-
-### - [ ] 216. A return track's sends to other returns are silently dropped (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-04 05:05 UTC, commit `3c2e5d3` (part 1, second pass with no finding limit)
-
-`src/engine.rs:3130`: `mix_out` for returns gets an empty bus list, so `ret.get_mut(si)` is always `None`, though the model keeps send values for returns (see #56). Turning up Return A's send to Return B sends nothing.
-
-**Fix:** mix return-to-return sends (guarding against feedback loops), or remove and hide those sends.
-
 ### - [x] 217. Exporting the loop range leaves out notes that began before the loop (Low)
 
 - **Status:** Fixed, not yet verified

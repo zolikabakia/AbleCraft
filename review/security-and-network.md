@@ -23,31 +23,18 @@ private, link-local or loopback (`Ipv4Addr::is_private`, `is_link_local`, `is_lo
 sender's own subnet. Cap `known` and `peers` (for example 32 each, dropping the oldest), and use a
 `HashSet` in `targets`.
 
-### - [ ] 6. Access tokens do not come from the system's random source (Low)
+### - [x] 6. Access tokens do not come from the system's random source (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 02:32 UTC, commit `735e2e3`
 - **Re-checked:** 2026-12-05 12:33 UTC, still present (targeted review of the outside-input code); the Network Sync id at `src/netsync.rs:247` is made the same way
+- **Fixed:** 2026-12-05 22:43 UTC, on top of commit `20a6dd8`. `new_token` takes 32 bytes from the system's random source (`getrandom::fill`, already in the build through other crates; now a direct dependency) and keeps the hashed time only as a fallback.
 
 `src/mcp_live.rs:478` (`new_token`, also used for session ids) builds tokens from `RandomState`
 hashes of the time and the process id. `RandomState`'s keys are random, so this is hard to guess in
 practice, but it is not a cryptographic generator.
 
 **Fix:** `getrandom::fill(&mut [0u8; 32])` and hex-encode it.
-
-### - [ ] 7. A symbolic link in the MCP folder leads outside it (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-03 02:32 UTC, commit `735e2e3`
-- **Re-checked:** 2026-12-05 12:33 UTC, still present (targeted review of the outside-input code); the same gap is in `src/control.rs:75`, see #32
-
-`src/mcp.rs:90` (`inside`) refuses `..`, absolute paths and drive letters, but a link inside the MCP
-folder (`mixes -> /home/me`) still lets `open_set`, `save_set` and `export_audio` reach other
-folders. Only someone who can already write to that folder can make such a link.
-
-**Fix:** after joining, `canonicalize` the parent folder and check it `starts_with` the
-canonicalized MCP folder; for a new file, check its parent, and refuse when the file itself is a
-link (`symlink_metadata`).
 
 ### - [ ] 8. Anyone on the network can change tempo and start/stop (Info)
 
@@ -76,37 +63,11 @@ and its own peer list and trim go stale.
 **Fix:** handle at most a fixed number of datagrams per round (say 64) or a time budget, then go on
 to sending and expiry.
 
-### - [ ] 31. The MCP server accepts `Origin: null` and a missing Host (Low)
+### - [x] 125. The single-instance listener can be stalled or made to use up memory (Low)
 
-- **Status:** Open
-- **Found:** 2026-12-03 13:18 UTC, commit `98281ca`
-- **Re-checked:** 2026-12-05 12:33 UTC, still present (targeted review of the outside-input code)
-
-`src/mcp_live.rs:357`: `Origin: null` is what sandboxed iframes, `data:` and `file://` pages send,
-so the Origin check does not keep that web content out, and a request without a Host header is
-accepted too. The access token still blocks such requests, so only one layer is weakened. The rest
-of the MCP server held up: size and time limits, Host and token checks, connection slots and the
-permission checks are sound.
-
-**Fix:** refuse `Origin: null`, and refuse requests without a Host header (HTTP/1.1 requires it).
-
-### - [ ] 32. A link in the Automation folder lets screenshots be written outside it (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-03 13:18 UTC, commit `98281ca`
-- **Re-checked:** 2026-12-05 14:21 UTC, still present (targeted review of the rest of part 2)
-
-`src/control.rs:75` (`write_shot`) refuses `..`, absolute paths and drive letters, but joins the name
-to `Automation/` without checking for links, the same gap as #7. With `Automation/out -> ~/.config`,
-`ui.screenshot {path: "out/autostart.png"}` writes outside the folder.
-
-**Fix:** as for #7: canonicalize the parent folder, check it is still under `Automation/`, and
-refuse when the target is itself a link. One shared helper for both.
-
-### - [ ] 125. The single-instance listener can be stalled or made to use up memory (Low)
-
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93` (second pass of part 3)
+- **Fixed:** 2026-12-05 22:43 UTC, on top of commit `20a6dd8`. Each hand-over is read on a short thread of its own, at most 256 KB, with at most 8 at once, so a stalled or endless client holds up neither the next launches nor the memory.
 
 `src/single.rs:119`: `BufReader::lines()` reads a whole line before the 4096-byte check, so a local
 client sending bytes without a newline grows the buffer without limit; and one that connects and
@@ -171,34 +132,6 @@ paths over.
 `src/mcp_live.rs:1496`: `export_with` runs `Rt::new_offline` and `sync` on the `mcp-export` worker thread, which call `plugins::create` there, though `src/plugins.rs` says instances must be created on the UI thread (VST3 and CLAP expect activation there). The cloned Set's `d.state` is also not refreshed from the engine. With a VST3 instrument in the Set, some plug-ins crash or deadlock, taking AbleCraft and unsaved work with them; those that survive render the patch from the last save, not the one playing.
 
 **Fix:** before handing the copy to the worker, fill each hosted device's `state` the way `set_json_of` does; create the hosted instances on the UI thread, or refuse an MCP export while the Set has hosted plug-ins.
-
-### - [ ] 199. At the Edit level an assistant can record from the microphone, which the permission text does not say (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-04 05:02 UTC, commit `3c2e5d3` (part 2, second pass with no finding limit)
-
-`src/mcp_live.rs:70`: `edit.arm_track`, `playback.record_arrangement` and `playback.record_session` are offered at level 2, but the Edit text in `LEVELS` lists only tracks, devices, clips, notes, mixing, tempo and key. With Edit and "Ask me" off, an assistant can select an audio track, arm it and record the room into the Set; at Full, `export_audio` can then write it to a file.
-
-**Fix:** hold back arm and record from assistants (`command_level` → None), or give them their own level, and say so in the Allow window and Settings > MCP.
-
-### - [ ] 200. The Allow window describes `file.new` as writing a file, but it replaces the open Set (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-04 05:02 UTC, commit `3c2e5d3` (part 2, second pass with no finding limit)
-
-`src/mcp_live.rs:751`: `undo_note` treats every `file.*` command as a file write, so `run_command {id:'file.new'}` is shown as "It writes a file, which Ctrl+Z can't take back". It goes through `request_new` and, unlike the `new_set` tool, does not keep the old Set as an undo step. The person allows what reads as a save and their Set is closed and replaced by an empty one.
-
-**Fix:** give `file.new` the same "It replaces your Set…" note as `new_set` (with the correct undo wording), and keep "writes a file" for `file.save`.
-
-### - [ ] 201. An assistant can still focus the browser search box through `navigate.browser` (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-04 05:02 UTC, commit `3c2e5d3` (part 2, second pass with no finding limit)
-- **Re-checked:** 2026-12-05 14:21 UTC, still present (targeted review of the rest of part 2)
-
-`src/command_run.rs:128`: `command_level` holds back `view.search_browser` because it types for the person, but `navigate.browser` (level 1) runs the same `focus_search(ctx)`. At "Play & navigate", an assistant running it while the person plays the computer MIDI keyboard sends their next keystrokes into the search box instead of playing notes.
-
-**Fix:** make `navigate.browser` show the browser without focusing the search field, or hold it back in `command_level` too.
 
 ### - [ ] 361. Nothing limits how many devices or notes an assistant adds in one call (Medium)
 

@@ -112,24 +112,45 @@ fn claim_at(name: Name<'static>, paths: &[PathBuf]) -> Start {
     Start::First(Some(intake))
 }
 
+/// A hand-over is read up to this many bytes (64 paths of up to 4 KB each).
+const HANDOVER_MAX: u64 = 64 * 4096;
+/// At most this many hand-overs are read at once.
+const HANDOVERS_AT_ONCE: usize = 8;
+
 fn listen(listener: interprocess::local_socket::Listener, sender: IntakeSender) {
+    use std::io::Read;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static BUSY: AtomicUsize = AtomicUsize::new(0);
     for conn in listener.incoming().flatten() {
-        let mut paths = vec![];
-        // (a few lines from a short-lived launch; anything longer is cut off)
-        for line in BufReader::new(conn).lines().take(64).map_while(Result::ok) {
-            let line = line.trim();
-            if !line.is_empty() && line.len() < 4096 {
-                paths.push(PathBuf::from(line));
-            }
+        // (each launch is read on a short thread of its own, at most HANDOVER_MAX bytes: one that
+        // never finishes or sends without end can't hold up the next ones or fill the memory)
+        if BUSY.fetch_add(1, Ordering::AcqRel) >= HANDOVERS_AT_ONCE {
+            BUSY.fetch_sub(1, Ordering::AcqRel);
+            continue;
         }
-        if paths.is_empty() {
-            // just come to the front
-            FRONT.store(true, std::sync::atomic::Ordering::Release);
-            if let Some(ctx) = WINDOW.get() {
-                ctx.request_repaint();
+        let sender = sender.clone();
+        let started = std::thread::Builder::new().name("ablecraft-handover".into()).spawn(move || {
+            let mut paths = vec![];
+            // (a few lines from a short-lived launch; anything longer is cut off)
+            for line in BufReader::new(conn.take(HANDOVER_MAX)).lines().take(64).map_while(Result::ok) {
+                let line = line.trim();
+                if !line.is_empty() && line.len() < 4096 {
+                    paths.push(PathBuf::from(line));
+                }
             }
-        } else {
-            sender.open(paths);
+            if paths.is_empty() {
+                // just come to the front
+                FRONT.store(true, Ordering::Release);
+                if let Some(ctx) = WINDOW.get() {
+                    ctx.request_repaint();
+                }
+            } else {
+                sender.open(paths);
+            }
+            BUSY.fetch_sub(1, Ordering::AcqRel);
+        });
+        if started.is_err() {
+            BUSY.fetch_sub(1, Ordering::AcqRel);
         }
     }
 }

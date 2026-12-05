@@ -6,6 +6,20 @@
 
 use std::path::Path;
 
+/// `rel` (a plain relative path, already checked for `..`, drives and roots) inside `root`, refused
+/// when any part of it below `root` is a link or junction: a link inside the folder would lead
+/// a write (or a read) out of it.
+pub fn inside_without_links(root: &std::path::Path, rel: &std::path::Path) -> Result<std::path::PathBuf, String> {
+    let mut at = root.to_path_buf();
+    for c in rel.components() {
+        at.push(c);
+        if std::fs::symlink_metadata(&at).is_ok_and(|m| m.file_type().is_symlink()) {
+            return Err(format!("{}: a link leads out of {}; give a path without links", rel.display(), root.display()));
+        }
+    }
+    Ok(at)
+}
+
 /// Replaces (or creates) `path` with `bytes`, whole or not at all. The folder it goes in is made
 /// first when missing.
 pub fn write_atomic(path: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> Result<(), String> {
@@ -25,6 +39,30 @@ pub fn write_atomic(path: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A plain path inside the folder is kept; one through a link inside it is refused (where
+    /// this system lets a test make links).
+    #[test]
+    fn a_link_inside_the_folder_is_refused() {
+        let root = std::env::temp_dir().join(format!("ablecraft-links-{}", std::process::id()));
+        let out = std::env::temp_dir().join(format!("ablecraft-links-out-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&root);
+        let _ = std::fs::create_dir_all(&out);
+        assert_eq!(inside_without_links(&root, Path::new("a/b.wav")).unwrap(), root.join("a").join("b.wav"));
+        let link = root.join("mixes");
+        #[cfg(unix)]
+        let made = std::os::unix::fs::symlink(&out, &link).is_ok();
+        #[cfg(windows)]
+        let made = std::os::windows::fs::symlink_dir(&out, &link).is_ok();
+        if made {
+            assert!(inside_without_links(&root, Path::new("mixes/x.wav")).is_err());
+            assert!(inside_without_links(&root, Path::new("mixes")).is_err());
+        }
+        let _ = std::fs::remove_dir(&link);
+        let _ = std::fs::remove_file(&link);
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&out);
+    }
 
     /// A new, empty folder (named by the time too: Windows reuses process numbers, and an older
     /// run's folder with the same number may still hold its files).

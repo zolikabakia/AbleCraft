@@ -1,12 +1,16 @@
 # Fix groups
 
 The open findings of [`REVIEW.md`](../REVIEW.md), sorted into groups that share a cause, so each
-group can be fixed in one change. Every open or partly fixed finding is in exactly one group;
-the Work list stays the record of each finding's status. When a finding is solved, take it out
-of its group too; give a new finding a group when it is recorded.
+group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
+the record of each finding's status. A group keeps its number for good, so the refactor log can
+refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
+group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-39 groups, 327 findings, as of 2026-12-05 17:28 UTC. Groups are listed by their highest
-priority, then size.
+As of 2026-12-06 UTC: 22 groups with open work (237 open findings), and 15 groups
+whose findings are all fixed and wait to be verified. 65 grouped findings are fixed and not yet
+verified; the fixes made before the groups existed are listed only in the Work list.
+
+Groups with open work are listed by their highest priority, then size.
 
 ## 1. CI workflows (1 High, 5 Medium, 11 Low)
 
@@ -49,16 +53,6 @@ priority, then size.
 - #433 (Low): On Linux, .ablecraft files are not associated with AbleCraft
 - #435 (Low): A pre-release version gives the macOS app an invalid bundle version
 - #451 (Low): Windows GNU builds get no icon, with no warning
-
-## 3. Bad values from files reaching the engine (1 Medium, 4 Low)
-
-**Shared fix:** One check when a Set, preset or Live Set is loaded (`Song::sanitize`): clamp pitches, gains, tunings, times and signatures, and drop non-finite values; plus NaN guards in feedback paths.
-
-- #244 (Medium - fixed, not yet verified): One NaN sample in an impulse response makes the Convolution Reverb output NaN for good
-- #122 (Low - fixed, not yet verified): A groove file's values are not checked
-- #197 (Low - fixed, not yet verified): The MPE tab freezes the window on a Set with a time signature of 0
-- #240 (Low - fixed, not yet verified): Automation point times from a Live Set are not limited
-- #297 (Low - fixed, not yet verified): An extreme number in a bar.beat.sixteenth field overflows
 
 ## 4. Tests that can pass without testing (7 Medium, 22 Low)
 
@@ -334,34 +328,6 @@ priority, then size.
 - #249 (Low): Cycle Blend ignores pitch bend, the mod wheel and All Notes Off
 - #251 (Low): The granular instruments ignore All Notes Off and All Sound Off
 
-## 19. Hanging notes (1 Medium, 1 Low)
-
-**Shared fix:** Track sounding notes per output and send note-offs whenever a route, chain, effect or the engine changes or stops.
-
-- #438 (Medium - fixed, not yet verified): Quitting or turning the audio engine off leaves notes sounding on an external synth
-- #174 (Low - fixed, not yet verified): The Drum Synth's pads can leave a note held
-
-## 20. Playback, launching and the loop (4 Medium, 1 Low)
-
-**Shared fix:** Engine fixes around clip launch, the loop wrap, reopening the output and chasing.
-
-- #205 (Medium - fixed, not yet verified): Reopening the output at another sample rate drops MIDI out, chase and plug-in state
-- #283 (Medium - fixed, not yet verified): Clicking the beat ruler while playing skips note chasing
-- #330 (Medium - fixed, not yet verified): The fix for #319 never takes effect: the loop-end flag is cleared before the wrap
-- #353 (Medium - fixed, not yet verified): The loop-end flag can outlive its block and fire a burst of notes on a later wrap
-- #355 (Low - fixed, not yet verified): A different clip with the same name, length and note count takes over the playing one mid-clip
-
-## 21. MCP: tool behaviour (3 Medium, 3 Low)
-
-**Shared fix:** Per-tool fixes in `mcp.rs`/`mcp_live.rs`.
-
-- #195 (Medium - fixed, not yet verified): In live mode, an assistant's `save_set` saves hosted plug-ins at their last-saved patch
-- #196 (Medium - fixed, not yet verified): An assistant's `export_audio` starts hosted plug-ins off the UI thread, with stale state
-- #364 (Medium - fixed, not yet verified): `map_modulator` maps to the wrong control on a plug-in with more than 256 parameters
-- #365 (Low - fixed, not yet verified): MCP tools count bars from 1 in `live_state` and from 0 everywhere else
-- #366 (Low - fixed, not yet verified): An MCP export that outlasts the HTTP wait keeps rendering and blocks every later export
-- #446 (Low - fixed, not yet verified): `app.command` answers 'unknown command' for commands that exist but can't run here
-
 ## 22. Network Sync (3 Medium, 1 Low, 1 Info)
 
 **Shared fix:** Check and limit packets and peers, agree on tempo and signature, report a failed start.
@@ -372,90 +338,13 @@ priority, then size.
 - #368 (Low - fixed, not yet verified): Network Sync shows as on with no error when its thread cannot start
 - #8 (Info): Anyone on the network can change tempo and start/stop
 
-## 23. Keys, shortcuts and selection (1 Medium, 6 Low)
-
-**Shared fix:** Per-command fixes in `command_run.rs`, `actions.rs` and `selkeep.rs`.
-
-- #383 (Medium): Moving to another track keeps the old track's device number selected
-- #179 (Low): Edit MIDI Map from the menu leaves Key Map on
-- #275 (Low): The solo shortcut does not unsolo return tracks
-- #388 (Low): With a return or the Main track selected, the next- and previous-track keys jump to the wrong track
-- #420 (Low): Options > Edit Key Map opens Settings every time, even when turning Key Map off
-- #440 (Low): Enter in the Arrangement can launch a Session clip
-- #441 (Low): Choosing another Play or Record key in Settings does not free Space or F9
-
-## 24. Frozen tracks and Unfreeze (5 Medium)
-
-**Shared fix:** Make Unfreeze restore only what Freeze replaced, give each render a unique file, and refuse edits to a frozen track's devices and clips.
-
-- #160 (Medium - fixed, not yet verified): Unfreezing after scene edits puts clips in the wrong scenes
-- #162 (Medium - fixed, not yet verified): A clip dropped or pasted onto a group or frozen track disappears
-- #282 (Medium - fixed, not yet verified): An effect dropped onto a frozen track is lost at Unfreeze
-- #400 (Medium - fixed, not yet verified): Freezing a track again overwrites the render that undo steps and duplicates still point to
-- #401 (Medium - fixed, not yet verified): Unfreeze throws away the name, group, routing and automation changed while the track was frozen
-
-## 25. Return tracks and sends (2 Medium, 1 Low)
-
-**Shared fix:** One `remove_return` that moves sends, lanes and clip envelopes, and engine support for devices on returns and Main.
-
-- #209 (Medium): Automation and modulators on a return track's devices do nothing
-- #212 (Medium): Devices on the Main track get automation late, no modulators and no sidechain
-- #216 (Low): A return track's sends to other returns are silently dropped
-
-## 26. Undo steps that flood the history or are empty (2 Medium, 3 Low)
-
-**Shared fix:** Add undo steps only for real edits by the person, and only when something changed.
-
-- #79 (Medium): A rack's Auto Select fills the undo history while you play
-- #281 (Medium): MIDI clock, mapped knobs and control surfaces flood the undo history
-- #276 (Low): The arm shortcut on a return or Main adds an empty undo step
-- #386 (Low): Consolidate Time to New Scene adds an empty scene when there is nothing to consolidate
-- #413 (Low): Snap to Scale adds an undo step and marks the Set unsaved when no note moved
-
-## 27. Tuning and pitch (2 Medium, 2 Low)
-
-**Shared fix:** Route every instrument through the Set's tuning with interpolated cents, and fix the per-instrument pitch maths.
-
-- #138 (Medium): The granular instruments and Cycle Blend ignore the Set's tuning
-- #141 (Medium): The Hi-Hat and Cymbal Synths move two octaves per octave
-- #142 (Low): String Physics plays low notes sharp at high sample rates
-- #395 (Low): In a non-equal tuning, bending a note past half a semitone makes its pitch jump
-
-## 28. Group tracks (1 Medium, 3 Low)
+## 28. Group tracks (1 Medium, 2 Low)
 
 **Shared fix:** Treat a group with its members in cut, duplicate, drag and grouping.
 
-- #159 (Medium): Cut on a group track loses the tracks inside it
-- #63 (Low): Grouping tracks from different groups splits another group
+- #159 (Medium - fixed, not yet verified): Cut on a group track loses the tracks inside it
 - #71 (Low): Dragging a track header in Session View ignores groups
-- #288 (Low): Duplicate on a group track copies only the empty group
-
-## 29. Time edits (1 Medium, 3 Low)
-
-**Shared fix:** Make Cut/Paste/Duplicate/Insert Time carry take lanes, respect the range used and run only in the Arrangement.
-
-- #381 (Medium): Cut Time then Paste Time loses the take-lane recordings in the range
-- #409 (Low): Duplicate Time with a time selection moves the loop brace
-- #411 (Low): Copy to Arrangement during a count-in places the clip before the song start
-- #445 (Low): Insert Silence and Paste Time run outside the Arrangement from the menu bar or `app.command`
-
-## 30. Browser (2 Medium, 2 Low)
-
-**Shared fix:** Refresh folder caches on change, open every folder level, move analysis off the UI thread.
-
-- #417 (Medium): Expand All Folders leaves nested folders closed
-- #419 (Medium): Files added to a Places folder never appear until AbleCraft restarts
-- #76 (Low): Show Similar Files freezes the window while it analyses every sample
-- #274 (Low): The File Manager leaves out most of the samples a Set uses
-
-## 31. MIDI devices (2 Medium, 2 Low)
-
-**Shared fix:** Open, rescan and wake on MIDI ports correctly.
-
-- #360 (Medium): With EXT sync on, an external MIDI Start, Stop or Continue waits for the next redraw
-- #416 (Medium): On Windows, Rescan MIDI Inputs drops every keyboard that was already connected
-- #369 (Low): A MIDI port plugged in while the inputs open can be opened twice or skipped
-- #444 (Low): If opening the MIDI outputs takes more than 3 s, AbleCraft starts with none
+- #288 (Low - fixed, not yet verified): Duplicate on a group track copies only the empty group
 
 ## 32. Audio thread: too much work in one block (1 Medium, 2 Low)
 
@@ -465,64 +354,149 @@ priority, then size.
 - #253 (Low): The spectral effects move their whole input window every sample
 - #397 (Low): A burst of notes on a Plucked Duo Synth can overload one audio block
 
-## 33. Plug-in hosting (2 Medium, 1 Low)
+## 37. MCP and scripting: permissions and paths (4 Low)
+
+**Shared fix:** Tighten what an assistant or script may reach (links, Origin/Host, levels and their wording).
+
+- #6 (Low - fixed, not yet verified): Access tokens come from a hasher, not the system's random source
+- #33 (Low - fixed, not yet verified): Settings > MCP can crash on a hand-edited token
+- #125 (Low - fixed, not yet verified): The single-instance listener can be stalled or made to use up memory
+- #126 (Low): On Windows, another user can take over AbleCraft's hand-over pipe
+
+## 38. Comments and process (1 Info)
+
+**Shared fix:** Move or update the comments; keep fixes going through pull requests.
+
+- #329 (Info): The fix commits reached `main` without a pull request
+
+## Fixed, waiting to be verified
+
+Every finding in these groups is fixed. Each needs a test that fails without its fix, or a
+try-out in the app, before it is removed from REVIEW.md.
+
+### 3. Bad values from files reaching the engine (1 Medium, 4 Low)
+
+**Shared fix:** One check when a Set, preset or Live Set is loaded (`Song::sanitize`): clamp pitches, gains, tunings, times and signatures, and drop non-finite values; plus NaN guards in feedback paths.
+
+- #244 (Medium - fixed, not yet verified): One NaN sample in an impulse response makes the Convolution Reverb output NaN for good
+- #122 (Low - fixed, not yet verified): A groove file's values are not checked
+- #197 (Low - fixed, not yet verified): The MPE tab freezes the window on a Set with a time signature of 0
+- #240 (Low - fixed, not yet verified): Automation point times from a Live Set are not limited
+- #297 (Low - fixed, not yet verified): An extreme number in a bar.beat.sixteenth field overflows
+
+### 19. Hanging notes (1 Medium, 1 Low)
+
+**Shared fix:** Track sounding notes per output and send note-offs whenever a route, chain, effect or the engine changes or stops.
+
+- #438 (Medium - fixed, not yet verified): Quitting or turning the audio engine off leaves notes sounding on an external synth
+- #174 (Low - fixed, not yet verified): The Drum Synth's pads can leave a note held
+
+### 20. Playback, launching and the loop (4 Medium, 1 Low)
+
+**Shared fix:** Engine fixes around clip launch, the loop wrap, reopening the output and chasing.
+
+- #205 (Medium - fixed, not yet verified): Reopening the output at another sample rate drops MIDI out, chase and plug-in state
+- #283 (Medium - fixed, not yet verified): Clicking the beat ruler while playing skips note chasing
+- #330 (Medium - fixed, not yet verified): The fix for #319 never takes effect: the loop-end flag is cleared before the wrap
+- #353 (Medium - fixed, not yet verified): The loop-end flag can outlive its block and fire a burst of notes on a later wrap
+- #355 (Low - fixed, not yet verified): A different clip with the same name, length and note count takes over the playing one mid-clip
+
+### 21. MCP: tool behaviour (3 Medium, 3 Low)
+
+**Shared fix:** Per-tool fixes in `mcp.rs`/`mcp_live.rs`.
+
+- #195 (Medium - fixed, not yet verified): In live mode, an assistant's `save_set` saves hosted plug-ins at their last-saved patch
+- #196 (Medium - fixed, not yet verified): An assistant's `export_audio` starts hosted plug-ins off the UI thread, with stale state
+- #364 (Medium - fixed, not yet verified): `map_modulator` maps to the wrong control on a plug-in with more than 256 parameters
+- #365 (Low - fixed, not yet verified): MCP tools count bars from 1 in `live_state` and from 0 everywhere else
+- #366 (Low - fixed, not yet verified): An MCP export that outlasts the HTTP wait keeps rendering and blocks every later export
+- #446 (Low - fixed, not yet verified): `app.command` answers 'unknown command' for commands that exist but can't run here
+
+### 23. Keys, shortcuts and selection (1 Medium, 6 Low)
+
+**Shared fix:** Per-command fixes in `command_run.rs`, `actions.rs` and `selkeep.rs`.
+
+- #383 (Medium - fixed, not yet verified): Moving to another track keeps the old track's device number selected
+- #179 (Low - fixed, not yet verified): Edit MIDI Map from the menu leaves Key Map on
+- #275 (Low - fixed, not yet verified): The solo shortcut does not unsolo return tracks
+- #388 (Low - fixed, not yet verified): With a return or the Main track selected, the next- and previous-track keys jump to the wrong track
+- #420 (Low - fixed, not yet verified): Options > Edit Key Map opens Settings every time, even when turning Key Map off
+- #440 (Low - fixed, not yet verified): Enter in the Arrangement can launch a Session clip
+- #441 (Low - fixed, not yet verified): Choosing another Play or Record key in Settings does not free Space or F9
+
+### 24. Frozen tracks and Unfreeze (5 Medium)
+
+**Shared fix:** Make Unfreeze restore only what Freeze replaced, give each render a unique file, and refuse edits to a frozen track's devices and clips.
+
+- #160 (Medium - fixed, not yet verified): Unfreezing after scene edits puts clips in the wrong scenes
+- #162 (Medium - fixed, not yet verified): A clip dropped or pasted onto a group or frozen track disappears
+- #282 (Medium - fixed, not yet verified): An effect dropped onto a frozen track is lost at Unfreeze
+- #400 (Medium - fixed, not yet verified): Freezing a track again overwrites the render that undo steps and duplicates still point to
+- #401 (Medium - fixed, not yet verified): Unfreeze throws away the name, group, routing and automation changed while the track was frozen
+
+### 26. Undo steps that flood the history or are empty (2 Medium, 3 Low)
+
+**Shared fix:** Add undo steps only for real edits by the person, and only when something changed.
+
+- #79 (Medium - fixed, not yet verified): A rack's Auto Select fills the undo history while you play
+- #281 (Medium - fixed, not yet verified): MIDI clock, mapped knobs and control surfaces flood the undo history
+- #276 (Low - fixed, not yet verified): The arm shortcut on a return or Main adds an empty undo step
+- #386 (Low - fixed, not yet verified): Consolidate Time to New Scene adds an empty scene when there is nothing to consolidate
+- #413 (Low - fixed, not yet verified): Snap to Scale adds an undo step and marks the Set unsaved when no note moved
+
+### 27. Tuning and pitch (2 Medium, 1 Low)
+
+**Shared fix:** Route every instrument through the Set's tuning with interpolated cents, and fix the per-instrument pitch maths.
+
+- #138 (Medium - fixed, not yet verified): The granular instruments and Cycle Blend ignore the Set's tuning
+- #141 (Medium - fixed, not yet verified): The Hi-Hat and Cymbal Synths move two octaves per octave
+- #142 (Low - fixed, not yet verified): String Physics plays low notes sharp at high sample rates
+
+### 29. Time edits (3 Low)
+
+**Shared fix:** Make Cut/Paste/Duplicate/Insert Time carry take lanes, respect the range used and run only in the Arrangement.
+
+- #409 (Low - fixed, not yet verified): Duplicate Time with a time selection moves the loop brace
+- #411 (Low - fixed, not yet verified): Copy to Arrangement during a count-in places the clip before the song start
+- #445 (Low - fixed, not yet verified): Insert Silence and Paste Time run outside the Arrangement from the menu bar or `app.command`
+
+### 30. Browser (1 Medium, 1 Low)
+
+**Shared fix:** Refresh folder caches on change, open every folder level, move analysis off the UI thread.
+
+- #419 (Medium - fixed, not yet verified): Files added to a Places folder never appear until AbleCraft restarts
+- #76 (Low - fixed, not yet verified): Show Similar Files freezes the window while it analyses every sample
+
+### 31. MIDI devices (1 Medium, 2 Low)
+
+**Shared fix:** Open, rescan and wake on MIDI ports correctly.
+
+- #416 (Medium - fixed, not yet verified): On Windows, Rescan MIDI Inputs drops every keyboard that was already connected
+- #369 (Low - fixed, not yet verified): A MIDI port plugged in while the inputs open can be opened twice or skipped
+- #444 (Low - fixed, not yet verified): If opening the MIDI outputs takes more than 3 s, AbleCraft starts with none
+
+### 33. Plug-in hosting (2 Medium, 1 Low)
 
 **Shared fix:** Run the plug-in shutdown on every exit path and keep folder settings set on purpose.
 
-- #363 (Medium): The first plug-in folder change of a session rescans the old folders
-- #439 (Medium): The command-line modes can hang on exit after loading a hosted plug-in
-- #183 (Low): After a plug-in was loaded, a window error is lost and the exit code is 0
+- #363 (Medium - fixed, not yet verified): The first plug-in folder change of a session rescans the old folders
+- #439 (Medium - fixed, not yet verified): The command-line modes can hang on exit after loading a hosted plug-in
+- #183 (Low - fixed, not yet verified): After a plug-in was loaded, a window error is lost and the exit code is 0
 
-## 34. Demo Sets (1 Medium, 2 Low)
-
-**Shared fix:** Fix the demo data and its text.
-
-- #263 (Medium): The 3-minute demo's drum fill bars play only four kicks
-- #149 (Low): In the small demo Set, editing a duplicated clip jumps to its twin
-- #155 (Low): The Showcase's Info text gets the Fill's follow action backwards
-
-## 35. Edits reaching the engine before they are checked (1 Medium, 1 Low)
+### 35. Edits reaching the engine before they are checked (1 Medium, 1 Low)
 
 **Shared fix:** Run the Set check once per edit, before the engine sync.
 
 - #354 (Medium - fixed, not yet verified): Edits made without the mouse reach the engine before they are checked
 - #335 (Low - fixed, not yet verified): Edits made without a mouse button held still run the full check every frame
 
-## 36. '1 Bar' stored as a number of beats (1 Medium, 1 Low)
+### 36. '1 Bar' stored as a number of beats (1 Low)
 
 **Shared fix:** Store a 'bar' marker and work out the length from the signature in force.
 
-- #418 (Medium): The metronome's '1 Bar' rhythm keeps the bar length from when it was picked
-- #442 (Low): Launch Quantization '1 Bar' (Ctrl+9) keeps the bar length from when it was pressed
+- #442 (Low - fixed, not yet verified): Launch Quantization '1 Bar' (Ctrl+9) keeps the bar length from when it was pressed
 
-## 37. MCP and scripting: permissions and paths (10 Low)
-
-**Shared fix:** Tighten what an assistant or script may reach (links, Origin/Host, levels and their wording).
-
-- #6 (Low): Access tokens come from a hasher, not the system's random source
-- #7 (Low): A symbolic link in the MCP folder leads outside it
-- #31 (Low): The MCP server accepts `Origin: null` and a missing Host
-- #32 (Low): A link in the Automation folder lets screenshots be written outside it
-- #33 (Low): Settings > MCP can crash on a hand-edited token
-- #125 (Low): The single-instance listener can be stalled or made to use up memory
-- #126 (Low): On Windows, another user can take over AbleCraft's hand-over pipe
-- #199 (Low): At the Edit level an assistant can record from the microphone, which the permission text does not say
-- #200 (Low): The Allow window describes `file.new` as writing a file, but it replaces the open Set
-- #201 (Low): An assistant can still focus the browser search box through `navigate.browser`
-
-## 38. Comments and process (6 Low, 1 Info)
-
-**Shared fix:** Move or update the comments; keep fixes going through pull requests.
-
-- #145 (Low): The `TUNE` table is written but never read
-- #243 (Low): A settings doc comment sits on the wrong field
-- #359 (Low): `run_devices`' doc comment starts with a stray line about rack chains
-- #399 (Low): Four doc comments sit on the wrong item
-- #449 (Low): Three doc comments about the command catalog are out of date
-- #450 (Low): The plug-in shutdown comment in `main.rs` sits above the graphics fallback
-- #329 (Info): The fix commits reached `main` without a pull request
-
-## 39. Crashed devices (3 Low)
+### 39. Crashed devices (3 Low)
 
 **Shared fix:** Count and retire a device that keeps panicking, and take it out of latency compensation.
 

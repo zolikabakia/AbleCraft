@@ -230,25 +230,36 @@ fn disclosure(p: &egui::Painter, c: egui::Pos2, open: bool, col: Color32) {
     p.add(Shape::convex_polygon(tri, col, Stroke::NONE));
 }
 
-// a folder's samples, kits and presets, scanned once per folder (the list is rebuilt every frame)
+// a folder's samples, kits and presets, scanned once per folder (the list is rebuilt every
+// frame), and sample files' sizes; both forgotten when a section is opened from the sidebar
 thread_local! {
     static FOLDER_CACHE: std::cell::RefCell<std::collections::HashMap<std::path::PathBuf, Vec<crate::library::LibItem>>> = Default::default();
+    static SIZES: std::cell::RefCell<std::collections::HashMap<std::path::PathBuf, u64>> = Default::default();
 }
 
 fn folder_items(dir: &std::path::Path) -> Vec<crate::library::LibItem> {
     FOLDER_CACHE.with(|c| c.borrow_mut().entry(dir.to_path_buf()).or_insert_with(|| crate::library::scan_dir(dir)).clone())
 }
 
-/// Forgets the scanned folders, so a file just saved (a preset, a kit) shows up.
+/// The open-folder keys for a list row's folder path in section `cat`: one for every level
+/// ("Core Library", "Core Library/Drums"...), since a folder shows only below open ones.
+fn folder_levels(cat: &str, group: &str) -> Vec<String> {
+    let parts: Vec<&str> = group.split('/').collect();
+    (0..parts.len()).map(|d| format!("{cat}/{}", parts[..=d].join("/"))).collect()
+}
+
+/// Show Similar Files compares the chosen sample with at most this many others.
+const SIMILAR_MAX: usize = 5_000;
+
+/// Forgets the scanned folders and file sizes, so a file just saved (a preset, a kit) or
+/// copied in from outside shows up.
 pub fn refresh_folders() {
     FOLDER_CACHE.with(|c| c.borrow_mut().clear());
+    SIZES.with(|c| c.borrow_mut().clear());
 }
 
 /// Sizes of sample files, read once (the list is rebuilt every frame).
 fn file_size(p: &std::path::Path) -> String {
-    thread_local! {
-        static SIZES: std::cell::RefCell<std::collections::HashMap<std::path::PathBuf, u64>> = Default::default();
-    }
     let n = SIZES.with(|m| *m.borrow_mut().entry(p.to_path_buf()).or_insert_with(|| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0)));
     if n >= 1 << 20 { format!("{:.1} MB", n as f64 / (1u64 << 20) as f64) } else { format!("{} KB", n.div_ceil(1024)) }
 }
@@ -301,6 +312,10 @@ impl App {
     /// Opens a browser section and records it in the back/forward history.
     pub fn browser_go(&mut self, loc: &str) {
         self.browser_similar = None;
+        self.browser_similar_job = None;
+        // (opening a section - or clicking the open one again - reads its folders afresh, so
+        // files copied in from outside show up)
+        refresh_folders();
         if self.browser_cat == loc {
             return;
         }
@@ -1125,8 +1140,22 @@ impl App {
         }
 
         // ---- content: tag filters, Name header, list
-        let (mut rows, note) = self.rows_for(&self.browser_cat.clone());
+        let (mut rows, mut note) = self.rows_for(&self.browser_cat.clone());
         // Show Similar Files: the library's and the Places' samples most like the chosen one
+        // (worked out on a thread of its own: the window goes on while it compares)
+        if let Some(rx) = &self.browser_similar_job {
+            match rx.try_recv() {
+                Ok(found) => {
+                    self.browser_similar_found = found;
+                    self.browser_similar_job = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    note = Some("Looking for similar samples...");
+                    ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.browser_similar_job = None,
+            }
+        }
         if self.browser_similar.is_some() {
             let mut out = vec![];
             for p in self.browser_similar_found.clone() {
@@ -1504,8 +1533,10 @@ impl App {
             }
             if ui.button("Expand All Folders").clicked() {
                 for r in &rows {
+                    // (every level of the folder path: a folder shows only when each one above
+                    // it is open too)
                     if let Some(g) = &r.group {
-                        self.browser_open.insert(format!("{}/{g}", self.browser_cat));
+                        self.browser_open.extend(folder_levels(&self.browser_cat, g));
                     }
                     if let Some(p) = &r.parent {
                         self.browser_open.insert(format!("{}/dev/{p}", self.browser_cat));
@@ -1698,13 +1729,28 @@ impl App {
                     if let BrowserItem::Sample(path) = &item {
                         // the samples that sound most like this one, closest first
                         if ui.button("Show Similar Files").clicked() {
-                            let mut cands: Vec<std::path::PathBuf> = crate::library::core_index().iter().filter(|i| !i.is_kit).map(|i| i.path.clone()).collect();
-                            for pl in self.prefs.places.clone() {
-                                cands.extend(crate::library::scan_dir(std::path::Path::new(&pl)).into_iter().filter(|i| !i.is_kit).map(|i| i.path));
+                            // (on a thread of its own: reading and comparing thousands of samples
+                            // would stop the window; at most SIMILAR_MAX of them are compared)
+                            let places = self.prefs.places.clone();
+                            let target = path.clone();
+                            let (tx, rx) = std::sync::mpsc::channel();
+                            let started = std::thread::Builder::new().name("similar-samples".into()).spawn(move || {
+                                let mut cands: Vec<std::path::PathBuf> = crate::library::core_index().iter().filter(|i| !i.is_kit).map(|i| i.path.clone()).collect();
+                                for pl in places {
+                                    cands.extend(crate::library::scan_dir(std::path::Path::new(&pl)).into_iter().filter(|i| !i.is_kit).map(|i| i.path));
+                                }
+                                cands.sort();
+                                cands.dedup();
+                                cands.truncate(SIMILAR_MAX);
+                                let _ = tx.send(crate::library::similar_samples(&target, &cands, 40));
+                            });
+                            if started.is_err() {
+                                self.notify("Couldn't start looking for similar samples.");
+                                ui.close();
+                                return;
                             }
-                            cands.sort();
-                            cands.dedup();
-                            self.browser_similar_found = crate::library::similar_samples(path, &cands, 40);
+                            self.browser_similar_found.clear();
+                            self.browser_similar_job = Some(rx);
                             self.browser_similar = Some(path.clone());
                             self.notify(&format!("Samples like {} (closest first). Pick another section to leave.", name));
                             ui.close();
@@ -2172,4 +2218,19 @@ fn modulator_rows() -> Vec<Row> {
         }
     }
     rows
+}
+
+#[cfg(test)]
+mod folder_tests {
+    use super::*;
+
+    /// Expand All opens every level of a nested folder, so the deepest one shows.
+    #[test]
+    fn expand_all_opens_every_level() {
+        assert_eq!(
+            folder_levels("place:Packs", "Core Library/Drums/Kits"),
+            vec!["place:Packs/Core Library", "place:Packs/Core Library/Drums", "place:Packs/Core Library/Drums/Kits"]
+        );
+        assert_eq!(folder_levels("x", "One"), vec!["x/One"]);
+    }
 }

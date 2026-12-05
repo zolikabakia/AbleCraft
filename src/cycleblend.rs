@@ -457,7 +457,8 @@ impl Plugin for CycleBlend {
             }
             let mut out = 0.0;
             for v in self.v.iter_mut().filter(|v| v.on) {
-                let f_note = 440.0 * 2f32.powf((v.note as f32 - 69.0) / 12.0);
+                // (in the Set's tuning, as every instrument)
+                let f_note = 440.0 * 2f32.powf((v.note as f32 + soundcraft_dsp::tune_cents(v.note) / 100.0 - 69.0) / 12.0);
                 // the pitch and amp curves, every 16 samples
                 if v.tick == 0 {
                     v.ratio = match &p_src {

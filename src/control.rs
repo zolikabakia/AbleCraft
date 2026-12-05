@@ -72,7 +72,8 @@ fn write_shot(path: &str, bytes: &[u8]) -> Result<(), String> {
     if path.contains(['\\', ':']) || rel.is_absolute() || rel.components().any(|c| !matches!(c, std::path::Component::Normal(_))) {
         return Err(format!("{path}: give a plain path inside AbleCraft's Automation folder"));
     }
-    crate::files::write_atomic(crate::prefs::app_dir().join("Automation").join(rel), bytes)
+    let p = crate::files::inside_without_links(&crate::prefs::app_dir().join("Automation"), rel)?;
+    crate::files::write_atomic(p, bytes)
 }
 
 /// The command catalog as data.

@@ -4,7 +4,7 @@
 //! with `handle_keys`'s own rules (the computer MIDI keyboard's letters, the Play / Record /
 //! Metronome / Draw keys chosen in Settings, mapped keys, the arrows and Enter).
 //!
-//! Each command does what its key did before the move; four keys that the menus showed but that
+//! Each command does what its key did before the move; five keys that the menus showed but that
 //! never reached their command (Ctrl+G, Ctrl+Shift+G, Ctrl+Alt+F, Ctrl+Shift+Alt+F and
 //! Shift+Alt+T: an earlier branch swallowed them) now work.
 
@@ -20,6 +20,12 @@ impl App {
         // plays them)
         let plain_ok = matches!(key, egui::Key::Space | egui::Key::Enter | egui::Key::Home | egui::Key::Delete | egui::Key::F9 | egui::Key::F10 | egui::Key::F11 | egui::Key::Questionmark);
         if !(mods.command || mods.ctrl || mods.mac_cmd || mods.alt || plain_ok) {
+            return false;
+        }
+        // (Space and F9 are the catalog's Play and Record only while Settings keeps them so: with
+        // another key chosen there, they are free)
+        let plain = !(mods.command || mods.ctrl || mods.mac_cmd || mods.alt || mods.shift);
+        if plain && ((key == egui::Key::Space && self.prefs.key_play != "Space") || (key == egui::Key::F9 && self.prefs.key_record != "F9")) {
             return false;
         }
         let Some(k) = Key::from_egui(key) else { return false };
@@ -79,11 +85,13 @@ impl App {
             // the time commands work in the Arrangement; elsewhere their keys cut, paste, duplicate
             "edit.cut_time" if arr => self.time_edit("cut"),
             "edit.cut_time" => self.copy(true),
-            "edit.paste_time" => self.paste(),
+            // (the time commands only in the Arrangement, as the menu shows them)
+            "edit.paste_time" if arr && matches!(self.clipboard, Some(crate::app::Clipboard::Time(_))) => self.paste(),
+            "edit.paste_time" if !arr => self.paste(),
             "edit.duplicate_time" if arr => self.time_edit("duplicate"),
             "edit.duplicate_time" => self.duplicate_selected(),
             "edit.delete_time" if arr => self.time_edit("delete"),
-            "edit.insert_silence" => self.insert_silence(),
+            "edit.insert_silence" if arr => self.insert_silence(),
             "edit.quantize" => self.quantize_selected(),
             // Create
             "create.audio_track" => {
@@ -169,7 +177,8 @@ impl App {
             }
             "playback.go_home" => self.set_position(0.0),
             "session.launch_selected" => {
-                if let Some(ClipSel::Slot(t, s)) = self.sel.clip() {
+                // (a slot left selected in the Session View isn't launched from the Arrangement)
+                if let Some(ClipSel::Slot(t, s)) = self.sel.clip().filter(|_| self.view == View::Session) {
                     self.launch_clip(t, s);
                 } else if let Some(s) = self.picked_scene().filter(|_| self.view == View::Session) {
                     self.launch_scene(s);
@@ -183,7 +192,9 @@ impl App {
             "options.quantization_none" | "options.quantization_16th" | "options.quantization_8th" | "options.quantization_quarter" | "options.quantization_bar" => {
                 let (name, q) = match id {
                     "options.quantization_none" => ("None", 0.0),
-                    "options.quantization_bar" => ("1 Bar", self.song.bar_len()),
+                    // (the control bar's "1 Bar": the engine waits for the bar lines of the
+                    // signature in force, so it is not a beat count fixed when pressed)
+                    "options.quantization_bar" => ("1 Bar", 4.0),
                     "options.quantization_quarter" => ("1/4", 1.0),
                     "options.quantization_8th" => ("1/8", 0.5),
                     _ => ("1/16", 0.25),
@@ -306,7 +317,7 @@ impl App {
     }
 
     /// Ctrl+K (`key`) or Ctrl+M: the Key Map or MIDI Map mode on or off; the other one off.
-    fn toggle_map_mode(&mut self, key: bool) {
+    pub(crate) fn toggle_map_mode(&mut self, key: bool) {
         if key {
             self.key_map_mode = !self.key_map_mode;
             self.midi_map_mode = false;
@@ -371,7 +382,7 @@ mod tests {
         for (keys, panel, want) in cases {
             assert_eq!(run(*keys, panel).as_deref(), Some(*want), "{keys:?} in the {panel}");
         }
-        // keys that stay with AbleCraft's own handler are not commands here
+        // a command's second keys find it too
         assert_eq!(run((c, false, s, Key::Z), "Session").as_deref(), Some("edit.redo"), "Ctrl+Shift+Z is Redo's second keys");
         // the keys that used to be handled outside the catalog (round 26)
         for (keys, want) in [

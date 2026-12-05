@@ -92,7 +92,7 @@ fn inside(dir: &Path, name: &str) -> Result<PathBuf, String> {
     if name.trim().is_empty() || name.contains(['\\', ':']) || rel.is_absolute() || rel.components().any(|c| !matches!(c, std::path::Component::Normal(_))) {
         return Err(format!("{name}: give a plain file name; files are written inside {}", dir.display()));
     }
-    Ok(dir.join(rel))
+    crate::files::inside_without_links(dir, rel)
 }
 
 /// An export_audio call, checked: where it goes and how. The running app renders it on a worker

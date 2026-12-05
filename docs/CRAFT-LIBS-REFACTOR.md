@@ -1046,3 +1046,43 @@ Worked from REVIEW.md and review/ (each fix ticked there with its Fixed date; Ve
 - A frozen track takes no new devices (dropped, loaded, or added by an assistant: `place_device`, `Studio::not_frozen`), and a frozen or group track takes no clips (moves, lane drags, Paste), each with a note saying why (#282, #362, #162).
 - Removed as verified: #362 (`edits_take_only_what_they_need`).
 - 414 tests pass; both sound golden tests unchanged; clippy clean.
+## Round 94 - fix groups 26 (undo steps) and 23 (keys and selection)
+
+- Group 26: a rack's Auto Select is view state, set in the Set and the last kept step alike - no undo step (#79); MIDI clock tempo goes outside the history, and MIDI-mapped controls and control surfaces make one undo step once still for 0.6 s (#281); the arm shortcut, Consolidate Time to New Scene and Snap to Scale add a step only when something changed (#276, #386, #413).
+- Group 23: the next/previous-track keys drop the old device number (#383) and go to the first or last track from a return or Main (#388); the solo shortcut clears returns' solo and skips Main (#275); the menu's Edit MIDI Map and Edit Key Map toggle like Ctrl+M/Ctrl+K, one mode at a time, with no Settings jump (#179, #420); Enter launches a slot only in the Session View (#440); Space and F9 are free when other Play/Record keys are chosen (#441).
+- All fixed, not yet verified (interface behaviour: no test yet). 414 tests pass; both sound golden tests unchanged; clippy clean.
+## Round 95 - fix groups 29 (time edits) and 28 (group tracks)
+
+- Group 29: Cut/Copy Time carries the take lanes' clips and comped ranges (`TimeChunk::takes`, `ChunkTake`), and Paste Time puts them back (#381); Duplicate Time moves the time selection when it gave the range (#409); Copy to Arrangement never lands before bar 0 (#411); Insert Silence and Paste Time run only in the Arrangement (#445).
+- Group 28: a group is cut, copied, pasted and duplicated with every track inside it (`Song::track_block`, `insert_track_block`, `Clipboard::Tracks`, #159, #288); grouping picks from different groups puts the new group after the whole of the first pick's outermost group, not into it (#63). #71 (dragging a header in Session View) is still open.
+- Removed as verified by tests: #381 (`time_edits_keep_edges_signatures_and_locators`), #63 (`grouping_across_groups_keeps_each_group_whole`, fails without the fix).
+- 416 tests pass; both sound golden tests unchanged; clippy clean.
+## Round 96 - fix groups 27 (tuning and pitch), 36 ('1 Bar') and 38 (comments)
+
+- Group 27: a bent note blends the tuning offsets of the keys either side, so a bend glides (#395); Granular and Cycle Blend play in the Set's tuning (#138); the hat/cymbal partials follow the key once (#141); the string instrument's longest string is 16,384 samples, its pluck noise in a buffer of its own (#142).
+- Group 36: the metronome's '1 Bar' is kept as -1 and clicks on the bar lines of the signature in force; an older saved bar length is read back as '1 Bar' (#418). Launch quantization '1 Bar' and 'N Bars' wait for the signature's bar lines (`Rt::next_bars`), Ctrl+9 picks the control bar's '1 Bar', Ctrl+1/Ctrl+2 step from the nearest choice (#442).
+- Group 38: the unread `TUNE` table is gone (#145); misplaced doc comments moved to their items (#243, #359, #399, #450); the command catalog comments brought up to date (#449). #329 (process) stays.
+- Removed as verified: #395 (`a_bend_glides_between_tuned_keys`), #418 (`a_one_bar_click_follows_the_time_signature`, `an_older_one_bar_click_is_read_as_one_bar`), each checked to fail without its fix; #145, #243, #359, #399, #449, #450 (comment-only, checked in the diff and by a clean clippy build).
+- 420 tests pass; both sound golden tests unchanged; clippy clean.
+## Round 97 - fix groups 34 (demo Sets) and 33 (plug-in hosting)
+
+- Group 34: the 3-minute demo's Fill is a one-bar clip holding the snare roll and toms, so its bars play them, not four kicks (#263); the small demo Set and every Set that comes in get unique clip ids (`fix` in `demo_song` and `replace_song`, #149); the Showcase's drum text says the Fill goes back to the clip above it, as its follow action does (#155).
+- Group 33: a plug-in folder change made before the hosts were configured is no longer replaced by the saved folders (#363); every command-line mode ends through `plugins::finish` (#439); a window error is logged, output flushed, and the exit code is 1 (#183).
+- Removed as verified: #263 (`the_fill_bars_play_the_roll`), #149 (`the_demo_clips_have_ids_of_their_own`), each checked to fail without its fix; #155 (text only, checked in the diff).
+- 422 tests pass; both sound golden tests unchanged; clippy clean.
+## Round 98 - fix group 30 (browser)
+
+- Expand All Folders opens every level of a nested folder (`folder_levels`, #417); opening a section from the sidebar reads its folders and file sizes afresh, so files copied in from outside appear (#419); Show Similar Files works on a thread of its own and compares at most 5,000 samples (#76); the File Manager lists every sample the Set uses - take lanes, samplers, kit pads and zones in racks, frozen originals (`Song::audio_refs`, #274).
+- Removed as verified: #417 (`expand_all_opens_every_level`), #274 (`every_sample_the_set_uses_is_listed`), each checked to fail without its fix.
+- 424 tests pass; both sound golden tests unchanged; clippy clean.
+## Round 99 - fix groups 31 (MIDI devices) and 37 (MCP permissions and paths)
+
+- Group 31: Start, Continue, Stop and Song Position wake the window at once (`midi_in::wakes`, #360); Rescan MIDI Inputs closes the old inputs first and honours `ABLECRAFT_NO_MIDI` (`MidiIn::reopen`, #416); input ports are listed once and connected from that list (#369); slow MIDI outputs no longer leave AbleCraft with none - their names arrive later (`MidiOut::later`, #444).
+- Group 37: tokens from the system's random source (`getrandom` 0.4, already vendored, now a direct dependency; Cargo.lock gains one line, #6); one helper refuses links inside the MCP and Automation folders (`files::inside_without_links`, #7, #32); `Origin: null` and a missing Host are refused (#31); the token preview counts characters (#33); hand-overs are read on short threads with a size cap (#125); arming, recording and `navigate.browser` are held back from assistants (#199, #201); File > New reads as replacing the Set (#200). #126 (the Windows pipe's access list) stays open.
+- Removed as verified: #360 (`transport_messages_wake_the_window`), #7 and #32 (`a_link_inside_the_folder_is_refused`), #31 (`null_origins_and_missing_hosts_are_refused`), #200 (`new_set_by_command_is_described_as_replacing`), #199 and #201 (`every_action_has_a_level_or_is_held_back`); each checked to fail without its fix.
+- 429 tests pass; both sound golden tests unchanged; clippy clean.
+## Round 100 - fix group 25 (return tracks and Main)
+
+- A return's devices run as a track's (`run_devices`): drawn automation first, then modulators, racks and effects with their sidechains (#209). Main's devices do the same on Main's sum - automation before them, modulators running, and a Main device's sidechain source is kept (`sc_wanted` covers Main, #212). A return's sends reach the returns after it; sends to itself or an earlier return are held out so nothing feeds back (`ret_hold`, swapped without allocating, #216).
+- Removed as verified: #209 (`a_returns_devices_follow_automation_and_modulators`), #212 (`mains_devices_get_modulators_and_their_sidechain`), #216 (`a_return_sends_on_to_later_returns_only`); each checked to fail without its fix.
+- 432 tests pass; both sound golden tests unchanged; clippy clean.

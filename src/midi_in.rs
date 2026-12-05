@@ -27,14 +27,20 @@ impl MidiIn {
         let (tx, rx) = channel::<(usize, [u8; 3], u64)>();
         let mut conns = vec![];
         let mut ports = vec![];
-        let count = midir::MidiInput::new("AbleCraft").map(|m| m.ports().len()).unwrap_or(0);
-        for k in 0..count {
+        // (the ports listed once, each connected from that list: a port plugged in or out
+        // meanwhile can't shift the numbers, so none is opened twice or skipped)
+        let list: Vec<(midir::MidiInputPort, String)> = match midir::MidiInput::new("AbleCraft") {
+            Ok(m) => m.ports().into_iter().enumerate().map(|(k, p)| {
+                let name = m.port_name(&p).unwrap_or_else(|_| format!("MIDI In {}", k + 1));
+                (p, name)
+            }).collect(),
+            Err(_) => vec![],
+        };
+        for (port, name) in list {
             let Ok(mut inp) = midir::MidiInput::new("AbleCraft") else { continue };
             // clock, start, stop and song position come through (for Sync); sysex and
             // active sensing do not
             inp.ignore(midir::Ignore::SysexAndActiveSense);
-            let Some(port) = inp.ports().get(k).cloned() else { continue };
-            let name = inp.port_name(&port).unwrap_or_else(|_| format!("MIDI In {}", k + 1));
             let tx = tx.clone();
             let idx = ports.len();
             if let Ok(c) = inp.connect(
@@ -43,8 +49,7 @@ impl MidiIn {
                 move |stamp, msg, _| {
                     if !msg.is_empty() {
                         let _ = tx.send((idx, [msg[0], msg.get(1).copied().unwrap_or(0), msg.get(2).copied().unwrap_or(0)], stamp));
-                        // (clock ticks don't wake it: 24 a beat would keep it busy for nothing)
-                        if msg[0] < 0xF0
+                        if wakes(msg[0])
                             && let Some(c) = WAKE.get() {
                                 c.request_repaint();
                             }
@@ -59,11 +64,28 @@ impl MidiIn {
         Self { _conns: conns, rx, ports }
     }
 
+    /// Opens the inputs again (Rescan MIDI Inputs): the old connections are closed first - on
+    /// Windows a port opens only once, so opening while they are held skipped every one - and
+    /// `ABLECRAFT_NO_MIDI` keeps them shut, as at start.
+    pub fn reopen(slot: &mut Option<Self>) {
+        *slot = None;
+        if std::env::var_os("ABLECRAFT_NO_MIDI").is_none() {
+            *slot = Some(Self::open());
+        }
+    }
+
     /// The messages that came in since the last look, with the port each came from and when
     /// (microseconds, counted per port).
     pub fn poll(&self) -> Vec<(usize, [u8; 3], u64)> {
         self.rx.try_iter().take(1024).collect()
     }
+}
+
+/// Whether a message with this status byte wakes the window: everything but the clock's ticks
+/// (24 a beat would keep it busy for nothing) and active sensing - Start, Continue, Stop and Song
+/// Position must act at once, not at the next redraw.
+pub fn wakes(status: u8) -> bool {
+    !matches!(status, 0xF8 | 0xFE)
 }
 
 /// What a MIDI message is, as AbleCraft uses it.
@@ -282,6 +304,16 @@ impl MpeIn {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An external Start, Continue, Stop or Song Position wakes the window at once (EXT sync
+    /// acts on them then); only the clock's ticks and active sensing don't.
+    #[test]
+    fn transport_messages_wake_the_window() {
+        for s in [0xFAu8, 0xFB, 0xFC, 0xF2, 0x90, 0xB0] {
+            assert!(wakes(s), "{s:#x} wakes it");
+        }
+        assert!(!wakes(0xF8) && !wakes(0xFE));
+    }
 
     /// A recorded-style MPE performance, message by message: the controller announces its
     /// zone, sets the member bend range to 24, sends a note's slide, pressure and bend just

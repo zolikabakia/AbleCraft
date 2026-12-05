@@ -140,8 +140,13 @@ impl App {
 
     pub fn solo_selected(&mut self) {
         let tr = self.sel.track();
+        // (the Main track has no solo)
+        if tr == TrackRef::Master {
+            return;
+        }
         let on = self.song.track(tr).map(|t| !t.solo).unwrap_or(false);
-        for t in &mut self.song.tracks {
+        // (exclusive: every other solo goes, the returns' too)
+        for t in self.song.tracks.iter_mut().chain(self.song.returns.iter_mut()) {
             t.solo = false;
         }
         if let Some(t) = self.song.track_mut(tr) {
@@ -151,11 +156,12 @@ impl App {
     }
 
     pub fn arm_selected(&mut self) {
+        // (an undo step only when a track was armed or disarmed: a return or Main can't be)
         if let Some(t) = self.song.track_mut(self.sel.track())
             && matches!(t.kind, TrackKind::Midi | TrackKind::Audio) {
                 t.arm = !t.arm;
+                self.changed();
             }
-        self.changed();
     }
 
     pub fn insert_empty_midi_clip(&mut self) {
@@ -191,21 +197,27 @@ impl App {
 
     pub fn select_neighbor_track(&mut self, dir: i32) {
         let n = self.song.tracks.len() as i32;
-        let cur = match self.sel.track() {
-            TrackRef::Track(i) => i as i32,
-            _ => 0,
+        // (from a return or the Main track: down goes to the first track, up to the last)
+        let next = match self.sel.track() {
+            TrackRef::Track(i) => (i as i32 + dir).rem_euclid(n.max(1)),
+            _ if dir > 0 => 0,
+            _ => n - 1,
         };
         if n > 0 {
-            self.sel.set_track(TrackRef::Track((cur + dir).rem_euclid(n) as usize));
+            self.sel.set_track(TrackRef::Track(next as usize));
             self.sel.set_clip(None);
+            // (a device number belonged to the old track's chain: another track's device at
+            // that number was never picked)
+            self.sel.set_device(None);
         }
     }
 
     const QUANTS: [f64; 8] = [0.125, 0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0];
 
     pub fn step_launch_quant(&mut self, dir: i32) {
-        let cur = if self.song.quant > 0.0 { self.song.quant } else { self.saved_quant };
-        let i = Self::QUANTS.iter().position(|q| (*q - cur).abs() < 1e-9).unwrap_or(5) as i32;
+        let cur = if self.song.quant > 0.0 { self.song.quant } else if self.saved_quant > 0.0 { self.saved_quant } else { 4.0 };
+        // (from a value not in the list, the nearest one: a triplet steps from its neighbour)
+        let i = Self::QUANTS.iter().enumerate().min_by(|a, b| (a.1.ln() - cur.ln()).abs().total_cmp(&(b.1.ln() - cur.ln()).abs())).map(|(i, _)| i).unwrap_or(5) as i32;
         self.song.quant = Self::QUANTS[(i + dir).clamp(0, 7) as usize];
         self.changed();
     }
@@ -287,18 +299,19 @@ impl App {
                 ui.separator();
                 let mut any = false;
                 egui::ScrollArea::vertical().id_salt("files_list").show(ui, |ui| {
-                    for t in &self.song.tracks {
-                        let clips = t.slots.iter().flatten().chain(t.arrangement.iter().map(|a| &a.clip));
-                        for c in clips {
-                            if let Some(a) = &c.audio {
-                                any = true;
-                                let ok = a.data.is_some();
-                                ui.horizontal(|ui| {
-                                    ui.label(egui::RichText::new(if ok { "OK" } else { "Missing" }).color(if ok { GREEN } else { RED }));
-                                    ui.label(format!("{}  ({})", a.path, t.name));
-                                });
-                            }
+                    // (every sample: clips and take lanes, samplers, kits and zones in racks,
+                    // frozen originals - each file once per track)
+                    let mut seen = std::collections::HashSet::new();
+                    for (name, a) in self.song.audio_refs() {
+                        if a.path.is_empty() || !seen.insert((name, a.path.as_str())) {
+                            continue;
                         }
+                        any = true;
+                        let ok = a.data.is_some();
+                        ui.horizontal(|ui| {
+                            ui.label(egui::RichText::new(if ok { "OK" } else { "Missing" }).color(if ok { GREEN } else { RED }));
+                            ui.label(format!("{}  ({})", a.path, name));
+                        });
                     }
                 });
                 if !any {

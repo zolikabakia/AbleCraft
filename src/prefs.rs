@@ -56,14 +56,14 @@ pub struct Prefs {
     pub select_on_launch: bool,
     /// The theme's full name ("AbleCraft", "PhotoCraft Pro (Dark)", ...).
     pub theme: String,
-    /// Appearance trims over every theme: brightness (-1 darker .. +1 lighter) and colour
-    /// saturation (0 grey .. 1.5 richer), like AudioCraft's.
     /// Track header menu > Save as Default MIDI / Audio Track: the track (as JSON) new tracks of
     /// that kind start from.
     #[serde(default)]
     pub default_midi_track: Option<String>,
     #[serde(default)]
     pub default_audio_track: Option<String>,
+    /// Appearance trims over every theme: brightness (-1 darker .. +1 lighter) and colour
+    /// saturation (0 grey .. 1.5 richer), like AudioCraft's.
     pub brightness: f32,
     pub saturation: f32,
     pub show_info: bool,
@@ -132,7 +132,8 @@ pub struct Prefs {
     /// Tags the person added to browser items (item name -> tags).
     #[serde(default)]
     pub user_tags: std::collections::BTreeMap<String, Vec<String>>,
-    /// Metronome sound (0 Classic, 1 Click, 2 Wood) and interval in beats (0 = Auto: every beat).
+    /// Metronome sound (0 Classic, 1 Click, 2 Wood) and interval in beats (0 = Auto: every beat,
+    /// -1 = every bar of the signature in force).
     #[serde(default)]
     pub click_sound: u8,
     #[serde(default)]
@@ -402,13 +403,31 @@ fn with_store<R>(f: impl FnOnce(&mut craft_settings::SettingsStore<Prefs>) -> R)
 
 /// The settings as saved on disk now, read afresh (the MCP bridge, a separate process, picks up
 /// what the running AbleCraft saved since it started).
+/// The metronome's Rhythm choices, in beats (0 Auto, -1 one bar).
+pub const CLICK_RHYTHMS: [f64; 10] = [0.0, -1.0, 2.0, 4.0 / 3.0, 1.0, 2.0 / 3.0, 0.5, 1.0 / 3.0, 0.25, 1.0 / 6.0];
+
+/// A saved Rhythm as one of the choices: an older '1 Bar' was kept as that bar's length in beats
+/// (4 in 4/4, 3 in 3/4...), which is none of the others, so it becomes -1 (one bar) again.
+pub fn click_rhythm(v: f64) -> f64 {
+    if !v.is_finite() {
+        0.0
+    } else if CLICK_RHYTHMS.iter().any(|c| (c - v).abs() < 1e-6) {
+        v
+    } else if v > 0.0 {
+        -1.0
+    } else {
+        0.0
+    }
+}
+
 pub fn read_saved() -> Prefs {
     open_store(app_dir()).get().clone()
 }
 
 impl Prefs {
     pub fn load() -> Self {
-        let p = with_store(|s| s.get().clone());
+        let mut p = with_store(|s| s.get().clone());
+        p.click_div = click_rhythm(p.click_div);
         set_locations(&p);
         p.apply_performance();
         p
@@ -445,6 +464,19 @@ impl Prefs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A '1 Bar' metronome saved before (as that bar's beats) comes back as one bar of the
+    /// signature in force; the other choices stay.
+    #[test]
+    fn an_older_one_bar_click_is_read_as_one_bar() {
+        assert_eq!(click_rhythm(4.0), -1.0);
+        assert_eq!(click_rhythm(3.0), -1.0);
+        assert_eq!(click_rhythm(3.5), -1.0);
+        assert_eq!(click_rhythm(-1.0), -1.0);
+        assert_eq!(click_rhythm(0.5), 0.5);
+        assert_eq!(click_rhythm(0.0), 0.0);
+        assert_eq!(click_rhythm(f64::NAN), 0.0);
+    }
 
     fn temp_dir(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("ablecraft-prefs-{name}-{}", std::process::id()));

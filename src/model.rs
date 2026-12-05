@@ -830,6 +830,21 @@ impl AutoLane {
     }
 }
 
+/// `find_device_deep`, to change it (inside racks and kit returns, at any depth).
+pub fn find_device_deep_mut(devs: &mut [Device], uid: u64) -> Option<&mut Device> {
+    for d in devs {
+        if d.uid == uid {
+            return Some(d);
+        }
+        for c in d.chains.iter_mut().chain(d.kit_returns.iter_mut()) {
+            if let Some(x) = find_device_deep_mut(&mut c.devices, uid) {
+                return Some(x);
+            }
+        }
+    }
+    None
+}
+
 /// A device by id among `devs` and, inside racks, their chains' devices (at any depth).
 pub fn find_device_deep(devs: &[Device], uid: u64) -> Option<&Device> {
     for d in devs {
@@ -2265,6 +2280,36 @@ impl Song {
     }
 
     /// Every track inside group `uid`, at any depth, in track order.
+    /// Track `i` with everything inside it when it is a group (in their order): what Cut, Copy
+    /// and Duplicate take of a group.
+    pub fn track_block(&self, i: usize) -> Vec<Track> {
+        let Some(t) = self.tracks.get(i) else { return vec![] };
+        let mut out = vec![t.clone()];
+        if t.is_group {
+            out.extend(self.descendants(t.uid).into_iter().map(|k| self.tracks[k].clone()));
+        }
+        out
+    }
+
+    /// Puts a copy of `block` (from `track_block`) in at `at`: every track and device a new id,
+    /// the tracks inside pointing at their copied group, the first one in group `root_group`.
+    /// Returns how many tracks went in.
+    pub fn insert_track_block(&mut self, at: usize, block: Vec<Track>, root_group: Option<u64>) -> usize {
+        let map: Vec<(u64, u64)> = block.iter().map(|t| (t.uid, self.uid())).collect();
+        let to = |u: u64| map.iter().find(|m| m.0 == u).map(|m| m.1);
+        let n = block.len();
+        let at = at.min(self.tracks.len());
+        for (k, mut t) in block.into_iter().enumerate() {
+            t.uid = to(t.uid).unwrap_or(t.uid);
+            t.group = if k == 0 { root_group } else { t.group.and_then(to).or(root_group) };
+            self.renew_copy_ids(&mut t);
+            t.fresh_clip_ids();
+            self.tracks.insert(at + k, t);
+        }
+        self.fix();
+        n
+    }
+
     pub fn descendants(&self, uid: u64) -> Vec<usize> {
         (0..self.tracks.len()).filter(|&i| self.ancestors(i).contains(&uid)).collect()
     }
@@ -2293,6 +2338,9 @@ impl Song {
         moving.dedup();
         let p0 = self.tracks[top[0]].group;
         let parent = if top.iter().all(|&i| self.tracks[i].group == p0) { p0 } else { None };
+        // (picks from different groups make a group at the top level: it goes after the whole of
+        // the first pick's outermost group, not into the middle of it - that would split it)
+        let outer = if parent.is_none() { self.ancestors(top[0]).last().copied() } else { None };
         let top_uids: Vec<u64> = top.iter().map(|&i| self.tracks[i].uid).collect();
         let color = self.tracks[top[0]].color;
         let first = moving[0];
@@ -2310,7 +2358,14 @@ impl Song {
                 t.group = Some(uid);
             }
         }
-        let at = first.min(self.tracks.len());
+        let at = match outer {
+            Some(gu) => {
+                let gi = self.tracks.iter().position(|t| t.uid == gu);
+                self.descendants(gu).into_iter().max().or(gi).map_or(first, |k| k + 1)
+            }
+            None => first,
+        }
+        .min(self.tracks.len());
         self.tracks.insert(at, g);
         for (k, t) in moved.into_iter().enumerate() {
             self.tracks.insert(at + 1 + k, t);
@@ -2796,6 +2851,35 @@ impl Song {
         }
     }
 
+    /// Every sample the Set uses, with the name of the track it is on: clips (take lanes too),
+    /// Sampler, Drum Kit and Multi Sampler samples at any depth of racks, and frozen tracks'
+    /// kept originals (the File Manager's list; `audio_refs_mut` is the editing twin).
+    pub fn audio_refs(&self) -> Vec<(&str, &AudioRef)> {
+        fn devices<'a>(ds: &'a [Device], name: &'a str, out: &mut Vec<(&'a str, &'a AudioRef)>) {
+            for d in ds {
+                out.extend(d.sample.iter().map(|a| (name, a)));
+                out.extend(d.pads.iter().flatten().map(|a| (name, a)));
+                out.extend(d.zones.iter().map(|z| (name, &z.sample)));
+                for c in d.chains.iter().chain(d.kit_returns.iter()) {
+                    devices(&c.devices, name, out);
+                }
+            }
+        }
+        fn track<'a>(t: &'a Track, name: &'a str, out: &mut Vec<(&'a str, &'a AudioRef)>) {
+            let clips = t.slots.iter().flatten().chain(t.arrangement.iter().map(|c| &c.clip)).chain(t.takes.iter().flat_map(|l| l.clips.iter().map(|c| &c.clip)));
+            out.extend(clips.filter_map(|c| c.audio.as_ref()).map(|a| (name, a)));
+            devices(&t.devices, name, out);
+            if let Some(fz) = t.frozen.as_deref() {
+                track(fz, name, out);
+            }
+        }
+        let mut out = vec![];
+        for t in self.all_tracks() {
+            track(t, &t.name, &mut out);
+        }
+        out
+    }
+
     /// Looks again for every sample the Set refers to but hasn't got (a Set opened from another
     /// program or computer), in `folders` (and their subfolders): by the end of its own path,
     /// then by its name. Returns how many were found and how many are still missing.
@@ -2853,6 +2937,9 @@ impl Song {
 /// One track's part of a `TimeChunk`: its uid, its clips, and each lane's points by target.
 pub type ChunkTrack = (u64, Vec<ArrClip>, Vec<(AutoTarget, Vec<AutoPoint>)>);
 
+/// One take lane's part of a `TimeChunk`: its clips and comped ranges (relative to the start).
+pub type ChunkTake = (Vec<ArrClip>, Vec<(f64, f64)>);
+
 /// A range of the arrangement taken out (or copied) of every track, for Paste Time.
 #[derive(Clone, Debug)]
 pub struct TimeChunk {
@@ -2862,6 +2949,9 @@ pub struct TimeChunk {
     pub tracks: Vec<ChunkTrack>,
     /// The range's time signature changes and locators (relative to its start)
     pub sigs: Vec<SigChange>,
+    /// Each track's take lanes in the range: per lane, its clips and comped ranges (relative to
+    /// the range start), by track uid
+    pub takes: Vec<(u64, Vec<ChunkTake>)>,
     pub locators: Vec<Locator>,
 }
 
@@ -3151,7 +3241,26 @@ impl Song {
         let mut sigs: Vec<SigChange> = vec![SigChange { beat: 0.0, num, den }];
         sigs.extend(self.sig_changes.iter().filter(|s| s.beat > a && s.beat < b).map(|s| SigChange { beat: s.beat - a, ..s.clone() }));
         let locators = self.locators.iter().filter(|l| l.beat >= a && l.beat < b).map(|l| Locator { beat: l.beat - a, ..l.clone() }).collect();
-        TimeChunk { len, tracks, sigs, locators }
+        // (the take lanes' recordings and comps in the range too: cut and pasted, they come back)
+        let takes = self
+            .all_tracks()
+            .filter(|t| !t.takes.is_empty())
+            .map(|t| {
+                let lanes = t
+                    .takes
+                    .iter()
+                    .map(|l| {
+                        let comped = l.comped.iter().filter_map(|&(s, e)| {
+                            let (s, e) = (s.max(a), e.min(b));
+                            (e > s + 1e-9).then_some((s - a, e - a))
+                        });
+                        (clips_in(&l.clips, a, b), comped.collect())
+                    })
+                    .collect();
+                (t.uid, lanes)
+            })
+            .collect();
+        TimeChunk { len, tracks, sigs, locators, takes }
     }
 
     /// Removes `[a, a+len)` from every track - the returns, the Main track (its tempo lane),
@@ -3209,6 +3318,25 @@ impl Song {
         let (num, den) = self.sig_at(at);
         self.insert_time(at, chunk.len);
         let end = at + chunk.len;
+        for (uid, lanes) in &chunk.takes {
+            let Some(t) = self.all_tracks_mut().find(|t| t.uid == *uid) else { continue };
+            for (k, (clips, comped)) in lanes.iter().enumerate() {
+                while t.takes.len() <= k {
+                    t.new_take_lane();
+                }
+                let lane = &mut t.takes[k];
+                for c in clips {
+                    let mut c = c.clone();
+                    c.start += at;
+                    c.clip.id = new_clip_id();
+                    lane.clips.push(c);
+                }
+                lane.clips.sort_by(|x, y| x.start.total_cmp(&y.start));
+                for &(s, e) in comped {
+                    lane.comped = ranges_with(&lane.comped, s + at, e + at);
+                }
+            }
+        }
         for (uid, clips, lanes) in &chunk.tracks {
             let Some(t) = self.all_tracks_mut().find(|t| t.uid == *uid) else { continue };
             for c in clips {
@@ -3285,6 +3413,10 @@ mod time_tests {
         let mut s = Song::empty();
         s.sig_changes = vec![SigChange { beat: 40.0, num: 7, den: 8 }];
         s.locators = vec![Locator { beat: 40.0, name: "Drop".into() }];
+        // (and a take lane's recording with its comped range in the range, #381)
+        let ta = s.add_track(TrackKind::Audio, 0);
+        let take = ArrClip { start: 40.0, len: 4.0, clip: Clip::midi("take", [0, 0, 0], 4.0), offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0 };
+        s.tracks[ta].takes = vec![TakeLane { name: "Take 1".into(), clips: vec![take], comped: vec![(40.0, 44.0)] }];
         let chunk = s.copy_time(32.0, 16.0);
         s.delete_time(32.0, 16.0);
         s.paste_time(64.0, &chunk);
@@ -3294,6 +3426,9 @@ mod time_tests {
         assert_eq!(s.sig_at(64.0), (4, 4));
         assert_eq!(s.sig_at(80.0), (7, 8));
         assert!(s.locators.iter().any(|l| l.beat == 72.0 && l.name == "Drop"));
+        let lane = &s.tracks[ta].takes[0];
+        assert!(lane.clips.iter().any(|c| c.start == 72.0 && c.clip.name == "take"), "{:?}", lane.clips.iter().map(|c| c.start).collect::<Vec<_>>());
+        assert_eq!(lane.comped, vec![(72.0, 76.0)]);
         // a piece copied from inside a 3/4 stretch is pasted in 3/4 (#320)
         let mut s = Song::empty();
         s.sig_changes = vec![SigChange { beat: 4.0, num: 3, den: 4 }, SigChange { beat: 12.0, num: 4, den: 4 }];
@@ -4130,6 +4265,9 @@ pub fn demo_song() -> Song {
             });
         }
     }
+    // (the same clip sits in several places: each copy gets an id of its own, so editing one
+    // never jumps to its twin)
+    s.fix();
     s
 }
 
@@ -4866,6 +5004,98 @@ mod return_tests {
         assert_eq!(s.tracks[a].auto.iter().map(|l| l.target).collect::<Vec<_>>(), vec![AutoTarget::Send(0)]);
         let env = &s.tracks[a].slots[0].as_ref().unwrap().envelopes;
         assert_eq!(env.iter().map(|l| l.target).collect::<Vec<_>>(), vec![AutoTarget::Send(1)], "the envelope on old C now drives C at its new place");
+    }
+}
+
+#[cfg(test)]
+mod group_block_tests {
+    use super::*;
+
+    /// A group is copied with every track inside it: the copies point at the copied group, the
+    /// originals stay in theirs, and every id is new (#159, #288).
+    /// The File Manager's list holds every sample the Set uses: a take lane's clip, a sampler
+    /// inside a rack, a drum pad and a frozen track's kept original, not only the clips.
+    #[test]
+    fn every_sample_the_set_uses_is_listed() {
+        let r = |p: &str| AudioRef { path: p.into(), data: None };
+        let mut s = Song::empty();
+        let a = s.add_track(TrackKind::Midi, 0);
+        let mut take = ArrClip::new(0.0, 4.0, Clip::midi("t", [0, 0, 0], 4.0));
+        take.clip.audio = Some(r("take.wav"));
+        let l = s.tracks[a].new_take_lane();
+        s.tracks[a].takes[l].clips.push(take);
+        let mut sampler = s.device("sampler").expect("a sampler");
+        sampler.sample = Some(r("rack.wav"));
+        let mut rack = s.device("rack").expect("a rack");
+        rack.chains.push(Chain { devices: vec![sampler], ..Default::default() });
+        s.tracks[a].devices.push(rack);
+        let mut kit = s.device("drum_kit").expect("a kit");
+        kit.pads = vec![None, Some(r("pad.wav"))];
+        s.tracks[a].devices.push(kit);
+        let mut orig = s.tracks[a].clone();
+        orig.devices.clear();
+        orig.takes.clear();
+        orig.slots[0] = Some(Clip::midi("o", [0, 0, 0], 4.0));
+        if let Some(c) = orig.slots[0].as_mut() {
+            c.audio = Some(r("frozen.wav"));
+        }
+        s.tracks[a].frozen = Some(Box::new(orig));
+        let paths: Vec<&str> = s.audio_refs().iter().map(|(_, a)| a.path.as_str()).collect();
+        for want in ["take.wav", "rack.wav", "pad.wav", "frozen.wav"] {
+            assert!(paths.contains(&want), "{want} listed: {paths:?}");
+        }
+    }
+
+    /// The small demo Set's clips each have an id of their own, so editing one never jumps to
+    /// a copy of it.
+    #[test]
+    fn the_demo_clips_have_ids_of_their_own() {
+        let s = demo_song();
+        let mut seen = std::collections::HashSet::new();
+        for t in &s.tracks {
+            for c in t.slots.iter().flatten().chain(t.arrangement.iter().map(|a| &a.clip)) {
+                assert!(seen.insert(c.id), "{} shares its id", c.name);
+            }
+        }
+    }
+
+    #[test]
+    fn a_group_is_copied_with_its_tracks() {
+        let mut s = Song::empty();
+        let a = s.add_track(TrackKind::Midi, 0);
+        let b = s.add_track(TrackKind::Audio, 1);
+        let g = s.group_tracks(&[a, b]).expect("a group");
+        let block = s.track_block(g);
+        assert_eq!(block.len(), 3, "the group and its two tracks");
+        let old: Vec<u64> = block.iter().map(|t| t.uid).collect();
+        let at = g + block.len();
+        let n = s.insert_track_block(at, block, None);
+        assert_eq!(n, 3);
+        let copy = &s.tracks[at];
+        assert!(copy.is_group && !old.contains(&copy.uid));
+        let members: Vec<&Track> = s.tracks[at + 1..at + 3].iter().collect();
+        assert!(members.iter().all(|t| t.group == Some(copy.uid) && !old.contains(&t.uid)), "the copies are in the copied group");
+        assert_eq!(s.descendants(old[0]).len(), 2, "the original group keeps its own two");
+    }
+
+    /// Grouping tracks from different groups doesn't split one: with G = [A, B, C] and D outside,
+    /// grouping B and D puts the new group after the whole of G, and C stays inside G's range
+    /// (#63).
+    #[test]
+    fn grouping_across_groups_keeps_each_group_whole() {
+        let mut s = Song::empty();
+        for k in 0..4 {
+            s.add_track(TrackKind::Audio, k);
+        }
+        let g = s.group_tracks(&[0, 1, 2]).unwrap();
+        let gu = s.tracks[g].uid;
+        let (b, d) = (g + 2, s.tracks.len() - 1);
+        let ng = s.group_tracks(&[b, d]).unwrap();
+        // G's remaining members (A, C) come right after G, with nothing else in between
+        let gi = s.tracks.iter().position(|t| t.uid == gu).unwrap();
+        let members: Vec<usize> = s.descendants(gu);
+        assert_eq!(members, vec![gi + 1, gi + 2], "G stays one run");
+        assert!(ng > gi + 2, "the new group comes after the whole of G");
     }
 }
 

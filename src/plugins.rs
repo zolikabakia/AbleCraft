@@ -45,8 +45,7 @@ pub fn search_override() -> Option<Vec<PathBuf>> {
 /// Apply the search-folder policy to both hosts (once per process): the test / environment
 /// override, else the folders chosen in Settings (the standard ones and the person's own).
 pub fn configure() {
-    static DONE: OnceLock<()> = OnceLock::new();
-    DONE.get_or_init(|| {
+    CONFIGURED.get_or_init(|| {
         if let Some(dirs) = search_override() {
             soundcraft_clap_host::set_search_paths(Some(dirs.clone()));
             soundcraft_vst3_host::set_search_paths(Some(dirs));
@@ -57,11 +56,16 @@ pub fn configure() {
     });
 }
 
+/// Set once the hosts have their folders: by `configure` from the saved settings, or by
+/// `set_folders` (a change in Settings, not saved yet - `configure` must not put the old ones back).
+static CONFIGURED: OnceLock<()> = OnceLock::new();
+
 /// Which folders the hosts scan: the standard CLAP / VST3 folders (when `std`) and `extra`.
 pub fn set_folders(std: bool, extra: &[String]) {
     if search_override().is_some() {
         return;
     }
+    let _ = CONFIGURED.set(());
     if std && extra.is_empty() {
         soundcraft_clap_host::set_search_paths(None);
         soundcraft_vst3_host::set_search_paths(None);
@@ -312,10 +316,24 @@ pub fn shutdown_hosting() {
     }
 }
 
+/// The way out of every mode (the window, the command-line modes): release the hosts, and when
+/// a plug-in binary was loaded end the process at once with `code` (see below); else return.
+pub fn finish(code: i32) {
+    shutdown_hosting();
+    if hosted_loaded() {
+        finish_without_teardown(code);
+    }
+}
+
 /// After `shutdown_hosting`, when plug-in binaries were loaded: end the process at once, so the
 /// system does not run the plug-ins' DLL detach code or C++ static destructors on the way out
-/// (some deadlock there). Every file save is atomic and synced, so nothing is pending.
-pub fn finish_without_teardown() -> ! {
+/// (some deadlock there). Every file save is atomic and synced, so nothing is pending; the log
+/// and the printed output are flushed first.
+pub fn finish_without_teardown(code: i32) -> ! {
+    use std::io::Write;
+    log::logger().flush();
+    let _ = std::io::stdout().flush();
+    let _ = std::io::stderr().flush();
     #[cfg(windows)]
     {
         #[link(name = "kernel32")]
@@ -325,7 +343,7 @@ pub fn finish_without_teardown() -> ! {
         }
         // SAFETY: Win32 calls on this process's own pseudo-handle; does not return on success.
         unsafe {
-            TerminateProcess(GetCurrentProcess(), 0);
+            TerminateProcess(GetCurrentProcess(), code as u32);
         }
     }
     #[cfg(unix)]
@@ -334,10 +352,10 @@ pub fn finish_without_teardown() -> ! {
             fn _exit(code: i32) -> !;
         }
         // SAFETY: `_exit` ends this process immediately without running exit handlers.
-        unsafe { _exit(0) }
+        unsafe { _exit(code) }
     }
     #[allow(unreachable_code)]
-    std::process::exit(0)
+    std::process::exit(code)
 }
 
 #[cfg(test)]

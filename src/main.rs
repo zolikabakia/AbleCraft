@@ -147,6 +147,7 @@ fn main() -> eframe::Result<()> {
                     Ok((s, _)) => println!("exported {s:.1} s to {out} ({})", format.label()),
                     Err(e) => eprintln!("export failed: {e}"),
                 }
+                plugins::finish(0);
                 return Ok(());
             }
             // the manual's Device Reference, written from the devices (see src/docs.rs)
@@ -178,6 +179,7 @@ fn main() -> eframe::Result<()> {
                 if let Err(e) = mcp::serve(dir) {
                     log::error!("the MCP server stopped: {e}");
                 }
+                plugins::finish(0);
                 return Ok(());
             }
             // the 3-minute demo song as a Set file and a rendered AAC (M4A) file in DIR
@@ -194,6 +196,7 @@ fn main() -> eframe::Result<()> {
                     (Ok(()), Ok((s, peak))) => println!("wrote {} and {} ({s:.1} s, peak {peak:.1} dB)", set.display(), audio.display()),
                     (a, b) => eprintln!("couldn't write the demo: {:?} {:?}", a.err(), b.err()),
                 }
+                plugins::finish(0);
                 return Ok(());
             }
             // the Feature Showcase as a Set file (see src/demo.rs)
@@ -203,6 +206,7 @@ fn main() -> eframe::Result<()> {
                     Ok(p) => println!("wrote {}", p.display()),
                     Err(e) => eprintln!("couldn't write the showcase: {e}"),
                 }
+                plugins::finish(0);
                 return Ok(());
             }
             // the stress test (see src/stress.rs)
@@ -212,6 +216,7 @@ fn main() -> eframe::Result<()> {
                 if let Some(out) = args.next() {
                     let _ = std::fs::write(&out, &report);
                 }
+                plugins::finish(0);
                 return Ok(());
             }
             // every device's own cost (see src/bench.rs)
@@ -221,6 +226,7 @@ fn main() -> eframe::Result<()> {
                 if let Some(out) = args.next() {
                     let _ = std::fs::write(&out, &report);
                 }
+                plugins::finish(0);
                 return Ok(());
             }
             // the engine's before / after numbers (see src/bench.rs)
@@ -233,6 +239,7 @@ fn main() -> eframe::Result<()> {
                         Err(e) => eprintln!("couldn't write {out}: {e}"),
                     }
                 }
+                plugins::finish(0);
                 return Ok(());
             }
             "--help" | "-h" => {
@@ -302,10 +309,6 @@ fn main() -> eframe::Result<()> {
         options,
         Box::new(move |cc| Ok(Box::new(app::App::new(cc, screenshot, open, view_arrange)))),
     );
-    // following the borrowed AudioCraft pattern: every plug-in instance was dropped with the app;
-    // release the VST3 factories and run each module's exit on the main thread, and when a
-    // plug-in binary was ever loaded, end the process without running the plug-ins' DLL detach
-    // code (some deadlock there)
     // DirectX / Vulkan / Metal couldn't start (a virtual machine, Remote Desktop, an old card):
     // the Graphics setting goes back to OpenGL, so the next start opens - else every start would
     // fail the same way, with no window
@@ -320,10 +323,14 @@ fn main() -> eframe::Result<()> {
             }
         }
     }
-    plugins::shutdown_hosting();
-    if plugins::hosted_loaded() {
-        plugins::finish_without_teardown();
+    // following the borrowed AudioCraft pattern: every plug-in instance was dropped with the app;
+    // release the VST3 factories and run each module's exit on the main thread, and when a
+    // plug-in binary was ever loaded, end the process without running the plug-ins' DLL detach
+    // code (some deadlock there) - logged first, and with code 1 when the window failed
+    if let Err(e) = &result {
+        log::error!("AbleCraft couldn't open its window: {e}");
     }
+    plugins::finish(if result.is_err() { 1 } else { 0 });
     result
 }
 

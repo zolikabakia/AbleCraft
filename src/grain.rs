@@ -679,7 +679,9 @@ impl Granular {
             let v = self.voices[vi];
             let mut st = Settings::default();
             // the pitch, gliding in Mono
-            let pitch = if kind == Kind::Studio { v.note as f32 + (v.pitch - v.note as f32) * glide } else { v.note as f32 };
+            // (in the Set's tuning, as every instrument: its cents for this key)
+            let tuned = soundcraft_dsp::tune_cents(v.note) / 100.0;
+            let pitch = tuned + if kind == Kind::Studio { v.note as f32 + (v.pitch - v.note as f32) * glide } else { v.note as f32 };
             let note_semis = pitch - root + self.g("transpose") + v.bend + self.bend;
             let mut lfo_ph = if kind == Kind::Studio || kind == Kind::Stream && self.on("lfo_restart") { v.lfo_phase } else { self.lfo_phase };
             // Grain Studio: the LFO's rate and amount take their modulation (from the sources

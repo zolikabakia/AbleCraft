@@ -179,16 +179,8 @@ impl App {
     pub fn consolidate_time_to_scene(&mut self) {
         let (at, len) = self.time_range();
         let s = self.song.scenes.len();
-        self.song.scenes.push(Scene::new(format!("{}", s + 1)));
-        for t in &mut self.song.tracks {
-            if t.slots.len() < s + 1 {
-                t.slots.resize(s + 1, None);
-            }
-            if t.no_stop.len() < s + 1 {
-                t.no_stop.resize(s + 1, false);
-            }
-        }
-        let mut n = 0;
+        // (the clips made first: the scene is added only when there is something to put in it)
+        let mut made = vec![];
         for ti in 0..self.song.tracks.len() {
             let t = &self.song.tracks[ti];
             if t.is_group || t.frozen.is_some() {
@@ -208,9 +200,25 @@ impl App {
             };
             if let Some(mut c) = clip {
                 c.looping = true;
-                self.song.tracks[ti].slots[s] = Some(c);
-                n += 1;
+                made.push((ti, c));
             }
+        }
+        let n = made.len();
+        if n == 0 {
+            self.notify("Nothing plays in that time: no scene was added");
+            return;
+        }
+        self.song.scenes.push(Scene::new(format!("{}", s + 1)));
+        for t in &mut self.song.tracks {
+            if t.slots.len() < s + 1 {
+                t.slots.resize(s + 1, None);
+            }
+            if t.no_stop.len() < s + 1 {
+                t.no_stop.resize(s + 1, false);
+            }
+        }
+        for (ti, c) in made {
+            self.song.tracks[ti].slots[s] = Some(c);
         }
         self.song.fix();
         self.notify(&format!("Scene {} holds {n} clip{} from the arrangement", s + 1, if n == 1 { "" } else { "s" }));

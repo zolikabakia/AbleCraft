@@ -17,6 +17,9 @@ soundcraft-dsp = { path = "vendor/soundcraft-dsp" }
 # Borrowed from the same project: third-party CLAP and VST3 plug-in hosting.
 soundcraft-clap-host = { path = "vendor/soundcraft-clap-host" }
 soundcraft-vst3-host = { path = "vendor/soundcraft-vst3-host" }
+# The system's random source, for the MCP access token and session ids (already in the build
+# through other crates).
+getrandom = "0.4"
 eframe = { version = "0.37.0", features = ["glow", "wgpu"] }
 egui = "0.37.0"
 cpal = "0.18.2"

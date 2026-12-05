@@ -18,28 +18,21 @@ MIDI input, MIDI files, control-surface and pad decoding showed no panics on bad
 **Fix:** a fixed-size lock-free ring that drops on overflow, and give `ext_on` its capacity up
 front.
 
-### - [ ] 360. With EXT sync on, an external MIDI Start, Stop or Continue waits for the next redraw (Medium)
+### - [x] 369. A MIDI port plugged in while the inputs open can be opened twice or skipped (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-05 12:33 UTC, commit `db0b913` (targeted review of `mcp`, `mcp_live`, `netsync`, `midi_in`, `plugins`)
-
-`src/midi_in.rs:47`: the input callback wakes the window only for messages below 0xF0, which leaves out Start (0xFA), Continue (0xFB), Stop (0xFC) and Song Position (0xF2), not just the clock ticks the comment means. With EXT on and nothing moving on screen, a drum machine's Start waits in the channel and the transport starts only when the person moves the mouse, seconds late; a Stop from the master does not stop AbleCraft until the next repaint either.
-
-**Fix:** skip the wake only for 0xF8 (clock); wake for 0xFA, 0xFB, 0xFC and 0xF2.
-
-### - [ ] 369. A MIDI port plugged in while the inputs open can be opened twice or skipped (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-05 12:33 UTC, commit `db0b913` (targeted review of `mcp`, `mcp_live`, `netsync`, `midi_in`, `plugins`)
+- **Fixed:** 2026-12-05 22:28 UTC, on top of commit `20a6dd8`. The input ports are listed once and each is connected from that list (midir finds a listed port again by its identity), so a port plugged in meanwhile can't shift the numbers.
 
 `src/midi_in.rs:36`: `open()` counts the ports with one `MidiInput`, then makes a new `MidiInput` per index and looks up `ports().get(k)` again, so the list can change in between. A USB keyboard plugged in during start-up or a rescan shifts the indices: one controller's notes arrive twice on two port numbers and another is never opened.
 
 **Fix:** list the ports once and connect each port from that list, using a fresh `MidiInput` only to connect.
 
-### - [ ] 416. On Windows, Rescan MIDI Inputs drops every keyboard that was already connected (Medium)
+### - [x] 416. On Windows, Rescan MIDI Inputs drops every keyboard that was already connected (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-05 13:27 UTC, commit `db0b913` (targeted review of the interface panels and dialogs)
+- **Fixed:** 2026-12-05 22:28 UTC, on top of commit `20a6dd8`. Rescan MIDI Inputs closes the old inputs before opening them again and honours `ABLECRAFT_NO_MIDI` (`MidiIn::reopen`).
 
 `src/dialogs.rs:480`: `self.midi_in = Some(MidiIn::open())` opens the ports while the old `MidiIn` still holds them (it is dropped only after the new one is built); WinMM inputs open only once, so `connect` fails and each one is skipped. Plugging in a second controller and rescanning loses the first until restart, and the page can say 'No MIDI input found'. The rescan also ignores ABLECRAFT_NO_MIDI.
 
@@ -55,10 +48,11 @@ front.
 
 **Fix:** send `(usize::MAX, [0;3])` from Stop/Panic, from `toggle_audio_engine` and when the app closes, and wait for the MIDI-out thread to drain it before exiting.
 
-### - [ ] 444. If opening the MIDI outputs takes more than 3 s, AbleCraft starts with none (Low)
+### - [x] 444. If opening the MIDI outputs takes more than 3 s, AbleCraft starts with none (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-05 14:21 UTC, commit `db0b913` (targeted review of the rest of part 2, `main.rs` and `build.rs`)
+- **Fixed:** 2026-12-05 22:28 UTC, on top of commit `20a6dd8`. The outputs wait at most 0.3 s at start; when slower, their names come later (`MidiOut::later`, picked up in `handle_midi`) and go to the engine and clock ports then.
 
 `src/midi_out.rs:52`: `recv_timeout(3s)` gives up and the names sent later are lost, so `out_ports` stays empty while the thread still holds the ports (exclusively on Windows); start-up also blocks the window for up to 3 s. A slow virtual driver leaves MIDI To empty and surface feedback silent.
 

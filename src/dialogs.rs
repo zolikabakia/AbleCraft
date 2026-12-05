@@ -477,7 +477,7 @@ impl App {
                             }
                             ui.add_space(6.0);
                             if crate::craftdlg::button(ui, "Rescan MIDI Inputs") {
-                                self.midi_in = Some(crate::midi_in::MidiIn::open());
+                                crate::midi_in::MidiIn::reopen(&mut self.midi_in);
                                 self.midi_rescanned();
                             }
                             // MPE: each note on its own channel (2-16) with its own bend, slide

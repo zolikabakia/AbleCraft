@@ -810,7 +810,7 @@ impl BlockPlan {
         let plain = plan.is_plain();
         let order: Vec<usize> = if plain { (0..song.tracks.len()).collect() } else { plan.order.clone() };
         let waves = if threads > 1 { track_waves(song, &plan, &order) } else { vec![order.clone()] };
-        let sc_wanted = song.tracks.iter().chain(song.returns.iter()).flat_map(|t| t.devices.iter().filter_map(|d| d.sidechain)).collect();
+        let sc_wanted = song.all_tracks().flat_map(|t| t.devices.iter().filter_map(|d| d.sidechain)).collect();
         static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
         let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Self { id, threads, tracks: song.tracks.len(), plan, plain, order, waves, sc_wanted }
@@ -1090,6 +1090,9 @@ pub struct Rt {
     pub preview: Option<(Arc<AudioData>, f64)>,
     pub load: f32,
     ret_bus: Vec<Vec<Vec<f32>>>,
+    /// Empty places a return's earlier buses are swapped into while it mixes (see the returns
+    /// in `render`): sized with `ret_bus`, so the audio thread swaps without allocating.
+    ret_hold: Vec<Vec<Vec<f32>>>,
     master_buf: Vec<Vec<f32>>,
     /// The last block's main output (after the main fader) and each return's output: what a
     /// track taking its sound from Main / Resampling or a return hears (one block later).
@@ -2073,6 +2076,7 @@ impl Rt {
             preview: None,
             load: 0.0,
             ret_bus: vec![],
+            ret_hold: vec![],
             master_buf: vec![vec![0.0; CHUNK]; 2],
             prev_master: vec![vec![0.0; CHUNK]; 2],
             input_fifo: None,
@@ -2261,13 +2265,13 @@ impl Rt {
             self.readout.tracks_gen.fetch_add(1, std::sync::atomic::Ordering::Release);
         }
         self.ret_bus.resize_with(song.returns.len(), || vec![vec![0.0; CHUNK]; 2]);
+        self.ret_hold.resize_with(song.returns.len(), Vec::new);
         // clips with a Groove Pool groove play their grooved notes
         let old = std::mem::replace(&mut self.song, grooved);
         self.block_plan = None;
-        // the Set's tuning, for AbleCraft's own instruments
+        // the Set's tuning, for AbleCraft's own instruments and the borrowed Poly Synth and
+        // sampler (all read it through `soundcraft_dsp::tune_cents`)
         let table = crate::model::song_tuning_table(song);
-        crate::inst::set_tuning_table(&table);
-        // ... and for the borrowed Poly Synth and sampler
         soundcraft_dsp::set_tuning_table(&table);
         old
     }
@@ -2300,8 +2304,33 @@ impl Rt {
         if quant <= 0.0 {
             return self.clock;
         }
+        // "1 Bar", "2 Bars"... (4, 8, 16 and 32 beats) wait for the bar lines of the signature
+        // in force, so they stay on the bar in 3/4 or after a signature change
+        let bars = quant / 4.0;
+        if bars >= 1.0 && bars.fract() == 0.0 {
+            return self.next_bars(bars as i64);
+        }
         let q = (self.clock / quant).ceil() * quant;
         if (q - self.clock).abs() < 1e-9 { self.clock } else { q }
+    }
+
+    /// The first bar line at or after the clock whose bar number is a multiple of `bars`.
+    fn next_bars(&self, bars: i64) -> f64 {
+        let (mut idx, mut start, mut len) = self.song.bar_info(self.clock.max(0.0));
+        if (start - self.clock).abs() >= 1e-9 && start < self.clock {
+            idx += 1;
+            start += len;
+        }
+        // (at most `bars` steps: 8 Bars is the longest choice)
+        for _ in 0..bars.max(1) {
+            if idx.rem_euclid(bars.max(1)) == 0 {
+                break;
+            }
+            len = self.song.bar_info(start + 1e-7).2;
+            idx += 1;
+            start += len;
+        }
+        start
     }
 
     /// Arms a session slot take on track `uid`: it records from the next launch quantization
@@ -3347,37 +3376,45 @@ impl Rt {
                     tr.buf[c][..n].copy_from_slice(&bus[c][..n]);
                 }
             }
-            for d in tr.devs.iter_mut() {
-                transport_to(d, &transport);
-                if d.on && !d.instrument {
-                    let sc = d.sc_src.and_then(|src| self.sc_bus.get(&src));
-                    run_keyed(d, &mut tr.buf, n, sc);
-                    probe_update(d, &tr.buf, n);
-                }
+            // its devices as a track's: drawn automation first, then modulators, racks and
+            // effects (with their sidechains) in chain order
+            if playing {
+                apply_device_auto(&mut tr.devs, &t.auto, a0, a0);
             }
+            run_devices(tr, t, &[], &transport, &song, frame0, self.sr, n, playing, c0, &self.sc_bus, None);
             // kept for tracks that take their sound from this return
             if let Some(p) = self.prev_ret.get_mut(ri) {
                 for c in 0..2 {
                     p[c][..n].copy_from_slice(&tr.buf[c][..n]);
                 }
             }
-            let mut none: Vec<Vec<Vec<f32>>> = vec![];
             let r_auto = if playing { Some(a0) } else { None };
             track_delay(tr, delay_samples(&song, t, self.sr) + pdc.ret.get(ri).copied().unwrap_or(0), n);
-            mix_out(t, tr, n, false, self.xfader, &mut none, &mut self.master_buf, r_auto, None, &[], 0, song.surround.then_some(&mut self.sur_buf[..]), self.sr);
+            // a return sends on to the returns after it (they haven't played yet this block);
+            // a send to itself or one before it would feed back, so those buses are held out
+            // (swapped with empty places and back: no allocation)
+            for (b, h) in self.ret_bus.iter_mut().zip(self.ret_hold.iter_mut()).take(ri + 1) {
+                std::mem::swap(b, h);
+            }
+            mix_out(t, tr, n, false, self.xfader, &mut self.ret_bus, &mut self.master_buf, r_auto, None, &[], 0, song.surround.then_some(&mut self.sur_buf[..]), self.sr);
+            for (b, h) in self.ret_bus.iter_mut().zip(self.ret_hold.iter_mut()).take(ri + 1) {
+                std::mem::swap(b, h);
+            }
         }
 
         // main bus
         if let Some(tr) = self.tracks.get_mut(&song.master.uid) {
-            for d in tr.devs.iter_mut() {
-                transport_to(d, &transport);
-                if d.on && !d.instrument {
-                    run_effect(d, &mut self.master_buf, n, None);
-                    probe_update(d, &self.master_buf, n);
-                }
-            }
+            // Main's devices as a track's: automation before them (not a block late), then
+            // modulators, racks and effects, sidechains included, on Main's sum
             if playing {
                 apply_device_auto(&mut tr.devs, &song.master.auto, a0, a0);
+            }
+            for c in 0..2 {
+                tr.buf[c][..n].copy_from_slice(&self.master_buf[c][..n]);
+            }
+            run_devices(tr, &song.master, &[], &transport, &song, frame0, self.sr, n, playing, c0, &self.sc_bus, None);
+            for c in 0..2 {
+                self.master_buf[c][..n].copy_from_slice(&tr.buf[c][..n]);
             }
 
             let mvol = match (playing.then_some(a0), song.master.auto_lane(AutoTarget::Volume)) {
@@ -3433,9 +3470,15 @@ impl Rt {
             None => false,
         };
         if playing && (self.metronome || counting) {
-            // the click interval (Rhythm): every beat, or the chosen note value (count-in: beats)
-            let div = if self.click_div > 0.0 && !counting { self.click_div } else { 1.0 };
-            let b = (a0 / div).ceil() * div;
+            // the click interval (Rhythm): every beat, the chosen note value, or (below 0) every
+            // bar of the signature in force (count-in: beats)
+            let b = if self.click_div < 0.0 && !counting {
+                let (_, start, len) = song.bar_info(a0);
+                if (start - a0).abs() < 1e-9 { a0 } else { start + len }
+            } else {
+                let div = if self.click_div > 0.0 && !counting { self.click_div } else { 1.0 };
+                (a0 / div).ceil() * div
+            };
             if b < a1 {
                 let off = (((b - a0) / bpf).max(0.0) as usize).min(n - 1);
                 // the bar's first beat clicks higher (time signature changes included)
@@ -3713,7 +3756,8 @@ fn mix_out(t: &Track, tr: &mut TrackRt, n: usize, any_solo: bool, xf: f32, ret: 
                 if *s <= 0.0 {
                     continue;
                 }
-                let Some(b) = ret.get_mut(si) else { continue };
+                // (a bus held out - a return's send to itself or an earlier one - has no channels)
+                let Some(b) = ret.get_mut(si).filter(|b| b.len() >= 2) else { continue };
                 // a Pre send takes the sound before the fader (a muted track sends nothing)
                 let pre = send_pre.get(si).copied().unwrap_or(false);
                 if pre && muted {
@@ -4355,7 +4399,6 @@ fn kit_with_pad_fx(d: &mut DevRt, buf: &mut [Vec<f32>], n: usize, transport: &Tr
     d.plugin.set_param("render_only", -1.0);
 }
 
-/// A rack's chain while it plays: its devices, its mix, and its own buffer.
 /// A track's devices for one block: its modulators move their controls, its instruments play
 /// the block's notes, its effects work on the sound - in chain order. Runs on the audio thread,
 /// or on a worker thread when tracks are shared out (`ext` is then None: the External Audio
@@ -4696,6 +4739,7 @@ impl DevRt {
     }
 }
 
+/// A rack's chain while it plays: its devices, its mix, and its own buffer.
 pub struct ChainRt {
     /// Delay Compensation inside a rack: this chain waits for the rack's slowest chain
     lag: Vec<Vec<f32>>,
@@ -5944,6 +5988,31 @@ mod launch_tests {
         assert_eq!(rt.tracks[&uid].queued, Some((Pending::Stop, 1.0)));
     }
 
+    /// '1 Bar' and '2 Bars' wait for the bar lines of the signature in force: 3/4 bars, and
+    /// 4/4 ones after a change of signature (not every 4 or 8 beats from the start).
+    #[test]
+    fn bar_quantization_follows_the_time_signature() {
+        let (mut song, uid) = song_with_clips();
+        song.sig_num = 3;
+        song.sig_den = 4;
+        song.sig_changes.push(crate::model::SigChange { beat: 9.0, num: 4, den: 4 });
+        let at = |song: &Song, quant: f64, clock: f64| {
+            let mut s = song.clone();
+            s.quant = quant;
+            let mut rt = Rt::new(&s, 48_000.0);
+            rt.playing = true;
+            rt.clock = clock;
+            rt.launch(uid, 3);
+            rt.tracks[&uid].queued.map(|q| q.1)
+        };
+        assert_eq!(at(&song, 4.0, 1.5), Some(3.0), "1 Bar in 3/4: the next 3/4 bar line");
+        assert_eq!(at(&song, 4.0, 3.0), Some(3.0), "on the bar line: at once");
+        assert_eq!(at(&song, 8.0, 3.5), Some(6.0), "2 Bars: every second 3/4 bar");
+        assert_eq!(at(&song, 4.0, 10.0), Some(13.0), "after the change to 4/4: its bar lines");
+        assert_eq!(at(&song, 8.0, 7.0), Some(13.0), "bars start at 0, 3, 6, 9 and 13: 2 Bars skips 9");
+        assert_eq!(at(&song, 2.0, 1.5), Some(2.0), "a beat value stays in beats");
+    }
+
     /// Halfway through a 4/4 bar a newly launched clip waits for the next bar line and then
     /// starts together with the clip that already plays; Stop/Play keeps that grid on the song's bars.
     #[test]
@@ -6060,6 +6129,94 @@ mod routing_engine_tests {
         }
         let (ua, ub, uc) = (s.tracks[a].uid, s.tracks[b].uid, s.tracks[c].uid);
         (s, ua, ub, uc)
+    }
+
+    /// `set()` with two returns holding a Stereo Utility each (and nothing else); the lead
+    /// reaches only Return A. Gives the Set and the utilities' ids.
+    fn with_returns() -> (Song, u64, u64, u64) {
+        let (mut s, ua, _, _) = set();
+        s.add_return();
+        s.add_return();
+        let mut ids = vec![];
+        for r in &mut s.returns {
+            r.devices.clear();
+        }
+        for k in 0..2 {
+            let d = s.device("stereo_utility").expect("utility");
+            ids.push(d.uid);
+            s.returns[k].devices.push(d);
+            s.returns[k].sends.iter_mut().for_each(|x| *x = 0.0);
+        }
+        let a = s.tracks.iter().position(|t| t.uid == ua).unwrap();
+        s.tracks[a].output = "Sends Only".into();
+        s.tracks[a].sends[0] = 1.0;
+        (s, ua, ids[0], ids[1])
+    }
+
+    /// A return's devices follow their drawn automation and their modulators, as a track's do.
+    #[test]
+    fn a_returns_devices_follow_automation_and_modulators() {
+        let (mut s, ua, ut_a, _) = with_returns();
+        s.returns[0].auto.push(AutoLane { target: AutoTarget::Device { dev: ut_a, param: 0 }, points: vec![AutoPoint { beat: 0.0, value: 0.0 }, AutoPoint { beat: 64.0, value: 0.0 }], unlinked: 0.0 });
+        let mut lfo = s.device("mod_lfo").expect("an LFO");
+        lfo.toggle_mod_target((ut_a, 1));
+        s.returns[0].devices.insert(0, lfo);
+        let mut rt = Rt::new(&s, 48_000.0);
+        rt.playing = true;
+        rt.live.push(LiveEv { track: ua, on: true, pitch: 60, vel: 110, id: 0 });
+        let mut moved = false;
+        for _ in 0..40 {
+            rt.render(480);
+            let tr = &rt.tracks[&s.returns[0].uid];
+            moved |= tr.devs.iter().any(|d| d.kind == "mod_lfo" && d.mod_out.abs() > 1e-4);
+        }
+        let tr = &rt.tracks[&s.returns[0].uid];
+        let ut = tr.devs.iter().find(|d| d.uid == ut_a).unwrap();
+        assert!((ut.cache[0] + 35.0).abs() < 1e-3, "the drawn gain (-35 dB) is applied: {}", ut.cache[0]);
+        assert!(moved, "the return's LFO runs");
+    }
+
+    /// Main's modulators run, and a Main device keyed from a track gets that track's sound.
+    #[test]
+    fn mains_devices_get_modulators_and_their_sidechain() {
+        let (mut s, ua, _, _) = with_returns();
+        let ut = s.device("stereo_utility").expect("utility");
+        let ut_m = ut.uid;
+        let mut lfo = s.device("mod_lfo").expect("an LFO");
+        lfo.toggle_mod_target((ut_m, 1));
+        let mut comp = s.device("compressor").expect("a compressor");
+        comp.sidechain = Some(ua);
+        s.master.devices = vec![lfo, ut, comp];
+        let mut rt = Rt::new(&s, 48_000.0);
+        rt.playing = true;
+        rt.live.push(LiveEv { track: ua, on: true, pitch: 60, vel: 110, id: 0 });
+        let mut moved = false;
+        for _ in 0..40 {
+            rt.render(480);
+            moved |= rt.tracks[&s.master.uid].devs.iter().any(|d| d.kind == "mod_lfo" && d.mod_out.abs() > 1e-4);
+        }
+        assert!(moved, "Main's LFO runs");
+        assert!(rt.sc_bus.contains_key(&ua), "the lead's sound is kept for Main's compressor");
+    }
+
+    /// A return's send to a later return is heard; sends back (to itself or an earlier one)
+    /// can't feed back.
+    #[test]
+    fn a_return_sends_on_to_later_returns_only() {
+        let (mut s, ua, _, _) = with_returns();
+        s.returns[0].output = "Sends Only".into();
+        s.returns[0].sends[1] = 1.0;
+        s.returns[1].sends[0] = 1.0;
+        s.returns[1].sends[1] = 1.0;
+        let mut rt = Rt::new(&s, 48_000.0);
+        rt.live.push(LiveEv { track: ua, on: true, pitch: 60, vel: 110, id: 0 });
+        let mut peak = 0.0f32;
+        for _ in 0..40 {
+            rt.render(480);
+            peak = rt.out.iter().fold(peak, |m, x| m.max(x.abs()));
+        }
+        assert!(peak > 0.01, "Return A's send reaches Return B, and so Main: {peak}");
+        assert!(peak.is_finite() && peak < 8.0, "nothing feeds back: {peak}");
     }
 
     fn play(song: &Song, on: u64) -> Rt {
@@ -6767,6 +6924,36 @@ mod routing_engine_tests {
                 assert!(loud(&rt.out) > 0.05, "one pair: the click is in the main mix");
                 assert!(loud(&rt.cue_out) < 1e-6);
             }
+        }
+    }
+
+    /// The metronome's '1 Bar' clicks on the bar lines of the signature in force (3/4: every
+    /// 3 beats), not every 4 beats as when '1 Bar' was picked in 4/4.
+    #[test]
+    fn a_one_bar_click_follows_the_time_signature() {
+        let (mut s, _, _, _) = set();
+        s.cue_out = 1;
+        s.sig_num = 3;
+        s.sig_den = 4;
+        let mut rt = Rt::new(&s, 48_000.0);
+        rt.metronome = true;
+        rt.click_div = -1.0;
+        rt.playing = true;
+        let loud = |v: &[f32]| v.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+        let mut onsets = Vec::new();
+        let mut was = false;
+        while rt.clock < 10.0 {
+            let at = rt.clock;
+            rt.render(128);
+            let on = loud(&rt.cue_out) > 0.05;
+            if on && !was {
+                onsets.push(at);
+            }
+            was = loud(&rt.cue_out) > 1e-3;
+        }
+        assert_eq!(onsets.len(), 4, "clicks at 0, 3, 6 and 9: {onsets:?}");
+        for (k, b) in onsets.iter().enumerate() {
+            assert!((b - 3.0 * k as f64).abs() < 0.02, "click {k} at {b}");
         }
     }
 

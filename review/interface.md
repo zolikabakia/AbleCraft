@@ -20,11 +20,12 @@ level sending `start: 1e300` is enough.
 **Fix:** limit note start, note length and clip length in `parse_notes`, `set_clip_notes` and the
 MIDI import (for example to `MAX_BAR` bars), and draw only the visible bar lines (or cap the count).
 
-### - [ ] 33. Settings > MCP can crash on a hand-edited token (Low)
+### - [x] 33. Settings > MCP can crash on a hand-edited token (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:18 UTC, commit `98281ca`
 - **Re-checked:** 2026-12-05 12:33 UTC, still present (targeted review of the outside-input code)
+- **Fixed:** 2026-12-05 22:43 UTC, on top of commit `20a6dd8`. Settings > MCP shows the token's first 8 characters (`chars().take(8)`), not 8 bytes.
 
 `src/mcp_live.rs:1652`: `&self.prefs.mcp_token[..8]` slices bytes, so a non-ASCII token in the
 preferences file panics when byte 8 falls inside a character, as Settings > MCP draws.
@@ -166,10 +167,11 @@ network drive makes the interface stutter.
 
 **Fix:** cache the lists as `folder_items` does, and refresh them in `refresh_folders()`.
 
-### - [ ] 76. Show Similar Files freezes the window while it analyses every sample (Low)
+### - [x] 76. Show Similar Files freezes the window while it analyses every sample (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:43 UTC, commit `98281ca`
+- **Fixed:** 2026-12-05 21:59 UTC, on top of commit `20a6dd8`. Show Similar Files gathers and compares on a thread of its own (`browser_similar_job`), with a 'Looking for similar samples...' note, and compares at most 5,000 samples (`SIMILAR_MAX`).
 
 `src/browser.rs:1705`: Show Similar Files scans every Places folder and opens and analyses every
 candidate before it returns, on the interface thread and with no cap. With a library of thousands
@@ -200,11 +202,12 @@ thousands of files makes thousands of file-system calls a frame; slow on network
 
 **Fix:** cache the dates per path, as `file_size` already does for sizes.
 
-### - [ ] 79. A rack's Auto Select fills the undo history while you play (Medium)
+### - [x] 79. A rack's Auto Select fills the undo history while you play (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:43 UTC, commit `98281ca`
 - **Re-checked:** 2026-12-05 13:27 UTC, still present (targeted review of the interface panels and dialogs)
+- **Fixed:** 2026-12-05 18:47 UTC, on top of commit `20a6dd8`. Auto Select sets the shown chain in the Set and in the last kept step alike - no undo step, no unsaved mark.
 
 `src/rackview.rs:50`: each time the playing chain changes, the code sets `nd.sel_chain` and
 `*changed = true`, which becomes an undo step. Playing across key-split chains fills the history
@@ -287,11 +290,12 @@ older autosave may remain).
 
 **Fix:** `self.request(Pending2::OpenPath(p))` for dropped Set files.
 
-### - [ ] 159. Cut on a group track loses the tracks inside it (Medium)
+### - [x] 159. Cut on a group track loses the tracks inside it (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
 - **Re-checked:** 2026-12-05 13:19 UTC, still present (targeted review of the main interface views)
+- **Fixed:** 2026-12-05 19:27 UTC, on top of commit `20a6dd8`. Cut and Copy of a group take it with every track inside it (`Clipboard::Tracks`, `Song::track_block`); Paste puts them all back, the copies in the copied group (`insert_track_block`, tested in `a_group_is_copied_with_its_tracks`).
 
 `src/session.rs:1681`: the track menu's Cut copies only the group header, then deletes the group
 with all its tracks; Paste brings back an empty group. Copy has the same gap.
@@ -521,11 +525,12 @@ note; with 100,000 notes that is stutter and memory churn.
 
 **Fix:** borrow the clip, and draw only as many notes as the overview's width can show.
 
-### - [ ] 179. Edit MIDI Map from the menu leaves Key Map on (Low)
+### - [x] 179. Edit MIDI Map from the menu leaves Key Map on (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
 - **Re-checked:** 2026-12-05 13:27 UTC, still present (targeted review of the interface panels and dialogs)
+- **Fixed:** 2026-12-05 18:47 UTC, on top of commit `20a6dd8`. Edit MIDI Map from the menu uses `toggle_map_mode`, which turns Key Map off.
 
 `src/menus.rs:835` turns MIDI Map mode on without turning Key Map off, unlike the control bar, so
 both modes take the same click.
@@ -643,11 +648,12 @@ both modes take the same click.
 
 **Fix:** apply these deletions after their loops, or use `get()` and stop when the item is gone.
 
-### - [ ] 281. MIDI clock, mapped knobs and control surfaces flood the undo history (Medium)
+### - [x] 281. MIDI clock, mapped knobs and control surfaces flood the undo history (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6a, full re-read)
 - **Re-checked:** 2026-12-05 14:21 UTC, still present (targeted review of the rest of part 2)
+- **Fixed:** 2026-12-05 18:47 UTC, on top of commit `20a6dd8`. MIDI clock tempo goes through `tempo_outside_history`; changes from MIDI-mapped controls and control surfaces are kept as one undo step once they have been still for 0.6 s (`controller_edit_at`, `CONTROLLER_IDLE`).
 
 `src/app.rs:5199`: external MIDI changes the Set through `changed()`, which commits an undo step on every frame. MIDI clock tempo (`:5199`–`:5201`), mapped CCs via `set_mapping_value` (`:5535`–`:5788`) and Mackie faders in `surface_act` (`:5234`) each add a stream of steps; a 3-second knob sweep makes about 180, pushing the person's edits out at the 100-step limit and clearing Redo. The comment at `:1606` says outside tempo changes shouldn't be undo steps, but only the network and Tempo Follower use `tempo_outside_history`.
 
@@ -711,10 +717,11 @@ both modes take the same click.
 
 **Fix:** re-find the selected locator after sorting and removal (by beat and name, as LocatorMove does at `:827`), or clear it.
 
-### - [ ] 288. Duplicate on a group track copies only the empty group (Low)
+### - [x] 288. Duplicate on a group track copies only the empty group (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6a, full re-read)
+- **Fixed:** 2026-12-05 19:27 UTC, on top of commit `20a6dd8`. Duplicate on a group copies it with everything inside it, after its last track (`insert_track_block`, tested in `a_group_is_copied_with_its_tracks`).
 
 `src/app.rs:2359`: the tracks inside stay in the original group, so the copy is a silent empty group between the original and its members.
 
@@ -885,10 +892,11 @@ both modes take the same click.
 
 **Fix:** sanitize before syncing when the pointer is up, as before, or skip the engine sync in `settle_edits` when `commit_now` runs in the same frame.
 
-### - [ ] 363. The first plug-in folder change of a session rescans the old folders (Medium)
+### - [x] 363. The first plug-in folder change of a session rescans the old folders (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-05 12:33 UTC, commit `db0b913` (targeted review of `mcp`, `mcp_live`, `netsync`, `midi_in`, `plugins`)
+- **Fixed:** 2026-12-05 21:13 UTC, on top of commit `20a6dd8`. `set_folders` marks the hosts configured (`CONFIGURED`), so a later `configure()` never puts the saved (old) folders back over a change not saved yet.
 
 `src/plugins.rs:54`: `set_folders` sets the hosts' paths, then `scan_hosted` calls `allow_hosting`, which runs `configure()` for the first time; `configure()` reads `Prefs::load()` from disk, where the change is not saved yet, and calls `set_folders` again with the old folders. After a fresh start, removing D:/OldPlugins in Settings > Plug-Ins still scans it and writes its plug-ins to `plugin-list.json`, and the browser shows them until the next rescan.
 
@@ -939,10 +947,11 @@ both modes take the same click.
 
 **Fix:** sync the engine first (`sync_engine_now`) when the target is a new track, then move the play state.
 
-### - [ ] 409. Duplicate Time with a time selection moves the loop brace (Low)
+### - [x] 409. Duplicate Time with a time selection moves the loop brace (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-05 13:19 UTC, commit `db0b913` (targeted review of the main interface views: `app`, `arrange`, `session`, `detail`, by risk)
+- **Fixed:** 2026-12-05 19:27 UTC, on top of commit `20a6dd8`. Duplicate Time moves the time selection when it gave the range, else the loop brace.
 
 `src/app.rs:4127`: `time_edit("duplicate")` always sets `loop_start = a + len`, even when the range came from the arrangement time selection (`arr_sel` wins in `time_range`). With the loop on bars 1–4, duplicating bars 9–10 moves the loop to bars 11–14.
 
@@ -957,10 +966,11 @@ both modes take the same click.
 
 **Fix:** on release of a copying note drag with no movement, remove the copies the same way.
 
-### - [ ] 411. Copy to Arrangement during a count-in places the clip before the song start (Low)
+### - [x] 411. Copy to Arrangement during a count-in places the clip before the song start (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-05 13:19 UTC, commit `db0b913` (targeted review of the main interface views: `app`, `arrange`, `session`, `detail`, by risk)
+- **Fixed:** 2026-12-05 19:27 UTC, on top of commit `20a6dd8`. Copy to Arrangement places the clip at bar 0 or later (during a count-in the playhead is short of the start).
 
 `src/app.rs:2740`: the position comes from `self.rv.beat`, which is negative during a count-in (`play_with_count_in` sets `rt.beat = start - bars * bar_len`), so the clip lands at bar −1 or earlier, unseen and unplayed, while the status line says 'bar 0'.
 
@@ -975,10 +985,11 @@ both modes take the same click.
 
 **Fix:** refuse (with a message) when the selected clip is audio, as the clip-paste path does.
 
-### - [ ] 413. Snap to Scale adds an undo step and marks the Set unsaved when no note moved (Low)
+### - [x] 413. Snap to Scale adds an undo step and marks the Set unsaved when no note moved (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-05 13:19 UTC, commit `db0b913` (targeted review of the main interface views: `app`, `arrange`, `session`, `detail`, by risk)
+- **Fixed:** 2026-12-05 18:47 UTC, on top of commit `20a6dd8`. Snap to Scale keeps a step only when a note moved.
 
 `src/app.rs:2223`: `snap_notes_to_scale` calls `self.changed()` without checking `n > 0`, so 'Moved 0 notes' still adds an empty 'Change' step and marks the Set modified.
 
@@ -1002,37 +1013,21 @@ both modes take the same click.
 
 **Fix:** use `self.prefs.ui_scale ± 0.1`, as the keyboard command does.
 
-### - [ ] 417. Expand All Folders leaves nested folders closed (Medium)
+### - [x] 419. Files added to a Places folder never appear until AbleCraft restarts (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-05 13:27 UTC, commit `db0b913` (targeted review of the interface panels and dialogs)
-
-`src/browser.rs:1505`: it adds only each row's full group path (`{cat}/{g}`) to `browser_open`, but a folder's contents show only when every level above it is open (`:1565`–1588, `browser_keys` `:1910`). In Places > Packs every group starts with 'Core Library/…', so 'place:Packs/Core Library' is never added and the list stays one closed folder; the same for 'Presets/Instruments' in User Library.
-
-**Fix:** add every prefix of the group path (`parts[..=d].join("/")` for each d).
-
-### - [ ] 418. The metronome's '1 Bar' rhythm keeps the bar length from when it was picked (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-05 13:27 UTC, commit `db0b913` (targeted review of the interface panels and dialogs)
-
-`src/controlbar.rs:520`: it saves the current bar length in beats (`click_div = bl`) and the engine clicks every `click_div` beats (`src/engine.rs:3348`), so changing the signature, a signature change in the arrangement or another Set keeps the old length; picked in 4/4, a 3/4 Set clicks every 4 beats. In a 2/4 Set '1 Bar' and '1/2' both show as picked.
-
-**Fix:** store a marker value (for example −1) and work out the bar length in the engine from the signature in force.
-
-### - [ ] 419. Files added to a Places folder never appear until AbleCraft restarts (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-05 13:27 UTC, commit `db0b913` (targeted review of the interface panels and dialogs)
+- **Fixed:** 2026-12-05 21:59 UTC, on top of commit `20a6dd8`. Opening a browser section from the sidebar (or clicking the open one again) forgets the scanned folders and file sizes (`refresh_folders`, now with `SIZES`), so files copied in from outside show up.
 
 `src/browser.rs:238`: `FOLDER_CACHE` keeps each folder's scan for the session, and `refresh_folders()` runs only after AbleCraft saves a preset, template or groove; removing and re-adding the folder does not rescan it, and `file_size`'s SIZES cache has the same problem. WAVs copied into D:/Samples in Explorer are missing from Places, Drums and Samples.
 
 **Fix:** drop the folder's entry when it is added or opened from the sidebar, or add a Refresh entry; invalidate SIZES with it.
 
-### - [ ] 420. Options > Edit Key Map opens Settings every time, even when turning Key Map off (Low)
+### - [x] 420. Options > Edit Key Map opens Settings every time, even when turning Key Map off (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-05 13:27 UTC, commit `db0b913` (targeted review of the interface panels and dialogs)
+- **Fixed:** 2026-12-05 18:47 UTC, on top of commit `20a6dd8`. Edit Key Map from the menu toggles the mode only (`toggle_map_mode`), no Settings jump.
 
 `src/menus.rs:840`: it also leaves `map_sel` set, while Ctrl+K (`src/command_run.rs:309`) and the control bar's Key button only toggle the mode; turning it on puts Settings over the controls about to be clicked. Edit MIDI Map just above (`:837`) still leaves Key Map on (#179).
 
@@ -1092,28 +1087,31 @@ both modes take the same click.
 
 **Fix:** use one range in both places.
 
-### - [ ] 440. Enter in the Arrangement can launch a Session clip (Low)
+### - [x] 440. Enter in the Arrangement can launch a Session clip (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-05 14:21 UTC, commit `db0b913` (targeted review of the rest of part 2, `main.rs` and `build.rs`)
+- **Fixed:** 2026-12-05 18:47 UTC, on top of commit `20a6dd8`. Enter launches a selected slot only in the Session View.
 
 `src/command_run.rs:172`: `session.launch_selected` checks the view only for the scene branch, so a `ClipSel::Slot` left selected in the Session View is launched from the Arrangement, and that track stops following the Arrangement.
 
 **Fix:** add `self.view == View::Session` to the slot branch (or decide what Enter should do in the Arrangement).
 
-### - [ ] 441. Choosing another Play or Record key in Settings does not free Space or F9 (Low)
+### - [x] 441. Choosing another Play or Record key in Settings does not free Space or F9 (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-05 14:21 UTC, commit `db0b913` (targeted review of the rest of part 2, `main.rs` and `build.rs`)
+- **Fixed:** 2026-12-05 18:47 UTC, on top of commit `20a6dd8`. With another Play or Record key chosen in Settings, plain Space and F9 are no longer run from the catalog.
 
 `src/command_run.rs:21`: `key_command` still runs plain Space and F9 through the catalog (`playback.play`, `playback.record_arrangement`) after `handle_keys` has checked `prefs.key_play`/`key_record`, so with Play set to P, Space still starts and stops the transport.
 
 **Fix:** skip the catalog's Space/F9 when `key_play`/`key_record` have been changed, or bind those commands from the prefs.
 
-### - [ ] 442. Launch Quantization '1 Bar' (Ctrl+9) keeps the bar length from when it was pressed (Low)
+### - [x] 442. Launch Quantization '1 Bar' (Ctrl+9) keeps the bar length from when it was pressed (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-05 14:21 UTC, commit `db0b913` (targeted review of the rest of part 2, `main.rs` and `build.rs`)
+- **Fixed:** 2026-12-05 20:24 UTC, on top of commit `20a6dd8`. Ctrl+9 picks the control bar's '1 Bar' (4 beats), and the engine waits for the bar lines of the signature in force for '1 Bar' and 'N Bars' (`next_bars`, tested in `bar_quantization_follows_the_time_signature`); Ctrl+1/Ctrl+2 step from the nearest choice.
 
 `src/command_run.rs:186`: in 3/4, Ctrl+9 stores quant = 3.0, so after a switch to 4/4 clips launch every 3 beats, off the bar; from a value not in `QUANTS`, Ctrl+1/Ctrl+2 jump from the default index (3.0 → 8 beats). Compare #418.
 
@@ -1128,10 +1126,11 @@ both modes take the same click.
 
 **Fix:** look for the nearest point at `ui.input(|i| i.pointer.press_origin())`.
 
-### - [ ] 445. Insert Silence and Paste Time run outside the Arrangement from the menu bar or `app.command` (Low)
+### - [x] 445. Insert Silence and Paste Time run outside the Arrangement from the menu bar or `app.command` (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-05 14:21 UTC, commit `db0b913` (targeted review of the rest of part 2, `main.rs` and `build.rs`)
+- **Fixed:** 2026-12-05 19:27 UTC, on top of commit `20a6dd8`. `edit.insert_silence` runs only in the Arrangement; `edit.paste_time` there only with time on the clipboard (elsewhere it is a plain paste).
 
 `src/command_run.rs:86`: `edit.insert_silence` (and `edit.paste_time`, which always calls `paste()`) have no `if arr` guard, unlike `delete_time`, though the in-window menu greys them. In the Session, Insert Silence opens a gap in every track's arrangement out of sight; Paste Time with a clip clipboard does a plain paste.
 

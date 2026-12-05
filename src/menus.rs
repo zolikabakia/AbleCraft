@@ -834,14 +834,13 @@ impl App {
 
     fn options_menu(&mut self, ui: &mut egui::Ui) {
         // (themes live in Settings > Theme & Colors, as in the original)
+        // (as Ctrl+K / Ctrl+M and the control bar: one mode at a time, nothing opened over the
+        // controls about to be clicked)
         if check(ui, self.midi_map_mode, "Edit MIDI Map", &crate::commands::keys("options.midi_map")) {
-            self.midi_map_mode = !self.midi_map_mode;
+            self.toggle_map_mode(false);
         }
         if check(ui, self.key_map_mode, "Edit Key Map", &crate::commands::keys("options.key_map")) {
-            self.key_map_mode = !self.key_map_mode;
-            self.midi_map_mode = false;
-            self.show_prefs = true;
-            self.prefs_tab = 3;
+            self.toggle_map_mode(true);
         }
         if check(ui, self.keys_on, "Computer MIDI Keyboard", &crate::commands::keys("options.computer_keyboard")) {
             self.keys_on = !self.keys_on;

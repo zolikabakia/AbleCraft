@@ -98,19 +98,6 @@ pub(crate) fn sort_by_offset(q: &mut [NoteEv]) {
     }
 }
 
-/// The Set's tuning for these instruments: cents away from equal temperament for each of the
-/// twelve notes above the root, and the root (set by the engine when the Set changes).
-/// (Each of the 128 notes' own distance, so a tuning may have any number of notes per octave.)
-static TUNE: [std::sync::atomic::AtomicI32; 128] = [const { std::sync::atomic::AtomicI32::new(0) }; 128];
-
-/// The Set's tuning: each MIDI note's distance from equal temperament in cents.
-pub fn set_tuning_table(cents: &[f32; 128]) {
-    for (k, c) in cents.iter().enumerate() {
-        TUNE[k].store((c * 100.0).round() as i32, std::sync::atomic::Ordering::Relaxed);
-    }
-}
-
-/// A note's frequency in the Set's tuning (`note` may carry a pitch bend).
 /// e^x for the drums' envelopes (x at most 0), about a hundred times cheaper than `exp` and
 /// within 1e-5 of it: 2^(x / ln 2) from the float's exponent bits and a short polynomial.
 #[inline]
@@ -164,10 +151,16 @@ fn pitch_table(bend: f32) -> [f32; 128] {
     std::array::from_fn(|k| mtof(k as f32 + bend))
 }
 
+/// A note's frequency in the Set's tuning (`note` may carry a pitch bend).
 fn mtof(note: f32) -> f32 {
-    let k = note.round().clamp(0.0, 127.0) as usize;
-    // (the shared lookup: a track's own tuning while its devices play, else the Set's)
-    let cents = soundcraft_dsp::tune_cents(k as u8);
+    // (the shared lookup: a track's own tuning while its devices play, else the Set's; a bent
+    // note blends the offsets of the keys either side, so a bend past half a semitone glides
+    // instead of jumping to the next key's offset)
+    let n = note.clamp(0.0, 127.0);
+    let lo = n.floor();
+    let f = n - lo;
+    let c0 = soundcraft_dsp::tune_cents(lo as u8);
+    let cents = if f > 0.0 { c0 + (soundcraft_dsp::tune_cents((lo as u8).saturating_add(1).min(127)) - c0) * f } else { c0 };
     440.0 * 2f32.powf((note + cents / 100.0 - 69.0) / 12.0)
 }
 
@@ -910,7 +903,9 @@ static STR_PARAMS: [ParamInfo; 6] = [
 ];
 pub static STR_INFO: PluginInfo = PluginInfo { id: "string_synth", name: "String Physics", short_name: "String", category: Category::Instrument, params: &STR_PARAMS, is_instrument: true, audiosuite: false };
 
-const STR_MAX: usize = 4096;
+/// The longest string, in samples: 20 Hz at 192 kHz (a shorter one played low notes sharp
+/// at high sample rates).
+const STR_MAX: usize = 16_384;
 
 #[derive(Clone)]
 struct StrVoice {
@@ -934,12 +929,14 @@ pub struct StringSynth {
     ev: Events,
     body: [Biquad; 2],
     rng: u32,
+    /// The pluck's noise, made here (not on the audio thread's stack)
+    pluck: Vec<f32>,
 }
 impl StringSynth {
     pub fn new() -> Self {
         let v = StrVoice { note: 0, on: false, held: false, buf: vec![0.0; STR_MAX], len: 100.0, w: 0, lp: 0.0, level: 0.0, quiet: 0 };
         let b = Biquad::design(FilterType::Peak, 220.0, 1.2, 6.0, 48000.0);
-        Self { p: Params::new(&STR_INFO), sr: 48000.0, v: vec![v; 12], ev: Events::new(), body: [b, b], rng: 0x1357_9BDF }
+        Self { p: Params::new(&STR_INFO), sr: 48000.0, v: vec![v; 12], ev: Events::new(), body: [b, b], rng: 0x1357_9BDF, pluck: vec![0.0; STR_MAX] }
     }
 }
 impl Plugin for StringSynth {
@@ -971,6 +968,7 @@ impl Plugin for StringSynth {
         self.body[1].set(FilterType::Peak, 420.0, 1.4, 6.0 * body_amt, sr);
         let mut rng = self.rng;
         let body = &mut self.body;
+        let pluck = &mut self.pluck;
         let mut ev = std::mem::replace(&mut self.ev, Events::empty());
         let bend = ev.pitch(frames, sr);
         run_block(
@@ -988,8 +986,8 @@ impl Plugin for StringSynth {
                 let n = len as usize;
                 let amp = vel as f32 / 127.0;
                 let off = ((len * pos) as usize).max(1);
-                let mut noise = [0.0f32; STR_MAX];
-                for s in noise.iter_mut().take(n) {
+                let noise = &mut pluck[..n.min(STR_MAX)];
+                for s in noise.iter_mut() {
                     rng ^= rng << 13;
                     rng ^= rng >> 17;
                     rng ^= rng << 5;
@@ -1220,7 +1218,8 @@ impl Plugin for DrumSynth {
                         }
                         DrumKind::Hat | DrumKind::Cymbal => {
                             let mut m = 0.0;
-                            let fm = f * 0.1 * x.pitch * isr;
+                            // (`f` holds the key already: once, not twice - two octaves a key octave)
+                            let fm = f * 0.1 * isr;
                             for k in 0..6 {
                                 x.mph[k] = fr(x.mph[k] + fm * METAL[k]);
                                 m += if x.mph[k] < 0.5 { 1.0 } else { -1.0 };
@@ -1318,6 +1317,23 @@ mod tests {
         fm.midi(0, [0xB0, 64, 0]);
         assert!(fm.ev.3.is_empty());
         assert_eq!(fm.ev.0, vec![(0, 60, 0, 0)]);
+    }
+
+    /// In a tuning where the next key is 30 cents off, bending past half a semitone glides
+    /// instead of jumping by those 30 cents (#395); a key unbent plays its own offset.
+    #[test]
+    fn a_bend_glides_between_tuned_keys() {
+        let mut table = [0.0f32; 128];
+        table[61] = 30.0;
+        soundcraft_dsp::with_tuning(Some(&table), || {
+            let cents = |a: f32, b: f32| 1200.0 * (mtof(b) / mtof(a)).log2();
+            // 60.49 -> 60.51: two cents of bend and two percent of the blend, not a 30-cent jump
+            let step = cents(60.49, 60.51);
+            assert!(step.abs() < 3.0, "{step}");
+            // key 61 itself plays its 30 cents
+            let off = cents(61.0, 61.0) + 1200.0 * (mtof(61.0) / (440.0 * 2f32.powf((61.0 - 69.0) / 12.0))).log2();
+            assert!((off - 30.0).abs() < 0.1, "{off}");
+        });
     }
 
     /// A burst that fills a note queue: it never grows past the room it was made with, and no

@@ -1675,12 +1675,18 @@ impl App {
         let main = t.kind == TrackKind::Master;
         if !main {
             // (structural changes wait until the views are drawn: `after_frame`)
+            // (a group goes with every track inside it: Cut deletes them all, so they all come
+            // back on Paste)
+            let taken = match tr {
+                TrackRef::Track(i) if t.is_group => crate::app::Clipboard::Tracks(self.song.track_block(i)),
+                _ => crate::app::Clipboard::Track(t.clone()),
+            };
             if item(ui, "Cut", &crate::commands::keys("edit.cut"), chan) {
-                self.clipboard = Some(crate::app::Clipboard::Track(t.clone()));
+                self.clipboard = Some(taken.clone());
                 self.after_frame(move |a| a.delete_track(tr));
             }
             if item(ui, "Copy", &crate::commands::keys("edit.copy"), chan) {
-                self.clipboard = Some(crate::app::Clipboard::Track(t.clone()));
+                self.clipboard = Some(taken);
                 self.notify(&format!("Copied {}", t.name));
             }
             if item(ui, "Duplicate", &crate::commands::keys("edit.duplicate"), true) {

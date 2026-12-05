@@ -248,11 +248,12 @@ has only EQs after it. Headroom is lost and bypassing clicks.
 
 **Fix:** a DC-blocking high-pass (about 10–20 Hz) after each lopsided stage.
 
-### - [ ] 138. The granular instruments and Cycle Blend ignore the Set's tuning (Medium)
+### - [x] 138. The granular instruments and Cycle Blend ignore the Set's tuning (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
 - **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
+- **Fixed:** 2026-12-05 20:15 UTC, on top of commit `20a6dd8`. Granular and Cycle Blend add the Set's tuning offset for the key (`tune_cents`), as every other instrument.
 
 `src/grain.rs:828` and `src/cycleblend.rs:460` work out pitch in equal temperament and never call
 `soundcraft_dsp::tune_cents`, which every other instrument uses. With a microtonal tuning they play
@@ -283,11 +284,12 @@ with room for 16 but filled to 128, so busy MPE blocks reallocate it.
 
 **Fix:** remove `latched` (or bound it); make `nexpr` with room for 128.
 
-### - [ ] 141. The Hi-Hat and Cymbal Synths move two octaves per octave (Medium)
+### - [x] 141. The Hi-Hat and Cymbal Synths move two octaves per octave (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
 - **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
+- **Fixed:** 2026-12-05 20:15 UTC, on top of commit `20a6dd8`. The hat/cymbal metal partials follow the key once (`f` already holds it), not twice.
 
 `src/inst.rs:1223`: `f = tune * x.pitch` already includes the key, and `fm = f * 0.1 * x.pitch * isr`
 multiplies by it again, while the noise filters don't follow the key at all, so the tone falls apart
@@ -295,11 +297,12 @@ across the keys.
 
 **Fix:** drop the second `x.pitch` (and scale the filters by it if they should follow).
 
-### - [ ] 142. String Physics plays low notes sharp at high sample rates (Low)
+### - [x] 142. String Physics plays low notes sharp at high sample rates (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
 - **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
+- **Fixed:** 2026-12-05 20:15 UTC, on top of commit `20a6dd8`. `STR_MAX` is 16,384 samples (20 Hz at 192 kHz), and the pluck noise lives in a buffer on the instrument, not on the audio thread's stack.
 
 `src/inst.rs:983`: the string is at most 4094 samples, so at 192 kHz every note below about 47 Hz
 (F#1) sounds at 47 Hz: E1 is more than two semitones sharp.
@@ -634,15 +637,6 @@ Size is about 0.35 s, so those taps all read the oldest sample.
 `src/grain.rs:1170`: every sample calls `self.g("flt_type")` (a linear scan with string compares over 122 controls in Grain Studio), and every new grain calls `region()` (three lookups) plus `g("slope")`, `g("spray_way")`, `g("mode")`, `g("am")`, `g("window")` and others. 16 voices at 400 grains/s is about 50,000 lookups a second for `flt_type` alone, per instance.
 
 **Fix:** read these once per block (as `settle` and `win` already do for some) and pass the values in.
-
-### - [ ] 395. In a non-equal tuning, bending a note past half a semitone makes its pitch jump (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-05 13:13 UTC, commit `db0b913` (targeted review of instruments and effects: `inst`, `inst/duo`, `grain`, `fx`–`fx5`, `fx_sweep`, `cycleblend`, `convo`)
-
-`src/inst.rs:168`: `mtof` takes the tuning offset from `(note + bend).round()`, so at a bend of 0.5 the note takes its neighbour's cents. With note 61 at +30 cents, bending key 60 from 60.49 to 60.51 jumps 30 cents. This affects every `pitch_table`/`mtof` instrument (FM, Wavetable, E-Piano, Mallet, String, Duo).
-
-**Fix:** interpolate the cents between `floor` and `ceil` of the bent pitch, or apply the key's own offset and add the bend on top.
 
 ### - [ ] 396. All Sound Off only releases the built-in synths, and Reset All Controllers is ignored (Medium)
 

@@ -147,6 +147,8 @@ pub enum Clipboard {
     Device(Device),
     /// A whole track (track header menu: Cut / Copy), pasted after the selected track.
     Track(Track),
+    /// A group track with every track inside it, pasted together after the selected track.
+    Tracks(Vec<Track>),
 }
 
 #[derive(Clone, Debug)]
@@ -252,9 +254,16 @@ pub enum HistoryMove {
 /// A change to the Set's structure waiting for the frame to be drawn (`App::after_frame`).
 pub(crate) type Later = Box<dyn FnOnce(&mut App)>;
 
+/// How long a MIDI-mapped control or control surface is still before its run of changes is
+/// kept as one undo step (seconds).
+const CONTROLLER_IDLE: f64 = 0.6;
+
 pub struct App {
     pub song: Song,
-    committed: Song,
+    pub(crate) committed: Song,
+    /// When a MIDI-mapped control or a control surface last changed the Set (`ui_now`): its
+    /// changes are kept as one undo step once it has been still for `CONTROLLER_IDLE`
+    controller_edit_at: f64,
     undo: Vec<Song>,
     redo: Vec<Song>,
     /// What each undo / redo step did, for the Undo History window.
@@ -346,6 +355,8 @@ pub struct App {
     pub midi_in: Option<crate::midi_in::MidiIn>,
     /// The external MIDI output ports (a MIDI track's MIDI To can name one).
     pub midi_out_ports: Vec<String>,
+    /// The output ports' names, when they were still opening at start (see `MidiOut::later`).
+    pub midi_out_later: Option<std::sync::mpsc::Receiver<Vec<String>>>,
     /// Following an input's MIDI clock (Sync in Settings).
     pub clock_follow: crate::midi_in::ClockFollow,
     /// The control bar's EXT switch: follow the Sync inputs' clock.
@@ -409,6 +420,8 @@ pub struct App {
     pub kit_fx_edit: Option<(u64, u64)>,
     /// The samples found for it (worked out once, when asked).
     pub browser_similar_found: Vec<PathBuf>,
+    /// Show Similar Files still comparing: its answer comes here.
+    pub browser_similar_job: Option<std::sync::mpsc::Receiver<Vec<PathBuf>>>,
     pub sample_dir: Option<PathBuf>,
     pub sample_files: Vec<PathBuf>,
     pub keys_on: bool,
@@ -712,6 +725,7 @@ impl App {
             .or_else(|| std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(|h| PathBuf::from(h).join("Music")));
         let mut app = Self {
             committed: song.clone(),
+            controller_edit_at: f64::NEG_INFINITY,
             song,
             undo: vec![],
             redo: vec![],
@@ -775,6 +789,7 @@ impl App {
             km_win_rect: None,
             midi_in: if std::env::var("ABLECRAFT_NO_MIDI").is_ok() { None } else { Some(crate::midi_in::MidiIn::open()) },
             midi_out_ports: vec![],
+            midi_out_later: None,
             clock_follow: Default::default(),
             ext_sync: true,
             follow_tempo: false,
@@ -810,6 +825,7 @@ impl App {
             macro_map: None,
             kit_fx_edit: None,
             browser_similar_found: vec![],
+            browser_similar_job: None,
             sample_dir: None,
             sample_files: vec![],
             keys_on: prefs.computer_keyboard,
@@ -1170,6 +1186,7 @@ impl App {
         if std::env::var("ABLECRAFT_NO_MIDI").is_err() {
             let mo = crate::midi_out::MidiOut::open();
             app.midi_out_ports = mo.ports.clone();
+            app.midi_out_later = mo.later;
             let mut rt = app.engine.lock();
             rt.midi_out = Some(mo.tx);
             rt.out_ports = mo.ports;
@@ -2237,7 +2254,10 @@ impl App {
                 }
             }
         }
-        self.changed();
+        // (an undo step and the unsaved mark only when a note moved)
+        if n > 0 {
+            self.changed();
+        }
         self.notify(&format!("Moved {n} notes onto {} (scale: {})", self.song_key_label(), song.scale_name()));
     }
 
@@ -2375,6 +2395,18 @@ impl App {
     }
 
     pub fn duplicate_track(&mut self, i: usize) {
+        // (a group with everything inside it, after its last track, the copies in the copied
+        // group)
+        if self.song.tracks.get(i).is_some_and(|t| t.is_group) {
+            let mut block = self.song.track_block(i);
+            block[0].name = format!("{} Copy", block[0].name);
+            let at = i + block.len();
+            let root = self.song.tracks[i].group;
+            self.song.insert_track_block(at, block, root);
+            self.sel.set_track(TrackRef::Track(at));
+            self.changed();
+            return;
+        }
         if let Some(t) = self.song.tracks.get(i).cloned() {
             let mut t = t;
             t.uid = self.song.uid();
@@ -2770,7 +2802,8 @@ impl App {
         let Some(mut c) = self.clip_ref(ClipSel::Slot(t, s)).cloned() else { return };
         c.id = crate::model::new_clip_id();
         let bar = self.song.bar_len();
-        let at = (self.rv.beat / bar).floor() * bar;
+        // (not before the song start: during a count-in the playhead is still short of it)
+        let at = ((self.rv.beat / bar).floor() * bar).max(0.0);
         let len = c.length;
         self.song.tracks[t].arrangement.push(ArrClip::new(at, len, c));
         self.status = format!("Clip placed in the arrangement at bar {}", (at / bar) as i64 + 1);
@@ -3573,7 +3606,8 @@ impl App {
         // (menu actions waiting for the frame's end named the old Set's tracks and scenes)
         self.later.clear();
         self.song = s;
-        // (a Set from anywhere: every note and point checked once, as it comes in)
+        // (a Set from anywhere: unique ids, and every note and point checked once, as it comes in)
+        self.song.fix();
         self.song.sanitize();
         self.committed = self.song.clone();
         self.undo.clear();
@@ -4172,8 +4206,12 @@ impl App {
             }
             "duplicate" => {
                 self.song.duplicate_time(a, len);
-                // the loop brace moves onto the copy, ready to duplicate again
-                self.song.loop_start = a + len;
+                // what gave the range moves onto the copy, ready to duplicate again: the time
+                // selection when it was used, else the loop brace
+                match self.arr_sel {
+                    Some((sa, sb, t0, t1)) if sb - sa > 1e-6 => self.arr_sel = Some((sa + len, sb + len, t0, t1)),
+                    _ => self.song.loop_start = a + len,
+                }
                 self.notify("Duplicated time");
             }
             "delete" => {
@@ -4209,6 +4247,22 @@ impl App {
                 self.song.fix();
                 self.sel.set_track(TrackRef::Track(at));
                 self.notify(&format!("Pasted {name}"));
+                self.changed();
+            }
+            Clipboard::Tracks(block) => {
+                // a group and its tracks, after the selected track (in its group, or inside it
+                // when it is a group)
+                let (at, root) = match self.sel.track() {
+                    TrackRef::Track(i) if i < self.song.tracks.len() => {
+                        let t = &self.song.tracks[i];
+                        (i + 1, if t.is_group { Some(t.uid) } else { t.group })
+                    }
+                    _ => (self.song.tracks.len(), None),
+                };
+                let name = block.first().map(|t| t.name.clone()).unwrap_or_default();
+                let n = self.song.insert_track_block(at, block, root);
+                self.sel.set_track(TrackRef::Track(at));
+                self.notify(&format!("Pasted {name} ({n} tracks)"));
                 self.changed();
             }
             Clipboard::Device(d) => {
@@ -5267,9 +5321,10 @@ impl App {
             Some(SyncMessage::Clock) => {
                 if let Some(bpm) = self.clock_follow.tick(port, stamp) {
                     let bpm = (bpm * 100.0).round() / 100.0;
+                    // (a tempo followed from outside, not an edit: no undo step every few clocks -
+                    // as Network Sync and the Tempo Follower)
                     if (bpm - self.song.tempo).abs() >= 0.1 && (20.0..=999.0).contains(&bpm) {
-                        self.song.tempo = bpm;
-                        self.changed();
+                        self.tempo_outside_history(bpm);
                     }
                 }
             }
@@ -5299,6 +5354,8 @@ impl App {
     /// A control surface's action: its strips work the bank's eight tracks.
     pub fn surface_act(&mut self, a: crate::surface::Act) {
         use crate::surface::Act;
+        // (a fader or knob run is one undo step, kept once the surface has been still a moment)
+        self.controller_edit_at = self.ui_now;
         let n = self.song.tracks.len();
         let track = |app: &Self, strip: usize| -> Option<usize> { (app.surface_bank + strip < n).then_some(app.surface_bank + strip) };
         match a {
@@ -5511,6 +5568,19 @@ impl App {
 
     pub fn handle_midi(&mut self) {
         use crate::midi_in::{Msg, parse};
+        // output ports that were slow to open: their names, once they come
+        if let Some(rx) = &self.midi_out_later {
+            match rx.try_recv() {
+                Ok(ports) => {
+                    self.midi_out_later = None;
+                    self.midi_out_ports = ports.clone();
+                    self.engine.lock().out_ports = ports;
+                    self.apply_clock_ports();
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.midi_out_later = None,
+            }
+        }
         let Some(mi) = self.midi_in.as_ref() else { return };
         // ports switched off in Settings > Link, Tempo & MIDI are not heard
         let off: Vec<usize> = mi.ports.iter().enumerate().filter(|(_, n)| self.prefs.midi_off.contains(n)).map(|(i, _)| i).collect();
@@ -5825,6 +5895,8 @@ impl App {
 
     /// A knob mapping's control set to `norm` (0..1 of its travel).
     pub fn set_mapping_value(&mut self, t: MapTarget, norm: f32) {
+        // (a knob sweep from a controller is one undo step, kept once it has been still a moment)
+        self.controller_edit_at = self.ui_now;
         let norm = norm.clamp(0.0, 1.0);
         let song = &mut self.song;
         match t {
@@ -6634,7 +6706,7 @@ impl eframe::App for App {
                 self.settle_edits();
             }
             self.hold_fresh_set();
-            if self.pending_commit && !ctx.input(|i| i.pointer.any_down()) {
+            if self.pending_commit && !ctx.input(|i| i.pointer.any_down()) && self.ui_now - self.controller_edit_at >= CONTROLLER_IDLE {
                 self.commit_now();
             }
         }
@@ -7081,7 +7153,7 @@ impl eframe::App for App {
             }
         }
         self.hold_fresh_set();
-        if self.pending_commit && !ctx.input(|i| i.pointer.any_down()) {
+        if self.pending_commit && !ctx.input(|i| i.pointer.any_down()) && self.ui_now - self.controller_edit_at >= CONTROLLER_IDLE {
             self.commit_now();
         }
         let title = format!("AbleCraft - {}{}", self.path.as_ref().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "Untitled".into()), if self.modified { "*" } else { "" });

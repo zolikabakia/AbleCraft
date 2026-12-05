@@ -49,9 +49,20 @@ impl App {
         if d.auto_select
             && let Some(ci) = self.probes.get(&d.uid).and_then(|pr| pr.chain).filter(|ci| *ci < d.chains.len())
                 && ci != d.sel_chain {
+                    // (what the list shows, not an edit: set in the Set and in the last kept step
+                    // alike - no undo step, no unsaved mark - so playing across key-split chains
+                    // doesn't push the person's edits out of the history)
                     nd.sel_chain = ci;
                     nd.sel_in_chain = 0;
-                    *changed = true;
+                    let uid = d.uid;
+                    for song in [&mut self.song, &mut self.committed] {
+                        for t in song.all_tracks_mut() {
+                            if let Some(x) = crate::model::find_device_deep_mut(&mut t.devices, uid) {
+                                x.sel_chain = ci;
+                                x.sel_in_chain = 0;
+                            }
+                        }
+                    }
                 }
         // what the chain list shows: the mix (On, Solo, volume, pan), or one kind of zone
         let mode_id = Id::new(("rk_mode", d.uid));

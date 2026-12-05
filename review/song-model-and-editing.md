@@ -74,20 +74,6 @@ A huge length from a file makes the loop at `:32` produce a huge number of notes
 
 **Fix:** use `clip_end(c)` for the first pass, cut note lengths at the loop end, and cap the length.
 
-### - [ ] 63. Grouping tracks from different groups splits another group (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-03 13:32 UTC, commit `98281ca`
-- **Re-checked:** 2026-12-05 13:01 UTC, still present (targeted review of the song model and editing)
-
-`src/model.rs:2245`: when the picked tracks have different parents, the new group gets no parent but
-is inserted where the first pick was. With G = [A, B, C] and D ungrouped, grouping B and D gives
-[G, A, New(B, D), C]: C is still in G but sits after a top-level group, so folding G and later moves
-(`set_group`, `:2296`) put tracks in the wrong places.
-
-**Fix:** when the parents differ, insert after the last track of the first pick's outermost group,
-or use the common parent.
-
 ### - [ ] 147. Inserting a track can move another track's routing onto the new track (Medium)
 
 - **Status:** Open
@@ -113,17 +99,6 @@ are renamed, inserted or deleted.
 those plug-ins at their initial patch.
 
 **Fix:** use `self.set_json()` (or `write_set`), as `save_template` does.
-
-### - [ ] 149. In the small demo Set, editing a duplicated clip jumps to its twin (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-
-`src/model.rs:3564` (`demo_song`) puts the same clip in several places and never calls `fix()`, and
-`replace_song` doesn't either, so the copies share one id until the first edit; then the selection
-follows the id to the other copy and the next note edit changes it (as #69).
-
-**Fix:** call `s.fix()` at the end of `demo_song`, and make clip ids unique in `replace_song`.
 
 ### - [x] 150. Dragging an MPE point crashes on a Set with points out of order (Medium)
 
@@ -186,16 +161,6 @@ from the Groove Pool and clip envelopes disappear and the clip sounds different.
 
 **Fix:** carry the groove (or commit it into the notes) and copy the envelopes, shifted.
 
-### - [ ] 155. The Showcase's Info text gets the Fill's follow action backwards (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-
-`src/demo.rs:86` says the Fill is followed by the next clip, but the code sets
-`FollowAction::Previous` (`:292`).
-
-**Fix:** change the text, or use `FollowAction::Next`.
-
 ### - [x] 228. `Song::fix` still misses the device ids inside a frozen track's original (Low)
 
 - **Status:** Fixed, not yet verified
@@ -205,15 +170,6 @@ from the Groove Pool and clip envelopes disappear and the clip sounds different.
 `src/model.rs:2449`: `devices()` walks only the live tracks, never `t.frozen`, so the `next_uid` repair (the fix for #58) can still hand out an id a frozen original uses. In a hand-edited Set with a low `next_uid`, a new device takes such an id and Unfreeze brings back a second device with it, so automation and modulators hit the wrong one.
 
 **Fix:** also walk `t.frozen` (its uid, devices and chains) when working out the highest id.
-
-### - [ ] 263. The 3-minute demo's drum fill bars play only four kicks (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-04 06:30 UTC, commit `53c9200` (part 5, third pass)
-
-`src/demo_song3.rs:85`: the `fill` clip is a 16-beat copy of `kick` with the snare roll and toms at beats 12–16, but it is placed for one bar with offset 0 (`:215`, `:220`, `:221`), so bars 16, 63 and 64 play only beats 0–4, the kicks.
-
-**Fix:** make the fill a one-bar clip holding only the roll from beat 0, or place it with `offset: 12.0`.
 
 ### - [ ] 265. Slice to New MIDI Track can make a track with two instruments (Medium)
 
@@ -272,30 +228,23 @@ from the Groove Pool and clip envelopes disappear and the clip sounds different.
 
 **Fix:** scale the envelope points (and linked lanes' `unlinked` lengths) by `k`, and use the clamped value for `old` when `warp_bpm` is 0.
 
-### - [ ] 274. The File Manager leaves out most of the samples a Set uses (Low)
+### - [x] 275. The solo shortcut does not unsolo return tracks (Low)
 
-- **Status:** Open
-- **Found:** 2026-12-04 06:30 UTC, commit `53c9200` (part 5, third pass)
-
-`src/actions.rs:296`: it walks only slot and arrangement clips, not take lanes, Sampler, Drum Kit and Multi Sampler samples (in racks too) or frozen originals, so a kit with missing pads shows "This Set doesn't use any audio files."
-
-**Fix:** list them through `Song::audio_refs_mut`, or a read-only twin of it.
-
-### - [ ] 275. The solo shortcut does not unsolo return tracks (Low)
-
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 06:30 UTC, commit `53c9200` (part 5, third pass)
 - **Re-checked:** 2026-12-05 13:01 UTC, still present (targeted review of the song model and editing)
+- **Fixed:** 2026-12-05 18:47 UTC, on top of commit `20a6dd8`. The solo shortcut clears the returns' solo too, and does nothing on the Main track.
 
 `src/actions.rs:148`: `solo_selected` clears `solo` only on `song.tracks`, so a soloed return stays soloed alongside the newly soloed track.
 
 **Fix:** clear `solo` on `song.returns` too, and do nothing for the Main track.
 
-### - [ ] 276. The arm shortcut on a return or Main adds an empty undo step (Low)
+### - [x] 276. The arm shortcut on a return or Main adds an empty undo step (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 06:30 UTC, commit `53c9200` (part 5, third pass)
 - **Re-checked:** 2026-12-05 13:01 UTC, still present (targeted review of the song model and editing)
+- **Fixed:** 2026-12-05 18:47 UTC, on top of commit `20a6dd8`. `arm_selected` keeps a step only when a track was armed or disarmed.
 
 `src/actions.rs:163`: `arm_selected` calls `self.changed()` even when nothing was armed, adding a "Change" row to the history and marking the Set unsaved.
 
@@ -311,15 +260,6 @@ from the Groove Pool and clip envelopes disappear and the clip sounds different.
 
 **Fix:** also run `renew_device_ids` and `remap_track` on `t.frozen`, or clear it as the path at :3046 does.
 
-### - [ ] 381. Cut Time then Paste Time loses the take-lane recordings in the range (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-05 13:01 UTC, commit `db0b913` (targeted review of the song model and editing: `model`, `editops`, `selkeep`, `actions`)
-
-`src/model.rs:3062`: `copy_time` stores only each track's arrangement clips and automation in the `TimeChunk`, while `delete_time_in` removes the take-lane clips and comp ranges in the range and `paste_time` opens an empty gap in the take lanes. Three comped takes over bars 5–8, cut and pasted at bar 13, come back with the main lane only: the take lanes are empty from bar 13 to 16 and the comp ranges are gone; only Undo brings them back.
-
-**Fix:** add each track's take-lane clips and comp ranges (relative to the range start) to `ChunkTrack`, and put them back in `paste_time`.
-
 ### - [ ] 382. Consolidate brings back the notes of deactivated clips (Medium)
 
 - **Status:** Open
@@ -329,10 +269,11 @@ from the Groove Pool and clip envelopes disappear and the clip sounds different.
 
 **Fix:** skip clips with `!c.clip.active` in `midi_range_clip` (and treat deactivated audio clips the same way when rendering).
 
-### - [ ] 383. Moving to another track keeps the old track's device number selected (Medium)
+### - [x] 383. Moving to another track keeps the old track's device number selected (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-05 13:01 UTC, commit `db0b913` (targeted review of the song model and editing: `model`, `editops`, `selkeep`, `actions`)
+- **Fixed:** 2026-12-05 18:47 UTC, on top of commit `20a6dd8`. Moving to the next or previous track lets go of the device number.
 
 `src/selkeep.rs:127`: the rule that drops a device number left over from another track's chain (lines 145–153) runs only in the `m.edit_gen != edit_gen` branch, after a Set edit; `select_neighbor_track` (`src/actions.rs:199`) and other `set_track` callers do not call `set_device`. With device 2 (a compressor) selected on track 1, the next-track key shows track 2's device 2 (say a reverb) as selected, and Delete Device or Rename then acts on a device the person never picked.
 
@@ -356,10 +297,11 @@ from the Groove Pool and clip envelopes disappear and the clip sounds different.
 
 **Fix:** compute `notes_check` only when `edit_gen` changed or the picks or clip were set; otherwise reuse `m.notes_check`.
 
-### - [ ] 386. Consolidate Time to New Scene adds an empty scene when there is nothing to consolidate (Low)
+### - [x] 386. Consolidate Time to New Scene adds an empty scene when there is nothing to consolidate (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-05 13:01 UTC, commit `db0b913` (targeted review of the song model and editing: `model`, `editops`, `selkeep`, `actions`)
+- **Fixed:** 2026-12-05 18:47 UTC, on top of commit `20a6dd8`. The clips are made first; with none, no scene is added and the note says nothing played there.
 
 `src/editops.rs:182`: the scene is pushed and every track resized before any clip is made; with `n == 0` (an empty range, or every render failed) the scene stays, an undo step is recorded and the message says "Scene 9 holds 0 clips".
 
@@ -374,10 +316,11 @@ from the Groove Pool and clip envelopes disappear and the clip sounds different.
 
 **Fix:** add a scene first when `self.song.scenes` is empty (or import to the Arrangement instead).
 
-### - [ ] 388. With a return or the Main track selected, the next- and previous-track keys jump to the wrong track (Low)
+### - [x] 388. With a return or the Main track selected, the next- and previous-track keys jump to the wrong track (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-05 13:01 UTC, commit `db0b913` (targeted review of the song model and editing: `model`, `editops`, `selkeep`, `actions`)
+- **Fixed:** 2026-12-05 18:47 UTC, on top of commit `20a6dd8`. From a return or the Main track, down goes to the first track and up to the last.
 
 `src/actions.rs:194`: `cur` falls back to 0 for anything but a regular track, so moving down selects track 2 (skipping track 1) and moving up selects the last track.
 

@@ -517,11 +517,11 @@ impl App {
             for row in rhythms.chunks(4) {
                 ui.horizontal(|ui| {
                     for (lab, v) in row {
-                        // "1 Bar" follows the time signature
-                        let val = if *v < 0.0 { bl } else { *v };
-                        let on = (self.prefs.click_div - val).abs() < 1e-6 || (*v == 0.0 && self.prefs.click_div == 0.0);
+                        // ("1 Bar" is kept as -1: the engine clicks on each bar line of the
+                        // signature in force, so it follows a change of signature)
+                        let on = (self.prefs.click_div - *v).abs() < 1e-6;
                         if ui.selectable_label(on, *lab).clicked() {
-                            self.prefs.click_div = val;
+                            self.prefs.click_div = *v;
                             ch = true;
                         }
                     }

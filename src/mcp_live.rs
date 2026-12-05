@@ -61,13 +61,16 @@ pub fn command_level(id: &str) -> Option<u8> {
     if matches!(
         id,
         "file.quit" | "file.close_window" | "view.full_screen" | "view.second_window" | "edit.rename" | "options.midi_map" | "options.key_map" | "options.audio_engine" | "options.computer_keyboard" | "view.search_browser"
+        // (arming and recording take the room's sound - the microphone - which no level's text
+        // offers; showing the browser puts the typing cursor in its search box, taking the
+        // person's next keys)
+        | "edit.arm_track" | "playback.record_arrangement" | "playback.record_session" | "navigate.browser"
     ) {
         return None;
     }
     let group = id.split('.').next().unwrap_or("");
     Some(match (group, id) {
         (_, "file.new" | "file.save") => 3,
-        (_, "playback.record_arrangement" | "playback.record_session") => 2,
         (_, id) if id.starts_with("options.quantization") || matches!(id, "options.smaller_quantization" | "options.larger_quantization") => 2,
         ("playback" | "view" | "navigate", _) => 1,
         (_, "arrange.zoom_back" | "arrange.zoom_in_time" | "arrange.zoom_out_time" | "arrange.triplet_grid" | "session.launch_selected" | "options.follow" | "options.draw_mode" | "options.highlight_scales") => 1,
@@ -351,10 +354,12 @@ fn serve(mut stream: TcpStream, token: &str, port: u16, tx: &mpsc::Sender<McpReq
     // the checks that need no body come first: a client without the token gets only a short
     // read of its body (`REFUSED_BODY`, enough for the answer to arrive rather than a reset -
     // refusing with the body unread can reset the connection on Windows), never the whole of it
-    let refusal: Option<(&str, &str, &str)> = if header("host").is_some_and(|h| !local_name(h, port, false)) {
-        // only this computer: a web page in a browser cannot pose as it
+    let refusal: Option<(&str, &str, &str)> = if !header("host").is_some_and(|h| local_name(h, port, false)) {
+        // only this computer: a web page in a browser cannot pose as it (and HTTP/1.1 always
+        // names the host)
         Some(("403 Forbidden", "host not allowed", ""))
-    } else if header("origin").is_some_and(|o| o != "null" && !local_name(o, port, true)) {
+    } else if header("origin").is_some_and(|o| !local_name(o, port, true)) {
+        // (`Origin: null` is a sandboxed frame or a file:// or data: page: web content too)
         Some(("403 Forbidden", "origin not allowed", ""))
     } else if path.split('?').next() != Some("/mcp") {
         Some(("404 Not Found", "AbleCraft's MCP lives at /mcp", ""))
@@ -474,6 +479,11 @@ const EXPORT_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 
 /// A new random access token (64 hex characters).
 pub fn new_token() -> String {
+    // (32 bytes from the system's random source; only if that fails, the hashed time below)
+    let mut b = [0u8; 32];
+    if getrandom::fill(&mut b).is_ok() {
+        return b.iter().map(|x| format!("{x:02x}")).collect();
+    }
     use std::hash::{BuildHasher, Hasher};
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     let mut out = String::new();
@@ -745,6 +755,12 @@ fn refuse(msg: &Value, why: &str) -> Option<Value> {
 /// written; a replaced Set comes back, but no longer tied to its file; the rest undoes.
 fn undo_note(msg: &Value) -> &'static str {
     let calls = calls_in(msg);
+    let command = |want: &str| calls.iter().any(|(n, a)| n == "run_command" && a.get("id").and_then(Value::as_str) == Some(want));
+    // (File > New closes the Set for an empty one - asking first about unsaved changes - and
+    // keeps no undo step for it, unlike the new_set tool)
+    if command("file.new") {
+        return "It replaces your Set with a new, empty one (you're asked to save changes first); Ctrl+Z can't bring yours back.";
+    }
     let writes = calls.iter().any(|(n, a)| {
         matches!(n.as_str(), "save_set" | "export_audio" | "save_project") || (n == "run_command" && a.get("id").and_then(Value::as_str).is_some_and(|id| id.starts_with("file.")))
     });
@@ -1664,7 +1680,7 @@ impl App {
             });
             ui.horizontal(|ui| {
                 ui.label("Access token");
-                let shown = if self.prefs.mcp_token.len() > 8 { format!("{}\u{2026}", &self.prefs.mcp_token[..8]) } else { "(none yet)".into() };
+                let shown = if self.prefs.mcp_token.len() > 8 { format!("{}\u{2026}", self.prefs.mcp_token.chars().take(8).collect::<String>()) } else { "(none yet)".into() };
                 ui.label(RichText::new(shown).monospace().color(dim));
                 if crate::craftdlg::button(ui, "Copy") {
                     ui.ctx().copy_text(self.prefs.mcp_token.clone());
@@ -1765,6 +1781,44 @@ mod tests {
         assert!(!local_name("localhost:4000", 4000, true), "an origin needs its scheme");
     }
 
+    /// A request from web content (`Origin: null`) or without a Host is refused before the
+    /// token is even looked at.
+    #[test]
+    fn null_origins_and_missing_hosts_are_refused() {
+        use std::io::{Read, Write};
+        let token = new_token();
+        let sv = McpServer::start(0, token.clone(), None).expect("listens");
+        let status = |head: &str| {
+            let mut s = std::net::TcpStream::connect(("127.0.0.1", sv.port)).expect("connects");
+            let _ = s.write_all(format!("POST /mcp HTTP/1.1\r\n{head}Authorization: Bearer {token}\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}").as_bytes());
+            let mut out = String::new();
+            let _ = s.read_to_string(&mut out);
+            out.lines().next().unwrap_or_default().to_string()
+        };
+        let host = format!("Host: 127.0.0.1:{}\r\n", sv.port);
+        assert!(status(&format!("{host}Origin: null\r\n")).contains("403"), "Origin: null");
+        assert!(status("").contains("403"), "no Host");
+        drop(sv);
+    }
+
+    /// Tokens and session ids are 32 random bytes from the system, written in hex.
+    #[test]
+    fn tokens_are_random_hex() {
+        let (a, b) = (new_token(), new_token());
+        assert_eq!(a.len(), 64);
+        assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_ne!(a, b);
+    }
+
+    /// File > New reads as replacing the Set (with no undo), not as writing a file.
+    #[test]
+    fn new_set_by_command_is_described_as_replacing() {
+        let msg = json!({"method": "tools/call", "params": {"name": "run_command", "arguments": {"id": "file.new"}}});
+        assert!(undo_note(&msg).starts_with("It replaces your Set"), "{}", undo_note(&msg));
+        let save = json!({"method": "tools/call", "params": {"name": "run_command", "arguments": {"id": "file.save"}}});
+        assert!(undo_note(&save).starts_with("It writes a file"));
+    }
+
     /// The HTTP server answers only with the token, and hands the message to the app.
     #[test]
     fn the_server_wants_the_token_and_hands_messages_on() {
@@ -1797,6 +1851,10 @@ mod tests {
         assert_eq!(command_level("file.open"), None, "a file picker needs the person");
         assert_eq!(command_level("edit.rename"), None, "typing needs the person");
         assert_eq!(command_level("no.such.action"), None);
+        // (the microphone and the person's typing stay theirs)
+        for id in ["edit.arm_track", "playback.record_arrangement", "playback.record_session", "navigate.browser", "view.search_browser"] {
+            assert_eq!(command_level(id), None, "{id} is held back");
+        }
         let lv = |id| command_level(id).unwrap_or(9);
         assert!(lv("view.toggle_main_view") < lv("edit.duplicate") && lv("edit.duplicate") < lv("file.new"));
         let offered = crate::commands::COMMANDS.iter().filter(|c| command_level(c.id).is_some()).count();

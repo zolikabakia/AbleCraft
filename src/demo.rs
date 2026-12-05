@@ -83,7 +83,7 @@ pub fn showcase_song(samples: &Path) -> Song {
     let bar = 4.0;
     // the demo's own tracks explain themselves too
     let infos = [
-        "Drums from the Drum Synth (each note its own drum) through a Compressor. Its Fill clip is followed by the next one (Launch > Follow Action).",
+        "Drums from the Drum Synth (each note its own drum) through a Compressor. Its Fill clip is followed by the one above it, the Main beat (Launch > Follow Action).",
         "A Subtractive Synth bass through a Saturator and an Auto Filter whose LFO moves in time; the arrangement's automation opens the filter.",
         "Pad chords on a Subtractive Synth with a Chorus; its volume is automated so it swells into the drop.",
         "A plucked lead through a ping-pong Tempo Echo, sent to both returns.",

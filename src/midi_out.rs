@@ -13,6 +13,9 @@ pub struct MidiOut {
     pub tx: Sender<OutMsg>,
     /// The names of the ports that opened (in the order of their indexes).
     pub ports: Vec<String>,
+    /// When the ports took longer than a moment to open: their names come here later (the app
+    /// looks each frame), so a slow driver still gets its ports - and the window isn't held up.
+    pub later: Option<std::sync::mpsc::Receiver<Vec<String>>>,
 }
 
 impl MidiOut {
@@ -49,8 +52,11 @@ impl MidiOut {
                 }
             })
             .ok();
-        let ports = name_rx.recv_timeout(std::time::Duration::from_secs(3)).unwrap_or_default();
-        Self { tx, ports }
+        match name_rx.recv_timeout(std::time::Duration::from_millis(300)) {
+            Ok(ports) => Self { tx, ports, later: None },
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Self { tx, ports: vec![], later: Some(name_rx) },
+            Err(_) => Self { tx, ports: vec![], later: None },
+        }
     }
 }
 
