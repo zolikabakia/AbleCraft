@@ -182,8 +182,11 @@ findings among #70, #72, #159–162, #187 and #284 still present.
 On 2026-12-05 at 13:27 UTC, at commit `db0b913`, the interface panels and dialogs (`browser`, `clippanel`,
 `controlbar`, `dialogs`, `devview`, `rackview`, `kitview`, `grainview`, `zoneview`, `menus`, `widgets`)
 were reviewed in full with `--max-findings all`: 12 new findings (#415–426); the open findings among
-#75, #77–79, #167, #168, #170, #174, #179, #289, #290 and #295–297 still present. Every part of the
-order has now had a targeted review.
+#75, #77–79, #167, #168, #170, #174, #179, #289, #290 and #295–297 still present.
+
+On 2026-12-05 at 14:19 UTC, at commit `db0b913`, part 8 (`.github/workflows/`, `build-linux.sh` and
+the packaging and clean-up scripts in `tools/`) was reviewed in full with `--max-findings all`:
+10 new findings (#427–436).
 
 Each part is one careful read, not a proof: findings come from reading the code, not running it,
 until a test shows them.
@@ -194,8 +197,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; fill in **Verified** once
-it is checked. On 2026-12-05 the list holds 32 High, 200 Medium and 192 Low findings
-and 2 Info: 312 open, 6 fixed in part, 70 fixed and not yet verified, 38 verified.
+it is checked. On 2026-12-05 the list holds 32 High, 203 Medium and 199 Low findings
+and 2 Info: 322 open, 6 fixed in part, 70 fixed and not yet verified, 38 verified.
 
 | # | Category | Priority | Finding | Status | Found | Fixed | Verified |
 |---|---|---|---|---|---|---|---|
@@ -592,11 +595,17 @@ and 2 Info: 312 open, 6 fixed in part, 70 fixed and not yet verified, 38 verifie
 | 100 | Build and release | Medium | The Linux release is packed by an unpinned, unchecked download | Open | 2026-12-03 14:03 | | |
 | 306 | Build and release | Medium | The Linux AppImage needs glibc 2.38 or newer | Open | 2026-12-04 06:42 | | |
 | 342 | Build and release | Medium | Installing a newer version gives no update prompt, and the install location is not remembered | Open | 2026-12-04 12:58 | | |
+| 427 | Build and release | Medium | The Windows release may not start on a PC without the Visual C++ runtime | Open | 2026-12-05 14:19 | | |
+| 428 | Build and release | Medium | On macOS, double-clicking a .ablecraft or .als file does not open it | Open | 2026-12-05 14:19 | | |
 | 105 | Build and release | Low | One Build run can cancel another branch's, and Build has no token limits | Open | 2026-12-03 14:03 | | |
 | 107 | Build and release | Low | The release job and the packaging scripts read the version differently | Open | 2026-12-03 14:03 | | |
 | 312 | Build and release | Low | The AppImage script assumes x86_64 | Open | 2026-12-04 06:42 | | |
 | 314 | Build and release | Low | The advice for opening the unsigned macOS app no longer works | Open | 2026-12-04 06:42 | | |
+| 432 | Build and release | Low | The macOS release fails at random when hdiutil reports "Resource busy" | Open | 2026-12-05 14:19 | | |
+| 433 | Build and release | Low | On Linux, .ablecraft files are not associated with AbleCraft | Open | 2026-12-05 14:19 | | |
+| 435 | Build and release | Low | A pre-release version gives the macOS app an invalid bundle version | Open | 2026-12-05 14:19 | | |
 | 4 | CI | Medium | CI never ran the tests | Verified | 2026-12-03 02:32 | 2026-12-03 02:32 | 2026-12-03 02:51 |
+| 429 | CI | Medium | Build scripts of vendored crates can read a token that can write issues | Open | 2026-12-05 14:19 | | |
 | 14 | CI | Low | The review report points to a full list that does not exist | Open | 2026-12-03 11:50 | | |
 | 15 | CI | Low | A failure before the build shows "No such file" instead of the real error | Open | 2026-12-03 11:50 | | |
 | 99 | CI | Medium | A branch name with a quote can overwrite or close another branch's fix list | Open | 2026-12-03 14:03 | | |
@@ -606,6 +615,9 @@ and 2 Info: 312 open, 6 fixed in part, 70 fixed and not yet verified, 38 verifie
 | 108 | CI | Low | A cut-off report keeps empty lint headings | Open | 2026-12-03 14:03 | | |
 | 109 | CI | Low | The fix-list issue never says whether the tests passed | Open | 2026-12-03 14:03 | | |
 | 308 | CI | Low | The review workflow can miss its fix-list issue and open a duplicate | Open | 2026-12-04 06:42 | | |
+| 430 | CI | Low | A push to main can cancel main's own release halfway through its upload | Open | 2026-12-05 14:19 | | |
+| 431 | CI | Low | Builds and the clippy report change with every new Rust release | Open | 2026-12-05 14:19 | | |
+| 434 | CI | Low | Deleting a tag can cancel the review run of a branch with the same name | Open | 2026-12-05 14:19 | | |
 | 102 | Tools and check scripts | Medium | The check scripts cannot fail | Open | 2026-12-03 14:03 | | |
 | 104 | Tools and check scripts | Low | `single-instance-check.py` crashes with NameError when AbleCraft doesn't start | Open | 2026-12-03 14:03 | | |
 | 110 | Tools and check scripts | Low | `mcp-batch-undo-check.py` crashes on an error answer | Open | 2026-12-03 14:03 | | |
@@ -616,6 +628,7 @@ and 2 Info: 312 open, 6 fixed in part, 70 fixed and not yet verified, 38 verifie
 | 311 | Tools and check scripts | Low | mcp-check crashes with a traceback instead of saying what failed | Open | 2026-12-04 06:42 | | |
 | 313 | Tools and check scripts | Low | linux-feature-check finds nothing when run outside the repository root | Open | 2026-12-04 06:42 | | |
 | 315 | Tools and check scripts | Low | capture-popups passes any extra word in a wheel step as a key flag | Open | 2026-12-04 06:42 | | |
+| 436 | Tools and check scripts | Low | remove-unused-files.ps1 cuts the first letter off every path when the repository is at a drive root | Open | 2026-12-05 14:19 | | |
 | 9 | Code quality | Low | About 290 clippy findings, all style | Verified | 2026-12-03 02:32 | 2026-12-04 16:20 | 2026-12-04 16:20 |
 | 145 | Code quality | Low | The `TUNE` table is written but never read | Open | 2026-12-03 14:25 | | |
 | 243 | Code quality | Low | A settings doc comment sits on the wrong field | Open | 2026-12-04 06:23 | | |
@@ -636,8 +649,8 @@ and 2 Info: 312 open, 6 fixed in part, 70 fixed and not yet verified, 38 verifie
 - [Instruments and effects](review/instruments-and-effects.md) (62)
 - [Song model and editing](review/song-model-and-editing.md) (50)
 - [Tests and startup](review/tests-and-startup.md) (36)
-- [Build and release](review/build-and-release.md) (15)
-- [CI](review/ci.md) (10)
-- [Tools and check scripts](review/tools-and-check-scripts.md) (10)
+- [Build and release](review/build-and-release.md) (20)
+- [CI](review/ci.md) (14)
+- [Tools and check scripts](review/tools-and-check-scripts.md) (11)
 - [Code quality](review/code-quality.md) (8)
 - [Dependencies](review/dependencies.md) (1)
