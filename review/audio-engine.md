@@ -3,30 +3,6 @@
 Each finding in this category, in full. The rules for recording findings, the review's
 progress and the Work list of every finding are in [`REVIEW.md`](../REVIEW.md).
 
-### - [x] 1. A panic in a worker thread freezes the audio thread (High)
-
-- **Status:** Verified
-- **Found:** 2026-12-03 02:32 UTC, commit `735e2e3`
-- **Re-checked:** 2026-12-04 05:05 UTC, still present (part 1, second pass)
-- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. Device code that panics is caught on the workers and the audio thread (the track is silent for the block, `DSP_PANICS` counts it); the audio thread no longer waits for good. No test yet: no device panics on purpose.
-- **Fixed:** 2026-12-04 12:23 UTC, on top of commit `abcd2cd` (not yet committed). Completed by #227 and #316: every path that runs device code catches a panic.
-- **Verified:** 2026-12-04 12:23 UTC, by the test `a_panicking_device_never_stops_the_audio`
-- **Reopened:** 2026-12-04 06:00 UTC: the review of the fixes found the fix incomplete, see #227
-
-`src/engine.rs:298` (`Pool::new`) and `Pool::run`: each worker runs `job.run()` and then
-sends "done". If a track's device code panics on a worker (an index out of range in a DSP routine,
-say), that worker thread ends without sending "done". With two or more workers the other workers
-still hold the "done" sender, so `spin_recv(&self.done, ...)` at `:332` falls through to a blocking
-`recv()` that never returns. The audio thread stops for good while holding the engine lock: no
-sound, and every part of the interface that takes the lock hangs too. Later jobs sent to the dead
-worker fail and run on the audio thread, so only the first hang matters, but it is permanent.
-
-**Fix:** in the worker loop, wrap the job:
-`let ok = std::panic::catch_unwind(AssertUnwindSafe(|| unsafe { job.run() })).is_ok();` and
-always send "done" (with `ok`). On a failure, mark that track as faulted (silence it and report
-"<device> stopped working" through `problems`) instead of running it again. Do the same around the
-jobs the audio thread runs itself. Add a test with a device that panics and assert `run` returns.
-
 ### - [x] 5. The worker pool allocates on the audio thread (Low)
 
 - **Status:** Fixed, not yet verified
@@ -40,27 +16,6 @@ thread can wait on the memory allocator's lock.
 **Fix:** keep a `Vec<DevJob>` in the pool (or in `Rt`) and `clear()` it each block, or run the
 local jobs straight from the `jobs` slice by index (`k % (w + 1) == 0`) plus a small fixed array
 for the ones a full queue sent back.
-
-### - [x] 17. The arrangement loop drops notes on its first beat (High)
-
-- **Status:** Verified
-- **Found:** 2026-12-03 13:10 UTC, commit `98281ca` (part 1 of the full `src/` review)
-- **Re-checked:** 2026-12-04 05:05 UTC, still present (part 1, second pass)
-- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. A block that would cross the loop end stops there (`loop_cut`), and the block after the wrap plays notes from the loop start itself.
-- **Verified:** 2026-12-04 05:42 UTC, by the test `the_arrangement_loop_plays_its_first_beat_every_time`
-
-`src/engine.rs:2583` (`render_chunk`): the block that crosses the loop end only emits notes up to
-the end (`a_lim`), but the playhead still moves forward by the whole block (`self.beat += span`),
-and the wrap at `:2563` only subtracts `loop_len`. So the next block starts at
-`loop_start + overshoot`, and a note exactly on the loop start fails `g < lo` in `emit_notes`.
-Audio clips also play a short piece from past the loop end.
-
-Example: loop 0–16 beats, a note at beat 0, 44.1 kHz. The block covering 15.999–16.002 stops at
-16.0, the next starts at about 0.0015, and the downbeat note is never played on any repeat.
-
-**Fix:** split the block at the loop end, so the next block starts exactly at `loop_start`; or,
-when wrapping, also emit notes and mix audio for the rest of the block from `loop_start`. Add a
-test with a note on the loop start that must sound on every pass.
 
 ### - [ ] 18. Long recordings reallocate the take on the audio thread (Medium)
 
@@ -337,58 +292,6 @@ buffer an assertion or an error, not a silent no-op.
 
 **Fix:** move `e0` back only by the overshoot `loop_cut` can leave (when `a0 - loop_start` is under a frame or two of beats); otherwise keep `e0 = a0`.
 
-### - [x] 225. A device that panics every block panics hundreds of times a second, and nobody is told (Medium)
-
-- **Status:** Verified
-- **Found:** 2026-12-04 06:00 UTC, commit `f42c86a` (review of the fixes in pull request #7)
-- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). A device that panics is switched off (`DevRt::faulted`) until it is switched off and on; the interface says so once per failure.
-- **Fixed:** 2026-12-04 12:23 UTC, on top of commit `abcd2cd` (not yet committed). Completed by #316: devices in rack chains are switched off too.
-- **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). Completed by #343.
-- **Verified:** 2026-12-04 15:43 UTC, by the test `an_instrument_failing_on_a_note_is_switched_off`
-- **Reopened:** 2026-12-04 11:50 UTC: the review of the fixes in `7cc2736` found that devices inside rack chains are not switched off, see #316. The test `a_panicking_device_never_stops_the_audio` still passes for devices on a track.
-- **Reopened:** 2026-12-04 14:34 UTC: a targeted review of `engine.rs` found that a panic in `deliver`, `modulate` and the other calls outside `process` does not switch the device off, see #343
-
-`src/engine.rs:275`: `run_guarded` (the fix for #1) silences only that block. The device is not marked faulted, the default panic hook writes to stderr (a lock and allocation) on the audio and worker threads each time, and `DSP_PANICS` is never read. #1's fix asked for the track to be marked faulted and reported through `problems`; the comment saying the message "went to the log" is wrong, as no hook is installed. A routine that indexes out of range every block gives a silent track, piling dropouts and no explanation.
-
-**Fix:** after a panic, mark the track or device faulted and skip it from then on; have the interface read `DSP_PANICS` and report it.
-
-### - [x] 227. Device code outside the worker pool is still not guarded against panics (High)
-
-- **Status:** Verified
-- **Found:** 2026-12-04 06:00 UTC, commit `f42c86a` (review of the fixes in pull request #7)
-- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). Every path that runs device code catches a panic: `run_devices` (one thread, the External Audio Effect's track, the workers), `run_effect` (returns and the Main track included) and the instrument call.
-- **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). Completed by #343.
-- **Verified:** 2026-12-04 15:43 UTC, by the test `a_panicking_device_never_stops_the_audio`, `an_instrument_failing_on_a_note_is_switched_off`
-- **Reopened:** 2026-12-04 14:34 UTC, still present in part (targeted review of `engine.rs`): device code run directly in `render_chunk` is outside every `catch_unwind`: the MIDI-effect pass (`apply_midi_rack`, `midi_fx_timed_apply`, `midi_fx_apply`, `cc_control_msgs`, `src/engine.rs:3031`-3072), `mpe_shape` (3166), automation's `set_param` through `apply_device_auto` (3111, 3147, 3269) and `transport_to` on return and Main devices (3240, 3262). A panic there, for example in an automated `set_param` or an Arpeggiator, still stops the audio. Fix: wrap those steps and the return and Main device loops in `catch_unwind`, and switch the failing device off with `fault`.
-
-`src/engine.rs:3123`: #1 is marked fixed ("caught on the workers and the audio thread"), but the single-thread path (`run_devices` when not parallel), External Audio Effect tracks (`here`), the returns and the Main track run device code without `catch_unwind`. With threads set to 1, or a panicking device on a return, the panic unwinds through the audio callback and the audio stops.
-
-**Fix:** wrap those `run_devices`/`run_effect` calls the same way as `Pool::run`.
-
-### - [x] 316. A device inside a rack chain that panics is never switched off (Medium)
-
-- **Status:** Verified
-- **Found:** 2026-12-04 11:50 UTC, commit `7cc2736` (review of the fixes in commit `7cc2736`)
-- **Fixed:** 2026-12-04 12:23 UTC, on top of commit `abcd2cd` (not yet committed). Each device in a rack chain runs with a panic caught: it is switched off (`fault`), skipped from then on, and the chain's buffer is always put back.
-- **Verified:** 2026-12-04 12:23 UTC, by the test `a_panicking_device_never_stops_the_audio`
-
-`src/engine.rs:4627`: the chain code (here, at :4634, and the nested rack at :4630) calls `process` without `catch_unwind`, so only the outer catch in `run_devices` catches a panic there. The device is never marked `faulted`: the whole track goes silent, `DSP_PANICS` rises every block, and the toast at `src/app.rs:7048` is shown again every frame. A panic in a nested rack also leaves `ch.buf` empty after `mem::take`, so later blocks panic on `ch.buf[0][i]` even if the first fault was a one-off. Example: an Instrument Rack whose synth panics in `process` silences the track for good and prints a few hundred panics a second from the audio thread. This is the part of #225 that the fix missed.
-
-**Fix:** wrap each chain device's work in `catch_unwind` and call `fault(dv, ..)`; skip a device whose `dv.faulted` is set; put `ch.buf` back if a nested rack unwinds.
-
-### - [x] 319. A slower tempo just past the loop end can still skip the loop's first note (Medium)
-
-- **Status:** Verified
-- **Found:** 2026-12-04 11:50 UTC, commit `7cc2736` (review of the fixes in commit `7cc2736`)
-- **Fixed:** 2026-12-04 12:23 UTC, on top of commit `abcd2cd` (not yet committed). `loop_cut` records that it stopped a block at the loop end (`Rt::cut_at_loop`), and the wrap after it plays from the loop start whatever the tempo now.
-- **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). Completed by #330.
-- **Verified:** 2026-12-04 15:43 UTC, by the test `the_loop_start_plays_when_the_tempo_drops_past_the_end`
-- **Reopened:** 2026-12-04 12:39 UTC: the review of the fixes in `56a9cb3` found the fix incomplete, see #330
-
-`src/engine.rs:2652`: the new 2-frame limit (#221) uses this block's beats-per-frame, but `loop_cut` sized the overshoot with the previous block's tempo. Not confirmed by running it: `render_chunk` reads the tempo lane at the beat already past the loop end before it wraps, so if the tempo there is under about half the loop's tempo, the overshoot can exceed `2*bpf`, `e0` stays at `a0` and the note on the loop's first beat is skipped (#17 again). Example: an arrangement loop over a 160 BPM section with tempo automation dropping to 70 BPM right after the loop end.
-
-**Fix:** have `loop_cut` record that it cut at the loop end and test that flag here, or compare against the beats-per-frame `loop_cut` used.
-
 ### - [ ] 330. The fix for #319 never takes effect: the loop-end flag is cleared before the wrap (Medium)
 
 - **Status:** Fixed in part, see #353
@@ -422,17 +325,6 @@ buffer an assertion or an error, not a silent no-op.
 `src/engine.rs:2127`: `Rt::sync_with` searches `old_song.all_tracks()` linearly for each track, which grows with the square of the track count, and it runs under the engine lock on every sync, which is every frame of a knob drag. Example: a Set with hundreds of tracks does tracks² uid comparisons per frame while holding the audio lock.
 
 **Fix:** try the same index first, or build a uid-to-index map once outside the per-track loop, ideally before the lock is taken, in `sync_song`.
-
-### - [x] 343. An instrument that panics on a note or a modulator update is never switched off (Medium)
-
-- **Status:** Verified
-- **Found:** 2026-12-04 14:34 UTC, commit `9fdf8f8` (targeted review of `engine.rs` and `als.rs`)
-- **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). Note delivery, note expression, the transport and modulator updates run inside the per-device guard (on tracks and in rack chains); a failure switches the device off.
-- **Verified:** 2026-12-04 15:43 UTC, by the test `an_instrument_failing_on_a_note_is_switched_off`
-
-`src/engine.rs:4303`: only `process` is inside the per-device `catch_unwind`. `deliver` (note on and off, controllers), `note_expression_id`, `transport_to` and `modulate` are caught only by the outer guard in `run_devices`, which never sets `faulted`. Example: a synth that panics in `note_on` silences the whole track on every block with a note, and `DSP_PANICS` keeps rising for as long as notes play, which is what #225 meant to end.
-
-**Fix:** put `deliver`, `note_expression_id` and `transport_to` inside the same per-device `catch_unwind` and call `fault(d, ..)` on failure; do the same for `modulate` and the rack-chain `deliver` in `process_rack`.
 
 ### - [x] 344. Switching off a crashed device can crash the interface (Medium)
 

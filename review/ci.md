@@ -3,19 +3,6 @@
 Each finding in this category, in full. The rules for recording findings, the review's
 progress and the Work list of every finding are in [`REVIEW.md`](../REVIEW.md).
 
-### - [x] 4. CI never ran the tests (Medium)
-
-- **Status:** Verified
-- **Found:** 2026-12-03 02:32 UTC, commit `735e2e3`
-- **Fixed:** 2026-12-03 02:32 UTC, commit `735e2e3`
-- **Verified:** 2026-12-03 02:51 UTC, first Review run: all tests pass (commit `044252c`)
-
-The workflows built the packages but never ran `cargo test`, so the 322 tests (golden devices,
-export formats, codecs, the stress tests) only ran when someone remembered to.
-
-**Fix:** the Review workflow has a `tests` job running `cargo test --release --offline --locked`,
-as `docs/CRAFT-LIBS-REFACTOR.md` describes for Linux. It now runs on every branch.
-
 ### - [ ] 14. The review report points to a full list that does not exist (Low)
 
 - **Status:** Open

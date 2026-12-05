@@ -11,8 +11,11 @@
   with them; re-check findings already listed instead of adding them twice.
 - Keep `REVIEW.md` itself short (rules, progress, Work list): reviews read only its first 150 KB.
 - A review only reads. Change code only when a fix is asked for; then fill in the finding's
-  **Fixed** date (in its Work list row and its section) and tick its box, and its **Verified** date once a test, CI run or try-out shows
-  it works.
+  **Fixed** date (in its Work list row and its section) and tick its box.
+- **Solved findings are removed.** Once a test, CI run or try-out shows a fix works, delete the
+  finding's Work list row and its section in `review/`, update the totals and category counts, and
+  name the removed numbers and how each was verified in the commit message. Numbers are never
+  reused; a fix not yet verified, or only fixed in part, stays listed.
 
 ## Git
 

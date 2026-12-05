@@ -5,41 +5,6 @@ progress and the Work list of every finding are in [`REVIEW.md`](../REVIEW.md).
 
 The undo history is capped (`prefs.undo_limit`, 10–2000), so it cannot grow without limit.
 
-### - [x] 54. Cut, Delete, Insert and Paste Time leave tempo, Main, return and take lanes behind (High)
-
-- **Status:** Verified
-- **Found:** 2026-12-03 13:32 UTC, commit `98281ca` (part 5 of the full `src/` review)
-- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. Cut, Delete, Insert and Paste Time move the returns' and the Main track's lanes (tempo too), take lanes with their comped ranges, and time signature changes.
-- **Verified:** 2026-12-04 05:42 UTC, by the test `time_edits_move_every_lane`
-
-`src/model.rs:2750` (`delete_time`, `insert_time`, `paste_time`) moves only the regular tracks'
-clips and automation, and the locators. The Main track's tempo and volume lanes, the returns'
-automation, the time signature changes and the take lanes (their clips and comped ranges) stay
-where they were. Delete bars 8–16 of a Set with a tempo ramp at bar 32: the music moves 8 bars
-earlier, the ramp does not, and the drop plays at the wrong tempo; a 3/4 change lands in the wrong
-bar; take lanes no longer line up, so comping copies the wrong audio.
-
-**Fix:** shift `master.auto`, `returns[*].auto`, `sig_changes` and `takes[*].clips` / `comped` in
-all three, the same way as the track lanes.
-
-### - [x] 55. Take lanes and samples inside racks are silent after a Set is reopened (High)
-
-- **Status:** Verified
-- **Found:** 2026-12-03 13:32 UTC, commit `98281ca`
-- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. `Song::audio_refs_mut` walks take lanes, racks and kit returns at any depth and frozen originals; `reload_audio` and `relink_missing` use it.
-- **Verified:** 2026-12-04 05:42 UTC, by the test `reopening_loads_takes_racks_and_frozen_tracks`
-
-`src/model.rs:2569` (`reload_audio`), and `relink_missing` (`:2523`): the audio data is not saved
-in the Set (`#[serde(skip)]`) and is loaded again on open, but only for slots, arrangement clips and
-top-level devices. Take-lane clips (`t.takes[*].clips`) and devices inside racks
-(`d.chains[*].devices`) are skipped. Record three takes, save and reopen: the takes are silent, and
-comping puts a clip with no sound into the main lane. A Simpler or drum kit inside an Instrument
-Rack is silent too, and File > Relink never finds it. The files are still on disk; only loading
-them is missing.
-
-**Fix:** walk the take-lane clips, and the chains recursively, in both functions. Add a test that
-saves and reopens a Set with a take and a racked Simpler.
-
 ### - [ ] 56. Deleting a return leaves sends, send automation and mappings on the wrong return (Medium)
 
 - **Status:** Fixed in part, see #380
@@ -57,21 +22,6 @@ was C, and return B keeps the wrong send values.
 
 **Fix:** when return *i* is deleted, remove `sends[i]` from the returns too, drop or shift Send
 lanes and mappings, and have `fix` remove Send lanes past the last return.
-
-### - [x] 57. Paste Time puts automation on whichever lane is in the same position (Medium)
-
-- **Status:** Verified
-- **Found:** 2026-12-03 13:32 UTC, commit `98281ca`
-- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. `TimeChunk` keeps each lane's target; Paste Time finds or makes the lane by target.
-- **Verified:** 2026-12-04 05:42 UTC, by the test `time_edits_move_every_lane`
-
-`src/model.rs:2815`: automation is matched to lanes by position in `t.auto`, not by what the lane
-controls. Copy time on a track with lanes [Volume, Filter Freq], delete the Volume lane, paste: the
-volume points go into Filter Freq and push the cutoff near its maximum. A lane missing on the paste
-side is dropped without a word.
-
-**Fix:** keep the `AutoTarget` with each lane in `TimeChunk`, and on paste find or create the lane
-by target (`ensure_auto`).
 
 ### - [x] 58. A Set can hand out duplicate ids, and a 0 time signature or tempo is not repaired (Medium)
 
@@ -155,41 +105,6 @@ is inserted where the first pick was. With G = [A, B, C] and D ungrouped, groupi
 
 **Fix:** when the parents differ, insert after the last track of the first pick's outermost group,
 or use the common parent.
-
-### - [x] 64. A pasted or duplicated track's automation and modulators still point at the original's devices (Medium)
-
-- **Status:** Verified
-- **Found:** 2026-12-03 13:32 UTC, commit `98281ca` (in `src/app.rs`, seen in passing during part 5)
-- **Re-checked:** 2026-12-03 13:38 UTC, confirmed in part 6a, and in six places, not one
-- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). `Song::renew_device_ids` renews every device id at any depth and retargets modulators; `remap_lanes` follows for lanes. Used by Paste Track, Duplicate Track, Duplicate Return, Paste Device, template tracks and default tracks.
-- **Verified:** 2026-12-04 07:33 UTC, by the test `a_copy_points_at_its_own_devices`
-
-Pasting a track gives its top-level devices new ids, but its device automation lanes
-(`AutoTarget::Device`), `mod_target` and `mod_more` keep the old ids, so they control the original
-track's devices (or nothing), and devices inside racks keep their old ids, so two devices in the
-Set share one. Duplicate Track A, change the copy's Reverb lane: A's Reverb moves, and the copy's
-LFO still drives A's filter. The same gap is in: Paste Track (`src/app.rs:4116`), Duplicate Track
-(`:2359`), Duplicate Return (`src/session.rs:1881`), a new track from a saved default track
-(`src/app.rs:2297`, rack ids), Paste Device (`:4142`, modulator targets) and adding a track from a
-template (`:3005`, rack ids).
-
-**Fix:** one helper that gives every device a new id, recursing into chains, and rewrites lanes,
-`mod_target` and `mod_more` through the old-to-new map; use it on all six paths.
-
-### - [x] 146. A frozen track saved, reopened and unfrozen comes back silent (High)
-
-- **Status:** Verified
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93` (second pass of part 5)
-- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. Fixed with #55: the frozen original's samples are loaded too.
-- **Verified:** 2026-12-04 05:42 UTC, by the test `reopening_loads_takes_racks_and_frozen_tracks`
-
-`src/model.rs:2579`: as #55, `reload_audio` and `relink_missing` never look inside `Track::frozen`
-(the original track kept for Unfreeze), and audio is not saved in the Set, so after a reopen
-Unfreeze (`src/app.rs:4771`) brings back clips and samplers with no sound. The files are still on
-disk.
-
-**Fix:** walk `t.frozen` (slots, arrangement, devices) in both functions, or reload audio in
-`unfreeze_track`. Fix with #55.
 
 ### - [ ] 147. Inserting a track can move another track's routing onto the new track (Medium)
 
@@ -318,17 +233,6 @@ from the Groove Pool and clip envelopes disappear and the clip sounds different.
 
 **Fix:** make the fill a one-bar clip holding only the roll from beat 0, or place it with `offset: 12.0`.
 
-### - [x] 264. Delete, Cut, Insert and Paste Time bend automation outside the edited range (Medium)
-
-- **Status:** Verified
-- **Found:** 2026-12-04 06:30 UTC, commit `53c9200` (part 5, third pass)
-- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). Delete and Insert Time hold the values at their edges; Copy Time takes the edge values with the range, and Paste Time replaces the held gap.
-- **Verified:** 2026-12-04 07:33 UTC, by the test `time_edits_keep_edges_signatures_and_locators`
-
-`src/model.rs:2775`: `delete_time_in` drops the points inside [a, b) and `insert_time_in` shifts later ones, but neither adds points at the edges, so the segment across the edit is re-interpolated; `copy_time` (`:2828`) copies only points strictly inside. Volume points (0, 0.0) and (100, 1.0), Delete Time 10–90: at beat 10 the volume is 0.5 where the audio now there played at 0.9.
-
-**Fix:** before cutting or inserting, add points holding `value_at(a)` and `value_at(b)` (and at `at` and `at + len` for insert), and copy the edge values into the chunk.
-
 ### - [ ] 265. Slice to New MIDI Track can make a track with two instruments (Medium)
 
 - **Status:** Open
@@ -347,39 +251,6 @@ from the Groove Pool and clip envelopes disappear and the clip sounds different.
 `src/editops.rs:153`: `quantize_audio` starts `pins` from the beat-0 markers only and overwrites `c.warp_markers` with them plus the hit pins, so markers at beats 8 and 12 on a warped vocal disappear and the audio between is stretched differently. Only Undo brings them back.
 
 **Fix:** keep the existing markers and add hit pins between them (skipping hits too close to a kept marker), or ask before replacing them.
-
-### - [x] 267. Delete Time drops the time signature in force after the cut (Medium)
-
-- **Status:** Verified
-- **Found:** 2026-12-04 06:30 UTC, commit `53c9200` (part 5, third pass)
-- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). The last change inside the cut moves to its start (a change at its end wins).
-- **Verified:** 2026-12-04 07:33 UTC, by the test `time_edits_keep_edges_signatures_and_locators`
-
-`src/model.rs:2842`: a change inside (a, b) is removed outright, so what follows b reverts to the earlier signature, and a change at b moves onto one kept at a. 4/4 with a 3/4 change at beat 32, Delete Time 30–34: everything after is counted in 4/4. Changes at 16 and 24, Delete Time 16–24: two changes at beat 16.
-
-**Fix:** carry the last change inside the range to beat a (replacing any there), then dedup by beat.
-
-### - [x] 268. Cut Time then Paste Time loses the range's time signatures and locators (Medium)
-
-- **Status:** Verified
-- **Found:** 2026-12-04 06:30 UTC, commit `53c9200` (part 5, third pass)
-- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). `TimeChunk` carries the range's signature changes and locators.
-- **Verified:** 2026-12-04 07:33 UTC, by the test `time_edits_keep_edges_signatures_and_locators`
-
-`src/model.rs:2823`: `copy_time`'s `TimeChunk` holds only clips and automation, while `delete_time` removes signature changes and locators in the range. A locator "Drop" and a 7/8 change at beat 40, Cut Time 32–48, Paste Time at 64: both are gone for good.
-
-**Fix:** add the range's signature changes and locators to `TimeChunk` (relative to `a`) and insert them in `paste_time`.
-
-### - [x] 269. A Set with time signature changes out of order gets wrong bars (Medium)
-
-- **Status:** Verified
-- **Found:** 2026-12-04 06:30 UTC, commit `53c9200` (part 5, third pass)
-- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). `Song::fix` sorts the changes and keeps one per beat (`tidy_sigs`).
-- **Verified:** 2026-12-04 07:33 UTC, by the test `time_edits_keep_edges_signatures_and_locators`
-
-`src/model.rs:2463`: `Song::fix` drops non-finite and negative beats but never sorts or dedups `sig_changes`, while `bar_info` stops at the first change past the beat and `sig_at` searches from the end. Changes [{64, 3/4}, {16, 6/8}]: the 6/8 at 16 is never applied, so bars, grid and metronome are wrong from beat 16.
-
-**Fix:** in `fix`, sort `sig_changes` by beat (`total_cmp`) and dedup on the same beat, keeping the last.
 
 ### - [x] 270. A Set with an id near the maximum crashes debug builds or reuses ids (Medium)
 
@@ -447,28 +318,6 @@ from the Groove Pool and clip envelopes disappear and the clip sounds different.
 `src/actions.rs:163`: `arm_selected` calls `self.changed()` even when nothing was armed, adding a "Change" row to the history and marking the Set unsaved.
 
 **Fix:** call `changed()` only when `t.arm` was flipped.
-
-### - [x] 320. Paste Time and Duplicate Time can start or leave the pasted piece in the wrong time signature (Medium)
-
-- **Status:** Verified
-- **Found:** 2026-12-04 11:50 UTC, commit `7cc2736` (review of the fixes in commit `7cc2736`)
-- **Fixed:** 2026-12-04 12:23 UTC, on top of commit `abcd2cd` (not yet committed). Copy Time takes the signature in force at the range start; Paste Time puts the signature in force where it pastes back after the piece (edge changes that change nothing are left out).
-- **Verified:** 2026-12-04 12:23 UTC, by the test `time_edits_keep_edges_signatures_and_locators`
-
-`src/model.rs:3077`: Paste Time and Duplicate Time now bring the range's time signature changes (#268), but not the signature in force at the range start, and nothing restores the signature after the pasted piece; `copy_time` (`src/model.rs:3260`) takes only changes with `beat >= a`. Example: a 4/4 Set with 3/4 at beat 4 and 4/4 at 12. Copy Time [8,16) and paste at 32, where 4/4 is in force: beats 32-36, a copy of 3/4 music, play in 4/4. Or copy [4,10) and paste at 32: everything after beat 38 becomes 3/4.
-
-**Fix:** in `copy_time`, add a change at beat 0 with `sig_at(a)`; in `paste_time`, add one at `at + len` with the signature in force at `at` before the insert, unless a change is already there.
-
-### - [x] 323. A copied track's clip envelopes still name the original's devices (Medium)
-
-- **Status:** Verified
-- **Found:** 2026-12-04 11:50 UTC, commit `7cc2736` (review of the fixes in commit `7cc2736`)
-- **Fixed:** 2026-12-04 12:23 UTC, on top of commit `abcd2cd` (not yet committed). `remap_track` remaps the copied track's clip envelopes (slots, timeline, takes) as well as its lanes.
-- **Verified:** 2026-12-04 12:23 UTC, by the test `a_copy_points_at_its_own_devices`
-
-`src/app.rs:2370` (also :3051, :4184 and `src/session.rs:1891`): Duplicate Track, Paste Track, Duplicate Return and template tracks renew device ids and remap `t.auto`, but clip envelopes (`Clip::envelopes`, which can target `AutoTarget::Device { dev }`) keep the old ids, so in the copy they control nothing. Example: a MIDI clip with an envelope on its synth's cutoff; after Duplicate Track the copy plays with a fixed cutoff.
-
-**Fix:** call `remap_lanes(&mut c.envelopes, &map)` for every clip in the copied track's slots, arrangement and takes.
 
 ### - [x] 336. A copied frozen track keeps the source track's device ids in its frozen original (Medium)
 

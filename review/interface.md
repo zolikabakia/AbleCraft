@@ -31,24 +31,6 @@ preferences file panics when byte 8 falls inside a character, as Settings > MCP 
 
 **Fix:** `self.prefs.mcp_token.chars().take(8).collect::<String>()`.
 
-### - [x] 65. Deleting or inserting a scene while clips play switches tracks to other clips (Medium)
-
-- **Status:** Verified
-- **Found:** 2026-12-03 13:38 UTC, commit `98281ca` (part 6a of the full `src/` review)
-- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). Inserting, deleting and duplicating into a new scene move the engine's playing, waiting and resuming slots too (`shift_engine_slots`).
-- **Fixed:** 2026-12-04 12:23 UTC, on top of commit `abcd2cd` (not yet committed). Completed by #317 and #324: the engine follows each playing clip by its id.
-- **Verified:** 2026-12-04 12:23 UTC, by the test `a_playing_clip_is_followed_by_its_id`
-- **Reopened:** 2026-12-04 11:50 UTC: the review of the fixes in `7cc2736` found that Undo and Redo of a scene insert or delete do not shift the slots, see #324
-
-`src/app.rs:2401`: `delete_scene`, `insert_scene` and the scene insert in `duplicate_selected`
-(`:2692`) shift every track's slots, but the engine's playing slot (`PlayState.slot`) and queued
-launches keep their old numbers, and `sync_song` only checks whether that slot is now empty. A clip
-plays in scene 3 and scene 4 has a clip on that track: delete scene 1, and the scene 4 clip plays
-instead. Insert a scene above a playing clip: it stops, or the clip from the row above plays.
-
-**Fix:** after changing the slot lists, take the engine lock and shift each track's playing and
-queued slot numbers the same way, as `move_session_clip` already does (`:2540`).
-
 ### - [ ] 66. The note editor copies the whole Set every frame when folded to the scale (Medium)
 
 - **Status:** Open
@@ -770,17 +752,6 @@ both modes take the same click.
 
 **Fix:** carry each source note's `prob`, `vel_dev` and `expr` through `ps`/`seq` into the new notes.
 
-### - [x] 293. Duplicate Chain leaves nested devices sharing ids with the original (Medium)
-
-- **Status:** Verified
-- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6b, third pass)
-- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). Duplicate Chain uses `renew_device_ids`.
-- **Verified:** 2026-12-04 07:33 UTC, by the test `a_copy_points_at_its_own_devices`
-
-`src/rackview.rs:263`: only the chain's top-level devices get new uids, not those inside racks, kit pads and kit returns. A chain holding a Drum Kit with a Reverb on its Return A, duplicated: clicking one Reverb opens the other, and automation or hosted state goes to whichever is found first.
-
-**Fix:** renew uids recursively through `chains` and `kit_returns`, as `Song::fix` walks them.
-
 ### - [ ] 294. The test tone's audio is freed on the audio thread (Low)
 
 - **Status:** Open
@@ -820,17 +791,6 @@ both modes take the same click.
 
 **Fix:** parse within a small range, or use `saturating_sub`.
 
-### - [x] 317. After a scene insert or delete, the engine plays shifted slots against the old Set until the frame ends (Medium)
-
-- **Status:** Verified
-- **Found:** 2026-12-04 11:50 UTC, commit `7cc2736` (review of the fixes in commit `7cc2736`)
-- **Fixed:** 2026-12-04 12:23 UTC, on top of commit `abcd2cd` (not yet committed). The engine no longer has its slots shifted ahead of the new Set: `PlayState` holds the playing clip's id and `sync_with` follows it to its row when the new Set arrives, under the same lock.
-- **Verified:** 2026-12-04 12:23 UTC, by the test `a_playing_clip_is_followed_by_its_id`
-
-`src/app.rs:2401`: inserting or deleting a scene renumbers the engine's playing and queued slots at once (`shift_engine_slots`), but the engine gets the new Set only in `settle_edits` at the end of the frame. An audio block rendered in between reads the shifted slot from the old Set's rows: it can play another clip's notes, or stop the track for good when that old slot holds a one-shot clip that has already ended (`src/engine.rs:2831`, `tr.playing = None`). Example: a track plays scene 4's looping clip and scene 1 is deleted; a block renders with slot 3 against the old Set, where slot 3 is an ended one-shot clip, and the track stops.
-
-**Fix:** shift the slots and swap in the new Set under one engine lock, e.g. in `sync_song` or right after it.
-
 ### - [x] 318. Edit > Delete deletes leftover selected notes instead of the track or clip just picked (Medium)
 
 - **Status:** Fixed, not yet verified
@@ -842,28 +802,6 @@ both modes take the same click.
 `src/menus.rs:418`: Edit > Delete now deletes selected notes whenever the Clip View is open, without the `pr_focus` check `delete_selected` uses (`src/app.rs:2651`). That check exists so leftover notes are not deleted in place of what the person just picked. Example: select notes in a clip, click a track header or another clip, then choose Edit > Delete: the old notes are deleted and the track or clip stays.
 
 **Fix:** delete notes only when the note editor last had focus, e.g. keep `pr_focus` from before the menu opened and test it here.
-
-### - [x] 322. Deleting the scene whose clip is playing leaves its notes sounding (Medium)
-
-- **Status:** Verified
-- **Found:** 2026-12-04 11:50 UTC, commit `7cc2736` (review of the fixes in commit `7cc2736`)
-- **Fixed:** 2026-12-04 12:23 UTC, on top of commit `abcd2cd` (not yet committed). A playing clip whose row is gone stops with its notes let go (`held` cleared, `notes_off`).
-- **Verified:** 2026-12-04 12:23 UTC, by the test `a_playing_clip_is_followed_by_its_id`
-
-`src/app.rs:2446`: when the playing clip's scene is deleted, `tr.playing` is set to `None` in the engine directly, skipping the cleanup `sync_song` does for a deleted clip (`src/engine.rs:2116`-2121: `held.clear()` and `notes_off()` on every device). Not confirmed by running it: notes already sounding should keep ringing until their own ends, and an audio clip is cut without the usual stop. Example: a pad clip with 8-bar notes plays in scene 2; deleting scene 2 stops the clip but its notes go on for up to 8 bars.
-
-**Fix:** when the shift maps a playing slot to none, also clear `held` and call `notes_off()` on the track's devices, or leave that case to `sync_song`.
-
-### - [x] 324. Undo and Redo of a scene insert or delete still switch playing tracks to other clips (Medium)
-
-- **Status:** Verified
-- **Found:** 2026-12-04 11:50 UTC, commit `7cc2736` (review of the fixes in commit `7cc2736`)
-- **Fixed:** 2026-12-04 12:23 UTC, on top of commit `abcd2cd` (not yet committed). Following by id works for every new Set the engine gets, Undo and Redo included.
-- **Verified:** 2026-12-04 12:23 UTC, by the test `a_playing_clip_is_followed_by_its_id`
-
-`src/app.rs:1743`: `shift_engine_slots` is called only from `insert_scene`, `delete_scene` and duplicate, not from `after_history`, so Undo or Redo of those changes moves the rows without moving the engine's slots, and #65 still happens through the history. Example: delete scene 1 while scene 3's clip plays (it correctly moves to row 2), then Undo: the engine still plays row 2, now a different clip. This is the part of #65 that the fix missed.
-
-**Fix:** in `after_history`, map each track's playing clip to its row in the restored Set by clip id, or compare scene ids before and after and shift.
 
 ### - [x] 325. MIDI and key mappings to a clip slot or scene stay on the old row after a scene insert or delete (Medium)
 

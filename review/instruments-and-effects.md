@@ -6,22 +6,6 @@ progress and the Work list of every finding are in [`REVIEW.md`](../REVIEW.md).
 The engine calls a device's `set_param` on the audio thread for automation and modulators, so
 anything `set_param` does counts as audio-thread work.
 
-### - [x] 44. Automating the Convolution Reverb rebuilds it on the audio thread every block (High)
-
-- **Status:** Verified
-- **Found:** 2026-12-03 13:28 UTC, commit `98281ca` (part 4 of the full `src/` review)
-- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. While sound plays, a changed control has the response built on a builder thread and swapped in by `process` (the delay line kept, so the tail goes on; old partitions freed on that thread). Before any sound and offline it is still built at once, so renders and the golden data are unchanged.
-- **Verified:** 2026-12-04 05:42 UTC, by the test `a_control_moved_while_playing_builds_off_the_audio_thread`
-
-`src/convo.rs:293`: `set_param` calls `rebuild()` whenever Decay, Predelay, Low Cut or High Cut
-changes. That builds the impulse response again (up to 10 s of samples, allocated and filtered),
-runs an FFT of every partition on other threads (`crate::par::map`) and reallocates all lanes. With
-an LFO or automation on one of them, that happens every 64-frame block: continuous dropouts, and the
-reverb's tail resets each block.
-
-**Fix:** have `set_param` only record the new settings; build the partitions on a thread that is
-not the audio thread and swap the finished lanes in.
-
 ### - [ ] 45. Grain Studio allocates hundreds of strings on the audio thread every block (Medium)
 
 - **Status:** Open

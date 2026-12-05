@@ -3,22 +3,6 @@
 Each finding in this category, in full. The rules for recording findings, the review's
 progress and the Work list of every finding are in [`REVIEW.md`](../REVIEW.md).
 
-### - [x] 9. Clippy findings (Low)
-
-- **Status:** Verified
-- **Found:** 2026-12-03 02:32 UTC, commit `735e2e3` (count updated 02:51 UTC, commit `044252c`)
-- **Fixed:** 2026-12-04 16:20 UTC, on top of commit `f9c1368` (not yet committed). The fix list worked through: the one error (a hand-typed ln 2, now `LN_2`, same sound), the negated comparison, every collapsible `if` and needless borrow (`cargo clippy --fix`), the complex types named, the long argument lists allowed as elsewhere, the two `Default` fields and the doc list item. The index-style loops in the sound code are allowed crate-wide, with the reason in `main.rs`. Linux-only code is checked by CI.
-- **Verified:** 2026-12-04 16:20 UTC, by the test `cargo clippy --all-targets` (no warnings on Windows)
-
-The Review workflow's clippy run finds about 290 lints in the project's own code, all style:
-`collapsible_if` 228, `needless_range_loop` 40, `type_complexity` 12, `too_many_arguments` 6 and a few single ones.
-The one marked as a likely bug, `approx_constant` at `src/inst.rs:130`, is a false alarm: 0.6931472
-is a coefficient of a `2^x` polynomial, not a mistyped `LN_2`; add `#[allow(clippy::approx_constant)]`
-with a comment.
-
-The full list with locations is in the issue "Automated review: fix list (main)".
-`cargo clippy --fix --allow-dirty` applies the mechanical ones; run the tests after.
-
 ### - [ ] 145. The `TUNE` table is written but never read (Low)
 
 - **Status:** Open

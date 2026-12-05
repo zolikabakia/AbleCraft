@@ -60,24 +60,6 @@ the same network can set the tempo and, when Start/Stop Sync is on, start and st
 **Fix:** say so next to the Network Sync setting. If it matters later, add an optional shared
 session name or key that packets must carry (an HMAC over the packet with the key).
 
-### - [x] 26. One forged Network Sync packet stops playback (High)
-
-- **Status:** Verified
-- **Found:** 2026-12-03 13:18 UTC, commit `98281ca` (part 2 of the full `src/` review)
-- **Re-checked:** 2026-12-04 05:02 UTC, still present (part 2, second pass)
-- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. `decode` refuses bps outside 0-20, quantum outside 0-1024 and a phase outside 0..quantum; `set_trim` stores 0 for a value that is not finite.
-- **Verified:** 2026-12-04 05:42 UTC, by the test `messages_go_there_and_back`
-
-`src/netsync.rs:116` (`Packet::decode`) only checks that `phase` and `bps` are finite. With
-`phase = bps = f64::MAX`, `session_now` (`:427`) overflows to infinity, `rem_euclid` makes it NaN,
-and `trim_for` (`:375`) passes the NaN through (`NaN.abs() < 0.002` is false, and `clamp` keeps
-NaN). `readout.set_trim(NaN)` reaches the audio thread (`src/engine.rs:2540`,
-`bpf = tempo * (1 + trim)`), the playhead becomes NaN and stays NaN: clips and automation stop
-until the transport is reset.
-
-**Fix:** in `decode`, refuse a `bps` outside about 0–20 and a `phase` outside 0–quantum; have
-`set_trim` store 0 for any value that is not finite.
-
 ### - [ ] 27. One packet freezes the session's tempo for good (Medium)
 
 - **Status:** Open
