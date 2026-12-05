@@ -526,6 +526,7 @@ impl App {
     /// track with its notes as one clip - in the Arrangement from the start (Arrangement View)
     /// or in the first scene's slot (Session View). The file's tempo is offered, not forced.
     pub fn import_midi_path(&mut self, path: &std::path::Path) {
+        self.outside_edit = true;
         let data = match std::fs::read(path) {
             Ok(d) => d,
             Err(e) => {

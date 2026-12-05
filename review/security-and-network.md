@@ -3,11 +3,12 @@
 Each finding in this category, in full. The rules for recording findings, the review's
 progress and the Work list of every finding are in [`REVIEW.md`](../REVIEW.md).
 
-### - [ ] 2. Network Sync takes gossiped addresses without limit or check (Medium)
+### - [x] 2. Network Sync takes gossiped addresses without limit or check (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 02:32 UTC, commit `735e2e3`
 - **Re-checked:** 2026-12-05 12:33 UTC, still present (targeted review of the outside-input code)
+- **Fixed:** 2026-12-05 16:46 UTC, on top of commit `07a31e6`. `decode` refuses more than 16 gossiped addresses; only private, link-local and loopback addresses are kept; `known` and `peers` hold 32 each (the longest unheard go); `targets` uses a set. Tested in part (`packets_are_bounded_and_bars_of_other_lengths_agree`).
 
 `src/netsync.rs:345`: every address in a received packet's peer list goes into `known`, and
 `targets()` (`:433`) sends each message to every known address, five times a second, for 4.5 s
@@ -60,27 +61,12 @@ the same network can set the tempo and, when Start/Stop Sync is on, start and st
 **Fix:** say so next to the Network Sync setting. If it matters later, add an optional shared
 session name or key that packets must carry (an HMAC over the packet with the key).
 
-### - [ ] 27. One packet freezes the session's tempo for good (Medium)
+### - [x] 29. A stream of UDP packets stops Network Sync from sending (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:18 UTC, commit `98281ca`
 - **Re-checked:** 2026-12-05 12:33 UTC, still present (targeted review of the outside-input code)
-
-`src/netsync.rs:188`: `take` copies any larger tempo stamp, so one packet with
-`tempo_st.0 = u64::MAX` sets it everywhere (every copy passes it on). `set_tempo` then computes
-`self.tempo_st.0 + 1`: in release builds that wraps to 0, so every later tempo change has the
-lowest stamp and is undone by the next packet; in debug builds it panics while holding the state
-lock. `set_run` (`:197`) has the same `+ 1`, so start/stop locks the same way. It lasts until every
-copy on the network restarts.
-
-**Fix:** in `decode`, refuse stamp counters above a sane limit (say 2^48); use `saturating_add` in
-`set_tempo` and `set_run`.
-
-### - [ ] 29. A stream of UDP packets stops Network Sync from sending (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-03 13:18 UTC, commit `98281ca`
-- **Re-checked:** 2026-12-05 12:33 UTC, still present (targeted review of the outside-input code)
+- **Fixed:** 2026-12-05 16:46 UTC, on top of commit `07a31e6`. At most 64 messages are read a round, then sending, expiry and the trim go on.
 
 `src/netsync.rs:319`: the receive loop only ends when `recv_from` returns an error. While packets
 keep arriving (even ones that fail `decode`), the sending, peer expiry and trim update below it
@@ -143,25 +129,16 @@ receives every launch's Set paths, and AbleCraft never opens.
 current user only and `FILE_FLAG_FIRST_PIPE_INSTANCE`, and check the server's user before handing
 paths over.
 
-### - [ ] 192. A copy joining Network Sync can switch the session to its own tempo (Medium)
+### - [x] 192. A copy joining Network Sync can switch the session to its own tempo (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 05:02 UTC, commit `3c2e5d3` (part 2, second pass with no finding limit)
 - **Re-checked:** 2026-12-05 12:33 UTC, still present (targeted review of the outside-input code)
+- **Fixed:** 2026-12-05 16:46 UTC, on top of commit `07a31e6`. A copy that has heard nobody for 1.5 s is no longer a newcomer, so one joining later takes its tempo.
 
 `src/netsync.rs:207` (`State::take`): `fresh` is cleared only when a packet is heard, so a copy that has played alone is still fresh when a second copy appears. Both then take each other's tempo and stamp, and the higher id decides. Copy A plays alone at 128 BPM; copy B starts at 100 BPM. If A's id is lower, A keeps 100 and B moves to 100: the running session jumps to the newcomer's tempo, about half the time. Even when it settles back, A's tempo flickers for about 200 ms during playback.
 
 **Fix:** clear `fresh` once a copy has sent for a while without hearing anyone, or carry a "joined" flag or start time in the packet so only the newer copy takes the other's tempo.
-
-### - [ ] 193. Copies with different time signatures never get in step and keep nudging each other's speed (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-04 05:02 UTC, commit `3c2e5d3` (part 2, second pass with no finding limit)
-- **Re-checked:** 2026-12-05 12:33 UTC, still present (targeted review of the outside-input code)
-
-`src/netsync.rs:427`: each packet carries the sender's `quantum`, but the receiver wraps the peer's phase with its own (`session_now` `rem_euclid(q)`, then `trim_for(wrap(s - c, q))`). With A in 3/4 and B in 4/4, both at 120 BPM, B sees A's phase run 0→3 and jump to 0 while its own runs 0→4. The error swings by up to a beat each bar, so the trim switches between +5 % and −5 % and both copies audibly speed up and slow down.
-
-**Fix:** use `p.quantum` per peer and compare beats modulo a common quantum (the beat phase modulo 1 when the quanta differ), or send an absolute beat count.
 
 ### - [ ] 194. An assistant can put instruments and MIDI effects where the interface would not (Medium)
 
@@ -173,21 +150,23 @@ paths over.
 
 **Fix:** apply `place_device`'s rules in `add_device` and `add_track`, or refuse those cases with an error the assistant can read.
 
-### - [ ] 195. In live mode, an assistant's `save_set` saves hosted plug-ins at their last-saved patch (Medium)
+### - [x] 195. In live mode, an assistant's `save_set` saves hosted plug-ins at their last-saved patch (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 05:02 UTC, commit `3c2e5d3` (part 2, second pass with no finding limit)
 - **Re-checked:** 2026-12-05 12:33 UTC, still present (targeted review of the outside-input code)
+- **Fixed:** 2026-12-05 16:46 UTC, on top of commit `07a31e6`. In live mode `save_set` first takes each hosted plug-in's state from its running instance (`App::take_hosted_states`, shared with File > Save).
 
 `src/mcp.rs:450` writes `serde_json::to_string(&self.song)`, skipping `App::set_json_of`, which asks the engine for each CLAP/VST3 plug-in's state first. The person tweaks a VST3 synth without saving, an assistant calls `save_set {file:'mix'}`, and MCP/mix.ablecraft reopens with the old patch (or the defaults if the Set was never saved). The same gap as #148.
 
 **Fix:** in live mode, save through `set_json_of`, for example by handling `save_set` in `mcp_live.rs` the way `export_audio` is handled.
 
-### - [ ] 196. An assistant's `export_audio` starts hosted plug-ins off the UI thread, with stale state (Medium)
+### - [x] 196. An assistant's `export_audio` starts hosted plug-ins off the UI thread, with stale state (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 05:02 UTC, commit `3c2e5d3` (part 2, second pass with no finding limit)
 - **Re-checked:** 2026-12-05 12:33 UTC, still present (targeted review of the outside-input code)
+- **Fixed:** 2026-12-05 16:46 UTC, on top of commit `07a31e6`. An assistant's export is refused while the Set holds hosted plug-ins, with the way that works (File > Export Audio): their instances must be made on the interface's thread.
 
 `src/mcp_live.rs:1496`: `export_with` runs `Rt::new_offline` and `sync` on the `mcp-export` worker thread, which call `plugins::create` there, though `src/plugins.rs` says instances must be created on the UI thread (VST3 and CLAP expect activation there). The cloned Set's `d.state` is also not refreshed from the engine. With a VST3 instrument in the Set, some plug-ins crash or deadlock, taking AbleCraft and unsaved work with them; those that survive render the patch from the last save, not the one playing.
 
@@ -230,64 +209,51 @@ paths over.
 
 **Fix:** cap `effects` (for example 32), notes per call and notes per clip (for example 100k), and refuse a call that goes past a cap; in live mode, also cap devices per track.
 
-### - [ ] 362. A device an assistant adds to a frozen track is lost at Unfreeze (Medium)
+### - [x] 364. `map_modulator` maps to the wrong control on a plug-in with more than 256 parameters (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-05 12:33 UTC, commit `db0b913` (targeted review of `mcp`, `mcp_live`, `netsync`, `midi_in`, `plugins`)
-
-`src/mcp.rs:313`: `add_device` and `add_track` check only the track index. A frozen track is an audio track with its devices cleared and its original kept in `frozen`, and Unfreeze puts back `*orig`, dropping whatever was added: the same loss as #282 in the interface (and next to #194). The person freezes track 2, the assistant adds a Room Reverb there and sets it, and Unfreeze later removes it without a word.
-
-**Fix:** refuse `add_device`, `set_device_control`, `reset_device` and `map_modulator` on a track whose `frozen.is_some()`, with an error telling the assistant to unfreeze it first.
-
-### - [ ] 364. `map_modulator` maps to the wrong control on a plug-in with more than 256 parameters (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-05 12:33 UTC, commit `db0b913` (targeted review of `mcp`, `mcp_live`, `netsync`, `midi_in`, `plugins`)
+- **Fixed:** 2026-12-05 16:46 UTC, on top of commit `07a31e6`. `map_modulator` refuses a control past the 256th; the Device View's modulator and lane menus list the first 256.
 
 `src/mcp.rs:504`: the control's index `k` is stored with `k as u8`, which wraps (also line 501, and `src/detail.rs:631`). On a VST3 synth with 600 parameters, mapping an LFO to parameter 300 stores 44, so the LFO moves parameter 44 (say the master volume) while the answer says 300.
 
 **Fix:** refuse `k > u8::MAX` with an error, or widen the model's target index.
 
-### - [ ] 365. MCP tools count bars from 1 in `live_state` and from 0 everywhere else (Low)
+### - [x] 365. MCP tools count bars from 1 in `live_state` and from 0 everywhere else (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-05 12:33 UTC, commit `db0b913` (targeted review of `mcp`, `mcp_live`, `netsync`, `midi_in`, `plugins`)
+- **Fixed:** 2026-12-05 16:46 UTC, on top of commit `07a31e6`. `live_state` counts bars from 0 (the beat within the bar from 1), as every tool's `bar`; `transport` says 'moved to bar N (counted from 0)'.
 
 `src/mcp_live.rs:1047`: `live_state` gives `bar` and `loop.start_bar` counted from 1 (`floor + 1`), while `transport`, `add_clip` and `set_info` (`src/mcp.rs:221`, `:547`, `:350`) count from 0, and `transport` answers 'moved to bar {b+1}'. At the start of the Set `live_state` says bar 1; `add_clip {bar: 1}` then lands on the second bar.
 
 **Fix:** use one convention for every tool (0-based like the input schemas, or say 1-based in their descriptions and convert).
 
-### - [ ] 366. An MCP export that outlasts the HTTP wait keeps rendering and blocks every later export (Low)
+### - [x] 366. An MCP export that outlasts the HTTP wait keeps rendering and blocks every later export (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-05 12:33 UTC, commit `db0b913` (targeted review of `mcp`, `mcp_live`, `netsync`, `midi_in`, `plugins`)
+- **Fixed:** 2026-12-05 16:46 UTC, on top of commit `07a31e6`. The export render stops (an error, no file) once the 30-minute answer time has passed (`export_by`, `render_until`'s deadline).
 
 `src/mcp_live.rs:1496`: `answer_wait` gives up after the 60 s confirmation window plus 30 min 15 s, but the `mcp-export` thread has no time limit and cannot be cancelled. A 20-minute Arrangement with heavy hosted plug-ins rendering for 45 minutes gets a 504 at about 30 minutes, and every retry is refused as 'still rendering' while the first render fills a ~460 MB buffer nobody collects.
 
 **Fix:** give the render a deadline or a cancel flag that `render_until` checks, and answer the export as failed when it is reached.
 
-### - [ ] 367. `set_tempo_key` turns any scale word other than 'minor' into major (Low)
+### - [x] 368. Network Sync shows as on with no error when its thread cannot start (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-05 12:33 UTC, commit `db0b913` (targeted review of `mcp`, `mcp_live`, `netsync`, `midi_in`, `plugins`)
-
-`src/mcp.rs:281`: "dorian", "Minor " with a space or a typo all become major, with scale highlighting turned on, while a wrong key is refused with an error. `set_tempo_key {scale: "aeolian"}` answers 'key C major'.
-
-**Fix:** trim the value, accept only major or minor, and otherwise return an error such as 'a scale is major or minor'.
-
-### - [ ] 368. Network Sync shows as on with no error when its thread cannot start (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-05 12:33 UTC, commit `db0b913` (targeted review of `mcp`, `mcp_live`, `netsync`, `midi_in`, `plugins`)
+- **Fixed:** 2026-12-05 16:46 UTC, on top of commit `07a31e6`. A failed thread start is reported in `state.error`.
 
 `src/netsync.rs:259`: `NetSync::start` turns a spawn failure into `thread: None` with `.ok()`, leaving `state.error` empty and `port` at 0, so Settings shows it on and the person sees no reason the other copies never sync.
 
 **Fix:** on `Err`, set `state.error` to the spawn error so the setting reports it.
 
-### - [ ] 446. `app.command` answers 'unknown command' for commands that exist but can't run here (Low)
+### - [x] 446. `app.command` answers 'unknown command' for commands that exist but can't run here (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-05 14:21 UTC, commit `db0b913` (targeted review of the rest of part 2, `main.rs` and `build.rs`)
+- **Fixed:** 2026-12-05 16:46 UTC, on top of commit `07a31e6`. `app.command` tells a command with nothing to act on here apart from an unknown id.
 
 `src/control.rs:114`: `run_command` returns false both for unknown ids and for ones with nothing to do (`clip.crop` with no MIDI slot selected, `src/command_run.rs:239`–242; `edit.delete_time` and `edit.consolidate` outside the Arrangement), and the reply sends the script to `app.commands`, where the id is listed.
 

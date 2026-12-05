@@ -1016,3 +1016,33 @@ Worked from REVIEW.md and review/ (each fix ticked there with its Fixed date; Ve
 - Dependencies: `url` 2.5.9 (RUSTSEC-2026-0592), the `form_urlencoded` 1.2.3 it needs, and `pin-project-lite` 0.2.19 (the earlier ones are yanked) replace their vendored copies: each download checked against the crates.io index's SHA-256, `.cargo-checksum.json` written as cargo does, `Cargo.lock` updated; `vendor/crates/** -text` keeps their bytes. The build stays `--offline --locked`.
 - Left: the "unmaintained" notices (chrono through AbleCraft and craft-libs; ttf-parser and the zbus/zvariant crates through winit's and egui's Linux code).
 - 406 tests pass; both sound golden tests unchanged.
+## Round 90 - the partly fixed findings, then fix groups 3, 19 and 39
+
+- Partly fixed findings finished: the loop-cut flag is tied to the exact playhead it left (#353, #330); a failed rack passes its sound through (#358, #345); a queued stop whose scene is deleted stays a stop (#352, #333); with the pointer up the full check runs before the engine gets an edit (#354); the Main track's tempo automation is imported (#356, #349); clip envelopes on sends follow a deleted return (#380, #56); a device whose retry fails is retried once and counted (#357); the look-alike fallback also needs the same pitches (#355). #335 stays in part: #354 brings back the full check per edit made without the mouse.
+- Group 3 (bad values from files): `sanitize` holds note pitches to 127, device settings to their ranges (NaN to the default) and zone gain, tune and pan (#437, #372); a non-number from any device is silenced and the device reset (#47); NaN samples become silence in `load_audio` and the reverb's response (#244); groove files checked (#122); the MPE tab's bar step bounded (#197); SFZ octaves -1..9 (#238); Live Set automation times held (#240); typed bar.beat.sixteenth parts bounded (#297).
+- Group 19 (hanging notes): a note found by its id ends at the pitch it started at (#206); a timed MIDI effect switched off lets its notes go and forgets its keys and step, and a step behind the block plays once (#22); MIDI Echo echoes a note-off only as often as its note-on was echoed (#211). Not done: #213, #438, #174, #214.
+- Group 39 (crashed devices) is covered by #357 and #358.
+- Following CLAUDE.md, the findings a test now verifies were removed from REVIEW.md and review/ (#22, #47, #56, #206, #211, #238, #333, #349, #352, #356, #372, #380, #437) and the totals, category counts and fix groups worked out again.
+- New tests: `a_nan_from_a_device_is_stopped_and_cleared`, `midi_effects_changed_mid_note_leave_nothing_hanging` (each part fails without its fix), `bad_values_from_a_file_are_repaired`, `deleting_a_return_keeps_every_send_on_its_own_return`; extended `a_playing_clip_is_followed_by_its_id` and `early_notes_main_automation_and_warp_markers`. 410 tests pass; both sound golden tests unchanged; clippy clean.
+## Round 91 - the last partly fixed finding, then fix groups 19 and 20
+
+- #335 finished: the full check (`Song::sanitize`) runs before the engine gets an edit that can bring outside values - an assistant's call, an import, a paste, a dropped file, an item from the browser (`App::outside_edit`) - and once when a drag is committed; knob, key and typed edits get the quick repairs only. No finding is left partly fixed.
+- Group 19 (hanging notes) finished: a muted MIDI rack chain still passes note-offs and its effects' waiting ones (#213); a note-off to an external synth goes to the port and channel its note went to (#214); Stop, turning the engine off and quitting release every note sent out and send All Notes Off (`Rt::release_midi_out`, #438); a drum synth pad's note ends on any release (#174).
+- Group 20 (playback): a ruler click while playing chases (#283); a scene launch skips deactivated clips (#215); a loop-range export chases (#217); an Arpeggiator Gate over 100 % no longer cuts the next note (#210); a rate change keeps MIDI out, Chase and hosted plug-ins' state (#205).
+- Removed as verified by tests: #210 (`a_long_arpeggiator_gate_never_cuts_the_next_note`), #213 (`midi_effects_changed_mid_note_leave_nothing_hanging`), #214 (`notes_sent_out_always_end`), #215 (`a_scene_launch_skips_deactivated_clips`); each new test was checked to fail without its fix. Totals, category counts and fix groups worked out again.
+- 413 tests pass; both sound golden tests unchanged; clippy clean.
+## Round 92 - fix groups 21 (MCP tools) and 22 (Network Sync)
+
+- No finding was left partly fixed.
+- Group 21: live `save_set` takes hosted plug-ins' current state first (`App::take_hosted_states`, shared with File > Save, #195); an assistant's export is refused while the Set holds hosted plug-ins (#196); `map_modulator` and the modulator and lane menus stop at the 256th control (#364); every MCP bar count starts at 0 (#365); an assistant's export stops once nobody waits for it (`export_by`, #366); `set_tempo_key` takes only major or minor (#367); `app.command` tells "can't run here" from "unknown" (#446).
+- Group 22: packets with stamps past 2^48 or more than 16 gossiped addresses are refused, stamps saturate (#27, #2); only local-network gossip is kept, 32 copies and addresses at most, `targets` by set (#2); at most 64 messages read a round (#29); a copy that has played alone 1.5 s isn't a newcomer (#192); copies with other bar lengths are compared by the beat (#193); a failed thread start is reported (#368). #8 (Info) stays.
+- Removed as verified by tests: #27, #193 (`packets_are_bounded_and_bars_of_other_lengths_agree`), #367 (`edits_take_only_what_they_need`).
+- 414 tests pass; both sound golden tests unchanged; clippy clean.
+## Round 93 - fix group 24 (frozen tracks and Unfreeze)
+
+- Unfreeze puts back only what freezing replaced - the kind, devices, clips and the devices' automation - so the name, colour, group, routing, mixer and its automation changed while frozen stay (#401).
+- Scene inserts, deletes and duplicates shift a frozen track's kept original too, so its clips come back in their rows (#160).
+- Each Freeze or Bounce in Place render gets a file of its own (#400).
+- A frozen track takes no new devices (dropped, loaded, or added by an assistant: `place_device`, `Studio::not_frozen`), and a frozen or group track takes no clips (moves, lane drags, Paste), each with a note saying why (#282, #362, #162).
+- Removed as verified: #362 (`edits_take_only_what_they_need`).
+- 414 tests pass; both sound golden tests unchanged; clippy clean.

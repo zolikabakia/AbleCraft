@@ -187,10 +187,11 @@ rate, so a 4 kHz sample plays an octave high at double speed.
 
 **Fix:** write the real rate (refuse only 0), or resample when raising it.
 
-### - [ ] 122. A groove file's values are not checked (Low)
+### - [x] 122. A groove file's values are not checked (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Fixed:** 2026-12-05 15:30 UTC, on top of commit `07a31e6`. `load_groove` refuses a grid outside 1/64-4 beats, timing beyond a grid, velocities outside -1..1, a length past 1,024 beats and more than 4,096 steps.
 
 `src/library.rs:458` (`apply_groove`) only refuses a grid of 0 or less: a grid of 1e-300 moves
 every note to beat 0, and a timing value of 1e300 moves notes far past the end (the #28/#67
@@ -272,16 +273,6 @@ builds (release builds wrap and fall back to 4 beats).
 
 **Fix:** return false at once unless the extension is adg or adv.
 
-### - [ ] 238. A huge octave in an SFZ note name overflows (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 3, third pass)
-- **Re-checked:** 2026-12-05 12:55 UTC, still present (targeted review of the file loaders)
-
-`src/sfz.rs:64`: `note_value` parses the octave as an `i32`, so `(oct + 1) * 12` overflows: `lokey=c2000000000` panics a debug build while loading and gives an arbitrary key in release.
-
-**Fix:** refuse octaves outside -1..=9 before the arithmetic, or use `checked_mul`/`checked_add`.
-
 ### - [ ] 239. Two SoundFont samples differing only in rate are written to the same file (Low)
 
 - **Status:** Open
@@ -292,11 +283,12 @@ builds (release builds wrap and fall back to 4 beats).
 
 **Fix:** put the rate in the file name (`{s}-{e}-{rate}.wav`), or leave it out of the key.
 
-### - [ ] 240. Automation point times from a Live Set are not limited (Low)
+### - [x] 240. Automation point times from a Live Set are not limited (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 3, third pass)
 - **Re-checked:** 2026-12-04 14:34 UTC, still present (targeted review of `als.rs`)
+- **Fixed:** 2026-12-05 15:30 UTC, on top of commit `07a31e6`. Automation point times are held to 0..1e6 beats.
 
 `src/als.rs:97`: only `.max(0.0)` is applied, unlike every other song position (#123's fix), so `<FloatEvent Time="1e300" .../>` loads a lane ending at 1e300 beats; `clip_envelopes` is the same. Scaling or moving points then works near overflow.
 
@@ -344,26 +336,6 @@ builds (release builds wrap and fall back to 4 beats).
 
 **Fix:** keep a separate count of distinct refused paths and show the real total, or "64 or more".
 
-### - [ ] 349. The Main track's automation is not imported from a Live Set (Medium)
-
-- **Status:** Fixed in part, see #356
-- **Found:** 2026-12-04 14:34 UTC, commit `9fdf8f8` (targeted review of `engine.rs` and `als.rs`)
-- **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). The Main track's mixer volume and pan and its devices' automation are imported.
-- **Reopened:** 2026-12-04 18:59 UTC: the review of the fixes in `d4ce62c` found the fix incomplete, see #356
-
-`src/als.rs:688`: for the Main track `parse_als_with` reads only the devices and never calls `read_automation`, so Main's volume and pan automation and its devices' automation are dropped, and the device lanes `apply_settings` sets up for Main devices are thrown away. Example: a Set with a Main volume fade-out, or a filter sweep on a Main-track device, opens without it, and nothing says it was dropped.
-
-**Fix:** clear `notes.auto_map`, add Main's mixer volume and pan as is done for tracks, and set `mt.auto = read_automation(m, &notes.auto_map)`.
-
-### - [ ] 356. Tempo automation from a Live Set is still dropped (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-04 18:59 UTC, commit `d4ce62c` (review of the fixes in commit `d4ce62c`)
-
-`src/als.rs:691`: the new Main-track `auto_map` (#349) maps only the mixer's Volume and Pan, not the Tempo control's automation target, though AbleCraft has `AutoTarget::Tempo`. Example: a Live Set with a tempo ramp from 120 to 140 BPM opens at a fixed 120 BPM with no tempo lane, and nothing says so.
-
-**Fix:** add `auto_id(mixer, "Tempo")` with a conversion from Live's BPM values to `tempo_to_norm`.
-
 ### - [ ] 371. Samples from a rack preset without usable drum branches land on MIDI notes 0, 1, 2… (Medium)
 
 - **Status:** Open
@@ -372,15 +344,6 @@ builds (release builds wrap and fall back to 4 beats).
 `src/library.rs:293`: kits now have a pad for every note (`KIT_PADS = 128`, `KIT_BASE_NOTE = 0`), but `rack_pads` still fills "the first pads" from index 0, for an .adg/.adv with no drum branches or with missing or duplicate branch notes. An Instrument Rack preset with 4 samples puts them on notes 0–3, below the visible pads (from C1) and out of reach of most keyboards, so the kit seems silent. The doc comments of `load_kit` and `load_rack_preset` still say "16 pads".
 
 **Fix:** fill empty pads from `KIT_FIRST_SHOWN` (36) upward, and update the comments.
-
-### - [ ] 372. A Multi Sampler zone in a Set or preset can play at infinite gain (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-05 12:55 UTC, commit `db0b913` (targeted review of the file loaders: `library`, `sf2`, `sfz`, `multisamp`, `drumsamp`, `midifile`, `convert`, `stems`)
-
-`src/multisamp.rs:179`: zone `gain_db` and `tune` from the JSON file reach `set_param` unchecked: `Song::sanitize`/`fix` never look at zones, and `src/engine.rs:4101` sends `z.gain_db`/`z.tune` as they are. serde_json reads `"gain_db": 1e300` into an f32 as inf, and `db_to_gain(inf)` is inf, so playing that zone sends inf into the track and NaN to the main output. #35 and #115 fixed this only for Live Sets.
-
-**Fix:** in `sanitize` (or `set_param`), keep zone gain to −70…+24 dB, tune to ±100 cents and pan to −1…1, and drop values that are not finite.
 
 ### - [ ] 373. Loading a SoundFont decodes the same sample again for every region that uses it (Medium)
 
@@ -436,10 +399,11 @@ builds (release builds wrap and fall back to 4 beats).
 
 **Fix:** export only the notes in the played region (start marker to end, or the loop), shifted so the region starts at tick 0.
 
-### - [ ] 400. Freezing a track again overwrites the render that undo steps and duplicates still point to (Medium)
+### - [x] 400. Freezing a track again overwrites the render that undo steps and duplicates still point to (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-05 13:19 UTC, commit `db0b913` (targeted review of the main interface views: `app`, `arrange`, `session`, `detail`, by risk)
+- **Fixed:** 2026-12-05 17:28 UTC, on top of commit `07a31e6`. Freeze and Bounce in Place write each render under a name of its own (a millisecond stamp).
 
 `src/app.rs:4364`: Freeze Track and Bounce Track in Place write to a fixed name made from the track's name and uid (`{name} Freeze {uid}.wav`, and `... Slot {n}.wav` at line 4381), so each new freeze overwrites the file older undo steps and Duplicate Track copies use. Freeze, Unfreeze, change the synth, Freeze again, Undo twice: it sounds right from memory, but after Save and reopen the clip loads the second render and the first is lost.
 
@@ -454,11 +418,3 @@ builds (release builds wrap and fall back to 4 beats).
 
 **Fix:** check the file's size first, or read through `take(limit)`, and refuse anything past a sane limit with a clear message.
 
-### - [ ] 437. A Set file can give a note a pitch above 127, which can crash the audio thread (High)
-
-- **Status:** Open
-- **Found:** 2026-12-05 14:21 UTC, commit `db0b913` (targeted review of the rest of part 2, `main.rs` and `build.rs`)
-
-`src/app.rs:6493`: `load_set`/`Song::sanitize` check a note's start and length but not its `pitch: u8`. The Random MIDI effect then reads `st.map[e.pitch as usize]` from a 128-entry table (`src/engine.rs:1577`), a likely panic on the audio thread; MIDI out sends `pitch & 0x7F`, a different note (`src/midi_out.rs:70`); and the MPE tab's `hi - lo + 1` (`src/mpe.rs:27`–28) underflows, a panic in debug builds. A hand-edited or damaged .ablecraft with `"pitch": 200` is enough.
-
-**Fix:** in `sanitize`, clamp `n.pitch` to 0..=127 (or drop such notes).

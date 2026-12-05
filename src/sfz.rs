@@ -60,7 +60,8 @@ pub fn note_value(v: &str) -> Option<u8> {
     } else {
         (0, rest.as_str())
     };
-    let oct: i32 = oct.parse().ok()?;
+    // (octaves -1..9 only: a huge one would overflow the sum)
+    let oct: i32 = oct.parse().ok().filter(|o| (-1..=9).contains(o))?;
     let n = (oct + 1) * 12 + base + acc;
     (0..=127).contains(&n).then_some(n as u8)
 }

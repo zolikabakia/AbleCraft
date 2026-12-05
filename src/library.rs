@@ -553,7 +553,23 @@ pub fn save_groove(g: &GrooveFile) -> Result<PathBuf, String> {
 
 pub fn load_groove(path: &Path) -> Result<GrooveFile, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    serde_json::from_str(&text).map_err(|e| format!("{}: not a groove file ({e})", path.display()))
+    let g: GrooveFile = serde_json::from_str(&text).map_err(|e| format!("{}: not a groove file ({e})", path.display()))?;
+    // (values a groove can have: a grid from 1/64 to 4 beats, each step at most a grid early or
+    // late, velocities -1..1 - a file from anywhere could move notes to beat 0 or far past the
+    // end)
+    let ok = g.grid.is_finite()
+        && (1.0 / 64.0..=4.0).contains(&g.grid)
+        && g.length.is_finite()
+        && g.length > 0.0
+        && g.length <= 1024.0
+        && g.timing.len() <= 4096
+        && g.velocity.len() <= 4096
+        && g.timing.iter().all(|t| t.is_finite() && t.abs() <= g.grid)
+        && g.velocity.iter().all(|v| v.is_finite() && (-1.0..=1.0).contains(v));
+    if !ok {
+        return Err(format!("{}: not a groove AbleCraft can use (its grid, timing or velocities are out of range)", path.display()));
+    }
+    Ok(g)
 }
 
 #[cfg(test)]

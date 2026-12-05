@@ -5,24 +5,6 @@ progress and the Work list of every finding are in [`REVIEW.md`](../REVIEW.md).
 
 The undo history is capped (`prefs.undo_limit`, 10–2000), so it cannot grow without limit.
 
-### - [ ] 56. Deleting a return leaves sends, send automation and mappings on the wrong return (Medium)
-
-- **Status:** Fixed in part, see #380
-- **Found:** 2026-12-03 13:32 UTC, commit `98281ca`
-- **Re-checked:** 2026-12-03 13:38 UTC, confirmed in part 6a, the returns' own sends included
-- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). `Song::remove_return` removes the send from every track (returns too), drops or shifts Send lanes and mappings; `fix` drops Send lanes past the last return.
-- **Reopened:** 2026-12-05 13:01 UTC: the targeted review of the song model found that clip envelopes on a send are not moved when a return is deleted, see #380
-
-`src/model.rs:2444`: sends are tied to returns by position. Deleting return *i* (`src/app.rs:2338`)
-removes `sends[i]` from the regular tracks only; the returns' own sends are cut by `Song::fix`'s
-`resize`, which drops the last value instead of the deleted one. `AutoTarget::Send(k)` lanes and
-`MapTarget::Send(_, k)` mappings are not shifted for k > i, nor removed for k = i. Delete return A of
-A, B, C: a lane on Send C now points at a send that no longer exists, a lane on Send B drives what
-was C, and return B keeps the wrong send values.
-
-**Fix:** when return *i* is deleted, remove `sends[i]` from the returns too, drop or shift Send
-lanes and mappings, and have `fix` remove Send lanes past the last return.
-
 ### - [x] 58. A Set can hand out duplicate ids, and a 0 time signature or tempo is not repaired (Medium)
 
 - **Status:** Fixed, not yet verified
@@ -329,15 +311,6 @@ from the Groove Pool and clip envelopes disappear and the clip sounds different.
 
 **Fix:** also run `renew_device_ids` and `remap_track` on `t.frozen`, or clear it as the path at :3046 does.
 
-### - [ ] 380. Clip envelopes on a send drive the wrong return after a return is deleted (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-05 13:01 UTC, commit `db0b913` (targeted review of the song model and editing: `model`, `editops`, `selkeep`, `actions`)
-
-`src/model.rs:2684`: `remove_return` drops and shifts `AutoTarget::Send` lanes only in `t.auto`, and `fix` (line 2503) removes past-the-end `Send` lanes only there, but clip envelopes can target `Send(i)` too (`src/detail.rs:1024`, played at `src/engine.rs:3515`) and are never moved. With returns A, B, C, an envelope on Send B drives what was C after A is deleted, and one on Send C points past the end and does nothing. A gap in the fix for #56.
-
-**Fix:** in `remove_return`, and in `fix`'s past-the-end check, also remove `Send(i)` and shift `Send(k > i)` in every clip's `envelopes` (slots, arrangement, take lanes, frozen originals).
-
 ### - [ ] 381. Cut Time then Paste Time loses the take-lane recordings in the range (Medium)
 
 - **Status:** Open
@@ -410,10 +383,11 @@ from the Groove Pool and clip envelopes disappear and the clip sounds different.
 
 **Fix:** when the selection is not a regular track, select the first track (moving down) or the last (moving up).
 
-### - [ ] 401. Unfreeze throws away the name, group, routing and automation changed while the track was frozen (Medium)
+### - [x] 401. Unfreeze throws away the name, group, routing and automation changed while the track was frozen (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-05 13:19 UTC, commit `db0b913` (targeted review of the main interface views: `app`, `arrange`, `session`, `detail`, by risk)
+- **Fixed:** 2026-12-05 17:28 UTC, on top of commit `07a31e6`. Unfreeze puts back only what freezing replaced: the kind, devices, clips and the devices' automation; the name, colour, group, routing, mixer and mixer automation stay as they are.
 
 `src/app.rs:4796`: `unfreeze_track` replaces the whole track with its stored copy (`*tt = *orig`), keeping only volume, pan, mute, solo and sends, so the name, colour, group, input and output routing, arm state and mixer automation drawn while frozen go back to Freeze time without a message; `group` then points at the old group while the track sits among the new group's members.
 

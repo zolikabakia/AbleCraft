@@ -5,7 +5,7 @@ group can be fixed in one change. Every open or partly fixed finding is in exact
 the Work list stays the record of each finding's status. When a finding is solved, take it out
 of its group too; give a new finding a group when it is recorded.
 
-39 groups, 348 findings, as of 2026-12-05 14:42 UTC. Groups are listed by their highest
+39 groups, 327 findings, as of 2026-12-05 17:28 UTC. Groups are listed by their highest
 priority, then size.
 
 ## 1. CI workflows (1 High, 5 Medium, 11 Low)
@@ -50,19 +50,15 @@ priority, then size.
 - #435 (Low): A pre-release version gives the macOS app an invalid bundle version
 - #451 (Low): Windows GNU builds get no icon, with no warning
 
-## 3. Bad values from files reaching the engine (1 High, 3 Medium, 5 Low)
+## 3. Bad values from files reaching the engine (1 Medium, 4 Low)
 
 **Shared fix:** One check when a Set, preset or Live Set is loaded (`Song::sanitize`): clamp pitches, gains, tunings, times and signatures, and drop non-finite values; plus NaN guards in feedback paths.
 
-- #437 (High): A Set file can give a note a pitch above 127, which can crash the audio thread
-- #47 (Medium): One NaN sample stays in the effects' feedback loops for good
-- #244 (Medium): One NaN sample in an impulse response makes the Convolution Reverb output NaN for good
-- #372 (Medium): A Multi Sampler zone in a Set or preset can play at infinite gain
-- #122 (Low): A groove file's values are not checked
-- #197 (Low): The MPE tab freezes the window on a Set with a time signature of 0
-- #238 (Low): A huge octave in an SFZ note name overflows
-- #240 (Low): Automation point times from a Live Set are not limited
-- #297 (Low): An extreme number in a bar.beat.sixteenth field overflows
+- #244 (Medium - fixed, not yet verified): One NaN sample in an impulse response makes the Convolution Reverb output NaN for good
+- #122 (Low - fixed, not yet verified): A groove file's values are not checked
+- #197 (Low - fixed, not yet verified): The MPE tab freezes the window on a Set with a time signature of 0
+- #240 (Low - fixed, not yet verified): Automation point times from a Live Set are not limited
+- #297 (Low - fixed, not yet verified): An extreme number in a bar.beat.sixteenth field overflows
 
 ## 4. Tests that can pass without testing (7 Medium, 22 Low)
 
@@ -190,7 +186,7 @@ priority, then size.
 - #403 (Medium): Notes recorded into the right half of a split arrangement clip land in a part that never plays
 - #62 (Low): Consolidate keeps notes that are never heard
 - #154 (Low): Consolidating MIDI clips drops their groove and envelopes
-- #217 (Low): Exporting the loop range leaves out notes that began before the loop
+- #217 (Low - fixed, not yet verified): Exporting the loop range leaves out notes that began before the loop
 - #272 (Low): Slice to New MIDI Track slices audio the clip never plays
 - #273 (Low): Changing a warped clip's BPM leaves its clip envelopes behind
 - #379 (Low): Export MIDI Clip ignores the clip's start marker and loop
@@ -232,14 +228,12 @@ priority, then size.
 - #250 (Low): The Connect transform can freeze the window on two notes far apart
 - #408 (Low): Opening a huge `.ablecraft` file can use up all memory
 
-## 11. Ids and indices left stale after inserts, deletes and moves (4 Medium, 7 Low)
+## 11. Ids and indices left stale after inserts, deletes and moves (2 Medium, 7 Low)
 
 **Shared fix:** Refer to tracks, chains, devices and clips by id instead of by position.
 
 - #147 (Medium): Inserting a track can move another track's routing onto the new track
 - #170 (Medium): Rack macro mappings move to the wrong chain or device
-- #333 (Medium - fixed in part): A queued stop on an empty slot is not moved when scenes are inserted or deleted
-- #352 (Medium): A stop queued on an empty slot becomes a clip launch when that scene is deleted
 - #72 (Low): Deleting a device leaves its automation lanes and modulator targets behind
 - #81 (Low): The Rename dialog can rename the wrong clip or track if the Set changes
 - #285 (Low): Tracks made from a saved default track keep the original's modulator targets
@@ -305,15 +299,13 @@ priority, then size.
 - #422 (Low): Extract Chain can make an audio track with MIDI effects, or a track with two instruments
 - #423 (Low): Dragging a rack from the browser into a chain nests a rack inside a rack
 
-## 16. Opening, importing and exporting (6 Medium, 2 Low)
+## 16. Opening, importing and exporting (4 Medium, 2 Low)
 
 **Shared fix:** Per-feature fixes in the import and export paths.
 
 - #40 (Medium): Load IR on a return or main track always fails
 - #164 (Medium): Import Audio with several files keeps only the last
 - #173 (Medium): Collect All and Save collects nothing
-- #349 (Medium - fixed in part): The Main track's automation is not imported from a Live Set
-- #356 (Medium): Tempo automation from a Live Set is still dropped
 - #371 (Medium): Samples from a rack preset without usable drum branches land on MIDI notes 0, 1, 2…
 - #241 (Low): A key written with a capital M for major is read as minor
 - #387 (Low): Import MIDI File in Session View loses the clips when the Set has no scenes
@@ -342,52 +334,42 @@ priority, then size.
 - #249 (Low): Cycle Blend ignores pitch bend, the mod wheel and All Notes Off
 - #251 (Low): The granular instruments ignore All Notes Off and All Sound Off
 
-## 19. Hanging notes (5 Medium, 2 Low)
+## 19. Hanging notes (1 Medium, 1 Low)
 
 **Shared fix:** Track sounding notes per output and send note-offs whenever a route, chain, effect or the engine changes or stops.
 
-- #22 (Medium): An Arpeggiator switched off and on keeps released keys and bursts notes
-- #206 (Medium): Notes hang when a pitch-changing MIDI effect changes while a key is held
-- #211 (Medium): MIDI Echo sends note-offs for echoes that never sounded, cutting later notes
-- #213 (Medium): Muting a chain in a MIDI Effect Rack while notes play leaves notes hanging
-- #438 (Medium): Quitting or turning the audio engine off leaves notes sounding on an external synth
-- #174 (Low): The Drum Synth's pads can leave a note held
-- #214 (Low): Changing a track's MIDI To port during a note leaves it stuck on the old synth
+- #438 (Medium - fixed, not yet verified): Quitting or turning the audio engine off leaves notes sounding on an external synth
+- #174 (Low - fixed, not yet verified): The Drum Synth's pads can leave a note held
 
-## 20. Playback, launching and the loop (5 Medium, 2 Low)
+## 20. Playback, launching and the loop (4 Medium, 1 Low)
 
 **Shared fix:** Engine fixes around clip launch, the loop wrap, reopening the output and chasing.
 
-- #205 (Medium): Reopening the output at another sample rate drops MIDI out, chase and plug-in state
-- #210 (Medium): An Arpeggiator Gate above 100 % makes repeated notes shorter
-- #283 (Medium): Clicking the beat ruler while playing skips note chasing
-- #330 (Medium - fixed in part): The fix for #319 never takes effect: the loop-end flag is cleared before the wrap
-- #353 (Medium): The loop-end flag can outlive its block and fire a burst of notes on a later wrap
-- #215 (Low): Launching a scene also launches deactivated clips
-- #355 (Low): A different clip with the same name, length and note count takes over the playing one mid-clip
+- #205 (Medium - fixed, not yet verified): Reopening the output at another sample rate drops MIDI out, chase and plug-in state
+- #283 (Medium - fixed, not yet verified): Clicking the beat ruler while playing skips note chasing
+- #330 (Medium - fixed, not yet verified): The fix for #319 never takes effect: the loop-end flag is cleared before the wrap
+- #353 (Medium - fixed, not yet verified): The loop-end flag can outlive its block and fire a burst of notes on a later wrap
+- #355 (Low - fixed, not yet verified): A different clip with the same name, length and note count takes over the playing one mid-clip
 
-## 21. MCP: tool behaviour (3 Medium, 4 Low)
+## 21. MCP: tool behaviour (3 Medium, 3 Low)
 
 **Shared fix:** Per-tool fixes in `mcp.rs`/`mcp_live.rs`.
 
-- #195 (Medium): In live mode, an assistant's `save_set` saves hosted plug-ins at their last-saved patch
-- #196 (Medium): An assistant's `export_audio` starts hosted plug-ins off the UI thread, with stale state
-- #364 (Medium): `map_modulator` maps to the wrong control on a plug-in with more than 256 parameters
-- #365 (Low): MCP tools count bars from 1 in `live_state` and from 0 everywhere else
-- #366 (Low): An MCP export that outlasts the HTTP wait keeps rendering and blocks every later export
-- #367 (Low): `set_tempo_key` turns any scale word other than 'minor' into major
-- #446 (Low): `app.command` answers 'unknown command' for commands that exist but can't run here
+- #195 (Medium - fixed, not yet verified): In live mode, an assistant's `save_set` saves hosted plug-ins at their last-saved patch
+- #196 (Medium - fixed, not yet verified): An assistant's `export_audio` starts hosted plug-ins off the UI thread, with stale state
+- #364 (Medium - fixed, not yet verified): `map_modulator` maps to the wrong control on a plug-in with more than 256 parameters
+- #365 (Low - fixed, not yet verified): MCP tools count bars from 1 in `live_state` and from 0 everywhere else
+- #366 (Low - fixed, not yet verified): An MCP export that outlasts the HTTP wait keeps rendering and blocks every later export
+- #446 (Low - fixed, not yet verified): `app.command` answers 'unknown command' for commands that exist but can't run here
 
-## 22. Network Sync (5 Medium, 1 Low, 1 Info)
+## 22. Network Sync (3 Medium, 1 Low, 1 Info)
 
 **Shared fix:** Check and limit packets and peers, agree on tempo and signature, report a failed start.
 
-- #2 (Medium): Network Sync takes gossiped addresses without limit or check
-- #27 (Medium): One packet freezes the session's tempo for good
-- #29 (Medium): A stream of UDP packets stops Network Sync from sending
-- #192 (Medium): A copy joining Network Sync can switch the session to its own tempo
-- #193 (Medium): Copies with different time signatures never get in step and keep nudging each other's speed
-- #368 (Low): Network Sync shows as on with no error when its thread cannot start
+- #2 (Medium - fixed, not yet verified): Network Sync takes gossiped addresses without limit or check
+- #29 (Medium - fixed, not yet verified): A stream of UDP packets stops Network Sync from sending
+- #192 (Medium - fixed, not yet verified): A copy joining Network Sync can switch the session to its own tempo
+- #368 (Low - fixed, not yet verified): Network Sync shows as on with no error when its thread cannot start
 - #8 (Info): Anyone on the network can change tempo and start/stop
 
 ## 23. Keys, shortcuts and selection (1 Medium, 6 Low)
@@ -402,25 +384,22 @@ priority, then size.
 - #440 (Low): Enter in the Arrangement can launch a Session clip
 - #441 (Low): Choosing another Play or Record key in Settings does not free Space or F9
 
-## 24. Frozen tracks and Unfreeze (6 Medium)
+## 24. Frozen tracks and Unfreeze (5 Medium)
 
 **Shared fix:** Make Unfreeze restore only what Freeze replaced, give each render a unique file, and refuse edits to a frozen track's devices and clips.
 
-- #160 (Medium): Unfreezing after scene edits puts clips in the wrong scenes
-- #162 (Medium): A clip dropped or pasted onto a group or frozen track disappears
-- #282 (Medium): An effect dropped onto a frozen track is lost at Unfreeze
-- #362 (Medium): A device an assistant adds to a frozen track is lost at Unfreeze
-- #400 (Medium): Freezing a track again overwrites the render that undo steps and duplicates still point to
-- #401 (Medium): Unfreeze throws away the name, group, routing and automation changed while the track was frozen
+- #160 (Medium - fixed, not yet verified): Unfreezing after scene edits puts clips in the wrong scenes
+- #162 (Medium - fixed, not yet verified): A clip dropped or pasted onto a group or frozen track disappears
+- #282 (Medium - fixed, not yet verified): An effect dropped onto a frozen track is lost at Unfreeze
+- #400 (Medium - fixed, not yet verified): Freezing a track again overwrites the render that undo steps and duplicates still point to
+- #401 (Medium - fixed, not yet verified): Unfreeze throws away the name, group, routing and automation changed while the track was frozen
 
-## 25. Return tracks and sends (4 Medium, 1 Low)
+## 25. Return tracks and sends (2 Medium, 1 Low)
 
 **Shared fix:** One `remove_return` that moves sends, lanes and clip envelopes, and engine support for devices on returns and Main.
 
-- #56 (Medium - fixed in part): Deleting a return leaves sends, send automation and mappings on the wrong return
 - #209 (Medium): Automation and modulators on a return track's devices do nothing
 - #212 (Medium): Devices on the Main track get automation late, no modulators and no sidechain
-- #380 (Medium): Clip envelopes on a send drive the wrong return after a return is deleted
 - #216 (Low): A return track's sends to other returns are silently dropped
 
 ## 26. Undo steps that flood the history or are empty (2 Medium, 3 Low)
@@ -506,8 +485,8 @@ priority, then size.
 
 **Shared fix:** Run the Set check once per edit, before the engine sync.
 
-- #354 (Medium): Edits made without the mouse reach the engine before they are checked
-- #335 (Low - fixed in part): Edits made without a mouse button held still run the full check every frame
+- #354 (Medium - fixed, not yet verified): Edits made without the mouse reach the engine before they are checked
+- #335 (Low - fixed, not yet verified): Edits made without a mouse button held still run the full check every frame
 
 ## 36. '1 Bar' stored as a number of beats (1 Medium, 1 Low)
 
@@ -547,6 +526,6 @@ priority, then size.
 
 **Shared fix:** Count and retire a device that keeps panicking, and take it out of latency compensation.
 
-- #345 (Low - fixed in part): A crashed device still counts its latency, so its track is out of time
-- #357 (Low): A device whose `reset()` keeps panicking is retried on every edit, uncounted
-- #358 (Low): A crashed rack keeps running while Delay Compensation counts it as 0
+- #345 (Low - fixed, not yet verified): A crashed device still counts its latency, so its track is out of time
+- #357 (Low - fixed, not yet verified): A device whose `reset()` keeps panicking is retried on every edit, uncounted
+- #358 (Low - fixed, not yet verified): A crashed rack keeps running while Delay Compensation counts it as 0

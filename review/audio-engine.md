@@ -77,21 +77,6 @@ can miss its deadline (priority inversion).
 **Fix:** a lock-free single-producer, single-consumer ring for the input; at least `try_lock`, and
 count a busy lock as an input underrun.
 
-### - [ ] 22. An Arpeggiator switched off and on keeps released keys and bursts notes (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-03 13:10 UTC, commit `98281ca`
-- **Re-checked:** 2026-12-04 05:05 UTC, still present (part 1, second pass)
-
-`src/engine.rs:1558`: while a timed MIDI effect (Arpeggiator, Note Repeat) is off,
-`midi_fx_timed_apply` is skipped (`:2915`), so its held keys miss their note-offs and
-`st.next_step` keeps an old frame. When it is switched on again it plays keys no longer held, and
-the `while let Some(at) = st.next_step` loop fires one step per missed interval, all at offset 0:
-after 10 s off at 1/16 notes, about 80 note-ons in one block.
-
-**Fix:** when the device is switched off or skipped, clear `held`, `next_step` and `sounding`, and
-send note-offs for what it was playing; clamp `next_step` to at least `frame0` before the loop.
-
 ### - [ ] 23. Launching a scene with a tempo clones the whole Set under the lock (Low)
 
 - **Status:** Open
@@ -153,24 +138,16 @@ buffer an assertion or an error, not a silent no-op.
 
 **Fix:** open the input at the output's rate (a supported config with `sample_rate == rt.sr`), resample, or refuse with a clear message.
 
-### - [ ] 205. Reopening the output at another sample rate drops MIDI out, chase and plug-in state (Medium)
+### - [x] 205. Reopening the output at another sample rate drops MIDI out, chase and plug-in state (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 05:05 UTC, commit `3c2e5d3` (part 1, second pass with no finding limit)
 - **Re-checked:** 2026-12-04 14:34 UTC, still present (targeted review of `engine.rs`)
+- **Fixed:** 2026-12-05 16:05 UTC, on top of commit `07a31e6`. The rebuild keeps the MIDI outputs and their names and Chase MIDI Notes, and hands each hosted plug-in's state to its new instance. Not tried on a device that changes rate.
 
 `src/engine.rs:4926`: `*rt = Rt::new(&song, sr)` keeps only the metronome, readout and input queue; `midi_out`, `out_ports`, `clock_ports` and `chase` are lost (the app sets the MIDI ones only at startup). `rt.song` is already the grooved copy, so the groove is applied twice, and hosted plug-ins go back to their last-saved state. Switching from a 44.1 kHz interface to 48 kHz headphones stops external synths and MIDI clock for the rest of the session.
 
 **Fix:** rebuild from the UI's own Set (or `sync_song`) and carry over `midi_out`, `out_ports`, `clock_ports`, `chase` and the device instances, or have the UI apply them again after a reopen.
-
-### - [ ] 206. Notes hang when a pitch-changing MIDI effect changes while a key is held (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-04 05:05 UTC, commit `3c2e5d3` (part 1, second pass with no finding limit)
-
-`src/engine.rs:462` (`deliver_notes`) finds the sounding note by its id but sends the note-off at the new pitch `e.pitch`, not the one it started at. Hold C3 through Pitch +5 (F3 sounds), move Semi to +7 or switch Pitch off, let go: the note-off goes to G3 or C3 and the Subtractive Synth keeps F3 sounding until Stop.
-
-**Fix:** when a note is matched by id, send `note_off_id` with the stored pitch `sounding[k].0`.
 
 ### - [ ] 207. Deleting or reordering a rack chain rebuilds the later chains' devices under the audio lock (Medium)
 
@@ -199,24 +176,6 @@ buffer an assertion or an error, not a silent no-op.
 
 **Fix:** in the return loop, run the same modulator and automation steps as for tracks (`run_devices_tuned`), with `a0` while playing.
 
-### - [ ] 210. An Arpeggiator Gate above 100 % makes repeated notes shorter (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-04 05:05 UTC, commit `3c2e5d3` (part 1, second pass with no finding limit)
-
-`src/engine.rs:1620`: each step queues a note-off at `at + gate`, which lands after the next step has started the same pitch again, clears `st.sounding` and cuts the new note. With one key held at Gate 150 %, every note after the first is cut half a step in; Chord style (`:1615`) double-triggers and then cuts its voices.
-
-**Fix:** don't queue a gate note-off past the next step for a note the step-boundary note-off already ends, or drop pending note-offs for a pitch when it starts again.
-
-### - [ ] 211. MIDI Echo sends note-offs for echoes that never sounded, cutting later notes (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-04 05:05 UTC, commit `3c2e5d3` (part 1, second pass with no finding limit)
-
-`src/engine.rs:1317`: the `vel < 1` break only applies to note-ons, so every original note-off still queues `repeats` echo note-offs; for an id not sounding, `deliver_notes` falls back to the oldest note of that pitch. With Feedback 0 % and Repeats 8, playing the same key again soon after releasing it ends the new note early.
-
-**Fix:** remember how many copies each note-on actually made (by id) and queue only that many note-offs.
-
 ### - [ ] 212. Devices on the Main track get automation late, no modulators and no sidechain (Medium)
 
 - **Status:** Open
@@ -225,33 +184,6 @@ buffer an assertion or an error, not a silent no-op.
 `src/engine.rs:3141`: Main's automation is applied after `run_effect`, so a block late; modulators on Main never run; and a sidechain on a Main device is passed `None` (`sc_wanted` leaves Main out). A compressor on Main keyed from the kick never ducks, and an LFO on a Main EQ does nothing.
 
 **Fix:** on Main, apply automation and run modulators before the devices, and pass the sidechain through `run_keyed` with Main's uid in `sc_wanted`.
-
-### - [ ] 213. Muting a chain in a MIDI Effect Rack while notes play leaves notes hanging (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-04 05:05 UTC, commit `3c2e5d3` (part 1, second pass with no finding limit)
-
-`src/engine.rs:4369`: a muted chain is skipped completely, so note-offs for notes it changed never reach the instrument, and note-offs a timed effect in it was holding back (Note Length, Echo) never come out. With chain A (Pitch +12) and chain B, hold C3, mute A, release: C4 hangs until Stop.
-
-**Fix:** keep feeding note-offs, and running the pending queue, through muted chains; drop only their note-ons.
-
-### - [ ] 214. Changing a track's MIDI To port during a note leaves it stuck on the old synth (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-04 05:05 UTC, commit `3c2e5d3` (part 1, second pass with no finding limit)
-
-`src/engine.rs:3762`: the note-off goes to the new port, `ext_on` has no matching entry, and the clean-up at `:2966` never runs while playing with an output set. Switching MIDI To from Synth A to Synth B mid-note leaves Synth A ringing until the transport stops.
-
-**Fix:** when a track's port or channel changes, send note-offs for its `ext_on` entries on the old port, and match note-offs on port, channel and pitch.
-
-### - [ ] 215. Launching a scene also launches deactivated clips (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-04 05:05 UTC, commit `3c2e5d3` (part 1, second pass with no finding limit)
-
-`src/engine.rs:2212` (`launch_scene`) only checks `is_some()`, while `launch` refuses inactive clips and `launch_row` treats them as empty. A deactivated clip in the scene stops the track's playing clip and runs silently, and can still fire follow actions.
-
-**Fix:** check `c.active` the same way as `launch_row`.
 
 ### - [ ] 216. A return track's sends to other returns are silently dropped (Low)
 
@@ -262,10 +194,11 @@ buffer an assertion or an error, not a silent no-op.
 
 **Fix:** mix return-to-return sends (guarding against feedback loops), or remove and hide those sends.
 
-### - [ ] 217. Exporting the loop range leaves out notes that began before the loop (Low)
+### - [x] 217. Exporting the loop range leaves out notes that began before the loop (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 05:05 UTC, commit `3c2e5d3` (part 1, second pass with no finding limit)
+- **Fixed:** 2026-12-05 16:05 UTC, on top of commit `07a31e6`. The export sets `chase_pending` as Play does.
 
 `src/engine.rs:5159`: `export_with` sets `rt.playing = true` directly instead of calling `play()`, so `chase_pending` stays false even with Chase MIDI Notes on. A pad chord held from bar 1 through bar 9, exported with a loop of bars 5–9, has no pad until the next note-on.
 
@@ -292,13 +225,14 @@ buffer an assertion or an error, not a silent no-op.
 
 **Fix:** move `e0` back only by the overshoot `loop_cut` can leave (when `a0 - loop_start` is under a frame or two of beats); otherwise keep `e0 = a0`.
 
-### - [ ] 330. The fix for #319 never takes effect: the loop-end flag is cleared before the wrap (Medium)
+### - [x] 330. The fix for #319 never takes effect: the loop-end flag is cleared before the wrap (Medium)
 
-- **Status:** Fixed in part, see #353
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 12:39 UTC, commit `56a9cb3` (review of the fixes in commit `56a9cb3`)
 - **Re-checked:** 2026-12-04 14:34 UTC, still present (`src/engine.rs:2698`, targeted review of `engine.rs`)
 - **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). The flag is taken only by the block that wraps (and cleared when stopped); the new test, with a tempo lane dropping from 233 to 60 BPM after the loop end, fails without this fix.
 - **Reopened:** 2026-12-04 18:59 UTC: the review of the fixes in `d4ce62c` found the fix incomplete, see #353
+- **Fixed:** 2026-12-05 15:30 UTC, on top of commit `07a31e6`. Completed by #353.
 
 `src/engine.rs:2616`: `render` calls `loop_cut`, which sets `cut_at_loop`, and then `render_chunk` for that same cut block, and `render_chunk` clears the flag with `std::mem::take` (line 2698) although that block has not wrapped yet. The next block, the one that wraps, starts at or past the loop end, so `loop_cut` returns early without setting the flag and `from_cut` is always false. Example: an arrangement loop over a 160 BPM section with tempo automation dropping to 70 BPM right after the loop end still skips the loop's first note (#17, #319).
 
@@ -346,12 +280,13 @@ buffer an assertion or an error, not a silent no-op.
 
 **Fix:** rebuild from the plain Set (keep it in `Rt`, or have the caller pass it), not from `rt.song`.
 
-### - [ ] 345. A crashed device still counts its latency, so its track is out of time (Low)
+### - [x] 345. A crashed device still counts its latency, so its track is out of time (Low)
 
-- **Status:** Fixed in part, see #358
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 14:34 UTC, commit `9fdf8f8` (targeted review of `engine.rs` and `als.rs`)
 - **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). A device switched off by a failure counts no latency, as an off device.
 - **Reopened:** 2026-12-04 18:59 UTC: the review of the fixes in `d4ce62c` found the fix incomplete, see #358
+- **Fixed:** 2026-12-05 15:30 UTC, on top of commit `07a31e6`. Completed by #358.
 
 `src/engine.rs:2122`: after `fault` switches a device off, its sound passes through with no delay, but `chain_devs_latency` and `dev_latency` in `pdc_for` still count its latency. Example: a lookahead limiter with 5 ms of latency panics on a track; from then on that track arrives 5 ms early against the rest of the Set.
 
@@ -367,37 +302,41 @@ buffer an assertion or an error, not a silent no-op.
 
 **Fix:** skip a resume slot whose clip is not `active`.
 
-### - [ ] 353. The loop-end flag can outlive its block and fire a burst of notes on a later wrap (Medium)
+### - [x] 353. The loop-end flag can outlive its block and fire a burst of notes on a later wrap (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 18:59 UTC, commit `d4ce62c` (review of the fixes in commit `d4ce62c`)
+- **Fixed:** 2026-12-05 15:30 UTC, on top of commit `07a31e6`. `Rt::cut_at_loop` holds the playhead beat where the cut block ended (set by `render` after every block, `None` unless that block was cut); only the wrap from exactly there counts.
 
 `src/engine.rs:2722`: since the fix for #330, `cut_at_loop` is taken only by a block that wraps and cleared only on stop; `locate()` and turning the loop off do not clear it. A later wrap that `loop_cut` did not cause then still sees `from_cut`, sets `e0` to `loop_start`, and plays every note from the loop start up to the playhead at once (#221 again). Example: a cut falls exactly at the end of an audio callback, so the flag stays set; before the next callback the person clicks the ruler half a beat past the loop end, and the loop's first half beat of notes sounds together.
 
 **Fix:** clear `cut_at_loop` in `locate()` and in any block that does not wrap, or keep the cut's beat and check that `a0` matches it.
 
-### - [ ] 355. A different clip with the same name, length and note count takes over the playing one mid-clip (Low)
+### - [x] 355. A different clip with the same name, length and note count takes over the playing one mid-clip (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 18:59 UTC, commit `d4ce62c` (review of the fixes in commit `d4ce62c`)
+- **Fixed:** 2026-12-05 15:30 UTC, on top of commit `07a31e6`. The fallback also needs the same pitches in order (timing aside: the engine's copy carries the groove).
 
 `src/engine.rs:2148`: the `same_here` fallback (for #332) treats a clip as the same when its name, length, note count and audio path match, not its notes. Pasting or dropping a different clip with matching details onto the playing slot keeps the track playing from the old position instead of stopping, and `tr.held` is not cleared, so the old clip's held notes keep sounding. Example: "Clip" (4 bars, 16 notes) plays in slot 2 and another "Clip" (4 bars, 16 notes, other pitches) is pasted there.
 
 **Fix:** compare the notes or a content hash, or use the fallback only for clips `Song::unique_clip_ids` renumbered, e.g. by passing its old-to-new id map to `sync`.
 
-### - [ ] 357. A device whose `reset()` keeps panicking is retried on every edit, uncounted (Low)
+### - [x] 357. A device whose `reset()` keeps panicking is retried on every edit, uncounted (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 18:59 UTC, commit `d4ce62c` (review of the fixes in commit `d4ce62c`)
+- **Fixed:** 2026-12-05 15:30 UTC, on top of commit `07a31e6`. `DevRt::retry_failed`: one retry per switching off; a failed retry is counted in `DSP_PANICS`.
 
 `src/engine.rs:4002`: while a faulted device is switched off, `faulted` stays set, so every later `sync_devices` (each edit, on the interface thread, under the engine lock) calls `reset()` again inside `catch_unwind`. Each panic runs the panic hook and logs, and `DSP_PANICS` is not counted, so the person is never told. Example: a plug-in that panics in both `process` and `reset` re-panics on every edit while the screen shows it as merely off.
 
 **Fix:** after one failed retry, don't retry until the device is switched on and off again (e.g. a `retried` flag), and count the panic.
 
-### - [ ] 358. A crashed rack keeps running while Delay Compensation counts it as 0 (Low)
+### - [x] 358. A crashed rack keeps running while Delay Compensation counts it as 0 (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 18:59 UTC, commit `d4ce62c` (review of the fixes in commit `d4ce62c`)
+- **Fixed:** 2026-12-05 15:30 UTC, on top of commit `07a31e6`. A failed rack passes its sound through instead of running `process_rack`, matching its latency of 0.
 
 `src/engine.rs:861`: `dev_latency` now returns 0 for a faulted device (#345), but `run_devices_tuned` (near line 4303) still calls `process_rack` for a rack whenever `d.on`, without checking `d.faulted`. Example: a rack with a lookahead device in one chain faults in `transport_to`; its sound still comes out delayed, but its track is no longer compensated, so it plays late.
 

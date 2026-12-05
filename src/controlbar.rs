@@ -171,7 +171,8 @@ fn bbs_field(ui: &mut egui::Ui, p: &egui::Painter, id: Id, r: Rect, beat: f64, b
         }
         let open = start;
         if let Some(s) = type_in(ui, pid, pr, open) {
-            if let Ok(n) = s.trim().parse::<i64>() {
+            // (a part within a million: an extreme number would overflow the sums)
+            if let Some(n) = s.trim().parse::<i64>().ok().filter(|n| n.abs() <= 1_000_000) {
                 let mut v = parts;
                 v[k] = n;
                 let nb = (v[0] - off) as f64 * bl + (v[1] - off) as f64 + (v[2] - off) as f64 * 0.25;

@@ -33,24 +33,6 @@ Each analysis also allocates two `Vec`s (`d`, `cm` at `:516`/`:526`) on the audi
 **Fix:** size the window and the decimation from the sample rate (decimate to about 24 kHz), and
 keep the pitch-detection buffers in `PitchCorrect`.
 
-### - [ ] 47. One NaN sample stays in the effects' feedback loops for good (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-03 13:28 UTC, commit `98281ca`
-- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
-
-`src/fx.rs:785`: AbleCraft's own delay lines and filter states never clear values that are not
-finite, and the engine does not clean device output. One NaN in (from a hosted plug-in, or a NaN
-setting as in #35) is written into the Tempo Echo's buffer and comes back every delay period until
-the device is reset. The same in FilterDelay (`src/fx3.rs:339`), Resonators (`src/fx2.rs:557`),
-GrainDelay (`src/fx3.rs:448`), MultiDrive (`src/fx4.rs:872`), Chorus (`src/fx4.rs:229`), DualReverb
-(`src/fx4.rs:998`), the AutoFilter filter and comb (`src/fx.rs:444`, `:513`) and the Duo Synth's
-filter (`src/inst/duo.rs:450`).
-
-**Fix:** write `if x.is_finite() { x } else { 0.0 }` (or a flush helper, as the vendored DSP has)
-into every feedback write and recursive state. A guard on each device's output in the engine
-would also stop one device from spreading NaN to the rest of the mix.
-
 ### - [ ] 48. Resonators, Three-Band Dynamics and the Vocoder allocate on the audio thread (Medium)
 
 - **Status:** Open
@@ -418,11 +400,12 @@ Size is about 0.35 s, so those taps all read the oldest sample.
 
 **Fix:** fade `amp` over about 10 ms and end the voice when it is near zero.
 
-### - [ ] 244. One NaN sample in an impulse response makes the Convolution Reverb output NaN for good (Medium)
+### - [x] 244. One NaN sample in an impulse response makes the Convolution Reverb output NaN for good (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 4, third pass)
 - **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
+- **Fixed:** 2026-12-05 15:30 UTC, on top of commit `07a31e6`. `load_audio` turns non-finite samples into silence; `response_of` does too for any other source.
 
 `src/convo.rs:330`: `response_of` sums the energy (NaN), `g` becomes 0, and NaN × 0 is still NaN, so every partition and every block after it is NaN: the track, the mix and an export. Cycle Blend's `analyse` and the granular instruments play the same file as NaN too, because `load_audio`/`AudioData::new` never clean samples.
 

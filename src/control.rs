@@ -111,7 +111,16 @@ impl App {
                     "app.command" if self.pointer_down => Reply::Done(json!({"ok": false, "busy": true, "error": "a mouse button is down (a change may be in progress); nothing was done - try again once it is released"})),
                     "app.command" => {
                         let id = req.params.get("id").and_then(Value::as_str).unwrap_or("").to_string();
-                        Reply::from_result(if self.run_command(ctx, &id) { Ok(json!(null)) } else { Err(format!("unknown command {id:?} (see app.commands)")) })
+                        // (a command that exists but has nothing to act on here - no clip selected,
+                        // another view - is told apart from an id that doesn't exist)
+                        let known = crate::commands::COMMANDS.iter().any(|c| c.id == id);
+                        Reply::from_result(if self.run_command(ctx, &id) {
+                            Ok(json!(null))
+                        } else if known {
+                            Err(format!("{id:?} can't run here: it has nothing to act on (select what it works on, or switch to the view it belongs to)"))
+                        } else {
+                            Err(format!("unknown command {id:?} (see app.commands)"))
+                        })
                     }
                     "app.state" => Reply::from_result(Ok(self.control_state())),
                     other => Reply::from_result(Err(format!("unknown method {other}"))),

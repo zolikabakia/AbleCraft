@@ -30,8 +30,16 @@ const VERSION: u8 = 1;
 const SEND_EVERY: Duration = Duration::from_millis(200);
 /// A copy not heard from for this long has gone.
 const PEER_TIMEOUT: Duration = Duration::from_millis(1500);
+/// How long a copy that hears nobody is still a newcomer (takes the first tempo it hears).
+const JOIN_WINDOW: Duration = Duration::from_millis(1500);
 /// Most addresses one message passes on.
 const MAX_GOSSIP: usize = 16;
+/// The highest change counter a packet may carry (far past any real session's).
+const MAX_STAMP: u64 = 1 << 48;
+/// The most copies and gossiped addresses kept (the oldest go first).
+const MAX_PEERS: usize = 32;
+/// The most messages read in one round before sending and tidying (a flood can't stop those).
+const MAX_READS: usize = 64;
 
 /// Which change is newer: a counter, then the id of the copy that made it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -115,7 +123,9 @@ impl Packet {
         // nonsense from a stray sender is ignored
         // (each number within what a real session can have: a forged huge one would overflow the
         // session's clock into NaN)
-        let ok = (20.0..=999.0).contains(&p.tempo) && (0.0..=20.0).contains(&p.bps) && p.quantum > 0.0 && p.quantum <= 1024.0 && (0.0..=p.quantum).contains(&p.phase);
+        // (stamps a real session reaches - a forged one near the top would freeze the tempo for
+        // good - and no more gossiped addresses than a copy sends)
+        let ok = p.tempo_st.0 <= MAX_STAMP && p.run_st.0 <= MAX_STAMP && n <= MAX_GOSSIP && (20.0..=999.0).contains(&p.tempo) && (0.0..=20.0).contains(&p.bps) && p.quantum > 0.0 && p.quantum <= 1024.0 && (0.0..=p.quantum).contains(&p.phase);
         ok.then_some(p)
     }
 }
@@ -187,7 +197,7 @@ impl State {
     pub fn set_tempo(&mut self, t: f64) {
         if (t - self.tempo).abs() > 1e-9 {
             self.tempo = t;
-            self.tempo_st = Stamp(self.tempo_st.0 + 1, self.id);
+            self.tempo_st = Stamp(self.tempo_st.0.saturating_add(1), self.id);
             self.dirty = true;
         }
     }
@@ -196,7 +206,7 @@ impl State {
     pub fn set_run(&mut self, run: bool) {
         if run != self.run {
             self.run = run;
-            self.run_st = Stamp(self.run_st.0.max(self.tempo_st.0) + 1, self.id);
+            self.run_st = Stamp(self.run_st.0.max(self.tempo_st.0).saturating_add(1), self.id);
             self.dirty = true;
         }
     }
@@ -233,6 +243,8 @@ struct Peer {
     playing: bool,
     phase: f64,
     bps: f64,
+    /// its beats per bar: its phase runs 0..quantum
+    quantum: f64,
 }
 
 /// A running Network Sync (its thread stops, saying goodbye, when this is dropped).
@@ -256,7 +268,16 @@ impl NetSync {
         let state = Arc::new(Mutex::new(State::new(id)));
         let stop = Arc::new(AtomicBool::new(false));
         let (st, sp) = (state.clone(), stop.clone());
-        let thread = std::thread::Builder::new().name("ablecraft-netsync".into()).spawn(move || run(st, sp, readout, port, local_only)).ok();
+        let thread = match std::thread::Builder::new().name("ablecraft-netsync".into()).spawn(move || run(st, sp, readout, port, local_only)) {
+            Ok(t) => Some(t),
+            Err(e) => {
+                // (said in Settings, not shown as on and silent)
+                if let Ok(mut s) = state.lock() {
+                    s.error = Some(format!("Network Sync couldn't start: {e}"));
+                }
+                None
+            }
+        };
         Self { state, stop, thread }
     }
 
@@ -313,12 +334,14 @@ fn run(state: Arc<Mutex<State>>, stop: Arc<AtomicBool>, readout: Arc<Readout>, p
     // addresses heard of from others (and when last mentioned)
     let mut known: HashMap<SocketAddr, Instant> = HashMap::new();
     let mut last_send = Instant::now() - SEND_EVERY;
+    let started = Instant::now();
     let mut last_bind = Instant::now();
     let mut buf = [0u8; 512];
     while !stop.load(Ordering::Relaxed) {
-        // what came in
+        // what came in (at most `MAX_READS` messages a round: a stream of them can't keep this
+        // copy from sending and tidying)
         let mut first = true;
-        loop {
+        for _ in 0..MAX_READS {
             if !first {
                 let _ = sock.set_nonblocking(true);
             }
@@ -345,14 +368,27 @@ fn run(state: Arc<Mutex<State>>, stop: Arc<AtomicBool>, readout: Arc<Readout>, p
             let q = st.quantum.max(0.25);
             drop(st);
             let now = Instant::now();
-            for a in &p.peers {
+            // (only addresses on a local network - a packet can't make this copy send to any
+            // address it names, on the internet included)
+            for a in p.peers.iter().filter(|a| a.ip().is_private() || a.ip().is_link_local() || a.ip().is_loopback()) {
                 known.insert(SocketAddr::V4(*a), now);
             }
-            peers.insert(p.id, Peer { addr: from, seen: now, playing: p.playing, phase: p.phase, bps: p.bps });
+            peers.insert(p.id, Peer { addr: from, seen: now, playing: p.playing, phase: p.phase, bps: p.bps, quantum: p.quantum });
+            // (no more than `MAX_PEERS` of each: the longest unheard go)
+            while known.len() > MAX_PEERS {
+                if let Some(old) = known.iter().min_by_key(|(_, t)| **t).map(|(a, _)| *a) {
+                    known.remove(&old);
+                }
+            }
+            while peers.len() > MAX_PEERS {
+                if let Some(old) = peers.iter().min_by_key(|(_, p)| p.seen).map(|(k, _)| *k) {
+                    peers.remove(&old);
+                }
+            }
             // the session's beat is known to the engine before a start in this message reaches
             // the app (which starts the transport in step with it)
-            let (session, bps) = session_now(&peers, q, now);
-            readout.set_session(session.map(|s| (s, now_ns(), bps, q)));
+            let (session, bps, qc) = session_now(&peers, q, now);
+            readout.set_session(session.map(|s| (s, now_ns(), bps, qc)));
             lock().take(&p);
         }
         let now = Instant::now();
@@ -370,13 +406,18 @@ fn run(state: Arc<Mutex<State>>, stop: Arc<AtomicBool>, readout: Arc<Readout>, p
         }
         // the beats: the session's place in the bar, and how far this copy is from it
         let q = lock().quantum.max(0.25);
-        let (session, bps) = session_now(&peers, q, now);
-        readout.set_session(session.map(|s| (s, now_ns(), bps, q)));
+        let (session, bps, qc) = session_now(&peers, q, now);
+        readout.set_session(session.map(|s| (s, now_ns(), bps, qc)));
         let local = readout.local_clock();
         let trim = match (session, local) {
-            (Some(s), Some((c, _))) => trim_for(wrap(s - c.rem_euclid(q), q)),
+            (Some(s), Some((c, _))) => trim_for(wrap(s - c.rem_euclid(qc), qc)),
             _ => 0.0,
         };
+        // (a copy that has played on its own a while is the session, not a newcomer: one that
+        // joins later takes its tempo - not the other way round)
+        if peers.is_empty() && now.duration_since(started) > JOIN_WINDOW {
+            lock().fresh = false;
+        }
         readout.set_trim(trim);
         // what goes out
         let mut st = lock();
@@ -421,21 +462,25 @@ fn run(state: Arc<Mutex<State>>, stop: Arc<AtomicBool>, readout: Arc<Readout>, p
 }
 
 /// The playing copies' place in the bar now (from what they last said, moved on by the time
-/// since), and their speed.
-fn session_now(peers: &HashMap<u64, Peer>, q: f64, now: Instant) -> (Option<f64>, f64) {
+/// since), their speed, and the length of the "bar" compared: this copy's `q`, or one beat when
+/// a playing copy counts another bar length (3/4 against 4/4: their bars never line up, their
+/// beats do).
+fn session_now(peers: &HashMap<u64, Peer>, q: f64, now: Instant) -> (Option<f64>, f64, f64) {
+    let common = if peers.values().filter(|p| p.playing).all(|p| (p.quantum - q).abs() < 1e-9) { q } else { 1.0 };
     let phases: Vec<f64> = peers
         .values()
         .filter(|p| p.playing)
-        .map(|p| (p.phase + now.duration_since(p.seen).as_secs_f64() * p.bps).rem_euclid(q))
+        .map(|p| (p.phase + now.duration_since(p.seen).as_secs_f64() * p.bps).rem_euclid(common))
         .collect();
     let bps = peers.values().filter(|p| p.playing).map(|p| p.bps).next().unwrap_or(0.0);
-    (session_phase(&phases, q), bps)
+    (session_phase(&phases, common), bps, common)
 }
 
 fn targets(fixed: &[SocketAddr], peers: &HashMap<u64, Peer>, known: &HashMap<SocketAddr, Instant>) -> Vec<SocketAddr> {
+    let mut seen: std::collections::HashSet<SocketAddr> = fixed.iter().copied().collect();
     let mut v: Vec<SocketAddr> = fixed.to_vec();
     for a in peers.values().map(|p| p.addr).chain(known.keys().copied()) {
-        if !v.contains(&a) {
+        if seen.insert(a) {
             v.push(a);
         }
     }
@@ -482,6 +527,34 @@ mod tests {
         let r = crate::engine::Readout::default();
         r.set_trim(f64::NAN);
         assert_eq!(r.trim(), 0.0);
+    }
+
+    /// A packet with a stamp near the top or more gossiped addresses than a copy sends is
+    /// refused (#27, #2); a tempo change at the top stamp doesn't wrap round (#27); copies with
+    /// different bar lengths are compared by the beat (#193).
+    #[test]
+    fn packets_are_bounded_and_bars_of_other_lengths_agree() {
+        let mut p = packet();
+        p.tempo_st = Stamp(u64::MAX, 7);
+        assert_eq!(Packet::decode(&p.encode()), None);
+        let mut p = packet();
+        let mut b = p.encode();
+        // (a peer count past the limit, the addresses there)
+        b[78] = (MAX_GOSSIP + 1) as u8;
+        b.extend(std::iter::repeat_n(1u8, 6 * (MAX_GOSSIP + 1)));
+        assert_eq!(Packet::decode(&b), None);
+        p.peers.clear();
+        let mut st = State::new(1);
+        st.tempo_st = Stamp(u64::MAX, 1);
+        st.set_tempo(99.0);
+        assert_eq!(st.tempo_st.0, u64::MAX, "no wrap to 0");
+        // a 3/4 copy at beat 1 of its bar and this 4/4 copy: compared by the beat
+        let now = Instant::now();
+        let mut peers = HashMap::new();
+        peers.insert(5, Peer { addr: "127.0.0.1:1".parse().unwrap(), seen: now, playing: true, phase: 2.0, bps: 2.0, quantum: 3.0 });
+        let (s, _, qc) = session_now(&peers, 4.0, now);
+        assert_eq!(qc, 1.0);
+        assert!(s.is_some_and(|s| s.abs() < 1e-9 || (s - 1.0).abs() < 1e-9), "{s:?}");
     }
 
     #[test]

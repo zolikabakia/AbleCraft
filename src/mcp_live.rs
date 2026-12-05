@@ -1044,11 +1044,13 @@ impl App {
         };
         json!({
             "playing": playing,
-            "bar": (beat / bar).floor() + 1.0,
+            // (bars counted from 0, as every tool's `bar` input and answer; the beat within the
+            // bar from 1, as a count-in says it)
+            "bar": (beat / bar).floor(),
             "beat_in_bar": ((beat % bar) * 100.0).round() / 100.0 + 1.0,
             "tempo": s.tempo,
             "signature": format!("{}/{}", s.sig_num, s.sig_den),
-            "loop": {"on": s.loop_on, "start_bar": s.loop_start / bar + 1.0, "length_bars": s.loop_len / bar},
+            "loop": {"on": s.loop_on, "start_bar": s.loop_start / bar, "length_bars": s.loop_len / bar},
             "recording": self.record,
             "selected_track": sel_track,
             "selected_clip": sel_clip,
@@ -1394,6 +1396,8 @@ impl App {
 
     /// Answer one JSON-RPC message or batch (`None` for notifications only).
     pub fn mcp_handle(&mut self, msg: &Value) -> Option<Value> {
+        // (whatever an assistant changes gets the full check before the engine has it)
+        self.outside_edit = true;
         if let Some(batch) = msg.as_array() {
             if batch.is_empty() {
                 return Some(rpc_error(&Value::Null, -32600, "empty batch"));
@@ -1483,6 +1487,13 @@ impl App {
                     self.mcp_log(format!("{}  refused: {why}", describe_call(&name, &args)));
                     return Some(tool_error(m, &why));
                 }
+                // (hosted plug-ins are made on the interface's thread - VST3 and CLAP expect it -
+                // and the render makes its own on a worker: refused, with the way that works)
+                if crate::model::has_hosted(&self.song) {
+                    let why = "this Set has hosted plug-ins (VST3, CLAP), which an assistant's export can't render safely: export it from File > Export Audio";
+                    self.mcp_log(format!("{}  refused: {why}", describe_call(&name, &args)));
+                    return Some(tool_error(m, why));
+                }
                 let _ = std::fs::create_dir_all(&dir);
                 let job = match crate::mcp::export_job(&dir, &self.song, &args) {
                     Ok(j) => j,
@@ -1494,7 +1505,9 @@ impl App {
                 let song = self.song.clone();
                 let (tx, rx) = mpsc::channel();
                 if let Err(e) = std::thread::Builder::new().name("mcp-export".into()).spawn(move || {
-                    let _ = tx.send(job.run(&song));
+                    // (stopped once nobody waits for its answer any more: a render past that kept
+                    // every later export refused, and filled memory nobody collected)
+                    let _ = tx.send(job.run_by(&song, Some(std::time::Instant::now() + EXPORT_TIMEOUT)));
                 }) {
                     return Some(tool_error(m, &format!("could not start the export: {e}")));
                 }
@@ -1504,6 +1517,11 @@ impl App {
             }
             if name == "save_set" {
                 let _ = std::fs::create_dir_all(&dir);
+                // (each hosted plug-in's patch as it is now, as File > Save takes it - not the one
+                // from the last save)
+                let mut song = std::mem::replace(&mut self.song, crate::model::Song::empty());
+                self.take_hosted_states(&mut song);
+                self.song = song;
             }
         }
         // the selection by fixed identity, to find it again after the call moved clips about

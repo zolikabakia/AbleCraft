@@ -298,11 +298,12 @@ with all its tracks; Paste brings back an empty group. Copy has the same gap.
 
 **Fix:** copy the group with its tracks and paste them together, or disable Cut and Copy for groups.
 
-### - [ ] 160. Unfreezing after scene edits puts clips in the wrong scenes (Medium)
+### - [x] 160. Unfreezing after scene edits puts clips in the wrong scenes (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
 - **Re-checked:** 2026-12-05 13:19 UTC, still present (targeted review of the main interface views)
+- **Fixed:** 2026-12-05 17:28 UTC, on top of commit `07a31e6`. Inserting, deleting and duplicating into a new scene shift a frozen track's kept original's slots too.
 
 `src/app.rs:4773`: Unfreeze restores the frozen copy, but deleting, inserting or duplicating scenes
 (`:2405`, `:2379`) shifts only `t.slots`, never `t.frozen.slots`, so the clips come back one row off.
@@ -321,11 +322,12 @@ up at 20–21 after dragging a clip from 0 to 16.
 
 **Fix:** record which points were under the clip when the drag starts, and move only those.
 
-### - [ ] 162. A clip dropped or pasted onto a group or frozen track disappears (Medium)
+### - [x] 162. A clip dropped or pasted onto a group or frozen track disappears (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
 - **Re-checked:** 2026-12-05 13:19 UTC, still present (targeted review of the main interface views)
+- **Fixed:** 2026-12-05 17:28 UTC, on top of commit `07a31e6`. Clips can't be moved, dropped or pasted onto a group or frozen track (Session moves, Arrangement lane moves, Paste); a note says why.
 
 `src/arrange.rs:729`: moving a clip between lanes only compares the track kind, and group tracks
 are Audio; `move_session_clip` (`src/app.rs:2516`) and Paste (`:4188`, `:4197`) don't check groups
@@ -465,11 +467,12 @@ person believed it was collected.
 **Fix:** copy outside samples into the Set's Samples folder and rewrite their paths before saving,
 or rename or grey out the entry until that exists.
 
-### - [ ] 174. The Drum Synth's pads can leave a note held (Low)
+### - [x] 174. The Drum Synth's pads can leave a note held (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
 - **Re-checked:** 2026-12-05 13:27 UTC, still present (targeted review of the interface panels and dialogs)
+- **Fixed:** 2026-12-05 16:05 UTC, on top of commit `07a31e6`. The pressed pad is remembered (egui memory) and its note-off sent on any release.
 
 `src/devview.rs:746`: a pad sends its note-off only when released over the same pad; press, drag
 off and release, and the note stays held.
@@ -529,11 +532,12 @@ both modes take the same click.
 
 **Fix:** set `key_map_mode = false` and `map_sel = None` there, as the control bar does.
 
-### - [ ] 197. The MPE tab freezes the window on a Set with a time signature of 0 (Low)
+### - [x] 197. The MPE tab freezes the window on a Set with a time signature of 0 (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 05:02 UTC, commit `3c2e5d3` (part 2, second pass with no finding limit)
 - **Re-checked:** 2026-12-05 14:21 UTC, still present (targeted review of the rest of part 2)
+- **Fixed:** 2026-12-05 15:30 UTC, on top of commit `07a31e6`. The MPE tab's bar step is at least a sixteenth and its lines are counted; `Song::fix` repairs a 0 signature (#58).
 
 `src/mpe.rs:34`: `clip_bar_len` returns `bar_len()`, which is 0 when `sig_num` is 0, so `b += bar` never moves and `while b <= len` never ends. `Song::fix` does not repair a 0 signature (#58). Open a hand-edited or foreign Set with `sig_num: 0`, select a MIDI clip and open Clip View > MPE: the window stops answering and unsaved work is lost. A different trigger from #28's huge length.
 
@@ -649,20 +653,22 @@ both modes take the same click.
 
 **Fix:** send MIDI clock tempo through `tempo_outside_history`, and gather controller and surface moves into one step committed after the input has been idle briefly.
 
-### - [ ] 282. An effect dropped onto a frozen track is lost at Unfreeze (Medium)
+### - [x] 282. An effect dropped onto a frozen track is lost at Unfreeze (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6a, full re-read)
+- **Fixed:** 2026-12-05 17:28 UTC, on top of commit `07a31e6`. `place_device` refuses a frozen track (dropped, double-clicked or loaded into its chain), with a note.
 
 `src/app.rs:6403`: `handle_drop` calls `add_item` without asking `drop_ok` (which only lights the column), and `place_device` (`:2949`) never checks `frozen`; double-clicking a device into the chain of a selected frozen track does the same. Unfreeze then does `*tt = *orig`, and the effect and its settings are gone without notice.
 
 **Fix:** refuse drops and chain loads on frozen tracks in `add_item`/`place_device`, with the same rules as `drop_ok`.
 
-### - [ ] 283. Clicking the beat ruler while playing skips note chasing (Medium)
+### - [x] 283. Clicking the beat ruler while playing skips note chasing (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6a, full re-read)
 - **Re-checked:** 2026-12-05 13:01 UTC, still present (targeted review of the song model and editing)
+- **Fixed:** 2026-12-05 16:05 UTC, on top of commit `07a31e6`. A ruler click while playing calls `locate`, which chases.
 
 `src/arrange.rs:1092` sets `engine.beat` directly instead of calling `locate()`, unlike `set_position`, `jump_locator` and scrubbing. A long note at the new place doesn't sound, and the old chord rings on to its old end times.
 
@@ -781,11 +787,12 @@ both modes take the same click.
 
 **Fix:** decrement `sel_chain` when `ci < sel_chain` (and reset `sel_in_chain`); clamp the zone selection after removal.
 
-### - [ ] 297. An extreme number in a bar.beat.sixteenth field overflows (Low)
+### - [x] 297. An extreme number in a bar.beat.sixteenth field overflows (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6b, third pass)
 - **Re-checked:** 2026-12-05 13:27 UTC, still present (targeted review of the interface panels and dialogs)
+- **Fixed:** 2026-12-05 15:30 UTC, on top of commit `07a31e6`. A typed part is taken only within a million.
 
 `src/controlbar.rs:176`: the text is parsed as `i64` and `(v[0] - off)` overflows for `i64::MIN`, panicking debug builds.
 
@@ -845,24 +852,14 @@ both modes take the same click.
 
 **Fix:** read the previous pass (`ctx.prev_pass_state`, or `egui::Popup::is_any_open`/memory), or remember `pr_focus` at the moment a press lands outside the note editor instead of copying it every frame.
 
-### - [ ] 333. A queued stop on an empty slot is not moved when scenes are inserted or deleted (Medium)
+### - [x] 335. Edits made without a mouse button held still run the full check every frame (Low)
 
-- **Status:** Fixed in part, see #352
-- **Found:** 2026-12-04 12:39 UTC, commit `56a9cb3` (review of the fixes in commit `56a9cb3`)
-- **Re-checked:** 2026-12-04 14:34 UTC, still present (`src/engine.rs:2144`, targeted review of `engine.rs`)
-- **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). A queued launch on an empty slot is followed by its scene's id.
-- **Reopened:** 2026-12-04 18:59 UTC: the review of the fixes in `d4ce62c` found the fix incomplete, see #352
-
-`src/engine.rs:2144`: the removed `shift_engine_slots` shifted every queued `Pending::Launch(s)`; the new code shifts it only when the old slot held a clip (`id_at(s).is_some()`), so a launch on an empty slot, which stops the track, keeps its old row number, which may now hold a clip. Example: a track plays clip A in row 0; click the empty slot in row 1 to stop at the bar, then Insert Scene at row 0 before the bar: A moves to row 1, the queue stays `Launch(1)`, and A restarts instead of the track stopping.
-
-**Fix:** when the old slot was empty, map the row by position (pass the row mapping, or compare the old and new slot layouts) instead of leaving `s` unchanged.
-
-### - [ ] 335. Edits made without a mouse button held still run the full check every frame (Low)
-
-- **Status:** Fixed in part, see #354
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 12:39 UTC, commit `56a9cb3` (review of the fixes in commit `56a9cb3`)
 - **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). `settle_edits` runs only `fix`; `sanitize` runs once per committed edit (`commit_now`) and on what comes in from outside.
 - **Reopened:** 2026-12-04 18:59 UTC: the review of the fixes in `d4ce62c` found the fix incomplete, see #354
+- **Note:** 2026-12-05 15:30 UTC. Not finished: #354 needs the full check before the engine gets an edit made without the mouse, so it runs once per such edit again.
+- **Fixed:** 2026-12-05 16:05 UTC, on top of commit `07a31e6`. The full check runs before the engine gets an edit that can bring outside values (an assistant's call, an import, a paste, a dropped file, an item from the browser: `App::outside_edit`) and once when a drag is committed; knob, key and typed edits, which hold their values to their ranges, get the quick repairs only - so a run of knob turns stays light.
 
 `src/app.rs:1544`: the fix for #327 skips `sanitize` only while the pointer is down. Mouse-wheel changes on knobs, MIDI-mapped controllers and control surfaces (#281), held arrow keys moving notes and typed nudges still walk every note, lane and envelope in the Set on every frame they settle. Example: on the stress test's giant Set, turning a MIDI-mapped knob makes the interface stutter.
 
@@ -878,19 +875,11 @@ both modes take the same click.
 
 **Fix:** on the frame the pointer is released, run `sanitize` if any `fix`-only settle happened during the press.
 
-### - [ ] 352. A stop queued on an empty slot becomes a clip launch when that scene is deleted (Medium)
+### - [x] 354. Edits made without the mouse reach the engine before they are checked (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 18:59 UTC, commit `d4ce62c` (review of the fixes in commit `d4ce62c`)
-
-`src/engine.rs:2171`: when the old scene of a queued `Launch(s)` on an empty slot is gone, `empty_row(s)` returns `None` and `tr.queued` stays `Launch(s)`, which now points at the row that moved up. The comment above it says the row is counted "from the clips around it", but the code maps it by scene id. Example: track A plays a clip; the person clicks A's empty slot in scene 3 to stop at the next bar, then deletes scene 3; old scene 4, with clip X, is now row 3, and at the bar A launches X instead of stopping.
-
-**Fix:** when `empty_row(s)` is `None`, clear `tr.queued` or turn it into a stop, and correct the comment.
-
-### - [ ] 354. Edits made without the mouse reach the engine before they are checked (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-04 18:59 UTC, commit `d4ce62c` (review of the fixes in commit `d4ce62c`)
+- **Fixed:** 2026-12-05 15:30 UTC, on top of commit `07a31e6`. With the pointer up, `settle_edits` runs `sanitize` before the engine gets the Set (`App::sanitized` keeps `commit_now` from running it again).
 
 `src/app.rs:1527`: `settle_edits` used to run `sanitize()` before `sync_song` when the pointer was up; now it runs only `fix()` and syncs, and `sanitize()` runs later in `commit_now`, which re-syncs only if it repaired something. In between, the audio thread can render with NaN or huge note, clip or warp marker values, against the rule that NaN never reaches the engine. Example: a typed value or keyboard edit gives a clip a NaN loop marker or a 1e30-beat note; the engine renders blocks from it before `commit_now` cleans it up.
 

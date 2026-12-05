@@ -132,7 +132,12 @@ pub fn export_job(dir: &Path, song: &Song, a: &Value) -> Result<ExportJob, Strin
 impl ExportJob {
     /// Renders `song` to the file (slow: seconds to minutes).
     pub fn run(&self, song: &Song) -> Result<String, String> {
-        let (secs, peak) = crate::engine::export_with(song, &self.path.to_string_lossy(), &self.opts)?;
+        self.run_by(song, None)
+    }
+
+    /// `run`, stopped (an error) once `deadline` passes.
+    pub fn run_by(&self, song: &Song, deadline: Option<std::time::Instant>) -> Result<String, String> {
+        let (secs, peak) = crate::engine::export_by(song, &self.path.to_string_lossy(), &self.opts, deadline)?;
         Ok(format!("Exported {secs:.1} s ({}) to {}, peak {peak:.1} dB.", self.opts.format.label(), self.path.display()))
     }
 }
@@ -162,6 +167,14 @@ impl Studio {
     /// A Studio for the app's own Set (swapped in for each call).
     pub fn live(dir: PathBuf) -> Self {
         Self { song: Song::empty(), undo: vec![], dir, live: true, changed: false, transport: None, replaced: false }
+    }
+
+    /// Refuses a frozen track (its devices come back as they were at Unfreeze).
+    fn not_frozen(&self, ti: usize) -> Result<(), String> {
+        if self.song.tracks.get(ti).is_some_and(|t| t.frozen.is_some()) {
+            return Err(format!("track {ti} is frozen: unfreeze it first (its devices come back as they were, and a change made now would be lost)"));
+        }
+        Ok(())
     }
 
     fn track(&self, args: &Value) -> Result<usize, String> {
@@ -278,7 +291,11 @@ impl Studio {
                     s.key = k as _;
                 }
                 if let Some(sc) = text("scale") {
-                    s.scale = if sc.eq_ignore_ascii_case("minor") { 1 } else { 0 };
+                    s.scale = match sc.trim().to_ascii_lowercase().as_str() {
+                        "major" => 0,
+                        "minor" => 1,
+                        _ => return Err(format!("{sc}: a scale is major or minor")),
+                    };
                     s.scale_on = true;
                 }
                 Ok(format!("Tempo {} BPM, key {} {}.", s.tempo, KEYS[(s.key as usize) % 12], if s.scale == 1 { "minor" } else { "major" }))
@@ -306,6 +323,9 @@ impl Studio {
             }
             "add_device" => {
                 let ti = self.track(a)?;
+                // (a frozen track's devices come back at Unfreeze as they were: an edit to
+                // them now would be lost)
+                self.not_frozen(ti)?;
                 let what = text("device").unwrap_or_default();
                 self.edit(|s| {
                     let d = make_device(s, &what)?;
@@ -316,6 +336,7 @@ impl Studio {
             }
             "set_device_control" => {
                 let ti = self.track(a)?;
+                self.not_frozen(ti)?;
                 let di = a.get("device").and_then(Value::as_u64).unwrap_or(0) as usize;
                 let id = text("control").unwrap_or_default();
                 let v = f("value").ok_or("give a value")? as f32;
@@ -457,6 +478,7 @@ impl Studio {
             }
             "reset_device" => {
                 let ti = self.track(a)?;
+                self.not_frozen(ti)?;
                 let di = a.get("device").and_then(Value::as_u64).ok_or("give the device's number on the track")? as usize;
                 // (a look first: a device with nothing to reset, or at its defaults already, is
                 // not an edit and adds no undo step)
@@ -475,6 +497,7 @@ impl Studio {
             }
             "map_modulator" => {
                 let ti = self.track(a)?;
+                self.not_frozen(ti)?;
                 let mi = a.get("modulator").and_then(Value::as_u64).ok_or("give the modulator's device number on the track")? as usize;
                 let di = a.get("device").and_then(Value::as_u64).map(|v| v as usize);
                 let ctl = text("control");
@@ -493,6 +516,11 @@ impl Studio {
                     let info = target.info().ok_or("that device has no controls")?;
                     let id = ctl.unwrap_or_default();
                     let k = info.params.iter().position(|p| p.id == id).ok_or_else(|| format!("{id}: the controls are {}", info.params.iter().map(|p| p.id).collect::<Vec<_>>().join(", ")))?;
+                    // (a control's number is kept in one byte: past the 256th it would wrap round
+                    // onto another control)
+                    if k > u8::MAX as usize {
+                        return Err(format!("{id} is control {} of this plug-in; a modulator can reach its first 256 controls", k + 1));
+                    }
                     let (uid, tname, pname) = (target.uid, target.display_name(), info.params[k].name);
                     let add = a.get("add").and_then(Value::as_bool).unwrap_or(false);
                     let m = &mut t.devices[mi];
@@ -551,7 +579,7 @@ impl Studio {
                 self.transport = Some((play, bar));
                 let mut said = vec![];
                 if let Some(b) = bar {
-                    said.push(format!("moved to bar {}", b + 1.0));
+                    said.push(format!("moved to bar {b} (counted from 0)"));
                 }
                 if let Some(p) = play {
                     said.push(if p { "playing".to_string() } else { "stopped".to_string() });
@@ -706,6 +734,14 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("ablecraft-mcp2-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)));
         let mut st = Studio::new(dir.clone());
         st.run("new_set", &json!({"tempo": 120})).unwrap();
+        // a frozen track's devices can't be changed - Unfreeze would drop the change (#362)
+        let ft = st.song.add_track(TrackKind::Audio, 0);
+        st.song.tracks[ft].frozen = Some(Box::new(st.song.tracks[ft].clone()));
+        assert!(st.run("add_device", &json!({"track": ft, "device": "Room Reverb"})).unwrap_err().contains("frozen"));
+        st.song.tracks.remove(ft);
+        // a scale is major or minor: anything else is refused, not taken as major (#367)
+        assert!(st.run("set_tempo_key", &json!({"scale": "aeolian"})).is_err());
+        assert!(st.run("set_tempo_key", &json!({"scale": " Minor "})).unwrap().contains("minor"));
         st.run("add_track", &json!({"name": "Keys"})).unwrap();
         let bar = st.song.bar_len();
         st.run("add_clip", &json!({"track": 0, "name": "Long", "bar": 0, "bars": 16, "notes": [{"pitch": 60}]})).unwrap();

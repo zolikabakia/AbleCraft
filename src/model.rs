@@ -437,6 +437,13 @@ pub fn load_audio(path: &str) -> Result<Arc<AudioData>, String> {
     let ext = std::path::Path::new(path).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     let (sr, mut ch) = decode_audio(&bytes, &ext).map_err(|e| format!("{path}: {e}"))?;
     ch.truncate(2);
+    // (a sample that isn't a number - a damaged or float file - is silence: one NaN would stay in
+    // a reverb's response, a granular voice, for good)
+    for c in ch.iter_mut() {
+        for v in c.iter_mut().filter(|v| !v.is_finite()) {
+            *v = 0.0;
+        }
+    }
     if ch.first().is_none_or(|c| c.is_empty()) {
         return Err(format!("{path}: no audio decoded"));
     }
@@ -2500,7 +2507,7 @@ impl Song {
                 devices(&mut fz.devices, &mut top);
             }
             // (a Send lane for a return that isn't there drives nothing)
-            t.auto.retain(|l| !matches!(l.target, AutoTarget::Send(k) if k >= r));
+            every_lane_list(t, &mut |lanes| lanes.retain(|l| !matches!(l.target, AutoTarget::Send(k) if k >= r)));
         }
         // (ids handed out next are past every one in use: a Set from elsewhere could say less)
         self.next_uid = self.next_uid.max(top);
@@ -2562,7 +2569,42 @@ impl Song {
                     n.len = MAX_BEATS;
                     changed = true;
                 }
+                // (a pitch past 127 - from a damaged file - would index past the 128-entry
+                // tables the MIDI effects keep)
+                for n in c.notes.iter_mut().filter(|n| n.pitch > 127) {
+                    n.pitch = 127;
+                    changed = true;
+                }
             }
+            // every device, inside racks at any depth: settings and sample zones within range
+            fn devices(ds: &mut [Device], changed: &mut bool) {
+                for d in ds {
+                    // (a setting that isn't a number, or past its range, gets its default or its
+                    // nearest end: `clamp` alone keeps NaN)
+                    if let Some(info) = d.info() {
+                        for (v, pi) in d.params.iter_mut().zip(info.params.iter()) {
+                            let w = if v.is_finite() { pi.clamp(*v) } else { pi.default };
+                            if w != *v {
+                                *v = w;
+                                *changed = true;
+                            }
+                        }
+                    }
+                    for z in d.zones.iter_mut() {
+                        for (v, lo, hi) in [(&mut z.gain_db, -70.0, 24.0), (&mut z.tune, -100.0, 100.0), (&mut z.pan, -1.0, 1.0)] {
+                            let w = if v.is_finite() { v.clamp(lo, hi) } else { 0.0 };
+                            if w != *v {
+                                *v = w;
+                                *changed = true;
+                            }
+                        }
+                    }
+                    for c in d.chains.iter_mut().chain(d.kit_returns.iter_mut()) {
+                        devices(&mut c.devices, changed);
+                    }
+                }
+            }
+            devices(&mut t.devices, &mut changed);
         }
         self.fix();
         changed
@@ -2681,13 +2723,17 @@ impl Song {
             if i < t.sends.len() {
                 t.sends.remove(i);
             }
-            t.auto.retain(|l| l.target != AutoTarget::Send(i));
-            for l in t.auto.iter_mut() {
-                if let AutoTarget::Send(k) = &mut l.target
-                    && *k > i {
+            // (the track's lanes and its clips' envelopes - a frozen original's too)
+            every_lane_list(t, &mut |lanes| {
+                lanes.retain(|l| l.target != AutoTarget::Send(i));
+                for l in lanes.iter_mut() {
+                    if let AutoTarget::Send(k) = &mut l.target
+                        && *k > i
+                    {
                         *k -= 1;
                     }
-            }
+                }
+            });
         }
         let gone = |t: &MapTarget| matches!(t, MapTarget::Send(_, k) if *k as usize == i);
         self.key_maps.retain(|m| !gone(&m.target));
@@ -2941,6 +2987,26 @@ pub fn remap_track(t: &mut Track, map: &[(u64, u64)]) {
     remap_lanes(&mut t.auto, map);
     for c in t.slots.iter_mut().flatten().chain(t.arrangement.iter_mut().map(|a| &mut a.clip)).chain(t.takes.iter_mut().flat_map(|l| l.clips.iter_mut().map(|a| &mut a.clip))) {
         remap_lanes(&mut c.envelopes, map);
+    }
+}
+
+/// Whether the Set holds a hosted plug-in (VST3, CLAP), inside racks and kit returns too.
+pub fn has_hosted(song: &Song) -> bool {
+    fn any(ds: &[Device]) -> bool {
+        ds.iter().any(|d| crate::plugins::is_hosted(&d.kind) || d.chains.iter().chain(d.kit_returns.iter()).any(|c| any(&c.devices)))
+    }
+    song.all_tracks().any(|t| any(&t.devices))
+}
+
+/// Every list of lanes a track holds: its automation and each clip's envelopes (slots,
+/// timeline, take lanes), and the same in a frozen track's kept original.
+pub fn every_lane_list(t: &mut Track, f: &mut dyn FnMut(&mut Vec<AutoLane>)) {
+    f(&mut t.auto);
+    for c in t.slots.iter_mut().flatten().chain(t.arrangement.iter_mut().map(|a| &mut a.clip)).chain(t.takes.iter_mut().flat_map(|l| l.clips.iter_mut().map(|a| &mut a.clip))) {
+        f(&mut c.envelopes);
+    }
+    if let Some(fz) = t.frozen.as_deref_mut() {
+        every_lane_list(fz, f);
     }
 }
 
@@ -4736,6 +4802,70 @@ mod step_note_tests {
         assert_eq!(step_note(&notes, 2, true, true), None);
         assert_eq!(step_note(&notes, 2, false, true), Some(0));
         assert_eq!(step_note(&notes, 3, true, true), None);
+    }
+}
+
+#[cfg(test)]
+mod sanitize_tests {
+    use super::*;
+
+    /// A damaged Set's bad values are repaired when it comes in: a pitch past 127 (#437), a
+    /// Multi Sampler zone at infinite gain (#372), a device setting that isn't a number.
+    #[test]
+    fn bad_values_from_a_file_are_repaired() {
+        let mut s = Song::empty();
+        let a = s.add_track(TrackKind::Midi, 0);
+        let mut c = Clip::midi("c", [0, 0, 0], 4.0);
+        c.notes = vec![Note { pitch: 200, start: 0.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() }];
+        s.tracks[a].slots[0] = Some(c);
+        let mut ms = s.device("multi_sampler").unwrap();
+        ms.zones = vec![Zone::whole(AudioRef { path: "x.wav".into(), data: None }, 60)];
+        // (serde reads 1e300 as infinity: that goes to 0 dB; a huge finite one is held to +24)
+        ms.zones[0].gain_db = 1e30;
+        ms.zones[0].tune = f32::NAN;
+        let mut verb = s.device("room_reverb").unwrap();
+        verb.params[0] = f32::NAN;
+        s.tracks[a].devices = vec![ms, verb];
+        assert!(s.sanitize());
+        assert_eq!(s.tracks[a].slots[0].as_ref().unwrap().notes[0].pitch, 127);
+        let z = &s.tracks[a].devices[0].zones[0];
+        assert!(z.gain_db == 24.0 && z.tune == 0.0, "{} {}", z.gain_db, z.tune);
+        s.tracks[a].devices[0].zones[0].gain_db = f32::INFINITY;
+        s.sanitize();
+        assert_eq!(s.tracks[a].devices[0].zones[0].gain_db, 0.0);
+        assert!(s.tracks[a].devices[1].params[0].is_finite());
+        assert!(!s.sanitize(), "nothing left to repair");
+        // an SFZ note name with a huge octave is refused, not overflowed (#238)
+        assert_eq!(crate::sfz::note_value("c2000000000"), None);
+        assert_eq!(crate::sfz::note_value("c4"), Some(60));
+    }
+}
+
+#[cfg(test)]
+mod return_tests {
+    use super::*;
+
+    /// Deleting a return takes its sends, Send lanes and Send clip envelopes with it, and those
+    /// to the returns after it move down one, so each still drives its own return (#56, #380).
+    #[test]
+    fn deleting_a_return_keeps_every_send_on_its_own_return() {
+        let mut s = Song::empty();
+        let a = s.add_track(TrackKind::Midi, 0);
+        while s.returns.len() < 3 {
+            s.add_return();
+        }
+        s.fix();
+        s.tracks[a].sends = vec![0.1, 0.2, 0.3];
+        let lane = |k: usize| AutoLane { target: AutoTarget::Send(k), points: vec![AutoPoint { beat: 0.0, value: 0.5 }], unlinked: 0.0 };
+        s.tracks[a].auto = vec![lane(0), lane(1)];
+        let mut c = Clip::midi("c", [0, 0, 0], 4.0);
+        c.envelopes = vec![lane(0), lane(2)];
+        s.tracks[a].slots[0] = Some(c);
+        s.remove_return(0);
+        assert_eq!(s.tracks[a].sends, vec![0.2, 0.3]);
+        assert_eq!(s.tracks[a].auto.iter().map(|l| l.target).collect::<Vec<_>>(), vec![AutoTarget::Send(0)]);
+        let env = &s.tracks[a].slots[0].as_ref().unwrap().envelopes;
+        assert_eq!(env.iter().map(|l| l.target).collect::<Vec<_>>(), vec![AutoTarget::Send(1)], "the envelope on old C now drives C at its new place");
     }
 }
 

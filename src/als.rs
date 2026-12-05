@@ -30,6 +30,8 @@ enum AutoConv {
     Pan,
     /// a send, 0..1
     Linear,
+    /// the Set's tempo, in BPM
+    Tempo,
     /// a device control, through its setting's conversion and then its range
     Param(Conv, &'static soundcraft_dsp::ParamInfo),
 }
@@ -43,6 +45,7 @@ impl AutoConv {
             }
             AutoConv::Pan => ((v + 1.0) * 0.5).clamp(0.0, 1.0),
             AutoConv::Linear => v.clamp(0.0, 1.0),
+            AutoConv::Tempo => crate::model::tempo_to_norm(v as f64),
             AutoConv::Param(c, pi) => pi.to_normalized(conv_value(c, v, pi.min).clamp(pi.min, pi.max)),
         }
     }
@@ -94,7 +97,8 @@ fn envelope_lanes(envs: roxmltree::Node, tag: &str, map: &[(String, AutoTarget, 
                 None => continue,
             };
             // (the first event sits far before the start: it is the value at the start)
-            points.push(AutoPoint { beat: (t + shift).max(0.0), value: conv.norm(v) });
+            // (held to a million beats, like every song position read)
+            points.push(AutoPoint { beat: (t + shift).clamp(0.0, 1e6), value: conv.norm(v) });
         }
         points.sort_by(|a, b| a.beat.total_cmp(&b.beat));
         // two points at one beat: the later wins (a step); identical neighbours are dropped
@@ -694,6 +698,10 @@ pub fn parse_als_with(text: &str, dir: &Path, places: &[PathBuf], load: bool) ->
             }
             if let Some(id) = auto_id(mixer, "Pan") {
                 notes.auto_map.push((id, AutoTarget::Pan, AutoConv::Pan));
+            }
+            // (and its tempo: a ramp in the file becomes the tempo lane)
+            if let Some(id) = auto_id(mixer, "Tempo") {
+                notes.auto_map.push((id, AutoTarget::Tempo, AutoConv::Tempo));
             }
         }
         if let Some(c) = chain {
@@ -1337,9 +1345,13 @@ mod tests {
 <ClipSlot Id="1"><ClipSlot><Value><AudioClip Id="1" Time="0"><Name Value="a"/><IsWarped Value="true"/><Loop><LoopStart Value="0"/><LoopEnd Value="4"/><LoopOn Value="true"/></Loop>
 <WarpMarkers><WarpMarker Id="0" SecTime="-1e308" BeatTime="0"/><WarpMarker Id="1" SecTime="1e308" BeatTime="1e308"/><WarpMarker Id="2" SecTime="0" BeatTime="0"/><WarpMarker Id="3" SecTime="2" BeatTime="4"/></WarpMarkers></AudioClip></Value></ClipSlot></ClipSlot>
 </ClipSlotList></MainSequencer></DeviceChain></MidiTrack>
-</Tracks><MainTrack><AutomationEnvelopes><Envelopes><AutomationEnvelope Id="0"><EnvelopeTarget><PointeeId Value="77"/></EnvelopeTarget><Automation><Events><FloatEvent Time="0" Value="1"/><FloatEvent Time="16" Value="0.1"/></Events></Automation></AutomationEnvelope></Envelopes></AutomationEnvelopes>
-<DeviceChain><Mixer><Volume><Manual Value="1"/><AutomationTarget Id="77"/></Volume><Tempo><Manual Value="120"/></Tempo></Mixer></DeviceChain></MainTrack></LiveSet></Ableton>"#;
+</Tracks><MainTrack><AutomationEnvelopes><Envelopes><AutomationEnvelope Id="0"><EnvelopeTarget><PointeeId Value="77"/></EnvelopeTarget><Automation><Events><FloatEvent Time="0" Value="1"/><FloatEvent Time="16" Value="0.1"/></Events></Automation></AutomationEnvelope><AutomationEnvelope Id="1"><EnvelopeTarget><PointeeId Value="78"/></EnvelopeTarget><Automation><Events><FloatEvent Time="0" Value="120"/><FloatEvent Time="32" Value="140"/></Events></Automation></AutomationEnvelope></Envelopes></AutomationEnvelopes>
+<DeviceChain><Mixer><Volume><Manual Value="1"/><AutomationTarget Id="77"/></Volume><Tempo><Manual Value="120"/><AutomationTarget Id="78"/></Tempo></Mixer></DeviceChain></MainTrack></LiveSet></Ableton>"#;
         let (song, _) = parse_als_with(set, Path::new("."), &[], false).expect("opens");
+        // the tempo ramp 120 -> 140 becomes the tempo lane (#356)
+        let tempo = song.master.auto.iter().find(|l| l.target == AutoTarget::Tempo).expect("a tempo lane");
+        let bpm = |b: f64| crate::model::norm_to_tempo(tempo.value_at(b));
+        assert!((bpm(0.0) - 120.0).abs() < 0.5 && (bpm(32.0) - 140.0).abs() < 0.5, "{} {}", bpm(0.0), bpm(32.0));
         let c = song.tracks[0].slots[0].as_ref().expect("the clip");
         let mut starts: Vec<f64> = c.notes.iter().map(|n| n.start).collect();
         starts.sort_by(f64::total_cmp);

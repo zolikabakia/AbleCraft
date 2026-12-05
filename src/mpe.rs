@@ -29,7 +29,7 @@ impl App {
         let row_h = (top.height() / rows).clamp(2.0, 14.0);
         let b2x = |b: f64| top.left() + (b / len) as f32 * top.width();
         let p2y = |pitch: u8| top.bottom() - ((pitch - lo) as f32 + 1.0) * (top.height() / rows);
-        let bar = self.song.clip_bar_len(nc);
+        let bar = self.song.clip_bar_len(nc).max(1.0 / 16.0);
         // (counted, not summed - a step too small for a huge length never ends - and at most
         // one line per two pixels)
         let lines = (len / bar.max(1e-6)).floor().max(0.0) as usize;

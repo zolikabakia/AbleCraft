@@ -732,9 +732,15 @@ pub fn device_display(ui: &mut egui::Ui, r: Rect, d: &Device, probe: Option<&cra
                 }
                 if ui.input(|i| i.pointer.primary_pressed()) && resp.hovered() {
                     live.push((*note, true));
+                    ui.data_mut(|m| m.insert_temp(Id::new(("pad_down", d.uid)), *note));
                 }
-                if ui.input(|i| i.pointer.primary_released()) && resp.hovered() {
-                    live.push((*note, false));
+            }
+            // the pressed pad's note ends wherever the button comes up - dragged off the pad, or
+            // off the device (a release only over the pad left it held)
+            if ui.input(|i| i.pointer.primary_released()) {
+                let key = Id::new(("pad_down", d.uid));
+                if let Some(note) = ui.data_mut(|m| m.remove_temp::<u8>(key)) {
+                    live.push((note, false));
                 }
             }
         }

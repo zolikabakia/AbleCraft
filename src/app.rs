@@ -268,6 +268,12 @@ pub struct App {
     later: Vec<Later>,
     /// How many device failures (panics while sound played) have been told about
     panics_told: usize,
+    /// The next edit may bring in values from outside - an assistant's call, an import, a paste,
+    /// a dropped file: it gets the full check (`Song::sanitize`) before the engine has it
+    pub(crate) outside_edit: bool,
+    /// Edits made during a drag got only the quick repairs: the full check runs once the drag is
+    /// committed
+    unchecked_drag: bool,
     pub modified: bool,
     pub engine: Engine,
     pub rv: RtView,
@@ -715,6 +721,8 @@ impl App {
             pending_commit: false,
             later: Vec::new(),
             panics_told: 0,
+            outside_edit: false,
+            unchecked_drag: false,
             modified: false,
             engine,
             rv: RtView::default(),
@@ -1521,10 +1529,19 @@ impl App {
         if !self.dirty {
             return;
         }
-        // (the quick repairs only, on every frame of an edit: the full check runs once the edit
-        // is committed - `commit_now` - and on whatever comes in from outside: a Set, an import,
-        // an assistant)
-        self.song.fix();
+        // (the full check of every note and point - a walk over the whole Set - before the engine
+        // gets an edit that may bring values from outside: an assistant's call, an import, a
+        // paste, a dropped file. The Set's own controls - knobs, keys, typed fields, which hold
+        // their values to their ranges - get the quick repairs on every frame, so turning a knob
+        // stays smooth in a big Set; a drag gets the full check once, when it is committed)
+        if std::mem::take(&mut self.outside_edit) {
+            self.song.sanitize();
+        } else {
+            self.song.fix();
+            if self.pointer_down {
+                self.unchecked_drag = true;
+            }
+        }
         self.engine.sync_song(&self.song);
         self.engine_synced_frame = self.frame_count;
         self.dirty = false;
@@ -1543,7 +1560,7 @@ impl App {
             // (the full check of every note and point, once per finished edit - a drag, a run of
             // knob turns - before it becomes an undo step; the engine gets the Set again only
             // when it repaired something)
-            if self.song.sanitize() {
+            if std::mem::take(&mut self.unchecked_drag) && self.song.sanitize() {
                 self.engine.sync_song(&self.song);
             }
             // (the saved state was among the steps that could be redone: this new step lets go
@@ -2380,6 +2397,10 @@ impl App {
         self.song.scenes.insert(at, Scene::new(format!("{}", at + 1)));
         for t in &mut self.song.tracks {
             t.slots.insert(at.min(t.slots.len()), None);
+            // (a frozen track's kept original too: Unfreeze puts its clips back in their rows)
+            if let Some(fz) = t.frozen.as_deref_mut() {
+                fz.slots.insert(at.min(fz.slots.len()), None);
+            }
             t.no_stop.insert(at.min(t.no_stop.len()), false);
         }
         // (the engine follows playing clips to their rows by id when it gets the new Set; keys
@@ -2415,6 +2436,9 @@ impl App {
         for t in &mut self.song.tracks {
             if s < t.slots.len() {
                 t.slots.remove(s);
+            }
+            if let Some(fz) = t.frozen.as_deref_mut().filter(|fz| s < fz.slots.len()) {
+                fz.slots.remove(s);
             }
             if s < t.no_stop.len() {
                 t.no_stop.remove(s);
@@ -2525,6 +2549,12 @@ impl App {
                 }
                 if self.song.tracks.get(tj).map(|t| t.kind) != Some(kind) {
                     self.status = format!("{} can only go on a {} track.", clip.name, if kind == TrackKind::Audio { "audio" } else { "MIDI" });
+                    return;
+                }
+                // (a group track shows only its members' clips, and a frozen one's clips are
+                // replaced at Unfreeze: a clip put there would be lost from sight or for good)
+                if let Some(t) = self.song.tracks.get(tj).filter(|t| t.is_group || t.frozen.is_some()) {
+                    self.status = format!("{} can't take clips while it is {}.", t.name, if t.is_group { "a group" } else { "frozen" });
                     return;
                 }
                 (tj, sj)
@@ -2705,6 +2735,9 @@ impl App {
                     self.song.scenes.insert(s + 1, Scene::new(format!("{}", s + 2)));
                     for tr in &mut self.song.tracks {
                         tr.slots.insert((s + 1).min(tr.slots.len()), None);
+                        if let Some(fz) = tr.frozen.as_deref_mut() {
+                            fz.slots.insert((s + 1).min(fz.slots.len()), None);
+                        }
                         tr.no_stop.insert((s + 1).min(tr.no_stop.len()), false);
                     }
                     let at = s + 1;
@@ -2914,6 +2947,12 @@ impl App {
                 }
             }
         };
+        // (a frozen track's devices come back as they were at Unfreeze: one added now would be
+        // lost without a word)
+        if let Some(t) = self.song.track(r).filter(|t| t.frozen.is_some()) {
+            self.notify(&format!("{} is frozen: unfreeze it to change its devices.", t.name));
+            return;
+        }
         // what the engine plays as instruments on that track: a hosted plug-in whose description
         // isn't known here (not scanned in this session, or hosting off) still counts, so the new
         // instrument replaces it instead of landing behind it unheard
@@ -2957,6 +2996,9 @@ impl App {
     }
 
     pub fn add_item(&mut self, item: &BrowserItem, target: DropTarget) {
+        // (samples, presets, kits and clips read from files: the full check before the engine
+        // has them)
+        self.outside_edit = true;
         // with hot-swap on, a device loaded from the browser (double-click or Enter) takes the
         // place of the device being swapped
         if self.hot_swap.is_some() && matches!(target, DropTarget::Chain)
@@ -3699,13 +3741,10 @@ impl App {
     }
 
     /// As `set_json`, for `song` (the open Set, or the last step kept).
-    pub(crate) fn set_json_of(&self, song: &Song) -> Result<String, String> {
-        // hosted plug-ins: take their complete internal state just before saving, so the Set
-        // reopens with every plug-in exactly as it is now (its parameters travel in the blob)
-        // (the engine's lock is taken for one plug-in at a time and let go between them, so the
-        // audio isn't held up while several give large states; a Set without hosted plug-ins
-        // doesn't take it at all - every autosave runs this)
-        let mut song = song.clone();
+    /// Each hosted plug-in's complete state, from its running instance, into `song` (inside
+    /// racks and kit returns too). The engine's lock is taken for one plug-in at a time; a Set
+    /// without hosted plug-ins doesn't take it at all.
+    pub(crate) fn take_hosted_states(&self, song: &mut Song) {
         fn hosted(ds: &mut [crate::model::Device], take: &mut dyn FnMut(&mut crate::model::Device)) {
             for d in ds {
                 if crate::plugins::is_hosted(&d.kind) {
@@ -3725,6 +3764,16 @@ impl App {
                 }
             });
         }
+    }
+
+    pub(crate) fn set_json_of(&self, song: &Song) -> Result<String, String> {
+        // hosted plug-ins: take their complete internal state just before saving, so the Set
+        // reopens with every plug-in exactly as it is now (its parameters travel in the blob)
+        // (the engine's lock is taken for one plug-in at a time and let go between them, so the
+        // audio isn't held up while several give large states; a Set without hosted plug-ins
+        // doesn't take it at all - every autosave runs this)
+        let mut song = song.clone();
+        self.take_hosted_states(&mut song);
         // compact JSON: about a third the size of indented JSON and quicker to write, which
         // counts for autosaves of big Sets (`ablecraft --stress` measures both); older indented
         // Sets open the same
@@ -4138,6 +4187,8 @@ impl App {
     }
 
     pub fn paste(&mut self) {
+        // (a clipboard can hold what came from anywhere: the full check before the engine has it)
+        self.outside_edit = true;
         let Some(cb) = self.clipboard.clone() else {
             self.notify("The clipboard is empty");
             return;
@@ -4208,6 +4259,18 @@ impl App {
                 let mut c = c;
                 c.id = crate::model::new_clip_id();
                 let bar = self.song.bar_len();
+                // (not onto a group track, which shows only its members' clips, nor a frozen one,
+                // whose clips Unfreeze replaces: the clip would be lost from sight or for good)
+                let target = match (self.view, self.sel.clip(), self.sel.track()) {
+                    (View::Session, Some(ClipSel::Slot(t, _)), _) => Some(t),
+                    (_, _, TrackRef::Track(t)) => Some(t),
+                    _ => None,
+                };
+                if let Some(tr) = target.and_then(|t| self.song.tracks.get(t)).filter(|tr| tr.is_group || tr.frozen.is_some()) {
+                    let msg = format!("{} can't take clips while it is {}.", tr.name, if tr.is_group { "a group" } else { "frozen" });
+                    self.notify(&msg);
+                    return;
+                }
                 match (self.view, self.sel.clip(), self.sel.track()) {
                     (View::Session, Some(ClipSel::Slot(t, s)), _) => {
                         let ok = self.song.tracks.get(t).map(|tr| (tr.kind == TrackKind::Audio) == c.is_audio()).unwrap_or(false);
@@ -4324,6 +4387,9 @@ impl App {
         let _ = std::fs::create_dir_all(&dir);
         let safe: String = t.name.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '_' }).collect();
         let word = if keep { "Freeze" } else { "Bounce" };
+        // (each render a file of its own: one written over would change what undo steps and
+        // copies of the track - made from an earlier render - play after a reopen)
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
         // writes one render and reads it back as an audio clip shaped like `like`
         let to_clip = |data: &[f32], beats: f64, file: String, like: Option<&Clip>| -> Result<Clip, String> {
             let path = dir.join(file).to_string_lossy().to_string();
@@ -4361,7 +4427,7 @@ impl App {
         // the arrangement, as one clip from the song start
         let mut arr = Vec::new();
         if !t.arrangement.is_empty() {
-            let r = crate::engine::render_track(&self.song, ti, sr).and_then(|(data, beats)| to_clip(&data, beats, format!("{} {word} {}.wav", safe.trim(), t.uid), None).map(|c| (c, beats)));
+            let r = crate::engine::render_track(&self.song, ti, sr).and_then(|(data, beats)| to_clip(&data, beats, format!("{} {word} {} {stamp}.wav", safe.trim(), t.uid), None).map(|c| (c, beats)));
             match r {
                 Ok((clip, beats)) => arr.push(ArrClip::new(0.0, beats, clip)),
                 Err(e) => {
@@ -4378,7 +4444,7 @@ impl App {
         let renders = crate::par::map(&filled, |&s| crate::engine::render_session_clip(song, ti, s, sr));
         for (&s, rendered) in filled.iter().zip(renders) {
             let Some(c) = t.slots[s].as_ref() else { continue };
-            let r = rendered.and_then(|(data, beats)| to_clip(&data, beats, format!("{} {word} {} Slot {}.wav", safe.trim(), t.uid, s + 1), Some(c)));
+            let r = rendered.and_then(|(data, beats)| to_clip(&data, beats, format!("{} {word} {} Slot {} {stamp}.wav", safe.trim(), t.uid, s + 1), Some(c)));
             match r {
                 Ok(fc) => slots[s] = Some(fc),
                 Err(e) => {
@@ -4792,14 +4858,16 @@ impl App {
     pub fn unfreeze_track(&mut self, ti: usize) {
         if let Some(tt) = self.song.tracks.get_mut(ti)
             && let Some(orig) = tt.frozen.take() {
-                let (vol, pan, mute, solo, sends) = (tt.volume_db, tt.pan, tt.mute, tt.solo, tt.sends.clone());
-                *tt = *orig;
-                // mixer moves made while frozen stay
-                tt.volume_db = vol;
-                tt.pan = pan;
-                tt.mute = mute;
-                tt.solo = solo;
-                tt.sends = sends;
+                // (only what freezing replaced comes back - the kind, the devices, the clips and
+                // the devices' automation; the name, colour, group, routing, mixer and its
+                // automation, changed while frozen, stay as they are now)
+                let orig = *orig;
+                tt.kind = orig.kind;
+                tt.devices = orig.devices;
+                tt.arrangement = orig.arrangement;
+                tt.slots = orig.slots;
+                tt.auto.retain(|l| !matches!(l.target, AutoTarget::Device { .. }));
+                tt.auto.extend(orig.auto.into_iter().filter(|l| matches!(l.target, AutoTarget::Device { .. })));
                 self.song.fix();
                 self.changed();
             }
@@ -6376,6 +6444,9 @@ impl App {
         resp
     }
     fn handle_drop(&mut self, ctx: &egui::Context) {
+        if ctx.input(|i| !i.raw.dropped_files.is_empty()) {
+            self.outside_edit = true;
+        }
         if let Some(item) = egui::DragAndDrop::payload::<BrowserItem>(ctx) {
             // ghost label under the pointer
             if let Some(p) = ctx.pointer_interact_pos() {
@@ -7029,6 +7100,16 @@ impl eframe::App for App {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         if self.screenshot.is_none() {
             self.prefs.save();
+        }
+        // notes sent to external synths end (and the MIDI-out thread gets a moment to send them
+        // before the program ends)
+        let out = {
+            let mut rt = self.engine.lock();
+            rt.release_midi_out();
+            rt.midi_out.is_some()
+        };
+        if out {
+            std::thread::sleep(std::time::Duration::from_millis(100));
         }
     }
 }

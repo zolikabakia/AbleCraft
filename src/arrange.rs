@@ -727,7 +727,10 @@ impl App {
                     if let Some(p) = hover {
                         for (tr, kind, ly, h) in &lanes {
                             if let TrackRef::Track(o) = tr
-                                && *kind == LaneKind::Clips && p.y >= *ly && p.y < ly + h && self.song.tracks[*o].kind == self.song.tracks[track].kind {
+                                && *kind == LaneKind::Clips && p.y >= *ly && p.y < ly + h && self.song.tracks[*o].kind == self.song.tracks[track].kind
+                                    // (not onto a group lane, which shows only its members'
+                                    // clips, nor a frozen track, whose clips Unfreeze replaces)
+                                    && !self.song.tracks[*o].is_group && self.song.tracks[*o].frozen.is_none() {
                                     dst = *o;
                                 }
                         }
@@ -1086,7 +1089,8 @@ impl App {
             && let Some(p) = rresp.interact_pointer_pos() {
                 let b = snap(x2b(p.x)).max(0.0);
                 if self.rv.playing {
-                    self.engine.lock().beat = b;
+                    // (as every other jump: the notes sounding at the new place are chased in)
+                    self.engine.lock().locate(b);
                 } else {
                     self.arr_sel = None;
                     self.set_position(b);

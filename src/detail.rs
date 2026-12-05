@@ -626,7 +626,8 @@ impl App {
                             let Some(tinfo) = td.info() else { continue };
                             ui.menu_button(td.display_name(), |ui| {
                                 egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
-                                    for (k, pi) in tinfo.params.iter().enumerate() {
+                                    // (a control's number is kept in one byte: only the first 256)
+                                    for (k, pi) in tinfo.params.iter().enumerate().take(256) {
                                         if ui.selectable_label(targets.contains(&(td.uid, k as u8)), pi.name).clicked() {
                                             nd.toggle_mod_target((td.uid, k as u8));
                                             changed = true;
@@ -1026,7 +1027,7 @@ impl App {
                 }
                 Some(u) => {
                     if let Some(info) = t.devices.iter().find(|d| d.uid == u).and_then(|d| d.info()) {
-                        for (pi, pinfo) in info.params.iter().enumerate() {
+                        for (pi, pinfo) in info.params.iter().enumerate().take(256) {
                             choices.push((AutoTarget::Device { dev: u, param: pi as u8 }, pinfo.name.to_string()));
                         }
                     }

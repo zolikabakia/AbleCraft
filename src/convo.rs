@@ -371,6 +371,13 @@ fn response_of(key: Key, src: Option<&Arc<dyn SampleSource>>) -> Vec<Vec<f32>> {
         *c = v;
     }
     // as loud as the sound it is fed, whatever the response's own level
+    // (a sample that isn't a number - from a source not read through `load_audio` - is silence:
+    // else the energy, the level and every partition would be NaN)
+    for c in ch.iter_mut() {
+        for x in c.iter_mut().filter(|x| !x.is_finite()) {
+            *x = 0.0;
+        }
+    }
     let energy: f32 = ch.iter().map(|c| c.iter().map(|x| x * x).sum::<f32>()).sum::<f32>() / 2.0;
     let g = if energy > 1e-12 { 0.7 / energy.sqrt() } else { 0.0 };
     for c in ch.iter_mut() {
