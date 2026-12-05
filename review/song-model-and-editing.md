@@ -40,12 +40,13 @@ them is missing.
 **Fix:** walk the take-lane clips, and the chains recursively, in both functions. Add a test that
 saves and reopens a Set with a take and a racked Simpler.
 
-### - [x] 56. Deleting a return leaves sends, send automation and mappings on the wrong return (Medium)
+### - [ ] 56. Deleting a return leaves sends, send automation and mappings on the wrong return (Medium)
 
-- **Status:** Fixed, not yet verified
+- **Status:** Fixed in part, see #380
 - **Found:** 2026-12-03 13:32 UTC, commit `98281ca`
 - **Re-checked:** 2026-12-03 13:38 UTC, confirmed in part 6a, the returns' own sends included
 - **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). `Song::remove_return` removes the send from every track (returns too), drops or shifts Send lanes and mappings; `fix` drops Send lanes past the last return.
+- **Reopened:** 2026-12-05 13:01 UTC: the targeted review of the song model found that clip envelopes on a send are not moved when a return is deleted, see #380
 
 `src/model.rs:2444`: sends are tied to returns by position. Deleting return *i* (`src/app.rs:2338`)
 removes `sends[i]` from the regular tracks only; the returns' own sends are cut by `Song::fix`'s
@@ -93,6 +94,7 @@ targets then mix the two up. `fix` also leaves `sig_num`/`sig_den` of 0 and a te
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:32 UTC, commit `98281ca`
+- **Re-checked:** 2026-12-05 13:01 UTC, still present (targeted review of the song model and editing)
 
 `src/model.rs:1763` (`set_warp_bpm`) scales the length, loop start and markers, but not the warp
 markers or the clip envelopes, though its comment says the markers scale with it. A clip at 120 BPM
@@ -131,6 +133,7 @@ Insert MIDI Clip shortcut in Session View panics ("index out of bounds: the len 
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:32 UTC, commit `98281ca`
+- **Re-checked:** 2026-12-05 13:01 UTC, still present (targeted review of the song model and editing)
 
 `src/editops.rs:27` (`arr_clip_notes`) reads a non-looping clip up to `c.length` instead of its End
 marker (`clip_end(c)`), and does not cut notes at the loop end, so the consolidated clip has notes
@@ -143,6 +146,7 @@ A huge length from a file makes the loop at `:32` produce a huge number of notes
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:32 UTC, commit `98281ca`
+- **Re-checked:** 2026-12-05 13:01 UTC, still present (targeted review of the song model and editing)
 
 `src/model.rs:2245`: when the picked tracks have different parents, the new group gets no parent but
 is inserted where the first pick was. With G = [A, B, C] and D ungrouped, grouping B and D gives
@@ -191,6 +195,7 @@ disk.
 
 - **Status:** Open
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Re-checked:** 2026-12-05 13:01 UTC, still present (targeted review of the song model and editing)
 
 `src/model.rs:3836`: routing is stored as a name tag such as "3-Audio", and `add_track` (`:2495`)
 renames the numbered tracks after the insert point, giving the new track the old number. A track
@@ -264,6 +269,7 @@ level down, not on racks inside racks or a drum kit's return chains, and never o
 
 - **Status:** Open
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Re-checked:** 2026-12-05 13:01 UTC, still present (targeted review of the song model and editing)
 
 `src/editops.rs:520` (`render_audio_range`) makes the new clip with `Clip::midi`, so warping is off,
 though the clips it replaced usually followed the tempo; it also sizes the result by the fixed tempo
@@ -276,6 +282,7 @@ runs more than a bar ahead by bar 8. Consolidate Time to New Scene uses the same
 
 - **Status:** Open
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Re-checked:** 2026-12-05 13:01 UTC, still present (targeted review of the song model and editing)
 
 `src/editops.rs:58` (`midi_range_clip`) copies only name, colour, time signature and notes, so swing
 from the Groove Pool and clip envelopes disappear and the clip sounds different.
@@ -326,6 +333,7 @@ from the Groove Pool and clip envelopes disappear and the clip sounds different.
 
 - **Status:** Open
 - **Found:** 2026-12-04 06:30 UTC, commit `53c9200` (part 5, third pass)
+- **Re-checked:** 2026-12-05 13:01 UTC, still present (targeted review of the song model and editing)
 
 `src/editops.rs:318`: `insert_track` applies the saved default MIDI track's devices, then the slicer pushes a drum kit after them. With a Poly Synth as the default, the new track holds [Poly Synth, Drum Sampler Kit] and the slices are wrong or not heard. The same as #236 for Convert.
 
@@ -396,6 +404,7 @@ from the Groove Pool and clip envelopes disappear and the clip sounds different.
 
 - **Status:** Open
 - **Found:** 2026-12-04 06:30 UTC, commit `53c9200` (part 5, third pass)
+- **Re-checked:** 2026-12-05 13:01 UTC, still present (targeted review of the song model and editing)
 
 `src/editops.rs:231`: a slot clip is sliced from the start marker to `c.length`, ignoring a non-looping clip's End (`clip_end`), and a looping arrangement clip longer than its loop reads straight through the audio instead of wrapping as `clip_pos` does. An 8-beat clip with End at 4 makes 8 pads, 4 of unheard audio.
 
@@ -423,6 +432,7 @@ from the Groove Pool and clip envelopes disappear and the clip sounds different.
 
 - **Status:** Open
 - **Found:** 2026-12-04 06:30 UTC, commit `53c9200` (part 5, third pass)
+- **Re-checked:** 2026-12-05 13:01 UTC, still present (targeted review of the song model and editing)
 
 `src/actions.rs:148`: `solo_selected` clears `solo` only on `song.tracks`, so a soloed return stays soloed alongside the newly soloed track.
 
@@ -432,6 +442,7 @@ from the Groove Pool and clip envelopes disappear and the clip sounds different.
 
 - **Status:** Open
 - **Found:** 2026-12-04 06:30 UTC, commit `53c9200` (part 5, third pass)
+- **Re-checked:** 2026-12-05 13:01 UTC, still present (targeted review of the song model and editing)
 
 `src/actions.rs:163`: `arm_selected` calls `self.changed()` even when nothing was armed, adding a "Change" row to the history and marking the Set unsaved.
 
@@ -468,3 +479,84 @@ from the Groove Pool and clip envelopes disappear and the clip sounds different.
 `src/app.rs:2381` (also :3046, :4183 and `src/session.rs:1890`): Duplicate Track and the paste and return-copy paths renew only `t.devices` and remap only the visible lanes and clips; `t.frozen`'s devices, lanes and clips keep the source's ids. Example: freeze track A, duplicate it, unfreeze the copy: its devices come back with track A's ids, so automation, modulators and the device panel aimed at one hit the other.
 
 **Fix:** also run `renew_device_ids` and `remap_track` on `t.frozen`, or clear it as the path at :3046 does.
+
+### - [ ] 380. Clip envelopes on a send drive the wrong return after a return is deleted (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-05 13:01 UTC, commit `db0b913` (targeted review of the song model and editing: `model`, `editops`, `selkeep`, `actions`)
+
+`src/model.rs:2684`: `remove_return` drops and shifts `AutoTarget::Send` lanes only in `t.auto`, and `fix` (line 2503) removes past-the-end `Send` lanes only there, but clip envelopes can target `Send(i)` too (`src/detail.rs:1024`, played at `src/engine.rs:3515`) and are never moved. With returns A, B, C, an envelope on Send B drives what was C after A is deleted, and one on Send C points past the end and does nothing. A gap in the fix for #56.
+
+**Fix:** in `remove_return`, and in `fix`'s past-the-end check, also remove `Send(i)` and shift `Send(k > i)` in every clip's `envelopes` (slots, arrangement, take lanes, frozen originals).
+
+### - [ ] 381. Cut Time then Paste Time loses the take-lane recordings in the range (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-05 13:01 UTC, commit `db0b913` (targeted review of the song model and editing: `model`, `editops`, `selkeep`, `actions`)
+
+`src/model.rs:3062`: `copy_time` stores only each track's arrangement clips and automation in the `TimeChunk`, while `delete_time_in` removes the take-lane clips and comp ranges in the range and `paste_time` opens an empty gap in the take lanes. Three comped takes over bars 5–8, cut and pasted at bar 13, come back with the main lane only: the take lanes are empty from bar 13 to 16 and the comp ranges are gone; only Undo brings them back.
+
+**Fix:** add each track's take-lane clips and comp ranges (relative to the range start) to `ChunkTrack`, and put them back in `paste_time`.
+
+### - [ ] 382. Consolidate brings back the notes of deactivated clips (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-05 13:01 UTC, commit `db0b913` (targeted review of the song model and editing: `model`, `editops`, `selkeep`, `actions`)
+
+`src/editops.rs:56`: `midi_range_clip` and `arr_clip_notes` collect notes from every MIDI clip in the range without checking `clip.active`, and the new clip is active; Consolidate Time to New Scene (line 207) uses the same path. A deactivated variation clip overlapping an active drum clip is played on top of the drums after Consolidate.
+
+**Fix:** skip clips with `!c.clip.active` in `midi_range_clip` (and treat deactivated audio clips the same way when rendering).
+
+### - [ ] 383. Moving to another track keeps the old track's device number selected (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-05 13:01 UTC, commit `db0b913` (targeted review of the song model and editing: `model`, `editops`, `selkeep`, `actions`)
+
+`src/selkeep.rs:127`: the rule that drops a device number left over from another track's chain (lines 145–153) runs only in the `m.edit_gen != edit_gen` branch, after a Set edit; `select_neighbor_track` (`src/actions.rs:199`) and other `set_track` callers do not call `set_device`. With device 2 (a compressor) selected on track 1, the next-track key shows track 2's device 2 (say a reverb) as selected, and Delete Device or Rename then acts on a device the person never picked.
+
+**Fix:** run the device check whenever the track changed, not only after an edit, or call `set_device(None)` in `select_neighbor_track`.
+
+### - [ ] 384. Automation on a device in a drum kit's return chain has no name, start value or effect (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 13:01 UTC, commit `db0b913` (targeted review of the song model and editing: `model`, `editops`, `selkeep`, `actions`)
+
+`src/model.rs:827`: `find_device_deep` (used by `Track::device_deep`) searches `d.chains` but not `d.kit_returns`, while `renew_device_ids`, `fix` and `audio_refs_mut` all walk `kit_returns`. A lane on the reverb in kit return A shows as just "Device", a new lane starts at 0.5 (`current_norm` is None) and `denorm` gives None.
+
+**Fix:** also search `d.kit_returns` in `find_device_deep`, and check that the engine's automation lookup does the same.
+
+### - [ ] 385. The selection check hashes every note of the selected clip each frame (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 13:01 UTC, commit `db0b913` (targeted review of the song model and editing: `model`, `editops`, `selkeep`, `actions`)
+
+`src/selkeep.rs:179`: `keep` runs once a frame and always calls `notes_check`, which allocates a mask the size of the note list and hashes every note, outside the edit-count check. With a 200,000-note clip selected, every idle frame allocates 200 KB and hashes 200,000 notes.
+
+**Fix:** compute `notes_check` only when `edit_gen` changed or the picks or clip were set; otherwise reuse `m.notes_check`.
+
+### - [ ] 386. Consolidate Time to New Scene adds an empty scene when there is nothing to consolidate (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 13:01 UTC, commit `db0b913` (targeted review of the song model and editing: `model`, `editops`, `selkeep`, `actions`)
+
+`src/editops.rs:182`: the scene is pushed and every track resized before any clip is made; with `n == 0` (an empty range, or every render failed) the scene stays, an undo step is recorded and the message says "Scene 9 holds 0 clips".
+
+**Fix:** build the clips first and add the scene only when `n > 0`; otherwise just say nothing was there.
+
+### - [ ] 387. Import MIDI File in Session View loses the clips when the Set has no scenes (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 13:01 UTC, commit `db0b913` (targeted review of the song model and editing: `model`, `editops`, `selkeep`, `actions`)
+
+`src/editops.rs:572`: with no scenes it sizes the slots to `scenes.len().max(1)` and puts the clip in slot 0, but `fix_set_wide` later resizes every track's slots to `scenes.len()`, which is 0, and drops it; the message still says the parts were imported. A Set opened from a file with zero scenes gets the new tracks with no clips.
+
+**Fix:** add a scene first when `self.song.scenes` is empty (or import to the Arrangement instead).
+
+### - [ ] 388. With a return or the Main track selected, the next- and previous-track keys jump to the wrong track (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 13:01 UTC, commit `db0b913` (targeted review of the song model and editing: `model`, `editops`, `selkeep`, `actions`)
+
+`src/actions.rs:194`: `cur` falls back to 0 for anything but a regular track, so moving down selects track 2 (skipping track 1) and moving up selects the last track.
+
+**Fix:** when the selection is not a regular track, select the first track (moving down) or the last (moving up).

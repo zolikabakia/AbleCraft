@@ -663,6 +663,7 @@ both modes take the same click.
 
 - **Status:** Open
 - **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6a, full re-read)
+- **Re-checked:** 2026-12-05 13:01 UTC, still present (targeted review of the song model and editing)
 
 `src/arrange.rs:1092` sets `engine.beat` directly instead of calling `locate()`, unlike `set_position`, `jump_locator` and scrubbing. A long note at the new place doesn't sound, and the old chord rings on to its old end times.
 

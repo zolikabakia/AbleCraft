@@ -166,6 +166,11 @@ On 2026-12-05 at 12:55 UTC, at commit `db0b913`, the file loaders (`library.rs`,
 `--max-findings all`: 10 new findings (#370–379); #41–43, #118, #120, #121, #231–239, #241 and #242
 still present.
 
+On 2026-12-05 at 13:01 UTC, at commit `db0b913`, the song model and editing code (`selkeep.rs`, `actions.rs`,
+`editops.rs` in full, `model.rs` by risk) was reviewed with `--max-findings all`: 9 new findings
+(#380–388); #56 is marked "Fixed in part"; #59, #62, #63, #147, #153, #154, #265, #272, #275, #276
+and #283 still present.
+
 Each part is one careful read, not a proof: findings come from reading the code, not running it,
 until a test shows them.
 
@@ -175,8 +180,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; fill in **Verified** once
-it is checked. On 2026-12-05 the list holds 32 High, 181 Medium and 164 Low findings
-and 2 Info: 265 open, 5 fixed in part, 71 fixed and not yet verified, 38 verified.
+it is checked. On 2026-12-05 the list holds 32 High, 185 Medium and 169 Low findings
+and 2 Info: 274 open, 6 fixed in part, 70 fixed and not yet verified, 38 verified.
 
 | # | Category | Priority | Finding | Status | Found | Fixed | Verified |
 |---|---|---|---|---|---|---|---|
@@ -479,13 +484,17 @@ and 2 Info: 265 open, 5 fixed in part, 71 fixed and not yet verified, 38 verifie
 | 376 | Instruments and effects | Low | The Multi Sampler applies the sustain pedal and All Notes Off ahead of earlier notes in the same block | Open | 2026-12-05 12:55 | | |
 | 54 | Song model and editing | High | Cut, Delete, Insert and Paste Time leave tempo, Main, return and take lanes behind | Verified | 2026-12-03 13:32 | 2026-12-04 05:42 | 2026-12-04 05:42 |
 | 55 | Song model and editing | High | Take lanes and samples inside racks are silent after a Set is reopened | Verified | 2026-12-03 13:32 | 2026-12-04 05:42 | 2026-12-04 05:42 |
-| 56 | Song model and editing | Medium | Deleting a return leaves sends, send automation and mappings on the wrong return | Fixed, not yet verified | 2026-12-03 13:32 | 2026-12-04 07:33 |  |
+| 56 | Song model and editing | Medium | Deleting a return leaves sends, send automation and mappings on the wrong return | Fixed in part, see #380 | 2026-12-03 13:32 | 2026-12-04 07:33 |  |
 | 57 | Song model and editing | Medium | Paste Time puts automation on whichever lane is in the same position | Verified | 2026-12-03 13:32 | 2026-12-04 05:42 | 2026-12-04 05:42 |
 | 58 | Song model and editing | Medium | A Set can hand out duplicate ids, and a 0 time signature or tempo is not repaired | Fixed, not yet verified | 2026-12-03 13:32 | 2026-12-04 12:23 |  |
 | 59 | Song model and editing | Medium | Changing a warped clip's BPM leaves its warp markers behind | Open | 2026-12-03 13:32 | | |
 | 60 | Song model and editing | Medium | The tempo follower does heavy work on the audio thread once a second | Open | 2026-12-03 13:32 | | |
 | 61 | Song model and editing | Medium | Insert MIDI Clip crashes when the Set has no tracks | Fixed, not yet verified | 2026-12-03 13:32 | 2026-12-04 05:42 |  |
 | 64 | Song model and editing | Medium | A pasted or duplicated track's automation and modulators still point at the original's devices | Verified | 2026-12-03 13:32 | 2026-12-04 07:33 | 2026-12-04 07:33 |
+| 380 | Song model and editing | Medium | Clip envelopes on a send drive the wrong return after a return is deleted | Open | 2026-12-05 13:01 | | |
+| 381 | Song model and editing | Medium | Cut Time then Paste Time loses the take-lane recordings in the range | Open | 2026-12-05 13:01 | | |
+| 382 | Song model and editing | Medium | Consolidate brings back the notes of deactivated clips | Open | 2026-12-05 13:01 | | |
+| 383 | Song model and editing | Medium | Moving to another track keeps the old track's device number selected | Open | 2026-12-05 13:01 | | |
 | 62 | Song model and editing | Low | Consolidate keeps notes that are never heard | Open | 2026-12-03 13:32 | | |
 | 63 | Song model and editing | Low | Grouping tracks from different groups splits another group | Open | 2026-12-03 13:32 | | |
 | 146 | Song model and editing | High | A frozen track saved, reopened and unfrozen comes back silent | Verified | 2026-12-03 14:25 | 2026-12-04 05:42 | 2026-12-04 05:42 |
@@ -516,6 +525,11 @@ and 2 Info: 265 open, 5 fixed in part, 71 fixed and not yet verified, 38 verifie
 | 274 | Song model and editing | Low | The File Manager leaves out most of the samples a Set uses | Open | 2026-12-04 06:30 | | |
 | 275 | Song model and editing | Low | The solo shortcut does not unsolo return tracks | Open | 2026-12-04 06:30 | | |
 | 276 | Song model and editing | Low | The arm shortcut on a return or Main adds an empty undo step | Open | 2026-12-04 06:30 | | |
+| 384 | Song model and editing | Low | Automation on a device in a drum kit's return chain has no name, start value or effect | Open | 2026-12-05 13:01 | | |
+| 385 | Song model and editing | Low | The selection check hashes every note of the selected clip each frame | Open | 2026-12-05 13:01 | | |
+| 386 | Song model and editing | Low | Consolidate Time to New Scene adds an empty scene when there is nothing to consolidate | Open | 2026-12-05 13:01 | | |
+| 387 | Song model and editing | Low | Import MIDI File in Session View loses the clips when the Set has no scenes | Open | 2026-12-05 13:01 | | |
+| 388 | Song model and editing | Low | With a return or the Main track selected, the next- and previous-track keys jump to the wrong track | Open | 2026-12-05 13:01 | | |
 | 12 | Build and release | High | Recording is silent in the macOS builds | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 13 | Build and release | Medium | A release mixes builds from different commits | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 11 | Build and release | Medium | A second macOS workflow builds every push twice | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
@@ -568,7 +582,7 @@ and 2 Info: 265 open, 5 fixed in part, 71 fixed and not yet verified, 38 verifie
 - [Interface](review/interface.md) (86)
 - [Files](review/files.md) (50)
 - [Instruments and effects](review/instruments-and-effects.md) (53)
-- [Song model and editing](review/song-model-and-editing.md) (39)
+- [Song model and editing](review/song-model-and-editing.md) (48)
 - [Tests and startup](review/tests-and-startup.md) (35)
 - [Build and release](review/build-and-release.md) (15)
 - [CI](review/ci.md) (10)
