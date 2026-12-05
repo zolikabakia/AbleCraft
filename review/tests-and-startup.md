@@ -116,6 +116,7 @@ all four bugs in the code, and a fix could break again unnoticed.
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:47 UTC, commit `98281ca`
+- **Re-checked:** 2026-12-05 14:26 UTC, still present (targeted review of part 7)
 
 `src/golden.rs:140`: the golden tests check `var_os(..).is_some()`, so `ABLECRAFT_WRITE_GOLDEN=0`
 or an empty value also rewrites `tests/golden/*.json` from the current code and passes. A changed
@@ -141,6 +142,7 @@ no value is ignored. Logging also starts before the arguments are read, so every
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:47 UTC, commit `98281ca`
+- **Re-checked:** 2026-12-05 14:26 UTC, still present (targeted review of part 7)
 
 `src/codec_tests.rs:73` and `:97`, and `src/engine.rs:6414`, never look at channel 1, so a writer
 that swaps or duplicates channels passes.
@@ -161,6 +163,7 @@ what it does depends on the machine it runs on.
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:47 UTC, commit `98281ca`
+- **Re-checked:** 2026-12-05 14:26 UTC, still present (targeted review of part 7)
 
 `src/bench.rs:266` sends the note-off on channel 0 and the note-on on channel 1, so voices can pile
 up and the profile measures more voices than intended.
@@ -181,6 +184,7 @@ warning is printed. The rest of `build.rs` (paths, platform checks) is fine.
 
 - **Status:** Open
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93` (second pass of part 7)
+- **Re-checked:** 2026-12-05 14:26 UTC, still present (targeted review of part 7)
 
 `src/golden.rs:134` (`difference`), the codec tests' `worst` (`src/codec_tests.rs:53`, `:73`) and the
 two "sounds the same with threads" tests (`src/engine.rs:7769`, `:7834`) fold with `f32::max`,
@@ -206,6 +210,7 @@ make them act.
 
 - **Status:** Open
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Re-checked:** 2026-12-05 14:26 UTC, still present (targeted review of part 7)
 
 `src/golden.rs:151`: recording drops devices that weren't repeatable or gave NaN, and the check
 only loops over the recorded ones, so Grain Stream and Grain Studio (`src/fx.rs:1467`–`:1468`) and
@@ -229,6 +234,7 @@ result is returned or logged, and buffered log lines can be lost.
 
 - **Status:** Open
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Re-checked:** 2026-12-05 14:26 UTC, still present (targeted review of part 7)
 
 `src/stress.rs:217` removes a return's send with `truncate` (dropping the last, not the removed one)
 and edits the model directly, not through the app's paths; `check()` only compares counts, so
@@ -286,6 +292,7 @@ setting seems to do nothing.
 
 - **Status:** Open
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Re-checked:** 2026-12-05 14:26 UTC, still present (targeted review of part 7)
 
 `src/bench.rs:217` writes "best of three" while the rounds run `0..5` (`:154`).
 
@@ -295,6 +302,7 @@ setting seems to do nothing.
 
 - **Status:** Open
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Re-checked:** 2026-12-05 14:26 UTC, still present (targeted review of part 7)
 
 `src/codec_tests.rs:8`: every test run leaves a new `ablecraft-codec-<pid>` folder of audio files.
 
@@ -324,6 +332,7 @@ value is always 0.0 and every caller ignores it.
 
 - **Status:** Open
 - **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 7, third pass)
+- **Re-checked:** 2026-12-05 14:26 UTC, still present (targeted review of part 7)
 
 `src/stress.rs:315`: slot clips are never launched and the arrangement moves 256 frames every 4 steps, so the 600-step test renders about 0.8 s: clips at beats 2–63 and every session clip's notes are never played, and a clip that makes NaN or panics passes `random_edits_keep_the_set_whole`.
 
@@ -333,6 +342,7 @@ value is always 0.0 and every caller ignores it.
 
 - **Status:** Open
 - **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 7, third pass)
+- **Re-checked:** 2026-12-05 14:26 UTC, still present (targeted review of part 7)
 
 `src/stress.rs:352`: each round applies the change with `rt.sync(&s)`, then times `rt.sync_with(&s, copy)` on the same, already-synced Set, so the report compares a real edit with a no-op.
 
@@ -362,6 +372,7 @@ value is always 0.0 and every caller ignores it.
 
 - **Status:** Open
 - **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 7, third pass)
+- **Re-checked:** 2026-12-05 14:26 UTC, still present (targeted review of part 7)
 
 `src/stress.rs:43`: only the added copies are turned down, and the kept volume automation sets the fader anyway, so with `demo_song3`'s fade lanes all 64 copies play at full level and the capacity test renders a heavily clipped mix.
 
@@ -371,6 +382,7 @@ value is always 0.0 and every caller ignores it.
 
 - **Status:** Open
 - **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 7, third pass)
+- **Re-checked:** 2026-12-05 14:26 UTC, still present (targeted review of part 7)
 
 `src/bench.rs:288` leaves out `ext_fx` but not `ext_inst`, both `fx4::Modulator` stubs (`src/fx.rs:1418`), so it shows an instrument costing ~0 ns.
 
@@ -380,6 +392,7 @@ value is always 0.0 and every caller ignores it.
 
 - **Status:** Open
 - **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 7, third pass)
+- **Re-checked:** 2026-12-05 14:26 UTC, still present (targeted review of part 7)
 
 `src/golden.rs:202`: `the_demo_set_renders_as_recorded` writes without creating the folder; if it runs before the device test, `ABLECRAFT_WRITE_GOLDEN=1` panics with "No such file or directory".
 
@@ -421,3 +434,48 @@ value is always 0.0 and every caller ignores it.
 `src/command_run.rs:397`: `every_ctrl_or_alt_command_runs` searches all of `command_run.rs`, its own test cases included, so an id named in `keys_reach_their_commands` (`create.take_lane`, `edit.insert_silence`, …) passes with its `run_command` arm deleted; `the_menus_take_their_shortcuts_from_the_catalog` (`src/commands.rs:250`) counts calls rather than checking each id.
 
 **Fix:** search only the text before `#[cfg(test)]`, and check each menu-bar id one by one.
+
+### - [ ] 452. The capacity test and benchmark start mid-song without chasing the notes already sounding (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 14:26 UTC, commit `db0b913` (targeted review of part 7: `golden`, `stress`, `codec_tests`, `bench`)
+
+`src/stress.rs:63`: `realtime_factor` sets `rt.beat` and `rt.playing = true` directly instead of `Rt::locate()`/`Rt::play()`, so `chase_pending` is never set and `clock` stays at 0; `bench::render_secs` (`src/bench.rs:87`–88) and `edit_fuzz` (`src/stress.rs:284`) start the same way. Rendering from beat 256 of demo_song3 skips the pad and keys chords begun earlier, so "the drop, every track busy" runs fewer voices and the times-real-time figure is too optimistic.
+
+**Fix:** call `rt.locate(from_beat)` and then `rt.play()` instead of writing the fields.
+
+### - [ ] 453. The edit fuzz's check passes notes with zero or negative lengths and clips with a NaN offset (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 14:26 UTC, commit `db0b913` (targeted review of part 7: `golden`, `stress`, `codec_tests`, `bench`)
+
+`src/stress.rs:111`: `check()` tests only that `start`/`len` are finite and `pitch > 127` (never true for a `u8`), so a note with `len = -0.5` or a negative start, or an ArrClip with a NaN `offset` or fades, still reports **No problems**. Related to #184, whose fix list does not name these.
+
+**Fix:** require `len > 0`, `start >= 0` and a finite `offset` and fades in `ArrClip`, and drop the `pitch > 127` test.
+
+### - [ ] 454. The giant-Set report says it reopened whole after comparing only the track count (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 14:26 UTC, commit `db0b913` (targeted review of part 7: `golden`, `stress`, `codec_tests`, `bench`)
+
+`src/stress.rs:438`: `copy.tracks.len() == g.tracks.len()` is always true, so a save/open that loses clips, notes or scenes still prints "It opened whole."
+
+**Fix:** compare `serde_json::to_string(&back)` with `text`, or at least the clip and note counts, as `edit_fuzz` does.
+
+### - [ ] 455. The benchmark reports a device it could not create as costing nothing (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 14:26 UTC, commit `db0b913` (targeted review of part 7: `golden`, `stress`, `codec_tests`, `bench`)
+
+`src/bench.rs:116`: `effect_ns` and `device_ns` (`:254`) return `0.0` when `fx::create` gives None, so a renamed or removed id shows `0.0 | 0.0 | 0.00x` in the effects table and ranks as free in `--profile`.
+
+**Fix:** return `Option<f64>` and leave the row out, or mark it "not measured".
+
+### - [ ] 456. The golden comparison measures every difference against the loudest value of both channels (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 14:26 UTC, commit `db0b913` (targeted review of part 7: `golden`, `stress`, `codec_tests`, `bench`)
+
+`src/golden.rs:133`: a change limited to a quiet channel, or to the tail after the note-off, can stay under 2e-4 (1e-3 for the demo Set) of the peak; a reverb tail about 80 dB below the click can vanish and `every_device_sounds_as_recorded` still passes.
+
+**Fix:** compare each channel (or each block's RMS) against its own level, or add a per-block limit in dB.

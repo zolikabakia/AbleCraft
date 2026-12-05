@@ -193,6 +193,11 @@ On 2026-12-05 at 14:21 UTC, at commit `db0b913`, the rest of part 2 (`command_ru
 15 new findings (#437–451); the open findings among #30, #32, #87, #88, #92, #183, #185, #186, #188, #197,
 #201, #229, #281, #300 and #301 still present.
 
+On 2026-12-05 at 14:26 UTC, at commit `db0b913`, part 7's test and benchmark files (`golden`, `stress`,
+`codec_tests`, `bench`) were reviewed in full with `--max-findings all`: 5 new findings (#452–456); the
+open findings among #91, #93, #95, #180, #182, #184, #189, #190, #298, #299 and #302–304 still present.
+With this, every part of the order has had a targeted review on 2026-12-05 (part 7's engine tests excepted).
+
 Each part is one careful read, not a proof: findings come from reading the code, not running it,
 until a test shows them.
 
@@ -202,8 +207,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; fill in **Verified** once
-it is checked. On 2026-12-05 the list holds 33 High, 205 Medium and 211 Low findings
-and 2 Info: 337 open, 6 fixed in part, 70 fixed and not yet verified, 38 verified.
+it is checked. On 2026-12-05 the list holds 33 High, 205 Medium and 216 Low findings
+and 2 Info: 342 open, 6 fixed in part, 70 fixed and not yet verified, 38 verified.
 
 | # | Category | Priority | Finding | Status | Found | Fixed | Verified |
 |---|---|---|---|---|---|---|---|
@@ -436,6 +441,11 @@ and 2 Info: 337 open, 6 fixed in part, 70 fixed and not yet verified, 38 verifie
 | 340 | Tests and startup | Low | The edit fuzz still uses `fix()` where the app now uses `sanitize()` | Fixed, not yet verified | 2026-12-04 12:39 | 2026-12-04 15:43 |  |
 | 398 | Tests and startup | Low | The every-control test silently skips any device whose two renders differ | Open | 2026-12-05 13:13 | | |
 | 447 | Tests and startup | Low | The command tests pass for ids that have no handler | Open | 2026-12-05 14:21 | | |
+| 452 | Tests and startup | Low | The capacity test and benchmark start mid-song without chasing the notes already sounding | Open | 2026-12-05 14:26 | | |
+| 453 | Tests and startup | Low | The edit fuzz's check passes notes with zero or negative lengths and clips with a NaN offset | Open | 2026-12-05 14:26 | | |
+| 454 | Tests and startup | Low | The giant-Set report says it reopened whole after comparing only the track count | Open | 2026-12-05 14:26 | | |
+| 455 | Tests and startup | Low | The benchmark reports a device it could not create as costing nothing | Open | 2026-12-05 14:26 | | |
+| 456 | Tests and startup | Low | The golden comparison measures every difference against the loudest value of both channels | Open | 2026-12-05 14:26 | | |
 | 437 | Files | High | A Set file can give a note a pitch above 127, which can crash the audio thread | Open | 2026-12-05 14:21 | | |
 | 3 | Files | Medium | A compressed Set or preset can unpack to any size (gzip bomb) | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-04 05:42 |  |
 | 34 | Files | High | Opening a Set or preset with bad loop values crashes AbleCraft | Verified | 2026-12-03 13:23 | 2026-12-04 05:42 | 2026-12-04 05:42 |
@@ -668,7 +678,7 @@ and 2 Info: 337 open, 6 fixed in part, 70 fixed and not yet verified, 38 verifie
 - [Files](review/files.md) (53)
 - [Instruments and effects](review/instruments-and-effects.md) (62)
 - [Song model and editing](review/song-model-and-editing.md) (50)
-- [Tests and startup](review/tests-and-startup.md) (38)
+- [Tests and startup](review/tests-and-startup.md) (43)
 - [Build and release](review/build-and-release.md) (21)
 - [CI](review/ci.md) (14)
 - [Tools and check scripts](review/tools-and-check-scripts.md) (11)
