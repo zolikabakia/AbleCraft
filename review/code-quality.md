@@ -88,3 +88,21 @@ comment to `mtof`.
 `src/inst.rs:113`: `mtof`'s doc line opens `fexp`'s doc; `src/fx4.rs:403`: `lfo_shape`'s doc opens `hash_unit`'s; `src/fx.rs:870`: the MIDI Monitor's doc sits on `MCC_PARAMS` (CC Control); `src/fx.rs:1507`: `effects()`'s doc sits on `instruments()`. Editor hovers show the wrong text (the same kind of problem as #243, #351 and #359).
 
 **Fix:** move each line to the item it describes.
+
+### - [ ] 449. Three doc comments about the command catalog are out of date (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 14:21 UTC, commit `db0b913` (targeted review of the rest of part 2, `main.rs` and `build.rs`)
+
+`src/command_run.rs:7`–9 says "four keys" but lists five; `src/commands.rs:8`–10 says dispatching through the keymap is "the next step", though `command_run.rs` does it; the comment at `src/command_run.rs:374` says those keys "are not commands here" and then asserts Ctrl+Shift+Z is Redo.
+
+**Fix:** update the three comments.
+
+### - [ ] 450. The plug-in shutdown comment in `main.rs` sits above the graphics fallback (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 14:21 UTC, commit `db0b913` (targeted review of the rest of part 2, `main.rs` and `build.rs`)
+
+`src/main.rs:305`: the comment about the borrowed AudioCraft pattern and DLL detach is above the DirectX/OpenGL fallback block, not above `plugins::shutdown_hosting()` at :323 (like #243 and #351).
+
+**Fix:** move lines 305–308 to just before :323.

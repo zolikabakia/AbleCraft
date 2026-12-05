@@ -126,7 +126,7 @@ permission checks are sound.
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:18 UTC, commit `98281ca`
-- **Re-checked:** 2026-12-04 05:02 UTC, still present (part 2, second pass)
+- **Re-checked:** 2026-12-05 14:21 UTC, still present (targeted review of the rest of part 2)
 
 `src/control.rs:75` (`write_shot`) refuses `..`, absolute paths and drive letters, but joins the name
 to `Automation/` without checking for links, the same gap as #7. With `Automation/out -> ~/.config`,
@@ -233,6 +233,7 @@ paths over.
 
 - **Status:** Open
 - **Found:** 2026-12-04 05:02 UTC, commit `3c2e5d3` (part 2, second pass with no finding limit)
+- **Re-checked:** 2026-12-05 14:21 UTC, still present (targeted review of the rest of part 2)
 
 `src/command_run.rs:128`: `command_level` holds back `view.search_browser` because it types for the person, but `navigate.browser` (level 1) runs the same `focus_search(ctx)`. At "Play & navigate", an assistant running it while the person plays the computer MIDI keyboard sends their next keystrokes into the search box instead of playing notes.
 
@@ -300,3 +301,12 @@ paths over.
 `src/netsync.rs:259`: `NetSync::start` turns a spawn failure into `thread: None` with `.ok()`, leaving `state.error` empty and `port` at 0, so Settings shows it on and the person sees no reason the other copies never sync.
 
 **Fix:** on `Err`, set `state.error` to the spawn error so the setting reports it.
+
+### - [ ] 446. `app.command` answers 'unknown command' for commands that exist but can't run here (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 14:21 UTC, commit `db0b913` (targeted review of the rest of part 2, `main.rs` and `build.rs`)
+
+`src/control.rs:114`: `run_command` returns false both for unknown ids and for ones with nothing to do (`clip.crop` with no MIDI slot selected, `src/command_run.rs:239`–242; `edit.delete_time` and `edit.consolidate` outside the Arrangement), and the reply sends the script to `app.commands`, where the id is listed.
+
+**Fix:** return an 'unavailable here' error separately from 'unknown id' (check `COMMANDS` first).

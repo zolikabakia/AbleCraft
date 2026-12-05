@@ -188,6 +188,11 @@ On 2026-12-05 at 14:19 UTC, at commit `db0b913`, part 8 (`.github/workflows/`, `
 the packaging and clean-up scripts in `tools/`) was reviewed in full with `--max-findings all`:
 10 new findings (#427–436).
 
+On 2026-12-05 at 14:21 UTC, at commit `db0b913`, the rest of part 2 (`command_run`, `commands`, `control`,
+`surface`, `midi_out`, `mpe`) with `main.rs` and `build.rs` was reviewed in full with `--max-findings all`:
+15 new findings (#437–451); the open findings among #30, #32, #87, #88, #92, #183, #185, #186, #188, #197,
+#201, #229, #281, #300 and #301 still present.
+
 Each part is one careful read, not a proof: findings come from reading the code, not running it,
 until a test shows them.
 
@@ -197,8 +202,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; fill in **Verified** once
-it is checked. On 2026-12-05 the list holds 32 High, 203 Medium and 199 Low findings
-and 2 Info: 322 open, 6 fixed in part, 70 fixed and not yet verified, 38 verified.
+it is checked. On 2026-12-05 the list holds 33 High, 205 Medium and 211 Low findings
+and 2 Info: 337 open, 6 fixed in part, 70 fixed and not yet verified, 38 verified.
 
 | # | Category | Priority | Finding | Status | Found | Fixed | Verified |
 |---|---|---|---|---|---|---|---|
@@ -256,6 +261,7 @@ and 2 Info: 322 open, 6 fixed in part, 70 fixed and not yet verified, 38 verifie
 | 366 | Security and network | Low | An MCP export that outlasts the HTTP wait keeps rendering and blocks every later export | Open | 2026-12-05 12:33 | | |
 | 367 | Security and network | Low | `set_tempo_key` turns any scale word other than 'minor' into major | Open | 2026-12-05 12:33 | | |
 | 368 | Security and network | Low | Network Sync shows as on with no error when its thread cannot start | Open | 2026-12-05 12:33 | | |
+| 446 | Security and network | Low | `app.command` answers 'unknown command' for commands that exist but can't run here | Open | 2026-12-05 14:21 | | |
 | 8 | Security and network | Info | Anyone on the network can change tempo and start/stop | Open | 2026-12-03 02:32 | | |
 | 26 | Security and network | High | One forged Network Sync packet stops playback | Verified | 2026-12-03 13:18 | 2026-12-04 05:42 | 2026-12-04 05:42 |
 | 27 | Security and network | Medium | One packet freezes the session's tempo for good | Open | 2026-12-03 13:18 | | |
@@ -275,7 +281,9 @@ and 2 Info: 322 open, 6 fixed in part, 70 fixed and not yet verified, 38 verifie
 | 30 | MIDI | Medium | Sending MIDI out can stall the audio thread, and its queue has no limit | Open | 2026-12-03 13:18 | | |
 | 360 | MIDI | Medium | With EXT sync on, an external MIDI Start, Stop or Continue waits for the next redraw | Open | 2026-12-05 12:33 | | |
 | 416 | MIDI | Medium | On Windows, Rescan MIDI Inputs drops every keyboard that was already connected | Open | 2026-12-05 13:27 | | |
+| 438 | MIDI | Medium | Quitting or turning the audio engine off leaves notes sounding on an external synth | Open | 2026-12-05 14:21 | | |
 | 369 | MIDI | Low | A MIDI port plugged in while the inputs open can be opened twice or skipped | Open | 2026-12-05 12:33 | | |
+| 444 | MIDI | Low | If opening the MIDI outputs takes more than 3 s, AbleCraft starts with none | Open | 2026-12-05 14:21 | | |
 | 28 | Interface | Medium | A clip with a huge length freezes the window | Fixed, not yet verified | 2026-12-03 13:18 | 2026-12-04 07:33 |  |
 | 363 | Interface | Medium | The first plug-in folder change of a session rescans the old folders | Open | 2026-12-05 12:33 | | |
 | 402 | Interface | Medium | Cut on a Shift-selected block of clip slots copies one clip but deletes them all | Open | 2026-12-05 13:19 | | |
@@ -384,11 +392,18 @@ and 2 Info: 322 open, 6 fixed in part, 70 fixed and not yet verified, 38 verifie
 | 424 | Interface | Low | An effect added to an empty drum pad names its chain after the wrong note | Open | 2026-12-05 13:27 | | |
 | 425 | Interface | Low | The drum pad panel's Volume knob jumps a quiet pad up and can store a macro's value | Open | 2026-12-05 13:27 | | |
 | 426 | Interface | Low | The metronome popup's Volume goes to 200 %, Settings' slider only to 150 % | Open | 2026-12-05 13:27 | | |
+| 440 | Interface | Low | Enter in the Arrangement can launch a Session clip | Open | 2026-12-05 14:21 | | |
+| 441 | Interface | Low | Choosing another Play or Record key in Settings does not free Space or F9 | Open | 2026-12-05 14:21 | | |
+| 442 | Interface | Low | Launch Quantization '1 Bar' (Ctrl+9) keeps the bar length from when it was pressed | Open | 2026-12-05 14:21 | | |
+| 443 | Interface | Low | A quick drag on an MPE point can add a new point instead of moving it | Open | 2026-12-05 14:21 | | |
+| 445 | Interface | Low | Insert Silence and Paste Time run outside the Arrangement from the menu bar or `app.command` | Open | 2026-12-05 14:21 | | |
+| 448 | Interface | Low | The MPE tab builds a curve for every note with expression each frame, visible or not | Open | 2026-12-05 14:21 | | |
 | 86 | Tests and startup | High | If the DirectX/Vulkan/Metal renderer can't start, AbleCraft never opens again | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-04 05:42 |  |
 | 83 | Tests and startup | Medium | The "sounds the same with threads" tests can pass without testing anything | Open | 2026-12-03 13:47 | | |
 | 88 | Tests and startup | Medium | `--export` can export the demo song instead and still report success | Open | 2026-12-03 13:47 | | |
 | 89 | Tests and startup | Medium | The device golden test checks nothing for 19 of its runs | Open | 2026-12-03 13:47 | | |
 | 90 | Tests and startup | Medium | The worst findings (#1, #17, #34, #55) have no test | Open | 2026-12-03 13:47 | | |
+| 439 | Tests and startup | Medium | The command-line modes can hang on exit after loading a hosted plug-in | Open | 2026-12-05 14:21 | | |
 | 84 | Tests and startup | Low | `new_devices_are_made_outside_the_lock` fails at random | Open | 2026-12-03 13:47 | | |
 | 85 | Tests and startup | Low | The Network Sync test depends on timing | Open | 2026-12-03 13:47 | | |
 | 87 | Tests and startup | Low | A second launch drops `--control` and `--arrangement` | Open | 2026-12-03 13:47 | | |
@@ -420,6 +435,8 @@ and 2 Info: 322 open, 6 fixed in part, 70 fixed and not yet verified, 38 verifie
 | 304 | Tests and startup | Low | Re-recording the demo Set golden file fails without `tests/golden/` | Open | 2026-12-04 06:42 | | |
 | 340 | Tests and startup | Low | The edit fuzz still uses `fix()` where the app now uses `sanitize()` | Fixed, not yet verified | 2026-12-04 12:39 | 2026-12-04 15:43 |  |
 | 398 | Tests and startup | Low | The every-control test silently skips any device whose two renders differ | Open | 2026-12-05 13:13 | | |
+| 447 | Tests and startup | Low | The command tests pass for ids that have no handler | Open | 2026-12-05 14:21 | | |
+| 437 | Files | High | A Set file can give a note a pitch above 127, which can crash the audio thread | Open | 2026-12-05 14:21 | | |
 | 3 | Files | Medium | A compressed Set or preset can unpack to any size (gzip bomb) | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-04 05:42 |  |
 | 34 | Files | High | Opening a Set or preset with bad loop values crashes AbleCraft | Verified | 2026-12-03 13:23 | 2026-12-04 05:42 | 2026-12-04 05:42 |
 | 36 | Files | High | On Windows, a Set or SFZ can make AbleCraft send your sign-in to another computer | Verified | 2026-12-03 13:23 | 2026-12-04 12:23 | 2026-12-04 12:23 |
@@ -604,6 +621,7 @@ and 2 Info: 322 open, 6 fixed in part, 70 fixed and not yet verified, 38 verifie
 | 432 | Build and release | Low | The macOS release fails at random when hdiutil reports "Resource busy" | Open | 2026-12-05 14:19 | | |
 | 433 | Build and release | Low | On Linux, .ablecraft files are not associated with AbleCraft | Open | 2026-12-05 14:19 | | |
 | 435 | Build and release | Low | A pre-release version gives the macOS app an invalid bundle version | Open | 2026-12-05 14:19 | | |
+| 451 | Build and release | Low | Windows GNU builds get no icon, with no warning | Open | 2026-12-05 14:21 | | |
 | 4 | CI | Medium | CI never ran the tests | Verified | 2026-12-03 02:32 | 2026-12-03 02:32 | 2026-12-03 02:51 |
 | 429 | CI | Medium | Build scripts of vendored crates can read a token that can write issues | Open | 2026-12-05 14:19 | | |
 | 14 | CI | Low | The review report points to a full list that does not exist | Open | 2026-12-03 11:50 | | |
@@ -636,21 +654,23 @@ and 2 Info: 322 open, 6 fixed in part, 70 fixed and not yet verified, 38 verifie
 | 351 | Code quality | Low | `run_effect`'s doc comment sits on `fault` | Fixed, not yet verified | 2026-12-04 14:34 | 2026-12-04 15:43 |  |
 | 359 | Code quality | Low | `run_devices`' doc comment starts with a stray line about rack chains | Open | 2026-12-04 18:59 | | |
 | 399 | Code quality | Low | Four doc comments sit on the wrong item | Open | 2026-12-05 13:13 | | |
+| 449 | Code quality | Low | Three doc comments about the command catalog are out of date | Open | 2026-12-05 14:21 | | |
+| 450 | Code quality | Low | The plug-in shutdown comment in `main.rs` sits above the graphics fallback | Open | 2026-12-05 14:21 | | |
 | 329 | Code quality | Info | The fix commits reached `main` without a pull request | Open | 2026-12-04 11:50 | | |
 | 10 | Dependencies | Low | `url` 2.5.8 has a known hole; one crate is yanked | Fixed, not yet verified | 2026-12-03 02:51 | 2026-12-04 21:10 |  |
 
 ## Findings in full, by category
 
 - [Audio engine](review/audio-engine.md) (44)
-- [Security and network](review/security-and-network.md) (27)
-- [MIDI](review/midi.md) (4)
-- [Interface](review/interface.md) (108)
-- [Files](review/files.md) (52)
+- [Security and network](review/security-and-network.md) (28)
+- [MIDI](review/midi.md) (6)
+- [Interface](review/interface.md) (114)
+- [Files](review/files.md) (53)
 - [Instruments and effects](review/instruments-and-effects.md) (62)
 - [Song model and editing](review/song-model-and-editing.md) (50)
-- [Tests and startup](review/tests-and-startup.md) (36)
-- [Build and release](review/build-and-release.md) (20)
+- [Tests and startup](review/tests-and-startup.md) (38)
+- [Build and release](review/build-and-release.md) (21)
 - [CI](review/ci.md) (14)
 - [Tools and check scripts](review/tools-and-check-scripts.md) (11)
-- [Code quality](review/code-quality.md) (8)
+- [Code quality](review/code-quality.md) (10)
 - [Dependencies](review/dependencies.md) (1)

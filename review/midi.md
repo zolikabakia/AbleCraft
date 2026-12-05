@@ -7,7 +7,7 @@ progress and the Work list of every finding are in [`REVIEW.md`](../REVIEW.md).
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:18 UTC, commit `98281ca`
-- **Re-checked:** 2026-12-04 05:02 UTC, still present (part 2, second pass)
+- **Re-checked:** 2026-12-05 14:21 UTC, still present (targeted review of the rest of part 2)
 
 `src/midi_out.rs:21`: the engine's `send_midi_out` (`src/engine.rs:3754`) calls `tx.send` on an
 unbounded `std::sync::mpsc::channel` for every note and controller message. That channel allocates
@@ -44,3 +44,21 @@ front.
 `src/dialogs.rs:480`: `self.midi_in = Some(MidiIn::open())` opens the ports while the old `MidiIn` still holds them (it is dropped only after the new one is built); WinMM inputs open only once, so `connect` fails and each one is skipped. Plugging in a second controller and rescanning loses the first until restart, and the page can say 'No MIDI input found'. The rescan also ignores ABLECRAFT_NO_MIDI.
 
 **Fix:** set `self.midi_in = None` before opening again, and honour ABLECRAFT_NO_MIDI as startup does (`src/app.rs:768`).
+
+### - [ ] 438. Quitting or turning the audio engine off leaves notes sounding on an external synth (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-05 14:21 UTC, commit `db0b913` (targeted review of the rest of part 2, `main.rs` and `build.rs`)
+
+`src/midi_out.rs:40`: the "all notes off on every port" message (port `usize::MAX`) is handled, but nothing in `src/` sends it, and the open notes in `ext_on` are never released at shutdown. A held chord on a hardware synth keeps droning after AbleCraft quits or the engine is turned off.
+
+**Fix:** send `(usize::MAX, [0;3])` from Stop/Panic, from `toggle_audio_engine` and when the app closes, and wait for the MIDI-out thread to drain it before exiting.
+
+### - [ ] 444. If opening the MIDI outputs takes more than 3 s, AbleCraft starts with none (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 14:21 UTC, commit `db0b913` (targeted review of the rest of part 2, `main.rs` and `build.rs`)
+
+`src/midi_out.rs:52`: `recv_timeout(3s)` gives up and the names sent later are lost, so `out_ports` stays empty while the thread still holds the ports (exclusively on Windows); start-up also blocks the window for up to 3 s. A slow virtual driver leaves MIDI To empty and surface feedback silent.
+
+**Fix:** keep the receiver and pick up the names later in the UI loop, or let the thread report them asynchronously.

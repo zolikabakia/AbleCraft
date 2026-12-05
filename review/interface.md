@@ -551,6 +551,7 @@ both modes take the same click.
 
 - **Status:** Open
 - **Found:** 2026-12-04 05:02 UTC, commit `3c2e5d3` (part 2, second pass with no finding limit)
+- **Re-checked:** 2026-12-05 14:21 UTC, still present (targeted review of the rest of part 2)
 
 `src/mpe.rs:34`: `clip_bar_len` returns `bar_len()`, which is 0 when `sig_num` is 0, so `b += bar` never moves and `while b <= len` never ends. `Song::fix` does not repair a 0 signature (#58). Open a hand-edited or foreign Set with `sig_num: 0`, select a MIDI clip and open Clip View > MPE: the window stops answering and unsaved work is lost. A different trigger from #28's huge length.
 
@@ -660,6 +661,7 @@ both modes take the same click.
 
 - **Status:** Open
 - **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6a, full re-read)
+- **Re-checked:** 2026-12-05 14:21 UTC, still present (targeted review of the rest of part 2)
 
 `src/app.rs:5199`: external MIDI changes the Set through `changed()`, which commits an undo step on every frame. MIDI clock tempo (`:5199`–`:5201`), mapped CCs via `set_mapping_value` (`:5535`–`:5788`) and Mackie faders in `surface_act` (`:5234`) each add a stream of steps; a 3-second knob sweep makes about 180, pushing the person's edits out at the 100-step limit and clearing Redo. The comment at `:1606` says outside tempo changes shouldn't be undo steps, but only the network and Tempo Follower use `tempo_outside_history`.
 
@@ -1162,3 +1164,57 @@ both modes take the same click.
 `src/controlbar.rs:531`: a level above 150 % set in the popup shows in Settings > Record, Warp & Launch as the slider pinned at its end, and can't be set from there.
 
 **Fix:** use one range in both places.
+
+### - [ ] 440. Enter in the Arrangement can launch a Session clip (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 14:21 UTC, commit `db0b913` (targeted review of the rest of part 2, `main.rs` and `build.rs`)
+
+`src/command_run.rs:172`: `session.launch_selected` checks the view only for the scene branch, so a `ClipSel::Slot` left selected in the Session View is launched from the Arrangement, and that track stops following the Arrangement.
+
+**Fix:** add `self.view == View::Session` to the slot branch (or decide what Enter should do in the Arrangement).
+
+### - [ ] 441. Choosing another Play or Record key in Settings does not free Space or F9 (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 14:21 UTC, commit `db0b913` (targeted review of the rest of part 2, `main.rs` and `build.rs`)
+
+`src/command_run.rs:21`: `key_command` still runs plain Space and F9 through the catalog (`playback.play`, `playback.record_arrangement`) after `handle_keys` has checked `prefs.key_play`/`key_record`, so with Play set to P, Space still starts and stops the transport.
+
+**Fix:** skip the catalog's Space/F9 when `key_play`/`key_record` have been changed, or bind those commands from the prefs.
+
+### - [ ] 442. Launch Quantization '1 Bar' (Ctrl+9) keeps the bar length from when it was pressed (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 14:21 UTC, commit `db0b913` (targeted review of the rest of part 2, `main.rs` and `build.rs`)
+
+`src/command_run.rs:186`: in 3/4, Ctrl+9 stores quant = 3.0, so after a switch to 4/4 clips launch every 3 beats, off the bar; from a value not in `QUANTS`, Ctrl+1/Ctrl+2 jump from the default index (3.0 → 8 beats). Compare #418.
+
+**Fix:** store a 'bar' marker or snap to `QUANTS`.
+
+### - [ ] 443. A quick drag on an MPE point can add a new point instead of moving it (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 14:21 UTC, commit `db0b913` (targeted review of the rest of part 2, `main.rs` and `build.rs`)
+
+`src/mpe.rs:131`: `drag_started()` looks for the nearest point at `interact_pointer_pos()`, where the pointer is once the drag starts, not where it was pressed; after a fast flick of more than 8 px a second point is added and dragged and the original stays.
+
+**Fix:** look for the nearest point at `ui.input(|i| i.pointer.press_origin())`.
+
+### - [ ] 445. Insert Silence and Paste Time run outside the Arrangement from the menu bar or `app.command` (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 14:21 UTC, commit `db0b913` (targeted review of the rest of part 2, `main.rs` and `build.rs`)
+
+`src/command_run.rs:86`: `edit.insert_silence` (and `edit.paste_time`, which always calls `paste()`) have no `if arr` guard, unlike `delete_time`, though the in-window menu greys them. In the Session, Insert Silence opens a gap in every track's arrangement out of sight; Paste Time with a clip clipboard does a plain paste.
+
+**Fix:** guard `edit.insert_silence` with `if arr`, and give `edit.paste_time` an `if arr && matches!(clipboard, Some(Clipboard::Time(_)))` arm.
+
+### - [ ] 448. The MPE tab builds a curve for every note with expression each frame, visible or not (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 14:21 UTC, commit `db0b913` (targeted review of the rest of part 2, `main.rs` and `build.rs`)
+
+`src/mpe.rs:53`: a 17-point Vec and line shape per note per frame, including notes outside the view, so a clip with thousands of MPE-recorded notes slows the window.
+
+**Fix:** skip notes outside `top`, and reuse one point buffer.

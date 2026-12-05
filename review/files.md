@@ -605,3 +605,12 @@ builds (release builds wrap and fall back to 4 beats).
 `src/app.rs:6485`: `load_set` reads the whole file with `std::fs::read_to_string` and parses it with no size limit, while presets have a 512 MB limit (`src/library.rs:122`). A multi-GB file named .ablecraft, opened or dropped on the window, is read into a String and then into serde values.
 
 **Fix:** check the file's size first, or read through `take(limit)`, and refuse anything past a sane limit with a clear message.
+
+### - [ ] 437. A Set file can give a note a pitch above 127, which can crash the audio thread (High)
+
+- **Status:** Open
+- **Found:** 2026-12-05 14:21 UTC, commit `db0b913` (targeted review of the rest of part 2, `main.rs` and `build.rs`)
+
+`src/app.rs:6493`: `load_set`/`Song::sanitize` check a note's start and length but not its `pitch: u8`. The Random MIDI effect then reads `st.map[e.pitch as usize]` from a 128-entry table (`src/engine.rs:1577`), a likely panic on the audio thread; MIDI out sends `pitch & 0x7F`, a different note (`src/midi_out.rs:70`); and the MPE tab's `hi - lo + 1` (`src/mpe.rs:27`–28) underflows, a panic in debug builds. A hand-edited or damaged .ablecraft with `"pitch": 200` is enough.
+
+**Fix:** in `sanitize`, clamp `n.pitch` to 0..=127 (or drop such notes).

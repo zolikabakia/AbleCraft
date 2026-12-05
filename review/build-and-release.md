@@ -255,3 +255,12 @@ With `version = "0.4.0" # beta`, the files are named `0.4.0 # beta` and the tag 
 `tools/package-macos.sh:44`: CFBundleVersion and CFBundleShortVersionString are copied straight from Cargo.toml, but Apple allows at most three dot-separated numbers, so `0.4.0-beta.1` is handled wrongly by LaunchServices and rejected by notarization (#103).
 
 **Fix:** strip everything after the first `-` or `+` for both keys.
+
+### - [ ] 451. Windows GNU builds get no icon, with no warning (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 14:21 UTC, commit `db0b913` (targeted review of the rest of part 2, `main.rs` and `build.rs`)
+
+`build.rs:16`: the `.res` is linked only for `msvc` targets, so `--target x86_64-pc-windows-gnu` builds an exe without an icon silently; and `rerun-if-changed` on a missing `.res` re-runs the build script on every build.
+
+**Fix:** print a `cargo:warning=` for windows-gnu or a missing file (see #96), and print `rerun-if-changed` only when the file exists.

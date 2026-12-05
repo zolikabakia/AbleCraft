@@ -61,6 +61,7 @@ OpenGL (`Renderer::Glow`); log any `run_native` error to the log file.
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:47 UTC, commit `98281ca`
+- **Re-checked:** 2026-12-05 14:21 UTC, still present (targeted review of the rest of part 2)
 
 `src/main.rs:262`: when AbleCraft is already running, a new launch hands over only the Set paths
 and quits with exit code 0. `ablecraft --control 0 song.ablecraft` from a script then never opens
@@ -73,6 +74,7 @@ pass those options along with the paths.
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:47 UTC, commit `98281ca`
+- **Re-checked:** 2026-12-05 14:21 UTC, still present (targeted review of the rest of part 2)
 
 `src/main.rs:128`: the Set path is used only if it comes before `--export`, and a Set that fails to
 open quietly becomes the demo song (`load_set(p).unwrap_or_else(|_| model::demo_song())`). Every
@@ -125,6 +127,7 @@ sound is then recorded as correct and committed.
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:47 UTC, commit `98281ca`
+- **Re-checked:** 2026-12-05 14:21 UTC, still present (targeted review of the rest of part 2)
 
 `src/main.rs:242`: any unknown argument becomes a Set to open, including a typo such as
 `--screenshoot` or the `-psn_0_…` argument older macOS adds on a Finder launch; `--screenshot` with
@@ -215,6 +218,7 @@ list.
 
 - **Status:** Open
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Re-checked:** 2026-12-05 14:21 UTC, still present (targeted review of the rest of part 2)
 
 `src/main.rs:304`: `finish_without_teardown()` ends the process with code 0 before `run_native`'s
 result is returned or logged, and buffered log lines can be lost.
@@ -237,6 +241,7 @@ included), finite tempo and volumes, and Send lanes that point at a return that 
 
 - **Status:** Open
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Re-checked:** 2026-12-05 14:21 UTC, still present (targeted review of the rest of part 2)
 
 `src/main.rs:127`: `--export`, `--docs`, `--mcp`, `--make-demo`, `--make-demo3` and the report files
 of `--stress`, `--profile` and `--bench` take the next argument even when it is an option:
@@ -248,6 +253,7 @@ of `--stress`, `--profile` and `--bench` take the next argument even when it is 
 
 - **Status:** Open
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Re-checked:** 2026-12-05 14:21 UTC, still present (targeted review of the rest of part 2)
 
 `src/main.rs:208`: they ignore a report that can't be written (`let _ = fs::write`), and `--stress`
 exits 0 even when its fuzz found a problem.
@@ -269,6 +275,7 @@ manager opens one, without a word.
 
 - **Status:** Open
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Re-checked:** 2026-12-05 14:21 UTC, still present (targeted review of the rest of part 2)
 
 `src/main.rs:281`: anything but exactly `wgpu` (`WGPU`, `vulkan`, a typo) picks OpenGL, so the
 setting seems to do nothing.
@@ -307,6 +314,7 @@ value is always 0.0 and every caller ignores it.
 
 - **Status:** Open
 - **Found:** 2026-12-04 06:00 UTC, commit `f42c86a` (review of the fixes in pull request #7)
+- **Re-checked:** 2026-12-05 14:21 UTC, still present (targeted review of the rest of part 2)
 
 `src/main.rs:307` (the fix for #86) resets the setting on any `Err` from eframe, and also when wgpu was chosen by `ABLECRAFT_GRAPHICS` rather than the setting. An event-loop error unrelated to wgpu changes the person's DirectX choice without asking. The block also sits between the comment about releasing VST3 factories and the code it describes.
 
@@ -334,6 +342,7 @@ value is always 0.0 and every caller ignores it.
 
 - **Status:** Open
 - **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 7, third pass)
+- **Re-checked:** 2026-12-05 14:21 UTC, still present (targeted review of the rest of part 2)
 
 `src/main.rs:140` picks the range from `song.loop_on` and offers no option for the whole song: a 3-minute Set saved with a 4-bar loop on exports 7.5 s.
 
@@ -343,6 +352,7 @@ value is always 0.0 and every caller ignores it.
 
 - **Status:** Open
 - **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 7, third pass)
+- **Re-checked:** 2026-12-05 14:21 UTC, still present (targeted review of the rest of part 2)
 
 `src/main.rs:138`: `from_key(e).unwrap_or(ExportFormat::Wav)` turns `mix.mp4` or a typo like `mix.flc` into a WAV with that name and exits 0.
 
@@ -393,3 +403,21 @@ value is always 0.0 and every caller ignores it.
 `src/fx_sweep.rs:156`: when `differs(&base, &again)` is true the device is skipped with `continue` and no message, so a device that turns nondeterministic (a clock-seeded noise source, builder-thread timing) drops out with all its controls unchecked while the test still passes.
 
 **Fix:** record skipped devices and fail (or at least list them) unless they are on an explicit allow-list.
+
+### - [ ] 439. The command-line modes can hang on exit after loading a hosted plug-in (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-05 14:21 UTC, commit `db0b913` (targeted review of the rest of part 2, `main.rs` and `build.rs`)
+
+`src/main.rs:150`: `--export`, `--mcp`, `--stress`, `--profile` and `--bench` return (or `exit`) before `plugins::shutdown_hosting()` / `finish_without_teardown()`, which the comment at :305 says are needed because some plug-ins deadlock in their DLL detach code. `ablecraft song.ablecraft --export out.wav` on a Set with such a VST3 renders the file and then never exits.
+
+**Fix:** run the same shutdown, and `finish_without_teardown` when `hosted_loaded()`, before every early return.
+
+### - [ ] 447. The command tests pass for ids that have no handler (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 14:21 UTC, commit `db0b913` (targeted review of the rest of part 2, `main.rs` and `build.rs`)
+
+`src/command_run.rs:397`: `every_ctrl_or_alt_command_runs` searches all of `command_run.rs`, its own test cases included, so an id named in `keys_reach_their_commands` (`create.take_lane`, `edit.insert_silence`, …) passes with its `run_command` arm deleted; `the_menus_take_their_shortcuts_from_the_catalog` (`src/commands.rs:250`) counts calls rather than checking each id.
+
+**Fix:** search only the text before `#[cfg(test)]`, and check each menu-bar id one by one.
