@@ -116,3 +116,12 @@ in each Python script's `finally`.
 `tools/capture-popups.py:84`: `wheel:...,crtl` sends `{"crtl": true}` and the Ctrl-zoom silently doesn't happen; `unit` overwrites the request's `unit`. The docstring lists only drag, click, keep and cmd steps.
 
 **Fix:** accept only ctrl, shift and alt and stop on anything else; document every step kind.
+
+### - [ ] 436. remove-unused-files.ps1 cuts the first letter off every path when the repository is at a drive root (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 14:19 UTC, commit `db0b913` (targeted review of part 8: workflows, build and packaging scripts)
+
+`tools/remove-unused-files.ps1:44`: `$_.Substring($app.Length + 1)` assumes `$app` has no trailing separator, but `Split-Path -Parent` of `F:\tools` returns `F:\`, so the list shows `endor\crates\foo-1.0.0` and the person is asked to approve deleting paths that look wrong.
+
+**Fix:** use `Resolve-Path -Relative` (the script already changes to the repository folder), or trim a trailing `\` from `$app`.

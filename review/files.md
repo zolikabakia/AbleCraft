@@ -131,6 +131,7 @@ and the status line wrongly says "The device was removed before its file was cho
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:23 UTC, commit `98281ca`
+- **Re-checked:** 2026-12-05 12:55 UTC, still present (targeted review of the file loaders)
 
 `src/sf2.rs:28`: extracted samples go to `SoundFonts/<cleaned file name>/<preset> <start>-<end>.wav`.
 Two different `.sf2` files with the same name (or names that clean to the same thing, "Piano?" and
@@ -145,6 +146,7 @@ rate in the file name, and skip the write when an identical file is already ther
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:23 UTC, commit `98281ca`
+- **Re-checked:** 2026-12-05 12:55 UTC, still present (targeted review of the file loaders)
 
 `src/sf2.rs:50`: each of up to 512 regions writes its stretch of the sample pool as its own 32-bit
 float WAV (twice the size of the 16-bit pool), and nothing limits the total. A 100 MB `.sf2` whose
@@ -157,6 +159,7 @@ it; better, write each sample's whole stretch once and give zones offsets into i
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:23 UTC, commit `98281ca`
+- **Re-checked:** 2026-12-05 12:55 UTC, still present (targeted review of the file loaders)
 
 `src/stems.rs:82` (`separate`) keeps two complex spectrograms, three magnitude grids and eight
 complex stem spectra for the whole file at once. A 60-minute stereo 48 kHz recording needs about
@@ -234,6 +237,7 @@ get a NaN frequency.
 
 - **Status:** Open
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Re-checked:** 2026-12-05 12:55 UTC, still present (targeted review of the file loaders)
 
 `src/convert.rs:185`: `per_frame = (b1-b0)/(f1-f0)` assumes beats map to audio frames in a straight
 line, but `frame_at` stops at the end of the audio and warping is not linear. A 1-bar loop
@@ -261,6 +265,7 @@ instead of copying the maps.
 
 - **Status:** Open
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Re-checked:** 2026-12-05 12:55 UTC, still present (targeted review of the file loaders)
 
 `src/convert.rs:190` runs on the interface thread (`src/menus.rs:592`): Convert Melody detects
 pitch on a 64 ms window every 10 ms, and Convert Drums copies the whole clip. A 10-minute clip
@@ -272,6 +277,7 @@ keeps the window frozen for minutes.
 
 - **Status:** Open
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Re-checked:** 2026-12-05 12:55 UTC, still present (targeted review of the file loaders)
 
 `src/sf2.rs:60`: `sample_rate: r.sample_rate.max(8000)` labels the original frames with a higher
 rate, so a 4 kHz sample plays an octave high at double speed.
@@ -360,6 +366,7 @@ builds (release builds wrap and fall back to 4 beats).
 
 - **Status:** Open
 - **Found:** 2026-12-04 06:00 UTC, commit `f42c86a` (review of the fixes in pull request #7)
+- **Re-checked:** 2026-12-05 12:55 UTC, still present (targeted review of the file loaders)
 
 `src/sfz.rs:204`: while `cur.len() < 1024`, up to 1,024 more are added at once, so a header with 1,023 settings followed by 1,024 more ends with 2,047.
 
@@ -369,6 +376,7 @@ builds (release builds wrap and fall back to 4 beats).
 
 - **Status:** Open
 - **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 3, third pass)
+- **Re-checked:** 2026-12-05 12:55 UTC, still present (targeted review of the file loaders)
 
 `src/als.rs:405`: `Ctx::sample` calls `load_audio` for each clip and sampler with no cache by path; `library::rack_pads` (`src/library.rs:227`) and `Song::reload_audio` do the same. A Set with a 3-minute stereo 48 kHz loop (about 70 MB decoded) in 60 clips decodes it 60 times, about 4 GB plus 60 sets of peaks, and can run out of memory.
 
@@ -378,6 +386,7 @@ builds (release builds wrap and fall back to 4 beats).
 
 - **Status:** Open
 - **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 3, third pass)
+- **Re-checked:** 2026-12-05 12:55 UTC, still present (targeted review of the file loaders)
 
 `src/convert.rs:231`: `insert_track` has already applied the saved Default MIDI Track's devices, then `t.devices.push(dev)` adds the converter's instrument after them. With a default MIDI track holding an instrument and effects, Convert Drums gives that instrument and its effects followed by a Drum Synth, so two instruments play and the effects don't reach the new one.
 
@@ -387,6 +396,7 @@ builds (release builds wrap and fall back to 4 beats).
 
 - **Status:** Open
 - **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 3, third pass)
+- **Re-checked:** 2026-12-05 12:55 UTC, still present (targeted review of the file loaders)
 
 `src/als.rs:361`: `preset_is_audio_effect` runs for every `BrowserItem::Kit`, which includes .sf2, .sfz and .ackit, not only .adg/.adv. It reads the full file (up to 512 MB unpacked) into a lossy string on the UI thread, so dragging a 400 MB .sf2 over an audio track freezes the window for seconds and briefly doubles memory.
 
@@ -396,6 +406,7 @@ builds (release builds wrap and fall back to 4 beats).
 
 - **Status:** Open
 - **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 3, third pass)
+- **Re-checked:** 2026-12-05 12:55 UTC, still present (targeted review of the file loaders)
 
 `src/sfz.rs:64`: `note_value` parses the octave as an `i32`, so `(oct + 1) * 12` overflows: `lokey=c2000000000` panics a debug build while loading and gives an arbitrary key in release.
 
@@ -405,6 +416,7 @@ builds (release builds wrap and fall back to 4 beats).
 
 - **Status:** Open
 - **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 3, third pass)
+- **Re-checked:** 2026-12-05 12:55 UTC, still present (targeted review of the file loaders)
 
 `src/sf2.rs:59`: the cache key is `(s, e, rate)` but the extracted file name leaves out the rate, so the second region overwrites the first's WAV. The zone sounds right after loading (the audio is in memory) but plays at the wrong pitch and speed once the Set is saved and reopened.
 
@@ -424,6 +436,7 @@ builds (release builds wrap and fall back to 4 beats).
 
 - **Status:** Open
 - **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 3, third pass)
+- **Re-checked:** 2026-12-05 12:55 UTC, still present (targeted review of the file loaders)
 
 `src/library.rs:812`: the mode is lowercased before matching, so the `"M"` arm never matches and `Pad CM 90bpm.wav` is tagged C Minor.
 
@@ -502,3 +515,102 @@ builds (release builds wrap and fall back to 4 beats).
 `src/als.rs:691`: the new Main-track `auto_map` (#349) maps only the mixer's Volume and Pan, not the Tempo control's automation target, though AbleCraft has `AutoTarget::Tempo`. Example: a Live Set with a tempo ramp from 120 to 140 BPM opens at a fixed 120 BPM with no tempo lane, and nothing says so.
 
 **Fix:** add `auto_id(mixer, "Tempo")` with a conversion from Live's BPM values to `tempo_to_norm`.
+
+### - [ ] 371. Samples from a rack preset without usable drum branches land on MIDI notes 0, 1, 2… (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-05 12:55 UTC, commit `db0b913` (targeted review of the file loaders: `library`, `sf2`, `sfz`, `multisamp`, `drumsamp`, `midifile`, `convert`, `stems`)
+
+`src/library.rs:293`: kits now have a pad for every note (`KIT_PADS = 128`, `KIT_BASE_NOTE = 0`), but `rack_pads` still fills "the first pads" from index 0, for an .adg/.adv with no drum branches or with missing or duplicate branch notes. An Instrument Rack preset with 4 samples puts them on notes 0–3, below the visible pads (from C1) and out of reach of most keyboards, so the kit seems silent. The doc comments of `load_kit` and `load_rack_preset` still say "16 pads".
+
+**Fix:** fill empty pads from `KIT_FIRST_SHOWN` (36) upward, and update the comments.
+
+### - [ ] 372. A Multi Sampler zone in a Set or preset can play at infinite gain (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-05 12:55 UTC, commit `db0b913` (targeted review of the file loaders: `library`, `sf2`, `sfz`, `multisamp`, `drumsamp`, `midifile`, `convert`, `stems`)
+
+`src/multisamp.rs:179`: zone `gain_db` and `tune` from the JSON file reach `set_param` unchecked: `Song::sanitize`/`fix` never look at zones, and `src/engine.rs:4101` sends `z.gain_db`/`z.tune` as they are. serde_json reads `"gain_db": 1e300` into an f32 as inf, and `db_to_gain(inf)` is inf, so playing that zone sends inf into the track and NaN to the main output. #35 and #115 fixed this only for Live Sets.
+
+**Fix:** in `sanitize` (or `set_param`), keep zone gain to −70…+24 dB, tune to ±100 cents and pan to −1…1, and drop values that are not finite.
+
+### - [ ] 373. Loading a SoundFont decodes the same sample again for every region that uses it (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-05 12:55 UTC, commit `db0b913` (targeted review of the file loaders: `library`, `sf2`, `sfz`, `multisamp`, `drumsamp`, `midifile`, `convert`, `stems`)
+
+`src/sf2.rs:68`: the `written` cache stops a WAV being written twice, but `load_audio(&file)` runs for every region and gives each zone its own `Arc`; the same kind of problem as #232. A General MIDI piano with 352 regions over 30 samples decodes about 352 times and holds about 12 times the memory it needs, with the window frozen while it loads.
+
+**Fix:** cache the `Arc<AudioData>` next to the path in `written`, as `sfz::load` does with `cache`.
+
+### - [ ] 374. A `//` comment containing `/*` swallows the rest of an SFZ file (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-05 12:55 UTC, commit `db0b913` (targeted review of the file loaders: `library`, `sf2`, `sfz`, `multisamp`, `drumsamp`, `midifile`, `convert`, `stems`)
+
+`src/sfz.rs:115`: the block-comment search runs before the `//` cut, so `<region> sample=a.wav // was /* b.wav` sets `in_block = true` and every following line is skipped until some `*/`; the instrument loads with only its first regions, without a word. Only one `/* */` per line is handled, too.
+
+**Fix:** cut at `//` first unless it lies inside an open block comment, and handle block comments in a loop over the line.
+
+### - [ ] 375. SFZ loop points and sample offsets are ignored (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-05 12:55 UTC, commit `db0b913` (targeted review of the file loaders: `library`, `sf2`, `sfz`, `multisamp`, `drumsamp`, `midifile`, `convert`, `stems`)
+
+`src/sfz.rs:185`: `parse` reads only `loop_mode`, and `load` builds every zone with `start: 0, end: 0, loop_start: 0`, though the Multi Sampler supports all three. A sustained-strings SFZ with `loop_mode=loop_continuous loop_start=48000 loop_end=96000` replays the bow attack every 2+ seconds instead of the steady loop.
+
+**Fix:** read `offset`, `end`, `loop_start` and `loop_end` (frames) into `Region` and pass them to the zone's `start`, `end` and `loop_start`.
+
+### - [ ] 377. An SFZ root key pushed outside 0–127 by `transpose` plays at the wrong pitch (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 12:55 UTC, commit `db0b913` (targeted review of the file loaders: `library`, `sf2`, `sfz`, `multisamp`, `drumsamp`, `midifile`, `convert`, `stems`)
+
+`src/sfz.rs:282`: `pitch_keycenter - transpose` is clamped to 0–127 as a u8 and the leftover semitones are dropped. `pitch_keycenter=10 transpose=24` should sound two octaves up; the root becomes 0 instead of −14, so every key plays 14 semitones low.
+
+**Fix:** put the out-of-range remainder into `tune` (cents), or keep the root as a float, which `z_root` already accepts.
+
+### - [ ] 378. Presets, kits, grooves and tunings that are not gzip-compressed are read with no size limit (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-05 12:55 UTC, commit `db0b913` (targeted review of the file loaders: `library`, `sf2`, `sfz`, `multisamp`, `drumsamp`, `midifile`, `convert`, `stems`)
+
+`src/library.rs:130`: #3's 512 MB limit covers only gzip `.als`/`.adg`/`.adv`; plain XML takes the `else` branch, which reads everything and copies it again in `from_utf8_lossy`. `load_kit` (:79), `load_device_preset` (:443), `load_groove` (:555) and the Scala loaders (:691, :696) also `read_to_string` any size. A multi-GB `.adg` or `.ackit` (or renamed junk) in a downloaded pack can exhaust memory when opened.
+
+**Fix:** check the file's size first, or read through `take(LIMIT + 1)`, and refuse larger files, as the gzip path does.
+
+### - [ ] 379. Export MIDI Clip ignores the clip's start marker and loop (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 12:55 UTC, commit `db0b913` (targeted review of the file loaders: `library`, `sf2`, `sfz`, `multisamp`, `drumsamp`, `midifile`, `convert`, `stems`)
+
+`src/midifile.rs:74`: `write` goes through `clip.notes` with no offset or range. A clip with start marker 4.0 and notes from 0 to 8 exports a file that starts with a bar of notes the clip skips, a bar late against what you hear.
+
+**Fix:** export only the notes in the played region (start marker to end, or the loop), shifted so the region starts at tick 0.
+
+### - [ ] 400. Freezing a track again overwrites the render that undo steps and duplicates still point to (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-05 13:19 UTC, commit `db0b913` (targeted review of the main interface views: `app`, `arrange`, `session`, `detail`, by risk)
+
+`src/app.rs:4364`: Freeze Track and Bounce Track in Place write to a fixed name made from the track's name and uid (`{name} Freeze {uid}.wav`, and `... Slot {n}.wav` at line 4381), so each new freeze overwrites the file older undo steps and Duplicate Track copies use. Freeze, Unfreeze, change the synth, Freeze again, Undo twice: it sounds right from memory, but after Save and reopen the clip loads the second render and the first is lost.
+
+**Fix:** give each render a unique file name (a timestamp, as `bounce_clip` does at line 4423), or never overwrite a file a clip may still use.
+
+### - [ ] 408. Opening a huge `.ablecraft` file can use up all memory (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 13:19 UTC, commit `db0b913` (targeted review of the main interface views: `app`, `arrange`, `session`, `detail`, by risk)
+
+`src/app.rs:6485`: `load_set` reads the whole file with `std::fs::read_to_string` and parses it with no size limit, while presets have a 512 MB limit (`src/library.rs:122`). A multi-GB file named .ablecraft, opened or dropped on the window, is read into a String and then into serde values.
+
+**Fix:** check the file's size first, or read through `take(limit)`, and refuse anything past a sane limit with a clear message.
+
+### - [ ] 437. A Set file can give a note a pitch above 127, which can crash the audio thread (High)
+
+- **Status:** Open
+- **Found:** 2026-12-05 14:21 UTC, commit `db0b913` (targeted review of the rest of part 2, `main.rs` and `build.rs`)
+
+`src/app.rs:6493`: `load_set`/`Song::sanitize` check a note's start and length but not its `pitch: u8`. The Random MIDI effect then reads `st.map[e.pitch as usize]` from a 128-entry table (`src/engine.rs:1577`), a likely panic on the audio thread; MIDI out sends `pitch & 0x7F`, a different note (`src/midi_out.rs:70`); and the MPE tab's `hi - lo + 1` (`src/mpe.rs:27`–28) underflows, a panic in debug builds. A hand-edited or damaged .ablecraft with `"pitch": 200` is enough.
+
+**Fix:** in `sanitize`, clamp `n.pitch` to 0..=127 (or drop such notes).

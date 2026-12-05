@@ -123,3 +123,39 @@ file's description of the issue.
 `.github/workflows/review.yml:39` and `build.yml:25`–`26`, `:50`, `:57`, `:78`–`79`: `taiki-e/install-action`, `dtolnay/rust-toolchain` and `Swatinem/rust-cache` run by tag with a write-scoped token (`issues: write`, and the build jobs' artifacts that become the release). A moved tag runs someone else's code there.
 
 **Fix:** pin them to full commit SHAs and let Dependabot update them.
+
+### - [ ] 429. Build scripts of vendored crates can read a token that can write issues (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-05 14:19 UTC, commit `db0b913` (targeted review of part 8: workflows, build and packaging scripts)
+
+`.github/workflows/review.yml:19`: the workflow-level `issues: write` also applies to the `tests` job, and `actions/checkout` keeps the token in `.git/config`, where every build.rs and proc-macro of the ~600 vendored crates can read it during clippy and `cargo test`; build.yml's jobs have the repository's default permissions (see #105). A crate update with a hostile build script could create, edit or close issues.
+
+**Fix:** put `issues: write` on the `review` job only, give `tests` `contents: read`, and set `persist-credentials: false` on every checkout followed by a cargo build.
+
+### - [ ] 430. A push to main can cancel main's own release halfway through its upload (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 14:19 UTC, commit `db0b913` (targeted review of part 8: workflows, build and packaging scripts)
+
+`.github/workflows/build.yml:8`: the single `build` concurrency group with cancel-in-progress also cancels the release job while `gh release create` or `gh release upload --clobber` runs, leaving a draft release or a tag with only some files that nothing cleans up. #105 is about other branches cancelling main; this is main against main.
+
+**Fix:** give the release job its own concurrency group with `cancel-in-progress: false`, or cancel only the build jobs.
+
+### - [ ] 431. Builds and the clippy report change with every new Rust release (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 14:19 UTC, commit `db0b913` (targeted review of part 8: workflows, build and packaging scripts)
+
+`.github/workflows/build.yml:25`: every job uses `dtolnay/rust-toolchain@stable` (also `review.yml:29`) and there is no rust-toolchain.toml, so a new stable release can fail all three builds or add dozens of lints to the fix list overnight with no change in the code.
+
+**Fix:** pin the version in a rust-toolchain.toml (with clippy) and use it in the workflows.
+
+### - [ ] 434. Deleting a tag can cancel the review run of a branch with the same name (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 14:19 UTC, commit `db0b913` (targeted review of part 8: workflows, build and packaging scripts)
+
+`.github/workflows/review.yml:16`: the concurrency group of a `delete` event uses `github.event.ref` without `ref_type`, so deleting tag `v0.3.0` joins `review-v0.3.0` and cancels a branch `v0.3.0`'s clippy, test and fix-list run.
+
+**Fix:** add the ref type to the group, or skip tag deletes at the trigger.

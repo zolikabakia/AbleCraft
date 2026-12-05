@@ -211,3 +211,56 @@ With `version = "0.4.0" # beta`, the files are named `0.4.0 # beta` and the tag 
 - **Update prompts in AbleCraft itself.** At start, at most once a day and with a setting to turn it off, AbleCraft checks the latest GitHub release. If it is newer, a prompt says so with "Update now", "Later" and "Skip this version"; "Update now" downloads the installer for this platform, checks it against the release's checksum and runs it with the saved location. The check sends nothing about the person but the version.
 - Tie in with #16 and #103 (signing and notarization), so the installer and the downloaded update are not blocked by SmartScreen or Gatekeeper.
 
+### - [ ] 427. The Windows release may not start on a PC without the Visual C++ runtime (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-05 14:19 UTC, commit `db0b913` (targeted review of part 8: workflows, build and packaging scripts)
+
+`tools/package-windows.sh:8`: the script calls the exe one file with "nothing else needed", but it is built for the default MSVC target, which links the C runtime dynamically, and neither `.cargo/config.toml`, `Cargo.toml` nor `build.rs` sets `+crt-static`. On a fresh Windows 11 install or in Windows Sandbox without the Visual C++ Redistributable, double-clicking it shows a missing VCRUNTIME140.dll error.
+
+**Fix:** add `[target.x86_64-pc-windows-msvc] rustflags = ["-C", "target-feature=+crt-static"]` to `.cargo/config.toml`, then try the exe in a clean Windows Sandbox.
+
+### - [ ] 428. On macOS, double-clicking a .ablecraft or .als file does not open it (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-05 14:19 UTC, commit `db0b913` (targeted review of part 8: workflows, build and packaging scripts)
+
+`tools/package-macos.sh:52`: the Info.plist registers both types in CFBundleDocumentTypes, but Finder hands files over through the Apple Event open-documents call, not argv, and AbleCraft only reads `std::env::args()` (`src/main.rs:116`); nothing in `src/` or the winit/eframe forks handles that event. AbleCraft opens without the file, and if it is already running nothing happens.
+
+**Fix:** handle `application:openURLs:` (a winit-fork hook or an objc2 NSApplicationDelegate method) and pass the paths into the open/single-instance path, or drop CFBundleDocumentTypes until then.
+
+### - [ ] 432. The macOS release fails at random when hdiutil reports "Resource busy" (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 14:19 UTC, commit `db0b913` (targeted review of part 8: workflows, build and packaging scripts)
+
+`tools/package-macos.sh:93`: `hdiutil create` sometimes fails this way on GitHub's macOS runners; under `set -e` the macOS job fails with no retry, and `release`, which needs all three jobs, is skipped for that commit.
+
+**Fix:** retry `hdiutil create` a few times with a short sleep, and fail only if every try fails.
+
+### - [ ] 433. On Linux, .ablecraft files are not associated with AbleCraft (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 14:19 UTC, commit `db0b913` (targeted review of part 8: workflows, build and packaging scripts)
+
+`tools/package-appimage.sh:19`: the packed `assets/linux/ablecraft.desktop` has `Exec=ablecraft %f` but no `MimeType=` line, and no shared-mime-info XML is shipped for .ablecraft, so double-clicking a Set in Nautilus says no app is installed for it (or opens a text editor).
+
+**Fix:** add a MimeType (for example `application/x-ablecraft`) to the desktop entry, and ship a mime package XML under usr/share/mime/packages in the AppDir and in install.sh.
+
+### - [ ] 435. A pre-release version gives the macOS app an invalid bundle version (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 14:19 UTC, commit `db0b913` (targeted review of part 8: workflows, build and packaging scripts)
+
+`tools/package-macos.sh:44`: CFBundleVersion and CFBundleShortVersionString are copied straight from Cargo.toml, but Apple allows at most three dot-separated numbers, so `0.4.0-beta.1` is handled wrongly by LaunchServices and rejected by notarization (#103).
+
+**Fix:** strip everything after the first `-` or `+` for both keys.
+
+### - [ ] 451. Windows GNU builds get no icon, with no warning (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 14:21 UTC, commit `db0b913` (targeted review of the rest of part 2, `main.rs` and `build.rs`)
+
+`build.rs:16`: the `.res` is linked only for `msvc` targets, so `--target x86_64-pc-windows-gnu` builds an exe without an icon silently; and `rerun-if-changed` on a missing `.res` re-runs the build script on every build.
+
+**Fix:** print a `cargo:warning=` for windows-gnu or a missing file (see #96), and print `rerun-if-changed` only when the file exists.
