@@ -171,6 +171,10 @@ On 2026-12-05 at 13:01 UTC, at commit `db0b913`, the song model and editing code
 (#380–388); #56 is marked "Fixed in part"; #59, #62, #63, #147, #153, #154, #265, #272, #275, #276
 and #283 still present.
 
+On 2026-12-05 at 13:13 UTC, at commit `db0b913`, instruments and effects (`inst.rs`, `inst/duo.rs`, `grain.rs`,
+`fx.rs`–`fx5.rs`, `fx_sweep.rs`, `cycleblend.rs`, `convo.rs`) were reviewed in full with `--max-findings all`:
+11 new findings (#389–399); the open findings among #44–53, #127–145 and #244–257 still present.
+
 Each part is one careful read, not a proof: findings come from reading the code, not running it,
 until a test shows them.
 
@@ -180,8 +184,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; fill in **Verified** once
-it is checked. On 2026-12-05 the list holds 32 High, 185 Medium and 169 Low findings
-and 2 Info: 274 open, 6 fixed in part, 70 fixed and not yet verified, 38 verified.
+it is checked. On 2026-12-05 the list holds 32 High, 190 Medium and 175 Low findings
+and 2 Info: 285 open, 6 fixed in part, 70 fixed and not yet verified, 38 verified.
 
 | # | Category | Priority | Finding | Status | Found | Fixed | Verified |
 |---|---|---|---|---|---|---|---|
@@ -379,6 +383,7 @@ and 2 Info: 274 open, 6 fixed in part, 70 fixed and not yet verified, 38 verifie
 | 303 | Tests and startup | Low | `--profile` lists the External Instrument stand-in as a real device | Open | 2026-12-04 06:42 | | |
 | 304 | Tests and startup | Low | Re-recording the demo Set golden file fails without `tests/golden/` | Open | 2026-12-04 06:42 | | |
 | 340 | Tests and startup | Low | The edit fuzz still uses `fix()` where the app now uses `sanitize()` | Fixed, not yet verified | 2026-12-04 12:39 | 2026-12-04 15:43 |  |
+| 398 | Tests and startup | Low | The every-control test silently skips any device whose two renders differ | Open | 2026-12-05 13:13 | | |
 | 3 | Files | Medium | A compressed Set or preset can unpack to any size (gzip bomb) | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-04 05:42 |  |
 | 34 | Files | High | Opening a Set or preset with bad loop values crashes AbleCraft | Verified | 2026-12-03 13:23 | 2026-12-04 05:42 | 2026-12-04 05:42 |
 | 36 | Files | High | On Windows, a Set or SFZ can make AbleCraft send your sign-in to another computer | Verified | 2026-12-03 13:23 | 2026-12-04 12:23 | 2026-12-04 12:23 |
@@ -438,6 +443,11 @@ and 2 Info: 274 open, 6 fixed in part, 70 fixed and not yet verified, 38 verifie
 | 52 | Instruments and effects | Medium | A synced Tempo Echo longer than 4.5 s is cut short, and Wobble reads past it | Open | 2026-12-03 13:28 | | |
 | 53 | Instruments and effects | Medium | Clip transforms crash on a selection that points past the last note | Fixed, not yet verified | 2026-12-03 13:28 | 2026-12-04 05:42 |  |
 | 370 | Instruments and effects | Medium | A looped Multi Sampler or SoundFont note stops dead at the loop end on key-up instead of releasing | Open | 2026-12-05 12:55 | | |
+| 390 | Instruments and effects | Medium | The Convolution Reverb with a long Decay is likely to overload the audio thread at high sample rates | Open | 2026-12-05 13:13 | | |
+| 391 | Instruments and effects | Medium | A drum kit with many macro mappings does quadratic work on every engine sync | Open | 2026-12-05 13:13 | | |
+| 393 | Instruments and effects | Medium | In Grain Stream, LFO Key does nothing unless LFO Restart is on | Open | 2026-12-05 13:13 | | |
+| 394 | Instruments and effects | Medium | The granular instruments look up controls by name inside per-sample and per-grain loops | Open | 2026-12-05 13:13 | | |
+| 396 | Instruments and effects | Medium | All Sound Off only releases the built-in synths, and Reset All Controllers is ignored | Open | 2026-12-05 13:13 | | |
 | 50 | Instruments and effects | Low | With the sustain pedal down, the Duo Synth's held-note list grows without limit | Open | 2026-12-03 13:28 | | |
 | 51 | Instruments and effects | Low | Automating a drum kit macro allocates a string per mapping | Open | 2026-12-03 13:28 | | |
 | 127 | Instruments and effects | Medium | Pitch Correct's dry and wet sound arrive 15 ms apart | Open | 2026-12-03 14:25 | | |
@@ -482,6 +492,10 @@ and 2 Info: 274 open, 6 fixed in part, 70 fixed and not yet verified, 38 verifie
 | 257 | Instruments and effects | Low | In benchmark mode the Frequency Shifter shifts by twice the amount | Open | 2026-12-04 06:23 | | |
 | 321 | Instruments and effects | Low | The Convolution Reverb can allocate on the audio thread when its builder queue is full | Fixed, not yet verified | 2026-12-04 11:50 | 2026-12-04 15:43 |  |
 | 376 | Instruments and effects | Low | The Multi Sampler applies the sustain pedal and All Notes Off ahead of earlier notes in the same block | Open | 2026-12-05 12:55 | | |
+| 389 | Instruments and effects | Low | If the Convolution Reverb's builder thread dies, the reverb stops updating and frees partitions on the audio thread | Open | 2026-12-05 13:13 | | |
+| 392 | Instruments and effects | Low | The Auto Filter allocates on the audio thread the first time it gets a sidechain key | Open | 2026-12-05 13:13 | | |
+| 395 | Instruments and effects | Low | In a non-equal tuning, bending a note past half a semitone makes its pitch jump | Open | 2026-12-05 13:13 | | |
+| 397 | Instruments and effects | Low | A burst of notes on a Plucked Duo Synth can overload one audio block | Open | 2026-12-05 13:13 | | |
 | 54 | Song model and editing | High | Cut, Delete, Insert and Paste Time leave tempo, Main, return and take lanes behind | Verified | 2026-12-03 13:32 | 2026-12-04 05:42 | 2026-12-04 05:42 |
 | 55 | Song model and editing | High | Take lanes and samples inside racks are silent after a Set is reopened | Verified | 2026-12-03 13:32 | 2026-12-04 05:42 | 2026-12-04 05:42 |
 | 56 | Song model and editing | Medium | Deleting a return leaves sends, send automation and mappings on the wrong return | Fixed in part, see #380 | 2026-12-03 13:32 | 2026-12-04 07:33 |  |
@@ -571,6 +585,7 @@ and 2 Info: 274 open, 6 fixed in part, 70 fixed and not yet verified, 38 verifie
 | 339 | Code quality | Low | `remap_track`'s doc comment starts with another function's text | Fixed, not yet verified | 2026-12-04 12:39 | 2026-12-04 15:43 |  |
 | 351 | Code quality | Low | `run_effect`'s doc comment sits on `fault` | Fixed, not yet verified | 2026-12-04 14:34 | 2026-12-04 15:43 |  |
 | 359 | Code quality | Low | `run_devices`' doc comment starts with a stray line about rack chains | Open | 2026-12-04 18:59 | | |
+| 399 | Code quality | Low | Four doc comments sit on the wrong item | Open | 2026-12-05 13:13 | | |
 | 329 | Code quality | Info | The fix commits reached `main` without a pull request | Open | 2026-12-04 11:50 | | |
 | 10 | Dependencies | Low | `url` 2.5.8 has a known hole; one crate is yanked | Fixed, not yet verified | 2026-12-03 02:51 | 2026-12-04 21:10 |  |
 
@@ -581,11 +596,11 @@ and 2 Info: 274 open, 6 fixed in part, 70 fixed and not yet verified, 38 verifie
 - [MIDI](review/midi.md) (3)
 - [Interface](review/interface.md) (86)
 - [Files](review/files.md) (50)
-- [Instruments and effects](review/instruments-and-effects.md) (53)
+- [Instruments and effects](review/instruments-and-effects.md) (62)
 - [Song model and editing](review/song-model-and-editing.md) (48)
-- [Tests and startup](review/tests-and-startup.md) (35)
+- [Tests and startup](review/tests-and-startup.md) (36)
 - [Build and release](review/build-and-release.md) (15)
 - [CI](review/ci.md) (10)
 - [Tools and check scripts](review/tools-and-check-scripts.md) (10)
-- [Code quality](review/code-quality.md) (7)
+- [Code quality](review/code-quality.md) (8)
 - [Dependencies](review/dependencies.md) (1)

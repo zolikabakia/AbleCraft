@@ -79,3 +79,12 @@ comment to `mtof`.
 `src/engine.rs:4253`: "/// A rack's chain while it plays: its devices, its mix, and its own buffer." sits above `run_devices`' description, so rustdoc and hovers show it as the function's first sentence. The same slip as #339 and #351.
 
 **Fix:** move the line to the rack-chain struct it describes, or delete it.
+
+### - [ ] 399. Four doc comments sit on the wrong item (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 13:13 UTC, commit `db0b913` (targeted review of instruments and effects: `inst`, `inst/duo`, `grain`, `fx`–`fx5`, `fx_sweep`, `cycleblend`, `convo`)
+
+`src/inst.rs:113`: `mtof`'s doc line opens `fexp`'s doc; `src/fx4.rs:403`: `lfo_shape`'s doc opens `hash_unit`'s; `src/fx.rs:870`: the MIDI Monitor's doc sits on `MCC_PARAMS` (CC Control); `src/fx.rs:1507`: `effects()`'s doc sits on `instruments()`. Editor hovers show the wrong text (the same kind of problem as #243, #351 and #359).
+
+**Fix:** move each line to the item it describes.

@@ -26,6 +26,7 @@ not the audio thread and swap the finished lanes in.
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:28 UTC, commit `98281ca`
+- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
 
 `src/grain.rs:643`: `studio_value` calls `self.g(&mod_id(t, s))`, and `mod_id` is a `format!`, once
 for each of 8 sources; `settle()` calls `studio_value` about 13 times per sounding voice per
@@ -38,6 +39,7 @@ read `self.p.g(idx)` directly.
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:28 UTC, commit `98281ca`
+- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
 
 `src/fx4.rs:1612` (`analyse`): 1,024 half-rate samples go to `detect_pitch(&self.work, sr * 0.5)`.
 At 96 kHz the longest period is 800 samples, leaving a 224-sample window (under the 256 needed); at
@@ -51,6 +53,7 @@ keep the pitch-detection buffers in `PitchCorrect`.
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:28 UTC, commit `98281ca`
+- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
 
 `src/fx.rs:785`: AbleCraft's own delay lines and filter states never clear values that are not
 finite, and the engine does not clean device output. One NaN in (from a hosted plug-in, or a NaN
@@ -68,6 +71,7 @@ would also stop one device from spreading NaN to the rest of the mix.
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:28 UTC, commit `98281ca`
+- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
 
 Resonators collects `lens` into a `Vec<usize>` every block (`src/fx2.rs:541`); Three-Band Dynamics
 builds `vec![[[0.0; 3]; 2]; n]` every block (`src/fx3.rs:622`); the Vocoder's `design()` builds 32
@@ -81,6 +85,7 @@ filters in place.
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:28 UTC, commit `98281ca`
+- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
 
 `src/cycleblend.rs:369`: `set_sample` runs the whole analysis (a mono copy, pitch tracking over up
 to 8 s, up to 20,000 cycle extractions), and `sync_with` calls it while holding the engine lock,
@@ -94,6 +99,7 @@ wait tens to hundreds of milliseconds.
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:28 UTC, commit `98281ca`
+- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
 
 `src/inst/duo.rs:306`: `note_off_id` adds every `(note, id)` pair not already listed, and each new
 note id is new, so a long pedalled passage passes the 128 entries reserved and reallocates on the
@@ -107,6 +113,7 @@ already releases the whole pitch).
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:28 UTC, commit `98281ca`
+- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
 
 `src/fx.rs:1166` (`apply_macros`) builds `format!("macro{}", mac + 1)` for each mapping on every
 `set_param` of a macro: a kit with 16 mappings and an LFO on Macro 1 makes 16 allocations a block.
@@ -117,6 +124,7 @@ already releases the whole pitch).
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:28 UTC, commit `98281ca`
+- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
 
 `src/fx.rs:727`: the delay buffer holds 4.5 s, but sync allows up to 2 bars, which is longer below
 about 107 BPM; the time is clamped to the buffer, so at 90 BPM a 2-bar echo comes at 4.5 s instead
@@ -143,6 +151,7 @@ one of them crashes AbleCraft.
 
 - **Status:** Open
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93` (second pass of part 4)
+- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
 
 `src/fx4.rs:1686`: `latency()` reports 700 samples, so the other tracks are delayed by that much,
 but `blend(x, y, mix)` mixes the undelayed input with the delayed output. Below 100 % Dry/Wet the
@@ -154,6 +163,7 @@ two voices are 14.6 ms apart (a phasey double), and the dry voice runs ahead of 
 
 - **Status:** Open
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
 
 `src/fx4.rs:1557`: the gain drops at once but starts to recover on the next sample, so when the
 delayed peak comes out 3 ms later the gain has partly recovered: a 2× peak with 5 ms release comes
@@ -166,6 +176,7 @@ by the lookahead.
 
 - **Status:** Open
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
 
 `src/fx4.rs:784`: `x.abs().min(1.5) - 0.5` is −0.5 for silence, and nothing after it removes DC;
 it also feeds the feedback loop. A silent track outputs about −12 dBFS of DC, and bypassing the
@@ -177,6 +188,7 @@ device clicks.
 
 - **Status:** Open
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
 
 `src/grain.rs:668`: `settle()` draws a new random value on every sub-block, and the Random shape
 returns it directly, so LFO Freq, Cycle and Sync do nothing: at 0.2 Hz the position jumps about
@@ -188,6 +200,7 @@ returns it directly, so LFO Freq, Cycle and Sync do nothing: at 0.2 Hz the posit
 
 - **Status:** Open
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
 
 `src/inst.rs:266` (`basics!`, used by FM, Wavetable, E-Piano, Mallet and String): `note_off` keeps
 the pitch in the pedal list, and `note_on` never takes it out, so lifting the pedal releases the
@@ -200,6 +213,7 @@ same key played again and still held. The Duo Synth already does this right (its
 
 - **Status:** Open
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
 
 `src/grain.rs:966` (`Granular::midi`) handles pitch bend, RPN 0, CC 74 and pressure but not CC 64;
 Cycle Blend has no `midi` at all, so it also ignores pitch bend. The engine leaves the pedal to each
@@ -211,6 +225,7 @@ instrument, so held chords release at once.
 
 - **Status:** Open
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
 
 `src/fx3.rs:396`: as #52 for Tempo Echo. Granular Delay holds 4 s but 2 bars at 100 BPM is 4.8 s,
 and pitched grains start up to 6 s back; Triple Filter Delay (`:299`, `:326`) clamps at 5 s, short
@@ -223,6 +238,7 @@ overshoot, or clamp and show it.
 
 - **Status:** Open
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
 
 `src/transform.rs:344`: Shape, Rhythm, Euclidean, Seed and Stacks write one note per step over the
 whole clip length, and Connect (`:313`) across any gap. A clip of 1e9 beats with Rhythm at 1/32
@@ -235,6 +251,7 @@ length limits this becomes safe too.
 
 - **Status:** Open
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
 
 `src/inst.rs:1217`: `sin_t(x.ph * 1.77)` uses the fundamental's phase, which wraps from 1 to 0, so
 the partial jumps from about −0.99 to 0 each period: a buzzy click train at the tune frequency.
@@ -245,6 +262,7 @@ the partial jumps from about −0.99 to 0 each period: a buzzy click train at th
 
 - **Status:** Open
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
 
 `src/fx4.rs:1678`: when the pitch ratio settles back near 1, the two read heads stop wherever they
 were, 700 samples apart, and both stay in the mix: the voice plus a copy 700 samples later (notches
@@ -256,6 +274,7 @@ every 68 Hz) until the next correction.
 
 - **Status:** Open
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
 
 `src/fx2.rs:716`: Vinyl's Pinch adds `pinch*1.5*b*b` (positive on L, negative on R); Tube Drive with
 Bias (`:370`) is lopsided with only a low-pass after it; Pedal's Overdrive (`:226`, `v + 0.15v²`)
@@ -267,6 +286,7 @@ has only EQs after it. Headroom is lost and bypassing clicks.
 
 - **Status:** Open
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
 
 `src/grain.rs:828` and `src/cycleblend.rs:460` work out pitch in equal temperament and never call
 `soundcraft_dsp::tune_cents`, which every other instrument uses. With a microtonal tuning they play
@@ -278,6 +298,7 @@ out of tune with the rest of the Set.
 
 - **Status:** Open
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
 
 `src/fx4.rs:1153`: the history holds 400 frames of 256 samples: 2.1 s at 48 kHz, 1.06 s at 96 kHz,
 0.53 s at 192 kHz, though Delay Time goes to 2000 ms.
@@ -288,6 +309,7 @@ out of tune with the rest of the Set.
 
 - **Status:** Open
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
 
 `src/grain.rs:565`: with Hold on, every note is pushed onto `latched`, which is cleared only when no
 voice is held and is never read. `nexpr` here and in the Duo Synth (`src/inst/duo.rs:145`) is made
@@ -299,6 +321,7 @@ with room for 16 but filled to 128, so busy MPE blocks reallocate it.
 
 - **Status:** Open
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
 
 `src/inst.rs:1223`: `f = tune * x.pitch` already includes the key, and `fm = f * 0.1 * x.pitch * isr`
 multiplies by it again, while the noise filters don't follow the key at all, so the tone falls apart
@@ -310,6 +333,7 @@ across the keys.
 
 - **Status:** Open
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
 
 `src/inst.rs:983`: the string is at most 4094 samples, so at 192 kHz every note below about 47 Hz
 (F#1) sounds at 47 Hz: E1 is more than two semitones sharp.
@@ -320,6 +344,7 @@ across the keys.
 
 - **Status:** Open
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
 
 `src/cycleblend.rs:417`: in Blend mode the source is sample A with no fallback, while modes A and B
 fall back to the other sample.
@@ -330,6 +355,7 @@ fall back to the other sample.
 
 - **Status:** Open
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
 
 `src/fx4.rs:927`: the predelay buffer holds 0.32 s, but 250 ms predelay plus the last tap at full
 Size is about 0.35 s, so those taps all read the oldest sample.
@@ -412,6 +438,7 @@ Size is about 0.35 s, so those taps all read the oldest sample.
 
 - **Status:** Open
 - **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 4, third pass)
+- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
 
 `src/convo.rs:330`: `response_of` sums the energy (NaN), `g` becomes 0, and NaN × 0 is still NaN, so every partition and every block after it is NaN: the track, the mix and an export. Cycle Blend's `analyse` and the granular instruments play the same file as NaN too, because `load_audio`/`AudioData::new` never clean samples.
 
@@ -421,6 +448,7 @@ Size is about 0.35 s, so those taps all read the oldest sample.
 
 - **Status:** Open
 - **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 4, third pass)
+- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
 
 `src/fx4.rs:516`: `process` calls `analyse` every 1,024 samples (`:1672`), which calls `detect_pitch` (`:1612`), which builds two new `vec![..; tmax + 1]` (`:516`, `:526`) each time.
 
@@ -430,6 +458,7 @@ Size is about 0.35 s, so those taps all read the oldest sample.
 
 - **Status:** Open
 - **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 4, third pass)
+- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
 
 `src/fx4.rs:1167` (and `:1262` Blur, `:1377` Resonator): `Ring::read(d)` returns the sample d−1 back (TimeAlign reads `d + 1.0` for this), so `dry[c].read(FFT_N)` is delayed 1,023 samples while the wet path and the reported `latency()` are 1,024. At Blur's default 70 % or any 50 % mix the passed-through part is about 0.5·(x[n] + x[n−1]): −3 dB at 12 kHz and a notch at Nyquist.
 
@@ -439,6 +468,7 @@ Size is about 0.35 s, so those taps all read the oldest sample.
 
 - **Status:** Open
 - **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 4, third pass)
+- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
 
 `src/fx4.rs:643`: each output sample writes the input only to `i0 = floor(pos)`. At Half speed each slot is written twice (input +6 dB, older layers scaled by Feedback twice); at Double speed every other slot gets no input, so the overdub is zero-stuffed and buzzes with an image near Nyquist.
 
@@ -448,6 +478,7 @@ Size is about 0.35 s, so those taps all read the oldest sample.
 
 - **Status:** Open
 - **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 4, third pass)
+- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
 
 `src/inst.rs:983`: the string length `len` is set once from `mtof(note + bend)` at note-on and never updated, while FM, Wavetable, E-Piano, Mallet and the Duo's Plucked engine follow the bend. Moving the pitch or mod wheel on a held note does nothing.
 
@@ -457,6 +488,7 @@ Size is about 0.35 s, so those taps all read the oldest sample.
 
 - **Status:** Open
 - **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 4, third pass)
+- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
 
 `src/cycleblend.rs:345`: it has no `midi` handler, so only note-on/off reach it; `f_note` (`:460`) is the plain note. Bending does nothing, and CC 123 from a controller leaves held voices sounding.
 
@@ -466,6 +498,7 @@ Size is about 0.35 s, so those taps all read the oldest sample.
 
 - **Status:** Open
 - **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 4, third pass)
+- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
 
 `src/transform.rs:313`: the loop adds a passing note every Rate step across the whole gap with no limit, and notes may start up to a million beats in (#114's fix). Notes at beats 0 and 900,000 with Connect at 1/32 push about 7 million notes on the UI thread. The same kind of problem as #134, in a Transform.
 
@@ -475,6 +508,7 @@ Size is about 0.35 s, so those taps all read the oldest sample.
 
 - **Status:** Open
 - **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 4, third pass)
+- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
 
 `src/grain.rs:966`: `Granular::midi` handles only bend, RPN, CC 74 and pressure, so CC 120/123 never reaches `all_notes_off`; a Grain Stream with Hold on or stuck notes keeps sounding while an FM Synth on the same input stops.
 
@@ -484,6 +518,7 @@ Size is about 0.35 s, so those taps all read the oldest sample.
 
 - **Status:** Open
 - **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 4, third pass)
+- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
 
 `src/fx3.rs:427`: `extra = (rate - 1) * glen` reaches 3 × 96,000 samples (Pitch +12, Random Pitch 100 %, Frequency 1 Hz); `Ring::read` clamps to `n - 2`, so grains replay 4-second-old audio at the wrong pitch for part of their length.
 
@@ -493,6 +528,7 @@ Size is about 0.35 s, so those taps all read the oldest sample.
 
 - **Status:** Open
 - **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 4, third pass)
+- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
 
 `src/fx4.rs:1049`: `Stft::tick` runs `self.inp.copy_within(1.., 0)` on 1,024 samples per sample, about 49 million floats a second per channel, and each spectral effect runs two. A few on a 48–96 kHz Set take a real share of the audio thread.
 
@@ -502,6 +538,7 @@ Size is about 0.35 s, so those taps all read the oldest sample.
 
 - **Status:** Open
 - **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 4, third pass)
+- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
 
 `src/transform.rs:472`: the chooser uses `Fmt::Step` ("1/32" to "1/2") but `stacks` multiplies the step by 4, so the default "1/4" writes one chord per bar.
 
@@ -511,6 +548,7 @@ Size is about 0.35 s, so those taps all read the oldest sample.
 
 - **Status:** Open
 - **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 4, third pass)
+- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
 
 `src/transform.rs:441`: `euclid` clamps hits to steps, but the message prints the raw value: Steps 8, Hits 20 says "Generated a 20-in-8 pattern".
 
@@ -520,6 +558,7 @@ Size is about 0.35 s, so those taps all read the oldest sample.
 
 - **Status:** Open
 - **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 4, third pass)
+- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
 
 `src/transform.rs:138`: it reports `tgt.len()`, but notes whose parts would be under 1/64 beat are skipped: "Chopped 10 notes" when two were cut.
 
@@ -529,6 +568,7 @@ Size is about 0.35 s, so those taps all read the oldest sample.
 
 - **Status:** Open
 - **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 4, third pass)
+- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
 
 `src/fx5.rs:187`: with `ctrl() == 1` the angle is `self.phase + step * i`, but `self.phase` already advances by `step` every sample (`:201`), so a 100 Hz shift comes out as 200 Hz and the benchmark measures a different sound.
 
@@ -573,3 +613,84 @@ Size is about 0.35 s, so those taps all read the oldest sample.
 `src/multisamp.rs:224`: `midi()` changes `self.pedal` (or calls `all_notes_off`) at once, while note-ons and note-offs are queued in `events` and run later in `process` by offset. A note-off at offset 10 and a pedal-down at offset 200 of one block leave the note ringing in `pedal_held`; notes queued in the same block as an All Notes Off still start after it.
 
 **Fix:** queue CC64/120/123 into the same sorted event list with their offsets and apply them in order in `process`.
+
+### - [ ] 389. If the Convolution Reverb's builder thread dies, the reverb stops updating and frees partitions on the audio thread (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 13:13 UTC, commit `db0b913` (targeted review of instruments and effects: `inst`, `inst/duo`, `grain`, `fx`–`fx5`, `fx_sweep`, `cycleblend`, `convo`)
+
+`src/convo.rs:196`: `let_go` handles only `TrySendError::Full`; on `Disconnected` it drops the `Vec<Lane>` in the audio callback, and `ask_build` fails every block, so a moved Decay, Low Cut or High Cut is not heard until playback stops. The builder is spawned with `let _ = spawn(..)` and a panic in `response_of`/`par::map` kills it for the whole process (`BUILDER` is a `OnceLock`); from then on every swap frees megabytes of partitions on the audio thread.
+
+**Fix:** handle `Disconnected` like `Full` (park the lanes in `trash`); in `builder()` check the spawn result and wrap each job in `catch_unwind` so the thread never dies.
+
+### - [ ] 390. The Convolution Reverb with a long Decay is likely to overload the audio thread at high sample rates (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-05 13:13 UTC, commit `db0b913` (targeted review of instruments and effects: `inst`, `inst/duo`, `grain`, `fx`–`fx5`, `fx_sweep`, `cycleblend`, `convo`)
+
+`src/convo.rs:298`: partitions are uniform 1,024-sample blocks and the cap is 10 seconds (`MAX_SECS`), so the work grows with the square of the rate. A 96 kHz Set with Hi-Quality on (192 kHz inside) and Decay 8 s has about 1,500 partitions per side: roughly 3 million complex multiply-adds per block, 4–5 GFLOP/s on one core.
+
+**Fix:** use non-uniform partitions (short first, long later), or cap the response in partitions rather than seconds; check by timing `process` at 192 kHz with Decay 8 s.
+
+### - [ ] 391. A drum kit with many macro mappings does quadratic work on every engine sync (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-05 13:13 UTC, commit `db0b913` (targeted review of instruments and effects: `inst`, `inst/duo`, `grain`, `fx`–`fx5`, `fx_sweep`, `cycleblend`, `convo`)
+
+`src/fx.rs:1206`: each `map_push` calls `apply_macros`, which walks every mapping so far and builds `format!("macro{}")` for each, and the engine re-sends every mapping on every sync (`src/engine.rs:4072`–4079); `maps` also grows without limit from a Set's `macro_maps`. A kit (or a hostile Set) with 3,000 mappings runs about 4.5 million `format!` allocations per Set edit, freezing the interface, and audio too while the sync holds the engine lock (#207).
+
+**Fix:** apply the macros once after the last push (or on the first `process`), look up macro indices without `format!` (which also fixes #51), and cap the mapping count when loading.
+
+### - [ ] 392. The Auto Filter allocates on the audio thread the first time it gets a sidechain key (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 13:13 UTC, commit `db0b913` (targeted review of instruments and effects: `inst`, `inst/duo`, `grain`, `fx`–`fx5`, `fx_sweep`, `cycleblend`, `convo`)
+
+`src/fx.rs:282`: `self.key` starts empty, and `resize(key.len(), Vec::new())` and `extend_from_slice` allocate inside `sidechain()`, which runs per block. Setting a sidechain source on an Auto Filter during playback allocates three times in the next audio callback.
+
+**Fix:** size `self.key` (two channels of `max_block`) in `prepare`, and copy only within that capacity in `sidechain`.
+
+### - [ ] 393. In Grain Stream, LFO Key does nothing unless LFO Restart is on (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-05 13:13 UTC, commit `db0b913` (targeted review of instruments and effects: `inst`, `inst/duo`, `grain`, `fx`–`fx5`, `fx_sweep`, `cycleblend`, `convo`)
+
+`src/grain.rs:684`: with Restart off (the default), each block starts the voice's LFO from the shared `self.lfo_phase` and adds only that block's key-scaled step, while the shared phase moves on at the unscaled rate, so the key scaling never builds up. With LFO Key at 100 % and Pos LFO up, C2 and C6 move the position at the same rate. The fx_sweep test passes only because one of its starting points turns Restart on.
+
+**Fix:** keep a per-voice phase (`v.lfo_phase`) in Stream whenever LFO Key is above 0, or say in the panel that LFO Key needs Restart.
+
+### - [ ] 394. The granular instruments look up controls by name inside per-sample and per-grain loops (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-05 13:13 UTC, commit `db0b913` (targeted review of instruments and effects: `inst`, `inst/duo`, `grain`, `fx`–`fx5`, `fx_sweep`, `cycleblend`, `convo`)
+
+`src/grain.rs:1170`: every sample calls `self.g("flt_type")` (a linear scan with string compares over 122 controls in Grain Studio), and every new grain calls `region()` (three lookups) plus `g("slope")`, `g("spray_way")`, `g("mode")`, `g("am")`, `g("window")` and others. 16 voices at 400 grains/s is about 50,000 lookups a second for `flt_type` alone, per instance.
+
+**Fix:** read these once per block (as `settle` and `win` already do for some) and pass the values in.
+
+### - [ ] 395. In a non-equal tuning, bending a note past half a semitone makes its pitch jump (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 13:13 UTC, commit `db0b913` (targeted review of instruments and effects: `inst`, `inst/duo`, `grain`, `fx`–`fx5`, `fx_sweep`, `cycleblend`, `convo`)
+
+`src/inst.rs:168`: `mtof` takes the tuning offset from `(note + bend).round()`, so at a bend of 0.5 the note takes its neighbour's cents. With note 61 at +30 cents, bending key 60 from 60.49 to 60.51 jumps 30 cents. This affects every `pitch_table`/`mtof` instrument (FM, Wavetable, E-Piano, Mallet, String, Duo).
+
+**Fix:** interpolate the cents between `floor` and `ceil` of the bent pitch, or apply the key's own offset and add the bend on top.
+
+### - [ ] 396. All Sound Off only releases the built-in synths, and Reset All Controllers is ignored (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-05 13:13 UTC, commit `db0b913` (targeted review of instruments and effects: `inst`, `inst/duo`, `grain`, `fx`–`fx5`, `fx_sweep`, `cycleblend`, `convo`)
+
+`src/inst.rs:303`: CC 120 is handled like CC 123 (`all_notes_off` → `gate_off`), so release tails of up to 8 s keep sounding after a controller's panic button; CC 121 never resets pitch bend (`ev.1`), mod wheel or pressure, so after a bend every later note stays detuned until the wheel moves.
+
+**Fix:** for CC 120, stop the voices at once (as `reset` does); for CC 121, zero `ev.1`, `ev.4`, `ev.5` and `ev.9`.
+
+### - [ ] 397. A burst of notes on a Plucked Duo Synth can overload one audio block (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 13:13 UTC, commit `db0b913` (targeted review of instruments and effects: `inst`, `inst/duo`, `grain`, `fx`–`fx5`, `fx_sweep`, `cycleblend`, `convo`)
+
+`src/inst/duo.rs:262`: `pluck` fills the whole 9,728-sample string with noise on every note-on, per Plucked engine, inside `run_block_id`, and the queue lets 512 note-ons into one block: with both engines on Plucked, about 10 million random writes on the audio thread.
+
+**Fix:** fill only as much string as the lowest reachable pitch needs at the current rate, or fill it as the read head reaches it.

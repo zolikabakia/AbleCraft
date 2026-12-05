@@ -383,3 +383,12 @@ value is always 0.0 and every caller ignores it.
 `src/stress.rs:308`: after each edit and on the save round trip (line 325) the fuzz calls `fix()`, but the app now runs `sanitize()` after edits and `load_set` runs it on load. Example: a fuzz edit that leaves an out-of-order envelope point or a huge note passes through `fix()` untouched, so the fuzz checks and renders a Set the app would have cleaned, and the round trip no longer matches `load_set`.
 
 **Fix:** call `sanitize()` where the app does: after each edit and after re-reading the saved text.
+
+### - [ ] 398. The every-control test silently skips any device whose two renders differ (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 13:13 UTC, commit `db0b913` (targeted review of instruments and effects: `inst`, `inst/duo`, `grain`, `fx`–`fx5`, `fx_sweep`, `cycleblend`, `convo`)
+
+`src/fx_sweep.rs:156`: when `differs(&base, &again)` is true the device is skipped with `continue` and no message, so a device that turns nondeterministic (a clock-seeded noise source, builder-thread timing) drops out with all its controls unchecked while the test still passes.
+
+**Fix:** record skipped devices and fail (or at least list them) unless they are on an explicit allow-list.
