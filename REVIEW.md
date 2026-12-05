@@ -219,6 +219,10 @@ remove the finding. On 2026-12-05 the list holds 20 High, 181 Medium and 215 Low
 and 2 Info: 342 open, 6 fixed in part and 70 fixed and not yet verified
 (verified findings are removed, see "How findings are tracked").
 
+The open findings are also sorted by shared cause into fix groups, one change each, in
+[`review/fix-groups.md`](review/fix-groups.md). Keep it in step: a new finding gets a group, a removed
+one leaves its group.
+
 | # | Category | Priority | Finding | Status | Found | Fixed | Verified |
 |---|---|---|---|---|---|---|---|
 | 5 | Audio engine | Low | The worker pool allocates on the audio thread every block | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-04 05:42 |  |
