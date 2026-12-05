@@ -179,6 +179,12 @@ On 2026-12-05 at 13:19 UTC, at commit `db0b913`, the main interface views (`app.
 `detail.rs`) were reviewed by risk with `--max-findings all`: 15 new findings (#400–414); the open
 findings among #70, #72, #159–162, #187 and #284 still present.
 
+On 2026-12-05 at 13:27 UTC, at commit `db0b913`, the interface panels and dialogs (`browser`, `clippanel`,
+`controlbar`, `dialogs`, `devview`, `rackview`, `kitview`, `grainview`, `zoneview`, `menus`, `widgets`)
+were reviewed in full with `--max-findings all`: 12 new findings (#415–426); the open findings among
+#75, #77–79, #167, #168, #170, #174, #179, #289, #290 and #295–297 still present. Every part of the
+order has now had a targeted review.
+
 Each part is one careful read, not a proof: findings come from reading the code, not running it,
 until a test shows them.
 
@@ -188,8 +194,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; fill in **Verified** once
-it is checked. On 2026-12-05 the list holds 32 High, 195 Medium and 185 Low findings
-and 2 Info: 300 open, 6 fixed in part, 70 fixed and not yet verified, 38 verified.
+it is checked. On 2026-12-05 the list holds 32 High, 200 Medium and 192 Low findings
+and 2 Info: 312 open, 6 fixed in part, 70 fixed and not yet verified, 38 verified.
 
 | # | Category | Priority | Finding | Status | Found | Fixed | Verified |
 |---|---|---|---|---|---|---|---|
@@ -265,11 +271,16 @@ and 2 Info: 300 open, 6 fixed in part, 70 fixed and not yet verified, 38 verifie
 | 201 | Security and network | Low | An assistant can still focus the browser search box through `navigate.browser` | Open | 2026-12-04 05:02 | | |
 | 30 | MIDI | Medium | Sending MIDI out can stall the audio thread, and its queue has no limit | Open | 2026-12-03 13:18 | | |
 | 360 | MIDI | Medium | With EXT sync on, an external MIDI Start, Stop or Continue waits for the next redraw | Open | 2026-12-05 12:33 | | |
+| 416 | MIDI | Medium | On Windows, Rescan MIDI Inputs drops every keyboard that was already connected | Open | 2026-12-05 13:27 | | |
 | 369 | MIDI | Low | A MIDI port plugged in while the inputs open can be opened twice or skipped | Open | 2026-12-05 12:33 | | |
 | 28 | Interface | Medium | A clip with a huge length freezes the window | Fixed, not yet verified | 2026-12-03 13:18 | 2026-12-04 07:33 |  |
 | 363 | Interface | Medium | The first plug-in folder change of a session rescans the old folders | Open | 2026-12-05 12:33 | | |
 | 402 | Interface | Medium | Cut on a Shift-selected block of clip slots copies one clip but deletes them all | Open | 2026-12-05 13:19 | | |
 | 404 | Interface | Medium | Ungroup on a rack can stack several instruments on one track and drops the chain mix and macros | Open | 2026-12-05 13:19 | | |
+| 415 | Interface | Medium | View > Zoom In makes the interface smaller on a display scaled above 100 % | Open | 2026-12-05 13:27 | | |
+| 417 | Interface | Medium | Expand All Folders leaves nested folders closed | Open | 2026-12-05 13:27 | | |
+| 418 | Interface | Medium | The metronome's '1 Bar' rhythm keeps the bar length from when it was picked | Open | 2026-12-05 13:27 | | |
+| 419 | Interface | Medium | Files added to a Places folder never appear until AbleCraft restarts | Open | 2026-12-05 13:27 | | |
 | 33 | Interface | Low | Settings > MCP can crash on a hand-edited token | Open | 2026-12-03 13:18 | | |
 | 68 | Interface | High | Every save and autosave holds the audio lock while plug-ins give their state | Fixed, not yet verified | 2026-12-03 13:38 | 2026-12-04 05:42 |  |
 | 65 | Interface | Medium | Deleting or inserting a scene while clips play switches tracks to other clips | Verified | 2026-12-03 13:38 | 2026-12-04 12:23 | 2026-12-04 12:23 |
@@ -363,6 +374,13 @@ and 2 Info: 300 open, 6 fixed in part, 70 fixed and not yet verified, 38 verifie
 | 412 | Interface | Low | Copied notes can be pasted into an audio clip, where they stay hidden but are saved | Open | 2026-12-05 13:19 | | |
 | 413 | Interface | Low | Snap to Scale adds an undo step and marks the Set unsaved when no note moved | Open | 2026-12-05 13:19 | | |
 | 414 | Interface | Low | With tap-to-start on and a 1/x time signature, the first tap starts playback at the old tempo | Open | 2026-12-05 13:19 | | |
+| 420 | Interface | Low | Options > Edit Key Map opens Settings every time, even when turning Key Map off | Open | 2026-12-05 13:27 | | |
+| 421 | Interface | Low | The Clip panel's Start, End, Position and Length can show an impossible sixteenth | Open | 2026-12-05 13:27 | | |
+| 422 | Interface | Low | Extract Chain can make an audio track with MIDI effects, or a track with two instruments | Open | 2026-12-05 13:27 | | |
+| 423 | Interface | Low | Dragging a rack from the browser into a chain nests a rack inside a rack | Open | 2026-12-05 13:27 | | |
+| 424 | Interface | Low | An effect added to an empty drum pad names its chain after the wrong note | Open | 2026-12-05 13:27 | | |
+| 425 | Interface | Low | The drum pad panel's Volume knob jumps a quiet pad up and can store a macro's value | Open | 2026-12-05 13:27 | | |
+| 426 | Interface | Low | The metronome popup's Volume goes to 200 %, Settings' slider only to 150 % | Open | 2026-12-05 13:27 | | |
 | 86 | Tests and startup | High | If the DirectX/Vulkan/Metal renderer can't start, AbleCraft never opens again | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-04 05:42 |  |
 | 83 | Tests and startup | Medium | The "sounds the same with threads" tests can pass without testing anything | Open | 2026-12-03 13:47 | | |
 | 88 | Tests and startup | Medium | `--export` can export the demo song instead and still report success | Open | 2026-12-03 13:47 | | |
@@ -612,8 +630,8 @@ and 2 Info: 300 open, 6 fixed in part, 70 fixed and not yet verified, 38 verifie
 
 - [Audio engine](review/audio-engine.md) (44)
 - [Security and network](review/security-and-network.md) (27)
-- [MIDI](review/midi.md) (3)
-- [Interface](review/interface.md) (97)
+- [MIDI](review/midi.md) (4)
+- [Interface](review/interface.md) (108)
 - [Files](review/files.md) (52)
 - [Instruments and effects](review/instruments-and-effects.md) (62)
 - [Song model and editing](review/song-model-and-editing.md) (50)

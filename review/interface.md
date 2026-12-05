@@ -175,6 +175,7 @@ show a note.
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:43 UTC, commit `98281ca`
+- **Re-checked:** 2026-12-05 13:27 UTC, still present (targeted review of the interface panels and dialogs)
 
 `src/browser.rs:889`: with Places > Current Project open, `rows_for` lists up to three folder levels
 of the Set's folder (`wav_files_in(dir, 400)`) on every frame, with no cache; Places > User Library
@@ -199,6 +200,7 @@ features).
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:43 UTC, commit `98281ca`
+- **Re-checked:** 2026-12-05 13:27 UTC, still present (targeted review of the interface panels and dialogs)
 
 `src/clippanel.rs:520`: the menu calls `scan_dir` and `load_groove` on every file in
 `User Library/Grooves` on each frame it is open, so with many grooves the menu lags.
@@ -209,6 +211,7 @@ features).
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:43 UTC, commit `98281ca`
+- **Re-checked:** 2026-12-05 13:27 UTC, still present (targeted review of the interface panels and dialogs)
 
 `src/browser.rs:1639`: every row is drawn each frame and calls `std::fs::metadata`, so a folder with
 thousands of files makes thousands of file-system calls a frame; slow on network drives.
@@ -219,6 +222,7 @@ thousands of files makes thousands of file-system calls a frame; slow on network
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:43 UTC, commit `98281ca`
+- **Re-checked:** 2026-12-05 13:27 UTC, still present (targeted review of the interface panels and dialogs)
 
 `src/rackview.rs:50`: each time the playing chain changes, the code sets `nd.sel_chain` and
 `*changed = true`, which becomes an undo step. Playing across key-split chains fills the history
@@ -399,6 +403,7 @@ audio after every history move.
 
 - **Status:** Open
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Re-checked:** 2026-12-05 13:27 UTC, still present (targeted review of the interface panels and dialogs)
 
 `src/dialogs.rs:347` calls `list_inputs()`, which makes an audio host and lists every input device,
 on each frame; the page also locks the engine twice a frame (`:361`, `:377`), and the MIDI page
@@ -411,6 +416,7 @@ from `self.rv`.
 
 - **Status:** Open
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Re-checked:** 2026-12-05 13:27 UTC, still present (targeted review of the interface panels and dialogs)
 
 `src/browser.rs:197` (`display_order`) scans every row for each top-level row, and with filters
 shown `would_show` (`:1248`) and `pass` (`:1383`) scan every row per tag chip, building strings. A
@@ -433,6 +439,7 @@ not finite.
 
 - **Status:** Open
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Re-checked:** 2026-12-05 13:27 UTC, still present (targeted review of the interface panels and dialogs)
 
 `src/rackview.rs:259`: Duplicate Chain inserts the copy after the original without shifting the
 macro mappings on later chains (Delete Chain does shift them), and Add Device (`:446`) and a browser
@@ -480,6 +487,7 @@ or rename or grey out the entry until that exists.
 
 - **Status:** Open
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Re-checked:** 2026-12-05 13:27 UTC, still present (targeted review of the interface panels and dialogs)
 
 `src/devview.rs:746`: a pad sends its note-off only when released over the same pad; press, drag
 off and release, and the note stays held.
@@ -532,6 +540,7 @@ note; with 100,000 notes that is stutter and memory churn.
 
 - **Status:** Open
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Re-checked:** 2026-12-05 13:27 UTC, still present (targeted review of the interface panels and dialogs)
 
 `src/menus.rs:835` turns MIDI Map mode on without turning Key Map off, unlike the control bar, so
 both modes take the same click.
@@ -725,6 +734,7 @@ both modes take the same click.
 
 - **Status:** Open
 - **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6b, third pass)
+- **Re-checked:** 2026-12-05 13:27 UTC, still present (targeted review of the interface panels and dialogs)
 
 `src/dialogs.rs:716` calls `plugins::list().len()` every frame, a file read and JSON parse (`src/plugins.rs:238`), or a whole `scan_hosted` when the file can't be read. #198 in a second place.
 
@@ -734,6 +744,7 @@ both modes take the same click.
 
 - **Status:** Open
 - **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6b, third pass)
+- **Re-checked:** 2026-12-05 13:27 UTC, still present (targeted review of the interface panels and dialogs)
 
 `src/dialogs.rs:361` (sample rate), `:377` (`rec_latency`) and `apply_clock_ports()` at `:515` (`src/app.rs:5435`) lock every frame. The same pattern as #82, in places #82 doesn't list.
 
@@ -781,6 +792,7 @@ both modes take the same click.
 
 - **Status:** Open
 - **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6b, third pass)
+- **Re-checked:** 2026-12-05 13:27 UTC, still present (targeted review of the interface panels and dialogs)
 
 `src/controlbar.rs:467`: the list is `[1, 2, 4, 8, 16]` and `position(...).unwrap_or(2)` treats 32 or 64 as 4, so 7/32 steps to 7/8 or 7/2; `src/clippanel.rs:487` is the same.
 
@@ -790,6 +802,7 @@ both modes take the same click.
 
 - **Status:** Open
 - **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6b, third pass)
+- **Re-checked:** 2026-12-05 13:27 UTC, still present (targeted review of the interface panels and dialogs)
 
 `src/rackview.rs:289`: Drop Chain only clamps `sel_chain`, so with C selected, deleting A selects B. Deleting the last zone (`src/zoneview.rs:241`) leaves the selection past the end and the zone editor disappears.
 
@@ -799,6 +812,7 @@ both modes take the same click.
 
 - **Status:** Open
 - **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6b, third pass)
+- **Re-checked:** 2026-12-05 13:27 UTC, still present (targeted review of the interface panels and dialogs)
 
 `src/controlbar.rs:176`: the text is parsed as `i64` and `(v[0] - off)` overflows for `i64::MIN`, panicking debug builds.
 
@@ -1049,3 +1063,102 @@ both modes take the same click.
 `src/app.rs:2281`: the check `tap_times.len() >= sig_num.max(1)` is true on the first tap when the signature is 1/4, before any tempo is measured.
 
 **Fix:** require at least two taps (or sig_num + 1) before starting.
+
+### - [ ] 415. View > Zoom In makes the interface smaller on a display scaled above 100 % (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-05 13:27 UTC, commit `db0b913` (targeted review of the interface panels and dialogs)
+
+`src/menus.rs:676`: the menu starts from `ctx.zoom_factor()`, which `apply_zoom` sets to ui_scale divided by the system scale, and saves that ± 0.1 as the new ui_scale; Ctrl+= (`src/command_run.rs:111`) correctly starts from `self.prefs.ui_scale`. At 150 % Windows scaling, Zoom In sets 0.767 and the interface shrinks to 77 %, saved; Zoom Out makes it larger.
+
+**Fix:** use `self.prefs.ui_scale ± 0.1`, as the keyboard command does.
+
+### - [ ] 417. Expand All Folders leaves nested folders closed (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-05 13:27 UTC, commit `db0b913` (targeted review of the interface panels and dialogs)
+
+`src/browser.rs:1505`: it adds only each row's full group path (`{cat}/{g}`) to `browser_open`, but a folder's contents show only when every level above it is open (`:1565`–1588, `browser_keys` `:1910`). In Places > Packs every group starts with 'Core Library/…', so 'place:Packs/Core Library' is never added and the list stays one closed folder; the same for 'Presets/Instruments' in User Library.
+
+**Fix:** add every prefix of the group path (`parts[..=d].join("/")` for each d).
+
+### - [ ] 418. The metronome's '1 Bar' rhythm keeps the bar length from when it was picked (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-05 13:27 UTC, commit `db0b913` (targeted review of the interface panels and dialogs)
+
+`src/controlbar.rs:520`: it saves the current bar length in beats (`click_div = bl`) and the engine clicks every `click_div` beats (`src/engine.rs:3348`), so changing the signature, a signature change in the arrangement or another Set keeps the old length; picked in 4/4, a 3/4 Set clicks every 4 beats. In a 2/4 Set '1 Bar' and '1/2' both show as picked.
+
+**Fix:** store a marker value (for example −1) and work out the bar length in the engine from the signature in force.
+
+### - [ ] 419. Files added to a Places folder never appear until AbleCraft restarts (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-05 13:27 UTC, commit `db0b913` (targeted review of the interface panels and dialogs)
+
+`src/browser.rs:238`: `FOLDER_CACHE` keeps each folder's scan for the session, and `refresh_folders()` runs only after AbleCraft saves a preset, template or groove; removing and re-adding the folder does not rescan it, and `file_size`'s SIZES cache has the same problem. WAVs copied into D:/Samples in Explorer are missing from Places, Drums and Samples.
+
+**Fix:** drop the folder's entry when it is added or opened from the sidebar, or add a Refresh entry; invalidate SIZES with it.
+
+### - [ ] 420. Options > Edit Key Map opens Settings every time, even when turning Key Map off (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 13:27 UTC, commit `db0b913` (targeted review of the interface panels and dialogs)
+
+`src/menus.rs:840`: it also leaves `map_sel` set, while Ctrl+K (`src/command_run.rs:309`) and the control bar's Key button only toggle the mode; turning it on puts Settings over the controls about to be clicked. Edit MIDI Map just above (`:837`) still leaves Key Map on (#179).
+
+**Fix:** call the same `toggle_map_mode(true/false)` from both menu entries and drop the Settings jump.
+
+### - [ ] 421. The Clip panel's Start, End, Position and Length can show an impossible sixteenth (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 13:27 UTC, commit `db0b913` (targeted review of the interface panels and dialogs)
+
+`src/clippanel.rs:363`: each field floors the beat and then rounds the fraction (`(rem.fract() * 4.0).round()`, at `:365`–367, `:385`, `:450`–453, `:470`), so 0.875 beats shows '1. 1. 5' and 3.99 shows '1. 4. 5' instead of '2. 1. 1'. `widgets::bbs_parts` was written to avoid this.
+
+**Fix:** format with `crate::widgets::bbs_parts` / `fmt_pos` (and the length variant).
+
+### - [ ] 422. Extract Chain can make an audio track with MIDI effects, or a track with two instruments (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 13:27 UTC, commit `db0b913` (targeted review of the interface panels and dialogs)
+
+`src/rackview.rs:268`: it makes a MIDI track only when the chain has an instrument, so a chain of [Arpeggiator, Chord] lands on an Audio track where they never get notes, and a chain with two instruments puts both on one MIDI track (as in #70 and #284).
+
+**Fix:** make a MIDI track when the chain has any MIDI effect or instrument, and refuse or warn when it holds more than one instrument.
+
+### - [ ] 423. Dragging a rack from the browser into a chain nests a rack inside a rack (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 13:27 UTC, commit `db0b913` (targeted review of the interface panels and dialogs)
+
+`src/rackview.rs:454`: the chain's Add Device menu leaves racks out on purpose (`filter(|i| i.id != "rack")` at `:423`), but the drop rules out only samples, clips, templates and Set files, so 'Audio Effect Rack' dropped on a rack's device area goes into the selected chain.
+
+**Fix:** refuse items whose device is a rack (or a kit), as the menu does; check how the engine and panel handle a rack two deep (#152).
+
+### - [ ] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 13:27 UTC, commit `db0b913` (targeted review of the interface panels and dialogs)
+
+`src/kitview.rs:535`: the fallback name is `note_name(i as u8)` with i the pad index, not the pad's note `KIT_BASE_NOTE + i`, so '+ Add Pad Effect' on pad C1 titles the effect 'C-2 · Reverb'.
+
+**Fix:** `note_name(crate::fx::KIT_BASE_NOTE + i as u8)`.
+
+### - [ ] 425. The drum pad panel's Volume knob jumps a quiet pad up and can store a macro's value (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 13:27 UTC, commit `db0b913` (targeted review of the interface panels and dialogs)
+
+`src/kitview.rs:602`: the knob covers −36…+12 dB while the chain list allows −70…+12, so a pad at −60 dB jumps to about −36 dB when nudged; the knob also starts from `kit_pad_mix` (the macro-moved value), so turning it writes that into the pad's own setting.
+
+**Fix:** give the knob the chain list's range and start it from the pad's own setting (`mix_of`).
+
+### - [ ] 426. The metronome popup's Volume goes to 200 %, Settings' slider only to 150 % (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 13:27 UTC, commit `db0b913` (targeted review of the interface panels and dialogs)
+
+`src/controlbar.rs:531`: a level above 150 % set in the popup shows in Settings > Record, Warp & Launch as the slider pinned at its end, and can't be set from there.
+
+**Fix:** use one range in both places.
