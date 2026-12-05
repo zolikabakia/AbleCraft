@@ -7,7 +7,7 @@ progress and the Work list of every finding are in [`REVIEW.md`](../REVIEW.md).
 
 - **Status:** Open
 - **Found:** 2026-12-03 02:32 UTC, commit `735e2e3`
-- **Re-checked:** 2026-12-04 05:02 UTC, still present (part 2, second pass)
+- **Re-checked:** 2026-12-05 12:33 UTC, still present (targeted review of the outside-input code)
 
 `src/netsync.rs:345`: every address in a received packet's peer list goes into `known`, and
 `targets()` (`:433`) sends each message to every known address, five times a second, for 4.5 s
@@ -26,7 +26,7 @@ sender's own subnet. Cap `known` and `peers` (for example 32 each, dropping the 
 
 - **Status:** Open
 - **Found:** 2026-12-03 02:32 UTC, commit `735e2e3`
-- **Re-checked:** 2026-12-04 05:02 UTC, still present (part 2, second pass); the Network Sync id at `src/netsync.rs:247` is made the same way
+- **Re-checked:** 2026-12-05 12:33 UTC, still present (targeted review of the outside-input code); the Network Sync id at `src/netsync.rs:247` is made the same way
 
 `src/mcp_live.rs:478` (`new_token`, also used for session ids) builds tokens from `RandomState`
 hashes of the time and the process id. `RandomState`'s keys are random, so this is hard to guess in
@@ -38,7 +38,7 @@ practice, but it is not a cryptographic generator.
 
 - **Status:** Open
 - **Found:** 2026-12-03 02:32 UTC, commit `735e2e3`
-- **Re-checked:** 2026-12-04 05:02 UTC, still present (part 2, second pass); the same gap is in `src/control.rs:75`, see #32
+- **Re-checked:** 2026-12-05 12:33 UTC, still present (targeted review of the outside-input code); the same gap is in `src/control.rs:75`, see #32
 
 `src/mcp.rs:90` (`inside`) refuses `..`, absolute paths and drive letters, but a link inside the MCP
 folder (`mixes -> /home/me`) still lets `open_set`, `save_set` and `export_audio` reach other
@@ -52,7 +52,7 @@ link (`symlink_metadata`).
 
 - **Status:** Open
 - **Found:** 2026-12-03 02:32 UTC, commit `735e2e3`
-- **Re-checked:** 2026-12-04 05:02 UTC, still present (part 2, second pass); a forged "bye" packet (`src/netsync.rs:339`) also removes any peer from the list
+- **Re-checked:** 2026-12-05 12:33 UTC, still present (targeted review of the outside-input code); a forged "bye" packet (`src/netsync.rs:339`) also removes any peer from the list
 
 By design (as with Ableton Link) Network Sync has no pairing or password: with it on, any device on
 the same network can set the tempo and, when Start/Stop Sync is on, start and stop the transport.
@@ -82,7 +82,7 @@ until the transport is reset.
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:18 UTC, commit `98281ca`
-- **Re-checked:** 2026-12-04 05:02 UTC, still present (part 2, second pass)
+- **Re-checked:** 2026-12-05 12:33 UTC, still present (targeted review of the outside-input code)
 
 `src/netsync.rs:188`: `take` copies any larger tempo stamp, so one packet with
 `tempo_st.0 = u64::MAX` sets it everywhere (every copy passes it on). `set_tempo` then computes
@@ -98,7 +98,7 @@ copy on the network restarts.
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:18 UTC, commit `98281ca`
-- **Re-checked:** 2026-12-04 05:02 UTC, still present (part 2, second pass)
+- **Re-checked:** 2026-12-05 12:33 UTC, still present (targeted review of the outside-input code)
 
 `src/netsync.rs:319`: the receive loop only ends when `recv_from` returns an error. While packets
 keep arriving (even ones that fail `decode`), the sending, peer expiry and trim update below it
@@ -112,7 +112,7 @@ to sending and expiry.
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:18 UTC, commit `98281ca`
-- **Re-checked:** 2026-12-04 05:02 UTC, still present (part 2, second pass)
+- **Re-checked:** 2026-12-05 12:33 UTC, still present (targeted review of the outside-input code)
 
 `src/mcp_live.rs:357`: `Origin: null` is what sandboxed iframes, `data:` and `file://` pages send,
 so the Origin check does not keep that web content out, and a request without a Host header is
@@ -165,6 +165,7 @@ paths over.
 
 - **Status:** Open
 - **Found:** 2026-12-04 05:02 UTC, commit `3c2e5d3` (part 2, second pass with no finding limit)
+- **Re-checked:** 2026-12-05 12:33 UTC, still present (targeted review of the outside-input code)
 
 `src/netsync.rs:207` (`State::take`): `fresh` is cleared only when a packet is heard, so a copy that has played alone is still fresh when a second copy appears. Both then take each other's tempo and stamp, and the higher id decides. Copy A plays alone at 128 BPM; copy B starts at 100 BPM. If A's id is lower, A keeps 100 and B moves to 100: the running session jumps to the newcomer's tempo, about half the time. Even when it settles back, A's tempo flickers for about 200 ms during playback.
 
@@ -174,6 +175,7 @@ paths over.
 
 - **Status:** Open
 - **Found:** 2026-12-04 05:02 UTC, commit `3c2e5d3` (part 2, second pass with no finding limit)
+- **Re-checked:** 2026-12-05 12:33 UTC, still present (targeted review of the outside-input code)
 
 `src/netsync.rs:427`: each packet carries the sender's `quantum`, but the receiver wraps the peer's phase with its own (`session_now` `rem_euclid(q)`, then `trim_for(wrap(s - c, q))`). With A in 3/4 and B in 4/4, both at 120 BPM, B sees A's phase run 0→3 and jump to 0 while its own runs 0→4. The error swings by up to a beat each bar, so the trim switches between +5 % and −5 % and both copies audibly speed up and slow down.
 
@@ -183,6 +185,7 @@ paths over.
 
 - **Status:** Open
 - **Found:** 2026-12-04 05:02 UTC, commit `3c2e5d3` (part 2, second pass with no finding limit)
+- **Re-checked:** 2026-12-05 12:33 UTC, still present (targeted review of the outside-input code)
 
 `src/mcp.rs:313`: `add_device` and `add_track` push whatever `make_device` returns onto the end of the chain, skipping the rules `place_device` and Paste Device enforce (an instrument only on a MIDI track and replacing the old one, MIDI effects before the instrument). `add_track {kind:'audio', sound:'Sub Bass'}` gives an audio track with a synth; `add_device` of a second synth on a MIDI track puts it behind the effects, where it is never heard; an arpeggiator added this way lands after the instrument and does nothing. The same class as #70.
 
@@ -192,6 +195,7 @@ paths over.
 
 - **Status:** Open
 - **Found:** 2026-12-04 05:02 UTC, commit `3c2e5d3` (part 2, second pass with no finding limit)
+- **Re-checked:** 2026-12-05 12:33 UTC, still present (targeted review of the outside-input code)
 
 `src/mcp.rs:450` writes `serde_json::to_string(&self.song)`, skipping `App::set_json_of`, which asks the engine for each CLAP/VST3 plug-in's state first. The person tweaks a VST3 synth without saving, an assistant calls `save_set {file:'mix'}`, and MCP/mix.ablecraft reopens with the old patch (or the defaults if the Set was never saved). The same gap as #148.
 
@@ -201,6 +205,7 @@ paths over.
 
 - **Status:** Open
 - **Found:** 2026-12-04 05:02 UTC, commit `3c2e5d3` (part 2, second pass with no finding limit)
+- **Re-checked:** 2026-12-05 12:33 UTC, still present (targeted review of the outside-input code)
 
 `src/mcp_live.rs:1496`: `export_with` runs `Rt::new_offline` and `sync` on the `mcp-export` worker thread, which call `plugins::create` there, though `src/plugins.rs` says instances must be created on the UI thread (VST3 and CLAP expect activation there). The cloned Set's `d.state` is also not refreshed from the engine. With a VST3 instrument in the Set, some plug-ins crash or deadlock, taking AbleCraft and unsaved work with them; those that survive render the patch from the last save, not the one playing.
 
@@ -232,3 +237,66 @@ paths over.
 `src/command_run.rs:128`: `command_level` holds back `view.search_browser` because it types for the person, but `navigate.browser` (level 1) runs the same `focus_search(ctx)`. At "Play & navigate", an assistant running it while the person plays the computer MIDI keyboard sends their next keystrokes into the search box instead of playing notes.
 
 **Fix:** make `navigate.browser` show the browser without focusing the search field, or hold it back in `command_level` too.
+
+### - [ ] 361. Nothing limits how many devices or notes an assistant adds in one call (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-05 12:33 UTC, commit `db0b913` (targeted review of `mcp`, `mcp_live`, `netsync`, `midi_in`, `plugins`)
+
+`src/mcp.rs:300`: `add_track` pushes one device per `effects` entry, `parse_notes` (line 141) takes any number of notes, `set_clip_notes` with mode "add" keeps adding to the clip, and each edit keeps a full copy of the Set for undo (up to 100). In live mode one 1 MB `add_track {effects:["mod_lfo", ... 100k times]}` puts about 100k devices on one track, all built under the engine lock on the UI thread; in `--mcp` mode, 100 `set_clip_notes` add calls of 8 MB each leave 100 undo copies of a growing clip, tens of GB.
+
+**Fix:** cap `effects` (for example 32), notes per call and notes per clip (for example 100k), and refuse a call that goes past a cap; in live mode, also cap devices per track.
+
+### - [ ] 362. A device an assistant adds to a frozen track is lost at Unfreeze (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-05 12:33 UTC, commit `db0b913` (targeted review of `mcp`, `mcp_live`, `netsync`, `midi_in`, `plugins`)
+
+`src/mcp.rs:313`: `add_device` and `add_track` check only the track index. A frozen track is an audio track with its devices cleared and its original kept in `frozen`, and Unfreeze puts back `*orig`, dropping whatever was added: the same loss as #282 in the interface (and next to #194). The person freezes track 2, the assistant adds a Room Reverb there and sets it, and Unfreeze later removes it without a word.
+
+**Fix:** refuse `add_device`, `set_device_control`, `reset_device` and `map_modulator` on a track whose `frozen.is_some()`, with an error telling the assistant to unfreeze it first.
+
+### - [ ] 364. `map_modulator` maps to the wrong control on a plug-in with more than 256 parameters (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-05 12:33 UTC, commit `db0b913` (targeted review of `mcp`, `mcp_live`, `netsync`, `midi_in`, `plugins`)
+
+`src/mcp.rs:504`: the control's index `k` is stored with `k as u8`, which wraps (also line 501, and `src/detail.rs:631`). On a VST3 synth with 600 parameters, mapping an LFO to parameter 300 stores 44, so the LFO moves parameter 44 (say the master volume) while the answer says 300.
+
+**Fix:** refuse `k > u8::MAX` with an error, or widen the model's target index.
+
+### - [ ] 365. MCP tools count bars from 1 in `live_state` and from 0 everywhere else (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 12:33 UTC, commit `db0b913` (targeted review of `mcp`, `mcp_live`, `netsync`, `midi_in`, `plugins`)
+
+`src/mcp_live.rs:1047`: `live_state` gives `bar` and `loop.start_bar` counted from 1 (`floor + 1`), while `transport`, `add_clip` and `set_info` (`src/mcp.rs:221`, `:547`, `:350`) count from 0, and `transport` answers 'moved to bar {b+1}'. At the start of the Set `live_state` says bar 1; `add_clip {bar: 1}` then lands on the second bar.
+
+**Fix:** use one convention for every tool (0-based like the input schemas, or say 1-based in their descriptions and convert).
+
+### - [ ] 366. An MCP export that outlasts the HTTP wait keeps rendering and blocks every later export (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 12:33 UTC, commit `db0b913` (targeted review of `mcp`, `mcp_live`, `netsync`, `midi_in`, `plugins`)
+
+`src/mcp_live.rs:1496`: `answer_wait` gives up after the 60 s confirmation window plus 30 min 15 s, but the `mcp-export` thread has no time limit and cannot be cancelled. A 20-minute Arrangement with heavy hosted plug-ins rendering for 45 minutes gets a 504 at about 30 minutes, and every retry is refused as 'still rendering' while the first render fills a ~460 MB buffer nobody collects.
+
+**Fix:** give the render a deadline or a cancel flag that `render_until` checks, and answer the export as failed when it is reached.
+
+### - [ ] 367. `set_tempo_key` turns any scale word other than 'minor' into major (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 12:33 UTC, commit `db0b913` (targeted review of `mcp`, `mcp_live`, `netsync`, `midi_in`, `plugins`)
+
+`src/mcp.rs:281`: "dorian", "Minor " with a space or a typo all become major, with scale highlighting turned on, while a wrong key is refused with an error. `set_tempo_key {scale: "aeolian"}` answers 'key C major'.
+
+**Fix:** trim the value, accept only major or minor, and otherwise return an error such as 'a scale is major or minor'.
+
+### - [ ] 368. Network Sync shows as on with no error when its thread cannot start (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 12:33 UTC, commit `db0b913` (targeted review of `mcp`, `mcp_live`, `netsync`, `midi_in`, `plugins`)
+
+`src/netsync.rs:259`: `NetSync::start` turns a spawn failure into `thread: None` with `.ok()`, leaving `state.error` empty and `port` at 0, so Settings shows it on and the person sees no reason the other copies never sync.
+
+**Fix:** on `Err`, set `state.error` to the spawn error so the setting reports it.

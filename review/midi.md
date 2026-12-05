@@ -17,3 +17,21 @@ MIDI input, MIDI files, control-surface and pad decoding showed no panics on bad
 
 **Fix:** a fixed-size lock-free ring that drops on overflow, and give `ext_on` its capacity up
 front.
+
+### - [ ] 360. With EXT sync on, an external MIDI Start, Stop or Continue waits for the next redraw (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-05 12:33 UTC, commit `db0b913` (targeted review of `mcp`, `mcp_live`, `netsync`, `midi_in`, `plugins`)
+
+`src/midi_in.rs:47`: the input callback wakes the window only for messages below 0xF0, which leaves out Start (0xFA), Continue (0xFB), Stop (0xFC) and Song Position (0xF2), not just the clock ticks the comment means. With EXT on and nothing moving on screen, a drum machine's Start waits in the channel and the transport starts only when the person moves the mouse, seconds late; a Stop from the master does not stop AbleCraft until the next repaint either.
+
+**Fix:** skip the wake only for 0xF8 (clock); wake for 0xFA, 0xFB, 0xFC and 0xF2.
+
+### - [ ] 369. A MIDI port plugged in while the inputs open can be opened twice or skipped (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 12:33 UTC, commit `db0b913` (targeted review of `mcp`, `mcp_live`, `netsync`, `midi_in`, `plugins`)
+
+`src/midi_in.rs:36`: `open()` counts the ports with one `MidiInput`, then makes a new `MidiInput` per index and looks up `ports().get(k)` again, so the list can change in between. A USB keyboard plugged in during start-up or a rescan shifts the indices: one controller's notes arrive twice on two port numbers and another is never opened.
+
+**Fix:** list the ports once and connect each port from that list, using a fresh `MidiInput` only to connect.

@@ -24,7 +24,7 @@ MIDI import (for example to `MAX_BAR` bars), and draw only the visible bar lines
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:18 UTC, commit `98281ca`
-- **Re-checked:** 2026-12-04 05:02 UTC, still present (part 2, second pass)
+- **Re-checked:** 2026-12-05 12:33 UTC, still present (targeted review of the outside-input code)
 
 `src/mcp_live.rs:1652`: `&self.prefs.mcp_token[..8]` slices bytes, so a non-ASCII token in the
 preferences file panics when byte 8 falls inside a character, as Settings > MCP draws.
@@ -933,3 +933,12 @@ both modes take the same click.
 `src/app.rs:1527`: `settle_edits` used to run `sanitize()` before `sync_song` when the pointer was up; now it runs only `fix()` and syncs, and `sanitize()` runs later in `commit_now`, which re-syncs only if it repaired something. In between, the audio thread can render with NaN or huge note, clip or warp marker values, against the rule that NaN never reaches the engine. Example: a typed value or keyboard edit gives a clip a NaN loop marker or a 1e30-beat note; the engine renders blocks from it before `commit_now` cleans it up.
 
 **Fix:** sanitize before syncing when the pointer is up, as before, or skip the engine sync in `settle_edits` when `commit_now` runs in the same frame.
+
+### - [ ] 363. The first plug-in folder change of a session rescans the old folders (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-05 12:33 UTC, commit `db0b913` (targeted review of `mcp`, `mcp_live`, `netsync`, `midi_in`, `plugins`)
+
+`src/plugins.rs:54`: `set_folders` sets the hosts' paths, then `scan_hosted` calls `allow_hosting`, which runs `configure()` for the first time; `configure()` reads `Prefs::load()` from disk, where the change is not saved yet, and calls `set_folders` again with the old folders. After a fresh start, removing D:/OldPlugins in Settings > Plug-Ins still scans it and writes its plug-ins to `plugin-list.json`, and the browser shows them until the next rescan.
+
+**Fix:** have `set_folders` mark `configure`'s OnceLock as done (or call `configure()` first), so a later `configure()` never overwrites folders set on purpose.

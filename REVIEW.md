@@ -157,6 +157,10 @@ The fixes in commit `d4ce62c` (on `main`) were reviewed on 2026-12-04 at 18:59 U
 #330, #333, #335, #345 and #349 are marked "Fixed in part"; the totals were recounted and #204
 brought in line with #220.
 
+On 2026-12-05 at 12:33 UTC, at commit `db0b913`, the code that takes outside input (`mcp.rs`, `mcp_live.rs`,
+`netsync.rs`, `midi_in.rs`, `plugins.rs`) was reviewed in full with `--max-findings all`: 10 new
+findings (#360–369); #2, #6–8, #27, #29, #31, #33 and #192–196 still present.
+
 Each part is one careful read, not a proof: findings come from reading the code, not running it,
 until a test shows them.
 
@@ -166,8 +170,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; fill in **Verified** once
-it is checked. On 2026-12-04 the list holds 32 High, 169 Medium and 156 Low findings
-and 2 Info: 245 open, 5 fixed in part, 71 fixed and not yet verified, 38 verified.
+it is checked. On 2026-12-05 the list holds 32 High, 174 Medium and 161 Low findings
+and 2 Info: 255 open, 5 fixed in part, 71 fixed and not yet verified, 38 verified.
 
 | # | Category | Priority | Finding | Status | Found | Fixed | Verified |
 |---|---|---|---|---|---|---|---|
@@ -216,8 +220,15 @@ and 2 Info: 245 open, 5 fixed in part, 71 fixed and not yet verified, 38 verifie
 | 357 | Audio engine | Low | A device whose `reset()` keeps panicking is retried on every edit, uncounted | Open | 2026-12-04 18:59 | | |
 | 358 | Audio engine | Low | A crashed rack keeps running while Delay Compensation counts it as 0 | Open | 2026-12-04 18:59 | | |
 | 2 | Security and network | Medium | Network Sync takes gossiped addresses without limit or check | Open | 2026-12-03 02:32 | | |
+| 361 | Security and network | Medium | Nothing limits how many devices or notes an assistant adds in one call | Open | 2026-12-05 12:33 | | |
+| 362 | Security and network | Medium | A device an assistant adds to a frozen track is lost at Unfreeze | Open | 2026-12-05 12:33 | | |
+| 364 | Security and network | Medium | `map_modulator` maps to the wrong control on a plug-in with more than 256 parameters | Open | 2026-12-05 12:33 | | |
 | 6 | Security and network | Low | Access tokens come from a hasher, not the system's random source | Open | 2026-12-03 02:32 | | |
 | 7 | Security and network | Low | A symbolic link in the MCP folder leads outside it | Open | 2026-12-03 02:32 | | |
+| 365 | Security and network | Low | MCP tools count bars from 1 in `live_state` and from 0 everywhere else | Open | 2026-12-05 12:33 | | |
+| 366 | Security and network | Low | An MCP export that outlasts the HTTP wait keeps rendering and blocks every later export | Open | 2026-12-05 12:33 | | |
+| 367 | Security and network | Low | `set_tempo_key` turns any scale word other than 'minor' into major | Open | 2026-12-05 12:33 | | |
+| 368 | Security and network | Low | Network Sync shows as on with no error when its thread cannot start | Open | 2026-12-05 12:33 | | |
 | 8 | Security and network | Info | Anyone on the network can change tempo and start/stop | Open | 2026-12-03 02:32 | | |
 | 26 | Security and network | High | One forged Network Sync packet stops playback | Verified | 2026-12-03 13:18 | 2026-12-04 05:42 | 2026-12-04 05:42 |
 | 27 | Security and network | Medium | One packet freezes the session's tempo for good | Open | 2026-12-03 13:18 | | |
@@ -235,7 +246,10 @@ and 2 Info: 245 open, 5 fixed in part, 71 fixed and not yet verified, 38 verifie
 | 200 | Security and network | Low | The Allow window describes `file.new` as writing a file, but it replaces the open Set | Open | 2026-12-04 05:02 | | |
 | 201 | Security and network | Low | An assistant can still focus the browser search box through `navigate.browser` | Open | 2026-12-04 05:02 | | |
 | 30 | MIDI | Medium | Sending MIDI out can stall the audio thread, and its queue has no limit | Open | 2026-12-03 13:18 | | |
+| 360 | MIDI | Medium | With EXT sync on, an external MIDI Start, Stop or Continue waits for the next redraw | Open | 2026-12-05 12:33 | | |
+| 369 | MIDI | Low | A MIDI port plugged in while the inputs open can be opened twice or skipped | Open | 2026-12-05 12:33 | | |
 | 28 | Interface | Medium | A clip with a huge length freezes the window | Fixed, not yet verified | 2026-12-03 13:18 | 2026-12-04 07:33 |  |
+| 363 | Interface | Medium | The first plug-in folder change of a session rescans the old folders | Open | 2026-12-05 12:33 | | |
 | 33 | Interface | Low | Settings > MCP can crash on a hand-edited token | Open | 2026-12-03 13:18 | | |
 | 68 | Interface | High | Every save and autosave holds the audio lock while plug-ins give their state | Fixed, not yet verified | 2026-12-03 13:38 | 2026-12-04 05:42 |  |
 | 65 | Interface | Medium | Deleting or inserting a scene while clips play switches tracks to other clips | Verified | 2026-12-03 13:38 | 2026-12-04 12:23 | 2026-12-04 12:23 |
@@ -534,9 +548,9 @@ and 2 Info: 245 open, 5 fixed in part, 71 fixed and not yet verified, 38 verifie
 ## Findings in full, by category
 
 - [Audio engine](review/audio-engine.md) (44)
-- [Security and network](review/security-and-network.md) (19)
-- [MIDI](review/midi.md) (1)
-- [Interface](review/interface.md) (85)
+- [Security and network](review/security-and-network.md) (27)
+- [MIDI](review/midi.md) (3)
+- [Interface](review/interface.md) (86)
 - [Files](review/files.md) (42)
 - [Instruments and effects](review/instruments-and-effects.md) (51)
 - [Song model and editing](review/song-model-and-editing.md) (39)
