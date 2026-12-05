@@ -587,3 +587,21 @@ builds (release builds wrap and fall back to 4 beats).
 `src/midifile.rs:74`: `write` goes through `clip.notes` with no offset or range. A clip with start marker 4.0 and notes from 0 to 8 exports a file that starts with a bar of notes the clip skips, a bar late against what you hear.
 
 **Fix:** export only the notes in the played region (start marker to end, or the loop), shifted so the region starts at tick 0.
+
+### - [ ] 400. Freezing a track again overwrites the render that undo steps and duplicates still point to (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-05 13:19 UTC, commit `db0b913` (targeted review of the main interface views: `app`, `arrange`, `session`, `detail`, by risk)
+
+`src/app.rs:4364`: Freeze Track and Bounce Track in Place write to a fixed name made from the track's name and uid (`{name} Freeze {uid}.wav`, and `... Slot {n}.wav` at line 4381), so each new freeze overwrites the file older undo steps and Duplicate Track copies use. Freeze, Unfreeze, change the synth, Freeze again, Undo twice: it sounds right from memory, but after Save and reopen the clip loads the second render and the first is lost.
+
+**Fix:** give each render a unique file name (a timestamp, as `bounce_clip` does at line 4423), or never overwrite a file a clip may still use.
+
+### - [ ] 408. Opening a huge `.ablecraft` file can use up all memory (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 13:19 UTC, commit `db0b913` (targeted review of the main interface views: `app`, `arrange`, `session`, `detail`, by risk)
+
+`src/app.rs:6485`: `load_set` reads the whole file with `std::fs::read_to_string` and parses it with no size limit, while presets have a 512 MB limit (`src/library.rs:122`). A multi-GB file named .ablecraft, opened or dropped on the window, is read into a String and then into serde values.
+
+**Fix:** check the file's size first, or read through `take(limit)`, and refuse anything past a sane limit with a clear message.

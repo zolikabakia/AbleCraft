@@ -175,6 +175,10 @@ On 2026-12-05 at 13:13 UTC, at commit `db0b913`, instruments and effects (`inst.
 `fx.rs`–`fx5.rs`, `fx_sweep.rs`, `cycleblend.rs`, `convo.rs`) were reviewed in full with `--max-findings all`:
 11 new findings (#389–399); the open findings among #44–53, #127–145 and #244–257 still present.
 
+On 2026-12-05 at 13:19 UTC, at commit `db0b913`, the main interface views (`app.rs`, `arrange.rs`, `session.rs`,
+`detail.rs`) were reviewed by risk with `--max-findings all`: 15 new findings (#400–414); the open
+findings among #70, #72, #159–162, #187 and #284 still present.
+
 Each part is one careful read, not a proof: findings come from reading the code, not running it,
 until a test shows them.
 
@@ -184,8 +188,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; fill in **Verified** once
-it is checked. On 2026-12-05 the list holds 32 High, 190 Medium and 175 Low findings
-and 2 Info: 285 open, 6 fixed in part, 70 fixed and not yet verified, 38 verified.
+it is checked. On 2026-12-05 the list holds 32 High, 195 Medium and 185 Low findings
+and 2 Info: 300 open, 6 fixed in part, 70 fixed and not yet verified, 38 verified.
 
 | # | Category | Priority | Finding | Status | Found | Fixed | Verified |
 |---|---|---|---|---|---|---|---|
@@ -264,6 +268,8 @@ and 2 Info: 285 open, 6 fixed in part, 70 fixed and not yet verified, 38 verifie
 | 369 | MIDI | Low | A MIDI port plugged in while the inputs open can be opened twice or skipped | Open | 2026-12-05 12:33 | | |
 | 28 | Interface | Medium | A clip with a huge length freezes the window | Fixed, not yet verified | 2026-12-03 13:18 | 2026-12-04 07:33 |  |
 | 363 | Interface | Medium | The first plug-in folder change of a session rescans the old folders | Open | 2026-12-05 12:33 | | |
+| 402 | Interface | Medium | Cut on a Shift-selected block of clip slots copies one clip but deletes them all | Open | 2026-12-05 13:19 | | |
+| 404 | Interface | Medium | Ungroup on a rack can stack several instruments on one track and drops the chain mix and macros | Open | 2026-12-05 13:19 | | |
 | 33 | Interface | Low | Settings > MCP can crash on a hand-edited token | Open | 2026-12-03 13:18 | | |
 | 68 | Interface | High | Every save and autosave holds the audio lock while plug-ins give their state | Fixed, not yet verified | 2026-12-03 13:38 | 2026-12-04 05:42 |  |
 | 65 | Interface | Medium | Deleting or inserting a scene while clips play switches tracks to other clips | Verified | 2026-12-03 13:38 | 2026-12-04 12:23 | 2026-12-04 12:23 |
@@ -348,6 +354,15 @@ and 2 Info: 285 open, 6 fixed in part, 70 fixed and not yet verified, 38 verifie
 | 328 | Interface | Low | A menu action queued in the same frame as a dropped Set hits the new Set | Fixed, not yet verified | 2026-12-04 11:50 | 2026-12-04 12:23 |  |
 | 335 | Interface | Low | Edits made without a mouse button held still run the full check every frame | Fixed in part, see #354 | 2026-12-04 12:39 | 2026-12-04 15:43 | |
 | 337 | Interface | Low | The end of a drag can reach the undo history without the full check | Fixed, not yet verified | 2026-12-04 12:39 | 2026-12-04 15:43 |  |
+| 405 | Interface | Low | Dragging an arrangement clip can leave two clips playing over each other on one lane | Open | 2026-12-05 13:19 | | |
+| 406 | Interface | Low | A clip drag moves whichever clip now sits at the dragged clip's old index | Open | 2026-12-05 13:19 | | |
+| 407 | Interface | Low | Dragging a playing session clip to the empty area makes a new track and stops the clip | Open | 2026-12-05 13:19 | | |
+| 409 | Interface | Low | Duplicate Time with a time selection moves the loop brace | Open | 2026-12-05 13:19 | | |
+| 410 | Interface | Low | A Ctrl+drag on notes that ends where it started leaves a duplicate on top of each note | Open | 2026-12-05 13:19 | | |
+| 411 | Interface | Low | Copy to Arrangement during a count-in places the clip before the song start | Open | 2026-12-05 13:19 | | |
+| 412 | Interface | Low | Copied notes can be pasted into an audio clip, where they stay hidden but are saved | Open | 2026-12-05 13:19 | | |
+| 413 | Interface | Low | Snap to Scale adds an undo step and marks the Set unsaved when no note moved | Open | 2026-12-05 13:19 | | |
+| 414 | Interface | Low | With tap-to-start on and a 1/x time signature, the first tap starts playback at the old tempo | Open | 2026-12-05 13:19 | | |
 | 86 | Tests and startup | High | If the DirectX/Vulkan/Metal renderer can't start, AbleCraft never opens again | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-04 05:42 |  |
 | 83 | Tests and startup | Medium | The "sounds the same with threads" tests can pass without testing anything | Open | 2026-12-03 13:47 | | |
 | 88 | Tests and startup | Medium | `--export` can export the demo song instead and still report success | Open | 2026-12-03 13:47 | | |
@@ -399,6 +414,7 @@ and 2 Info: 285 open, 6 fixed in part, 70 fixed and not yet verified, 38 verifie
 | 374 | Files | Medium | A `//` comment containing `/*` swallows the rest of an SFZ file | Open | 2026-12-05 12:55 | | |
 | 375 | Files | Medium | SFZ loop points and sample offsets are ignored | Open | 2026-12-05 12:55 | | |
 | 378 | Files | Medium | Presets, kits, grooves and tunings that are not gzip-compressed are read with no size limit | Open | 2026-12-05 12:55 | | |
+| 400 | Files | Medium | Freezing a track again overwrites the render that undo steps and duplicates still point to | Open | 2026-12-05 13:19 | | |
 | 42 | Files | Low | A hostile SoundFont can fill the disk | Open | 2026-12-03 13:23 | | |
 | 43 | Files | Low | Separate Stems on a long file can run out of memory | Open | 2026-12-03 13:23 | | |
 | 113 | Files | High | A Live Set with a grouped return track crashes AbleCraft | Verified | 2026-12-03 14:25 | 2026-12-04 05:42 | 2026-12-04 05:42 |
@@ -434,6 +450,7 @@ and 2 Info: 285 open, 6 fixed in part, 70 fixed and not yet verified, 38 verifie
 | 341 | Files | Low | The count of samples on another computer stops at 64 | Fixed, not yet verified | 2026-12-04 12:39 | 2026-12-04 15:43 |  |
 | 377 | Files | Low | An SFZ root key pushed outside 0–127 by `transpose` plays at the wrong pitch | Open | 2026-12-05 12:55 | | |
 | 379 | Files | Low | Export MIDI Clip ignores the clip's start marker and loop | Open | 2026-12-05 12:55 | | |
+| 408 | Files | Low | Opening a huge `.ablecraft` file can use up all memory | Open | 2026-12-05 13:19 | | |
 | 44 | Instruments and effects | High | Automating the Convolution Reverb rebuilds it on the audio thread every block | Verified | 2026-12-03 13:28 | 2026-12-04 05:42 | 2026-12-04 05:42 |
 | 47 | Instruments and effects | Medium | One NaN sample stays in the effects' feedback loops for good | Open | 2026-12-03 13:28 | | |
 | 45 | Instruments and effects | Medium | Grain Studio allocates hundreds of strings on the audio thread every block | Open | 2026-12-03 13:28 | | |
@@ -509,6 +526,8 @@ and 2 Info: 285 open, 6 fixed in part, 70 fixed and not yet verified, 38 verifie
 | 381 | Song model and editing | Medium | Cut Time then Paste Time loses the take-lane recordings in the range | Open | 2026-12-05 13:01 | | |
 | 382 | Song model and editing | Medium | Consolidate brings back the notes of deactivated clips | Open | 2026-12-05 13:01 | | |
 | 383 | Song model and editing | Medium | Moving to another track keeps the old track's device number selected | Open | 2026-12-05 13:01 | | |
+| 401 | Song model and editing | Medium | Unfreeze throws away the name, group, routing and automation changed while the track was frozen | Open | 2026-12-05 13:19 | | |
+| 403 | Song model and editing | Medium | Notes recorded into the right half of a split arrangement clip land in a part that never plays | Open | 2026-12-05 13:19 | | |
 | 62 | Song model and editing | Low | Consolidate keeps notes that are never heard | Open | 2026-12-03 13:32 | | |
 | 63 | Song model and editing | Low | Grouping tracks from different groups splits another group | Open | 2026-12-03 13:32 | | |
 | 146 | Song model and editing | High | A frozen track saved, reopened and unfrozen comes back silent | Verified | 2026-12-03 14:25 | 2026-12-04 05:42 | 2026-12-04 05:42 |
@@ -594,10 +613,10 @@ and 2 Info: 285 open, 6 fixed in part, 70 fixed and not yet verified, 38 verifie
 - [Audio engine](review/audio-engine.md) (44)
 - [Security and network](review/security-and-network.md) (27)
 - [MIDI](review/midi.md) (3)
-- [Interface](review/interface.md) (86)
-- [Files](review/files.md) (50)
+- [Interface](review/interface.md) (97)
+- [Files](review/files.md) (52)
 - [Instruments and effects](review/instruments-and-effects.md) (62)
-- [Song model and editing](review/song-model-and-editing.md) (48)
+- [Song model and editing](review/song-model-and-editing.md) (50)
 - [Tests and startup](review/tests-and-startup.md) (36)
 - [Build and release](review/build-and-release.md) (15)
 - [CI](review/ci.md) (10)

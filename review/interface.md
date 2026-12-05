@@ -109,6 +109,7 @@ and Clip View jump to the original, and the next note edit changes the original.
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:38 UTC, commit `98281ca`
+- **Re-checked:** 2026-12-05 13:19 UTC, still present (targeted review of the main interface views)
 
 `src/app.rs:2849` (`hot_swap_with`) replaces a device with anything from the browser, without the
 checks `place_device` and Paste Device make (instruments only on MIDI tracks, one instrument, MIDI
@@ -134,6 +135,7 @@ turn shown-column steps into track numbers.
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:38 UTC, commit `98281ca`
+- **Re-checked:** 2026-12-05 13:19 UTC, still present (targeted review of the main interface views)
 
 `src/app.rs:2652` (Del in `delete_selected`) and the device menu's Delete (`src/detail.rs:141`) only
 remove the device; `Song::fix` does not clean up. Its automation lanes and Clip View envelopes stay
@@ -303,6 +305,7 @@ older autosave may remain).
 
 - **Status:** Open
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Re-checked:** 2026-12-05 13:19 UTC, still present (targeted review of the main interface views)
 
 `src/session.rs:1681`: the track menu's Cut copies only the group header, then deletes the group
 with all its tracks; Paste brings back an empty group. Copy has the same gap.
@@ -313,6 +316,7 @@ with all its tracks; Paste brings back an empty group. Copy has the same gap.
 
 - **Status:** Open
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Re-checked:** 2026-12-05 13:19 UTC, still present (targeted review of the main interface views)
 
 `src/app.rs:4773`: Unfreeze restores the frozen copy, but deleting, inserting or duplicating scenes
 (`:2405`, `:2379`) shifts only `t.slots`, never `t.frozen.slots`, so the clips come back one row off.
@@ -323,6 +327,7 @@ with all its tracks; Paste brings back an empty group. Copy has the same gap.
 
 - **Status:** Open
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Re-checked:** 2026-12-05 13:19 UTC, still present (targeted review of the main interface views)
 
 `src/arrange.rs:753`: with Lock Envelopes off, each drag frame moves the points under the clip's
 current position, so points the clip slides over are carried along: a volume dip at beats 8–9 ends
@@ -334,6 +339,7 @@ up at 20–21 after dragging a clip from 0 to 16.
 
 - **Status:** Open
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Re-checked:** 2026-12-05 13:19 UTC, still present (targeted review of the main interface views)
 
 `src/arrange.rs:729`: moving a clip between lanes only compares the track kind, and group tracks
 are Audio; `move_session_clip` (`src/app.rs:2516`) and Paste (`:4188`, `:4197`) don't check groups
@@ -673,6 +679,7 @@ both modes take the same click.
 
 - **Status:** Open
 - **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6a, full re-read)
+- **Re-checked:** 2026-12-05 13:19 UTC, still present (targeted review of the main interface views)
 
 `src/app.rs:4159` only refuses instruments on non-MIDI tracks; an Arpeggiator pastes onto Main, and any device onto a frozen track, where Unfreeze later drops it.
 
@@ -943,3 +950,102 @@ both modes take the same click.
 `src/plugins.rs:54`: `set_folders` sets the hosts' paths, then `scan_hosted` calls `allow_hosting`, which runs `configure()` for the first time; `configure()` reads `Prefs::load()` from disk, where the change is not saved yet, and calls `set_folders` again with the old folders. After a fresh start, removing D:/OldPlugins in Settings > Plug-Ins still scans it and writes its plug-ins to `plugin-list.json`, and the browser shows them until the next rescan.
 
 **Fix:** have `set_folders` mark `configure`'s OnceLock as done (or call `configure()` first), so a later `configure()` never overwrites folders set on purpose.
+
+### - [ ] 402. Cut on a Shift-selected block of clip slots copies one clip but deletes them all (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-05 13:19 UTC, commit `db0b913` (targeted review of the main interface views: `app`, `arrange`, `session`, `detail`, by risk)
+
+`src/app.rs:4081`: `copy(true)` puts only the selected clip (the block's last corner) on the clipboard, then `delete_selected` empties every slot in `slot_block()` (lines 2629–2638). Shift-selecting six clips and pressing Ctrl+X leaves one on the clipboard; Paste brings back one, and only Undo brings back the rest.
+
+**Fix:** copy the whole block when there is one, or make Cut delete only the slot that was copied.
+
+### - [ ] 404. Ungroup on a rack can stack several instruments on one track and drops the chain mix and macros (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-05 13:19 UTC, commit `db0b913` (targeted review of the main interface views: `app`, `arrange`, `session`, `detail`, by risk)
+
+`src/detail.rs:162`: Ungroup (action 3) pours every device of every chain into the track in series without checks, and drops each chain's volume, pan and mute and the rack's macros. A layered instrument rack with a synth in each of two chains becomes synth A then synth B in series; B replaces A's sound. MIDI effects can land on an audio track the same way.
+
+**Fix:** refuse Ungroup (or keep one chain) when the result would hold more than one instrument or not suit the track's kind, and warn that the chain mix and macros are lost.
+
+### - [ ] 405. Dragging an arrangement clip can leave two clips playing over each other on one lane (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 13:19 UTC, commit `db0b913` (targeted review of the main interface views: `app`, `arrange`, `session`, `detail`, by risk)
+
+`src/arrange.rs:737`: Paste trims what lies under the new clip (`replace_range`, `src/app.rs:4238`), but the ArrMove drag only changes `start` or moves the clip to another track and never trims, so a clip dragged half over another keeps both whole and plays the overlap doubled.
+
+**Fix:** on release, run `replace_range` for the moved clip, as Paste does.
+
+### - [ ] 406. A clip drag moves whichever clip now sits at the dragged clip's old index (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 13:19 UTC, commit `db0b913` (targeted review of the main interface views: `app`, `arrange`, `session`, `detail`, by risk)
+
+`src/arrange.rs:735`: ArrMove holds a raw (track, idx) pair and checks only `idx < len`. Delete, Cut or a mapped command during the drag (none is blocked) remove the dragged clip, and the rest of the drag moves the next clip; lines 730 and 745 index `self.song.tracks[track]` directly, which panics if the track list shrinks.
+
+**Fix:** follow the dragged clip by its id, use `get`, and end the drag when the clip is gone.
+
+### - [ ] 407. Dragging a playing session clip to the empty area makes a new track and stops the clip (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 13:19 UTC, commit `db0b913` (targeted review of the main interface views: `app`, `arrange`, `session`, `detail`, by risk)
+
+`src/app.rs:2549`: the new track has no engine entry yet, so `rt.tracks.contains_key(&du)` is false and the play state is not moved, while the source slot is emptied: nothing plays on the new track and the original track goes silent, though the comment says a moved clip keeps playing.
+
+**Fix:** sync the engine first (`sync_engine_now`) when the target is a new track, then move the play state.
+
+### - [ ] 409. Duplicate Time with a time selection moves the loop brace (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 13:19 UTC, commit `db0b913` (targeted review of the main interface views: `app`, `arrange`, `session`, `detail`, by risk)
+
+`src/app.rs:4127`: `time_edit("duplicate")` always sets `loop_start = a + len`, even when the range came from the arrangement time selection (`arr_sel` wins in `time_range`). With the loop on bars 1–4, duplicating bars 9–10 moves the loop to bars 11–14.
+
+**Fix:** move the time selection when it was the range used, and the loop brace only when the brace was.
+
+### - [ ] 410. A Ctrl+drag on notes that ends where it started leaves a duplicate on top of each note (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 13:19 UTC, commit `db0b913` (targeted review of the main interface views: `app`, `arrange`, `session`, `detail`, by risk)
+
+`src/detail.rs:2211`: the copies are added at drag start and nothing removes them on a release that didn't move, unlike the arrangement's copy-drag (`src/arrange.rs:901`–912); the instrument then gets doubled note-ons and overlapping note-offs.
+
+**Fix:** on release of a copying note drag with no movement, remove the copies the same way.
+
+### - [ ] 411. Copy to Arrangement during a count-in places the clip before the song start (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 13:19 UTC, commit `db0b913` (targeted review of the main interface views: `app`, `arrange`, `session`, `detail`, by risk)
+
+`src/app.rs:2740`: the position comes from `self.rv.beat`, which is negative during a count-in (`play_with_count_in` sets `rt.beat = start - bars * bar_len`), so the clip lands at bar −1 or earlier, unseen and unplayed, while the status line says 'bar 0'.
+
+**Fix:** clamp `at` to 0 or more, or use the start marker while counting in.
+
+### - [ ] 412. Copied notes can be pasted into an audio clip, where they stay hidden but are saved (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 13:19 UTC, commit `db0b913` (targeted review of the main interface views: `app`, `arrange`, `session`, `detail`, by risk)
+
+`src/app.rs:4194`: Paste for `Clipboard::Notes` pushes the notes into whatever clip is selected without checking `is_audio()`; the audio clip gains a notes list nothing shows or plays, written into the saved Set.
+
+**Fix:** refuse (with a message) when the selected clip is audio, as the clip-paste path does.
+
+### - [ ] 413. Snap to Scale adds an undo step and marks the Set unsaved when no note moved (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 13:19 UTC, commit `db0b913` (targeted review of the main interface views: `app`, `arrange`, `session`, `detail`, by risk)
+
+`src/app.rs:2223`: `snap_notes_to_scale` calls `self.changed()` without checking `n > 0`, so 'Moved 0 notes' still adds an empty 'Change' step and marks the Set modified.
+
+**Fix:** call `changed()` only when `n > 0`.
+
+### - [ ] 414. With tap-to-start on and a 1/x time signature, the first tap starts playback at the old tempo (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 13:19 UTC, commit `db0b913` (targeted review of the main interface views: `app`, `arrange`, `session`, `detail`, by risk)
+
+`src/app.rs:2281`: the check `tap_times.len() >= sig_num.max(1)` is true on the first tap when the signature is 1/4, before any tempo is measured.
+
+**Fix:** require at least two taps (or sig_num + 1) before starting.

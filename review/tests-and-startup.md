@@ -258,6 +258,7 @@ exits 0 even when its fuzz found a problem.
 
 - **Status:** Open
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Re-checked:** 2026-12-05 13:19 UTC, still present (targeted review of the main interface views)
 
 `src/main.rs:242`: each Set argument overwrites the one before, so opening two files from a file
 manager opens one, without a word.

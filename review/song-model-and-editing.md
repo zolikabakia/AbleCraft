@@ -560,3 +560,21 @@ from the Groove Pool and clip envelopes disappear and the clip sounds different.
 `src/actions.rs:194`: `cur` falls back to 0 for anything but a regular track, so moving down selects track 2 (skipping track 1) and moving up selects the last track.
 
 **Fix:** when the selection is not a regular track, select the first track (moving down) or the last (moving up).
+
+### - [ ] 401. Unfreeze throws away the name, group, routing and automation changed while the track was frozen (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-05 13:19 UTC, commit `db0b913` (targeted review of the main interface views: `app`, `arrange`, `session`, `detail`, by risk)
+
+`src/app.rs:4796`: `unfreeze_track` replaces the whole track with its stored copy (`*tt = *orig`), keeping only volume, pan, mute, solo and sends, so the name, colour, group, input and output routing, arm state and mixer automation drawn while frozen go back to Freeze time without a message; `group` then points at the old group while the track sits among the new group's members.
+
+**Fix:** copy back only what freezing replaced (kind, devices, arrangement, slots, device automation) and keep the track's current fields.
+
+### - [ ] 403. Notes recorded into the right half of a split arrangement clip land in a part that never plays (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-05 13:19 UTC, commit `db0b913` (targeted review of the main interface views: `app`, `arrange`, `session`, `detail`, by risk)
+
+`src/app.rs:197`: `record_into` computes the clip-local start as `beat0 - a.start` and ignores `a.offset`; the non-looping length check (lines 200–202) ignores it too. After splitting a 4-bar clip at bar 3 (right piece offset 8 beats), a note recorded at the right piece's start is stored at clip beat 0, inside the skipped part: silent and invisible.
+
+**Fix:** use `beat0 - a.start + a.offset` (wrapped for looping clips), and measure the length against offset + len.
