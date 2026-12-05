@@ -161,6 +161,11 @@ On 2026-12-05 at 12:33 UTC, at commit `db0b913`, the code that takes outside inp
 `netsync.rs`, `midi_in.rs`, `plugins.rs`) was reviewed in full with `--max-findings all`: 10 new
 findings (#360–369); #2, #6–8, #27, #29, #31, #33 and #192–196 still present.
 
+On 2026-12-05 at 12:55 UTC, at commit `db0b913`, the file loaders (`library.rs`, `sf2.rs`, `sfz.rs`,
+`multisamp.rs`, `drumsamp.rs`, `midifile.rs`, `convert.rs`, `stems.rs`) were reviewed in full with
+`--max-findings all`: 10 new findings (#370–379); #41–43, #118, #120, #121, #231–239, #241 and #242
+still present.
+
 Each part is one careful read, not a proof: findings come from reading the code, not running it,
 until a test shows them.
 
@@ -170,8 +175,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; fill in **Verified** once
-it is checked. On 2026-12-05 the list holds 32 High, 174 Medium and 161 Low findings
-and 2 Info: 255 open, 5 fixed in part, 71 fixed and not yet verified, 38 verified.
+it is checked. On 2026-12-05 the list holds 32 High, 181 Medium and 164 Low findings
+and 2 Info: 265 open, 5 fixed in part, 71 fixed and not yet verified, 38 verified.
 
 | # | Category | Priority | Finding | Status | Found | Fixed | Verified |
 |---|---|---|---|---|---|---|---|
@@ -378,6 +383,12 @@ and 2 Info: 255 open, 5 fixed in part, 71 fixed and not yet verified, 38 verifie
 | 39 | Files | Medium | A Set with many missing samples can freeze AbleCraft while it opens | Open | 2026-12-03 13:23 | | |
 | 40 | Files | Medium | Load IR on a return or main track always fails | Open | 2026-12-03 13:23 | | |
 | 41 | Files | Medium | Loading a second SoundFont can replace the samples a saved Set uses | Open | 2026-12-03 13:23 | | |
+| 371 | Files | Medium | Samples from a rack preset without usable drum branches land on MIDI notes 0, 1, 2… | Open | 2026-12-05 12:55 | | |
+| 372 | Files | Medium | A Multi Sampler zone in a Set or preset can play at infinite gain | Open | 2026-12-05 12:55 | | |
+| 373 | Files | Medium | Loading a SoundFont decodes the same sample again for every region that uses it | Open | 2026-12-05 12:55 | | |
+| 374 | Files | Medium | A `//` comment containing `/*` swallows the rest of an SFZ file | Open | 2026-12-05 12:55 | | |
+| 375 | Files | Medium | SFZ loop points and sample offsets are ignored | Open | 2026-12-05 12:55 | | |
+| 378 | Files | Medium | Presets, kits, grooves and tunings that are not gzip-compressed are read with no size limit | Open | 2026-12-05 12:55 | | |
 | 42 | Files | Low | A hostile SoundFont can fill the disk | Open | 2026-12-03 13:23 | | |
 | 43 | Files | Low | Separate Stems on a long file can run out of memory | Open | 2026-12-03 13:23 | | |
 | 113 | Files | High | A Live Set with a grouped return track crashes AbleCraft | Verified | 2026-12-03 14:25 | 2026-12-04 05:42 | 2026-12-04 05:42 |
@@ -411,6 +422,8 @@ and 2 Info: 255 open, 5 fixed in part, 71 fixed and not yet verified, 38 verifie
 | 241 | Files | Low | A key written with a capital M for major is read as minor | Open | 2026-12-04 06:23 | | |
 | 326 | Files | Low | The count of samples on another computer can be wrong | Fixed, not yet verified | 2026-12-04 11:50 | 2026-12-04 15:43 |  |
 | 341 | Files | Low | The count of samples on another computer stops at 64 | Fixed, not yet verified | 2026-12-04 12:39 | 2026-12-04 15:43 |  |
+| 377 | Files | Low | An SFZ root key pushed outside 0–127 by `transpose` plays at the wrong pitch | Open | 2026-12-05 12:55 | | |
+| 379 | Files | Low | Export MIDI Clip ignores the clip's start marker and loop | Open | 2026-12-05 12:55 | | |
 | 44 | Instruments and effects | High | Automating the Convolution Reverb rebuilds it on the audio thread every block | Verified | 2026-12-03 13:28 | 2026-12-04 05:42 | 2026-12-04 05:42 |
 | 47 | Instruments and effects | Medium | One NaN sample stays in the effects' feedback loops for good | Open | 2026-12-03 13:28 | | |
 | 45 | Instruments and effects | Medium | Grain Studio allocates hundreds of strings on the audio thread every block | Open | 2026-12-03 13:28 | | |
@@ -419,6 +432,7 @@ and 2 Info: 255 open, 5 fixed in part, 71 fixed and not yet verified, 38 verifie
 | 49 | Instruments and effects | Medium | Loading a sample into Cycle Blend stalls the audio | Open | 2026-12-03 13:28 | | |
 | 52 | Instruments and effects | Medium | A synced Tempo Echo longer than 4.5 s is cut short, and Wobble reads past it | Open | 2026-12-03 13:28 | | |
 | 53 | Instruments and effects | Medium | Clip transforms crash on a selection that points past the last note | Fixed, not yet verified | 2026-12-03 13:28 | 2026-12-04 05:42 |  |
+| 370 | Instruments and effects | Medium | A looped Multi Sampler or SoundFont note stops dead at the loop end on key-up instead of releasing | Open | 2026-12-05 12:55 | | |
 | 50 | Instruments and effects | Low | With the sustain pedal down, the Duo Synth's held-note list grows without limit | Open | 2026-12-03 13:28 | | |
 | 51 | Instruments and effects | Low | Automating a drum kit macro allocates a string per mapping | Open | 2026-12-03 13:28 | | |
 | 127 | Instruments and effects | Medium | Pitch Correct's dry and wet sound arrive 15 ms apart | Open | 2026-12-03 14:25 | | |
@@ -462,6 +476,7 @@ and 2 Info: 255 open, 5 fixed in part, 71 fixed and not yet verified, 38 verifie
 | 256 | Instruments and effects | Low | Chop's status line counts the notes it skipped | Open | 2026-12-04 06:23 | | |
 | 257 | Instruments and effects | Low | In benchmark mode the Frequency Shifter shifts by twice the amount | Open | 2026-12-04 06:23 | | |
 | 321 | Instruments and effects | Low | The Convolution Reverb can allocate on the audio thread when its builder queue is full | Fixed, not yet verified | 2026-12-04 11:50 | 2026-12-04 15:43 |  |
+| 376 | Instruments and effects | Low | The Multi Sampler applies the sustain pedal and All Notes Off ahead of earlier notes in the same block | Open | 2026-12-05 12:55 | | |
 | 54 | Song model and editing | High | Cut, Delete, Insert and Paste Time leave tempo, Main, return and take lanes behind | Verified | 2026-12-03 13:32 | 2026-12-04 05:42 | 2026-12-04 05:42 |
 | 55 | Song model and editing | High | Take lanes and samples inside racks are silent after a Set is reopened | Verified | 2026-12-03 13:32 | 2026-12-04 05:42 | 2026-12-04 05:42 |
 | 56 | Song model and editing | Medium | Deleting a return leaves sends, send automation and mappings on the wrong return | Fixed, not yet verified | 2026-12-03 13:32 | 2026-12-04 07:33 |  |
@@ -551,8 +566,8 @@ and 2 Info: 255 open, 5 fixed in part, 71 fixed and not yet verified, 38 verifie
 - [Security and network](review/security-and-network.md) (27)
 - [MIDI](review/midi.md) (3)
 - [Interface](review/interface.md) (86)
-- [Files](review/files.md) (42)
-- [Instruments and effects](review/instruments-and-effects.md) (51)
+- [Files](review/files.md) (50)
+- [Instruments and effects](review/instruments-and-effects.md) (53)
 - [Song model and editing](review/song-model-and-editing.md) (39)
 - [Tests and startup](review/tests-and-startup.md) (35)
 - [Build and release](review/build-and-release.md) (15)

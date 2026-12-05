@@ -372,6 +372,7 @@ Size is about 0.35 s, so those taps all read the oldest sample.
 
 - **Status:** Open
 - **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 3, third pass)
+- **Re-checked:** 2026-12-05 12:55 UTC, still present (targeted review of the file loaders)
 
 `src/multisamp.rs:142`: `release()` adds the note to `pedal_held`, but `start()` never takes it out, so pedal-up releases the new voice too. Pedal down, play C4, release, play C4 again and hold, lift the pedal: the held C4 fades out. The same bug as #131, here in the Multi Sampler (also used for SFZ and SoundFont instruments).
 
@@ -381,6 +382,7 @@ Size is about 0.35 s, so those taps all read the oldest sample.
 
 - **Status:** Open
 - **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 3, third pass)
+- **Re-checked:** 2026-12-05 12:55 UTC, still present (targeted review of the file loaders)
 
 `src/multisamp.rs:170`: the engine (`src/engine.rs:4004`) sends `zone_clear` and all the zones again whenever the hash over the zones changes, and `zone_clear` resets all 48 voices. Holding a chord on an SFZ piano while dragging one zone's Tune or Gain stops every note dead, with a click on every step of the drag.
 
@@ -390,6 +392,7 @@ Size is about 0.35 s, so those taps all read the oldest sample.
 
 - **Status:** Open
 - **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 3, third pass)
+- **Re-checked:** 2026-12-05 12:55 UTC, still present (targeted review of the file loaders)
 
 `src/multisamp.rs:143`: `pedal_held` starts as `vec![]`, so its first push under the pedal allocates, and `events` reserves only 64 entries that `note_on`/`note_off` push past in a dense block. The One-Shot Sampler's `events` (`src/drumsamp.rs:64`, 32 entries) is the same. A fast arpeggio or a chord through MIDI Echo reallocates inside `process`.
 
@@ -399,6 +402,7 @@ Size is about 0.35 s, so those taps all read the oldest sample.
 
 - **Status:** Open
 - **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 3, third pass)
+- **Re-checked:** 2026-12-05 12:55 UTC, still present (targeted review of the file loaders)
 
 `src/drumsamp.rs:114`: `all_notes_off` only shortens `end`, so a long 808 drops from full level to zero in one sample about 10 ms after Stop; the comment says hits "ring out fast instead of cutting them".
 
@@ -551,3 +555,21 @@ Size is about 0.35 s, so those taps all read the oldest sample.
 `src/convo.rs:187`: in `let_go`, when the builder queue is full and all four `trash` slots are taken, `back` goes out of scope and its `Vec<Lane>` is freed on the audio thread, as the comment admits (#223 again; the fix for #321 traded the allocation for this). Example: automating the Convolution Reverb's size or impulse quickly while the builder thread is slow (big impulse, busy CPU) fills the four slots, and the fifth `let_go` frees a large partition set in the audio callback, causing a dropout.
 
 **Fix:** never drop on the audio thread: keep a preallocated list with spare capacity, hold further rebuilds until a slot frees, or chain the lanes into a slot whose capacity was reserved ahead of time.
+
+### - [ ] 370. A looped Multi Sampler or SoundFont note stops dead at the loop end on key-up instead of releasing (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-05 12:55 UTC, commit `db0b913` (targeted review of the file loaders: `library`, `sf2`, `sfz`, `multisamp`, `drumsamp`, `midifile`, `convert`, `stems`)
+
+`src/multisamp.rs:349`: `if z.looped && v.held` turns the voice off as soon as the key is up and the position reaches the end of the part; the warped branch at line 325 does the same. `src/sf2.rs:72` also sets every looped SoundFont zone's `end` to the loop end, so the tail after the loop never plays. A SoundFont flute with a 40 ms sustain loop and a 300 ms Release cuts off within 40 ms of key-up, with a click; an SFZ with `loop_mode=loop_continuous` does the same.
+
+**Fix:** keep looping while the voice is in its release stage (stage 3) and let the envelope end it; for SoundFonts, keep the full sample and store the loop end separately (or play on to the end after release).
+
+### - [ ] 376. The Multi Sampler applies the sustain pedal and All Notes Off ahead of earlier notes in the same block (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-05 12:55 UTC, commit `db0b913` (targeted review of the file loaders: `library`, `sf2`, `sfz`, `multisamp`, `drumsamp`, `midifile`, `convert`, `stems`)
+
+`src/multisamp.rs:224`: `midi()` changes `self.pedal` (or calls `all_notes_off`) at once, while note-ons and note-offs are queued in `events` and run later in `process` by offset. A note-off at offset 10 and a pedal-down at offset 200 of one block leave the note ringing in `pedal_held`; notes queued in the same block as an All Notes Off still start after it.
+
+**Fix:** queue CC64/120/123 into the same sorted event list with their offsets and apply them in order in `process`.
