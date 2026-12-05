@@ -529,7 +529,7 @@ and 2 Info: 245 open, 5 fixed in part, 71 fixed and not yet verified, 38 verifie
 | 351 | Code quality | Low | `run_effect`'s doc comment sits on `fault` | Fixed, not yet verified | 2026-12-04 14:34 | 2026-12-04 15:43 |  |
 | 359 | Code quality | Low | `run_devices`' doc comment starts with a stray line about rack chains | Open | 2026-12-04 18:59 | | |
 | 329 | Code quality | Info | The fix commits reached `main` without a pull request | Open | 2026-12-04 11:50 | | |
-| 10 | Dependencies | Low | `url` 2.5.8 has a known hole; one crate is yanked | Fixed, not yet verified | 2026-12-03 02:51 | 2026-12-04 18:45 |  |
+| 10 | Dependencies | Low | `url` 2.5.8 has a known hole; one crate is yanked | Fixed, not yet verified | 2026-12-03 02:51 | 2026-12-04 21:10 |  |
 
 ## Findings in full, by category
 
