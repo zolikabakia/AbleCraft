@@ -3,26 +3,6 @@
 Each finding in this category, in full. The rules for recording findings, the review's
 progress and the Work list of every finding are in [`REVIEW.md`](../REVIEW.md).
 
-### - [x] 2. Network Sync takes gossiped addresses without limit or check (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 02:32 UTC, commit `735e2e3`
-- **Re-checked:** 2026-12-05 12:33 UTC, still present (targeted review of the outside-input code)
-- **Fixed:** 2026-12-05 16:46 UTC, on top of commit `07a31e6`. `decode` refuses more than 16 gossiped addresses; only private, link-local and loopback addresses are kept; `known` and `peers` hold 32 each (the longest unheard go); `targets` uses a set. Tested in part (`packets_are_bounded_and_bars_of_other_lengths_agree`).
-
-`src/netsync.rs:345`: every address in a received packet's peer list goes into `known`, and
-`targets()` (`:433`) sends each message to every known address, five times a second, for 4.5 s
-after it was last heard of. A packet may list up to 255 addresses (`n` is a byte, while `MAX_GOSSIP`
-only limits what AbleCraft sends), and nothing limits how many packets or ids arrive. So any device
-on the network can make AbleCraft send a steady stream of UDP to any addresses it names, including
-on the internet, and grow `known` and `peers` without bound (`targets` is also quadratic in their
-size). Network Sync is off by default (`src/prefs.rs:260`), so this matters once it is turned on.
-
-**Fix:** in `Packet::decode`, refuse `n > MAX_GOSSIP`. Only keep gossiped addresses that are
-private, link-local or loopback (`Ipv4Addr::is_private`, `is_link_local`, `is_loopback`), or in the
-sender's own subnet. Cap `known` and `peers` (for example 32 each, dropping the oldest), and use a
-`HashSet` in `targets`.
-
 ### - [x] 6. Access tokens do not come from the system's random source (Low)
 
 - **Status:** Fixed, not yet verified

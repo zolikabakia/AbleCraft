@@ -580,6 +580,26 @@ mod tests {
         assert!(heard > 1e-4 && after > 1e-5, "the tail rings on: {heard} then {after}");
     }
 
+    /// One sample that isn't a number in a loaded response becomes silence: the response and
+    /// the reverb's sound stay numbers (#244).
+    #[test]
+    fn a_nan_in_the_response_is_silence() {
+        let mut c = Convolver::new();
+        c.prepare(48000.0, 512, 2);
+        c.set_param("mix", 100.0);
+        let mut click = vec![0.0f32; 4800];
+        click[0] = 1.0;
+        click[100] = f32::NAN;
+        let s: Arc<dyn SampleSource> = Arc::new(soundcraft_dsp::SampleBuffer { sample_rate: 48000.0, channels: vec![click] });
+        c.set_sample(Some(s));
+        assert!(c.response().iter().flatten().all(|x| x.is_finite()));
+        let mut io = vec![vec![0.5f32; 512]; 2];
+        for _ in 0..8 {
+            c.process(&mut io, 512);
+        }
+        assert!(io.iter().flatten().all(|x| x.is_finite()));
+    }
+
     #[test]
     fn a_loaded_response_replaces_the_made_room() {
         let mut c = Convolver::new();

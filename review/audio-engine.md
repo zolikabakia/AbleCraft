@@ -175,17 +175,6 @@ buffer an assertion or an error, not a silent no-op.
 
 **Fix:** when `open()` changes `rt.sr` while an input stream runs, stop and restart the input, or update the resampler's step.
 
-### - [x] 221. Starting just past the loop end fires up to a beat of notes at once (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 06:00 UTC, commit `f42c86a` (review of the fixes in pull request #7)
-- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). The notes from the loop start are played only when the wrap overshot by at most two frames.
-- **Re-checked:** 2026-12-04 14:34 UTC: the fix is in place (`src/engine.rs:2699` plays from the loop start only after a cut at the loop end or an overshoot of at most two frames); still to be verified by a test
-
-`src/engine.rs:2646`: after any wrap (the fix for #17), `e0` is set to `loop_start`, so `emit_notes` plays every note from the loop start up to the wrapped position, all at offset 0. The wrap takes any playhead up to a beat past the end, not only `loop_cut`'s small overshoot. Loop 0–16 with 1/16 hi-hats and the playhead at 16.9 (or the loop end dragged left of the playhead): the hats at 0, 0.25, 0.5 and 0.75 sound together.
-
-**Fix:** move `e0` back only by the overshoot `loop_cut` can leave (when `a0 - loop_start` is under a frame or two of beats); otherwise keep `e0 = a0`.
-
 ### - [x] 338. Syncing the engine searches the old track list once per track, under the lock (Low)
 
 - **Status:** Fixed, not yet verified
@@ -196,16 +185,6 @@ buffer an assertion or an error, not a silent no-op.
 `src/engine.rs:2127`: `Rt::sync_with` searches `old_song.all_tracks()` linearly for each track, which grows with the square of the track count, and it runs under the engine lock on every sync, which is every frame of a knob drag. Example: a Set with hundreds of tracks does tracks² uid comparisons per frame while holding the audio lock.
 
 **Fix:** try the same index first, or build a uid-to-index map once outside the per-track loop, ideally before the lock is taken, in `sync_song`.
-
-### - [x] 344. Switching off a crashed device can crash the interface (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 14:34 UTC, commit `9fdf8f8` (targeted review of `engine.rs` and `als.rs`)
-- **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). `reset` and `all_notes_off` on a failed device run with a panic caught; if either fails again, the device stays switched off.
-
-`src/engine.rs:3979`: `sync_devices` calls `dr.plugin.reset()` (and then `all_notes_off()`) on a faulted device on the interface thread, under the engine lock, with no `catch_unwind`, and that device is already known to panic. Example: a device whose state was damaged by its own panic panics again in `reset()` when the person switches it off to retry it; the interface thread panics while holding the engine lock, and AbleCraft goes down.
-
-**Fix:** wrap `reset()` and `all_notes_off()` in `catch_unwind`; if either panics, keep `faulted` set, or drop the instance and make a new one.
 
 ### - [x] 346. After the output device changes rate, the Groove Pool is applied twice (Medium)
 
@@ -228,36 +207,6 @@ buffer an assertion or an error, not a silent no-op.
 `src/engine.rs:2122`: after `fault` switches a device off, its sound passes through with no delay, but `chain_devs_latency` and `dev_latency` in `pdc_for` still count its latency. Example: a lookahead limiter with 5 ms of latency panics on a track; from then on that track arrives 5 ms early against the rest of the Set.
 
 **Fix:** count a faulted device's latency as 0, as an off device is counted, so the waits are worked out again.
-
-### - [x] 350. Play can start a clip that was deactivated while the transport was stopped (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 14:34 UTC, commit `9fdf8f8` (targeted review of `engine.rs` and `als.rs`)
-- **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). Play doesn't resume a clip that was deactivated meanwhile.
-
-`src/engine.rs:2394`: `play()` turns `tr.resume` into a playing clip without the `!c.active` check `launch` makes, and `sync` follows the resume row by id without checking it either. Example: a clip plays, the transport stops, the person deactivates the clip and presses Play: the clip is silent, but Session View shows it playing, the track leaves the arrangement, and its follow action launches the next clip.
-
-**Fix:** skip a resume slot whose clip is not `active`.
-
-### - [x] 353. The loop-end flag can outlive its block and fire a burst of notes on a later wrap (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 18:59 UTC, commit `d4ce62c` (review of the fixes in commit `d4ce62c`)
-- **Fixed:** 2026-12-05 15:30 UTC, on top of commit `07a31e6`. `Rt::cut_at_loop` holds the playhead beat where the cut block ended (set by `render` after every block, `None` unless that block was cut); only the wrap from exactly there counts.
-
-`src/engine.rs:2722`: since the fix for #330, `cut_at_loop` is taken only by a block that wraps and cleared only on stop; `locate()` and turning the loop off do not clear it. A later wrap that `loop_cut` did not cause then still sees `from_cut`, sets `e0` to `loop_start`, and plays every note from the loop start up to the playhead at once (#221 again). Example: a cut falls exactly at the end of an audio callback, so the flag stays set; before the next callback the person clicks the ruler half a beat past the loop end, and the loop's first half beat of notes sounds together.
-
-**Fix:** clear `cut_at_loop` in `locate()` and in any block that does not wrap, or keep the cut's beat and check that `a0` matches it.
-
-### - [x] 357. A device whose `reset()` keeps panicking is retried on every edit, uncounted (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 18:59 UTC, commit `d4ce62c` (review of the fixes in commit `d4ce62c`)
-- **Fixed:** 2026-12-05 15:30 UTC, on top of commit `07a31e6`. `DevRt::retry_failed`: one retry per switching off; a failed retry is counted in `DSP_PANICS`.
-
-`src/engine.rs:4002`: while a faulted device is switched off, `faulted` stays set, so every later `sync_devices` (each edit, on the interface thread, under the engine lock) calls `reset()` again inside `catch_unwind`. Each panic runs the panic hook and logs, and `DSP_PANICS` is not counted, so the person is never told. Example: a plug-in that panics in both `process` and `reset` re-panics on every edit while the screen shows it as merely off.
-
-**Fix:** after one failed retry, don't retry until the device is switched on and off again (e.g. a `retried` flag), and count the panic.
 
 ### - [x] 358. A crashed rack keeps running while Delay Compensation counts it as 0 (Low)
 

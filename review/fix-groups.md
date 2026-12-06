@@ -6,8 +6,8 @@ the record of each finding's status. A group keeps its number for good, so the r
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-06 01:37 UTC: 30 groups with open work (262 open or partly fixed findings), and 8
-groups whose findings are all fixed and wait to be verified. 61 grouped findings are fixed and not
+As of 2026-12-06 01:53 UTC: 30 groups with open work (262 open or partly fixed findings), and 8
+groups whose findings are all fixed and wait to be verified. 57 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -340,24 +340,22 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #438 (Medium - fixed, not yet verified): Quitting or turning the audio engine off leaves notes sounding on an external synth
 - #174 (Low - fixed, not yet verified): The Drum Synth's pads can leave a note held
 
-## 3. Bad values from files reaching the engine (3 Medium, 2 Low)
+## 3. Bad values from files reaching the engine (2 Medium, 2 Low)
 
 **Shared fix:** One check when a Set, preset or Live Set is loaded (`Song::sanitize`): clamp pitches, gains, tunings, times and signatures, and drop non-finite values; plus NaN guards in feedback paths.
 
 - #461 (Medium): The Set check limits a zone's tune to ±100 cents, so some SoundFont zones play out of tune
 - #469 (Medium): A drum pad or kit-return effect that outputs NaN silences the kit for good
 - #476 (Low): The Set check raises very quiet sample zones to -70 dB
-- #244 (Medium - fixed, not yet verified): One NaN sample in an impulse response makes the Convolution Reverb output NaN for good
 - #197 (Low - fixed, not yet verified): The MPE tab freezes the window on a Set with a time signature of 0
 
-## 22. Network Sync (4 Medium, 2 Low, 1 Info)
+## 22. Network Sync (3 Medium, 2 Low, 1 Info)
 
 **Shared fix:** Check and limit packets and peers, agree on tempo and signature, report a failed start.
 
 - #468 (Medium): A forged Network Sync stamp can still freeze the tempo, and now also cuts honest copies off (#27 again)
 - #463 (Low): Network Sync drops gossiped addresses on VPNs and LANs with public addresses
 - #8 (Info): Anyone on the network can change tempo and start/stop
-- #2 (Medium - fixed, not yet verified): Network Sync takes gossiped addresses without limit or check
 - #29 (Medium - fixed, not yet verified): A stream of UDP packets stops Network Sync from sending
 - #192 (Medium - fixed, not yet verified): A copy joining Network Sync can switch the session to its own tempo
 - #368 (Low - fixed, not yet verified): Network Sync shows as on with no error when its thread cannot start
@@ -386,14 +384,13 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #465 (Low): Sets saved with the old '1 Bar' launch quantization keep a fixed beat grid
 - #473 (Low): A Repeat clip with '1 Bar' quantization retriggers every 4 beats, not every bar
 
-## 20. Playback, launching and the loop (4 Medium)
+## 20. Playback, launching and the loop (3 Medium)
 
 **Shared fix:** Engine fixes around clip launch, the loop wrap, reopening the output and chasing.
 
 - #205 (Medium - fixed in part): Reopening the output at another sample rate drops MIDI out, chase and plug-in state
 - #470 (Medium): After the output changes sample rate, MIDI clock out stops
 - #283 (Medium - fixed, not yet verified): Clicking the beat ruler while playing skips note chasing
-- #353 (Medium - fixed, not yet verified): The loop-end flag can outlive its block and fire a burst of notes on a later wrap
 
 ## 35. Edits reaching the engine before they are checked (2 Medium, 1 Low)
 
@@ -522,10 +519,9 @@ try-out in the app, before it is removed from REVIEW.md.
 
 - #155 (Low - fixed, not yet verified): The Showcase's Info text gets the Fill's follow action backwards
 
-### 39. Crashed devices (3 Low)
+### 39. Crashed devices (2 Low)
 
 **Shared fix:** Count and retire a device that keeps panicking, and take it out of latency compensation.
 
 - #345 (Low - fixed, not yet verified): A crashed device still counts its latency, so its track is out of time
-- #357 (Low - fixed, not yet verified): A device whose `reset()` keeps panicking is retried on every edit, uncounted
 - #358 (Low - fixed, not yet verified): A crashed rack keeps running while Delay Compensation counts it as 0

@@ -218,6 +218,8 @@ On 2026-12-06 at 01:08 UTC a second, high-effort pass over the fix rounds' chang
 On 2026-12-06 25 fixes were verified by tests that fail when the fix is taken out, and removed: #3, #35,
 #37, #58, #73, #114, #115, #117, #122, #123, #124, #150, #152, #159, #204, #228, #240, #270, #288, #297,
 #330, #332, #336, #355 and #442 (the tests are named in the commit that removed them).
+Then 7 more: #2, #221, #344, #350, #353 and #357 by tests that fail without their fix, and #244 by a test
+showing the reverb stays free of NaN (the filters' own guard also catches it).
 
 Each part is one careful read, not a proof: findings come from reading the code, not running it,
 until a test shows them.
@@ -228,8 +230,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-remove the finding. On 2026-12-06 the list holds 18 High, 154 Medium and 202 Low findings
-and 2 Info: 259 open, 3 fixed in part and 114 fixed and not yet verified
+remove the finding. On 2026-12-06 the list holds 18 High, 149 Medium and 200 Low findings
+and 2 Info: 259 open, 3 fixed in part and 107 fixed and not yet verified
 (verified findings are removed, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -251,10 +253,7 @@ one leaves its group.
 | 207 | Audio engine | Medium | Deleting or reordering a rack chain rebuilds the later chains' devices under the audio lock | Open | 2026-12-04 05:05 | | |
 | 208 | Audio engine | Medium | Export, freeze and bounce are cut short or padded when the Set has a tempo lane | Open | 2026-12-04 05:05 | | |
 | 220 | Audio engine | Medium | After the output device changes rate, recording runs at the wrong speed again | Fixed, not yet verified | 2026-12-04 06:00 | 2026-12-04 07:33 |  |
-| 221 | Audio engine | Medium | Starting just past the loop end fires up to a beat of notes at once | Fixed, not yet verified | 2026-12-04 06:00 | 2026-12-04 07:33 |  |
-| 344 | Audio engine | Medium | Switching off a crashed device can crash the interface | Fixed, not yet verified | 2026-12-04 14:34 | 2026-12-04 15:43 |  |
 | 346 | Audio engine | Medium | After the output device changes rate, the Groove Pool is applied twice | Fixed, not yet verified | 2026-12-04 14:34 | 2026-12-04 15:43 |  |
-| 353 | Audio engine | Medium | The loop-end flag can outlive its block and fire a burst of notes on a later wrap | Fixed, not yet verified | 2026-12-04 18:59 | 2026-12-05 15:30 |  |
 | 19 | Audio engine | Low | The worker threads are started on the audio thread | Open | 2026-12-03 13:10 | | |
 | 23 | Audio engine | Low | Launching a scene with a tempo clones the whole Set under the lock | Open | 2026-12-03 13:10 | | |
 | 24 | Audio engine | Low | A Hi-Quality effect on a wider bus allocates on the audio thread | Open | 2026-12-03 13:10 | | |
@@ -262,12 +261,9 @@ one leaves its group.
 | 217 | Audio engine | Low | Exporting the loop range leaves out notes that began before the loop | Fixed, not yet verified | 2026-12-04 05:05 | 2026-12-05 16:05 |  |
 | 338 | Audio engine | Low | Syncing the engine searches the old track list once per track, under the lock | Fixed, not yet verified | 2026-12-04 12:39 | 2026-12-04 15:43 |  |
 | 345 | Audio engine | Low | A crashed device still counts its latency, so its track is out of time | Fixed, not yet verified | 2026-12-04 14:34 | 2026-12-05 15:30 |  |
-| 350 | Audio engine | Low | Play can start a clip that was deactivated while the transport was stopped | Fixed, not yet verified | 2026-12-04 14:34 | 2026-12-04 15:43 |  |
-| 357 | Audio engine | Low | A device whose `reset()` keeps panicking is retried on every edit, uncounted | Fixed, not yet verified | 2026-12-04 18:59 | 2026-12-05 15:30 |  |
 | 358 | Audio engine | Low | A crashed rack keeps running while Delay Compensation counts it as 0 | Fixed, not yet verified | 2026-12-04 18:59 | 2026-12-05 15:30 |  |
 | 473 | Audio engine | Low | A Repeat clip with '1 Bar' quantization retriggers every 4 beats, not every bar | Open | 2026-12-06 01:08 | | |
 | 474 | Audio engine | Low | Note-offs from a timed MIDI effect being switched off can come after a later note-on | Open | 2026-12-06 01:08 | | |
-| 2 | Security and network | Medium | Network Sync takes gossiped addresses without limit or check | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-05 16:46 |  |
 | 361 | Security and network | Medium | Nothing limits how many devices or notes an assistant adds in one call | Open | 2026-12-05 12:33 | | |
 | 364 | Security and network | Medium | `map_modulator` maps to the wrong control on a plug-in with more than 256 parameters | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 16:46 |  |
 | 468 | Security and network | Medium | A forged Network Sync stamp can still freeze the tempo, and now also cuts honest copies off (#27 again) | Open | 2026-12-06 01:08 | | |
@@ -502,7 +498,6 @@ one leaves its group.
 | 233 | Instruments and effects | Medium | Multi Sampler: with the pedal down, a key struck again is cut off at pedal-up | Open | 2026-12-04 06:23 | | |
 | 234 | Instruments and effects | Medium | Any zone change stops every note the Multi Sampler is playing, with a click | Open | 2026-12-04 06:23 | | |
 | 235 | Instruments and effects | Medium | The Multi Sampler and One-Shot Sampler allocate on the audio thread | Open | 2026-12-04 06:23 | | |
-| 244 | Instruments and effects | Medium | One NaN sample in an impulse response makes the Convolution Reverb output NaN for good | Fixed, not yet verified | 2026-12-04 06:23 | 2026-12-05 15:30 |  |
 | 245 | Instruments and effects | Medium | Pitch Correct allocates on the audio thread about 47 times a second | Open | 2026-12-04 06:23 | | |
 | 246 | Instruments and effects | Medium | Spectral Delay, Blur and Resonator mix the dry sound one sample early | Open | 2026-12-04 06:23 | | |
 | 247 | Instruments and effects | Medium | Looper Overdub at Half or Double speed damages the loop | Open | 2026-12-04 06:23 | | |
@@ -617,12 +612,12 @@ one leaves its group.
 
 ## Findings in full, by category
 
-- [Audio engine](review/audio-engine.md) (29)
-- [Security and network](review/security-and-network.md) (20)
+- [Audio engine](review/audio-engine.md) (24)
+- [Security and network](review/security-and-network.md) (19)
 - [MIDI](review/midi.md) (8)
 - [Interface](review/interface.md) (102)
 - [Files](review/files.md) (29)
-- [Instruments and effects](review/instruments-and-effects.md) (61)
+- [Instruments and effects](review/instruments-and-effects.md) (60)
 - [Song model and editing](review/song-model-and-editing.md) (28)
 - [Tests and startup](review/tests-and-startup.md) (43)
 - [Build and release](review/build-and-release.md) (21)

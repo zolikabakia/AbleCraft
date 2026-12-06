@@ -403,17 +403,6 @@ Size is about 0.35 s, so those taps all read the oldest sample.
 
 **Fix:** fade `amp` over about 10 ms and end the voice when it is near zero.
 
-### - [x] 244. One NaN sample in an impulse response makes the Convolution Reverb output NaN for good (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 4, third pass)
-- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
-- **Fixed:** 2026-12-05 15:30 UTC, on top of commit `07a31e6`. `load_audio` turns non-finite samples into silence; `response_of` does too for any other source.
-
-`src/convo.rs:330`: `response_of` sums the energy (NaN), `g` becomes 0, and NaN × 0 is still NaN, so every partition and every block after it is NaN: the track, the mix and an export. Cycle Blend's `analyse` and the granular instruments play the same file as NaN too, because `load_audio`/`AudioData::new` never clean samples.
-
-**Fix:** replace non-finite samples with 0 once in `load_audio`, and make sure `g` is finite.
-
 ### - [ ] 245. Pitch Correct allocates on the audio thread about 47 times a second (Medium)
 
 - **Status:** Open

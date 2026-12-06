@@ -131,6 +131,26 @@ impl Packet {
 }
 
 /// `x` brought into -q/2 .. q/2.
+/// What one message teaches: the copy that sent it, and the addresses it passes on - only
+/// ones on a local network (a packet can't make this copy send to any address it names, on the
+/// internet included), and no more than `MAX_PEERS` of each (the longest unheard go).
+fn learn(known: &mut HashMap<SocketAddr, Instant>, peers: &mut HashMap<u64, Peer>, p: &Packet, from: SocketAddr, now: Instant) {
+    for a in p.peers.iter().filter(|a| a.ip().is_private() || a.ip().is_link_local() || a.ip().is_loopback()) {
+        known.insert(SocketAddr::V4(*a), now);
+    }
+    peers.insert(p.id, Peer { addr: from, seen: now, playing: p.playing, phase: p.phase, bps: p.bps, quantum: p.quantum });
+    while known.len() > MAX_PEERS {
+        if let Some(old) = known.iter().min_by_key(|(_, t)| **t).map(|(a, _)| *a) {
+            known.remove(&old);
+        }
+    }
+    while peers.len() > MAX_PEERS {
+        if let Some(old) = peers.iter().min_by_key(|(_, p)| p.seen).map(|(k, _)| *k) {
+            peers.remove(&old);
+        }
+    }
+}
+
 pub fn wrap(x: f64, q: f64) -> f64 {
     (x + q / 2.0).rem_euclid(q) - q / 2.0
 }
@@ -368,23 +388,7 @@ fn run(state: Arc<Mutex<State>>, stop: Arc<AtomicBool>, readout: Arc<Readout>, p
             let q = st.quantum.max(0.25);
             drop(st);
             let now = Instant::now();
-            // (only addresses on a local network - a packet can't make this copy send to any
-            // address it names, on the internet included)
-            for a in p.peers.iter().filter(|a| a.ip().is_private() || a.ip().is_link_local() || a.ip().is_loopback()) {
-                known.insert(SocketAddr::V4(*a), now);
-            }
-            peers.insert(p.id, Peer { addr: from, seen: now, playing: p.playing, phase: p.phase, bps: p.bps, quantum: p.quantum });
-            // (no more than `MAX_PEERS` of each: the longest unheard go)
-            while known.len() > MAX_PEERS {
-                if let Some(old) = known.iter().min_by_key(|(_, t)| **t).map(|(a, _)| *a) {
-                    known.remove(&old);
-                }
-            }
-            while peers.len() > MAX_PEERS {
-                if let Some(old) = peers.iter().min_by_key(|(_, p)| p.seen).map(|(k, _)| *k) {
-                    peers.remove(&old);
-                }
-            }
+            learn(&mut known, &mut peers, &p, from, now);
             // the session's beat is known to the engine before a start in this message reaches
             // the app (which starts the transport in step with it)
             let (session, bps, qc) = session_now(&peers, q, now);
@@ -555,6 +559,28 @@ mod tests {
         let (s, _, qc) = session_now(&peers, 4.0, now);
         assert_eq!(qc, 1.0);
         assert!(s.is_some_and(|s| s.abs() < 1e-9 || (s - 1.0).abs() < 1e-9), "{s:?}");
+    }
+
+    /// Gossiped addresses are kept only on a local network, and at most `MAX_PEERS` addresses
+    /// and copies are held, the longest unheard going first (#2).
+    #[test]
+    fn gossip_is_local_only_and_bounded() {
+        let mut known = HashMap::new();
+        let mut peers = HashMap::new();
+        let t0 = Instant::now();
+        let mut p = packet();
+        p.peers = vec![SocketAddrV4::new(Ipv4Addr::new(8, 8, 8, 8), 1), SocketAddrV4::new(Ipv4Addr::new(192, 168, 1, 9), 2), SocketAddrV4::new(Ipv4Addr::LOCALHOST, 3)];
+        learn(&mut known, &mut peers, &p, "192.168.1.2:9".parse().unwrap(), t0);
+        assert_eq!(known.len(), 2, "the public address is left out: {known:?}");
+        assert!(!known.contains_key(&"8.8.8.8:1".parse().unwrap()));
+        for k in 0..100u64 {
+            let mut q = packet();
+            q.id = 1_000 + k;
+            q.peers = (0..MAX_GOSSIP as u16).map(|j| SocketAddrV4::new(Ipv4Addr::new(10, 0, k as u8, j as u8), 4000)).collect();
+            learn(&mut known, &mut peers, &q, "10.0.0.1:9".parse().unwrap(), t0 + Duration::from_millis(k + 1));
+        }
+        assert!(known.len() <= MAX_PEERS && peers.len() <= MAX_PEERS, "{} {}", known.len(), peers.len());
+        assert!(peers.contains_key(&1_099), "the newest copy stays");
     }
 
     #[test]

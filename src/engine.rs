@@ -6490,6 +6490,58 @@ mod routing_engine_tests {
         assert_eq!(rt.notes_sent, 9, "one note per pass");
     }
 
+    /// Only the hair `loop_cut` leaves plays the notes from the loop start at once: a playhead
+    /// that starts most of a beat past the loop end (#221), or a stale cut record from an earlier
+    /// block (#353), doesn't fire every 1/16 note it skipped together.
+    #[test]
+    fn a_wrap_from_past_the_loop_end_fires_no_burst() {
+        let (mut s, ua, _, _) = set();
+        let ai = s.tracks.iter().position(|t| t.uid == ua).unwrap();
+        let mut c = Clip::midi("hats", [0, 0, 0], 16.0);
+        c.notes = (0..64).map(|k| crate::model::Note { pitch: 42, start: k as f64 * 0.25, len: 0.1, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() }).collect();
+        s.tracks[ai].arrangement.push(crate::model::ArrClip { start: 0.0, len: 16.0, clip: c, offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0 });
+        s.loop_on = true;
+        s.loop_start = 0.0;
+        s.loop_len = 16.0;
+        let burst = |stale_cut: bool| {
+            let mut rt = Rt::new(&s, 48_000.0);
+            rt.play();
+            rt.render(64);
+            rt.beat = 16.9;
+            if stale_cut {
+                // (as if the block before had been cut at the loop end, then the playhead moved)
+                rt.cut_at_loop = Some(16.0);
+            }
+            let before = rt.notes_sent;
+            rt.render(64);
+            rt.notes_sent - before
+        };
+        assert!(burst(false) <= 1, "{} notes at once from 16.9", burst(false));
+        assert!(burst(true) <= 1, "{} notes at once with a stale cut record", burst(true));
+    }
+
+    /// Play doesn't bring back a clip that was deactivated while the transport was stopped (#350).
+    #[test]
+    fn play_does_not_resume_a_deactivated_clip() {
+        let (mut s, ua, _, _) = set();
+        let ai = s.tracks.iter().position(|t| t.uid == ua).unwrap();
+        let mut c = Clip::midi("c", [0, 0, 0], 4.0);
+        c.notes = vec![crate::model::Note { pitch: 60, start: 0.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() }];
+        s.tracks[ai].slots[0] = Some(c);
+        s.fix();
+        let mut rt = Rt::new(&s, 48_000.0);
+        rt.play();
+        rt.launch(ua, 0);
+        rt.render(48_000);
+        assert!(rt.tracks[&ua].playing.is_some());
+        rt.stop();
+        s.tracks[ai].slots[0].as_mut().unwrap().active = false;
+        rt.sync(&s);
+        rt.play();
+        rt.render(4_800);
+        assert!(rt.tracks[&ua].playing.is_none(), "the deactivated clip stays stopped");
+    }
+
     /// Launching a scene leaves a deactivated clip alone, as launching it by itself does (#215).
     #[test]
     fn a_scene_launch_skips_deactivated_clips() {
@@ -8780,6 +8832,50 @@ mod panic_tests {
                 c[..frames].fill(0.0);
             }
         }
+    }
+
+    /// A device that also fails when it is reset.
+    struct BreaksOnReset;
+    impl Plugin for BreaksOnReset {
+        fn info(&self) -> &'static soundcraft_dsp::PluginInfo {
+            crate::fx::info("gain").unwrap()
+        }
+        fn prepare(&mut self, _: f32, _: usize, _: usize) {}
+        fn reset(&mut self) {
+            panic!("a device broke on reset (on purpose, in a test)");
+        }
+        fn set_param(&mut self, _: &str, _: f32) -> bool {
+            false
+        }
+        fn param(&self, _: &str) -> Option<f32> {
+            None
+        }
+        fn process(&mut self, _: &mut [Vec<f32>], _: usize) {
+            panic!("a device broke (on purpose, in a test)");
+        }
+    }
+
+    /// Switching off a crashed device whose reset fails too never takes the interface down; the
+    /// failed retry is counted once and not tried again on every later edit (#344, #357).
+    #[test]
+    fn a_device_failing_on_reset_is_retried_once() {
+        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        let mut s = Song::empty();
+        let a = s.add_track(TrackKind::Audio, 0);
+        s.tracks[a].devices.push(crate::model::Device::new(900, "gain").unwrap());
+        s.fix();
+        let u = s.tracks[a].uid;
+        let mut rt = Rt::new(&s, 48_000.0);
+        rt.tracks.get_mut(&u).unwrap().devs[0].plugin = Box::new(BreaksOnReset);
+        rt.render(1_024);
+        assert!(rt.tracks[&u].devs[0].faulted);
+        let before = DSP_PANICS.load(std::sync::atomic::Ordering::Relaxed);
+        s.tracks[a].devices[0].on = false;
+        for _ in 0..5 {
+            rt.sync(&s);
+        }
+        assert!(rt.tracks[&u].devs[0].faulted, "it stays off");
+        assert_eq!(DSP_PANICS.load(std::sync::atomic::Ordering::Relaxed) - before, 1, "one retry, counted once");
     }
 
     /// An instrument that panics on a note is switched off once, not caught again on every
