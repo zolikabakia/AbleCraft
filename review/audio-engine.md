@@ -155,16 +155,6 @@ buffer an assertion or an error, not a silent no-op.
 
 **Fix:** render until `rt.beat >= end`, then add the tail frames, instead of a fixed frame count.
 
-### - [x] 217. Exporting the loop range leaves out notes that began before the loop (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 05:05 UTC, commit `3c2e5d3` (part 1, second pass with no finding limit)
-- **Fixed:** 2026-12-05 16:05 UTC, on top of commit `07a31e6`. The export sets `chase_pending` as Play does.
-
-`src/engine.rs:5159`: `export_with` sets `rt.playing = true` directly instead of calling `play()`, so `chase_pending` stays false even with Chase MIDI Notes on. A pad chord held from bar 1 through bar 9, exported with a loop of bars 5–9, has no pad until the next note-on.
-
-**Fix:** set `rt.chase_pending = true` (or call `rt.play()`) after positioning.
-
 ### - [x] 220. After the output device changes rate, recording runs at the wrong speed again (Medium)
 
 - **Status:** Fixed, not yet verified

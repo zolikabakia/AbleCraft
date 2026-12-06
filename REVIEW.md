@@ -220,6 +220,7 @@ On 2026-12-06 25 fixes were verified by tests that fail when the fix is taken ou
 #330, #332, #336, #355 and #442 (the tests are named in the commit that removed them).
 Then 7 more: #2, #221, #344, #350, #353 and #357 by tests that fail without their fix, and #244 by a test
 showing the reverb stays free of NaN (the filters' own guard also catches it).
+Then #217 and #366, by export tests that fail without their fix.
 
 Each part is one careful read, not a proof: findings come from reading the code, not running it,
 until a test shows them.
@@ -230,8 +231,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-remove the finding. On 2026-12-06 the list holds 18 High, 149 Medium and 200 Low findings
-and 2 Info: 259 open, 3 fixed in part and 107 fixed and not yet verified
+remove the finding. On 2026-12-06 the list holds 18 High, 149 Medium and 198 Low findings
+and 2 Info: 259 open, 3 fixed in part and 105 fixed and not yet verified
 (verified findings are removed, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -258,7 +259,6 @@ one leaves its group.
 | 23 | Audio engine | Low | Launching a scene with a tempo clones the whole Set under the lock | Open | 2026-12-03 13:10 | | |
 | 24 | Audio engine | Low | A Hi-Quality effect on a wider bus allocates on the audio thread | Open | 2026-12-03 13:10 | | |
 | 25 | Audio engine | Low | The FFT quietly takes a lock, or skips the transform, on bad input | Open | 2026-12-03 13:10 | | |
-| 217 | Audio engine | Low | Exporting the loop range leaves out notes that began before the loop | Fixed, not yet verified | 2026-12-04 05:05 | 2026-12-05 16:05 |  |
 | 338 | Audio engine | Low | Syncing the engine searches the old track list once per track, under the lock | Fixed, not yet verified | 2026-12-04 12:39 | 2026-12-04 15:43 |  |
 | 345 | Audio engine | Low | A crashed device still counts its latency, so its track is out of time | Fixed, not yet verified | 2026-12-04 14:34 | 2026-12-05 15:30 |  |
 | 358 | Audio engine | Low | A crashed rack keeps running while Delay Compensation counts it as 0 | Fixed, not yet verified | 2026-12-04 18:59 | 2026-12-05 15:30 |  |
@@ -269,7 +269,6 @@ one leaves its group.
 | 468 | Security and network | Medium | A forged Network Sync stamp can still freeze the tempo, and now also cuts honest copies off (#27 again) | Open | 2026-12-06 01:08 | | |
 | 6 | Security and network | Low | Access tokens come from a hasher, not the system's random source | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-05 22:43 |  |
 | 365 | Security and network | Low | MCP tools count bars from 1 in `live_state` and from 0 everywhere else | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 16:46 |  |
-| 366 | Security and network | Low | An MCP export that outlasts the HTTP wait keeps rendering and blocks every later export | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 16:46 |  |
 | 368 | Security and network | Low | Network Sync shows as on with no error when its thread cannot start | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 16:46 |  |
 | 446 | Security and network | Low | `app.command` answers 'unknown command' for commands that exist but can't run here | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 16:46 |  |
 | 458 | Security and network | Low | Eight idle connections still stop the single-instance listener for good | Open | 2026-12-06 00:48 | | |
@@ -612,8 +611,8 @@ one leaves its group.
 
 ## Findings in full, by category
 
-- [Audio engine](review/audio-engine.md) (24)
-- [Security and network](review/security-and-network.md) (19)
+- [Audio engine](review/audio-engine.md) (23)
+- [Security and network](review/security-and-network.md) (18)
 - [MIDI](review/midi.md) (8)
 - [Interface](review/interface.md) (102)
 - [Files](review/files.md) (29)

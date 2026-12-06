@@ -142,16 +142,6 @@ paths over.
 
 **Fix:** use one convention for every tool (0-based like the input schemas, or say 1-based in their descriptions and convert).
 
-### - [x] 366. An MCP export that outlasts the HTTP wait keeps rendering and blocks every later export (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-05 12:33 UTC, commit `db0b913` (targeted review of `mcp`, `mcp_live`, `netsync`, `midi_in`, `plugins`)
-- **Fixed:** 2026-12-05 16:46 UTC, on top of commit `07a31e6`. The export render stops (an error, no file) once the 30-minute answer time has passed (`export_by`, `render_until`'s deadline).
-
-`src/mcp_live.rs:1496`: `answer_wait` gives up after the 60 s confirmation window plus 30 min 15 s, but the `mcp-export` thread has no time limit and cannot be cancelled. A 20-minute Arrangement with heavy hosted plug-ins rendering for 45 minutes gets a 504 at about 30 minutes, and every retry is refused as 'still rendering' while the first render fills a ~460 MB buffer nobody collects.
-
-**Fix:** give the render a deadline or a cancel flag that `render_until` checks, and answer the export as failed when it is reached.
-
 ### - [x] 368. Network Sync shows as on with no error when its thread cannot start (Low)
 
 - **Status:** Fixed, not yet verified

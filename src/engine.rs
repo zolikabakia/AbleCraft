@@ -7549,6 +7549,53 @@ mod chase_tests {
 }
 
 #[cfg(test)]
+mod export_range_tests {
+    use super::*;
+
+    /// A Set whose one note sounds from beat 0 to beat 16, on a synth.
+    fn held_pad() -> Song {
+        let mut s = Song::empty();
+        let m = s.add_track(TrackKind::Midi, 0);
+        let synth = s.device("subtractive_synth").unwrap();
+        s.tracks[m].devices.push(synth);
+        let mut c = Clip::midi("Pad", [0, 0, 0], 16.0);
+        c.notes.push(Note { pitch: 60, start: 0.0, len: 16.0, vel: 110, prob: 1.0, vel_dev: 0, expr: Default::default() });
+        s.tracks[m].arrangement.push(crate::model::ArrClip { start: 0.0, len: 16.0, clip: c, offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0 });
+        s.loop_start = 8.0;
+        s.loop_len = 4.0;
+        s.fix();
+        s
+    }
+
+    fn temp(name: &str) -> std::path::PathBuf {
+        std::env::temp_dir().join(format!("ablecraft-export-{}-{name}", std::process::id()))
+    }
+
+    /// Exporting the loop range plays a note that began before the loop and still sounds (#217).
+    #[test]
+    fn a_loop_export_chases_a_note_begun_before_it() {
+        let s = held_pad();
+        let p = temp("loop.wav");
+        let o = ExportOpts { range: ExportRange::Loop, tail_secs: 0.0, ..Default::default() };
+        let (_, peak) = export_with(&s, &p.to_string_lossy(), &o).unwrap();
+        let _ = std::fs::remove_file(&p);
+        assert!(peak > -40.0, "the held note sounds in the loop's export: peak {peak} dB");
+    }
+
+    /// An export past its deadline stops with an error and leaves no file (#366).
+    #[test]
+    fn an_export_past_its_deadline_stops() {
+        let s = held_pad();
+        let p = temp("late.wav");
+        let r = export_by(&s, &p.to_string_lossy(), &ExportOpts::default(), Some(std::time::Instant::now()));
+        assert!(r.is_err());
+        assert!(!p.exists());
+        assert!(export_by(&s, &p.to_string_lossy(), &ExportOpts::default(), None).is_ok());
+        let _ = std::fs::remove_file(&p);
+    }
+}
+
+#[cfg(test)]
 mod fade_tests {
     use super::fade_gain;
 

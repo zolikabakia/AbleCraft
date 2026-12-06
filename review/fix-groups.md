@@ -6,8 +6,8 @@ the record of each finding's status. A group keeps its number for good, so the r
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-06 01:53 UTC: 30 groups with open work (262 open or partly fixed findings), and 8
-groups whose findings are all fixed and wait to be verified. 57 grouped findings are fixed and not
+As of 2026-12-06 01:57 UTC: 30 groups with open work (262 open or partly fixed findings), and 8
+groups whose findings are all fixed and wait to be verified. 55 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -166,7 +166,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #252 (Low): Granular Delay reads past its 4-second buffer at high pitch and low Frequency
 - #257 (Low): In benchmark mode the Frequency Shifter shifts by twice the amount
 
-## 8. Clip positions, loops, offsets and warp (9 Medium, 7 Low)
+## 8. Clip positions, loops, offsets and warp (9 Medium, 6 Low)
 
 **Shared fix:** Shared helpers for a clip's played region (offset, loop, start marker, warp) used by recording, export, consolidate, convert and slice.
 
@@ -185,7 +185,6 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #273 (Low): Changing a warped clip's BPM leaves its clip envelopes behind
 - #379 (Low): Export MIDI Clip ignores the clip's start marker and loop
 - #405 (Low): Dragging an arrangement clip can leave two clips playing over each other on one lane
-- #217 (Low - fixed, not yet verified): Exporting the loop range leaves out notes that began before the loop
 
 ## 9. Interface work done every frame (4 Medium, 10 Low)
 
@@ -423,7 +422,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #449 (Low - fixed, not yet verified): Three doc comments about the command catalog are out of date
 - #450 (Low - fixed, not yet verified): The plug-in shutdown comment in `main.rs` sits above the graphics fallback
 
-## 21. MCP: tool behaviour (3 Medium, 4 Low)
+## 21. MCP: tool behaviour (3 Medium, 3 Low)
 
 **Shared fix:** Per-tool fixes in `mcp.rs`/`mcp_live.rs`.
 
@@ -432,7 +431,6 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #196 (Medium - fixed, not yet verified): An assistant's `export_audio` starts hosted plug-ins off the UI thread, with stale state
 - #364 (Medium - fixed, not yet verified): `map_modulator` maps to the wrong control on a plug-in with more than 256 parameters
 - #365 (Low - fixed, not yet verified): MCP tools count bars from 1 in `live_state` and from 0 everywhere else
-- #366 (Low - fixed, not yet verified): An MCP export that outlasts the HTTP wait keeps rendering and blocks every later export
 - #446 (Low - fixed, not yet verified): `app.command` answers 'unknown command' for commands that exist but can't run here
 
 ## 24. Frozen tracks and Unfreeze (5 Medium, 1 Low)
