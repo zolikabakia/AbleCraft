@@ -882,9 +882,9 @@ both modes take the same click.
 
 **Fix:** on the frame the pointer is released, run `sanitize` if any `fix`-only settle happened during the press.
 
-### - [x] 354. Edits made without the mouse reach the engine before they are checked (Medium)
+### - [ ] 354. Edits made without the mouse reach the engine before they are checked (Medium)
 
-- **Status:** Fixed, not yet verified
+- **Status:** Fixed in part, see #457
 - **Found:** 2026-12-04 18:59 UTC, commit `d4ce62c` (review of the fixes in commit `d4ce62c`)
 - **Fixed:** 2026-12-05 15:30 UTC, on top of commit `07a31e6`. With the pointer up, `settle_edits` runs `sanitize` before the engine gets the Set (`App::sanitized` keeps `commit_now` from running it again).
 
@@ -1144,3 +1144,12 @@ both modes take the same click.
 `src/mpe.rs:53`: a 17-point Vec and line shape per note per frame, including notes outside the view, so a clip with thousands of MPE-recorded notes slows the window.
 
 **Fix:** skip notes outside `top`, and reuse one point buffer.
+
+### - [ ] 457. Edits from menus, keys, typed fields and mapped controllers get only the quick repairs again (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-06 00:48 UTC, commit `2ad3cf7` (review of the fix rounds 90-100, `07a31e6..2ad3cf7`)
+
+`src/app.rs:1580`: `commit_now` runs `sanitize()` only when `unchecked_drag` is set, and that is set only while a mouse button is down in `settle_edits`; an edit is also checked in full when its source sets `outside_edit`. Menu clicks register on release, so Stretch x2 applied again and again, Arpeggiate, the Generate tools or a typed bar.beat value can push note starts or lengths past `MAX_BEATS`; only `fix()` runs, and the values reach the engine, the undo history and the saved Set unchecked. This reopens what #354 fixed.
+
+**Fix:** run the full check at commit for every finished edit (keep the quick path per frame), or set `unchecked_drag` for any edit that was not sanitized.

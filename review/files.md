@@ -418,3 +418,11 @@ builds (release builds wrap and fall back to 4 beats).
 
 **Fix:** check the file's size first, or read through `take(limit)`, and refuse anything past a sane limit with a clear message.
 
+### - [ ] 465. Sets saved with the old '1 Bar' launch quantization keep a fixed beat grid (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-06 00:48 UTC, commit `2ad3cf7` (review of the fix rounds 90-100, `07a31e6..2ad3cf7`)
+
+`src/engine.rs:2318`: 4, 8, 16 and 32 beats now mean bars of the signature in force (#442), but a Set saved before, with '1 Bar' stored as `bar_len()` (3.0 in 3/4, 3.5 in 7/8), is not converted as `prefs::click_rhythm` converts the metronome setting. Such a Set launches on a fixed 3-beat grid after a change to 4/4, while the control bar shows '1 Bar' (`unwrap_or("1 Bar")`).
+
+**Fix:** on load, turn a `song.quant` that is not in the quantization list but equals a bar length back into 4.0.

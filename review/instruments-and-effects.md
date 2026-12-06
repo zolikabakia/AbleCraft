@@ -655,3 +655,12 @@ Size is about 0.35 s, so those taps all read the oldest sample.
 `src/inst/duo.rs:262`: `pluck` fills the whole 9,728-sample string with noise on every note-on, per Plucked engine, inside `run_block_id`, and the queue lets 512 note-ons into one block: with both engines on Plucked, about 10 million random writes on the audio thread.
 
 **Fix:** fill only as much string as the lowest reachable pitch needs at the current rate, or fill it as the read head reaches it.
+
+### - [ ] 461. The Set check limits a zone's tune to ±100 cents, so some SoundFont zones play out of tune (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-06 00:48 UTC, commit `2ad3cf7` (review of the fix rounds 90-100, `07a31e6..2ad3cf7`)
+
+`src/model.rs:2649`: `sanitize()` clamps every zone's `tune` to ±100 cents, but the SoundFont loader puts the rest of an out-of-range root key into `tune` (`tune = -(r.root - root) * 100` with `root` clamped to 0..127, `src/sf2.rs:81`). A region whose root works out to 130 gets root 127 and tune -300, and the check (run on a browser drop through `outside_edit`) makes it -100, so the zone plays 2 semitones sharp.
+
+**Fix:** allow a wider range in `sanitize` (for example ±12,700 cents), or fold whole semitones into the root in `sf2.rs`.

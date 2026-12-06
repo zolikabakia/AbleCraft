@@ -314,3 +314,12 @@ buffer an assertion or an error, not a silent no-op.
 `src/engine.rs:861`: `dev_latency` now returns 0 for a faulted device (#345), but `run_devices_tuned` (near line 4303) still calls `process_rack` for a rack whenever `d.on`, without checking `d.faulted`. Example: a rack with a lookahead device in one chain faults in `transport_to`; its sound still comes out delayed, but its track is no longer compensated, so it plays late.
 
 **Fix:** pass the sound through instead of calling `process_rack` when `d.faulted`, or keep counting a rack's latency while it still runs.
+
+### - [ ] 462. MIDI Echo allocates on the audio thread as it remembers its echoes (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-06 00:48 UTC, commit `2ad3cf7` (review of the fix rounds 90-100, `07a31e6..2ad3cf7`)
+
+`src/engine.rs:1417`: `echo_copies` starts as an empty Vec (`MidiFxState::default`) and grows by `push` in `midi_fx_timed_apply` on each echoed note-on, up to 256 entries, so the audio callback allocates at each capacity doubling.
+
+**Fix:** reserve the 256 entries when the device's state is made in `sync_devices`, or use a fixed-size array.

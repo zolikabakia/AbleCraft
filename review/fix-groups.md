@@ -6,11 +6,11 @@ the record of each finding's status. A group keeps its number for good, so the r
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-06 UTC: 22 groups with open work (237 open findings), and 15 groups
-whose findings are all fixed and wait to be verified. 65 grouped findings are fixed and not yet
-verified; the fixes made before the groups existed are listed only in the Work list.
+As of 2026-12-06 00:48 UTC: 27 groups with open work (250 open or partly fixed findings), and 11
+groups whose findings are all fixed and wait to be verified. 70 grouped findings are fixed and not
+yet verified; the fixes made before the groups existed are listed only in the Work list.
 
-Groups with open work are listed by their highest priority, then size.
+Groups with open work are listed by their highest open priority, then by how much is open.
 
 ## 1. CI workflows (1 High, 5 Medium, 11 Low)
 
@@ -88,7 +88,7 @@ Groups with open work are listed by their highest priority, then size.
 - #455 (Low): The benchmark reports a device it could not create as costing nothing
 - #456 (Low): The golden comparison measures every difference against the loudest value of both channels
 
-## 5. Audio thread: allocations, locks and thread starts (13 Medium, 9 Low)
+## 5. Audio thread: allocations, locks and thread starts (14 Medium, 9 Low)
 
 **Shared fix:** Give each device and the engine its buffers in `prepare`, use fixed-size lock-free queues, move frees and thread starts off the audio thread.
 
@@ -105,6 +105,7 @@ Groups with open work are listed by their highest priority, then size.
 - #245 (Medium): Pitch Correct allocates on the audio thread about 47 times a second
 - #391 (Medium): A drum kit with many macro mappings does quadratic work on every engine sync
 - #394 (Medium): The granular instruments look up controls by name inside per-sample and per-grain loops
+- #462 (Medium): MIDI Echo allocates on the audio thread as it remembers its echoes
 - #19 (Low): The worker threads are started on the audio thread
 - #23 (Low): Launching a scene with a tempo clones the whole Set under the lock
 - #24 (Low): A Hi-Quality effect on a wider bus allocates on the audio thread
@@ -180,11 +181,11 @@ Groups with open work are listed by their highest priority, then size.
 - #403 (Medium): Notes recorded into the right half of a split arrangement clip land in a part that never plays
 - #62 (Low): Consolidate keeps notes that are never heard
 - #154 (Low): Consolidating MIDI clips drops their groove and envelopes
-- #217 (Low - fixed, not yet verified): Exporting the loop range leaves out notes that began before the loop
 - #272 (Low): Slice to New MIDI Track slices audio the clip never plays
 - #273 (Low): Changing a warped clip's BPM leaves its clip envelopes behind
 - #379 (Low): Export MIDI Clip ignores the clip's start marker and loop
 - #405 (Low): Dragging an arrangement clip can leave two clips playing over each other on one lane
+- #217 (Low - fixed, not yet verified): Exporting the loop range leaves out notes that began before the loop
 
 ## 9. Interface work done every frame (4 Medium, 10 Low)
 
@@ -222,20 +223,6 @@ Groups with open work are listed by their highest priority, then size.
 - #250 (Low): The Connect transform can freeze the window on two notes far apart
 - #408 (Low): Opening a huge `.ablecraft` file can use up all memory
 
-## 11. Ids and indices left stale after inserts, deletes and moves (2 Medium, 7 Low)
-
-**Shared fix:** Refer to tracks, chains, devices and clips by id instead of by position.
-
-- #147 (Medium): Inserting a track can move another track's routing onto the new track
-- #170 (Medium): Rack macro mappings move to the wrong chain or device
-- #72 (Low): Deleting a device leaves its automation lanes and modulator targets behind
-- #81 (Low): The Rename dialog can rename the wrong clip or track if the Set changes
-- #285 (Low): Tracks made from a saved default track keep the original's modulator targets
-- #287 (Low): The selected locator index goes stale when locators are added or removed
-- #296 (Low): Deleting a chain above the selected one selects a different chain
-- #384 (Low): Automation on a device in a drum kit's return chain has no name, start value or effect
-- #406 (Low): A clip drag moves whichever clip now sits at the dragged clip's old index
-
 ## 12. Command line and startup (2 Medium, 8 Low)
 
 **Shared fix:** One argument parser with clear errors, used by every mode.
@@ -266,6 +253,20 @@ Groups with open work are listed by their highest priority, then size.
 - #315 (Low): capture-popups passes any extra word in a wheel step as a key flag
 - #436 (Low): remove-unused-files.ps1 cuts the first letter off every path when the repository is at a drive root
 
+## 11. Ids and indices left stale after inserts, deletes and moves (2 Medium, 7 Low)
+
+**Shared fix:** Refer to tracks, chains, devices and clips by id instead of by position.
+
+- #147 (Medium): Inserting a track can move another track's routing onto the new track
+- #170 (Medium): Rack macro mappings move to the wrong chain or device
+- #72 (Low): Deleting a device leaves its automation lanes and modulator targets behind
+- #81 (Low): The Rename dialog can rename the wrong clip or track if the Set changes
+- #285 (Low): Tracks made from a saved default track keep the original's modulator targets
+- #287 (Low): The selected locator index goes stale when locators are added or removed
+- #296 (Low): Deleting a chain above the selected one selects a different chain
+- #384 (Low): Automation on a device in a drum kit's return chain has no name, start value or effect
+- #406 (Low): A clip drag moves whichever clip now sits at the dragged clip's old index
+
 ## 14. Multi Sampler, SoundFont and SFZ playback (5 Medium, 4 Low)
 
 **Shared fix:** Rework the Multi Sampler's loop, release and event order, and read the SFZ/SF2 settings it already supports.
@@ -293,17 +294,6 @@ Groups with open work are listed by their highest priority, then size.
 - #422 (Low): Extract Chain can make an audio track with MIDI effects, or a track with two instruments
 - #423 (Low): Dragging a rack from the browser into a chain nests a rack inside a rack
 
-## 16. Opening, importing and exporting (4 Medium, 2 Low)
-
-**Shared fix:** Per-feature fixes in the import and export paths.
-
-- #40 (Medium): Load IR on a return or main track always fails
-- #164 (Medium): Import Audio with several files keeps only the last
-- #173 (Medium): Collect All and Save collects nothing
-- #371 (Medium): Samples from a rack preset without usable drum branches land on MIDI notes 0, 1, 2…
-- #241 (Low): A key written with a capital M for major is read as minor
-- #387 (Low): Import MIDI File in Session View loses the clips when the Set has no scenes
-
 ## 17. Samples decoded or kept more than once (6 Medium, 1 Low)
 
 **Shared fix:** One shared sample cache keyed by path, used by Sets, SoundFonts and SFZ, loading off the UI thread.
@@ -328,23 +318,16 @@ Groups with open work are listed by their highest priority, then size.
 - #249 (Low): Cycle Blend ignores pitch bend, the mod wheel and All Notes Off
 - #251 (Low): The granular instruments ignore All Notes Off and All Sound Off
 
-## 22. Network Sync (3 Medium, 1 Low, 1 Info)
+## 16. Opening, importing and exporting (4 Medium, 2 Low)
 
-**Shared fix:** Check and limit packets and peers, agree on tempo and signature, report a failed start.
+**Shared fix:** Per-feature fixes in the import and export paths.
 
-- #2 (Medium - fixed, not yet verified): Network Sync takes gossiped addresses without limit or check
-- #29 (Medium - fixed, not yet verified): A stream of UDP packets stops Network Sync from sending
-- #192 (Medium - fixed, not yet verified): A copy joining Network Sync can switch the session to its own tempo
-- #368 (Low - fixed, not yet verified): Network Sync shows as on with no error when its thread cannot start
-- #8 (Info): Anyone on the network can change tempo and start/stop
-
-## 28. Group tracks (1 Medium, 2 Low)
-
-**Shared fix:** Treat a group with its members in cut, duplicate, drag and grouping.
-
-- #159 (Medium - fixed, not yet verified): Cut on a group track loses the tracks inside it
-- #71 (Low): Dragging a track header in Session View ignores groups
-- #288 (Low - fixed, not yet verified): Duplicate on a group track copies only the empty group
+- #40 (Medium): Load IR on a return or main track always fails
+- #164 (Medium): Import Audio with several files keeps only the last
+- #173 (Medium): Collect All and Save collects nothing
+- #371 (Medium): Samples from a rack preset without usable drum branches land on MIDI notes 0, 1, 2…
+- #241 (Low): A key written with a capital M for major is read as minor
+- #387 (Low): Import MIDI File in Session View loses the clips when the Set has no scenes
 
 ## 32. Audio thread: too much work in one block (1 Medium, 2 Low)
 
@@ -354,42 +337,100 @@ Groups with open work are listed by their highest priority, then size.
 - #253 (Low): The spectral effects move their whole input window every sample
 - #397 (Low): A burst of notes on a Plucked Duo Synth can overload one audio block
 
-## 37. MCP and scripting: permissions and paths (4 Low)
+## 19. Hanging notes (3 Medium, 1 Low)
 
-**Shared fix:** Tighten what an assistant or script may reach (links, Origin/Host, levels and their wording).
+**Shared fix:** Track sounding notes per output and send note-offs whenever a route, chain, effect or the engine changes or stops.
 
-- #6 (Low - fixed, not yet verified): Access tokens come from a hasher, not the system's random source
-- #33 (Low - fixed, not yet verified): Settings > MCP can crash on a hand-edited token
-- #125 (Low - fixed, not yet verified): The single-instance listener can be stalled or made to use up memory
-- #126 (Low): On Windows, another user can take over AbleCraft's hand-over pipe
+- #459 (Medium): Every Stop sends Sustain Off and All Notes Off to every MIDI output port
+- #460 (Medium): Reopening the output at another sample rate leaves notes hanging on an external synth
+- #438 (Medium - fixed, not yet verified): Quitting or turning the audio engine off leaves notes sounding on an external synth
+- #174 (Low - fixed, not yet verified): The Drum Synth's pads can leave a note held
 
-## 38. Comments and process (1 Info)
+## 28. Group tracks (2 Medium, 2 Low)
 
-**Shared fix:** Move or update the comments; keep fixes going through pull requests.
+**Shared fix:** Treat a group with its members in cut, duplicate, drag and grouping.
 
-- #329 (Info): The fix commits reached `main` without a pull request
+- #464 (Medium): A duplicated or pasted group keeps its sidechains on the original tracks
+- #71 (Low): Dragging a track header in Session View ignores groups
+- #159 (Medium - fixed, not yet verified): Cut on a group track loses the tracks inside it
+- #288 (Low - fixed, not yet verified): Duplicate on a group track copies only the empty group
 
-## Fixed, waiting to be verified
+## 35. Edits reaching the engine before they are checked (2 Medium, 1 Low)
 
-Every finding in these groups is fixed. Each needs a test that fails without its fix, or a
-try-out in the app, before it is removed from REVIEW.md.
+**Shared fix:** Run the Set check once per edit, before the engine sync.
 
-### 3. Bad values from files reaching the engine (1 Medium, 4 Low)
+- #354 (Medium - fixed in part): Edits made without the mouse reach the engine before they are checked
+- #457 (Medium): Edits from menus, keys, typed fields and mapped controllers get only the quick repairs again
+- #335 (Low - fixed, not yet verified): Edits made without a mouse button held still run the full check every frame
+
+## 3. Bad values from files reaching the engine (2 Medium, 4 Low)
 
 **Shared fix:** One check when a Set, preset or Live Set is loaded (`Song::sanitize`): clamp pitches, gains, tunings, times and signatures, and drop non-finite values; plus NaN guards in feedback paths.
 
+- #461 (Medium): The Set check limits a zone's tune to ±100 cents, so some SoundFont zones play out of tune
 - #244 (Medium - fixed, not yet verified): One NaN sample in an impulse response makes the Convolution Reverb output NaN for good
 - #122 (Low - fixed, not yet verified): A groove file's values are not checked
 - #197 (Low - fixed, not yet verified): The MPE tab freezes the window on a Set with a time signature of 0
 - #240 (Low - fixed, not yet verified): Automation point times from a Live Set are not limited
 - #297 (Low - fixed, not yet verified): An extreme number in a bar.beat.sixteenth field overflows
 
-### 19. Hanging notes (1 Medium, 1 Low)
+## 37. MCP and scripting: permissions and paths (5 Low)
 
-**Shared fix:** Track sounding notes per output and send note-offs whenever a route, chain, effect or the engine changes or stops.
+**Shared fix:** Tighten what an assistant or script may reach (links, Origin/Host, levels and their wording).
 
-- #438 (Medium - fixed, not yet verified): Quitting or turning the audio engine off leaves notes sounding on an external synth
-- #174 (Low - fixed, not yet verified): The Drum Synth's pads can leave a note held
+- #125 (Low - fixed in part): The single-instance listener can be stalled or made to use up memory
+- #126 (Low): On Windows, another user can take over AbleCraft's hand-over pipe
+- #458 (Low): Eight idle connections still stop the single-instance listener for good
+- #6 (Low - fixed, not yet verified): Access tokens come from a hasher, not the system's random source
+- #33 (Low - fixed, not yet verified): Settings > MCP can crash on a hand-edited token
+
+## 22. Network Sync (3 Medium, 2 Low, 1 Info)
+
+**Shared fix:** Check and limit packets and peers, agree on tempo and signature, report a failed start.
+
+- #463 (Low): Network Sync drops gossiped addresses on VPNs and LANs with public addresses
+- #8 (Info): Anyone on the network can change tempo and start/stop
+- #2 (Medium - fixed, not yet verified): Network Sync takes gossiped addresses without limit or check
+- #29 (Medium - fixed, not yet verified): A stream of UDP packets stops Network Sync from sending
+- #192 (Medium - fixed, not yet verified): A copy joining Network Sync can switch the session to its own tempo
+- #368 (Low - fixed, not yet verified): Network Sync shows as on with no error when its thread cannot start
+
+## 38. Comments and process (7 Low, 1 Info)
+
+**Shared fix:** Move or update the comments; keep fixes going through pull requests.
+
+- #467 (Low): Four more doc comments sit on the wrong item
+- #329 (Info): The fix commits reached `main` without a pull request
+- #145 (Low - fixed, not yet verified): The `TUNE` table is written but never read
+- #243 (Low - fixed, not yet verified): A settings doc comment sits on the wrong field
+- #359 (Low - fixed, not yet verified): `run_devices`' doc comment starts with a stray line about rack chains
+- #399 (Low - fixed, not yet verified): Four doc comments sit on the wrong item
+- #449 (Low - fixed, not yet verified): Three doc comments about the command catalog are out of date
+- #450 (Low - fixed, not yet verified): The plug-in shutdown comment in `main.rs` sits above the graphics fallback
+
+## 21. MCP: tool behaviour (3 Medium, 4 Low)
+
+**Shared fix:** Per-tool fixes in `mcp.rs`/`mcp_live.rs`.
+
+- #466 (Low): Every MCP message, read-only ones too, makes the next edit run the full Set check
+- #195 (Medium - fixed, not yet verified): In live mode, an assistant's `save_set` saves hosted plug-ins at their last-saved patch
+- #196 (Medium - fixed, not yet verified): An assistant's `export_audio` starts hosted plug-ins off the UI thread, with stale state
+- #364 (Medium - fixed, not yet verified): `map_modulator` maps to the wrong control on a plug-in with more than 256 parameters
+- #365 (Low - fixed, not yet verified): MCP tools count bars from 1 in `live_state` and from 0 everywhere else
+- #366 (Low - fixed, not yet verified): An MCP export that outlasts the HTTP wait keeps rendering and blocks every later export
+- #446 (Low - fixed, not yet verified): `app.command` answers 'unknown command' for commands that exist but can't run here
+
+## 36. '1 Bar' stored as a number of beats (2 Low)
+
+**Shared fix:** Store a 'bar' marker and work out the length from the signature in force.
+
+- #465 (Low): Sets saved with the old '1 Bar' launch quantization keep a fixed beat grid
+- #442 (Low - fixed, not yet verified): Launch Quantization '1 Bar' (Ctrl+9) keeps the bar length from when it was pressed
+
+## Fixed, waiting to be verified
+
+Every finding in these groups is fixed. Each needs a test that fails without its fix, or a
+try-out in the app, before it is removed from REVIEW.md.
 
 ### 20. Playback, launching and the loop (4 Medium, 1 Low)
 
@@ -400,17 +441,6 @@ try-out in the app, before it is removed from REVIEW.md.
 - #330 (Medium - fixed, not yet verified): The fix for #319 never takes effect: the loop-end flag is cleared before the wrap
 - #353 (Medium - fixed, not yet verified): The loop-end flag can outlive its block and fire a burst of notes on a later wrap
 - #355 (Low - fixed, not yet verified): A different clip with the same name, length and note count takes over the playing one mid-clip
-
-### 21. MCP: tool behaviour (3 Medium, 3 Low)
-
-**Shared fix:** Per-tool fixes in `mcp.rs`/`mcp_live.rs`.
-
-- #195 (Medium - fixed, not yet verified): In live mode, an assistant's `save_set` saves hosted plug-ins at their last-saved patch
-- #196 (Medium - fixed, not yet verified): An assistant's `export_audio` starts hosted plug-ins off the UI thread, with stale state
-- #364 (Medium - fixed, not yet verified): `map_modulator` maps to the wrong control on a plug-in with more than 256 parameters
-- #365 (Low - fixed, not yet verified): MCP tools count bars from 1 in `live_state` and from 0 everywhere else
-- #366 (Low - fixed, not yet verified): An MCP export that outlasts the HTTP wait keeps rendering and blocks every later export
-- #446 (Low - fixed, not yet verified): `app.command` answers 'unknown command' for commands that exist but can't run here
 
 ### 23. Keys, shortcuts and selection (1 Medium, 6 Low)
 
@@ -483,18 +513,11 @@ try-out in the app, before it is removed from REVIEW.md.
 - #439 (Medium - fixed, not yet verified): The command-line modes can hang on exit after loading a hosted plug-in
 - #183 (Low - fixed, not yet verified): After a plug-in was loaded, a window error is lost and the exit code is 0
 
-### 35. Edits reaching the engine before they are checked (1 Medium, 1 Low)
+### 34. Demo Sets (1 Low)
 
-**Shared fix:** Run the Set check once per edit, before the engine sync.
+**Shared fix:** Fix the demo data and its text.
 
-- #354 (Medium - fixed, not yet verified): Edits made without the mouse reach the engine before they are checked
-- #335 (Low - fixed, not yet verified): Edits made without a mouse button held still run the full check every frame
-
-### 36. '1 Bar' stored as a number of beats (1 Low)
-
-**Shared fix:** Store a 'bar' marker and work out the length from the signature in force.
-
-- #442 (Low - fixed, not yet verified): Launch Quantization '1 Bar' (Ctrl+9) keeps the bar length from when it was pressed
+- #155 (Low - fixed, not yet verified): The Showcase's Info text gets the Fill's follow action backwards
 
 ### 39. Crashed devices (3 Low)
 

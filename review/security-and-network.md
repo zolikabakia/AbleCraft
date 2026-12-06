@@ -63,9 +63,9 @@ and its own peer list and trim go stale.
 **Fix:** handle at most a fixed number of datagrams per round (say 64) or a time budget, then go on
 to sending and expiry.
 
-### - [x] 125. The single-instance listener can be stalled or made to use up memory (Low)
+### - [ ] 125. The single-instance listener can be stalled or made to use up memory (Low)
 
-- **Status:** Fixed, not yet verified
+- **Status:** Fixed in part, see #458
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93` (second pass of part 3)
 - **Fixed:** 2026-12-05 22:43 UTC, on top of commit `20a6dd8`. Each hand-over is read on a short thread of its own, at most 256 KB, with at most 8 at once, so a stalled or endless client holds up neither the next launches nor the memory.
 
@@ -191,3 +191,30 @@ paths over.
 `src/control.rs:114`: `run_command` returns false both for unknown ids and for ones with nothing to do (`clip.crop` with no MIDI slot selected, `src/command_run.rs:239`–242; `edit.delete_time` and `edit.consolidate` outside the Arrangement), and the reply sends the script to `app.commands`, where the id is listed.
 
 **Fix:** return an 'unavailable here' error separately from 'unknown id' (check `COMMANDS` first).
+
+### - [ ] 458. Eight idle connections still stop the single-instance listener for good (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-06 00:48 UTC, commit `2ad3cf7` (review of the fix rounds 90-100, `07a31e6..2ad3cf7`)
+
+`src/single.rs:127`: each hand-over is read on its own thread with no read timeout, and `BUSY` goes down only when the read ends, so 8 local connections that never send or close fill `HANDOVERS_AT_ONCE`; every later launch's hand-over is dropped and double-clicking a .ablecraft file opens nothing. The rest of #125 is fixed.
+
+**Fix:** set a read timeout of a few seconds on each connection (or a deadline on the reader thread) so a stalled sender gives up its slot.
+
+### - [ ] 463. Network Sync drops gossiped addresses on VPNs and LANs with public addresses (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-06 00:48 UTC, commit `2ad3cf7` (review of the fix rounds 90-100, `07a31e6..2ad3cf7`)
+
+`src/netsync.rs:373`: only RFC 1918, link-local and loopback addresses are kept from gossip, so copies on a Tailscale network (100.64.0.0/10) or a LAN with public addresses that know each other only through a third copy never sync directly, and fall apart when that copy leaves.
+
+**Fix:** also accept 100.64.0.0/10 and addresses in the subnet of a fixed peer or the sender, or rely on the new `MAX_PEERS`/`MAX_GOSSIP` limits instead of an address-class filter.
+
+### - [ ] 466. Every MCP message, read-only ones too, makes the next edit run the full Set check (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-06 00:48 UTC, commit `2ad3cf7` (review of the fix rounds 90-100, `07a31e6..2ad3cf7`)
+
+`src/mcp_live.rs:1416`: `mcp_handle` sets `outside_edit = true` for every message (`live_state`, `set_info`, wait polling), and the flag stays until the next edit, so while an assistant polls, the person's knob or fader drag in a big Set runs `sanitize()` over the whole Set after every poll - the cost #327 and #335 removed.
+
+**Fix:** set `outside_edit` only after a call that changed the Set (for example when `edit_gen` moved).
