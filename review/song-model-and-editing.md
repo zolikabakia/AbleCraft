@@ -364,3 +364,12 @@ from the Groove Pool and clip envelopes disappear and the clip sounds different.
 `src/model.rs:2298`: `insert_track_block` gives every copied track a new id but does not point references inside the block at the copies: a device's `sidechain` (at any rack depth) and track-to-track routing by uid still name the originals. After duplicating a group with a Bass compressor keyed from Kick, the copy still ducks to the original Kick.
 
 **Fix:** remap `Device::sidechain` and track routing references through `map` in `insert_track_block`, as `group` already is.
+
+### - [ ] 478. Grouping tracks from two sub-groups of one group takes them out of that group (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-06 01:08 UTC, commit `2ad3cf7` (second, high-effort pass over the fix rounds 90-100 in `engine.rs`, `model.rs`, `app.rs`, `netsync.rs`)
+
+`src/model.rs:2343`: the new group keeps a parent only when every pick has the same direct group; otherwise it goes to the top level. With G0 = [G1 = [A], G2 = [B]], grouping A and B moves them out of G0, so G0's processing and routing no longer apply.
+
+**Fix:** use the nearest group shared by all picks as the new group's parent.

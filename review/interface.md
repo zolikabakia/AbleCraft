@@ -1149,7 +1149,17 @@ both modes take the same click.
 
 - **Status:** Open
 - **Found:** 2026-12-06 00:48 UTC, commit `2ad3cf7` (review of the fix rounds 90-100, `07a31e6..2ad3cf7`)
+- **Re-checked:** 2026-12-06 01:08 UTC, still present (second pass over the fix rounds)
 
 `src/app.rs:1580`: `commit_now` runs `sanitize()` only when `unchecked_drag` is set, and that is set only while a mouse button is down in `settle_edits`; an edit is also checked in full when its source sets `outside_edit`. Menu clicks register on release, so Stretch x2 applied again and again, Arpeggiate, the Generate tools or a typed bar.beat value can push note starts or lengths past `MAX_BEATS`; only `fix()` runs, and the values reach the engine, the undo history and the saved Set unchecked. This reopens what #354 fixed.
 
 **Fix:** run the full check at commit for every finished edit (keep the quick path per frame), or set `unchecked_drag` for any edit that was not sanitized.
+
+### - [ ] 477. An edit made just after moving a mapped control is merged into the control's undo step (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-06 01:08 UTC, commit `2ad3cf7` (second, high-effort pass over the fix rounds 90-100 in `engine.rs`, `model.rs`, `app.rs`, `netsync.rs`)
+
+`src/app.rs:6709`: the 0.6 s wait after a MIDI-mapped control or control-surface action holds back every pending undo step, and `surface_act` sets `controller_edit_at` even for bank and transport buttons that change nothing. Deleting a track with the mouse within 0.6 s of a fader move puts both in one step, so one Undo brings back the track and undoes the fader.
+
+**Fix:** set `controller_edit_at` only when the controller's action changed the Set, and commit the pending step before a different kind of edit starts.

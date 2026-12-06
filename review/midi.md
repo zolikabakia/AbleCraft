@@ -71,7 +71,17 @@ front.
 
 - **Status:** Open
 - **Found:** 2026-12-06 00:48 UTC, commit `2ad3cf7` (review of the fix rounds 90-100, `07a31e6..2ad3cf7`)
+- **Re-checked:** 2026-12-06 01:08 UTC, still present (second pass over the fix rounds)
 
 `src/engine.rs:5383`: the rebuild keeps `midi_out`, `out_ports` and `chase` (#205), but `*rt = Rt::new(..)` drops the old `TrackRt`s with their `ext_on` lists without sending note-offs, so a note held on a hardware synth when the output changes rate drones until Panic or quit.
 
 **Fix:** call `rt.release_midi_out()` before `Rt::new`, while the old tracks still hold `ext_on`.
+
+### - [ ] 470. After the output changes sample rate, MIDI clock out stops (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-06 01:08 UTC, commit `2ad3cf7` (second, high-effort pass over the fix rounds 90-100 in `engine.rs`, `model.rs`, `app.rs`, `netsync.rs`)
+
+`src/engine.rs:5383`: the rebuild keeps `midi_out`, `out_ports` and `chase` (#205) but not `clock_ports`, which only `apply_clock_ports` sets at start or on a change, so `send_clock` returns early and a drum machine synced to AbleCraft stops following after a switch from 44.1 to 48 kHz. The hanging notes from the same rebuild are #460.
+
+**Fix:** carry `clock_ports` across the rebuild.

@@ -211,6 +211,10 @@ with `--max-findings all`: 11 new findings (#457-467); #354 and #125 are only fi
 and #458); #88 still present. #145, #155, #243, #359, #399, #449 and #450 were put back as fixed and not
 yet verified: they had been removed after a reading of the diff, which is not a test, CI run or try-out.
 
+On 2026-12-06 at 01:08 UTC a second, high-effort pass over the fix rounds' changes to `engine.rs`,
+`model.rs`, `app.rs` and `netsync.rs` found 11 more findings (#468-478); #205 is fixed only in part (see
+#470), #468 brings back #27, and #457, #460, #462, #463, #466 and #467 are still present.
+
 Each part is one careful read, not a proof: findings come from reading the code, not running it,
 until a test shows them.
 
@@ -220,8 +224,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-remove the finding. On 2026-12-06 the list holds 19 High, 164 Medium and 205 Low findings
-and 2 Info: 248 open, 2 fixed in part and 140 fixed and not yet verified
+remove the finding. On 2026-12-06 the list holds 19 High, 169 Medium and 211 Low findings
+and 2 Info: 259 open, 3 fixed in part and 139 fixed and not yet verified
 (verified findings are removed, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -231,13 +235,16 @@ one leaves its group.
 | # | Category | Priority | Finding | Status | Found | Fixed | Verified |
 |---|---|---|---|---|---|---|---|
 | 462 | Audio engine | Medium | MIDI Echo allocates on the audio thread as it remembers its echoes | Open | 2026-12-06 00:48 | | |
+| 469 | Audio engine | Medium | A drum pad or kit-return effect that outputs NaN silences the kit for good | Open | 2026-12-06 01:08 | | |
+| 471 | Audio engine | Medium | 'N Bars' launches follow the wrong bars while the arrangement loop is on | Open | 2026-12-06 01:08 | | |
+| 472 | Audio engine | Medium | Switching off a whole rack leaves notes held by a Latch, Arpeggiator, Note Length or Echo inside it | Open | 2026-12-06 01:08 | | |
 | 5 | Audio engine | Low | The worker pool allocates on the audio thread every block | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-04 05:42 |  |
 | 204 | Audio engine | High | Recording plays at the wrong speed and pitch when input and output rates differ | Fixed, not yet verified | 2026-12-04 05:05 | 2026-12-04 07:33 |  |
 | 18 | Audio engine | Medium | Long recordings reallocate the take on the audio thread | Open | 2026-12-03 13:10 | | |
 | 20 | Audio engine | Medium | Many more allocations on the audio thread every block | Open | 2026-12-03 13:10 | | |
 | 21 | Audio engine | Medium | The output waits on a lock shared with the input callback | Open | 2026-12-03 13:10 | | |
 | 203 | Audio engine | Medium | A delay or reverb can switch itself off before its echo comes out | Open | 2026-12-04 05:05 | | |
-| 205 | Audio engine | Medium | Reopening the output at another sample rate drops MIDI out, chase and plug-in state | Fixed, not yet verified | 2026-12-04 05:05 | 2026-12-05 16:05 |  |
+| 205 | Audio engine | Medium | Reopening the output at another sample rate drops MIDI out, chase and plug-in state | Fixed in part, see #470 | 2026-12-04 05:05 | 2026-12-05 16:05 |  |
 | 207 | Audio engine | Medium | Deleting or reordering a rack chain rebuilds the later chains' devices under the audio lock | Open | 2026-12-04 05:05 | | |
 | 208 | Audio engine | Medium | Export, freeze and bounce are cut short or padded when the Set has a tempo lane | Open | 2026-12-04 05:05 | | |
 | 220 | Audio engine | Medium | After the output device changes rate, recording runs at the wrong speed again | Fixed, not yet verified | 2026-12-04 06:00 | 2026-12-04 07:33 |  |
@@ -258,9 +265,12 @@ one leaves its group.
 | 355 | Audio engine | Low | A different clip with the same name, length and note count takes over the playing one mid-clip | Fixed, not yet verified | 2026-12-04 18:59 | 2026-12-05 15:30 |  |
 | 357 | Audio engine | Low | A device whose `reset()` keeps panicking is retried on every edit, uncounted | Fixed, not yet verified | 2026-12-04 18:59 | 2026-12-05 15:30 |  |
 | 358 | Audio engine | Low | A crashed rack keeps running while Delay Compensation counts it as 0 | Fixed, not yet verified | 2026-12-04 18:59 | 2026-12-05 15:30 |  |
+| 473 | Audio engine | Low | A Repeat clip with '1 Bar' quantization retriggers every 4 beats, not every bar | Open | 2026-12-06 01:08 | | |
+| 474 | Audio engine | Low | Note-offs from a timed MIDI effect being switched off can come after a later note-on | Open | 2026-12-06 01:08 | | |
 | 2 | Security and network | Medium | Network Sync takes gossiped addresses without limit or check | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-05 16:46 |  |
 | 361 | Security and network | Medium | Nothing limits how many devices or notes an assistant adds in one call | Open | 2026-12-05 12:33 | | |
 | 364 | Security and network | Medium | `map_modulator` maps to the wrong control on a plug-in with more than 256 parameters | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 16:46 |  |
+| 468 | Security and network | Medium | A forged Network Sync stamp can still freeze the tempo, and now also cuts honest copies off (#27 again) | Open | 2026-12-06 01:08 | | |
 | 6 | Security and network | Low | Access tokens come from a hasher, not the system's random source | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-05 22:43 |  |
 | 365 | Security and network | Low | MCP tools count bars from 1 in `live_state` and from 0 everywhere else | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 16:46 |  |
 | 366 | Security and network | Low | An MCP export that outlasts the HTTP wait keeps rendering and blocks every later export | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 16:46 |  |
@@ -282,6 +292,7 @@ one leaves its group.
 | 438 | MIDI | Medium | Quitting or turning the audio engine off leaves notes sounding on an external synth | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 16:05 |  |
 | 459 | MIDI | Medium | Every Stop sends Sustain Off and All Notes Off to every MIDI output port | Open | 2026-12-06 00:48 | | |
 | 460 | MIDI | Medium | Reopening the output at another sample rate leaves notes hanging on an external synth | Open | 2026-12-06 00:48 | | |
+| 470 | MIDI | Medium | After the output changes sample rate, MIDI clock out stops | Open | 2026-12-06 01:08 | | |
 | 369 | MIDI | Low | A MIDI port plugged in while the inputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 22:28 |  |
 | 444 | MIDI | Low | If opening the MIDI outputs takes more than 3 s, AbleCraft starts with none | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 22:28 |  |
 | 28 | Interface | Medium | A clip with a huge length freezes the window | Fixed, not yet verified | 2026-12-03 13:18 | 2026-12-04 07:33 |  |
@@ -390,6 +401,7 @@ one leaves its group.
 | 443 | Interface | Low | A quick drag on an MPE point can add a new point instead of moving it | Open | 2026-12-05 14:21 | | |
 | 445 | Interface | Low | Insert Silence and Paste Time run outside the Arrangement from the menu bar or `app.command` | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 19:27 |  |
 | 448 | Interface | Low | The MPE tab builds a curve for every note with expression each frame, visible or not | Open | 2026-12-05 14:21 | | |
+| 477 | Interface | Low | An edit made just after moving a mapped control is merged into the control's undo step | Open | 2026-12-06 01:08 | | |
 | 86 | Tests and startup | High | If the DirectX/Vulkan/Metal renderer can't start, AbleCraft never opens again | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-04 05:42 |  |
 | 83 | Tests and startup | Medium | The "sounds the same with threads" tests can pass without testing anything | Open | 2026-12-03 13:47 | | |
 | 88 | Tests and startup | Medium | `--export` can export the demo song instead and still report success | Open | 2026-12-03 13:47 | | |
@@ -471,6 +483,7 @@ one leaves its group.
 | 379 | Files | Low | Export MIDI Clip ignores the clip's start marker and loop | Open | 2026-12-05 12:55 | | |
 | 408 | Files | Low | Opening a huge `.ablecraft` file can use up all memory | Open | 2026-12-05 13:19 | | |
 | 465 | Files | Low | Sets saved with the old '1 Bar' launch quantization keep a fixed beat grid | Open | 2026-12-06 00:48 | | |
+| 475 | Files | Low | Every Freeze and Bounce writes new render files that are never deleted | Open | 2026-12-06 01:08 | | |
 | 45 | Instruments and effects | Medium | Grain Studio allocates hundreds of strings on the audio thread every block | Open | 2026-12-03 13:28 | | |
 | 46 | Instruments and effects | Medium | Pitch Correct does nothing at 96 kHz and above | Open | 2026-12-03 13:28 | | |
 | 48 | Instruments and effects | Medium | Resonators, Three-Band Dynamics and the Vocoder allocate on the audio thread | Open | 2026-12-03 13:28 | | |
@@ -531,6 +544,7 @@ one leaves its group.
 | 389 | Instruments and effects | Low | If the Convolution Reverb's builder thread dies, the reverb stops updating and frees partitions on the audio thread | Open | 2026-12-05 13:13 | | |
 | 392 | Instruments and effects | Low | The Auto Filter allocates on the audio thread the first time it gets a sidechain key | Open | 2026-12-05 13:13 | | |
 | 397 | Instruments and effects | Low | A burst of notes on a Plucked Duo Synth can overload one audio block | Open | 2026-12-05 13:13 | | |
+| 476 | Instruments and effects | Low | The Set check raises very quiet sample zones to -70 dB | Open | 2026-12-06 01:08 | | |
 | 58 | Song model and editing | Medium | A Set can hand out duplicate ids, and a 0 time signature or tempo is not repaired | Fixed, not yet verified | 2026-12-03 13:32 | 2026-12-04 12:23 |  |
 | 59 | Song model and editing | Medium | Changing a warped clip's BPM leaves its warp markers behind | Open | 2026-12-03 13:32 | | |
 | 60 | Song model and editing | Medium | The tempo follower does heavy work on the audio thread once a second | Open | 2026-12-03 13:32 | | |
@@ -564,6 +578,7 @@ one leaves its group.
 | 387 | Song model and editing | Low | Import MIDI File in Session View loses the clips when the Set has no scenes | Open | 2026-12-05 13:01 | | |
 | 388 | Song model and editing | Low | With a return or the Main track selected, the next- and previous-track keys jump to the wrong track | Fixed, not yet verified | 2026-12-05 13:01 | 2026-12-05 18:47 |  |
 | 155 | Song model and editing | Low | The Showcase's Info text gets the Fill's follow action backwards | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
+| 478 | Song model and editing | Low | Grouping tracks from two sub-groups of one group takes them out of that group | Open | 2026-12-06 01:08 | | |
 | 12 | Build and release | High | Recording is silent in the macOS builds | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 13 | Build and release | Medium | A release mixes builds from different commits | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 11 | Build and release | Medium | A second macOS workflow builds every push twice | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
@@ -623,13 +638,13 @@ one leaves its group.
 
 ## Findings in full, by category
 
-- [Audio engine](review/audio-engine.md) (28)
-- [Security and network](review/security-and-network.md) (19)
-- [MIDI](review/midi.md) (7)
-- [Interface](review/interface.md) (106)
-- [Files](review/files.md) (38)
-- [Instruments and effects](review/instruments-and-effects.md) (60)
-- [Song model and editing](review/song-model-and-editing.md) (33)
+- [Audio engine](review/audio-engine.md) (33)
+- [Security and network](review/security-and-network.md) (20)
+- [MIDI](review/midi.md) (8)
+- [Interface](review/interface.md) (107)
+- [Files](review/files.md) (39)
+- [Instruments and effects](review/instruments-and-effects.md) (61)
+- [Song model and editing](review/song-model-and-editing.md) (34)
 - [Tests and startup](review/tests-and-startup.md) (43)
 - [Build and release](review/build-and-release.md) (21)
 - [CI](review/ci.md) (13)

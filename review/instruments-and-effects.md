@@ -664,3 +664,12 @@ Size is about 0.35 s, so those taps all read the oldest sample.
 `src/model.rs:2649`: `sanitize()` clamps every zone's `tune` to ±100 cents, but the SoundFont loader puts the rest of an out-of-range root key into `tune` (`tune = -(r.root - root) * 100` with `root` clamped to 0..127, `src/sf2.rs:81`). A region whose root works out to 130 gets root 127 and tune -300, and the check (run on a browser drop through `outside_edit`) makes it -100, so the zone plays 2 semitones sharp.
 
 **Fix:** allow a wider range in `sanitize` (for example ±12,700 cents), or fold whole semitones into the root in `sf2.rs`.
+
+### - [ ] 476. The Set check raises very quiet sample zones to -70 dB (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-06 01:08 UTC, commit `2ad3cf7` (second, high-effort pass over the fix rounds 90-100 in `engine.rs`, `model.rs`, `app.rs`, `netsync.rs`)
+
+`src/model.rs:2649`: `sanitize` limits a zone's gain to -70..+24 dB, but SoundFont import gives zones down to -120 dB (`20*log10(gain.max(1e-6))`) and SFZ volume can go lower than -70 dB, so a zone attenuated 100 dB becomes faintly audible once a browser drop runs the check. Same place as #461.
+
+**Fix:** allow the lowest gain the importers produce, or treat very low gain as silent.

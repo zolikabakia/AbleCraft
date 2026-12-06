@@ -6,8 +6,8 @@ the record of each finding's status. A group keeps its number for good, so the r
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-06 00:48 UTC: 27 groups with open work (250 open or partly fixed findings), and 11
-groups whose findings are all fixed and wait to be verified. 70 grouped findings are fixed and not
+As of 2026-12-06 01:08 UTC: 30 groups with open work (262 open or partly fixed findings), and 8
+groups whose findings are all fixed and wait to be verified. 69 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -329,6 +329,52 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #241 (Low): A key written with a capital M for major is read as minor
 - #387 (Low): Import MIDI File in Session View loses the clips when the Set has no scenes
 
+## 19. Hanging notes (4 Medium, 2 Low)
+
+**Shared fix:** Track sounding notes per output and send note-offs whenever a route, chain, effect or the engine changes or stops.
+
+- #459 (Medium): Every Stop sends Sustain Off and All Notes Off to every MIDI output port
+- #460 (Medium): Reopening the output at another sample rate leaves notes hanging on an external synth
+- #472 (Medium): Switching off a whole rack leaves notes held by a Latch, Arpeggiator, Note Length or Echo inside it
+- #474 (Low): Note-offs from a timed MIDI effect being switched off can come after a later note-on
+- #438 (Medium - fixed, not yet verified): Quitting or turning the audio engine off leaves notes sounding on an external synth
+- #174 (Low - fixed, not yet verified): The Drum Synth's pads can leave a note held
+
+## 3. Bad values from files reaching the engine (3 Medium, 5 Low)
+
+**Shared fix:** One check when a Set, preset or Live Set is loaded (`Song::sanitize`): clamp pitches, gains, tunings, times and signatures, and drop non-finite values; plus NaN guards in feedback paths.
+
+- #461 (Medium): The Set check limits a zone's tune to ±100 cents, so some SoundFont zones play out of tune
+- #469 (Medium): A drum pad or kit-return effect that outputs NaN silences the kit for good
+- #476 (Low): The Set check raises very quiet sample zones to -70 dB
+- #244 (Medium - fixed, not yet verified): One NaN sample in an impulse response makes the Convolution Reverb output NaN for good
+- #122 (Low - fixed, not yet verified): A groove file's values are not checked
+- #197 (Low - fixed, not yet verified): The MPE tab freezes the window on a Set with a time signature of 0
+- #240 (Low - fixed, not yet verified): Automation point times from a Live Set are not limited
+- #297 (Low - fixed, not yet verified): An extreme number in a bar.beat.sixteenth field overflows
+
+## 22. Network Sync (4 Medium, 2 Low, 1 Info)
+
+**Shared fix:** Check and limit packets and peers, agree on tempo and signature, report a failed start.
+
+- #468 (Medium): A forged Network Sync stamp can still freeze the tempo, and now also cuts honest copies off (#27 again)
+- #463 (Low): Network Sync drops gossiped addresses on VPNs and LANs with public addresses
+- #8 (Info): Anyone on the network can change tempo and start/stop
+- #2 (Medium - fixed, not yet verified): Network Sync takes gossiped addresses without limit or check
+- #29 (Medium - fixed, not yet verified): A stream of UDP packets stops Network Sync from sending
+- #192 (Medium - fixed, not yet verified): A copy joining Network Sync can switch the session to its own tempo
+- #368 (Low - fixed, not yet verified): Network Sync shows as on with no error when its thread cannot start
+
+## 28. Group tracks (2 Medium, 3 Low)
+
+**Shared fix:** Treat a group with its members in cut, duplicate, drag and grouping.
+
+- #464 (Medium): A duplicated or pasted group keeps its sidechains on the original tracks
+- #71 (Low): Dragging a track header in Session View ignores groups
+- #478 (Low): Grouping tracks from two sub-groups of one group takes them out of that group
+- #159 (Medium - fixed, not yet verified): Cut on a group track loses the tracks inside it
+- #288 (Low - fixed, not yet verified): Duplicate on a group track copies only the empty group
+
 ## 32. Audio thread: too much work in one block (1 Medium, 2 Low)
 
 **Shared fix:** Bound the work per block (partitioned convolution, spreading fills, moving windows in blocks).
@@ -337,23 +383,25 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #253 (Low): The spectral effects move their whole input window every sample
 - #397 (Low): A burst of notes on a Plucked Duo Synth can overload one audio block
 
-## 19. Hanging notes (3 Medium, 1 Low)
+## 36. '1 Bar' stored as a number of beats (1 Medium, 3 Low)
 
-**Shared fix:** Track sounding notes per output and send note-offs whenever a route, chain, effect or the engine changes or stops.
+**Shared fix:** Store a 'bar' marker and work out the length from the signature in force.
 
-- #459 (Medium): Every Stop sends Sustain Off and All Notes Off to every MIDI output port
-- #460 (Medium): Reopening the output at another sample rate leaves notes hanging on an external synth
-- #438 (Medium - fixed, not yet verified): Quitting or turning the audio engine off leaves notes sounding on an external synth
-- #174 (Low - fixed, not yet verified): The Drum Synth's pads can leave a note held
+- #471 (Medium): 'N Bars' launches follow the wrong bars while the arrangement loop is on
+- #465 (Low): Sets saved with the old '1 Bar' launch quantization keep a fixed beat grid
+- #473 (Low): A Repeat clip with '1 Bar' quantization retriggers every 4 beats, not every bar
+- #442 (Low - fixed, not yet verified): Launch Quantization '1 Bar' (Ctrl+9) keeps the bar length from when it was pressed
 
-## 28. Group tracks (2 Medium, 2 Low)
+## 20. Playback, launching and the loop (5 Medium, 1 Low)
 
-**Shared fix:** Treat a group with its members in cut, duplicate, drag and grouping.
+**Shared fix:** Engine fixes around clip launch, the loop wrap, reopening the output and chasing.
 
-- #464 (Medium): A duplicated or pasted group keeps its sidechains on the original tracks
-- #71 (Low): Dragging a track header in Session View ignores groups
-- #159 (Medium - fixed, not yet verified): Cut on a group track loses the tracks inside it
-- #288 (Low - fixed, not yet verified): Duplicate on a group track copies only the empty group
+- #205 (Medium - fixed in part): Reopening the output at another sample rate drops MIDI out, chase and plug-in state
+- #470 (Medium): After the output changes sample rate, MIDI clock out stops
+- #283 (Medium - fixed, not yet verified): Clicking the beat ruler while playing skips note chasing
+- #330 (Medium - fixed, not yet verified): The fix for #319 never takes effect: the loop-end flag is cleared before the wrap
+- #353 (Medium - fixed, not yet verified): The loop-end flag can outlive its block and fire a burst of notes on a later wrap
+- #355 (Low - fixed, not yet verified): A different clip with the same name, length and note count takes over the playing one mid-clip
 
 ## 35. Edits reaching the engine before they are checked (2 Medium, 1 Low)
 
@@ -362,17 +410,6 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #354 (Medium - fixed in part): Edits made without the mouse reach the engine before they are checked
 - #457 (Medium): Edits from menus, keys, typed fields and mapped controllers get only the quick repairs again
 - #335 (Low - fixed, not yet verified): Edits made without a mouse button held still run the full check every frame
-
-## 3. Bad values from files reaching the engine (2 Medium, 4 Low)
-
-**Shared fix:** One check when a Set, preset or Live Set is loaded (`Song::sanitize`): clamp pitches, gains, tunings, times and signatures, and drop non-finite values; plus NaN guards in feedback paths.
-
-- #461 (Medium): The Set check limits a zone's tune to ±100 cents, so some SoundFont zones play out of tune
-- #244 (Medium - fixed, not yet verified): One NaN sample in an impulse response makes the Convolution Reverb output NaN for good
-- #122 (Low - fixed, not yet verified): A groove file's values are not checked
-- #197 (Low - fixed, not yet verified): The MPE tab freezes the window on a Set with a time signature of 0
-- #240 (Low - fixed, not yet verified): Automation point times from a Live Set are not limited
-- #297 (Low - fixed, not yet verified): An extreme number in a bar.beat.sixteenth field overflows
 
 ## 37. MCP and scripting: permissions and paths (5 Low)
 
@@ -383,17 +420,6 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #458 (Low): Eight idle connections still stop the single-instance listener for good
 - #6 (Low - fixed, not yet verified): Access tokens come from a hasher, not the system's random source
 - #33 (Low - fixed, not yet verified): Settings > MCP can crash on a hand-edited token
-
-## 22. Network Sync (3 Medium, 2 Low, 1 Info)
-
-**Shared fix:** Check and limit packets and peers, agree on tempo and signature, report a failed start.
-
-- #463 (Low): Network Sync drops gossiped addresses on VPNs and LANs with public addresses
-- #8 (Info): Anyone on the network can change tempo and start/stop
-- #2 (Medium - fixed, not yet verified): Network Sync takes gossiped addresses without limit or check
-- #29 (Medium - fixed, not yet verified): A stream of UDP packets stops Network Sync from sending
-- #192 (Medium - fixed, not yet verified): A copy joining Network Sync can switch the session to its own tempo
-- #368 (Low - fixed, not yet verified): Network Sync shows as on with no error when its thread cannot start
 
 ## 38. Comments and process (7 Low, 1 Info)
 
@@ -420,27 +446,32 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #366 (Low - fixed, not yet verified): An MCP export that outlasts the HTTP wait keeps rendering and blocks every later export
 - #446 (Low - fixed, not yet verified): `app.command` answers 'unknown command' for commands that exist but can't run here
 
-## 36. '1 Bar' stored as a number of beats (2 Low)
+## 24. Frozen tracks and Unfreeze (5 Medium, 1 Low)
 
-**Shared fix:** Store a 'bar' marker and work out the length from the signature in force.
+**Shared fix:** Make Unfreeze restore only what Freeze replaced, give each render a unique file, and refuse edits to a frozen track's devices and clips.
 
-- #465 (Low): Sets saved with the old '1 Bar' launch quantization keep a fixed beat grid
-- #442 (Low - fixed, not yet verified): Launch Quantization '1 Bar' (Ctrl+9) keeps the bar length from when it was pressed
+- #475 (Low): Every Freeze and Bounce writes new render files that are never deleted
+- #160 (Medium - fixed, not yet verified): Unfreezing after scene edits puts clips in the wrong scenes
+- #162 (Medium - fixed, not yet verified): A clip dropped or pasted onto a group or frozen track disappears
+- #282 (Medium - fixed, not yet verified): An effect dropped onto a frozen track is lost at Unfreeze
+- #400 (Medium - fixed, not yet verified): Freezing a track again overwrites the render that undo steps and duplicates still point to
+- #401 (Medium - fixed, not yet verified): Unfreeze throws away the name, group, routing and automation changed while the track was frozen
+
+## 26. Undo steps that flood the history or are empty (2 Medium, 4 Low)
+
+**Shared fix:** Add undo steps only for real edits by the person, and only when something changed.
+
+- #477 (Low): An edit made just after moving a mapped control is merged into the control's undo step
+- #79 (Medium - fixed, not yet verified): A rack's Auto Select fills the undo history while you play
+- #281 (Medium - fixed, not yet verified): MIDI clock, mapped knobs and control surfaces flood the undo history
+- #276 (Low - fixed, not yet verified): The arm shortcut on a return or Main adds an empty undo step
+- #386 (Low - fixed, not yet verified): Consolidate Time to New Scene adds an empty scene when there is nothing to consolidate
+- #413 (Low - fixed, not yet verified): Snap to Scale adds an undo step and marks the Set unsaved when no note moved
 
 ## Fixed, waiting to be verified
 
 Every finding in these groups is fixed. Each needs a test that fails without its fix, or a
 try-out in the app, before it is removed from REVIEW.md.
-
-### 20. Playback, launching and the loop (4 Medium, 1 Low)
-
-**Shared fix:** Engine fixes around clip launch, the loop wrap, reopening the output and chasing.
-
-- #205 (Medium - fixed, not yet verified): Reopening the output at another sample rate drops MIDI out, chase and plug-in state
-- #283 (Medium - fixed, not yet verified): Clicking the beat ruler while playing skips note chasing
-- #330 (Medium - fixed, not yet verified): The fix for #319 never takes effect: the loop-end flag is cleared before the wrap
-- #353 (Medium - fixed, not yet verified): The loop-end flag can outlive its block and fire a burst of notes on a later wrap
-- #355 (Low - fixed, not yet verified): A different clip with the same name, length and note count takes over the playing one mid-clip
 
 ### 23. Keys, shortcuts and selection (1 Medium, 6 Low)
 
@@ -453,26 +484,6 @@ try-out in the app, before it is removed from REVIEW.md.
 - #420 (Low - fixed, not yet verified): Options > Edit Key Map opens Settings every time, even when turning Key Map off
 - #440 (Low - fixed, not yet verified): Enter in the Arrangement can launch a Session clip
 - #441 (Low - fixed, not yet verified): Choosing another Play or Record key in Settings does not free Space or F9
-
-### 24. Frozen tracks and Unfreeze (5 Medium)
-
-**Shared fix:** Make Unfreeze restore only what Freeze replaced, give each render a unique file, and refuse edits to a frozen track's devices and clips.
-
-- #160 (Medium - fixed, not yet verified): Unfreezing after scene edits puts clips in the wrong scenes
-- #162 (Medium - fixed, not yet verified): A clip dropped or pasted onto a group or frozen track disappears
-- #282 (Medium - fixed, not yet verified): An effect dropped onto a frozen track is lost at Unfreeze
-- #400 (Medium - fixed, not yet verified): Freezing a track again overwrites the render that undo steps and duplicates still point to
-- #401 (Medium - fixed, not yet verified): Unfreeze throws away the name, group, routing and automation changed while the track was frozen
-
-### 26. Undo steps that flood the history or are empty (2 Medium, 3 Low)
-
-**Shared fix:** Add undo steps only for real edits by the person, and only when something changed.
-
-- #79 (Medium - fixed, not yet verified): A rack's Auto Select fills the undo history while you play
-- #281 (Medium - fixed, not yet verified): MIDI clock, mapped knobs and control surfaces flood the undo history
-- #276 (Low - fixed, not yet verified): The arm shortcut on a return or Main adds an empty undo step
-- #386 (Low - fixed, not yet verified): Consolidate Time to New Scene adds an empty scene when there is nothing to consolidate
-- #413 (Low - fixed, not yet verified): Snap to Scale adds an undo step and marks the Set unsaved when no note moved
 
 ### 27. Tuning and pitch (2 Medium, 1 Low)
 

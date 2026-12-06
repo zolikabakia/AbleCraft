@@ -138,9 +138,9 @@ buffer an assertion or an error, not a silent no-op.
 
 **Fix:** open the input at the output's rate (a supported config with `sample_rate == rt.sr`), resample, or refuse with a clear message.
 
-### - [x] 205. Reopening the output at another sample rate drops MIDI out, chase and plug-in state (Medium)
+### - [ ] 205. Reopening the output at another sample rate drops MIDI out, chase and plug-in state (Medium)
 
-- **Status:** Fixed, not yet verified
+- **Status:** Fixed in part, see #470
 - **Found:** 2026-12-04 05:05 UTC, commit `3c2e5d3` (part 1, second pass with no finding limit)
 - **Re-checked:** 2026-12-04 14:34 UTC, still present (targeted review of `engine.rs`)
 - **Fixed:** 2026-12-05 16:05 UTC, on top of commit `07a31e6`. The rebuild keeps the MIDI outputs and their names and Chase MIDI Notes, and hands each hosted plug-in's state to its new instance. Not tried on a device that changes rate.
@@ -319,7 +319,53 @@ buffer an assertion or an error, not a silent no-op.
 
 - **Status:** Open
 - **Found:** 2026-12-06 00:48 UTC, commit `2ad3cf7` (review of the fix rounds 90-100, `07a31e6..2ad3cf7`)
+- **Re-checked:** 2026-12-06 01:08 UTC, still present (second pass over the fix rounds; also `remove(0)` shifts all 255 entries on every note-on once it is full)
 
 `src/engine.rs:1417`: `echo_copies` starts as an empty Vec (`MidiFxState::default`) and grows by `push` in `midi_fx_timed_apply` on each echoed note-on, up to 256 entries, so the audio callback allocates at each capacity doubling.
 
 **Fix:** reserve the 256 entries when the device's state is made in `sync_devices`, or use a fixed-size array.
+
+### - [ ] 469. A drum pad or kit-return effect that outputs NaN silences the kit for good (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-06 01:08 UTC, commit `2ad3cf7` (second, high-effort pass over the fix rounds 90-100 in `engine.rs`, `model.rs`, `app.rs`, `netsync.rs`)
+
+`src/engine.rs:4335`: `kit_with_pad_fx` runs pad and return effects through bare `dv.plugin.process` (:4338, :4383) with no `not_a_number_out`, so the new check at :4509 sees the kit's summed NaN and resets the kit instrument, not the poisoned effect. A pad delay holding a NaN zeroes the kit and cuts every drum voice every block, for good.
+
+**Fix:** call `not_a_number_out` (inside `catch_unwind`) on each pad and kit-return effect after it processes, as `process_rack` does for chain devices.
+
+### - [ ] 471. 'N Bars' launches follow the wrong bars while the arrangement loop is on (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-06 01:08 UTC, commit `2ad3cf7` (second, high-effort pass over the fix rounds 90-100 in `engine.rs`, `model.rs`, `app.rs`, `netsync.rs`)
+
+`src/engine.rs:2309`: `next_bars` finds bar lines from the session clock using the arrangement's time-signature changes, but with the loop on the clock runs on past the loop while the playhead wraps. In a Set that is 4/4 to beat 64 then 3/4, looping beats 0-16, the clock soon passes 64 and '1 Bar' launches land on 3-beat bars, off the 4/4 bars heard, while the metronome's '1 Bar' click follows the playhead.
+
+**Fix:** work out the bar grid from the arrangement position (`self.beat`) and map it back to the clock, or use the signature in force at the playhead.
+
+### - [ ] 472. Switching off a whole rack leaves notes held by a Latch, Arpeggiator, Note Length or Echo inside it (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-06 01:08 UTC, commit `2ad3cf7` (second, high-effort pass over the fix rounds 90-100 in `engine.rs`, `model.rs`, `app.rs`, `netsync.rs`)
+
+`src/engine.rs:3175`: `let_go_timed` runs only for a timed device that is itself off, or one in a chain of a rack that is on; when the rack itself is off, `apply_midi_rack`/`process_rack` are skipped and its chain devices' `mfx` is never let go. Two notes latched in a MIDI Effect Rack drone after the rack is switched off. Related to #213.
+
+**Fix:** when a rack is off, walk its chains and call `let_go_timed` on each timed MIDI effect.
+
+### - [ ] 473. A Repeat clip with '1 Bar' quantization retriggers every 4 beats, not every bar (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-06 01:08 UTC, commit `2ad3cf7` (second, high-effort pass over the fix rounds 90-100 in `engine.rs`, `model.rs`, `app.rs`, `netsync.rs`)
+
+`src/engine.rs:2977`: '1 Bar' now follows the time signature in `quantized` (#442), but the Repeat path still steps by `q` beats, so in 3/4 a Repeat clip starts on a bar line and then drifts off the 3-beat bars.
+
+**Fix:** use the same bar-line logic (`next_bars`) when `q` is a whole number of bars.
+
+### - [ ] 474. Note-offs from a timed MIDI effect being switched off can come after a later note-on (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-06 01:08 UTC, commit `2ad3cf7` (second, high-effort pass over the fix rounds 90-100 in `engine.rs`, `model.rs`, `app.rs`, `netsync.rs`)
+
+`src/engine.rs:1307`: `let_go_timed` appends note-offs at offset 0 to `tr.events` after they were sorted (:3162) and nothing sorts them again, so an Arpeggiator switched off in the block where a new note-on of the same pitch arrives at offset 200 sends its note-off after that note-on, and the new note is cut at once.
+
+**Fix:** sort `tr.events` by (offset, on) again after `let_go_timed` adds events, or insert them at the front.

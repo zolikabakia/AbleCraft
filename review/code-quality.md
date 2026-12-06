@@ -101,6 +101,7 @@ comment to `mtof`.
 
 - **Status:** Open
 - **Found:** 2026-12-06 00:48 UTC, commit `2ad3cf7` (review of the fix rounds 90-100, `07a31e6..2ad3cf7`)
+- **Re-checked:** 2026-12-06 01:08 UTC, still present (second pass over the fix rounds)
 
 The doc of `read_saved` now sits on `CLICK_RHYTHMS` (`src/prefs.rs:404`); `descendants`' doc is on `track_block` (`src/model.rs:2282`); `set_json_of`'s doc is on `take_hosted_states` (`src/app.rs:3776`); the group-copy test's doc is on `every_sample_the_set_uses_is_listed` (`src/model.rs:5014`). Like #339 and #351.
 

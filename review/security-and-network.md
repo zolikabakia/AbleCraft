@@ -205,6 +205,7 @@ paths over.
 
 - **Status:** Open
 - **Found:** 2026-12-06 00:48 UTC, commit `2ad3cf7` (review of the fix rounds 90-100, `07a31e6..2ad3cf7`)
+- **Re-checked:** 2026-12-06 01:08 UTC, still present (second pass over the fix rounds)
 
 `src/netsync.rs:373`: only RFC 1918, link-local and loopback addresses are kept from gossip, so copies on a Tailscale network (100.64.0.0/10) or a LAN with public addresses that know each other only through a third copy never sync directly, and fall apart when that copy leaves.
 
@@ -214,7 +215,17 @@ paths over.
 
 - **Status:** Open
 - **Found:** 2026-12-06 00:48 UTC, commit `2ad3cf7` (review of the fix rounds 90-100, `07a31e6..2ad3cf7`)
+- **Re-checked:** 2026-12-06 01:08 UTC, still present (second pass over the fix rounds)
 
 `src/mcp_live.rs:1416`: `mcp_handle` sets `outside_edit = true` for every message (`live_state`, `set_info`, wait polling), and the flag stays until the next edit, so while an assistant polls, the person's knob or fader drag in a big Set runs `sanitize()` over the whole Set after every poll - the cost #327 and #335 removed.
 
 **Fix:** set `outside_edit` only after a call that changed the Set (for example when `edit_gen` moved).
+
+### - [ ] 468. A forged Network Sync stamp can still freeze the tempo, and now also cuts honest copies off (#27 again) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-06 01:08 UTC, commit `2ad3cf7` (second, high-effort pass over the fix rounds 90-100 in `engine.rs`, `model.rs`, `app.rs`, `netsync.rs`)
+
+`src/netsync.rs:128`: `decode` accepts a stamp equal to `MAX_STAMP` (2^48), and `set_tempo`/`set_run` (:200, :209) then step this copy's own stamp past it, so every other copy drops that copy's packets whole. One packet with `tempo_st = (1<<48, u64::MAX)` is adopted by every copy; the next tempo change sends 2^48+1 and tempo, start/stop and phase from that copy stop arriving until restart. #27, removed as verified, comes back in this form.
+
+**Fix:** never let a local stamp pass `MAX_STAMP` (saturate at it), and refuse a stamp that jumps far ahead of the one held, not only one near the top.

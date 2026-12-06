@@ -426,3 +426,12 @@ builds (release builds wrap and fall back to 4 beats).
 `src/engine.rs:2318`: 4, 8, 16 and 32 beats now mean bars of the signature in force (#442), but a Set saved before, with '1 Bar' stored as `bar_len()` (3.0 in 3/4, 3.5 in 7/8), is not converted as `prefs::click_rhythm` converts the metronome setting. Such a Set launches on a fixed 3-beat grid after a change to 4/4, while the control bar shows '1 Bar' (`unwrap_or("1 Bar")`).
 
 **Fix:** on load, turn a `song.quant` that is not in the quantization list but equals a bar length back into 4.0.
+
+### - [ ] 475. Every Freeze and Bounce writes new render files that are never deleted (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-06 01:08 UTC, commit `2ad3cf7` (second, high-effort pass over the fix rounds 90-100 in `engine.rs`, `model.rs`, `app.rs`, `netsync.rs`)
+
+`src/app.rs:4446`: since #400 each render gets a time-stamped file of its own, and nothing removes the old ones; freezing and unfreezing a long track with many clips again and again fills the Set's Samples folder with gigabytes of unused renders.
+
+**Fix:** delete renders that no track or undo step refers to (on save, or when the undo history drops them).
