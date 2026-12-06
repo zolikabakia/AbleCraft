@@ -161,6 +161,17 @@ from the Groove Pool and clip envelopes disappear and the clip sounds different.
 
 **Fix:** carry the groove (or commit it into the notes) and copy the envelopes, shifted.
 
+### - [x] 155. The Showcase's Info text gets the Fill's follow action backwards (Low)
+
+- **Status:** Fixed, not yet verified
+- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Fixed:** 2026-12-05 21:13 UTC, on top of commit `20a6dd8` (rounds 96-97 of `docs/CRAFT-LIBS-REFACTOR.md`); a text or comment change, checked only by reading the diff, so not yet verified.
+
+`src/demo.rs:86` says the Fill is followed by the next clip, but the code sets
+`FollowAction::Previous` (`:292`).
+
+**Fix:** change the text, or use `FollowAction::Next`.
+
 ### - [x] 228. `Song::fix` still misses the device ids inside a frozen track's original (Low)
 
 - **Status:** Fixed, not yet verified
@@ -344,3 +355,12 @@ from the Groove Pool and clip envelopes disappear and the clip sounds different.
 `src/app.rs:197`: `record_into` computes the clip-local start as `beat0 - a.start` and ignores `a.offset`; the non-looping length check (lines 200–202) ignores it too. After splitting a 4-bar clip at bar 3 (right piece offset 8 beats), a note recorded at the right piece's start is stored at clip beat 0, inside the skipped part: silent and invisible.
 
 **Fix:** use `beat0 - a.start + a.offset` (wrapped for looping clips), and measure the length against offset + len.
+
+### - [ ] 464. A duplicated or pasted group keeps its sidechains on the original tracks (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-06 00:48 UTC, commit `2ad3cf7` (review of the fix rounds 90-100, `07a31e6..2ad3cf7`)
+
+`src/model.rs:2298`: `insert_track_block` gives every copied track a new id but does not point references inside the block at the copies: a device's `sidechain` (at any rack depth) and track-to-track routing by uid still name the originals. After duplicating a group with a Bass compressor keyed from Kick, the copy still ducks to the original Kick.
+
+**Fix:** remap `Device::sidechain` and track routing references through `map` in `insert_track_block`, as `group` already is.

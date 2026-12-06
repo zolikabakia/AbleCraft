@@ -74,7 +74,7 @@ pass those options along with the paths.
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:47 UTC, commit `98281ca`
-- **Re-checked:** 2026-12-05 14:21 UTC, still present (targeted review of the rest of part 2)
+- **Re-checked:** 2026-12-06 00:48 UTC, still present (`src/main.rs:147`, review of the fix rounds 90-100)
 
 `src/main.rs:128`: the Set path is used only if it comes before `--export`, and a Set that fails to
 open quietly becomes the demo song (`load_set(p).unwrap_or_else(|_| model::demo_song())`). Every
