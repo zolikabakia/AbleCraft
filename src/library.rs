@@ -114,21 +114,26 @@ pub fn load_rack_preset(path: &Path) -> Result<RackPreset, String> {
 
 /// A file of the original's (Set, rack or device preset): XML, usually gzip-compressed.
 pub(crate) fn read_maybe_gz(path: &Path) -> Result<String, String> {
-    use std::io::Read;
     let raw = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     if raw.starts_with(&[0x1f, 0x8b]) {
         // (unpacked up to 512 MB: a small file built to unpack to tens of GB would use up the
         // memory)
-        const LIMIT: u64 = 512 << 20;
-        let mut text = String::new();
-        flate2::read::GzDecoder::new(&raw[..]).take(LIMIT + 1).read_to_string(&mut text).map_err(|e| format!("{}: can't unpack it ({e})", path.display()))?;
-        if text.len() as u64 > LIMIT {
-            return Err(format!("{}: too big to open (it unpacks to more than 512 MB)", path.display()));
+        match gunzip_limited(&raw, 512 << 20) {
+            Ok(Some(text)) => Ok(text),
+            Ok(None) => Err(format!("{}: too big to open (it unpacks to more than 512 MB)", path.display())),
+            Err(e) => Err(format!("{}: can't unpack it ({e})", path.display())),
         }
-        Ok(text)
     } else {
         Ok(String::from_utf8_lossy(&raw).into_owned())
     }
+}
+
+/// Gzip data unpacked as text, reading at most `limit` bytes: None when it unpacks to more.
+fn gunzip_limited(raw: &[u8], limit: u64) -> std::io::Result<Option<String>> {
+    use std::io::Read;
+    let mut text = String::new();
+    flate2::read::GzDecoder::new(raw).take(limit + 1).read_to_string(&mut text)?;
+    Ok((text.len() as u64 <= limit).then_some(text))
 }
 
 /// The sample file a part of a preset or Set refers to: (absolute path, path relative to the
@@ -1619,5 +1624,58 @@ mod reset_tests {
         gone.kind = "vst3:missing-plugin".into();
         gone.params.clear();
         assert_eq!(super::reset_device(&mut gone), super::Reset::Nothing);
+    }
+}
+
+#[cfg(test)]
+mod limit_tests {
+    use super::*;
+
+    /// A compressed file is unpacked only up to the limit, not to whatever size it claims (#3).
+    #[test]
+    fn a_compressed_file_is_unpacked_only_up_to_the_limit() {
+        use std::io::Write;
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        gz.write_all(&vec![b'a'; 1 << 20]).unwrap();
+        let raw = gz.finish().unwrap();
+        assert!(gunzip_limited(&raw, 1 << 16).unwrap().is_none(), "past the limit: refused");
+        assert_eq!(gunzip_limited(&raw, 1 << 20).unwrap().map(|t| t.len()), Some(1 << 20));
+    }
+
+    /// A Scala pitch that is not a finite number within ten octaves is refused (#117).
+    #[test]
+    fn a_tuning_with_pitches_out_of_range_is_refused() {
+        let scl = |p: &str| format!("! x.scl\nTest\n2\n{p}\n2/1\n");
+        assert!(parse_scala_scale(&scl("150.0")).is_ok());
+        for bad in ["nan/1", "1e999", "99999.0", "inf/1"] {
+            assert!(parse_scala_scale(&scl(bad)).is_err(), "{bad}");
+        }
+    }
+
+    /// A groove file's grid, timing, velocities, length and step count are checked (#122).
+    #[test]
+    fn a_groove_file_out_of_range_is_refused() {
+        let dir = std::env::temp_dir().join(format!("ablecraft-groove-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let good = GrooveFile { name: "g".into(), grid: 0.25, length: 4.0, timing: vec![0.0, 0.05], velocity: vec![0.0, -0.5], ..groove_from_notes("g", &[], 4.0) };
+        let try_one = |g: &GrooveFile| {
+            let p = dir.join("g.agr.json");
+            std::fs::write(&p, serde_json::to_string(g).unwrap()).unwrap();
+            load_groove(&p)
+        };
+        assert!(try_one(&good).is_ok());
+        let bad: [fn(&mut GrooveFile); 5] = [
+            |g| g.grid = 100.0,
+            |g| g.timing[1] = 3.0,
+            |g| g.velocity[1] = 7.0,
+            |g| g.length = 1e9,
+            |g| g.timing = vec![0.0; 5_000],
+        ];
+        for (k, f) in bad.iter().enumerate() {
+            let mut g = good.clone();
+            f(&mut g);
+            assert!(try_one(&g).is_err(), "bad groove {k} was taken");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

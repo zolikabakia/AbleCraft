@@ -6426,6 +6426,37 @@ mod routing_engine_tests {
         assert!(rt.tracks[&ua].playing.is_none());
     }
 
+    /// A playing clip given a new id - a copy with its id landed earlier in the Set - plays on
+    /// in its row (#332); a different clip with the same name, length and note count in that row
+    /// doesn't take over: the notes' pitches must match too (#355).
+    #[test]
+    fn a_renumbered_clip_plays_on_and_a_look_alike_does_not() {
+        let (mut s, ua, _, _) = set();
+        let ai = s.tracks.iter().position(|t| t.uid == ua).unwrap();
+        let clip = |pitch: u8| {
+            let mut c = Clip::midi("same", [0, 0, 0], 4.0);
+            c.notes = vec![crate::model::Note { pitch, start: 0.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() }];
+            c
+        };
+        s.tracks[ai].slots[0] = Some(clip(60));
+        s.fix();
+        let mut rt = Rt::new(&s, 48_000.0);
+        rt.play();
+        rt.launch(ua, 0);
+        rt.render(48_000);
+        assert!(rt.tracks[&ua].playing.is_some_and(|p| p.slot == 0));
+        let mut renumbered = s.clone();
+        renumbered.tracks[ai].slots[0].as_mut().unwrap().id += 1_000;
+        rt.sync(&renumbered);
+        assert_eq!(rt.tracks[&ua].playing.map(|p| p.slot), Some(0), "the renumbered clip plays on");
+        let mut other = renumbered.clone();
+        let mut c = clip(72);
+        c.id = renumbered.tracks[ai].slots[0].as_ref().unwrap().id + 1_000;
+        other.tracks[ai].slots[0] = Some(c);
+        rt.sync(&other);
+        assert!(rt.tracks[&ua].playing.is_none(), "a look-alike with other notes doesn't take over");
+    }
+
     /// The loop's first note plays on every pass even when the tempo lane drops to well under
     /// half right after the loop end (the wrap trusts `loop_cut`'s own record, #319, #330).
     #[test]

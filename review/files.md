@@ -3,51 +3,6 @@
 Each finding in this category, in full. The rules for recording findings, the review's
 progress and the Work list of every finding are in [`REVIEW.md`](../REVIEW.md).
 
-### - [x] 3. A compressed Set or preset can unpack to any size (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 02:32 UTC, commit `735e2e3`
-- **Re-checked:** 2026-12-03 13:23 UTC, still present (part 3 of the full review)
-- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. Unpacking stops at 512 MB with "too big to open".
-
-`src/library.rs:115` (`read_maybe_gz`, used for `.als` Sets and `.adg`/`.adv` presets): the gzip
-stream is unpacked with `read_to_string` and no limit. A small file (a few MB) built to unpack to
-tens of GB makes AbleCraft use up the memory and be killed, which breaks the never-crash rule for
-files downloaded from anywhere.
-
-**Fix:** `GzDecoder::new(&raw[..]).take(LIMIT + 1).read_to_string(...)` with a limit such as
-512 MB, and return "too big to open" when more than `LIMIT` bytes come out.
-
-### - [x] 35. A Set can load with a NaN tempo, volume or setting (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 13:23 UTC, commit `98281ca`
-- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. Every number read from a Live Set goes through `fin`, which refuses values that are not finite.
-
-`src/als.rs:487`: Rust's number parser accepts "NaN" and "inf", and `clamp` passes NaN straight
-through. The tempo (`:487`), track volume, pan and sends (`:580`–`:589`), chain volume and pan
-(`:729`–`:731`), device settings in `apply_settings` (`:912`) and automation values
-(`AutoConv::norm`) are only clamped, and `Song::fix` does not repair them. A NaN tempo makes every
-beat-to-sample conversion NaN (and leads into #34's panic); a NaN volume carries through the mix to
-the main output.
-
-**Fix:** parse numbers through one helper that refuses values that are not finite
-(`.filter(|v| v.is_finite())`) before clamping.
-
-### - [x] 37. A small Set can use up all memory through its track and scene counts (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 13:23 UTC, commit `98281ca`
-- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. Live Sets with more than 1,000 tracks or scenes are refused, and slots past 1,000 are not made.
-
-`src/als.rs:531`: nothing limits the number of scenes or tracks, and every track's slots are
-resized to the largest count (`t.slots.resize(rows, None)` at `:673`, and again in `Song::fix`), so
-memory grows as tracks × scenes. A few MB of gzip that unpacks to 200,000 scenes and 2,000 tracks is
-400 million clip slots, hundreds of GB.
-
-**Fix:** cap scenes and tracks while parsing (for example 1,000 each) and refuse the Set past that.
-Do it together with #3.
-
 ### - [ ] 39. A Set with many missing samples can freeze AbleCraft while it opens (Medium)
 
 - **Status:** Open
@@ -113,44 +68,6 @@ complex stem spectra for the whole file at once. A 60-minute stereo 48 kHz recor
 **Fix:** refuse clips past a set length, or process in overlapping chunks: the medians only look
 ±8 frames ahead, so masks and inverse transforms can run block by block.
 
-### - [x] 114. A Set can load notes with a NaN or huge start or length (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. Notes keep only finite starts and lengths up to a million beats.
-
-`src/als.rs:1237` (`read_notes`) only refuses `start < 0.0 || len <= 0.0`, which is false for NaN,
-and keeps "1e300" and "inf". A NaN length makes a note that never ends; a huge one freezes the
-editors (#28, #67). #35 covers tempo, mixer, device and automation values, not notes.
-
-**Fix:** keep a note only when its start and length are finite and within a sane bound (`MAX_BAR`
-bars); clamp velocity and probability after the finite check.
-
-### - [x] 115. A Set's audio clip can play at infinite or NaN gain or pitch (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. Clip gain is held to -70..+24 dB, transpose to +-48 and detune to +-50, after the finite check.
-
-`src/als.rs:1107`: SampleVolume, PitchCoarse and PitchFine go into `gain_db`, `transpose` and
-`detune` unchecked. SampleVolume "1e300" gives about 6000 dB, so the clip is mixed at infinite
-gain and the main output turns into inf/NaN; PitchCoarse "1e30" gives an infinite playback rate.
-
-**Fix:** drop values that are not finite; clamp gain to −70…+24 dB, transpose to ±48 and detune
-to ±50.
-
-### - [x] 117. A Scala tuning file can set NaN or infinite pitches (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. A pitch that is not finite or beyond +-12,000 cents is refused.
-
-`src/library.rs:571`: ratios and cents are parsed with `f64::parse`, which accepts "nan", "inf" and
-`1.e999`, and the later checks are false for NaN, so a line `nan/1` loads and notes on that degree
-get a NaN frequency.
-
-**Fix:** refuse any pitch that is not finite, and limit cents to a sane range (say ±10,000).
-
 ### - [ ] 118. Convert to MIDI puts notes at the wrong times on looped or warped clips (Medium)
 
 - **Status:** Open
@@ -186,43 +103,6 @@ keeps the window frozen for minutes.
 rate, so a 4 kHz sample plays an octave high at double speed.
 
 **Fix:** write the real rate (refuse only 0), or resample when raising it.
-
-### - [x] 122. A groove file's values are not checked (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Fixed:** 2026-12-05 15:30 UTC, on top of commit `07a31e6`. `load_groove` refuses a grid outside 1/64-4 beats, timing beyond a grid, velocities outside -1..1, a length past 1,024 beats and more than 4,096 steps.
-
-`src/library.rs:458` (`apply_groove`) only refuses a grid of 0 or less: a grid of 1e-300 moves
-every note to beat 0, and a timing value of 1e300 moves notes far past the end (the #28/#67
-freeze). `load_groove` takes the file as it is.
-
-**Fix:** in `load_groove`, refuse a grid outside 1/64–4 beats, timing beyond ±grid, and velocities
-outside −1…1.
-
-### - [x] 123. A Set's song positions are not limited (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. Locators, the loop and arrangement clip positions are held to a million beats (and finite, through `fin`).
-
-`src/als.rs:498`: locator times, the transport loop (`:505`–`:506`) and arrangement clip start and
-end (`:631`–`:636`) only go through `.max(0.0)`, which keeps infinity and 1e300. A clip starting
-at 1e300 makes the arrangement's length 1e300 and the bar-by-bar loops run near forever; a loop
-length of 1e300 never wraps.
-
-**Fix:** drop values that are not finite and clamp positions to `MAX_BAR` bars.
-
-### - [x] 124. A huge GlobalQuantisation crashes debug builds (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. `saturating_add`.
-
-`src/als.rs:514`: `quant_beats(q + 1)` overflows for `i64::MAX`, which panics in debug and test
-builds (release builds wrap and fall back to 4 beats).
-
-**Fix:** `q.saturating_add(1)`.
 
 ### - [ ] 230. A Set past 512 MB unpacked can report bad text instead of "too big" (Low)
 
@@ -282,17 +162,6 @@ builds (release builds wrap and fall back to 4 beats).
 `src/sf2.rs:59`: the cache key is `(s, e, rate)` but the extracted file name leaves out the rate, so the second region overwrites the first's WAV. The zone sounds right after loading (the audio is in memory) but plays at the wrong pitch and speed once the Set is saved and reopened.
 
 **Fix:** put the rate in the file name (`{s}-{e}-{rate}.wav`), or leave it out of the key.
-
-### - [x] 240. Automation point times from a Live Set are not limited (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 3, third pass)
-- **Re-checked:** 2026-12-04 14:34 UTC, still present (targeted review of `als.rs`)
-- **Fixed:** 2026-12-05 15:30 UTC, on top of commit `07a31e6`. Automation point times are held to 0..1e6 beats.
-
-`src/als.rs:97`: only `.max(0.0)` is applied, unlike every other song position (#123's fix), so `<FloatEvent Time="1e300" .../>` loads a lane ending at 1e300 beats; `clip_envelopes` is the same. Scaling or moving points then works near overflow.
-
-**Fix:** `(t + shift).clamp(0.0, 1e6)`.
 
 ### - [ ] 241. A key written with a capital M for major is read as minor (Low)
 

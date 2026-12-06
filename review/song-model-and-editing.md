@@ -5,23 +5,6 @@ progress and the Work list of every finding are in [`REVIEW.md`](../REVIEW.md).
 
 The undo history is capped (`prefs.undo_limit`, 10–2000), so it cannot grow without limit.
 
-### - [x] 58. A Set can hand out duplicate ids, and a 0 time signature or tempo is not repaired (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 13:32 UTC, commit `98281ca`
-- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. `Song::fix` raises `next_uid` past every track and device id (racks included) and repairs a tempo that is not finite or out of range and time signatures of 0 or not a power of two.
-- **Fixed:** 2026-12-04 12:23 UTC, on top of commit `abcd2cd` (not yet committed). Completed by #228.
-- **Reopened:** 2026-12-04 06:00 UTC: the review of the fixes found the fix incomplete, see #228
-
-`src/model.rs:2179` (`Song::fix`) never raises `next_uid` above the ids already in the Set. A
-hand-edited Set (or one from another tool) with `next_uid: 2` and tracks 3–6 gives the next
-inserted track id 3, the same as an existing one, and selection, groups, automation and modulator
-targets then mix the two up. `fix` also leaves `sig_num`/`sig_den` of 0 and a tempo of 0 or NaN, so
-`bar_len()` can be 0 and Import MIDI makes 0-length clips (`src/editops.rs:556`).
-
-**Fix:** in `fix`, set `next_uid` to more than the largest track, return, Main and device id
-(devices inside racks included), and clamp the time signature and tempo.
-
 ### - [ ] 59. Changing a warped clip's BPM leaves its warp markers behind (Medium)
 
 - **Status:** Open
@@ -100,18 +83,6 @@ those plug-ins at their initial patch.
 
 **Fix:** use `self.set_json()` (or `write_set`), as `save_template` does.
 
-### - [x] 150. Dragging an MPE point crashes on a Set with points out of order (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. `Expr::tidy` puts points in order, within 0..1 and finite; `set` uses `max`/`min`.
-
-`src/model.rs:297` (`Expr::set`) calls `t.clamp(lo, hi)` with the neighbours' positions, which
-panics when they are out of order, and loading only runs `Expr::tidy`, which fixes counts, not
-order. A Set with such a lane opens fine and crashes on the first drag.
-
-**Fix:** sort and clamp each lane's points in `tidy`, and use `t.max(lo).min(hi.max(lo))` in `set`.
-
 ### - [x] 151. A small hostile MIDI file can hang Import MIDI File (Medium)
 
 - **Status:** Fixed, not yet verified
@@ -124,18 +95,6 @@ runs `Song::fix`: work that grows with the square of the count. 50,000 one-note 
 freezes the window for good.
 
 **Fix:** refuse files with more than a fixed number of parts (say 64), and say so.
-
-### - [x] 152. Devices two racks deep in an older Set can crash the device panel (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. `Song::fix` walks racks and kit returns at any depth, on every track including Main.
-
-`src/model.rs:2431`: `Song::fix` fills in missing controls (`fill_params`, whose comment says a
-short list crashed the panel) and runs `migrate_kit_pads` only on top-level devices and one chain
-level down, not on racks inside racks or a drum kit's return chains, and never on the Main track.
-
-**Fix:** walk `chains` and `kit_returns` recursively in both passes.
 
 ### - [ ] 153. Consolidated audio drifts out of time when the tempo changes (Medium)
 
@@ -172,16 +131,6 @@ from the Groove Pool and clip envelopes disappear and the clip sounds different.
 
 **Fix:** change the text, or use `FollowAction::Next`.
 
-### - [x] 228. `Song::fix` still misses the device ids inside a frozen track's original (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 06:00 UTC, commit `f42c86a` (review of the fixes in pull request #7)
-- **Fixed:** 2026-12-04 12:23 UTC, on top of commit `abcd2cd` (not yet committed). `fix` also counts the ids in a frozen track's kept original.
-
-`src/model.rs:2449`: `devices()` walks only the live tracks, never `t.frozen`, so the `next_uid` repair (the fix for #58) can still hand out an id a frozen original uses. In a hand-edited Set with a low `next_uid`, a new device takes such an id and Unfreeze brings back a second device with it, so automation and modulators hit the wrong one.
-
-**Fix:** also walk `t.frozen` (its uid, devices and chains) when working out the highest id.
-
 ### - [ ] 265. Slice to New MIDI Track can make a track with two instruments (Medium)
 
 - **Status:** Open
@@ -200,16 +149,6 @@ from the Groove Pool and clip envelopes disappear and the clip sounds different.
 `src/editops.rs:153`: `quantize_audio` starts `pins` from the beat-0 markers only and overwrites `c.warp_markers` with them plus the hit pins, so markers at beats 8 and 12 on a warped vocal disappear and the audio between is stretched differently. Only Undo brings them back.
 
 **Fix:** keep the existing markers and add hit pins between them (skipping hits too close to a kept marker), or ask before replacing them.
-
-### - [x] 270. A Set with an id near the maximum crashes debug builds or reuses ids (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 06:30 UTC, commit `53c9200` (part 5, third pass)
-- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). Opening refuses a Set with an id past 2^52; `uid` saturates, the colour index can't overflow, `sel_pad` saturates.
-
-`src/model.rs:2191`: `fix` raises `next_uid` to the largest id in the file with no cap, then `uid()` does `next_uid += 1` and `add_track` computes `uid as usize * 5` (`:2510`); `migrate_kit_pads` adds 36 to `sel_pad` unchecked (`:171`). With a device uid of 18446744073709551615, the first Add Track panics in debug and in release wraps to 0 and 1, the Main track's id.
-
-**Fix:** refuse or remap ids above a sane limit on load, use `checked_add`/`wrapping_mul` for the colour index, and `saturating_add` for `sel_pad`.
 
 ### - [ ] 271. Every loaded sample is kept in memory twice (Medium)
 
@@ -260,16 +199,6 @@ from the Groove Pool and clip envelopes disappear and the clip sounds different.
 `src/actions.rs:163`: `arm_selected` calls `self.changed()` even when nothing was armed, adding a "Change" row to the history and marking the Set unsaved.
 
 **Fix:** call `changed()` only when `t.arm` was flipped.
-
-### - [x] 336. A copied frozen track keeps the source track's device ids in its frozen original (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 12:39 UTC, commit `56a9cb3` (review of the fixes in commit `56a9cb3`)
-- **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). `Song::renew_copy_ids` renews the frozen original's device ids and lanes too; used by every track copy path.
-
-`src/app.rs:2381` (also :3046, :4183 and `src/session.rs:1890`): Duplicate Track and the paste and return-copy paths renew only `t.devices` and remap only the visible lanes and clips; `t.frozen`'s devices, lanes and clips keep the source's ids. Example: freeze track A, duplicate it, unfreeze the copy: its devices come back with track A's ids, so automation, modulators and the device panel aimed at one hit the other.
-
-**Fix:** also run `renew_device_ids` and `remap_track` on `t.frozen`, or clear it as the path at :3046 does.
 
 ### - [ ] 382. Consolidate brings back the notes of deactivated clips (Medium)
 

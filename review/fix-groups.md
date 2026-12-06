@@ -6,8 +6,8 @@ the record of each finding's status. A group keeps its number for good, so the r
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-06 01:08 UTC: 30 groups with open work (262 open or partly fixed findings), and 8
-groups whose findings are all fixed and wait to be verified. 69 grouped findings are fixed and not
+As of 2026-12-06 01:37 UTC: 30 groups with open work (262 open or partly fixed findings), and 8
+groups whose findings are all fixed and wait to be verified. 61 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -340,7 +340,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #438 (Medium - fixed, not yet verified): Quitting or turning the audio engine off leaves notes sounding on an external synth
 - #174 (Low - fixed, not yet verified): The Drum Synth's pads can leave a note held
 
-## 3. Bad values from files reaching the engine (3 Medium, 5 Low)
+## 3. Bad values from files reaching the engine (3 Medium, 2 Low)
 
 **Shared fix:** One check when a Set, preset or Live Set is loaded (`Song::sanitize`): clamp pitches, gains, tunings, times and signatures, and drop non-finite values; plus NaN guards in feedback paths.
 
@@ -348,10 +348,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #469 (Medium): A drum pad or kit-return effect that outputs NaN silences the kit for good
 - #476 (Low): The Set check raises very quiet sample zones to -70 dB
 - #244 (Medium - fixed, not yet verified): One NaN sample in an impulse response makes the Convolution Reverb output NaN for good
-- #122 (Low - fixed, not yet verified): A groove file's values are not checked
 - #197 (Low - fixed, not yet verified): The MPE tab freezes the window on a Set with a time signature of 0
-- #240 (Low - fixed, not yet verified): Automation point times from a Live Set are not limited
-- #297 (Low - fixed, not yet verified): An extreme number in a bar.beat.sixteenth field overflows
 
 ## 22. Network Sync (4 Medium, 2 Low, 1 Info)
 
@@ -365,15 +362,13 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #192 (Medium - fixed, not yet verified): A copy joining Network Sync can switch the session to its own tempo
 - #368 (Low - fixed, not yet verified): Network Sync shows as on with no error when its thread cannot start
 
-## 28. Group tracks (2 Medium, 3 Low)
+## 28. Group tracks (1 Medium, 2 Low)
 
 **Shared fix:** Treat a group with its members in cut, duplicate, drag and grouping.
 
 - #464 (Medium): A duplicated or pasted group keeps its sidechains on the original tracks
 - #71 (Low): Dragging a track header in Session View ignores groups
 - #478 (Low): Grouping tracks from two sub-groups of one group takes them out of that group
-- #159 (Medium - fixed, not yet verified): Cut on a group track loses the tracks inside it
-- #288 (Low - fixed, not yet verified): Duplicate on a group track copies only the empty group
 
 ## 32. Audio thread: too much work in one block (1 Medium, 2 Low)
 
@@ -383,25 +378,22 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #253 (Low): The spectral effects move their whole input window every sample
 - #397 (Low): A burst of notes on a Plucked Duo Synth can overload one audio block
 
-## 36. '1 Bar' stored as a number of beats (1 Medium, 3 Low)
+## 36. '1 Bar' stored as a number of beats (1 Medium, 2 Low)
 
 **Shared fix:** Store a 'bar' marker and work out the length from the signature in force.
 
 - #471 (Medium): 'N Bars' launches follow the wrong bars while the arrangement loop is on
 - #465 (Low): Sets saved with the old '1 Bar' launch quantization keep a fixed beat grid
 - #473 (Low): A Repeat clip with '1 Bar' quantization retriggers every 4 beats, not every bar
-- #442 (Low - fixed, not yet verified): Launch Quantization '1 Bar' (Ctrl+9) keeps the bar length from when it was pressed
 
-## 20. Playback, launching and the loop (5 Medium, 1 Low)
+## 20. Playback, launching and the loop (4 Medium)
 
 **Shared fix:** Engine fixes around clip launch, the loop wrap, reopening the output and chasing.
 
 - #205 (Medium - fixed in part): Reopening the output at another sample rate drops MIDI out, chase and plug-in state
 - #470 (Medium): After the output changes sample rate, MIDI clock out stops
 - #283 (Medium - fixed, not yet verified): Clicking the beat ruler while playing skips note chasing
-- #330 (Medium - fixed, not yet verified): The fix for #319 never takes effect: the loop-end flag is cleared before the wrap
 - #353 (Medium - fixed, not yet verified): The loop-end flag can outlive its block and fire a burst of notes on a later wrap
-- #355 (Low - fixed, not yet verified): A different clip with the same name, length and note count takes over the playing one mid-clip
 
 ## 35. Edits reaching the engine before they are checked (2 Medium, 1 Low)
 

@@ -5247,3 +5247,72 @@ mod fill_params_tests {
         assert_eq!(d.get("region_end"), Some(100.0));
     }
 }
+
+#[cfg(test)]
+mod repair_tests {
+    use super::*;
+
+    /// `fix` hands out ids past every one in use - devices two racks deep and a frozen track's
+    /// kept original included - and repairs a tempo or signature no beat calculation can use
+    /// (#58, #152, #228); devices that deep get every control filled in.
+    #[test]
+    fn fix_repairs_ids_tempo_signatures_and_deep_racks() {
+        let mut s = Song::empty();
+        let a = s.add_track(TrackKind::Midi, 0);
+        let mut inner = s.device("rack").unwrap();
+        let mut deep = s.device("room_reverb").unwrap();
+        deep.uid = 9_000;
+        deep.params.clear();
+        inner.chains = vec![Chain { devices: vec![deep], ..Default::default() }];
+        let mut outer = s.device("rack").unwrap();
+        outer.chains = vec![Chain { devices: vec![inner], ..Default::default() }];
+        s.tracks[a].devices = vec![outer];
+        let mut fz = s.tracks[a].clone();
+        let mut kept = s.device("room_reverb").unwrap();
+        kept.uid = 12_000;
+        fz.devices = vec![kept];
+        s.tracks[a].frozen = Some(Box::new(fz));
+        s.next_uid = 5;
+        s.tempo = f64::NAN;
+        s.sig_num = 0;
+        s.sig_den = 3;
+        s.fix();
+        assert!(s.next_uid >= 12_000, "next id {}", s.next_uid);
+        assert_eq!((s.tempo, s.sig_num, s.sig_den), (120.0, 1, 4));
+        let d = &s.tracks[a].devices[0].chains[0].devices[0].chains[0].devices[0];
+        assert!(!d.params.is_empty(), "the device two racks deep has its controls");
+    }
+
+    /// A copied frozen track gets new device ids in its kept original too (#336).
+    #[test]
+    fn a_copied_frozen_track_gets_ids_of_its_own() {
+        let mut s = Song::empty();
+        let a = s.add_track(TrackKind::Midi, 0);
+        let d = s.device("room_reverb").unwrap();
+        let mut fz = s.tracks[a].clone();
+        fz.devices = vec![d.clone()];
+        s.tracks[a].devices = vec![d];
+        s.tracks[a].frozen = Some(Box::new(fz));
+        let mut copy = s.tracks[a].clone();
+        copy.uid = s.uid();
+        s.renew_copy_ids(&mut copy);
+        let old = s.tracks[a].frozen.as_ref().unwrap().devices[0].uid;
+        assert_ne!(copy.frozen.as_ref().unwrap().devices[0].uid, old);
+        assert_ne!(copy.devices[0].uid, s.tracks[a].devices[0].uid);
+    }
+
+    /// Expression points from a file come out finite, within the note and in order, so a drag
+    /// between neighbours never panics (#150).
+    #[test]
+    fn expression_points_are_tidied() {
+        let mut e = Expr::default();
+        e.n[0] = 3;
+        e.pts[0][0] = [0.9, 1.0];
+        e.pts[0][1] = [f32::NAN, f32::INFINITY];
+        e.pts[0][2] = [5.0, 0.5];
+        e.tidy();
+        let p = &e.pts[0][..e.n[0] as usize];
+        assert!(p.iter().all(|q| q[0].is_finite() && (0.0..=1.0).contains(&q[0]) && q[1].is_finite()), "{p:?}");
+        assert!(p.windows(2).all(|w| w[0][0] <= w[1][0]), "{p:?}");
+    }
+}

@@ -1390,6 +1390,53 @@ mod tests {
         assert_eq!(bass.group, None);
     }
 
+    /// Bad numbers in a Live Set never come in: a NaN tempo or volume (#35), notes with a NaN
+    /// start or a huge length (#114), an audio clip at infinite gain or pitch (#115), song
+    /// positions far out (#123), a huge launch quantization (#124) and automation times far out
+    /// (#240); a Set with more than 1,000 tracks or scenes is refused (#37).
+    #[test]
+    fn bad_numbers_in_a_live_set_are_kept_out() {
+        let set = r#"<?xml version="1.0" encoding="UTF-8"?>
+<Ableton MajorVersion="5" MinorVersion="12.0_12049"><LiveSet>
+<Locators><Locators><Locator Id="0"><Time Value="1e300"/><Name Value="far"/></Locator></Locators></Locators>
+<Transport><LoopStart Value="1e300"/><LoopLength Value="1e300"/><LoopOn Value="true"/></Transport>
+<GlobalQuantisation Value="9223372036854775807"/>
+<Tracks>
+<MidiTrack Id="8"><Name><EffectiveName Value="1 Keys"/><UserName Value=""/></Name><TrackGroupId Value="-1"/><DeviceChain><Mixer><Volume><Manual Value="nan"/></Volume></Mixer><MainSequencer><ClipSlotList>
+<ClipSlot Id="0"><ClipSlot><Value><MidiClip Id="0" Time="0"><Name Value="n"/><Loop><LoopStart Value="0"/><LoopEnd Value="4"/><StartRelative Value="0"/><LoopOn Value="true"/></Loop>
+<Notes><KeyTracks><KeyTrack Id="0"><Notes><MidiNoteEvent Time="nan" Duration="1" Velocity="100"/><MidiNoteEvent Time="0" Duration="1e9" Velocity="100"/><MidiNoteEvent Time="1" Duration="inf" Velocity="100"/><MidiNoteEvent Time="2" Duration="1" Velocity="100"/></Notes><MidiKey Value="60"/></KeyTrack></KeyTracks></Notes></MidiClip></Value></ClipSlot></ClipSlot>
+</ClipSlotList></MainSequencer></DeviceChain></MidiTrack>
+<AudioTrack Id="9"><Name><EffectiveName Value="2 Audio"/><UserName Value=""/></Name><TrackGroupId Value="-1"/><DeviceChain><MainSequencer><ClipSlotList>
+<ClipSlot Id="0"><ClipSlot><Value><AudioClip Id="1" Time="0"><Name Value="a"/><Loop><LoopStart Value="0"/><LoopEnd Value="4"/><LoopOn Value="true"/></Loop><SampleRef><FileRef><RelativePath Value="Samples/x.wav"/></FileRef></SampleRef><SampleVolume Value="1e30"/><PitchCoarse Value="1e9"/><PitchFine Value="-1e9"/></AudioClip></Value></ClipSlot></ClipSlot>
+</ClipSlotList></MainSequencer></DeviceChain></AudioTrack>
+</Tracks><MainTrack><AutomationEnvelopes><Envelopes><AutomationEnvelope Id="0"><EnvelopeTarget><PointeeId Value="77"/></EnvelopeTarget><Automation><Events><FloatEvent Time="0" Value="1"/><FloatEvent Time="1e300" Value="0.1"/></Events></Automation></AutomationEnvelope></Envelopes></AutomationEnvelopes>
+<DeviceChain><Mixer><Volume><Manual Value="1"/><AutomationTarget Id="77"/></Volume><Tempo><Manual Value="nan"/></Tempo></Mixer></DeviceChain></MainTrack></LiveSet></Ableton>"#;
+        let (song, _) = parse_als_with(set, Path::new("."), &[], false).expect("opens");
+        assert!(song.tempo.is_finite() && (20.0..=999.0).contains(&song.tempo), "tempo {}", song.tempo);
+        let t = &song.tracks[0];
+        assert!(t.volume_db.is_finite(), "volume {}", t.volume_db);
+        let c = t.slots[0].as_ref().expect("the MIDI clip");
+        assert_eq!(c.notes.len(), 1, "only the good note: {:?}", c.notes.iter().map(|n| (n.start, n.len)).collect::<Vec<_>>());
+        assert_eq!((c.notes[0].start, c.notes[0].len), (2.0, 1.0));
+        let a = song.tracks[1].slots[0].as_ref().expect("the audio clip");
+        assert!(a.gain_db == 24.0 && a.transpose == 48.0 && a.detune == -50.0, "{} {} {}", a.gain_db, a.transpose, a.detune);
+        assert!(song.locators.iter().all(|l| l.beat <= 1e6));
+        assert!(song.loop_start <= 1e6 && song.loop_len <= 1e6, "{} {}", song.loop_start, song.loop_len);
+        assert!(song.quant.is_finite());
+        for l in song.tracks.iter().chain([&song.master]).flat_map(|t| t.auto.iter()) {
+            assert!(l.points.iter().all(|p| (0.0..=1e6).contains(&p.beat)), "{:?}", l.points);
+        }
+        // too many tracks or scenes: refused, not built
+        let many = |tracks: usize, scenes: usize| {
+            let tr = r#"<MidiTrack Id="1"><Name><EffectiveName Value="t"/><UserName Value=""/></Name><TrackGroupId Value="-1"/><DeviceChain/></MidiTrack>"#.repeat(tracks);
+            let sc = r#"<Scene Id="0"><Name Value=""/></Scene>"#.repeat(scenes);
+            format!(r#"<?xml version="1.0" encoding="UTF-8"?><Ableton><LiveSet><Tracks>{tr}</Tracks><Scenes>{sc}</Scenes></LiveSet></Ableton>"#)
+        };
+        assert!(parse_als_with(&many(1_001, 1), Path::new("."), &[], false).is_err());
+        assert!(parse_als_with(&many(1, 1_001), Path::new("."), &[], false).is_err());
+        assert!(parse_als_with(&many(1_000, 8), Path::new("."), &[], false).is_ok());
+    }
+
     /// A small Set in the file's layout: a MIDI track with a session clip and an arrangement
     /// clip, a drum rack and a reverb, an audio track whose sample is missing, a group, a
     /// return, two scenes, tempo 96 and 3/4.

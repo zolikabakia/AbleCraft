@@ -7534,3 +7534,23 @@ mod side_layout_tests {
         assert_eq!(App::side_layout_ordered(HISTORY_W + 400.0, 420.0, true, true, true), (false, false));
     }
 }
+
+#[cfg(test)]
+mod load_set_tests {
+    /// A Set whose ids are past 2^52 is refused: the next ids handed out would wrap round
+    /// onto ones in use (#270).
+    #[test]
+    fn a_set_with_ids_out_of_range_is_refused() {
+        let dir = std::env::temp_dir().join(format!("ablecraft-uid-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("x.ablecraft");
+        let mut s = crate::model::Song::empty();
+        s.next_uid = (1 << 52) + 7;
+        std::fs::write(&p, serde_json::to_string(&s).unwrap()).unwrap();
+        assert!(super::load_set(&p).is_err());
+        s.next_uid = 1_000;
+        std::fs::write(&p, serde_json::to_string(&s).unwrap()).unwrap();
+        assert!(super::load_set(&p).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

@@ -126,18 +126,6 @@ buffer an assertion or an error, not a silent no-op.
 
 **Fix:** rest only after the output has been quiet for at least the effect's tail (`tail_samples()` plus latency, or the delay buffer's length), and never while Freeze is on.
 
-### - [x] 204. Recording plays at the wrong speed and pitch when input and output rates differ (High)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 05:05 UTC, commit `3c2e5d3` (part 1, second pass with no finding limit)
-- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. The input is opened at the output's rate when the card can; otherwise it is converted as it comes in (`Resample`, tested by `an_input_at_another_rate_is_converted`). Not tried on hardware with two rates.
-- **Reopened:** 2026-12-04 06:00 UTC: the review of the fixes found the fix incomplete, see #220
-- **Fixed:** 2026-12-04 07:33 UTC, with #220 (the rate is followed again after the output device changes rate). Status brought in line on 2026-12-04 18:59 UTC; still not tried on hardware with two rates.
-
-`src/engine.rs:4746`: `start_input` opens the input at its own default rate and `render_chunk` reads one input frame per output frame, with no resampling and no check. A USB microphone at 44.1 kHz with speakers at 48 kHz gives takes that play about 8.8 % fast and high, and the input queue keeps running dry, so monitoring crackles.
-
-**Fix:** open the input at the output's rate (a supported config with `sample_rate == rt.sr`), resample, or refuse with a clear message.
-
 ### - [ ] 205. Reopening the output at another sample rate drops MIDI out, chase and plug-in state (Medium)
 
 - **Status:** Fixed in part, see #470
@@ -197,30 +185,6 @@ buffer an assertion or an error, not a silent no-op.
 `src/engine.rs:2646`: after any wrap (the fix for #17), `e0` is set to `loop_start`, so `emit_notes` plays every note from the loop start up to the wrapped position, all at offset 0. The wrap takes any playhead up to a beat past the end, not only `loop_cut`'s small overshoot. Loop 0–16 with 1/16 hi-hats and the playhead at 16.9 (or the loop end dragged left of the playhead): the hats at 0, 0.25, 0.5 and 0.75 sound together.
 
 **Fix:** move `e0` back only by the overshoot `loop_cut` can leave (when `a0 - loop_start` is under a frame or two of beats); otherwise keep `e0 = a0`.
-
-### - [x] 330. The fix for #319 never takes effect: the loop-end flag is cleared before the wrap (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 12:39 UTC, commit `56a9cb3` (review of the fixes in commit `56a9cb3`)
-- **Re-checked:** 2026-12-04 14:34 UTC, still present (`src/engine.rs:2698`, targeted review of `engine.rs`)
-- **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). The flag is taken only by the block that wraps (and cleared when stopped); the new test, with a tempo lane dropping from 233 to 60 BPM after the loop end, fails without this fix.
-- **Reopened:** 2026-12-04 18:59 UTC: the review of the fixes in `d4ce62c` found the fix incomplete, see #353
-- **Fixed:** 2026-12-05 15:30 UTC, on top of commit `07a31e6`. Completed by #353.
-
-`src/engine.rs:2616`: `render` calls `loop_cut`, which sets `cut_at_loop`, and then `render_chunk` for that same cut block, and `render_chunk` clears the flag with `std::mem::take` (line 2698) although that block has not wrapped yet. The next block, the one that wraps, starts at or past the loop end, so `loop_cut` returns early without setting the flag and `from_cut` is always false. Example: an arrangement loop over a 160 BPM section with tempo automation dropping to 70 BPM right after the loop end still skips the loop's first note (#17, #319).
-
-**Fix:** take the flag only when the block wraps (`let from_cut = wrapped && std::mem::take(&mut self.cut_at_loop)`), or set it after `render_chunk` returns; add a test with a tempo lane that drops below half the tempo after the loop end.
-
-### - [x] 332. A playing clip stops when a copy with the same id is added before it (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 12:39 UTC, commit `56a9cb3` (review of the fixes in commit `56a9cb3`)
-- **Re-checked:** 2026-12-04 14:34 UTC, still present (targeted review of `engine.rs`)
-- **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). Clips dropped from the library get a new id each time; `sync_with` keeps a playing clip that was renumbered when its row still holds the same clip.
-
-`src/engine.rs:2130`: `Rt::sync` now follows a playing clip by id, and `Song::unique_clip_ids` keeps an id on its first occurrence in track and slot order and renumbers later ones, so when a copy lands earlier, the clip that is playing gets the new id. Dropping a browser clip is one way in (`src/app.rs:3100`-3126): `lib_clips[i]` is cloned with the same id on every drop. Example: drop library clip X on track 3 and launch it, then drop X on track 1: track 3's clip is renumbered, `sync` cannot find it, and it stops. Dropped on the same track above it, the play state moves to the new copy instead.
-
-**Fix:** give every clip placed from the library (and any other copying path) a `new_clip_id()`; also make `sync` fall back to the old slot when the clip there is unchanged, or make `unique_clip_ids` keep ids on clips already in the Set.
 
 ### - [x] 338. Syncing the engine searches the old track list once per track, under the lock (Low)
 
@@ -284,16 +248,6 @@ buffer an assertion or an error, not a silent no-op.
 `src/engine.rs:2722`: since the fix for #330, `cut_at_loop` is taken only by a block that wraps and cleared only on stop; `locate()` and turning the loop off do not clear it. A later wrap that `loop_cut` did not cause then still sees `from_cut`, sets `e0` to `loop_start`, and plays every note from the loop start up to the playhead at once (#221 again). Example: a cut falls exactly at the end of an audio callback, so the flag stays set; before the next callback the person clicks the ruler half a beat past the loop end, and the loop's first half beat of notes sounds together.
 
 **Fix:** clear `cut_at_loop` in `locate()` and in any block that does not wrap, or keep the cut's beat and check that `a0` matches it.
-
-### - [x] 355. A different clip with the same name, length and note count takes over the playing one mid-clip (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 18:59 UTC, commit `d4ce62c` (review of the fixes in commit `d4ce62c`)
-- **Fixed:** 2026-12-05 15:30 UTC, on top of commit `07a31e6`. The fallback also needs the same pitches in order (timing aside: the engine's copy carries the groove).
-
-`src/engine.rs:2148`: the `same_here` fallback (for #332) treats a clip as the same when its name, length, note count and audio path match, not its notes. Pasting or dropping a different clip with matching details onto the playing slot keeps the track playing from the old position instead of stopping, and `tr.held` is not cleared, so the old clip's held notes keep sounding. Example: "Clip" (4 bars, 16 notes) plays in slot 2 and another "Clip" (4 bars, 16 notes, other pitches) is pasted there.
-
-**Fix:** compare the notes or a content hash, or use the fallback only for clips `Song::unique_clip_ids` renumbered, e.g. by passing its old-to-new id map to `sync`.
 
 ### - [x] 357. A device whose `reset()` keeps panicking is retried on every edit, uncounted (Low)
 

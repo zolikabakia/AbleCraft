@@ -128,19 +128,6 @@ another device.
 **Fix:** when a device is removed, drop lanes and envelopes on its id (racked devices included) and
 remove it from every `mod_target` and `mod_more`.
 
-### - [x] 73. Typing "nan" as the tempo sets a NaN tempo (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 13:43 UTC, commit `98281ca` (part 6b of the full `src/` review)
-- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. The typed tempo and typed bar.beat.sixteenth positions accept finite numbers only.
-
-`src/controlbar.rs:422`: `parse::<f64>()` accepts "nan", and `NaN.clamp(20.0, 999.0)` stays NaN,
-so the 20–999 limit does not apply. `Song::fix` does not check the tempo (#58), so the NaN reaches
-the engine and is saved in the Set: every beat and time calculation becomes NaN.
-
-**Fix:** accept a typed value only when `v.is_finite()`, here and in every other typed number
-field; the same helper as #35.
-
 ### - [x] 74. Extract Chain on a return or main track deletes the chain (Medium)
 
 - **Status:** Fixed, not yet verified
@@ -289,18 +276,6 @@ away, so the whole clip is deleted while only the notes go to the clipboard.
 older autosave may remain).
 
 **Fix:** `self.request(Pending2::OpenPath(p))` for dropped Set files.
-
-### - [x] 159. Cut on a group track loses the tracks inside it (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Re-checked:** 2026-12-05 13:19 UTC, still present (targeted review of the main interface views)
-- **Fixed:** 2026-12-05 19:27 UTC, on top of commit `20a6dd8`. Cut and Copy of a group take it with every track inside it (`Clipboard::Tracks`, `Song::track_block`); Paste puts them all back, the copies in the copied group (`insert_track_block`, tested in `a_group_is_copied_with_its_tracks`).
-
-`src/session.rs:1681`: the track menu's Cut copies only the group header, then deletes the group
-with all its tracks; Paste brings back an empty group. Copy has the same gap.
-
-**Fix:** copy the group with its tracks and paste them together, or disable Cut and Copy for groups.
 
 ### - [x] 160. Unfreezing after scene edits puts clips in the wrong scenes (Medium)
 
@@ -717,16 +692,6 @@ both modes take the same click.
 
 **Fix:** re-find the selected locator after sorting and removal (by beat and name, as LocatorMove does at `:827`), or clear it.
 
-### - [x] 288. Duplicate on a group track copies only the empty group (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6a, full re-read)
-- **Fixed:** 2026-12-05 19:27 UTC, on top of commit `20a6dd8`. Duplicate on a group copies it with everything inside it, after its last track (`insert_track_block`, tested in `a_group_is_copied_with_its_tracks`).
-
-`src/app.rs:2359`: the tracks inside stay in the original group, so the copy is a silent empty group between the original and its members.
-
-**Fix:** duplicate the group with its `descendants`, fresh ids and the copies' `group` pointing at the new group, or refuse with a notice.
-
 ### - [ ] 289. Settings > Plug-Ins reads the plug-in list from disk every frame (Low)
 
 - **Status:** Open
@@ -793,17 +758,6 @@ both modes take the same click.
 `src/rackview.rs:289`: Drop Chain only clamps `sel_chain`, so with C selected, deleting A selects B. Deleting the last zone (`src/zoneview.rs:241`) leaves the selection past the end and the zone editor disappears.
 
 **Fix:** decrement `sel_chain` when `ci < sel_chain` (and reset `sel_in_chain`); clamp the zone selection after removal.
-
-### - [x] 297. An extreme number in a bar.beat.sixteenth field overflows (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6b, third pass)
-- **Re-checked:** 2026-12-05 13:27 UTC, still present (targeted review of the interface panels and dialogs)
-- **Fixed:** 2026-12-05 15:30 UTC, on top of commit `07a31e6`. A typed part is taken only within a million.
-
-`src/controlbar.rs:176`: the text is parsed as `i64` and `(v[0] - off)` overflows for `i64::MIN`, panicking debug builds.
-
-**Fix:** parse within a small range, or use `saturating_sub`.
 
 ### - [x] 318. Edit > Delete deletes leftover selected notes instead of the track or clip just picked (Medium)
 
@@ -1106,16 +1060,6 @@ both modes take the same click.
 `src/command_run.rs:21`: `key_command` still runs plain Space and F9 through the catalog (`playback.play`, `playback.record_arrangement`) after `handle_keys` has checked `prefs.key_play`/`key_record`, so with Play set to P, Space still starts and stops the transport.
 
 **Fix:** skip the catalog's Space/F9 when `key_play`/`key_record` have been changed, or bind those commands from the prefs.
-
-### - [x] 442. Launch Quantization '1 Bar' (Ctrl+9) keeps the bar length from when it was pressed (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-05 14:21 UTC, commit `db0b913` (targeted review of the rest of part 2, `main.rs` and `build.rs`)
-- **Fixed:** 2026-12-05 20:24 UTC, on top of commit `20a6dd8`. Ctrl+9 picks the control bar's '1 Bar' (4 beats), and the engine waits for the bar lines of the signature in force for '1 Bar' and 'N Bars' (`next_bars`, tested in `bar_quantization_follows_the_time_signature`); Ctrl+1/Ctrl+2 step from the nearest choice.
-
-`src/command_run.rs:186`: in 3/4, Ctrl+9 stores quant = 3.0, so after a switch to 4/4 clips launch every 3 beats, off the bar; from a value not in `QUANTS`, Ctrl+1/Ctrl+2 jump from the default index (3.0 → 8 beats). Compare #418.
-
-**Fix:** store a 'bar' marker or snap to `QUANTS`.
 
 ### - [ ] 443. A quick drag on an MPE point can add a new point instead of moving it (Low)
 

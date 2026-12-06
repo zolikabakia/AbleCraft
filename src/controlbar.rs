@@ -235,6 +235,12 @@ fn type_in(ui: &mut egui::Ui, id: Id, r: Rect, open_with: Option<String>) -> Opt
     None
 }
 
+/// A typed tempo (a comma for the decimal point too), held to 20..999 BPM; only a finite
+/// number: "nan" parses, and passes through `clamp`.
+pub fn parse_tempo(s: &str) -> Option<f64> {
+    s.trim().replace(',', ".").parse::<f64>().ok().filter(|v| v.is_finite()).map(|v| v.clamp(20.0, 999.0))
+}
+
 /// Reads "bar.beat.sixteenth" (dots, commas, spaces or colons between; missing parts count as 1)
 /// as a position in beats. `len` makes it a length instead (parts count from 0).
 pub fn parse_bbs(s: &str, bar_len: f64, beat_len: f64, len: bool) -> Option<f64> {
@@ -421,8 +427,8 @@ impl App {
         let tresp = if dresp.hovered() { dresp.clone() } else { iresp.clone() };
         if let Some(s) = type_in(ui, tid, tf, start) {
             // (a finite number only: "nan" parses, and passes through `clamp`)
-            if let Some(v) = s.trim().replace(',', ".").parse::<f64>().ok().filter(|v| v.is_finite()) {
-                self.song.tempo = v.clamp(20.0, 999.0);
+            if let Some(v) = parse_tempo(&s) {
+                self.song.tempo = v;
                 self.changed();
             }
         }
@@ -1212,5 +1218,25 @@ mod typing_tests {
         assert_eq!(parse_bbs("0.2.0", 4.0, 1.0, true), Some(2.0));
         assert_eq!(parse_bbs("abc", 4.0, 1.0, false), None);
         assert_eq!(bbs_text(32.0 + 1.5, 4.0, false), "9.2.3");
+    }
+}
+
+#[cfg(test)]
+mod typed_value_tests {
+    use super::*;
+
+    /// A typed tempo or position must be a finite number, and a position's parts at most a
+    /// million (#73, #297).
+    #[test]
+    fn typed_values_must_be_finite_and_in_range() {
+        assert_eq!(parse_tempo("128,5"), Some(128.5));
+        assert_eq!(parse_tempo("5000"), Some(999.0));
+        for bad in ["nan", "NaN", "inf", "-inf"] {
+            assert_eq!(parse_tempo(bad), None, "{bad}");
+        }
+        assert_eq!(parse_bbs("2.1.1", 4.0, 1.0, false), Some(4.0));
+        for bad in ["nan", "inf.1.1", "1e300", "99999999999999999999.1.1", "1.1.1e9"] {
+            assert_eq!(parse_bbs(bad, 4.0, 1.0, false), None, "{bad}");
+        }
     }
 }
