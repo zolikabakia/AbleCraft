@@ -2234,3 +2234,33 @@ mod folder_tests {
         assert_eq!(folder_levels("x", "One"), vec!["x/One"]);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    /// A file copied into a folder from outside shows up once its section is opened again from
+    /// the sidebar: the folder's scan isn't kept for the whole session (#419).
+    #[test]
+    fn opening_a_section_again_reads_its_folders_afresh() {
+        let dir = std::env::temp_dir().join(format!("ablecraft-places-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let wav = |name: &str| {
+            let spec = hound::WavSpec { channels: 1, sample_rate: 48000, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+            let mut w = hound::WavWriter::create(dir.join(name), spec).unwrap();
+            for _ in 0..480 {
+                w.write_sample(0i16).unwrap();
+            }
+            w.finalize().unwrap();
+        };
+        wav("one.wav");
+        let mut app = crate::app::App::for_tests();
+        app.browser_go("Places");
+        let before = super::folder_items(&dir).len();
+        wav("two.wav");
+        assert_eq!(super::folder_items(&dir).len(), before, "kept while the section stays open");
+        app.browser_go("Places");
+        let after = super::folder_items(&dir).len();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(after, before + 1, "the new file shows up");
+    }
+}

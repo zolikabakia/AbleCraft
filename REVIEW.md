@@ -230,8 +230,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-remove the finding. On 2026-12-07 the list holds 16 High, 85 Medium and 113 Low findings
-and 2 Info: 154 open, 3 fixed in part and 59 fixed and not yet verified
+remove the finding. On 2026-12-07 the list holds 13 High, 82 Medium and 111 Low findings
+and 2 Info: 154 open, 3 fixed in part and 51 fixed and not yet verified
 (verified findings are removed, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -271,22 +271,16 @@ one leaves its group.
 | 363 | Interface | Medium | The first plug-in folder change of a session rescans the old folders | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 21:13 |  |
 | 402 | Interface | Medium | Cut on a Shift-selected block of clip slots copies one clip but deletes them all | Open | 2026-12-05 13:19 | | |
 | 415 | Interface | Medium | View > Zoom In makes the interface smaller on a display scaled above 100 % | Open | 2026-12-05 13:27 | | |
-| 419 | Interface | Medium | Files added to a Places folder never appear until AbleCraft restarts | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-05 21:59 |  |
-| 68 | Interface | High | Every save and autosave holds the audio lock while plug-ins give their state | Fixed, not yet verified | 2026-12-03 13:38 | 2026-12-04 05:42 |  |
 | 66 | Interface | Medium | The note editor copies the whole Set every frame when folded to the scale | Open | 2026-12-03 13:38 | | |
 | 67 | Interface | Medium | A very long note or clip freezes the editors | Fixed, not yet verified | 2026-12-03 13:38 | 2026-12-04 07:33 |  |
 | 71 | Interface | Low | Dragging a track header in Session View ignores groups | Open | 2026-12-03 13:38 | | |
 | 75 | Interface | Medium | The browser reads folders from disk every frame in Current Project and User Library | Open | 2026-12-03 13:43 | | |
-| 79 | Interface | Medium | A rack's Auto Select fills the undo history while you play | Fixed, not yet verified | 2026-12-03 13:43 | 2026-12-05 18:47 |  |
 | 76 | Interface | Low | Show Similar Files freezes the window while it analyses every sample | Fixed, not yet verified | 2026-12-03 13:43 | 2026-12-05 21:59 |  |
 | 77 | Interface | Low | The Groove chooser reads every groove file every frame while open | Open | 2026-12-03 13:43 | | |
 | 78 | Interface | Low | The Date Modified column asks the disk for every file's date every frame | Open | 2026-12-03 13:43 | | |
 | 80 | Interface | Low | A very short fader jumps to +6 dB when pressed | Open | 2026-12-03 13:43 | | |
-| 81 | Interface | Low | The Rename dialog can rename the wrong clip or track if the Set changes | Fixed, not yet verified | 2026-12-03 13:43 | 2026-12-06 15:28 |  |
 | 82 | Interface | Low | The interface takes the engine lock every frame to read the sample rate | Open | 2026-12-03 13:43 | | |
 | 156 | Interface | High | Dragging the loop brace's start handle can crash AbleCraft | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-04 05:42 |  |
-| 158 | Interface | High | Dropping a Set file on the window throws away unsaved changes | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-04 05:42 |  |
-| 258 | Interface | High | Saving erases the stored state of a hosted plug-in that isn't running here | Fixed, not yet verified | 2026-12-04 06:27 | 2026-12-04 07:33 |  |
 | 259 | Interface | High | Dragging a clip envelope's last point can crash AbleCraft | Fixed, not yet verified | 2026-12-04 06:27 | 2026-12-04 07:33 |  |
 | 260 | Interface | High | Dragging an automation point crashes on a Set with points out of order or NaN | Fixed, not yet verified | 2026-12-04 06:27 | 2026-12-04 07:33 |  |
 | 277 | Interface | High | Delete or Cut from an arrangement clip's menu crashes AbleCraft | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-04 07:33 |  |
@@ -316,7 +310,6 @@ one leaves its group.
 | 294 | Interface | Low | The test tone's audio is freed on the audio thread | Open | 2026-12-04 06:42 | | |
 | 295 | Interface | Low | Dragging the time signature denominator from 32 or 64 jumps elsewhere | Open | 2026-12-04 06:42 | | |
 | 327 | Interface | Low | `Song::fix` now checks every note and lane on every frame with a pending edit | Fixed, not yet verified | 2026-12-04 11:50 | 2026-12-04 15:43 |  |
-| 328 | Interface | Low | A menu action queued in the same frame as a dropped Set hits the new Set | Fixed, not yet verified | 2026-12-04 11:50 | 2026-12-04 12:23 |  |
 | 406 | Interface | Low | A clip drag moves whichever clip now sits at the dragged clip's old index | Fixed, not yet verified | 2026-12-05 13:19 | 2026-12-06 15:28 |  |
 | 407 | Interface | Low | Dragging a playing session clip to the empty area makes a new track and stops the clip | Open | 2026-12-05 13:19 | | |
 | 410 | Interface | Low | A Ctrl+drag on notes that ends where it started leaves a duplicate on top of each note | Open | 2026-12-05 13:19 | | |
@@ -407,7 +400,6 @@ one leaves its group.
 | 392 | Instruments and effects | Low | The Auto Filter allocates on the audio thread the first time it gets a sidechain key | Open | 2026-12-05 13:13 | | |
 | 397 | Instruments and effects | Low | A burst of notes on a Plucked Duo Synth can overload one audio block | Open | 2026-12-05 13:13 | | |
 | 60 | Song model and editing | Medium | The tempo follower does heavy work on the audio thread once a second | Open | 2026-12-03 13:32 | | |
-| 148 | Song model and editing | Medium | Save as Default Set drops hosted plug-ins' settings | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-04 07:33 |  |
 | 153 | Song model and editing | Medium | Consolidated audio drifts out of time when the tempo changes | Open | 2026-12-03 14:25 | | |
 | 266 | Song model and editing | Medium | Audio Quantize throws away hand-placed warp markers | Open | 2026-12-04 06:30 | | |
 | 271 | Song model and editing | Medium | Every loaded sample is kept in memory twice | Open | 2026-12-04 06:30 | | |
@@ -462,10 +454,10 @@ one leaves its group.
 - [Audio engine](review/audio-engine.md) (13)
 - [Security and network](review/security-and-network.md) (11)
 - [MIDI](review/midi.md) (4)
-- [Interface](review/interface.md) (60)
+- [Interface](review/interface.md) (53)
 - [Files](review/files.md) (11)
 - [Instruments and effects](review/instruments-and-effects.md) (35)
-- [Song model and editing](review/song-model-and-editing.md) (7)
+- [Song model and editing](review/song-model-and-editing.md) (6)
 - [Tests and startup](review/tests-and-startup.md) (32)
 - [Build and release](review/build-and-release.md) (21)
 - [CI](review/ci.md) (13)

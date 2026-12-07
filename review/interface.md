@@ -33,20 +33,6 @@ the clip length (`:1119`, `while b <= len`); and arrangement loop seams draw one
 start the seam loop at the first visible pass with a cap (as `draw_clip_body_at` does with 256).
 With #28's limits on note and clip lengths, these become safe too.
 
-### - [x] 68. Every save and autosave holds the audio lock while plug-ins give their state (High)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 13:38 UTC, commit `98281ca`
-- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. The engine lock is taken for one plug-in at a time and let go between them (none at all without hosted plug-ins); plug-ins inside racks are found too. The JSON is still written on the interface thread.
-
-`src/app.rs:3690` (`set_json_of`) holds the engine lock while it asks every hosted plug-in for its
-whole state, then copies the Set, turns it into JSON and writes it on the interface thread.
-Autosave does this every `autosave_secs`. With a few sample-based plug-ins whose state is several
-MB, every autosave makes the audio click, and on a big Set the window freezes for the write.
-
-**Fix:** take each plug-in's state with a short lock (or `try_lock`) and let go between plug-ins;
-serialize and write a copy on a worker thread.
-
 ### - [ ] 71. Dragging a track header in Session View ignores groups (Low)
 
 - **Status:** Open
@@ -108,20 +94,6 @@ thousands of files makes thousands of file-system calls a frame; slow on network
 
 **Fix:** cache the dates per path, as `file_size` already does for sizes.
 
-### - [x] 79. A rack's Auto Select fills the undo history while you play (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 13:43 UTC, commit `98281ca`
-- **Re-checked:** 2026-12-05 13:27 UTC, still present (targeted review of the interface panels and dialogs)
-- **Fixed:** 2026-12-05 18:47 UTC, on top of commit `20a6dd8`. Auto Select sets the shown chain in the Set and in the last kept step alike - no undo step, no unsaved mark.
-
-`src/rackview.rs:50`: each time the playing chain changes, the code sets `nd.sel_chain` and
-`*changed = true`, which becomes an undo step. Playing across key-split chains fills the history
-with chain selections, pushing real edits out past the undo limit, and marks an untouched Set as
-needing a save.
-
-**Fix:** keep the auto-selected chain as view state, not as an edit.
-
 ### - [ ] 80. A very short fader jumps to +6 dB when pressed (Low)
 
 - **Status:** Open
@@ -133,19 +105,6 @@ Squeeze the mixer and press a fader without moving: +6 dB.
 
 **Fix:** skip the drag maths unless the height is above 1, and keep the old value when the result
 is not finite.
-
-### - [x] 81. The Rename dialog can rename the wrong clip or track if the Set changes (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 13:43 UTC, commit `98281ca`
-- **Fixed:** 2026-12-06 15:28 UTC, on top of commit `d1496dd`. The Rename dialog closes, with a note, when an edit or undo from elsewhere changes the Set while it is open (`renaming_gen`), so OK never names what moved into its target's place.
-
-`src/dialogs.rs:1090`: the dialog remembers its target by position (`ClipSel::Slot(t, s)`,
-`TrackRef`). If tracks, scenes or clips move while it is open (an assistant's edit over MCP, or an
-undo), OK names whatever is now at that position.
-
-**Fix:** store the clip's, track's or scene's id and look it up again on OK, or close the dialog
-when the Set changes.
 
 ### - [ ] 82. The interface takes the engine lock every frame to read the sample rate (Low)
 
@@ -172,18 +131,6 @@ folders), so it cannot lose files.
 grid step (a 1-bar loop with a 2-bar fixed grid, or zoomed far out), and unsaved work is lost.
 
 **Fix:** `.max(0.0).min((end - grid.min(end)).max(0.0))`, or limit the step to the loop's length.
-
-### - [x] 158. Dropping a Set file on the window throws away unsaved changes (High)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. Dropped Sets go through `Pending2::OpenPath`, which asks "Save changes?" first.
-
-`src/app.rs:6432` (`handle_drop`) calls `open_path` directly, while File > Open and the browser ask
-"Save changes?" first; `replace_song` also clears Undo. An hour of unsaved work is gone (only an
-older autosave may remain).
-
-**Fix:** `self.request(Pending2::OpenPath(p))` for dropped Set files.
 
 ### - [ ] 161. Moving an arrangement clip sweeps up automation it passes over (Medium)
 
@@ -319,16 +266,6 @@ note; with 100,000 notes that is stutter and memory churn.
 `src/mcp_live.rs:1001`: `live_snapshot` reads `self.engine.lock().playing` and `live_state` reads `rt.playing` and `rt.beat`; `mcp_logic` repaints every 100 ms during `wait_for_change`, so the interface and the audio callback wait on each other, which risks dropouts with small buffers. The same pattern as #82.
 
 **Fix:** read `self.rv.playing` and `self.rv.beat`, as the rest of the snapshot already does with `self.rv.tracks`.
-
-### - [x] 258. Saving erases the stored state of a hosted plug-in that isn't running here (High)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 06:27 UTC, commit `53c9200` (part 6a, third pass)
-- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). A hosted plug-in with no running instance keeps the state it was saved with.
-
-`src/app.rs:3713`: `set_json_of` sets `d.state = hosted_state(d.uid)` for every hosted device, now including those in racks and kit returns (the fix for #68). `hosted_state` is None when the engine has no instance: the plug-in isn't installed, hosting is off, or `fx::create` failed. A Set with a VST3 in an Instrument Rack, opened on a machine without that VST3, writes `state: null` on the next autosave or Ctrl+S; back on the original machine the plug-in starts at its default patch and the sound is lost.
-
-**Fix:** keep the stored state when the engine has none (`if let Some(s) = rt.hosted_state(d.uid) { d.state = Some(s) }`), for top-level devices too.
 
 ### - [x] 259. Dragging a clip envelope's last point can crash AbleCraft (High)
 
@@ -496,16 +433,6 @@ note; with 100,000 notes that is stutter and memory churn.
 
 **Fix:** do the full cleanup when a Set, preset or MCP edit comes in, not in the per-frame settle path.
 
-### - [x] 328. A menu action queued in the same frame as a dropped Set hits the new Set (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 11:50 UTC, commit `7cc2736` (review of the fixes in commit `7cc2736`)
-- **Fixed:** 2026-12-04 12:23 UTC, on top of commit `abcd2cd` (not yet committed). `replace_song` clears the queued menu actions.
-
-`src/app.rs:7043`: deferred menu actions (`later`) run after `handle_drop` and the dialog windows in the same frame, and they hold track and scene index numbers. If a dropped Set replaces the song in that frame, a queued delete, duplicate or group acts on a track or scene of the newly opened Set. Example: choosing Delete from a track menu in the same frame a Set file is dropped deletes track i of the new Set.
-
-**Fix:** run `later` before `handle_drop` and the windows, or clear it in `replace_song`.
-
 ### - [x] 331. Edit > Delete with notes selected deletes the whole clip again (Medium)
 
 - **Status:** Fixed, not yet verified
@@ -589,16 +516,6 @@ note; with 100,000 notes that is stutter and memory churn.
 `src/menus.rs:676`: the menu starts from `ctx.zoom_factor()`, which `apply_zoom` sets to ui_scale divided by the system scale, and saves that ± 0.1 as the new ui_scale; Ctrl+= (`src/command_run.rs:111`) correctly starts from `self.prefs.ui_scale`. At 150 % Windows scaling, Zoom In sets 0.767 and the interface shrinks to 77 %, saved; Zoom Out makes it larger.
 
 **Fix:** use `self.prefs.ui_scale ± 0.1`, as the keyboard command does.
-
-### - [x] 419. Files added to a Places folder never appear until AbleCraft restarts (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-05 13:27 UTC, commit `db0b913` (targeted review of the interface panels and dialogs)
-- **Fixed:** 2026-12-05 21:59 UTC, on top of commit `20a6dd8`. Opening a browser section from the sidebar (or clicking the open one again) forgets the scanned folders and file sizes (`refresh_folders`, now with `SIZES`), so files copied in from outside show up.
-
-`src/browser.rs:238`: `FOLDER_CACHE` keeps each folder's scan for the session, and `refresh_folders()` runs only after AbleCraft saves a preset, template or groove; removing and re-adding the folder does not rescan it, and `file_size`'s SIZES cache has the same problem. WAVs copied into D:/Samples in Explorer are missing from Places, Drums and Samples.
-
-**Fix:** drop the folder's entry when it is added or opened from the sidebar, or add a Refresh entry; invalidate SIZES with it.
 
 ### - [ ] 421. The Clip panel's Start, End, Position and Length can show an impossible sixteenth (Low)
 

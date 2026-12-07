@@ -6,8 +6,8 @@ the record of each finding's status. A group keeps its number for good, so the r
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-07 13:15 UTC: 17 groups with open work (156 open or partly fixed findings), and 9
-groups whose findings are all fixed and wait to be verified. 32 grouped findings are fixed and not
+As of 2026-12-07 13:34 UTC: 17 groups with open work (156 open or partly fixed findings), and 9
+groups whose findings are all fixed and wait to be verified. 29 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -208,11 +208,10 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #315 (Low - fixed, not yet verified): capture-popups passes any extra word in a wheel step as a key flag
 - #436 (Low - fixed, not yet verified): remove-unused-files.ps1 cuts the first letter off every path when the repository is at a drive root
 
-## 11. Ids and indices left stale after inserts, deletes and moves (2 Low)
+## 11. Ids and indices left stale after inserts, deletes and moves (1 Low)
 
 **Shared fix:** Refer to tracks, chains, devices and clips by id instead of by position.
 
-- #81 (Low - fixed, not yet verified): The Rename dialog can rename the wrong clip or track if the Set changes
 - #406 (Low - fixed, not yet verified): A clip drag moves whichever clip now sits at the dragged clip's old index
 
 ## 14. Multi Sampler, SoundFont and SFZ playback (2 Low)
@@ -300,11 +299,10 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #475 (Low): Every Freeze and Bounce writes new render files that are never deleted
 - #162 (Medium - fixed, not yet verified): A clip dropped or pasted onto a group or frozen track disappears
 
-## 26. Undo steps that flood the history or are empty (2 Medium)
+## 26. Undo steps that flood the history or are empty (1 Medium)
 
 **Shared fix:** Add undo steps only for real edits by the person, and only when something changed.
 
-- #79 (Medium - fixed, not yet verified): A rack's Auto Select fills the undo history while you play
 - #281 (Medium - fixed, not yet verified): MIDI clock, mapped knobs and control surfaces flood the undo history
 
 ## Fixed, waiting to be verified
@@ -312,11 +310,10 @@ Groups with open work are listed by their highest open priority, then by how muc
 Every finding in these groups is fixed. Each needs a test that fails without its fix, or a
 try-out in the app, before it is removed from REVIEW.md.
 
-### 30. Browser (1 Medium, 1 Low)
+### 30. Browser (1 Low)
 
 **Shared fix:** Refresh folder caches on change, open every folder level, move analysis off the UI thread.
 
-- #419 (Medium - fixed, not yet verified): Files added to a Places folder never appear until AbleCraft restarts
 - #76 (Low - fixed, not yet verified): Show Similar Files freezes the window while it analyses every sample
 
 ### 31. MIDI devices (1 Medium, 2 Low)

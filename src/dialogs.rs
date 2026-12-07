@@ -1055,7 +1055,7 @@ impl App {
         });
     }
 
-    fn rename_window(&mut self, ctx: &egui::Context) {
+    pub(crate) fn rename_window(&mut self, ctx: &egui::Context) {
         let Some((what, mut text)) = self.renaming.clone() else {
             self.renaming_gen = None;
             return;

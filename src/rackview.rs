@@ -49,20 +49,9 @@ impl App {
         if d.auto_select
             && let Some(ci) = self.probes.get(&d.uid).and_then(|pr| pr.chain).filter(|ci| *ci < d.chains.len())
                 && ci != d.sel_chain {
-                    // (what the list shows, not an edit: set in the Set and in the last kept step
-                    // alike - no undo step, no unsaved mark - so playing across key-split chains
-                    // doesn't push the person's edits out of the history)
                     nd.sel_chain = ci;
                     nd.sel_in_chain = 0;
-                    let uid = d.uid;
-                    for song in [&mut self.song, &mut self.committed] {
-                        for t in song.all_tracks_mut() {
-                            if let Some(x) = crate::model::find_device_deep_mut(&mut t.devices, uid) {
-                                x.sel_chain = ci;
-                                x.sel_in_chain = 0;
-                            }
-                        }
-                    }
+                    self.show_playing_chain(d.uid, ci);
                 }
         // what the chain list shows: the mix (On, Solo, volume, pan), or one kind of zone
         let mode_id = Id::new(("rk_mode", d.uid));
@@ -593,6 +582,21 @@ impl App {
 const _: () = assert!(RACK_VIEW_W > 400.0);
 
 impl App {
+    /// Auto Select: rack `uid`'s chain list shows chain `ci`, the one taking the notes played.
+    /// What the list shows, not an edit: set in the Set and in the last kept step alike - no undo
+    /// step, no unsaved mark - so playing across key-split chains doesn't push the person's
+    /// edits out of the history.
+    pub(crate) fn show_playing_chain(&mut self, uid: u64, ci: usize) {
+        for song in [&mut self.song, &mut self.committed] {
+            for t in song.all_tracks_mut() {
+                if let Some(x) = crate::model::find_device_deep_mut(&mut t.devices, uid) {
+                    x.sel_chain = ci;
+                    x.sel_in_chain = 0;
+                }
+            }
+        }
+    }
+
     /// Extract Chain: a new track right after the selected one, holding the chain's devices at
     /// the chain's level and pan - a MIDI track when the chain plays or shapes notes (an
     /// instrument or MIDI effects), else an audio track. Whether it was made (then the chain

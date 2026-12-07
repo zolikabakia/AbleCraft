@@ -7687,6 +7687,120 @@ mod app_tests {
         assert_eq!(r.chains[r.sel_chain].name, "C");
     }
 
+    /// Saving a Set with no hosted plug-ins doesn't wait for the audio lock: an autosave while
+    /// the audio thread holds it goes straight on (#68).
+    #[test]
+    fn saving_doesnt_wait_for_the_audio_lock() {
+        let app = App::for_tests();
+        let rt = app.engine.rt.clone();
+        let (held_tx, held) = std::sync::mpsc::channel();
+        let holder = std::thread::spawn(move || {
+            let _g = rt.lock();
+            held_tx.send(()).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(1500));
+        });
+        held.recv().unwrap();
+        let t0 = std::time::Instant::now();
+        let saved = app.set_json();
+        let took = t0.elapsed();
+        holder.join().unwrap();
+        assert!(saved.is_ok());
+        assert!(took < std::time::Duration::from_millis(700), "the save waited {took:?} for the audio lock");
+    }
+
+    /// A hosted plug-in that isn't running here (not installed on this machine, hosting off)
+    /// keeps the state it was saved with when the Set is saved again (#258).
+    #[test]
+    fn a_plugin_not_running_here_keeps_its_state() {
+        let mut app = App::for_tests();
+        let t = app.song.add_track(TrackKind::Audio, 0);
+        let mut d = app.song.device("gain").unwrap();
+        d.kind = "vst3:not-installed-here".into();
+        d.state = Some(vec![1, 2, 3, 4]);
+        app.song.tracks[t].devices.push(d);
+        let json = app.set_json().unwrap();
+        let back: Song = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.tracks[t].devices[0].state.as_deref(), Some(&[1u8, 2, 3, 4][..]), "its state is kept");
+    }
+
+    /// A Set file dropped on the window with unsaved changes asks "Save changes?" first, as
+    /// File > Open does, rather than opening at once (#158); and a menu action queued for after
+    /// the frame doesn't run on a newly opened Set (#328).
+    #[test]
+    fn a_dropped_set_asks_before_it_opens() {
+        let mut app = App::for_tests();
+        // (as in a window: the question is asked; pictures never ask)
+        app.screenshot = None;
+        app.prefs.ask_save_on_close = true;
+        app.song.tracks[0].name = "1 Unsaved work".into();
+        app.changed();
+        app.finish_edit();
+        assert!(app.modified);
+        #[derive(Debug)]
+        struct Dropped(std::path::PathBuf);
+        impl egui::DroppedFile for Dropped {
+            fn path(&self) -> &std::path::Path {
+                &self.0
+            }
+            fn bytes(&self) -> Result<Vec<u8>, String> {
+                std::fs::read(&self.0).map_err(|e| e.to_string())
+            }
+        }
+        let ctx = egui::Context::default();
+        let raw = egui::RawInput { dropped_files: vec![Arc::new(Dropped(std::env::temp_dir().join("elsewhere.ablecraft")))], ..Default::default() };
+        let c = ctx.clone();
+        ctx.run_ui(raw, |_| app.handle_drop(&c)).drop_without_applying_deltas();
+        assert!(matches!(app.pending, Some(Pending2::OpenPath(_))), "asked first");
+        assert_eq!(app.song.tracks[0].name, "1 Unsaved work", "nothing replaced yet");
+        // a track menu's Delete queued in that frame doesn't reach the Set opened next
+        app.later.push(Box::new(|a: &mut App| a.song.tracks.clear()));
+        app.replace_song(Song::default_set(), None);
+        assert!(app.later.is_empty());
+    }
+
+    /// The Rename dialog closes, renaming nothing, when the Set changes under it: OK can't name
+    /// whatever moved into its target's place (#81).
+    #[test]
+    fn rename_closes_when_the_set_changes() {
+        let mut app = App::for_tests();
+        let ctx = egui::Context::default();
+        let c = ctx.clone();
+        app.renaming = Some((Rename::Track(TrackRef::Track(0)), "Renamed".into()));
+        ctx.run_ui(egui::RawInput::default(), |_| app.rename_window(&c)).drop_without_applying_deltas();
+        assert!(app.renaming.is_some(), "open");
+        // an assistant's edit (or an undo) moves the tracks meanwhile
+        app.song.add_track(TrackKind::Audio, 0);
+        app.changed();
+        app.finish_edit();
+        ctx.run_ui(egui::RawInput::default(), |_| app.rename_window(&c)).drop_without_applying_deltas();
+        assert!(app.renaming.is_none(), "closed");
+        assert!(app.song.tracks.iter().all(|t| t.name != "Renamed"));
+    }
+
+    /// A rack's Auto Select moving the shown chain as notes play is no edit: the Set and the last
+    /// kept step agree, so no undo step comes of it and the Set isn't marked unsaved (#79).
+    #[test]
+    fn auto_select_adds_no_undo_step() {
+        let mut app = App::for_tests();
+        let t = app.song.add_track(TrackKind::Midi, 0);
+        let mut rack = app.song.device("rack").unwrap();
+        rack.chains = vec![crate::model::Chain { name: "Low".into(), ..Default::default() }, crate::model::Chain { name: "High".into(), ..Default::default() }];
+        let uid = rack.uid;
+        app.song.tracks[t].devices = vec![rack];
+        app.changed();
+        app.finish_edit();
+        app.modified = false;
+        let steps = app.undo.len();
+        for ci in [1, 0, 1] {
+            app.show_playing_chain(uid, ci);
+            app.finish_edit();
+        }
+        assert_eq!(app.song.tracks[t].devices[0].sel_chain, 1, "the list follows");
+        assert_eq!(app.committed.tracks[t].devices[0].sel_chain, 1, "and the kept step with it");
+        assert_eq!(app.undo.len(), steps, "no undo steps");
+        assert!(!app.modified);
+    }
+
     /// The track keys, solo and arm with a return or Main picked (#383, #388, #275, #276).
     #[test]
     fn track_keys_solo_and_arm_from_returns_and_main() {
