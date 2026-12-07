@@ -1,14 +1,27 @@
-# AbleCraft code review
+# AbleCraft: issues
 
 Review of AbleCraft's own code (`src/`, `build.rs`, `build-linux.sh`, `tools/`, `.github/`).
 The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
-Two lists are kept:
+Every finding is in one of two lists:
 
-- **This file and `review/`:** findings from reading the code, with a fix for each. This file has
-  the rules and the Work list, one row per finding; each finding's full write-up is in its
-  category's file under `review/`.
-- **The issues "Automated review: fix list (&lt;branch&gt;)":** one per branch, rewritten on every push
+- **This file (`ISSUES.md`) and `review/`:** every finding not yet shown to be solved: open,
+  fixed in part, or fixed and not yet verified. This file has the rules and the Work list, one
+  row per finding; each finding's full write-up is in its category's file under `review/`.
+- **[`FIXED.md`](FIXED.md):** every finding that is fixed and verified, with how it was verified.
+  Nothing else goes there.
+
+|  | Count | Verified? |
+|---|---|---|
+| Fixed and verified (in `FIXED.md`) | 306 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
+| Fixed, not yet verified (here) | 87 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
+| Open, not fixed (here) | 86 | Nothing to verify yet |
+| Numbered findings | 482 | 306 fully verified (63 %) |
+
+Separately:
+
+- **The GitHub issues "Automated review: fix list (&lt;branch&gt;)":** one per branch, rewritten on every push
   to that branch by the Review workflow (`.github/workflows/review.yml`): clippy lints in the
   project's own code, known security holes in its dependencies (cargo audit) and the test run.
   The same report is on each run's summary page. A deleted branch's issue is closed.
@@ -30,7 +43,8 @@ finding that is only in a chat, a pull request comment or a log does not count a
 2. **Report everything.** Run `/code-review` with `--max-findings all`, so no finding is cut by
    the default limit of 10.
 3. **Known findings.** Before adding one, look for it in the Work list, and search `review/` for
-   its file and line. If it is already there,
+   its file and line. A problem listed in `FIXED.md` that is back is a new finding whose title
+   names the old number. If it is already here,
    don't add it again: update its **Re-checked** line (date, and "still present" or what changed).
    If it is gone from the code, set its status to "Fixed, not yet verified" with the date seen.
 4. **New findings.** Each one gets:
@@ -53,10 +67,10 @@ finding that is only in a chat, a pull request comment or a log does not count a
    normal use. **Medium:** a wrong result, dropouts or a freeze in a plausible case. **Low:** an
    edge case, a slow path or tidying. **Info:** by design, worth knowing.
 6. **A review only reads.** It changes no code. A fix is its own change, asked for separately;
-   when it goes in, tick the box, set **Fixed** with the date; once it is verified, remove the
-   finding (see below).
+   when it goes in, tick the box, set **Fixed** with the date; once it is verified, move the
+   finding to `FIXED.md` (see below).
 7. **Update the progress table** when a part of the full review is done (date, commit, numbers).
-8. **Commit REVIEW.md and `review/` on a branch and open a pull request**; never push straight
+8. **Commit `ISSUES.md`, `FIXED.md` and `review/` on a branch and open a pull request**; never push straight
    to `main`. Reviews read this file from `main`, so merge it before the next review.
 9. **Keep this file short.** Reviews read only its first 150 KB, so full write-ups go in
    `review/`, never here; this file holds the rules, the progress and one Work list row per finding.
@@ -98,12 +112,15 @@ all in UTC:
 
 Status is one of **Open**, **Fixed in part** and **Fixed, not yet verified**.
 
-**A solved finding leaves the list.** As soon as a fix is verified, delete the finding's row from
-the Work list and its section from `review/`, and update the totals and the category counts; say
-in the commit message which numbers were removed and how each was verified. A fix that is not yet
-verified, or only fixed in part, stays until it is. Git history keeps every removed finding, and
-its number is never used again. A finding that comes back is added again under a new number that
-names the old one.
+**A verified finding moves to `FIXED.md`.** As soon as a fix is verified, delete the finding's row
+from the Work list and its section from `review/`, and add a row to its category's table in
+`FIXED.md`: number, priority, title, Fixed and Verified dates, and how it was verified (the test's
+name, the CI run or the try-out). Update the counts at the top of both files and the category
+counts, and say in the commit message which numbers moved and how each was verified. Only a
+verified fix moves: a fix not yet verified, or only fixed in part, stays here until it is.
+Reading the code or the diff is not verifying it. The full write-up stays in git history, and the
+number is never used again. A finding that comes back is added here under a new number that names
+the old one.
 
 ## Full review of `src/`: order and progress
 
@@ -230,9 +247,9 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-remove the finding. On 2026-12-07 the list holds 13 High, 57 Medium and 92 Low findings
-and 2 Info: 86 open, 3 fixed in part and 75 fixed and not yet verified
-(verified findings are removed, see "How findings are tracked").
+move the finding to `FIXED.md`. On 2026-12-07 the list holds 13 High, 57 Medium and 104 Low findings
+and 2 Info: 86 open, 3 fixed in part and 87 fixed and not yet verified
+(verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
 [`review/fix-groups.md`](review/fix-groups.md). Keep it in step: a new finding gets a group, a removed
@@ -311,6 +328,7 @@ one leaves its group.
 | 426 | Interface | Low | The metronome popup's Volume goes to 200 %, Settings' slider only to 150 % | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 16:33 |  |
 | 443 | Interface | Low | A quick drag on an MPE point can add a new point instead of moving it | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-07 17:16 |  |
 | 448 | Interface | Low | The MPE tab builds a curve for every note with expression each frame, visible or not | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-07 16:11 |  |
+| 423 | Interface | Low | Dragging a rack from the browser into a chain nests a rack inside a rack | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-06 13:44 |  |
 | 86 | Tests and startup | High | If the DirectX/Vulkan/Metal renderer can't start, AbleCraft never opens again | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-04 05:42 |  |
 | 83 | Tests and startup | Medium | The "sounds the same with threads" tests can pass without testing anything | Open | 2026-12-03 13:47 | | |
 | 89 | Tests and startup | Medium | The device golden test checks nothing for 19 of its runs | Open | 2026-12-03 13:47 | | |
@@ -348,6 +366,7 @@ one leaves its group.
 | 121 | Files | Low | A SoundFont sample below 8 kHz plays too high and too fast | Fixed in part, see #479 | 2026-12-03 14:25 | 2026-12-06 20:55 |  |
 | 479 | Files | Low | Every sample file below 8 kHz is still read as 8 kHz, so it plays too high and too fast (#121 again) | Open | 2026-12-07 01:31 | | |
 | 326 | Files | Low | The count of samples on another computer can be wrong | Fixed in part | 2026-12-04 11:50 | 2026-12-04 15:43 |  |
+| 231 | Files | Low | The SFZ cap of 1,024 settings per header lets about 2,047 through | Fixed, not yet verified | 2026-12-04 06:00 | 2026-12-07 01:41 |  |
 | 45 | Instruments and effects | Medium | Grain Studio allocates hundreds of strings on the audio thread every block | Open | 2026-12-03 13:28 | | |
 | 49 | Instruments and effects | Medium | Loading a sample into Cycle Blend stalls the audio | Open | 2026-12-03 13:28 | | |
 | 390 | Instruments and effects | Medium | The Convolution Reverb with a long Decay is likely to overload the audio thread at high sample rates | Open | 2026-12-05 13:13 | | |
@@ -361,6 +380,7 @@ one leaves its group.
 | 153 | Song model and editing | Medium | Consolidated audio drifts out of time when the tempo changes | Open | 2026-12-03 14:25 | | |
 | 266 | Song model and editing | Medium | Audio Quantize throws away hand-placed warp markers | Open | 2026-12-04 06:30 | | |
 | 272 | Song model and editing | Low | Slice to New MIDI Track slices audio the clip never plays | Open | 2026-12-04 06:30 | | |
+| 155 | Song model and editing | Low | The Showcase's Info text gets the Fill's follow action backwards | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
 | 12 | Build and release | High | Recording is silent in the macOS builds | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 13 | Build and release | Medium | A release mixes builds from different commits | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 11 | Build and release | Medium | A second macOS workflow builds every push twice | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
@@ -403,6 +423,15 @@ one leaves its group.
 | 436 | Tools and check scripts | Low | remove-unused-files.ps1 cuts the first letter off every path when the repository is at a drive root | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-06 21:36 |  |
 | 329 | Code quality | Info | The fix commits reached `main` without a pull request | Open | 2026-12-04 11:50 | | |
 | 481 | Code quality | Low | `stems::separate`'s doc comment sits on `MAX_SECS` | Fixed, not yet verified | 2026-12-07 01:31 | 2026-12-07 15:42 |  |
+| 145 | Code quality | Low | The `TUNE` table is written but never read | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-05 20:24 |  |
+| 243 | Code quality | Low | A settings doc comment sits on the wrong field | Fixed, not yet verified | 2026-12-04 06:23 | 2026-12-05 20:24 |  |
+| 339 | Code quality | Low | `remap_track`'s doc comment starts with another function's text | Fixed, not yet verified | 2026-12-04 12:39 | 2026-12-04 15:43 |  |
+| 351 | Code quality | Low | `run_effect`'s doc comment sits on `fault` | Fixed, not yet verified | 2026-12-04 14:34 | 2026-12-04 15:43 |  |
+| 359 | Code quality | Low | `run_devices`' doc comment starts with a stray line about rack chains | Fixed, not yet verified | 2026-12-04 18:59 | 2026-12-05 20:24 |  |
+| 399 | Code quality | Low | Four doc comments sit on the wrong item | Fixed, not yet verified | 2026-12-05 13:13 | 2026-12-05 20:24 |  |
+| 449 | Code quality | Low | Three doc comments about the command catalog are out of date | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 20:24 |  |
+| 450 | Code quality | Low | The plug-in shutdown comment in `main.rs` sits above the graphics fallback | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 20:24 |  |
+| 467 | Code quality | Low | Four more doc comments sit on the wrong item | Fixed, not yet verified | 2026-12-06 00:48 | 2026-12-07 01:41 |  |
 | 10 | Dependencies | Low | `url` 2.5.8 has a known hole; one crate is yanked | Fixed, not yet verified | 2026-12-03 02:51 | 2026-12-04 21:10 |  |
 
 ## Findings in full, by category
@@ -410,13 +439,13 @@ one leaves its group.
 - [Audio engine](review/audio-engine.md) (12)
 - [Security and network](review/security-and-network.md) (10)
 - [MIDI](review/midi.md) (4)
-- [Interface](review/interface.md) (45)
-- [Files](review/files.md) (5)
+- [Interface](review/interface.md) (46)
+- [Files](review/files.md) (6)
 - [Instruments and effects](review/instruments-and-effects.md) (9)
-- [Song model and editing](review/song-model-and-editing.md) (4)
+- [Song model and editing](review/song-model-and-editing.md) (5)
 - [Tests and startup](review/tests-and-startup.md) (32)
 - [Build and release](review/build-and-release.md) (21)
 - [CI](review/ci.md) (13)
 - [Tools and check scripts](review/tools-and-check-scripts.md) (6)
-- [Code quality](review/code-quality.md) (2)
+- [Code quality](review/code-quality.md) (11)
 - [Dependencies](review/dependencies.md) (1)

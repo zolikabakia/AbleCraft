@@ -1,13 +1,13 @@
 # Fix groups
 
-The open findings of [`REVIEW.md`](../REVIEW.md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES.md`](../ISSUES.md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-07 20:46 UTC: 13 groups with open work (88 open or partly fixed findings), and 10
-groups whose findings are all fixed and wait to be verified. 53 grouped findings are fixed and not
+As of 2026-12-07 21:46 UTC: 13 groups with open work (88 open or partly fixed findings), and 10
+groups whose findings are all fixed and wait to be verified. 65 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -107,11 +107,12 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #294 (Low): The test tone's audio is freed on the audio thread
 - #389 (Low): If the Convolution Reverb's builder thread dies, the reverb stops updating and frees partitions on the audio thread
 
-## 6. Interface details (2 Medium, 12 Low)
+## 6. Interface details (2 Medium, 13 Low)
 
 **Shared fix:** Small per-widget fixes.
 
 - #161 (Medium - fixed, not yet verified): Moving an arrangement clip sweeps up automation it passes over
+- #423 (Low - fixed, not yet verified): Dragging a rack from the browser into a chain nests a rack inside a rack
 - #415 (Medium - fixed, not yet verified): View > Zoom In makes the interface smaller on a display scaled above 100 %
 - #80 (Low - fixed, not yet verified): A very short fader jumps to +6 dB when pressed
 - #165 (Low - fixed, not yet verified): Automation points snap to the grid with Snap off
@@ -174,12 +175,13 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #406 (Low - fixed, not yet verified): A clip drag moves whichever clip now sits at the dragged clip's old index
 
-## 14. Multi Sampler, SoundFont and SFZ playback (2 Low)
+## 14. Multi Sampler, SoundFont and SFZ playback (3 Low)
 
 **Shared fix:** Rework the Multi Sampler's loop, release and event order, and read the SFZ/SF2 settings it already supports.
 
 - #121 (Low - fixed in part, see #479): A SoundFont sample below 8 kHz plays too high and too fast
 - #479 (Low): Every sample file below 8 kHz is still read as 8 kHz, so it plays too high and too fast (#121 again)
+- #231 (Low - fixed, not yet verified): The SFZ cap of 1,024 settings per header lets about 2,047 through
 
 ## 19. Hanging notes (1 Low)
 
@@ -218,12 +220,22 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #126 (Low): On Windows, another user can take over AbleCraft's hand-over pipe
 - #6 (Low - fixed, not yet verified): Access tokens come from a hasher, not the system's random source
 
-## 38. Comments and process (1 Low, 1 Info)
+## 38. Comments and process (11 Low, 1 Info)
 
 **Shared fix:** Move or update the comments; keep fixes going through pull requests.
 
 - #329 (Info): The fix commits reached `main` without a pull request
 - #481 (Low - fixed, not yet verified): `stems::separate`'s doc comment sits on `MAX_SECS`
+- #145 (Low - fixed, not yet verified): The `TUNE` table is written but never read
+- #155 (Low - fixed, not yet verified): The Showcase's Info text gets the Fill's follow action backwards
+- #243 (Low - fixed, not yet verified): A settings doc comment sits on the wrong field
+- #339 (Low - fixed, not yet verified): `remap_track`'s doc comment starts with another function's text
+- #351 (Low - fixed, not yet verified): `run_effect`'s doc comment sits on `fault`
+- #359 (Low - fixed, not yet verified): `run_devices`' doc comment starts with a stray line about rack chains
+- #399 (Low - fixed, not yet verified): Four doc comments sit on the wrong item
+- #449 (Low - fixed, not yet verified): Three doc comments about the command catalog are out of date
+- #450 (Low - fixed, not yet verified): The plug-in shutdown comment in `main.rs` sits above the graphics fallback
+- #467 (Low - fixed, not yet verified): Four more doc comments sit on the wrong item
 
 ## 21. MCP: tool behaviour (3 Medium, 1 Low)
 
@@ -249,7 +261,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 ## Fixed, waiting to be verified
 
 Every finding in these groups is fixed. Each needs a test that fails without its fix, or a
-try-out in the app, before it is removed from REVIEW.md.
+try-out in the app, before it moves to FIXED.md.
 
 ### 30. Browser (1 Low)
 

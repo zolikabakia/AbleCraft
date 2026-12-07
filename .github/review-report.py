@@ -81,7 +81,7 @@ def main():
     branch = os.environ.get("GITHUB_REF_NAME", "")
     out = ["<!-- automated review -->", f"# Automated review: fix list{f' ({branch})' if branch else ''}", ""]
     out.append(f"Updated by the Review workflow{f' for commit `{sha}`' if sha else ''}{f' on branch `{branch}`' if branch else ''}. "
-               f"Manual review findings are in [REVIEW.md](https://github.com/{repo}/blob/{branch or 'main'}/REVIEW.md)." if repo else "Manual review findings are in REVIEW.md.")
+               f"Manual review findings are in [ISSUES.md](https://github.com/{repo}/blob/{branch or 'main'}/ISSUES.md); fixed and verified ones in [FIXED.md](https://github.com/{repo}/blob/{branch or 'main'}/FIXED.md)." if repo else "Manual review findings are in ISSUES.md; fixed and verified ones in FIXED.md.")
     out.append("")
     out.append(f"**{len(items)} lint findings** ({errors} errors) in this project's own code (checked on Linux: code for Windows or macOS only can show as unused); "
                + ("**no known vulnerable dependencies**." if adv == [] else

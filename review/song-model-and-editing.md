@@ -1,7 +1,7 @@
 # Code review findings: Song model and editing
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`REVIEW.md`](../REVIEW.md).
+progress and the Work list of every finding are in [`ISSUES.md`](../ISSUES.md).
 
 The undo history is capped (`prefs.undo_limit`, 10–2000), so it cannot grow without limit.
 
@@ -51,3 +51,14 @@ runs more than a bar ahead by bar 8. Consolidate Time to New Scene uses the same
 
 **Fix:** map beats through `clip_pos`/`clip_end` before `audio_secs`.
 
+### - [x] 155. The Showcase's Info text gets the Fill's follow action backwards (Low)
+
+- **Status:** Fixed, not yet verified
+- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Fixed:** 2026-12-05 21:13 UTC, on top of commit `20a6dd8` (rounds 96-97 of `docs/CRAFT-LIBS-REFACTOR.md`); a text or comment change, checked only by reading the diff, so not yet verified.
+- **Note:** 2026-12-07 UTC. Put back from the verified list: the fix was checked only by reading, which is not a test, CI run or try-out.
+
+`src/demo.rs:86` says the Fill is followed by the next clip, but the code sets
+`FollowAction::Previous` (`:292`).
+
+**Fix:** change the text, or use `FollowAction::Next`.

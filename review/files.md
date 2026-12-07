@@ -1,7 +1,7 @@
 # Code review findings: Files
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`REVIEW.md`](../REVIEW.md).
+progress and the Work list of every finding are in [`ISSUES.md`](../ISSUES.md).
 
 ### - [ ] 118. Convert to MIDI puts notes at the wrong times on looped or warped clips (Medium)
 
@@ -60,3 +60,14 @@ rate, so a 4 kHz sample plays an octave high at double speed.
 `src/model.rs:453`: `load_audio` labels any decoded file with `sr.max(8000)`. The fix for #121 now writes a SoundFont's low-rate stretch at its own rate, but reading it back raises a 4 kHz WAV to 8 kHz, so it still plays an octave high at double speed; the same happens to any WAV, AIFF or FLAC below 8 kHz dropped in from the browser. Found by `two_rates_of_one_stretch_are_two_files`'s first version: a 4,000 Hz SoundFont sample came back at 8,000 Hz.
 
 **Fix:** keep the file's own rate (refuse only 0, or floor at 1 Hz), as the SoundFont writer now does; then add a 4 kHz case to `sf2::tests`.
+
+### - [x] 231. The SFZ cap of 1,024 settings per header lets about 2,047 through (Low)
+
+- **Status:** Fixed, not yet verified
+- **Found:** 2026-12-04 06:00 UTC, commit `f42c86a` (review of the fixes in pull request #7)
+- **Fixed:** 2026-12-07 01:41 UTC, in commit `b0988b6`.
+- **Note:** 2026-12-07 UTC. Put back from the verified list: the fix was checked only by reading, which is not a test, CI run or try-out.
+
+`src/sfz.rs:204`: while `cur.len() < 1024`, up to 1,024 more are added at once, so a header with 1,023 settings followed by 1,024 more ends with 2,047.
+
+**Fix:** `take(1024 - cur.len())`.

@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`REVIEW.md`](../REVIEW.md).
+progress and the Work list of every finding are in [`ISSUES.md`](../ISSUES.md).
 
 ### - [x] 66. The note editor copies the whole Set every frame when folded to the scale (Medium)
 
@@ -512,3 +512,13 @@ note; with 100,000 notes that is stutter and memory churn.
 
 **Fix:** skip notes outside `top`, and reuse one point buffer.
 
+### - [x] 423. Dragging a rack from the browser into a chain nests a rack inside a rack (Low)
+
+- **Status:** Fixed, not yet verified
+- **Found:** 2026-12-05 13:27 UTC, commit `db0b913` (targeted review of the interface panels and dialogs)
+- **Fixed:** 2026-12-06 13:44 UTC, on top of commit `d1496dd`. A rack or kit dropped from the browser onto a rack's chain is refused, as the Add Device menu leaves them out.
+- **Note:** 2026-12-07 UTC. Put back from the verified list: the fix was checked only by reading, which is not a test, CI run or try-out.
+
+`src/rackview.rs:454`: the chain's Add Device menu leaves racks out on purpose (`filter(|i| i.id != "rack")` at `:423`), but the drop rules out only samples, clips, templates and Set files, so 'Audio Effect Rack' dropped on a rack's device area goes into the selected chain.
+
+**Fix:** refuse items whose device is a rack (or a kit), as the menu does; check how the engine and panel handle a rack two deep (#152).

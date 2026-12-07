@@ -1,7 +1,7 @@
 # Code review findings: Tests and startup
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`REVIEW.md`](../REVIEW.md).
+progress and the Work list of every finding are in [`ISSUES.md`](../ISSUES.md).
 
 ### - [ ] 83. The "sounds the same with threads" tests can pass without testing anything (Medium)
 
