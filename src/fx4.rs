@@ -24,7 +24,7 @@ fn coef(ms: f32, sr: f32) -> f32 {
     (-1.0 / (ms.max(0.01) * 0.001 * sr)).exp()
 }
 
-use crate::dsp_common::{Ring, Rng, plugin_basics as basics};
+use crate::dsp_common::{DcBlock, Ring, Rng, plugin_basics as basics};
 
 /// Mixes `wet` into `dry` by `mix` (0..1).
 fn blend(dry: f32, wet: f32, mix: f32) -> f32 {
@@ -503,6 +503,12 @@ impl Plugin for Tuner {
 /// The fundamental of `x` in Hz (60..1500 Hz) and how sure the guess is (0..1), using the
 /// cumulative-mean normalised difference (as in YIN). `None` for silence or noise.
 pub fn detect_pitch(x: &[f32], sr: f32) -> Option<(f32, f32)> {
+    detect_pitch_with(x, sr, &mut Vec::new())
+}
+
+/// `detect_pitch` with its working space in `scratch`: no allocation once `scratch` holds
+/// `2 * (sr / 60 + 1)` values (Pitch Correct sizes it in `prepare` - #245).
+pub fn detect_pitch_with(x: &[f32], sr: f32, scratch: &mut Vec<f32>) -> Option<(f32, f32)> {
     let tmin = (sr / 1500.0) as usize;
     let tmax = (sr / 60.0) as usize;
     let w = x.len().saturating_sub(tmax).min(2048);
@@ -513,7 +519,10 @@ pub fn detect_pitch(x: &[f32], sr: f32) -> Option<(f32, f32)> {
     if energy < 1e-7 {
         return None;
     }
-    let mut d = vec![0.0f32; tmax + 1];
+    scratch.clear();
+    scratch.resize(2 * (tmax + 1), 0.0);
+    let (d, cm) = scratch.split_at_mut(tmax + 1);
+    cm.fill(1.0);
     for (tau, dv) in d.iter_mut().enumerate().skip(1) {
         let mut s = 0.0;
         for i in 0..w {
@@ -523,7 +532,6 @@ pub fn detect_pitch(x: &[f32], sr: f32) -> Option<(f32, f32)> {
         *dv = s;
     }
     let mut run = 0.0;
-    let mut cm = vec![1.0f32; tmax + 1];
     for tau in 1..=tmax {
         run += d[tau];
         cm[tau] = if run > 0.0 { d[tau] * tau as f32 / run } else { 1.0 };
@@ -639,11 +647,22 @@ impl Plugin for Looper {
                     for c in 0..2 {
                         let v = self.buf[c][i0] + (self.buf[c][i1] - self.buf[c][i0]) * f;
                         out[c] += v * level;
-                        if state == 3 {
-                            self.buf[c][i0] = self.buf[c][i0] * fb + inp[c];
+                    }
+                    let step = if rev { -speed } else { speed };
+                    if state == 3 {
+                        // the input goes into each loop sample the head leaves this step, Feedback
+                        // once on each: at Half speed a sample was written twice (+6 dB, older
+                        // layers lowered twice), at Double every other one was skipped (#247)
+                        let crossed = ((p + step).floor() - p.floor()).abs() as usize;
+                        let dir: isize = if rev { -1 } else { 1 };
+                        for j in 0..crossed {
+                            let s = (i0 as isize + dir * j as isize).rem_euclid(self.len as isize) as usize;
+                            for c in 0..2 {
+                                self.buf[c][s] = self.buf[c][s] * fb + inp[c];
+                            }
                         }
                     }
-                    self.pos = (p + if rev { -speed } else { speed }).rem_euclid(l);
+                    self.pos = (p + step).rem_euclid(l);
                 }
                 _ => {}
             }
@@ -697,8 +716,17 @@ impl Vocoder {
         let shift = 2f32.powf(fm / 12.0);
         let q = 5.0;
         let sr = self.sr;
-        self.an = (0..VOC_BANDS).map(|b| bq(FilterType::BandPass, lo * (hi / lo).powf(b as f32 / (VOC_BANDS - 1) as f32), q, sr)).collect();
-        self.syn = (0..VOC_BANDS).map(|b| bq(FilterType::BandPass, lo * (hi / lo).powf(b as f32 / (VOC_BANDS - 1) as f32) * shift, q, sr)).collect();
+        let f = |b: usize| lo * (hi / lo).powf(b as f32 / (VOC_BANDS - 1) as f32);
+        if self.an.len() != VOC_BANDS || self.syn.len() != VOC_BANDS {
+            // (made in `prepare`; a band moved later sets the filters in place - #48)
+            self.an = (0..VOC_BANDS).map(|b| bq(FilterType::BandPass, f(b), q, sr)).collect();
+            self.syn = (0..VOC_BANDS).map(|b| bq(FilterType::BandPass, f(b) * shift, q, sr)).collect();
+            return;
+        }
+        for (b, (a, s)) in self.an.iter_mut().zip(self.syn.iter_mut()).enumerate() {
+            a.set(FilterType::BandPass, f(b).clamp(10.0, sr * 0.45), q, 0.0, sr);
+            s.set(FilterType::BandPass, (f(b) * shift).clamp(10.0, sr * 0.45), q, 0.0, sr);
+        }
     }
 }
 impl Plugin for Vocoder {
@@ -796,12 +824,14 @@ pub struct MultiDrive {
     lo: [Biquad; 2],
     hi: [Biquad; 2],
     fb: [Ring; 2],
+    /// After the drive stages: Rectify's offset taken out before the tone and feedback (#129).
+    dc: [DcBlock; 2],
     key: (f32, f32, f32),
 }
 impl MultiDrive {
     pub fn new() -> Self {
         let b = || bq(FilterType::LowPass, 1000.0, 0.7, 48000.0);
-        Self { p: Params::new(&DRIVE_INFO), sr: 48000.0, f1: [b(), b()], f2: [b(), b()], lo: [b(), b()], hi: [b(), b()], fb: [Ring::new(8), Ring::new(8)], key: (-1.0, -1.0, -999.0) }
+        Self { p: Params::new(&DRIVE_INFO), sr: 48000.0, f1: [b(), b()], f2: [b(), b()], lo: [b(), b()], hi: [b(), b()], fb: [Ring::new(8), Ring::new(8)], dc: [DcBlock::new(48000.0); 2], key: (-1.0, -1.0, -999.0) }
     }
     fn design(&mut self) {
         let k = (self.p.g(3), self.p.g(6), self.p.g(9));
@@ -823,11 +853,13 @@ impl Plugin for MultiDrive {
     fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
         self.sr = sr;
         self.fb = [Ring::new((sr * 1.05) as usize), Ring::new((sr * 1.05) as usize)];
+        self.dc = [DcBlock::new(sr); 2];
         self.key = (-1.0, -1.0, -999.0);
         self.design();
     }
     fn reset(&mut self) {
         self.fb.iter_mut().for_each(Ring::clear);
+        self.dc.iter_mut().for_each(DcBlock::reset);
         for f in self.f1.iter_mut().chain(self.f2.iter_mut()).chain(self.lo.iter_mut()).chain(self.hi.iter_mut()) {
             f.reset();
         }
@@ -868,7 +900,8 @@ impl Plugin for MultiDrive {
                 y = [y[0] + y[1], y[0] - y[1]];
             }
             for c in 0..2 {
-                let t = self.hi[c].process_sample(self.lo[c].process_sample(y[c]));
+                let y0 = self.dc[c].process(y[c]);
+                let t = self.hi[c].process_sample(self.lo[c].process_sample(y0));
                 self.fb[c].push(t.clamp(-2.0, 2.0));
                 y[c] = t * out_g;
             }
@@ -924,7 +957,8 @@ impl Plugin for DualReverb {
     basics!(DREV_INFO);
     fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
         self.sr = sr;
-        let pre = (sr * 0.32) as usize;
+        // (250 ms of predelay plus the last reflection at full Size, with room to spare)
+        let pre = (sr * 0.42) as usize;
         self.pre = [Ring::new(pre), Ring::new(pre)];
         let k = sr / 48000.0;
         self.lines = FDN_LENS.iter().map(|l| Ring::new((l * k * 2.2) as usize + 64)).collect();
@@ -1109,6 +1143,8 @@ pub struct SpectralTime {
     was_frozen: bool,
     dry: [Ring; 2],
     rng: Rng,
+    /// how many frames the history holds: Delay Time's longest (2 s) at this sample rate
+    frames: usize,
 }
 impl SpectralTime {
     pub fn new() -> Self {
@@ -1125,6 +1161,7 @@ impl SpectralTime {
             was_frozen: false,
             dry: dry_line(),
             rng: Rng(0x9e37_79b9),
+            frames: SPT_FRAMES,
         }
     }
 }
@@ -1132,6 +1169,12 @@ impl Plugin for SpectralTime {
     basics!(SPT_INFO);
     fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
         self.sr = sr;
+        // (2 s of frames at any rate: at 96 kHz 400 frames were only 1 s)
+        self.frames = SPT_FRAMES.max((2.05 * sr / HOP as f32).ceil() as usize + 4);
+        let z = Complex32::new(0.0, 0.0);
+        for h in &mut self.hist {
+            h.resize(self.frames * BINS, z);
+        }
         self.reset();
     }
     fn reset(&mut self) {
@@ -1150,7 +1193,8 @@ impl Plugin for SpectralTime {
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
         let (nc, n) = frames_of(io, frames);
         let freeze = self.p.g(0) >= 0.5;
-        let base = (self.p.g(1) * 0.001 * self.sr / HOP as f32).clamp(1.0, (SPT_FRAMES - 2) as f32);
+        let nf = self.frames;
+        let base = (self.p.g(1) * 0.001 * self.sr / HOP as f32).clamp(1.0, (nf - 2) as f32);
         let fb = self.p.g(2) / 100.0;
         let tilt = self.p.g(3) / 100.0;
         let spray = self.p.g(4) / 100.0;
@@ -1164,12 +1208,12 @@ impl Plugin for SpectralTime {
             for i in 0..n {
                 let x = io[c][i];
                 dry[c].push(x);
-                let d = dry[c].read(FFT_N as f32);
+                let d = dry[c].read(FFT_N as f32 + 1.0);
                 let fr = &mut frame[c];
                 let cap = &mut capture[c];
                 let (h, fz, ph) = (&mut hist[c], &mut frozen[c], &mut phase[c]);
                 let mut f = |s: &mut [Complex32]| {
-                    let now = *fr % SPT_FRAMES;
+                    let now = *fr % nf;
                     if freeze {
                         if *cap {
                             for b in 0..BINS {
@@ -1185,8 +1229,8 @@ impl Plugin for SpectralTime {
                     } else {
                         for b in 0..BINS {
                             let t = b as f32 / BINS as f32 - 0.5;
-                            let del = (base * (1.0 + tilt * t * 1.6) + spray * base * rng.next()).clamp(1.0, (SPT_FRAMES - 1) as f32) as usize;
-                            let past = h[((now + SPT_FRAMES - del) % SPT_FRAMES) * BINS + b];
+                            let del = (base * (1.0 + tilt * t * 1.6) + spray * base * rng.next()).clamp(1.0, (nf - 1) as f32) as usize;
+                            let past = h[((now + nf - del) % nf) * BINS + b];
                             h[now * BINS + b] = s[b] + past * fb;
                             s[b] = past;
                         }
@@ -1259,7 +1303,7 @@ impl Plugin for SpectralBlur {
             for i in 0..n {
                 let x = io[c][i];
                 dry[c].push(x);
-                let d = dry[c].read(FFT_N as f32);
+                let d = dry[c].read(FFT_N as f32 + 1.0);
                 let av = &mut avg[c];
                 let mut f = |s: &mut [Complex32]| {
                     for b in 0..BINS {
@@ -1374,7 +1418,7 @@ impl Plugin for SpectralResonator {
             for i in 0..n {
                 let x = io[c][i];
                 dry[c].push(x);
-                let d = dry[c].read(FFT_N as f32);
+                let d = dry[c].read(FFT_N as f32 + 1.0);
                 let (rs, ph) = (&mut res[c], &mut phase[c]);
                 let mut f = |s: &mut [Complex32]| {
                     for b in 0..BINS {
@@ -1495,6 +1539,9 @@ pub struct SatLimiter {
     sr: f32,
     la: [Ring; 2],
     env: f32,
+    /// Samples the gain is held at its lowest before it releases: the lookahead, so a peak
+    /// seen early is still held down when it comes out (#128).
+    hold: usize,
     gr: f32,
     tilt: [[Biquad; 2]; 2],
     key: f32,
@@ -1502,7 +1549,7 @@ pub struct SatLimiter {
 impl SatLimiter {
     pub fn new() -> Self {
         let b = || bq(FilterType::LowShelf, 300.0, 0.7, 48000.0);
-        Self { p: Params::new(&SL_INFO), sr: 48000.0, la: [Ring::new(8), Ring::new(8)], env: 1.0, gr: 0.0, tilt: [[b(), b()], [b(), b()]], key: -999.0 }
+        Self { p: Params::new(&SL_INFO), sr: 48000.0, la: [Ring::new(8), Ring::new(8)], env: 1.0, hold: 0, gr: 0.0, tilt: [[b(), b()], [b(), b()]], key: -999.0 }
     }
 }
 impl Plugin for SatLimiter {
@@ -1516,6 +1563,7 @@ impl Plugin for SatLimiter {
     fn reset(&mut self) {
         self.la.iter_mut().for_each(Ring::clear);
         self.env = 1.0;
+        self.hold = 0;
     }
     fn latency(&self) -> usize {
         if self.p.g(5) >= 0.5 { (self.sr * 0.003) as usize } else { 0 }
@@ -1555,8 +1603,15 @@ impl Plugin for SatLimiter {
                 x[c] = if la > 0.0 { self.la[c].read(la + 1.0) } else { v };
             }
             let want = if peak > ceil { ceil / peak } else { 1.0 };
-            // instant attack, smooth release
-            self.env = if want < self.env { want } else { want + (self.env - want) * rel };
+            // instant attack, held through the lookahead, then a smooth release
+            if want <= self.env {
+                self.env = want;
+                self.hold = la.ceil() as usize;
+            } else if self.hold > 0 {
+                self.hold -= 1;
+            } else {
+                self.env = want + (self.env - want) * rel;
+            }
             max_gr = max_gr.max(-20.0 * self.env.max(1e-6).log10());
             for c in 0..nc {
                 io[c][i] = (x[c] * self.env).clamp(-ceil, ceil);
@@ -1592,24 +1647,39 @@ pub struct PitchCorrect {
     ana_w: usize,
     since: usize,
     work: Vec<f32>,
+    /// `detect_pitch`'s working space, sized in `prepare`.
+    scratch: Vec<f32>,
     ratio: f32,
     target: f32,
     lines: [Ring; 2],
     head: f32,
+    /// The input, delayed by `latency()` to meet the wet sound (#127).
+    dry: [Ring; 2],
+    /// How far the sound has gone over to one still read head (0: the two moving heads, 1: one
+    /// head at the latency), while no correction is being made (#136).
+    still: f32,
 }
 impl PitchCorrect {
     pub fn new() -> Self {
-        Self { p: Params::new(&PC_INFO), sr: 48000.0, ana: vec![0.0; 2048], ana_w: 0, since: 0, work: vec![0.0; 1024], ratio: 1.0, target: 1.0, lines: [Ring::new(8), Ring::new(8)], head: 0.0 }
+        Self { p: Params::new(&PC_INFO), sr: 48000.0, ana: vec![0.0; 2048], ana_w: 0, since: 0, work: vec![0.0; 1024], scratch: vec![], ratio: 1.0, target: 1.0, lines: [Ring::new(8), Ring::new(8)], head: 0.5, dry: [Ring::new(8), Ring::new(8)], still: 1.0 }
+    }
+    /// The analysis's step down in rate: to about 24 kHz, so a low voice's period fits the
+    /// window at any rate (at 96 kHz halving left too short a window and nothing was found - #46).
+    fn decimation(sr: f32) -> usize {
+        ((sr / 24_000.0).round() as usize).max(1)
     }
     fn analyse(&mut self) {
-        // the latest 2048 input samples at half rate (cheaper, and plenty for voices)
+        // the latest input at about 24 kHz (cheaper, and plenty for voices): 1024 samples
         let n = self.ana.len();
-        for k in 0..n / 2 {
-            let i = (self.ana_w + k * 2) % n;
-            let j = (self.ana_w + k * 2 + 1) % n;
-            self.work[k] = (self.ana[i] + self.ana[j]) * 0.5;
+        let dec = Self::decimation(self.sr);
+        for k in 0..self.work.len() {
+            let mut s = 0.0;
+            for j in 0..dec {
+                s += self.ana[(self.ana_w + k * dec + j) % n];
+            }
+            self.work[k] = s / dec as f32;
         }
-        let Some((f, clarity)) = detect_pitch(&self.work, self.sr * 0.5) else {
+        let Some((f, clarity)) = detect_pitch_with(&self.work, self.sr / dec as f32, &mut self.scratch) else {
             self.target = 1.0;
             return;
         };
@@ -1640,15 +1710,22 @@ impl Plugin for PitchCorrect {
     basics!(PC_INFO);
     fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
         self.sr = sr;
+        let dec = Self::decimation(sr);
+        self.ana = vec![0.0; 1024 * dec];
+        self.ana_w = 0;
+        self.scratch = Vec::with_capacity(2 * ((sr / dec as f32 / 60.0) as usize + 1));
         let n = (PC_WIN * 2.0) as usize + 8;
         self.lines = [Ring::new(n), Ring::new(n)];
+        self.dry = [Ring::new(n), Ring::new(n)];
         self.reset();
     }
     fn reset(&mut self) {
         self.ana.iter_mut().for_each(|v| *v = 0.0);
-        self.lines.iter_mut().for_each(Ring::clear);
+        self.lines.iter_mut().chain(self.dry.iter_mut()).for_each(Ring::clear);
         self.ratio = 1.0;
         self.target = 1.0;
+        self.head = 0.5;
+        self.still = 1.0;
     }
     fn latency(&self) -> usize {
         (PC_WIN * 0.5) as usize
@@ -1659,6 +1736,7 @@ impl Plugin for PitchCorrect {
             return;
         }
         let glide = coef(self.p.g(2), self.sr);
+        let settle = 1.0 / (0.02 * self.sr);
         let shift = 2f32.powf(self.p.g(4) / 12.0);
         let mix = self.p.g(5) / 100.0;
         let len = self.ana.len();
@@ -1667,23 +1745,43 @@ impl Plugin for PitchCorrect {
             self.ana[self.ana_w] = m;
             self.ana_w = (self.ana_w + 1) % len;
             self.since += 1;
-            if self.since >= 1024 {
+            // (half the analysed stretch, as at 48 kHz)
+            if self.since >= len / 2 {
                 self.since = 0;
                 self.analyse();
             }
             self.ratio = self.target + (self.ratio - self.target) * glide;
             let r = self.ratio * shift;
+            // with nothing to correct, over to one head at the latency, fading in about 20 ms;
+            // the two heads left wherever they stopped, 700 samples apart, comb-filtered the
+            // voice (#136). They start again from there - head 0.5 is that one head alone.
+            let at_rest = (r - 1.0).abs() < 5e-4;
+            if at_rest {
+                self.still = (self.still + settle).min(1.0);
+                if self.still >= 1.0 {
+                    self.head = 0.5;
+                }
+            } else {
+                self.still = (self.still - settle).max(0.0);
+            }
             // two read heads sweeping through a short window, crossfaded (a classic
             // delay-line pitch shifter)
-            self.head = (self.head + (1.0 - r) / PC_WIN).rem_euclid(1.0);
+            if !(at_rest && self.still >= 1.0) {
+                self.head = (self.head + (1.0 - r) / PC_WIN).rem_euclid(1.0);
+            }
             let h2 = crate::inst::fr(self.head + 0.5);
             let w1 = 1.0 - (self.head * 2.0 - 1.0).abs();
             let w2 = 1.0 - (h2 * 2.0 - 1.0).abs();
             for c in 0..nc {
                 let x = io[c][i];
                 self.lines[c].push(x);
-                let y = self.lines[c].read(1.0 + self.head * PC_WIN) * w1 + self.lines[c].read(1.0 + h2 * PC_WIN) * w2;
-                io[c][i] = blend(x, y, mix);
+                let moving = self.lines[c].read(1.0 + self.head * PC_WIN) * w1 + self.lines[c].read(1.0 + h2 * PC_WIN) * w2;
+                let one = self.lines[c].read(1.0 + 0.5 * PC_WIN);
+                let y = moving + (one - moving) * self.still;
+                // (the dry sound delayed as the wet is: they met 700 samples apart - #127)
+                self.dry[c].push(x);
+                let d = self.dry[c].read(1.0 + 0.5 * PC_WIN);
+                io[c][i] = blend(d, y, mix);
             }
         }
     }
@@ -1894,5 +1992,295 @@ mod reverb_freeze_tests {
             block(&mut r, 0.0);
         }
         assert!(block(&mut r, 0.0) < start * 0.01);
+    }
+}
+
+/// Fix group 5: these devices ask for no memory on the audio thread (#48, #51, #235, #245, #392).
+#[cfg(test)]
+mod audio_thread_alloc_tests {
+    use soundcraft_dsp::Plugin;
+
+    fn make(id: &str) -> Box<dyn Plugin> {
+        let mut p = crate::fx::create(id).expect(id);
+        p.prepare(48_000.0, 512, 2);
+        p
+    }
+
+    /// Allocations and frees while `f` runs on the device.
+    fn allocs(p: &mut Box<dyn Plugin>, f: impl FnOnce(&mut Box<dyn Plugin>)) -> (usize, usize) {
+        let (a, fr, ()) = crate::alloc_count::count(|| f(p));
+        (a, fr)
+    }
+
+    fn tone() -> Vec<Vec<f32>> {
+        let s: Vec<f32> = (0..512).map(|i| (i as f32 * 0.05).sin() * 0.5).collect();
+        vec![s.clone(), s]
+    }
+
+    #[test]
+    fn effects_play_without_asking_for_memory() {
+        // Resonators (its delay lengths), Three-Band Dynamics (its band split)
+        for id in ["resonators", "multiband_dyn"] {
+            let mut p = make(id);
+            let mut io = tone();
+            p.process(&mut io, 512);
+            assert_eq!(allocs(&mut p, |p| p.process(&mut io, 512)), (0, 0), "{id}");
+        }
+        // the Vocoder with its bands moving, as under automation
+        let mut p = make("vocoder");
+        let mut io = tone();
+        p.process(&mut io, 512);
+        for k in 0..4 {
+            let got = allocs(&mut p, |p| {
+                p.set_param("low", 100.0 + k as f32 * 50.0);
+                p.set_param("formant", k as f32);
+                p.process(&mut io, 512);
+            });
+            assert_eq!(got, (0, 0), "vocoder, bands moved {k}");
+        }
+        // Pitch Correct, through several analyses
+        let mut p = make("pitch_correct");
+        let mut io = tone();
+        p.process(&mut io, 512);
+        assert_eq!(allocs(&mut p, |p| (0..8).for_each(|_| p.process(&mut io, 512))), (0, 0), "pitch_correct");
+        // the Auto Filter given a sidechain key for the first time while playing
+        let mut p = make("auto_filter");
+        let mut io = tone();
+        p.process(&mut io, 512);
+        let key = tone();
+        assert_eq!(allocs(&mut p, |p| { p.sidechain(&key, 512); p.process(&mut io, 512); }), (0, 0), "auto_filter key");
+    }
+
+    /// The Auto Filter's envelope still follows the sidechain key copied in place (#392).
+    #[test]
+    fn the_auto_filter_hears_its_key() {
+        let out = |level: f32| {
+            let mut p = make("auto_filter");
+            p.set_param("freq", 200.0);
+            p.set_param("env", 100.0);
+            let key = vec![vec![level; 512]; 2];
+            let mut io = tone();
+            for _ in 0..4 {
+                io = tone();
+                p.sidechain(&key, 512);
+                p.process(&mut io, 512);
+            }
+            io[0].iter().map(|v| v * v).sum::<f32>()
+        };
+        let (quiet, loud) = (out(0.0), out(0.9));
+        assert!(loud > quiet * 1.5, "a loud key opens the filter: {quiet} -> {loud}");
+    }
+
+    /// A drum kit macro moved, with pads mapped to it (#51).
+    #[test]
+    fn a_kit_macro_moves_without_asking_for_memory() {
+        let mut p = make("drum_kit");
+        p.set_param("map_clear", 0.0);
+        for pad in 36..52 {
+            p.set_param("map_mac", 0.0);
+            p.set_param("map_pad", pad as f32);
+            p.set_param("map_ctl", 2.0);
+            p.set_param("map_push", 0.0);
+        }
+        for v in [10.0, 64.0, 127.0] {
+            assert_eq!(allocs(&mut p, |p| { p.set_param("macro1", v); }), (0, 0), "macro1 at {v}");
+        }
+    }
+
+    /// The samplers given a dense block of notes, and the pedal held over them (#235).
+    #[test]
+    fn samplers_queue_notes_without_asking_for_memory() {
+        for id in ["multi_sampler", "drum_sampler"] {
+            let mut p = make(id);
+            let mut io = vec![vec![0.0f32; 512]; 2];
+            p.process(&mut io, 512);
+            for round in 0..2 {
+                let got = allocs(&mut p, |p| {
+                    // a chord let go under the pedal, the pedal up at the block's end
+                    p.midi(0, [0xB0, 64, 127]);
+                    for k in 0..120usize {
+                        p.note_on(k * 4, k as u8, 100);
+                        p.note_off(k * 4 + 1, k as u8);
+                    }
+                    p.midi(511, [0xB0, 64, 0]);
+                    p.process(&mut io, 512);
+                    // more notes in one block than there is room for
+                    for k in 0..400usize {
+                        p.note_on(k % 512, (k % 128) as u8, 100);
+                        p.note_off(k % 512 + 1, (k % 128) as u8);
+                    }
+                    p.process(&mut io, 512);
+                });
+                assert_eq!(got, (0, 0), "{id}, round {round}");
+            }
+        }
+    }
+}
+
+/// Fix group 7: Pitch Correct at any rate, in time with its dry sound and with no comb once a
+/// correction ends (#46, #127, #136); the spectral effects' dry sound in time (#246).
+#[cfg(test)]
+mod timing_tests {
+    use super::*;
+
+    /// `input` through `p` at `sr`, in blocks of 512, the left channel.
+    fn run(p: &mut dyn Plugin, sr: f32, input: &[f32]) -> Vec<f32> {
+        p.prepare(sr, 512, 2);
+        let mut out = vec![];
+        for ch in input.chunks(512) {
+            let mut io = vec![ch.to_vec(), ch.to_vec()];
+            p.process(&mut io, ch.len());
+            out.extend_from_slice(&io[0]);
+        }
+        out
+    }
+
+    fn sine(f: f32, sr: f32, n: usize) -> Vec<f32> {
+        (0..n).map(|i| (TAU * f * i as f32 / sr).sin() * 0.5).collect()
+    }
+
+    fn noise(n: usize) -> Vec<f32> {
+        let mut r = Rng(0x1357_9bdf);
+        (0..n).map(|_| r.bi() * 0.5).collect()
+    }
+
+    #[test]
+    fn pitch_correct_works_at_96_khz() {
+        let mut p = PitchCorrect::new();
+        p.set_param("speed", 1.0);
+        p.set_param("scale", 0.0);
+        let out = run(&mut p, 96_000.0, &sine(432.0, 96_000.0, 96_000));
+        let (f, _) = detect_pitch(&out[80_000..88_192], 96_000.0).expect("a pitch");
+        assert!((f - 440.0).abs() < 4.0, "corrected to {f} Hz");
+    }
+
+    /// At half Dry/Wet with nothing to correct, the dry and wet sound arrive together, at the
+    /// latency reported: one click, not two 700 samples apart.
+    #[test]
+    fn pitch_correct_dry_meets_wet() {
+        let mut p = PitchCorrect::new();
+        p.set_param("mix", 50.0);
+        let mut x = vec![0.0f32; 4096];
+        x[100] = 1.0;
+        let out = run(&mut p, 48_000.0, &x);
+        let at = 100 + p.latency();
+        assert!((out[at] - 1.0).abs() < 1e-3, "one click at the latency: {}", out[at]);
+        let rest = out.iter().enumerate().filter(|&(i, _)| i != at).fold(0.0f32, |m, (_, v)| m.max(v.abs()));
+        assert!(rest < 1e-3, "nothing else: {rest}");
+    }
+
+    /// After a correction, a sound with no pitch to correct comes out as it went in, delayed by
+    /// the latency: not mixed with a second copy 700 samples later.
+    #[test]
+    fn pitch_correct_settles_to_one_head() {
+        let mut p = PitchCorrect::new();
+        p.set_param("speed", 1.0);
+        p.set_param("scale", 0.0);
+        let mut x = sine(432.0, 48_000.0, 48_000);
+        x.extend(noise(48_000));
+        let out = run(&mut p, 48_000.0, &x);
+        let lat = p.latency();
+        let (mut err, mut sig) = (0.0f32, 0.0f32);
+        for i in 80_000..96_000 {
+            err += (out[i] - x[i - lat]).powi(2);
+            sig += x[i - lat].powi(2);
+        }
+        assert!(err < sig * 1e-4, "the input, delayed: {} of its level off", (err / sig).sqrt());
+    }
+
+    /// The spectral effects' dry sound arrives at their latency, not a sample early.
+    #[test]
+    fn spectral_dry_sound_is_in_time() {
+        for id in ["spectral_time", "spectral_blur", "spectral_resonator"] {
+            let mut p = crate::fx::create(id).expect(id);
+            p.set_param("mix", 0.0);
+            let mut x = vec![0.0f32; 4096];
+            x[100] = 1.0;
+            let out = run(p.as_mut(), 48_000.0, &x);
+            let at = 100 + p.latency();
+            assert!((out[at] - 1.0).abs() < 1e-3 && out[at - 1].abs() < 1e-3, "{id}: {} {}", out[at - 1], out[at]);
+        }
+    }
+}
+
+/// The Saturating Limiter holds a peak it saw ahead down when it comes out: the sample after a
+/// 2x peak is limited by the same gain, not clipped as the gain recovered (#128).
+#[cfg(test)]
+mod lookahead_tests {
+    use super::*;
+
+    #[test]
+    fn a_peak_seen_ahead_is_held_down() {
+        let mut p = SatLimiter::new();
+        p.prepare(48_000.0, 512, 2);
+        p.set_param("saturation", 0.0);
+        p.set_param("release", 5.0);
+        p.set_param("ceiling", 0.0);
+        let mut x = vec![0.0f32; 512];
+        x[100] = 2.0;
+        x[101] = 1.9;
+        let mut io = vec![x.clone(), x];
+        p.process(&mut io, 512);
+        let at = 100 + p.latency();
+        assert!((io[0][at] - 1.0).abs() < 1e-3, "the peak at the ceiling: {}", io[0][at]);
+        // (about 1.9 x 0.5; a recovering gain had it clipped at the ceiling)
+        assert!((io[0][at + 1] - 0.95).abs() < 0.01, "the next sample by the same gain: {}", io[0][at + 1]);
+    }
+}
+
+/// Looper Overdub at Half and Double speed puts the input once into every loop sample: none
+/// doubled, none skipped (#247).
+#[cfg(test)]
+mod looper_overdub_tests {
+    use super::*;
+
+    fn overdubbed(speed: f32, rev: bool) -> Vec<f32> {
+        let mut p = Looper::new();
+        p.prepare(48_000.0, 512, 2);
+        p.set_param("feedback", 100.0);
+        p.set_param("speed", speed);
+        p.set_param("reverse", if rev { 1.0 } else { 0.0 });
+        // a silent loop of 1024 samples
+        p.set_param("state", 1.0);
+        let mut io = vec![vec![0.0f32; 512]; 2];
+        p.process(&mut io, 512);
+        p.process(&mut io, 512);
+        // one pass of overdub with a steady input
+        p.set_param("state", 3.0);
+        let pass = (1024.0 / [0.5, 1.0, 2.0][speed as usize]) as usize;
+        let mut io = vec![vec![0.1f32; pass]; 2];
+        p.process(&mut io, pass);
+        p.buf[0][..p.len].to_vec()
+    }
+
+    #[test]
+    fn overdub_writes_each_sample_once() {
+        for (speed, name) in [(0.0, "Half"), (1.0, "Normal"), (2.0, "Double")] {
+            for rev in [false, true] {
+                let b = overdubbed(speed, rev);
+                assert_eq!(b.len(), 1024);
+                let (lo, hi) = b.iter().fold((f32::MAX, f32::MIN), |(l, h), &v| (l.min(v), h.max(v)));
+                assert!((lo - 0.1).abs() < 1e-6 && (hi - 0.1).abs() < 1e-6, "{name} reverse {rev}: {lo}..{hi}");
+            }
+        }
+    }
+}
+
+/// Spectral Delay holds 2 s at any rate (#139); Dual Reverb's predelay line holds the longest
+/// predelay with the last reflection at full Size (#144).
+#[cfg(test)]
+mod line_length_tests {
+    use super::*;
+
+    #[test]
+    fn lines_hold_their_longest_times() {
+        for sr in [48_000.0f32, 96_000.0, 192_000.0] {
+            let mut s = SpectralTime::new();
+            s.prepare(sr, 512, 2);
+            assert!((s.frames * HOP) as f32 >= 2.0 * sr, "{sr}: {} frames", s.frames);
+            let mut r = DualReverb::new();
+            r.prepare(sr, 512, 2);
+            assert!(r.pre[0].len() as f32 >= 0.35 * sr, "{sr}: predelay line {}", r.pre[0].len());
+        }
     }
 }

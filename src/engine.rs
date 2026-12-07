@@ -636,6 +636,11 @@ pub struct Readout {
     load: AtomicU32,
     sr: AtomicU32,
     pdc_total: AtomicUsize,
+    /// the measured recording latency (samples), and the browser preview playing: its sound's
+    /// address (0: none) and where in it (frames) - for the screen, without the lock
+    rec_latency: AtomicU32,
+    preview_id: AtomicUsize,
+    preview_pos: AtomicU64,
     notes_sent: AtomicU64,
     any_override: AtomicBool,
     /// a tempo the Tempo Follower moved to, waiting for the screen
@@ -731,6 +736,10 @@ pub struct Glance {
     pub load: f32,
     pub sr: f32,
     pub pdc_total: usize,
+    /// the measured recording latency (samples)
+    pub rec_latency: f32,
+    /// the browser preview playing: its sound's address (0: none) and where in it (frames)
+    pub preview: (usize, f64),
     pub notes_sent: u64,
     pub any_override: bool,
     pub followed: Option<f64>,
@@ -2717,6 +2726,10 @@ impl Rt {
         r.load.store(self.load.to_bits(), Relaxed);
         r.sr.store(self.sr.to_bits(), Relaxed);
         r.pdc_total.store(self.pdc_total, Relaxed);
+        r.rec_latency.store(self.rec_latency.to_bits(), Relaxed);
+        let (pid, ppos) = self.preview.as_ref().map_or((0, 0.0), |(d, p)| (Arc::as_ptr(d) as usize, *p));
+        r.preview_id.store(pid, Relaxed);
+        r.preview_pos.store(ppos.to_bits(), Relaxed);
         r.notes_sent.store(self.notes_sent, Relaxed);
         r.any_override.store(any_override, Relaxed);
         let bps = if self.playing { self.song.tempo * self.nudge * (1.0 + r.trim()) / 60.0 } else { 0.0 };
@@ -3664,13 +3677,13 @@ impl Rt {
         let cue_gain = db_to_gain(self.song.cue_db.clamp(-70.0, 6.0));
         if let Some((data, pos)) = &mut self.preview {
             let step = data.sr as f64 / sr as f64;
-            let nch = data.ch.len();
+            let nch = data.ch().len();
             for i in 0..n {
                 if *pos as usize >= data.frames() {
                     break;
                 }
                 for c in 0..2 {
-                    let v = sample_lerp(&data.ch[c.min(nch - 1)], *pos) * 0.7 * cue_gain;
+                    let v = sample_lerp(&data.ch()[c.min(nch - 1)], *pos) * 0.7 * cue_gain;
                     if cue_split {
                         self.cue_buf[c][i] += v;
                     } else {
@@ -4824,7 +4837,10 @@ fn run_effect(d: &mut DevRt, buf: &mut [Vec<f32>], n: usize, sc: Option<&Vec<Vec
     let ringing = d.retiring.as_ref().is_some_and(|r| r.left > 0);
     let rest_ok = perf::REST.load(std::sync::atomic::Ordering::Relaxed) && may_rest(&d.kind) && sc.is_none() && !ringing;
     let in_quiet = rest_ok && is_quiet(buf, n);
-    if in_quiet && d.quiet >= 3 {
+    // (`quiet` counts silent samples in and out; it rests only once they outlast its tail - a
+    // delay's first repeat or a reverb's predelay can be silent a long while - and never with
+    // Freeze on: three blocks were 192 samples, and a 500 ms echo was lost - #203)
+    if in_quiet && d.quiet as usize >= rest_after(d, n) {
         return;
     }
     // (a panic in the effect's code is caught: silence for the block, the audio goes on - for
@@ -4842,7 +4858,16 @@ fn run_effect(d: &mut DevRt, buf: &mut [Vec<f32>], n: usize, sc: Option<&Vec<Vec
     } else {
         not_a_number_out(d, buf, n);
     }
-    d.quiet = if in_quiet && is_quiet(buf, n) { d.quiet.saturating_add(1) } else { 0 };
+    d.quiet = if in_quiet && is_quiet(buf, n) { d.quiet.saturating_add(n as u32) } else { 0 };
+}
+
+/// How many silent samples (in and out) an effect waits before it rests: its tail and latency,
+/// three blocks at least; never while it holds a frozen sound.
+fn rest_after(d: &DevRt, n: usize) -> usize {
+    if d.plugin.param("freeze").is_some_and(|v| v >= 0.5) {
+        return usize::MAX;
+    }
+    (d.plugin.tail_samples() + d.plugin.latency()).max(3 * n.max(1))
 }
 
 impl DevRt {
@@ -5174,7 +5199,7 @@ fn mix_audio_faded(clip: &Clip, origin: f64, reg_s: f64, reg_e: f64, t0: f64, bp
     let Some(data) = clip.audio.as_ref().and_then(|a| a.data.as_ref()) else { return };
     let l = if clip.looping { clip.length.max(0.0625) } else { crate::model::clip_end(clip) };
     let g = db_to_gain(clip.gain_db);
-    let nch = data.ch.len().max(1);
+    let nch = data.ch().len().max(1);
     let has_pitch = clip.transpose != 0.0 || clip.detune != 0.0 || clip.envelopes.iter().any(|l| l.target == crate::model::AutoTarget::Transpose);
     let has_offset = clip.envelopes.iter().any(|l| l.target == crate::model::AutoTarget::SampleOffset);
     for i in 0..n {
@@ -5191,7 +5216,7 @@ fn mix_audio_faded(clip: &Clip, origin: f64, reg_s: f64, reg_e: f64, t0: f64, bp
         let jump = if has_offset { crate::model::clip_offset(clip, local, t - origin) } else { 0.0 };
         let fg = if fades == (0.0, 0.0) { 1.0 } else { fade_gain(t, reg_s, reg_e, fades, levels) };
         for (c, out) in buf.iter_mut().enumerate().take(2) {
-            out[i] += warped_sample(clip, &data.ch[c.min(nch - 1)], data.sr as f64, local, tempo, pitch, jump) * g * fg;
+            out[i] += warped_sample(clip, &data.ch()[c.min(nch - 1)], data.sr as f64, local, tempo, pitch, jump) * g * fg;
         }
     }
 }
@@ -5399,6 +5424,8 @@ impl Engine {
             load: f32::from_bits(r.load.load(Relaxed)),
             sr: f32::from_bits(r.sr.load(Relaxed)),
             pdc_total: r.pdc_total.load(Relaxed),
+            rec_latency: f32::from_bits(r.rec_latency.load(Relaxed)),
+            preview: (r.preview_id.load(Relaxed), f64::from_bits(r.preview_pos.load(Relaxed))),
             notes_sent: r.notes_sent.load(Relaxed),
             any_override: r.any_override.load(Relaxed),
             followed,
@@ -7660,7 +7687,7 @@ mod export_tests {
         let data = crate::model::load_audio(&path.to_string_lossy()).expect("mp3 reads back");
         assert_eq!(data.sr, 48_000.0, "96 kHz asked: made at 48");
         assert!((data.seconds() - secs).abs() < 0.1, "mp3 length {} vs reported {secs}", data.seconds());
-        assert!(data.ch[0].iter().fold(0f32, |m, v| m.max(v.abs())) > 0.01, "the synth is in it");
+        assert!(data.ch()[0].iter().fold(0f32, |m, v| m.max(v.abs())) > 0.01, "the synth is in it");
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_dir(&dir);
     }
@@ -7686,7 +7713,7 @@ mod export_tests {
             let data = crate::model::load_audio(&path.to_string_lossy()).unwrap_or_else(|e| panic!("{f:?} reads back: {e}"));
             assert_eq!(data.sr, 48_000.0, "{f:?}");
             assert!((data.seconds() - secs).abs() < 0.1, "{f:?}: length {} vs {secs}", data.seconds());
-            assert!(data.ch[0].iter().fold(0f32, |m, v| m.max(v.abs())) > 0.01, "{f:?}: the synth is in it");
+            assert!(data.ch()[0].iter().fold(0f32, |m, v| m.max(v.abs())) > 0.01, "{f:?}: the synth is in it");
             let _ = std::fs::remove_file(&path);
         }
         let _ = std::fs::remove_dir(&dir);
@@ -9371,6 +9398,33 @@ mod rest_tests {
         assert_eq!(d.quiet, 0);
         // the Looper never rests
         assert!(!may_rest("looper") && may_rest("room_reverb"));
+    }
+
+    /// A short hit into a 500 ms echo: the effect stays awake through the silence before the
+    /// first repeat, which comes out (#203); with Freeze on it never rests.
+    #[test]
+    fn an_echo_waits_for_its_first_repeat() {
+        let mut d = dev("tempo_echo");
+        for (k, v) in [("sync", 0.0), ("time_l", 500.0), ("time_r", 500.0), ("mix", 100.0), ("hp", 20.0)] {
+            d.plugin.set_param(k, v);
+        }
+        let mut heard = 0.0f32;
+        for b in 0..120 {
+            let mut io = vec![vec![0.0f32; 256]; 2];
+            if b == 0 {
+                for c in io.iter_mut() {
+                    c[..64].fill(0.8);
+                }
+            }
+            run_effect(&mut d, &mut io, 256, None);
+            if b * 256 > 20_000 {
+                heard = io.iter().flatten().fold(heard, |m, v| m.max(v.abs()));
+            }
+        }
+        assert!(heard > 0.05, "the first repeat comes out: {heard}");
+        let mut f = dev("tempo_echo");
+        f.plugin.set_param("freeze", 1.0);
+        assert_eq!(rest_after(&f, 256), usize::MAX);
     }
 }
 

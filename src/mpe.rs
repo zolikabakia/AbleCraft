@@ -47,7 +47,8 @@ impl App {
             if on {
                 p.rect_stroke(nr, crate::theme::rr(1.0), Stroke::new(1.0, Color32::WHITE), egui::StrokeKind::Outside);
             }
-            if !n.expr.is_empty() {
+            // (only the notes in view get their curve drawn: one off screen costs nothing)
+            if !n.expr.is_empty() && nr.intersects(top) {
                 // its pitch curve over the bar, and a mark at the start
                 // (within a few pixels of the bar: a full 12-semitone bend reaches 10 px)
                 let pts: Vec<egui::Pos2> = (0..=16).map(|i| i as f32 / 16.0).map(|t| pos2(nr.left() + t * nr.width(), nr.center().y - n.expr.value(0, t).unwrap_or(0.0) / 12.0 * 10.0)).collect();
@@ -128,7 +129,9 @@ impl App {
                         changed = true;
                     }
                 } else if resp.drag_started() {
-                    let i = near(pp).or_else(|| nc.notes[k].expr.add(l, x2t(pp.x), y2v(pp.y)));
+                    // (the point under the press, not where a quick flick has taken the pointer)
+                    let at = ui.input(|i| i.pointer.press_origin()).unwrap_or(pp);
+                    let i = near(at).or_else(|| nc.notes[k].expr.add(l, x2t(at.x), y2v(at.y)));
                     ui.ctx().data_mut(|d| d.insert_temp(grab_id, i));
                     changed |= i.is_some();
                 } else if resp.dragged()

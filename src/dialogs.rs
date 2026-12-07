@@ -339,6 +339,7 @@ impl App {
                                 }
                                 if crate::craftdlg::button_hint(ui, "\u{21BB}", "Look for devices again") {
                                     self.outputs = crate::engine::list_outputs();
+                                    self.inputs = None;
                                 }
                             });
                             // the sound card input audio tracks record from (Ext. In)
@@ -346,7 +347,11 @@ impl App {
                             ui.horizontal(|ui| {
                                 ui.label("Input device  ");
                                 let mut ins = vec![craft_ui::contract::Entry::new(None::<String>, "System default")];
-                                ins.extend(crate::engine::list_inputs().into_iter().map(|d| craft_ui::contract::Entry::new(Some(d.clone()), d)));
+                                // (listed once, and again with the rescan button: not every frame)
+                                if self.inputs.is_none() {
+                                    self.inputs = Some(crate::engine::list_inputs());
+                                }
+                                ins.extend(self.inputs.clone().unwrap_or_default().into_iter().map(|d| craft_ui::contract::Entry::new(Some(d.clone()), d)));
                                 let mut chosen = self.prefs.input_device.clone();
                                 if crate::craftdlg::pick(ui, "Input device", &mut chosen, &ins) {
                                     new_in = Some(chosen);
@@ -360,7 +365,8 @@ impl App {
                                 self.input_failed = false;
                                 changed = true;
                             }
-                            let sr = self.engine.lock().sr;
+                            // (from the read-only view: no lock on the engine every frame)
+                            let sr = self.rv.sr;
                             egui::Grid::new("audio_info").num_columns(2).spacing([16.0, 4.0]).show(ui, |ui| {
                                 ui.label(egui::RichText::new("Playing through").color(DIM()));
                                 ui.label(&self.engine.device_name);
@@ -376,7 +382,7 @@ impl App {
                                 ui.end_row();
                                 // recorded audio is moved earlier by the measured input and
                                 // output latency; this adds to it (or takes from it)
-                                let lat_ms = self.engine.lock().rec_latency as f64 * 1000.0 / sr.max(1.0) as f64;
+                                let lat_ms = self.rv.rec_latency as f64 * 1000.0 / sr.max(1.0) as f64;
                                 ui.label(egui::RichText::new("Overall latency").color(DIM()));
                                 ui.label(format!("{lat_ms:.1} ms (recordings are moved earlier by this)"));
                                 ui.end_row();
@@ -500,6 +506,7 @@ impl App {
                                 ui.label("No MIDI output found.");
                             }
                             let outs = self.midi_out_ports.clone();
+                            let mut clock_changed = false;
                             for name in &outs {
                                 ui.horizontal(|ui| {
                                     ui.label(name);
@@ -510,11 +517,15 @@ impl App {
                                         } else {
                                             self.prefs.clock_out.retain(|n| n != name);
                                         }
+                                        clock_changed = true;
                                         changed = true;
                                     }
                                 });
                             }
-                            self.apply_clock_ports();
+                            // (handed to the engine when a Sync toggle changed, not every frame)
+                            if clock_changed {
+                                self.apply_clock_ports();
+                            }
                             ui.add_space(12.0);
                             ui.label(egui::RichText::new("Network Sync").strong());
                             ui.label(egui::RichText::new("Other copies of AbleCraft on the same network (or this computer) share one tempo and keep their beats in step within a bar; a change of tempo in any of them reaches all. With Start/Stop Sync, starting or stopping in one starts or stops the others too.").small().color(crate::theme::g(160)));
@@ -787,7 +798,8 @@ impl App {
                             ui.horizontal(|ui| {
                                 ui.label("Metronome volume");
                                 let now = (self.prefs.click_vol * 100.0) as f64;
-                                let mut v = crate::craftdlg::slider(ui, "click_vol", "Metronome volume", now, 0.0..=150.0, "%");
+                                // (the same range as the metronome's own popup)
+                                let mut v = crate::craftdlg::slider(ui, "click_vol", "Metronome volume", now, 0.0..=200.0, "%");
                                 if (now - 100.0).abs() > 0.5 && crate::craftdlg::button(ui, "Reset") {
                                     v = Some(100.0);
                                 }

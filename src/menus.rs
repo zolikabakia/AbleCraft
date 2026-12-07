@@ -673,7 +673,9 @@ impl App {
             self.second_window = !self.second_window;
         }
         sub(ui, "Zoom", |ui| {
-            let z = ui.ctx().zoom_factor();
+            // (from the setting, as Ctrl+= does: the window's zoom factor already holds the
+            // system's scaling, which counted twice shrank the interface on a 150 % display)
+            let z = self.prefs.ui_scale;
             if item(ui, "Zoom In", &crate::commands::keys("view.zoom_in"), true) {
                 self.set_ui_zoom(ui.ctx(), z + 0.1);
             }

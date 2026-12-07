@@ -913,11 +913,17 @@ impl App {
             }
             if resp.drag_stopped()
                 && let Some(pp) = ui.input(|i| i.pointer.interact_pos()) {
+                    // (steps of the columns shown - a folded group's tracks take none - turned
+                    // into the track that column shows)
                     let steps = ((pp.x - r.center().x) / r.width()).round() as i64;
-                    let to = (ti as i64 + steps).clamp(0, self.song.tracks.len() as i64 - 1) as usize;
-                    if to != ti {
-                        self.move_track(ti, to);
-                        return;
+                    let shown = self.visible_tracks();
+                    if let Some(col) = shown.iter().position(|&i| i == ti) {
+                        let to_col = (col as i64 + steps).clamp(0, shown.len() as i64 - 1) as usize;
+                        let onto = shown[to_col];
+                        if onto != ti {
+                            self.move_track(ti, onto);
+                            return;
+                        }
                     }
                 }
         }

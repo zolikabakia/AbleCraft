@@ -6,8 +6,8 @@ the record of each finding's status. A group keeps its number for good, so the r
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-07 13:34 UTC: 17 groups with open work (156 open or partly fixed findings), and 9
-groups whose findings are all fixed and wait to be verified. 29 grouped findings are fixed and not
+As of 2026-12-07 20:46 UTC: 13 groups with open work (88 open or partly fixed findings), and 10
+groups whose findings are all fixed and wait to be verified. 53 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -85,7 +85,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #452 (Low - fixed, not yet verified): The capacity test and benchmark start mid-song without chasing the notes already sounding
 - #454 (Low - fixed, not yet verified): The giant-Set report says it reopened whole after comparing only the track count
 
-## 5. Audio thread: allocations, locks and thread starts (13 Medium, 9 Low)
+## 5. Audio thread: allocations, locks and thread starts (10 Medium, 7 Low)
 
 **Shared fix:** Give each device and the engine its buffers in `prepare`, use fixed-size lock-free queues, move frees and thread starts off the audio thread.
 
@@ -94,73 +94,37 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #21 (Medium): The output waits on a lock shared with the input callback
 - #30 (Medium): Sending MIDI out can stall the audio thread, and its queue has no limit
 - #45 (Medium): Grain Studio allocates hundreds of strings on the audio thread every block
-- #48 (Medium): Resonators, Three-Band Dynamics and the Vocoder allocate on the audio thread
 - #49 (Medium): Loading a sample into Cycle Blend stalls the audio
 - #60 (Medium): The tempo follower does heavy work on the audio thread once a second
 - #207 (Medium): Deleting or reordering a rack chain rebuilds the later chains' devices under the audio lock
-- #235 (Medium): The Multi Sampler and One-Shot Sampler allocate on the audio thread
-- #245 (Medium): Pitch Correct allocates on the audio thread about 47 times a second
 - #391 (Medium): A drum kit with many macro mappings does quadratic work on every engine sync
 - #394 (Medium): The granular instruments look up controls by name inside per-sample and per-grain loops
 - #19 (Low): The worker threads are started on the audio thread
 - #23 (Low): Launching a scene with a tempo clones the whole Set under the lock
 - #24 (Low): A Hi-Quality effect on a wider bus allocates on the audio thread
 - #25 (Low): The FFT quietly takes a lock, or skips the transform, on bad input
-- #51 (Low): Automating a drum kit macro allocates a string per mapping
 - #140 (Low): Grain Stream and Studio can allocate on the audio thread while a key is held
 - #294 (Low): The test tone's audio is freed on the audio thread
 - #389 (Low): If the Convolution Reverb's builder thread dies, the reverb stops updating and frees partitions on the audio thread
-- #392 (Low): The Auto Filter allocates on the audio thread the first time it gets a sidechain key
 
-## 6. Interface details (3 Medium, 18 Low)
+## 6. Interface details (2 Medium, 12 Low)
 
 **Shared fix:** Small per-widget fixes.
 
-- #161 (Medium): Moving an arrangement clip sweeps up automation it passes over
-- #402 (Medium): Cut on a Shift-selected block of clip slots copies one clip but deletes them all
-- #415 (Medium): View > Zoom In makes the interface smaller on a display scaled above 100 %
-- #80 (Low): A very short fader jumps to +6 dB when pressed
-- #165 (Low): Automation points snap to the grid with Snap off
+- #161 (Medium - fixed, not yet verified): Moving an arrangement clip sweeps up automation it passes over
+- #415 (Medium - fixed, not yet verified): View > Zoom In makes the interface smaller on a display scaled above 100 %
+- #80 (Low - fixed, not yet verified): A very short fader jumps to +6 dB when pressed
+- #165 (Low - fixed, not yet verified): Automation points snap to the grid with Snap off
 - #175 (Low): Cycle Blend's view caches analyses by memory address
-- #176 (Low): Loading Cycle Blend's source B also fills an empty A
-- #254 (Low): Stacks' Chord Every shows a quarter of the real value
-- #255 (Low): Euclidean's status line reports Hits as set, not as used
-- #256 (Low): Chop's status line counts the notes it skipped
-- #286 (Low): Narrow Grid from a 1-bar grid always jumps to 2 beats
-- #295 (Low): Dragging the time signature denominator from 32 or 64 jumps elsewhere
-- #407 (Low): Dragging a playing session clip to the empty area makes a new track and stops the clip
-- #410 (Low): A Ctrl+drag on notes that ends where it started leaves a duplicate on top of each note
-- #412 (Low): Copied notes can be pasted into an audio clip, where they stay hidden but are saved
-- #414 (Low): With tap-to-start on and a 1/x time signature, the first tap starts playback at the old tempo
-- #421 (Low): The Clip panel's Start, End, Position and Length can show an impossible sixteenth
-- #424 (Low): An effect added to an empty drum pad names its chain after the wrong note
-- #425 (Low): The drum pad panel's Volume knob jumps a quiet pad up and can store a macro's value
-- #426 (Low): The metronome popup's Volume goes to 200 %, Settings' slider only to 150 %
-- #443 (Low): A quick drag on an MPE point can add a new point instead of moving it
-
-## 7. Effect and instrument sound bugs (13 Medium, 6 Low)
-
-**Shared fix:** Per-device fixes, each checked with the golden and every-control tests.
-
-- #46 (Medium): Pitch Correct does nothing at 96 kHz and above
-- #52 (Medium): A synced Tempo Echo longer than 4.5 s is cut short, and Wobble reads past it
-- #127 (Medium): Pitch Correct's dry and wet sound arrive 15 ms apart
-- #128 (Medium): The Saturating Limiter's lookahead doesn't stop peaks
-- #129 (Medium): Multi Drive's Rectify shape outputs DC on silence
-- #130 (Medium): The granular Random LFO ignores its rate
-- #133 (Medium): Long synced times in Granular Delay and Triple Filter Delay are cut short
-- #135 (Medium): The Snare Synth's second partial clicks every cycle
-- #136 (Medium): After one correction, Pitch Correct comb-filters the sound
-- #203 (Medium): A delay or reverb can switch itself off before its echo comes out
-- #246 (Medium): Spectral Delay, Blur and Resonator mix the dry sound one sample early
-- #247 (Medium): Looper Overdub at Half or Double speed damages the loop
-- #393 (Medium): In Grain Stream, LFO Key does nothing unless LFO Restart is on
-- #137 (Low): Vinyl, Tube Drive and Pedal add a DC offset
-- #139 (Low): Spectral Delay's longest time shrinks at high sample rates
-- #143 (Low): Cycle Blend's Blend mode is silent with only sample B
-- #144 (Low): Dual Reverb's last reflections clamp at maximum Predelay and Size
-- #252 (Low): Granular Delay reads past its 4-second buffer at high pitch and low Frequency
-- #257 (Low): In benchmark mode the Frequency Shifter shifts by twice the amount
+- #176 (Low - fixed, not yet verified): Loading Cycle Blend's source B also fills an empty A
+- #295 (Low - fixed, not yet verified): Dragging the time signature denominator from 32 or 64 jumps elsewhere
+- #410 (Low - fixed, not yet verified): A Ctrl+drag on notes that ends where it started leaves a duplicate on top of each note
+- #414 (Low - fixed, not yet verified): With tap-to-start on and a 1/x time signature, the first tap starts playback at the old tempo
+- #421 (Low - fixed, not yet verified): The Clip panel's Start, End, Position and Length can show an impossible sixteenth
+- #424 (Low - fixed, not yet verified): An effect added to an empty drum pad names its chain after the wrong note
+- #425 (Low - fixed, not yet verified): The drum pad panel's Volume knob jumps a quiet pad up and can store a macro's value
+- #426 (Low - fixed, not yet verified): The metronome popup's Volume goes to 200 %, Settings' slider only to 150 %
+- #443 (Low - fixed, not yet verified): A quick drag on an MPE point can add a new point instead of moving it
 
 ## 8. Clip positions, loops, offsets and warp (4 Medium, 1 Low)
 
@@ -172,24 +136,20 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #266 (Medium): Audio Quantize throws away hand-placed warp markers
 - #272 (Low): Slice to New MIDI Track slices audio the clip never plays
 
-## 9. Interface work done every frame (4 Medium, 10 Low)
+## 9. Interface work done every frame (3 Medium, 7 Low)
 
 **Shared fix:** Cache what is read from disk or the engine, recompute only on change, and draw only what is visible.
 
-- #66 (Medium): The note editor copies the whole Set every frame when folded to the scale
-- #75 (Medium): The browser reads folders from disk every frame in Current Project and User Library
-- #167 (Medium): Settings > Audio lists the system's inputs every frame
-- #168 (Medium): The browser does work that grows with the square of the list, every frame
-- #77 (Low): The Groove chooser reads every groove file every frame while open
-- #78 (Low): The Date Modified column asks the disk for every file's date every frame
-- #82 (Low): The interface takes the engine lock every frame to read the sample rate
-- #178 (Low): The status bar's clip overview copies the whole clip every frame
-- #198 (Low): The Plug-Ins browser reads and parses the plug-in list from disk every frame
-- #202 (Low): While an assistant waits for a change, the interface takes the engine lock ten times a second
-- #289 (Low): Settings > Plug-Ins reads the plug-in list from disk every frame
-- #290 (Low): With Settings open, the interface takes the engine lock several times a frame
-- #385 (Low): The selection check hashes every note of the selected clip each frame
-- #448 (Low): The MPE tab builds a curve for every note with expression each frame, visible or not
+- #66 (Medium - fixed, not yet verified): The note editor copies the whole Set every frame when folded to the scale
+- #167 (Medium - fixed, not yet verified): Settings > Audio lists the system's inputs every frame
+- #168 (Medium - fixed in part): The browser does work that grows with the square of the list, every frame
+- #77 (Low - fixed, not yet verified): The Groove chooser reads every groove file every frame while open
+- #82 (Low - fixed, not yet verified): The interface takes the engine lock every frame to read the sample rate
+- #178 (Low - fixed, not yet verified): The status bar's clip overview copies the whole clip every frame
+- #198 (Low - fixed, not yet verified): The Plug-Ins browser reads and parses the plug-in list from disk every frame
+- #289 (Low - fixed, not yet verified): Settings > Plug-Ins reads the plug-in list from disk every frame
+- #290 (Low - fixed, not yet verified): With Settings open, the interface takes the engine lock several times a frame
+- #448 (Low - fixed, not yet verified): The MPE tab builds a curve for every note with expression each frame, visible or not
 
 ## 12. Command line and startup (2 Low)
 
@@ -221,38 +181,20 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #121 (Low - fixed in part, see #479): A SoundFont sample below 8 kHz plays too high and too fast
 - #479 (Low): Every sample file below 8 kHz is still read as 8 kHz, so it plays too high and too fast (#121 again)
 
-## 17. Samples decoded or kept more than once (6 Medium)
-
-**Shared fix:** One shared sample cache keyed by path, used by Sets, SoundFonts and SFZ, loading off the UI thread.
-
-- #39 (Medium): A Set with many missing samples can freeze AbleCraft while it opens
-- #41 (Medium): Loading a second SoundFont can replace the samples a saved Set uses
-- #232 (Medium): Opening a Set decodes the same sample again for every clip that uses it
-- #237 (Medium): Dragging a SoundFont or SFZ over an audio track reads the whole file on the UI thread
-- #271 (Medium): Every loaded sample is kept in memory twice
-- #373 (Medium): Loading a SoundFont decodes the same sample again for every region that uses it
-
 ## 19. Hanging notes (1 Low)
 
 **Shared fix:** Track sounding notes per output and send note-offs whenever a route, chain, effect or the engine changes or stops.
 
 - #174 (Low - fixed, not yet verified): The Drum Synth's pads can leave a note held
 
-## 22. Network Sync (3 Medium, 1 Low, 1 Info)
+## 22. Network Sync (2 Medium, 1 Low, 1 Info)
 
 **Shared fix:** Check and limit packets and peers, agree on tempo and signature, report a failed start.
 
 - #8 (Info): Anyone on the network can change tempo and start/stop
 - #29 (Medium - fixed, not yet verified): A stream of UDP packets stops Network Sync from sending
-- #192 (Medium - fixed in part, see #480): A copy joining Network Sync can switch the session to its own tempo
-- #480 (Medium): A joining copy whose first message arrives before it hears the session still switches it to its tempo (#192 again)
+- #192 (Medium - fixed, not yet verified): A copy joining Network Sync can switch the session to its own tempo
 - #368 (Low - fixed, not yet verified): Network Sync shows as on with no error when its thread cannot start
-
-## 28. Group tracks (1 Low)
-
-**Shared fix:** Treat a group with its members in cut, duplicate, drag and grouping.
-
-- #71 (Low): Dragging a track header in Session View ignores groups
 
 ## 32. Audio thread: too much work in one block (1 Medium, 2 Low)
 
@@ -281,7 +223,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Move or update the comments; keep fixes going through pull requests.
 
 - #329 (Info): The fix commits reached `main` without a pull request
-- #481 (Low): `stems::separate`'s doc comment sits on `MAX_SECS`
+- #481 (Low - fixed, not yet verified): `stems::separate`'s doc comment sits on `MAX_SECS`
 
 ## 21. MCP: tool behaviour (3 Medium, 1 Low)
 
@@ -292,11 +234,10 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #364 (Medium - fixed, not yet verified): `map_modulator` maps to the wrong control on a plug-in with more than 256 parameters
 - #446 (Low - fixed, not yet verified): `app.command` answers 'unknown command' for commands that exist but can't run here
 
-## 24. Frozen tracks and Unfreeze (1 Medium, 1 Low)
+## 24. Frozen tracks and Unfreeze (1 Medium)
 
 **Shared fix:** Make Unfreeze restore only what Freeze replaced, give each render a unique file, and refuse edits to a frozen track's devices and clips.
 
-- #475 (Low): Every Freeze and Bounce writes new render files that are never deleted
 - #162 (Medium - fixed, not yet verified): A clip dropped or pasted onto a group or frozen track disappears
 
 ## 26. Undo steps that flood the history or are empty (1 Medium)

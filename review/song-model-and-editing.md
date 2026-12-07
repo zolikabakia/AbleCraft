@@ -41,15 +41,6 @@ runs more than a bar ahead by bar 8. Consolidate Time to New Scene uses the same
 
 **Fix:** keep the existing markers and add hit pins between them (skipping hits too close to a kept marker), or ask before replacing them.
 
-### - [ ] 271. Every loaded sample is kept in memory twice (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-04 06:30 UTC, commit `53c9200` (part 5, third pass)
-
-`src/model.rs:412`: `AudioData::new` keeps the channels in `ch` and clones them into `sample.channels`, so 2 GB of decoded stems needs 4 GB and a large Set runs out of memory on an 8 GB machine where it would fit.
-
-**Fix:** keep the samples once: have `ch` read through `sample.channels`, or move it into the `SampleBuffer` and drop the field.
-
 ### - [ ] 272. Slice to New MIDI Track slices audio the clip never plays (Low)
 
 - **Status:** Open
@@ -60,11 +51,3 @@ runs more than a bar ahead by bar 8. Consolidate Time to New Scene uses the same
 
 **Fix:** map beats through `clip_pos`/`clip_end` before `audio_secs`.
 
-### - [ ] 385. The selection check hashes every note of the selected clip each frame (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-05 13:01 UTC, commit `db0b913` (targeted review of the song model and editing: `model`, `editops`, `selkeep`, `actions`)
-
-`src/selkeep.rs:179`: `keep` runs once a frame and always calls `notes_check`, which allocates a mask the size of the note list and hashes every note, outside the edit-count check. With a 200,000-note clip selected, every idle frame allocates 200 KB and hashes 200,000 notes.
-
-**Fix:** compute `notes_check` only when `edit_gen` changed or the picks or clip were set; otherwise reuse `m.notes_check`.

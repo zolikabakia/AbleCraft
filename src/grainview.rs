@@ -189,7 +189,7 @@ impl App {
         // the waveform, both sides drawn over each other when stereo
         let mid = wave.center().y;
         let nps = data.peaks.len().max(1);
-        let stereo = data.ch.len() > 1;
+        let stereo = data.ch().len() > 1;
         for x in 0..wave.width() as usize {
             let f = lo_v + (x as f32 / wave.width()) * (hi_v - lo_v);
             let (lo, hi) = data.peaks[((f * nps as f32) as usize).min(nps - 1)];

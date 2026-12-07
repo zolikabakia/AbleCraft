@@ -70,6 +70,8 @@ const VOICES: usize = 48;
 /// Queued with the notes (see `MultiSampler::apply`): the sustain pedal and All Notes Off.
 const PEDAL: u8 = 200;
 const ALL_OFF: u8 = 201;
+/// The most notes, pedal moves and All Notes Off queued in one block (room reserved up front).
+const EVENTS_MAX: usize = 256;
 
 #[derive(Clone, Copy, Default)]
 struct Voice {
@@ -111,7 +113,7 @@ pub struct MultiSampler {
 
 impl MultiSampler {
     pub fn new() -> Self {
-        Self { p: Params::new(&MS_INFO), sr: 48000.0, zones: vec![], target: 0, v: [Voice::default(); VOICES], events: Vec::with_capacity(64), pedal: false, pedal_held: vec![], tempo: 120.0 }
+        Self { p: Params::new(&MS_INFO), sr: 48000.0, zones: vec![], target: 0, v: [Voice::default(); VOICES], events: Vec::with_capacity(EVENTS_MAX), pedal: false, pedal_held: Vec::with_capacity(128), tempo: 120.0 }
     }
     fn g(&self, id: &str) -> f32 {
         self.p.get(id).unwrap_or(0.0)
@@ -147,11 +149,19 @@ impl MultiSampler {
         // (a key struck again under the pedal is a new note: pedal-up doesn't end it)
         self.pedal_held.retain(|&n| n != note);
     }
+    /// An event for this block, within the room reserved: past `EVENTS_MAX` in one block the
+    /// rest are dropped rather than the list grown on the audio thread (#235).
+    fn queue(&mut self, e: (usize, u8, u8)) {
+        if self.events.len() < EVENTS_MAX {
+            self.events.push(e);
+        }
+    }
     /// The sustain pedal up or down, in its place among the block's notes.
     fn set_pedal(&mut self, down: bool) {
         self.pedal = down;
         if !down {
-            for n in std::mem::take(&mut self.pedal_held) {
+            // (let go in place: the list keeps its room for the next time - #235)
+            while let Some(n) = self.pedal_held.pop() {
                 self.release(n);
             }
         }
@@ -243,18 +253,18 @@ impl Plugin for MultiSampler {
         self.tempo = t.tempo.max(1.0);
     }
     fn note_on(&mut self, offset: usize, note: u8, velocity: u8) {
-        self.events.push((offset, note, velocity.max(1)));
+        self.queue((offset, note, velocity.max(1)));
     }
     fn note_off(&mut self, offset: usize, note: u8) {
-        self.events.push((offset, note, 0));
+        self.queue((offset, note, 0));
     }
     fn midi(&mut self, offset: usize, msg: [u8; 3]) {
         // (queued with the notes, in their order: a pedal or All Notes Off later in the block
         // doesn't act ahead of the notes before it)
         match (msg[0] & 0xF0, msg[1]) {
             // the sustain pedal holds released notes until it comes up
-            (0xB0, 64) => self.events.push((offset, PEDAL, msg[2])),
-            (0xB0, 120 | 123) => self.events.push((offset, ALL_OFF, 0)),
+            (0xB0, 64) => self.queue((offset, PEDAL, msg[2])),
+            (0xB0, 120 | 123) => self.queue((offset, ALL_OFF, 0)),
             _ => {}
         }
     }

@@ -103,15 +103,6 @@ the buffer is shorter than the plan, so the caller reads its input back as if it
 **Fix:** `debug_assert!` the scratch size instead of falling back to the lock, and make a short
 buffer an assertion or an error, not a silent no-op.
 
-### - [ ] 203. A delay or reverb can switch itself off before its echo comes out (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-04 05:05 UTC, commit `3c2e5d3` (part 1, second pass with no finding limit)
-
-`src/engine.rs:4306` (`run_effect`) rests an effect after 3 blocks (192 samples) of silence in and out, but a Tempo Echo's first repeat, a reverb's predelay or a frozen echo loop can be silent much longer. A short drum hit into Tempo Echo at 500 ms leaves about 24,000 silent samples before the first repeat, so the effect rests and the echo is lost; its stale buffer then plays at the wrong time when new sound wakes it.
-
-**Fix:** rest only after the output has been quiet for at least the effect's tail (`tail_samples()` plus latency, or the delay buffer's length), and never while Freeze is on.
-
 ### - [x] 205. Reopening the output at another sample rate drops MIDI out, chase and plug-in state (Medium)
 
 - **Status:** Fixed, not yet verified

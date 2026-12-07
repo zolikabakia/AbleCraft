@@ -379,6 +379,8 @@ struct Voice {
     /// the pitch sounding now (glides to `note` in Mono)
     pitch: f32,
     lfo_phase: f64,
+    /// the Random LFO's level now, drawn again only when the LFO's cycle comes round
+    lfo_rnd: Option<f32>,
     /// what the block's settings came to for this voice
     set: Settings,
 }
@@ -688,7 +690,11 @@ impl Granular {
             let tuned = soundcraft_dsp::tune_cents(v.note) / 100.0;
             let pitch = tuned + if kind == Kind::Studio { v.note as f32 + (v.pitch - v.note as f32) * glide } else { v.note as f32 };
             let note_semis = pitch - root + self.g("transpose") + v.bend + self.bend;
-            let mut lfo_ph = if kind == Kind::Studio || kind == Kind::Stream && self.on("lfo_restart") { v.lfo_phase } else { self.lfo_phase };
+            // (Grain Stream keeps a phase of its own per voice when LFO Key scales its rate - else
+            // the shared phase moved on unscaled and the key did nothing - or with Restart)
+            let own = kind == Kind::Studio || kind == Kind::Stream && (self.on("lfo_restart") || self.g("lfo_key") != 0.0);
+            let mut lfo_ph = if own { v.lfo_phase } else { self.lfo_phase };
+            let ph_before = lfo_ph;
             // Grain Studio: the LFO's rate and amount take their modulation (from the sources
             // as they were last block, the LFO's own included)
             let prev = if kind == Kind::Studio {
@@ -704,7 +710,13 @@ impl Granular {
             };
             lfo_ph += lfo_hz * key_rate * bs;
             let lfo_amt = if kind == Kind::Studio { self.studio_value("lfo_amt", &prev) / 100.0 } else { 1.0 };
-            let lfo = Self::lfo_value(lfo_shape, lfo_ph, lfo_rnd) * lfo_amt;
+            // (the Random shape holds one level a cycle, at the LFO's rate: a new one only when
+            // the cycle comes round, not every block)
+            let rnd = match v.lfo_rnd {
+                Some(r) if lfo_ph.floor() == ph_before.floor() => r,
+                _ => lfo_rnd,
+            };
+            let lfo = Self::lfo_value(lfo_shape, lfo_ph, rnd) * lfo_amt;
             st.lfo = lfo;
             match kind {
                 Kind::Player | Kind::Cloud => {
@@ -776,6 +788,7 @@ impl Granular {
             let vref = &mut self.voices[vi];
             vref.set = st;
             vref.lfo_phase = lfo_ph;
+            vref.lfo_rnd = Some(rnd);
             vref.pitch = pitch;
         }
         self.lfo_phase += lfo_hz * bs;
@@ -1292,6 +1305,49 @@ mod tests {
         g.latched.push(60);
         g.midi(0, [0xB0, 123, 0]);
         assert!(g.latched.is_empty() && !g.pedal, "All Notes Off lets go of everything");
+    }
+
+    /// Grain Stream: with LFO Key up, a high note's LFO runs faster than a low one's, Restart
+    /// or not (#393); the Random shape holds each level for a cycle at the LFO's rate (#130).
+    #[test]
+    fn the_lfo_follows_key_and_rate() {
+        let run = |restart: f32| {
+            let mut g = Granular::stream();
+            g.prepare(48_000.0, 512, 2);
+            g.set_sample(Some(tone()));
+            g.set_param("lfo_key", 100.0);
+            g.set_param("lfo_restart", restart);
+            g.set_param("lfo_cycle", 1.0);
+            g.note_on(0, 36, 100);
+            g.note_on(0, 84, 100);
+            let mut io = vec![vec![0.0f32; 512]; 2];
+            for _ in 0..40 {
+                g.process(&mut io, 512);
+            }
+            let ph = |n: u8| g.voices.iter().find(|v| v.on && v.note == n).map(|v| v.lfo_phase).unwrap();
+            (ph(36), ph(84))
+        };
+        for restart in [0.0, 1.0] {
+            let (low, high) = run(restart);
+            assert!(high > low * 4.0, "Restart {restart}: C6's LFO ahead of C2's ({low} / {high})");
+        }
+        // the Random shape at a slow rate: few levels, not one a block
+        let mut g = Granular::stream();
+        g.prepare(48_000.0, 512, 2);
+        g.set_sample(Some(tone()));
+        g.set_param("lfo_shape", 5.0);
+        g.set_param("lfo_cycle", 5.0);
+        g.note_on(0, 60, 100);
+        let mut io = vec![vec![0.0f32; 512]; 2];
+        let mut levels = vec![];
+        for _ in 0..50 {
+            g.process(&mut io, 512);
+            let l = g.voices.iter().find(|v| v.on).map(|v| v.set.lfo).unwrap();
+            if levels.last() != Some(&l) {
+                levels.push(l);
+            }
+        }
+        assert!(levels.len() <= 2, "a 5-second cycle holds its level over half a second: {}", levels.len());
     }
 
     /// The bend range follows RPN 0 like the other instruments (a 12-semitone range set before

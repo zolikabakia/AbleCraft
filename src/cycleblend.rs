@@ -466,7 +466,8 @@ impl Plugin for CycleBlend {
         let cyc_src = match cyc {
             0 => src[0].clone().or(src[1].clone()),
             1 => src[1].clone().or(src[0].clone()),
-            _ => src[0].clone(),
+            // (Blend with only sample B plays B, as the other modes fall back)
+            _ => src[0].clone().or(src[1].clone()),
         };
         let other = if cyc == 2 { src[1].clone() } else { None };
         let pick = |k: usize| if k == 0 { None } else { src[k - 1].clone() };
@@ -585,6 +586,25 @@ mod tests {
     use super::*;
 
     const SR: f32 = 48_000.0;
+
+    /// Blend mode with only sample B plays B (#143).
+    #[test]
+    fn blend_with_only_sample_b_plays() {
+        let mut c = CycleBlend::new();
+        c.prepare(SR, 512, 2);
+        c.set_param("target_zone", 1.0);
+        let b: Arc<dyn SampleSource> = Arc::new(soundcraft_dsp::SampleBuffer { sample_rate: SR, channels: vec![tone(220.0, 0.0, 1.0)] });
+        c.set_sample(Some(b));
+        c.set_param("cycles", 2.0);
+        c.note_on(0, 57, 100);
+        let mut peak = 0.0f32;
+        for _ in 0..20 {
+            let mut io = vec![vec![0.0f32; 512]; 2];
+            c.process(&mut io, 512);
+            peak = io[0].iter().fold(peak, |m, x| m.max(x.abs()));
+        }
+        assert!(peak > 0.01, "{peak}");
+    }
 
     /// Cycle Blend takes the pitch bend, the sustain pedal and the panic messages (#132, #249).
     #[test]

@@ -362,9 +362,9 @@ impl App {
             // Start: where playback begins when the clip is launched (bar . beat . sixteenth)
             let st0 = nc.start_marker.clamp(0.0, (nc.length - 0.0625).max(0.0));
             let st_text = {
-                let bb = (st0 / bar).floor();
-                let rem = st0 - bb * bar;
-                format!("{}.  {}.  {}", bb as i64 + 1, rem.floor() as i64 + 1, (rem.fract() * 4.0).round() as i64 + 1)
+                // (in whole sixteenths, as the bar counter shows them: never a fifth one)
+                let (b, bt, six) = crate::widgets::bbs_parts(st0, bar);
+                format!("{}.  {}.  {}", b + 1, bt + 1, six + 1)
             };
             let (sresp, ss) = drag_field(ui, Rect::from_min_size(pos2(lx, y), vec2(half, 16.0)), Id::new("cp_start"), &st_text, 6.0);
             if ss != 0 {
@@ -380,9 +380,10 @@ impl App {
             // End: with Loop on it is the loop end; with Loop off the clip's own End marker,
             // where a clip that plays once stops (it can lie past the loop)
             let end = crate::model::clip_end(nc);
-            let eb = (end / bar).floor();
-            let ebt = end - eb * bar;
-            let (eresp, es) = drag_field(ui, Rect::from_min_size(pos2(rx, y), vec2(half, 16.0)), Id::new("cp_end"), &format!("{}.  {}.  {}", eb as i64 + 1, ebt.floor() as i64 + 1, (ebt.fract() * 4.0).round() as i64 + 1), 6.0);
+            let (eresp, es) = drag_field(ui, Rect::from_min_size(pos2(rx, y), vec2(half, 16.0)), Id::new("cp_end"), &{
+                let (b, bt, six) = crate::widgets::bbs_parts(end, bar);
+                format!("{}.  {}.  {}", b + 1, bt + 1, six + 1)
+            }, 6.0);
             if es != 0 {
                 let step = if ui.input(|i| i.modifiers.shift) { 1.0 } else { bar };
                 if nc.looping {
@@ -441,9 +442,8 @@ impl App {
             y += 15.0;
             // Position: where the loop starts (bar . beat . sixteenth); Length: how long it is
             let pos_text = |b: f64| {
-                let bb = (b / bar).floor();
-                let rem = b - bb * bar;
-                format!("{}.  {}.  {}", bb as i64 + 1, rem.floor() as i64 + 1, (rem.fract() * 4.0).round() as i64 + 1)
+                let (bb, bt, six) = crate::widgets::bbs_parts(b, bar);
+                format!("{}.  {}.  {}", bb + 1, bt + 1, six + 1)
             };
             let ls0 = nc.loop_start.clamp(0.0, (nc.length - 0.0625).max(0.0));
             let (presp, ps) = drag_field(ui, Rect::from_min_size(pos2(lx, y), vec2(half, 16.0)), Id::new("cp_pos"), &pos_text(ls0), 6.0);
@@ -478,10 +478,11 @@ impl App {
             p.text(pos2(lx + sw + 4.0, y + 8.0), Align2::CENTER_CENTER, "/", FontId::proportional(12.0), LBL());
             let (dresp, ds) = drag_field(ui, Rect::from_min_size(pos2(lx + sw + 8.0, y), vec2(sw, 16.0)), Id::new("cp_sd"), &cd.to_string(), 12.0);
             if ns != 0 || ds != 0 {
-                let dens = [1u32, 2, 4, 8, 16];
+                // (every denominator a signature may have: 32 and 64 included, not taken for 4)
+                let dens = [1u32, 2, 4, 8, 16, 32, 64];
                 let di = dens.iter().position(|d| *d == cd).unwrap_or(2) as i32;
                 let nn = (cn as i32 + ns).clamp(1, 99) as u32;
-                let nd = dens[(di + ds).clamp(0, 4) as usize];
+                let nd = dens[(di + ds).clamp(0, dens.len() as i32 - 1) as usize];
                 nc.sig = Some((nn, nd));
                 *changed = true;
             }
@@ -518,12 +519,8 @@ impl App {
                     // the library's grooves: picking one adds it to the pool too
                     ui.separator();
                     let mut lib: Vec<crate::library::GrooveFile> = GROOVES.iter().map(|g| crate::model::swing_groove(g.0, g.1, g.2)).collect();
-                    for it in crate::library::scan_dir(&crate::library::user_library_dir().join("Grooves")) {
-                        if it.category == "Groove"
-                            && let Ok(g) = crate::library::load_groove(&it.path) {
-                                lib.push(g);
-                            }
-                    }
+                    // (read once, not every frame the menu is open)
+                    lib.extend(crate::library::user_grooves());
                     ui.menu_button("Add from Library", |ui| {
                         for g in lib {
                             if !pool.contains(&g.name) && ui.button(&g.name).clicked() {

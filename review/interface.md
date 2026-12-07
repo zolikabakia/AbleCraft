@@ -3,10 +3,11 @@
 Each finding in this category, in full. The rules for recording findings, the review's
 progress and the Work list of every finding are in [`REVIEW.md`](../REVIEW.md).
 
-### - [ ] 66. The note editor copies the whole Set every frame when folded to the scale (Medium)
+### - [x] 66. The note editor copies the whole Set every frame when folded to the scale (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:38 UTC, commit `98281ca`
+- **Fixed:** 2026-12-07 15:42 UTC, on top of commit `4c07b09`. The note editor's scale fold reads the key and scale only (`Song::key_scale`, `KeyScale::has`, tested in `key_scale_answers_as_the_set`), not a copy of the whole Set each frame.
 
 `src/detail.rs:1475`: with Fold set to the scale, the note editor calls `self.song.clone()` every
 frame to ask `in_scale`, which needs only the key and scale. On a big Set that copies everything 60
@@ -33,32 +34,6 @@ the clip length (`:1119`, `while b <= len`); and arrangement loop seams draw one
 start the seam loop at the first visible pass with a cap (as `draw_clip_body_at` does with 256).
 With #28's limits on note and clip lengths, these become safe too.
 
-### - [ ] 71. Dragging a track header in Session View ignores groups (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-03 13:38 UTC, commit `98281ca`
-
-`src/app.rs:2423` (`move_track`) moves one row: a group header moves without its tracks, a grouped
-track can leave its group's range with its group still set, and the drop place counts raw track
-numbers while the drag (`src/session.rs:921`) measures shown columns, which leave out folded tracks.
-Dragging a folded group one column moves it in between its own children (as in #63).
-
-**Fix:** move a group together with its tracks, update `t.group` (or forbid leaving the group), and
-turn shown-column steps into track numbers.
-
-### - [ ] 75. The browser reads folders from disk every frame in Current Project and User Library (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-03 13:43 UTC, commit `98281ca`
-- **Re-checked:** 2026-12-05 13:27 UTC, still present (targeted review of the interface panels and dialogs)
-
-`src/browser.rs:889`: with Places > Current Project open, `rows_for` lists up to three folder levels
-of the Set's folder (`wav_files_in(dir, 400)`) on every frame, with no cache; Places > User Library
-runs `create_dir_all` for every user folder every frame (`:664`). A Set in a big folder or on a
-network drive makes the interface stutter.
-
-**Fix:** cache the lists as `folder_items` does, and refresh them in `refresh_folders()`.
-
 ### - [x] 76. Show Similar Files freezes the window while it analyses every sample (Low)
 
 - **Status:** Fixed, not yet verified
@@ -72,32 +47,23 @@ of samples the window stops responding until it is done.
 **Fix:** run it on a worker thread with a progress note, and cap the candidates (or reuse cached
 features).
 
-### - [ ] 77. The Groove chooser reads every groove file every frame while open (Low)
+### - [x] 77. The Groove chooser reads every groove file every frame while open (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:43 UTC, commit `98281ca`
 - **Re-checked:** 2026-12-05 13:27 UTC, still present (targeted review of the interface panels and dialogs)
+- **Fixed:** 2026-12-07 15:42 UTC, on top of commit `4c07b09`. The Groove chooser's library grooves are read once (`library::user_grooves`) and read again when a browser section is opened or a groove saved.
 
 `src/clippanel.rs:520`: the menu calls `scan_dir` and `load_groove` on every file in
 `User Library/Grooves` on each frame it is open, so with many grooves the menu lags.
 
 **Fix:** build the list once when the menu opens, or cache it and refresh in `refresh_folders`.
 
-### - [ ] 78. The Date Modified column asks the disk for every file's date every frame (Low)
+### - [x] 80. A very short fader jumps to +6 dB when pressed (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:43 UTC, commit `98281ca`
-- **Re-checked:** 2026-12-05 13:27 UTC, still present (targeted review of the interface panels and dialogs)
-
-`src/browser.rs:1639`: every row is drawn each frame and calls `std::fs::metadata`, so a folder with
-thousands of files makes thousands of file-system calls a frame; slow on network drives.
-
-**Fix:** cache the dates per path, as `file_size` already does for sizes.
-
-### - [ ] 80. A very short fader jumps to +6 dB when pressed (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-03 13:43 UTC, commit `98281ca`
+- **Fixed:** 2026-12-07 17:16 UTC, on top of commit `4c07b09`. A fader squeezed to no travel ignores the press, and a value that isn't a number is never taken.
 
 `src/widgets.rs:453`: when the fader is 8 points tall or less, its track height is 0 or negative;
 with no pointer movement `0/0` is NaN, `clamp` keeps it, and `meter_db(NaN)` falls through to 6.0.
@@ -106,11 +72,12 @@ Squeeze the mixer and press a fader without moving: +6 dB.
 **Fix:** skip the drag maths unless the height is above 1, and keep the old value when the result
 is not finite.
 
-### - [ ] 82. The interface takes the engine lock every frame to read the sample rate (Low)
+### - [x] 82. The interface takes the engine lock every frame to read the sample rate (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:43 UTC, commit `98281ca`
 - **Re-checked:** 2026-12-03 14:25 UTC, still present, and in more places: every device display reads `engine.lock().sr` (`src/detail.rs:578`), Session View locks once per visible empty slot of armed audio tracks (`src/session.rs:318`), and `audio_input_tick`, `grid_feedback` and the repaint check lock every frame (`src/app.rs:5559`, `:5590`, `:5342`, `:6994`) (second pass of part 6a)
+- **Fixed:** 2026-12-07 16:11 UTC, on top of commit `4c07b09`. The control bar reads the sample rate, and the browser the preview's position, from the frame's read-only view (`rv.sr`, `rv.preview`, published by the engine with its other readouts): no engine lock every frame.
 
 `src/controlbar.rs:899` reads `self.engine.lock().sr` on every frame, and `src/browser.rs:1779`
 locks the engine every frame while a preview waveform shows. The interface then waits on audio
@@ -132,11 +99,12 @@ grid step (a 1-bar loop with a 2-bar fixed grid, or zoomed far out), and unsaved
 
 **Fix:** `.max(0.0).min((end - grid.min(end)).max(0.0))`, or limit the step to the loop's length.
 
-### - [ ] 161. Moving an arrangement clip sweeps up automation it passes over (Medium)
+### - [x] 161. Moving an arrangement clip sweeps up automation it passes over (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
 - **Re-checked:** 2026-12-05 13:19 UTC, still present (targeted review of the main interface views)
+- **Fixed:** 2026-12-07 17:16 UTC, on top of commit `4c07b09`. A clip drag notes the automation points under the clip when it begins (`record_clip_automation`) and moves only those (`move_clip_automation`, tested in `a_dragged_clip_carries_only_its_own_automation`), not points it passes over.
 
 `src/arrange.rs:753`: with Lock Envelopes off, each drag frame moves the points under the clip's
 current position, so points the clip slides over are carried along: a volume dip at beats 8–9 ends
@@ -160,21 +128,23 @@ clip on a frozen track is dropped by Unfreeze.
 
 **Fix:** skip group and frozen tracks as drop or paste destinations in all three places.
 
-### - [ ] 165. Automation points snap to the grid with Snap off (Low)
+### - [x] 165. Automation points snap to the grid with Snap off (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Fixed:** 2026-12-07 17:16 UTC, on top of commit `4c07b09`. Automation points drawn with Snap to Grid off land where they are put.
 
 `src/arrange.rs:1808`: `auto_lane_ui` has its own snap that ignores Snap to Grid, so new points land
 on grid lines (while dragging them is free).
 
 **Fix:** pass the view's snap setting into `auto_lane_ui`.
 
-### - [ ] 167. Settings > Audio lists the system's inputs every frame (Medium)
+### - [x] 167. Settings > Audio lists the system's inputs every frame (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
 - **Re-checked:** 2026-12-05 13:27 UTC, still present (targeted review of the interface panels and dialogs)
+- **Fixed:** 2026-12-07 16:11 UTC, on top of commit `4c07b09`. Settings > Audio lists the inputs once (`App::inputs`) and again with the rescan button, not every frame; see #290 for the engine locks.
 
 `src/dialogs.rs:347` calls `list_inputs()`, which makes an audio host and lists every input device,
 on each frame; the page also locks the engine twice a frame (`:361`, `:377`), and the MIDI page
@@ -185,9 +155,10 @@ from `self.rv`.
 
 ### - [ ] 168. The browser does work that grows with the square of the list, every frame (Medium)
 
-- **Status:** Open
+- **Status:** Fixed in part
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
 - **Re-checked:** 2026-12-05 13:27 UTC, still present (targeted review of the interface panels and dialogs)
+- **Note:** 2026-12-07 16:11 UTC. Fixed in part: `display_order` now finds each parent's children in one pass with its sort keys made once (tested in `a_long_list_is_ordered_quickly`, fails without it); the tag chips' `would_show` and `pass` still scan the list per chip.
 
 `src/browser.rs:197` (`display_order`) scans every row for each top-level row, and with filters
 shown `would_show` (`:1248`) and `pass` (`:1383`) scan every row per tag chip, building strings. A
@@ -219,10 +190,11 @@ address shows the old sample's analysis.
 **Fix:** keep the analysis with the audio data, drop it with the sample, and analyse off the
 interface thread (with #49).
 
-### - [ ] 176. Loading Cycle Blend's source B also fills an empty A (Low)
+### - [x] 176. Loading Cycle Blend's source B also fills an empty A (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Fixed:** 2026-12-07 16:33 UTC, on top of commit `4c07b09`. Loading Cycle Blend's source B before A leaves A empty (a zone with no sample), not filled with B's sample.
 
 `src/zoneview.rs:321`: Load... on B with no A also puts the sample in A, though the comment says A
 stays as it is, so blending is a no-op until A is replaced.
@@ -239,33 +211,26 @@ without taking `theme::tests::turn()`, which the other theme tests take, so they
 
 **Fix:** take `crate::theme::tests::turn()` (made `pub(crate)`) at the start of the test.
 
-### - [ ] 178. The status bar's clip overview copies the whole clip every frame (Low)
+### - [x] 178. The status bar's clip overview copies the whole clip every frame (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Fixed:** 2026-12-07 15:42 UTC, on top of commit `4c07b09`. The status bar's clip overview draws the selected clip in place, no copy, and only a few notes a pixel.
 
 `src/controlbar.rs:1055` clones the selected clip with all its notes each frame and draws every
 note; with 100,000 notes that is stutter and memory churn.
 
 **Fix:** borrow the clip, and draw only as many notes as the overview's width can show.
 
-### - [ ] 198. The Plug-Ins browser reads and parses the plug-in list from disk every frame (Low)
+### - [x] 198. The Plug-Ins browser reads and parses the plug-in list from disk every frame (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 05:02 UTC, commit `3c2e5d3` (part 2, second pass with no finding limit)
+- **Fixed:** 2026-12-07 15:42 UTC, on top of commit `4c07b09`. `plugins::list` keeps the list in memory after its first read; a scan replaces it.
 
 `src/plugins.rs:274`: `rows_for` runs every frame (`src/browser.rs:1128`) and calls `plugins::list()` (a file read and JSON parse) and `plugin_labels`, which lower-cases every name against every other name: about 4 million string allocations a frame with 2,000 plug-ins, so the interface stutters. If the list file can't be read or written, `scan_hosted` and `save_list` (an atomic write and sync) run every frame instead. The same pattern as #75.
 
 **Fix:** cache the list and labels in the App, and refresh them only after a scan or rescan.
-
-### - [ ] 202. While an assistant waits for a change, the interface takes the engine lock ten times a second (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-04 05:02 UTC, commit `3c2e5d3` (part 2, second pass with no finding limit)
-
-`src/mcp_live.rs:1001`: `live_snapshot` reads `self.engine.lock().playing` and `live_state` reads `rt.playing` and `rt.beat`; `mcp_logic` repaints every 100 ms during `wait_for_change`, so the interface and the audio callback wait on each other, which risks dropouts with small buffers. The same pattern as #82.
-
-**Fix:** read `self.rv.playing` and `self.rv.beat`, as the rest of the snapshot already does with `self.rv.tracks`.
 
 ### - [x] 259. Dragging a clip envelope's last point can crash AbleCraft (High)
 
@@ -361,30 +326,23 @@ note; with 100,000 notes that is stutter and memory churn.
 
 **Fix:** call `self.engine.lock().locate(b)`.
 
-### - [ ] 286. Narrow Grid from a 1-bar grid always jumps to 2 beats (Low)
+### - [x] 289. Settings > Plug-Ins reads the plug-in list from disk every frame (Low)
 
-- **Status:** Open
-- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6a, full re-read)
-
-`src/arrange.rs:1605`: in 2/4 it does nothing, and in 1/4 it widens the grid from 1 to 2 beats.
-
-**Fix:** when `f == bar`, halve it, or pick the next fixed grid below `bar`.
-
-### - [ ] 289. Settings > Plug-Ins reads the plug-in list from disk every frame (Low)
-
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6b, third pass)
 - **Re-checked:** 2026-12-05 13:27 UTC, still present (targeted review of the interface panels and dialogs)
+- **Fixed:** 2026-12-07 15:42 UTC, on top of commit `4c07b09`. Settings > Plug-Ins counts the list `plugins::list` keeps in memory (see #198).
 
 `src/dialogs.rs:716` calls `plugins::list().len()` every frame, a file read and JSON parse (`src/plugins.rs:238`), or a whole `scan_hosted` when the file can't be read. #198 in a second place.
 
 **Fix:** cache the count or list in the App and refresh it after Rescan, Add Folder or Remove.
 
-### - [ ] 290. With Settings open, the interface takes the engine lock several times a frame (Low)
+### - [x] 290. With Settings open, the interface takes the engine lock several times a frame (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6b, third pass)
 - **Re-checked:** 2026-12-05 13:27 UTC, still present (targeted review of the interface panels and dialogs)
+- **Fixed:** 2026-12-07 16:11 UTC, on top of commit `4c07b09`. Settings reads the sample rate and the recording latency from the read-only view (`rv.sr`, `rv.rec_latency`), and hands the clock ports to the engine only when a Sync toggle changes.
 
 `src/dialogs.rs:361` (sample rate), `:377` (`rec_latency`) and `apply_clock_ports()` at `:515` (`src/app.rs:5435`) lock every frame. The same pattern as #82, in places #82 doesn't list.
 
@@ -399,11 +357,12 @@ note; with 100,000 notes that is stutter and memory churn.
 
 **Fix:** keep a clone of the Arc in the App, or have the engine hand finished previews back.
 
-### - [ ] 295. Dragging the time signature denominator from 32 or 64 jumps elsewhere (Low)
+### - [x] 295. Dragging the time signature denominator from 32 or 64 jumps elsewhere (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6b, third pass)
 - **Re-checked:** 2026-12-05 13:27 UTC, still present (targeted review of the interface panels and dialogs)
+- **Fixed:** 2026-12-07 16:33 UTC, on top of commit `4c07b09`. The control bar's and the Clip panel's denominator drags step through 1, 2, 4, 8, 16, 32 and 64, so 32 and 64 are no longer taken for 4.
 
 `src/controlbar.rs:467`: the list is `[1, 2, 4, 8, 16]` and `position(...).unwrap_or(2)` treats 32 or 64 as 4, so 7/32 steps to 7/8 or 7/2; `src/clippanel.rs:487` is the same.
 
@@ -453,15 +412,6 @@ note; with 100,000 notes that is stutter and memory churn.
 
 **Fix:** have `set_folders` mark `configure`'s OnceLock as done (or call `configure()` first), so a later `configure()` never overwrites folders set on purpose.
 
-### - [ ] 402. Cut on a Shift-selected block of clip slots copies one clip but deletes them all (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-05 13:19 UTC, commit `db0b913` (targeted review of the main interface views: `app`, `arrange`, `session`, `detail`, by risk)
-
-`src/app.rs:4081`: `copy(true)` puts only the selected clip (the block's last corner) on the clipboard, then `delete_selected` empties every slot in `slot_block()` (lines 2629–2638). Shift-selecting six clips and pressing Ctrl+X leaves one on the clipboard; Paste brings back one, and only Undo brings back the rest.
-
-**Fix:** copy the whole block when there is one, or make Cut delete only the slot that was copied.
-
 ### - [x] 406. A clip drag moves whichever clip now sits at the dragged clip's old index (Low)
 
 - **Status:** Fixed, not yet verified
@@ -472,100 +422,91 @@ note; with 100,000 notes that is stutter and memory churn.
 
 **Fix:** follow the dragged clip by its id, use `get`, and end the drag when the clip is gone.
 
-### - [ ] 407. Dragging a playing session clip to the empty area makes a new track and stops the clip (Low)
+### - [x] 410. A Ctrl+drag on notes that ends where it started leaves a duplicate on top of each note (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-05 13:19 UTC, commit `db0b913` (targeted review of the main interface views: `app`, `arrange`, `session`, `detail`, by risk)
-
-`src/app.rs:2549`: the new track has no engine entry yet, so `rt.tracks.contains_key(&du)` is false and the play state is not moved, while the source slot is emptied: nothing plays on the new track and the original track goes silent, though the comment says a moved clip keeps playing.
-
-**Fix:** sync the engine first (`sync_engine_now`) when the target is a new track, then move the play state.
-
-### - [ ] 410. A Ctrl+drag on notes that ends where it started leaves a duplicate on top of each note (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-05 13:19 UTC, commit `db0b913` (targeted review of the main interface views: `app`, `arrange`, `session`, `detail`, by risk)
+- **Fixed:** 2026-12-07 17:16 UTC, on top of commit `4c07b09`. A Ctrl+drag on notes let go where it began takes its copies away again and picks the notes it started from.
 
 `src/detail.rs:2211`: the copies are added at drag start and nothing removes them on a release that didn't move, unlike the arrangement's copy-drag (`src/arrange.rs:901`–912); the instrument then gets doubled note-ons and overlapping note-offs.
 
 **Fix:** on release of a copying note drag with no movement, remove the copies the same way.
 
-### - [ ] 412. Copied notes can be pasted into an audio clip, where they stay hidden but are saved (Low)
+### - [x] 414. With tap-to-start on and a 1/x time signature, the first tap starts playback at the old tempo (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-05 13:19 UTC, commit `db0b913` (targeted review of the main interface views: `app`, `arrange`, `session`, `detail`, by risk)
-
-`src/app.rs:4194`: Paste for `Clipboard::Notes` pushes the notes into whatever clip is selected without checking `is_audio()`; the audio clip gains a notes list nothing shows or plays, written into the saved Set.
-
-**Fix:** refuse (with a message) when the selected clip is audio, as the clip-paste path does.
-
-### - [ ] 414. With tap-to-start on and a 1/x time signature, the first tap starts playback at the old tempo (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-05 13:19 UTC, commit `db0b913` (targeted review of the main interface views: `app`, `arrange`, `session`, `detail`, by risk)
+- **Fixed:** 2026-12-07 17:16 UTC, on top of commit `4c07b09`. Tap to start waits for two taps at least, so a 1/x signature doesn't start at the old tempo on the first tap.
 
 `src/app.rs:2281`: the check `tap_times.len() >= sig_num.max(1)` is true on the first tap when the signature is 1/4, before any tempo is measured.
 
 **Fix:** require at least two taps (or sig_num + 1) before starting.
 
-### - [ ] 415. View > Zoom In makes the interface smaller on a display scaled above 100 % (Medium)
+### - [x] 415. View > Zoom In makes the interface smaller on a display scaled above 100 % (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-05 13:27 UTC, commit `db0b913` (targeted review of the interface panels and dialogs)
+- **Fixed:** 2026-12-07 17:16 UTC, on top of commit `4c07b09`. View > Zoom In and Zoom Out step from the setting (`prefs.ui_scale`), as Ctrl+= does, not from the window's zoom factor that holds the system's scaling.
 
 `src/menus.rs:676`: the menu starts from `ctx.zoom_factor()`, which `apply_zoom` sets to ui_scale divided by the system scale, and saves that ± 0.1 as the new ui_scale; Ctrl+= (`src/command_run.rs:111`) correctly starts from `self.prefs.ui_scale`. At 150 % Windows scaling, Zoom In sets 0.767 and the interface shrinks to 77 %, saved; Zoom Out makes it larger.
 
 **Fix:** use `self.prefs.ui_scale ± 0.1`, as the keyboard command does.
 
-### - [ ] 421. The Clip panel's Start, End, Position and Length can show an impossible sixteenth (Low)
+### - [x] 421. The Clip panel's Start, End, Position and Length can show an impossible sixteenth (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-05 13:27 UTC, commit `db0b913` (targeted review of the interface panels and dialogs)
+- **Fixed:** 2026-12-07 16:33 UTC, on top of commit `4c07b09`. The Clip panel's Start, End and Position show whole sixteenths through `widgets::bbs_parts`, as the bar counter does (0.875 beats is 1.1.4, 3.99 is 2.1.1).
 
 `src/clippanel.rs:363`: each field floors the beat and then rounds the fraction (`(rem.fract() * 4.0).round()`, at `:365`–367, `:385`, `:450`–453, `:470`), so 0.875 beats shows '1. 1. 5' and 3.99 shows '1. 4. 5' instead of '2. 1. 1'. `widgets::bbs_parts` was written to avoid this.
 
 **Fix:** format with `crate::widgets::bbs_parts` / `fmt_pos` (and the length variant).
 
-### - [ ] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
+### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-05 13:27 UTC, commit `db0b913` (targeted review of the interface panels and dialogs)
+- **Fixed:** 2026-12-07 17:16 UTC, on top of commit `4c07b09`. An effect added to an empty drum pad names its chain after the pad's note (`KIT_BASE_NOTE + i`).
 
 `src/kitview.rs:535`: the fallback name is `note_name(i as u8)` with i the pad index, not the pad's note `KIT_BASE_NOTE + i`, so '+ Add Pad Effect' on pad C1 titles the effect 'C-2 · Reverb'.
 
 **Fix:** `note_name(crate::fx::KIT_BASE_NOTE + i as u8)`.
 
-### - [ ] 425. The drum pad panel's Volume knob jumps a quiet pad up and can store a macro's value (Low)
+### - [x] 425. The drum pad panel's Volume knob jumps a quiet pad up and can store a macro's value (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-05 13:27 UTC, commit `db0b913` (targeted review of the interface panels and dialogs)
+- **Fixed:** 2026-12-07 17:16 UTC, on top of commit `4c07b09`. The drum pad panel's Volume knob covers -70 to +12 dB, as the chain list, and starts from the pad's own setting, not a macro's.
 
 `src/kitview.rs:602`: the knob covers −36…+12 dB while the chain list allows −70…+12, so a pad at −60 dB jumps to about −36 dB when nudged; the knob also starts from `kit_pad_mix` (the macro-moved value), so turning it writes that into the pad's own setting.
 
 **Fix:** give the knob the chain list's range and start it from the pad's own setting (`mix_of`).
 
-### - [ ] 426. The metronome popup's Volume goes to 200 %, Settings' slider only to 150 % (Low)
+### - [x] 426. The metronome popup's Volume goes to 200 %, Settings' slider only to 150 % (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-05 13:27 UTC, commit `db0b913` (targeted review of the interface panels and dialogs)
+- **Fixed:** 2026-12-07 16:33 UTC, on top of commit `4c07b09`. Settings' metronome volume slider goes to 200 %, as the metronome popup does.
 
 `src/controlbar.rs:531`: a level above 150 % set in the popup shows in Settings > Record, Warp & Launch as the slider pinned at its end, and can't be set from there.
 
 **Fix:** use one range in both places.
 
-### - [ ] 443. A quick drag on an MPE point can add a new point instead of moving it (Low)
+### - [x] 443. A quick drag on an MPE point can add a new point instead of moving it (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-05 14:21 UTC, commit `db0b913` (targeted review of the rest of part 2, `main.rs` and `build.rs`)
+- **Fixed:** 2026-12-07 17:16 UTC, on top of commit `4c07b09`. A quick drag on an MPE point grabs the point under the press (`press_origin`), not where the flick has taken the pointer.
 
 `src/mpe.rs:131`: `drag_started()` looks for the nearest point at `interact_pointer_pos()`, where the pointer is once the drag starts, not where it was pressed; after a fast flick of more than 8 px a second point is added and dragged and the original stays.
 
 **Fix:** look for the nearest point at `ui.input(|i| i.pointer.press_origin())`.
 
-### - [ ] 448. The MPE tab builds a curve for every note with expression each frame, visible or not (Low)
+### - [x] 448. The MPE tab builds a curve for every note with expression each frame, visible or not (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-05 14:21 UTC, commit `db0b913` (targeted review of the rest of part 2, `main.rs` and `build.rs`)
+- **Fixed:** 2026-12-07 16:11 UTC, on top of commit `4c07b09`. The MPE tab draws a note's pitch curve only when the note is in view.
 
 `src/mpe.rs:53`: a 17-point Vec and line shape per note per frame, including notes outside the view, so a clip with thousands of MPE-recorded notes slows the window.
 

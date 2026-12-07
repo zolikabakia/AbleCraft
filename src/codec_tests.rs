@@ -47,10 +47,10 @@ fn wav_files_read_as_before() {
         w.finalize().unwrap();
         let a = crate::model::load_audio(&p.to_string_lossy()).unwrap();
         assert_eq!(a.sr, 48_000.0);
-        assert_eq!(a.ch.len(), 2);
+        assert_eq!(a.ch().len(), 2);
         for c in 0..2 {
-            assert_eq!(a.ch[c].len(), expected[c].len(), "{bits}-bit length");
-            let worst = a.ch[c].iter().zip(&expected[c]).fold(0f32, |m, (x, y)| m.max((x - y).abs()));
+            assert_eq!(a.ch()[c].len(), expected[c].len(), "{bits}-bit length");
+            let worst = a.ch()[c].iter().zip(&expected[c]).fold(0f32, |m, (x, y)| m.max((x - y).abs()));
             assert!(worst <= 1e-7, "{bits}-bit float {float}: off by {worst}");
         }
     }
@@ -70,7 +70,7 @@ fn exports_read_back() {
         assert_eq!(a.sr, 44_100.0, "{ext} {bits}");
         assert_eq!(a.frames(), l.len(), "{ext} {bits}: exact length");
         let step = if bits >= 32 { 0.0 } else { 1.0 / (1u64 << (bits - 1)) as f32 };
-        let worst = a.ch[0].iter().zip(&l).fold(0f32, |m, (x, y)| m.max((x - y).abs()));
+        let worst = a.ch()[0].iter().zip(&l).fold(0f32, |m, (x, y)| m.max((x - y).abs()));
         assert!(worst <= step * 0.5 + 1e-7, "{ext} {bits}: off by {worst} (a step is {step})");
         if ext == "wav" {
             let h = hound::WavReader::open(&p).unwrap();
@@ -94,7 +94,7 @@ fn mp3_export_keeps_length_and_level() {
         assert_eq!(new.sr, 48_000.0);
         let len_diff = (new.frames() as i64 - l.len() as i64).unsigned_abs() as usize;
         assert!(len_diff <= 2304, "{kbps} kbps: {} frames against {}", new.frames(), l.len());
-        let a = rms(&new.ch[0]);
+        let a = rms(&new.ch()[0]);
         assert!((a / rms(&l) - 1.0).abs() < 0.03, "{kbps} kbps: level {a} against the input's {}", rms(&l));
     }
 }
@@ -110,8 +110,8 @@ fn ogg_vorbis_opens() {
     std::fs::write(&p, bytes).unwrap();
     let a = crate::model::load_audio(&p.to_string_lossy()).unwrap();
     assert_eq!(a.sr, 48_000.0);
-    assert_eq!(a.ch.len(), 2);
+    assert_eq!(a.ch().len(), 2);
     assert!((a.frames() as i64 - l.len() as i64).abs() < 1024, "{} frames", a.frames());
-    assert!((rms(&a.ch[0]) / rms(&l) - 1.0).abs() < 0.1);
+    assert!((rms(&a.ch()[0]) / rms(&l) - 1.0).abs() < 0.1);
     assert!(crate::model::load_audio(&temp("missing.ogg").to_string_lossy()).is_err());
 }

@@ -207,7 +207,7 @@ fn render_demo_set() -> Vec<f32> {
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_dir(&dir);
     let mut v = vec![a.frames() as f32];
-    for ch in &a.ch {
+    for ch in a.ch() {
         for b in ch.chunks(4096) {
             let n = b.len() as f32;
             v.push(b.iter().sum::<f32>() / n);

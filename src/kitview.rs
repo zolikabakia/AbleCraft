@@ -532,7 +532,7 @@ impl App {
                     let at = match nd.chains.iter().position(|c| c.key_lo as usize == i && c.key_hi as usize == i) {
                         Some(k) => k,
                         None => {
-                            nd.chains.push(crate::model::Chain { name: name.unwrap_or_else(|| note_name(i as u8)), key_lo: i as u8, key_hi: i as u8, ..Default::default() });
+                            nd.chains.push(crate::model::Chain { name: name.unwrap_or_else(|| note_name(crate::fx::KIT_BASE_NOTE + i as u8)), key_lo: i as u8, key_hi: i as u8, ..Default::default() });
                             nd.chains.len() - 1
                         }
                     };
@@ -597,9 +597,10 @@ impl App {
                     p.text(wr.center(), Align2::CENTER_CENTER, "Drop a sample on a pad", tiny(), DIM());
                 }
             }
-            // (a control a macro moves shows where the macro has put it)
-            let mix = crate::fx::kit_pad_mix(d, i);
-            let knobs: [(&str, f32, f32, f32, bool); 3] = [("Volume", mix.vol, -36.0, 12.0, false), ("Pan", mix.pan, -1.0, 1.0, true), ("Transpose", mix.tune, -24.0, 24.0, true)];
+            // (the pad's own setting - what the knob writes - not where a macro has moved it,
+            // and the chain list's range, so a quiet pad doesn't jump up when nudged)
+            let mix = mix_of(d, i);
+            let knobs: [(&str, f32, f32, f32, bool); 3] = [("Volume", mix.vol, -70.0, 12.0, false), ("Pan", mix.pan, -1.0, 1.0, true), ("Transpose", mix.tune, -24.0, 24.0, true)];
             let ky = wr.bottom() + 6.0;
             for (k, (lab, v, lo, hi, bip)) in knobs.iter().enumerate() {
                 let cell = Rect::from_min_size(pos2(pr.left() + 6.0 + k as f32 * 70.0, ky), vec2(64.0, pr.bottom() - ky - 2.0));

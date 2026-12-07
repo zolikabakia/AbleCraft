@@ -279,16 +279,20 @@ impl AutoFilter {
 impl Plugin for AutoFilter {
     plugin_basics!(AUTO_FILTER_INFO);
     fn sidechain(&mut self, key: &[Vec<f32>], frames: usize) {
-        self.key.resize(key.len(), Vec::new());
-        for (d, s) in self.key.iter_mut().zip(key) {
+        // (copied into the two channels sized in `prepare`, within their room: nothing
+        // allocated here, on the audio thread - #392)
+        for (c, d) in self.key.iter_mut().enumerate() {
             d.clear();
-            d.extend_from_slice(&s[..frames.min(s.len())]);
+            if let Some(s) = key.get(c) {
+                d.extend_from_slice(&s[..frames.min(s.len()).min(d.capacity())]);
+            }
         }
         self.key_on = !key.is_empty();
     }
     fn prepare(&mut self, sr: f32, max_block: usize, ch: usize) {
         self.sr = sr.max(8000.0);
         self.dry = vec![vec![0.0; max_block]; ch.max(2)];
+        self.key = (0..2).map(|_| Vec::with_capacity(max_block)).collect();
         // (the comb's longest delay: its lowest frequency, 20 Hz)
         let len = (self.sr / 20.0) as usize + 4;
         self.comb = [vec![0.0; len], vec![0.0; len]];
@@ -671,7 +675,8 @@ impl Echo {
     /// One read of channel `c`'s line `d` samples back (between samples, straight lines).
     fn read(&self, c: usize, d: f32) -> f32 {
         let len = self.buf[c].len();
-        let rp = (self.w as f32 + len as f32 - d.max(1.0)) % len as f32;
+        // (within the line: a time and wobble past its end would read near the write head)
+        let rp = (self.w as f32 + len as f32 - d.clamp(1.0, len as f32 - 2.0)) % len as f32;
         let i0 = rp as usize;
         let fr = rp - i0 as f32;
         let a = self.buf[c][i0];
@@ -698,7 +703,9 @@ impl Plugin for Echo {
     plugin_basics!(ECHO_INFO);
     fn prepare(&mut self, sr: f32, _max: usize, _ch: usize) {
         self.sr = sr.max(8000.0);
-        let len = (self.sr * 4.5) as usize;
+        // (long enough for the longest synced time - 8 beats - at the slowest tempo, 20 BPM,
+        // plus the wobble: a 2-bar echo below about 107 BPM was cut short)
+        let len = (self.sr * 24.5) as usize;
         self.buf = [vec![0.0; len], vec![0.0; len]];
         self.w = 0;
         self.cur = [0.0; 2];
@@ -711,8 +718,10 @@ impl Plugin for Echo {
             f.reset();
         }
     }
+    /// Its longest time (a synced echo can be 24 s): no repeat is lost to the engine resting it
+    /// between repeats (#203).
     fn tail_samples(&self) -> usize {
-        (self.sr * 4.0) as usize
+        self.buf[0].len().max((self.sr * 4.0) as usize)
     }
     fn set_transport(&mut self, t: &Transport) {
         self.tempo = t.tempo.max(1.0);
@@ -1163,7 +1172,9 @@ impl KitPlayer {
         }
         for &(mac, pad, ctl, lo, hi) in &self.maps {
             let (Some(&(_, rlo, rhi)), true) = (KIT_PAD_CONTROLS.get(ctl), pad < KIT_PADS) else { continue };
-            let t = (self.p.get(&format!("macro{}", mac + 1)).unwrap_or(0.0) / 127.0).clamp(0.0, 1.0);
+            // (macro1-8 are settings 4-11: read by index, not by a name built each time - #51)
+            let m = if (mac as usize) < 8 { self.p.g(4 + mac as usize) } else { 0.0 };
+            let t = (m / 127.0).clamp(0.0, 1.0);
             let v = rlo + (rhi - rlo) * (lo + (hi - lo) * t);
             let m = &mut self.mix[pad];
             match ctl {
@@ -1826,5 +1837,37 @@ mod circuit_tests {
             }
             assert!(peak < 6.0, "circuit {circuit}: peak {peak}");
         }
+    }
+}
+
+/// A synced Tempo Echo of 2 bars at 90 BPM comes 5.33 s later, not cut to 4.5 s; its line holds
+/// the longest synced time at 20 BPM (#52).
+#[cfg(test)]
+mod long_echo_tests {
+    use super::*;
+
+    #[test]
+    fn a_long_synced_echo_comes_on_time() {
+        let mut p = create("tempo_echo").expect("echo");
+        p.prepare(48_000.0, 1024, 2);
+        for (k, v) in [("sync", 1.0), ("sync_l", 12.0), ("sync_r", 12.0), ("feedback", 0.0), ("mix", 100.0), ("hp", 20.0), ("lp", 20_000.0)] {
+            assert!(p.set_param(k, v), "{k}");
+        }
+        p.set_transport(&Transport { tempo: 90.0, ..Default::default() });
+        let mut first = None;
+        for b in 0..300 {
+            let mut io = vec![vec![0.0f32; 1024]; 2];
+            if b == 0 {
+                io[0][0] = 1.0;
+                io[1][0] = 1.0;
+            }
+            p.process(&mut io, 1024);
+            if first.is_none()
+                && let Some(i) = io[0].iter().position(|v| v.abs() > 0.05) {
+                    first = Some(b * 1024 + i);
+                }
+        }
+        let at = first.expect("an echo") as f32 / 48_000.0;
+        assert!((at - 16.0 / 3.0).abs() < 0.01, "the echo at {at} s");
     }
 }

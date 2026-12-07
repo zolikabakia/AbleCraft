@@ -446,12 +446,17 @@ pub fn fader(ui: &mut Ui, id: egui::Id, rect: Rect, db: &mut f32, meter: [f32; 2
     let to_t = meter_t;
     let from_t = meter_db;
     let track = Rect::from_min_max(pos2(rect.left() + 2.0, rect.top() + 4.0), pos2(rect.left() + 10.0, rect.bottom() - 4.0));
-    if resp.dragged() {
+    // (a fader squeezed to nothing has no travel: pressing it moves nothing - it divided by zero
+    // and jumped to +6 dB)
+    if resp.dragged() && track.height() > 1.0 {
         let mut t = to_t(*db);
         let fine = ui.input(|i| i.modifiers.shift);
         t = (t - resp.drag_delta().y / track.height() * if fine { 0.2 } else { 1.0 }).clamp(0.0, 1.0);
-        *db = from_t(t).min(6.0);
-        resp.mark_changed();
+        let nv = from_t(t).min(6.0);
+        if nv.is_finite() {
+            *db = nv;
+            resp.mark_changed();
+        }
     }
     if resp.double_clicked() {
         *db = 0.0;

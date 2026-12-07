@@ -209,8 +209,8 @@ pub fn quantize_audio(c: &mut Clip, grid: f64, amount: f64, tempo: f64) -> usize
         c.warp_bpm = tempo;
     }
     let sr = data.sr.max(1.0);
-    let len = data.ch.first().map(|x| x.len()).unwrap_or(0);
-    let hits = onset_frames(&data.ch, sr, 0, len);
+    let len = data.ch().first().map(|x| x.len()).unwrap_or(0);
+    let hits = onset_frames(data.ch(), sr, 0, len);
     let g = grid.max(1.0 / 64.0);
     let mut pins: Vec<[f64; 2]> = c.warp_markers.iter().filter(|m| m[0] <= 1e-9).copied().collect();
     let mut placed: Vec<[f64; 2]> = vec![];
@@ -319,7 +319,7 @@ impl App {
         let (slot, arr_start, b0, b1) = place;
         let tempo = self.song.tempo;
         let sr = data.sr.max(1.0);
-        let frame_at = |b: f64| ((crate::model::audio_secs(&clip, b, tempo) * sr as f64).max(0.0) as usize).min(data.ch.first().map(|c| c.len()).unwrap_or(0));
+        let frame_at = |b: f64| ((crate::model::audio_secs(&clip, b, tempo) * sr as f64).max(0.0) as usize).min(data.ch().first().map(|c| c.len()).unwrap_or(0));
         let (f0, f1) = (frame_at(b0), frame_at(b1));
         if f1 <= f0 + 64 {
             self.notify("The clip is too short to slice");
@@ -337,7 +337,7 @@ impl App {
             v
         } else {
             let per_frame = (b1 - b0) / (f1 - f0) as f64;
-            onset_frames(&data.ch, sr, f0, f1).into_iter().map(|f| (f - f0) as f64 * per_frame).collect()
+            onset_frames(data.ch(), sr, f0, f1).into_iter().map(|f| (f - f0) as f64 * per_frame).collect()
         };
         let room = crate::fx::KIT_PADS - crate::fx::KIT_FIRST_SHOWN as usize;
         starts.truncate(room);
@@ -365,8 +365,8 @@ impl App {
             let mut inter = Vec::with_capacity((fb - fa) * 2);
             for i in fa..fb {
                 let g = if fb - i < fade { (fb - i) as f32 / fade as f32 } else { 1.0 };
-                let l = data.ch[0][i];
-                let r = data.ch.get(1).map(|c| c[i]).unwrap_or(l);
+                let l = data.ch()[0][i];
+                let r = data.ch().get(1).map(|c| c[i]).unwrap_or(l);
                 inter.push(l * g);
                 inter.push(r * g);
             }
@@ -432,7 +432,7 @@ impl App {
             self.notify(&format!("Separate Stems takes recordings up to {} minutes: cut this one shorter first", (crate::stems::MAX_SECS / 60.0) as u32));
             return;
         }
-        let stems = crate::stems::separate(&data.ch, data.sr);
+        let stems = crate::stems::separate(data.ch(), data.sr);
         let dir = match &self.path {
             Some(p) => p.parent().map(|d| d.join("Samples").join("Separated")).unwrap_or_else(|| crate::prefs::app_dir().join("Separated")),
             None => crate::prefs::app_dir().join("Separated"),

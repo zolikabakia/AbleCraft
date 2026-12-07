@@ -359,6 +359,11 @@ pub fn preset_is_audio_effect(path: &Path) -> bool {
     thread_local! {
         static SEEN: std::cell::RefCell<std::collections::HashMap<PathBuf, bool>> = std::cell::RefCell::new(std::collections::HashMap::new());
     }
+    // (only a rack or device preset of the original's can be one: a SoundFont, SFZ or kit is
+    // never read for it - a 400 MB SoundFont dragged over a track froze the window)
+    if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("adg") || e.eq_ignore_ascii_case("adv")) {
+        return false;
+    }
     if let Some(v) = SEEN.with(|m| m.borrow().get(path).copied()) {
         return v;
     }
@@ -1332,6 +1337,22 @@ fn note_expr(lanes: &[(usize, Vec<(f32, f32)>)], len: f32) -> Expr {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Only a rack or device preset is read to tell an audio effect: a SoundFont, SFZ or kit is
+    /// never read for it (#237).
+    #[test]
+    fn only_presets_are_read_for_their_kind() {
+        let dir = std::env::temp_dir().join(format!("ablecraft-presetkind-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let body = "<AudioEffectGroupDevice></AudioEffectGroupDevice>";
+        let (sf, adg) = (dir.join("big.sf2"), dir.join("fx.adg"));
+        std::fs::write(&sf, body).unwrap();
+        std::fs::write(&adg, body).unwrap();
+        let (a, b) = (preset_is_audio_effect(&sf), preset_is_audio_effect(&adg));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(!a, "a SoundFont isn't read as a preset");
+        assert!(b, "a rack preset is");
+    }
 
     /// A clip's notes before its beat 0 are kept, moved with the clip (#348); the Main track's
     /// volume automation comes in (#349); warp markers with huge times are left out (#347).

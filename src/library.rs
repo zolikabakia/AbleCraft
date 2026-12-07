@@ -24,6 +24,19 @@ pub fn user_library_dir() -> PathBuf {
 pub const USER_FOLDERS: [&str; 8] = ["Clips", "Defaults", "Grooves", "MIDI Tools", "Presets", "Samples", "Templates", "Tunings"];
 
 /// Makes the User Library folders when they are missing.
+/// The grooves in the User Library's Grooves folder, read once (the Groove chooser asks every
+/// frame it is open) until `forget_user_grooves` - a section opened in the browser, a groove saved.
+pub fn user_grooves() -> Vec<GrooveFile> {
+    let mut g = USER_GROOVES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    g.get_or_insert_with(|| scan_dir(&user_library_dir().join("Grooves")).into_iter().filter(|it| it.category == "Groove").filter_map(|it| load_groove(&it.path).ok()).collect()).clone()
+}
+
+pub fn forget_user_grooves() {
+    *USER_GROOVES.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+}
+
+static USER_GROOVES: std::sync::Mutex<Option<Vec<GrooveFile>>> = std::sync::Mutex::new(None);
+
 pub fn ensure_user_library() {
     for f in USER_FOLDERS {
         let _ = std::fs::create_dir_all(user_library_dir().join(f));
@@ -149,6 +162,29 @@ fn gunzip_limited(raw: &[u8], limit: u64) -> std::io::Result<Option<String>> {
 }
 
 #[cfg(test)]
+mod locate_tests {
+    use super::*;
+
+    /// Missing samples are looked for by name in a folder walked once for the whole load, the
+    /// first found of a name as before (#39).
+    #[test]
+    fn missing_samples_are_found_from_one_walk() {
+        let root = std::env::temp_dir().join(format!("ablecraft-locate-{}", std::process::id()));
+        let deep = root.join("a").join("b");
+        let _ = std::fs::create_dir_all(&deep);
+        std::fs::write(deep.join("Kick.wav"), b"RIFF").unwrap();
+        let gone = Some("Z:/old/Kick.wav".to_string());
+        let found = locate_sample(&gone, &None, &root, &[]);
+        assert_eq!(found.as_deref(), Some(deep.join("Kick.wav").as_path()));
+        // (the index is kept: a file added now isn't seen until it is walked again)
+        std::fs::write(deep.join("Snare.wav"), b"RIFF").unwrap();
+        let ix = name_index(&root);
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(ix.contains_key("kick.wav") && !ix.contains_key("snare.wav"), "one walk for the load");
+    }
+}
+
+#[cfg(test)]
 mod gz_limit_tests {
     /// Gzip text past the limit says "too big", even when the cut falls inside a character (#230).
     #[test]
@@ -227,6 +263,42 @@ pub fn may_open(p: &Path, roots: &[&Path]) -> bool {
 
 /// Finds a sample a file refers to: where it says, then beside the file (or one folder up),
 /// then by its name in the file's folder and the browser's Places (four folders deep).
+/// The files under `root` (four folders deep, the first 50,000), by lower-case name - the first
+/// found of a name, as a walk would find it. Kept for half a minute: one load asks for many.
+fn name_index(root: &Path) -> std::sync::Arc<std::collections::HashMap<String, PathBuf>> {
+    type Index = std::collections::HashMap<PathBuf, (std::time::Instant, std::sync::Arc<std::collections::HashMap<String, PathBuf>>)>;
+    static KEPT: std::sync::LazyLock<std::sync::Mutex<Index>> = std::sync::LazyLock::new(Default::default);
+    if let Some((at, ix)) = KEPT.lock().ok().and_then(|m| m.get(root).cloned())
+        && at.elapsed() < std::time::Duration::from_secs(30) {
+            return ix;
+        }
+    let mut ix = std::collections::HashMap::new();
+    let mut seen = 0usize;
+    let mut stack = vec![(root.to_path_buf(), 0)];
+    'walk: while let Some((d, depth)) = stack.pop() {
+        // (folders read through craft-browse: src/places.rs)
+        for e in crate::places::entries(&d) {
+            seen += 1;
+            if seen > 50_000 {
+                break 'walk;
+            }
+            if e.folder {
+                if depth < 4 {
+                    stack.push((e.path, depth + 1));
+                }
+            } else {
+                ix.entry(e.name.to_lowercase()).or_insert(e.path);
+            }
+        }
+    }
+    let ix = std::sync::Arc::new(ix);
+    if let Ok(mut m) = KEPT.lock() {
+        m.retain(|_, (at, _)| at.elapsed() < std::time::Duration::from_secs(30));
+        m.insert(root.to_path_buf(), (std::time::Instant::now(), ix.clone()));
+    }
+    ix
+}
+
 pub(crate) fn locate_sample(abs: &Option<String>, rel: &Option<String>, dir: &Path, places: &[PathBuf]) -> Option<PathBuf> {
     let mut tries: Vec<PathBuf> = vec![];
     if let Some(a) = abs {
@@ -258,19 +330,11 @@ pub(crate) fn locate_sample(abs: &Option<String>, rel: &Option<String>, dir: &Pa
         return Some(t.clone());
     }
     let fname = abs.as_deref().or(rel.as_deref()).and_then(|p| p.rsplit(['/', '\\']).next())?.to_lowercase();
+    // (each folder walked once for a whole load - its files by name - not once per missing
+    // sample: 5,000 missing samples in a 100,000-file library were 500 million entries)
     for root in std::iter::once(dir.to_path_buf()).chain(places.iter().cloned()) {
-        let mut stack = vec![(root, 0)];
-        while let Some((d, depth)) = stack.pop() {
-            // (folders read through craft-browse: src/places.rs)
-            for e in crate::places::entries(&d) {
-                if e.folder {
-                    if depth < 4 {
-                        stack.push((e.path, depth + 1));
-                    }
-                } else if e.name.to_lowercase() == fname {
-                    return Some(e.path);
-                }
-            }
+        if let Some(p) = name_index(&root).get(&fname) {
+            return Some(p.clone());
         }
     }
     None
@@ -1626,7 +1690,7 @@ pub fn file_features(path: &Path) -> Option<SoundFeatures> {
     }
     let f = load_audio(&path.to_string_lossy()).ok().map(|a| {
         let frames = a.frames();
-        let mono: Vec<f32> = (0..frames).map(|i| a.ch.iter().map(|c| c[i]).sum::<f32>() / a.ch.len().max(1) as f32).collect();
+        let mono: Vec<f32> = (0..frames).map(|i| a.ch().iter().map(|c| c[i]).sum::<f32>() / a.ch().len().max(1) as f32).collect();
         features_of(a.sr, &mono)
     });
     cache.lock().ok()?.insert(path.to_path_buf(), f);

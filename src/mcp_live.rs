@@ -1012,7 +1012,8 @@ impl App {
 
     /// What can change under an assistant's feet: the Set, playback and the playing clips.
     fn live_snapshot(&self) -> LiveSnap {
-        let playing = self.engine.lock().playing;
+        // (from the read-only view, as the clips are: no lock ten times a second while waiting)
+        let playing = self.rv.playing;
         let clips = self.song.tracks.iter().map(|t| (t.uid, self.rv.tracks.get(&t.uid).and_then(|v| v.playing.map(|p| p.slot)))).collect();
         LiveSnap { edits: self.edit_gen, playing, clips, sel: (format!("{:?}", self.sel.track()), format!("{:?}", self.sel.clip())) }
     }
@@ -1021,10 +1022,7 @@ impl App {
     pub fn live_state(&self) -> Value {
         let s = &self.song;
         let bar = s.bar_len().max(1e-9);
-        let (playing, beat) = {
-            let rt = self.engine.lock();
-            (rt.playing, rt.beat)
-        };
+        let (playing, beat) = (self.rv.playing, self.rv.beat);
         let db = |v: f32| if v > 1e-6 { (20.0 * (v as f64).log10() * 10.0).round() / 10.0 } else { -120.0 };
         let tracks: Vec<Value> = s
             .tracks

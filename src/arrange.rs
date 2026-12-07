@@ -25,7 +25,9 @@ pub enum Drag {
     /// `press`: where (screen x) it was grabbed, until the pointer has moved from there -
     /// nothing changes before that, so grabbing a cut piece's fade leaves its sound alone.
     Fade { track: usize, idx: usize, out: bool, press: Option<f32> },
-    Note { grab_beat: f64, grab_pitch: i32, orig: Vec<(usize, f64, u8)> },
+    /// `copies`: a Ctrl+drag's copies were added (the last `copies` notes; the picks before them
+    /// in `from`) - a release where it began takes them away again.
+    Note { grab_beat: f64, grab_pitch: i32, orig: Vec<(usize, f64, u8)>, copies: usize, from: Vec<usize> },
     NoteResize { grab: f64, orig: Vec<(usize, f64)> },
     /// Dragging the left edge of notes: the start moves, the end stays. orig is (index, start, length).
     NoteStart { grab: f64, orig: Vec<(usize, f64, f64)> },
@@ -142,7 +144,62 @@ pub fn draw_clip_body_at(p: &egui::Painter, body: Rect, clip: &Clip, len: f64, o
     }
 }
 
+/// The fixed grid just finer than a bar: the largest power-of-two number of beats under it (2 in
+/// 4/4 and 3/4, 1 in 2/4, 1/2 in 1/4) - never as wide as the bar or wider.
+#[cfg(test)]
+mod grid_tests {
+    /// Narrow Grid from a one-bar grid goes to the grid just finer than the bar, in any
+    /// signature (#286).
+    #[test]
+    fn narrowing_a_bar_grid_goes_finer() {
+        assert_eq!(super::grid_below_bar(4.0), 2.0);
+        assert_eq!(super::grid_below_bar(3.0), 2.0);
+        assert_eq!(super::grid_below_bar(2.0), 1.0);
+        assert_eq!(super::grid_below_bar(1.0), 0.5);
+        assert_eq!(super::grid_below_bar(3.5), 2.0);
+    }
+}
+
+fn grid_below_bar(bar: f64) -> f64 {
+    let mut g = 1.0f64;
+    while g * 2.0 < bar - 1e-9 {
+        g *= 2.0;
+    }
+    while g >= bar - 1e-9 && g > 1.0 / 64.0 {
+        g /= 2.0;
+    }
+    g
+}
+
 impl App {
+    /// A clip drag begins on track `ti`: the automation points under the clip (`start` for
+    /// `len` beats) are noted - (lane, beat, value) - so only they move with it.
+    pub(crate) fn record_clip_automation(&mut self, ti: usize, start: f64, len: f64) {
+        self.arr_move_auto = self.song.tracks.get(ti).map_or(vec![], |t| {
+            t.auto.iter().enumerate().flat_map(|(li, l)| l.points.iter().filter(|p| p.beat >= start - 1e-9 && p.beat < start + len - 1e-9).map(move |p| (li, p.beat, p.value))).collect()
+        });
+    }
+
+    /// The clip on track `track` moved by `delta` beats: the points noted when the drag began
+    /// move with it (found again by their place and value), none other.
+    pub(crate) fn move_clip_automation(&mut self, track: usize, delta: f64) {
+        let Some(t) = self.song.tracks.get_mut(track) else { return };
+        let mut moved = vec![false; t.auto.len()];
+        for rec in self.arr_move_auto.iter_mut() {
+            let Some(lane) = t.auto.get_mut(rec.0) else { continue };
+            if let Some(p) = lane.points.iter_mut().find(|p| (p.beat - rec.1).abs() < 1e-9 && p.value == rec.2) {
+                p.beat = (p.beat + delta).max(0.0);
+                rec.1 = p.beat;
+                moved[rec.0] = true;
+            }
+        }
+        for (li, lane) in t.auto.iter_mut().enumerate() {
+            if moved[li] {
+                lane.points.sort_by(|a, b| a.beat.total_cmp(&b.beat));
+            }
+        }
+    }
+
     /// A clip dragged into place on track `track` (at `idx`, id `clip`): the clips it lies over
     /// are cut where it begins and ends (`Track::replace_range`); nothing changes when it lies
     /// over none.
@@ -616,6 +673,8 @@ impl App {
                             self.changed();
                         }
                         self.drag = Some(Drag::ArrMove { track: ti, idx: ci, grab: pointer_beat - self.song.tracks[ti].arrangement[ci].start, copy, clip: self.song.tracks[ti].arrangement[ci].clip.id });
+                        let (s0, l0) = (self.song.tracks[ti].arrangement[ci].start, self.song.tracks[ti].arrangement[ci].len);
+                        self.record_clip_automation(ti, s0, l0);
                     }
                 if eresp.drag_started() {
                     self.sel.set_clip(Some(ClipSel::Arr(ti, ci)));
@@ -780,16 +839,10 @@ impl App {
                             let (old, len) = (self.song.tracks[track].arrangement[idx].start, self.song.tracks[track].arrangement[idx].len);
                             self.song.tracks[track].arrangement[idx].start = ns;
                             if !self.lock_envelopes && !copy {
-                                // the automation under the clip moves with it (Lock Envelopes off)
-                                let delta = ns - old;
-                                for lane in &mut self.song.tracks[track].auto {
-                                    for p in &mut lane.points {
-                                        if p.beat >= old - 1e-9 && p.beat < old + len - 1e-9 {
-                                            p.beat = (p.beat + delta).max(0.0);
-                                        }
-                                    }
-                                    lane.points.sort_by(|a, b| a.beat.total_cmp(&b.beat));
-                                }
+                                // the automation under the clip when the drag began moves with it
+                                // (Lock Envelopes off) - not points it passes over on the way
+                                let _ = len;
+                                self.move_clip_automation(track, ns - old);
                             }
                             self.changed();
                         }
@@ -1634,7 +1687,7 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
         let bar = self.song.bar_len();
         let (can_narrow, can_widen) = self.arr_grid_steps();
         match self.arr_fixed {
-            Some(f) if narrow && can_narrow => self.arr_fixed = Some(if f > bar { f / 2.0 } else if (f - bar).abs() < 1e-9 { 2.0 } else { f / 2.0 }),
+            Some(f) if narrow && can_narrow => self.arr_fixed = Some(if f > bar { f / 2.0 } else if (f - bar).abs() < 1e-9 { grid_below_bar(bar) } else { f / 2.0 }),
             Some(f) if !narrow && can_widen => self.arr_fixed = Some(if f >= bar { f * 2.0 } else if f * 2.0 > bar { bar } else { f * 2.0 }),
             None if narrow && can_narrow => self.arr_adapt += 1,
             None if !narrow && can_widen => self.arr_adapt -= 1,
@@ -1836,7 +1889,9 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
         };
         let b2x = |b: f64| lanes_left + ((b - scroll as f64) * zoom as f64) as f32;
         let x2b = |x: f32| ((x - lanes_left) / zoom + scroll) as f64;
-        let snap = |b: f64| (b / grid).round() * grid;
+        // (Snap to Grid off: new points land where they are put)
+        let snap_on = self.arr_snap;
+        let snap = move |b: f64| if snap_on { (b / grid).round() * grid } else { b };
 
         // ---- header column: the chooser for what this lane draws on
         let chooser = Rect::from_min_max(pos2(hd.left() + 4.0, hd.top() + 3.0), pos2(hd.right() - 4.0, hd.top() + 19.0)).intersect(hclip);

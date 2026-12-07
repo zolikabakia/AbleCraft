@@ -176,8 +176,14 @@ impl Selection {
         // the picked notes belonged to the old one, and the picked clips go with it unless the
         // new one is among them
         let now_id = self.clip.and_then(|c| clip_identity(song, c));
-        let mut check = notes_check(song, self.clip, &self.notes);
-        if let Some(m) = &memo {
+        // (nothing edited and nothing picked since the last frame: last frame's check stands -
+        // working it out hashes every note of the clip, too much for every idle frame)
+        let still = memo.as_ref().is_some_and(|m| m.edit_gen == edit_gen) && !chosen.notes && !chosen.clip && !chosen.editor;
+        let mut check = match &memo {
+            Some(m) if still => m.notes_check,
+            _ => notes_check(song, self.clip, &self.notes),
+        };
+        if let Some(m) = memo.as_ref().filter(|_| !still) {
             let was_id = m.clip.and_then(|p| Some((p.track, p.clip?)));
             if now_id != was_id {
                 if !chosen.notes {
@@ -351,6 +357,28 @@ mod tests {
         s.set_editor(clip);
         s.keep(song, 0);
         s
+    }
+
+    /// An idle frame - nothing edited, nothing picked - doesn't hash the selected clip's notes
+    /// again: with a big clip that was an allocation and a pass over every note each frame (#385).
+    #[test]
+    fn an_idle_frame_checks_nothing_again() {
+        let mut song = set();
+        let c = song.tracks[1].arrangement[1].clip.notes.len();
+        assert_eq!(c, 0);
+        for k in 0..20_000 {
+            song.tracks[1].arrangement[1].clip.notes.push(crate::model::Note { pitch: 60, start: k as f64 * 0.01, len: 0.01, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() });
+        }
+        let mut s = sel(&song, 1, Some(ClipSel::Arr(1, 1)));
+        s.set_notes(vec![0, 1]);
+        s.keep(&song, 0);
+        let (allocs, _, _) = crate::alloc_count::count(|| s.keep(&song, 0));
+        assert_eq!(allocs, 0, "an idle frame allocated");
+        assert_eq!(s.notes(), &vec![0, 1], "the picks stay");
+        // an edit: checked again (the picked notes' clip changed under them)
+        song.tracks[1].arrangement[1].clip.notes.remove(5);
+        s.keep(&song, 1);
+        assert!(s.notes().is_empty(), "the clip's notes changed under the picks: let go");
     }
 
     /// An edit that moves the selected clip in its list (Paste Time before it) leaves the same

@@ -56,7 +56,7 @@ mod tests {
         let d = crate::model::load_audio(&p.to_string_lossy()).expect("the MP3 decodes");
         let _ = std::fs::remove_file(&p);
         assert_eq!(d.sr, sr as f32);
-        (size, d.ch.clone())
+        (size, d.ch().clone())
     }
 
     #[test]

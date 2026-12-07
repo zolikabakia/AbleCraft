@@ -231,9 +231,12 @@ impl State {
     pub fn set_tempo(&mut self, t: f64) {
         if (t - self.tempo).abs() > 1e-9 {
             self.tempo = t;
-            // (never past what other copies accept: past it, they would drop this copy's
-            // messages whole)
-            self.tempo_st = Stamp(self.tempo_st.0.saturating_add(1).min(MAX_STAMP), self.id);
+            // (a copy still joining - it hasn't heard the session, and the join window hasn't
+            // passed - keeps its tempo's stamp at 0: its first message can't win over the
+            // session's tempo, whatever its id; never past what other copies accept either)
+            if !self.fresh {
+                self.tempo_st = Stamp(self.tempo_st.0.saturating_add(1).min(MAX_STAMP), self.id);
+            }
             self.dirty = true;
         }
     }
@@ -567,6 +570,7 @@ mod tests {
         assert_eq!(Packet::decode(&b), None);
         p.peers.clear();
         let mut st = State::new(1);
+        st.fresh = false;
         st.tempo_st = Stamp(u64::MAX, 1);
         st.set_tempo(99.0);
         assert_eq!(st.tempo_st.0, MAX_STAMP, "no wrap to 0, and never past what others accept");
@@ -577,6 +581,27 @@ mod tests {
         let (s, _, qc) = session_now(&peers, 4.0, now);
         assert_eq!(qc, 1.0);
         assert!(s.is_some_and(|s| s.abs() < 1e-9 || (s - 1.0).abs() < 1e-9), "{s:?}");
+    }
+
+    /// A copy still joining can't switch the session to its own tempo, whatever its id: its
+    /// tempo goes out with stamp 0 until it has heard the session (#480).
+    #[test]
+    fn a_joining_copy_cant_switch_the_session() {
+        let mut a = State::new(1);
+        a.fresh = false;
+        a.set_tempo(128.0);
+        let mut b = State::new(u64::MAX - 1);
+        b.set_tempo(100.0);
+        let msg = Packet { id: b.id, tempo: b.tempo, tempo_st: b.tempo_st, run: b.run, run_st: b.run_st, ..packet() };
+        a.take(&msg);
+        assert_eq!(a.tempo, 128.0, "the session keeps its tempo");
+        // once B has heard the session it follows it, and its own changes count again
+        let back = Packet { id: a.id, tempo: a.tempo, tempo_st: a.tempo_st, run: a.run, run_st: a.run_st, ..packet() };
+        b.take(&back);
+        assert_eq!(b.tempo, 128.0);
+        b.set_tempo(90.0);
+        a.take(&Packet { id: b.id, tempo: b.tempo, tempo_st: b.tempo_st, run: b.run, run_st: b.run_st, ..packet() });
+        assert_eq!(a.tempo, 90.0, "a joined copy's change goes through");
     }
 
     /// A forged stamp far ahead is not taken (once joined), and a copy's own stamps never pass

@@ -171,6 +171,12 @@ impl Plugin for FreqShifter {
         self.h = [Hilbert::default(); 2];
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+        self.run(io, frames, ctrl() == 1);
+    }
+}
+impl FreqShifter {
+    /// The shift; `every_sample` is the benchmark's slower way (sine and cosine each sample).
+    fn run(&mut self, io: &mut [Vec<f32>], frames: usize, every_sample: bool) {
         let (nc, n) = chans(io, frames);
         let hz = (self.p.g(0) + self.p.g(1)) as f64;
         let wide = self.p.g(2) >= 0.5;
@@ -180,11 +186,11 @@ impl Plugin for FreqShifter {
         let (ds, dc) = (step * std::f64::consts::TAU).sin_cos();
         let ang = self.phase * std::f64::consts::TAU;
         let (mut s64, mut c64) = ang.sin_cos();
-        let every_sample = ctrl() == 1;
         for i in 0..n {
             if every_sample {
                 // (the slower way, kept for the benchmark: sine and cosine for each sample)
-                let a = (self.phase + step * i as f64) * std::f64::consts::TAU;
+                // (`self.phase` moves on every sample already: adding the steps again doubled it)
+                let a = self.phase * std::f64::consts::TAU;
                 (s64, c64) = a.sin_cos();
             }
             let (s, c) = (s64 as f32, c64 as f32);
@@ -623,5 +629,31 @@ mod tests {
         let mut io = vec![vec![0.3; 64], vec![0.3; 64]];
         sw.process(&mut io, 64);
         assert!((io[0][63] - 0.3).abs() < 1e-4 && (io[1][63] - 0.3).abs() < 1e-4);
+    }
+}
+
+/// In benchmark mode the Frequency Shifter shifts by the amount set, as it plays (#257).
+#[cfg(test)]
+mod bench_shift_tests {
+    use super::*;
+
+    #[test]
+    fn the_benchmark_way_shifts_the_same() {
+        let out = |every: bool| {
+            let mut p = FreqShifter::new();
+            p.prepare(48_000.0, 512, 2);
+            p.set_param("mix", 100.0);
+            p.set_param("shift", 100.0);
+            let mut all = vec![];
+            for b in 0..8 {
+                let mut io: Vec<Vec<f32>> = (0..2).map(|_| (0..512).map(|i| ((b * 512 + i) as f32 * 0.07).sin() * 0.5).collect()).collect();
+                p.run(&mut io, 512, every);
+                all.extend_from_slice(&io[0]);
+            }
+            all
+        };
+        let (fast, slow) = (out(false), out(true));
+        let diff = fast.iter().zip(&slow).fold(0.0f32, |m, (a, b)| m.max((a - b).abs()));
+        assert!(diff < 1e-3, "the two ways differ by {diff}");
     }
 }

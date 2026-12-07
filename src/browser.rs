@@ -186,19 +186,27 @@ fn display_order(rows: &[Row], desc: bool) -> Vec<(usize, bool, bool)> {
     let top_names: std::collections::HashSet<&str> = rows.iter().filter(|r| r.parent.is_none()).map(|r| r.name.as_str()).collect();
     let nested = |r: &Row| r.parent.as_deref().is_some_and(|p| top_names.contains(p));
     let mut tops: Vec<usize> = (0..rows.len()).filter(|&i| !nested(&rows[i])).collect();
-    let key = |i: &usize| (rows[*i].group.clone(), rows[*i].name.to_lowercase());
+    // (the sort keys made once a row, and each parent's children found in one pass: the list
+    // is ordered every frame, and a folder of 20,000 files was a scan of every row per row)
+    let mut keys: Vec<Option<(Option<String>, String)>> = vec![None; rows.len()];
+    for &i in &tops {
+        keys[i] = Some((rows[i].group.clone(), rows[i].name.to_lowercase()));
+    }
     tops.sort_by(|a, b| {
-        let o = key(a).cmp(&key(b));
+        let o = keys[*a].cmp(&keys[*b]);
         if desc { o.reverse() } else { o }
     });
+    let mut children: std::collections::HashMap<&str, Vec<usize>> = std::collections::HashMap::new();
+    for (j, r) in rows.iter().enumerate() {
+        if nested(r)
+            && let Some(p) = r.parent.as_deref() {
+                children.entry(p).or_default().push(j);
+            }
+    }
     let mut out = vec![];
     for t in tops {
-        let mut kids: Vec<usize> = if rows[t].parent.is_none() {
-            (0..rows.len()).filter(|&j| nested(&rows[j]) && rows[j].parent.as_deref() == Some(rows[t].name.as_str())).collect()
-        } else {
-            vec![]
-        };
-        kids.sort_by_key(|&j| rows[j].name.to_lowercase());
+        let mut kids: Vec<usize> = if rows[t].parent.is_none() { children.remove(rows[t].name.as_str()).unwrap_or_default() } else { vec![] };
+        kids.sort_by_cached_key(|&j| rows[j].name.to_lowercase());
         out.push((t, false, !kids.is_empty()));
         out.extend(kids.into_iter().map(|j| (j, true, false)));
     }
@@ -235,6 +243,20 @@ fn disclosure(p: &egui::Painter, c: egui::Pos2, open: bool, col: Color32) {
 thread_local! {
     static FOLDER_CACHE: std::cell::RefCell<std::collections::HashMap<std::path::PathBuf, Vec<crate::library::LibItem>>> = Default::default();
     static SIZES: std::cell::RefCell<std::collections::HashMap<std::path::PathBuf, u64>> = Default::default();
+    static DATES: std::cell::RefCell<std::collections::HashMap<std::path::PathBuf, Option<std::time::SystemTime>>> = Default::default();
+    static WAVS: std::cell::RefCell<std::collections::HashMap<std::path::PathBuf, Vec<std::path::PathBuf>>> = Default::default();
+}
+
+/// The WAV files in a folder (three levels down, at most `limit`), listed once (the list is
+/// built every frame; forgotten when a section is opened).
+fn wav_files_cached(dir: &std::path::Path, limit: usize) -> Vec<std::path::PathBuf> {
+    WAVS.with(|m| m.borrow_mut().entry(dir.to_path_buf()).or_insert_with(|| wav_files_in(dir, limit)).clone())
+}
+
+/// A file's last change, asked of the disk once (the list is drawn every frame; forgotten with
+/// the sizes when a section is opened).
+fn file_date(p: &std::path::Path) -> Option<std::time::SystemTime> {
+    DATES.with(|m| *m.borrow_mut().entry(p.to_path_buf()).or_insert_with(|| std::fs::metadata(p).and_then(|m| m.modified()).ok()))
 }
 
 fn folder_items(dir: &std::path::Path) -> Vec<crate::library::LibItem> {
@@ -256,6 +278,9 @@ const SIMILAR_MAX: usize = 5_000;
 pub fn refresh_folders() {
     FOLDER_CACHE.with(|c| c.borrow_mut().clear());
     SIZES.with(|c| c.borrow_mut().clear());
+    DATES.with(|c| c.borrow_mut().clear());
+    WAVS.with(|c| c.borrow_mut().clear());
+    crate::library::forget_user_grooves();
 }
 
 /// Sizes of sample files, read once (the list is rebuilt every frame).
@@ -677,7 +702,9 @@ impl App {
             "place:User Library" => {
                 // the same folder layout as the original's user library; empty folders still show
                 let root = crate::library::user_library_dir();
-                crate::library::ensure_user_library();
+                // (its folders made once a run, not every frame)
+                static MADE: std::sync::Once = std::sync::Once::new();
+                MADE.call_once(crate::library::ensure_user_library);
                 for folder in crate::library::USER_FOLDERS {
                     let mut any = false;
                     for it in folder_items(&root.join(folder)) {
@@ -902,7 +929,7 @@ impl App {
             "place:Current Project" => {
                 match self.path.as_ref().and_then(|p| p.parent()) {
                     Some(dir) => {
-                        for f in wav_files_in(dir, 400) {
+                        for f in wav_files_cached(dir, 400) {
                             let name = f.strip_prefix(dir).map(|p| p.to_string_lossy().to_string()).unwrap_or_default();
                             rows.push(row(None, name, BrowserItem::Sample(f), &[("Function", "Sample"), ("Format", "WAV"), ("Creator", "You")]));
                         }
@@ -1667,7 +1694,7 @@ impl App {
                 }
                 let cell_col = if sel { crate::theme::btn_text(SEL_FILL()) } else { DIM() };
                 if let Some(cx) = date_x
-                    && let Some(d) = item_file(&item).and_then(|p| std::fs::metadata(p).ok()).and_then(|m| m.modified().ok()) {
+                    && let Some(d) = item_file(&item).and_then(file_date) {
                         rp.text(pos2(cx + 5.0, rr.center().y), Align2::LEFT_CENTER, date_text(d), FontId::proportional(12.0), cell_col);
                     }
                 if let (Some(cx), Some(rk)) = (rank_x, ranks.get(&r.name)) {
@@ -1820,7 +1847,8 @@ impl App {
                 let xx = wr.left() + x as f32 + 0.5;
                 wp.line_segment([pos2(xx, mid - hi.min(1.0) * h), pos2(xx, mid - lo.max(-1.0) * h + 0.5)], Stroke::new(1.0, crate::theme::g(150)));
             }
-            let playing = self.engine.lock().preview.as_ref().filter(|(d, _)| std::sync::Arc::ptr_eq(d, &data)).map(|(_, pos)| *pos);
+            // (from the read-only view: no lock on the engine every frame the waveform shows)
+            let playing = (self.rv.preview.0 == std::sync::Arc::as_ptr(&data) as usize).then_some(self.rv.preview.1);
             if let Some(pos) = playing {
                 let frac = (pos / data.frames().max(1) as f64).clamp(0.0, 1.0) as f32;
                 let px = wr.left() + frac * wr.width();
@@ -2060,6 +2088,21 @@ mod list_tests {
         let order: Vec<(&str, bool, bool)> = display_order(&rows, false).into_iter().map(|(i, n, k)| (rows[i].name.as_str(), n, k)).collect();
         assert_eq!(order, vec![("Amp", false, false), ("Reverb", false, true), ("Large Hall", true, false), ("Small Room", true, false), ("Slapback", false, false)]);
     }
+
+    /// A list of 20,000 rows is ordered in one pass per row, not a scan of every row per row
+    /// (it is ordered every frame, #168).
+    #[test]
+    fn a_long_list_is_ordered_quickly() {
+        let mut rows = vec![];
+        for k in 0..10_000 {
+            rows.push(r(&format!("Device {k}"), None));
+            rows.push(r(&format!("Preset {k}"), Some(&format!("Device {k}"))));
+        }
+        let t0 = std::time::Instant::now();
+        let order = display_order(&rows, false);
+        assert_eq!(order.len(), 20_000);
+        assert!(t0.elapsed().as_secs_f64() < 0.2, "{:?}", t0.elapsed());
+    }
 }
 
 /// The space a menu line keeps on its left for a tick, so ticked and plain lines line up.
@@ -2223,6 +2266,29 @@ fn modulator_rows() -> Vec<Row> {
 #[cfg(test)]
 mod folder_tests {
     use super::*;
+
+    /// The project folder's WAVs and the files' dates are read from disk once, not every frame,
+    /// and read again when a section is opened (#75, #78).
+    #[test]
+    fn folder_lists_and_dates_are_read_once() {
+        let dir = std::env::temp_dir().join(format!("ablecraft-wavcache-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let a = dir.join("a.wav");
+        std::fs::write(&a, b"RIFF").unwrap();
+        refresh_folders();
+        assert_eq!(wav_files_cached(&dir, 400).len(), 1);
+        let d0 = file_date(&a);
+        std::fs::write(dir.join("b.wav"), b"RIFF").unwrap();
+        let _ = std::fs::remove_file(&a);
+        assert!(wav_files_cached(&dir, 400)[0].ends_with("a.wav"), "the list read before, not the disk again");
+        assert_eq!(file_date(&a), d0, "the date asked once");
+        refresh_folders();
+        let now = wav_files_cached(&dir, 400);
+        assert_eq!(now.len(), 1);
+        assert!(now[0].ends_with("b.wav"), "opened again: read afresh");
+        assert_eq!(file_date(&a), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// Expand All opens every level of a nested folder, so the deepest one shows.
     #[test]

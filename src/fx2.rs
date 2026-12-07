@@ -3,7 +3,7 @@
 //! processing is AbleCraft's own: filters from the borrowed SoundCraft biquad, simple waveshapers,
 //! comb filters and envelopes.
 
-use crate::dsp_common::plugin_basics;
+use crate::dsp_common::{DcBlock, plugin_basics};
 use crate::fx::{Params, choice, lin, log, toggle};
 use soundcraft_dsp::biquad::{Biquad, FilterType};
 use soundcraft_dsp::{Category, ParamInfo, Plugin, PluginInfo, Unit, db_to_gain};
@@ -184,19 +184,23 @@ pub struct Pedal {
     sr: f32,
     pre: [Biquad; 2],
     eq: [[Biquad; 2]; 4],
+    /// After the uneven Overdrive curve: its offset taken out (#137).
+    dc: [DcBlock; 2],
 }
 impl Pedal {
     pub fn new() -> Self {
         let f = bq(LP, 1000.0, 0.707, 0.0, 48000.0);
-        Self { p: Params::new(&PEDAL_INFO), sr: 48000.0, pre: bq(HP, 40.0, 0.707, 0.0, 48000.0), eq: [f, f, f, f] }
+        Self { p: Params::new(&PEDAL_INFO), sr: 48000.0, pre: bq(HP, 40.0, 0.707, 0.0, 48000.0), eq: [f, f, f, f], dc: [DcBlock::new(48000.0); 2] }
     }
 }
 impl Plugin for Pedal {
     plugin_basics!(PEDAL_INFO);
     fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
         self.sr = sr;
+        self.dc = [DcBlock::new(sr); 2];
     }
     fn reset(&mut self) {
+        self.dc.iter_mut().for_each(DcBlock::reset);
         for b in self.pre.iter_mut() {
             b.reset();
         }
@@ -229,7 +233,7 @@ impl Plugin for Pedal {
                     // fuzz: everything pushed to the edges
                     _ => v.signum() * (1.0 - (-3.0 * v.abs()).exp()) * 0.6,
                 };
-                let mut y = y;
+                let mut y = self.dc[c].process(y);
                 for b in self.eq.iter_mut() {
                     y = b[c].process_sample(y);
                 }
@@ -332,19 +336,23 @@ pub struct TubeDrive {
     sr: f32,
     env: f32,
     tone: [Biquad; 2],
+    /// After the biased (lopsided) tube curve: its offset taken out (#137).
+    dc: [DcBlock; 2],
 }
 impl TubeDrive {
     pub fn new() -> Self {
-        Self { p: Params::new(&TUBE_INFO), sr: 48000.0, env: 0.0, tone: bq(LP, 8000.0, 0.707, 0.0, 48000.0) }
+        Self { p: Params::new(&TUBE_INFO), sr: 48000.0, env: 0.0, tone: bq(LP, 8000.0, 0.707, 0.0, 48000.0), dc: [DcBlock::new(48000.0); 2] }
     }
 }
 impl Plugin for TubeDrive {
     plugin_basics!(TUBE_INFO);
     fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
         self.sr = sr;
+        self.dc = [DcBlock::new(sr); 2];
     }
     fn reset(&mut self) {
         self.env = 0.0;
+        self.dc.iter_mut().for_each(DcBlock::reset);
         for b in self.tone.iter_mut() {
             b.reset();
         }
@@ -367,7 +375,7 @@ impl Plugin for TubeDrive {
             let b = (base_bias + env_amt * self.env * 0.6).clamp(-0.9, 0.9);
             for c in 0..nc {
                 let x = io[c][i];
-                let y = (g * x + b).tanh() - b.tanh();
+                let y = self.dc[c].process((g * x + b).tanh() - b.tanh());
                 let y = self.tone[c].process_sample(y) / g.sqrt().max(1.0);
                 io[c][i] = x * (1.0 - wet) + y * out * wet;
             }
@@ -538,10 +546,11 @@ impl Plugin for Resonators {
         let out = db_to_gain(self.p.g(14));
         let wet = self.p.g(15) / 100.0;
         let len = self.buf[0].len();
-        let lens: Vec<usize> = pitches.iter().map(|p| {
+        // (an array, not a Vec each block - #48)
+        let lens: [usize; RES_N] = pitches.map(|p| {
             let f = 440.0 * 2f32.powf((note + p - 69.0) / 12.0);
             ((self.sr / f) as usize).clamp(2, len - 1)
-        }).collect();
+        });
         for i in 0..n {
             let x = if nc > 1 { (io[0][i] + io[1][i]) * 0.5 } else { io[0][i] };
             let exc = self.input[0].process_sample(x);
@@ -658,6 +667,8 @@ pub struct Vinyl {
     noise: Noise,
     click: [f32; 2],
     click_lp: [f32; 2],
+    /// On what the tracing and pinch add: Pinch's offset taken out (#137).
+    dc: [DcBlock; 2],
     /// How loud the sound coming in is (a peak follower: quick to rise, falling within about
     /// 0.15 s). The crackle is scaled by it - full under music, fading with it, and
     /// nothing under the near-silent remains a synth leaves after its notes stop - so a track
@@ -666,15 +677,17 @@ pub struct Vinyl {
 }
 impl Vinyl {
     pub fn new() -> Self {
-        Self { p: Params::new(&VINYL_INFO), sr: 48000.0, band: bq(BP, 2500.0, 0.7, 0.0, 48000.0), noise: Noise(0x2468_ace1), click: [0.0; 2], click_lp: [0.0; 2], turning: 0.0 }
+        Self { p: Params::new(&VINYL_INFO), sr: 48000.0, band: bq(BP, 2500.0, 0.7, 0.0, 48000.0), noise: Noise(0x2468_ace1), click: [0.0; 2], click_lp: [0.0; 2], dc: [DcBlock::new(48000.0); 2], turning: 0.0 }
     }
 }
 impl Plugin for Vinyl {
     plugin_basics!(VINYL_INFO);
     fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
         self.sr = sr;
+        self.dc = [DcBlock::new(sr); 2];
     }
     fn reset(&mut self) {
+        self.dc.iter_mut().for_each(DcBlock::reset);
         self.click = [0.0; 2];
         self.click_lp = [0.0; 2];
         self.turning = 0.0;
@@ -718,7 +731,8 @@ impl Plugin for Vinyl {
                 self.click[c] *= decay;
                 // full crackle from about -30 dB of music up; below that it fades out with it
                 let amount = (self.turning / 0.03).min(1.0);
-                let y = x - b + t + pz + self.click_lp[c] * cvol * amount * amount;
+                let worn = self.dc[c].process(t - b + pz);
+                let y = x + worn + self.click_lp[c] * cvol * amount * amount;
                 io[c][i] = x * (1.0 - wet) + y * wet;
             }
         }
@@ -804,5 +818,74 @@ mod tests {
         }
         let out = run(&mut eq, 0.5);
         assert!(out[0].iter().all(|v| v.abs() < 1e-6));
+    }
+}
+
+/// Fix group 7: no offset left by lopsided drive curves (#129, #137), and a snare partial with
+/// no click each cycle (#135).
+#[cfg(test)]
+mod offset_tests {
+    /// The mean (DC) and the peak of each channel over the last half second of two seconds of
+    /// `input` through `id` with `set`.
+    fn dc_of(id: &str, set: &[(&str, f32)], input: impl Fn(usize) -> f32) -> Vec<(f32, f32)> {
+        let mut p = crate::fx::create(id).expect(id);
+        p.prepare(48_000.0, 512, 2);
+        for (k, v) in set {
+            assert!(p.set_param(k, *v), "{id} {k}");
+        }
+        let mut sums = [(0.0f64, 0.0f32); 2];
+        for b in 0..(96_000 / 512) {
+            let mut io: Vec<Vec<f32>> = (0..2).map(|_| (0..512).map(|i| input(b * 512 + i)).collect()).collect();
+            p.process(&mut io, 512);
+            if b * 512 >= 72_000 {
+                for c in 0..2 {
+                    sums[c].0 += io[c].iter().map(|&v| v as f64).sum::<f64>();
+                    sums[c].1 = io[c].iter().fold(sums[c].1, |m, v| m.max(v.abs()));
+                }
+            }
+        }
+        let n = (96_000 / 512 - 72_000usize.div_ceil(512)) * 512;
+        sums.iter().map(|&(s, pk)| ((s / n as f64) as f32, pk)).collect()
+    }
+
+    fn sine(i: usize) -> f32 {
+        (i as f32 * std::f32::consts::TAU * 220.0 / 48_000.0).sin() * 0.5
+    }
+
+    #[test]
+    fn drives_leave_no_offset() {
+        // Multi Drive's Rectify, on silence and on a tone (#129)
+        for (what, input) in [("silence", (|_| 0.0) as fn(usize) -> f32), ("a tone", sine)] {
+            let got = dc_of("multi_drive", &[("routing", 0.0), ("shape1", 4.0)], input);
+            assert!(got.iter().all(|(dc, _)| dc.abs() < 1e-3), "Rectify on {what}: {got:?}");
+        }
+        // Pedal's Overdrive, Tube Drive with Bias, Vinyl's Pinch (#137)
+        let cases: [(&str, &[(&str, f32)]); 3] = [
+            ("pedal", &[("type", 0.0), ("gain", 100.0)]),
+            ("tube_drive", &[("drive", 24.0), ("bias", 100.0)]),
+            ("vinyl", &[("pinch", 100.0), ("tracing", 0.0), ("crackle", 0.0)]),
+        ];
+        for (id, set) in cases {
+            let got = dc_of(id, set, sine);
+            assert!(got.iter().all(|(dc, pk)| *pk > 0.01 && dc.abs() < 2e-3 * pk), "{id}: {got:?}");
+        }
+    }
+
+    /// The Snare Synth's tone (no noise) moves smoothly: no jump each time a cycle wraps (#135).
+    #[test]
+    fn the_snare_tone_has_no_click_each_cycle() {
+        let mut p = crate::fx::create("snare_synth").expect("snare");
+        p.prepare(48_000.0, 512, 2);
+        p.set_param("snap", 0.0);
+        p.note_on(0, 60, 127);
+        let mut out = vec![];
+        for _ in 0..4 {
+            let mut io = vec![vec![0.0f32; 512]; 2];
+            p.process(&mut io, 512);
+            out.extend_from_slice(&io[0]);
+        }
+        let peak = out.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        let step = out.windows(2).skip(1).fold(0.0f32, |m, w| m.max((w[1] - w[0]).abs()));
+        assert!(peak > 0.01 && step < 0.2 * peak, "largest step {step} of a peak {peak}");
     }
 }

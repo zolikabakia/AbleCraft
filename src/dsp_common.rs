@@ -20,6 +20,32 @@ impl Rng {
     }
 }
 
+/// A DC blocker: a one-pole high-pass near 10 Hz, after a lopsided shaper, so its offset
+/// neither eats headroom nor clicks when the device is bypassed (#129, #137).
+#[derive(Clone, Copy)]
+pub(crate) struct DcBlock {
+    x1: f32,
+    y1: f32,
+    r: f32,
+}
+
+impl DcBlock {
+    pub(crate) fn new(sr: f32) -> Self {
+        Self { x1: 0.0, y1: 0.0, r: (-std::f32::consts::TAU * 10.0 / sr.max(1.0)).exp() }
+    }
+    pub(crate) fn process(&mut self, x: f32) -> f32 {
+        let y = x - self.x1 + self.r * self.y1;
+        self.x1 = x;
+        // (no denormals as it dies away)
+        self.y1 = if y.abs() < 1e-20 { 0.0 } else { y };
+        self.y1
+    }
+    pub(crate) fn reset(&mut self) {
+        self.x1 = 0.0;
+        self.y1 = 0.0;
+    }
+}
+
 /// A mono ring buffer read at fractional delays.
 pub(crate) struct Ring {
     buf: Vec<f32>,
@@ -29,6 +55,11 @@ pub(crate) struct Ring {
 impl Ring {
     pub(crate) fn new(len: usize) -> Self {
         Self { buf: vec![0.0; len.max(4)], w: 0 }
+    }
+
+    /// How many samples it holds.
+    pub(crate) fn len(&self) -> usize {
+        self.buf.len()
     }
 
     pub(crate) fn push(&mut self, x: f32) {

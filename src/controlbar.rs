@@ -471,9 +471,10 @@ impl App {
             self.changed();
         }
         if ds != 0 {
-            let dens = [1u32, 2, 4, 8, 16];
+            // (every denominator a signature may have: 32 and 64 included, not taken for 4)
+            let dens = [1u32, 2, 4, 8, 16, 32, 64];
             let i = dens.iter().position(|d| *d == self.song.sig_den).unwrap_or(2) as i32;
-            self.song.sig_den = dens[(i + ds).clamp(0, 4) as usize];
+            self.song.sig_den = dens[(i + ds).clamp(0, dens.len() as i32 - 1) as usize];
             self.changed();
         }
         self.hint(&nresp, "Time Signature", "Beats per bar. Drag up or down.");
@@ -904,7 +905,8 @@ impl App {
         self.hint(&caresp, "CPU Meter Options", "Show or hide the meter, choose average or current load, the overload warning, and the audio settings.");
         let srr = rx(56.0, 182.0);
         let srresp = ui.interact(srr, Id::new("cb_sr"), Sense::CLICK);
-        let sr_khz = self.engine.lock().sr / 1000.0;
+        // (from the read-only view: no lock on the engine every frame)
+        let sr_khz = self.rv.sr / 1000.0;
         p.text(srr.center(), Align2::CENTER_CENTER, format!("{sr_khz:.1} kHz"), font.clone(), FIELD_TXT());
         if srresp.clicked() {
             self.show_prefs = true;
@@ -1059,7 +1061,8 @@ impl App {
             // the clip overview: a miniature of the selected clip's notes (or waveform)
             let resp = ui.interact(xr, Id::new("sb_clipview"), Sense::CLICK);
             let mp = p.with_clip_rect(xr.shrink(2.0));
-            if let Some(c) = self.sel.clip().and_then(|c| self.clip_ref(c)).cloned() {
+            // (the clip itself, not a copy of it with all its notes every frame)
+            if let Some(c) = self.sel.clip().and_then(|c| self.clip_ref(c)) {
                 let inner = xr.shrink2(vec2(4.0, 4.0));
                 let len = c.length.max(0.25) as f32;
                 if c.is_audio() {
@@ -1075,7 +1078,10 @@ impl App {
                     let lo = c.notes.iter().map(|n| n.pitch).min().unwrap_or(60) as f32;
                     let hi = c.notes.iter().map(|n| n.pitch).max().unwrap_or(60) as f32;
                     let span = (hi - lo).max(1.0);
-                    for n in &c.notes {
+                    // (a few notes a pixel at most: 100,000 notes in a strip this wide would be
+                    // drawn on top of each other)
+                    let stride = (c.notes.len() / (inner.width().max(1.0) as usize * 4)).max(1);
+                    for n in c.notes.iter().step_by(stride) {
                         let x0 = inner.left() + n.start as f32 / len * inner.width();
                         let x1 = inner.left() + ((n.start + n.len) as f32 / len * inner.width()).max(x0 + 1.5 - inner.left());
                         let y = inner.bottom() - (n.pitch as f32 - lo) / span * (inner.height() - 2.0) - 1.0;

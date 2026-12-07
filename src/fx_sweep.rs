@@ -130,6 +130,9 @@ fn not_for_sound(kind: &str, id: &str) -> bool {
         // LFO's restart act only once a control takes them in the modulation row (the panel dims
         // them till then; the modulation test in src/grain.rs plays them)
         | ("grain_studio", "d1" | "d2" | "s2" | "lfo_restart")
+        // Grain Stream's Restart starts each voice's LFO from zero; the test's notes start at
+        // zero, where the shared LFO is too (the test in src/grain.rs starts a note later)
+        | ("grain_stream", "lfo_restart")
         // analysers and helpers show, they don't change the sound
         | ("spectrum", _) | ("tuner", "reference")
         // hardware routing and latency

@@ -294,9 +294,14 @@ impl FilterDelay {
 }
 impl Plugin for FilterDelay {
     plugin_basics!(FD_INFO);
+    /// Its longest time: no repeat is lost to the engine resting it between repeats (#203).
+    fn tail_samples(&self) -> usize {
+        self.lines[0].0.len()
+    }
     fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
         self.sr = sr;
-        let len = (sr * 5.2) as usize;
+        // (16 sixteenths at the slowest tempo, 20 BPM, are 12 s)
+        let len = (sr * 12.2) as usize;
         for l in self.lines.iter_mut() {
             l.0 = Ring::new(len);
         }
@@ -323,7 +328,7 @@ impl Plugin for FilterDelay {
             let q = (9.5 - self.p.g(b + 2)).max(0.3) * 0.35;
             l.1.set(BP, self.p.g(b + 1).min(self.sr * 0.45), q, 0.0, self.sr);
             let secs = if self.p.g(b + 3) >= 0.5 { FD_STEP_N[self.p.g(b + 4) as usize % 8] as f64 * 0.25 * 60.0 / self.tempo } else { self.p.g(b + 5) as f64 * 0.001 };
-            let d = (secs as f32 * self.sr).clamp(1.0, self.sr * 5.0);
+            let d = (secs as f32 * self.sr).clamp(1.0, self.sr * 12.0);
             set[k] = (on, d, self.p.g(b + 6) / 100.0 * 0.95, self.p.g(b + 7) / 50.0, gain_or_off(self.p.g(b + 8), -36.0));
         }
         for i in 0..n {
@@ -391,9 +396,14 @@ impl GrainDelay {
 }
 impl Plugin for GrainDelay {
     plugin_basics!(GD_INFO);
+    /// Its longest time and spray: no repeat is lost to the engine resting it (#203).
+    fn tail_samples(&self) -> usize {
+        self.r[0].len()
+    }
     fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
         self.sr = sr;
-        let len = (sr * 4.0) as usize;
+        // (the longest synced time - 8 beats at 20 BPM, 24 s - and the spray behind it)
+        let len = (sr * 26.0) as usize;
         self.r = [Ring::new(len), Ring::new(len)];
     }
     fn reset(&mut self) {
@@ -425,7 +435,10 @@ impl Plugin for GrainDelay {
                     let rate = 2f32.powf(st / 12.0);
                     // a grain that plays faster than real time must start further back
                     let extra = if rate > 1.0 { (rate - 1.0) * glen } else { 0.0 };
-                    *g = Grain { on: true, back: base + self.rng.next() * spray + extra + 2.0, rate, age: 0.0, len: glen };
+                    // (never further back than the line holds: a fast grain starts that far back,
+                    // and its read stays inside the line as it catches up)
+                    let room = self.r[0].len() as f32 - 4.0;
+                    *g = Grain { on: true, back: (base + self.rng.next() * spray + extra + 2.0).min(room), rate, age: 0.0, len: glen };
                 }
             }
             let mut wetv = [0.0f32; 2];
@@ -619,28 +632,27 @@ impl Plugin for MultibandDyn {
         let rel = coef(120.0, self.sr);
         let band = |k: usize| (self.p.g(2 + k * 3), self.p.g(3 + k * 3), db_to_gain(self.p.g(4 + k * 3)));
         let bands = [band(0), band(1), band(2)];
-        let mut split = vec![[[0.0f32; 3]; 2]; n];
-        for c in 0..nc {
-            for i in 0..n {
+        // (each frame split as it is played, not into a buffer made each block - #48)
+        for i in 0..n {
+            let mut split = [[0.0f32; 3]; 2];
+            for c in 0..nc {
                 let x = io[c][i];
                 let l1 = self.lo[c][0].process_sample(x);
                 let low = self.lo[c][1].process_sample(l1);
                 let h1 = self.hi[c][0].process_sample(x);
                 let high = self.hi[c][1].process_sample(h1);
-                split[i][c] = [low, x - low - high, high];
+                split[c] = [low, x - low - high, high];
             }
-        }
-        for i in 0..n {
             let mut ys = [0.0f32; 2];
             for k in 0..3 {
-                let lvl = (0..nc).map(|c| split[i][c][k].abs()).fold(0.0f32, f32::max);
+                let lvl = (0..nc).map(|c| split[c][k].abs()).fold(0.0f32, f32::max);
                 let (thr, ratio, gain) = bands[k];
                 let target = reduction_db(20.0 * lvl.max(1e-6).log10(), thr, ratio.max(1.0)) * amt;
                 let e = &mut self.env[k];
                 *e = if target > *e { att * *e + (1.0 - att) * target } else { rel * *e + (1.0 - rel) * target };
                 let g = db_to_gain(-*e) * gain;
                 for c in 0..nc {
-                    ys[c] += split[i][c][k] * g;
+                    ys[c] += split[c][k] * g;
                 }
             }
             for c in 0..nc {
@@ -885,5 +897,35 @@ mod tests {
         let a = io[0][start + 6000 + 10];
         let b = io[0][start + 10];
         assert!((a - b).abs() < 1e-3, "repeat {a} vs original {b}");
+    }
+}
+
+/// Granular Delay and Triple Filter Delay hold their longest synced times (#133); a fast
+/// Granular Delay grain never starts further back than its line holds (#252).
+#[cfg(test)]
+mod long_delay_tests {
+    use super::*;
+
+    #[test]
+    fn long_delays_fit_their_lines() {
+        let mut g = GrainDelay::new();
+        g.prepare(48_000.0, 512, 2);
+        assert!(g.r[0].len() as f32 >= 24.0 * 48_000.0, "Granular Delay holds 24 s");
+        let mut f = FilterDelay::new();
+        f.prepare(48_000.0, 512, 2);
+        assert!(f.lines[0].0.len() as f32 >= 12.0 * 48_000.0, "Triple Filter Delay holds 12 s");
+        // Pitch +12, Random Pitch 100 %, the lowest Frequency, a long time: the farthest back
+        for (k, v) in [("sync", 1.0), ("sync_rate", 12.0), ("pitch", 12.0), ("random", 100.0), ("frequency", 0.5), ("spray", 500.0)] {
+            assert!(g.set_param(k, v), "{k}");
+        }
+        g.set_transport(&Transport { tempo: 20.0, ..Default::default() });
+        let room = g.r[0].len() as f32 - 4.0;
+        let mut io = vec![vec![0.1f32; 512]; 2];
+        let mut most = 0.0f32;
+        for _ in 0..800 {
+            g.process(&mut io, 512);
+            most = g.grains.iter().filter(|x| x.on).fold(most, |m, x| m.max(x.back));
+        }
+        assert!(most > 0.0 && most <= room, "grains start inside the line: {most} of {room}");
     }
 }

@@ -113,12 +113,15 @@ fn chop(c: &mut Clip, tgt: &[usize], v: &[i32], _: &Ctx) -> String {
     let gate = v[1] as f64 / 100.0;
     let soft = 1.0 - v[2] as f32 / 100.0;
     let mut added = vec![];
+    // (the notes really cut: one whose parts would be under 1/64 beat is left alone)
+    let mut chopped = 0;
     for &i in tgt {
         let Some(n) = c.notes.get(i).cloned() else { continue };
         let slot = n.len / parts as f64;
         if slot < 1.0 / 64.0 {
             continue;
         }
+        chopped += 1;
         for k in 0..parts {
             let mut m = n;
             m.start = n.start + slot * k as f64;
@@ -135,7 +138,7 @@ fn chop(c: &mut Clip, tgt: &[usize], v: &[i32], _: &Ctx) -> String {
     }
     let n = added.len();
     c.notes.extend(added);
-    format!("Chopped {} notes into {parts} parts ({n} new)", tgt.len())
+    format!("Chopped {chopped} notes into {parts} parts ({n} new)")
 }
 
 fn quantize(c: &mut Clip, tgt: &[usize], v: &[i32], _: &Ctx) -> String {
@@ -453,7 +456,8 @@ fn euclidean(c: &mut Clip, tgt: &[usize], v: &[i32], _: &Ctx) -> String {
         t += step;
         k += 1;
     }
-    format!("Generated a {hits}-in-{steps} pattern ({n} notes)")
+    // (the hits used: more than the steps are as many as the steps)
+    format!("Generated a {}-in-{steps} pattern ({n} notes)", hits.min(steps))
 }
 
 fn seed(c: &mut Clip, tgt: &[usize], v: &[i32], ctx: &Ctx) -> String {
@@ -526,7 +530,8 @@ const SHAPE_P: &[Param] = &[p("Shape", 0, 5, 2, Fmt::Choice(&["Rise", "Fall", "A
 const RHY_P: &[Param] = &[p("Step", 0, 4, 1, Fmt::Step), p("Density", 0, 100, 50, Fmt::Pct), p("Pitch", 0, 127, 36, Fmt::Num), p("Seed", 0, 99, 1, Fmt::Num)];
 const EUC_P: &[Param] = &[p("Steps", 1, 32, 16, Fmt::Num), p("Hits", 0, 32, 5, Fmt::Num), p("Rotate", -16, 16, 0, Fmt::Num), p("Step", 0, 4, 1, Fmt::Step), p("Pitch", 0, 127, 38, Fmt::Num)];
 const SEED_P: &[Param] = &[p("Step", 0, 4, 1, Fmt::Step), p("Density", 0, 100, 60, Fmt::Pct), p("Lowest", 0, 120, 60, Fmt::Num), p("Range", 1, 24, 8, Fmt::Num), p("Seed", 0, 99, 1, Fmt::Num)];
-const STK_P: &[Param] = &[p("Chord Every", 0, 4, 3, Fmt::Step), p("Voices", 2, 6, 3, Fmt::Num), p("Lowest", 24, 96, 55, Fmt::Num), p("Pattern", 0, 2, 0, Fmt::Choice(&["I-IV-V-I", "I-vi-IV-V", "I-V-vi-IV"]))];
+// (Stacks' steps are four times the grid steps: its own labels, so they read what it writes)
+const STK_P: &[Param] = &[p("Chord Every", 0, 4, 3, Fmt::Choice(&["1/8", "1/4", "1/2", "1 Bar", "2 Bars"])), p("Voices", 2, 6, 3, Fmt::Num), p("Lowest", 24, 96, 55, Fmt::Num), p("Pattern", 0, 2, 0, Fmt::Choice(&["I-IV-V-I", "I-vi-IV-V", "I-V-vi-IV"]))];
 
 /// The Transform tools after Arpeggiate (which the panel draws itself, as tool 0).
 pub const TRANSFORMS: &[Tool] = &[
@@ -581,6 +586,21 @@ mod tests {
 
     fn tool(name: &str) -> &'static Tool {
         TRANSFORMS.iter().chain(GENERATORS.iter()).find(|t| t.name == name).unwrap()
+    }
+
+    /// The tools' words say what they did: Stacks' chord step as written (#254), Euclidean's hits
+    /// as used (#255), Chop's notes as cut (#256).
+    #[test]
+    fn the_tools_say_what_they_did() {
+        let stacks = tool("Stacks");
+        assert_eq!(fmt_value(&stacks.params[0], stacks.params[0].default), "1 Bar", "a chord a bar, as written");
+        let mut c = clip(&[]);
+        c.length = 4.0;
+        let msg = (tool("Euclidean").run)(&mut c, &[], &[8, 20, 0, 1, 36], &ctx());
+        assert!(msg.contains("8-in-8"), "{msg}");
+        let mut c = clip(&[(60, 0.0, 1.0), (62, 1.0, 0.01)]);
+        let msg = (tool("Chop").run)(&mut c, &[0, 1], &[4, 100, 0], &ctx());
+        assert!(msg.starts_with("Chopped 1 notes"), "{msg}");
     }
 
     /// On a clip a billion beats long, the generators stop at their limits at once, and Connect

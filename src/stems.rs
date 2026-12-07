@@ -71,8 +71,6 @@ fn ramp(f: f32, a: f32, b: f32) -> f32 {
     ((f - a) / (b - a)).clamp(0.0, 1.0)
 }
 
-/// Splits a mix (one or two channels at `sr`) into vocals, drums, bass and other - each with
-/// the mix's channels and length.
 /// The longest recording Separate Stems takes: it holds the whole file's spectra at once, and
 /// past this a long recording would use up the memory (and AbleCraft would be stopped).
 pub const MAX_SECS: f32 = 600.0;
@@ -82,6 +80,8 @@ pub fn fits(frames: usize, sr: f32) -> bool {
     frames as f32 / sr.max(1.0) <= MAX_SECS
 }
 
+/// Splits a mix (one or two channels at `sr`) into vocals, drums, bass and other - each with
+/// the mix's channels and length.
 pub fn separate(ch: &[Vec<f32>], sr: f32) -> [Vec<Vec<f32>>; 4] {
     let len = ch.first().map(|c| c.len()).unwrap_or(0);
     let left = ch.first().cloned().unwrap_or_default();

@@ -177,7 +177,7 @@ impl App {
         };
         let tempo = self.song.tempo;
         let sr = data.sr.max(1.0);
-        let len = data.ch.first().map(|c| c.len()).unwrap_or(0);
+        let len = data.ch().first().map(|c| c.len()).unwrap_or(0);
         let frame_at = |b: f64| ((audio_secs(&src.clip, b, tempo) * sr as f64).max(0.0) as usize).min(len);
         let (f0, f1) = (frame_at(src.b0), frame_at(src.b1));
         if f1 <= f0 + 1024 {
@@ -189,7 +189,7 @@ impl App {
             self.notify(&format!("Convert to MIDI takes up to {} minutes of audio: select a shorter part of the clip", (CONVERT_MAX_SECS / 60.0) as u32));
             return;
         }
-        let x = mono(&data.ch, f0, f1);
+        let x = mono(data.ch(), f0, f1);
         let per_frame = (src.b1 - src.b0) / (f1 - f0) as f64;
         let beat = |f: usize| f as f64 * per_frame;
         let note = |pitch: u8, start: f64, len: f64, vel: u8| Note { pitch, start, len: len.max(1.0 / 64.0), vel, prob: 1.0, vel_dev: 0, expr: Default::default() };

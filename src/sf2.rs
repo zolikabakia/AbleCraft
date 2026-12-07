@@ -26,17 +26,29 @@ pub fn is_sf2(path: &Path) -> bool {
     path.extension().is_some_and(|e| e.eq_ignore_ascii_case("sf2"))
 }
 
-/// Where a SoundFont's samples are written: AbleCraft's folder, SoundFonts/<file name>.
-fn sample_dir(path: &Path) -> PathBuf {
+/// Where a SoundFont's samples are written: AbleCraft's folder, SoundFonts/<file name> <hash of
+/// its contents> - two fonts of one name (or names that clean to the same) never share a folder,
+/// so one never writes over the samples a Set made with the other uses.
+fn sample_dir(path: &Path, bytes: &[u8]) -> PathBuf {
     let stem = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "SoundFont".into());
     let safe: String = stem.chars().map(|c| if c.is_alphanumeric() || " -_".contains(c) { c } else { '_' }).collect();
-    crate::prefs::app_dir().join("SoundFonts").join(safe)
+    crate::prefs::app_dir().join("SoundFonts").join(format!("{safe} {:08x}", content_hash(bytes) as u32))
+}
+
+/// A stable hash of a file's contents (FNV-1a): the same font always gets the same folder.
+fn content_hash(bytes: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in bytes {
+        h ^= *b as u64;
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h
 }
 
 /// Builds the SoundFont at `path` as one Multi Sampler. Returns it and notes on what was left out.
 pub fn load(song: &mut Song, path: &Path) -> Result<(Device, Vec<String>), String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    load_into(song, path, &bytes, &sample_dir(path))
+    load_into(song, path, &bytes, &sample_dir(path, &bytes))
 }
 
 fn load_into(song: &mut Song, path: &Path, bytes: &[u8], dir: &Path) -> Result<(Device, Vec<String>), String> {
@@ -72,9 +84,13 @@ fn load_into(song: &mut Song, path: &Path, bytes: &[u8], dir: &Path) -> Result<(
                 }
                 // (the rate in the name too: two stretches differing only in rate are two files)
                 let f = dir.join(format!("{} {s}-{e} {}.wav", dev.preset.chars().filter(|c| c.is_alphanumeric() || *c == ' ').collect::<String>().trim(), r.sample_rate));
-                let buf = craft_audio::AudioBuffer { sample_rate: r.sample_rate.max(1), channels: vec![font.pool[s..e].to_vec()] };
-                let wav = craft_audio::encode(&buf, &craft_audio::EncodeOptions::new(craft_audio::EncodeFormat::Wav).with_bit_depth(craft_audio::BitDepth::Float32)).map_err(|e| e.to_string())?;
-                crate::files::write_atomic(&f, wav)?;
+                // (the folder is this font's alone: a stretch written by an earlier load is the
+                // same, and isn't written again)
+                if !f.is_file() {
+                    let buf = craft_audio::AudioBuffer { sample_rate: r.sample_rate.max(1), channels: vec![font.pool[s..e].to_vec()] };
+                    let wav = craft_audio::encode(&buf, &craft_audio::EncodeOptions::new(craft_audio::EncodeFormat::Wav).with_bit_depth(craft_audio::BitDepth::Float32)).map_err(|e| e.to_string())?;
+                    crate::files::write_atomic(&f, wav)?;
+                }
                 let f = f.to_string_lossy().to_string();
                 written.insert(key, f.clone());
                 f
@@ -118,6 +134,15 @@ fn load_into(song: &mut Song, path: &Path, bytes: &[u8], dir: &Path) -> Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Two fonts of one name get folders of their own; the same font, the same folder (#41).
+    #[test]
+    fn fonts_of_one_name_keep_their_own_samples() {
+        let p = Path::new("Piano.sf2");
+        assert_ne!(sample_dir(p, b"one font"), sample_dir(p, b"another"));
+        assert_eq!(sample_dir(p, b"one font"), sample_dir(p, b"one font"));
+        assert_ne!(sample_dir(Path::new("Piano?.sf2"), b"x"), sample_dir(Path::new("Piano_.sf2"), b"y"));
+    }
 
     /// A SoundFont that craft-sf2 builds for its own tests (one preset, its zones and a sustain
     /// loop) becomes a Multi Sampler whose zones play what the regions say.

@@ -31,6 +31,8 @@ static DS_PARAMS: [ParamInfo; 15] = [
 pub static DS_INFO: PluginInfo = PluginInfo { id: "drum_sampler", name: "One-Shot Sampler", short_name: "One-Shot", category: Category::Instrument, params: &DS_PARAMS, is_instrument: true, audiosuite: false };
 
 const VOICES: usize = 8;
+/// The most hits queued in one block (room reserved up front).
+const EVENTS_MAX: usize = 256;
 
 #[derive(Clone, Copy, Default)]
 struct Voice {
@@ -63,7 +65,7 @@ pub struct DrumSampler {
 impl DrumSampler {
     pub fn new() -> Self {
         let f = Biquad::design(FilterType::LowPass, 20000.0, 0.7, 0.0, 48000.0);
-        Self { p: Params::new(&DS_INFO), sr: 48000.0, sample: None, v: [Voice::default(); VOICES], filt: [f, f], rng: 0x9e37_79b9, events: Vec::with_capacity(32) }
+        Self { p: Params::new(&DS_INFO), sr: 48000.0, sample: None, v: [Voice::default(); VOICES], filt: [f, f], rng: 0x9e37_79b9, events: Vec::with_capacity(EVENTS_MAX) }
     }
     fn g(&self, id: &str) -> f32 {
         self.p.get(id).unwrap_or(0.0)
@@ -106,7 +108,11 @@ impl Plugin for DrumSampler {
         true
     }
     fn note_on(&mut self, offset: usize, note: u8, velocity: u8) {
-        self.events.push((offset, note, velocity.max(1)));
+        // (within the room reserved: past it in one block, hits are dropped rather than the
+        // list grown on the audio thread - #235)
+        if self.events.len() < EVENTS_MAX {
+            self.events.push((offset, note, velocity.max(1)));
+        }
     }
     // one-shot: a hit plays through whatever the key does
     fn note_off(&mut self, _offset: usize, _note: u8) {}

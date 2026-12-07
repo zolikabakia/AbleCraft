@@ -381,9 +381,10 @@ pub const NOTE_NAMES_DUAL: [&str; 12] = ["C", "C#/Db", "D", "D#/Eb", "E", "F", "
 #[derive(Debug)]
 pub struct AudioData {
     pub sr: f32,
-    pub ch: Vec<Vec<f32>>,
     /// min/max pairs for drawing, one per `PEAK_STEP` frames (of channel 0+1 mixed).
     pub peaks: Vec<(f32, f32)>,
+    /// The channels, held once: what the instruments play and what `ch` reads (they were kept
+    /// twice, so a Set's samples took twice the memory).
     pub sample: Arc<soundcraft_dsp::SampleBuffer>,
 }
 
@@ -409,11 +410,15 @@ impl AudioData {
             peaks.push((lo, hi));
             i = end;
         }
-        let sample = Arc::new(soundcraft_dsp::SampleBuffer { sample_rate: sr, channels: ch.clone() });
-        Self { sr, ch, peaks, sample }
+        let sample = Arc::new(soundcraft_dsp::SampleBuffer { sample_rate: sr, channels: ch });
+        Self { sr, peaks, sample }
+    }
+    /// The channels (one or two), as decoded.
+    pub fn ch(&self) -> &Vec<Vec<f32>> {
+        &self.sample.channels
     }
     pub fn frames(&self) -> usize {
-        self.ch.first().map(|c| c.len()).unwrap_or(0)
+        self.ch().first().map(|c| c.len()).unwrap_or(0)
     }
     pub fn seconds(&self) -> f64 {
         self.frames() as f64 / self.sr.max(1.0) as f64
@@ -433,6 +438,27 @@ pub fn is_audio_ext(ext: &str) -> bool {
 /// Vorbis. Mono and stereo are kept; a file with more channels keeps its first two (front left
 /// and right), as before.
 pub fn load_audio(path: &str) -> Result<Arc<AudioData>, String> {
+    // (a file already decoded and still in use - by another clip, sampler zone or SoundFont
+    // region - is handed out again, not decoded again: a loop used by 60 clips was 60 copies)
+    let stamp = std::fs::metadata(path).ok().map(|m| (m.len(), m.modified().ok()));
+    if let Some(st) = stamp
+        && let Some(d) = DECODED.lock().ok().and_then(|m| m.get(path).filter(|(s, _)| *s == st).and_then(|(_, w)| w.upgrade())) {
+            return Ok(d);
+        }
+    let d = decode_file(path)?;
+    if let (Some(st), Ok(mut m)) = (stamp, DECODED.lock()) {
+        // (entries whose audio is gone are dropped as new ones come)
+        m.retain(|_, (_, w)| w.strong_count() > 0);
+        m.insert(path.to_string(), (st, Arc::downgrade(&d)));
+    }
+    Ok(d)
+}
+
+/// The decoded files still in use, by path, with the size and time they had when decoded.
+type DecodedFiles = std::collections::HashMap<String, ((u64, Option<std::time::SystemTime>), std::sync::Weak<AudioData>)>;
+static DECODED: std::sync::LazyLock<std::sync::Mutex<DecodedFiles>> = std::sync::LazyLock::new(Default::default);
+
+fn decode_file(path: &str) -> Result<Arc<AudioData>, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
     let ext = std::path::Path::new(path).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     let (sr, mut ch) = decode_audio(&bytes, &ext).map_err(|e| format!("{path}: {e}"))?;
@@ -1889,6 +1915,22 @@ pub fn duplicate_loop(c: &mut Clip) {
     c.length = l + span;
 }
 
+/// A key and scale (`Song::key_scale`): cheap to copy, for scale checks drawn every frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KeyScale {
+    pub key: u8,
+    pub scale: u8,
+}
+
+impl KeyScale {
+    /// Whether `pitch` belongs to this key and scale.
+    pub fn has(&self, pitch: u8) -> bool {
+        let steps = SCALES.get(self.scale as usize).map(|s| s.1).unwrap_or(&[]);
+        let rel = (pitch as i32 - self.key as i32).rem_euclid(12) as u8;
+        steps.contains(&rel)
+    }
+}
+
 /// Where a clip that doesn't loop stops: its End marker (or the loop end when it has none),
 /// always a little after the start marker. A looping clip's region ends at the loop end.
 pub fn clip_end(c: &Clip) -> f64 {
@@ -2472,6 +2514,44 @@ impl Song {
         n
     }
 
+    /// Moves track `from` - a group with everything inside it - to where track `onto` is: before
+    /// it when moving left, after the whole of it (a group with its tracks) when moving right. It
+    /// joins the group `onto` sits in, so groups stay whole runs. False when nothing moves (onto
+    /// a track inside the moved group, or the same place).
+    pub fn move_track_block(&mut self, from: usize, onto: usize) -> bool {
+        let n = self.tracks.len();
+        if from >= n || onto >= n || from == onto {
+            return false;
+        }
+        let uid = self.tracks[from].uid;
+        let mut block = vec![from];
+        if self.tracks[from].is_group {
+            block.extend(self.descendants(uid));
+        }
+        block.sort_unstable();
+        block.dedup();
+        if block.contains(&onto) {
+            return false;
+        }
+        let onto_uid = self.tracks[onto].uid;
+        let right = onto > from;
+        let mut moved: Vec<Track> = block.iter().rev().map(|&i| self.tracks.remove(i)).collect();
+        moved.reverse();
+        let Some(oi) = self.tracks.iter().position(|t| t.uid == onto_uid) else { return false };
+        let at = if right {
+            let last = if self.tracks[oi].is_group { self.descendants(onto_uid).into_iter().max().unwrap_or(oi) } else { oi };
+            last + 1
+        } else {
+            oi
+        };
+        moved[0].group = self.tracks[oi].group;
+        for (k, t) in moved.into_iter().enumerate() {
+            self.tracks.insert((at + k).min(self.tracks.len()), t);
+        }
+        self.fix();
+        true
+    }
+
     /// Every track inside group `uid`, at any depth, in track order.
     pub fn descendants(&self, uid: u64) -> Vec<usize> {
         (0..self.tracks.len()).filter(|&i| self.ancestors(i).contains(&uid)).collect()
@@ -2650,9 +2730,12 @@ impl Song {
 
     /// Whether `pitch` belongs to the song's key and scale.
     pub fn in_scale(&self, pitch: u8) -> bool {
-        let steps = SCALES.get(self.scale as usize).map(|s| s.1).unwrap_or(&[]);
-        let rel = (pitch as i32 - self.key as i32).rem_euclid(12) as u8;
-        steps.contains(&rel)
+        self.key_scale().has(pitch)
+    }
+
+    /// The Set's key and scale on their own: what scale checks need, without the whole Set.
+    pub fn key_scale(&self) -> KeyScale {
+        KeyScale { key: self.key, scale: self.scale }
     }
 
     /// The nearest pitch in the song's scale (searching upward first on a tie).
@@ -5425,6 +5508,89 @@ mod group_block_tests {
         let mut d = Clip::midi("x", [0, 0, 0], 8.0);
         set_warp_bpm(&mut d, 10.0);
         assert_eq!((d.length, d.warp_bpm), (8.0, 20.0), "no tempo yet: nothing stretched");
+    }
+
+    /// A group dragged by its header moves with its tracks; a track dragged out of a group
+    /// joins the group it lands in, so every group stays one run (#71).
+    #[test]
+    fn a_dragged_group_moves_whole() {
+        let mut s = Song::empty();
+        for k in 0..3 {
+            s.add_track(TrackKind::Audio, k);
+        }
+        let g = s.group_tracks(&[0, 1]).unwrap();
+        let gu = s.tracks[g].uid;
+        let c = s.tracks.len() - 1;
+        let cu = s.tracks[c].uid;
+        // the group onto C (to its right): C, then the group with both its tracks
+        assert!(s.move_track_block(g, c));
+        let gi = s.tracks.iter().position(|t| t.uid == gu).unwrap();
+        assert_eq!(s.tracks[0].uid, cu);
+        assert_eq!(s.descendants(gu), vec![gi + 1, gi + 2], "the group's tracks right behind it");
+        // a member dragged left onto C leaves the group
+        let a = gi + 1;
+        let au = s.tracks[a].uid;
+        assert!(s.move_track_block(a, 0));
+        assert_eq!(s.tracks[0].uid, au);
+        assert_eq!(s.tracks[0].group, None);
+        let gi = s.tracks.iter().position(|t| t.uid == gu).unwrap();
+        assert_eq!(s.descendants(gu), vec![gi + 1], "the group still one run");
+        // onto a track inside the moved group: nothing
+        assert!(!s.move_track_block(gi, gi + 1));
+        // a track dragged right onto a group lands after the whole group, not inside it
+        let mut s = Song::empty();
+        for k in 0..3 {
+            s.add_track(TrackKind::Audio, k);
+        }
+        let xu = s.tracks[0].uid;
+        let g = s.group_tracks(&[1, 2]).unwrap();
+        let gu = s.tracks[g].uid;
+        let x = s.tracks.iter().position(|t| t.uid == xu).unwrap();
+        assert!(s.move_track_block(x, g));
+        assert_eq!(s.tracks.last().map(|t| t.uid), Some(xu), "after the group's tracks");
+        assert_eq!(s.tracks.last().and_then(|t| t.group), None);
+        assert_eq!(s.descendants(gu).len(), 2);
+    }
+
+    /// A key and scale on their own answer as the Set does (the note editor uses them instead
+    /// of copying the whole Set every frame, #66).
+    #[test]
+    fn key_scale_answers_as_the_set() {
+        let mut s = Song::empty();
+        s.key = 2;
+        s.scale = 1;
+        let ks = s.key_scale();
+        for p in 0..128u8 {
+            assert_eq!(ks.has(p), s.in_scale(p));
+        }
+    }
+
+    /// A sample's channels are held once - the instruments' buffer is what `ch` reads - not a
+    /// second copy of them (#271).
+    #[test]
+    fn a_sample_is_held_once() {
+        let ch = vec![vec![0.25f32; 100_000], vec![0.5f32; 100_000]];
+        let (allocs, _, d) = crate::alloc_count::count(|| AudioData::new(48_000.0, ch));
+        assert!(std::ptr::eq(d.ch(), &d.sample.channels), "one copy");
+        assert!(allocs <= 2, "only the peaks and the shared buffer are made: {allocs}");
+        assert_eq!(d.frames(), 100_000);
+    }
+
+    /// A file decoded once is shared while in use: a second load is the same audio, not a
+    /// second copy (#232, #373); a changed file is decoded afresh.
+    #[test]
+    fn a_file_in_use_is_decoded_once() {
+        let p = std::env::temp_dir().join(format!("ablecraft-decode-{}.wav", std::process::id()));
+        let ps = p.to_string_lossy().to_string();
+        crate::engine::write_render(&[0.1f32; 960], &ps, 48_000).unwrap();
+        let a = load_audio(&ps).unwrap();
+        let b = load_audio(&ps).unwrap();
+        assert!(Arc::ptr_eq(&a, &b), "the same decoded audio");
+        drop((a, b));
+        crate::engine::write_render(&[0.1f32; 1_920], &ps, 48_000).unwrap();
+        let c = load_audio(&ps).unwrap();
+        let _ = std::fs::remove_file(&p);
+        assert_eq!(c.frames(), 960, "the file as it is now");
     }
 
     /// The small demo Set's clips each have an id of their own, so editing one never jumps to

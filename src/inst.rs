@@ -1125,6 +1125,8 @@ struct DrumVoice {
     vel: f32,
     pitch: f32,
     ph: f32,
+    /// the snare's second partial, on a phase of its own (#135)
+    ph2: f32,
     mph: [f32; 6],
     /// the hit's decays, each multiplied down every sample instead of an exponential worked
     /// out from the time: the body, the pitch drop, the click and the snare's tone
@@ -1217,7 +1219,7 @@ impl Plugin for DrumSynth {
             frames,
             |s, note, vel| {
                 let i = pick_voice(s.0.iter().map(|x| (x.on, 1.0 - x.t)));
-                s.0[i] = DrumVoice { on: true, t: 0.0, vel: vel as f32 / 127.0, pitch: 2f32.powf((note as f32 - 60.0) / 12.0), ph: 0.0, mph: [0.0; 6], env: [1.0; 4] };
+                s.0[i] = DrumVoice { on: true, t: 0.0, vel: vel as f32 / 127.0, pitch: 2f32.powf((note as f32 - 60.0) / 12.0), ph: 0.0, ph2: 0.0, mph: [0.0; 6], env: [1.0; 4] };
             },
             |_, _| {},
             |s| {
@@ -1247,7 +1249,10 @@ impl Plugin for DrumSynth {
                         }
                         DrumKind::Snare => {
                             x.ph = fr(x.ph + f * isr);
-                            let tone = (sin_t(x.ph) + sin_t(x.ph * 1.77) * 0.5) * e0[3];
+                            // (its own phase: one read from the fundamental's jumped each time
+                            // that wrapped - a click every cycle)
+                            x.ph2 = fr(x.ph2 + f * 1.77 * isr);
+                            let tone = (sin_t(x.ph) + sin_t(x.ph2) * 0.5) * e0[3];
                             noise_sum += noise * amp * third;
                             tone * (1.0 - third * 0.5)
                         }

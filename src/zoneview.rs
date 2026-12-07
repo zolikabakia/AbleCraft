@@ -29,7 +29,7 @@ pub fn slice_zone(z: &Zone, beats: f64, tempo: f64) -> Vec<Zone> {
         return vec![];
     }
     let mut cuts: Vec<usize> = if beats <= 0.0 {
-        crate::editops::onset_frames(&data.ch, data.sr, s0, e0)
+        crate::editops::onset_frames(data.ch(), data.sr, s0, e0)
     } else {
         let bpm = bpm_from_name(&z.sample.path).unwrap_or(tempo).max(1.0);
         let step = ((beats * 60.0 / bpm * data.sr as f64) as usize).max(64);
@@ -322,9 +322,9 @@ impl App {
                         let z = Zone::whole(AudioRef { path: f.to_string_lossy().into(), data: Some(data) }, 60);
                         app.edit_device(uid, |dev| {
                             if dev.zones.len() <= k {
-                                // (B before A: A stays as it is, empty or not)
+                                // (B before A: A stays empty - not filled with B's sample)
                                 while dev.zones.len() < k {
-                                    dev.zones.push(z.clone());
+                                    dev.zones.push(Zone::whole(AudioRef::default(), 60));
                                 }
                                 dev.zones.push(z);
                             } else {

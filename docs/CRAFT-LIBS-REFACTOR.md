@@ -1174,3 +1174,66 @@ Worked from REVIEW.md and review/ (each fix ticked there with its Fixed date; Ve
 - Arpeggiate keeps each note's probability, velocity range and expression (#292). Consolidate takes only what is heard - not a deactivated clip (#382), not notes past a non-looping clip's End marker, notes cut at the loop's turn, at most 100,000 passes (#62) - and keeps the clips' groove and linked envelopes where they were heard (#154). Export MIDI Clip writes from the start marker to the clip's end (#379). A note recorded into a split clip's right half lands where that half plays from (#403). A clip let go after a drag cuts what it landed on, as Paste does (`land_arr_clip`, #405).
 - Removed as verified: #59, #273, #292, #382, #62, #154, #379, #403, #405 - each checked to fail with its fix taken out. #171 is fixed, not yet verified; #118, #153, #208, #266 and #272 stay open.
 - 505 tests pass; both sound golden tests unchanged; clippy clean.
+\n## Round 116 - part of fix group 7 (effect and instrument edge cases)
+
+- Delay lines sized for the longest synced times at the slowest tempo (20 BPM): Tempo Echo 24.5 s with its read kept inside the line (#52), Granular Delay 26 s with grains never starting past it (#133, #252), Triple Filter Delay 12.2 s (#133); Spectral Delay's history from the sample rate (#139); Dual Reverb's predelay room for full Predelay and Size (#144); the Frequency Shifter's benchmark branch no longer shifts twice (#257). The recorded device sounds (golden) are unchanged: these only act at the edges.
+- Grain Stream keeps a per-voice LFO phase whenever LFO Key is up, so the key scales the rate (#393); the granular Random LFO holds a level for each cycle instead of a new one each block (#130); Cycle Blend's Blend mode plays sample B alone (#143). The every-control sweep lists Grain Stream's LFO Restart as not shown by its notes, which start where the shared LFO does; `the_lfo_follows_key_and_rate` covers it.
+- Removed as verified: #393, #130 (`the_lfo_follows_key_and_rate`), #143 (`blend_with_only_sample_b_plays`), each checked to fail with its fix taken out. #52, #133, #252, #139, #144 and #257 are fixed, not yet verified. The rest of group 7 changes default sounds and stays open for now.
+- 540 tests pass; both sound golden tests unchanged; clippy clean.
+\n## Round 117 - the reopened findings, a group drag, and part of fix group 9 (work every frame)
+
+- Network Sync: a copy still joining sends its tempo with stamp 0, so its first message can't switch the session, whatever its id (#480, completing #192). `stems::separate`'s doc comment back on it (#481).
+- Session View: a track header dragged moves a group with all its tracks, counts the columns shown, and the moved track joins the group it lands in (`Song::move_track_block`, #71).
+- Work no longer done every frame: the note editor's scale fold copies only the key and scale (`KeyScale`, #66); the browser's Current Project list, the files' dates and the User Library's folders are read once until a section is opened (#75, #78); the plug-in list stays in memory after its first read (#198, #289); the clip overview draws the clip in place, a few notes a pixel (#178); the Groove chooser's library grooves are read once (#77).
+- Removed as verified: #480 (`a_joining_copy_cant_switch_the_session`), #71 (`a_dragged_group_moves_whole`), #75 and #78 (`folder_lists_and_dates_are_read_once`) - each checked to fail with its fix taken out. #481, #192, #66, #198, #289, #178 and #77 are fixed, not yet verified.
+- 544 tests pass; both sound golden tests unchanged; clippy clean.
+\n## Round 118 - the rest of fix group 9 (work every frame)
+
+- The engine publishes the recording latency and the browser preview's sound and position with its other readouts (`Glance::rec_latency`, `Glance::preview`, `RtView`): the control bar's sample rate, the browser's preview playhead, Settings' sample rate and latency, and an assistant's live state no longer lock the engine every frame (#82, #290, #202). Settings > Audio lists the inputs once and on rescan (#167) and hands clock ports on only when a Sync toggle changes (#290). The selection check reuses last frame's note check when nothing was edited or picked - no allocation on an idle frame (#385). The MPE tab draws only the curves in view (#448). The browser orders its list in one pass per row (#168, in part: the tag chips still scan per chip).
+- `live_state_counts_bars_from_zero` sets the frame's view (`rv.beat`) rather than the engine's, as `live_state` now reads it.
+- Removed as verified: #385 (`an_idle_frame_checks_nothing_again`, with the counting allocator), #202 (`live_state_counts_bars_from_zero`), each checked to fail with its fix taken out. #82, #290, #167 and #448 are fixed, not yet verified; #168 is partly fixed.
+- 546 tests pass; both sound golden tests unchanged; clippy clean.
+\n## Round 119 - part of fix group 6 (interface details)
+
+- Stacks' Chord Every reads as it writes ("1 Bar" for a chord a bar, #254); Euclidean says the hits it used (#255) and Chop the notes it cut (#256). Narrow Grid from a one-bar grid goes to the grid just finer than the bar in any signature (`grid_below_bar`, #286). Cut with a block of slots picked takes the one clip it copied (#402); copied notes are refused for an audio clip (#412). The signature denominator drags reach 32 and 64 (#295); Settings' metronome volume goes to 200 % like the popup (#426); loading Cycle Blend's B first leaves A empty (#176); the Clip panel's positions show whole sixteenths (#421).
+- Removed as verified: #254, #255, #256 (`the_tools_say_what_they_did`), #286 (`narrowing_a_bar_grid_goes_finer`), #402, #412 (`cut_and_paste_take_only_what_they_hold`) - each checked to fail with its fix taken out. #295, #426, #176 and #421 are fixed, not yet verified.
+- 549 tests pass; both sound golden tests unchanged; clippy clean.
+\n## Round 120 - most of the rest of fix group 6 (interface details)
+
+- A clip drag carries only the automation under it when the drag began (#161); a playing session clip dragged to the empty area keeps playing on the new track - its play state read before the engine is synced for the new track (#407). The View menu's zoom steps from the setting (#415); a squeezed fader ignores presses (#80); automation points follow Snap to Grid (#165); a Ctrl+drag on notes let go where it began leaves no copies (#410); tap to start needs two taps (#414); a new drum pad effect's chain is named after the pad's note (#424); the pad Volume knob has the chain list's range and the pad's own value (#425); a quick MPE point drag grabs the pressed point (#443).
+- Removed as verified: #407 (`a_playing_clip_moved_to_a_new_track_keeps_playing`, checked to fail without its fix). The rest are fixed, not yet verified (#161's rule is tested in `a_dragged_clip_carries_only_its_own_automation`; the drag that calls it is an interface path). #175 stays open.
+- 551 tests pass; both sound golden tests unchanged; clippy clean.
+\n## Round 121 - most of fix group 17 (samples decoded more than once)
+
+- `load_audio` hands out a file already decoded and still in use, by path, size and time, instead of decoding it again: a loop in 60 clips, a sample in many zones and a SoundFont stretch in many regions are one copy (#232, #373). A SoundFont's samples go into a folder named after the font and a hash of its contents, and a stretch already written there isn't written again (#41). Only .adg and .adv presets are read to tell an audio-effect preset - not a SoundFont, SFZ or kit (#237). Missing samples are looked up by name in each folder walked once per load (kept half a minute, 50,000 entries at most) instead of a walk per sample (#39).
+- Removed as verified: #232, #373 (`a_file_in_use_is_decoded_once`), #41 (`fonts_of_one_name_keep_their_own_samples`), #237 (`only_presets_are_read_for_their_kind`), #39 (`missing_samples_are_found_from_one_walk`) - each checked to fail with its fix taken out. #271 (samples held twice in memory) stays open.
+- 555 tests pass; both sound golden tests unchanged; clippy clean.
+\n## Round 122 - samples held once, and fix group 5 (memory asked for on the audio thread)
+
+- A loaded sample's channels are held once, in the buffer the instruments play, and read through `AudioData::ch()` (#271).
+- Resonators keep their delay lengths in an array; Three-Band Dynamics splits each frame as it plays instead of into a buffer made each block; the Vocoder sets its filters in place when a band moves (#48). A drum kit macro is read by index, not by a name built each time (#51). The Multi Sampler and One-Shot Sampler reserve room for 256 events a block and drop any past it, and the pedal's held notes keep their room (#235). Pitch Correct's pitch detection works in space sized in `prepare` (#245). The Auto Filter's sidechain key is copied into two channels sized in `prepare` (#392).
+- Removed as verified: #271 (`a_sample_is_held_once`), #48, #245, #392 (`effects_play_without_asking_for_memory`, `the_auto_filter_hears_its_key`), #51 (`a_kit_macro_moves_without_asking_for_memory`), #235 (`samplers_queue_notes_without_asking_for_memory`) - each checked to fail with its fix taken out.
+- 560 tests pass; both sound golden tests unchanged; clippy clean.
+\n## Round 123 - unused renders deleted, and the first of fix group 7 (sound bugs)
+
+- The person allowed deleting old Freeze/Bounce renders and re-recording the reference sounds (2026-12-07). No old renders were found on this computer.
+- Each Freeze and Bounce render made in a run is kept track of; at exit those that the Set, no undo or redo step and no Set file written in the run uses are deleted. Renders from earlier runs are never touched: another Set sharing the Samples folder may use them (#475).
+- A DC blocker (`dsp_common::DcBlock`, a one-pole high-pass near 10 Hz) after Multi Drive's stages (#129), Pedal's curve, Tube Drive's biased curve and on what Vinyl's tracing and pinch add (#137). The Snare Synth's second partial has a phase of its own (#135).
+- Golden sounds re-recorded for multi_drive, pedal, tube_drive, vinyl and snare_synth only (the report showed no other device changed); the demo Set's recording followed.
+- Removed as verified: #475 (`unused_renders_are_deleted`, `each_freeze_writes_its_own_render`), #129, #137 (`drives_leave_no_offset`), #135 (`the_snare_tone_has_no_click_each_cycle`) - each checked to fail with its fix taken out.
+- 563 tests pass; clippy clean.
+\n## Round 124 - the rest of fix group 7's open sound bugs
+
+- Pitch Correct analyses at about 24 kHz at any rate, so it works at 96 kHz and above (#46); its dry sound is delayed by its latency to meet the wet (#127); with nothing to correct it fades over 20 ms to one still read head at the latency instead of two heads 700 samples apart (#136).
+- The Saturating Limiter holds its lowest gain through the lookahead before releasing, so a peak seen ahead is still held down when it comes out (#128).
+- An effect rests only after its input and output have been silent for its tail and latency (three blocks at least), and never with Freeze on; Tempo Echo, Triple Filter Delay and Granular Delay report their longest time as their tail (#203).
+- Spectral Delay, Blur and Resonator read their dry sound at the latency, not a sample early (#246).
+- Looper Overdub puts the input once into every loop sample the head leaves, so Half and Double speed neither double nor skip samples (#247).
+- Golden sounds re-recorded: only pitch_correct and the three spectral effects changed (the limiter's and looper's golden runs were unchanged).
+- Removed as verified: #46 (`pitch_correct_works_at_96_khz`), #127 (`pitch_correct_dry_meets_wet`), #136 (`pitch_correct_settles_to_one_head`), #128 (`a_peak_seen_ahead_is_held_down`), #203 (`an_echo_waits_for_its_first_repeat`), #246 (`spectral_dry_sound_is_in_time`), #247 (`overdub_writes_each_sample_once`) - each checked to fail with its fix taken out.
+- 570 tests pass; clippy clean.
+\n## Round 125 - fix group 7 closed
+
+- The Frequency Shifter's shift is in `FreqShifter::run(io, frames, every_sample)`, so its benchmark way can be tested without the shared control rate.
+- Removed as verified: #52 (`a_long_synced_echo_comes_on_time`: 2 bars at 90 BPM arrive at 5.33 s), #133 and #252 (`long_delays_fit_their_lines`), #139 and #144 (`lines_hold_their_longest_times`, at 48, 96 and 192 kHz), #257 (`the_benchmark_way_shifts_the_same`) - each checked to fail with its fix taken out. Fix group 7 has no findings left.
+- 574 tests pass; golden sounds unchanged; clippy clean.

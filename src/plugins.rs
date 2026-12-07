@@ -209,6 +209,9 @@ pub fn scan_hosted(rescan: bool) -> Vec<PluginEntry> {
     }
     v.sort_by(|a, b| a.format.cmp(b.format).then(a.name.to_lowercase().cmp(&b.name.to_lowercase())));
     save_list(&v);
+    if let Ok(mut g) = LIST.lock() {
+        *g = Some(v.clone());
+    }
     v
 }
 
@@ -276,11 +279,23 @@ pub fn saved_list() -> Option<Vec<PluginEntry>> {
 /// The plug-ins to show in the browser: the last scan's saved list, or a fresh scan the first
 /// time (never loading a plug-in binary just to list them).
 pub fn list() -> Vec<PluginEntry> {
-    if let Some(v) = saved_list() {
+    // (kept in memory after the first read: the browser and Settings ask every frame, and a
+    // file read and parse each time made the window stutter; a scan replaces it)
+    if let Some(v) = LIST.lock().ok().and_then(|g| g.clone()) {
         return v;
     }
-    scan_hosted(false)
+    let v = match saved_list() {
+        Some(v) => v,
+        None => scan_hosted(false),
+    };
+    if let Ok(mut g) = LIST.lock() {
+        *g = Some(v.clone());
+    }
+    v
 }
+
+/// The plug-in list read or scanned last (see `list`).
+static LIST: std::sync::Mutex<Option<Vec<PluginEntry>>> = std::sync::Mutex::new(None);
 
 /// A hosted plug-in's parameter table (loads the plug-in binary the first time).
 pub fn info(id: &str) -> Option<&'static PluginInfo> {

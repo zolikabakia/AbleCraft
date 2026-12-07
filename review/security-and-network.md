@@ -59,11 +59,12 @@ paths over.
 
 ### - [x] 192. A copy joining Network Sync can switch the session to its own tempo (Medium)
 
-- **Status:** Fixed in part, see #480
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 05:02 UTC, commit `3c2e5d3` (part 2, second pass with no finding limit)
 - **Re-checked:** 2026-12-05 12:33 UTC, still present (targeted review of the outside-input code)
 - **Fixed:** 2026-12-05 16:46 UTC, on top of commit `07a31e6`. A copy that has heard nobody for 1.5 s is no longer a newcomer, so one joining later takes its tempo.
 - **Note:** 2026-12-07 01:31 UTC. A copy that played alone is no longer a newcomer, but a newcomer's first message can still win on its id: see #480.
+- **Fixed:** 2026-12-07 15:42 UTC, on top of commit `4c07b09`. With #480: a copy still joining sends its tempo with stamp 0 until it has heard the session or the join window has passed, so it can't switch the session to its tempo.
 
 `src/netsync.rs:207` (`State::take`): `fresh` is cleared only when a packet is heard, so a copy that has played alone is still fresh when a second copy appears. Both then take each other's tempo and stamp, and the higher id decides. Copy A plays alone at 128 BPM; copy B starts at 100 BPM. If A's id is lower, A keeps 100 and B moves to 100: the running session jumps to the newcomer's tempo, about half the time. Even when it settles back, A's tempo flickers for about 200 ms during playback.
 
@@ -121,11 +122,3 @@ paths over.
 
 **Fix:** return an 'unavailable here' error separately from 'unknown id' (check `COMMANDS` first).
 
-### - [ ] 480. A joining copy whose first message arrives before it hears the session still switches it to its tempo (#192 again) (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-07 01:31 UTC, commit `d1496dd` (verifying the fixes, on the uncommitted tree)
-
-`src/netsync.rs:251` (`State::take`): the fix for #192 stops a copy that has played alone from being a newcomer, but `take` still adopts any tempo with a higher stamp. A newcomer's own first `set_tempo` gives it `Stamp(1, its id)`, the same count as the session's `Stamp(1, A)`, so when the newcomer's id is higher and its first message reaches the session before it has heard the session, the session moves to the newcomer's tempo. Checked with a direct test: A at 128 BPM, no longer fresh, takes B's message at 100 BPM with a higher id and plays at 100.
-
-**Fix:** have a fresh copy hold back its own tempo changes (send no tempo stamp, or a stamp of 0) until it has heard the session or the join window has passed, so its first message can't win; test it with `State::take` as above.

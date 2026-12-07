@@ -908,12 +908,12 @@ impl App {
             self.pr_scroll = 0.0;
             self.pr_zoom = 1.0;
             if self.pr_fold == 2 {
-                let song = self.song.clone();
+                let ks = self.song.key_scale(); // (the key and scale only: not a copy of the whole Set)
                 let (lo, hi) = match (clip.notes.iter().map(|n| n.pitch).min(), clip.notes.iter().map(|n| n.pitch).max()) {
                     (Some(a), Some(b)) => (a.saturating_sub(13), (b + 13).min(127)),
                     _ => (41u8, 89u8),
                 };
-                let n = (lo..=hi).filter(|&p| song.in_scale(p)).count();
+                let n = (lo..=hi).filter(|&p| ks.has(p)).count();
                 self.pr_top = if n == 0 { 78.0 } else { (n - 1) as f32 };
             } else if self.pr_fold == 1 {
                 let mut ps: Vec<u8> = clip.notes.iter().map(|n| n.pitch).collect();
@@ -1484,12 +1484,12 @@ impl App {
                 ps
             }
             2 => {
-                let song = self.song.clone();
+                let ks = self.song.key_scale(); // (the key and scale only: not a copy of the whole Set)
                 let (lo, hi) = match (clip.notes.iter().map(|n| n.pitch).min(), clip.notes.iter().map(|n| n.pitch).max()) {
                     (Some(a), Some(b)) => (a.saturating_sub(13), (b + 13).min(127)),
                     _ => (41u8, 89u8),
                 };
-                (lo..=hi).filter(|&p| song.in_scale(p)).collect()
+                (lo..=hi).filter(|&p| ks.has(p)).collect()
             }
             _ => vec![],
         };
@@ -2222,17 +2222,20 @@ impl App {
                         let orig = self.sel.notes().iter().filter_map(|&k| clip.notes.get(k).map(|n| (k, n.vel))).collect();
                         self.drag = Some(Drag::NoteVel { grab_y: pp.y, orig });
                     } else {
+                        let (mut copies, mut from) = (0, vec![]);
                         if ctrl {
                             // Ctrl+drag: copies of the selected notes stay behind, the
                             // dragged ones are the copies
-                            let copies: Vec<Note> = self.sel.notes().iter().filter_map(|&k| clip.notes.get(k).copied()).collect();
+                            from = self.sel.notes().clone();
+                            let made: Vec<Note> = from.iter().filter_map(|&k| clip.notes.get(k).copied()).collect();
                             let base = clip.notes.len();
-                            clip.notes.extend(copies.iter().copied());
-                            self.sel.set_notes((base..base + copies.len()).collect());
+                            copies = made.len();
+                            clip.notes.extend(made.iter().copied());
+                            self.sel.set_notes((base..base + copies).collect());
                             changed = true;
                         }
                         let orig = self.sel.notes().iter().filter_map(|&k| clip.notes.get(k).map(|n| (k, n.start, n.pitch))).collect();
-                        self.drag = Some(Drag::Note { grab_beat: x2b(pp.x), grab_pitch: y2p(pp.y) as i32, orig });
+                        self.drag = Some(Drag::Note { grab_beat: x2b(pp.x), grab_pitch: y2p(pp.y) as i32, orig, copies, from });
                     }
                 }
                 if eresp.drag_started() {
@@ -2254,7 +2257,7 @@ impl App {
         if let (Some(d), Some(pp)) = (self.drag.clone(), pointer) {
             let down = ui.input(|i| i.pointer.primary_down());
             match d {
-                Drag::Note { grab_beat, grab_pitch, orig } if down => {
+                Drag::Note { grab_beat, grab_pitch, orig, .. } if down => {
                     let db = ((x2b(pp.x) - grab_beat) / g).round() * g;
                     let dp = y2p(pp.y) as i32 - grab_pitch;
                     let mut new_pitch = None;
@@ -2357,6 +2360,15 @@ impl App {
                         }
                     }
                     ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
+                }
+                Drag::Note { orig, copies, from, .. } if copies > 0 => {
+                    // a copying drag let go where it began: no copy on top of each note
+                    if orig.iter().all(|(k, s, p)| clip.notes.get(*k).is_some_and(|n| (n.start - s).abs() < 1e-9 && n.pitch == *p)) {
+                        crate::app::undo_note_copies(clip, copies);
+                        self.sel.set_notes(from);
+                        changed = true;
+                    }
+                    self.drag = None;
                 }
                 Drag::Note { .. } | Drag::NoteResize { .. } | Drag::NoteStart { .. } | Drag::NoteDraw { .. } | Drag::NoteVel { .. } => self.drag = None,
                 _ => {}

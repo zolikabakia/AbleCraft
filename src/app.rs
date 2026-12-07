@@ -214,6 +214,12 @@ fn record_into(clips: &mut Vec<ArrClip>, color: [u8; 3], bar: f64, beat0: f64, p
     a.clip.notes.push(Note { pitch, start, len, vel, prob: 1.0, vel_dev: 0, expr: Default::default() });
 }
 
+/// A copying note drag let go where it began: its `copies` (the last notes added) go again.
+pub(crate) fn undo_note_copies(clip: &mut Clip, copies: usize) {
+    let keep = clip.notes.len().saturating_sub(copies);
+    clip.notes.truncate(keep);
+}
+
 /// What the UI read from the engine this frame.
 #[derive(Default, Clone)]
 pub struct RtView {
@@ -225,6 +231,9 @@ pub struct RtView {
     /// Delay Compensation's whole wait (samples) and the engine's sample rate
     pub pdc_total: usize,
     pub sr: f32,
+    /// the measured recording latency (samples), and the browser preview playing (see `Glance`)
+    pub rec_latency: f32,
+    pub preview: (usize, f64),
     pub any_override: bool,
     /// The tempo playing now (it moves with the song's tempo lane).
     pub tempo: f64,
@@ -287,6 +296,11 @@ pub struct App {
     controller_pending: bool,
     undo: Vec<Song>,
     redo: Vec<Song>,
+    /// The Freeze and Bounce renders written this run: those nothing uses any more are deleted
+    /// at exit (#475).
+    renders_made: Vec<String>,
+    /// Every Set file written this run (saves and copies): a render one of them names is kept.
+    sets_written: std::cell::RefCell<Vec<PathBuf>>,
     /// What each undo / redo step did, for the Undo History window.
     undo_names: Vec<String>,
     redo_names: Vec<String>,
@@ -340,6 +354,8 @@ pub struct App {
     /// Options > Lock Envelopes (and the lock button over the track headers): when off, moving
     /// an arrangement clip takes the automation under it along; when on, automation stays put.
     pub lock_envelopes: bool,
+    /// The automation points a clip drag carries: (lane, beat now, value), noted at its start.
+    pub(crate) arr_move_auto: Vec<(usize, f64, f32)>,
     /// The locator clicked last (its triangle lights up; Delete and Ctrl+R work on it).
     pub sel_locator: Option<usize>,
     pub solo_in_place: bool,
@@ -597,6 +613,9 @@ pub struct App {
     pub info: Option<(String, String)>,
     pub info_last: Option<(String, String)>,
     pub outputs: Vec<String>,
+    /// The system's audio inputs, listed when Settings > Audio first shows them (and again with
+    /// its rescan button): listing them makes an audio host, too slow for every frame.
+    pub inputs: Option<Vec<String>>,
     pub toast: Option<(String, f64)>,
     pub probes: HashMap<u64, crate::engine::Probe>,
     pub spec_cache: HashMap<u64, Vec<f32>>,
@@ -755,6 +774,8 @@ impl App {
             song,
             undo: vec![],
             redo: vec![],
+            renders_made: vec![],
+            sets_written: Default::default(),
             undo_names: vec![],
             redo_names: vec![],
             dirty: false,
@@ -788,6 +809,7 @@ impl App {
             delay_comp: true,
             chase_notes: true,
             lock_envelopes: false,
+            arr_move_auto: vec![],
             sel_locator: None,
             solo_in_place: true,
             launch_q_on: true,
@@ -949,6 +971,7 @@ impl App {
             info: None,
             info_last: None,
             outputs: vec![],
+            inputs: None,
             toast: None,
             probes: HashMap::new(),
             spec_cache: HashMap::new(),
@@ -2349,7 +2372,8 @@ impl App {
             }
         }
         // optional: a full bar of taps while stopped starts playback at the tapped tempo
-        if self.prefs.tap_starts && !self.rv.playing && self.tap_times.len() >= self.song.sig_num.max(1) as usize {
+        // (two taps at least: a tempo needs one gap - in 1/4 the first tap started at the old tempo)
+        if self.prefs.tap_starts && !self.rv.playing && self.tap_times.len() >= (self.song.sig_num as usize).max(2) {
             self.tap_times.clear();
             self.play();
         }
@@ -2521,15 +2545,15 @@ impl App {
     /// Moves a track to another place in the list (dragging its header). Tracks still named
     /// by their number ("3 Audio") take their new number, as in the original, and whatever
     /// was selected stays selected on the same track.
-    pub fn move_track(&mut self, from: usize, to: usize) {
+    /// A track dragged by its header onto track `onto` (`Song::move_track_block`: a group with
+    /// its tracks, joining the group it lands in), with the numbered names and the selection
+    /// following.
+    pub fn move_track(&mut self, from: usize, onto: usize) {
         let n = self.song.tracks.len();
-        if from >= n || from == to {
+        let uids: Vec<u64> = self.song.tracks.iter().map(|t| t.uid).collect();
+        if !self.song.move_track_block(from, onto) {
             return;
         }
-        let to = to.min(n - 1);
-        let uids: Vec<u64> = self.song.tracks.iter().map(|t| t.uid).collect();
-        let t = self.song.tracks.remove(from);
-        self.song.tracks.insert(to, t);
         // where each old index went
         let table: Vec<usize> = (0..n).map(|old| self.song.tracks.iter().position(|t| t.uid == uids[old]).unwrap_or(old)).collect();
         let new_of = |old: usize| -> usize { table.get(old).copied().unwrap_or(old) };
@@ -2641,10 +2665,15 @@ impl App {
                 *slot = None;
             }
             // a playing clip keeps playing where it lands, from the same place (as in the
-            // original): its play state moves along with it
+            // original): its play state moves along with it (a new track gets its place in
+            // the engine first, or there would be none to move it to)
             if let (Some(su), Some(du)) = (self.song.tracks.get(from.ti).map(|t| t.uid), self.song.tracks.get(tj).map(|t| t.uid)) {
+                // (its play state read first: the sync lets go of a clip no longer in its slot)
+                let moving = self.engine.lock().tracks.get(&su).and_then(|t| t.playing).filter(|ps| ps.slot == from.s);
+                if moving.is_some() && !self.engine.lock().tracks.contains_key(&du) {
+                    self.sync_engine_now();
+                }
                 let mut rt = self.engine.lock();
-                let moving = rt.tracks.get(&su).and_then(|t| t.playing).filter(|ps| ps.slot == from.s);
                 if let Some(ps) = moving
                     && rt.tracks.contains_key(&du) {
                         if let Some(t) = rt.tracks.get_mut(&su) {
@@ -3813,7 +3842,34 @@ impl App {
 
     pub(crate) fn write_set(&self, p: &std::path::Path) -> Result<(), String> {
         // staged beside it, flushed and swapped in (craft-atomic), so a crash never leaves half a file
-        crate::files::write_atomic(p, self.set_json()?)
+        crate::files::write_atomic(p, self.set_json()?)?;
+        self.sets_written.borrow_mut().push(p.to_path_buf());
+        Ok(())
+    }
+
+    /// Deletes the Freeze and Bounce renders made this run that nothing uses any more: not the
+    /// Set, an undo or redo step, nor a Set file written this run (#475). Only this run's own
+    /// renders - another Set sharing the Samples folder may use older ones. Returns how many.
+    pub(crate) fn sweep_renders(&mut self) -> usize {
+        if self.renders_made.is_empty() {
+            return 0;
+        }
+        let mut used: HashSet<String> = HashSet::new();
+        for s in std::iter::once(&self.song).chain(&self.undo).chain(&self.redo) {
+            used.extend(s.audio_refs().into_iter().map(|(_, a)| a.path.clone()));
+        }
+        // (a render's name holds the time it was made, so a Set file naming it uses it)
+        let saved: Vec<String> = self.sets_written.borrow().iter().filter_map(|p| std::fs::read_to_string(p).ok()).collect();
+        let mut gone = 0;
+        self.renders_made.retain(|p| {
+            let name = std::path::Path::new(p).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            let keep = used.contains(p) || name.is_empty() || saved.iter().any(|t| t.contains(&name));
+            if !keep && std::fs::remove_file(p).is_ok() {
+                gone += 1;
+            }
+            keep
+        });
+        gone
     }
 
     /// The Set as saved (an `.ablecraft` file's text).
@@ -4288,7 +4344,16 @@ impl App {
                     self.clipboard = Some(Clipboard::Clip(c));
                     self.notify("Copied clip");
                     if cut {
-                        self.delete_selected();
+                        // (with a block of slots picked, Cut takes the one clip it copied - not
+                        // the whole block, which the clipboard doesn't hold)
+                        if self.slot_block().is_some() {
+                            if let Some(slot) = self.song.tracks.get_mut(t).and_then(|tr| tr.slots.get_mut(s)) {
+                                *slot = None;
+                            }
+                            self.changed();
+                        } else {
+                            self.delete_selected();
+                        }
                     }
                 }
             }
@@ -4418,6 +4483,12 @@ impl App {
             }
             Clipboard::Notes(notes) => {
                 let Some(sel) = self.sel.clip() else { return };
+                // (notes go only into a MIDI clip: in an audio clip nothing would show or play
+                // them, yet they would be saved)
+                if self.clip_ref(sel).is_some_and(|c| c.is_audio()) {
+                    self.notify("Notes go into MIDI clips: pick a MIDI clip to paste them into.");
+                    return;
+                }
                 let at = self.sel.notes().iter().filter_map(|i| self.clip_ref(sel).and_then(|c| c.notes.get(*i)).map(|n| n.start + n.len)).fold(0.0, f64::max);
                 if let Some(c) = self.clip_mut(sel) {
                     let base = c.notes.len();
@@ -4564,10 +4635,13 @@ impl App {
         // (each render a file of its own: one written over would change what undo steps and
         // copies of the track - made from an earlier render - play after a reopen)
         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+        // (every file written, so those left unused are deleted later - #475)
+        let written = std::cell::RefCell::new(Vec::new());
         // writes one render and reads it back as an audio clip shaped like `like`
         let to_clip = |data: &[f32], beats: f64, file: String, like: Option<&Clip>| -> Result<Clip, String> {
             let path = dir.join(file).to_string_lossy().to_string();
             crate::engine::write_render(data, &path, sr).map_err(|e| format!("Couldn't write the rendered audio: {e}"))?;
+            written.borrow_mut().push(path.clone());
             let audio = crate::model::load_audio(&path).map_err(|e| format!("Couldn't read the rendered audio back: {e}"))?;
             let mut c = match like {
                 // a session clip keeps its name, colour and launch settings; it plays the audio
@@ -4605,6 +4679,7 @@ impl App {
             match r {
                 Ok((clip, beats)) => arr.push(ArrClip::new(0.0, beats, clip)),
                 Err(e) => {
+                    self.renders_made.extend(written.take());
                     self.notify(&e);
                     return;
                 }
@@ -4622,11 +4697,13 @@ impl App {
             match r {
                 Ok(fc) => slots[s] = Some(fc),
                 Err(e) => {
+                    self.renders_made.extend(written.take());
                     self.notify(&e);
                     return;
                 }
             }
         }
+        self.renders_made.extend(written.take());
         if let Some(tt) = self.song.tracks.get_mut(ti) {
             if keep {
                 tt.frozen = Some(Box::new(t.clone()));
@@ -4663,6 +4740,7 @@ impl App {
         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
         let path = dir.join(format!("{} Bounce {uid} {stamp}.wav", safe.trim())).to_string_lossy().to_string();
         crate::engine::write_render(&data, &path, sr).map_err(|e| format!("Couldn't write the bounced audio: {e}"))?;
+        self.renders_made.push(path.clone());
         let audio = crate::model::load_audio(&path).map_err(|e| format!("Couldn't read the bounced audio back: {e}"))?;
         let mut c = clip.clone();
         c.notes.clear();
@@ -6516,6 +6594,8 @@ impl App {
         }
         self.rv.pdc_total = g.pdc_total;
         self.rv.sr = g.sr;
+        self.rv.rec_latency = g.rec_latency;
+        self.rv.preview = g.preview;
         self.rv.any_override = g.any_override;
         self.rv.tempo = g.tempo;
         crate::model::set_ui_tempo(self.song.tempo);
@@ -7371,6 +7451,8 @@ impl eframe::App for App {
         if self.screenshot.is_none() {
             self.prefs.save();
         }
+        // renders made this run that nothing uses any more (#475)
+        self.sweep_renders();
         // notes sent to external synths end (and the MIDI-out thread gets a moment to send them
         // before the program ends)
         let out = {
@@ -7410,6 +7492,40 @@ impl App {
 #[cfg(test)]
 mod app_tests {
     use super::*;
+
+    /// A render made this run that nothing uses is deleted at exit; one the Set, an undo step or
+    /// a Set file written this run names is kept, and so is any file this run didn't make (#475).
+    #[test]
+    fn unused_renders_are_deleted() {
+        let dir = std::env::temp_dir().join(format!("ablecraft-sweep-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let mk = |n: &str| {
+            let p = dir.join(n).to_string_lossy().to_string();
+            crate::engine::write_render(&[0.0f32; 96], &p, 48_000).unwrap();
+            p
+        };
+        let (in_set, in_undo, in_file, unused, older) = (mk("A Freeze 1 11.wav"), mk("B Freeze 1 12.wav"), mk("C Bounce 1 13.wav"), mk("D Freeze 1 14.wav"), mk("E Freeze 1 10.wav"));
+        let mut app = App::for_tests();
+        let with = |song: &mut Song, p: &str| {
+            let mut d = Device::new(1, "drum_sampler").unwrap();
+            d.sample = Some(AudioRef { path: p.to_string(), data: None });
+            song.tracks[0].devices.push(d);
+        };
+        let mut step = app.song.clone();
+        with(&mut step, &in_undo);
+        app.undo.push(step);
+        with(&mut app.song, &in_set);
+        let set = dir.join("Old.ablecraft");
+        std::fs::write(&set, "{\"path\": \"Samples/Bounced/C Bounce 1 13.wav\"}").unwrap();
+        app.sets_written.borrow_mut().push(set);
+        app.renders_made = vec![in_set.clone(), in_undo.clone(), in_file.clone(), unused.clone()];
+        let gone = app.sweep_renders();
+        let there = |p: &str| std::path::Path::new(p).exists();
+        let found = [there(&in_set), there(&in_undo), there(&in_file), there(&unused), there(&older)];
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(gone, 1);
+        assert_eq!(found, [true, true, true, false, true]);
+    }
 
     /// The test App starts: an empty Set, nothing to undo.
     #[test]
@@ -7563,9 +7679,18 @@ mod app_tests {
         app.freeze_track(t, true);
         let second = render(&app).expect("frozen again");
         let both = std::path::Path::new(&first).exists() && std::path::Path::new(&second).exists();
+        // (once no undo step or the Set uses them, both are deleted at exit - #475)
+        let made = app.renders_made.clone();
+        app.unfreeze_track(t);
+        app.undo.clear();
+        app.redo.clear();
+        let gone = app.sweep_renders();
+        let left = std::path::Path::new(&first).exists() || std::path::Path::new(&second).exists();
         let _ = std::fs::remove_dir_all(&dir);
         assert_ne!(first, second, "a new file for the new render");
         assert!(both);
+        assert_eq!(made, vec![first.clone(), second.clone()], "each render kept track of");
+        assert_eq!((gone, left), (2, false), "unused renders deleted");
     }
 
     /// A clip tool's notes are only ones the clip has, each once: a selection kept from before
@@ -7622,12 +7747,13 @@ mod app_tests {
         let mut app = App::for_tests();
         app.song.loop_start = 8.0;
         app.finish_edit();
-        app.engine.lock().beat = 0.0;
+        // (live_state reads the frame's view of the engine, `rv`, not the engine under its lock)
+        app.rv.beat = 0.0;
         let st = app.live_state();
         assert_eq!(st["bar"].as_f64(), Some(0.0), "{st}");
         assert_eq!(st["beat_in_bar"].as_f64(), Some(1.0));
         assert_eq!(st["loop"]["start_bar"].as_f64(), Some(2.0), "the loop at beat 8 starts at bar 2 counted from 0");
-        app.engine.lock().beat = 5.0;
+        app.rv.beat = 5.0;
         assert_eq!(app.live_state()["bar"].as_f64(), Some(1.0));
     }
 
@@ -8183,6 +8309,75 @@ mod app_tests {
         let mut spans: Vec<(f64, f64)> = app.song.tracks[t].arrangement.iter().map(|x| (x.start, x.start + x.len)).collect();
         spans.sort_by(|x, y| x.0.total_cmp(&y.0));
         assert_eq!(spans, vec![(0.0, 4.0), (4.0, 12.0)], "no two clips over each other");
+    }
+
+    /// Cut with a block of slots picked takes only the clip it copied (#402); copied notes don't
+    /// go into an audio clip (#412).
+    #[test]
+    fn cut_and_paste_take_only_what_they_hold() {
+        let mut app = App::for_tests();
+        let t = app.song.add_track(TrackKind::Midi, 0);
+        for s in 0..3 {
+            app.song.tracks[t].slots[s] = Some(Clip::midi(&format!("c{s}"), [0, 0, 0], 4.0));
+        }
+        app.finish_edit();
+        app.view = View::Session;
+        app.slot_range = Some(((t, 0), (t, 2)));
+        app.sel.set_track(TrackRef::Track(t));
+        app.sel.set_clip(Some(ClipSel::Slot(t, 2)));
+        app.copy(true);
+        let left: Vec<bool> = (0..3).map(|s| app.song.tracks[t].slots[s].is_some()).collect();
+        assert_eq!(left, vec![true, true, false], "only the copied clip went");
+        // notes onto an audio clip: refused
+        let a = app.song.add_track(TrackKind::Audio, 1);
+        let mut ac = Clip::midi("a", [0, 0, 0], 4.0);
+        ac.audio = Some(crate::model::AudioRef { path: "x.wav".into(), data: None });
+        app.song.tracks[a].slots[0] = Some(ac);
+        app.finish_edit();
+        app.clipboard = Some(Clipboard::Notes(vec![Note { pitch: 60, start: 0.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() }]));
+        app.sel.set_clip(Some(ClipSel::Slot(a, 0)));
+        app.paste();
+        assert!(app.song.tracks[a].slots[0].as_ref().unwrap().notes.is_empty());
+    }
+
+    /// A clip dragged carries only the automation that was under it when the drag began, not
+    /// points it passes over (#161).
+    #[test]
+    fn a_dragged_clip_carries_only_its_own_automation() {
+        let mut app = App::for_tests();
+        let t = app.song.add_track(TrackKind::Midi, 0);
+        app.song.tracks[t].auto.push(crate::model::AutoLane { target: crate::model::AutoTarget::Volume, points: vec![crate::model::AutoPoint { beat: 2.0, value: 0.3 }, crate::model::AutoPoint { beat: 9.0, value: 0.8 }], unlinked: 0.0 });
+        app.record_clip_automation(t, 0.0, 4.0);
+        for _ in 0..4 {
+            app.move_clip_automation(t, 4.0);
+        }
+        let beats: Vec<f64> = app.song.tracks[t].auto[0].points.iter().map(|p| p.beat).collect();
+        assert_eq!(beats, vec![9.0, 18.0], "the clip's point went with it; the one it passed stayed");
+    }
+
+    /// A playing session clip dragged to the empty area keeps playing on the new track (#407).
+    #[test]
+    fn a_playing_clip_moved_to_a_new_track_keeps_playing() {
+        let mut app = App::for_tests();
+        let t = midi_with_clip(&mut app);
+        let su = app.song.tracks[t].uid;
+        let id = app.song.tracks[t].slots[0].as_ref().unwrap().id;
+        {
+            let s = app.song.clone();
+            let mut rt = app.engine.lock();
+            rt.sync(&s);
+            if let Some(tr) = rt.tracks.get_mut(&su) {
+                tr.playing = Some(crate::engine::PlayState { slot: 0, origin: 0.0, started_at: 0.0, clip: id });
+            }
+        }
+        let n = app.song.tracks.len();
+        app.move_session_clip(ClipDrag { ti: t, s: 0 }, DropTarget::NewTrack, false);
+        assert_eq!(app.song.tracks.len(), n + 1);
+        let du = app.song.tracks.iter().find(|x| x.slots.iter().flatten().any(|c| c.id == id)).map(|x| x.uid).expect("the clip on a track");
+        assert_ne!(du, su);
+        let rt = app.engine.lock();
+        assert!(rt.tracks.get(&du).is_some_and(|tr| tr.playing.is_some()), "playing on its new track");
+        assert!(rt.tracks.get(&su).is_some_and(|tr| tr.playing.is_none()));
     }
 
     /// Insert MIDI Clip on a Set with no tracks does nothing (#61); Consolidate Time to New

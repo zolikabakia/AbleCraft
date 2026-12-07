@@ -329,7 +329,7 @@ mod tests {
         assert!(peak <= 0.5 && peak > -12.0, "peak {peak} dB");
         let rms = |from: f64, to: f64| {
             let (a0, a1) = ((from * 24_000.0) as usize, (to * 24_000.0) as usize);
-            let v = &a.ch[0][a0..a1.min(a.ch[0].len())];
+            let v = &a.ch()[0][a0..a1.min(a.ch()[0].len())];
             (v.iter().map(|x| x * x).sum::<f32>() / v.len().max(1) as f32).sqrt()
         };
         for (bar, name) in SECTIONS {

@@ -3,34 +3,6 @@
 Each finding in this category, in full. The rules for recording findings, the review's
 progress and the Work list of every finding are in [`REVIEW.md`](../REVIEW.md).
 
-### - [ ] 39. A Set with many missing samples can freeze AbleCraft while it opens (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-03 13:23 UTC, commit `98281ca`
-
-`src/library.rs:167` (`locate_sample`): for each sample not found where the file says, it walks the
-Set's folder and every Places folder four levels deep (up to 20,000 entries each), with nothing
-cached between samples. 5,000 missing samples and a 100,000-file library is about 500 million
-directory entries. `rack_pads` also calls `Prefs::load()` every time it runs (`:191`).
-
-**Fix:** walk the folders once per load into a lowercase name → path map and look each sample up in
-it, with an overall limit on entries or time; load the preferences once.
-
-### - [ ] 41. Loading a second SoundFont can replace the samples a saved Set uses (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-03 13:23 UTC, commit `98281ca`
-- **Re-checked:** 2026-12-05 12:55 UTC, still present (targeted review of the file loaders)
-
-`src/sf2.rs:28`: extracted samples go to `SoundFonts/<cleaned file name>/<preset> <start>-<end>.wav`.
-Two different `.sf2` files with the same name (or names that clean to the same thing, "Piano?" and
-"Piano_") write over each other's samples, and so do two regions with the same span at different
-sample rates (the rate is in the key but not the file name). Reopening the first Set then plays the
-other font's audio, with nothing to say so.
-
-**Fix:** name the folder after a hash of the `.sf2`'s contents (or its path) plus its name, put the
-rate in the file name, and skip the write when an identical file is already there.
-
 ### - [ ] 118. Convert to MIDI puts notes at the wrong times on looped or warped clips (Medium)
 
 - **Status:** Open
@@ -57,26 +29,6 @@ rate, so a 4 kHz sample plays an octave high at double speed.
 
 **Fix:** write the real rate (refuse only 0), or resample when raising it.
 
-### - [ ] 232. Opening a Set decodes the same sample again for every clip that uses it (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 3, third pass)
-- **Re-checked:** 2026-12-05 12:55 UTC, still present (targeted review of the file loaders)
-
-`src/als.rs:405`: `Ctx::sample` calls `load_audio` for each clip and sampler with no cache by path; `library::rack_pads` (`src/library.rs:227`) and `Song::reload_audio` do the same. A Set with a 3-minute stereo 48 kHz loop (about 70 MB decoded) in 60 clips decodes it 60 times, about 4 GB plus 60 sets of peaks, and can run out of memory.
-
-**Fix:** keep a `HashMap<PathBuf, Arc<AudioData>>` for the whole load and hand out clones of the `Arc`.
-
-### - [ ] 237. Dragging a SoundFont or SFZ over an audio track reads the whole file on the UI thread (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 3, third pass)
-- **Re-checked:** 2026-12-05 12:55 UTC, still present (targeted review of the file loaders)
-
-`src/als.rs:361`: `preset_is_audio_effect` runs for every `BrowserItem::Kit`, which includes .sf2, .sfz and .ackit, not only .adg/.adv. It reads the full file (up to 512 MB unpacked) into a lossy string on the UI thread, so dragging a 400 MB .sf2 over an audio track freezes the window for seconds and briefly doubles memory.
-
-**Fix:** return false at once unless the extension is adg or adv.
-
 ### - [x] 262. Locate Missing Samples still reaches network computers a Set names (High)
 
 - **Status:** Fixed, not yet verified
@@ -99,24 +51,6 @@ rate, so a 4 kHz sample plays an octave high at double speed.
 `src/library.rs:931`: `REFUSED` gets one entry per refusing `may_open` call, so a sample used by 10 clips counts 10 (up to the cap of 64), and refusals from other threads in the same window (SFZ loads through `par::map`, browser previews) count for this Set too. Example: a Set with one refused network loop used in 12 clips reports "12 sample(s) on another computer weren't opened".
 
 **Fix:** keep the entries unique (a set) and count only refusals made by this load, e.g. by returning them from `reload_audio`.
-
-### - [ ] 373. Loading a SoundFont decodes the same sample again for every region that uses it (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-05 12:55 UTC, commit `db0b913` (targeted review of the file loaders: `library`, `sf2`, `sfz`, `multisamp`, `drumsamp`, `midifile`, `convert`, `stems`)
-
-`src/sf2.rs:68`: the `written` cache stops a WAV being written twice, but `load_audio(&file)` runs for every region and gives each zone its own `Arc`; the same kind of problem as #232. A General MIDI piano with 352 regions over 30 samples decodes about 352 times and holds about 12 times the memory it needs, with the window frozen while it loads.
-
-**Fix:** cache the `Arc<AudioData>` next to the path in `written`, as `sfz::load` does with `cache`.
-
-### - [ ] 475. Every Freeze and Bounce writes new render files that are never deleted (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-06 01:08 UTC, commit `2ad3cf7` (second, high-effort pass over the fix rounds 90-100 in `engine.rs`, `model.rs`, `app.rs`, `netsync.rs`)
-
-`src/app.rs:4446`: since #400 each render gets a time-stamped file of its own, and nothing removes the old ones; freezing and unfreezing a long track with many clips again and again fills the Set's Samples folder with gigabytes of unused renders.
-
-**Fix:** delete renders that no track or undo step refers to (on save, or when the undo history drops them).
 
 ### - [ ] 479. Every sample file below 8 kHz is still read as 8 kHz, so it plays too high and too fast (#121 again) (Low)
 

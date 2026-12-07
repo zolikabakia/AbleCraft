@@ -14,10 +14,11 @@ progress and the Work list of every finding are in [`REVIEW.md`](../REVIEW.md).
 
 **Fix:** none needed. Keep using a branch and a pull request unless `main` is asked for by name.
 
-### - [ ] 481. `stems::separate`'s doc comment sits on `MAX_SECS` (Low)
+### - [x] 481. `stems::separate`'s doc comment sits on `MAX_SECS` (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-07 01:31 UTC, commit `d1496dd` (verifying the fixes, on the uncommitted tree)
+- **Fixed:** 2026-12-07 15:42 UTC, on top of commit `4c07b09`. `stems::separate`'s doc comment is back on it; `MAX_SECS` has its own.
 
 `src/stems.rs:74`: the fix for #43 put `MAX_SECS` and `fits` between `separate` and its doc comment, so "Splits a mix (one or two channels at `sr`) into vocals, drums, bass and other..." now opens `MAX_SECS`'s doc and `separate` has none (the same slip as #339 and #351).
 
