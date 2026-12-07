@@ -134,10 +134,13 @@ impl App {
                         4 => self.song.device("drum_kit"),
                         _ => None,
                     };
+                    let mut said: Option<String> = None;
                     if let Some(t) = self.song.track_mut(tr) {
                         match a {
                             0 => {
-                                t.devices.remove(di);
+                                // (its lanes, envelopes and the modulators aimed at it go too)
+                                let gone = crate::model::device_uids_deep(&t.devices.remove(di));
+                                crate::model::forget_devices(t, &gone);
                             }
                             // Group: the device goes into a new rack, in its one chain
                             2 => {
@@ -159,10 +162,26 @@ impl App {
                                 }
                             }
                             // Ungroup: the rack's devices come out in its place, chain after chain
+                            // (only when the result keeps the chain rules: one instrument at
+                            // most, and instruments or MIDI effects only on a MIDI track; the
+                            // chains' mix and the macros don't survive, which is said)
                             3 => {
-                                let rk = t.devices.remove(di);
-                                for (k, dv) in rk.chains.into_iter().flat_map(|c| c.devices).enumerate() {
-                                    t.devices.insert(di + k, dv);
+                                let inside: Vec<&crate::model::Device> = t.devices[di].chains.iter().flat_map(|c| c.devices.iter()).collect();
+                                let insts = inside.iter().filter(|x| x.is_instrument()).count() + t.devices.iter().enumerate().filter(|(k, x)| *k != di && x.is_instrument()).count();
+                                let notes = inside.iter().any(|x| x.role() != crate::model::DeviceRole::Other);
+                                if insts > 1 {
+                                    said = Some("Ungroup would put more than one instrument on the track, where only the last would be heard: the rack stays.".into());
+                                } else if notes && t.kind != TrackKind::Midi {
+                                    said = Some("The rack holds an instrument or MIDI effects, which work only on a MIDI track: the rack stays.".into());
+                                } else {
+                                    let rk = t.devices.remove(di);
+                                    let mixed = rk.chains.iter().any(|c| c.vol_db != 0.0 || c.pan != 0.0 || c.mute) || !rk.macro_maps.is_empty();
+                                    for (k, dv) in rk.chains.into_iter().flat_map(|c| c.devices).enumerate() {
+                                        t.devices.insert(di + k, dv);
+                                    }
+                                    if mixed {
+                                        said = Some("Ungrouped: the chains' volume, pan and mute and the rack's macros are gone (Undo brings the rack back).".into());
+                                    }
                                 }
                             }
                             -1 if di > 0 => t.devices.swap(di, di - 1),
@@ -170,8 +189,15 @@ impl App {
                             _ => {}
                         }
                     }
-                    self.sel.set_device(None);
-                    self.changed();
+                    // (a refused Ungroup changed nothing: no undo step)
+                    let refused = said.as_deref().is_some_and(|s| s.ends_with("the rack stays."));
+                    if let Some(s) = said {
+                        self.notify(&s);
+                    }
+                    if !refused {
+                        self.sel.set_device(None);
+                        self.changed();
+                    }
                 }
                 // the rest of the panel is a drop area with a centred hint, like the original;
                 // right-click it to add a device from a menu

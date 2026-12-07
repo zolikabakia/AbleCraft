@@ -13,7 +13,8 @@ const EMPTY_BAND: f32 = 64.0;
 pub enum Drag {
     /// Moving an Arrangement clip; `copy` when Alt or Ctrl was held as the drag began, so a
     /// copy stays where the clip was (and its automation stays with that copy).
-    ArrMove { track: usize, idx: usize, grab: f64, copy: bool },
+    /// `clip`: its id, so the drag follows it (and ends when it is gone).
+    ArrMove { track: usize, idx: usize, grab: f64, copy: bool, clip: u64 },
     ArrResize { track: usize, idx: usize },
     LoopMove { grab: f64 },
     LoopStart,
@@ -142,6 +143,25 @@ pub fn draw_clip_body_at(p: &egui::Painter, body: Rect, clip: &Clip, len: f64, o
 }
 
 impl App {
+    /// A clip dragged into place on track `track` (at `idx`, id `clip`): the clips it lies over
+    /// are cut where it begins and ends (`Track::replace_range`); nothing changes when it lies
+    /// over none.
+    pub(crate) fn land_arr_clip(&mut self, track: usize, idx: usize, clip: u64) {
+        let Some(t) = self.song.tracks.get_mut(track) else { return };
+        let Some(a) = t.arrangement.get(idx).filter(|a| a.clip.id == clip) else { return };
+        let (s, e) = (a.start, a.start + a.len);
+        let over = t.arrangement.iter().enumerate().any(|(k, o)| k != idx && o.start < e - 1e-9 && o.start + o.len > s + 1e-9);
+        if !over {
+            return;
+        }
+        let a = t.arrangement.remove(idx);
+        t.replace_range(s, e - s, a);
+        if let Some(ni) = t.arrangement.iter().position(|x| x.clip.id == clip) {
+            self.sel.set_clip(Some(ClipSel::Arr(track, ni)));
+        }
+        self.changed();
+    }
+
     /// Drops an automation point at `beat` with `value` on track `tr`'s lane for `target`
     /// (made if the track has none yet): a double-click on the lane, or its Add Point Here.
     fn add_auto_point(&mut self, tr: TrackRef, target: AutoTarget, beat: f64, value: f32) {
@@ -595,7 +615,7 @@ impl App {
                             self.sel.multi_mut().clear();
                             self.changed();
                         }
-                        self.drag = Some(Drag::ArrMove { track: ti, idx: ci, grab: pointer_beat - self.song.tracks[ti].arrangement[ci].start, copy });
+                        self.drag = Some(Drag::ArrMove { track: ti, idx: ci, grab: pointer_beat - self.song.tracks[ti].arrangement[ci].start, copy, clip: self.song.tracks[ti].arrangement[ci].clip.id });
                     }
                 if eresp.drag_started() {
                     self.sel.set_clip(Some(ClipSel::Arr(ti, ci)));
@@ -717,10 +737,21 @@ impl App {
         }
 
         // clip dragging
+        // (a dragged clip is followed by its id: deleted, cut or moved by something else during
+        // the drag, the drag ends - it never takes over the clip now in its old place)
+        if let Some(Drag::ArrMove { track, idx, clip, .. }) = self.drag.as_mut() {
+            let here = self.song.tracks.get(*track).and_then(|t| t.arrangement.get(*idx)).is_some_and(|a| a.clip.id == *clip);
+            if !here {
+                match self.song.tracks.iter().enumerate().find_map(|(ti, t)| t.arrangement.iter().position(|a| a.clip.id == *clip).map(|ci| (ti, ci))) {
+                    Some((ti, ci)) => (*track, *idx) = (ti, ci),
+                    None => self.drag = None,
+                }
+            }
+        }
         if let Some(d) = self.drag.clone() {
             let down = ui.input(|i| i.pointer.primary_down());
             match d {
-                Drag::ArrMove { track, idx, grab, copy } if down => {
+                Drag::ArrMove { track, idx, grab, copy, .. } if down => {
                     let ns = snap(pointer_beat - grab).max(0.0);
                     // move to another lane of the same kind
                     let mut dst = track;
@@ -741,7 +772,7 @@ impl App {
                             ac.start = ns;
                             self.song.tracks[dst].arrangement.push(ac);
                             let ni = self.song.tracks[dst].arrangement.len() - 1;
-                            self.drag = Some(Drag::ArrMove { track: dst, idx: ni, grab, copy });
+                            self.drag = Some(Drag::ArrMove { track: dst, idx: ni, grab, copy, clip: self.song.tracks[dst].arrangement[ni].clip.id });
                             self.sel.set_clip(Some(ClipSel::Arr(dst, ni)));
                             self.sel.set_track(TrackRef::Track(dst));
                             self.changed();
@@ -901,6 +932,12 @@ impl App {
                     }
                     self.drag = None;
                 }
+                Drag::ArrMove { track, idx, copy: false, clip, .. } => {
+                    // the clip let go takes the place it landed on, as a paste does: what lay
+                    // under it is cut away, so no two clips play over each other on one lane
+                    self.land_arr_clip(track, idx, clip);
+                    self.drag = None;
+                }
                 Drag::ArrMove { track, idx, copy: true, .. } => {
                     // a copying drag let go where it began: no second clip on top of the first
                     if let Some((at, len)) = self.song.tracks.get(track).and_then(|t| t.arrangement.get(idx)).map(|a| (a.start, a.len)) {
@@ -913,7 +950,7 @@ impl App {
                     }
                     self.drag = None;
                 }
-                Drag::ArrMove { .. } | Drag::ArrResize { .. } | Drag::LoopMove { .. } | Drag::LoopStart | Drag::LoopEnd | Drag::AutoPoint { .. } => self.drag = None,
+                Drag::ArrResize { .. } | Drag::LoopMove { .. } | Drag::LoopStart | Drag::LoopEnd | Drag::AutoPoint { .. } => self.drag = None,
                 _ => {}
             }
         }

@@ -1,6 +1,6 @@
 # Removes the files AbleCraft's build no longer uses (docs/CRAFT-LIBS-REFACTOR.md, Phase 7):
-#  - every folder in vendor/crates whose crate (name and version) is not in Cargo.lock, and
-#  - soundcraft-dsp's five modules that nothing compiles any more.
+# every folder in vendor/crates whose crate (name and version) is not in Cargo.lock. (The five
+# soundcraft-dsp modules it once looked for are gone.)
 # Run without -Apply it only lists them. With -Apply it asks once, then deletes them.
 #   powershell -ExecutionPolicy Bypass -File tools\remove-unused-files.ps1 [-Apply]
 param([switch]$Apply)
@@ -31,17 +31,10 @@ foreach ($dir in Get-ChildItem 'vendor/crates' -Directory) {
     if ($n -and $v -and -not $locked.ContainsKey("$n@$v")) { $unused += $dir.FullName }
 }
 
-$dsp = 'vendor/soundcraft-dsp/src'
-$lib = Get-Content (Join-Path $dsp 'lib.rs') -Raw
-foreach ($m in 'meter', 'offline', 'pan', 'pitch_detect', 'spectrum') {
-    $f = Join-Path $dsp "$m.rs"
-    # only when lib.rs really doesn't build it
-    if ((Test-Path $f) -and ($lib -notmatch "(?m)^\s*(pub\s+)?mod\s+$m\s*;")) { $unused += (Resolve-Path $f).Path }
-}
-
 if ($unused.Count -eq 0) { Write-Host 'Nothing to remove: every vendored file is used.'; exit 0 }
 Write-Host "Not used by the build ($($unused.Count)):"
-$unused | ForEach-Object { Write-Host "  $($_.Substring($app.Length + 1))" }
+# (shown relative to the repository - the script works in it - whatever the drive or share)
+$unused | ForEach-Object { Write-Host "  $(Resolve-Path -Relative -LiteralPath $_)" }
 if (-not $Apply) { Write-Host "`nNothing was deleted. Run again with -Apply to delete these."; exit 0 }
 $answer = Read-Host "`nDelete these $($unused.Count)? Type yes"
 if ($answer -ne 'yes') { Write-Host 'Nothing was deleted.'; exit 0 }

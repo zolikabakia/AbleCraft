@@ -57,34 +57,6 @@ over Remote Desktop, or with an old graphics card.
 **Fix:** when `run_native` fails with wgpu, log the error, reset the setting and run again with
 OpenGL (`Renderer::Glow`); log any `run_native` error to the log file.
 
-### - [ ] 87. A second launch drops `--control` and `--arrangement` (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-03 13:47 UTC, commit `98281ca`
-- **Re-checked:** 2026-12-05 14:21 UTC, still present (targeted review of the rest of part 2)
-
-`src/main.rs:262`: when AbleCraft is already running, a new launch hands over only the Set paths
-and quits with exit code 0. `ablecraft --control 0 song.ablecraft` from a script then never opens
-a control port, and the script waits or fails to connect.
-
-**Fix:** skip the single-instance hand-off when `--control` is given (as for `--screenshot`), or
-pass those options along with the paths.
-
-### - [ ] 88. `--export` can export the demo song instead and still report success (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-03 13:47 UTC, commit `98281ca`
-- **Re-checked:** 2026-12-06 00:48 UTC, still present (`src/main.rs:147`, review of the fix rounds 90-100)
-
-`src/main.rs:128`: the Set path is used only if it comes before `--export`, and a Set that fails to
-open quietly becomes the demo song (`load_set(p).unwrap_or_else(|_| model::demo_song())`). Every
-command-line mode also returns success on failure. `ablecraft --export out.wav mysong.ablecraft`
-writes the demo song; `ablecraft broken.ablecraft --export out.wav` prints "exported 12.3 s" of the
-demo song; both exit with 0.
-
-**Fix:** read all the arguments before acting, report a load error, and exit with a non-zero code
-whenever export, docs, make-demo or make-demo3 fails.
-
 ### - [ ] 89. The device golden test checks nothing for 19 of its runs (Medium)
 
 - **Status:** Open
@@ -123,20 +95,6 @@ or an empty value also rewrites `tests/golden/*.json` from the current code and 
 sound is then recorded as correct and committed.
 
 **Fix:** re-record only when the value is exactly `1`, and warn (or fail on CI) when recording.
-
-### - [ ] 92. Command-line typos are read as Set names (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-03 13:47 UTC, commit `98281ca`
-- **Re-checked:** 2026-12-05 14:21 UTC, still present (targeted review of the rest of part 2)
-
-`src/main.rs:242`: any unknown argument becomes a Set to open, including a typo such as
-`--screenshoot` or the `-psn_0_…` argument older macOS adds on a Finder launch; `--screenshot` with
-no value is ignored. Logging also starts before the arguments are read, so every `--version`,
-`--help`, `--mcp-stdio` or `--export` run rotates the logs and can push a crashed GUI run's log out.
-
-**Fix:** reject unknown arguments that start with `-` (exit 2 with the usage), require a value for
-`--screenshot`, and start the file log only for the GUI and long-running modes.
 
 ### - [ ] 93. The codec and export tests only check the left channel (Low)
 
@@ -244,51 +202,6 @@ and edits the model directly, not through the app's paths; `check()` only compar
 **Fix:** delete returns with the app's routine, and extend `check()` to unique device ids (racks
 included), finite tempo and volumes, and Send lanes that point at a return that exists.
 
-### - [ ] 185. Command-line options take the next option as their value (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Re-checked:** 2026-12-05 14:21 UTC, still present (targeted review of the rest of part 2)
-
-`src/main.rs:127`: `--export`, `--docs`, `--mcp`, `--make-demo`, `--make-demo3` and the report files
-of `--stress`, `--profile` and `--bench` take the next argument even when it is an option:
-`ablecraft --export --demo3` writes the demo song to a file named "--demo3".
-
-**Fix:** treat a next argument starting with `-` as no value, or exit 2 with the usage (with #92).
-
-### - [ ] 186. `--stress` and `--profile` hide write errors and problems (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Re-checked:** 2026-12-05 14:21 UTC, still present (targeted review of the rest of part 2)
-
-`src/main.rs:208`: they ignore a report that can't be written (`let _ = fs::write`), and `--stress`
-exits 0 even when its fuzz found a problem.
-
-**Fix:** report write errors as `--bench` does, and exit non-zero on a problem.
-
-### - [ ] 187. With several Sets on the command line, only the last opens (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Re-checked:** 2026-12-05 13:19 UTC, still present (targeted review of the main interface views)
-
-`src/main.rs:242`: each Set argument overwrites the one before, so opening two files from a file
-manager opens one, without a word.
-
-**Fix:** collect the paths and hand them all over, or open the first and warn about the rest.
-
-### - [ ] 188. An unknown ABLECRAFT_GRAPHICS value quietly means OpenGL (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Re-checked:** 2026-12-05 14:21 UTC, still present (targeted review of the rest of part 2)
-
-`src/main.rs:281`: anything but exactly `wgpu` (`WGPU`, `vulkan`, a typo) picks OpenGL, so the
-setting seems to do nothing.
-
-**Fix:** match without case, accept the documented names, and warn about unknown values.
-
 ### - [ ] 189. The benchmark report says "best of three" but runs five (Low)
 
 - **Status:** Open
@@ -319,11 +232,12 @@ value is always 0.0 and every caller ignores it.
 
 **Fix:** return only the peak.
 
-### - [ ] 229. Any window error switches the Graphics setting back to OpenGL (Low)
+### - [x] 229. Any window error switches the Graphics setting back to OpenGL (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 06:00 UTC, commit `f42c86a` (review of the fixes in pull request #7)
 - **Re-checked:** 2026-12-05 14:21 UTC, still present (targeted review of the rest of part 2)
+- **Fixed:** 2026-12-06 18:24 UTC, on top of commit `d1496dd`. The Graphics setting goes back to OpenGL only for the renderer's own start-up error (`eframe::Error::Wgpu`) and only when the setting chose it, not ABLECRAFT_GRAPHICS.
 
 `src/main.rs:307` (the fix for #86) resets the setting on any `Err` from eframe, and also when wgpu was chosen by `ABLECRAFT_GRAPHICS` rather than the setting. An event-loop error unrelated to wgpu changes the person's DirectX choice without asking. The block also sits between the comment about releasing VST3 factories and the code it describes.
 
@@ -348,26 +262,6 @@ value is always 0.0 and every caller ignores it.
 `src/stress.rs:352`: each round applies the change with `rt.sync(&s)`, then times `rt.sync_with(&s, copy)` on the same, already-synced Set, so the report compares a real edit with a no-op.
 
 **Fix:** change the Set before each timed call so both columns measure a real edit.
-
-### - [ ] 300. `--export` writes only the loop when the Set was saved with the loop on (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 7, third pass)
-- **Re-checked:** 2026-12-05 14:21 UTC, still present (targeted review of the rest of part 2)
-
-`src/main.rs:140` picks the range from `song.loop_on` and offers no option for the whole song: a 3-minute Set saved with a 4-bar loop on exports 7.5 s.
-
-**Fix:** export the whole arrangement by default and add `--loop`, or at least print the range exported.
-
-### - [ ] 301. `--export` writes WAV data under any unknown extension (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 7, third pass)
-- **Re-checked:** 2026-12-05 14:21 UTC, still present (targeted review of the rest of part 2)
-
-`src/main.rs:138`: `from_key(e).unwrap_or(ExportFormat::Wav)` turns `mix.mp4` or a typo like `mix.flc` into a WAV with that name and exits 0.
-
-**Fix:** exit with an error listing the accepted extensions, or add `.wav` and say so.
 
 ### - [ ] 302. The stacked stress Set is not mixed as its comment says (Low)
 
@@ -437,47 +331,31 @@ value is always 0.0 and every caller ignores it.
 
 **Fix:** search only the text before `#[cfg(test)]`, and check each menu-bar id one by one.
 
-### - [ ] 452. The capacity test and benchmark start mid-song without chasing the notes already sounding (Low)
+### - [x] 452. The capacity test and benchmark start mid-song without chasing the notes already sounding (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-05 14:26 UTC, commit `db0b913` (targeted review of part 7: `golden`, `stress`, `codec_tests`, `bench`)
+- **Fixed:** 2026-12-06 13:32 UTC, on top of commit `d1496dd`. The capacity test, the edit fuzz and the benchmark start with `Rt::locate` and `Rt::play`, so the notes begun before the start are chased and the session clock starts with the song.
 
 `src/stress.rs:63`: `realtime_factor` sets `rt.beat` and `rt.playing = true` directly instead of `Rt::locate()`/`Rt::play()`, so `chase_pending` is never set and `clock` stays at 0; `bench::render_secs` (`src/bench.rs:87`–88) and `edit_fuzz` (`src/stress.rs:284`) start the same way. Rendering from beat 256 of demo_song3 skips the pad and keys chords begun earlier, so "the drop, every track busy" runs fewer voices and the times-real-time figure is too optimistic.
 
 **Fix:** call `rt.locate(from_beat)` and then `rt.play()` instead of writing the fields.
 
-### - [ ] 453. The edit fuzz's check passes notes with zero or negative lengths and clips with a NaN offset (Low)
+### - [x] 454. The giant-Set report says it reopened whole after comparing only the track count (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-05 14:26 UTC, commit `db0b913` (targeted review of part 7: `golden`, `stress`, `codec_tests`, `bench`)
-
-`src/stress.rs:111`: `check()` tests only that `start`/`len` are finite and `pitch > 127` (never true for a `u8`), so a note with `len = -0.5` or a negative start, or an ArrClip with a NaN `offset` or fades, still reports **No problems**. Related to #184, whose fix list does not name these.
-
-**Fix:** require `len > 0`, `start >= 0` and a finite `offset` and fades in `ArrClip`, and drop the `pitch > 127` test.
-
-### - [ ] 454. The giant-Set report says it reopened whole after comparing only the track count (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-05 14:26 UTC, commit `db0b913` (targeted review of part 7: `golden`, `stress`, `codec_tests`, `bench`)
+- **Fixed:** 2026-12-06 13:32 UTC, on top of commit `d1496dd`. The giant-Set report says it opened whole only when the Set read back writes the very same text as was saved.
 
 `src/stress.rs:438`: `copy.tracks.len() == g.tracks.len()` is always true, so a save/open that loses clips, notes or scenes still prints "It opened whole."
 
 **Fix:** compare `serde_json::to_string(&back)` with `text`, or at least the clip and note counts, as `edit_fuzz` does.
 
-### - [ ] 455. The benchmark reports a device it could not create as costing nothing (Low)
+### - [ ] 482. With an unknown ABLECRAFT_GRAPHICS value, a DirectX start that fails no longer puts the setting back (Low)
 
 - **Status:** Open
-- **Found:** 2026-12-05 14:26 UTC, commit `db0b913` (targeted review of part 7: `golden`, `stress`, `codec_tests`, `bench`)
+- **Found:** 2026-12-07 01:31 UTC, commit `d1496dd` (verifying the fixes, on the uncommitted tree)
 
-`src/bench.rs:116`: `effect_ns` and `device_ns` (`:254`) return `0.0` when `fx::create` gives None, so a renamed or removed id shows `0.0 | 0.0 | 0.00x` in the effects table and ranks as free in `--profile`.
+`src/main.rs:403`: `wgpu_by_setting` is `wgpu && env.is_none()`. Since the fix for #188 an unknown value (say `ABLECRAFT_GRAPHICS=vulkn`) lets the Graphics setting decide, but the variable is still set, so when the setting's DirectX then fails to start, the fix for #86 doesn't put the setting back to OpenGL. Every start fails the same way while the variable stays set.
 
-**Fix:** return `Option<f64>` and leave the row out, or mark it "not measured".
-
-### - [ ] 456. The golden comparison measures every difference against the loudest value of both channels (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-05 14:26 UTC, commit `db0b913` (targeted review of part 7: `golden`, `stress`, `codec_tests`, `bench`)
-
-`src/golden.rs:133`: a change limited to a quiet channel, or to the tail after the note-off, can stay under 2e-4 (1e-3 for the demo Set) of the peak; a reverb tail about 80 dB below the click can vanish and `every_device_sounds_as_recorded` still passes.
-
-**Fix:** compare each channel (or each block's RMS) against its own level, or add a per-block limit in dB.
+**Fix:** count the setting as the chooser whenever `graphics_choice` fell back to it: `wgpu && (env.is_none() || !known)`.

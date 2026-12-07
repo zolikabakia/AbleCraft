@@ -36,6 +36,10 @@ const JOIN_WINDOW: Duration = Duration::from_millis(1500);
 const MAX_GOSSIP: usize = 16;
 /// The highest change counter a packet may carry (far past any real session's).
 const MAX_STAMP: u64 = 1 << 48;
+/// How far ahead of the stamp held another copy's may be: real copies step their stamps one
+/// change at a time and hear each other all along, so a jump this large is forged (taken only
+/// when joining, from the first copy heard).
+const MAX_STAMP_JUMP: u64 = 1 << 32;
 /// The most copies and gossiped addresses kept (the oldest go first).
 const MAX_PEERS: usize = 32;
 /// The most messages read in one round before sending and tidying (a flood can't stop those).
@@ -131,11 +135,21 @@ impl Packet {
 }
 
 /// `x` brought into -q/2 .. q/2.
+/// A gossiped address worth trying: a local network's (private, link-local, this computer), a
+/// VPN's shared range (100.64.0.0/10, as Tailscale uses), or one in the sender's own /24 (a LAN
+/// with public addresses). Never any address on the internet a packet names.
+fn gossip_ok(ip: &std::net::Ipv4Addr, from: SocketAddr) -> bool {
+    let o = ip.octets();
+    let cgnat = o[0] == 100 && (64..128).contains(&o[1]);
+    let same_net = matches!(from, SocketAddr::V4(f) if f.ip().octets()[..3] == o[..3]);
+    ip.is_private() || ip.is_link_local() || ip.is_loopback() || cgnat || same_net
+}
+
 /// What one message teaches: the copy that sent it, and the addresses it passes on - only
 /// ones on a local network (a packet can't make this copy send to any address it names, on the
 /// internet included), and no more than `MAX_PEERS` of each (the longest unheard go).
 fn learn(known: &mut HashMap<SocketAddr, Instant>, peers: &mut HashMap<u64, Peer>, p: &Packet, from: SocketAddr, now: Instant) {
-    for a in p.peers.iter().filter(|a| a.ip().is_private() || a.ip().is_link_local() || a.ip().is_loopback()) {
+    for a in p.peers.iter().filter(|a| gossip_ok(a.ip(), from)) {
         known.insert(SocketAddr::V4(*a), now);
     }
     peers.insert(p.id, Peer { addr: from, seen: now, playing: p.playing, phase: p.phase, bps: p.bps, quantum: p.quantum });
@@ -217,7 +231,9 @@ impl State {
     pub fn set_tempo(&mut self, t: f64) {
         if (t - self.tempo).abs() > 1e-9 {
             self.tempo = t;
-            self.tempo_st = Stamp(self.tempo_st.0.saturating_add(1), self.id);
+            // (never past what other copies accept: past it, they would drop this copy's
+            // messages whole)
+            self.tempo_st = Stamp(self.tempo_st.0.saturating_add(1).min(MAX_STAMP), self.id);
             self.dirty = true;
         }
     }
@@ -226,7 +242,7 @@ impl State {
     pub fn set_run(&mut self, run: bool) {
         if run != self.run {
             self.run = run;
-            self.run_st = Stamp(self.run_st.0.max(self.tempo_st.0).saturating_add(1), self.id);
+            self.run_st = Stamp(self.run_st.0.max(self.tempo_st.0).saturating_add(1).min(MAX_STAMP), self.id);
             self.dirty = true;
         }
     }
@@ -237,14 +253,16 @@ impl State {
             return;
         }
         let fresh = std::mem::take(&mut self.fresh);
-        if p.tempo_st > self.tempo_st || fresh {
+        // (a stamp far ahead of the one held is forged: it would win every change after it)
+        let near = |mine: Stamp, theirs: Stamp| fresh || theirs.0 <= mine.0.saturating_add(MAX_STAMP_JUMP);
+        if (p.tempo_st > self.tempo_st && near(self.tempo_st, p.tempo_st)) || fresh {
             self.tempo = p.tempo;
             self.tempo_st = self.tempo_st.max(p.tempo_st);
             if fresh {
                 self.tempo_st = p.tempo_st;
             }
         }
-        if p.run_st > self.run_st {
+        if p.run_st > self.run_st && near(self.run_st, p.run_st) {
             // joining: the session's start/stop is known but not acted on
             if !fresh && self.start_stop && p.run != self.run {
                 self.run_events += 1;
@@ -551,7 +569,7 @@ mod tests {
         let mut st = State::new(1);
         st.tempo_st = Stamp(u64::MAX, 1);
         st.set_tempo(99.0);
-        assert_eq!(st.tempo_st.0, u64::MAX, "no wrap to 0");
+        assert_eq!(st.tempo_st.0, MAX_STAMP, "no wrap to 0, and never past what others accept");
         // a 3/4 copy at beat 1 of its bar and this 4/4 copy: compared by the beat
         let now = Instant::now();
         let mut peers = HashMap::new();
@@ -559,6 +577,53 @@ mod tests {
         let (s, _, qc) = session_now(&peers, 4.0, now);
         assert_eq!(qc, 1.0);
         assert!(s.is_some_and(|s| s.abs() < 1e-9 || (s - 1.0).abs() < 1e-9), "{s:?}");
+    }
+
+    /// A forged stamp far ahead is not taken (once joined), and a copy's own stamps never pass
+    /// what other copies accept, so its messages keep arriving (#468).
+    #[test]
+    fn a_forged_stamp_neither_freezes_nor_cuts_off() {
+        let mut a = State::new(1);
+        let mut first = packet();
+        first.tempo = 120.0;
+        first.tempo_st = Stamp(3, 9);
+        a.take(&first);
+        let mut forged = packet();
+        forged.tempo = 33.0;
+        forged.tempo_st = Stamp(MAX_STAMP, u64::MAX);
+        forged.run_st = Stamp(MAX_STAMP, u64::MAX);
+        let p = Packet::decode(&forged.encode()).expect("in range");
+        a.take(&p);
+        assert_eq!(a.tempo, 120.0, "the forged tempo is not taken");
+        a.set_tempo(125.0);
+        let mut b = State::new(2);
+        b.take(&first);
+        let mut mine = packet();
+        mine.tempo = a.tempo;
+        mine.tempo_st = a.tempo_st;
+        b.take(&Packet::decode(&mine.encode()).expect("arrives"));
+        assert_eq!(b.tempo, 125.0, "an honest change still goes through");
+        // a copy that took a top stamp when joining still sends ones the others accept
+        let mut c = State::new(3);
+        c.take(&p);
+        c.set_tempo(90.0);
+        assert!(c.tempo_st.0 <= MAX_STAMP);
+        let mut out = packet();
+        out.tempo_st = c.tempo_st;
+        assert!(Packet::decode(&out.encode()).is_some(), "its messages aren't dropped");
+    }
+
+    /// Gossip keeps a VPN's shared range and the sender's own /24, never a far public address.
+    #[test]
+    fn gossip_keeps_vpn_and_same_subnet_addresses() {
+        let mut known = HashMap::new();
+        let mut peers = HashMap::new();
+        let mut p = packet();
+        p.peers = vec![SocketAddrV4::new(Ipv4Addr::new(100, 101, 2, 3), 1), SocketAddrV4::new(Ipv4Addr::new(203, 0, 113, 7), 2), SocketAddrV4::new(Ipv4Addr::new(8, 8, 8, 8), 3)];
+        learn(&mut known, &mut peers, &p, "203.0.113.5:9".parse().unwrap(), Instant::now());
+        assert!(known.contains_key(&"100.101.2.3:1".parse().unwrap()), "Tailscale range");
+        assert!(known.contains_key(&"203.0.113.7:2".parse().unwrap()), "the sender's own subnet");
+        assert!(!known.contains_key(&"8.8.8.8:3".parse().unwrap()), "not a far public address");
     }
 
     /// Gossiped addresses are kept only on a local network, and at most `MAX_PEERS` addresses

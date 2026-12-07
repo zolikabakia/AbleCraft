@@ -446,6 +446,9 @@ pub struct Granular {
     nexpr: Vec<(u32, u8, [f32; 3])>,
     /// the latched notes (Hold)
     latched: Vec<u8>,
+    /// the sustain pedal (CC 64): down, and the notes it holds (note, id)
+    pedal: bool,
+    pedal_held: Vec<(u8, u32)>,
     /// where grains play now, for the display: (position 0..1, level) pairs, flattened
     view: Vec<f32>,
     /// the index of each control, looked up once
@@ -498,6 +501,8 @@ impl Granular {
             rpn: 0,
             nexpr: Vec::with_capacity(16),
             latched: Vec::with_capacity(16),
+            pedal: false,
+            pedal_held: Vec::with_capacity(128),
             view: Vec::with_capacity(VIEW_MAX * 2),
             ix,
             vfilt: (0..MAX_VOICES).map(|_| [bq(), bq(), bq(), bq()]).collect(),
@@ -960,12 +965,21 @@ impl Plugin for Granular {
     // (the queue is bounded: past 1,024 waiting, new notes are dropped; a note-off is never
     // lost, and never grows it past its room - `queue_note`)
     fn note_on_id(&mut self, offset: usize, note: u8, velocity: u8, id: u32) {
+        // (a key struck again under the pedal is a new note: pedal-up doesn't end it)
+        if id == 0 {
+            self.pedal_held.retain(|h| !(h.0 == note && h.1 == 0));
+        }
         crate::inst::queue_note(&mut self.events, (offset, note, velocity.max(1), id), GRAIN_NOTES);
     }
     fn note_off_id(&mut self, offset: usize, note: u8, id: u32) {
+        // the sustain pedal holds the note until it comes up
+        if self.pedal {
+            crate::inst::pedal_hold(&mut self.pedal_held, note, id);
+            return;
+        }
         crate::inst::queue_note(&mut self.events, (offset, note, 0, id), GRAIN_NOTES);
     }
-    fn midi(&mut self, _offset: usize, msg: [u8; 3]) {
+    fn midi(&mut self, offset: usize, msg: [u8; 3]) {
         // shared expression: pitch bend (two semitones), slide (CC 74) and pressure
         match msg[0] & 0xF0 {
             0xE0 => {
@@ -982,6 +996,28 @@ impl Plugin for Granular {
             }
             0xB0 if msg[1] == 74 => self.slide = msg[2] as f32 / 127.0,
             0xD0 => self.press = msg[1] as f32 / 127.0,
+            // the sustain pedal: up lets go of what it held
+            0xB0 if msg[1] == 64 => {
+                self.pedal = msg[2] >= 64;
+                if !self.pedal {
+                    while let Some((n, id)) = self.pedal_held.pop() {
+                        crate::inst::queue_note(&mut self.events, (offset, n, 0, id), GRAIN_NOTES);
+                    }
+                }
+            }
+            // All Notes Off (and All Sound Off, silent at once), as every instrument
+            0xB0 if msg[1] == 123 || msg[1] == 120 => {
+                self.slide = 0.0;
+                self.press = 0.0;
+                if msg[1] == 120 { self.reset() } else { self.all_notes_off() }
+            }
+            // Reset All Controllers
+            0xB0 if msg[1] == 121 => {
+                self.bend_norm = 0.0;
+                self.bend = 0.0;
+                self.slide = 0.0;
+                self.press = 0.0;
+            }
             _ => {}
         }
     }
@@ -1006,6 +1042,9 @@ impl Plugin for Granular {
     }
     fn all_notes_off(&mut self) {
         self.latched.clear();
+        // (the pedal is up and holds nothing: a note-off after this isn't held back)
+        self.pedal = false;
+        self.pedal_held.clear();
         for v in self.voices.iter_mut() {
             v.held = false;
             v.env.release();
@@ -1234,6 +1273,27 @@ mod tests {
         Arc::new(soundcraft_dsp::SampleBuffer { sample_rate: 48_000.0, channels: vec![ch.clone(), ch] })
     }
 
+    /// The sustain pedal holds a granular note until it comes up; All Notes Off and Reset All
+    /// Controllers work as on every instrument (#132, #251).
+    #[test]
+    fn granular_takes_the_pedal_and_the_panic_messages() {
+        let mut g = Granular::player();
+        g.note_on(0, 60, 100);
+        g.midi(0, [0xB0, 64, 127]);
+        g.note_off(0, 60);
+        assert!(g.events.iter().all(|e| !(e.1 == 60 && e.2 == 0)), "held by the pedal");
+        g.midi(0, [0xB0, 64, 0]);
+        assert!(g.events.iter().any(|e| e.1 == 60 && e.2 == 0), "let go at pedal-up");
+        g.midi(0, [0xE0, 0x7F, 0x7F]);
+        g.midi(0, [0xB0, 74, 100]);
+        g.midi(0, [0xB0, 121, 0]);
+        assert_eq!((g.bend, g.slide), (0.0, 0.0));
+        g.midi(0, [0xB0, 64, 127]);
+        g.latched.push(60);
+        g.midi(0, [0xB0, 123, 0]);
+        assert!(g.latched.is_empty() && !g.pedal, "All Notes Off lets go of everything");
+    }
+
     /// The bend range follows RPN 0 like the other instruments (a 12-semitone range set before
     /// a full bend gives 12), and stops listening after the null RPN.
     #[test]
@@ -1325,6 +1385,30 @@ mod tests {
             }
             assert!(last < 1e-3, "{} stops after release ({last})", g.info().name);
         }
+    }
+
+    /// The granular instruments play in the Set's tuning: an octave up for the key, the grains
+    /// play their sample twice as fast (#138).
+    #[test]
+    fn granular_follows_the_tuning() {
+        let play = || {
+            let mut g = Granular::player();
+            g.prepare(48_000.0, 512, 2);
+            g.set_sample(Some(tone()));
+            g.note_on(0, 60, 100);
+            let mut out = vec![];
+            for _ in 0..60 {
+                let mut io = vec![vec![0.0f32; 512]; 2];
+                g.process(&mut io, 512);
+                out.extend_from_slice(&io[0]);
+            }
+            out[9_600..].windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count() as f32
+        };
+        let plain = play();
+        let mut table = [0.0f32; 128];
+        table[60] = 1200.0;
+        let tuned = soundcraft_dsp::with_tuning(Some(&table), play);
+        assert!(plain > 50.0 && (tuned / plain - 2.0).abs() < 0.25, "{plain} -> {tuned}");
     }
 
     /// Grain Studio's modulation row moves its controls: velocity on Volume makes a soft note

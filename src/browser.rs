@@ -2011,7 +2011,7 @@ impl App {
     }
 
     /// Adds `d` to the browser's Places and looks for the Set's missing samples in every Place.
-    fn relink_from(&mut self, d: std::path::PathBuf) {
+    pub(crate) fn relink_from(&mut self, d: std::path::PathBuf) {
         let s = d.to_string_lossy().to_string();
         if !self.prefs.places.contains(&s) {
             self.prefs.places.push(s);

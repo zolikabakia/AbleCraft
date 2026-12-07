@@ -153,9 +153,11 @@ impl App {
                 };
                 num(ui, "Vel", &mut z.vel_lo);
                 num(ui, "to", &mut z.vel_hi);
+                // (a dragged value stays in the range; one an import set outside it - a SoundFont
+                // zone's tune past a semitone, a zone at -100 dB - is shown as it is, not clamped)
                 let mut f = |ui: &mut egui::Ui, label: &str, v: &mut f32, lo: f32, hi: f32, unit: &str| {
                     ui.label(egui::RichText::new(label).size(10.0).color(DIM()));
-                    *changed |= ui.add(egui::DragValue::new(v).range(lo..=hi).speed(0.5).suffix(unit)).changed();
+                    *changed |= ui.add(egui::DragValue::new(v).range(lo..=hi).clamp_existing_to_range(false).speed(0.5).suffix(unit)).changed();
                 };
                 f(ui, "Tune", &mut z.tune, -100.0, 100.0, " ct");
                 f(ui, "Gain", &mut z.gain_db, -36.0, 12.0, " dB");
@@ -239,6 +241,9 @@ impl App {
             }
             if !nd.zones.is_empty() && ui.button("Delete Zone").clicked() {
                 nd.zones.remove(sel.min(nd.zones.len() - 1));
+                // (the zone after it - or the last - is picked now, not one past the end)
+                let keep = sel.min(nd.zones.len().saturating_sub(1));
+                ui.ctx().data_mut(|m| m.insert_temp(sel_id, keep));
                 *changed = true;
             }
             if let Some(name) = &zone_name {

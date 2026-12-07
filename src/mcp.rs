@@ -143,8 +143,18 @@ impl ExportJob {
 }
 /// The call's `notes` ([{pitch, start, length, velocity}], beats), for add_clip and
 /// set_clip_notes; none when it has none.
+/// The most notes one call writes, and the most a clip holds after it (each edit keeps a copy of
+/// the Set for undo: an assistant's floods would use up the memory).
+const MAX_CALL_NOTES: usize = 100_000;
+/// The most effects one `add_track` takes, and the most devices a track holds.
+const MAX_CALL_EFFECTS: usize = 32;
+const MAX_TRACK_DEVICES: usize = 64;
+
 fn parse_notes(a: &Value) -> Result<Vec<Note>, String> {
     let Some(list) = a.get("notes").and_then(Value::as_array) else { return Ok(vec![]) };
+    if list.len() > MAX_CALL_NOTES {
+        return Err(format!("{} notes in one call: at most {MAX_CALL_NOTES}", list.len()));
+    }
     list.iter()
         .map(|n| {
             let g = |k: &str| n.get(k).and_then(Value::as_f64);
@@ -304,19 +314,24 @@ impl Studio {
                 let kind = if text("kind").as_deref() == Some("audio") { TrackKind::Audio } else { TrackKind::Midi };
                 let sound = text("sound");
                 let effects: Vec<String> = a.get("effects").and_then(Value::as_array).map(|v| v.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
+                if effects.len() > MAX_CALL_EFFECTS {
+                    return Err(format!("{} effects: at most {MAX_CALL_EFFECTS} on a new track", effects.len()));
+                }
                 let tname = text("name");
                 self.edit(|s| {
                     let i = s.add_track(kind, s.tracks.len());
                     if let Some(n) = tname {
                         s.tracks[i].name = n;
                     }
+                    // (by the interface's rules: an instrument only on a MIDI track, MIDI effects
+                    // before it - a case they refuse is an error the assistant reads)
                     if let Some(snd) = sound {
                         let d = make_device(s, &snd)?;
-                        s.tracks[i].devices.push(d);
+                        s.tracks[i].put_device(d, None, &[])?;
                     }
                     for e in effects {
                         let d = make_device(s, &e)?;
-                        s.tracks[i].devices.push(d);
+                        s.tracks[i].put_device(d, None, &[])?;
                     }
                     Ok(format!("Added track {i} ({}).", s.tracks[i].name))
                 })
@@ -328,10 +343,13 @@ impl Studio {
                 self.not_frozen(ti)?;
                 let what = text("device").unwrap_or_default();
                 self.edit(|s| {
+                    if s.tracks[ti].devices.len() >= MAX_TRACK_DEVICES {
+                        return Err(format!("track {ti} holds {MAX_TRACK_DEVICES} devices already: that is the most"));
+                    }
                     let d = make_device(s, &what)?;
                     let n = d.display_name();
-                    s.tracks[ti].devices.push(d);
-                    Ok(format!("Added {n} to track {ti}."))
+                    let at = s.tracks[ti].put_device(d, None, &[])?;
+                    Ok(format!("Added {n} to track {ti} as device {at}."))
                 })
             }
             "set_device_control" => {
@@ -557,6 +575,9 @@ impl Studio {
                         c.notes.clear();
                     }
                     let count = new.len();
+                    if c.notes.len() + count > MAX_CALL_NOTES {
+                        return Err(format!("{} would hold {} notes: at most {MAX_CALL_NOTES} in a clip", c.name, c.notes.len() + count));
+                    }
                     c.notes.extend(new);
                     c.notes.sort_by(|x, y| x.start.total_cmp(&y.start).then(x.pitch.cmp(&y.pitch)));
                     if let Some(b) = bars {
@@ -724,6 +745,49 @@ mod tests {
         let _ = std::fs::remove_file(dir.join("song.m4a"));
         let _ = std::fs::remove_file(dir.join("song.ablecraft"));
         let _ = std::fs::remove_dir(&dir);
+    }
+
+    /// An assistant can't flood the Set in one call: effects on a new track, devices on a track,
+    /// notes in a call and in a clip are capped, each with an error it reads (#361).
+    #[test]
+    fn one_call_cant_flood_the_set() {
+        let dir = std::env::temp_dir().join(format!("ablecraft-mcp4-{}", std::process::id()));
+        let mut st = Studio::new(dir);
+        st.run("new_set", &json!({"tempo": 120})).unwrap();
+        let many: Vec<&str> = vec!["mod_lfo"; MAX_CALL_EFFECTS + 1];
+        assert!(st.run("add_track", &json!({"effects": many})).unwrap_err().contains("at most"));
+        st.run("add_track", &json!({"name": "Keys"})).unwrap();
+        let t = st.song.tracks.len() - 1;
+        for _ in 0..MAX_TRACK_DEVICES {
+            if st.run("add_device", &json!({"track": t, "device": "eq_three"})).is_err() {
+                break;
+            }
+        }
+        assert!(st.song.tracks[t].devices.len() <= MAX_TRACK_DEVICES);
+        assert!(st.run("add_device", &json!({"track": t, "device": "eq_three"})).is_err());
+        let notes: Vec<serde_json::Value> = (0..MAX_CALL_NOTES + 1).map(|_| json!({"pitch": 60})).collect();
+        assert!(st.run("add_clip", &json!({"track": t, "bar": 0, "bars": 1, "notes": notes})).unwrap_err().contains("at most"));
+    }
+
+    /// An assistant's devices go where the interface would put them: an instrument only on a
+    /// MIDI track and in the old one's place, MIDI effects before it; a case the interface
+    /// refuses is an error, with nothing left half-made (#194).
+    #[test]
+    fn devices_go_where_the_interface_puts_them() {
+        let dir = std::env::temp_dir().join(format!("ablecraft-mcp3-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)));
+        let mut st = Studio::new(dir);
+        st.run("new_set", &json!({"tempo": 120})).unwrap();
+        let n = st.song.tracks.len();
+        // an audio track with a synth is refused, and no track is left behind
+        assert!(st.run("add_track", &json!({"kind": "audio", "sound": "subtractive_synth"})).unwrap_err().contains("MIDI track"));
+        assert_eq!(st.song.tracks.len(), n);
+        st.run("add_track", &json!({"name": "Keys", "sound": "subtractive_synth", "effects": ["room_reverb"]})).unwrap();
+        let t = st.song.tracks.len() - 1;
+        // a second instrument takes the first one's place; an arpeggiator goes before it
+        st.run("add_device", &json!({"track": t, "device": "duo_synth"})).unwrap();
+        st.run("add_device", &json!({"track": t, "device": "midi_arp"})).unwrap();
+        let kinds: Vec<&str> = st.song.tracks[t].devices.iter().map(|d| d.kind.as_str()).collect();
+        assert_eq!(kinds, vec!["midi_arp", "duo_synth", "room_reverb"]);
     }
 
     /// A clip placed over part of another cuts only the time it takes; Set files with a folder

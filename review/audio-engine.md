@@ -126,12 +126,14 @@ buffer an assertion or an error, not a silent no-op.
 
 **Fix:** rest only after the output has been quiet for at least the effect's tail (`tail_samples()` plus latency, or the delay buffer's length), and never while Freeze is on.
 
-### - [ ] 205. Reopening the output at another sample rate drops MIDI out, chase and plug-in state (Medium)
+### - [x] 205. Reopening the output at another sample rate drops MIDI out, chase and plug-in state (Medium)
 
-- **Status:** Fixed in part, see #470
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 05:05 UTC, commit `3c2e5d3` (part 1, second pass with no finding limit)
 - **Re-checked:** 2026-12-04 14:34 UTC, still present (targeted review of `engine.rs`)
 - **Fixed:** 2026-12-05 16:05 UTC, on top of commit `07a31e6`. The rebuild keeps the MIDI outputs and their names and Chase MIDI Notes, and hands each hosted plug-in's state to its new instance. Not tried on a device that changes rate.
+- **Fixed:** 2026-12-06 02:27 UTC, on top of commit `d1496dd`. With #460 and #470, the rebuild keeps MIDI out, chase, plug-in state and MIDI clock out, and ends the notes sent out.
+- **Note:** 2026-12-07 00:59 UTC. The rebuild moved into `Rt::rebuild_at`; `a_new_output_rate_keeps_midi_out_and_the_groove` verifies MIDI out, its port names, Chase and MIDI clock out (and #346, #460, #470). Handing hosted plug-ins their state is still to be tried with a real plug-in.
 
 `src/engine.rs:4926`: `*rt = Rt::new(&song, sr)` keeps only the metronome, readout and input queue; `midi_out`, `out_ports`, `clock_ports` and `chase` are lost (the app sets the MIDI ones only at startup). `rt.song` is already the grooved copy, so the groove is applied twice, and hosted plug-ins go back to their last-saved state. Switching from a 44.1 kHz interface to 48 kHz headphones stops external synths and MIDI clock for the rest of the session.
 
@@ -175,90 +177,3 @@ buffer an assertion or an error, not a silent no-op.
 `src/engine.rs:2127`: `Rt::sync_with` searches `old_song.all_tracks()` linearly for each track, which grows with the square of the track count, and it runs under the engine lock on every sync, which is every frame of a knob drag. Example: a Set with hundreds of tracks does tracks² uid comparisons per frame while holding the audio lock.
 
 **Fix:** try the same index first, or build a uid-to-index map once outside the per-track loop, ideally before the lock is taken, in `sync_song`.
-
-### - [x] 346. After the output device changes rate, the Groove Pool is applied twice (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 14:34 UTC, commit `9fdf8f8` (targeted review of `engine.rs` and `als.rs`)
-- **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). The engine's grooved copy keeps no Groove Pool, so grooving it again when the output's rate changes changes nothing.
-
-`src/engine.rs:5154`: `open` rebuilds the engine from `(*rt.song).clone()`, which is already the grooved copy, and `Rt::new` grooves it again; the tempo that the tempo lane or the follower moved to is baked in too. Example: a Set with swing on its clips is playing when the output changes from 44.1 to 48 kHz: the notes get the swing twice and sound late until the next edit syncs the engine again.
-
-**Fix:** rebuild from the plain Set (keep it in `Rt`, or have the caller pass it), not from `rt.song`.
-
-### - [x] 345. A crashed device still counts its latency, so its track is out of time (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 14:34 UTC, commit `9fdf8f8` (targeted review of `engine.rs` and `als.rs`)
-- **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). A device switched off by a failure counts no latency, as an off device.
-- **Reopened:** 2026-12-04 18:59 UTC: the review of the fixes in `d4ce62c` found the fix incomplete, see #358
-- **Fixed:** 2026-12-05 15:30 UTC, on top of commit `07a31e6`. Completed by #358.
-
-`src/engine.rs:2122`: after `fault` switches a device off, its sound passes through with no delay, but `chain_devs_latency` and `dev_latency` in `pdc_for` still count its latency. Example: a lookahead limiter with 5 ms of latency panics on a track; from then on that track arrives 5 ms early against the rest of the Set.
-
-**Fix:** count a faulted device's latency as 0, as an off device is counted, so the waits are worked out again.
-
-### - [x] 358. A crashed rack keeps running while Delay Compensation counts it as 0 (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 18:59 UTC, commit `d4ce62c` (review of the fixes in commit `d4ce62c`)
-- **Fixed:** 2026-12-05 15:30 UTC, on top of commit `07a31e6`. A failed rack passes its sound through instead of running `process_rack`, matching its latency of 0.
-
-`src/engine.rs:861`: `dev_latency` now returns 0 for a faulted device (#345), but `run_devices_tuned` (near line 4303) still calls `process_rack` for a rack whenever `d.on`, without checking `d.faulted`. Example: a rack with a lookahead device in one chain faults in `transport_to`; its sound still comes out delayed, but its track is no longer compensated, so it plays late.
-
-**Fix:** pass the sound through instead of calling `process_rack` when `d.faulted`, or keep counting a rack's latency while it still runs.
-
-### - [ ] 462. MIDI Echo allocates on the audio thread as it remembers its echoes (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-06 00:48 UTC, commit `2ad3cf7` (review of the fix rounds 90-100, `07a31e6..2ad3cf7`)
-- **Re-checked:** 2026-12-06 01:08 UTC, still present (second pass over the fix rounds; also `remove(0)` shifts all 255 entries on every note-on once it is full)
-
-`src/engine.rs:1417`: `echo_copies` starts as an empty Vec (`MidiFxState::default`) and grows by `push` in `midi_fx_timed_apply` on each echoed note-on, up to 256 entries, so the audio callback allocates at each capacity doubling.
-
-**Fix:** reserve the 256 entries when the device's state is made in `sync_devices`, or use a fixed-size array.
-
-### - [ ] 469. A drum pad or kit-return effect that outputs NaN silences the kit for good (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-06 01:08 UTC, commit `2ad3cf7` (second, high-effort pass over the fix rounds 90-100 in `engine.rs`, `model.rs`, `app.rs`, `netsync.rs`)
-
-`src/engine.rs:4335`: `kit_with_pad_fx` runs pad and return effects through bare `dv.plugin.process` (:4338, :4383) with no `not_a_number_out`, so the new check at :4509 sees the kit's summed NaN and resets the kit instrument, not the poisoned effect. A pad delay holding a NaN zeroes the kit and cuts every drum voice every block, for good.
-
-**Fix:** call `not_a_number_out` (inside `catch_unwind`) on each pad and kit-return effect after it processes, as `process_rack` does for chain devices.
-
-### - [ ] 471. 'N Bars' launches follow the wrong bars while the arrangement loop is on (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-06 01:08 UTC, commit `2ad3cf7` (second, high-effort pass over the fix rounds 90-100 in `engine.rs`, `model.rs`, `app.rs`, `netsync.rs`)
-
-`src/engine.rs:2309`: `next_bars` finds bar lines from the session clock using the arrangement's time-signature changes, but with the loop on the clock runs on past the loop while the playhead wraps. In a Set that is 4/4 to beat 64 then 3/4, looping beats 0-16, the clock soon passes 64 and '1 Bar' launches land on 3-beat bars, off the 4/4 bars heard, while the metronome's '1 Bar' click follows the playhead.
-
-**Fix:** work out the bar grid from the arrangement position (`self.beat`) and map it back to the clock, or use the signature in force at the playhead.
-
-### - [ ] 472. Switching off a whole rack leaves notes held by a Latch, Arpeggiator, Note Length or Echo inside it (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-06 01:08 UTC, commit `2ad3cf7` (second, high-effort pass over the fix rounds 90-100 in `engine.rs`, `model.rs`, `app.rs`, `netsync.rs`)
-
-`src/engine.rs:3175`: `let_go_timed` runs only for a timed device that is itself off, or one in a chain of a rack that is on; when the rack itself is off, `apply_midi_rack`/`process_rack` are skipped and its chain devices' `mfx` is never let go. Two notes latched in a MIDI Effect Rack drone after the rack is switched off. Related to #213.
-
-**Fix:** when a rack is off, walk its chains and call `let_go_timed` on each timed MIDI effect.
-
-### - [ ] 473. A Repeat clip with '1 Bar' quantization retriggers every 4 beats, not every bar (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-06 01:08 UTC, commit `2ad3cf7` (second, high-effort pass over the fix rounds 90-100 in `engine.rs`, `model.rs`, `app.rs`, `netsync.rs`)
-
-`src/engine.rs:2977`: '1 Bar' now follows the time signature in `quantized` (#442), but the Repeat path still steps by `q` beats, so in 3/4 a Repeat clip starts on a bar line and then drifts off the 3-beat bars.
-
-**Fix:** use the same bar-line logic (`next_bars`) when `q` is a whole number of bars.
-
-### - [ ] 474. Note-offs from a timed MIDI effect being switched off can come after a later note-on (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-06 01:08 UTC, commit `2ad3cf7` (second, high-effort pass over the fix rounds 90-100 in `engine.rs`, `model.rs`, `app.rs`, `netsync.rs`)
-
-`src/engine.rs:1307`: `let_go_timed` appends note-offs at offset 0 to `tr.events` after they were sorted (:3162) and nothing sorts them again, so an Arpeggiator switched off in the block where a new note-on of the same pitch arrives at offset 200 sends its note-off after that note-on, and the new note is cut at once.
-
-**Fix:** sort `tr.events` by (offset, on) again after `let_go_timed` adds events, or insert them at the front.

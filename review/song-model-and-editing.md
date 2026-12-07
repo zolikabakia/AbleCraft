@@ -5,19 +5,6 @@ progress and the Work list of every finding are in [`REVIEW.md`](../REVIEW.md).
 
 The undo history is capped (`prefs.undo_limit`, 10–2000), so it cannot grow without limit.
 
-### - [ ] 59. Changing a warped clip's BPM leaves its warp markers behind (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-03 13:32 UTC, commit `98281ca`
-- **Re-checked:** 2026-12-05 13:01 UTC, still present (targeted review of the song model and editing)
-
-`src/model.rs:1763` (`set_warp_bpm`) scales the length, loop start and markers, but not the warp
-markers or the clip envelopes, though its comment says the markers scale with it. A clip at 120 BPM
-with a marker pinning a hit at beat 2, set to 60 BPM: the length doubles, the marker stays at beat 2,
-so the hit plays in the wrong place and the loop drifts.
-
-**Fix:** multiply each warp marker's beat (and the envelope points) by the same factor.
-
 ### - [ ] 60. The tempo follower does heavy work on the audio thread once a second (Medium)
 
 - **Status:** Open
@@ -32,45 +19,6 @@ that thread too. A dropout once a second on a small buffer. Separately, `lag_lo 
 **Fix:** keep the buffers allocated up front, spread the correlation over several blocks or move it
 to a worker thread, and use `lag_lo.max(1)`.
 
-### - [x] 61. Insert MIDI Clip crashes when the Set has no tracks (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 13:32 UTC, commit `98281ca`
-- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. `get` instead of indexing.
-
-`src/actions.rs:189` (`insert_empty_midi_clip`) uses `self.song.tracks[t]`, and `:183` `x.slots[s]`,
-directly, while the lines around them use `.get()`. In a Set or template with no tracks, the
-Insert MIDI Clip shortcut in Session View panics ("index out of bounds: the len is 0").
-
-**Fix:** `self.song.tracks.get(t)` and `x.slots.get(s)`.
-
-### - [ ] 62. Consolidate keeps notes that are never heard (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-03 13:32 UTC, commit `98281ca`
-- **Re-checked:** 2026-12-05 13:01 UTC, still present (targeted review of the song model and editing)
-
-`src/editops.rs:27` (`arr_clip_notes`) reads a non-looping clip up to `c.length` instead of its End
-marker (`clip_end(c)`), and does not cut notes at the loop end, so the consolidated clip has notes
-playback never reaches (End at 4, notes at 5–7: they come back) and notes that overlap the next pass.
-A huge length from a file makes the loop at `:32` produce a huge number of notes.
-
-**Fix:** use `clip_end(c)` for the first pass, cut note lengths at the loop end, and cap the length.
-
-### - [ ] 147. Inserting a track can move another track's routing onto the new track (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Re-checked:** 2026-12-05 13:01 UTC, still present (targeted review of the song model and editing)
-
-`src/model.rs:3836`: routing is stored as a name tag such as "3-Audio", and `add_track` (`:2495`)
-renames the numbered tracks after the insert point, giving the new track the old number. A track
-resampling "3-Audio" then records the new empty track. Return tags use the letter, so deleting
-Return A breaks a "B-Delay" input.
-
-**Fix:** store routing by track and return id, or rewrite every input and output tag when tracks
-are renamed, inserted or deleted.
-
 ### - [x] 148. Save as Default Set drops hosted plug-ins' settings (Medium)
 
 - **Status:** Fixed, not yet verified
@@ -82,19 +30,6 @@ are renamed, inserted or deleted.
 those plug-ins at their initial patch.
 
 **Fix:** use `self.set_json()` (or `write_set`), as `save_template` does.
-
-### - [x] 151. A small hostile MIDI file can hang Import MIDI File (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). Import MIDI File refuses files with more than 64 parts, and says so.
-
-`src/editops.rs:552`: nothing limits the parts `midifile::parse` returns (every track chunk × 16
-channels), and each becomes a track through `insert_track`, which renames every later track and
-runs `Song::fix`: work that grows with the square of the count. 50,000 one-note tracks in 1 MB
-freezes the window for good.
-
-**Fix:** refuse files with more than a fixed number of parts (say 64), and say so.
 
 ### - [ ] 153. Consolidated audio drifts out of time when the tempo changes (Medium)
 
@@ -108,38 +43,6 @@ and ignores a tempo lane. Consolidate two warped loops, change 120 to 100 BPM: t
 runs more than a bar ahead by bar 8. Consolidate Time to New Scene uses the same path.
 
 **Fix:** set `warp = true` and `warp_bpm = s.tempo` on the new clip, and size it by the tempo lane.
-
-### - [ ] 154. Consolidating MIDI clips drops their groove and envelopes (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Re-checked:** 2026-12-05 13:01 UTC, still present (targeted review of the song model and editing)
-
-`src/editops.rs:58` (`midi_range_clip`) copies only name, colour, time signature and notes, so swing
-from the Groove Pool and clip envelopes disappear and the clip sounds different.
-
-**Fix:** carry the groove (or commit it into the notes) and copy the envelopes, shifted.
-
-### - [x] 155. The Showcase's Info text gets the Fill's follow action backwards (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Fixed:** 2026-12-05 21:13 UTC, on top of commit `20a6dd8` (rounds 96-97 of `docs/CRAFT-LIBS-REFACTOR.md`); a text or comment change, checked only by reading the diff, so not yet verified.
-
-`src/demo.rs:86` says the Fill is followed by the next clip, but the code sets
-`FollowAction::Previous` (`:292`).
-
-**Fix:** change the text, or use `FollowAction::Next`.
-
-### - [ ] 265. Slice to New MIDI Track can make a track with two instruments (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-04 06:30 UTC, commit `53c9200` (part 5, third pass)
-- **Re-checked:** 2026-12-05 13:01 UTC, still present (targeted review of the song model and editing)
-
-`src/editops.rs:318`: `insert_track` applies the saved default MIDI track's devices, then the slicer pushes a drum kit after them. With a Poly Synth as the default, the new track holds [Poly Synth, Drum Sampler Kit] and the slices are wrong or not heard. The same as #236 for Convert.
-
-**Fix:** drop the instruments from the new track before adding the kit, or put the kit in the instrument's place.
 
 ### - [ ] 266. Audio Quantize throws away hand-placed warp markers (Medium)
 
@@ -169,65 +72,6 @@ from the Groove Pool and clip envelopes disappear and the clip sounds different.
 
 **Fix:** map beats through `clip_pos`/`clip_end` before `audio_secs`.
 
-### - [ ] 273. Changing a warped clip's BPM leaves its clip envelopes behind (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-04 06:30 UTC, commit `53c9200` (part 5, third pass)
-
-`src/model.rs:1774`: `set_warp_bpm` scales length, loop start and markers but not `c.envelopes`, so a Transposition jump at beat 4 stays at 4 when halving the BPM moves the hit to 8. With `warp_bpm` 0 it takes the unclamped request as the old tempo, so asking for 10 BPM doubles the length. Related to #59.
-
-**Fix:** scale the envelope points (and linked lanes' `unlinked` lengths) by `k`, and use the clamped value for `old` when `warp_bpm` is 0.
-
-### - [x] 275. The solo shortcut does not unsolo return tracks (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 06:30 UTC, commit `53c9200` (part 5, third pass)
-- **Re-checked:** 2026-12-05 13:01 UTC, still present (targeted review of the song model and editing)
-- **Fixed:** 2026-12-05 18:47 UTC, on top of commit `20a6dd8`. The solo shortcut clears the returns' solo too, and does nothing on the Main track.
-
-`src/actions.rs:148`: `solo_selected` clears `solo` only on `song.tracks`, so a soloed return stays soloed alongside the newly soloed track.
-
-**Fix:** clear `solo` on `song.returns` too, and do nothing for the Main track.
-
-### - [x] 276. The arm shortcut on a return or Main adds an empty undo step (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 06:30 UTC, commit `53c9200` (part 5, third pass)
-- **Re-checked:** 2026-12-05 13:01 UTC, still present (targeted review of the song model and editing)
-- **Fixed:** 2026-12-05 18:47 UTC, on top of commit `20a6dd8`. `arm_selected` keeps a step only when a track was armed or disarmed.
-
-`src/actions.rs:163`: `arm_selected` calls `self.changed()` even when nothing was armed, adding a "Change" row to the history and marking the Set unsaved.
-
-**Fix:** call `changed()` only when `t.arm` was flipped.
-
-### - [ ] 382. Consolidate brings back the notes of deactivated clips (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-05 13:01 UTC, commit `db0b913` (targeted review of the song model and editing: `model`, `editops`, `selkeep`, `actions`)
-
-`src/editops.rs:56`: `midi_range_clip` and `arr_clip_notes` collect notes from every MIDI clip in the range without checking `clip.active`, and the new clip is active; Consolidate Time to New Scene (line 207) uses the same path. A deactivated variation clip overlapping an active drum clip is played on top of the drums after Consolidate.
-
-**Fix:** skip clips with `!c.clip.active` in `midi_range_clip` (and treat deactivated audio clips the same way when rendering).
-
-### - [x] 383. Moving to another track keeps the old track's device number selected (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-05 13:01 UTC, commit `db0b913` (targeted review of the song model and editing: `model`, `editops`, `selkeep`, `actions`)
-- **Fixed:** 2026-12-05 18:47 UTC, on top of commit `20a6dd8`. Moving to the next or previous track lets go of the device number.
-
-`src/selkeep.rs:127`: the rule that drops a device number left over from another track's chain (lines 145–153) runs only in the `m.edit_gen != edit_gen` branch, after a Set edit; `select_neighbor_track` (`src/actions.rs:199`) and other `set_track` callers do not call `set_device`. With device 2 (a compressor) selected on track 1, the next-track key shows track 2's device 2 (say a reverb) as selected, and Delete Device or Rename then acts on a device the person never picked.
-
-**Fix:** run the device check whenever the track changed, not only after an edit, or call `set_device(None)` in `select_neighbor_track`.
-
-### - [ ] 384. Automation on a device in a drum kit's return chain has no name, start value or effect (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-05 13:01 UTC, commit `db0b913` (targeted review of the song model and editing: `model`, `editops`, `selkeep`, `actions`)
-
-`src/model.rs:827`: `find_device_deep` (used by `Track::device_deep`) searches `d.chains` but not `d.kit_returns`, while `renew_device_ids`, `fix` and `audio_refs_mut` all walk `kit_returns`. A lane on the reverb in kit return A shows as just "Device", a new lane starts at 0.5 (`current_norm` is None) and `denorm` gives None.
-
-**Fix:** also search `d.kit_returns` in `find_device_deep`, and check that the engine's automation lookup does the same.
-
 ### - [ ] 385. The selection check hashes every note of the selected clip each frame (Low)
 
 - **Status:** Open
@@ -236,69 +80,3 @@ from the Groove Pool and clip envelopes disappear and the clip sounds different.
 `src/selkeep.rs:179`: `keep` runs once a frame and always calls `notes_check`, which allocates a mask the size of the note list and hashes every note, outside the edit-count check. With a 200,000-note clip selected, every idle frame allocates 200 KB and hashes 200,000 notes.
 
 **Fix:** compute `notes_check` only when `edit_gen` changed or the picks or clip were set; otherwise reuse `m.notes_check`.
-
-### - [x] 386. Consolidate Time to New Scene adds an empty scene when there is nothing to consolidate (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-05 13:01 UTC, commit `db0b913` (targeted review of the song model and editing: `model`, `editops`, `selkeep`, `actions`)
-- **Fixed:** 2026-12-05 18:47 UTC, on top of commit `20a6dd8`. The clips are made first; with none, no scene is added and the note says nothing played there.
-
-`src/editops.rs:182`: the scene is pushed and every track resized before any clip is made; with `n == 0` (an empty range, or every render failed) the scene stays, an undo step is recorded and the message says "Scene 9 holds 0 clips".
-
-**Fix:** build the clips first and add the scene only when `n > 0`; otherwise just say nothing was there.
-
-### - [ ] 387. Import MIDI File in Session View loses the clips when the Set has no scenes (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-05 13:01 UTC, commit `db0b913` (targeted review of the song model and editing: `model`, `editops`, `selkeep`, `actions`)
-
-`src/editops.rs:572`: with no scenes it sizes the slots to `scenes.len().max(1)` and puts the clip in slot 0, but `fix_set_wide` later resizes every track's slots to `scenes.len()`, which is 0, and drops it; the message still says the parts were imported. A Set opened from a file with zero scenes gets the new tracks with no clips.
-
-**Fix:** add a scene first when `self.song.scenes` is empty (or import to the Arrangement instead).
-
-### - [x] 388. With a return or the Main track selected, the next- and previous-track keys jump to the wrong track (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-05 13:01 UTC, commit `db0b913` (targeted review of the song model and editing: `model`, `editops`, `selkeep`, `actions`)
-- **Fixed:** 2026-12-05 18:47 UTC, on top of commit `20a6dd8`. From a return or the Main track, down goes to the first track and up to the last.
-
-`src/actions.rs:194`: `cur` falls back to 0 for anything but a regular track, so moving down selects track 2 (skipping track 1) and moving up selects the last track.
-
-**Fix:** when the selection is not a regular track, select the first track (moving down) or the last (moving up).
-
-### - [x] 401. Unfreeze throws away the name, group, routing and automation changed while the track was frozen (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-05 13:19 UTC, commit `db0b913` (targeted review of the main interface views: `app`, `arrange`, `session`, `detail`, by risk)
-- **Fixed:** 2026-12-05 17:28 UTC, on top of commit `07a31e6`. Unfreeze puts back only what freezing replaced: the kind, devices, clips and the devices' automation; the name, colour, group, routing, mixer and mixer automation stay as they are.
-
-`src/app.rs:4796`: `unfreeze_track` replaces the whole track with its stored copy (`*tt = *orig`), keeping only volume, pan, mute, solo and sends, so the name, colour, group, input and output routing, arm state and mixer automation drawn while frozen go back to Freeze time without a message; `group` then points at the old group while the track sits among the new group's members.
-
-**Fix:** copy back only what freezing replaced (kind, devices, arrangement, slots, device automation) and keep the track's current fields.
-
-### - [ ] 403. Notes recorded into the right half of a split arrangement clip land in a part that never plays (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-05 13:19 UTC, commit `db0b913` (targeted review of the main interface views: `app`, `arrange`, `session`, `detail`, by risk)
-
-`src/app.rs:197`: `record_into` computes the clip-local start as `beat0 - a.start` and ignores `a.offset`; the non-looping length check (lines 200–202) ignores it too. After splitting a 4-bar clip at bar 3 (right piece offset 8 beats), a note recorded at the right piece's start is stored at clip beat 0, inside the skipped part: silent and invisible.
-
-**Fix:** use `beat0 - a.start + a.offset` (wrapped for looping clips), and measure the length against offset + len.
-
-### - [ ] 464. A duplicated or pasted group keeps its sidechains on the original tracks (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-06 00:48 UTC, commit `2ad3cf7` (review of the fix rounds 90-100, `07a31e6..2ad3cf7`)
-
-`src/model.rs:2298`: `insert_track_block` gives every copied track a new id but does not point references inside the block at the copies: a device's `sidechain` (at any rack depth) and track-to-track routing by uid still name the originals. After duplicating a group with a Bass compressor keyed from Kick, the copy still ducks to the original Kick.
-
-**Fix:** remap `Device::sidechain` and track routing references through `map` in `insert_track_block`, as `group` already is.
-
-### - [ ] 478. Grouping tracks from two sub-groups of one group takes them out of that group (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-06 01:08 UTC, commit `2ad3cf7` (second, high-effort pass over the fix rounds 90-100 in `engine.rs`, `model.rs`, `app.rs`, `netsync.rs`)
-
-`src/model.rs:2343`: the new group keeps a parent only when every pick has the same direct group; otherwise it goes to the top level. With G0 = [G1 = [A], G2 = [B]], grouping A and B moves them out of G0, so G0's processing and routing no longer apply.
-
-**Fix:** use the nearest group shared by all picks as the new group's parent.

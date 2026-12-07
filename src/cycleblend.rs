@@ -286,11 +286,19 @@ pub struct CycleBlend {
     target: usize,
     v: [Voice; VOICES],
     events: Vec<crate::inst::NoteEv>,
+    /// pitch bend in semitones, the wheel's place (-1..1), its range (RPN 0) and the RPN picked
+    bend: f32,
+    bend_norm: f32,
+    bend_range: f32,
+    rpn: u8,
+    /// the sustain pedal (CC 64): down, and the notes it holds
+    pedal: bool,
+    pedal_held: Vec<(u8, u32)>,
 }
 
 impl CycleBlend {
     pub fn new() -> Self {
-        Self { p: Params::new(&CB_INFO), sr: 48_000.0, src: [None, None], target: 0, v: [Voice::default(); VOICES], events: Vec::with_capacity(crate::inst::queue_room(CB_NOTES)) }
+        Self { p: Params::new(&CB_INFO), sr: 48_000.0, src: [None, None], target: 0, v: [Voice::default(); VOICES], events: Vec::with_capacity(crate::inst::queue_room(CB_NOTES)), bend: 0.0, bend_norm: 0.0, bend_range: 2.0, rpn: 0, pedal: false, pedal_held: Vec::with_capacity(128) }
     }
     fn g(&self, id: &str) -> f32 {
         self.p.get(id).unwrap_or(0.0)
@@ -379,13 +387,56 @@ impl Plugin for CycleBlend {
     // (the queue is bounded, with room made up front: past 1,024 waiting, new notes are dropped;
     // note-offs still go in, up to 2,048, so a flood can't leave a note hanging)
     fn note_on(&mut self, offset: usize, note: u8, velocity: u8) {
+        // (a key struck again under the pedal is a new note: pedal-up doesn't end it)
+        self.pedal_held.retain(|h| h.0 != note);
         crate::inst::queue_note(&mut self.events, (offset, note, velocity.max(1), 0), CB_NOTES);
     }
     fn note_off(&mut self, offset: usize, note: u8) {
+        // the sustain pedal holds the note until it comes up
+        if self.pedal {
+            crate::inst::pedal_hold(&mut self.pedal_held, note, 0);
+            return;
+        }
         crate::inst::queue_note(&mut self.events, (offset, note, 0, 0), CB_NOTES);
     }
     fn all_notes_off(&mut self) {
+        self.pedal = false;
+        self.pedal_held.clear();
         self.v.iter_mut().for_each(|v| v.held = false);
+    }
+    /// Pitch bend (two semitones, or the RPN 0 range), the sustain pedal, and All Notes Off,
+    /// All Sound Off and Reset All Controllers, as the other instruments take them.
+    fn midi(&mut self, offset: usize, msg: [u8; 3]) {
+        match (msg[0] & 0xF0, msg[1]) {
+            (0xE0, _) => {
+                self.bend_norm = ((((msg[2] as i32 & 0x7F) << 7) | (msg[1] as i32 & 0x7F)) - 8192) as f32 / 8192.0;
+                self.bend = self.bend_norm * self.bend_range;
+            }
+            (0xB0, 101) => self.rpn = if msg[2] == 0 { self.rpn | 1 } else { self.rpn & !1 },
+            (0xB0, 100) => self.rpn = if msg[2] == 0 { self.rpn | 2 } else { self.rpn & !2 },
+            (0xB0, 6) if self.rpn == 3 => {
+                self.bend_range = (msg[2] & 0x7F).clamp(1, 48) as f32;
+                self.bend = self.bend_norm * self.bend_range;
+            }
+            (0xB0, 64) => {
+                self.pedal = msg[2] >= 64;
+                if !self.pedal {
+                    while let Some((n, id)) = self.pedal_held.pop() {
+                        crate::inst::queue_note(&mut self.events, (offset, n, 0, id), CB_NOTES);
+                    }
+                }
+            }
+            (0xB0, 123) => self.all_notes_off(),
+            (0xB0, 120) => {
+                self.all_notes_off();
+                self.reset();
+            }
+            (0xB0, 121) => {
+                self.bend_norm = 0.0;
+                self.bend = 0.0;
+            }
+            _ => {}
+        }
     }
     fn tail_samples(&self) -> usize {
         (self.g("release") * 0.001 * self.sr * 8.0) as usize
@@ -396,6 +447,7 @@ impl Plugin for CycleBlend {
             c[..n].fill(0.0);
         }
         let sr = self.sr;
+        let bend = self.bend;
         let isr = 1.0 / sr;
         let cyc = self.g("cycles") as usize;
         let blend = self.g("blend") / 100.0;
@@ -458,7 +510,7 @@ impl Plugin for CycleBlend {
             let mut out = 0.0;
             for v in self.v.iter_mut().filter(|v| v.on) {
                 // (in the Set's tuning, as every instrument)
-                let f_note = 440.0 * 2f32.powf((v.note as f32 + soundcraft_dsp::tune_cents(v.note) / 100.0 - 69.0) / 12.0);
+                let f_note = 440.0 * 2f32.powf((v.note as f32 + soundcraft_dsp::tune_cents(v.note) / 100.0 + bend - 69.0) / 12.0);
                 // the pitch and amp curves, every 16 samples
                 if v.tick == 0 {
                     v.ratio = match &p_src {
@@ -533,6 +585,25 @@ mod tests {
     use super::*;
 
     const SR: f32 = 48_000.0;
+
+    /// Cycle Blend takes the pitch bend, the sustain pedal and the panic messages (#132, #249).
+    #[test]
+    fn cycle_blend_takes_bend_pedal_and_panic() {
+        let mut c = CycleBlend::new();
+        c.midi(0, [0xE0, 0x7F, 0x7F]);
+        assert!((c.bend - 2.0).abs() < 0.01, "{}", c.bend);
+        c.midi(0, [0xB0, 121, 0]);
+        assert_eq!(c.bend, 0.0);
+        c.note_on(0, 60, 100);
+        c.midi(0, [0xB0, 64, 127]);
+        c.note_off(0, 60);
+        assert!(c.events.iter().all(|e| !(e.1 == 60 && e.2 == 0)), "held by the pedal");
+        c.midi(0, [0xB0, 64, 0]);
+        assert!(c.events.iter().any(|e| e.1 == 60 && e.2 == 0), "let go at pedal-up");
+        c.midi(0, [0xB0, 64, 127]);
+        c.midi(0, [0xB0, 123, 0]);
+        assert!(!c.pedal && c.pedal_held.is_empty());
+    }
 
     /// A saw-like tone: `f0` Hz with a slow vibrato of `vib` semitones, decaying.
     fn tone(f0: f32, vib: f32, secs: f32) -> Vec<f32> {
@@ -632,6 +703,17 @@ mod tests {
         let x = blend(tone(220.0, 0.0, 2.0), tone(330.0, 0.0, 2.0), &[("pitch_from", 0.0), ("amp_from", 0.0), ("attack_from", 0.0)], 69);
         let n = crossings(&x[4800..4800 + 24_000]) as f32 / 0.5;
         assert!((n - 440.0).abs() < 12.0, "{n} Hz");
+    }
+
+    /// Cycle Blend plays in the Set's tuning: an octave up for its key, twice the pitch (#138).
+    #[test]
+    fn the_note_follows_the_tuning() {
+        let play = || blend(tone(220.0, 0.0, 2.0), tone(330.0, 0.0, 2.0), &[("pitch_from", 0.0), ("amp_from", 0.0), ("attack_from", 0.0)], 69);
+        let plain = crossings(&play()[4800..28_800]) as f32;
+        let mut table = [0.0f32; 128];
+        table[69] = 1200.0;
+        let tuned = crossings(&soundcraft_dsp::with_tuning(Some(&table), play)[4800..28_800]) as f32;
+        assert!((tuned / plain - 2.0).abs() < 0.1, "{plain} -> {tuned}");
     }
 
     #[test]

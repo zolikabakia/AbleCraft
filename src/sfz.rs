@@ -29,6 +29,11 @@ pub struct Region {
     /// the release time in seconds, if given
     pub release: Option<f32>,
     pub looped: bool,
+    /// where the sample starts and ends, and its loop (frames; `end` and `loop_end` inclusive)
+    pub offset: usize,
+    pub end: Option<usize>,
+    pub loop_start: Option<usize>,
+    pub loop_end: Option<usize>,
 }
 
 /// Most zones an instrument becomes (larger instruments keep their first this many samples).
@@ -103,27 +108,41 @@ pub fn parse(text: &str) -> Vec<Region> {
     let mut clean = String::with_capacity(text.len());
     let mut in_block = false;
     for line in text.lines() {
-        let mut l = line.to_string();
-        if in_block {
-            match l.find("*/") {
-                Some(p) => {
-                    l = l[p + 2..].to_string();
-                    in_block = false;
+        // (comments in the order they come: a `//` ends the line unless a block comment is
+        // open, and a `/*` inside a `//` comment opens nothing; any number of blocks a line)
+        let mut l = String::new();
+        let mut rest = line;
+        loop {
+            if in_block {
+                match rest.find("*/") {
+                    Some(p) => {
+                        rest = &rest[p + 2..];
+                        in_block = false;
+                        l.push(' ');
+                    }
+                    None => break,
                 }
-                None => continue,
-            }
-        }
-        if let Some(p) = l.find("/*") {
-            match l[p..].find("*/") {
-                Some(q) => l.replace_range(p..p + q + 2, " "),
-                None => {
-                    l.truncate(p);
-                    in_block = true;
+            } else {
+                match (rest.find("/*"), rest.find("//")) {
+                    (Some(b), Some(c)) if c < b => {
+                        l.push_str(&rest[..c]);
+                        break;
+                    }
+                    (None, Some(c)) => {
+                        l.push_str(&rest[..c]);
+                        break;
+                    }
+                    (Some(b), _) => {
+                        l.push_str(&rest[..b]);
+                        rest = &rest[b + 2..];
+                        in_block = true;
+                    }
+                    (None, None) => {
+                        l.push_str(rest);
+                        break;
+                    }
                 }
             }
-        }
-        if let Some(p) = l.find("//") {
-            l.truncate(p);
         }
         let t = l.trim_start();
         if let Some(rest) = t.strip_prefix("#define") {
@@ -197,6 +216,10 @@ pub fn parse(text: &str) -> Vec<Region> {
             transpose: num("transpose").unwrap_or(0.0).clamp(-48.0, 48.0),
             release: num("ampeg_release"),
             looped,
+            offset: num("offset").filter(|v| *v >= 0.0).map_or(0, |v| v as usize),
+            end: num("end").filter(|v| *v > 0.0).map(|v| v as usize),
+            loop_start: num("loop_start").or_else(|| num("loopstart")).filter(|v| *v >= 0.0).map(|v| v as usize),
+            loop_end: num("loop_end").or_else(|| num("loopend")).filter(|v| *v > 0.0).map(|v| v as usize),
         });
     };
     let mut rest = clean.as_str();
@@ -207,7 +230,9 @@ pub fn parse(text: &str) -> Vec<Region> {
         };
         // (at most 1,024 settings per header, and no more after `MAX_REGIONS` regions)
         if cur.len() < 1024 {
-            cur.extend(opcodes(body).into_iter().take(1024));
+            // (only what is left of the 1,024: never past them)
+            let room = 1024 - cur.len();
+            cur.extend(opcodes(body).into_iter().take(room));
         }
         if regions.len() >= MAX_REGIONS {
             break;
@@ -279,8 +304,20 @@ pub fn load(song: &mut Song, path: &Path) -> Result<(Device, Vec<String>), Strin
             }
             continue;
         };
-        // (transposing the sound up is the same as its root key down)
-        let root = (r.key_center as f32 - r.transpose).round().clamp(0.0, 127.0) as u8;
+        // (transposing the sound up is the same as its root key down; past the ends of the keys,
+        // the rest goes into the tuning, so the pitch stays right)
+        let want = r.key_center as f32 - r.transpose;
+        let root = want.round().clamp(0.0, 127.0);
+        let tune = r.tune + (root - want) * 100.0;
+        let root = root as u8;
+        // the part played and its loop (frames): from offset to end - the loop's end when it loops
+        let start = r.offset;
+        let end = match (r.looped, r.loop_end, r.end) {
+            (true, Some(le), _) if le > start => le + 1,
+            (_, _, Some(e)) if e > start => e + 1,
+            _ => 0,
+        };
+        let loop_start = r.loop_start.filter(|ls| *ls >= start && (end == 0 || *ls < end)).map_or(0, |ls| ls - start);
         dev.zones.push(Zone {
             sample: AudioRef { path: fs, data: Some(data) },
             key_lo: r.lokey,
@@ -288,15 +325,15 @@ pub fn load(song: &mut Song, path: &Path) -> Result<(Device, Vec<String>), Strin
             root,
             vel_lo: r.lovel,
             vel_hi: r.hivel,
-            tune: r.tune,
+            tune,
             gain_db: r.volume,
             pan: r.pan / 100.0,
             looped: r.looped,
-            start: 0,
-            end: 0,
+            start,
+            end,
             warp: false,
             beats: 0.0,
-            loop_start: 0,
+            loop_start,
         });
         if let Some(rl) = r.release {
             release = Some(release.map_or(rl, |x: f32| x.max(rl)));
@@ -313,6 +350,17 @@ pub fn load(song: &mut Song, path: &Path) -> Result<(Device, Vec<String>), Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A `//` comment holding `/*` doesn't open a block comment (#374); loop points and offsets
+    /// are read (#375).
+    #[test]
+    fn comments_and_loop_points_are_read() {
+        let r = parse("<region> sample=a.wav // was /* b.wav\n<region> sample=c.wav /* one */ key=60 /* two */\n");
+        assert_eq!(r.len(), 2, "the second region isn't swallowed");
+        assert_eq!(r[1].lokey, 60);
+        let r = parse("<region> sample=s.wav loop_mode=loop_continuous offset=100 loop_start=48000 loop_end=96000");
+        assert_eq!((r[0].offset, r[0].loop_start, r[0].loop_end), (100, Some(48_000), Some(96_000)));
+    }
 
     /// A hostile SFZ: "nan" values don't reach a zone (#116), defines that double each other
     /// are refused before they fill the memory (#38), and the regions stop at `MAX_REGIONS`
@@ -382,6 +430,28 @@ mod tests {
         assert_eq!((r[1].lokey, r[1].hikey, r[1].key_center, r[1].tune), (64, 64, 64, -12.0));
         // the second group starts afresh: no volume from the first
         assert_eq!((r[2].lovel, r[2].hivel, r[2].volume, r[2].pan, r[2].looped), (65, 127, 0.0, -50.0, true));
+    }
+
+    #[test]
+    fn a_root_pushed_past_the_keys_keeps_its_pitch() {
+        // (#377: a root key moved past 0-127 by `transpose` keeps the rest in the zone's tuning)
+        let dir = std::env::temp_dir().join(format!("ablecraft-sfz-root-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let spec = hound::WavSpec { channels: 1, sample_rate: 48000, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+        let mut w = hound::WavWriter::create(dir.join("tone.wav"), spec).unwrap();
+        for i in 0..480 {
+            w.write_sample(((i as f32 * 0.05).sin() * 8000.0) as i16).unwrap();
+        }
+        w.finalize().unwrap();
+        std::fs::write(dir.join("Far.sfz"), "<region> sample=tone.wav pitch_keycenter=120 transpose=-24\n<region> sample=tone.wav pitch_keycenter=10 transpose=20\n").unwrap();
+        let mut song = Song::default_set_with(1);
+        let (dev, _) = load(&mut song, &dir.join("Far.sfz")).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        // where the sound's own pitch lands: the root, moved by the tuning
+        let heard = |k: usize| dev.zones[k].root as f32 - dev.zones[k].tune / 100.0;
+        assert!((heard(0) - 144.0).abs() < 1e-3, "{}", heard(0));
+        assert!((heard(1) + 10.0).abs() < 1e-3, "{}", heard(1));
     }
 
     #[test]

@@ -401,8 +401,6 @@ fn with_store<R>(f: impl FnOnce(&mut craft_settings::SettingsStore<Prefs>) -> R)
     f(store)
 }
 
-/// The settings as saved on disk now, read afresh (the MCP bridge, a separate process, picks up
-/// what the running AbleCraft saved since it started).
 /// The metronome's Rhythm choices, in beats (0 Auto, -1 one bar).
 pub const CLICK_RHYTHMS: [f64; 10] = [0.0, -1.0, 2.0, 4.0 / 3.0, 1.0, 2.0 / 3.0, 0.5, 1.0 / 3.0, 0.25, 1.0 / 6.0];
 
@@ -420,6 +418,8 @@ pub fn click_rhythm(v: f64) -> f64 {
     }
 }
 
+/// The settings as saved on disk now, read afresh (the MCP bridge, a separate process, picks up
+/// what the running AbleCraft saved since it started).
 pub fn read_saved() -> Prefs {
     open_store(app_dir()).get().clone()
 }

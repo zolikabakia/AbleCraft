@@ -21,6 +21,9 @@ try:
             break
         except OSError:
             time.sleep(0.5)
+    else:
+        sys.exit("FAIL: AbleCraft did not start (no MCP server on its port)")
+    failures = []
     bridge = subprocess.Popen([exe, "--mcp-stdio"], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
     n = 0
 
@@ -36,19 +39,35 @@ try:
         bridge.stdin.flush()
         if note:
             return None
-        return json.loads(bridge.stdout.readline())
+        line = bridge.stdout.readline()
+        if not line:
+            sys.exit(f"FAIL: the bridge closed before answering {method}")
+        try:
+            return json.loads(line)
+        except ValueError:
+            sys.exit(f"FAIL: {method} was answered with {line[:200]!r}")
+
+    # (calls expected to be refused: their error is the right answer)
+    # (save_project: the Set here was never saved by the person, so it has no file to save to)
+    refused = {("save_set", "../escape"), ("run_command", "file.quit"), ("run_command", "options.settings"), ("save_project", None)}
 
     def tool(name, args=None):
         r = send("tools/call", {"name": name, "arguments": args or {}})
         res = r.get("result") or {}
         text = (res.get("content") or [{}])[0].get("text", "") if res else json.dumps(r.get("error"))
-        print(f"{name}: {'ERROR ' if res.get('isError') or 'error' in r else ''}{text[:300]}")
+        bad = bool(res.get("isError") or "error" in r)
+        print(f"{name}: {'ERROR ' if bad else ''}{text[:300]}")
+        key = (name, (args or {}).get("file") or (args or {}).get("id"))
+        if bad and key not in refused:
+            failures.append(name)
         return res
 
     init = send("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "check", "version": "1"}})
     print("initialize:", init.get("result", {}).get("serverInfo"), init.get("result", {}).get("protocolVersion"))
     send("notifications/initialized", note=True)
     tools = send("tools/list", {})
+    if "result" not in tools:
+        sys.exit(f"FAIL: tools/list answered {json.dumps(tools)[:300]}")
     print("tools:", [t["name"] for t in tools["result"]["tools"]])
     tool("set_info")
     tool("set_tempo_key", {"tempo": 128, "key": "A", "scale": "minor"})
@@ -100,6 +119,11 @@ try:
     tool("save_project")
     bridge.stdin.close()
     bridge.wait(timeout=10)
-    print("saved file there:", os.path.isfile(os.path.join(home, "MCP", "check.ablecraft")))
+    saved = os.path.isfile(os.path.join(home, "MCP", "check.ablecraft"))
+    print("saved file there:", saved)
+    if not saved:
+        failures.append("save_set (no file)")
+    print("FAIL: " + ", ".join(failures) if failures else "PASS")
 finally:
     app.kill()
+sys.exit(1 if failures else 0)

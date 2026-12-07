@@ -302,9 +302,8 @@ impl Plugin for DuoSynth {
         // the sustain pedal holds the note until it comes up, then lets it go by its own id (a
         // key pressed again meanwhile is another note, and keeps sounding)
         if self.ev.2 {
-            if !self.ev.3.iter().any(|h| h.0 == note && h.1 == id) {
-                self.ev.3.push((note, id));
-            }
+            // (bounded: a long pedalled passage keeps at most one entry a pitch once full)
+            crate::inst::pedal_hold(&mut self.ev.3, note, id);
         } else {
             self.ev.push_id((offset, note, 0, id));
         }

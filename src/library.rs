@@ -76,7 +76,7 @@ pub fn load_kit(path: &Path) -> Result<(String, Vec<Option<AudioRef>>), String> 
         }
         return Ok((name, pads));
     }
-    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let text = crate::files::read_text_limited(path, PRESET_LIMIT)?;
     let kit: KitFile = serde_json::from_str(&text).map_err(|e| format!("{}: not a kit file ({e})", path.display()))?;
     let dir = path.parent().unwrap_or(Path::new("."));
     let mut pads: Vec<Option<AudioRef>> = vec![None; crate::fx::KIT_PADS];
@@ -112,8 +112,15 @@ pub fn load_rack_preset(path: &Path) -> Result<RackPreset, String> {
     Ok((name, pads, missing))
 }
 
-/// A file of the original's (Set, rack or device preset): XML, usually gzip-compressed.
+/// The largest kit, preset, groove or tuning file read (they are a few KB to a few MB).
+const PRESET_LIMIT: u64 = 64 << 20;
+
+/// A file of the original's (Set, rack or device preset): XML, usually gzip-compressed - read
+/// up to 512 MB either way (a plain file past it is refused before it is read).
 pub(crate) fn read_maybe_gz(path: &Path) -> Result<String, String> {
+    if std::fs::metadata(path).map(|m| m.len()).unwrap_or(0) > 512 << 20 {
+        return Err(format!("{}: too big to open (more than 512 MB)", path.display()));
+    }
     let raw = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     if raw.starts_with(&[0x1f, 0x8b]) {
         // (unpacked up to 512 MB: a small file built to unpack to tens of GB would use up the
@@ -131,9 +138,30 @@ pub(crate) fn read_maybe_gz(path: &Path) -> Result<String, String> {
 /// Gzip data unpacked as text, reading at most `limit` bytes: None when it unpacks to more.
 fn gunzip_limited(raw: &[u8], limit: u64) -> std::io::Result<Option<String>> {
     use std::io::Read;
-    let mut text = String::new();
-    flate2::read::GzDecoder::new(raw).take(limit + 1).read_to_string(&mut text)?;
-    Ok((text.len() as u64 <= limit).then_some(text))
+    // (bytes first, the size checked, then the text: a cut at the limit can fall inside a
+    // character, which would read as bad text instead of "too big")
+    let mut bytes = Vec::new();
+    flate2::read::GzDecoder::new(raw).take(limit + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit {
+        return Ok(None);
+    }
+    String::from_utf8(bytes).map(Some).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+}
+
+#[cfg(test)]
+mod gz_limit_tests {
+    /// Gzip text past the limit says "too big", even when the cut falls inside a character (#230).
+    #[test]
+    fn a_cut_inside_a_character_is_still_too_big() {
+        use std::io::Write;
+        let text = "\u{e9}".repeat(600);
+        let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        enc.write_all(text.as_bytes()).unwrap();
+        let raw = enc.finish().unwrap();
+        // 1,200 bytes of two-byte characters, cut at 1,001: inside one
+        assert!(matches!(super::gunzip_limited(&raw, 1_000), Ok(None)));
+        assert_eq!(super::gunzip_limited(&raw, 2_000).unwrap().unwrap(), text);
+    }
 }
 
 /// The sample file a part of a preset or Set refers to: (absolute path, path relative to the
@@ -294,10 +322,13 @@ pub(crate) fn rack_pads(root: roxmltree::Node, dir: &Path) -> (Vec<Option<AudioR
                     }
         }
     }
-    // samples without a pad of their own fill the empty ones
+    // samples without a pad of their own fill the empty ones from the first pad shown (C1, as
+    // a keyboard reaches) upward, then any left below it
+    let first = crate::fx::KIT_FIRST_SHOWN as usize;
     for a in later {
-        if let Some(slot) = pads.iter_mut().find(|p| p.is_none()) {
-            *slot = Some(a);
+        let free = (first..pads.len()).chain(0..first.min(pads.len())).find(|&i| pads[i].is_none());
+        if let Some(i) = free {
+            pads[i] = Some(a);
         }
     }
     (pads, missing)
@@ -445,7 +476,7 @@ pub fn apply_default_preset(d: &mut crate::model::Device) -> bool {
 }
 
 pub fn load_device_preset(path: &Path) -> Result<PresetFile, String> {
-    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let text = crate::files::read_text_limited(path, PRESET_LIMIT)?;
     let mut f: PresetFile = serde_json::from_str(&text).map_err(|e| format!("{}: not a preset file ({e})", path.display()))?;
     // (a network path for its sample, outside the preset's own folder, is never touched)
     let dir = path.parent().unwrap_or(Path::new("."));
@@ -557,7 +588,7 @@ pub fn save_groove(g: &GrooveFile) -> Result<PathBuf, String> {
 }
 
 pub fn load_groove(path: &Path) -> Result<GrooveFile, String> {
-    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let text = crate::files::read_text_limited(path, PRESET_LIMIT)?;
     let g: GrooveFile = serde_json::from_str(&text).map_err(|e| format!("{}: not a groove file ({e})", path.display()))?;
     // (values a groove can have: a grid from 1/64 to 4 beats, each step at most a grid early or
     // late, velocities -1..1 - a file from anywhere could move notes to beat 0 or far past the
@@ -575,6 +606,36 @@ pub fn load_groove(path: &Path) -> Result<GrooveFile, String> {
         return Err(format!("{}: not a groove AbleCraft can use (its grid, timing or velocities are out of range)", path.display()));
     }
     Ok(g)
+}
+
+#[cfg(test)]
+mod rack_pad_tests {
+    use super::*;
+
+    /// A rack preset's samples without a drum branch of their own go on the pads from C1 (the
+    /// first shown, where a keyboard reaches), not on notes 0, 1, 2 (#371).
+    #[test]
+    fn loose_samples_land_from_the_first_shown_pad() {
+        let dir = std::env::temp_dir().join(format!("ablecraft-rackpads-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let mut xml = String::from("<Preset>");
+        for k in 0..3 {
+            let p = dir.join(format!("s{k}.wav"));
+            crate::engine::write_render(&[0.0f32; 64], &p.to_string_lossy(), 48_000).unwrap();
+            xml.push_str(&format!("<SampleRef><FileRef><Path Value=\"{}\"/></FileRef></SampleRef>", p.to_string_lossy().replace('\\', "/")));
+        }
+        xml.push_str("</Preset>");
+        let doc = roxmltree::Document::parse(&xml).unwrap();
+        let (pads, missing) = rack_pads(doc.root(), &dir);
+        for k in 0..3 {
+            let _ = std::fs::remove_file(dir.join(format!("s{k}.wav")));
+        }
+        let _ = std::fs::remove_dir(&dir);
+        assert!(missing.is_empty(), "{missing:?}");
+        let first = crate::fx::KIT_FIRST_SHOWN as usize;
+        assert!(pads[..first].iter().all(|p| p.is_none()), "nothing below the first pad shown");
+        assert!(pads[first..first + 3].iter().all(|p| p.is_some()));
+    }
 }
 
 #[cfg(test)]
@@ -709,12 +770,12 @@ pub fn parse_scala_scale(text: &str) -> Result<(String, Vec<f32>), String> {
 
 /// A Scala file of any size.
 pub fn load_scala_scale(path: &Path) -> Result<(String, Vec<f32>), String> {
-    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let text = crate::files::read_text_limited(path, PRESET_LIMIT)?;
     parse_scala_scale(&text)
 }
 
 pub fn load_scala(path: &Path) -> Result<(String, [f32; 12]), String> {
-    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let text = crate::files::read_text_limited(path, PRESET_LIMIT)?;
     parse_scala(&text)
 }
 
@@ -865,8 +926,11 @@ pub fn guess_key(name: &str) -> Option<String> {
         // a mode right after it, or as the next word ("C major")
         let next = toks.get(i + 1).map(|s| s.to_lowercase()).unwrap_or_default();
         let m = mode_part.to_lowercase();
-        let minor = matches!(m.as_str(), "m" | "min" | "minor") || (m.is_empty() && matches!(next.as_str(), "minor" | "min"));
-        let major = matches!(m.as_str(), "maj" | "major" | "M") || (m.is_empty() && matches!(next.as_str(), "major" | "maj"));
+        // (a capital M is major - "CM" - read before the case is dropped, which would make it
+        // the minor "m")
+        let big_m = mode_part == "M";
+        let minor = !big_m && (matches!(m.as_str(), "m" | "min" | "minor") || (m.is_empty() && matches!(next.as_str(), "minor" | "min")));
+        let major = big_m || matches!(m.as_str(), "maj" | "major") || (m.is_empty() && matches!(next.as_str(), "major" | "maj"));
         if !minor && !major && !(acc != 0 && m.is_empty()) {
             continue;
         }
@@ -925,6 +989,9 @@ mod tag_guess_tests {
         assert_eq!(guess_key("pad_F#m_long").as_deref(), Some("F# Minor"));
         assert_eq!(guess_key("Lead Eb major").as_deref(), Some("D# Major"));
         assert_eq!(guess_key("Cmaj7 stab").as_deref(), None, "a chord name is not a key");
+        // a capital M is major, a small one minor (#241)
+        assert_eq!(guess_key("Pad CM 90bpm").as_deref(), Some("C Major"));
+        assert_eq!(guess_key("Pad Cm 90bpm").as_deref(), Some("C Minor"));
         assert_eq!(guess_key("A Loop Four Floor"), None, "a lone letter is not a key");
         assert_eq!(guess_genre("loop four floor 124 bpm"), Some("House"));
         assert_eq!(guess_genre("loop trap 140 bpm"), Some("Hip Hop"));

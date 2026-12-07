@@ -46,6 +46,8 @@ struct Voice {
     amp: f32,
     pitch: f32,
     rising: bool,
+    /// Stop: fading out over about 10 ms
+    stopping: bool,
 }
 
 pub struct DrumSampler {
@@ -73,7 +75,7 @@ impl DrumSampler {
         let end = (start + (self.g("length") / 100.0) as f64 * frames).min(frames - 1.0);
         // a free voice, else the oldest
         let k = self.v.iter().position(|v| !v.on).unwrap_or_else(|| (0..VOICES).max_by(|a, b| self.v[*a].t.total_cmp(&self.v[*b].t)).unwrap_or(0));
-        self.v[k] = Voice { on: true, note, vel: vel as f32 / 127.0, pos: start, end, t: 0.0, ph: 0.0, amp: 0.0, pitch: 1.0, rising: true };
+        self.v[k] = Voice { on: true, note, vel: vel as f32 / 127.0, pos: start, end, t: 0.0, ph: 0.0, amp: 0.0, pitch: 1.0, rising: true, stopping: false };
     }
     fn noise(&mut self) -> f32 {
         self.rng ^= self.rng << 13;
@@ -109,9 +111,9 @@ impl Plugin for DrumSampler {
     // one-shot: a hit plays through whatever the key does
     fn note_off(&mut self, _offset: usize, _note: u8) {}
     fn all_notes_off(&mut self) {
-        // (stopping lets the hits ring out fast instead of cutting them)
+        // (stopping lets the hits fade out fast instead of cutting them: see `stopping`)
         for v in self.v.iter_mut() {
-            v.end = v.end.min(v.pos + 0.01 * self.sr as f64);
+            v.stopping = true;
         }
     }
     fn tail_samples(&self) -> usize {
@@ -148,6 +150,8 @@ impl Plugin for DrumSampler {
         let ffreq = self.g("fx_freq");
         let att = 1.0 / (self.g("attack") * 0.001 * sr).max(1.0);
         let dk = (-isr / (self.g("decay") * 0.001).max(1e-4)).exp();
+        // (Stop's fade: down 80 dB in about 10 ms)
+        let stop_k = (-isr / 0.00115f32).exp();
         let vel_vol = self.g("vel_vol") / 100.0;
         let level = db_to_gain(self.g("level"));
         let q = 0.6 + (self.g("res") / 100.0).powi(2) * 8.0;
@@ -178,6 +182,14 @@ impl Plugin for DrumSampler {
                     }
                 } else {
                     x.amp *= dk;
+                }
+                // Stop: a fade of about 10 ms, then the hit ends - not a cut to nothing
+                if x.stopping {
+                    x.amp *= stop_k;
+                    if x.amp < 1e-4 {
+                        x.on = false;
+                        continue;
+                    }
                 }
                 // the read position, Pitch Env falling to nothing from its start
                 let semis = x.note as f32 - root + transpose + penv * x.pitch;
@@ -256,6 +268,29 @@ mod tests {
         fn channel(&self, ch: usize) -> Option<&[f32]> {
             self.0.get(ch).map(|c| c.as_slice())
         }
+    }
+
+    /// Stop fades a long hit out over about 10 ms - no jump from full level to nothing (#242).
+    #[test]
+    fn stop_fades_a_hit_out() {
+        let mut d = DrumSampler::new();
+        d.prepare(48_000.0, 512, 2);
+        let tone: Vec<f32> = (0..96_000).map(|i| (i as f32 * 60.0 / 48_000.0 * std::f32::consts::TAU).sin() * 0.8).collect();
+        d.set_sample(Some(Arc::new(Buf(vec![tone.clone(), tone]))));
+        d.set_param("decay", 4_000.0);
+        d.note_on(0, 60, 127);
+        let mut io = vec![vec![0.0f32; 512]; 2];
+        d.process(&mut io, 512);
+        d.all_notes_off();
+        let mut out = vec![];
+        for _ in 0..4 {
+            let mut io = vec![vec![0.0f32; 512]; 2];
+            d.process(&mut io, 512);
+            out.extend_from_slice(&io[0]);
+        }
+        let jump = out.windows(2).fold(0.0f32, |m, w| m.max((w[1] - w[0]).abs()));
+        assert!(jump < 0.05, "no sudden step: {jump}");
+        assert!(out[1_500..].iter().all(|x| x.abs() < 1e-3), "silent within about 30 ms");
     }
 
     fn play(set: &[(&str, f32)], note: u8) -> Vec<f32> {

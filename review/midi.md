@@ -38,16 +38,6 @@ front.
 
 **Fix:** set `self.midi_in = None` before opening again, and honour ABLECRAFT_NO_MIDI as startup does (`src/app.rs:768`).
 
-### - [x] 438. Quitting or turning the audio engine off leaves notes sounding on an external synth (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-05 14:21 UTC, commit `db0b913` (targeted review of the rest of part 2, `main.rs` and `build.rs`)
-- **Fixed:** 2026-12-05 16:05 UTC, on top of commit `07a31e6`. `Rt::release_midi_out` sends each note sent out its note-off on its own port and channel, then All Notes Off on every port: at Stop (so when the engine is turned off too) and when AbleCraft closes (with a moment for the MIDI-out thread). Stop is tested (`notes_sent_out_always_end`); quitting is not.
-
-`src/midi_out.rs:40`: the "all notes off on every port" message (port `usize::MAX`) is handled, but nothing in `src/` sends it, and the open notes in `ext_on` are never released at shutdown. A held chord on a hardware synth keeps droning after AbleCraft quits or the engine is turned off.
-
-**Fix:** send `(usize::MAX, [0;3])` from Stop/Panic, from `toggle_audio_engine` and when the app closes, and wait for the MIDI-out thread to drain it before exiting.
-
 ### - [x] 444. If opening the MIDI outputs takes more than 3 s, AbleCraft starts with none (Low)
 
 - **Status:** Fixed, not yet verified
@@ -57,31 +47,3 @@ front.
 `src/midi_out.rs:52`: `recv_timeout(3s)` gives up and the names sent later are lost, so `out_ports` stays empty while the thread still holds the ports (exclusively on Windows); start-up also blocks the window for up to 3 s. A slow virtual driver leaves MIDI To empty and surface feedback silent.
 
 **Fix:** keep the receiver and pick up the names later in the UI loop, or let the thread report them asynchronously.
-
-### - [ ] 459. Every Stop sends Sustain Off and All Notes Off to every MIDI output port (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-06 00:48 UTC, commit `2ad3cf7` (review of the fix rounds 90-100, `07a31e6..2ad3cf7`)
-
-`src/engine.rs:2565`: `Rt::stop` calls `release_midi_out`, which always sends `(usize::MAX, ..)`, and the MIDI-out thread turns that into `panic_messages()` on every connection, all 16 channels. A hardware synth played by hand, or by other software through a virtual port, loses its sustain pedal and notes at every Stop in AbleCraft, though no track sends to it.
-
-**Fix:** at Stop, send only the note-offs for the notes in `ext_on`; keep the all-ports panic for turning the engine off and quitting, or limit it to the ports and channels tracks used.
-
-### - [ ] 460. Reopening the output at another sample rate leaves notes hanging on an external synth (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-06 00:48 UTC, commit `2ad3cf7` (review of the fix rounds 90-100, `07a31e6..2ad3cf7`)
-- **Re-checked:** 2026-12-06 01:08 UTC, still present (second pass over the fix rounds)
-
-`src/engine.rs:5383`: the rebuild keeps `midi_out`, `out_ports` and `chase` (#205), but `*rt = Rt::new(..)` drops the old `TrackRt`s with their `ext_on` lists without sending note-offs, so a note held on a hardware synth when the output changes rate drones until Panic or quit.
-
-**Fix:** call `rt.release_midi_out()` before `Rt::new`, while the old tracks still hold `ext_on`.
-
-### - [ ] 470. After the output changes sample rate, MIDI clock out stops (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-06 01:08 UTC, commit `2ad3cf7` (second, high-effort pass over the fix rounds 90-100 in `engine.rs`, `model.rs`, `app.rs`, `netsync.rs`)
-
-`src/engine.rs:5383`: the rebuild keeps `midi_out`, `out_ports` and `chase` (#205) but not `clock_ports`, which only `apply_clock_ports` sets at start or on a change, so `send_clock` returns early and a drum machine synced to AbleCraft stops following after a switch from 44.1 to 48 kHz. The hanging notes from the same rebuild are #460.
-
-**Fix:** carry `clock_ports` across the rebuild.

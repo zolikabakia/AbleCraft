@@ -845,13 +845,14 @@ pub fn find_device_deep_mut(devs: &mut [Device], uid: u64) -> Option<&mut Device
     None
 }
 
-/// A device by id among `devs` and, inside racks, their chains' devices (at any depth).
+/// A device by id among `devs` and, inside racks and drum kits, their chains' and kit returns'
+/// devices (at any depth).
 pub fn find_device_deep(devs: &[Device], uid: u64) -> Option<&Device> {
     for d in devs {
         if d.uid == uid {
             return Some(d);
         }
-        for c in &d.chains {
+        for c in d.chains.iter().chain(d.kit_returns.iter()) {
             if let Some(x) = find_device_deep(&c.devices, uid) {
                 return Some(x);
             }
@@ -1132,9 +1133,45 @@ impl Device {
         self.kind == "rack"
     }
     /// Whether a rack plays notes (some chain has an instrument) - an instrument rack.
+    /// What the chain rules see in this device: an instrument (a rack with one counts), a MIDI
+    /// effect, or anything else.
+    pub fn role(&self) -> DeviceRole {
+        if self.is_instrument() {
+            DeviceRole::Instrument
+        } else if crate::fx::is_midi_fx(&self.kind) {
+            DeviceRole::MidiEffect
+        } else {
+            DeviceRole::Other
+        }
+    }
+
+    /// A rack's macro mappings after a chain went in at `at`: those on it or after it move one
+    /// on, so each stays on its own chain.
+    pub fn macros_after_chain_insert(&mut self, at: usize) {
+        for m in self.macro_maps.iter_mut().filter(|m| m.chain >= at) {
+            m.chain += 1;
+        }
+    }
+
+    /// A rack's macro mappings after a device went in at `at` in chain `chain`: those on it or
+    /// after it move one on, so each stays on its own device.
+    pub fn macros_after_device_insert(&mut self, chain: usize, at: usize) {
+        for m in self.macro_maps.iter_mut().filter(|m| m.chain == chain && m.dev >= at) {
+            m.dev += 1;
+        }
+    }
+
     pub fn rack_has_instrument(&self) -> bool {
         self.chains.iter().any(|c| c.devices.iter().any(|d| d.is_instrument() || d.rack_has_instrument()))
     }
+}
+
+/// Where a device may go in a track's chain (see `Track::put_device`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeviceRole {
+    Instrument,
+    MidiEffect,
+    Other,
 }
 
 fn shown() -> bool {
@@ -1792,14 +1829,43 @@ pub fn bpm_from_name(name: &str) -> Option<f64> {
 /// Changes a warped clip's tempo, keeping the same stretch of audio between its markers (they
 /// are in beats, so they scale with it).
 pub fn set_warp_bpm(c: &mut Clip, bpm: f64) {
-    let old = if c.warp_bpm > 0.0 { c.warp_bpm } else { bpm };
     let bpm = bpm.clamp(20.0, 999.0);
+    // (no tempo yet: the one asked for, as it will be kept - a 10 asked for is 20)
+    let old = if c.warp_bpm > 0.0 { c.warp_bpm } else { bpm };
     let k = bpm / old;
+    scale_clip_time(c, k);
+    // (the warp markers' beats move with the clip; the seconds of audio they pin stay)
+    for m in c.warp_markers.iter_mut() {
+        m[0] *= k;
+    }
+    c.warp_bpm = bpm;
+}
+
+/// Stretches a clip's own timeline by `k`: its length, loop start, start and end markers, and
+/// its envelopes' points (an unlinked envelope's own loop too) - so loop and markers stay where
+/// the notes or the audio are. The notes themselves are the caller's (all, or a selection).
+pub fn scale_clip_time(c: &mut Clip, k: f64) {
     c.length *= k;
     c.loop_start *= k;
     c.start_marker *= k;
     c.end_marker *= k;
-    c.warp_bpm = bpm;
+    for l in c.envelopes.iter_mut() {
+        for p in l.points.iter_mut() {
+            p.beat *= k;
+        }
+        l.unlinked *= k;
+    }
+}
+
+/// Duplicate Loop: the loop's notes - from the loop start - copied after it, and the clip made
+/// longer by the loop's span; an intro before the loop start isn't played again inside the loop.
+pub fn duplicate_loop(c: &mut Clip) {
+    let l = c.length;
+    let ls = if c.looping { c.loop_start.clamp(0.0, l) } else { 0.0 };
+    let span = l - ls;
+    let copy: Vec<Note> = c.notes.iter().filter(|n| n.start >= ls && n.start < l).map(|n| Note { start: n.start + span, ..*n }).collect();
+    c.notes.extend(copy);
+    c.length = l + span;
 }
 
 /// Where a clip that doesn't loop stops: its End marker (or the loop end when it has none),
@@ -1972,6 +2038,47 @@ fn def_monitor() -> u8 {
 }
 
 impl Track {
+    /// Puts `d` into this track's chain by the rules the interface keeps everywhere: an
+    /// instrument only on a MIDI track, taking the place of the one there (and of `also`, the
+    /// engine's instruments not known as such here), after the MIDI effects; a MIDI effect only
+    /// on a MIDI track, after the other MIDI effects (before the instrument); anything else at
+    /// `at` (or the end). A frozen track takes nothing: Unfreeze would drop it. Returns where it
+    /// went, or why not - in words for the person or an assistant.
+    pub fn put_device(&mut self, d: Device, at: Option<usize>, also: &[u64]) -> Result<usize, String> {
+        if self.frozen.is_some() {
+            return Err(format!("{} is frozen: unfreeze it to change its devices.", self.name));
+        }
+        let name = d.display_name();
+        let midi_fx = |x: &Device| crate::fx::is_midi_fx(&x.kind);
+        match d.role() {
+            DeviceRole::Instrument => {
+                if self.kind != TrackKind::Midi {
+                    return Err(format!("{name} is an instrument: it goes on a MIDI track."));
+                }
+                self.devices.retain(|x| !x.is_instrument() && !also.contains(&x.uid));
+                let i = self.devices.iter().take_while(|x| midi_fx(x)).count();
+                self.devices.insert(i, d);
+                Ok(i)
+            }
+            DeviceRole::MidiEffect => {
+                if self.kind != TrackKind::Midi {
+                    return Err(format!("{name} is a MIDI effect: it goes on a MIDI track."));
+                }
+                let i = self.devices.iter().take_while(|x| midi_fx(x)).count();
+                self.devices.insert(i, d);
+                Ok(i)
+            }
+            DeviceRole::Other => {
+                // (never in front of the MIDI effects or the instrument: it works on sound)
+                let first = self.devices.iter().position(|x| !midi_fx(x) && !x.is_instrument()).unwrap_or(self.devices.len());
+                let after_notes = self.devices.iter().rposition(|x| midi_fx(x) || x.is_instrument()).map_or(0, |k| k + 1).max(first.min(self.devices.len()));
+                let i = at.unwrap_or(self.devices.len()).clamp(after_notes.min(self.devices.len()), self.devices.len());
+                self.devices.insert(i, d);
+                Ok(i)
+            }
+        }
+    }
+
     pub fn new(uid: u64, name: &str, kind: TrackKind, color: [u8; 3]) -> Self {
         Self {
             is_group: false,
@@ -2279,7 +2386,6 @@ impl Song {
         out
     }
 
-    /// Every track inside group `uid`, at any depth, in track order.
     /// Track `i` with everything inside it when it is a group (in their order): what Cut, Copy
     /// and Duplicate take of a group.
     pub fn track_block(&self, i: usize) -> Vec<Track> {
@@ -2299,9 +2405,21 @@ impl Song {
         let to = |u: u64| map.iter().find(|m| m.0 == u).map(|m| m.1);
         let n = block.len();
         let at = at.min(self.tracks.len());
+        // (a sidechain keyed from a track inside the block keys from its copy, at any rack depth)
+        fn keys(ds: &mut [Device], to: &dyn Fn(u64) -> Option<u64>) {
+            for d in ds {
+                if let Some(n) = d.sidechain.and_then(to) {
+                    d.sidechain = Some(n);
+                }
+                for c in d.chains.iter_mut().chain(d.kit_returns.iter_mut()) {
+                    keys(&mut c.devices, to);
+                }
+            }
+        }
         for (k, mut t) in block.into_iter().enumerate() {
             t.uid = to(t.uid).unwrap_or(t.uid);
             t.group = if k == 0 { root_group } else { t.group.and_then(to).or(root_group) };
+            keys(&mut t.devices, &to);
             self.renew_copy_ids(&mut t);
             t.fresh_clip_ids();
             self.tracks.insert(at + k, t);
@@ -2310,6 +2428,7 @@ impl Song {
         n
     }
 
+    /// Every track inside group `uid`, at any depth, in track order.
     pub fn descendants(&self, uid: u64) -> Vec<usize> {
         (0..self.tracks.len()).filter(|&i| self.ancestors(i).contains(&uid)).collect()
     }
@@ -2336,11 +2455,15 @@ impl Song {
         }
         moving.sort_unstable();
         moving.dedup();
-        let p0 = self.tracks[top[0]].group;
-        let parent = if top.iter().all(|&i| self.tracks[i].group == p0) { p0 } else { None };
-        // (picks from different groups make a group at the top level: it goes after the whole of
-        // the first pick's outermost group, not into the middle of it - that would split it)
-        let outer = if parent.is_none() { self.ancestors(top[0]).last().copied() } else { None };
+        // the new group goes into the nearest group all the picks share (none: the top level)
+        let chain0 = self.ancestors(top[0]);
+        let others: Vec<Vec<u64>> = top[1..].iter().map(|&i| self.ancestors(i)).collect();
+        let shared = chain0.iter().position(|g| others.iter().all(|c| c.contains(g)));
+        let parent = shared.map(|k| chain0[k]);
+        // (when the first pick sits deeper than that, the new group goes after the whole of the
+        // group holding it there - not into the middle of it, which would split it)
+        let depth = shared.unwrap_or(chain0.len());
+        let outer = if depth > 0 { chain0.get(depth - 1).copied() } else { None };
         let top_uids: Vec<u64> = top.iter().map(|&i| self.tracks[i].uid).collect();
         let color = self.tracks[top[0]].color;
         let first = moving[0];
@@ -2646,7 +2769,9 @@ impl Song {
                         }
                     }
                     for z in d.zones.iter_mut() {
-                        for (v, lo, hi) in [(&mut z.gain_db, -70.0, 24.0), (&mut z.tune, -100.0, 100.0), (&mut z.pan, -1.0, 1.0)] {
+                        // (as wide as the importers make them: a SoundFont zone keeps the rest of
+                        // an out-of-range root key in its tune, and zones go down to -120 dB)
+                        for (v, lo, hi) in [(&mut z.gain_db, -144.0, 24.0), (&mut z.tune, -12_700.0, 12_700.0), (&mut z.pan, -1.0, 1.0)] {
                             let w = if v.is_finite() { v.clamp(lo, hi) } else { 0.0 };
                             if w != *v {
                                 *v = w;
@@ -3098,6 +3223,35 @@ pub fn every_lane_list(t: &mut Track, f: &mut dyn FnMut(&mut Vec<AutoLane>)) {
     if let Some(fz) = t.frozen.as_deref_mut() {
         every_lane_list(fz, f);
     }
+}
+
+/// The ids of `d` and of every device inside it (rack chains and kit returns, at any depth).
+pub fn device_uids_deep(d: &Device) -> Vec<u64> {
+    let mut out = vec![d.uid];
+    for c in d.chains.iter().chain(d.kit_returns.iter()) {
+        for x in &c.devices {
+            out.extend(device_uids_deep(x));
+        }
+    }
+    out
+}
+
+/// Devices `gone` left track `t`: their automation lanes and clip envelopes go, and no
+/// modulator on the track keeps them as a target (an id used again later would be moved by it).
+pub fn forget_devices(t: &mut Track, gone: &[u64]) {
+    every_lane_list(t, &mut |lanes| lanes.retain(|l| !matches!(l.target, AutoTarget::Device { dev, .. } if gone.contains(&dev))));
+    fn targets(ds: &mut [Device], gone: &[u64]) {
+        for d in ds {
+            if d.mod_target.is_some_and(|m| gone.contains(&m.0)) {
+                d.mod_target = None;
+            }
+            d.mod_more.retain(|m| !gone.contains(&m.0));
+            for c in d.chains.iter_mut().chain(d.kit_returns.iter_mut()) {
+                targets(&mut c.devices, gone);
+            }
+        }
+    }
+    targets(&mut t.devices, gone);
 }
 
 /// Points automation lanes at renewed device ids (`Song::renew_device_ids`).
@@ -4442,6 +4596,43 @@ mod set_tests {
 }
 // ------------------------------------------------------------------ routing
 
+/// Every In/Out tag now, by id: tracks ("3-Keys") and returns ("A-Reverb").
+pub fn route_tags(song: &Song) -> Vec<(u64, String)> {
+    let mut v: Vec<(u64, String)> = song.tracks.iter().enumerate().map(|(i, t)| (t.uid, track_tag(i, t))).collect();
+    v.extend(song.returns.iter().enumerate().map(|(k, r)| (r.uid, format!("{}-{}", (b'A' + k as u8 % 26) as char, r.name.split_once(' ').map(|(_, x)| x).unwrap_or(&r.name)))));
+    v
+}
+
+/// Tags name a track by its place and name, so an insert, a delete, a move or a rename changes
+/// them: every input and output that named a track by its tag in `before` names it by its tag
+/// now (all at once, from `before`), and one that named a track now gone is cleared (back to
+/// the default) - never left to land on another track of that number or name. Returns whether
+/// any changed.
+pub fn retag_routes(song: &mut Song, before: &[(u64, String)]) -> bool {
+    let now = route_tags(song);
+    let map: Vec<(String, String)> = before
+        .iter()
+        .filter_map(|(u, old)| match now.iter().find(|(v, _)| v == u) {
+            Some((_, new)) if new != old => Some((old.clone(), new.clone())),
+            None => Some((old.clone(), String::new())),
+            _ => None,
+        })
+        .collect();
+    if map.is_empty() {
+        return false;
+    }
+    let mut changed = false;
+    for t in song.all_tracks_mut() {
+        for f in [&mut t.input, &mut t.output] {
+            if let Some((_, n)) = map.iter().find(|(o, _)| o == f) {
+                *f = n.clone();
+                changed = true;
+            }
+        }
+    }
+    changed
+}
+
 /// How a track is named in the In/Out lists: "number-name" ("3-Keys"), like the original's.
 pub fn track_tag(i: usize, t: &Track) -> String {
     format!("{}-{}", i + 1, t.name.split_once(' ').map(|(_, rest)| rest).unwrap_or(&t.name))
@@ -4642,6 +4833,42 @@ mod routing_tests {
         let g2i = s.tracks.iter().position(|t| t.uid == g2u).unwrap();
         assert_eq!(s.tracks[g2i].group, None);
         assert_eq!(s.descendants(g2u).len(), 1);
+    }
+
+    /// A clip, note or arrangement place far too long for the editors to draw (from a file, an
+    /// import or an assistant) is held to `MAX_BEATS` when the Set is checked (#28, #67).
+    #[test]
+    fn huge_lengths_are_held_in_reach() {
+        let mut s = Song::empty();
+        let t = s.add_track(TrackKind::Midi, 0);
+        let note = |start: f64, len: f64| Note { pitch: 60, start, len, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() };
+        let mut c = Clip::midi("huge", [0, 0, 0], 1e300);
+        c.loop_start = 1e17;
+        c.notes = vec![note(0.0, 1e12), note(1e300, 1.0)];
+        s.tracks[t].slots[0] = Some(c.clone());
+        s.tracks[t].arrangement.push(ArrClip { start: 1e300, len: 1e300, clip: c, offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0 });
+        assert!(s.sanitize());
+        let c = s.tracks[t].slots[0].as_ref().unwrap();
+        assert!(c.length <= MAX_BEATS && c.loop_start <= MAX_BEATS);
+        assert_eq!(c.notes.len(), 1, "the note a world away goes");
+        assert!(c.notes[0].len <= MAX_BEATS);
+        let a = &s.tracks[t].arrangement[0];
+        assert!(a.start <= MAX_BEATS && a.len <= MAX_BEATS && a.clip.length <= MAX_BEATS);
+    }
+
+    /// Duplicate Loop copies only the loop's notes, after the loop: an intro before the loop
+    /// start isn't played again inside it (#172).
+    #[test]
+    fn duplicate_loop_copies_only_the_loop() {
+        let note = |start: f64| Note { pitch: 60, start, len: 0.5, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() };
+        let mut c = Clip::midi("c", [0, 0, 0], 8.0);
+        c.looping = true;
+        c.loop_start = 4.0;
+        c.notes = vec![note(0.0), note(5.0)];
+        duplicate_loop(&mut c);
+        assert_eq!(c.length, 12.0, "the loop 4-8 doubled to 4-12");
+        let starts: Vec<f64> = c.notes.iter().map(|n| n.start).collect();
+        assert_eq!(starts, [0.0, 5.0, 9.0], "the loop's note copied, not the intro's");
     }
 
     #[test]
@@ -5011,8 +5238,6 @@ mod return_tests {
 mod group_block_tests {
     use super::*;
 
-    /// A group is copied with every track inside it: the copies point at the copied group, the
-    /// originals stay in theirs, and every id is new (#159, #288).
     /// The File Manager's list holds every sample the Set uses: a take lane's clip, a sampler
     /// inside a rack, a drum pad and a frozen track's kept original, not only the clips.
     #[test]
@@ -5046,6 +5271,118 @@ mod group_block_tests {
         }
     }
 
+    /// The chain rules every way in keeps: an instrument only on a MIDI track and only one, MIDI
+    /// effects before it, effects never in front of it, nothing on a frozen track.
+    #[test]
+    fn devices_are_put_by_the_chain_rules() {
+        let mut s = Song::empty();
+        let m = s.add_track(TrackKind::Midi, 0);
+        let a = s.add_track(TrackKind::Audio, 1);
+        let synth = s.device("subtractive_synth").unwrap();
+        let synth2 = s.device("duo_synth").unwrap();
+        let arp = s.device("midi_arp").unwrap();
+        let verb = s.device("room_reverb").unwrap();
+        let eq = s.device("eq_three").unwrap();
+        assert!(s.tracks[a].put_device(synth.clone(), None, &[]).is_err(), "no instrument on an audio track");
+        assert!(s.tracks[a].put_device(arp.clone(), None, &[]).is_err(), "no MIDI effect on an audio track");
+        let t = &mut s.tracks[m];
+        t.put_device(verb, None, &[]).unwrap();
+        t.put_device(synth, None, &[]).unwrap();
+        t.put_device(synth2, None, &[]).unwrap();
+        t.put_device(arp, None, &[]).unwrap();
+        t.put_device(eq, Some(0), &[]).unwrap();
+        let kinds: Vec<&str> = t.devices.iter().map(|d| d.kind.as_str()).collect();
+        assert_eq!(kinds, vec!["midi_arp", "duo_synth", "eq_three", "room_reverb"]);
+        let mut f = s.tracks[m].clone();
+        f.frozen = Some(Box::new(f.clone()));
+        let d = s.device("room_reverb").unwrap();
+        assert!(f.put_device(d, None, &[]).unwrap_err().contains("frozen"));
+    }
+
+    /// A device in a drum kit's return chain is found by its id (its lanes get a name and a
+    /// start value, #384); a deleted device takes its lanes, envelopes and modulator targets
+    /// with it (#72); a rack's macros stay on their chain and device when chains and devices go
+    /// in before them (#170).
+    #[test]
+    fn device_ids_and_macro_places_stay_right() {
+        let mut s = Song::empty();
+        let a = s.add_track(TrackKind::Midi, 0);
+        let verb = s.device("room_reverb").unwrap();
+        let vu = verb.uid;
+        let mut kit = s.device("drum_kit").unwrap();
+        kit.kit_returns = vec![Chain { name: "A".into(), devices: vec![verb], ..Default::default() }];
+        let ku = kit.uid;
+        assert!(find_device_deep(std::slice::from_ref(&kit), vu).is_some(), "found in the kit's return");
+        let mut lfo = s.device("mod_lfo").unwrap();
+        lfo.mod_target = Some((vu, 0));
+        lfo.mod_more = vec![(vu, 1)];
+        s.tracks[a].devices = vec![lfo, kit];
+        s.tracks[a].auto.push(AutoLane { target: AutoTarget::Device { dev: vu, param: 0 }, points: vec![], unlinked: 0.0 });
+        let mut c = Clip::midi("c", [0, 0, 0], 4.0);
+        c.envelopes.push(AutoLane { target: AutoTarget::Device { dev: vu, param: 1 }, points: vec![], unlinked: 0.0 });
+        s.tracks[a].slots[0] = Some(c);
+        let t = &mut s.tracks[a];
+        let gone = device_uids_deep(&t.devices.remove(1));
+        assert!(gone.contains(&ku) && gone.contains(&vu));
+        forget_devices(t, &gone);
+        assert!(t.auto.is_empty() && t.slots[0].as_ref().unwrap().envelopes.is_empty(), "its lanes went");
+        assert!(t.devices[0].mod_target.is_none() && t.devices[0].mod_more.is_empty(), "no modulator aims at it");
+        // macros
+        let mut rack = s.device("rack").unwrap();
+        rack.macro_maps = vec![MacroMap { mac: 0, chain: 1, dev: 0, param: 0, lo: 0.0, hi: 1.0 }, MacroMap { mac: 1, chain: 0, dev: 1, param: 0, lo: 0.0, hi: 1.0 }];
+        rack.macros_after_chain_insert(1);
+        assert_eq!(rack.macro_maps[0].chain, 2, "a chain copied in before it");
+        rack.macros_after_device_insert(0, 0);
+        assert_eq!((rack.macro_maps[1].chain, rack.macro_maps[1].dev), (0, 2), "a MIDI effect put in front of it");
+    }
+
+    /// Routing named by track tags follows its track: an insert before it, a rename, and a
+    /// delete whose tag another track takes over (#147).
+    #[test]
+    fn routing_follows_its_track() {
+        let mut s = Song::empty();
+        let a = s.add_track(TrackKind::Audio, 0);
+        let b = s.add_track(TrackKind::Audio, 1);
+        s.tracks[b].input = track_tag(a, &s.tracks[a]);
+        assert_eq!(s.tracks[b].input, "1-Audio");
+        // a track goes in before both: "1 Audio" becomes "2 Audio"
+        let before = route_tags(&s);
+        s.add_track(TrackKind::Audio, 0);
+        assert!(retag_routes(&mut s, &before));
+        assert_eq!(s.tracks[2].input, "2-Audio", "still the same track");
+        let plan = routing_plan(&s);
+        assert_eq!(plan.audio_from[2], Some(AudioSrc::Track(1)));
+        // renamed
+        let before = route_tags(&s);
+        s.tracks[1].name = "2 Drums".into();
+        retag_routes(&mut s, &before);
+        assert_eq!(s.tracks[2].input, "2-Drums");
+        // deleted: not taken over by another track of that name
+        s.tracks[0].name = "1 Drums".into();
+        let before = route_tags(&s);
+        s.tracks.remove(1);
+        retag_routes(&mut s, &before);
+        assert_eq!(s.tracks[1].input, "", "the input that named the deleted track is cleared");
+    }
+
+    /// Changing a warped clip's tempo moves its warp markers' beats and its envelopes with it
+    /// (#59, #273), and a tempo asked for below the lowest is taken as that lowest (#273).
+    #[test]
+    fn a_warped_clips_tempo_moves_everything_with_it() {
+        let mut c = Clip::midi("w", [0, 0, 0], 8.0);
+        c.warp_bpm = 120.0;
+        c.warp_markers = vec![[2.0, 1.0]];
+        c.envelopes = vec![AutoLane { target: AutoTarget::Volume, points: vec![AutoPoint { beat: 4.0, value: 0.5 }], unlinked: 0.0 }];
+        // (the clip's beats scale by new / old tempo, as its length always did)
+        set_warp_bpm(&mut c, 60.0);
+        assert_eq!(c.length, 4.0);
+        assert_eq!(c.warp_markers[0], [1.0, 1.0], "the beat moves, the second of audio stays");
+        assert_eq!(c.envelopes[0].points[0].beat, 2.0);
+        let mut d = Clip::midi("x", [0, 0, 0], 8.0);
+        set_warp_bpm(&mut d, 10.0);
+        assert_eq!((d.length, d.warp_bpm), (8.0, 20.0), "no tempo yet: nothing stretched");
+    }
+
     /// The small demo Set's clips each have an id of their own, so editing one never jumps to
     /// a copy of it.
     #[test]
@@ -5059,6 +5396,8 @@ mod group_block_tests {
         }
     }
 
+    /// A group is copied with every track inside it: the copies point at the copied group, the
+    /// originals stay in theirs, and every id is new (#159, #288).
     #[test]
     fn a_group_is_copied_with_its_tracks() {
         let mut s = Song::empty();
@@ -5096,6 +5435,77 @@ mod group_block_tests {
         let members: Vec<usize> = s.descendants(gu);
         assert_eq!(members, vec![gi + 1, gi + 2], "G stays one run");
         assert!(ng > gi + 2, "the new group comes after the whole of G");
+    }
+
+    /// Picks from two sub-groups of one group: the new group stays inside that group (its
+    /// processing still applies), after the whole of the first sub-group.
+    #[test]
+    fn grouping_from_two_sub_groups_stays_in_their_group() {
+        let mut s = Song::empty();
+        for k in 0..3 {
+            s.add_track(TrackKind::Audio, k);
+        }
+        // G0 = [G1 = [A, C], G2 = [B]]
+        let g1 = s.group_tracks(&[0, 1]).unwrap();
+        let g1u = s.tracks[g1].uid;
+        let bi = s.tracks.len() - 1;
+        let g2 = s.group_tracks(&[bi]).unwrap();
+        let g2u = s.tracks[g2].uid;
+        let (i1, i2) = (s.tracks.iter().position(|t| t.uid == g1u).unwrap(), s.tracks.iter().position(|t| t.uid == g2u).unwrap());
+        let g0 = s.group_tracks(&[i1, i2]).unwrap();
+        let g0u = s.tracks[g0].uid;
+        let a = s.tracks.iter().position(|t| t.group == Some(g1u)).unwrap();
+        let b = s.tracks.iter().position(|t| t.group == Some(g2u)).unwrap();
+        let ng = s.group_tracks(&[a, b]).unwrap();
+        assert_eq!(s.tracks[ng].group, Some(g0u), "the new group sits in G0");
+        // G1's remaining member still follows G1 directly
+        let i1 = s.tracks.iter().position(|t| t.uid == g1u).unwrap();
+        assert_eq!(s.descendants(g1u), vec![i1 + 1], "G1 stays one run");
+        assert!(s.ancestors(ng).contains(&g0u));
+    }
+
+    /// A copied group's sidechains keyed from a track inside it key from the copy; one keyed
+    /// from outside the group still keys from that track.
+    #[test]
+    fn a_copied_group_keys_from_its_own_tracks() {
+        let mut s = Song::empty();
+        for k in 0..3 {
+            s.add_track(TrackKind::Audio, k);
+        }
+        let (kick, outside) = (s.tracks[0].uid, s.tracks[2].uid);
+        let mut comp = s.device("compressor").unwrap();
+        comp.sidechain = Some(kick);
+        let mut comp2 = s.device("compressor").unwrap();
+        comp2.sidechain = Some(outside);
+        let mut rack = s.device("rack").unwrap();
+        rack.chains = vec![Chain { name: "A".into(), devices: vec![comp2], ..Default::default() }];
+        s.tracks[1].devices = vec![comp, rack];
+        let g = s.group_tracks(&[0, 1]).unwrap();
+        let block = s.track_block(g);
+        let at = s.tracks.len();
+        s.insert_track_block(at, block, None);
+        let new_kick = s.tracks[at + 1].uid;
+        assert_ne!(new_kick, kick);
+        let bass = &s.tracks[at + 2];
+        assert_eq!(bass.devices[0].sidechain, Some(new_kick), "keyed from the copied Kick");
+        assert_eq!(bass.devices[1].chains[0].devices[0].sidechain, Some(outside), "a key outside the group stays");
+    }
+
+    /// The Set check keeps what the importers make: a zone's tune past a semitone and a very
+    /// quiet zone.
+    #[test]
+    fn the_set_check_keeps_imported_zone_tune_and_gain() {
+        let mut s = Song::empty();
+        let a = s.add_track(TrackKind::Midi, 0);
+        let mut ms = s.device("multi_sampler").expect("a multi sampler");
+        let mut z = Zone::whole(AudioRef::default(), 60);
+        z.tune = -300.0;
+        z.gain_db = -100.0;
+        ms.zones = vec![z];
+        s.tracks[a].devices.push(ms);
+        s.sanitize();
+        let z = &s.tracks[a].devices[0].zones[0];
+        assert_eq!((z.tune, z.gain_db), (-300.0, -100.0));
     }
 }
 

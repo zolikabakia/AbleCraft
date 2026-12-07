@@ -1,8 +1,12 @@
 """Pictures of AbleCraft's popups in a theme, through the control channel (a window opens for a
 few seconds). Each step clicks somewhere, takes a picture, then presses Escape.
     python tools/capture-popups.py path/to/ablecraft[.exe] "Theme name" OUTDIR [x,y,button ...]
-A step is "drag:x1,y1,x2,y2[,middle][,alt]", "x,y" (left click), "x,y,right", "keep:x,y" (a click that leaves the popup open), or
-"cmd:<command id>"; with no steps only the window is pictured.
+A step is one of:
+  "x,y" (left click, then Escape), "x,y,right", "keep:x,y" (a click that leaves the popup open),
+  "dbl:x,y" (a double-click), "move:x,y" (the pointer rests there),
+  "drag:x1,y1,x2,y2[,middle|right][,alt|ctrl|shift]", "wheel:x,y,dx,dy[,ctrl][,shift][,alt]",
+  "hold:KEY" / "release" (a key held down, let go), "cmd:<command id>".
+With no steps only the window is pictured. A step it doesn't know stops the run.
 Pictures are saved as OUTDIR/<n>.png."""
 import base64, json, os, socket, subprocess, sys, tempfile, time
 
@@ -49,8 +53,11 @@ try:
         try:
             if call("app.state").get("ok"):
                 break
-        except OSError:
-            time.sleep(0.5)
+        except (OSError, ValueError):
+            pass
+        time.sleep(0.5)
+    else:
+        sys.exit("FAIL: AbleCraft did not start")
     time.sleep(1.0)
     shot("0.png")
     for n, step in enumerate(steps, 1):
@@ -81,6 +88,8 @@ try:
             parts = step[6:].split(",")
             req = {"x": float(parts[0]), "y": float(parts[1]), "dx": float(parts[2]), "dy": float(parts[3]), "unit": "lines"}
             for extra in parts[4:]:
+                if extra not in ("ctrl", "shift", "alt"):
+                    sys.exit(f"FAIL: {step}: a wheel step takes ctrl, shift or alt, not {extra!r}")
                 req[extra] = True
             print(step, call("ui.wheel", req).get("ok"))
             time.sleep(0.8)

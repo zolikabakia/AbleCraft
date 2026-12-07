@@ -53,6 +53,25 @@ impl Events {
     }
 }
 
+/// The sustain pedal holds note `note` (`id`, 0: none) until it comes up. A note already held
+/// is held once. The list never grows past 128 (it was made with that room): when full, each
+/// pitch keeps one entry that lets the whole pitch go at pedal-up - put in order in place, so
+/// nothing is asked for on the audio thread.
+pub(crate) fn pedal_hold(list: &mut Vec<(u8, u32)>, note: u8, id: u32) {
+    if list.iter().any(|h| h.0 == note && (h.1 == id || h.1 == 0)) {
+        return;
+    }
+    if list.len() >= 128 {
+        list.sort_unstable_by_key(|h| h.0);
+        list.dedup_by_key(|h| h.0);
+        list.iter_mut().for_each(|h| h.1 = 0);
+        if list.iter().any(|h| h.0 == note) {
+            return;
+        }
+    }
+    list.push((note, id));
+}
+
 /// A note event waiting for a block: offset, note, velocity (0: a note-off) and note id.
 pub(crate) type NoteEv = (usize, u8, u8, u32);
 
@@ -253,14 +272,14 @@ macro_rules! basics {
             self.p.get(id)
         }
         fn note_on(&mut self, offset: usize, note: u8, velocity: u8) {
+            // (a key struck again under the pedal is a new note: pedal-up doesn't end it)
+            self.ev.3.retain(|h| !(h.0 == note && h.1 == 0));
             self.ev.push((offset, note, velocity.max(1)));
         }
         fn note_off(&mut self, offset: usize, note: u8) {
             // the sustain pedal holds the note until it comes up
             if self.ev.2 {
-                if !self.ev.3.iter().any(|h| h.0 == note) {
-                    self.ev.3.push((note, 0));
-                }
+                pedal_hold(&mut self.ev.3, note, 0);
             } else {
                 self.ev.push((offset, note, 0));
             }
@@ -297,7 +316,18 @@ macro_rules! basics {
                     self.ev.4 = 0.0;
                     self.ev.5 = 0.0;
                     self.ev.9 = 0.0;
-                    self.all_notes_off()
+                    self.all_notes_off();
+                    // All Sound Off: silent at once, release tails included
+                    if msg[1] == 120 {
+                        self.reset();
+                    }
+                }
+                // Reset All Controllers: bend, mod wheel, pressure and slide back to rest
+                (0xB0, 121) => {
+                    self.ev.1 = 0.0;
+                    self.ev.4 = 0.0;
+                    self.ev.5 = 0.0;
+                    self.ev.9 = 0.0;
                 }
                 _ => {}
             }
@@ -971,6 +1001,11 @@ impl Plugin for StringSynth {
         let pluck = &mut self.pluck;
         let mut ev = std::mem::replace(&mut self.ev, Events::empty());
         let bend = ev.pitch(frames, sr);
+        // (the strings already sounding follow the bend and the vibrato: their length worked
+        // out again each block)
+        for x in self.v.iter_mut().filter(|x| x.on) {
+            x.len = (sr / mtof(x.note as f32 + bend)).clamp(2.0, (STR_MAX - 2) as f32);
+        }
         run_block(
             &mut self.v,
             &mut ev,
@@ -1285,6 +1320,50 @@ mod tests {
         out
     }
 
+    /// String Physics plays a low E (41.2 Hz) at its pitch at 192 kHz: the string is long enough
+    /// for it, not cut short to a higher note (#142).
+    #[test]
+    fn a_low_string_is_in_tune_at_a_high_rate() {
+        let sr = 192_000.0;
+        let mut s = StringSynth::new();
+        s.prepare(sr, 512, 2);
+        s.note_on(0, 28, 110);
+        let mut out = vec![];
+        let mut io = vec![vec![0.0f32; 512]; 2];
+        for _ in 0..150 {
+            s.process(&mut io, 512);
+            out.extend_from_slice(&io[0]);
+        }
+        // the period: the lag (30-60 Hz) where the sound is most like itself
+        let x = &out[19_200..19_200 + 38_400];
+        let (lo, hi) = ((sr / 60.0) as usize, (sr / 30.0) as usize);
+        let lag = (lo..hi).max_by(|&a, &b| {
+            let c = |l: usize| x[..x.len() - hi].iter().zip(&x[l..]).map(|(p, q)| p * q).sum::<f32>();
+            c(a).total_cmp(&c(b))
+        }).unwrap();
+        let hz = sr / lag as f32;
+        assert!((hz - 41.2).abs() < 0.6, "E1 sounds at {hz} Hz");
+    }
+
+    /// The Hi-Hat and Cymbal Synths' metal partials go up an octave for a key an octave up, not
+    /// two (#141).
+    #[test]
+    fn metal_partials_follow_the_key_once() {
+        for make in [DrumSynth::hat as fn() -> DrumSynth, DrumSynth::cymbal] {
+            let step = |note: u8| -> f32 {
+                let mut d = make();
+                d.prepare(48_000.0, 512, 2);
+                d.note_on(0, note, 110);
+                let mut io = vec![vec![0.0f32; 1]; 2];
+                d.process(&mut io, 1);
+                let x = d.v.iter().find(|x| x.on).expect("a voice plays");
+                x.mph[0]
+            };
+            let r = step(72) / step(60);
+            assert!((r - 2.0).abs() < 0.01, "an octave up moves the partials {r} times as fast");
+        }
+    }
+
     #[test]
     fn the_bend_range_follows_rpn_0() {
         let mut fm = FmSynth::new();
@@ -1317,6 +1396,47 @@ mod tests {
         fm.midi(0, [0xB0, 64, 0]);
         assert!(fm.ev.3.is_empty());
         assert_eq!(fm.ev.0, vec![(0, 60, 0, 0)]);
+    }
+
+    /// The built-in synths take the controller messages: a key struck again under the pedal
+    /// stays, Reset All Controllers and All Sound Off act, the pedal's list stays in its room,
+    /// and a sounding string follows the bend.
+    #[test]
+    fn controller_messages_act_on_the_built_in_synths() {
+        let mut io = vec![vec![0.0f32; 512]; 2];
+        // a key struck again under the pedal is not let go at pedal-up (#131)
+        let mut fm = FmSynth::new();
+        fm.prepare(48_000.0, 512, 2);
+        fm.note_on(0, 60, 100);
+        fm.midi(0, [0xB0, 64, 127]);
+        fm.note_off(0, 60);
+        fm.note_on(0, 60, 100);
+        assert!(fm.ev.3.iter().all(|h| h.0 != 60), "the struck-again key isn't held for pedal-up");
+        // Reset All Controllers puts the bend back; All Sound Off is silent at once (#396)
+        fm.midi(0, [0xE0, 0x7F, 0x7F]);
+        fm.midi(0, [0xB0, 1, 127]);
+        fm.midi(0, [0xB0, 121, 0]);
+        assert_eq!((fm.ev.1, fm.ev.4), (0.0, 0.0));
+        fm.process(&mut io, 512);
+        fm.midi(0, [0xB0, 120, 0]);
+        fm.process(&mut io, 512);
+        assert!(io[0].iter().all(|x| x.abs() < 1e-6), "no release tail after All Sound Off");
+        // the pedal's list stays within its room however long the pedal is down (#50)
+        let mut list: Vec<(u8, u32)> = Vec::with_capacity(128);
+        for k in 0..1_000u32 {
+            pedal_hold(&mut list, (k % 3) as u8 + 60, k + 1);
+        }
+        assert!(list.len() <= 128 && list.capacity() == 128, "{} {}", list.len(), list.capacity());
+        // a string already sounding follows the bend (#248)
+        let mut st = StringSynth::new();
+        st.prepare(48_000.0, 512, 2);
+        st.note_on(0, 60, 100);
+        st.process(&mut io, 512);
+        let before = st.v.iter().find(|v| v.on).map(|v| v.len).unwrap();
+        st.midi(0, [0xE0, 0x7F, 0x7F]);
+        st.process(&mut io, 512);
+        let after = st.v.iter().find(|v| v.on).map(|v| v.len).unwrap();
+        assert!(after < before * 0.92, "two semitones up: a shorter string ({before} -> {after})");
     }
 
     /// In a tuning where the next key is 30 cents off, bending past half a semitone glides

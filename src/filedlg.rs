@@ -60,12 +60,21 @@ impl App {
 
     /// Changes the device with id `uid` (wherever it is in the Set) and marks the Set changed.
     pub(crate) fn edit_device(&mut self, uid: u64, f: impl FnOnce(&mut Device)) {
-        for t in self.song.tracks.iter_mut() {
+        // (the returns and the Main track too: a Convolution Reverb usually sits on a return)
+        let mut f = Some(f);
+        let mut found = false;
+        for t in self.song.all_tracks_mut() {
             if let Some(d) = device_mut(&mut t.devices, uid) {
-                f(d);
-                self.changed();
-                return;
+                if let Some(f) = f.take() {
+                    f(d);
+                }
+                found = true;
+                break;
             }
+        }
+        if found {
+            self.changed();
+            return;
         }
         self.status = "The device was removed before its file was chosen".into();
     }

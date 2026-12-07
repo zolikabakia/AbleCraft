@@ -31,6 +31,8 @@ try:
             break
         except OSError:
             time.sleep(0.5)
+    else:
+        sys.exit("FAIL: AbleCraft did not start (no MCP server on its port)")
     time.sleep(1.0)
     post({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "b", "version": "1"}}})
     # a first kept step: tempo 100
@@ -38,10 +40,21 @@ try:
     time.sleep(0.5)
     # then, in one batch: tempo 140 and undo - the undo must take back the 140, not the 100
     out = post([call(3, "set_tempo_key", {"tempo": 140}), call(4, "undo", {})])
+    # (a batch is answered with a list; one error object means the server refused it whole)
+    if not isinstance(out, list):
+        sys.exit(f"FAIL: the batch was answered with {json.dumps(out)[:300]}")
+    failed = False
     for r in out:
-        print(r["id"], (r.get("result") or {}).get("content", [{}])[0].get("text"), "error" if (r.get("result") or {}).get("isError") else "")
+        res = r.get("result") or {}
+        print(r.get("id"), (res.get("content") or [{}])[0].get("text"), "error" if res.get("isError") or "error" in r else "")
+        failed |= bool(res.get("isError") or "error" in r)
     info = post(call(5, "set_info", {}))
+    if "result" not in info:
+        sys.exit(f"FAIL: set_info answered {json.dumps(info)[:300]}")
     tempo = json.loads(info["result"]["content"][0]["text"])["tempo"]
     print("tempo after the batch:", tempo, "(expected 100)")
+    if failed or abs(float(tempo) - 100.0) > 1e-6:
+        sys.exit("FAIL")
+    print("PASS")
 finally:
     app.kill()

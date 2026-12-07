@@ -238,7 +238,12 @@ impl App {
             self.engine.restart(self.prefs.output_device.clone());
             self.status = "Audio engine on.".into();
         } else {
-            self.engine.lock().stop();
+            {
+                let mut rt = self.engine.lock();
+                rt.stop();
+                // (every port and channel: nothing is left sounding with the engine off)
+                rt.release_midi_out(true);
+            }
             self.engine.close();
             self.status = "Audio engine off. Turn it back on from Options.".into();
         }

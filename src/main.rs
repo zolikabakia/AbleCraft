@@ -107,153 +107,246 @@ fn start_logging() {
     craft_platform::logs::crash::install("AbleCraft", env!("CARGO_PKG_VERSION"), Some(dir));
 }
 
-fn main() -> eframe::Result<()> {
-    start_logging();
-    let mut screenshot: Option<PathBuf> = None;
-    let mut open: Option<PathBuf> = None;
-    let mut view_arrange = false;
-    let mut demo3 = false;
-    let mut args = std::env::args().skip(1);
-    while let Some(a) = args.next() {
+/// What one launch asks for (`parse_args`): a mode, and the options the window uses.
+#[derive(Debug, Default, PartialEq)]
+struct Cli {
+    mode: Mode,
+    screenshot: Option<PathBuf>,
+    /// Every Set named (the first opens; a running AbleCraft is handed all of them)
+    sets: Vec<PathBuf>,
+    arrange: bool,
+    demo3: bool,
+    control: Option<u16>,
+    /// `--loop`: export only the loop (the whole arrangement otherwise)
+    loop_only: bool,
+}
+
+#[derive(Debug, Default, PartialEq)]
+enum Mode {
+    #[default]
+    Window,
+    Export(String),
+    Docs(String),
+    McpStdio,
+    Mcp(Option<String>),
+    MakeDemo3(String),
+    MakeDemo(String),
+    Stress(Option<String>),
+    Profile(Option<String>),
+    Bench(Option<String>),
+    Help,
+    Version,
+}
+
+const USAGE: &str = "ablecraft [SET.ablecraft ...] [--arrangement] [--screenshot OUT.png] [--control PORT] [--demo3] [--export [OUT.wav|.aiff|.flac|.m4a|.ogg|.mp3] [--loop]] [--bench [REPORT.md]] [--profile [REPORT.md]] [--docs [DIR]] [--make-demo [DIR]] [--make-demo3 [DIR]] [--stress [REPORT.md]] [--mcp [FOLDER]] [--mcp-stdio] [--version]";
+
+/// Reads every argument before anything is done (so a Set named after `--export` is the one
+/// exported). An option's value is the next argument unless that is another option; a value
+/// that is required and missing, or an unknown option, is an error (the usage follows).
+fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Cli, String> {
+    let mut cli = Cli::default();
+    let mut it = args.into_iter().peekable();
+    // (the next argument as this option's value, unless it is another option)
+    fn value(it: &mut std::iter::Peekable<impl Iterator<Item = String>>) -> Option<String> {
+        it.next_if(|v| !v.starts_with('-') || v == "-")
+    }
+    let mode = |m: Mode, cli: &mut Cli| -> Result<(), String> {
+        if cli.mode != Mode::Window {
+            return Err("give one of --export, --docs, --mcp, --make-demo, --stress, --profile, --bench at a time".into());
+        }
+        cli.mode = m;
+        Ok(())
+    };
+    while let Some(a) = it.next() {
         match a.as_str() {
-            "--screenshot" => screenshot = args.next().map(PathBuf::from),
-            "--arrangement" => view_arrange = true,
+            "--screenshot" => cli.screenshot = Some(value(&mut it).map(PathBuf::from).ok_or("--screenshot needs a file name")?),
+            "--arrangement" => cli.arrange = true,
             // the control channel's port (src/control.rs): 0 picks a free one
-            "--control" => match args.next().and_then(|p| p.trim().parse::<u16>().ok()) {
-                Some(p) => {
-                    let _ = control::PORT_FLAG.set(p);
-                }
-                None => {
-                    eprintln!("ablecraft: --control needs a port number (0 picks a free one)");
-                    std::process::exit(2);
-                }
-            },
-            "--export" => {
-                let out = args.next().unwrap_or_else(|| "export.wav".into());
-                let song = match &open {
-                    Some(p) => app::load_set(p).unwrap_or_else(|_| model::demo_song()),
-                    None if demo3 => demo_song3::song(),
-                    None => model::demo_song(),
-                };
-                // the format from the name's extension (.m4a is AAC), else WAV
-                let ext = std::path::Path::new(&out).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-                let format = match ext.as_str() {
-                    "m4a" | "aac" => engine::ExportFormat::Aac,
-                    "aif" => engine::ExportFormat::Aiff,
-                    e => engine::ExportFormat::from_key(e).unwrap_or(engine::ExportFormat::Wav),
-                };
-                let range = if song.loop_on { engine::ExportRange::Loop } else { engine::ExportRange::Whole };
-                match engine::export_with(&song, &out, &engine::ExportOpts { sr: 44_100, range, format, ..Default::default() }) {
-                    Ok((s, _)) => println!("exported {s:.1} s to {out} ({})", format.label()),
-                    Err(e) => eprintln!("export failed: {e}"),
-                }
-                plugins::finish(0);
-                return Ok(());
-            }
-            // the manual's Device Reference, written from the devices (see src/docs.rs)
-            "--docs" => {
-                let dir = args.next().unwrap_or_else(|| "docs".into());
-                match docs::write_reference(std::path::Path::new(&dir)) {
-                    Ok(p) => println!("wrote {}", p.display()),
-                    Err(e) => eprintln!("couldn't write the reference: {e}"),
-                }
-                return Ok(());
-            }
-            // the 3-minute demo song (src/demo_song3.rs) for a following --export
-            "--demo3" => demo3 = true,
-            // an MCP server for AI assistants on stdin/stdout (src/mcp.rs); files go in FOLDER
-            // a bridge for assistants that start a program: stdin/stdout to the running AbleCraft's
-            // MCP server (Settings > MCP; src/mcp_live.rs)
-            "--mcp-stdio" => {
-                std::process::exit(mcp_live::stdio_bridge());
-            }
-            "--mcp" => {
-                let folder = args.next();
-                // with AbleCraft open and MCP on (Settings > MCP), the assistant works live on
-                // the open project; otherwise on a Set of its own
-                if folder.is_none() && mcp_live::app_is_listening() {
-                    log::info!("MCP: connected to the running AbleCraft (live)");
-                    std::process::exit(mcp_live::stdio_bridge());
-                }
-                let dir = folder.map(PathBuf::from).unwrap_or_else(|| prefs::app_dir().join("MCP"));
-                if let Err(e) = mcp::serve(dir) {
-                    log::error!("the MCP server stopped: {e}");
-                }
-                plugins::finish(0);
-                return Ok(());
-            }
-            // the 3-minute demo song as a Set file and a rendered AAC (M4A) file in DIR
-            "--make-demo3" => {
-                let dir = PathBuf::from(args.next().unwrap_or_else(|| "demo".into()));
-                let song = demo_song3::song();
-                let set = dir.join("AbleCraft 3-Minute Demo.ablecraft");
-                let audio = dir.join("AbleCraft 3-Minute Demo.m4a");
-                let _ = std::fs::create_dir_all(&dir);
-                let saved = serde_json::to_string(&song).map_err(|e| e.to_string()).and_then(|t| files::write_atomic(&set, t));
-                let opts = engine::ExportOpts { sr: 48_000, format: engine::ExportFormat::Aac, kbps: 256, tail_secs: 0.0, ..Default::default() };
-                let rendered = engine::export_with(&song, &audio.to_string_lossy(), &opts);
-                match (saved, rendered) {
-                    (Ok(()), Ok((s, peak))) => println!("wrote {} and {} ({s:.1} s, peak {peak:.1} dB)", set.display(), audio.display()),
-                    (a, b) => eprintln!("couldn't write the demo: {:?} {:?}", a.err(), b.err()),
-                }
-                plugins::finish(0);
-                return Ok(());
-            }
-            // the Feature Showcase as a Set file (see src/demo.rs)
-            "--make-demo" => {
-                let dir = args.next().unwrap_or_else(|| "demo".into());
-                match demo::write_showcase(std::path::Path::new(&dir)) {
-                    Ok(p) => println!("wrote {}", p.display()),
-                    Err(e) => eprintln!("couldn't write the showcase: {e}"),
-                }
-                plugins::finish(0);
-                return Ok(());
-            }
-            // the stress test (see src/stress.rs)
-            "--stress" => {
-                let report = stress::run();
-                println!("{report}");
-                if let Some(out) = args.next() {
-                    let _ = std::fs::write(&out, &report);
-                }
-                plugins::finish(0);
-                return Ok(());
-            }
-            // every device's own cost (see src/bench.rs)
-            "--profile" => {
-                let report = bench::device_profile();
-                println!("{report}");
-                if let Some(out) = args.next() {
-                    let _ = std::fs::write(&out, &report);
-                }
-                plugins::finish(0);
-                return Ok(());
-            }
-            // the engine's before / after numbers (see src/bench.rs)
-            "--bench" => {
-                let report = bench::run();
-                println!("{report}");
-                if let Some(out) = args.next() {
-                    match std::fs::write(&out, &report) {
-                        Ok(()) => println!("written to {out}"),
-                        Err(e) => eprintln!("couldn't write {out}: {e}"),
-                    }
-                }
-                plugins::finish(0);
-                return Ok(());
-            }
-            "--help" | "-h" => {
-                println!("AbleCraft {}", app::version_text());
-                println!("ablecraft [SET.ablecraft] [--arrangement] [--screenshot OUT.png] [--control PORT] [--demo3] [--export OUT.wav|.aiff|.flac|.m4a|.ogg|.mp3] [--bench [REPORT.md]] [--profile [REPORT.md]] [--docs DIR] [--make-demo DIR] [--make-demo3 DIR] [--stress [REPORT.md]] [--mcp [FOLDER]] [--mcp-stdio] [--version]");
-                return Ok(());
-            }
-            "--version" | "-V" => {
-                println!("AbleCraft {}", app::version_text());
-                return Ok(());
-            }
-            other => open = Some(PathBuf::from(other)),
+            "--control" => cli.control = Some(value(&mut it).and_then(|p| p.trim().parse::<u16>().ok()).ok_or("--control needs a port number (0 picks a free one)")?),
+            "--demo3" => cli.demo3 = true,
+            "--loop" => cli.loop_only = true,
+            "--export" => mode(Mode::Export(value(&mut it).unwrap_or_else(|| "export.wav".into())), &mut cli)?,
+            "--docs" => mode(Mode::Docs(value(&mut it).unwrap_or_else(|| "docs".into())), &mut cli)?,
+            "--mcp-stdio" => mode(Mode::McpStdio, &mut cli)?,
+            "--mcp" => mode(Mode::Mcp(value(&mut it)), &mut cli)?,
+            "--make-demo3" => mode(Mode::MakeDemo3(value(&mut it).unwrap_or_else(|| "demo".into())), &mut cli)?,
+            "--make-demo" => mode(Mode::MakeDemo(value(&mut it).unwrap_or_else(|| "demo".into())), &mut cli)?,
+            "--stress" => mode(Mode::Stress(value(&mut it)), &mut cli)?,
+            "--profile" => mode(Mode::Profile(value(&mut it)), &mut cli)?,
+            "--bench" => mode(Mode::Bench(value(&mut it)), &mut cli)?,
+            "--help" | "-h" => mode(Mode::Help, &mut cli)?,
+            "--version" | "-V" => mode(Mode::Version, &mut cli)?,
+            // (older macOS adds a process serial number to a Finder launch)
+            s if s.starts_with("-psn_") => {}
+            s if s.starts_with('-') && s != "-" => return Err(format!("unknown option {s}")),
+            s => cli.sets.push(PathBuf::from(s)),
         }
     }
+    Ok(cli)
+}
+
+/// A report written where asked, saying so - or why not (an exit code of 1 then).
+fn write_report(out: &Option<String>, report: &str) -> bool {
+    let Some(out) = out else { return true };
+    match std::fs::write(out, report) {
+        Ok(()) => {
+            println!("written to {out}");
+            true
+        }
+        Err(e) => {
+            eprintln!("couldn't write {out}: {e}");
+            false
+        }
+    }
+}
+
+/// The export's file format from its name: .m4a/.aac is AAC, .aif/.aiff AIFF, and the keys
+/// the export dialog knows; anything else is refused (not written as WAV under another name).
+fn export_format(out: &str) -> Result<engine::ExportFormat, String> {
+    let ext = std::path::Path::new(out).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    match ext.as_str() {
+        "m4a" | "aac" => Ok(engine::ExportFormat::Aac),
+        "aif" => Ok(engine::ExportFormat::Aiff),
+        e => engine::ExportFormat::from_key(e).ok_or_else(|| format!("{out}: give a name ending in .wav, .aiff, .flac, .m4a, .ogg or .mp3")),
+    }
+}
+
+fn main() -> eframe::Result<()> {
+    let cli = match parse_args(std::env::args().skip(1)) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("ablecraft: {e}");
+            eprintln!("{USAGE}");
+            std::process::exit(2);
+        }
+    };
+    // (the file log for the window and the long runs only: a --version or --export run would
+    // turn the logs over and could push a crashed window run's log out)
+    if !matches!(cli.mode, Mode::Help | Mode::Version | Mode::McpStdio | Mode::Export(_) | Mode::Docs(_)) {
+        start_logging();
+    }
+    if let Some(p) = cli.control {
+        let _ = control::PORT_FLAG.set(p);
+    }
+    let fail = |msg: String| -> ! {
+        eprintln!("{msg}");
+        plugins::finish(1);
+        std::process::exit(1);
+    };
+    match &cli.mode {
+        Mode::Window => {}
+        Mode::Help => {
+            println!("AbleCraft {}", app::version_text());
+            println!("{USAGE}");
+            return Ok(());
+        }
+        Mode::Version => {
+            println!("AbleCraft {}", app::version_text());
+            return Ok(());
+        }
+        // a bridge for assistants that start a program: stdin/stdout to the running AbleCraft's
+        // MCP server (Settings > MCP; src/mcp_live.rs)
+        Mode::McpStdio => std::process::exit(mcp_live::stdio_bridge()),
+        // an MCP server for AI assistants on stdin/stdout (src/mcp.rs); files go in FOLDER
+        Mode::Mcp(folder) => {
+            // with AbleCraft open and MCP on (Settings > MCP), the assistant works live on
+            // the open project; otherwise on a Set of its own
+            if folder.is_none() && mcp_live::app_is_listening() {
+                log::info!("MCP: connected to the running AbleCraft (live)");
+                std::process::exit(mcp_live::stdio_bridge());
+            }
+            let dir = folder.as_ref().map(PathBuf::from).unwrap_or_else(|| prefs::app_dir().join("MCP"));
+            if let Err(e) = mcp::serve(dir) {
+                log::error!("the MCP server stopped: {e}");
+            }
+            plugins::finish(0);
+            return Ok(());
+        }
+        Mode::Export(out) => {
+            // the Set named (wherever it stands on the line), else a demo; a Set that won't open
+            // is an error - never the demo exported in its place
+            let song = match cli.sets.first() {
+                Some(p) => app::load_set(p).unwrap_or_else(|e| fail(format!("export failed: {e}"))),
+                None if cli.demo3 => demo_song3::song(),
+                None => model::demo_song(),
+            };
+            let format = export_format(out).unwrap_or_else(|e| fail(format!("export failed: {e}")));
+            // (the whole arrangement unless --loop asks for the loop)
+            let range = if cli.loop_only { engine::ExportRange::Loop } else { engine::ExportRange::Whole };
+            match engine::export_with(&song, out, &engine::ExportOpts { sr: 44_100, range, format, ..Default::default() }) {
+                Ok((s, _)) => println!("exported {s:.1} s ({}) to {out} ({})", if cli.loop_only { "the loop" } else { "the whole arrangement" }, format.label()),
+                Err(e) => fail(format!("export failed: {e}")),
+            }
+            plugins::finish(0);
+            return Ok(());
+        }
+        // the manual's Device Reference, written from the devices (see src/docs.rs)
+        Mode::Docs(dir) => {
+            match docs::write_reference(std::path::Path::new(dir)) {
+                Ok(p) => println!("wrote {}", p.display()),
+                Err(e) => fail(format!("couldn't write the reference: {e}")),
+            }
+            return Ok(());
+        }
+        // the 3-minute demo song as a Set file and a rendered AAC (M4A) file in DIR
+        Mode::MakeDemo3(dir) => {
+            let dir = PathBuf::from(dir);
+            let song = demo_song3::song();
+            let set = dir.join("AbleCraft 3-Minute Demo.ablecraft");
+            let audio = dir.join("AbleCraft 3-Minute Demo.m4a");
+            let _ = std::fs::create_dir_all(&dir);
+            let saved = serde_json::to_string(&song).map_err(|e| e.to_string()).and_then(|t| files::write_atomic(&set, t));
+            let opts = engine::ExportOpts { sr: 48_000, format: engine::ExportFormat::Aac, kbps: 256, tail_secs: 0.0, ..Default::default() };
+            let rendered = engine::export_with(&song, &audio.to_string_lossy(), &opts);
+            match (saved, rendered) {
+                (Ok(()), Ok((s, peak))) => println!("wrote {} and {} ({s:.1} s, peak {peak:.1} dB)", set.display(), audio.display()),
+                (a, b) => fail(format!("couldn't write the demo: {:?} {:?}", a.err(), b.err())),
+            }
+            plugins::finish(0);
+            return Ok(());
+        }
+        // the Feature Showcase as a Set file (see src/demo.rs)
+        Mode::MakeDemo(dir) => {
+            match demo::write_showcase(std::path::Path::new(dir)) {
+                Ok(p) => println!("wrote {}", p.display()),
+                Err(e) => fail(format!("couldn't write the showcase: {e}")),
+            }
+            plugins::finish(0);
+            return Ok(());
+        }
+        // the stress test (see src/stress.rs): a problem found, or a report not written, is a
+        // failure (exit code 1)
+        Mode::Stress(out) => {
+            let report = stress::run();
+            println!("{report}");
+            let written = write_report(out, &report);
+            let code = if report.contains("**Problem:**") || !written { 1 } else { 0 };
+            plugins::finish(code);
+            std::process::exit(code);
+        }
+        // every device's own cost (see src/bench.rs)
+        Mode::Profile(out) => {
+            let report = bench::device_profile();
+            println!("{report}");
+            let code = if write_report(out, &report) { 0 } else { 1 };
+            plugins::finish(code);
+            std::process::exit(code);
+        }
+        // the engine's before / after numbers (see src/bench.rs)
+        Mode::Bench(out) => {
+            let report = bench::run();
+            println!("{report}");
+            let code = if write_report(out, &report) { 0 } else { 1 };
+            plugins::finish(code);
+            std::process::exit(code);
+        }
+    }
+    let Cli { screenshot, sets, arrange: view_arrange, .. } = cli;
+    // (one Set opens in this window; the others are said, not silently dropped)
+    if sets.len() > 1 && screenshot.is_some() {
+        eprintln!("ablecraft: pictures open one Set: {}", sets[0].display());
+    }
+    let open = sets.first().cloned();
 
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("AbleCraft")
@@ -270,11 +363,22 @@ fn main() -> eframe::Result<()> {
         viewport = viewport.with_icon(icon);
     }
     // one AbleCraft at a time (src/single.rs): with one already running, this launch hands it
-    // the Set and ends (pictures and ABLECRAFT_MULTI=1 always start a copy of their own)
+    // every Set named and ends (pictures, ABLECRAFT_MULTI=1, and a launch asking for a control
+    // port or a view - a script's, which the running copy couldn't honour - start a copy of
+    // their own)
+    let scripted = control::PORT_FLAG.get().is_some() || view_arrange;
     if screenshot.is_none() && std::env::var_os("ABLECRAFT_MULTI").is_none() {
-        match single::claim(open.as_slice()) {
+        // (a script's launch never hands over - it runs beside a running copy - but with none
+        // running it is the copy later launches hand their Sets to)
+        match if scripted { single::claim_or_run_beside() } else { single::claim(&sets) } {
             single::Start::Handed => return Ok(()),
-            single::Start::First(intake) => single::keep(intake),
+            single::Start::Beside => log::info!("another AbleCraft runs: this launch (with --control or --arrangement) runs beside it"),
+            single::Start::First(intake) => {
+                single::keep(intake);
+                if sets.len() > 1 {
+                    log::warn!("{} Sets named: {} opens (one window holds one Set)", sets.len(), sets[0].display());
+                }
+            }
         }
     }
     if screenshot.is_some() {
@@ -288,11 +392,15 @@ fn main() -> eframe::Result<()> {
     // Settings > Display & Input > Graphics: OpenGL, or DirectX / Vulkan / Metal through wgpu
     // (both draw on the graphics card; pictures for checks always use OpenGL)
     // (ABLECRAFT_GRAPHICS=wgpu or =opengl picks one for a run, pictures included)
-    let wgpu = match std::env::var("ABLECRAFT_GRAPHICS").ok().as_deref() {
-        Some("wgpu") => true,
-        Some(_) => false,
-        None => screenshot.is_none() && prefs::Prefs::load().graphics == 1,
-    };
+    // (the names in any case; an unknown one is said and the setting decides)
+    let by_setting = || screenshot.is_none() && prefs::Prefs::load().graphics == 1;
+    let env = std::env::var("ABLECRAFT_GRAPHICS").ok();
+    let (wgpu, known) = graphics_choice(env.as_deref(), by_setting);
+    if !known {
+        eprintln!("ablecraft: ABLECRAFT_GRAPHICS={} is not known (wgpu, directx, vulkan, metal or opengl): the Graphics setting decides", env.as_deref().unwrap_or("").trim());
+    }
+    // (the setting chose it, not ABLECRAFT_GRAPHICS: only then is the setting put back)
+    let wgpu_by_setting = wgpu && env.is_none();
     let renderer = if wgpu { eframe::Renderer::Wgpu } else { eframe::Renderer::Glow };
     let shots = screenshot.is_some();
     #[allow(unused_mut)]
@@ -311,10 +419,11 @@ fn main() -> eframe::Result<()> {
     );
     // DirectX / Vulkan / Metal couldn't start (a virtual machine, Remote Desktop, an old card):
     // the Graphics setting goes back to OpenGL, so the next start opens - else every start would
-    // fail the same way, with no window
+    // fail the same way, with no window. Only for the renderer's own start-up error, and only
+    // when the setting chose it (another window error leaves the person's choice alone)
     if let Err(e) = &result {
         eprintln!("AbleCraft couldn't open its window: {e}");
-        if wgpu && !shots {
+        if wgpu_by_setting && !shots && matches!(e, eframe::Error::Wgpu(_)) {
             let mut p = prefs::Prefs::load();
             if p.graphics == 1 {
                 p.graphics = 0;
@@ -332,6 +441,17 @@ fn main() -> eframe::Result<()> {
     }
     plugins::finish(if result.is_err() { 1 } else { 0 });
     result
+}
+
+/// The renderer ABLECRAFT_GRAPHICS asks for (its name in any case), else the Graphics setting
+/// (`setting`: whether it chose DirectX / Vulkan / Metal); and whether the value was known.
+fn graphics_choice(env: Option<&str>, setting: impl Fn() -> bool) -> (bool, bool) {
+    match env.map(|v| v.trim().to_ascii_lowercase()).as_deref() {
+        Some("wgpu" | "directx" | "dx12" | "vulkan" | "metal") => (true, true),
+        Some("opengl" | "gl" | "glow") => (false, true),
+        Some(_) => (setting(), false),
+        None => (setting(), true),
+    }
 }
 
 /// The app icon, built into the program (assets/icon/ablecraft-256.png).
@@ -430,5 +550,72 @@ mod packaging_tests {
         }
         assert!(crates > 100, "only {crates} vendored crates found");
         assert!(missing.is_empty(), "vendored files missing: {missing:?}");
+    }
+}
+
+#[cfg(test)]
+mod cli_tests {
+    use super::*;
+
+    fn p(a: &[&str]) -> Result<Cli, String> {
+        parse_args(a.iter().map(|s| s.to_string()))
+    }
+
+    /// Every argument is read before anything runs: a Set after --export is the one exported
+    /// (#88); an option never takes another option as its value (#185); typos and a missing
+    /// value are errors (#92); every Set named is kept (#187); --loop asks for the loop (#300).
+    #[test]
+    fn arguments_are_read_whole() {
+        let c = p(&["--export", "out.wav", "song.ablecraft"]).unwrap();
+        assert_eq!(c.mode, Mode::Export("out.wav".into()));
+        assert_eq!(c.sets, vec![PathBuf::from("song.ablecraft")]);
+        assert!(!c.loop_only, "the whole arrangement by default");
+        assert!(p(&["--export", "o.wav", "--loop"]).unwrap().loop_only);
+        let c = p(&["--export", "--demo3"]).unwrap();
+        assert_eq!(c.mode, Mode::Export("export.wav".into()), "--demo3 is not the file name");
+        assert!(c.demo3);
+        assert!(p(&["--screenshoot", "x.png"]).is_err(), "a typo is refused");
+        assert!(p(&["--screenshot"]).is_err(), "a missing value is refused");
+        assert!(p(&["--control", "--arrangement"]).is_err());
+        assert!(p(&["-psn_0_1234"]).unwrap().sets.is_empty(), "the Finder's argument is ignored");
+        assert_eq!(p(&["a.ablecraft", "b.ablecraft"]).unwrap().sets.len(), 2);
+        assert!(p(&["--export", "a.wav", "--docs"]).is_err(), "one mode at a time");
+    }
+
+    /// An export name with an unknown ending is refused, not written as WAV (#301).
+    #[test]
+    fn export_names_must_say_a_format() {
+        assert!(export_format("mix.flc").is_err());
+        assert!(export_format("mix.mp4").is_err());
+        assert!(export_format("mix.wav").is_ok() && export_format("mix.m4a").is_ok() && export_format("mix.aif").is_ok());
+    }
+}
+
+#[cfg(test)]
+mod report_tests {
+    /// A report that can't be written is said to have failed (the long runs then exit with 1),
+    /// not passed over (#186).
+    #[test]
+    fn an_unwritable_report_fails() {
+        let dir = std::env::temp_dir().join(format!("ablecraft-report-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let good = super::write_report(&Some(dir.join("r.md").to_string_lossy().to_string()), "ok");
+        let bad = super::write_report(&Some(dir.join("no folder").join("r.md").to_string_lossy().to_string()), "ok");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(good && !bad);
+        assert!(super::write_report(&None, "printed only"));
+    }
+
+    /// ABLECRAFT_GRAPHICS is read in any case and knows the renderers' names; another value is
+    /// said, and the Graphics setting decides (#188).
+    #[test]
+    fn the_graphics_variable_is_read_in_any_case() {
+        use super::graphics_choice as g;
+        assert_eq!(g(Some("WGPU"), || false), (true, true));
+        assert_eq!(g(Some(" Vulkan "), || false), (true, true));
+        assert_eq!(g(Some("OpenGL"), || true), (false, true));
+        assert_eq!(g(Some("vulkn"), || true), (true, false), "a typo: the setting's DirectX");
+        assert_eq!(g(Some("vulkn"), || false), (false, false));
+        assert_eq!(g(None, || true), (true, true));
     }
 }

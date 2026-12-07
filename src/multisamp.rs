@@ -67,6 +67,10 @@ impl ZoneRt {
 
 const VOICES: usize = 48;
 
+/// Queued with the notes (see `MultiSampler::apply`): the sustain pedal and All Notes Off.
+const PEDAL: u8 = 200;
+const ALL_OFF: u8 = 201;
+
 #[derive(Clone, Copy, Default)]
 struct Voice {
     on: bool,
@@ -87,6 +91,9 @@ struct Voice {
     t: f64,
     ga: [f64; 2],
     gage: u32,
+    /// the sample it was started on (its address): when the zones are sent again and its zone
+    /// now holds another sample, it stops - otherwise it plays on through the change
+    src: usize,
 }
 
 pub struct MultiSampler {
@@ -133,8 +140,30 @@ impl MultiSampler {
             let step = 2f64.powf(semis / 12.0) * src.sample_rate().max(1.0) as f64 / self.sr as f64;
             let gain = z.gain * velg;
             // a free voice, else the oldest
+            let src = Arc::as_ptr(src) as *const () as usize;
             let k = self.v.iter().position(|v| !v.on).unwrap_or_else(|| (0..VOICES).max_by_key(|&i| self.v[i].age).unwrap_or(0));
-            self.v[k] = Voice { on: true, held: true, note, zone: zi, pos: 0.0, step, gain, stage: 1, env: 0.0, age: 0, warp: z.warp, t: 0.0, ga: [0.0; 2], gage: 0 };
+            self.v[k] = Voice { on: true, held: true, note, zone: zi, pos: 0.0, step, gain, stage: 1, env: 0.0, age: 0, warp: z.warp, t: 0.0, ga: [0.0; 2], gage: 0, src };
+        }
+        // (a key struck again under the pedal is a new note: pedal-up doesn't end it)
+        self.pedal_held.retain(|&n| n != note);
+    }
+    /// The sustain pedal up or down, in its place among the block's notes.
+    fn set_pedal(&mut self, down: bool) {
+        self.pedal = down;
+        if !down {
+            for n in std::mem::take(&mut self.pedal_held) {
+                self.release(n);
+            }
+        }
+    }
+    /// One queued event in its place: a note (velocity 0: let go), or the pedal (`PEDAL`, its
+    /// value) or All Notes Off (`ALL_OFF`).
+    fn apply(&mut self, note: u8, vel: u8) {
+        match note {
+            PEDAL => self.set_pedal(vel >= 64),
+            ALL_OFF => self.all_notes_off(),
+            _ if vel == 0 => self.release(note),
+            _ => self.start(note, vel),
         }
     }
     fn release(&mut self, note: u8) {
@@ -165,9 +194,10 @@ impl Plugin for MultiSampler {
         let byte = |v: f32| v.round().clamp(0.0, 127.0) as u8;
         match id {
             "zone_clear" => {
+                // (the zones are sent again whenever one changes - a Tune or Gain dragged while a
+                // chord is held: the voices play on; one whose zone is gone or holds another
+                // sample stops in `process`)
                 self.zones.clear();
-                // (the voices played the old zones: let them go)
-                self.v = [Voice::default(); VOICES];
             }
             "target_zone" => self.target = v.max(0.0) as usize,
             "z_lo" => self.zone().map(|z| z.lo = byte(v)).unwrap_or(()),
@@ -218,18 +248,13 @@ impl Plugin for MultiSampler {
     fn note_off(&mut self, offset: usize, note: u8) {
         self.events.push((offset, note, 0));
     }
-    fn midi(&mut self, _offset: usize, msg: [u8; 3]) {
+    fn midi(&mut self, offset: usize, msg: [u8; 3]) {
+        // (queued with the notes, in their order: a pedal or All Notes Off later in the block
+        // doesn't act ahead of the notes before it)
         match (msg[0] & 0xF0, msg[1]) {
             // the sustain pedal holds released notes until it comes up
-            (0xB0, 64) => {
-                self.pedal = msg[2] >= 64;
-                if !self.pedal {
-                    for n in std::mem::take(&mut self.pedal_held) {
-                        self.release(n);
-                    }
-                }
-            }
-            (0xB0, 120 | 123) => self.all_notes_off(),
+            (0xB0, 64) => self.events.push((offset, PEDAL, msg[2])),
+            (0xB0, 120 | 123) => self.events.push((offset, ALL_OFF, 0)),
             _ => {}
         }
     }
@@ -263,7 +288,7 @@ impl Plugin for MultiSampler {
         while start <= n {
             while k < evs.len() && evs[k].0 <= start {
                 let (_, note, vel) = evs[k];
-                if vel == 0 { self.release(note) } else { self.start(note, vel) }
+                self.apply(note, vel);
                 k += 1;
             }
             if start == n {
@@ -279,6 +304,10 @@ impl Plugin for MultiSampler {
                     v.on = false;
                     continue;
                 };
+                if Arc::as_ptr(src) as *const () as usize != v.src {
+                    v.on = false;
+                    continue;
+                }
                 let ch0 = src.channel(0).unwrap_or(&[]);
                 let ch1 = src.channel(1).unwrap_or(ch0);
                 let last = ch0.len().min(ch1.len()).saturating_sub(1);
@@ -322,7 +351,8 @@ impl Plugin for MultiSampler {
                     }
                     let (l, r) = if v.warp {
                         if v.t >= len {
-                            if z.looped && v.held {
+                            // (a looped part loops through its release too: the envelope ends it)
+                            if z.looped && (v.held || v.stage == 3) {
                                 v.t -= len;
                             } else {
                                 v.on = false;
@@ -346,7 +376,7 @@ impl Plugin for MultiSampler {
                         (l, r)
                     } else {
                         if v.pos >= len {
-                            if z.looped && v.held {
+                            if z.looped && (v.held || v.stage == 3) {
                                 // back to the loop's start (the part's start unless it has one)
                                 let ls = (z.loop_start as f64).min(len - 1.0).max(0.0);
                                 v.pos -= len - ls;
@@ -371,7 +401,7 @@ impl Plugin for MultiSampler {
         // anything past the block's end comes first next time
         while k < evs.len() {
             let (_, note, vel) = evs[k];
-            if vel == 0 { self.release(note) } else { self.start(note, vel) }
+            self.apply(note, vel);
             k += 1;
         }
         evs.clear();
@@ -394,6 +424,71 @@ mod tests {
         fn channel(&self, ch: usize) -> Option<&[f32]> {
             (ch == 0).then_some(self.0.as_slice())
         }
+    }
+
+    fn block(m: &mut MultiSampler) -> f32 {
+        let mut io = vec![vec![0.0f32; 512]; 2];
+        m.process(&mut io, 512);
+        io[0].iter().fold(0.0f32, |a, x| a.max(x.abs()))
+    }
+
+    /// A key struck again under the pedal keeps sounding at pedal-up (#233); a pedal-down later
+    /// in a block doesn't hold a note let go before it (#376); the zones sent again keep the
+    /// chord playing (#234); a looped note releases through its loop (#370).
+    #[test]
+    fn notes_live_through_pedals_zone_changes_and_loops() {
+        let mut m = two_zones();
+        m.set_param("release", 300.0);
+        // pedal, C, let go, C again held, pedal up: the held C stays
+        m.midi(0, [0xB0, 64, 127]);
+        m.note_on(0, 50, 100);
+        block(&mut m);
+        m.note_off(0, 50);
+        m.note_on(10, 50, 100);
+        block(&mut m);
+        m.midi(0, [0xB0, 64, 0]);
+        for _ in 0..40 {
+            block(&mut m);
+        }
+        assert!(m.v.iter().any(|v| v.on && v.held && v.note == 50), "the key held stays");
+        // a note let go at 10, the pedal down at 200 of the same block: the note is let go
+        let mut m = two_zones();
+        m.note_on(0, 52, 100);
+        block(&mut m);
+        m.note_off(10, 52);
+        m.midi(200, [0xB0, 64, 127]);
+        block(&mut m);
+        assert!(m.v.iter().all(|v| !v.on || !v.held), "let go before the pedal came down");
+        // a chord held while the zones are sent again (a Tune dragged): it plays on
+        let mut m = two_zones();
+        m.note_on(0, 50, 100);
+        m.note_on(0, 55, 100);
+        block(&mut m);
+        let tone = m.zones[0].sample.clone();
+        m.set_param("zone_clear", 1.0);
+        for (z, (lo, hi, root)) in [(48.0, 59.0, 55.5), (60.0, 72.0, 66.0)].into_iter().enumerate() {
+            m.set_param("target_zone", z as f32);
+            m.set_sample(tone.clone());
+            m.set_param("z_lo", lo);
+            m.set_param("z_hi", hi);
+            m.set_param("z_root", root);
+        }
+        assert!(block(&mut m) > 0.05, "still sounding");
+        // a looped zone: let go, it fades with its release, not cut at the loop's end
+        let mut m = two_zones();
+        m.set_param("target_zone", 0.0);
+        m.set_param("z_loop", 1.0);
+        m.set_param("release", 2_000.0);
+        m.note_on(0, 55, 100);
+        for _ in 0..90 {
+            block(&mut m);
+        }
+        m.note_off(0, 55);
+        let mut last = 0.0;
+        for _ in 0..20 {
+            last = block(&mut m);
+        }
+        assert!(last > 0.01, "still ringing in its release: {last}");
     }
 
     /// A Multi Sampler with two zones of a 240 Hz tone: keys 48-59 (root 55) and 60-72 (root

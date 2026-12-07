@@ -71,9 +71,14 @@ pub fn parse(data: &[u8]) -> Result<MidiFile, String> {
 pub fn write(clip: &crate::model::Clip, tempo: f64) -> Result<Vec<u8>, String> {
     let tick = |b: f64| (b * PPQ as f64).round().max(0.0) as i64;
     let mut track = SmfTrack { name: clip.name.clone(), ..Default::default() };
-    for n in &clip.notes {
-        let start = tick(n.start);
-        let end = tick(n.start + n.len).max(start + 1);
+    // (what the clip plays: from its start marker to its end - the loop's end for a looping
+    // clip - the file starting where playback does)
+    let le = clip.length.max(0.0625);
+    let st = clip.start_marker.clamp(0.0, le - 0.0625);
+    let end_at = crate::model::clip_end(clip);
+    for n in clip.notes.iter().filter(|n| n.start >= st - 1e-9 && n.start < end_at - 1e-9) {
+        let start = tick(n.start - st);
+        let end = tick((n.start + n.len).min(end_at) - st).max(start + 1);
         track.sequence.notes.push(craft_midi::Note { pitch: n.pitch & 0x7f, velocity: n.vel.clamp(1, 127), release_velocity: 0, channel: 0, start, length: end - start });
     }
     track.sequence.sort();
@@ -84,6 +89,17 @@ pub fn write(clip: &crate::model::Clip, tempo: f64) -> Result<Vec<u8>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Export MIDI Clip writes what the clip plays: from its start marker, to its end (#379).
+    #[test]
+    fn the_export_starts_where_playback_does() {
+        let mut c = crate::model::Clip::midi("Riff", [255, 0, 0], 8.0);
+        c.start_marker = 4.0;
+        c.notes = vec![note(60, 0.0, 1.0, 100), note(64, 4.0, 1.0, 90), note(67, 6.0, 1.0, 80)];
+        let smf = craft_midi::read_smf(&write(&c, 120.0).unwrap()).unwrap();
+        let notes: Vec<(u8, i64)> = smf.tracks.iter().flat_map(|t| t.sequence.notes.iter().map(|n| (n.pitch, n.start))).collect();
+        assert_eq!(notes, vec![(64, 0), (67, 2 * PPQ as i64)], "the skipped bar left out, the rest from tick 0");
+    }
 
     #[test]
     fn a_written_clip_reads_back() {

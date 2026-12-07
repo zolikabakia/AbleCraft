@@ -1305,21 +1305,43 @@ fn snap_to_scale(p: i32, root: i32, steps: &[u8], dir: usize) -> u8 {
 /// next step - switched on again, it starts fresh, not with keys long released or a burst of the
 /// steps it missed (#22).
 fn let_go_timed(st: &mut MidiFxState, evs: &mut Vec<Ev>) {
+    // (at the front, in order: the block's events are sorted by time, so a note-off at offset 0
+    // goes before a note-on of the same pitch later in the block - not after it, cutting it)
+    let mut at = 0;
+    let mut put = |e: Ev| {
+        evs.insert(at, e);
+        at += 1;
+    };
     for (_, e) in st.pending.drain(..) {
         if !e.on {
-            evs.push(Ev { offset: 0, ..e });
+            put(Ev { offset: 0, ..e });
         }
     }
     if let Some(pitch) = st.sounding.take() {
-        evs.push(Ev { offset: 0, on: false, pitch, vel: 0, id: 0 });
+        put(Ev { offset: 0, on: false, pitch, vel: 0, id: 0 });
     }
     for (pitch, id) in st.latched.drain(..) {
-        evs.push(Ev { offset: 0, on: false, pitch, vel: 0, id });
+        put(Ev { offset: 0, on: false, pitch, vel: 0, id });
     }
     st.held.clear();
     st.echo_copies.clear();
     st.next_step = None;
     st.step = 0;
+}
+
+/// A rack switched off (or one inside it): every timed MIDI effect in its chains, at any depth,
+/// lets go of what it holds - a Latch's notes, an Arpeggiator's, a Note Length's waiting
+/// note-offs - so nothing drones after the rack goes off.
+fn let_go_rack(d: &mut DevRt, evs: &mut Vec<Ev>) {
+    for c in d.chains.iter_mut() {
+        for dv in c.devs.iter_mut() {
+            if midi_fx_timed(&dv.kind) {
+                let_go_timed(&mut dv.mfx, evs);
+            } else if !dv.chains.is_empty() {
+                let_go_rack(dv, evs);
+            }
+        }
+    }
 }
 
 fn midi_fx_timed(kind: &str) -> bool {
@@ -1959,10 +1981,43 @@ fn modulate(tr: &mut TrackRt, di: usize, t: &Track, n: usize, sr: f32, tempo: f6
     }
 }
 
+/// The session clock at the first bar line at or after the playhead (`beat`, the arrangement
+/// position, where the bars and the metronome are) whose bar number is a multiple of `bars`.
+/// With the arrangement loop on, a bar line past the loop's end is never reached - the playhead
+/// wraps there - so the loop's end is taken instead.
+fn next_bars_at(song: &Song, beat: f64, clock: f64, bars: i64) -> f64 {
+    let bars = bars.max(1);
+    let pos = beat.max(0.0);
+    let (mut idx, mut start, mut len) = song.bar_info(pos);
+    if (start - pos).abs() >= 1e-9 && start < pos {
+        idx += 1;
+        start += len;
+    }
+    // (at most `bars` steps: 8 Bars is the longest choice)
+    for _ in 0..bars {
+        if idx.rem_euclid(bars) == 0 {
+            break;
+        }
+        len = song.bar_info(start + 1e-7).2;
+        idx += 1;
+        start += len;
+    }
+    if song.loop_on && song.loop_len > 0.0 {
+        let end = song.loop_start + song.loop_len;
+        if pos < end - 1e-9 && start > end + 1e-9 {
+            start = end;
+        }
+    }
+    clock + (start - pos)
+}
+
 fn apply_device_auto(devs: &mut [DevRt], lanes: &[AutoLane], beat: f64, elapsed: f64) {
     for d in devs.iter_mut() {
-        // (a rack's chains: their devices follow their envelopes too)
+        // (a rack's chains and a kit's returns: their devices follow their envelopes too)
         for c in &mut d.chains {
+            apply_device_auto(&mut c.devs, lanes, beat, elapsed);
+        }
+        for c in &mut d.returns {
             apply_device_auto(&mut c.devs, lanes, beat, elapsed);
         }
         for l in lanes.iter().filter(|l| matches!(l.target, AutoTarget::Device { dev, .. } if dev == d.uid)) {
@@ -2308,29 +2363,10 @@ impl Rt {
         // in force, so they stay on the bar in 3/4 or after a signature change
         let bars = quant / 4.0;
         if bars >= 1.0 && bars.fract() == 0.0 {
-            return self.next_bars(bars as i64);
+            return next_bars_at(&self.song, self.beat, self.clock, bars as i64);
         }
         let q = (self.clock / quant).ceil() * quant;
         if (q - self.clock).abs() < 1e-9 { self.clock } else { q }
-    }
-
-    /// The first bar line at or after the clock whose bar number is a multiple of `bars`.
-    fn next_bars(&self, bars: i64) -> f64 {
-        let (mut idx, mut start, mut len) = self.song.bar_info(self.clock.max(0.0));
-        if (start - self.clock).abs() >= 1e-9 && start < self.clock {
-            idx += 1;
-            start += len;
-        }
-        // (at most `bars` steps: 8 Bars is the longest choice)
-        for _ in 0..bars.max(1) {
-            if idx.rem_euclid(bars.max(1)) == 0 {
-                break;
-            }
-            len = self.song.bar_info(start + 1e-7).2;
-            idx += 1;
-            start += len;
-        }
-        start
     }
 
     /// Arms a session slot take on track `uid`: it records from the next launch quantization
@@ -2562,20 +2598,95 @@ impl Rt {
                 d.notes_off();
             }
         }
-        self.release_midi_out();
+        self.release_midi_out(false);
+    }
+
+    /// The engine built again at a new output rate, for the same Set: what the rebuild must not
+    /// lose is kept - the readout, the metronome, the MIDI outputs and their names, Chase MIDI
+    /// Notes, MIDI clock out and each hosted plug-in's state - and the notes out to hardware
+    /// synths end first. The engine's copy of the Set keeps no Groove Pool, so building from
+    /// it doesn't groove the notes twice.
+    pub(crate) fn rebuild_at(&mut self, sr: f32) {
+        let song = (*self.song).clone();
+        let metronome = self.metronome;
+        let readout = self.readout.clone();
+        let syncs = self.song_syncs;
+        // (kept across the rebuild: the MIDI outputs and their names, Chase MIDI Notes,
+        // and each hosted plug-in's own state - its patch, which its new instance at the
+        // new rate is given back)
+        // (the notes out to hardware synths end first, while the old tracks still know
+        // them - the new ones start with none)
+        self.release_midi_out(false);
+        let (midi_out, out_ports, chase, clock_ports) = (self.midi_out.take(), std::mem::take(&mut self.out_ports), self.chase, std::mem::take(&mut self.clock_ports));
+        let mut states: Vec<(u64, Vec<u8>)> = vec![];
+        fn take_states(ds: &mut [DevRt], out: &mut Vec<(u64, Vec<u8>)>) {
+            for d in ds.iter_mut() {
+                if crate::plugins::is_hosted(&d.kind) {
+                    let p = &mut d.plugin;
+                    if let Ok(Some(s)) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| p.save_state())) {
+                        out.push((d.uid, s));
+                    }
+                }
+                for c in d.chains.iter_mut().chain(d.returns.iter_mut()) {
+                    take_states(&mut c.devs, out);
+                }
+            }
+        }
+        for tr in self.tracks.values_mut() {
+            take_states(&mut tr.devs, &mut states);
+        }
+        *self = Rt::new(&song, sr);
+        self.keep_readout(readout);
+        self.metronome = metronome;
+        // (the same Set: its hand-over count stays)
+        self.song_syncs = syncs;
+        self.midi_out = midi_out;
+        self.out_ports = out_ports;
+        self.chase = chase;
+        self.clock_ports = clock_ports;
+        // (MIDI clock out goes on to the same ports)
+        fn give_states(ds: &mut [DevRt], states: &[(u64, Vec<u8>)]) {
+            for d in ds.iter_mut() {
+                if let Some((_, s)) = states.iter().find(|(u, _)| *u == d.uid) {
+                    let p = &mut d.plugin;
+                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| p.load_state(s)));
+                }
+                for c in d.chains.iter_mut().chain(d.returns.iter_mut()) {
+                    give_states(&mut c.devs, states);
+                }
+            }
+        }
+        if !states.is_empty() {
+            for tr in self.tracks.values_mut() {
+                give_states(&mut tr.devs, &states);
+            }
+        }
     }
 
     /// Every note sent out to an external synth ends: each one's note-off to its own port and
-    /// channel, then All Notes Off on every port - at Stop, when the audio engine is turned off
-    /// and when AbleCraft closes, so no hardware synth is left droning.
-    pub fn release_midi_out(&mut self) {
+    /// channel, then Sustain Off and All Notes Off - at Stop (and when the output changes rate)
+    /// only on the ports and channels those notes used, so a synth played by hand or by other
+    /// software keeps its notes; when the audio engine is turned off and when AbleCraft closes
+    /// (`all_ports`) on every port and channel, so no hardware synth is left droning.
+    pub fn release_midi_out(&mut self, all_ports: bool) {
         let Some(tx) = self.midi_out.as_ref() else { return };
+        let mut used: Vec<(usize, u8)> = vec![];
         for tr in self.tracks.values_mut() {
             for (port, ch, pitch) in tr.ext_on.drain(..) {
                 let _ = tx.send((port, crate::midi_out::note_msg(ch, false, pitch, 0)));
+                if !used.contains(&(port, ch)) {
+                    used.push((port, ch));
+                }
             }
         }
-        let _ = tx.send((usize::MAX, [0; 3]));
+        if all_ports {
+            let _ = tx.send((usize::MAX, [0; 3]));
+        } else {
+            for (port, ch) in used {
+                let _ = tx.send((port, [0xB0 | (ch & 0x0F), 64, 0]));
+                let _ = tx.send((port, [0xB0 | (ch & 0x0F), 123, 0]));
+            }
+        }
     }
 
     /// Writes what the screen reads (meters, position, the tracks' playing state) into the
@@ -2975,7 +3086,15 @@ impl Rt {
                         } else if clip.launch_mode == LaunchMode::Repeat && tr.repeat_held {
                             let q = clip.launch_quant.unwrap_or(song.quant);
                             let step = if q > 0.0 { q } else { 0.25 };
-                            let next = ps.started_at + (((c0 - ps.started_at) / step).floor() + 1.0) * step;
+                            // ('1 Bar', '2 Bars'...: the bar lines of the signature in force, as a
+                            // launch; the first one after the clip started)
+                            let bars = q / 4.0;
+                            let next = if bars >= 1.0 && bars.fract() == 0.0 {
+                                let at = next_bars_at(&song, a0, c0, bars as i64);
+                                if at <= ps.started_at + 1e-9 { next_bars_at(&song, a0 + (at - c0) + 1e-6, at + 1e-6, bars as i64) } else { at }
+                            } else {
+                                ps.started_at + (((c0 - ps.started_at) / step).floor() + 1.0) * step
+                            };
                             if next < c1 + 1e-12 {
                                 tr.queued = Some((Pending::Launch(ps.slot), next));
                             }
@@ -3174,6 +3293,10 @@ impl Rt {
                 }
                 if !d.on && midi_fx_timed(&d.kind) {
                     let_go_timed(&mut d.mfx, &mut tr.events);
+                    continue;
+                }
+                if !d.on && !d.chains.is_empty() {
+                    let_go_rack(d, &mut tr.events);
                     continue;
                 }
                 if !d.on || !crate::fx::is_midi_fx(&d.kind) {
@@ -4097,7 +4220,7 @@ fn sync_devices(mut old: Vec<DevRt>, devices: &[Device], sr: f32, offline: bool)
                         }
                         let instrument = p.info().is_instrument;
                         let scope = if crate::fx::wants_scope(&d.kind) { vec![0.0; SCOPE_LEN] } else { vec![] };
-                        let mut dr = DevRt { sounding: Vec::new(), retiring: None, quiet: 0, uid: d.uid, kind: d.kind.clone(), hit_chain: None, returns: vec![], kit_sep: vec![], sc_src: None, sc_lag: 0, sc_line: vec![], sc_pos: 0, kit_lag: vec![], work: vec![], faulted: false, retry_failed: false, hq, plugin: p, instrument, on: true, cache: vec![], sample_ptr: 0, scope, scope_pos: 0, gr: 0.0, peak: 0.0, points: Vec::with_capacity(96), mfx: MidiFxState::default(), mod_targets: vec![], mod_phase: 0.0, mod_env: 0.0, mod_out: 0.0, mod_src: [0.0, 0.0, 0.5, 0.0, 0.0, 0.0], mod_stage: 0, mod_held: 0, chains: vec![], macro_maps: vec![] };
+                        let mut dr = DevRt { sounding: Vec::new(), retiring: None, quiet: 0, uid: d.uid, kind: d.kind.clone(), hit_chain: None, returns: vec![], kit_sep: vec![], sc_src: None, sc_lag: 0, sc_line: vec![], sc_pos: 0, kit_lag: vec![], work: vec![], faulted: false, retry_failed: false, hq, plugin: p, instrument, on: true, cache: vec![], sample_ptr: 0, scope, scope_pos: 0, gr: 0.0, peak: 0.0, points: Vec::with_capacity(96), mfx: MidiFxState { echo_copies: if d.kind == "midi_echo" { Vec::with_capacity(256) } else { vec![] }, ..Default::default() }, mod_targets: vec![], mod_phase: 0.0, mod_env: 0.0, mod_out: 0.0, mod_src: [0.0, 0.0, 0.5, 0.0, 0.0, 0.0], mod_stage: 0, mod_held: 0, chains: vec![], macro_maps: vec![] };
                         if trust_plugin {
                             let info = dr.plugin.info();
                             dr.cache = info.params.iter().map(|pi| dr.plugin.param(pi.id).unwrap_or(pi.default)).collect();
@@ -4335,8 +4458,9 @@ fn kit_with_pad_fx(d: &mut DevRt, buf: &mut [Vec<f32>], n: usize, transport: &Tr
             for dv in ch.devs.iter_mut() {
                 if dv.on && !dv.instrument {
                     transport_to(dv, transport);
-                    dv.plugin.process(&mut pad, n);
-                    ring_out(dv, &mut pad, n);
+                    // (as any effect: a panic or a not-a-number output is caught here, on the
+                    // pad's effect - not passed on to reset the whole kit every block)
+                    run_effect(dv, &mut pad, n, None);
                     probe_update(dv, &pad, n);
                 }
             }
@@ -4380,8 +4504,7 @@ fn kit_with_pad_fx(d: &mut DevRt, buf: &mut [Vec<f32>], n: usize, transport: &Tr
         for dv in rc.devs.iter_mut() {
             if dv.on && !dv.instrument {
                 transport_to(dv, transport);
-                dv.plugin.process(&mut rc.buf, n);
-                ring_out(dv, &mut rc.buf, n);
+                run_effect(dv, &mut rc.buf, n, None);
                 probe_update(dv, &rc.buf, n);
             }
         }
@@ -4791,6 +4914,8 @@ fn apply_midi_rack(d: &mut DevRt, events: &mut Vec<Ev>, song: &Song, sr: f32, fr
             if !dv.on {
                 if midi_fx_timed(&dv.kind) {
                     let_go_timed(&mut dv.mfx, &mut evs);
+                } else if !dv.chains.is_empty() {
+                    let_go_rack(dv, &mut evs);
                 }
                 continue;
             }
@@ -4873,6 +4998,8 @@ fn process_rack(d: &mut DevRt, events: &[Ev], ctl: &[Ctl], notes: NoteCtx, buf: 
             if !dv.on {
                 if midi_fx_timed(&dv.kind) {
                     let_go_timed(&mut dv.mfx, &mut evs);
+                } else if !dv.chains.is_empty() {
+                    let_go_rack(dv, &mut evs);
                 }
                 continue;
             }
@@ -5373,55 +5500,7 @@ impl Engine {
                 // (the input was opened for the old rate - its format, its converter: opened
                 // again below for the new one, else takes would play at the wrong speed)
                 restart_input = self.input_stream.is_some();
-                let song = (*rt.song).clone();
-                let metronome = rt.metronome;
-                let readout = rt.readout.clone();
-                let syncs = rt.song_syncs;
-                // (kept across the rebuild: the MIDI outputs and their names, Chase MIDI Notes,
-                // and each hosted plug-in's own state - its patch, which its new instance at the
-                // new rate is given back)
-                let (midi_out, out_ports, chase) = (rt.midi_out.take(), std::mem::take(&mut rt.out_ports), rt.chase);
-                let mut states: Vec<(u64, Vec<u8>)> = vec![];
-                fn take_states(ds: &mut [DevRt], out: &mut Vec<(u64, Vec<u8>)>) {
-                    for d in ds.iter_mut() {
-                        if crate::plugins::is_hosted(&d.kind) {
-                            let p = &mut d.plugin;
-                            if let Ok(Some(s)) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| p.save_state())) {
-                                out.push((d.uid, s));
-                            }
-                        }
-                        for c in d.chains.iter_mut().chain(d.returns.iter_mut()) {
-                            take_states(&mut c.devs, out);
-                        }
-                    }
-                }
-                for tr in rt.tracks.values_mut() {
-                    take_states(&mut tr.devs, &mut states);
-                }
-                *rt = Rt::new(&song, sr);
-                rt.keep_readout(readout);
-                rt.metronome = metronome;
-                // (the same Set: its hand-over count stays)
-                rt.song_syncs = syncs;
-                rt.midi_out = midi_out;
-                rt.out_ports = out_ports;
-                rt.chase = chase;
-                fn give_states(ds: &mut [DevRt], states: &[(u64, Vec<u8>)]) {
-                    for d in ds.iter_mut() {
-                        if let Some((_, s)) = states.iter().find(|(u, _)| *u == d.uid) {
-                            let p = &mut d.plugin;
-                            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| p.load_state(s)));
-                        }
-                        for c in d.chains.iter_mut().chain(d.returns.iter_mut()) {
-                            give_states(&mut c.devs, states);
-                        }
-                    }
-                }
-                if !states.is_empty() {
-                    for tr in rt.tracks.values_mut() {
-                        give_states(&mut tr.devs, &states);
-                    }
-                }
+                rt.rebuild_at(sr);
                 if self.input_stream.is_some() {
                     rt.input_fifo = Some(self.fifo.clone());
                 }
@@ -6001,7 +6080,9 @@ mod launch_tests {
             s.quant = quant;
             let mut rt = Rt::new(&s, 48_000.0);
             rt.playing = true;
+            // (the playhead and the session clock together, as after Play)
             rt.clock = clock;
+            rt.beat = clock;
             rt.launch(uid, 3);
             rt.tracks[&uid].queued.map(|q| q.1)
         };
@@ -6011,6 +6092,67 @@ mod launch_tests {
         assert_eq!(at(&song, 4.0, 10.0), Some(13.0), "after the change to 4/4: its bar lines");
         assert_eq!(at(&song, 8.0, 7.0), Some(13.0), "bars start at 0, 3, 6, 9 and 13: 2 Bars skips 9");
         assert_eq!(at(&song, 2.0, 1.5), Some(2.0), "a beat value stays in beats");
+    }
+
+    /// With the arrangement loop on the playhead wraps while the session clock runs on: '1 Bar'
+    /// follows the bars at the playhead, and a bar line past the loop's end is the loop's end.
+    #[test]
+    fn bar_quantization_follows_the_playhead_in_a_loop() {
+        let (mut song, uid) = song_with_clips();
+        song.sig_num = 4;
+        song.sig_den = 4;
+        song.sig_changes.push(crate::model::SigChange { beat: 64.0, num: 3, den: 4 });
+        song.quant = 4.0;
+        song.loop_on = true;
+        song.loop_start = 0.0;
+        song.loop_len = 16.0;
+        let mut rt = Rt::new(&song, 48_000.0);
+        rt.playing = true;
+        // the clock is far past 64 (3/4 there), the playhead at beat 5 of the 4/4 loop
+        rt.clock = 101.0;
+        rt.beat = 5.0;
+        rt.launch(uid, 3);
+        assert_eq!(rt.tracks[&uid].queued.map(|q| q.1), Some(104.0), "the 4/4 bar at beat 8 of the loop");
+        // a three-bar loop (0-12), two bars from beat 9: the next even bar (16) is never
+        // reached - the playhead wraps at 12
+        song.quant = 8.0;
+        song.loop_len = 12.0;
+        let mut rt = Rt::new(&song, 48_000.0);
+        rt.playing = true;
+        rt.clock = 105.0;
+        rt.beat = 9.0;
+        rt.launch(uid, 3);
+        assert_eq!(rt.tracks[&uid].queued.map(|q| q.1), Some(108.0), "the loop's end, where the playhead wraps");
+    }
+
+    /// A Repeat clip with '1 Bar' retriggers on the 3/4 bar lines, not every 4 beats.
+    #[test]
+    fn a_repeat_clip_retriggers_on_the_bars() {
+        let (mut song, uid) = song_with_clips();
+        song.sig_num = 3;
+        song.sig_den = 4;
+        song.quant = 4.0;
+        song.loop_on = false;
+        let clip = song.tracks[0].slots[3].as_mut().unwrap();
+        clip.launch_mode = LaunchMode::Repeat;
+        let mut rt = Rt::new(&song, 48_000.0);
+        rt.playing = true;
+        rt.launch_held(uid, 3);
+        let mut starts = vec![];
+        for _ in 0..400 {
+            if let Some(ps) = rt.tracks[&uid].playing
+                && starts.last() != Some(&ps.started_at) {
+                    starts.push(ps.started_at);
+                }
+            rt.render(480);
+            if rt.beat > 10.0 {
+                break;
+            }
+        }
+        assert!(starts.len() >= 3, "it retriggered: {starts:?}");
+        for s in &starts {
+            assert!((s / 3.0 - (s / 3.0).round()).abs() < 1e-3, "each start on a 3/4 bar line: {starts:?}");
+        }
     }
 
     /// Halfway through a 4/4 bar a newly launched clip waits for the next bar line and then
@@ -6606,14 +6748,57 @@ mod routing_engine_tests {
         let sent: Vec<(usize, [u8; 3])> = rx.try_iter().collect();
         let off = sent.iter().find(|(_, m)| m[0] & 0xF0 == 0x80 || (m[0] & 0xF0 == 0x90 && m[2] == 0)).expect("a note-off");
         assert_eq!((off.0, off.1[0] & 0x0F, off.1[1]), (0, 2, 60), "to Synth A, channel 3, where the note went");
-        // a note held at Stop ends, and All Notes Off goes to every port
+        // a note held at Stop ends, with Sustain Off and All Notes Off on its own port and
+        // channel only: other ports and channels (a synth played by hand) keep theirs
         rt.live.push(LiveEv { track: uc, on: true, pitch: 64, vel: 100, id: 2 });
         rt.render(1_024);
         let _ = rx.try_iter().count();
         rt.stop();
         let sent: Vec<(usize, [u8; 3])> = rx.try_iter().collect();
         assert!(sent.iter().any(|(p, m)| *p == 1 && m[1] == 64 && (m[0] & 0xF0 == 0x80 || m[2] == 0)), "{sent:?}");
-        assert!(sent.iter().any(|(p, _)| *p == usize::MAX), "All Notes Off on every port");
+        assert!(sent.iter().any(|(p, m)| *p == 1 && *m == [0xB2, 123, 0]), "All Notes Off where the note was: {sent:?}");
+        assert!(!sent.iter().any(|(p, _)| *p == usize::MAX), "not every port at Stop: {sent:?}");
+        // turning the engine off or quitting: every port
+        rt.release_midi_out(true);
+        assert!(rx.try_iter().any(|(p, _)| p == usize::MAX), "All Notes Off on every port");
+    }
+
+    /// The engine rebuilt for an output at another rate: the notes sent out end first (#460),
+    /// MIDI out, its port names, Chase and MIDI clock out stay (#205, #470), and the Groove Pool
+    /// isn't applied a second time (#346).
+    #[test]
+    fn a_new_output_rate_keeps_midi_out_and_the_groove() {
+        let (mut s, ua, _, uc) = set();
+        let ai = s.tracks.iter().position(|t| t.uid == ua).unwrap();
+        let ci = s.tracks.iter().position(|t| t.uid == uc).unwrap();
+        s.tracks[ci].output = "Synth A".into();
+        s.tracks[ci].monitor = 0;
+        let mut c = Clip::midi("swung", [0, 0, 0], 4.0);
+        c.notes = (0..16).map(|k| crate::model::Note { pitch: 60, start: k as f64 * 0.25, len: 0.2, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() }).collect();
+        c.groove = Some(0);
+        s.tracks[ai].slots[0] = Some(c);
+        // (with Random, which moves notes again if the groove is applied twice)
+        let mut pg = crate::model::PoolGroove::new(crate::model::swing_groove("Swing", 0.25, 66.0));
+        pg.random = 1.0;
+        s.groove_pool.push(pg);
+        let mut rt = Rt::new(&s, 44_100.0);
+        let (tx, rx) = std::sync::mpsc::channel();
+        rt.midi_out = Some(tx);
+        rt.out_ports = vec!["Synth A".into()];
+        rt.clock_ports = vec![0];
+        rt.chase = false;
+        let swung = |rt: &Rt| rt.song.tracks[ai].slots[0].as_ref().unwrap().notes[1].start;
+        let before = swung(&rt);
+        rt.play();
+        rt.live.push(LiveEv { track: uc, on: true, pitch: 60, vel: 100, id: 1 });
+        rt.render(1_024);
+        let _ = rx.try_iter().count();
+        rt.rebuild_at(48_000.0);
+        let sent: Vec<(usize, [u8; 3])> = rx.try_iter().collect();
+        assert!(sent.iter().any(|(p, m)| *p == 0 && m[1] == 60 && (m[0] & 0xF0 == 0x80 || m[2] == 0)), "the held note ends: {sent:?}");
+        assert_eq!(rt.sr, 48_000.0);
+        assert!(rt.midi_out.is_some() && rt.out_ports == ["Synth A"] && rt.clock_ports == [0] && !rt.chase, "MIDI out, clock and chase stay");
+        assert!((swung(&rt) - before).abs() < 1e-12, "grooved once: {before} -> {}", swung(&rt));
     }
 
     /// A 44.1 kHz input with a 48 kHz output is converted: a second of input gives a second of
@@ -6720,6 +6905,60 @@ mod routing_engine_tests {
         rt.tracks.get_mut(&u).unwrap().peak = [0.0; 2];
         rt.render(4_800);
         assert!(rt.tracks[&u].peak[0] > 1e-3, "the second note still sounds");
+    }
+
+    /// A whole MIDI Effect Rack switched off lets go of the notes a Latch inside it holds.
+    #[test]
+    fn a_rack_switched_off_lets_go_of_its_latched_notes() {
+        let (mut s, _, _, uc) = set();
+        let ci = s.tracks.iter().position(|t| t.uid == uc).unwrap();
+        let latch = s.device("midi_latch").unwrap();
+        let mut rack = s.device("rack").unwrap();
+        rack.chains = vec![crate::model::Chain { name: "Hold".into(), devices: vec![latch], ..Default::default() }];
+        s.tracks[ci].devices.push(rack);
+        let mut synth = s.device("subtractive_synth").unwrap();
+        synth.set("release", 20.0);
+        s.tracks[ci].devices.push(synth);
+        s.tracks[ci].monitor = 0;
+        let mut rt = Rt::new(&s, 48_000.0);
+        rt.play();
+        rt.live.push(LiveEv { track: uc, on: true, pitch: 60, vel: 100, id: 1 });
+        rt.render(4_800);
+        rt.live.push(LiveEv { track: uc, on: false, pitch: 60, vel: 0, id: 1 });
+        rt.render(4_800);
+        rt.tracks.get_mut(&uc).unwrap().peak = [0.0; 2];
+        rt.render(4_800);
+        assert!(rt.tracks[&uc].peak[0] > 1e-3, "the latch holds the note");
+        s.tracks[ci].devices[0].on = false;
+        rt.sync(&s);
+        rt.render(48_000);
+        rt.tracks.get_mut(&uc).unwrap().peak = [0.0; 2];
+        rt.render(4_800);
+        assert!(rt.tracks[&uc].peak[0] < 1e-4, "the rack off: the latched note ended");
+    }
+
+    /// A timed effect's note-offs go before the block's later events, so a note-on of the same
+    /// pitch later in the block isn't cut at once.
+    #[test]
+    fn let_go_note_offs_come_first() {
+        let mut st = MidiFxState { sounding: Some(60), ..Default::default() };
+        let mut evs = vec![Ev { offset: 200, on: true, pitch: 60, vel: 100, id: 7 }];
+        let_go_timed(&mut st, &mut evs);
+        assert_eq!(evs.len(), 2);
+        assert!(!evs[0].on && evs[0].offset == 0, "the note-off first");
+        assert!(evs[1].on && evs[1].offset == 200);
+    }
+
+    /// MIDI Echo's memory of its echoes is made with the device, not grown on the audio thread.
+    #[test]
+    fn midi_echo_remembers_without_allocating() {
+        let (mut s, _, _, uc) = set();
+        let ci = s.tracks.iter().position(|t| t.uid == uc).unwrap();
+        let echo = s.device("midi_echo").unwrap();
+        s.tracks[ci].devices.push(echo);
+        let rt = Rt::new(&s, 48_000.0);
+        let d = rt.tracks[&uc].devs.iter().find(|d| d.kind == "midi_echo").unwrap();
+        assert!(d.mfx.echo_copies.capacity() >= 256);
     }
 
     /// The arrangement loop plays the note on its first beat on every pass (#17): the block
@@ -8855,6 +9094,96 @@ mod panic_tests {
         assert!(rt.out.iter().all(|v| v.is_finite()), "no NaN reaches the output");
         assert_eq!(resets.load(std::sync::atomic::Ordering::Relaxed), 1, "reset once, then clean");
         assert!(!rt.tracks[&u].devs[0].faulted);
+    }
+
+    /// A drum pad's own effect that sends NaN is reset by itself; the kit keeps playing - it
+    /// isn't reset (cutting every drum voice) on every block (#469).
+    #[test]
+    fn a_nan_from_a_pad_effect_leaves_the_kit_playing() {
+        let mut s = Song::empty();
+        let a = s.add_track(TrackKind::Midi, 0);
+        let mut kit = s.device("drum_kit").expect("kit");
+        kit.pads = vec![None; crate::fx::KIT_PADS];
+        let ch: Vec<f32> = (0..96_000).map(|i| (i as f32 * 200.0 / 48_000.0 * std::f32::consts::TAU).sin() * 0.5).collect();
+        for p in [36, 38] {
+            kit.pads[p] = Some(crate::model::AudioRef { path: "hit.wav".into(), data: Some(Arc::new(crate::model::AudioData::new(48_000.0, vec![ch.clone(), ch.clone()]))) });
+        }
+        let g = s.device("gain").unwrap();
+        kit.chains = vec![crate::model::Chain { name: "Kick".into(), devices: vec![g], key_lo: 36, key_hi: 36, ..Default::default() }];
+        s.tracks[a].devices.push(kit);
+        s.tracks[a].monitor = 0;
+        let u = s.tracks[a].uid;
+        let mut rt = Rt::new(&s, 48_000.0);
+        let resets = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        rt.tracks.get_mut(&u).unwrap().devs[0].chains[0].devs[0].plugin = Box::new(NanUntilReset(resets.clone(), true));
+        // the snare (no effects) rings on while the kick's effect goes wrong
+        rt.live.push(LiveEv { track: u, on: true, pitch: 38, vel: 127, id: 0 });
+        rt.live.push(LiveEv { track: u, on: true, pitch: 36, vel: 127, id: 1 });
+        rt.render(2_400);
+        rt.tracks.get_mut(&u).unwrap().peak = [0.0; 2];
+        rt.render(4_800);
+        assert!(rt.out.iter().all(|v| v.is_finite()));
+        assert_eq!(resets.load(std::sync::atomic::Ordering::Relaxed), 1, "the pad's effect is reset, once");
+        assert!(rt.tracks[&u].peak[0] > 0.05, "the kit still sounds: {}", rt.tracks[&u].peak[0]);
+    }
+
+    /// An effect that holds the sound back by 480 samples (it reports so; its sound is untouched).
+    struct Holds;
+    impl Plugin for Holds {
+        fn info(&self) -> &'static soundcraft_dsp::PluginInfo {
+            crate::fx::info("gain").unwrap()
+        }
+        fn prepare(&mut self, _: f32, _: usize, _: usize) {}
+        fn reset(&mut self) {}
+        fn set_param(&mut self, _: &str, _: f32) -> bool {
+            false
+        }
+        fn param(&self, _: &str) -> Option<f32> {
+            None
+        }
+        fn latency(&self) -> usize {
+            480
+        }
+        fn process(&mut self, _: &mut [Vec<f32>], _: usize) {}
+    }
+
+    /// A device switched off by a failure counts no latency, as it holds nothing back (#345);
+    /// a failed rack passes its sound through rather than running on uncounted (#358).
+    #[test]
+    fn a_failed_device_or_rack_holds_nothing_back() {
+        let mut s = Song::empty();
+        let a = s.add_track(TrackKind::Audio, 0);
+        let g = s.device("gain").unwrap();
+        s.tracks[a].devices.push(g);
+        let u = s.tracks[a].uid;
+        let mut rt = Rt::new(&s, 48_000.0);
+        let d = &mut rt.tracks.get_mut(&u).unwrap().devs[0];
+        d.plugin = Box::new(Holds);
+        assert_eq!(dev_latency(d, 48_000.0, 0), 480);
+        d.faulted = true;
+        assert_eq!(dev_latency(d, 48_000.0, 0), 0, "a failed device counts none");
+        // a rack turning the synth 40 dB down: once failed, the synth is heard at full level
+        let peak = |fail: bool| -> f32 {
+            let mut s = Song::empty();
+            let m = s.add_track(TrackKind::Midi, 0);
+            let mut g = s.device("gain").unwrap();
+            g.set("gain", -40.0);
+            let mut rack = s.device("rack").unwrap();
+            rack.chains = vec![crate::model::Chain { name: "Quiet".into(), devices: vec![g], ..Default::default() }];
+            let synth = s.device("subtractive_synth").unwrap();
+            s.tracks[m].devices = vec![synth, rack];
+            s.tracks[m].monitor = 0;
+            let u = s.tracks[m].uid;
+            let mut rt = Rt::new(&s, 48_000.0);
+            rt.tracks.get_mut(&u).unwrap().devs[1].faulted = fail;
+            rt.live.push(LiveEv { track: u, on: true, pitch: 60, vel: 127, id: 0 });
+            rt.render(4_800);
+            rt.tracks.get_mut(&u).unwrap().peak = [0.0; 2];
+            rt.render(4_800);
+            rt.tracks[&u].peak[0]
+        };
+        let (on, failed) = (peak(false), peak(true));
+        assert!(failed > on * 20.0, "the failed rack passes the sound through: {on} -> {failed}");
     }
 
     /// An instrument whose code panics on a note.

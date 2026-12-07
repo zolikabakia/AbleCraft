@@ -3,35 +3,6 @@
 Each finding in this category, in full. The rules for recording findings, the review's
 progress and the Work list of every finding are in [`REVIEW.md`](../REVIEW.md).
 
-### - [x] 28. A clip with a huge length freezes the window (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 13:18 UTC, commit `98281ca`
-- **Re-checked:** 2026-12-04 05:02 UTC, still present (part 2, second pass)
-- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). `Song::fix` limits clip lengths, markers, notes and arrangement positions to `MAX_BEATS` (a million beats); the MPE tab counts its bar lines and draws at most one per two pixels.
-
-`src/mpe.rs:34`: the MPE tab draws bar lines with `while b <= len { b += bar }`, where `len` is the
-clip's length or its last note's end, and nothing limits either: `parse_notes` (`src/mcp.rs:149`)
-takes any finite `start` and `length`, `set_clip_notes` (`src/mcp.rs:516`) any `bars >= 0.25`, and
-imported MIDI files can place notes far out. Near 1e16 beats `b += bar` stops changing `b`, so the
-loop never ends; well below that it still draws billions of lines a frame. An assistant at Edit
-level sending `start: 1e300` is enough.
-
-**Fix:** limit note start, note length and clip length in `parse_notes`, `set_clip_notes` and the
-MIDI import (for example to `MAX_BAR` bars), and draw only the visible bar lines (or cap the count).
-
-### - [x] 33. Settings > MCP can crash on a hand-edited token (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 13:18 UTC, commit `98281ca`
-- **Re-checked:** 2026-12-05 12:33 UTC, still present (targeted review of the outside-input code)
-- **Fixed:** 2026-12-05 22:43 UTC, on top of commit `20a6dd8`. Settings > MCP shows the token's first 8 characters (`chars().take(8)`), not 8 bytes.
-
-`src/mcp_live.rs:1652`: `&self.prefs.mcp_token[..8]` slices bytes, so a non-ASCII token in the
-preferences file panics when byte 8 falls inside a character, as Settings > MCP draws.
-
-**Fix:** `self.prefs.mcp_token.chars().take(8).collect::<String>()`.
-
 ### - [ ] 66. The note editor copies the whole Set every frame when folded to the scale (Medium)
 
 - **Status:** Open
@@ -50,6 +21,7 @@ times a second: stutter, CPU and memory taken from the audio. The same clone is 
 - **Found:** 2026-12-03 13:38 UTC, commit `98281ca`
 - **Re-checked:** 2026-12-03 14:25 UTC, still present; a fourth place: the note editor's beat lines (`src/detail.rs:1726`) draw every bar of a zoomed-out long clip (second pass of part 6a)
 - **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). The envelope grid counts its lines (at most one per two pixels), loop seams start at the first visible pass (at most 512), E+click looks only near the click; lengths are limited as for #28.
+- **Note:** 2026-12-07 00:59 UTC. The length limits are verified by `huge_lengths_are_held_in_reach` (fails without them); the three bounded loops (E+click, the envelope grid, the loop seams) were checked by reading only and are still to be tried.
 
 The same kind of loop as #28, in three more places: E+click to split a note scans every grid step of
 the note's length (`src/detail.rs:2172`); the clip envelope editor draws one grid line per beat over
@@ -75,32 +47,6 @@ MB, every autosave makes the audio click, and on a big Set the window freezes fo
 **Fix:** take each plug-in's state with a short lock (or `try_lock`) and let go between plug-ins;
 serialize and write a copy on a worker thread.
 
-### - [x] 69. Capture Scene's copies share ids with the originals, so edits hit the wrong clip (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 13:38 UTC, commit `98281ca`
-- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). Captured clips get new ids.
-
-`src/app.rs:2244`: Capture Scene puts copies of the playing clips into the new scene without new
-ids, though every other copy calls `new_clip_id`. `selkeep` finds a selected clip by the first clip
-on the track with its id (`src/selkeep.rs:265`), so after an edit on a captured clip the selection
-and Clip View jump to the original, and the next note edit changes the original.
-
-**Fix:** `c.id = crate::model::new_clip_id()` on each captured clip.
-
-### - [ ] 70. Hot-swap can put an instrument on an audio track, or a second one on a MIDI track (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-03 13:38 UTC, commit `98281ca`
-- **Re-checked:** 2026-12-05 13:19 UTC, still present (targeted review of the main interface views)
-
-`src/app.rs:2849` (`hot_swap_with`) replaces a device with anything from the browser, without the
-checks `place_device` and Paste Device make (instruments only on MIDI tracks, one instrument, MIDI
-effects before it). Hot-swap an EQ on an audio track for a synth, or an Arpeggiator on a MIDI track
-for a second synth.
-
-**Fix:** refuse those swaps in `hot_swap_with`, or send the swap through `place_device`'s rules.
-
 ### - [ ] 71. Dragging a track header in Session View ignores groups (Low)
 
 - **Status:** Open
@@ -113,20 +59,6 @@ Dragging a folded group one column moves it in between its own children (as in #
 
 **Fix:** move a group together with its tracks, update `t.group` (or forbid leaving the group), and
 turn shown-column steps into track numbers.
-
-### - [ ] 72. Deleting a device leaves its automation lanes and modulator targets behind (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-03 13:38 UTC, commit `98281ca`
-- **Re-checked:** 2026-12-05 13:19 UTC, still present (targeted review of the main interface views)
-
-`src/app.rs:2652` (Del in `delete_selected`) and the device menu's Delete (`src/detail.rs:141`) only
-remove the device; `Song::fix` does not clean up. Its automation lanes and Clip View envelopes stay
-as orphans, and modulators keep a dead target that, after an id collision (#64), can land on
-another device.
-
-**Fix:** when a device is removed, drop lanes and envelopes on its id (racked devices included) and
-remove it from every `mod_target` and `mod_more`.
 
 ### - [x] 74. Extract Chain on a return or main track deletes the chain (Medium)
 
@@ -215,10 +147,11 @@ Squeeze the mixer and press a fader without moving: +6 dB.
 **Fix:** skip the drag maths unless the height is above 1, and keep the old value when the result
 is not finite.
 
-### - [ ] 81. The Rename dialog can rename the wrong clip or track if the Set changes (Low)
+### - [x] 81. The Rename dialog can rename the wrong clip or track if the Set changes (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:43 UTC, commit `98281ca`
+- **Fixed:** 2026-12-06 15:28 UTC, on top of commit `d1496dd`. The Rename dialog closes, with a note, when an edit or undo from elsewhere changes the Set while it is open (`renaming_gen`), so OK never names what moved into its target's place.
 
 `src/dialogs.rs:1090`: the dialog remembers its target by position (`ClipSel::Slot(t, s)`,
 `TrackRef`). If tracks, scenes or clips move while it is open (an assistant's edit over MCP, or an
@@ -253,18 +186,6 @@ grid step (a 1-bar loop with a 2-bar fixed grid, or zoomed far out), and unsaved
 
 **Fix:** `.max(0.0).min((end - grid.min(end)).max(0.0))`, or limit the step to the loop's length.
 
-### - [x] 157. Cut with notes selected can delete the whole clip (High)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. Cut deletes the copied notes themselves (`delete_selected_notes`), whatever has the focus.
-
-`src/app.rs:4042`: Cut copies the selected notes, then calls `delete_selected()`, which deletes
-notes only while the note editor has focus. Choosing Edit > Cut from the menu bar takes the focus
-away, so the whole clip is deleted while only the notes go to the clipboard.
-
-**Fix:** in Cut's notes branch, remove the selected notes from the clip directly.
-
 ### - [x] 158. Dropping a Set file on the window throws away unsaved changes (High)
 
 - **Status:** Fixed, not yet verified
@@ -276,18 +197,6 @@ away, so the whole clip is deleted while only the notes go to the clipboard.
 older autosave may remain).
 
 **Fix:** `self.request(Pending2::OpenPath(p))` for dropped Set files.
-
-### - [x] 160. Unfreezing after scene edits puts clips in the wrong scenes (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Re-checked:** 2026-12-05 13:19 UTC, still present (targeted review of the main interface views)
-- **Fixed:** 2026-12-05 17:28 UTC, on top of commit `07a31e6`. Inserting, deleting and duplicating into a new scene shift a frozen track's kept original's slots too.
-
-`src/app.rs:4773`: Unfreeze restores the frozen copy, but deleting, inserting or duplicating scenes
-(`:2405`, `:2379`) shifts only `t.slots`, never `t.frozen.slots`, so the clips come back one row off.
-
-**Fix:** apply every scene insert or delete to the frozen copy too.
 
 ### - [ ] 161. Moving an arrangement clip sweeps up automation it passes over (Medium)
 
@@ -307,6 +216,8 @@ up at 20–21 after dragging a clip from 0 to 16.
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
 - **Re-checked:** 2026-12-05 13:19 UTC, still present (targeted review of the main interface views)
 - **Fixed:** 2026-12-05 17:28 UTC, on top of commit `07a31e6`. Clips can't be moved, dropped or pasted onto a group or frozen track (Session moves, Arrangement lane moves, Paste); a note says why.
+- **Note:** 2026-12-06 16:50 UTC. Paste onto a frozen track verified by the test App (`scene_mappings_follow_and_clips_stay_off_groups`, fails without the fix); the drop path is still to be tried.
+- **Note:** 2026-12-07 00:59 UTC. The Arrangement lane drop and the Session move now check for group and frozen tracks in the code (read, not yet tried).
 
 `src/arrange.rs:729`: moving a clip between lanes only compares the track kind, and group tracks
 are Audio; `move_session_clip` (`src/app.rs:2516`) and Paste (`:4188`, `:4197`) don't check groups
@@ -314,29 +225,6 @@ or frozen tracks either. A group lane draws only its members' clips, so the clip
 clip on a frozen track is dropped by Unfreeze.
 
 **Fix:** skip group and frozen tracks as drop or paste destinations in all three places.
-
-### - [x] 163. Hot-swap stays on after another Set is opened (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). Hot-swap, macro mapping and kit pad effects editing end on a new Set, an undo step and Delete Track (`end_device_modes`).
-
-`src/app.rs:3592`: `hot_swap` is never cleared by opening a Set, Undo or Delete Track. Device ids
-are small per-Set counters, so the next browser double-click can replace a device in the new Set
-the person never chose.
-
-**Fix:** clear `hot_swap`, `macro_map` and `kit_fx_edit` in `fresh_set_view`, `after_history` and
-`delete_track`.
-
-### - [ ] 164. Import Audio with several files keeps only the last (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-
-`src/app.rs:4018`: every file goes to the same selected slot, each replacing the one before; in the
-Arrangement they stack at the same position. Importing kick, snare and hat keeps only hat.
-
-**Fix:** put the rest in the next empty slots, or one after another on the timeline.
 
 ### - [ ] 165. Automation points snap to the grid with Snap off (Low)
 
@@ -347,20 +235,6 @@ Arrangement they stack at the same position. Importing kick, snare and hat keeps
 on grid lines (while dragging them is free).
 
 **Fix:** pass the view's snap setting into `auto_lane_ui`.
-
-### - [x] 166. Locate Missing Samples skips Undo and the save prompt (High)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93` (second pass of part 6b)
-- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. Locate Missing Samples marks the Set changed: an undo step and the save prompt.
-
-`src/browser.rs:1978` (`relink_from`) changes sample paths and loads the audio without marking the
-Set as changed, and the undo copy still holds the old paths with no audio. The next edit and Undo
-makes every relinked sample silent again, and closing right after asks nothing, so the new paths
-are lost.
-
-**Fix:** mark the Set changed and update the committed copy (and undo snapshots), or reload missing
-audio after every history move.
 
 ### - [ ] 167. Settings > Audio lists the system's inputs every frame (Medium)
 
@@ -386,65 +260,6 @@ shown `would_show` (`:1248`) and `pass` (`:1383`) scan every row per tag chip, b
 folder of 20,000 WAVs is about 4e8 steps a frame: the window freezes.
 
 **Fix:** group children by parent in one pass, and work out the tag sets once per list.
-
-### - [ ] 169. Arpeggiate on a very long note hangs or runs out of memory (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-
-`src/clippanel.rs:1395`: Arpeggiate makes `len / rate` notes per chord with no cap, so a 1e9-beat
-note at 1/32 makes 8e9 notes. The same kind as #134.
-
-**Fix:** cap the count (by the clip length, and at an absolute limit), and skip lengths that are
-not finite.
-
-### - [ ] 170. Rack macro mappings move to the wrong chain or device (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Re-checked:** 2026-12-05 13:27 UTC, still present (targeted review of the interface panels and dialogs)
-
-`src/rackview.rs:259`: Duplicate Chain inserts the copy after the original without shifting the
-macro mappings on later chains (Delete Chain does shift them), and Add Device (`:446`) and a browser
-drop (`:461`) put MIDI effects at the front without shifting the device numbers. A macro on chain
-B's filter ends up moving the copy's device; a macro on a Reverb ends up on the Synth.
-
-**Fix:** when a chain or device is inserted, raise the chain and device numbers of every mapping at
-or after the insert point.
-
-### - [ ] 171. Stretch ×2 or /2 leaves the loop and markers behind (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-
-`src/clippanel.rs:889`: stretching the whole clip scales its length and notes but not the loop
-start, start and end markers or envelopes. A clip looping 4–8 stretched /2 loops a sliver; ×2 loops
-4–16 with the notes at 8–16.
-
-**Fix:** scale the loop start, markers and envelope points by the same factor.
-
-### - [x] 172. Duplicate Loop ignores the loop start (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). Only the loop's notes are copied, after the loop.
-
-`src/clippanel.rs:404` copies the notes from 0 to the length and doubles it, ignoring the loop
-start, so a clip with an intro at 0–4 and loop 4–8 gets the intro again at 8–12 inside the loop.
-
-**Fix:** copy only the loop's notes, shifted by the loop's span, and grow the length by that span.
-
-### - [ ] 173. Collect All and Save collects nothing (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-
-`src/menus.rs:367`: File > Collect All and Save only saves; no sample is copied into the project
-folder. Moving the folder to another computer leaves every outside sample missing, though the
-person believed it was collected.
-
-**Fix:** copy outside samples into the Set's Samples folder and rewrite their paths before saving,
-or rename or grey out the entry until that exists.
 
 ### - [x] 174. The Drum Synth's pads can leave a note held (Low)
 
@@ -499,29 +314,6 @@ without taking `theme::tests::turn()`, which the other theme tests take, so they
 note; with 100,000 notes that is stutter and memory churn.
 
 **Fix:** borrow the clip, and draw only as many notes as the overview's width can show.
-
-### - [x] 179. Edit MIDI Map from the menu leaves Key Map on (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Re-checked:** 2026-12-05 13:27 UTC, still present (targeted review of the interface panels and dialogs)
-- **Fixed:** 2026-12-05 18:47 UTC, on top of commit `20a6dd8`. Edit MIDI Map from the menu uses `toggle_map_mode`, which turns Key Map off.
-
-`src/menus.rs:835` turns MIDI Map mode on without turning Key Map off, unlike the control bar, so
-both modes take the same click.
-
-**Fix:** set `key_map_mode = false` and `map_sel = None` there, as the control bar does.
-
-### - [x] 197. The MPE tab freezes the window on a Set with a time signature of 0 (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 05:02 UTC, commit `3c2e5d3` (part 2, second pass with no finding limit)
-- **Re-checked:** 2026-12-05 14:21 UTC, still present (targeted review of the rest of part 2)
-- **Fixed:** 2026-12-05 15:30 UTC, on top of commit `07a31e6`. The MPE tab's bar step is at least a sixteenth and its lines are counted; `Song::fix` repairs a 0 signature (#58).
-
-`src/mpe.rs:34`: `clip_bar_len` returns `bar_len()`, which is 0 when `sig_num` is 0, so `b += bar` never moves and `while b <= len` never ends. `Song::fix` does not repair a 0 signature (#58). Open a hand-edited or foreign Set with `sig_num: 0`, select a MIDI clip and open Clip View > MPE: the window stops answering and unsaved work is lost. A different trigger from #28's huge length.
-
-**Fix:** `let bar = self.song.clip_bar_len(nc).max(1.0/16.0)`, cap the number of lines, and clamp the signature in `Song::fix` (#58).
 
 ### - [ ] 198. The Plug-Ins browser reads and parses the plug-in list from disk every frame (Low)
 
@@ -634,16 +426,6 @@ both modes take the same click.
 
 **Fix:** send MIDI clock tempo through `tempo_outside_history`, and gather controller and surface moves into one step committed after the input has been idle briefly.
 
-### - [x] 282. An effect dropped onto a frozen track is lost at Unfreeze (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6a, full re-read)
-- **Fixed:** 2026-12-05 17:28 UTC, on top of commit `07a31e6`. `place_device` refuses a frozen track (dropped, double-clicked or loaded into its chain), with a note.
-
-`src/app.rs:6403`: `handle_drop` calls `add_item` without asking `drop_ok` (which only lights the column), and `place_device` (`:2949`) never checks `frozen`; double-clicking a device into the chain of a selected frozen track does the same. Unfreeze then does `*tt = *orig`, and the effect and its settings are gone without notice.
-
-**Fix:** refuse drops and chain loads on frozen tracks in `add_item`/`place_device`, with the same rules as `drop_ok`.
-
 ### - [x] 283. Clicking the beat ruler while playing skips note chasing (Medium)
 
 - **Status:** Fixed, not yet verified
@@ -655,25 +437,6 @@ both modes take the same click.
 
 **Fix:** call `self.engine.lock().locate(b)`.
 
-### - [ ] 284. Paste Device puts MIDI effects on audio tracks and anything on frozen tracks (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6a, full re-read)
-- **Re-checked:** 2026-12-05 13:19 UTC, still present (targeted review of the main interface views)
-
-`src/app.rs:4159` only refuses instruments on non-MIDI tracks; an Arpeggiator pastes onto Main, and any device onto a frozen track, where Unfreeze later drops it.
-
-**Fix:** apply the same checks as `place_device` and `drop_ok`.
-
-### - [ ] 285. Tracks made from a saved default track keep the original's modulator targets (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6a, full re-read)
-
-`src/app.rs:2297`: the default MIDI or Audio track's devices get fresh ids, but modulators' `mod_target`/`mod_more` and the track's automation keep the original ids, so a new track's LFO is unmapped or moves the original track's filter.
-
-**Fix:** remap the ids as the TemplateTrack branch does (`:3015`–`:3032`), or reuse that code.
-
 ### - [ ] 286. Narrow Grid from a 1-bar grid always jumps to 2 beats (Low)
 
 - **Status:** Open
@@ -682,15 +445,6 @@ both modes take the same click.
 `src/arrange.rs:1605`: in 2/4 it does nothing, and in 1/4 it widens the grid from 1 to 2 beats.
 
 **Fix:** when `f == bar`, halve it, or pick the next fixed grid below `bar`.
-
-### - [ ] 287. The selected locator index goes stale when locators are added or removed (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6a, full re-read)
-
-`src/app.rs:4868`: `sel_locator` is not updated after push-and-sort (`:4268`, `:4878`) or removal, so with locators at bars 2 and 4, selecting bar 4 and then setting one at bar 1 makes Del delete the bar-2 locator.
-
-**Fix:** re-find the selected locator after sorting and removal (by beat and name, as LocatorMove does at `:827`), or clear it.
 
 ### - [ ] 289. Settings > Plug-Ins reads the plug-in list from disk every frame (Low)
 
@@ -712,24 +466,6 @@ both modes take the same click.
 
 **Fix:** read `self.rv.sr`, keep the latency in the read-only view, and call `apply_clock_ports` only when a Sync toggle changes.
 
-### - [ ] 291. Arpeggiate on a clip with many notes freezes the window (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6b, third pass)
-
-`src/clippanel.rs:1382`: with no selection `tgt` holds every note, `keep` runs `tgt.contains(i)` per note and grouping by start (`:1374`) is quadratic too: a 100,000-note clip is about 1e10 comparisons. Separate from #169's long notes.
-
-**Fix:** mark targets in a `Vec<bool>` or set, and group with a map keyed on the rounded start.
-
-### - [ ] 292. Arpeggiate throws away probability, velocity range and MPE (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6b, third pass)
-
-`src/clippanel.rs:1405`: every new note gets `prob: 1.0, vel_dev: 0` and default `expr`, while the other transforms keep them; only Undo brings them back.
-
-**Fix:** carry each source note's `prob`, `vel_dev` and `expr` through `ps`/`seq` into the new notes.
-
 ### - [ ] 294. The test tone's audio is freed on the audio thread (Low)
 
 - **Status:** Open
@@ -749,11 +485,12 @@ both modes take the same click.
 
 **Fix:** add 32 and 64 to both lists, or find the nearest entry.
 
-### - [ ] 296. Deleting a chain above the selected one selects a different chain (Low)
+### - [x] 296. Deleting a chain above the selected one selects a different chain (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6b, third pass)
 - **Re-checked:** 2026-12-05 13:27 UTC, still present (targeted review of the interface panels and dialogs)
+- **Fixed:** 2026-12-06 14:23 UTC, on top of commit `d1496dd`. Deleting a chain above the picked one moves the pick up a place (deleting the picked one starts at its first device); deleting a zone picks the next one, or the last.
 
 `src/rackview.rs:289`: Drop Chain only clamps `sel_chain`, so with C selected, deleting A selects B. Deleting the last zone (`src/zoneview.rs:241`) leaves the selection past the end and the zone editor disappears.
 
@@ -770,16 +507,6 @@ both modes take the same click.
 `src/menus.rs:418`: Edit > Delete now deletes selected notes whenever the Clip View is open, without the `pr_focus` check `delete_selected` uses (`src/app.rs:2651`). That check exists so leftover notes are not deleted in place of what the person just picked. Example: select notes in a clip, click a track header or another clip, then choose Edit > Delete: the old notes are deleted and the track or clip stays.
 
 **Fix:** delete notes only when the note editor last had focus, e.g. keep `pr_focus` from before the menu opened and test it here.
-
-### - [x] 325. MIDI and key mappings to a clip slot or scene stay on the old row after a scene insert or delete (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 11:50 UTC, commit `7cc2736` (review of the fixes in commit `7cc2736`)
-- **Fixed:** 2026-12-04 12:23 UTC, on top of commit `abcd2cd` (not yet committed). `Song::remap_scene_rows` moves or drops key and MIDI mappings to slots and scenes on insert, delete and duplicate.
-
-`src/session.rs:1483`: `MapTarget::Slot(u64, usize)` and `MapTarget::Scene(usize)` hold row numbers that are not shifted when a scene is inserted or deleted, though the engine's slots now are. Example: a pad mapped to launch scene 5; after deleting scene 2 it launches what was scene 6.
-
-**Fix:** shift or remove these mappings in `insert_scene` and `delete_scene`, as `remove_return` now does for Send mappings.
 
 ### - [x] 327. `Song::fix` now checks every note and lane on every frame with a pending edit (Low)
 
@@ -813,39 +540,6 @@ both modes take the same click.
 
 **Fix:** read the previous pass (`ctx.prev_pass_state`, or `egui::Popup::is_any_open`/memory), or remember `pr_focus` at the moment a press lands outside the note editor instead of copying it every frame.
 
-### - [x] 335. Edits made without a mouse button held still run the full check every frame (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 12:39 UTC, commit `56a9cb3` (review of the fixes in commit `56a9cb3`)
-- **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). `settle_edits` runs only `fix`; `sanitize` runs once per committed edit (`commit_now`) and on what comes in from outside.
-- **Reopened:** 2026-12-04 18:59 UTC: the review of the fixes in `d4ce62c` found the fix incomplete, see #354
-- **Note:** 2026-12-05 15:30 UTC. Not finished: #354 needs the full check before the engine gets an edit made without the mouse, so it runs once per such edit again.
-- **Fixed:** 2026-12-05 16:05 UTC, on top of commit `07a31e6`. The full check runs before the engine gets an edit that can bring outside values (an assistant's call, an import, a paste, a dropped file, an item from the browser: `App::outside_edit`) and once when a drag is committed; knob, key and typed edits, which hold their values to their ranges, get the quick repairs only - so a run of knob turns stays light.
-
-`src/app.rs:1544`: the fix for #327 skips `sanitize` only while the pointer is down. Mouse-wheel changes on knobs, MIDI-mapped controllers and control surfaces (#281), held arrow keys moving notes and typed nudges still walk every note, lane and envelope in the Set on every frame they settle. Example: on the stress test's giant Set, turning a MIDI-mapped knob makes the interface stutter.
-
-**Fix:** run `sanitize` only for edits that can bring in outside data (load, import, paste, assistant), or once when an edit run is committed (`pending_commit` flushed), not on every settle.
-
-### - [x] 337. The end of a drag can reach the undo history without the full check (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 12:39 UTC, commit `56a9cb3` (review of the fixes in commit `56a9cb3`)
-- **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). Every committed edit gets `sanitize` in `commit_now`, the end of a drag included.
-
-`src/app.rs:1544`: edits made while the pointer is down get only `fix()`. If the release frame makes no further change, `dirty` is false, `settle_edits` returns early and `sanitize` never runs, so the undo step is committed without it, though the comment says the end of a drag gets the full check. Example: drag notes; the last frame with the button down settles with `fix()` only, and nothing more happens on release.
-
-**Fix:** on the frame the pointer is released, run `sanitize` if any `fix`-only settle happened during the press.
-
-### - [ ] 354. Edits made without the mouse reach the engine before they are checked (Medium)
-
-- **Status:** Fixed in part, see #457
-- **Found:** 2026-12-04 18:59 UTC, commit `d4ce62c` (review of the fixes in commit `d4ce62c`)
-- **Fixed:** 2026-12-05 15:30 UTC, on top of commit `07a31e6`. With the pointer up, `settle_edits` runs `sanitize` before the engine gets the Set (`App::sanitized` keeps `commit_now` from running it again).
-
-`src/app.rs:1527`: `settle_edits` used to run `sanitize()` before `sync_song` when the pointer was up; now it runs only `fix()` and syncs, and `sanitize()` runs later in `commit_now`, which re-syncs only if it repaired something. In between, the audio thread can render with NaN or huge note, clip or warp marker values, against the rule that NaN never reaches the engine. Example: a typed value or keyboard edit gives a clip a NaN loop marker or a 1e30-beat note; the engine renders blocks from it before `commit_now` cleans it up.
-
-**Fix:** sanitize before syncing when the pointer is up, as before, or skip the engine sync in `settle_edits` when `commit_now` runs in the same frame.
-
 ### - [x] 363. The first plug-in folder change of a session rescans the old folders (Medium)
 
 - **Status:** Fixed, not yet verified
@@ -865,28 +559,21 @@ both modes take the same click.
 
 **Fix:** copy the whole block when there is one, or make Cut delete only the slot that was copied.
 
-### - [ ] 404. Ungroup on a rack can stack several instruments on one track and drops the chain mix and macros (Medium)
+### - [x] 404. Ungroup on a rack can stack several instruments on one track and drops the chain mix and macros (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-05 13:19 UTC, commit `db0b913` (targeted review of the main interface views: `app`, `arrange`, `session`, `detail`, by risk)
+- **Fixed:** 2026-12-06 13:44 UTC, on top of commit `d1496dd`. Ungroup is refused (the rack stays, with no undo step) when the track would hold more than one instrument, or instruments or MIDI effects on a non-MIDI track; when it goes ahead and the chains had a mix or the rack macros, a note says they are gone.
 
 `src/detail.rs:162`: Ungroup (action 3) pours every device of every chain into the track in series without checks, and drops each chain's volume, pan and mute and the rack's macros. A layered instrument rack with a synth in each of two chains becomes synth A then synth B in series; B replaces A's sound. MIDI effects can land on an audio track the same way.
 
 **Fix:** refuse Ungroup (or keep one chain) when the result would hold more than one instrument or not suit the track's kind, and warn that the chain mix and macros are lost.
 
-### - [ ] 405. Dragging an arrangement clip can leave two clips playing over each other on one lane (Low)
+### - [x] 406. A clip drag moves whichever clip now sits at the dragged clip's old index (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-05 13:19 UTC, commit `db0b913` (targeted review of the main interface views: `app`, `arrange`, `session`, `detail`, by risk)
-
-`src/arrange.rs:737`: Paste trims what lies under the new clip (`replace_range`, `src/app.rs:4238`), but the ArrMove drag only changes `start` or moves the clip to another track and never trims, so a clip dragged half over another keeps both whole and plays the overlap doubled.
-
-**Fix:** on release, run `replace_range` for the moved clip, as Paste does.
-
-### - [ ] 406. A clip drag moves whichever clip now sits at the dragged clip's old index (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-05 13:19 UTC, commit `db0b913` (targeted review of the main interface views: `app`, `arrange`, `session`, `detail`, by risk)
+- **Fixed:** 2026-12-06 15:28 UTC, on top of commit `d1496dd`. A clip drag follows the clip by its id (`ArrMove::clip`) and ends when it is gone; no direct track indexing before that check.
 
 `src/arrange.rs:735`: ArrMove holds a raw (track, idx) pair and checks only `idx < len`. Delete, Cut or a mapped command during the drag (none is blocked) remove the dragged clip, and the rest of the drag moves the next clip; lines 730 and 745 index `self.song.tracks[track]` directly, which panics if the track list shrinks.
 
@@ -901,16 +588,6 @@ both modes take the same click.
 
 **Fix:** sync the engine first (`sync_engine_now`) when the target is a new track, then move the play state.
 
-### - [x] 409. Duplicate Time with a time selection moves the loop brace (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-05 13:19 UTC, commit `db0b913` (targeted review of the main interface views: `app`, `arrange`, `session`, `detail`, by risk)
-- **Fixed:** 2026-12-05 19:27 UTC, on top of commit `20a6dd8`. Duplicate Time moves the time selection when it gave the range, else the loop brace.
-
-`src/app.rs:4127`: `time_edit("duplicate")` always sets `loop_start = a + len`, even when the range came from the arrangement time selection (`arr_sel` wins in `time_range`). With the loop on bars 1–4, duplicating bars 9–10 moves the loop to bars 11–14.
-
-**Fix:** move the time selection when it was the range used, and the loop brace only when the brace was.
-
 ### - [ ] 410. A Ctrl+drag on notes that ends where it started leaves a duplicate on top of each note (Low)
 
 - **Status:** Open
@@ -920,16 +597,6 @@ both modes take the same click.
 
 **Fix:** on release of a copying note drag with no movement, remove the copies the same way.
 
-### - [x] 411. Copy to Arrangement during a count-in places the clip before the song start (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-05 13:19 UTC, commit `db0b913` (targeted review of the main interface views: `app`, `arrange`, `session`, `detail`, by risk)
-- **Fixed:** 2026-12-05 19:27 UTC, on top of commit `20a6dd8`. Copy to Arrangement places the clip at bar 0 or later (during a count-in the playhead is short of the start).
-
-`src/app.rs:2740`: the position comes from `self.rv.beat`, which is negative during a count-in (`play_with_count_in` sets `rt.beat = start - bars * bar_len`), so the clip lands at bar −1 or earlier, unseen and unplayed, while the status line says 'bar 0'.
-
-**Fix:** clamp `at` to 0 or more, or use the start marker while counting in.
-
 ### - [ ] 412. Copied notes can be pasted into an audio clip, where they stay hidden but are saved (Low)
 
 - **Status:** Open
@@ -938,16 +605,6 @@ both modes take the same click.
 `src/app.rs:4194`: Paste for `Clipboard::Notes` pushes the notes into whatever clip is selected without checking `is_audio()`; the audio clip gains a notes list nothing shows or plays, written into the saved Set.
 
 **Fix:** refuse (with a message) when the selected clip is audio, as the clip-paste path does.
-
-### - [x] 413. Snap to Scale adds an undo step and marks the Set unsaved when no note moved (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-05 13:19 UTC, commit `db0b913` (targeted review of the main interface views: `app`, `arrange`, `session`, `detail`, by risk)
-- **Fixed:** 2026-12-05 18:47 UTC, on top of commit `20a6dd8`. Snap to Scale keeps a step only when a note moved.
-
-`src/app.rs:2223`: `snap_notes_to_scale` calls `self.changed()` without checking `n > 0`, so 'Moved 0 notes' still adds an empty 'Change' step and marks the Set modified.
-
-**Fix:** call `changed()` only when `n > 0`.
 
 ### - [ ] 414. With tap-to-start on and a 1/x time signature, the first tap starts playback at the old tempo (Low)
 
@@ -977,16 +634,6 @@ both modes take the same click.
 
 **Fix:** drop the folder's entry when it is added or opened from the sidebar, or add a Refresh entry; invalidate SIZES with it.
 
-### - [x] 420. Options > Edit Key Map opens Settings every time, even when turning Key Map off (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-05 13:27 UTC, commit `db0b913` (targeted review of the interface panels and dialogs)
-- **Fixed:** 2026-12-05 18:47 UTC, on top of commit `20a6dd8`. Edit Key Map from the menu toggles the mode only (`toggle_map_mode`), no Settings jump.
-
-`src/menus.rs:840`: it also leaves `map_sel` set, while Ctrl+K (`src/command_run.rs:309`) and the control bar's Key button only toggle the mode; turning it on puts Settings over the controls about to be clicked. Edit MIDI Map just above (`:837`) still leaves Key Map on (#179).
-
-**Fix:** call the same `toggle_map_mode(true/false)` from both menu entries and drop the Settings jump.
-
 ### - [ ] 421. The Clip panel's Start, End, Position and Length can show an impossible sixteenth (Low)
 
 - **Status:** Open
@@ -996,19 +643,21 @@ both modes take the same click.
 
 **Fix:** format with `crate::widgets::bbs_parts` / `fmt_pos` (and the length variant).
 
-### - [ ] 422. Extract Chain can make an audio track with MIDI effects, or a track with two instruments (Low)
+### - [x] 422. Extract Chain can make an audio track with MIDI effects, or a track with two instruments (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-05 13:27 UTC, commit `db0b913` (targeted review of the interface panels and dialogs)
+- **Fixed:** 2026-12-06 13:44 UTC, on top of commit `d1496dd`. Extract Chain makes a MIDI track when the chain has an instrument or MIDI effects, and keeps a chain with more than one instrument in the rack, saying why.
 
 `src/rackview.rs:268`: it makes a MIDI track only when the chain has an instrument, so a chain of [Arpeggiator, Chord] lands on an Audio track where they never get notes, and a chain with two instruments puts both on one MIDI track (as in #70 and #284).
 
 **Fix:** make a MIDI track when the chain has any MIDI effect or instrument, and refuse or warn when it holds more than one instrument.
 
-### - [ ] 423. Dragging a rack from the browser into a chain nests a rack inside a rack (Low)
+### - [x] 423. Dragging a rack from the browser into a chain nests a rack inside a rack (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-05 13:27 UTC, commit `db0b913` (targeted review of the interface panels and dialogs)
+- **Fixed:** 2026-12-06 13:44 UTC, on top of commit `d1496dd`. A rack or kit dropped from the browser onto a rack's chain is refused, as the Add Device menu leaves them out.
 
 `src/rackview.rs:454`: the chain's Add Device menu leaves racks out on purpose (`filter(|i| i.id != "rack")` at `:423`), but the drop rules out only samples, clips, templates and Set files, so 'Audio Effect Rack' dropped on a rack's device area goes into the selected chain.
 
@@ -1041,26 +690,6 @@ both modes take the same click.
 
 **Fix:** use one range in both places.
 
-### - [x] 440. Enter in the Arrangement can launch a Session clip (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-05 14:21 UTC, commit `db0b913` (targeted review of the rest of part 2, `main.rs` and `build.rs`)
-- **Fixed:** 2026-12-05 18:47 UTC, on top of commit `20a6dd8`. Enter launches a selected slot only in the Session View.
-
-`src/command_run.rs:172`: `session.launch_selected` checks the view only for the scene branch, so a `ClipSel::Slot` left selected in the Session View is launched from the Arrangement, and that track stops following the Arrangement.
-
-**Fix:** add `self.view == View::Session` to the slot branch (or decide what Enter should do in the Arrangement).
-
-### - [x] 441. Choosing another Play or Record key in Settings does not free Space or F9 (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-05 14:21 UTC, commit `db0b913` (targeted review of the rest of part 2, `main.rs` and `build.rs`)
-- **Fixed:** 2026-12-05 18:47 UTC, on top of commit `20a6dd8`. With another Play or Record key chosen in Settings, plain Space and F9 are no longer run from the catalog.
-
-`src/command_run.rs:21`: `key_command` still runs plain Space and F9 through the catalog (`playback.play`, `playback.record_arrangement`) after `handle_keys` has checked `prefs.key_play`/`key_record`, so with Play set to P, Space still starts and stops the transport.
-
-**Fix:** skip the catalog's Space/F9 when `key_play`/`key_record` have been changed, or bind those commands from the prefs.
-
 ### - [ ] 443. A quick drag on an MPE point can add a new point instead of moving it (Low)
 
 - **Status:** Open
@@ -1069,16 +698,6 @@ both modes take the same click.
 `src/mpe.rs:131`: `drag_started()` looks for the nearest point at `interact_pointer_pos()`, where the pointer is once the drag starts, not where it was pressed; after a fast flick of more than 8 px a second point is added and dragged and the original stays.
 
 **Fix:** look for the nearest point at `ui.input(|i| i.pointer.press_origin())`.
-
-### - [x] 445. Insert Silence and Paste Time run outside the Arrangement from the menu bar or `app.command` (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-05 14:21 UTC, commit `db0b913` (targeted review of the rest of part 2, `main.rs` and `build.rs`)
-- **Fixed:** 2026-12-05 19:27 UTC, on top of commit `20a6dd8`. `edit.insert_silence` runs only in the Arrangement; `edit.paste_time` there only with time on the clipboard (elsewhere it is a plain paste).
-
-`src/command_run.rs:86`: `edit.insert_silence` (and `edit.paste_time`, which always calls `paste()`) have no `if arr` guard, unlike `delete_time`, though the in-window menu greys them. In the Session, Insert Silence opens a gap in every track's arrangement out of sight; Paste Time with a clip clipboard does a plain paste.
-
-**Fix:** guard `edit.insert_silence` with `if arr`, and give `edit.paste_time` an `if arr && matches!(clipboard, Some(Clipboard::Time(_)))` arm.
 
 ### - [ ] 448. The MPE tab builds a curve for every note with expression each frame, visible or not (Low)
 
@@ -1089,21 +708,3 @@ both modes take the same click.
 
 **Fix:** skip notes outside `top`, and reuse one point buffer.
 
-### - [ ] 457. Edits from menus, keys, typed fields and mapped controllers get only the quick repairs again (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-06 00:48 UTC, commit `2ad3cf7` (review of the fix rounds 90-100, `07a31e6..2ad3cf7`)
-- **Re-checked:** 2026-12-06 01:08 UTC, still present (second pass over the fix rounds)
-
-`src/app.rs:1580`: `commit_now` runs `sanitize()` only when `unchecked_drag` is set, and that is set only while a mouse button is down in `settle_edits`; an edit is also checked in full when its source sets `outside_edit`. Menu clicks register on release, so Stretch x2 applied again and again, Arpeggiate, the Generate tools or a typed bar.beat value can push note starts or lengths past `MAX_BEATS`; only `fix()` runs, and the values reach the engine, the undo history and the saved Set unchecked. This reopens what #354 fixed.
-
-**Fix:** run the full check at commit for every finished edit (keep the quick path per frame), or set `unchecked_drag` for any edit that was not sanitized.
-
-### - [ ] 477. An edit made just after moving a mapped control is merged into the control's undo step (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-06 01:08 UTC, commit `2ad3cf7` (second, high-effort pass over the fix rounds 90-100 in `engine.rs`, `model.rs`, `app.rs`, `netsync.rs`)
-
-`src/app.rs:6709`: the 0.6 s wait after a MIDI-mapped control or control-surface action holds back every pending undo step, and `surface_act` sets `controller_edit_at` even for bank and transport buttons that change nothing. Deleting a track with the mouse within 0.6 s of a fader move puts both in one step, so one Undo brings back the track and undoes the fader.
-
-**Fix:** set `controller_edit_at` only when the controller's action changed the Set, and commit the pending step before a different kind of edit starts.

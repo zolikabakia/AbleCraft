@@ -1412,8 +1412,6 @@ impl App {
 
     /// Answer one JSON-RPC message or batch (`None` for notifications only).
     pub fn mcp_handle(&mut self, msg: &Value) -> Option<Value> {
-        // (whatever an assistant changes gets the full check before the engine has it)
-        self.outside_edit = true;
         if let Some(batch) = msg.as_array() {
             if batch.is_empty() {
                 return Some(rpc_error(&Value::Null, -32600, "empty batch"));
@@ -1437,6 +1435,9 @@ impl App {
         if !self.person_busy() {
             let r = self.mcp_one_call(m);
             if self.dirty {
+                // (whatever an assistant changed gets the full check before the engine has it;
+                // a call that only read leaves the flag alone)
+                self.outside_edit = true;
                 self.settle_edits();
                 self.commit_now();
             }
@@ -1680,7 +1681,7 @@ impl App {
             });
             ui.horizontal(|ui| {
                 ui.label("Access token");
-                let shown = if self.prefs.mcp_token.len() > 8 { format!("{}\u{2026}", self.prefs.mcp_token.chars().take(8).collect::<String>()) } else { "(none yet)".into() };
+                let shown = token_preview(&self.prefs.mcp_token);
                 ui.label(RichText::new(shown).monospace().color(dim));
                 if crate::craftdlg::button(ui, "Copy") {
                     ui.ctx().copy_text(self.prefs.mcp_token.clone());
@@ -1878,5 +1879,22 @@ mod tests {
         }
         let lv = |n| crate::mcp::tool_level(n).unwrap_or(9);
         assert!(lv("set_info") < lv("transport") && lv("transport") < lv("add_clip") && lv("add_clip") < lv("save_set"));
+    }
+}
+
+/// Settings > MCP's glimpse of the token: its first 8 characters (not bytes - a hand-edited
+/// token with other letters would cut one in half and crash), or "(none yet)".
+fn token_preview(token: &str) -> String {
+    if token.len() > 8 { format!("{}\u{2026}", token.chars().take(8).collect::<String>()) } else { "(none yet)".into() }
+}
+
+#[cfg(test)]
+mod token_preview_tests {
+    /// A token of letters wider than a byte is cut between characters (#33).
+    #[test]
+    fn a_token_with_wide_letters_is_shown() {
+        assert_eq!(super::token_preview("abcdefghijkl"), "abcdefgh\u{2026}");
+        assert_eq!(super::token_preview("\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}"), "\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{2026}");
+        assert_eq!(super::token_preview("short"), "(none yet)");
     }
 }

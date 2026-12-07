@@ -5,9 +5,23 @@
 # It checks: the MCP server over a pipe (new Set, a track, a clip, export, save), the log file,
 # the 3-minute demo render, every export format from the command line, the stress test, and
 # that the window opens and draws (a --screenshot picture). Results go to a new temporary folder.
-B=${1:-${CARGO_TARGET_DIR:-target}/release/ablecraft}
+# (run from the repository's root wherever it is started, as build-linux.sh is: a path given
+# is taken from the folder it was started in, the default one from the root)
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+if [ -n "$1" ]; then
+    case "$1" in /*) B="$1" ;; *) B="$(pwd)/$1" ;; esac
+else
+    T=${CARGO_TARGET_DIR:-target}
+    case "$T" in /*) ;; *) T="$ROOT/$T" ;; esac
+    B="$T/release/ablecraft"
+fi
+cd "$ROOT" || exit 1
+[ -x "$B" ] || { echo "no AbleCraft at $B: build it first (build-linux.sh)"; exit 1; }
 W=$(mktemp -d)
 export ABLECRAFT_HOME="$W/home"
+# every check that fails is counted; the script ends with 1 when any did
+FAILS=0
+fail() { echo "FAIL: $1"; FAILS=$((FAILS + 1)); }
 echo "== MCP over a pipe"
 printf '%s\n' \
  '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}' \
@@ -18,22 +32,33 @@ printf '%s\n' \
  '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"export_audio","arguments":{"file":"linux.ogg"}}}' \
  '{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"save_set","arguments":{"file":"linux"}}}' \
  | "$B" --mcp "$W/mcp" 2>"$W/mcp.err" > "$W/mcp.out"
-echo "replies: $(wc -l < "$W/mcp.out") lines, every one JSON-RPC: $(grep -c '"jsonrpc":"2.0"' "$W/mcp.out")"
+lines=$(wc -l < "$W/mcp.out"); rpc=$(grep -c '"jsonrpc":"2.0"' "$W/mcp.out")
+echo "replies: $lines lines, every one JSON-RPC: $rpc"
+[ "$lines" -ge 6 ] && [ "$rpc" -eq "$lines" ] || fail "MCP: expected 6 JSON-RPC replies, got $rpc of $lines lines"
+grep -q '"isError":true' "$W/mcp.out" && fail "MCP: a tool answered with an error"
 grep -o '"text":"[^"]*"' "$W/mcp.out" | cut -c1-150
 ls -la "$W/mcp"
+[ -s "$W/mcp/linux.ogg" ] || fail "MCP: no linux.ogg exported"
+[ -s "$W/mcp/linux.ablecraft" ] || fail "MCP: no linux.ablecraft saved"
 echo "== log file"
 ls "$W/home/logs"
-head -1 "$W/home/logs/ablecraft.log"
+head -1 "$W/home/logs/ablecraft.log" || fail "no log file"
 echo "== 3-minute demo render"
-"$B" --make-demo3 "$W/demo" 2>/dev/null
+"$B" --make-demo3 "$W/demo" 2>/dev/null || fail "--make-demo3 failed"
 ls -la "$W/demo"
 echo "== export formats from the command line"
-for e in wav aiff flac m4a ogg mp3; do "$B" --demo3 --export "$W/x.$e" 2>/dev/null | tail -1; done
+for e in wav aiff flac m4a ogg mp3; do
+    "$B" --demo3 --export "$W/x.$e" 2>/dev/null | tail -1
+    [ -s "$W/x.$e" ] || fail "export to .$e"
+done
 echo "== stress"
-"$B" --stress "$W/stress.md" >/dev/null 2>&1
+"$B" --stress "$W/stress.md" >/dev/null 2>&1 || fail "--stress reported a problem"
 grep -E "^\| (1|8|64) \||No problems|opened whole|\| giant Set" "$W/stress.md"
 echo "== the window (a picture)"
 timeout 120 "$B" --screenshot "$W/shot.png" 2>"$W/shot.err"
 ls -la "$W/shot.png" 2>&1
+[ -s "$W/shot.png" ] || fail "no picture of the window"
 tail -2 "$W/shot.err"
 echo "results in $W"
+if [ "$FAILS" -gt 0 ]; then echo "$FAILS checks failed"; exit 1; fi
+echo "all checks passed"

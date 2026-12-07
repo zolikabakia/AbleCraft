@@ -26,14 +26,22 @@ def call(method, params=None):
         return json.loads(f.readline())
 
 
+# (the copy under test runs with a separate home: its hand-over pipe is its own, never the one
+# of the person's AbleCraft - src/single.rs names it after ABLECRAFT_HOME too)
 first = subprocess.Popen([exe, "--control", str(port)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+ok = False
 try:
+    state = None
     for _ in range(60):
         try:
             state = call("app.state")
-            break
-        except OSError:
-            time.sleep(0.5)
+            if state.get("ok"):
+                break
+        except (OSError, ValueError):
+            pass
+        time.sleep(0.5)
+    else:
+        sys.exit(f"FAIL: AbleCraft did not start (last answer: {state})")
     print("first copy running:", state)
     demo = os.path.join(home, "demo")
     subprocess.run([exe, "--make-demo3", demo], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
@@ -49,7 +57,8 @@ try:
         time.sleep(0.25)
     print("first copy now has open:", opened)
     print("state:", call("app.state").get("result"))
-    print("PASS" if opened and os.path.samefile(opened, song) else "FAIL")
+    ok = bool(opened) and os.path.samefile(opened, song) and second.returncode == 0
+    print("PASS" if ok else "FAIL")
 finally:
     try:
         call("app.command", {"id": "file.quit"})
@@ -57,3 +66,4 @@ finally:
     except Exception:
         first.kill()
     print("first copy closed with code", first.poll())
+sys.exit(0 if ok else 1)

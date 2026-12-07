@@ -367,7 +367,7 @@ impl App {
             self.save_copy();
         }
         if item(ui, "Collect All and Save", "", true) {
-            self.save(false);
+            self.collect_all_and_save();
         }
         if item(ui, "Locate Missing Samples...", "", true) {
             self.locate_missing_samples();

@@ -145,6 +145,9 @@ struct Source {
     b1: f64,
 }
 
+/// The most audio Convert to MIDI analyses in one go (seconds).
+pub const CONVERT_MAX_SECS: f32 = 300.0;
+
 impl App {
     fn convert_source(&mut self) -> Option<Source> {
         let src = match self.sel.clip()? {
@@ -179,6 +182,11 @@ impl App {
         let (f0, f1) = (frame_at(src.b0), frame_at(src.b1));
         if f1 <= f0 + 1024 {
             self.notify("The clip is too short to convert");
+            return;
+        }
+        // (the analysis runs while the window waits: past a few minutes it would seem frozen)
+        if (f1 - f0) as f32 / sr > CONVERT_MAX_SECS {
+            self.notify(&format!("Convert to MIDI takes up to {} minutes of audio: select a shorter part of the clip", (CONVERT_MAX_SECS / 60.0) as u32));
             return;
         }
         let x = mono(&data.ch, f0, f1);
@@ -228,7 +236,8 @@ impl App {
         let nt = self.insert_track(TrackKind::Midi);
         let t = &mut self.song.tracks[nt];
         t.name = format!("{} {label}", src.clip.name);
-        t.devices.push(dev);
+        // (in the place of the default MIDI track's instrument, if it has one: never two)
+        let _ = t.put_device(dev, None, &[]);
         let mut midi = Clip::midi(&format!("{} {label}", src.clip.name), src.clip.color, src.b1 - src.b0);
         midi.looping = src.clip.looping;
         let n = notes.len();

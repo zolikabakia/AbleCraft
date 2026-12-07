@@ -297,6 +297,16 @@ fn time_warp(c: &mut Clip, tgt: &[usize], v: &[i32], _: &Ctx) -> String {
     format!("Warped the timing of {} notes", tgt.len())
 }
 
+/// The most notes a tool writes into a clip, and the most grid steps it walks: a very long clip
+/// or two notes far apart would otherwise make billions of them and freeze the window.
+pub const MAX_GEN_NOTES: usize = 100_000;
+const MAX_GEN_STEPS: f64 = 1_000_000.0;
+
+/// Where a generator stops writing: the clip's end, or after `MAX_GEN_STEPS` steps.
+fn gen_end(c: &Clip, step: f64) -> f64 {
+    c.length.min(step * MAX_GEN_STEPS)
+}
+
 fn connect(c: &mut Clip, tgt: &[usize], v: &[i32], ctx: &Ctx) -> String {
     // passing notes in the gaps: from each note toward the next one, step by step through the
     // Set's scale, one every Rate, as long as the gap lasts
@@ -310,7 +320,9 @@ fn connect(c: &mut Clip, tgt: &[usize], v: &[i32], ctx: &Ctx) -> String {
         let mut t = a.start + a.len.max(step);
         let mut p = a.pitch as i32;
         let dir = (b.pitch as i32 - p).signum();
-        while t + step * 0.5 < b.start {
+        let mut walked = 0.0;
+        while t + step * 0.5 < b.start && c.notes.len() + added.len() < MAX_GEN_NOTES && walked < MAX_GEN_STEPS {
+            walked += 1.0;
             // the next scale note toward the target
             if dir != 0 && p != b.pitch as i32 {
                 p += dir;
@@ -324,6 +336,9 @@ fn connect(c: &mut Clip, tgt: &[usize], v: &[i32], ctx: &Ctx) -> String {
     }
     let k = added.len();
     c.notes.extend(added);
+    if c.notes.len() >= MAX_GEN_NOTES {
+        return format!("Connected the notes with {k} passing notes (stopped at {MAX_GEN_NOTES} notes in the clip)");
+    }
     format!("Connected the notes with {k} passing notes")
 }
 
@@ -341,7 +356,7 @@ fn shape(c: &mut Clip, tgt: &[usize], v: &[i32], ctx: &Ctx) -> String {
         return "No scale pitches above that note".into();
     }
     clear_for_new(c, tgt);
-    let n = ((c.length / step).floor() as usize).max(1);
+    let n = ((gen_end(c, step) / step).floor() as usize).clamp(1, MAX_GEN_NOTES.saturating_sub(c.notes.len()).max(1));
     for k in 0..n {
         let x = k as f64 / (n.max(2) - 1) as f64;
         let y = match v[0] {
@@ -397,7 +412,7 @@ fn rhythm(c: &mut Clip, tgt: &[usize], v: &[i32], _: &Ctx) -> String {
     clear_for_new(c, tgt);
     let mut n = 0;
     let mut t = 0.0;
-    while t < c.length - 1e-9 {
+    while t < gen_end(c, step) - 1e-9 && c.notes.len() < MAX_GEN_NOTES {
         let on_beat = (t - t.round()).abs() < 1e-9;
         if on_beat || r.next() < density {
             c.notes.push(Note { pitch, start: t, len: step * 0.9, vel: if on_beat { 112 } else { 84 }, prob: 1.0, vel_dev: 0, expr: Default::default() });
@@ -430,7 +445,7 @@ fn euclidean(c: &mut Clip, tgt: &[usize], v: &[i32], _: &Ctx) -> String {
     let mut n = 0;
     let mut t = 0.0;
     let mut k = 0;
-    while t < c.length - 1e-9 {
+    while t < gen_end(c, step) - 1e-9 && c.notes.len() < MAX_GEN_NOTES {
         if pat[k % steps] {
             c.notes.push(Note { pitch, start: t, len: step * 0.9, vel: if k % steps == 0 { 115 } else { 96 }, prob: 1.0, vel_dev: 0, expr: Default::default() });
             n += 1;
@@ -455,7 +470,7 @@ fn seed(c: &mut Clip, tgt: &[usize], v: &[i32], ctx: &Ctx) -> String {
     clear_for_new(c, tgt);
     let mut n = 0;
     let mut t = 0.0;
-    while t < c.length - 1e-9 {
+    while t < gen_end(c, step) - 1e-9 && c.notes.len() < MAX_GEN_NOTES {
         if r.next() < density {
             let pitch = pool[((r.next() * pool.len() as f64) as usize).min(pool.len() - 1)];
             let len = step * (1.0 + (r.next() * 2.0).floor());
@@ -485,10 +500,10 @@ fn stacks(c: &mut Clip, tgt: &[usize], v: &[i32], ctx: &Ctx) -> String {
     let mut t = 0.0;
     let mut k = 0;
     let mut n = 0;
-    while t < c.length - 1e-9 {
+    while t < gen_end(c, step) - 1e-9 && c.notes.len() < MAX_GEN_NOTES {
         let deg = pattern[k % pattern.len()];
         for vo in 0..voices {
-            if let Some(&pitch) = ladder.get(deg + vo * 2) {
+            if let Some(&pitch) = ladder.get(deg + vo * 2).filter(|_| c.notes.len() < MAX_GEN_NOTES) {
                 c.notes.push(Note { pitch, start: t, len: step.min(c.length - t) * 0.95, vel: 92, prob: 1.0, vel_dev: 0, expr: Default::default() });
                 n += 1;
             }
@@ -566,6 +581,24 @@ mod tests {
 
     fn tool(name: &str) -> &'static Tool {
         TRANSFORMS.iter().chain(GENERATORS.iter()).find(|t| t.name == name).unwrap()
+    }
+
+    /// On a clip a billion beats long, the generators stop at their limits at once, and Connect
+    /// across a gap of 900,000 beats does too (#134, #250).
+    #[test]
+    fn generators_stop_at_their_limits() {
+        let t0 = std::time::Instant::now();
+        for g in GENERATORS {
+            let mut c = clip(&[]);
+            c.length = 1e9;
+            run(g, &mut c, None);
+            assert!(c.notes.len() <= MAX_GEN_NOTES, "{}: {}", g.name, c.notes.len());
+        }
+        let mut c = clip(&[(60, 0.0, 0.25), (72, 900_000.0, 0.25)]);
+        c.length = 1e6;
+        run(tool("Connect"), &mut c, None);
+        assert!(c.notes.len() <= MAX_GEN_NOTES, "{}", c.notes.len());
+        assert!(t0.elapsed().as_secs_f64() < 20.0, "quick: {:?}", t0.elapsed());
     }
 
     #[test]

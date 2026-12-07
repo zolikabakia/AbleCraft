@@ -256,10 +256,11 @@ With `version = "0.4.0" # beta`, the files are named `0.4.0 # beta` and the tag 
 
 **Fix:** strip everything after the first `-` or `+` for both keys.
 
-### - [ ] 451. Windows GNU builds get no icon, with no warning (Low)
+### - [x] 451. Windows GNU builds get no icon, with no warning (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-05 14:21 UTC, commit `db0b913` (targeted review of the rest of part 2, `main.rs` and `build.rs`)
+- **Fixed:** 2026-12-06 13:32 UTC, on top of commit `d1496dd`. `build.rs` warns when a Windows build can't get its icon (a non-msvc target, or a missing `ablecraft.res`), and watches the `.res` only when it is there.
 
 `build.rs:16`: the `.res` is linked only for `msvc` targets, so `--target x86_64-pc-windows-gnu` builds an exe without an icon silently; and `rerun-if-changed` on a missing `.res` re-runs the build script on every build.
 

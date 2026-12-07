@@ -59,8 +59,10 @@ fn realtime_factor(song: &Song, from_beat: f64, secs: f64) -> f64 {
     let sr = 48_000.0;
     let mut rt = Rt::new_offline(song, sr);
     rt.back_to_arrangement();
-    rt.beat = from_beat;
-    rt.playing = true;
+    // (as Play from there: the notes begun before `from_beat` are chased, so every voice of
+    // the busy part is measured)
+    rt.locate(from_beat);
+    rt.play();
     let total = (secs * sr as f64) as usize;
     let t0 = Instant::now();
     let mut done = 0;
@@ -108,11 +110,12 @@ pub fn check(s: &Song) -> Result<(), String> {
                 return Err(format!("{} is in a group that is gone", t.name));
             }
         for c in t.slots.iter().flatten().chain(t.arrangement.iter().map(|a| &a.clip)) {
-            if !(c.length.is_finite() && c.length > 0.0) || c.notes.iter().any(|x| !x.start.is_finite() || !x.len.is_finite() || x.pitch > 127) {
+            if !(c.length.is_finite() && c.length > 0.0) || c.notes.iter().any(|x| !(x.start.is_finite() && x.start >= 0.0 && x.len.is_finite() && x.len > 0.0)) {
                 return Err(format!("{}: a clip with a bad length or note", t.name));
             }
         }
-        if t.arrangement.iter().any(|a| !(a.start.is_finite() && a.start >= 0.0 && a.len > 0.0)) {
+        let fine = |v: f64| v.is_finite() && v >= 0.0;
+        if t.arrangement.iter().any(|a| !(fine(a.start) && a.len > 0.0 && a.len.is_finite() && fine(a.offset) && fine(a.fade_in) && fine(a.fade_out))) {
             return Err(format!("{}: an arrangement clip out of place", t.name));
         }
     }
@@ -281,7 +284,7 @@ pub fn edit_fuzz(steps: usize, seed: u64) -> Result<FuzzResult, String> {
     let mut out = FuzzResult { steps, undos: 0, saves: 0, renders: 0, kinds: Default::default(), max_tracks: 0 };
     let mut rt = Rt::new_offline(&s, 48_000.0);
     rt.back_to_arrangement();
-    rt.playing = true;
+    rt.play();
     for step in 0..steps {
         match d.below(10) {
             0 if !undo.is_empty() => {
@@ -435,7 +438,8 @@ pub fn run() -> String {
     let t0 = Instant::now();
     let copy = g.clone();
     let clone = t0.elapsed().as_secs_f64();
-    let same = back.as_ref().map(|b| b.tracks.len() == g.tracks.len()).unwrap_or(false) && copy.tracks.len() == g.tracks.len();
+    // (whole: the Set read back writes the very same text, clips, notes and scenes included)
+    let same = back.as_ref().ok().and_then(|b| serde_json::to_string(b).ok()).is_some_and(|t| t == text) && copy.tracks.len() == g.tracks.len();
     r += &format!(
         "128 tracks x 64 scenes = {} clips, {notes} notes. One undo step (a copy of the Set) takes {:.1} ms. {}\n\n| Saved as | Size | Write | Read |\n|---|---|---|---|\n| indented JSON (before) | {:.1} MB | {:.0} ms | {:.0} ms |\n| compact JSON (now) | {:.1} MB | {:.0} ms | {:.0} ms |\n",
         g.tracks.len() * g.scenes.len(),
@@ -461,6 +465,33 @@ mod tests {
         let f = edit_fuzz(600, 0xC0FF_EE11).unwrap_or_else(|e| panic!("{e}"));
         assert!(f.kinds.len() >= 12, "most kinds of edit ran: {:?}", f.kinds);
         assert!(f.undos > 20 && f.saves >= 12 && f.renders >= 150);
+    }
+
+    /// The fuzz's check catches a note of no length or before the clip, and an arrangement
+    /// clip with a NaN offset or fade.
+    #[test]
+    fn the_check_catches_bad_notes_and_offsets() {
+        let s = stacked_song(1);
+        check(&s).unwrap();
+        let ti = s.tracks.iter().position(|t| t.slots.iter().flatten().any(|c| !c.notes.is_empty())).expect("a clip with notes");
+        let si = s.tracks[ti].slots.iter().position(|c| c.as_ref().is_some_and(|c| !c.notes.is_empty())).unwrap();
+        for (start, len) in [(0.0, -0.5), (0.0, 0.0), (-1.0, 0.5)] {
+            let mut b = s.clone();
+            let n = &mut b.tracks[ti].slots[si].as_mut().unwrap().notes[0];
+            n.start = start;
+            n.len = len;
+            assert!(check(&b).is_err(), "a note at {start} of length {len}");
+        }
+        let mut b = s.clone();
+        let mut a = crate::model::ArrClip::new(0.0, 4.0, crate::model::Clip::midi("c", [0, 0, 0], 4.0));
+        a.offset = f64::NAN;
+        b.tracks[0].arrangement.push(a.clone());
+        assert!(check(&b).is_err(), "a NaN offset");
+        let mut b = s.clone();
+        a.offset = 0.0;
+        a.fade_in = f64::NAN;
+        b.tracks[0].arrangement.push(a);
+        assert!(check(&b).is_err(), "a NaN fade");
     }
 
     /// The stacked Set holds the copies, each with its own uids, and stays consistent.

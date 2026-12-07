@@ -61,20 +61,6 @@ wait tens to hundreds of milliseconds.
 **Fix:** analyse in `prepare_devices` or on the interface side, and hand `set_sample` a ready
 `Arc<Analysis>`.
 
-### - [ ] 50. With the sustain pedal down, the Duo Synth's held-note list grows without limit (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-03 13:28 UTC, commit `98281ca`
-- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
-
-`src/inst/duo.rs:306`: `note_off_id` adds every `(note, id)` pair not already listed, and each new
-note id is new, so a long pedalled passage passes the 128 entries reserved and reallocates on the
-audio thread, growing for as long as the pedal is down. The other instruments go by pitch only,
-which caps them at 128.
-
-**Fix:** keep one `(note, 0)` entry per pitch when one exists or the list is full (`queue_note`
-already releases the whole pitch).
-
 ### - [ ] 51. Automating a drum kit macro allocates a string per mapping (Low)
 
 - **Status:** Open
@@ -99,19 +85,6 @@ negative position and reads near the write head: clicks.
 
 **Fix:** size the buffer for the longest synced time at the lowest tempo (or clamp and show it),
 and clamp `cur + wob` to `len - 2` in `read`.
-
-### - [x] 53. Clip transforms crash on a selection that points past the last note (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 13:28 UTC, commit `98281ca`
-- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. The selection handed to the tools keeps only notes the clip has, each once (`target_notes`).
-
-`src/transform.rs:222`: Ornament, Strum (through `chord_groups`, `:75`), Span, Recombine, Velocity
-Shaper, Time Warp and Connect index `c.notes[i]` directly, while Chop, Quantize and Glue check. If
-notes are deleted (by another edit or undo) while a selection with higher indices is kept, running
-one of them crashes AbleCraft.
-
-**Fix:** drop selection indices `>= c.notes.len()` once, at the start of each tool or in the caller.
 
 ### - [ ] 127. Pitch Correct's dry and wet sound arrive 15 ms apart (Medium)
 
@@ -162,31 +135,6 @@ returns it directly, so LFO Freq, Cycle and Sync do nothing: at 0.2 Hz the posit
 
 **Fix:** draw a new value only when the LFO's phase wraps (per voice in Studio), as Auto Filter does.
 
-### - [ ] 131. With the pedal down, a key struck again is cut off at pedal-up (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
-
-`src/inst.rs:266` (`basics!`, used by FM, Wavetable, E-Piano, Mallet and String): `note_off` keeps
-the pitch in the pedal list, and `note_on` never takes it out, so lifting the pedal releases the
-same key played again and still held. The Duo Synth already does this right (its test
-`the_pedal_and_lost_note_offs_spare_other_notes`).
-
-**Fix:** remove the pitch from the pedal list in `note_on`, or track note ids as the Duo Synth does.
-
-### - [ ] 132. The sustain pedal does nothing on the granular instruments and Cycle Blend (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
-
-`src/grain.rs:966` (`Granular::midi`) handles pitch bend, RPN 0, CC 74 and pressure but not CC 64;
-Cycle Blend has no `midi` at all, so it also ignores pitch bend. The engine leaves the pedal to each
-instrument, so held chords release at once.
-
-**Fix:** hold note-offs while CC 64 is 64 or more and release them on pedal-up, in both.
-
 ### - [ ] 133. Long synced times in Granular Delay and Triple Filter Delay are cut short (Medium)
 
 - **Status:** Open
@@ -199,19 +147,6 @@ for 16 sixteenths below 48 BPM. The time is wrong and fast grains run into the w
 
 **Fix:** size the buffers for the longest synced time at the lowest tempo plus spray and grain
 overshoot, or clamp and show it.
-
-### - [ ] 134. The Generate tools freeze or run out of memory on a very long clip (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
-
-`src/transform.rs:344`: Shape, Rhythm, Euclidean, Seed and Stacks write one note per step over the
-whole clip length, and Connect (`:313`) across any gap. A clip of 1e9 beats with Rhythm at 1/32
-pushes 8e9 notes: AbleCraft hangs, then crashes.
-
-**Fix:** refuse or cap generation past a sane length (`MAX_BAR` bars or a note count). With #28's
-length limits this becomes safe too.
 
 ### - [ ] 135. The Snare Synth's second partial clicks every cycle (Medium)
 
@@ -248,19 +183,6 @@ has only EQs after it. Headroom is lost and bypassing clicks.
 
 **Fix:** a DC-blocking high-pass (about 10–20 Hz) after each lopsided stage.
 
-### - [x] 138. The granular instruments and Cycle Blend ignore the Set's tuning (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
-- **Fixed:** 2026-12-05 20:15 UTC, on top of commit `20a6dd8`. Granular and Cycle Blend add the Set's tuning offset for the key (`tune_cents`), as every other instrument.
-
-`src/grain.rs:828` and `src/cycleblend.rs:460` work out pitch in equal temperament and never call
-`soundcraft_dsp::tune_cents`, which every other instrument uses. With a microtonal tuning they play
-out of tune with the rest of the Set.
-
-**Fix:** add `tune_cents(note) / 100` to the semitones in both.
-
 ### - [ ] 139. Spectral Delay's longest time shrinks at high sample rates (Low)
 
 - **Status:** Open
@@ -283,31 +205,6 @@ voice is held and is never read. `nexpr` here and in the Duo Synth (`src/inst/du
 with room for 16 but filled to 128, so busy MPE blocks reallocate it.
 
 **Fix:** remove `latched` (or bound it); make `nexpr` with room for 128.
-
-### - [x] 141. The Hi-Hat and Cymbal Synths move two octaves per octave (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
-- **Fixed:** 2026-12-05 20:15 UTC, on top of commit `20a6dd8`. The hat/cymbal metal partials follow the key once (`f` already holds it), not twice.
-
-`src/inst.rs:1223`: `f = tune * x.pitch` already includes the key, and `fm = f * 0.1 * x.pitch * isr`
-multiplies by it again, while the noise filters don't follow the key at all, so the tone falls apart
-across the keys.
-
-**Fix:** drop the second `x.pitch` (and scale the filters by it if they should follow).
-
-### - [x] 142. String Physics plays low notes sharp at high sample rates (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
-- **Fixed:** 2026-12-05 20:15 UTC, on top of commit `20a6dd8`. `STR_MAX` is 16,384 samples (20 Hz at 192 kHz), and the pluck noise lives in a buffer on the instrument, not on the audio thread's stack.
-
-`src/inst.rs:983`: the string is at most 4094 samples, so at 192 kHz every note below about 47 Hz
-(F#1) sounds at 47 Hz: E1 is more than two semitones sharp.
-
-**Fix:** size the string buffer from the sample rate in `prepare`.
 
 ### - [ ] 143. Cycle Blend's Blend mode is silent with only sample B (Low)
 
@@ -363,26 +260,6 @@ Size is about 0.35 s, so those taps all read the oldest sample.
 
 **Fix:** add a generation counter (bumped in `rebuild`/`prepare`) to `Job` and its result, drop older generations, and clear `done` in `rebuild`.
 
-### - [ ] 233. Multi Sampler: with the pedal down, a key struck again is cut off at pedal-up (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 3, third pass)
-- **Re-checked:** 2026-12-05 12:55 UTC, still present (targeted review of the file loaders)
-
-`src/multisamp.rs:142`: `release()` adds the note to `pedal_held`, but `start()` never takes it out, so pedal-up releases the new voice too. Pedal down, play C4, release, play C4 again and hold, lift the pedal: the held C4 fades out. The same bug as #131, here in the Multi Sampler (also used for SFZ and SoundFont instruments).
-
-**Fix:** in `start()`, remove `note` from `pedal_held`, or release at pedal-up only the voices that were released while it was down.
-
-### - [ ] 234. Any zone change stops every note the Multi Sampler is playing, with a click (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 3, third pass)
-- **Re-checked:** 2026-12-05 12:55 UTC, still present (targeted review of the file loaders)
-
-`src/multisamp.rs:170`: the engine (`src/engine.rs:4004`) sends `zone_clear` and all the zones again whenever the hash over the zones changes, and `zone_clear` resets all 48 voices. Holding a chord on an SFZ piano while dragging one zone's Tune or Gain stops every note dead, with a click on every step of the drag.
-
-**Fix:** update the zones in place in `zone_clear` and keep the voices, or release them with a short fade; stop a voice only when its zone no longer exists.
-
 ### - [ ] 235. The Multi Sampler and One-Shot Sampler allocate on the audio thread (Medium)
 
 - **Status:** Open
@@ -392,16 +269,6 @@ Size is about 0.35 s, so those taps all read the oldest sample.
 `src/multisamp.rs:143`: `pedal_held` starts as `vec![]`, so its first push under the pedal allocates, and `events` reserves only 64 entries that `note_on`/`note_off` push past in a dense block. The One-Shot Sampler's `events` (`src/drumsamp.rs:64`, 32 entries) is the same. A fast arpeggio or a chord through MIDI Echo reallocates inside `process`.
 
 **Fix:** reserve 128 entries for `pedal_held` in `new()`, and cap `events`, dropping events past the cap instead of growing.
-
-### - [ ] 242. Stop cuts the One-Shot Sampler's hits with a click (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 3, third pass)
-- **Re-checked:** 2026-12-05 12:55 UTC, still present (targeted review of the file loaders)
-
-`src/drumsamp.rs:114`: `all_notes_off` only shortens `end`, so a long 808 drops from full level to zero in one sample about 10 ms after Stop; the comment says hits "ring out fast instead of cutting them".
-
-**Fix:** fade `amp` over about 10 ms and end the voice when it is near zero.
 
 ### - [ ] 245. Pitch Correct allocates on the audio thread about 47 times a second (Medium)
 
@@ -432,46 +299,6 @@ Size is about 0.35 s, so those taps all read the oldest sample.
 `src/fx4.rs:643`: each output sample writes the input only to `i0 = floor(pos)`. At Half speed each slot is written twice (input +6 dB, older layers scaled by Feedback twice); at Double speed every other slot gets no input, so the overdub is zero-stuffed and buzzes with an image near Nyquist.
 
 **Fix:** when overdubbing, write the input into every loop sample the read head crosses this step, applying Feedback once per slot.
-
-### - [ ] 248. String Physics ignores pitch bend and vibrato on notes already sounding (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 4, third pass)
-- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
-
-`src/inst.rs:983`: the string length `len` is set once from `mtof(note + bend)` at note-on and never updated, while FM, Wavetable, E-Piano, Mallet and the Duo's Plucked engine follow the bend. Moving the pitch or mod wheel on a held note does nothing.
-
-**Fix:** keep each voice's note and recompute `len` from `sr / mtof(note + bend)` once a block (clamped as now), as `mal_tune` does.
-
-### - [ ] 249. Cycle Blend ignores pitch bend, the mod wheel and All Notes Off (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 4, third pass)
-- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
-
-`src/cycleblend.rs:345`: it has no `midi` handler, so only note-on/off reach it; `f_note` (`:460`) is the plain note. Bending does nothing, and CC 123 from a controller leaves held voices sounding.
-
-**Fix:** add a `midi` method keeping a bend (with an RPN 0 range) and handling CC 120/123, and apply the bend to `f_note`.
-
-### - [ ] 250. The Connect transform can freeze the window on two notes far apart (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 4, third pass)
-- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
-
-`src/transform.rs:313`: the loop adds a passing note every Rate step across the whole gap with no limit, and notes may start up to a million beats in (#114's fix). Notes at beats 0 and 900,000 with Connect at 1/32 push about 7 million notes on the UI thread. The same kind of problem as #134, in a Transform.
-
-**Fix:** cap the notes added and the gap walked, and say so in the status line.
-
-### - [ ] 251. The granular instruments ignore All Notes Off and All Sound Off (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 4, third pass)
-- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
-
-`src/grain.rs:966`: `Granular::midi` handles only bend, RPN, CC 74 and pressure, so CC 120/123 never reaches `all_notes_off`; a Grain Stream with Hold on or stuck notes keeps sounding while an FM Synth on the same input stops.
-
-**Fix:** handle `0xB0` with CC 120 or 123 by calling `all_notes_off`, clearing slide and pressure as `basics!` does.
 
 ### - [ ] 252. Granular Delay reads past its 4-second buffer at high pitch and low Frequency (Low)
 
@@ -555,24 +382,6 @@ Size is about 0.35 s, so those taps all read the oldest sample.
 
 **Fix:** never drop on the audio thread: keep a preallocated list with spare capacity, hold further rebuilds until a slot frees, or chain the lanes into a slot whose capacity was reserved ahead of time.
 
-### - [ ] 370. A looped Multi Sampler or SoundFont note stops dead at the loop end on key-up instead of releasing (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-05 12:55 UTC, commit `db0b913` (targeted review of the file loaders: `library`, `sf2`, `sfz`, `multisamp`, `drumsamp`, `midifile`, `convert`, `stems`)
-
-`src/multisamp.rs:349`: `if z.looped && v.held` turns the voice off as soon as the key is up and the position reaches the end of the part; the warped branch at line 325 does the same. `src/sf2.rs:72` also sets every looped SoundFont zone's `end` to the loop end, so the tail after the loop never plays. A SoundFont flute with a 40 ms sustain loop and a 300 ms Release cuts off within 40 ms of key-up, with a click; an SFZ with `loop_mode=loop_continuous` does the same.
-
-**Fix:** keep looping while the voice is in its release stage (stage 3) and let the envelope end it; for SoundFonts, keep the full sample and store the loop end separately (or play on to the end after release).
-
-### - [ ] 376. The Multi Sampler applies the sustain pedal and All Notes Off ahead of earlier notes in the same block (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-05 12:55 UTC, commit `db0b913` (targeted review of the file loaders: `library`, `sf2`, `sfz`, `multisamp`, `drumsamp`, `midifile`, `convert`, `stems`)
-
-`src/multisamp.rs:224`: `midi()` changes `self.pedal` (or calls `all_notes_off`) at once, while note-ons and note-offs are queued in `events` and run later in `process` by offset. A note-off at offset 10 and a pedal-down at offset 200 of one block leave the note ringing in `pedal_held`; notes queued in the same block as an All Notes Off still start after it.
-
-**Fix:** queue CC64/120/123 into the same sorted event list with their offsets and apply them in order in `process`.
-
 ### - [ ] 389. If the Convolution Reverb's builder thread dies, the reverb stops updating and frees partitions on the audio thread (Low)
 
 - **Status:** Open
@@ -627,15 +436,6 @@ Size is about 0.35 s, so those taps all read the oldest sample.
 
 **Fix:** read these once per block (as `settle` and `win` already do for some) and pass the values in.
 
-### - [ ] 396. All Sound Off only releases the built-in synths, and Reset All Controllers is ignored (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-05 13:13 UTC, commit `db0b913` (targeted review of instruments and effects: `inst`, `inst/duo`, `grain`, `fx`–`fx5`, `fx_sweep`, `cycleblend`, `convo`)
-
-`src/inst.rs:303`: CC 120 is handled like CC 123 (`all_notes_off` → `gate_off`), so release tails of up to 8 s keep sounding after a controller's panic button; CC 121 never resets pitch bend (`ev.1`), mod wheel or pressure, so after a bend every later note stays detuned until the wheel moves.
-
-**Fix:** for CC 120, stop the voices at once (as `reset` does); for CC 121, zero `ev.1`, `ev.4`, `ev.5` and `ev.9`.
-
 ### - [ ] 397. A burst of notes on a Plucked Duo Synth can overload one audio block (Low)
 
 - **Status:** Open
@@ -645,20 +445,3 @@ Size is about 0.35 s, so those taps all read the oldest sample.
 
 **Fix:** fill only as much string as the lowest reachable pitch needs at the current rate, or fill it as the read head reaches it.
 
-### - [ ] 461. The Set check limits a zone's tune to ±100 cents, so some SoundFont zones play out of tune (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-06 00:48 UTC, commit `2ad3cf7` (review of the fix rounds 90-100, `07a31e6..2ad3cf7`)
-
-`src/model.rs:2649`: `sanitize()` clamps every zone's `tune` to ±100 cents, but the SoundFont loader puts the rest of an out-of-range root key into `tune` (`tune = -(r.root - root) * 100` with `root` clamped to 0..127, `src/sf2.rs:81`). A region whose root works out to 130 gets root 127 and tune -300, and the check (run on a browser drop through `outside_edit`) makes it -100, so the zone plays 2 semitones sharp.
-
-**Fix:** allow a wider range in `sanitize` (for example ±12,700 cents), or fold whole semitones into the root in `sf2.rs`.
-
-### - [ ] 476. The Set check raises very quiet sample zones to -70 dB (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-06 01:08 UTC, commit `2ad3cf7` (second, high-effort pass over the fix rounds 90-100 in `engine.rs`, `model.rs`, `app.rs`, `netsync.rs`)
-
-`src/model.rs:2649`: `sanitize` limits a zone's gain to -70..+24 dB, but SoundFont import gives zones down to -120 dB (`20*log10(gain.max(1e-6))`) and SFZ volume can go lower than -70 dB, so a zone attenuated 100 dB becomes faintly audible once a browser drop runs the check. Same place as #461.
-
-**Fix:** allow the lowest gain the importers produce, or treat very low gain as silent.

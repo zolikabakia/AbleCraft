@@ -134,6 +134,33 @@ fn difference(old: &[f32], new: &[f32]) -> f32 {
     old.iter().zip(new).fold(0f32, |m, (a, b)| m.max((a - b).abs())) / peak
 }
 
+/// The largest level change, in dB, of the RMS entries `rms` (indexes into both summaries)
+/// whose recorded level is above -100 dB of the recording's loudest: a quiet channel or a tail
+/// that changes stands out here, though it stays far under the peak-relative limit.
+fn level_change_db(old: &[f32], new: &[f32], rms: impl Iterator<Item = usize>) -> f32 {
+    if old.len() != new.len() {
+        return f32::INFINITY;
+    }
+    let peak = old.iter().fold(0f32, |m, x| m.max(x.abs())).max(1e-6);
+    let floor = peak * 1e-5;
+    let mut worst = 0f32;
+    for i in rms {
+        let (a, b) = (old[i].abs(), new[i].abs());
+        if a > floor {
+            worst = worst.max((20.0 * (b.max(1e-12) / a).log10()).abs());
+        }
+    }
+    worst
+}
+
+/// The RMS entries of a device summary (`summary`): per channel, each bin's mean then RMS,
+/// then 64 samples.
+fn device_rms(len: usize) -> impl Iterator<Item = usize> {
+    let bins = (len / 2).saturating_sub(64) / 2;
+    let per = 2 * bins + 64;
+    (0..2).flat_map(move |c| (0..bins).map(move |b| c * per + 2 * b + 1))
+}
+
 #[test]
 fn every_device_sounds_as_recorded() {
     let now = record();
@@ -154,11 +181,14 @@ fn every_device_sounds_as_recorded() {
             continue;
         };
         let d = difference(o, n);
-        if report && d > 0.0 {
-            println!("{k}: {d:.2e}");
+        let db = level_change_db(o, n, device_rms(o.len()));
+        if report && (d > 0.0 || db > 0.0) {
+            println!("{k}: {d:.2e}, {db:.2} dB");
         }
         if d > 2e-4 {
             bad.push(format!("{k}: differs by {d:.2e} of its level"));
+        } else if db > 1.0 {
+            bad.push(format!("{k}: a part of it changed level by {db:.2} dB"));
         }
     }
     assert!(bad.is_empty(), "devices that sound different:\n{}", bad.join("\n"));
@@ -207,10 +237,13 @@ fn the_demo_set_renders_as_recorded() {
     assert_eq!(old.first(), now.first(), "the render's length in frames");
     assert!(old.len() > 600, "a render of some length was recorded");
     let d = difference(&old[1..], &now[1..]);
+    // (every 4096 frames' RMS too, against its own level: odd entries after the length)
+    let db = level_change_db(&old[1..], &now[1..], (1..old.len() - 1).step_by(2));
     if std::env::var_os("ABLECRAFT_GOLDEN_REPORT").is_some() {
-        println!("demo Set: {d:.2e} of its level from the recording");
+        println!("demo Set: {d:.2e} of its level from the recording, {db:.2} dB at most in a part");
     }
     assert!(d <= 1e-3, "the demo Set renders differently: {d:.2e} of its level");
+    assert!(db <= 3.0, "a part of the demo Set changed level by {db:.2} dB");
 }
 
 /// The demo Set and the templates name presets that exist and fit the synth they set (they once
@@ -235,4 +268,16 @@ fn a_changed_sound_is_caught() {
     b[10] += a.iter().fold(0f32, |m, x| m.max(x.abs())) * 1e-3;
     assert!(difference(&a, &b) > 2e-4);
     assert_eq!(difference(&a, &a), 0.0);
+    // a quiet part - here a bin 80 dB under the loudest - that vanishes is caught by its own
+    // level, though it is far under the peak-relative limit
+    let mut q = a.clone();
+    let rms: Vec<usize> = device_rms(q.len()).collect();
+    let peak = q.iter().fold(0f32, |m, x| m.max(x.abs()));
+    let i = rms[rms.len() / 2];
+    q[i] = peak * 1e-4;
+    let mut gone = q.clone();
+    gone[i] = 0.0;
+    assert!(difference(&q, &gone) < 2e-4, "under the old limit");
+    assert!(level_change_db(&q, &gone, device_rms(q.len())) > 1.0, "but caught by its level");
+    assert_eq!(level_change_db(&q, &q, device_rms(q.len())), 0.0);
 }

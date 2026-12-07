@@ -10,13 +10,24 @@
 use std::path::Path;
 
 fn main() {
-    println!("cargo:rerun-if-changed=assets/icon/ablecraft.res");
     let target = std::env::var("TARGET").unwrap_or_default();
     let dir = std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default();
-    if target.contains("windows") && target.contains("msvc") {
-        let res = Path::new(&dir).join("assets").join("icon").join("ablecraft.res");
-        if res.is_file() {
-            println!("cargo:rustc-link-arg-bins={}", res.display());
-        }
+    let res = Path::new(&dir).join("assets").join("icon").join("ablecraft.res");
+    // (watched only when it is there: a missing file would run this script on every build)
+    if res.is_file() {
+        println!("cargo:rerun-if-changed=assets/icon/ablecraft.res");
+    } else {
+        println!("cargo:rerun-if-changed=build.rs");
+    }
+    if !target.contains("windows") {
+        return;
+    }
+    // (said, not silently left out: a Windows program without its icon)
+    if !target.contains("msvc") {
+        println!("cargo:warning=AbleCraft gets its icon only from the Microsoft linker (an msvc target); this {target} build has none");
+    } else if res.is_file() {
+        println!("cargo:rustc-link-arg-bins={}", res.display());
+    } else {
+        println!("cargo:warning=assets/icon/ablecraft.res is missing: this build has no icon (make it with shots/make_icon.py)");
     }
 }

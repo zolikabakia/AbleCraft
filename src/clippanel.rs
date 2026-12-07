@@ -108,7 +108,7 @@ fn label(p: &egui::Painter, at: egui::Pos2, t: &str) {
 
 impl App {
     /// Indices of the notes an edit applies to: the selection, or every note.
-    fn target_notes(&self, c: &Clip) -> Vec<usize> {
+    pub(crate) fn target_notes(&self, c: &Clip) -> Vec<usize> {
         if self.sel.notes().is_empty() {
             return (0..c.notes.len()).collect();
         }
@@ -405,14 +405,7 @@ impl App {
             if midi {
                 let dresp = flat_btn(ui, Rect::from_min_size(pos2(lx, y), vec2(w - 20.0, 16.0)), Id::new("cp_dupl"), "Duplicate", false, true);
                 if dresp.clicked() {
-                    // (the loop's notes - from the loop start - copied after it; an intro before
-                    // the loop start isn't played again inside the loop)
-                    let l = nc.length;
-                    let ls = if nc.looping { nc.loop_start.clamp(0.0, l) } else { 0.0 };
-                    let span = l - ls;
-                    let copy: Vec<Note> = nc.notes.iter().filter(|n| n.start >= ls && n.start < l).map(|n| Note { start: n.start + span, ..*n }).collect();
-                    nc.notes.extend(copy);
-                    nc.length = l + span;
+                    crate::model::duplicate_loop(nc);
                     *changed = true;
                 }
                 self.hint(&dresp, "Duplicate Loop", "Doubles the loop and copies its notes into the new half.");
@@ -897,7 +890,9 @@ impl App {
                         nc.notes[i].len *= k;
                     }
                     if all {
-                        nc.length = (nc.length * k).max(0.25);
+                        // (the whole clip: its loop, markers and envelopes with it)
+                        crate::model::scale_clip_time(nc, k);
+                        nc.length = nc.length.max(0.25);
                     }
                     *changed = true;
                 }
@@ -1368,45 +1363,95 @@ fn arpeggiate(c: &mut Clip, tgt: &[usize], style: usize, steps: i32, dist: i32, 
         return 0;
     }
     // (start, end, notes as (pitch, velocity))
-    type Group = (f64, f64, Vec<(u8, u8)>);
+    type Group = (f64, f64, Vec<(u8, u8, Note)>);
+    // (grouped by start through a map, and the targets marked in a list: a clip of 100,000
+    // notes is one pass, not a comparison of every note with every other)
     let mut groups: Vec<Group> = vec![];
+    let mut at: std::collections::HashMap<i64, usize> = std::collections::HashMap::new();
+    let mut picked = vec![false; c.notes.len()];
     for &k in tgt {
-        let n = c.notes[k];
-        match groups.iter_mut().find(|g| (g.0 - n.start).abs() < 1e-6) {
-            Some(g) => {
-                g.1 = g.1.max(n.len);
-                g.2.push((n.pitch, n.vel));
+        let Some(n) = c.notes.get(k).copied() else { continue };
+        picked[k] = true;
+        let key = (n.start * 1e6).round() as i64;
+        match at.get(&key) {
+            Some(&g) => {
+                groups[g].1 = groups[g].1.max(n.len);
+                groups[g].2.push((n.pitch, n.vel, n));
             }
-            None => groups.push((n.start, n.len, vec![(n.pitch, n.vel)])),
+            None => {
+                at.insert(key, groups.len());
+                groups.push((n.start, n.len, vec![(n.pitch, n.vel, n)]));
+            }
         }
     }
-    let mut keep: Vec<Note> = c.notes.iter().enumerate().filter(|(i, _)| !tgt.contains(i)).map(|(_, n)| *n).collect();
+    let mut keep: Vec<Note> = c.notes.iter().enumerate().filter(|(i, _)| !picked[*i]).map(|(_, n)| *n).collect();
     let mut made = 0;
     let mut st = seed();
     for (start, len, mut ps) in groups {
         ps.sort_by_key(|p| p.0);
-        let mut seq: Vec<(u8, u8)> = vec![];
+        // (each step keeps its source note's probability, velocity range and expression)
+        let mut seq: Vec<(u8, u8, Note)> = vec![];
         for s in 0..steps {
-            for (p, v) in &ps {
-                seq.push(((*p as i32 + s * dist).clamp(0, 127) as u8, *v));
+            for (p, v, src) in &ps {
+                seq.push(((*p as i32 + s * dist).clamp(0, 127) as u8, *v, *src));
             }
         }
         match style {
             1 => seq.reverse(),
             2 => {
-                let mut back: Vec<(u8, u8)> = seq.iter().rev().skip(1).cloned().collect();
+                let mut back: Vec<(u8, u8, Note)> = seq.iter().rev().skip(1).cloned().collect();
                 back.pop();
                 seq.extend(back);
             }
             _ => {}
         }
-        let count = ((len / rate).round() as usize).max(1);
+        // (a length that isn't a number plays nothing; the notes stop at the tools' limit)
+        if !len.is_finite() || rate.is_nan() || rate <= 0.0 {
+            continue;
+        }
+        let count = ((len / rate).round().min(crate::transform::MAX_GEN_NOTES as f64) as usize).max(1).min(crate::transform::MAX_GEN_NOTES.saturating_sub(keep.len()));
         for i in 0..count {
-            let (p, v) = if style == 3 { seq[(rnd(&mut st) * seq.len() as f64) as usize % seq.len()] } else { seq[i % seq.len()] };
-            keep.push(Note { pitch: p, start: start + i as f64 * rate, len: (rate * gate).max(0.03), vel: v, prob: 1.0, vel_dev: 0, expr: Default::default() });
+            let (p, v, src) = if style == 3 { seq[(rnd(&mut st) * seq.len() as f64) as usize % seq.len()] } else { seq[i % seq.len()] };
+            keep.push(Note { pitch: p, start: start + i as f64 * rate, len: (rate * gate).max(0.03), vel: v, ..src });
             made += 1;
         }
     }
     c.notes = keep;
     made
+}
+
+#[cfg(test)]
+mod arp_tests {
+    use super::*;
+
+    /// Arpeggiate keeps each note's probability, velocity range and expression (#292).
+    #[test]
+    fn arpeggiate_keeps_a_notes_settings() {
+        let mut c = Clip::midi("a", [0, 0, 0], 4.0);
+        let mut src = Note { pitch: 60, start: 0.0, len: 1.0, vel: 100, prob: 0.5, vel_dev: 20, expr: Default::default() };
+        src.expr.n[1] = 1;
+        src.expr.pts[1][0] = [0.0, 0.7];
+        c.notes.push(src);
+        arpeggiate(&mut c, &[0], 0, 1, 12, 0.25, 0.5);
+        assert!(c.notes.len() >= 4);
+        assert!(c.notes.iter().all(|x| x.prob == 0.5 && x.vel_dev == 20 && x.expr.n == src.expr.n && x.expr.pts[1][0] == src.expr.pts[1][0]));
+    }
+
+    /// Arpeggiate on a note a billion beats long stops at the tools' limit (#169), and on a clip
+    /// of 100,000 notes it is one pass, not a comparison of every pair (#291).
+    #[test]
+    fn arpeggiate_is_bounded() {
+        let mut c = Clip::midi("a", [0, 0, 0], 4.0);
+        c.notes.push(Note { pitch: 60, start: 0.0, len: 1e9, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() });
+        let made = arpeggiate(&mut c, &[0], 0, 1, 12, 1.0 / 32.0, 0.5);
+        assert!(made <= crate::transform::MAX_GEN_NOTES && c.notes.len() <= crate::transform::MAX_GEN_NOTES, "{made}");
+        let mut c = Clip::midi("b", [0, 0, 0], 4.0);
+        for k in 0..100_000 {
+            c.notes.push(Note { pitch: 60 + (k % 3) as u8, start: (k / 3) as f64 * 0.25, len: 0.25, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() });
+        }
+        let tgt: Vec<usize> = (0..c.notes.len()).collect();
+        let t0 = std::time::Instant::now();
+        arpeggiate(&mut c, &tgt, 0, 1, 12, 0.25, 0.5);
+        assert!(t0.elapsed().as_secs_f64() < 0.5, "{:?}", t0.elapsed());
+    }
 }

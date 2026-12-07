@@ -16,6 +16,11 @@ use std::path::{Path, PathBuf};
 /// Most zones made from one preset.
 const MAX_REGIONS: usize = 512;
 
+/// The most sample frames one SoundFont may write as WAV files (see `load`).
+pub(crate) fn sf2_write_budget(pool: usize) -> usize {
+    pool.saturating_mul(4).max(48_000 * 60)
+}
+
 /// Whether a file is a SoundFont.
 pub fn is_sf2(path: &Path) -> bool {
     path.extension().is_some_and(|e| e.eq_ignore_ascii_case("sf2"))
@@ -47,6 +52,10 @@ fn load_into(song: &mut Song, path: &Path, bytes: &[u8], dir: &Path) -> Result<(
     // each stretch of the pool once, as a 32-bit float WAV at its recorded rate
     let mut written: HashMap<(usize, usize, u32), String> = HashMap::new();
     let (mut attack, mut release) = (0f32, 0f32);
+    // (what a font may write: four times its sample pool, or a minute at 48 kHz for a small
+    // one - regions built to cover the whole pool again and again would fill the disk)
+    let budget = sf2_write_budget(font.pool.len());
+    let mut spent = 0usize;
     for r in preset.regions.iter().take(MAX_REGIONS) {
         let (s, e) = (r.span.0.min(font.pool.len()), r.span.1.min(font.pool.len()));
         if e <= s + 1 {
@@ -56,8 +65,14 @@ fn load_into(song: &mut Song, path: &Path, bytes: &[u8], dir: &Path) -> Result<(
         let file = match written.get(&key) {
             Some(f) => f.clone(),
             None => {
-                let f = dir.join(format!("{} {s}-{e}.wav", dev.preset.chars().filter(|c| c.is_alphanumeric() || *c == ' ').collect::<String>().trim()));
-                let buf = craft_audio::AudioBuffer { sample_rate: r.sample_rate.max(8000), channels: vec![font.pool[s..e].to_vec()] };
+                spent = spent.saturating_add(e - s);
+                if spent > budget {
+                    notes.push(format!("{}: its regions would write far more sound than the font holds, so the rest were left out", path.display()));
+                    break;
+                }
+                // (the rate in the name too: two stretches differing only in rate are two files)
+                let f = dir.join(format!("{} {s}-{e} {}.wav", dev.preset.chars().filter(|c| c.is_alphanumeric() || *c == ' ').collect::<String>().trim(), r.sample_rate));
+                let buf = craft_audio::AudioBuffer { sample_rate: r.sample_rate.max(1), channels: vec![font.pool[s..e].to_vec()] };
                 let wav = craft_audio::encode(&buf, &craft_audio::EncodeOptions::new(craft_audio::EncodeFormat::Wav).with_bit_depth(craft_audio::BitDepth::Float32)).map_err(|e| e.to_string())?;
                 crate::files::write_atomic(&f, wav)?;
                 let f = f.to_string_lossy().to_string();
@@ -128,5 +143,52 @@ mod tests {
             assert_eq!(z.looped, r.looped.is_some());
         }
         assert!(craft_sf2::read(b"RIFF....nope").is_err());
+    }
+
+    /// Two regions over the same stretch at different rates are written to two files, each at
+    /// its rate (#239). (A rate below 8 kHz is still read back as 8 kHz: #479.)
+    #[test]
+    fn two_rates_of_one_stretch_are_two_files() {
+        use craft_sf2::fixture::{Sample, range};
+        let tone: Vec<i16> = (0..400).map(|i| ((i as f32 * 0.07).sin() * 12000.0) as i16).collect();
+        // (the second zone's sample is moved back by its offsets onto the first one's stretch:
+        // 400 frames and the 46 of silence after each sample)
+        let a = Sample { data: tone.clone(), rate: 22_050, pitch: 60, gens: vec![(43, range(0, 63))] };
+        let b = Sample { data: tone, rate: 44_100, pitch: 60, gens: vec![(43, range(64, 127)), (0, -446), (1, -446)] };
+        let bytes = craft_sf2::fixture::build(&[a, b], &[], 1);
+        let font = craft_sf2::read(&bytes).unwrap();
+        let spans: Vec<_> = font.presets[0].regions.iter().map(|r| r.span).collect();
+        assert!(spans.len() == 2 && spans[0] == spans[1], "one stretch: {spans:?}");
+        let dir = std::env::temp_dir().join(format!("ablecraft-sf2-rate-{}", std::process::id()));
+        let mut song = Song::default_set_with(1);
+        let (dev, _) = load_into(&mut song, Path::new("Rates.sf2"), &bytes, &dir).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(dev.zones.len(), 2);
+        let rate = |k: usize| dev.zones[k].sample.data.as_ref().unwrap().sr;
+        assert_eq!(rate(0), 22_050.0);
+        assert_eq!(rate(1), 44_100.0);
+        assert_ne!(dev.zones[0].sample.path, dev.zones[1].sample.path, "one file per rate");
+    }
+
+    /// Regions that each cover the whole pool again write only so much before the rest are left
+    /// out, with a note: a small hostile font can't fill the disk (#42).
+    #[test]
+    fn a_font_writes_only_so_much() {
+        use craft_sf2::fixture::Sample;
+        let big: Vec<i16> = (0..30_000).map(|i| ((i as f32 * 0.03).sin() * 9000.0) as i16).collect();
+        let mut samples = vec![Sample { data: big, rate: 44_100, pitch: 60, gens: vec![] }];
+        // each later zone reaches back to the start of the pool: a new stretch of it, every time
+        for _ in 0..200 {
+            samples.push(Sample { data: vec![0; 4], rate: 44_100, pitch: 60, gens: vec![(4, -100)] });
+        }
+        let bytes = craft_sf2::fixture::build(&samples, &[], 1);
+        let dir = std::env::temp_dir().join(format!("ablecraft-sf2-budget-{}", std::process::id()));
+        let mut song = Song::default_set_with(1);
+        let (dev, notes) = load_into(&mut song, Path::new("Hostile.sf2"), &bytes, &dir).unwrap();
+        let written: u64 = std::fs::read_dir(&dir).map(|d| d.flatten().filter_map(|e| e.metadata().ok()).map(|m| m.len()).sum()).unwrap_or(0);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(dev.zones.len() < 201, "the rest left out: {} zones", dev.zones.len());
+        assert!(notes.iter().any(|n| n.contains("left out")), "{notes:?}");
+        assert!(written <= (sf2_write_budget(30_000 + 800) as u64 + 30_000) * 4 + 64 * 1024, "{written} bytes written");
     }
 }

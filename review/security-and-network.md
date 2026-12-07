@@ -43,19 +43,6 @@ and its own peer list and trim go stale.
 **Fix:** handle at most a fixed number of datagrams per round (say 64) or a time budget, then go on
 to sending and expiry.
 
-### - [ ] 125. The single-instance listener can be stalled or made to use up memory (Low)
-
-- **Status:** Fixed in part, see #458
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93` (second pass of part 3)
-- **Fixed:** 2026-12-05 22:43 UTC, on top of commit `20a6dd8`. Each hand-over is read on a short thread of its own, at most 256 KB, with at most 8 at once, so a stalled or endless client holds up neither the next launches nor the memory.
-
-`src/single.rs:119`: `BufReader::lines()` reads a whole line before the 4096-byte check, so a local
-client sending bytes without a newline grows the buffer without limit; and one that connects and
-never closes blocks the single-threaded loop, so later launches' Sets never open.
-
-**Fix:** read with a size cap, set a read timeout, or handle each connection on its own short
-thread.
-
 ### - [ ] 126. On Windows, another user can take over AbleCraft's hand-over pipe (Low)
 
 - **Status:** Open
@@ -72,24 +59,15 @@ paths over.
 
 ### - [x] 192. A copy joining Network Sync can switch the session to its own tempo (Medium)
 
-- **Status:** Fixed, not yet verified
+- **Status:** Fixed in part, see #480
 - **Found:** 2026-12-04 05:02 UTC, commit `3c2e5d3` (part 2, second pass with no finding limit)
 - **Re-checked:** 2026-12-05 12:33 UTC, still present (targeted review of the outside-input code)
 - **Fixed:** 2026-12-05 16:46 UTC, on top of commit `07a31e6`. A copy that has heard nobody for 1.5 s is no longer a newcomer, so one joining later takes its tempo.
+- **Note:** 2026-12-07 01:31 UTC. A copy that played alone is no longer a newcomer, but a newcomer's first message can still win on its id: see #480.
 
 `src/netsync.rs:207` (`State::take`): `fresh` is cleared only when a packet is heard, so a copy that has played alone is still fresh when a second copy appears. Both then take each other's tempo and stamp, and the higher id decides. Copy A plays alone at 128 BPM; copy B starts at 100 BPM. If A's id is lower, A keeps 100 and B moves to 100: the running session jumps to the newcomer's tempo, about half the time. Even when it settles back, A's tempo flickers for about 200 ms during playback.
 
 **Fix:** clear `fresh` once a copy has sent for a while without hearing anyone, or carry a "joined" flag or start time in the packet so only the newer copy takes the other's tempo.
-
-### - [ ] 194. An assistant can put instruments and MIDI effects where the interface would not (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-04 05:02 UTC, commit `3c2e5d3` (part 2, second pass with no finding limit)
-- **Re-checked:** 2026-12-05 12:33 UTC, still present (targeted review of the outside-input code)
-
-`src/mcp.rs:313`: `add_device` and `add_track` push whatever `make_device` returns onto the end of the chain, skipping the rules `place_device` and Paste Device enforce (an instrument only on a MIDI track and replacing the old one, MIDI effects before the instrument). `add_track {kind:'audio', sound:'Sub Bass'}` gives an audio track with a synth; `add_device` of a second synth on a MIDI track puts it behind the effects, where it is never heard; an arpeggiator added this way lands after the instrument and does nothing. The same class as #70.
-
-**Fix:** apply `place_device`'s rules in `add_device` and `add_track`, or refuse those cases with an error the assistant can read.
 
 ### - [x] 195. In live mode, an assistant's `save_set` saves hosted plug-ins at their last-saved patch (Medium)
 
@@ -113,15 +91,6 @@ paths over.
 
 **Fix:** before handing the copy to the worker, fill each hosted device's `state` the way `set_json_of` does; create the hosted instances on the UI thread, or refuse an MCP export while the Set has hosted plug-ins.
 
-### - [ ] 361. Nothing limits how many devices or notes an assistant adds in one call (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-05 12:33 UTC, commit `db0b913` (targeted review of `mcp`, `mcp_live`, `netsync`, `midi_in`, `plugins`)
-
-`src/mcp.rs:300`: `add_track` pushes one device per `effects` entry, `parse_notes` (line 141) takes any number of notes, `set_clip_notes` with mode "add" keeps adding to the clip, and each edit keeps a full copy of the Set for undo (up to 100). In live mode one 1 MB `add_track {effects:["mod_lfo", ... 100k times]}` puts about 100k devices on one track, all built under the engine lock on the UI thread; in `--mcp` mode, 100 `set_clip_notes` add calls of 8 MB each leave 100 undo copies of a growing clip, tens of GB.
-
-**Fix:** cap `effects` (for example 32), notes per call and notes per clip (for example 100k), and refuse a call that goes past a cap; in live mode, also cap devices per track.
-
 ### - [x] 364. `map_modulator` maps to the wrong control on a plug-in with more than 256 parameters (Medium)
 
 - **Status:** Fixed, not yet verified
@@ -131,16 +100,6 @@ paths over.
 `src/mcp.rs:504`: the control's index `k` is stored with `k as u8`, which wraps (also line 501, and `src/detail.rs:631`). On a VST3 synth with 600 parameters, mapping an LFO to parameter 300 stores 44, so the LFO moves parameter 44 (say the master volume) while the answer says 300.
 
 **Fix:** refuse `k > u8::MAX` with an error, or widen the model's target index.
-
-### - [x] 365. MCP tools count bars from 1 in `live_state` and from 0 everywhere else (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-05 12:33 UTC, commit `db0b913` (targeted review of `mcp`, `mcp_live`, `netsync`, `midi_in`, `plugins`)
-- **Fixed:** 2026-12-05 16:46 UTC, on top of commit `07a31e6`. `live_state` counts bars from 0 (the beat within the bar from 1), as every tool's `bar`; `transport` says 'moved to bar N (counted from 0)'.
-
-`src/mcp_live.rs:1047`: `live_state` gives `bar` and `loop.start_bar` counted from 1 (`floor + 1`), while `transport`, `add_clip` and `set_info` (`src/mcp.rs:221`, `:547`, `:350`) count from 0, and `transport` answers 'moved to bar {b+1}'. At the start of the Set `live_state` says bar 1; `add_clip {bar: 1}` then lands on the second bar.
-
-**Fix:** use one convention for every tool (0-based like the input schemas, or say 1-based in their descriptions and convert).
 
 ### - [x] 368. Network Sync shows as on with no error when its thread cannot start (Low)
 
@@ -162,40 +121,11 @@ paths over.
 
 **Fix:** return an 'unavailable here' error separately from 'unknown id' (check `COMMANDS` first).
 
-### - [ ] 458. Eight idle connections still stop the single-instance listener for good (Low)
+### - [ ] 480. A joining copy whose first message arrives before it hears the session still switches it to its tempo (#192 again) (Medium)
 
 - **Status:** Open
-- **Found:** 2026-12-06 00:48 UTC, commit `2ad3cf7` (review of the fix rounds 90-100, `07a31e6..2ad3cf7`)
+- **Found:** 2026-12-07 01:31 UTC, commit `d1496dd` (verifying the fixes, on the uncommitted tree)
 
-`src/single.rs:127`: each hand-over is read on its own thread with no read timeout, and `BUSY` goes down only when the read ends, so 8 local connections that never send or close fill `HANDOVERS_AT_ONCE`; every later launch's hand-over is dropped and double-clicking a .ablecraft file opens nothing. The rest of #125 is fixed.
+`src/netsync.rs:251` (`State::take`): the fix for #192 stops a copy that has played alone from being a newcomer, but `take` still adopts any tempo with a higher stamp. A newcomer's own first `set_tempo` gives it `Stamp(1, its id)`, the same count as the session's `Stamp(1, A)`, so when the newcomer's id is higher and its first message reaches the session before it has heard the session, the session moves to the newcomer's tempo. Checked with a direct test: A at 128 BPM, no longer fresh, takes B's message at 100 BPM with a higher id and plays at 100.
 
-**Fix:** set a read timeout of a few seconds on each connection (or a deadline on the reader thread) so a stalled sender gives up its slot.
-
-### - [ ] 463. Network Sync drops gossiped addresses on VPNs and LANs with public addresses (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-06 00:48 UTC, commit `2ad3cf7` (review of the fix rounds 90-100, `07a31e6..2ad3cf7`)
-- **Re-checked:** 2026-12-06 01:08 UTC, still present (second pass over the fix rounds)
-
-`src/netsync.rs:373`: only RFC 1918, link-local and loopback addresses are kept from gossip, so copies on a Tailscale network (100.64.0.0/10) or a LAN with public addresses that know each other only through a third copy never sync directly, and fall apart when that copy leaves.
-
-**Fix:** also accept 100.64.0.0/10 and addresses in the subnet of a fixed peer or the sender, or rely on the new `MAX_PEERS`/`MAX_GOSSIP` limits instead of an address-class filter.
-
-### - [ ] 466. Every MCP message, read-only ones too, makes the next edit run the full Set check (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-06 00:48 UTC, commit `2ad3cf7` (review of the fix rounds 90-100, `07a31e6..2ad3cf7`)
-- **Re-checked:** 2026-12-06 01:08 UTC, still present (second pass over the fix rounds)
-
-`src/mcp_live.rs:1416`: `mcp_handle` sets `outside_edit = true` for every message (`live_state`, `set_info`, wait polling), and the flag stays until the next edit, so while an assistant polls, the person's knob or fader drag in a big Set runs `sanitize()` over the whole Set after every poll - the cost #327 and #335 removed.
-
-**Fix:** set `outside_edit` only after a call that changed the Set (for example when `edit_gen` moved).
-
-### - [ ] 468. A forged Network Sync stamp can still freeze the tempo, and now also cuts honest copies off (#27 again) (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-06 01:08 UTC, commit `2ad3cf7` (second, high-effort pass over the fix rounds 90-100 in `engine.rs`, `model.rs`, `app.rs`, `netsync.rs`)
-
-`src/netsync.rs:128`: `decode` accepts a stamp equal to `MAX_STAMP` (2^48), and `set_tempo`/`set_run` (:200, :209) then step this copy's own stamp past it, so every other copy drops that copy's packets whole. One packet with `tempo_st = (1<<48, u64::MAX)` is adopted by every copy; the next tempo change sends 2^48+1 and tempo, start/stop and phase from that copy stop arriving until restart. #27, removed as verified, comes back in this form.
-
-**Fix:** never let a local stamp pass `MAX_STAMP` (saturate at it), and refuse a stamp that jumps far ahead of the one held, not only one near the top.
+**Fix:** have a fresh copy hold back its own tempo changes (send no tempo stamp, or a stamp of 0) until it has heard the session or the join window has passed, so its first message can't win; test it with `State::take` as above.

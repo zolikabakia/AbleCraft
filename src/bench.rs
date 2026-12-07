@@ -84,8 +84,8 @@ fn render_secs(song: &Song, secs: f64) -> f64 {
     let sr = 48_000.0;
     let mut rt = Rt::new_offline(song, sr);
     rt.back_to_arrangement();
-    rt.beat = 0.0;
-    rt.playing = true;
+    rt.locate(0.0);
+    rt.play();
     let total = (secs * sr as f64) as usize;
     let t0 = Instant::now();
     let mut done = 0;
@@ -111,9 +111,10 @@ fn noise_input() -> Vec<Vec<f32>> {
 }
 
 /// One effect alone on 10 s of noise: nanoseconds per stereo sample frame.
-fn effect_ns(kind: &str, ctrl: usize) -> f64 {
+/// `None` when the effect can't be made (a renamed or removed id): not measured, not free.
+fn effect_ns(kind: &str, ctrl: usize) -> Option<f64> {
     perf::CTRL_RATE.store(ctrl, Ordering::SeqCst);
-    let Some(mut p) = crate::fx::create(kind) else { return 0.0 };
+    let mut p = crate::fx::create(kind)?;
     let sr = 48_000.0;
     p.prepare(sr, 512, 2);
     let blocks = (10.0 * sr / 512.0) as usize;
@@ -126,7 +127,7 @@ fn effect_ns(kind: &str, ctrl: usize) -> f64 {
         }
         p.process(&mut io, 512);
     }
-    t0.elapsed().as_secs_f64() * 1e9 / (blocks * 512) as f64
+    Some(t0.elapsed().as_secs_f64() * 1e9 / (blocks * 512) as f64)
 }
 
 /// Runs the whole benchmark; returns the report (Markdown).
@@ -174,9 +175,11 @@ pub fn run() -> String {
     }
     let mut fx_rows = vec![];
     for (kind, name) in [("transient", "Transient Shaper"), ("auto_wah", "Auto Wah"), ("pump", "Pump"), ("freq_shifter", "Frequency Shifter")] {
-        let before = (0..3).map(|_| effect_ns(kind, 1)).fold(f64::MAX, f64::min);
-        let after = (0..3).map(|_| effect_ns(kind, 16)).fold(f64::MAX, f64::min);
-        fx_rows.push(format!("| {name} | {before:.1} | {after:.1} | {:.2}x |", before / after.max(1e-9)));
+        let best = |ctrl: usize| (0..3).filter_map(|_| effect_ns(kind, ctrl)).reduce(f64::min);
+        match (best(1), best(16)) {
+            (Some(before), Some(after)) => fx_rows.push(format!("| {name} | {before:.1} | {after:.1} | {:.2}x |", before / after.max(1e-9))),
+            _ => fx_rows.push(format!("| {name} | not measured | not measured | - |")),
+        }
     }
     // how the speed grows with threads (everything else on)
     let mut scale_rows = vec![];
@@ -248,10 +251,11 @@ pub fn run() -> String {
 
 /// One device alone for 10 s at 48 kHz: an effect on noise, an instrument playing a held
 /// three-note chord (retriggered every second); nanoseconds per stereo sample frame.
-pub fn device_ns(info: &soundcraft_dsp::PluginInfo) -> f64 {
+/// `None` when the device can't be made: left out of the profile, not ranked as free.
+pub fn device_ns(info: &soundcraft_dsp::PluginInfo) -> Option<f64> {
     // (measured the way the engine runs: tiny numbers flushed to zero)
     flush_denormals();
-    let Some(mut p) = crate::fx::create(info.id) else { return 0.0 };
+    let mut p = crate::fx::create(info.id)?;
     let sr = 48_000.0;
     p.prepare(sr, 512, 2);
     let blocks = (10.0 * sr / 512.0) as usize;
@@ -277,7 +281,7 @@ pub fn device_ns(info: &soundcraft_dsp::PluginInfo) -> f64 {
         }
         p.process(&mut io, 512);
     }
-    t0.elapsed().as_secs_f64() * 1e9 / (blocks * 512) as f64
+    Some(t0.elapsed().as_secs_f64() * 1e9 / (blocks * 512) as f64)
 }
 
 /// `ablecraft --profile [report.md]`: every device's own cost, heaviest first, as a share of
@@ -288,7 +292,7 @@ pub fn device_profile() -> String {
         .filter(|i| !crate::fx::is_midi_fx(i.id) && !crate::fx::is_modulator(i.id) && i.id != "rack" && i.id != "ext_fx")
         // ABLECRAFT_PROFILE_ONLY=id,id measures just those (for comparing one change quickly)
         .filter(|i| std::env::var("ABLECRAFT_PROFILE_ONLY").map_or(true, |o| o.split(',').any(|w| w.trim() == i.id)))
-        .map(|i| (i, (0..3).map(|_| device_ns(i)).fold(f64::MAX, f64::min)))
+        .filter_map(|i| (0..3).filter_map(|_| device_ns(i)).reduce(f64::min).map(|ns| (i, ns)))
         .collect();
     list.sort_by(|a, b| b.1.total_cmp(&a.1));
     let frame_ns = 1e9 / 48_000.0;
@@ -297,4 +301,15 @@ pub fn device_profile() -> String {
         r.push_str(&format!("| {} | {} | {:.1} | {:.2} % |\n", i.name, if i.is_instrument { "instrument" } else { "effect" }, ns, ns / frame_ns * 100.0));
     }
     r
+}
+
+#[cfg(test)]
+mod tests {
+    /// A device that can't be made is not measured, rather than reported as free (#455).
+    #[test]
+    fn a_missing_device_is_not_measured() {
+        // (at the control rate already set: the rate is shared, and other tests render with it)
+        let ctrl = crate::engine::perf::CTRL_RATE.load(std::sync::atomic::Ordering::SeqCst);
+        assert!(super::effect_ns("no_such_effect", ctrl).is_none());
+    }
 }

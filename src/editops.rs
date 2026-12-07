@@ -3,6 +3,39 @@
 use crate::app::{App, ClipSel, View};
 use crate::model::*;
 
+#[cfg(test)]
+mod consolidate_tests {
+    use super::*;
+
+    fn n(p: u8, s: f64, l: f64) -> Note {
+        Note { pitch: p, start: s, len: l, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() }
+    }
+
+    /// Consolidate takes only what is heard: not a deactivated clip's notes (#382), not notes
+    /// past a non-looping clip's End marker (#62); it keeps the clips' groove and envelopes,
+    /// each point where it was heard (#154).
+    #[test]
+    fn consolidate_takes_what_is_heard() {
+        let mut t = Track::new(1, "1 MIDI", TrackKind::Midi, [0, 0, 0]);
+        let mut a = Clip::midi("a", [0, 0, 0], 8.0);
+        a.looping = false;
+        a.end_marker = 4.0;
+        a.notes = vec![n(60, 0.0, 1.0), n(62, 5.0, 1.0)];
+        a.groove = Some(1);
+        a.envelopes = vec![AutoLane { target: AutoTarget::Volume, points: vec![AutoPoint { beat: 2.0, value: 0.3 }], unlinked: 0.0 }];
+        let mut off = Clip::midi("off", [0, 0, 0], 4.0);
+        off.active = false;
+        off.notes = vec![n(40, 0.0, 1.0)];
+        t.arrangement = vec![ArrClip::new(0.0, 8.0, a), ArrClip::new(0.0, 4.0, off)];
+        let c = t.midi_range_clip(0.0, 8.0).unwrap();
+        let pitches: Vec<u8> = c.notes.iter().map(|x| x.pitch).collect();
+        assert_eq!(pitches, vec![60], "not the deactivated clip's, not past the End marker");
+        assert_eq!(c.groove, Some(1));
+        assert_eq!(c.envelopes.len(), 1);
+        assert_eq!(c.envelopes[0].points[0].beat, 2.0);
+    }
+}
+
 /// The notes an arrangement clip plays, on its own timeline (beats from where it starts on the
 /// arrangement), within its length: a looping clip's notes come round again each loop.
 pub fn arr_clip_notes(a: &ArrClip) -> Vec<Note> {
@@ -11,27 +44,33 @@ pub fn arr_clip_notes(a: &ArrClip) -> Vec<Note> {
     let st = c.start_marker.clamp(0.0, le - 0.0625);
     let ls = c.loop_start.clamp(0.0, le - 0.0625);
     let span = (le - ls).max(0.0625);
+    // (a clip that doesn't loop stops at its End marker: notes after it are never heard)
+    let first_end = if c.looping { le } else { clip_end(c) };
     let mut out = vec![];
-    let mut put = |n: &Note, el: f64| {
+    // (`room`: how long the note may sound before the clip's end or the loop's turn)
+    let mut put = |n: &Note, el: f64, room: f64| {
         let t = el - a.offset;
         if t >= -1e-9 && t < a.len - 1e-9 {
             let mut m = *n;
             m.start = t.max(0.0);
-            m.len = n.len.min(a.len - m.start).max(1.0 / 64.0);
+            m.len = n.len.min(room).min(a.len - m.start).max(1.0 / 64.0);
             out.push(m);
         }
     };
+    let mut passes = 0usize;
     for n in &c.notes {
         let p = n.start;
         // the first time through, from the start marker
-        if p >= st - 1e-9 && p < le {
-            put(n, p - st);
+        if p >= st - 1e-9 && p < first_end {
+            put(n, p - st, first_end - p);
         }
         if c.looping && p >= ls - 1e-9 && p < le {
             let mut el = (le - st) + (p - ls);
-            while el - a.offset < a.len {
-                put(n, el);
+            // (at most 100,000 notes: a huge length from a file can't make billions)
+            while el - a.offset < a.len && passes < crate::transform::MAX_GEN_NOTES {
+                put(n, el, le - p);
                 el += span;
+                passes += 1;
             }
         }
     }
@@ -53,10 +92,33 @@ impl Track {
     /// that length (named and coloured after the first); None when no MIDI clip lies there.
     pub fn midi_range_clip(&self, at: f64, len: f64) -> Option<Clip> {
         let end = at + len;
-        let over: Vec<ArrClip> = self.arrangement.iter().filter(|c| !c.clip.is_audio() && c.start < end - 1e-9 && c.start + c.len > at + 1e-9).cloned().collect();
+        // (a deactivated clip plays nothing, so it brings nothing in)
+        let over: Vec<ArrClip> = self.arrangement.iter().filter(|c| !c.clip.is_audio() && c.clip.active && c.start < end - 1e-9 && c.start + c.len > at + 1e-9).cloned().collect();
         let first = over.iter().min_by(|x, y| x.start.partial_cmp(&y.start).unwrap_or(std::cmp::Ordering::Equal))?;
         let mut clip = Clip::midi(&first.clip.name, first.clip.color, len);
         clip.sig = first.clip.sig;
+        // (its groove, when every clip had the same one, and the clips' linked envelopes, each
+        // point where it was heard)
+        if over.iter().all(|c| c.clip.groove == first.clip.groove) {
+            clip.groove = first.clip.groove;
+        }
+        for c in &over {
+            let st = c.clip.start_marker.clamp(0.0, c.clip.length.max(0.0625));
+            for lane in c.clip.envelopes.iter().filter(|l| l.unlinked <= 0.0) {
+                let shift = c.start - at - c.offset - st;
+                let pts: Vec<AutoPoint> = lane.points.iter().map(|p| AutoPoint { beat: p.beat + shift, value: p.value }).filter(|p| p.beat >= -1e-9 && p.beat < len).collect();
+                if pts.is_empty() {
+                    continue;
+                }
+                match clip.envelopes.iter_mut().find(|l| l.target == lane.target) {
+                    Some(l) => l.points.extend(pts),
+                    None => clip.envelopes.push(AutoLane { target: lane.target, points: pts, unlinked: 0.0 }),
+                }
+            }
+        }
+        for l in clip.envelopes.iter_mut() {
+            l.points.sort_by(|x, y| x.beat.total_cmp(&y.beat));
+        }
         for c in &over {
             for n in arr_clip_notes(c) {
                 let t = c.start + n.start - at;
@@ -326,7 +388,8 @@ impl App {
         let nt = self.insert_track(TrackKind::Midi);
         let t = &mut self.song.tracks[nt];
         t.name = clip.name.clone();
-        t.devices.push(kit);
+        // (in the place of the default MIDI track's instrument, if it has one: never two)
+        let _ = t.put_device(kit, None, &[]);
         let n = midi.notes.len();
         if let Some(s) = slot {
             if t.slots.len() <= s {
@@ -365,6 +428,10 @@ impl App {
             self.notify("That isn't an audio clip (or its audio isn't loaded)");
             return;
         };
+        if !crate::stems::fits(data.frames(), data.sr) {
+            self.notify(&format!("Separate Stems takes recordings up to {} minutes: cut this one shorter first", (crate::stems::MAX_SECS / 60.0) as u32));
+            return;
+        }
         let stems = crate::stems::separate(&data.ch, data.sr);
         let dir = match &self.path {
             Some(p) => p.parent().map(|d| d.join("Samples").join("Separated")).unwrap_or_else(|| crate::prefs::app_dir().join("Separated")),
@@ -562,6 +629,11 @@ impl App {
         let stem = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "MIDI".into());
         let bar = self.song.bar_len();
         let arrange = self.view == View::Arrange;
+        // (a Set with no scenes gets one: a clip in a slot with no scene would be dropped)
+        if !arrange && self.song.scenes.is_empty() {
+            self.song.scenes.push(crate::model::Scene::new("1"));
+            self.song.fix();
+        }
         let mut first_new = None;
         for part in &f.parts {
             let ti = self.insert_track(TrackKind::Midi);

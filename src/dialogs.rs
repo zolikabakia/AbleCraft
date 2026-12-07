@@ -1056,7 +1056,23 @@ impl App {
     }
 
     fn rename_window(&mut self, ctx: &egui::Context) {
-        let Some((what, mut text)) = self.renaming.clone() else { return };
+        let Some((what, mut text)) = self.renaming.clone() else {
+            self.renaming_gen = None;
+            return;
+        };
+        // (its target is held by its place: an assistant's edit or an undo meanwhile could put
+        // something else there, so the dialog closes, saying so; the count is taken once the
+        // edit that opened it, if any, has gone through)
+        match self.renaming_gen {
+            None if !self.dirty => self.renaming_gen = Some(self.edit_gen),
+            Some(g) if g != self.edit_gen => {
+                self.renaming = None;
+                self.renaming_gen = None;
+                self.notify("The Set changed while the Rename dialog was open: nothing was renamed.");
+                return;
+            }
+            _ => {}
+        }
         let mut done = false;
         let mut cancel = false;
         let title = if matches!(what, Rename::TrackInfo(_) | Rename::ClipInfo(_) | Rename::DeviceInfo(..)) { "Edit Info Text" } else { "Rename" };
@@ -1118,8 +1134,10 @@ impl App {
             }
             self.changed();
             self.renaming = None;
+            self.renaming_gen = None;
         } else if cancel {
             self.renaming = None;
+            self.renaming_gen = None;
         } else {
             self.renaming = Some((what, text));
         }

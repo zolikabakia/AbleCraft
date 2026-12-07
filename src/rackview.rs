@@ -270,13 +270,21 @@ impl App {
             // (every device in it a new id, inside racks and kit returns too)
             self.song.renew_device_ids(&mut c.devices);
             nd.chains.insert(ci + 1, c);
+            // (the macros on the chains after it stay on their own chains)
+            nd.macros_after_chain_insert(ci + 1);
             *changed = true;
         }
         if let Some(ci) = extract_chain {
             // a new track right after this one, holding the chain's devices at the chain's
             // level and pan (a MIDI track when the chain plays notes, else an audio track)
-            if let (crate::model::TrackRef::Track(ti), Some(c)) = (self.sel.track(), nd.chains.get(ci).cloned()) {
-                let kind = if c.devices.iter().any(|x| x.is_instrument()) { TrackKind::Midi } else { TrackKind::Audio };
+            let insts = nd.chains.get(ci).map_or(0, |c| c.devices.iter().filter(|x| x.is_instrument()).count());
+            if insts > 1 {
+                // (one track plays one instrument: two in a row would leave only the last heard)
+                self.notify("This chain holds more than one instrument: a track plays one, so it stays in the rack.");
+            } else if let (crate::model::TrackRef::Track(ti), Some(c)) = (self.sel.track(), nd.chains.get(ci).cloned()) {
+                // (a MIDI track when the chain plays or shapes notes - an instrument or MIDI
+                // effects - else an audio track)
+                let kind = if c.devices.iter().any(|x| x.role() != crate::model::DeviceRole::Other) { TrackKind::Midi } else { TrackKind::Audio };
                 let at = self.song.add_track(kind, ti + 1);
                 let t = &mut self.song.tracks[at];
                 t.name = format!("{} {}", at + 1, c.name);
@@ -296,6 +304,12 @@ impl App {
             nd.macro_maps.retain(|m| m.chain != ci);
             for m in nd.macro_maps.iter_mut().filter(|m| m.chain > ci) {
                 m.chain -= 1;
+            }
+            // (the chain picked stays picked: one above it going moves it up a place)
+            if ci < nd.sel_chain {
+                nd.sel_chain -= 1;
+            } else if ci == nd.sel_chain {
+                nd.sel_in_chain = 0;
             }
             nd.sel_chain = nd.sel_chain.min(nd.chains.len().saturating_sub(1));
             *changed = true;
@@ -456,6 +470,7 @@ impl App {
                     let at = if crate::fx::is_midi_fx(&k) { c.devices.iter().take_while(|x| crate::fx::is_midi_fx(&x.kind)).count() } else { c.devices.len() };
                     c.devices.insert(at, dv);
                     nd.sel_in_chain = at;
+                    nd.macros_after_device_insert(ci, at);
                 }
                 *changed = true;
             }
@@ -466,11 +481,14 @@ impl App {
             && devs_r.contains(pp) && !matches!(item, crate::app::BrowserItem::Sample(_) | crate::app::BrowserItem::Clip(_) | crate::app::BrowserItem::Template(_) | crate::app::BrowserItem::SetFile(_)) {
                 p.rect_stroke(devs_r.shrink(1.0), crate::theme::rr(2.0), Stroke::new(1.5, ACCENT()), egui::StrokeKind::Inside);
                 if ui.input(|i| i.pointer.any_released()) {
-                    if let Some(dv) = self.device_from_item(&item)
+                    // (a rack or kit doesn't go inside a rack's chain - the Add Device menu leaves
+                    // them out too)
+                    if let Some(dv) = self.device_from_item(&item).filter(|dv| !matches!(dv.kind.as_str(), "rack" | "drum_kit"))
                         && let Some(c) = nd.chains.get_mut(ci) {
                             let at = if crate::fx::is_midi_fx(&dv.kind) { c.devices.iter().take_while(|x| crate::fx::is_midi_fx(&x.kind)).count() } else { c.devices.len() };
                             c.devices.insert(at, dv);
                             nd.sel_in_chain = at;
+                            nd.macros_after_device_insert(ci, at);
                             *changed = true;
                         }
                     egui::DragAndDrop::clear_payload(ui.ctx());

@@ -6,6 +6,22 @@
 
 use std::path::Path;
 
+/// A text file read whole, but never past `limit` bytes: a larger one (a huge or hostile file
+/// in a downloaded pack) is refused before it is read, with a message saying so.
+pub fn read_text_limited(path: &Path, limit: u64) -> Result<String, String> {
+    use std::io::Read;
+    let f = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    if f.metadata().map(|m| m.len()).unwrap_or(0) > limit {
+        return Err(format!("{}: too big to open (more than {} MB)", path.display(), limit >> 20));
+    }
+    let mut raw = Vec::new();
+    f.take(limit + 1).read_to_end(&mut raw).map_err(|e| format!("{}: {e}", path.display()))?;
+    if raw.len() as u64 > limit {
+        return Err(format!("{}: too big to open (more than {} MB)", path.display(), limit >> 20));
+    }
+    String::from_utf8(raw).map_err(|_| format!("{}: not a text file", path.display()))
+}
+
 /// `rel` (a plain relative path, already checked for `..`, drives and roots) inside `root`, refused
 /// when any part of it below `root` is a link or junction: a link inside the folder would lead
 /// a write (or a read) out of it.
@@ -39,6 +55,18 @@ pub fn write_atomic(path: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A text file past the limit is refused before it is read, with "too big" (#378, #408).
+    #[test]
+    fn text_past_the_limit_is_refused() {
+        let p = std::env::temp_dir().join(format!("ablecraft-limit-{}.txt", std::process::id()));
+        std::fs::write(&p, "x".repeat(2_000)).unwrap();
+        let big = read_text_limited(&p, 1_000);
+        let fine = read_text_limited(&p, 4_000);
+        let _ = std::fs::remove_file(&p);
+        assert!(big.unwrap_err().contains("too big"));
+        assert_eq!(fine.unwrap().len(), 2_000);
+    }
 
     /// A plain path inside the folder is kept; one through a link inside it is refused (where
     /// this system lets a test make links).

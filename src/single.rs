@@ -52,15 +52,29 @@ pub enum Start {
     First(Option<FileIntake>),
     /// A running AbleCraft took the Sets: this launch ends.
     Handed,
+    /// Another AbleCraft runs, and this launch (a script's, with options the running one
+    /// couldn't take over) runs a copy of its own, not listening.
+    Beside,
 }
+
+/// A line a launch sends only to learn whether a copy runs: the running copy does nothing.
+const PROBE: &str = "--probe";
 
 fn socket_name() -> std::io::Result<Name<'static>> {
     #[cfg(windows)]
     {
         use interprocess::local_socket::GenericNamespaced;
-        // a named pipe; the user's name keeps two people on one computer apart
+        // a named pipe; the user's name keeps two people on one computer apart, and a separate
+        // AbleCraft home (ABLECRAFT_HOME, as the check scripts use) has a pipe of its own - a
+        // check must never hand its Set to the person's own AbleCraft
         let user = std::env::var("USERNAME").unwrap_or_default().chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>();
-        format!("ablecraft-{user}").to_ns_name::<GenericNamespaced>().map(|n| n.into_owned())
+        let home = std::env::var_os("ABLECRAFT_HOME").map(|h| {
+            use std::hash::{Hash, Hasher};
+            let mut s = std::collections::hash_map::DefaultHasher::new();
+            h.hash(&mut s);
+            format!("-{:016x}", s.finish())
+        });
+        format!("ablecraft-{user}{}", home.unwrap_or_default()).to_ns_name::<GenericNamespaced>().map(|n| n.into_owned())
     }
     #[cfg(not(windows))]
     {
@@ -74,13 +88,27 @@ fn socket_name() -> std::io::Result<Name<'static>> {
 /// Hands `paths` to a running AbleCraft, or becomes the one others hand theirs to.
 pub fn claim(paths: &[PathBuf]) -> Start {
     match socket_name() {
-        Ok(name) => claim_at(name, paths),
+        Ok(name) => claim_at(name, paths, true),
         Err(_) => Start::First(None),
     }
 }
 
-fn claim_at(name: Name<'static>, paths: &[PathBuf]) -> Start {
+/// As `claim`, but never handing over: with another copy running this launch runs beside it
+/// (`Beside`); with none, it becomes the one later launches hand their Sets to.
+pub fn claim_or_run_beside() -> Start {
+    match socket_name() {
+        Ok(name) => claim_at(name, &[], false),
+        Err(_) => Start::First(None),
+    }
+}
+
+fn claim_at(name: Name<'static>, paths: &[PathBuf], hand_over: bool) -> Start {
     if let Ok(mut conn) = Stream::connect(name.clone()) {
+        if !hand_over {
+            // (only asking: the running copy is not brought forward)
+            let _ = conn.write_all(format!("{PROBE}\n").as_bytes()).and_then(|_| conn.flush());
+            return Start::Beside;
+        }
         let mut text = String::new();
         for p in paths {
             let abs = std::path::absolute(p).unwrap_or_else(|_| p.clone());
@@ -114,43 +142,78 @@ fn claim_at(name: Name<'static>, paths: &[PathBuf]) -> Start {
 
 /// A hand-over is read up to this many bytes (64 paths of up to 4 KB each).
 const HANDOVER_MAX: u64 = 64 * 4096;
-/// At most this many hand-overs are read at once.
+/// A hand-over reader still waiting after this long no longer holds a place (and where the
+/// system has read time limits - not Windows pipes - it stops reading then).
+const HANDOVER_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// What one launch sends, up to `HANDOVER_MAX` bytes; `None` when its time ran out with nothing
+/// sent. (Read blocking: on Windows a pipe read without waiting can't tell "nothing yet" from
+/// "closed", which would take a slow launch's Sets for a bare "come to the front".)
+fn read_handover(conn: Stream) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let _ = conn.set_recv_timeout(Some(HANDOVER_WAIT));
+    let mut out = vec![];
+    match conn.take(HANDOVER_MAX).read_to_end(&mut out) {
+        Err(_) if out.is_empty() => None,
+        _ => Some(out),
+    }
+}
+
+/// At most this many hand-overs are read at once (a reader stalled past `HANDOVER_WAIT` gives
+/// its place up), and at most this many reader threads live at all.
 const HANDOVERS_AT_ONCE: usize = 8;
+const HANDOVER_THREADS: usize = 64;
 
 fn listen(listener: interprocess::local_socket::Listener, sender: IntakeSender) {
-    use std::io::Read;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    static BUSY: AtomicUsize = AtomicUsize::new(0);
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    let live = Arc::new(AtomicUsize::new(0));
+    // (each reader: when it started, and whether it has finished)
+    let mut slots: Vec<(std::time::Instant, Arc<AtomicBool>)> = vec![];
     for conn in listener.incoming().flatten() {
         // (each launch is read on a short thread of its own, at most HANDOVER_MAX bytes: one that
         // never finishes or sends without end can't hold up the next ones or fill the memory)
-        if BUSY.fetch_add(1, Ordering::AcqRel) >= HANDOVERS_AT_ONCE {
-            BUSY.fetch_sub(1, Ordering::AcqRel);
+        slots.retain(|(since, done)| !done.load(Ordering::Acquire) && since.elapsed() < HANDOVER_WAIT);
+        if slots.len() >= HANDOVERS_AT_ONCE || live.load(Ordering::Acquire) >= HANDOVER_THREADS {
             continue;
         }
+        let done = Arc::new(AtomicBool::new(false));
         let sender = sender.clone();
+        let (finished, alive) = (done.clone(), live.clone());
+        alive.fetch_add(1, Ordering::AcqRel);
         let started = std::thread::Builder::new().name("ablecraft-handover".into()).spawn(move || {
             let mut paths = vec![];
             // (a few lines from a short-lived launch; anything longer is cut off)
-            for line in BufReader::new(conn.take(HANDOVER_MAX)).lines().take(64).map_while(Result::ok) {
-                let line = line.trim();
-                if !line.is_empty() && line.len() < 4096 {
-                    paths.push(PathBuf::from(line));
+            if let Some(text) = read_handover(conn) {
+                let mut probe = false;
+                for line in BufReader::new(text.as_slice()).lines().take(64).map_while(Result::ok) {
+                    let line = line.trim();
+                    if line == PROBE {
+                        probe = true;
+                    } else if !line.is_empty() && line.len() < 4096 {
+                        paths.push(PathBuf::from(line));
+                    }
+                }
+                if paths.is_empty() && probe {
+                    // a launch asking whether a copy runs: nothing to do
+                } else if paths.is_empty() {
+                    // just come to the front
+                    FRONT.store(true, Ordering::Release);
+                    if let Some(ctx) = WINDOW.get() {
+                        ctx.request_repaint();
+                    }
+                } else {
+                    sender.open(paths);
                 }
             }
-            if paths.is_empty() {
-                // just come to the front
-                FRONT.store(true, Ordering::Release);
-                if let Some(ctx) = WINDOW.get() {
-                    ctx.request_repaint();
-                }
-            } else {
-                sender.open(paths);
-            }
-            BUSY.fetch_sub(1, Ordering::AcqRel);
+            finished.store(true, Ordering::Release);
+            alive.fetch_sub(1, Ordering::AcqRel);
         });
-        if started.is_err() {
-            BUSY.fetch_sub(1, Ordering::AcqRel);
+        match started {
+            Ok(_) => slots.push((std::time::Instant::now(), done)),
+            Err(_) => {
+                live.fetch_sub(1, Ordering::AcqRel);
+            }
         }
     }
 }
@@ -174,10 +237,14 @@ mod tests {
             use interprocess::local_socket::GenericFilePath;
             std::env::temp_dir().join(format!("ablecraft-test-{tag}.sock")).to_fs_name::<GenericFilePath>().map(|n| n.into_owned()).unwrap()
         };
-        let Start::First(Some(intake)) = claim_at(name(), &[]) else { panic!("the first launch listens") };
+        let Start::First(Some(intake)) = claim_at(name(), &[], true) else { panic!("the first launch listens") };
         let set = std::env::temp_dir().join("Song.ablecraft");
-        assert!(matches!(claim_at(name(), std::slice::from_ref(&set)), Start::Handed));
-        assert!(matches!(claim_at(name(), &[]), Start::Handed));
+        // a script's launch only asks, and runs beside it: nothing arrives, the window stays back
+        assert!(matches!(claim_at(name(), &[], false), Start::Beside));
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert!(intake.take().is_empty() && !wants_front(), "a probe asks for nothing");
+        assert!(matches!(claim_at(name(), std::slice::from_ref(&set), true), Start::Handed));
+        assert!(matches!(claim_at(name(), &[], true), Start::Handed));
         let (mut got, mut front) = (vec![], false);
         for _ in 0..300 {
             got.extend(intake.take());
@@ -189,5 +256,38 @@ mod tests {
         }
         assert!(got.iter().any(|r| matches!(r, craft_platform::open::Intake::Open(p) if p == &vec![set.clone()])), "{got:?}");
         assert!(front, "a launch with no Set brings the window forward");
+    }
+
+    /// Connections that never send or close give their places up after a while, so a later
+    /// launch's Set still arrives.
+    #[test]
+    fn idle_connections_dont_stop_the_hand_overs() {
+        let tag = format!("idle-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() % 1_000_000_000).unwrap_or(0));
+        #[cfg(windows)]
+        let name = || {
+            use interprocess::local_socket::GenericNamespaced;
+            format!("ablecraft-test-{tag}").to_ns_name::<GenericNamespaced>().map(|n| n.into_owned()).unwrap()
+        };
+        #[cfg(not(windows))]
+        let name = || {
+            use interprocess::local_socket::GenericFilePath;
+            std::env::temp_dir().join(format!("ablecraft-test-{tag}.sock")).to_fs_name::<GenericFilePath>().map(|n| n.into_owned()).unwrap()
+        };
+        let Start::First(Some(intake)) = claim_at(name(), &[], true) else { panic!("the first launch listens") };
+        let idle: Vec<Stream> = (0..HANDOVERS_AT_ONCE).filter_map(|_| Stream::connect(name()).ok()).collect();
+        assert_eq!(idle.len(), HANDOVERS_AT_ONCE);
+        std::thread::sleep(HANDOVER_WAIT + std::time::Duration::from_millis(500));
+        let set = std::env::temp_dir().join("Idle.ablecraft");
+        assert!(matches!(claim_at(name(), std::slice::from_ref(&set), true), Start::Handed));
+        let mut got = vec![];
+        for _ in 0..300 {
+            got.extend(intake.take());
+            if !got.is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(got.iter().any(|r| matches!(r, craft_platform::open::Intake::Open(p) if p == &vec![set.clone()])), "{got:?}");
+        drop(idle);
     }
 }
