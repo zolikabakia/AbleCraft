@@ -274,44 +274,15 @@ impl App {
             nd.macros_after_chain_insert(ci + 1);
             *changed = true;
         }
-        if let Some(ci) = extract_chain {
-            // a new track right after this one, holding the chain's devices at the chain's
-            // level and pan (a MIDI track when the chain plays notes, else an audio track)
-            let insts = nd.chains.get(ci).map_or(0, |c| c.devices.iter().filter(|x| x.is_instrument()).count());
-            if insts > 1 {
-                // (one track plays one instrument: two in a row would leave only the last heard)
-                self.notify("This chain holds more than one instrument: a track plays one, so it stays in the rack.");
-            } else if let (crate::model::TrackRef::Track(ti), Some(c)) = (self.sel.track(), nd.chains.get(ci).cloned()) {
-                // (a MIDI track when the chain plays or shapes notes - an instrument or MIDI
-                // effects - else an audio track)
-                let kind = if c.devices.iter().any(|x| x.role() != crate::model::DeviceRole::Other) { TrackKind::Midi } else { TrackKind::Audio };
-                let at = self.song.add_track(kind, ti + 1);
-                let t = &mut self.song.tracks[at];
-                t.name = format!("{} {}", at + 1, c.name);
-                t.devices = c.devices;
-                t.volume_db = c.vol_db;
-                t.pan = c.pan;
-                self.notify(&format!("Chain \"{}\" is on a track of its own now.", c.name));
-                // (the chain leaves the rack only when the new track was made: on a return or
-                // the Main track it stays, and that is said)
-                drop_chain = Some(ci);
-            } else {
-                self.notify("Extract Chain makes a new track, so it works on a rack on a regular track.");
-            }
+        if let Some(ci) = extract_chain
+            && let Some(c) = nd.chains.get(ci).cloned()
+            && self.extract_chain(c)
+        {
+            // (the chain leaves the rack only when the new track was made)
+            drop_chain = Some(ci);
         }
         if let Some(ci) = drop_chain {
-            nd.chains.remove(ci);
-            nd.macro_maps.retain(|m| m.chain != ci);
-            for m in nd.macro_maps.iter_mut().filter(|m| m.chain > ci) {
-                m.chain -= 1;
-            }
-            // (the chain picked stays picked: one above it going moves it up a place)
-            if ci < nd.sel_chain {
-                nd.sel_chain -= 1;
-            } else if ci == nd.sel_chain {
-                nd.sel_in_chain = 0;
-            }
-            nd.sel_chain = nd.sel_chain.min(nd.chains.len().saturating_sub(1));
+            nd.remove_chain(ci);
             *changed = true;
         }
         // macro variations: store the macros as they are, recall them later; Rand shakes the
@@ -620,3 +591,31 @@ impl App {
 
 // a rack's layout fits (checked when building, not by a test)
 const _: () = assert!(RACK_VIEW_W > 400.0);
+
+impl App {
+    /// Extract Chain: a new track right after the selected one, holding the chain's devices at
+    /// the chain's level and pan - a MIDI track when the chain plays or shapes notes (an
+    /// instrument or MIDI effects), else an audio track. Whether it was made (then the chain
+    /// leaves the rack); when not - a return or the Main track, or a chain with more than one
+    /// instrument - the person is told why, and the chain stays.
+    pub(crate) fn extract_chain(&mut self, c: crate::model::Chain) -> bool {
+        if c.devices.iter().filter(|x| x.is_instrument()).count() > 1 {
+            // (one track plays one instrument: two in a row would leave only the last heard)
+            self.notify("This chain holds more than one instrument: a track plays one, so it stays in the rack.");
+            return false;
+        }
+        let crate::model::TrackRef::Track(ti) = self.sel.track() else {
+            self.notify("Extract Chain makes a new track, so it works on a rack on a regular track.");
+            return false;
+        };
+        let kind = if c.devices.iter().any(|x| x.role() != crate::model::DeviceRole::Other) { TrackKind::Midi } else { TrackKind::Audio };
+        let at = self.song.add_track(kind, ti + 1);
+        let t = &mut self.song.tracks[at];
+        t.name = format!("{} {}", at + 1, c.name);
+        t.devices = c.devices;
+        t.volume_db = c.vol_db;
+        t.pan = c.pan;
+        self.notify(&format!("Chain \"{}\" is on a track of its own now.", c.name));
+        true
+    }
+}

@@ -562,7 +562,9 @@ mod tests {
             let mut io = vec![vec![0.0f32; 512]; 2];
             c.process(&mut io, 512);
         }
-        c.set_param("lowcut", 300.0);
+        // (handed over with nothing asked for: no thread started, no memory - #222)
+        let (allocs, _, _) = crate::alloc_count::count(|| c.set_param("lowcut", 300.0));
+        assert_eq!(allocs, 0, "the hand-over asks for nothing on the audio thread");
         assert!(c.building.is_some() && c.built != c.key(), "playing: handed to the builder");
         let mut heard = 0.0f32;
         let t0 = std::time::Instant::now();
@@ -578,6 +580,66 @@ mod tests {
         c.process(&mut io, 512);
         let after = io[0].iter().fold(0.0f32, |m, v| m.max(v.abs()));
         assert!(heard > 1e-4 && after > 1e-5, "the tail rings on: {heard} then {after}");
+    }
+
+    /// Responses swapped in while the builder's queue stays full: the old partitions wait in the
+    /// reverb's few slots and, with every slot taken, nothing more is swapped - `process` never
+    /// frees a partition or asks for memory (#223, #321, #334).
+    #[test]
+    fn old_partitions_are_never_freed_on_the_audio_thread() {
+        let mut c = Convolver::new();
+        c.prepare(48000.0, 512, 2);
+        // a queue with no room, never read: as if the builder were far behind
+        let (tx, rx) = std::sync::mpsc::sync_channel::<ToBuilder>(0);
+        c.tx = tx;
+        let mut io = vec![vec![0.1f32; 512]; 2];
+        c.process(&mut io, 512);
+        let mut swapped = 0;
+        for k in 0..12 {
+            // a finished response waiting, as the builder leaves one
+            c.p.set("lowcut", 100.0 + k as f32 * 10.0);
+            let key = c.key();
+            let lanes = lanes_of(&response_of(key, None), &c.fwd);
+            *c.done.lock().unwrap() = Some((c.generation, key, lanes));
+            c.building = Some(key);
+            let (allocs, frees, ()) = crate::alloc_count::count(|| c.process(&mut io, 512));
+            assert_eq!((allocs, frees), (0, 0), "swap {k}: nothing asked for or freed on the audio thread");
+            if c.built == key {
+                swapped += 1;
+            }
+        }
+        assert!(swapped >= 4, "the slots fill first: {swapped} swaps");
+        assert!(c.trash.iter().all(|s| s.is_some()), "every slot holds partitions waiting");
+        drop(rx);
+    }
+
+    /// A response the builder finishes for the file loaded before is thrown away: the reverb
+    /// keeps the new file's sound (#224).
+    #[test]
+    fn a_late_response_for_the_old_file_is_thrown_away() {
+        let file = |len: usize| -> Arc<dyn SampleSource> {
+            let mut x = vec![0.0f32; len];
+            x[0] = 1.0;
+            Arc::new(soundcraft_dsp::SampleBuffer { sample_rate: 48000.0, channels: vec![x] })
+        };
+        let (a, b) = (file(4_800), file(96_000));
+        let mut c = Convolver::new();
+        c.prepare(48000.0, 512, 2);
+        c.set_sample(Some(a.clone()));
+        let mut io = vec![vec![0.1f32; 512]; 2];
+        c.process(&mut io, 512);
+        // a build for file A asked for while it played...
+        let (old_gen, key) = (c.generation, c.key());
+        let late = lanes_of(&response_of(key, Some(&a)), &c.fwd);
+        let short = late[0].fdl.len();
+        // ...file B loaded meanwhile, and only then A's response finishes
+        c.set_sample(Some(b));
+        let long = c.lanes[0].fdl.len();
+        assert!(long > short);
+        *c.done.lock().unwrap() = Some((old_gen, key, late));
+        c.building = Some(key);
+        c.process(&mut io, 512);
+        assert_eq!(c.lanes[0].fdl.len(), long, "file B's response stays");
     }
 
     /// One sample that isn't a number in a loaded response becomes silence: the response and

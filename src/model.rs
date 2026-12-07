@@ -1161,6 +1161,27 @@ impl Device {
         }
     }
 
+    /// A rack's chain taken out: the macro mappings on it go and those after it move up a
+    /// place, and the chain picked stays the same one (one above it going moves the pick up; the
+    /// picked one going starts the next at its first device).
+    pub fn remove_chain(&mut self, ci: usize) -> Option<Chain> {
+        if ci >= self.chains.len() {
+            return None;
+        }
+        let gone = self.chains.remove(ci);
+        self.macro_maps.retain(|m| m.chain != ci);
+        for m in self.macro_maps.iter_mut().filter(|m| m.chain > ci) {
+            m.chain -= 1;
+        }
+        if ci < self.sel_chain {
+            self.sel_chain -= 1;
+        } else if ci == self.sel_chain {
+            self.sel_in_chain = 0;
+        }
+        self.sel_chain = self.sel_chain.min(self.chains.len().saturating_sub(1));
+        Some(gone)
+    }
+
     pub fn rack_has_instrument(&self) -> bool {
         self.chains.iter().any(|c| c.devices.iter().any(|d| d.is_instrument() || d.rack_has_instrument()))
     }
@@ -2041,6 +2062,29 @@ impl Track {
     /// Puts `d` into this track's chain by the rules the interface keeps everywhere: an
     /// instrument only on a MIDI track, taking the place of the one there (and of `also`, the
     /// engine's instruments not known as such here), after the MIDI effects; a MIDI effect only
+    /// Ungroup: the rack at `di` gives way to its devices, chain after chain - only when the
+    /// result keeps the chain rules (one instrument at most; instruments and MIDI effects only on
+    /// a MIDI track). Ok with a note when the chains' mix or the rack's macros were lost; Err,
+    /// the track unchanged, with why not.
+    pub fn ungroup_rack(&mut self, di: usize) -> Result<Option<String>, String> {
+        let Some(rk) = self.devices.get(di).filter(|d| d.is_rack()) else { return Err("That isn't a rack.".into()) };
+        let inside: Vec<&Device> = rk.chains.iter().flat_map(|c| c.devices.iter()).collect();
+        let insts = inside.iter().filter(|x| x.is_instrument()).count() + self.devices.iter().enumerate().filter(|(k, x)| *k != di && x.is_instrument()).count();
+        let notes = inside.iter().any(|x| x.role() != DeviceRole::Other);
+        if insts > 1 {
+            return Err("Ungroup would put more than one instrument on the track, where only the last would be heard: the rack stays.".into());
+        }
+        if notes && self.kind != TrackKind::Midi {
+            return Err("The rack holds an instrument or MIDI effects, which work only on a MIDI track: the rack stays.".into());
+        }
+        let rk = self.devices.remove(di);
+        let mixed = rk.chains.iter().any(|c| c.vol_db != 0.0 || c.pan != 0.0 || c.mute) || !rk.macro_maps.is_empty();
+        for (k, dv) in rk.chains.into_iter().flat_map(|c| c.devices).enumerate() {
+            self.devices.insert(di + k, dv);
+        }
+        Ok(mixed.then(|| "Ungrouped: the chains' volume, pan and mute and the rack's macros are gone (Undo brings the rack back).".to_string()))
+    }
+
     /// on a MIDI track, after the other MIDI effects (before the instrument); anything else at
     /// `at` (or the end). A frozen track takes nothing: Unfreeze would drop it. Returns where it
     /// went, or why not - in words for the person or an assistant.

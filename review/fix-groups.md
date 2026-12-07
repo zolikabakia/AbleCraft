@@ -6,8 +6,8 @@ the record of each finding's status. A group keeps its number for good, so the r
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-07 01:40 UTC: 17 groups with open work (156 open or partly fixed findings), and 10
-groups whose findings are all fixed and wait to be verified. 36 grouped findings are fixed and not
+As of 2026-12-07 13:15 UTC: 17 groups with open work (156 open or partly fixed findings), and 9
+groups whose findings are all fixed and wait to be verified. 32 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -208,12 +208,11 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #315 (Low - fixed, not yet verified): capture-popups passes any extra word in a wheel step as a key flag
 - #436 (Low - fixed, not yet verified): remove-unused-files.ps1 cuts the first letter off every path when the repository is at a drive root
 
-## 11. Ids and indices left stale after inserts, deletes and moves (3 Low)
+## 11. Ids and indices left stale after inserts, deletes and moves (2 Low)
 
 **Shared fix:** Refer to tracks, chains, devices and clips by id instead of by position.
 
 - #81 (Low - fixed, not yet verified): The Rename dialog can rename the wrong clip or track if the Set changes
-- #296 (Low - fixed, not yet verified): Deleting a chain above the selected one selects a different chain
 - #406 (Low - fixed, not yet verified): A clip drag moves whichever clip now sits at the dragged clip's old index
 
 ## 14. Multi Sampler, SoundFont and SFZ playback (2 Low)
@@ -222,14 +221,6 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #121 (Low - fixed in part, see #479): A SoundFont sample below 8 kHz plays too high and too fast
 - #479 (Low): Every sample file below 8 kHz is still read as 8 kHz, so it plays too high and too fast (#121 again)
-
-## 15. Devices placed where the interface would refuse them (1 Medium, 2 Low)
-
-**Shared fix:** One `place_device` rule (one instrument per MIDI track, MIDI effects only on MIDI tracks, no rack in a rack) used by MCP, paste, hot-swap, convert, slice, extract and ungroup.
-
-- #404 (Medium - fixed, not yet verified): Ungroup on a rack can stack several instruments on one track and drops the chain mix and macros
-- #422 (Low - fixed, not yet verified): Extract Chain can make an audio track with MIDI effects, or a track with two instruments
-- #423 (Low - fixed, not yet verified): Dragging a rack from the browser into a chain nests a rack inside a rack
 
 ## 17. Samples decoded or kept more than once (6 Medium)
 

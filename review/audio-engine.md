@@ -3,20 +3,6 @@
 Each finding in this category, in full. The rules for recording findings, the review's
 progress and the Work list of every finding are in [`REVIEW.md`](../REVIEW.md).
 
-### - [x] 5. The worker pool allocates on the audio thread (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 02:32 UTC, commit `735e2e3`
-- **Re-checked:** 2026-12-04 05:05 UTC, still present (part 1, second pass)
-- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. The jobs a full queue sends back are kept in a fixed array; no allocation.
-
-`src/engine.rs:317`: `let mut mine = vec![];` is filled every block. An allocation on the audio
-thread can wait on the memory allocator's lock.
-
-**Fix:** keep a `Vec<DevJob>` in the pool (or in `Rt`) and `clear()` it each block, or run the
-local jobs straight from the `jobs` slice by index (`k % (w + 1) == 0`) plus a small fixed array
-for the ones a full queue sent back.
-
 ### - [ ] 18. Long recordings reallocate the take on the audio thread (Medium)
 
 - **Status:** Open
@@ -49,7 +35,7 @@ changes) and only hand it over under the lock.
 
 - **Status:** Open
 - **Found:** 2026-12-03 13:10 UTC, commit `98281ca`
-- **Re-checked:** 2026-12-04 05:05 UTC, still present (part 1, second pass)
+- **Re-checked:** 2026-12-07 13:10 UTC, still present; also, when tracks are shared out over threads, each wave builds its `jobs` list (`Vec::with_capacity`, `src/engine.rs:3446`) and a `here` list. The pool itself no longer allocates (#5, verified by `the_pool_asks_for_no_memory`); that test can grow into one of a whole `render` once these are fixed.
 
 Beyond #5, the audio thread allocates on every block in: `process_rack` (`src/engine.rs:4432`,
 two `vec![0.0; n]` per rack), `mix_out` (`:3367`, `send_vals`), `render_chunk` (`:2587`,

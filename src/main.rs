@@ -87,6 +87,8 @@ mod grainview;
 mod single;
 #[cfg(test)]
 mod codec_tests;
+#[cfg(test)]
+mod alloc_count;
 
 use std::path::PathBuf;
 

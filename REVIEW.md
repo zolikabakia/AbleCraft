@@ -122,7 +122,6 @@ files and the checklist for its area.
 | 2 | Network, MCP, MIDI | `netsync`, `mcp`, `mcp_live`, `midi_in`, `midi_out`, `midifile`, `mpe`, `surface`, `control`, `plugins`, `command_run`, `commands` | ~5,700 | 2026-12-03 13:18 UTC, `98281ca` | #26–33; #2, #6, #7, #8 still present. Second pass 2026-12-04 05:02 UTC, `3c2e5d3`: #192–202; #2, #6–8, #26–33 still present |
 | 3 | Files: open, import, export | `als`, `library`, `sf2`, `sfz`, `multisamp`, `drumsamp`, `convert`, `stems`, `mp3enc`, `files`, `filedlg`, `places`, `prefs`, `single` | ~7,100 | 2026-12-03 13:23 UTC, `98281ca` | #34–43; #3 still present. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #113–126; #36 wider. Third pass 2026-12-04 06:23 UTC, `53c9200`: #232–243 |
 | 4 | Instruments and effects | `inst`, `inst/duo`, `grain`, `fx`–`fx5`, `fx_sweep`, `cycleblend`, `convo`, `transform` | ~11,200 | 2026-12-03 13:28 UTC, `98281ca` | #44–53. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #127–145. Third pass 2026-12-04 06:23 UTC, `53c9200`: #244–257 |
-| 5 | Song model and editing | `model`, `editops`, `selkeep`, `actions`, `follow`, `demo`, `demo_song3` | ~7,400 | 2026-12-03 13:32 UTC, `98281ca` | #54–64 (#64 is in `app.rs`, seen in passing). Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #146–155. Third pass 2026-12-04 06:30 UTC, `53c9200`: #262–276 |
 | 6a | Interface: main views | `app`, `arrange`, `session`, `detail` | ~15,500 | 2026-12-03 13:38 UTC, `98281ca` | #65–72; #56 and #64 confirmed. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #156–165; #67, #82 wider. Third pass 2026-12-04 06:27 UTC, `53c9200`: #258–261 (read by risk rather than every line); full re-read 2026-12-04 06:42 UTC, `53c9200`: #277–288 |
 | 6b | Interface: panels and dialogs | `browser`, `clippanel`, `controlbar`, `craftdlg`, `craftui`, `device_about`, `device_modes`, `devview`, `dialogs`, `docs`, `glkeep`, `grainview`, `help`, `icons`, `kitview`, `menubar`, `menus`, `rackview`, `theme`, `widgets`, `zoneview` | ~13,500 | 2026-12-03 13:43 UTC, `98281ca` | #73–82. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #166–179. Third pass 2026-12-04 06:42 UTC, `53c9200`: #289–297 |
 | 7 | Tests and the rest | the test modules in `engine.rs` (from line 5399, skipped in part 1), `golden`, `stress`, `codec_tests`, `bench`, `main`, `build.rs` and the golden data in `tests/` (every other file in `src/` is in a part above) | ~5,000 | 2026-12-03 13:47 UTC, `98281ca` | #83–96. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #180–191; #90 wider. Third pass 2026-12-04 06:42 UTC, `53c9200`: #298–304 |
@@ -231,8 +230,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-remove the finding. On 2026-12-07 the list holds 16 High, 91 Medium and 118 Low findings
-and 2 Info: 154 open, 3 fixed in part and 70 fixed and not yet verified
+remove the finding. On 2026-12-07 the list holds 16 High, 85 Medium and 113 Low findings
+and 2 Info: 154 open, 3 fixed in part and 59 fixed and not yet verified
 (verified findings are removed, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -241,7 +240,6 @@ one leaves its group.
 
 | # | Category | Priority | Finding | Status | Found | Fixed | Verified |
 |---|---|---|---|---|---|---|---|
-| 5 | Audio engine | Low | The worker pool allocates on the audio thread every block | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-04 05:42 |  |
 | 18 | Audio engine | Medium | Long recordings reallocate the take on the audio thread | Open | 2026-12-03 13:10 | | |
 | 20 | Audio engine | Medium | Many more allocations on the audio thread every block | Open | 2026-12-03 13:10 | | |
 | 21 | Audio engine | Medium | The output waits on a lock shared with the input callback | Open | 2026-12-03 13:10 | | |
@@ -272,14 +270,12 @@ one leaves its group.
 | 444 | MIDI | Low | If opening the MIDI outputs takes more than 3 s, AbleCraft starts with none | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 22:28 |  |
 | 363 | Interface | Medium | The first plug-in folder change of a session rescans the old folders | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 21:13 |  |
 | 402 | Interface | Medium | Cut on a Shift-selected block of clip slots copies one clip but deletes them all | Open | 2026-12-05 13:19 | | |
-| 404 | Interface | Medium | Ungroup on a rack can stack several instruments on one track and drops the chain mix and macros | Fixed, not yet verified | 2026-12-05 13:19 | 2026-12-06 13:44 |  |
 | 415 | Interface | Medium | View > Zoom In makes the interface smaller on a display scaled above 100 % | Open | 2026-12-05 13:27 | | |
 | 419 | Interface | Medium | Files added to a Places folder never appear until AbleCraft restarts | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-05 21:59 |  |
 | 68 | Interface | High | Every save and autosave holds the audio lock while plug-ins give their state | Fixed, not yet verified | 2026-12-03 13:38 | 2026-12-04 05:42 |  |
 | 66 | Interface | Medium | The note editor copies the whole Set every frame when folded to the scale | Open | 2026-12-03 13:38 | | |
 | 67 | Interface | Medium | A very long note or clip freezes the editors | Fixed, not yet verified | 2026-12-03 13:38 | 2026-12-04 07:33 |  |
 | 71 | Interface | Low | Dragging a track header in Session View ignores groups | Open | 2026-12-03 13:38 | | |
-| 74 | Interface | Medium | Extract Chain on a return or main track deletes the chain | Fixed, not yet verified | 2026-12-03 13:43 | 2026-12-04 07:33 |  |
 | 75 | Interface | Medium | The browser reads folders from disk every frame in Current Project and User Library | Open | 2026-12-03 13:43 | | |
 | 79 | Interface | Medium | A rack's Auto Select fills the undo history while you play | Fixed, not yet verified | 2026-12-03 13:43 | 2026-12-05 18:47 |  |
 | 76 | Interface | Low | Show Similar Files freezes the window while it analyses every sample | Fixed, not yet verified | 2026-12-03 13:43 | 2026-12-05 21:59 |  |
@@ -319,7 +315,6 @@ one leaves its group.
 | 290 | Interface | Low | With Settings open, the interface takes the engine lock several times a frame | Open | 2026-12-04 06:42 | | |
 | 294 | Interface | Low | The test tone's audio is freed on the audio thread | Open | 2026-12-04 06:42 | | |
 | 295 | Interface | Low | Dragging the time signature denominator from 32 or 64 jumps elsewhere | Open | 2026-12-04 06:42 | | |
-| 296 | Interface | Low | Deleting a chain above the selected one selects a different chain | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-06 14:23 |  |
 | 327 | Interface | Low | `Song::fix` now checks every note and lane on every frame with a pending edit | Fixed, not yet verified | 2026-12-04 11:50 | 2026-12-04 15:43 |  |
 | 328 | Interface | Low | A menu action queued in the same frame as a dropped Set hits the new Set | Fixed, not yet verified | 2026-12-04 11:50 | 2026-12-04 12:23 |  |
 | 406 | Interface | Low | A clip drag moves whichever clip now sits at the dragged clip's old index | Fixed, not yet verified | 2026-12-05 13:19 | 2026-12-06 15:28 |  |
@@ -328,8 +323,6 @@ one leaves its group.
 | 412 | Interface | Low | Copied notes can be pasted into an audio clip, where they stay hidden but are saved | Open | 2026-12-05 13:19 | | |
 | 414 | Interface | Low | With tap-to-start on and a 1/x time signature, the first tap starts playback at the old tempo | Open | 2026-12-05 13:19 | | |
 | 421 | Interface | Low | The Clip panel's Start, End, Position and Length can show an impossible sixteenth | Open | 2026-12-05 13:27 | | |
-| 422 | Interface | Low | Extract Chain can make an audio track with MIDI effects, or a track with two instruments | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-06 13:44 |  |
-| 423 | Interface | Low | Dragging a rack from the browser into a chain nests a rack inside a rack | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-06 13:44 |  |
 | 424 | Interface | Low | An effect added to an empty drum pad names its chain after the wrong note | Open | 2026-12-05 13:27 | | |
 | 425 | Interface | Low | The drum pad panel's Volume knob jumps a quiet pad up and can store a macro's value | Open | 2026-12-05 13:27 | | |
 | 426 | Interface | Low | The metronome popup's Volume goes to 200 %, Settings' slider only to 150 % | Open | 2026-12-05 13:27 | | |
@@ -395,14 +388,10 @@ one leaves its group.
 | 133 | Instruments and effects | Medium | Long synced times in Granular Delay and Triple Filter Delay are cut short | Open | 2026-12-03 14:25 | | |
 | 135 | Instruments and effects | Medium | The Snare Synth's second partial clicks every cycle | Open | 2026-12-03 14:25 | | |
 | 136 | Instruments and effects | Medium | After one correction, Pitch Correct comb-filters the sound | Open | 2026-12-03 14:25 | | |
-| 222 | Instruments and effects | Medium | The Convolution Reverb starts its builder thread on the audio thread | Fixed, not yet verified | 2026-12-04 06:00 | 2026-12-04 07:33 |  |
-| 223 | Instruments and effects | Medium | Old reverb partitions can still be freed on the audio thread | Fixed, not yet verified | 2026-12-04 06:00 | 2026-12-04 15:43 |  |
-| 224 | Instruments and effects | Medium | The reverb can keep the previous IR file's sound after a new file is loaded | Fixed, not yet verified | 2026-12-04 06:00 | 2026-12-04 07:33 |  |
 | 235 | Instruments and effects | Medium | The Multi Sampler and One-Shot Sampler allocate on the audio thread | Open | 2026-12-04 06:23 | | |
 | 245 | Instruments and effects | Medium | Pitch Correct allocates on the audio thread about 47 times a second | Open | 2026-12-04 06:23 | | |
 | 246 | Instruments and effects | Medium | Spectral Delay, Blur and Resonator mix the dry sound one sample early | Open | 2026-12-04 06:23 | | |
 | 247 | Instruments and effects | Medium | Looper Overdub at Half or Double speed damages the loop | Open | 2026-12-04 06:23 | | |
-| 334 | Instruments and effects | Medium | Old reverb partitions can be freed on the audio thread again when the waiting slots are full | Fixed, not yet verified | 2026-12-04 12:39 | 2026-12-04 15:43 |  |
 | 137 | Instruments and effects | Low | Vinyl, Tube Drive and Pedal add a DC offset | Open | 2026-12-03 14:25 | | |
 | 139 | Instruments and effects | Low | Spectral Delay's longest time shrinks at high sample rates | Open | 2026-12-03 14:25 | | |
 | 140 | Instruments and effects | Low | Grain Stream and Studio can allocate on the audio thread while a key is held | Open | 2026-12-03 14:25 | | |
@@ -414,7 +403,6 @@ one leaves its group.
 | 255 | Instruments and effects | Low | Euclidean's status line reports Hits as set, not as used | Open | 2026-12-04 06:23 | | |
 | 256 | Instruments and effects | Low | Chop's status line counts the notes it skipped | Open | 2026-12-04 06:23 | | |
 | 257 | Instruments and effects | Low | In benchmark mode the Frequency Shifter shifts by twice the amount | Open | 2026-12-04 06:23 | | |
-| 321 | Instruments and effects | Low | The Convolution Reverb can allocate on the audio thread when its builder queue is full | Fixed, not yet verified | 2026-12-04 11:50 | 2026-12-04 15:43 |  |
 | 389 | Instruments and effects | Low | If the Convolution Reverb's builder thread dies, the reverb stops updating and frees partitions on the audio thread | Open | 2026-12-05 13:13 | | |
 | 392 | Instruments and effects | Low | The Auto Filter allocates on the audio thread the first time it gets a sidechain key | Open | 2026-12-05 13:13 | | |
 | 397 | Instruments and effects | Low | A burst of notes on a Plucked Duo Synth can overload one audio block | Open | 2026-12-05 13:13 | | |
@@ -471,12 +459,12 @@ one leaves its group.
 
 ## Findings in full, by category
 
-- [Audio engine](review/audio-engine.md) (14)
+- [Audio engine](review/audio-engine.md) (13)
 - [Security and network](review/security-and-network.md) (11)
 - [MIDI](review/midi.md) (4)
-- [Interface](review/interface.md) (65)
+- [Interface](review/interface.md) (60)
 - [Files](review/files.md) (11)
-- [Instruments and effects](review/instruments-and-effects.md) (40)
+- [Instruments and effects](review/instruments-and-effects.md) (35)
 - [Song model and editing](review/song-model-and-editing.md) (7)
 - [Tests and startup](review/tests-and-startup.md) (32)
 - [Build and release](review/build-and-release.md) (21)

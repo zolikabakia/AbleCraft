@@ -166,23 +166,10 @@ impl App {
                             // most, and instruments or MIDI effects only on a MIDI track; the
                             // chains' mix and the macros don't survive, which is said)
                             3 => {
-                                let inside: Vec<&crate::model::Device> = t.devices[di].chains.iter().flat_map(|c| c.devices.iter()).collect();
-                                let insts = inside.iter().filter(|x| x.is_instrument()).count() + t.devices.iter().enumerate().filter(|(k, x)| *k != di && x.is_instrument()).count();
-                                let notes = inside.iter().any(|x| x.role() != crate::model::DeviceRole::Other);
-                                if insts > 1 {
-                                    said = Some("Ungroup would put more than one instrument on the track, where only the last would be heard: the rack stays.".into());
-                                } else if notes && t.kind != TrackKind::Midi {
-                                    said = Some("The rack holds an instrument or MIDI effects, which work only on a MIDI track: the rack stays.".into());
-                                } else {
-                                    let rk = t.devices.remove(di);
-                                    let mixed = rk.chains.iter().any(|c| c.vol_db != 0.0 || c.pan != 0.0 || c.mute) || !rk.macro_maps.is_empty();
-                                    for (k, dv) in rk.chains.into_iter().flat_map(|c| c.devices).enumerate() {
-                                        t.devices.insert(di + k, dv);
-                                    }
-                                    if mixed {
-                                        said = Some("Ungrouped: the chains' volume, pan and mute and the rack's macros are gone (Undo brings the rack back).".into());
-                                    }
-                                }
+                                said = match t.ungroup_rack(di) {
+                                    Ok(note) => note,
+                                    Err(why) => Some(why),
+                                };
                             }
                             -1 if di > 0 => t.devices.swap(di, di - 1),
                             1 if di + 1 < t.devices.len() => t.devices.swap(di, di + 1),

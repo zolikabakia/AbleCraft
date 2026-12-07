@@ -9401,6 +9401,31 @@ mod parallel_tests {
         let worst = one.iter().zip(&four).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
         assert!(worst < 1e-6, "differs by {worst}");
     }
+
+    /// The pool shares a block's tracks out and runs the calling thread's share without asking
+    /// for memory on it (#5).
+    #[test]
+    fn the_pool_asks_for_no_memory() {
+        let mut s = Song::empty();
+        for k in 0..12 {
+            let a = s.add_track(TrackKind::Audio, k);
+            let g = s.device("gain").unwrap();
+            s.tracks[a].devices.push(g);
+        }
+        s.fix();
+        let mut rt = Rt::new(&s, 48_000.0);
+        let pool = Pool::new(2);
+        let transport = Transport { playing: true, recording: false, tempo: 120.0, numerator: 4, denominator: 4, samples: 0, seconds: 0.0, quarters: 0.0, bar_start: 0.0, bar: 0 };
+        let sc_bus: HashMap<u64, Vec<Vec<f32>>> = HashMap::new();
+        let ctx = DevCtx { transport: &transport, song: &s, frame0: 0, sr: 48_000.0, n: CHUNK, playing: true, c0: 0.0, sc_bus: &sc_bus };
+        let jobs: Vec<DevJob> = s.tracks.iter().map(|t| DevJob { tr: rt.tracks.get_mut(&t.uid).unwrap() as *mut TrackRt, t, ctx: &ctx }).collect();
+        // (once to settle the workers, then counted)
+        pool.run(&jobs);
+        for _ in 0..20 {
+            let (allocs, frees, ()) = crate::alloc_count::count(|| pool.run(&jobs));
+            assert_eq!((allocs, frees), (0, 0), "the calling thread asks for no memory");
+        }
+    }
 }
 
 #[cfg(test)]

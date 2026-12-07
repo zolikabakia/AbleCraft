@@ -60,19 +60,6 @@ Dragging a folded group one column moves it in between its own children (as in #
 **Fix:** move a group together with its tracks, update `t.group` (or forbid leaving the group), and
 turn shown-column steps into track numbers.
 
-### - [x] 74. Extract Chain on a return or main track deletes the chain (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 13:43 UTC, commit `98281ca`
-- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). The chain is removed only when the new track was made; otherwise a note says why.
-
-`src/rackview.rs:281`: only a rack on a regular track makes the new track, but
-`drop_chain = Some(ci)` runs either way, so on a return or the main track the chain and its devices
-are removed and nothing says why. Only Undo brings them back.
-
-**Fix:** set `drop_chain` only when the new track was made; otherwise grey out the menu item or
-show a note.
-
 ### - [ ] 75. The browser reads folders from disk every frame in Current Project and User Library (Medium)
 
 - **Status:** Open
@@ -485,17 +472,6 @@ note; with 100,000 notes that is stutter and memory churn.
 
 **Fix:** add 32 and 64 to both lists, or find the nearest entry.
 
-### - [x] 296. Deleting a chain above the selected one selects a different chain (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6b, third pass)
-- **Re-checked:** 2026-12-05 13:27 UTC, still present (targeted review of the interface panels and dialogs)
-- **Fixed:** 2026-12-06 14:23 UTC, on top of commit `d1496dd`. Deleting a chain above the picked one moves the pick up a place (deleting the picked one starts at its first device); deleting a zone picks the next one, or the last.
-
-`src/rackview.rs:289`: Drop Chain only clamps `sel_chain`, so with C selected, deleting A selects B. Deleting the last zone (`src/zoneview.rs:241`) leaves the selection past the end and the zone editor disappears.
-
-**Fix:** decrement `sel_chain` when `ci < sel_chain` (and reset `sel_in_chain`); clamp the zone selection after removal.
-
 ### - [x] 318. Edit > Delete deletes leftover selected notes instead of the track or clip just picked (Medium)
 
 - **Status:** Fixed, not yet verified
@@ -558,16 +534,6 @@ note; with 100,000 notes that is stutter and memory churn.
 `src/app.rs:4081`: `copy(true)` puts only the selected clip (the block's last corner) on the clipboard, then `delete_selected` empties every slot in `slot_block()` (lines 2629–2638). Shift-selecting six clips and pressing Ctrl+X leaves one on the clipboard; Paste brings back one, and only Undo brings back the rest.
 
 **Fix:** copy the whole block when there is one, or make Cut delete only the slot that was copied.
-
-### - [x] 404. Ungroup on a rack can stack several instruments on one track and drops the chain mix and macros (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-05 13:19 UTC, commit `db0b913` (targeted review of the main interface views: `app`, `arrange`, `session`, `detail`, by risk)
-- **Fixed:** 2026-12-06 13:44 UTC, on top of commit `d1496dd`. Ungroup is refused (the rack stays, with no undo step) when the track would hold more than one instrument, or instruments or MIDI effects on a non-MIDI track; when it goes ahead and the chains had a mix or the rack macros, a note says they are gone.
-
-`src/detail.rs:162`: Ungroup (action 3) pours every device of every chain into the track in series without checks, and drops each chain's volume, pan and mute and the rack's macros. A layered instrument rack with a synth in each of two chains becomes synth A then synth B in series; B replaces A's sound. MIDI effects can land on an audio track the same way.
-
-**Fix:** refuse Ungroup (or keep one chain) when the result would hold more than one instrument or not suit the track's kind, and warn that the chain mix and macros are lost.
 
 ### - [x] 406. A clip drag moves whichever clip now sits at the dragged clip's old index (Low)
 
@@ -642,26 +608,6 @@ note; with 100,000 notes that is stutter and memory churn.
 `src/clippanel.rs:363`: each field floors the beat and then rounds the fraction (`(rem.fract() * 4.0).round()`, at `:365`–367, `:385`, `:450`–453, `:470`), so 0.875 beats shows '1. 1. 5' and 3.99 shows '1. 4. 5' instead of '2. 1. 1'. `widgets::bbs_parts` was written to avoid this.
 
 **Fix:** format with `crate::widgets::bbs_parts` / `fmt_pos` (and the length variant).
-
-### - [x] 422. Extract Chain can make an audio track with MIDI effects, or a track with two instruments (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-05 13:27 UTC, commit `db0b913` (targeted review of the interface panels and dialogs)
-- **Fixed:** 2026-12-06 13:44 UTC, on top of commit `d1496dd`. Extract Chain makes a MIDI track when the chain has an instrument or MIDI effects, and keeps a chain with more than one instrument in the rack, saying why.
-
-`src/rackview.rs:268`: it makes a MIDI track only when the chain has an instrument, so a chain of [Arpeggiator, Chord] lands on an Audio track where they never get notes, and a chain with two instruments puts both on one MIDI track (as in #70 and #284).
-
-**Fix:** make a MIDI track when the chain has any MIDI effect or instrument, and refuse or warn when it holds more than one instrument.
-
-### - [x] 423. Dragging a rack from the browser into a chain nests a rack inside a rack (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-05 13:27 UTC, commit `db0b913` (targeted review of the interface panels and dialogs)
-- **Fixed:** 2026-12-06 13:44 UTC, on top of commit `d1496dd`. A rack or kit dropped from the browser onto a rack's chain is refused, as the Add Device menu leaves them out.
-
-`src/rackview.rs:454`: the chain's Add Device menu leaves racks out on purpose (`filter(|i| i.id != "rack")` at `:423`), but the drop rules out only samples, clips, templates and Set files, so 'Audio Effect Rack' dropped on a rack's device area goes into the selected chain.
-
-**Fix:** refuse items whose device is a rack (or a kit), as the menu does; check how the engine and panel handle a rack two deep (#152).
 
 ### - [ ] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 

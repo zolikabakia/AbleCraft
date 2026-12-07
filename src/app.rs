@@ -7631,6 +7631,62 @@ mod app_tests {
         assert_eq!(app.live_state()["bar"].as_f64(), Some(1.0));
     }
 
+    /// Rack edits keep the chain rules: Ungroup refuses to stack instruments or to put notes on
+    /// an audio track, and says when the chains' mix goes (#404); Extract Chain makes a track
+    /// only from a regular track (#74), a MIDI one for MIDI effects, and keeps a chain of two
+    /// instruments (#422); deleting a chain above the picked one keeps the pick (#296).
+    #[test]
+    fn rack_edits_keep_the_chain_rules() {
+        let mut app = App::for_tests();
+        fn dev(app: &mut App, k: &str) -> crate::model::Device {
+            app.song.device(k).unwrap()
+        }
+        let chain = |name: &str, devices: Vec<crate::model::Device>| crate::model::Chain { name: name.into(), devices, ..Default::default() };
+        // Ungroup: two synths in a layered rack stay racked
+        let m = app.song.add_track(TrackKind::Midi, 0);
+        let (s1, s2) = (dev(&mut app, "subtractive_synth"), dev(&mut app, "duo_synth"));
+        let mut rack = dev(&mut app, "rack");
+        rack.chains = vec![chain("A", vec![s1]), chain("B", vec![s2])];
+        app.song.tracks[m].devices = vec![rack.clone()];
+        assert!(app.song.tracks[m].ungroup_rack(0).is_err());
+        assert_eq!(app.song.tracks[m].devices.len(), 1, "the rack stays");
+        // ...an arpeggiator on an audio track too
+        let a = app.song.add_track(TrackKind::Audio, 0);
+        let arp = dev(&mut app, "midi_arp");
+        let mut fx_rack = dev(&mut app, "rack");
+        fx_rack.chains = vec![chain("Arp", vec![arp])];
+        app.song.tracks[a].devices = vec![fx_rack];
+        assert!(app.song.tracks[a].ungroup_rack(0).is_err());
+        // ...and one synth with a chain turned down comes out, with a note that the mix is gone
+        rack.chains.truncate(1);
+        rack.chains[0].vol_db = -6.0;
+        let m = app.song.tracks.iter().position(|t| t.kind == TrackKind::Midi && t.devices.len() == 1 && t.devices[0].is_rack()).unwrap();
+        app.song.tracks[m].devices = vec![rack.clone()];
+        assert!(app.song.tracks[m].ungroup_rack(0).unwrap().is_some_and(|n| n.contains("volume")));
+        assert!(app.song.tracks[m].devices[0].is_instrument());
+        // Extract Chain from a return: nothing made, the chain stays
+        app.song.add_return();
+        app.finish_edit();
+        let tracks = app.song.tracks.len();
+        app.sel.set_track(TrackRef::Return(0));
+        let verb = dev(&mut app, "room_reverb");
+        assert!(!app.extract_chain(chain("Verb", vec![verb])));
+        assert_eq!(app.song.tracks.len(), tracks);
+        // from a track: MIDI effects make a MIDI track; two instruments stay in the rack
+        app.sel.set_track(TrackRef::Track(0));
+        let notes = vec![dev(&mut app, "midi_arp"), dev(&mut app, "midi_chord")];
+        assert!(app.extract_chain(chain("Notes", notes)));
+        assert_eq!(app.song.tracks[1].kind, TrackKind::Midi);
+        let two = vec![dev(&mut app, "subtractive_synth"), dev(&mut app, "duo_synth")];
+        assert!(!app.extract_chain(chain("Two", two)));
+        // a chain above the picked one deleted: the same chain stays picked
+        let mut r = dev(&mut app, "rack");
+        r.chains = vec![chain("A", vec![]), chain("B", vec![]), chain("C", vec![]), chain("D", vec![])];
+        r.sel_chain = 2;
+        r.remove_chain(0);
+        assert_eq!(r.chains[r.sel_chain].name, "C");
+    }
+
     /// The track keys, solo and arm with a return or Main picked (#383, #388, #275, #276).
     #[test]
     fn track_keys_solo_and_arm_from_returns_and_main() {
