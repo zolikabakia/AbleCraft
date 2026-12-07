@@ -47,3 +47,14 @@ front.
 `src/midi_out.rs:52`: `recv_timeout(3s)` gives up and the names sent later are lost, so `out_ports` stays empty while the thread still holds the ports (exclusively on Windows); start-up also blocks the window for up to 3 s. A slow virtual driver leaves MIDI To empty and surface feedback silent.
 
 **Fix:** keep the receiver and pick up the names later in the UI loop, or let the thread report them asynchronously.
+
+### - [x] 438. Quitting or turning the audio engine off leaves notes sounding on an external synth (Medium)
+
+- **Status:** Fixed, not yet verified
+- **Found:** 2026-12-05 14:21 UTC, commit `db0b913` (targeted review of the rest of part 2, `main.rs` and `build.rs`)
+- **Fixed:** 2026-12-05 16:05 UTC, on top of commit `07a31e6`. `Rt::release_midi_out` sends each note sent out its note-off on its own port and channel, then All Notes Off on every port: at Stop (so when the engine is turned off too) and when AbleCraft closes (with a moment for the MIDI-out thread). Stop is tested (`notes_sent_out_always_end`); quitting is not.
+- **Note:** 2026-12-07 UTC. Put back from the verified list: it was covered only by tests that would also pass without the fix, or by reading; it needs a test that fails without it.
+
+`src/midi_out.rs:40`: the "all notes off on every port" message (port `usize::MAX`) is handled, but nothing in `src/` sends it, and the open notes in `ext_on` are never released at shutdown. A held chord on a hardware synth keeps droning after AbleCraft quits or the engine is turned off.
+
+**Fix:** send `(usize::MAX, [0;3])` from Stop/Panic, from `toggle_audio_engine` and when the app closes, and wait for the MIDI-out thread to drain it before exiting.

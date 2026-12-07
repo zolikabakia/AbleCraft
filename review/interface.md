@@ -522,3 +522,54 @@ note; with 100,000 notes that is stutter and memory churn.
 `src/rackview.rs:454`: the chain's Add Device menu leaves racks out on purpose (`filter(|i| i.id != "rack")` at `:423`), but the drop rules out only samples, clips, templates and Set files, so 'Audio Effect Rack' dropped on a rack's device area goes into the selected chain.
 
 **Fix:** refuse items whose device is a rack (or a kit), as the menu does; check how the engine and panel handle a rack two deep (#152).
+
+### - [x] 171. Stretch ×2 or /2 leaves the loop and markers behind (Medium)
+
+- **Status:** Fixed, not yet verified
+- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Fixed:** 2026-12-07 01:41 UTC, in commit `b0988b6`.
+- **Note:** 2026-12-07 UTC. Put back from the verified list: it was covered only by tests that would also pass without the fix, or by reading; it needs a test that fails without it.
+
+`src/clippanel.rs:889`: stretching the whole clip scales its length and notes but not the loop
+start, start and end markers or envelopes. A clip looping 4–8 stretched /2 loops a sliver; ×2 loops
+4–16 with the notes at 8–16.
+
+**Fix:** scale the loop start, markers and envelope points by the same factor.
+
+### - [x] 197. The MPE tab freezes the window on a Set with a time signature of 0 (Low)
+
+- **Status:** Fixed, not yet verified
+- **Found:** 2026-12-04 05:02 UTC, commit `3c2e5d3` (part 2, second pass with no finding limit)
+- **Re-checked:** 2026-12-05 14:21 UTC, still present (targeted review of the rest of part 2)
+- **Fixed:** 2026-12-05 15:30 UTC, on top of commit `07a31e6`. The MPE tab's bar step is at least a sixteenth and its lines are counted; `Song::fix` repairs a 0 signature (#58).
+- **Note:** 2026-12-07 UTC. Put back from the verified list: it was covered only by tests that would also pass without the fix, or by reading; it needs a test that fails without it.
+
+`src/mpe.rs:34`: `clip_bar_len` returns `bar_len()`, which is 0 when `sig_num` is 0, so `b += bar` never moves and `while b <= len` never ends. `Song::fix` does not repair a 0 signature (#58). Open a hand-edited or foreign Set with `sig_num: 0`, select a MIDI clip and open Clip View > MPE: the window stops answering and unsaved work is lost. A different trigger from #28's huge length.
+
+**Fix:** `let bar = self.song.clip_bar_len(nc).max(1.0/16.0)`, cap the number of lines, and clamp the signature in `Song::fix` (#58).
+
+### - [x] 420. Options > Edit Key Map opens Settings every time, even when turning Key Map off (Low)
+
+- **Status:** Fixed, not yet verified
+- **Found:** 2026-12-05 13:27 UTC, commit `db0b913` (targeted review of the interface panels and dialogs)
+- **Fixed:** 2026-12-05 18:47 UTC, on top of commit `20a6dd8`. Edit Key Map from the menu toggles the mode only (`toggle_map_mode`), no Settings jump.
+- **Note:** 2026-12-07 UTC. Put back from the verified list: it was covered only by tests that would also pass without the fix, or by reading; it needs a test that fails without it.
+
+`src/menus.rs:840`: it also leaves `map_sel` set, while Ctrl+K (`src/command_run.rs:309`) and the control bar's Key button only toggle the mode; turning it on puts Settings over the controls about to be clicked. Edit MIDI Map just above (`:837`) still leaves Key Map on (#179).
+
+**Fix:** call the same `toggle_map_mode(true/false)` from both menu entries and drop the Settings jump.
+
+### - [x] 170. Rack macro mappings move to the wrong chain or device (Medium)
+
+- **Status:** Fixed, not yet verified
+- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Fixed:** 2026-12-07 01:41 UTC, in commit `b0988b6`.
+- **Note:** 2026-12-07 UTC. Put back from the verified list: it was covered only by tests that would also pass without the fix, or by reading; it needs a test that fails without it.
+
+`src/rackview.rs:259`: Duplicate Chain inserts the copy after the original without shifting the
+macro mappings on later chains (Delete Chain does shift them), and Add Device (`:446`) and a browser
+drop (`:461`) put MIDI effects at the front without shifting the device numbers. A macro on chain
+B's filter ends up moving the copy's device; a macro on a Reverb ends up on the Synth.
+
+**Fix:** when a chain or device is inserted, raise the chain and device numbers of every mapping at
+or after the insert point.

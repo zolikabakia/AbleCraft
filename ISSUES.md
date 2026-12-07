@@ -13,11 +13,11 @@ Every finding is in one of two lists:
 
 |  | Count | Verified? |
 |---|---|---|
-| Fixed and verified (in `FIXED.md`) | 306 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 87 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed and verified (in `FIXED.md`) | 296 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
+| Fixed, not yet verified (here) | 97 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
 | Open, not fixed (here) | 86 | Nothing to verify yet |
-| Numbered findings | 482 | 306 fully verified (63 %) |
+| Numbered findings | 482 | 296 fully verified (61 %) |
 
 Separately:
 
@@ -247,8 +247,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-07 the list holds 13 High, 57 Medium and 104 Low findings
-and 2 Info: 86 open, 3 fixed in part and 87 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-07 the list holds 13 High, 64 Medium and 107 Low findings
+and 2 Info: 86 open, 3 fixed in part and 97 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -283,6 +283,7 @@ one leaves its group.
 | 416 | MIDI | Medium | On Windows, Rescan MIDI Inputs drops every keyboard that was already connected | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-05 22:28 |  |
 | 369 | MIDI | Low | A MIDI port plugged in while the inputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 22:28 |  |
 | 444 | MIDI | Low | If opening the MIDI outputs takes more than 3 s, AbleCraft starts with none | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 22:28 |  |
+| 438 | MIDI | Medium | Quitting or turning the audio engine off leaves notes sounding on an external synth | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 16:05 |  |
 | 363 | Interface | Medium | The first plug-in folder change of a session rescans the old folders | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 21:13 |  |
 | 415 | Interface | Medium | View > Zoom In makes the interface smaller on a display scaled above 100 % | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 17:16 |  |
 | 66 | Interface | Medium | The note editor copies the whole Set every frame when folded to the scale | Fixed, not yet verified | 2026-12-03 13:38 | 2026-12-07 15:42 |  |
@@ -329,6 +330,10 @@ one leaves its group.
 | 443 | Interface | Low | A quick drag on an MPE point can add a new point instead of moving it | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-07 17:16 |  |
 | 448 | Interface | Low | The MPE tab builds a curve for every note with expression each frame, visible or not | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-07 16:11 |  |
 | 423 | Interface | Low | Dragging a rack from the browser into a chain nests a rack inside a rack | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-06 13:44 |  |
+| 171 | Interface | Medium | Stretch ×2 or /2 leaves the loop and markers behind | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-07 01:41 |  |
+| 197 | Interface | Low | The MPE tab freezes the window on a Set with a time signature of 0 | Fixed, not yet verified | 2026-12-04 05:02 | 2026-12-05 15:30 |  |
+| 420 | Interface | Low | Options > Edit Key Map opens Settings every time, even when turning Key Map off | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-05 18:47 |  |
+| 170 | Interface | Medium | Rack macro mappings move to the wrong chain or device | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-07 01:41 |  |
 | 86 | Tests and startup | High | If the DirectX/Vulkan/Metal renderer can't start, AbleCraft never opens again | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-04 05:42 |  |
 | 83 | Tests and startup | Medium | The "sounds the same with threads" tests can pass without testing anything | Open | 2026-12-03 13:47 | | |
 | 89 | Tests and startup | Medium | The device golden test checks nothing for 19 of its runs | Open | 2026-12-03 13:47 | | |
@@ -367,6 +372,8 @@ one leaves its group.
 | 479 | Files | Low | Every sample file below 8 kHz is still read as 8 kHz, so it plays too high and too fast (#121 again) | Open | 2026-12-07 01:31 | | |
 | 326 | Files | Low | The count of samples on another computer can be wrong | Fixed in part | 2026-12-04 11:50 | 2026-12-04 15:43 |  |
 | 231 | Files | Low | The SFZ cap of 1,024 settings per header lets about 2,047 through | Fixed, not yet verified | 2026-12-04 06:00 | 2026-12-07 01:41 |  |
+| 236 | Files | Medium | Convert to New MIDI Track can put two instruments on one track | Fixed, not yet verified | 2026-12-04 06:23 | 2026-12-07 01:41 |  |
+| 408 | Files | Low | Opening a huge `.ablecraft` file can use up all memory | Fixed, not yet verified | 2026-12-05 13:19 | 2026-12-07 01:41 |  |
 | 45 | Instruments and effects | Medium | Grain Studio allocates hundreds of strings on the audio thread every block | Open | 2026-12-03 13:28 | | |
 | 49 | Instruments and effects | Medium | Loading a sample into Cycle Blend stalls the audio | Open | 2026-12-03 13:28 | | |
 | 390 | Instruments and effects | Medium | The Convolution Reverb with a long Decay is likely to overload the audio thread at high sample rates | Open | 2026-12-05 13:13 | | |
@@ -376,11 +383,14 @@ one leaves its group.
 | 253 | Instruments and effects | Low | The spectral effects move their whole input window every sample | Open | 2026-12-04 06:23 | | |
 | 389 | Instruments and effects | Low | If the Convolution Reverb's builder thread dies, the reverb stops updating and frees partitions on the audio thread | Open | 2026-12-05 13:13 | | |
 | 397 | Instruments and effects | Low | A burst of notes on a Plucked Duo Synth can overload one audio block | Open | 2026-12-05 13:13 | | |
+| 244 | Instruments and effects | Medium | One NaN sample in an impulse response makes the Convolution Reverb output NaN for good | Fixed, not yet verified | 2026-12-04 06:23 | 2026-12-05 15:30 |  |
 | 60 | Song model and editing | Medium | The tempo follower does heavy work on the audio thread once a second | Open | 2026-12-03 13:32 | | |
 | 153 | Song model and editing | Medium | Consolidated audio drifts out of time when the tempo changes | Open | 2026-12-03 14:25 | | |
 | 266 | Song model and editing | Medium | Audio Quantize throws away hand-placed warp markers | Open | 2026-12-04 06:30 | | |
 | 272 | Song model and editing | Low | Slice to New MIDI Track slices audio the clip never plays | Open | 2026-12-04 06:30 | | |
 | 155 | Song model and editing | Low | The Showcase's Info text gets the Fill's follow action backwards | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
+| 148 | Song model and editing | Medium | Save as Default Set drops hosted plug-ins' settings | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-04 07:33 |  |
+| 265 | Song model and editing | Medium | Slice to New MIDI Track can make a track with two instruments | Fixed, not yet verified | 2026-12-04 06:30 | 2026-12-07 01:41 |  |
 | 12 | Build and release | High | Recording is silent in the macOS builds | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 13 | Build and release | Medium | A release mixes builds from different commits | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 11 | Build and release | Medium | A second macOS workflow builds every push twice | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
@@ -438,11 +448,11 @@ one leaves its group.
 
 - [Audio engine](review/audio-engine.md) (12)
 - [Security and network](review/security-and-network.md) (10)
-- [MIDI](review/midi.md) (4)
-- [Interface](review/interface.md) (46)
-- [Files](review/files.md) (6)
-- [Instruments and effects](review/instruments-and-effects.md) (9)
-- [Song model and editing](review/song-model-and-editing.md) (5)
+- [MIDI](review/midi.md) (5)
+- [Interface](review/interface.md) (50)
+- [Files](review/files.md) (8)
+- [Instruments and effects](review/instruments-and-effects.md) (10)
+- [Song model and editing](review/song-model-and-editing.md) (7)
 - [Tests and startup](review/tests-and-startup.md) (32)
 - [Build and release](review/build-and-release.md) (21)
 - [CI](review/ci.md) (13)

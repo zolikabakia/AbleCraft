@@ -71,3 +71,25 @@ rate, so a 4 kHz sample plays an octave high at double speed.
 `src/sfz.rs:204`: while `cur.len() < 1024`, up to 1,024 more are added at once, so a header with 1,023 settings followed by 1,024 more ends with 2,047.
 
 **Fix:** `take(1024 - cur.len())`.
+
+### - [x] 236. Convert to New MIDI Track can put two instruments on one track (Medium)
+
+- **Status:** Fixed, not yet verified
+- **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 3, third pass)
+- **Fixed:** 2026-12-07 01:41 UTC, in commit `b0988b6`.
+- **Note:** 2026-12-07 UTC. Put back from the verified list: it was covered only by tests that would also pass without the fix, or by reading; it needs a test that fails without it.
+
+`src/convert.rs:231`: `insert_track` has already applied the saved Default MIDI Track's devices, then `t.devices.push(dev)` adds the converter's instrument after them. With a default MIDI track holding an instrument and effects, Convert Drums gives that instrument and its effects followed by a Drum Synth, so two instruments play and the effects don't reach the new one.
+
+**Fix:** replace any instrument on the new track, or put the converter's instrument first and remove the default's.
+
+### - [x] 408. Opening a huge `.ablecraft` file can use up all memory (Low)
+
+- **Status:** Fixed, not yet verified
+- **Found:** 2026-12-05 13:19 UTC, commit `db0b913` (targeted review of the main interface views: `app`, `arrange`, `session`, `detail`, by risk)
+- **Fixed:** 2026-12-07 01:41 UTC, in commit `b0988b6`.
+- **Note:** 2026-12-07 UTC. Put back from the verified list: it was covered only by tests that would also pass without the fix, or by reading; it needs a test that fails without it.
+
+`src/app.rs:6485`: `load_set` reads the whole file with `std::fs::read_to_string` and parses it with no size limit, while presets have a 512 MB limit (`src/library.rs:122`). A multi-GB file named .ablecraft, opened or dropped on the window, is read into a String and then into serde values.
+
+**Fix:** check the file's size first, or read through `take(limit)`, and refuse anything past a sane limit with a clear message.

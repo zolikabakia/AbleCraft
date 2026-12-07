@@ -100,3 +100,14 @@ with room for 16 but filled to 128, so busy MPE blocks reallocate it.
 
 **Fix:** fill only as much string as the lowest reachable pitch needs at the current rate, or fill it as the read head reaches it.
 
+### - [x] 244. One NaN sample in an impulse response makes the Convolution Reverb output NaN for good (Medium)
+
+- **Status:** Fixed, not yet verified
+- **Found:** 2026-12-04 06:23 UTC, commit `53c9200` (part 4, third pass)
+- **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
+- **Fixed:** 2026-12-05 15:30 UTC, on top of commit `07a31e6`. `load_audio` turns non-finite samples into silence; `response_of` does too for any other source.
+- **Note:** 2026-12-07 UTC. Put back from the verified list: it was covered only by tests that would also pass without the fix, or by reading; it needs a test that fails without it.
+
+`src/convo.rs:330`: `response_of` sums the energy (NaN), `g` becomes 0, and NaN × 0 is still NaN, so every partition and every block after it is NaN: the track, the mix and an export. Cycle Blend's `analyse` and the granular instruments play the same file as NaN too, because `load_audio`/`AudioData::new` never clean samples.
+
+**Fix:** replace non-finite samples with 0 once in `load_audio`, and make sure `g` is finite.

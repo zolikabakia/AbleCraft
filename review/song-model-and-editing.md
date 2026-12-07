@@ -62,3 +62,27 @@ runs more than a bar ahead by bar 8. Consolidate Time to New Scene uses the same
 `FollowAction::Previous` (`:292`).
 
 **Fix:** change the text, or use `FollowAction::Next`.
+
+### - [x] 148. Save as Default Set drops hosted plug-ins' settings (Medium)
+
+- **Status:** Fixed, not yet verified
+- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). Save as Default Set writes `set_json`, with hosted plug-ins' state.
+- **Note:** 2026-12-07 UTC. Put back from the verified list: it was covered only by tests that would also pass without the fix, or by reading; it needs a test that fails without it.
+
+`src/actions.rs:278` writes `serde_json::to_string(&self.song)` directly instead of `set_json_of`
+(`src/app.rs:3687`), which first asks each running plug-in for its state. File > New then opens
+those plug-ins at their initial patch.
+
+**Fix:** use `self.set_json()` (or `write_set`), as `save_template` does.
+
+### - [x] 265. Slice to New MIDI Track can make a track with two instruments (Medium)
+
+- **Status:** Fixed, not yet verified
+- **Found:** 2026-12-04 06:30 UTC, commit `53c9200` (part 5, third pass)
+- **Fixed:** 2026-12-07 01:41 UTC, in commit `b0988b6`.
+- **Note:** 2026-12-07 UTC. Put back from the verified list: it was covered only by tests that would also pass without the fix, or by reading; it needs a test that fails without it.
+
+`src/editops.rs:318`: `insert_track` applies the saved default MIDI track's devices, then the slicer pushes a drum kit after them. With a Poly Synth as the default, the new track holds [Poly Synth, Drum Sampler Kit] and the slices are wrong or not heard. The same as #236 for Convert.
+
+**Fix:** drop the instruments from the new track before adding the kit, or put the kit in the instrument's place.
