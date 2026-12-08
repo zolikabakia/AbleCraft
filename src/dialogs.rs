@@ -21,6 +21,9 @@ fn modal_backdrop(ctx: &egui::Context, id: &str) -> bool {
         .inner
 }
 
+/// What Network Sync lets others do, said next to the setting.
+pub(crate) const NET_SYNC_OPEN: &str = "There is no pairing or password: while it is on, any device on the same network can change the tempo, and with Start/Stop Sync start and stop playback. Switch it off on a network you don't trust.";
+
 impl App {
     /// Key Map mode's list of mappings (like the original's Mapping Browser): key, control,
     /// Min and Max (the range a knob flips over) and a button to take the mapping away.
@@ -529,6 +532,8 @@ impl App {
                             ui.add_space(12.0);
                             ui.label(egui::RichText::new("Network Sync").strong());
                             ui.label(egui::RichText::new("Other copies of AbleCraft on the same network (or this computer) share one tempo and keep their beats in step within a bar; a change of tempo in any of them reaches all. With Start/Stop Sync, starting or stopping in one starts or stops the others too.").small().color(crate::theme::g(160)));
+                            // (said plainly: there is no pairing or password - #8)
+                            ui.label(egui::RichText::new(NET_SYNC_OPEN).small().color(crate::theme::g(160)));
                             ui.add_space(4.0);
                             ui.horizontal(|ui| {
                                 changed |= crate::craftdlg::toggle(ui, &mut self.prefs.net_sync, "Network Sync");
@@ -889,6 +894,9 @@ impl App {
             r[n + i] = v;
         }
         let data = std::sync::Arc::new(crate::model::AudioData::new(sr, vec![l, r]));
+        // (a copy of the handle kept here: when the engine drops its own, the audio isn't freed
+        // in the callback - #294; the last one is let go when another tone replaces it)
+        self.test_tone_keep = Some(data.clone());
         self.engine.lock().preview = Some((data, 0.0));
     }
 

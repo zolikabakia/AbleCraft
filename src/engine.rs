@@ -101,6 +101,10 @@ struct MidiFxState {
     cc_sent: Vec<i32>,
     /// A spare event buffer (see `midi_fx_timed_apply`)
     scratch: Vec<Ev>,
+    /// The Arpeggiator's keys and pattern, kept to be filled again each step: they were new
+    /// lists every step on the audio thread (#20)
+    arp_keys: Vec<(u8, u8)>,
+    arp_seq: Vec<(u8, u8)>,
     /// MIDI Latch: the id of each note it holds (its note-off is sent with that id, whichever
     /// key press lets it go)
     latched: Vec<(u8, u32)>,
@@ -625,6 +629,10 @@ impl TrackCell {
 /// after each block (`Rt::publish`); the tracks' own values are in their `TrackCell`s.
 #[derive(Default)]
 pub struct Readout {
+    /// how many worker threads the live engine wants and hasn't got (0: none wanted); the
+    /// screen makes them and hands them over (`Engine::keep_pool`) - they were started inside the
+    /// audio callback (#19)
+    pool_want: std::sync::atomic::AtomicUsize,
     /// how many times it was written (the screen notices when the sound card stopped asking)
     renders: AtomicU64,
     /// changes whenever the engine's tracks come or go (the screen fetches the cells again)
@@ -1011,7 +1019,7 @@ impl TrackRt {
             events: Vec::with_capacity(512),
             mod_vol: None,
             mod_pan: None,
-            ext_on: Vec::with_capacity(32),
+            ext_on: Vec::with_capacity(EXT_ON_MAX),
             expr_on: false,
             dline: vec![],
             dpos: 0,
@@ -1035,6 +1043,138 @@ pub struct LiveEv {
     /// The live note's identity (0: none - a pad clicked on screen): its note-on, note-off and
     /// expression share it (see `Ev::id`).
     pub id: u32,
+}
+
+/// Room in the input ring: four seconds at 96 kHz.
+pub const INPUT_RING: usize = 384_000;
+
+/// The sound card's input on its way to the engine: a ring of stereo frames with one writer (the
+/// input callback) and one reader (the engine), no lock between them, its room made up front.
+/// The output waited on a lock the input held while it pushed a whole buffer, and the input
+/// could run at a lower priority (#21). A frame that doesn't fit is dropped; the reader keeps the
+/// queue to `keep` frames, so a stopped output doesn't leave old sound waiting.
+pub struct InputRing {
+    buf: Box<[std::sync::atomic::AtomicU64]>,
+    /// frames read and written so far (positions in the ring: these modulo its size)
+    head: std::sync::atomic::AtomicUsize,
+    tail: std::sync::atomic::AtomicUsize,
+    keep: std::sync::atomic::AtomicUsize,
+}
+
+impl InputRing {
+    pub fn new(room: usize) -> Self {
+        let room = room.max(2);
+        Self { buf: (0..room).map(|_| std::sync::atomic::AtomicU64::new(0)).collect(), head: Default::default(), tail: Default::default(), keep: std::sync::atomic::AtomicUsize::new(room) }
+    }
+
+    /// A ring holding `frames` (for tests).
+    pub fn from_frames(frames: &[[f32; 2]]) -> Self {
+        let r = Self::new(frames.len().max(INPUT_RING));
+        for f in frames {
+            r.push(*f);
+        }
+        r
+    }
+
+    /// How many frames the reader keeps waiting at most.
+    pub fn set_keep(&self, keep: usize) {
+        self.keep.store(keep.clamp(1, self.buf.len()), std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// The writer: one frame on the end, or false when the ring is full.
+    pub fn push(&self, [l, r]: [f32; 2]) -> bool {
+        let t = self.tail.load(std::sync::atomic::Ordering::Relaxed);
+        let h = self.head.load(std::sync::atomic::Ordering::Acquire);
+        if t.wrapping_sub(h) >= self.buf.len() {
+            return false;
+        }
+        self.buf[t % self.buf.len()].store((l.to_bits() as u64) | ((r.to_bits() as u64) << 32), std::sync::atomic::Ordering::Relaxed);
+        self.tail.store(t.wrapping_add(1), std::sync::atomic::Ordering::Release);
+        true
+    }
+
+    /// The reader: the oldest frame.
+    pub fn pop(&self) -> Option<[f32; 2]> {
+        let h = self.head.load(std::sync::atomic::Ordering::Relaxed);
+        let t = self.tail.load(std::sync::atomic::Ordering::Acquire);
+        if h == t {
+            return None;
+        }
+        let v = self.buf[h % self.buf.len()].load(std::sync::atomic::Ordering::Relaxed);
+        self.head.store(h.wrapping_add(1), std::sync::atomic::Ordering::Release);
+        Some([f32::from_bits(v as u32), f32::from_bits((v >> 32) as u32)])
+    }
+
+    /// How many frames wait.
+    pub fn len(&self) -> usize {
+        self.tail.load(std::sync::atomic::Ordering::Acquire).wrapping_sub(self.head.load(std::sync::atomic::Ordering::Acquire))
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// The reader: the oldest frames past `keep` let go.
+    pub fn trim(&self) {
+        let keep = self.keep.load(std::sync::atomic::Ordering::Relaxed);
+        let t = self.tail.load(std::sync::atomic::Ordering::Acquire);
+        let h = self.head.load(std::sync::atomic::Ordering::Relaxed);
+        if t.wrapping_sub(h) > keep {
+            self.head.store(t.wrapping_sub(keep), std::sync::atomic::Ordering::Release);
+        }
+    }
+
+    /// Everything waiting let go (by the reader, or with no reader and writer running).
+    pub fn clear(&self) {
+        self.head.store(self.tail.load(std::sync::atomic::Ordering::Acquire), std::sync::atomic::Ordering::Release);
+    }
+}
+
+/// Samples (interleaved stereo) in each chunk of a take: a second at 48 kHz.
+pub const TAKE_CHUNK: usize = 96_000;
+/// The most empty chunks kept ready.
+pub const TAKE_SPARES_MAX: usize = 64;
+
+/// A take being recorded: its audio in chunks of `TAKE_CHUNK` samples. A full chunk is followed
+/// by an empty one the screen made ahead, so a long take is never grown and copied in the audio
+/// callback - doubling a 10-minute take moved about 128 MB there, and the sound broke up (#18).
+#[derive(Default)]
+pub struct Take {
+    chunks: Vec<Vec<f32>>,
+}
+
+impl Take {
+    /// One stereo frame on the end; a new chunk from `spare` when the last is full (one made
+    /// here only when the screen fell behind).
+    fn push2(&mut self, l: f32, r: f32, spare: &mut Vec<Vec<f32>>) {
+        if self.chunks.last().is_none_or(|c| c.len() + 2 > c.capacity()) {
+            let mut c = spare.pop().unwrap_or_else(|| Vec::with_capacity(TAKE_CHUNK));
+            c.clear();
+            self.chunks.push(c);
+        }
+        if let Some(c) = self.chunks.last_mut() {
+            c.push(l);
+            c.push(r);
+        }
+    }
+
+    /// How many samples (interleaved) it holds.
+    pub fn len(&self) -> usize {
+        self.chunks.iter().map(|c| c.len()).sum()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// The whole take as one run of interleaved stereo frames (on the screen's side).
+    pub fn into_vec(self) -> Vec<f32> {
+        let mut v = Vec::with_capacity(self.len());
+        for c in self.chunks {
+            v.extend_from_slice(&c);
+        }
+        v
+    }
 }
 
 pub struct Rt {
@@ -1079,7 +1219,7 @@ pub struct Rt {
     cut_at_loop: Option<f64>,
     /// MIDI output to external synths (none while bouncing or freezing) and the names of its
     /// ports, matched against a track's MIDI To
-    pub midi_out: Option<std::sync::mpsc::Sender<crate::midi_out::OutMsg>>,
+    pub midi_out: Option<std::sync::mpsc::SyncSender<crate::midi_out::OutMsg>>,
     pub out_ports: Vec<String>,
     /// The output ports that send MIDI clock (Settings > Link, Tempo & MIDI > Sync), the
     /// part of a clock tick still to come, and whether the clock was running last block.
@@ -1109,10 +1249,13 @@ pub struct Rt {
     /// Sound card input: frames the input stream left (shared with it), this block's input,
     /// whether armed audio tracks record now, and their takes so far (start beat, interleaved
     /// stereo frames) by track id.
-    pub input_fifo: Option<Arc<Mutex<std::collections::VecDeque<[f32; 2]>>>>,
+    pub input_fifo: Option<Arc<InputRing>>,
     in_buf: Vec<Vec<f32>>,
     pub rec_on: bool,
-    pub takes: HashMap<u64, (f64, Vec<f32>)>,
+    pub takes: HashMap<u64, (f64, Take)>,
+    /// Empty take chunks made ahead by the screen (`Engine::keep_take_room`), for a take that
+    /// fills its last one.
+    pub spare_chunks: Vec<Vec<f32>>,
     /// How late recorded input arrives (frames): what waits in the input queue plus one
     /// output buffer (the performer plays along with what they hear). Smoothed.
     pub rec_latency: f32,
@@ -1130,6 +1273,11 @@ pub struct Rt {
     /// over threads, the tracks listened to): kept from block to block and let go (on the
     /// calling thread) whenever the Set is replaced, instead of worked out 750 times a second
     block_plan: Option<Arc<BlockPlan>>,
+    /// This engine's own thread count instead of the shared setting (0: the setting); a test
+    /// sets it, so tests running side by side can't change each other's count (#83).
+    pub(crate) threads_here: usize,
+    /// Blocks this engine shared out over more than one thread.
+    pub(crate) blocks_shared: usize,
     /// Delay Compensation's waits (see `Pdc`), the key being built each block, and the lines
     /// for the tracks' sum in Main and for the click
     pdc: Arc<Pdc>,
@@ -1245,20 +1393,33 @@ fn midi_fx_apply(kind: &str, p: &dyn Plugin, song: &Song, frame0: u64, evs: &mut
         "midi_chord" => {
             // a chord type stacks its own intervals; Manual uses the six shifts
             let kind_i = g("type").round() as usize;
-            let shifts: Vec<i32> = if kind_i > 0 {
-                crate::fx::CHORD_SHAPES.get(kind_i).map(|s| s.to_vec()).unwrap_or_default()
+            // (the shifts in a fixed array and the added notes put straight on the list: two new
+            // lists every block on the audio thread before - #20)
+            let mut shifts = [0i32; 8];
+            let mut ns = 0;
+            if kind_i > 0 {
+                for &s in crate::fx::CHORD_SHAPES.get(kind_i).map(|s| &s[..]).unwrap_or(&[]).iter().take(8) {
+                    shifts[ns] = s;
+                    ns += 1;
+                }
             } else {
-                ["s1", "s2", "s3", "s4", "s5", "s6"].iter().map(|k| g(k).round() as i32).filter(|s| *s != 0).collect()
-            };
-            let vk = g("vel") / 100.0;
-            let mut extra = vec![];
-            for e in evs.iter() {
-                for s in &shifts {
-                    let v = if e.on { ((e.vel as f32 * vk).round() as i32).clamp(1, 127) as u8 } else { 0 };
-                    extra.push(Ev { offset: e.offset, on: e.on, pitch: clamp(e.pitch as i32 + s), vel: v, id: e.id });
+                for k in ["s1", "s2", "s3", "s4", "s5", "s6"] {
+                    let s = g(k).round() as i32;
+                    if s != 0 {
+                        shifts[ns] = s;
+                        ns += 1;
+                    }
                 }
             }
-            evs.extend(extra);
+            let vk = g("vel") / 100.0;
+            let played = evs.len();
+            for k in 0..played {
+                let e = evs[k];
+                for s in &shifts[..ns] {
+                    let v = if e.on { ((e.vel as f32 * vk).round() as i32).clamp(1, 127) as u8 } else { 0 };
+                    evs.push(Ev { offset: e.offset, on: e.on, pitch: clamp(e.pitch as i32 + s), vel: v, id: e.id });
+                }
+            }
             evs.sort_unstable_by_key(|e| (e.offset, e.on));
         }
         "midi_velocity" => {
@@ -1694,11 +1855,14 @@ fn midi_fx_timed_apply(kind: &str, p: &dyn Plugin, st: &mut MidiFxState, tempo: 
                 if at >= frame0 + n as u64 || st.held.is_empty() {
                     break;
                 }
-                let mut keys: Vec<(u8, u8)> = st.held.clone();
+                let mut keys = std::mem::take(&mut st.arp_keys);
+                keys.clear();
+                keys.extend_from_slice(&st.held);
                 if style != 4 {
                     keys.sort_by_key(|k| k.0);
                 }
-                let mut seq: Vec<(u8, u8)> = vec![];
+                let mut seq = std::mem::take(&mut st.arp_seq);
+                seq.clear();
                 for o in 0..octaves {
                     for k in &keys {
                         seq.push(((k.0 as i32 + o as i32 * distance).clamp(0, 127) as u8, k.1));
@@ -1769,6 +1933,8 @@ fn midi_fx_timed_apply(kind: &str, p: &dyn Plugin, st: &mut MidiFxState, tempo: 
                     st.sounding = Some(pitch);
                 }
                 st.step += 1;
+                st.arp_keys = keys;
+                st.arp_seq = seq;
                 // Swing: every second step a little late
                 let sw = (rate as f64 * swing * 0.5) as u64;
                 let next = if st.step % 2 == 1 { at + rate + sw } else { (at + rate).saturating_sub(sw) };
@@ -1805,13 +1971,19 @@ pub fn ext_input(t: &Track) -> bool {
 
 /// The input a track hears: channels 1 and 2 as a stereo pair (`ch` 0), or one channel on both
 /// sides (`ch` 1 or 2).
-pub fn input_channels(inp: &[Vec<f32>], ch: u8, n: usize) -> Vec<Vec<f32>> {
-    let n = n.min(inp[0].len());
-    match ch {
-        1 => vec![inp[0][..n].to_vec(), inp[0][..n].to_vec()],
-        2 => vec![inp[1][..n].to_vec(), inp[1][..n].to_vec()],
-        _ => vec![inp[0][..n].to_vec(), inp[1][..n].to_vec()],
-    }
+pub fn input_channels(inp: &[Vec<f32>], ch: u8, n: usize) -> [[f32; CHUNK]; 2] {
+    // (a block's worth in fixed arrays, not two new lists for every monitored track every
+    // block - #20; past `n`, silence)
+    let n = n.min(inp[0].len()).min(CHUNK);
+    let (a, b) = match ch {
+        1 => (0, 0),
+        2 => (1, 1),
+        _ => (0, 1),
+    };
+    let mut out = [[0.0f32; CHUNK]; 2];
+    out[0][..n].copy_from_slice(&inp[a.min(inp.len() - 1)][..n]);
+    out[1][..n].copy_from_slice(&inp[b.min(inp.len() - 1)][..n]);
+    out
 }
 
 /// The clip a track is playing for its clip envelopes, where it is in itself and how long it has
@@ -1846,10 +2018,10 @@ fn modulate(tr: &mut TrackRt, di: usize, t: &Track, n: usize, sr: f32, tempo: f6
     let get = |id: &str| md.info().and_then(|i| i.params.iter().position(|p| p.id == id)).and_then(|k| md.params.get(k).copied()).unwrap_or(0.0);
     let secs = n as f64 / sr.max(1.0) as f64;
     // what the MIDI modulators hear this block: the track's notes (after its MIDI effects)
-    let notes: Vec<(bool, u8, u8)> = tr.events.iter().map(|e| (e.on, e.pitch, e.vel)).collect();
+    // (read from the track's own list, not copied into a new one every block - #20)
     let m = if matches!(md.kind.as_str(), "mod_expr" | "mod_envmidi" | "mod_shaper") {
         let d = &mut tr.devs[di];
-        for &(on, pitch, vel) in &notes {
+        for &Ev { on, pitch, vel, .. } in &tr.events {
             if on {
                 d.mod_src[0] = vel as f32 / 127.0;
                 d.mod_src[4] = pitch as f32 / 127.0;
@@ -1964,7 +2136,9 @@ fn modulate(tr: &mut TrackRt, di: usize, t: &Track, n: usize, sr: f32, tempo: f6
         d.mod_env * get("depth") / 100.0
     };
     tr.devs[di].mod_out = m;
-    for (tuid, tp) in tr.devs[di].mod_targets.clone() {
+    // (read in place, not cloned into a new list every block - #20)
+    for k in 0..tr.devs[di].mod_targets.len() {
+        let (tuid, tp) = tr.devs[di].mod_targets[k];
         if tuid == t.uid {
             // the track's own mixer: volume or pan, around their settings
             let target = if tp == 0 { AutoTarget::Volume } else { AutoTarget::Pan };
@@ -2147,6 +2321,7 @@ impl Rt {
             in_buf: vec![vec![0.0; CHUNK]; 2],
             rec_on: false,
             takes: HashMap::new(),
+            spare_chunks: Vec::with_capacity(TAKE_SPARES_MAX),
             rec_latency: 0.0,
             out_frames: 0,
             slot_rec: HashMap::new(),
@@ -2154,6 +2329,8 @@ impl Rt {
             prev_ret: vec![],
             sc_bus: HashMap::new(),
             block_plan: None,
+            threads_here: 0,
+            blocks_shared: 0,
             pdc: Arc::new(Pdc::default()),
             pdc_key: Vec::with_capacity(64),
             mline: vec![],
@@ -2458,7 +2635,10 @@ impl Rt {
 
     pub fn launch_scene(&mut self, scene: usize) {
         let song = self.song.clone();
-        if let Some(Some(tempo)) = song.scenes.get(scene).map(|s| s.tempo) {
+        // (the screen hands the scene's tempo over first, outside the lock: the copy here - the
+        // whole Set, under the lock - is only for a caller that didn't - #23)
+        if let Some(Some(tempo)) = song.scenes.get(scene).map(|s| s.tempo)
+            && song.tempo != tempo {
             let mut s = (*song).clone();
             s.tempo = tempo;
             self.song = Arc::new(s);
@@ -2682,18 +2862,18 @@ impl Rt {
         let mut used: Vec<(usize, u8)> = vec![];
         for tr in self.tracks.values_mut() {
             for (port, ch, pitch) in tr.ext_on.drain(..) {
-                let _ = tx.send((port, crate::midi_out::note_msg(ch, false, pitch, 0)));
+                let _ = tx.try_send((port, crate::midi_out::note_msg(ch, false, pitch, 0)));
                 if !used.contains(&(port, ch)) {
                     used.push((port, ch));
                 }
             }
         }
         if all_ports {
-            let _ = tx.send((usize::MAX, [0; 3]));
+            let _ = tx.try_send((usize::MAX, [0; 3]));
         } else {
             for (port, ch) in used {
-                let _ = tx.send((port, [0xB0 | (ch & 0x0F), 64, 0]));
-                let _ = tx.send((port, [0xB0 | (ch & 0x0F), 123, 0]));
+                let _ = tx.try_send((port, [0xB0 | (ch & 0x0F), 64, 0]));
+                let _ = tx.try_send((port, [0xB0 | (ch & 0x0F), 123, 0]));
             }
         }
     }
@@ -2790,7 +2970,7 @@ impl Rt {
         }
         let all = |m: [u8; 3]| {
             for &p in &self.clock_ports {
-                let _ = tx.send((p, m));
+                let _ = tx.try_send((p, m));
             }
         };
         // the wire messages are craft-libs' (craft-midi `sync`); when to send them stays here
@@ -2883,6 +3063,19 @@ impl Rt {
         ((((end - self.beat) / bpf).ceil() as usize).clamp(1, n), true)
     }
 
+    /// Tempo Follower on or off: its follower made (for this rate) or let go here, on the
+    /// caller's thread - the screen's - not in the audio callback (#60).
+    pub fn set_follow(&mut self, on: bool) {
+        self.follow = on;
+        if on {
+            if self.follower.as_ref().is_none_or(|f| f.sr != self.sr) {
+                self.follower = Some(crate::follow::TempoFollower::new(self.sr));
+            }
+        } else {
+            self.follower = None;
+        }
+    }
+
     fn render_chunk(&mut self, n: usize) {
         // the song's tempo lane: while playing, the tempo follows it block by block
         if self.playing
@@ -2892,9 +3085,9 @@ impl Rt {
                 }
         // Tempo Follower: the beat heard on the input (the last block's) sets the tempo, unless a
         // tempo lane is playing it
-        if self.follow && self.input_fifo.is_some() {
-            let sr = self.sr;
-            let f = self.follower.get_or_insert_with(|| crate::follow::TempoFollower::new(sr));
+        // (the follower is made and let go by `set_follow`, on the screen's side, not here - #60)
+        if self.follow && self.input_fifo.is_some()
+            && let Some(f) = self.follower.as_mut() {
             let m = n.min(CHUNK).min(self.in_buf[0].len());
             let mut mono = [0.0f32; CHUNK];
             for (i, v) in mono[..m].iter_mut().enumerate() {
@@ -2908,8 +3101,6 @@ impl Rt {
                     self.followed_syncs = self.song_syncs;
                 }
             }
-        } else if self.follower.is_some() {
-            self.follower = None;
         }
         let song = self.song.clone();
         // (Network Sync plays a touch faster or slower to stay in step with the other copies)
@@ -2920,16 +3111,18 @@ impl Rt {
         for c in self.in_buf.iter_mut() {
             c.iter_mut().for_each(|v| *v = 0.0);
         }
-        if let Some(f) = self.input_fifo.as_ref()
-            && let Ok(mut q) = f.lock() {
-                for i in 0..n.min(CHUNK) {
-                    let Some([l, r]) = q.pop_front() else { break };
-                    self.in_buf[0][i] = l;
-                    self.in_buf[1][i] = r;
-                }
-                let now = (q.len() + self.out_frames) as f32;
-                self.rec_latency = if self.rec_latency == 0.0 { now } else { self.rec_latency * 0.99 + now * 0.01 };
+        // (from a ring the input callback fills without a lock: the output waited on one the
+        // input held while it pushed a whole buffer - #21)
+        if let Some(q) = self.input_fifo.as_ref() {
+            q.trim();
+            for i in 0..n.min(CHUNK) {
+                let Some([l, r]) = q.pop() else { break };
+                self.in_buf[0][i] = l;
+                self.in_buf[1][i] = r;
             }
+            let now = (q.len() + self.out_frames) as f32;
+            self.rec_latency = if self.rec_latency == 0.0 { now } else { self.rec_latency * 0.99 + now * 0.01 };
+        }
 
         // arrangement loop
         let before_wrap = self.beat;
@@ -2972,7 +3165,9 @@ impl Rt {
         // in Cue mode the Solo buttons cue instead: they no longer silence the other tracks
         let any_solo = !song.cue_mode && song.tracks.iter().any(|t| t.solo);
         // which returns take their sends before the faders (Pre)
-        let send_pre: Vec<bool> = song.returns.iter().map(|r| r.send_pre).collect();
+        // (each return's Pre switch read from the Set, not gathered into a list every chunk -
+        // #20)
+        let send_pre = &song.returns[..];
         let transport = Transport {
             playing,
             recording: false,
@@ -3001,7 +3196,7 @@ impl Rt {
         let frame0 = self.frame;
         // routing between tracks (In/Out choosers): sources are worked out before the tracks
         // they feed, which pick up what was passed on
-        let threads = perf::threads();
+        let threads = if self.threads_here > 0 && !crate::par::inside() { self.threads_here.min(64) } else { perf::threads() };
         let bp = match &self.block_plan {
             Some(b) if b.threads == threads && b.tracks == song.tracks.len() => b.clone(),
             _ => {
@@ -3027,9 +3222,17 @@ impl Rt {
         // sidechains and routing between tracks are shared out too; the result is exactly the
         // same as working through the tracks one by one
         let waves = &bp.waves;
-        let parallel = threads > 1 && waves.iter().any(|w| w.len() >= 2);
+        let mut parallel = threads > 1 && waves.iter().any(|w| w.len() >= 2);
         if parallel && self.pool.as_ref().is_none_or(|p| p.workers() != threads - 1) {
-            self.pool = Some(Pool::new(threads - 1));
+            if self.offline {
+                // (an export or a test: not the audio callback, so made here)
+                self.pool = Some(Pool::new(threads - 1));
+            } else {
+                // (asked of the screen, which starts the threads outside the lock; until they
+                // come, the block is worked through on this thread - the same sound)
+                self.readout.pool_want.store(threads - 1, std::sync::atomic::Ordering::Relaxed);
+                parallel = false;
+            }
         }
         // what follows a track's devices: its sound kept for sidechains and Audio From, its
         // track delay, and its mix into Main (or the track it goes to) and the cue
@@ -3057,10 +3260,10 @@ impl Rt {
                         // Audio To another track: after the fader, into that track instead of Main
                         Some(d) => {
                             let mut into = audio_in.remove(&d).unwrap_or_else(|| vec![vec![0.0; n]; 2]);
-                            mix_out(t, tr, n, any_solo, self.xfader, &mut self.ret_bus, &mut into, auto_beat, clip_env, &send_pre, pdc.send.get(ti).copied().unwrap_or(0), None, self.sr);
+                            mix_out(t, tr, n, any_solo, self.xfader, &mut self.ret_bus, &mut into, auto_beat, clip_env, send_pre, pdc.send.get(ti).copied().unwrap_or(0), None, self.sr);
                             audio_in.insert(d, into);
                         }
-                        None => mix_out(t, tr, n, any_solo, self.xfader, &mut self.ret_bus, &mut self.master_buf, auto_beat, clip_env, &send_pre, pdc.send.get(ti).copied().unwrap_or(0), song.surround.then_some(&mut self.sur_buf[..]), self.sr),
+                        None => mix_out(t, tr, n, any_solo, self.xfader, &mut self.ret_bus, &mut self.master_buf, auto_beat, clip_env, send_pre, pdc.send.get(ti).copied().unwrap_or(0), song.surround.then_some(&mut self.sur_buf[..]), self.sr),
                     }
                     // Cue mode with a cue output of its own: a cued track is heard there too (before
                     // its fader, at the cue volume)
@@ -3275,10 +3478,9 @@ impl Rt {
                     _ => 0,
                 };
                 if (self.rec_on || self.slot_rec.contains_key(&t.uid)) && playing && t.arm && !counting_in && from_frame < n {
-                    let take = self.takes.entry(t.uid).or_insert_with(|| (a0, Vec::new()));
+                    let take = self.takes.entry(t.uid).or_insert_with(|| (a0, Take { chunks: Vec::with_capacity(256) }));
                     for i in from_frame..n.min(inp[0].len()) {
-                        take.1.push(inp[0][i]);
-                        take.1.push(inp[1][i]);
+                        take.1.push2(inp[0][i], inp[1][i], &mut self.spare_chunks);
                     }
                 }
             }
@@ -3365,7 +3567,7 @@ impl Rt {
             if !tr.ext_on.is_empty() && tr.events.is_empty() && tr.held.is_empty() && tr.live_held.is_empty() && (!playing || t.output.is_empty()) {
                 if let Some(tx) = self.midi_out.as_ref() {
                     for (port, ch, pitch) in tr.ext_on.drain(..) {
-                        let _ = tx.send((port, crate::midi_out::note_msg(ch, false, pitch, 0)));
+                        let _ = tx.try_send((port, crate::midi_out::note_msg(ch, false, pitch, 0)));
                     }
                 } else {
                     tr.ext_on.clear();
@@ -3417,7 +3619,7 @@ impl Rt {
                 tr.note_expr.extend(tr.live_expr.iter().map(|(id, (v, p))| (*p, *id, v[0], v[1], v[2])));
             }
             let shared = if per_note { None } else { clip_env.and_then(|(c, pos, _)| crate::model::expression_at(c, pos)) };
-            let expr_msgs: Vec<[u8; 3]> = if t.kind == TrackKind::Midi { expression_msgs(shared, &mut tr.expr_on) } else { Vec::new() };
+            let expr_msgs = if t.kind == TrackKind::Midi { expression_msgs(shared, &mut tr.expr_on) } else { ExprMsgs::default() };
             let clip_env = clip_env.filter(|(c, _, _)| !c.envelopes.is_empty()).map(|(c, b, e)| (c.envelopes.as_slice(), b, e));
             if let Some((lanes, cb, ce)) = clip_env {
                 apply_device_auto(&mut tr.devs, lanes, cb, ce);
@@ -3433,7 +3635,10 @@ impl Rt {
             // (each in its place among the live notes: a keyboard's message keeps the place it
             // came in - a key let go just before the pedal goes down isn't held - the others
             // come first)
-            let mut ctl: Vec<Ctl> = cc_msgs.iter().chain(expr_msgs.iter()).map(|m| (0, *m)).collect();
+            // (the track's own list, filled again each block: a new one every block before - #20)
+            let mut ctl = std::mem::take(&mut tr.ctl);
+            ctl.clear();
+            ctl.extend(cc_msgs.iter().chain(expr_msgs.iter()).map(|m| (0, *m)));
             if keys_in {
                 ctl.extend(self.live_midi.iter().filter(|(u, m, mpe, _)| *u == t.uid && !(per_note && *mpe && per_note_msg(m))).map(|(_, m, _, at)| (live_offset(*at, n), *m)));
             }
@@ -3450,6 +3655,7 @@ impl Rt {
                 continue;
             }
             run_devices(tr, t, &ctl, &transport, &song, frame0, self.sr, n, playing, c0, &self.sc_bus, Some((&mut self.ext_send, &self.in_buf)));
+            tr.ctl = ctl;
             post_stage!(ti, t, tr, auto_beat, clip_env);
         }
         if parallel {
@@ -3479,6 +3685,7 @@ impl Rt {
             }
             if jobs.len() >= 2 {
                 perf::PARALLEL_BLOCKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                self.blocks_shared += 1;
             }
             // then, in order, what follows the devices
             for &ti in wave.iter() {
@@ -3758,7 +3965,7 @@ fn xfade_gain(assign: u8, xf: f32) -> f32 {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn mix_out(t: &Track, tr: &mut TrackRt, n: usize, any_solo: bool, xf: f32, ret: &mut [Vec<Vec<f32>>], master: &mut [Vec<f32>], auto_beat: Option<f64>, clip_env: Option<(&[AutoLane], f64, f64)>, send_pre: &[bool], send_lag: usize, mut sur: Option<&mut [Vec<f32>]>, sr: f32) {
+fn mix_out(t: &Track, tr: &mut TrackRt, n: usize, any_solo: bool, xf: f32, ret: &mut [Vec<Vec<f32>>], master: &mut [Vec<f32>], auto_beat: Option<f64>, clip_env: Option<(&[AutoLane], f64, f64)>, send_pre: &[Track], send_lag: usize, mut sur: Option<&mut [Vec<f32>]>, sr: f32) {
     let muted = t.mute || (any_solo && !t.solo && t.kind != TrackKind::Return);
     // drawn envelopes take over from the static controls while the timeline plays
     let vol_db = match (auto_beat, t.auto_lane(AutoTarget::Volume)) {
@@ -3776,16 +3983,13 @@ fn mix_out(t: &Track, tr: &mut TrackRt, n: usize, any_solo: bool, xf: f32, ret: 
         _ => t.pan,
     };
     let pan = tr.mod_pan.unwrap_or(pan);
-    let send_vals: Vec<f32> = t
-        .sends
-        .iter()
-        .enumerate()
-        .map(|(si, &s)| match (clip_lane(AutoTarget::Send(si)), auto_beat, t.auto_lane(AutoTarget::Send(si))) {
-            (Some(v), _, _) => v,
-            (None, Some(b), Some(l)) => l.value_at(b),
-            _ => s,
-        })
-        .collect();
+    // (each send's level worked out where it is used, not gathered into a new list for every
+    // track every chunk - #20)
+    let send_val = |si: usize| match (clip_lane(AutoTarget::Send(si)), auto_beat, t.auto_lane(AutoTarget::Send(si))) {
+        (Some(v), _, _) => v,
+        (None, Some(b), Some(l)) => l.value_at(b),
+        _ => t.sends.get(si).copied().unwrap_or(0.0),
+    };
     let g = if muted { 0.0 } else { db_to_gain(vol_db) * clip_vol * xfade_gain(t.xfade, xf) };
     let (gl, gr) = pan_gains(pan);
     // Split Stereo Pan: each channel placed on its own
@@ -3801,7 +4005,7 @@ fn mix_out(t: &Track, tr: &mut TrackRt, n: usize, any_solo: bool, xf: f32, ret: 
         tr.sline = vec![[0.0; 4]; send_lag];
         tr.spos = 0;
     }
-    let sends_on = send_vals.iter().any(|s| *s > 0.0);
+    let sends_on = (0..t.sends.len()).any(|si| send_val(si) > 0.0);
     // a track sent "Sends Only" reaches the returns but not the main bus
     let to_main = t.output != "Sends Only";
     // Surround Panner (Main Out 5.1): the track goes to the six channels where it puts it,
@@ -3888,14 +4092,15 @@ fn mix_out(t: &Track, tr: &mut TrackRt, n: usize, any_solo: bool, xf: f32, ret: 
                     [pre_l[i], pre_r[i], post_l[i], post_r[i]] = old;
                 }
             }
-            for (si, s) in send_vals.iter().enumerate() {
+            for si in 0..t.sends.len() {
+                let s = &send_val(si);
                 if *s <= 0.0 {
                     continue;
                 }
                 // (a bus held out - a return's send to itself or an earlier one - has no channels)
                 let Some(b) = ret.get_mut(si).filter(|b| b.len() >= 2) else { continue };
                 // a Pre send takes the sound before the fader (a muted track sends nothing)
-                let pre = send_pre.get(si).copied().unwrap_or(false);
+                let pre = send_pre.get(si).is_some_and(|r| r.send_pre);
                 if pre && muted {
                     continue;
                 }
@@ -4040,14 +4245,43 @@ fn cc_control_msgs(p: &dyn Plugin, st: &mut MidiFxState, out: &mut Vec<[u8; 3]>)
 /// block the pitch bend range is set to 12 semitones (RPN 0), then pitch bend, CC 74 (slide)
 /// and channel pressure; when the expression ends everything goes back to rest and to the
 /// usual 2-semitone range.
-fn expression_msgs(now: Option<(f32, f32, f32)>, on: &mut bool) -> Vec<[u8; 3]> {
+/// Up to nine controller messages, held in place: no list is made for them on the audio thread
+/// (#20).
+#[derive(Default)]
+struct ExprMsgs {
+    m: [[u8; 3]; 9],
+    n: usize,
+}
+
+impl ExprMsgs {
+    fn push(&mut self, x: [u8; 3]) {
+        if self.n < self.m.len() {
+            self.m[self.n] = x;
+            self.n += 1;
+        }
+    }
+    fn extend(&mut self, xs: impl IntoIterator<Item = [u8; 3]>) {
+        for x in xs {
+            self.push(x);
+        }
+    }
+}
+
+impl std::ops::Deref for ExprMsgs {
+    type Target = [[u8; 3]];
+    fn deref(&self) -> &[[u8; 3]] {
+        &self.m[..self.n]
+    }
+}
+
+fn expression_msgs(now: Option<(f32, f32, f32)>, on: &mut bool) -> ExprMsgs {
     // (the null RPN after it: the instrument stops listening, so a later CC 6 is no range)
     let range = |semis: u8| [[0xB0, 101, 0], [0xB0, 100, 0], [0xB0, 6, semis], [0xB0, 38, 0], [0xB0, 101, 127], [0xB0, 100, 127]];
     let bend = |semis: f32| {
         let v = ((semis / 12.0).clamp(-1.0, 1.0) * 8191.0 + 8192.0).round().clamp(0.0, 16383.0) as u16;
         [0xE0, (v & 0x7F) as u8, (v >> 7) as u8]
     };
-    let mut out = Vec::new();
+    let mut out = ExprMsgs::default();
     match now {
         Some((b, slide, press)) => {
             if !*on {
@@ -4074,10 +4308,16 @@ thread_local! {
     /// Devices made ready outside the engine's lock for the sync about to happen (on the thread
     /// that syncs: the UI's), by id.
     static PREPARED: std::cell::RefCell<HashMap<u64, DevRt>> = std::cell::RefCell::new(HashMap::new());
+    /// How many devices syncs on this thread took ready-made (for the tests: counted per thread,
+    /// so a test running alongside, syncing its own Set, doesn't add to it - #84).
+    static PREPARED_USED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// How many devices a sync took ready-made (for the tests).
-pub static PREPARED_USED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+/// How many devices syncs on this thread have taken ready-made.
+#[cfg(test)]
+fn prepared_used() -> usize {
+    PREPARED_USED.with(|c| c.get())
+}
 
 /// Every device of the Set that the engine doesn't have yet - or has as another kind, or with
 /// Hi-Quality the other way (a new instance either way) - made ready (racks' and kits' chains
@@ -4145,6 +4385,10 @@ pub fn sync_song_counted(engine: &std::sync::Mutex<Rt>, song: &Song, n: Option<u
     };
     let ready = prepare_devices(song, &have, sr, offline);
     PREPARED.with(|m| *m.borrow_mut() = ready);
+    // (the Cycle Blend samples analysed here, outside the lock - #49)
+    for t in song.tracks.iter().chain(song.returns.iter()).chain(std::iter::once(&song.master)) {
+        crate::cycleblend::warm_analyses(&t.devices);
+    }
     // the engine's copy of the Set is made before the lock, and the one it replaces is freed
     // after it (see `Rt::sync_with`)
     let grooved = Arc::new(crate::model::grooved(song));
@@ -4164,20 +4408,27 @@ pub fn sync_song_counted(engine: &std::sync::Mutex<Rt>, song: &Song, n: Option<u
 /// A track's MIDI going out to an external port on channel `ch` (MIDI To a port, or the
 /// External Instrument): its control messages, then its notes, keeping track of the notes left
 /// sounding there so they can be let go.
-fn send_midi_out(tx: &std::sync::mpsc::Sender<crate::midi_out::OutMsg>, port: usize, ch: u8, cc_msgs: &[[u8; 3]], events: &[Ev], ext_on: &mut Vec<(usize, u8, u8)>) {
+/// The most notes a track remembers sending to outside gear at once (room made up front).
+const EXT_ON_MAX: usize = 256;
+
+fn send_midi_out(tx: &std::sync::mpsc::SyncSender<crate::midi_out::OutMsg>, port: usize, ch: u8, cc_msgs: &[[u8; 3]], events: &[Ev], ext_on: &mut Vec<(usize, u8, u8)>) {
     for m in cc_msgs {
-        let _ = tx.send((port, [m[0] | ch, m[1], m[2]]));
+        let _ = tx.try_send((port, [m[0] | ch, m[1], m[2]]));
     }
     for e in events {
         if e.on {
-            let _ = tx.send((port, crate::midi_out::note_msg(ch, true, e.pitch, e.vel)));
-            ext_on.push((port, ch, e.pitch));
+            let _ = tx.try_send((port, crate::midi_out::note_msg(ch, true, e.pitch, e.vel)));
+            // (within the room made for it: a track holding more notes than that on outside gear
+            // keeps sending them, but no longer remembers the extra ones' ports - #30)
+            if ext_on.len() < EXT_ON_MAX {
+                ext_on.push((port, ch, e.pitch));
+            }
         } else {
             // (to the port and channel its note went to: the track's MIDI To may have changed
             // since, and the old synth would keep it sounding)
             let k = ext_on.iter().position(|x| x.0 == port && x.1 == ch && x.2 == e.pitch).or_else(|| ext_on.iter().position(|x| x.2 == e.pitch));
             let (p, c) = k.map_or((port, ch), |k| (ext_on[k].0, ext_on[k].1));
-            let _ = tx.send((p, crate::midi_out::note_msg(c, false, e.pitch, 0)));
+            let _ = tx.try_send((p, crate::midi_out::note_msg(c, false, e.pitch, 0)));
             if let Some(k) = k {
                 ext_on.swap_remove(k);
             }
@@ -4187,11 +4438,14 @@ fn send_midi_out(tx: &std::sync::mpsc::Sender<crate::midi_out::OutMsg>, port: us
 
 /// A rack chain or kit return ready to play: its devices (keeping `old` ones that still match),
 /// level, pan, mute and solo, and fresh buffers.
-fn chain_rt(old: Vec<DevRt>, ch: &Chain, sr: f32, offline: bool) -> ChainRt {
+/// A chain's running form, its devices taken from `pool` - the rack's old devices from all its
+/// chains - by id, so a chain deleted or moved before it doesn't make its devices new (#207).
+fn chain_rt(pool: &mut Vec<DevRt>, ch: &Chain, sr: f32, offline: bool) -> ChainRt {
     ChainRt {
+        evs: Vec::with_capacity(256),
         lag: vec![],
         lag_pos: 0,
-        devs: sync_devices(old, &ch.devices, sr, offline),
+        devs: sync_devices_from(pool, &ch.devices, sr, offline),
         gain: if ch.vol_db <= -69.9 { 0.0 } else { db_to_gain(ch.vol_db) },
         pan: ch.pan,
         mute: ch.mute,
@@ -4205,6 +4459,11 @@ fn chain_rt(old: Vec<DevRt>, ch: &Chain, sr: f32, offline: bool) -> ChainRt {
 /// state; new ones are made and prepared; every one gets the model's settings. Racks get their
 /// chains the same way.
 fn sync_devices(mut old: Vec<DevRt>, devices: &[Device], sr: f32, offline: bool) -> Vec<DevRt> {
+    sync_devices_from(&mut old, devices, sr, offline)
+}
+
+/// As `sync_devices`, taking the running devices from `old` and leaving the ones not used there.
+fn sync_devices_from(old: &mut Vec<DevRt>, devices: &[Device], sr: f32, offline: bool) -> Vec<DevRt> {
     let mut out = Vec::with_capacity(devices.len());
     for d in devices {
                 let hq = d.hq && crate::oversample::can_oversample(&d.kind);
@@ -4212,7 +4471,7 @@ fn sync_devices(mut old: Vec<DevRt>, devices: &[Device], sr: f32, offline: bool)
                 // a device made ready outside the engine's lock (see `Engine::sync_song`)
                 let ready = if pos.is_none() { PREPARED.with(|m| m.borrow_mut().remove(&d.uid)).filter(|x| x.kind == d.kind && x.hq == hq) } else { None };
                 if ready.is_some() {
-                    PREPARED_USED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    PREPARED_USED.with(|c| c.set(c.get() + 1));
                 }
                 let mut dr = match (pos, ready) {
                     (Some(p), _) => old.remove(p),
@@ -4233,7 +4492,7 @@ fn sync_devices(mut old: Vec<DevRt>, devices: &[Device], sr: f32, offline: bool)
                         }
                         let instrument = p.info().is_instrument;
                         let scope = if crate::fx::wants_scope(&d.kind) { vec![0.0; SCOPE_LEN] } else { vec![] };
-                        let mut dr = DevRt { sounding: Vec::new(), retiring: None, quiet: 0, uid: d.uid, kind: d.kind.clone(), hit_chain: None, returns: vec![], kit_sep: vec![], sc_src: None, sc_lag: 0, sc_line: vec![], sc_pos: 0, kit_lag: vec![], work: vec![], faulted: false, retry_failed: false, hq, plugin: p, instrument, on: true, cache: vec![], sample_ptr: 0, scope, scope_pos: 0, gr: 0.0, peak: 0.0, points: Vec::with_capacity(96), mfx: MidiFxState { echo_copies: if d.kind == "midi_echo" { Vec::with_capacity(256) } else { vec![] }, ..Default::default() }, mod_targets: vec![], mod_phase: 0.0, mod_env: 0.0, mod_out: 0.0, mod_src: [0.0, 0.0, 0.5, 0.0, 0.0, 0.0], mod_stage: 0, mod_held: 0, chains: vec![], macro_maps: vec![] };
+                        let mut dr = DevRt { sounding: Vec::with_capacity(if instrument { 128 } else { 0 }), retiring: None, quiet: 0, uid: d.uid, kind: d.kind.clone(), hit_chain: None, returns: vec![], kit_sep: vec![], sc_src: None, sc_lag: 0, sc_line: vec![], sc_pos: 0, kit_lag: vec![], work: vec![], faulted: false, retry_failed: false, hq, plugin: p, instrument, on: true, cache: vec![], sample_ptr: 0, scope, scope_pos: 0, gr: 0.0, peak: 0.0, points: Vec::with_capacity(96), mfx: MidiFxState { echo_copies: if d.kind == "midi_echo" { Vec::with_capacity(256) } else { vec![] }, ..Default::default() }, mod_targets: vec![], mod_phase: 0.0, mod_env: 0.0, mod_out: 0.0, mod_src: [0.0, 0.0, 0.5, 0.0, 0.0, 0.0], mod_stage: 0, mod_held: 0, chains: vec![], macro_maps: vec![] };
                         if trust_plugin {
                             let info = dr.plugin.info();
                             dr.cache = info.params.iter().map(|pi| dr.plugin.param(pi.id).unwrap_or(pi.default)).collect();
@@ -4402,17 +4661,15 @@ fn sync_devices(mut old: Vec<DevRt>, devices: &[Device], sr: f32, offline: bool)
                 if d.is_rack() || d.kind == "drum_kit" {
                     let old_chains = std::mem::take(&mut dr.chains);
                     let mut lags: Vec<(Vec<Vec<f32>>, usize)> = vec![];
-                    let mut olds: Vec<Vec<DevRt>> = vec![];
+                    // (every old chain's devices in one pool, found by id: matched chain by
+                    // chain by place, a chain deleted or moved made the later chains' devices
+                    // again - created, prepared, their state and tails lost - #207)
+                    let mut pool: Vec<DevRt> = vec![];
                     for c in old_chains {
                         lags.push((c.lag, c.lag_pos));
-                        olds.push(c.devs);
+                        pool.extend(c.devs);
                     }
-                    dr.chains = d
-                        .chains
-                        .iter()
-                        .enumerate()
-                        .map(|(ci, ch)| chain_rt(if ci < olds.len() { std::mem::take(&mut olds[ci]) } else { vec![] }, ch, sr, offline))
-                        .collect();
+                    dr.chains = d.chains.iter().map(|ch| chain_rt(&mut pool, ch, sr, offline)).collect();
                     for (c, l) in dr.chains.iter_mut().zip(lags) {
                         (c.lag, c.lag_pos) = l;
                     }
@@ -4423,13 +4680,8 @@ fn sync_devices(mut old: Vec<DevRt>, devices: &[Device], sr: f32, offline: bool)
                 }
                 // a drum kit's own return chains
                 if d.kind == "drum_kit" {
-                    let mut olds: Vec<Vec<DevRt>> = std::mem::take(&mut dr.returns).into_iter().map(|c| c.devs).collect();
-                    dr.returns = d
-                        .kit_returns
-                        .iter()
-                        .enumerate()
-                        .map(|(ci, ch)| chain_rt(if ci < olds.len() { std::mem::take(&mut olds[ci]) } else { vec![] }, ch, sr, offline))
-                        .collect();
+                    let mut pool: Vec<DevRt> = std::mem::take(&mut dr.returns).into_iter().flat_map(|c| c.devs).collect();
+                    dr.returns = d.kit_returns.iter().map(|ch| chain_rt(&mut pool, ch, sr, offline)).collect();
                 }
                 out.push(dr);
             }
@@ -4889,6 +5141,8 @@ impl DevRt {
 
 /// A rack's chain while it plays: its devices, its mix, and its own buffer.
 pub struct ChainRt {
+    /// The notes reaching the chain this block, a list kept from block to block (#20)
+    evs: Vec<Ev>,
     /// Delay Compensation inside a rack: this chain waits for the rack's slowest chain
     lag: Vec<Vec<f32>>,
     lag_pos: usize,
@@ -4995,7 +5249,9 @@ fn process_rack(d: &mut DevRt, events: &[Ev], ctl: &[Ctl], notes: NoteCtx, buf: 
     let inst = d.instrument;
     let any_solo = d.chains.iter().any(|c| c.solo);
     let selector = d.plugin.param("chain_sel").unwrap_or(0.0);
-    let mut sum = [vec![0.0f32; n], vec![0.0f32; n]];
+    // (a block is at most CHUNK long: fixed arrays, not two new lists every block - #20)
+    let n = n.min(CHUNK);
+    let mut sum = [[0.0f32; CHUNK]; 2];
     let mut hit = None;
     // Delay Compensation inside the rack: every chain lines up with its slowest
     let slowest = d.chains.iter().map(|c| chain_devs_latency(&c.devs, sr, 0)).max().unwrap_or(0);
@@ -5015,7 +5271,10 @@ fn process_rack(d: &mut DevRt, events: &[Ev], ctl: &[Ctl], notes: NoteCtx, buf: 
                 ch.buf[c][i] = if inst { 0.0 } else { src.map(|b| b[i]).unwrap_or(0.0) };
             }
         }
-        let mut evs: Vec<Ev> = events.iter().copied().filter(|e| e.pitch >= klo && e.pitch <= khi && (!e.on || (e.vel >= vlo && e.vel <= vhi && sel_gain > 0.0))).collect();
+        // (the chain's own list, kept and filled again: a new one every block before - #20)
+        let mut evs = std::mem::take(&mut ch.evs);
+        evs.clear();
+        evs.extend(events.iter().copied().filter(|e| e.pitch >= klo && e.pitch <= khi && (!e.on || (e.vel >= vlo && e.vel <= vhi && sel_gain > 0.0))));
         if evs.iter().any(|e| e.on) {
             hit = Some(ci);
         }
@@ -5078,6 +5337,7 @@ fn process_rack(d: &mut DevRt, events: &[Ev], ctl: &[Ctl], notes: NoteCtx, buf: 
             }
             probe_update(dv, &ch.buf, n);
         }
+        ch.evs = evs;
         let mine = chain_devs_latency(&ch.devs, sr, 0);
         lag_block(&mut ch.lag, &mut ch.lag_pos, slowest.saturating_sub(mine), &mut ch.buf, n);
         let (gl, gr) = pan_gains(ch.pan);
@@ -5089,7 +5349,7 @@ fn process_rack(d: &mut DevRt, events: &[Ev], ctl: &[Ctl], notes: NoteCtx, buf: 
     }
     for (c, s) in sum.iter().enumerate() {
         if let Some(b) = buf.get_mut(c) {
-            b[..n].copy_from_slice(s);
+            b[..n].copy_from_slice(&s[..n]);
         }
     }
     if hit.is_some() {
@@ -5239,7 +5499,7 @@ pub struct Engine {
     pub input_name: String,
     /// The input device picked in Settings (None = the system default).
     pub input_choice: Option<String>,
-    fifo: Arc<Mutex<std::collections::VecDeque<[f32; 2]>>>,
+    fifo: Arc<InputRing>,
     pub device_name: String,
     pub error: Option<String>,
     pub choice: Option<String>,
@@ -5280,7 +5540,7 @@ impl Engine {
             input_stream: None,
             input_name: String::new(),
             input_choice: None,
-            fifo: Arc::new(Mutex::new(std::collections::VecDeque::new())),
+            fifo: Arc::new(InputRing::new(INPUT_RING)),
             device_name: "No audio output".into(),
             error: None,
             choice: None,
@@ -5323,15 +5583,14 @@ impl Engine {
             return Ok(());
         }
         let host = cpal::default_host();
-        let chosen = match &self.input_choice {
-            Some(name) => host.input_devices().map_err(|e| e.to_string())?.find(|d| d.description().map(|x| x.name().to_string()).ok().as_deref() == Some(name.as_str())),
-            None => None,
+        let (chosen, missing) = match &self.input_choice {
+            Some(name) => pick_device(host.input_devices().map_err(|e| e.to_string())?.map(|d| (d.description().map(|x| x.name().to_string()).unwrap_or_default(), d)), Some(name)),
+            None => (None, None),
         };
-        let missing = self.input_choice.clone().filter(|_| chosen.is_none());
         let device = chosen.or_else(|| host.default_input_device()).ok_or("no audio input device is connected")?;
         self.input_name = device.description().map(|d| d.name().to_string()).unwrap_or_else(|_| "Audio input".into());
         if let Some(name) = missing {
-            self.problem(format!("The audio input chosen in Settings, {name}, isn't connected: listening to {} instead.", self.input_name));
+            self.problem(missing_device_note(false, &name, &self.input_name));
         }
         // the input at the output's rate when the card can (the engine reads one input frame per
         // output frame): its default format at that rate, else any format at it; else the
@@ -5348,22 +5607,23 @@ impl Engine {
         let chans = (config.channels as usize).max(1);
         let keep = (out_sr as usize / 2).max(4096);
         let fifo = self.fifo.clone();
+        fifo.set_keep(keep);
         let mut rate = Resample { step: config.sample_rate as f64 / out_sr as f64, pos: 0.0, prev: [0.0; 2] };
         if config.sample_rate != out_sr {
             log::warn!("audio input at {} Hz, output at {out_sr} Hz: the input is converted", config.sample_rate);
         }
-        fn push<T: cpal::SizedSample>(fifo: &Mutex<std::collections::VecDeque<[f32; 2]>>, data: &[T], chans: usize, keep: usize, rate: &mut Resample)
+        fn push<T: cpal::SizedSample>(fifo: &InputRing, data: &[T], chans: usize, _keep: usize, rate: &mut Resample)
         where
             f32: cpal::FromSample<T>,
         {
-            let Ok(mut q) = fifo.lock() else { return };
+            // (no lock, no memory asked for: a frame that doesn't fit is dropped; the engine
+            // keeps the queue to `keep` as it reads)
             for fr in data.chunks(chans) {
                 let l: f32 = cpal::FromSample::from_sample_(fr[0]);
                 let r: f32 = if chans > 1 { cpal::FromSample::from_sample_(fr[1]) } else { l };
-                rate.feed([l, r], |x| q.push_back(x));
-            }
-            while q.len() > keep {
-                q.pop_front();
+                rate.feed([l, r], |x| {
+                    fifo.push(x);
+                });
             }
         }
         let problems = self.problems.clone();
@@ -5392,9 +5652,7 @@ impl Engine {
     pub fn stop_input(&mut self) {
         self.input_stream = None;
         self.lock().input_fifo = None;
-        if let Ok(mut q) = self.fifo.lock() {
-            q.clear();
-        }
+        self.fifo.clear();
     }
 
     /// Takes the UI's latest Set, new devices made outside the lock (see `sync_song`).
@@ -5471,6 +5729,37 @@ impl Engine {
         self.stream.is_some()
     }
 
+    /// Starts the worker threads the engine asked for, here on the screen's thread, and hands
+    /// them over under the lock; the pool they replace is let go here too (its threads are
+    /// joined). Called every frame; nothing to do almost always.
+    /// Makes the empty chunks recording takes will fill next, here on the screen's thread, and
+    /// hands them over: two for each of `armed` tracks and two more, up to `TAKE_SPARES_MAX`.
+    /// Called every frame; nothing to do almost always.
+    pub fn keep_take_room(&self, armed: usize) {
+        let want = (2 * armed + 2).min(TAKE_SPARES_MAX);
+        let have = self.lock().spare_chunks.len();
+        if have >= want {
+            return;
+        }
+        let fresh: Vec<Vec<f32>> = (have..want).map(|_| Vec::with_capacity(TAKE_CHUNK)).collect();
+        let mut rt = self.lock();
+        for c in fresh {
+            if rt.spare_chunks.len() < TAKE_SPARES_MAX {
+                rt.spare_chunks.push(c);
+            }
+        }
+    }
+
+    pub fn keep_pool(&self) {
+        let want = self.readout.pool_want.swap(0, std::sync::atomic::Ordering::Relaxed);
+        if want == 0 {
+            return;
+        }
+        let pool = Pool::new(want);
+        let old = self.lock().pool.replace(pool);
+        drop(old);
+    }
+
     pub fn lock(&self) -> MutexGuard<'_, Rt> {
         match self.rt.lock() {
             Ok(g) => g,
@@ -5505,15 +5794,14 @@ impl Engine {
 
     fn open(&mut self) -> Result<(), String> {
         let host = cpal::default_host();
-        let chosen = match &self.choice {
-            Some(name) => host.output_devices().map_err(|e| e.to_string())?.find(|d| d.description().map(|x| x.name().to_string()).ok().as_deref() == Some(name.as_str())),
-            None => None,
+        let (chosen, missing) = match &self.choice {
+            Some(name) => pick_device(host.output_devices().map_err(|e| e.to_string())?.map(|d| (d.description().map(|x| x.name().to_string()).unwrap_or_default(), d)), Some(name)),
+            None => (None, None),
         };
-        let missing = self.choice.clone().filter(|_| chosen.is_none());
         let device = chosen.or_else(|| host.default_output_device()).ok_or("no audio output device is connected")?;
         self.device_name = device.description().map(|d| d.name().to_string()).unwrap_or_else(|_| "Audio output".into());
         if let Some(name) = missing {
-            self.problem(format!("The audio output chosen in Settings, {name}, isn't connected: playing through {} instead.", self.device_name));
+            self.problem(missing_device_note(true, &name, &self.device_name));
         }
         let sup = device.default_output_config().map_err(|e| e.to_string())?;
         let fmt = sup.sample_format();
@@ -5772,7 +6060,7 @@ pub fn export_by(song: &Song, path: &str, o: &ExportOpts, deadline: Option<std::
     // does with Chase MIDI Notes on)
     rt.chase_pending = rt.chase;
     let tail = o.tail_secs.max(0.0) as f64 * sr as f64;
-    let total = ((end - start) * 60.0 / song.tempo * sr as f64 + tail) as usize;
+    let total = (crate::model::secs_between(&s, start, end) * sr as f64 + tail) as usize;
     // Main Out 5.1: a six-channel file (an MP3 gets the stereo fold-down)
     let nch = if song.surround && o.format != ExportFormat::Mp3 { 6 } else { 2 };
     let mut data = render_until(&mut rt, end, total, nch, deadline)?;
@@ -5885,7 +6173,9 @@ pub fn render_track(song: &Song, ti: usize, sr: u32) -> Result<(Vec<f32>, f64), 
     s.master.devices.clear();
     s.master.volume_db = 0.0;
     s.master.pan = 0.0;
-    s.master.auto.clear();
+    // (the tempo lane kept: the track renders as it plays, slowing and speeding with the Set -
+    // #208)
+    s.master.auto.retain(|l| l.target == AutoTarget::Tempo);
     s.loop_on = false;
     let sr = sr.max(8000);
     let mut rt = Rt::new_offline(&s, sr as f32);
@@ -5894,9 +6184,10 @@ pub fn render_track(song: &Song, ti: usize, sr: u32) -> Result<(Vec<f32>, f64), 
     rt.beat = 0.0;
     rt.playing = true;
     let tail = 2.0 * sr as f64;
-    let total = (end * 60.0 / s.tempo * sr as f64 + tail) as usize;
+    let total = (crate::model::secs_between(&s, 0.0, end) * sr as f64 + tail) as usize;
     let data = render_until(&mut rt, end, total, 2, None)?;
-    let beats = total as f64 / sr as f64 * s.tempo / 60.0;
+    // (the tail's beats at the tempo where the song ends)
+    let beats = end + 2.0 * crate::model::tempo_at(&s, end).unwrap_or(s.tempo) / 60.0;
     Ok((data, beats))
 }
 
@@ -6022,17 +6313,20 @@ mod audio_problem_tests {
     /// sound. Problems are handed over once; a lost stream is closed to be opened again.
     #[test]
     fn missing_audio_devices_are_reported() {
+        // (a stand-in device list, not the machine's own hardware - #94)
+        let list = || vec![("Speakers".to_string(), 1), ("Headphones".to_string(), 2)].into_iter();
+        assert_eq!(super::pick_device(list(), Some("Headphones")), (Some(2), None));
+        assert_eq!(super::pick_device(list(), Some("No Such Speakers 123")), (None, Some("No Such Speakers 123".to_string())));
+        assert_eq!(super::pick_device(list(), None), (None, None));
+        let note = super::missing_device_note(true, "No Such Speakers 123", "Speakers");
+        assert!(note.contains("No Such Speakers 123") && note.contains("playing through Speakers"), "{note}");
+        let note = super::missing_device_note(false, "No Such Microphone 123", "Mic");
+        assert!(note.contains("No Such Microphone 123") && note.contains("listening to Mic"), "{note}");
+        // a problem is told once
         let mut e = Engine::new(&Song::empty());
-        e.choice = Some("No Such Speakers 123".into());
-        e.start_output();
+        e.problem(note.clone());
         let (problems, lost) = e.take_problems();
-        assert!(!lost);
-        if e.is_open() {
-            assert!(problems.iter().any(|p| p.contains("No Such Speakers 123") && p.contains(&e.device_name)), "{problems:?}");
-        } else {
-            let err = e.error.take().unwrap_or_default();
-            assert!(err.contains("Settings > Audio"), "{err}");
-        }
+        assert!(!lost && problems == vec![note]);
         assert!(e.take_problems().0.is_empty(), "each problem is told once");
         // (the engine names a track's playing instrument, so a dropped instrument replaces it)
         let mut s = Song::empty();
@@ -6047,11 +6341,28 @@ mod audio_problem_tests {
         e.output_lost.store(true, std::sync::atomic::Ordering::Release);
         assert!(e.take_problems().1);
         assert!(!e.is_open(), "a lost output is closed, to be opened again");
-        e.input_choice = Some("No Such Microphone 123".into());
-        match e.start_input() {
-            Ok(()) => assert!(e.take_problems().0.iter().any(|p| p.contains("No Such Microphone 123"))),
-            Err(msg) => assert!(!msg.is_empty()),
-        }
+
+    }
+}
+
+/// The device named `choice` among `devices` (each with its name), and the name chosen but not
+/// there - the system's default is used then. Apart from the hardware, so it can be tested with
+/// a stand-in list (#94).
+fn pick_device<D>(devices: impl Iterator<Item = (String, D)>, choice: Option<&str>) -> (Option<D>, Option<String>) {
+    let Some(want) = choice else { return (None, None) };
+    let mut devices = devices;
+    match devices.find(|(n, _)| n == want) {
+        Some((_, d)) => (Some(d), None),
+        None => (None, Some(want.to_string())),
+    }
+}
+
+/// What the person is told when the output (or input) chosen in Settings isn't connected.
+fn missing_device_note(output: bool, chosen: &str, using: &str) -> String {
+    if output {
+        format!("The audio output chosen in Settings, {chosen}, isn't connected: playing through {using} instead.")
+    } else {
+        format!("The audio input chosen in Settings, {chosen}, isn't connected: listening to {using} instead.")
     }
 }
 
@@ -6761,7 +7072,7 @@ mod routing_engine_tests {
         s.tracks[ci].out_ch = 2;
         s.tracks[ci].monitor = 0;
         let mut rt = Rt::new(&s, 48_000.0);
-        let (tx, rx) = std::sync::mpsc::channel();
+        let (tx, rx) = std::sync::mpsc::sync_channel(crate::midi_out::QUEUE);
         rt.midi_out = Some(tx);
         rt.out_ports = vec!["Synth A".into(), "Synth B".into()];
         rt.play();
@@ -6809,7 +7120,7 @@ mod routing_engine_tests {
         pg.random = 1.0;
         s.groove_pool.push(pg);
         let mut rt = Rt::new(&s, 44_100.0);
-        let (tx, rx) = std::sync::mpsc::channel();
+        let (tx, rx) = std::sync::mpsc::sync_channel(crate::midi_out::QUEUE);
         rt.midi_out = Some(tx);
         rt.out_ports = vec!["Synth A".into()];
         rt.clock_ports = vec![0];
@@ -7074,7 +7385,8 @@ mod routing_engine_tests {
     /// fingers: one let go, the note still sounds; both, silence.
     #[test]
     fn play_test_no_note_hangs() {
-        let quiet_after = |inst: &str, fx: &[(&str, &[(&str, f32)])], play: &dyn Fn(&mut Rt, u64)| -> (f32, f32) {
+        // (the peak still sounding: it returned a second value, always 0, as if measured - #191)
+        let quiet_after = |inst: &str, fx: &[(&str, &[(&str, f32)])], play: &dyn Fn(&mut Rt, u64)| -> f32 {
             let (mut s, _, _, uc) = set();
             let ci = s.tracks.iter().position(|t| t.uid == uc).unwrap();
             for (kind, params) in fx {
@@ -7108,12 +7420,12 @@ mod routing_engine_tests {
                 rt.render(4_800);
                 rt.tracks[&uc].peak[0]
             };
-            (peak(&mut rt), 0.0)
+            peak(&mut rt)
         };
         let ev = |track: u64, on: bool, pitch: u8, id: u32| LiveEv { track, on, pitch, vel: if on { 100 } else { 0 }, id };
         for inst in ["duo_synth", "subtractive_synth", "rack:duo_synth", "rack:subtractive_synth"] {
             // Latch, Toggle: a press latches, the next press of the key lets it go
-            let (left, _) = quiet_after(inst, &[("midi_latch", &[("mode", 1.0)])], &|rt, u| {
+            let left = quiet_after(inst, &[("midi_latch", &[("mode", 1.0)])], &|rt, u| {
                 rt.live.push(ev(u, true, 60, 1));
                 rt.render(4_800);
                 rt.live.push(ev(u, false, 60, 1));
@@ -7125,14 +7437,14 @@ mod routing_engine_tests {
             });
             assert!(left < 1e-4, "{inst}: Latch Toggle left a note sounding ({left})");
             // Echo: the copies end on their own; the original's note-off doesn't cut them
-            let (left, _) = quiet_after(inst, &[("midi_echo", &[])], &|rt, u| {
+            let left = quiet_after(inst, &[("midi_echo", &[])], &|rt, u| {
                 rt.live.push(ev(u, true, 60, 1));
                 rt.render(2_400);
                 rt.live.push(ev(u, false, 60, 1));
             });
             assert!(left < 1e-4, "{inst}: an echo hangs ({left})");
             // a +12 transpose, two fingers on one pitch: one up, still sounding; both, silence
-            let (left, _) = quiet_after(inst, &[("midi_pitch", &[("semi", 12.0)])], &|rt, u| {
+            let left = quiet_after(inst, &[("midi_pitch", &[("semi", 12.0)])], &|rt, u| {
                 rt.live.push(ev(u, true, 60, 1));
                 rt.live.push(ev(u, true, 60, 2));
                 rt.render(4_800);
@@ -7203,7 +7515,7 @@ mod routing_engine_tests {
         s.tracks[2].output = "Ext Synth".into();
         s.tracks[2].out_ch = 9;
         s.tracks[2].monitor = 0;
-        let (tx, rx) = std::sync::mpsc::channel();
+        let (tx, rx) = std::sync::mpsc::sync_channel(crate::midi_out::QUEUE);
         let mut rt = Rt::new(&s, 48_000.0);
         rt.midi_out = Some(tx);
         rt.out_ports = vec!["Other".into(), "Ext Synth".into()];
@@ -7226,7 +7538,7 @@ mod routing_engine_tests {
         d.set("channel", 2.0);
         d.set("latency", 10.0);
         s.tracks[ti].devices = vec![d];
-        let (tx, rx) = std::sync::mpsc::channel();
+        let (tx, rx) = std::sync::mpsc::sync_channel(crate::midi_out::QUEUE);
         let mut rt = Rt::new(&s, 48_000.0);
         rt.midi_out = Some(tx);
         rt.out_ports = vec!["Other".into(), "Hardware".into()];
@@ -7588,7 +7900,7 @@ mod routing_engine_tests {
 
     #[test]
     fn the_external_effect_sends_out_and_returns_from_the_card() {
-        use std::sync::{Arc, Mutex};
+        use std::sync::Arc;
         let mut song = crate::model::Song::empty();
         let ti = song.add_track(TrackKind::Audio, 0);
         song.fix();
@@ -7603,7 +7915,7 @@ mod routing_engine_tests {
         rt.sync(&song);
         // the input: 0.5 on both sides; the track hears it (Ext. In), sends it out of 3/4, and
         // gets it back from 1/2 at -6 dB
-        rt.input_fifo = Some(Arc::new(Mutex::new(std::collections::VecDeque::from(vec![[0.5f32, 0.5]; 4096]))));
+        rt.input_fifo = Some(Arc::new(InputRing::from_frames(&[[0.5f32, 0.5]; 4096])));
         rt.render(512);
         let ch = |c: usize| rt.ext_out.iter().skip(c).step_by(EXT_CH).fold(0.0f32, |m, v| m.max(v.abs()));
         assert!((ch(2) - 0.5).abs() < 0.01 && (ch(3) - 0.5).abs() < 0.01, "out on 3/4: {} {}", ch(2), ch(3));
@@ -7631,7 +7943,7 @@ mod routing_engine_tests {
     #[test]
     fn midi_clock_starts_ticks_24_a_beat_and_stops() {
         let (s, _, _, _) = set();
-        let (tx, rx) = std::sync::mpsc::channel();
+        let (tx, rx) = std::sync::mpsc::sync_channel(crate::midi_out::QUEUE);
         let mut rt = Rt::new(&s, 48_000.0);
         rt.midi_out = Some(tx);
         rt.out_ports = vec!["Drum Machine".into()];
@@ -8005,7 +8317,7 @@ mod render_track_tests {
 
     #[test]
     fn an_armed_audio_track_hears_and_records_the_input() {
-        use std::sync::{Arc, Mutex};
+        use std::sync::Arc;
         let mut song = crate::model::Song::empty();
         let ti = song.add_track(crate::model::TrackKind::Audio, 0);
         song.fix();
@@ -8015,14 +8327,15 @@ mod render_track_tests {
         let mut rt = super::Rt::new_offline(&song, 48000.0);
         rt.sync(&song);
         // a steady input: 0.25 on the left, -0.25 on the right
-        let fifo = Arc::new(Mutex::new(std::collections::VecDeque::from(vec![[0.25f32, -0.25]; 4096])));
+        let fifo = Arc::new(super::InputRing::from_frames(&[[0.25f32, -0.25]; 4096]));
         rt.input_fifo = Some(fifo);
         rt.playing = true;
         rt.rec_on = true;
         rt.render(1024);
         let take = rt.takes.get(&uid).expect("a take");
         assert_eq!(take.1.len(), 1024 * 2);
-        assert!((take.1[0] - 0.25).abs() < 1e-6 && (take.1[1] + 0.25).abs() < 1e-6);
+        let first = &take.1.chunks[0];
+        assert!((first[0] - 0.25).abs() < 1e-6 && (first[1] + 0.25).abs() < 1e-6);
         // and it is heard (Monitor In)
         assert!(rt.out.iter().any(|v| v.abs() > 0.05), "the input is heard");
         // a session slot take records with Record off, and nothing records once both are off
@@ -8365,8 +8678,8 @@ mod track_delay_tests {
             let v = if k < 1500 { ((i * 7919) % 200) as f32 / 100.0 - 1.0 } else { 0.0 } * (-(k as f32) / 300.0).exp();
             q.push_back([v, v]);
         }
-        rt.input_fifo = Some(Arc::new(Mutex::new(q)));
-        rt.follow = true;
+        rt.input_fifo = Some(Arc::new(InputRing::from_frames(&q.into_iter().collect::<Vec<_>>())));
+        rt.set_follow(true);
         rt.render(14 * sr);
         let t = rt.followed.expect("the tempo moved");
         assert!((t - 128.0).abs() < 1.5, "{t}");
@@ -8411,19 +8724,26 @@ mod track_delay_tests {
     fn network_sync_starts_in_step_and_trims_the_speed() {
         let s = Song::empty();
         let mut rt = Rt::new(&s, 48_000.0);
+        // (the beats the session moved on while this test ran, at 2 a second, allowed for: a
+        // busy machine pausing the test longer than 25 ms failed it - #85)
+        let slack = |t0: u64| 0.02 + now_ns().saturating_sub(t0) as f64 * 1e-9 * 2.0;
         // the others are at beat 1.5 of a 4-beat bar now, at 2 beats a second
-        rt.readout.set_session(Some((1.5, now_ns(), 2.0, 4.0)));
+        let t0 = now_ns();
+        rt.readout.set_session(Some((1.5, t0, 2.0, 4.0)));
         rt.beat = 0.0;
         rt.play();
+        let sl = slack(t0);
         // starting from the bar line, this copy waits 2.5 beats so its bar starts with theirs
-        assert!((rt.beat + 2.5).abs() < 0.05, "{}", rt.beat);
-        assert!((rt.clock.rem_euclid(4.0) - 1.5).abs() < 0.05);
+        assert!((rt.beat + 2.5).abs() < sl, "{}", rt.beat);
+        assert!((rt.clock.rem_euclid(4.0) - 1.5).abs() < sl);
         // a little ahead of them: it skips forward instead of waiting a whole bar
         rt.stop();
-        rt.readout.set_session(Some((0.1, now_ns(), 2.0, 4.0)));
+        let t0 = now_ns();
+        rt.readout.set_session(Some((0.1, t0, 2.0, 4.0)));
         rt.beat = 0.0;
         rt.play();
-        assert!(rt.beat > 0.0 && rt.beat < 0.25, "{}", rt.beat);
+        let sl = slack(t0);
+        assert!(rt.beat > 0.0 && rt.beat < 0.25 + sl, "{}", rt.beat);
         // the trim makes the beat move faster
         rt.readout.set_session(None);
         let before = rt.beat;
@@ -8433,9 +8753,12 @@ mod track_delay_tests {
         let before = rt.beat;
         rt.render(4_800);
         assert!(((rt.beat - before) / plain - 1.05).abs() < 1e-6);
+        let t0 = now_ns();
         rt.publish();
         let (c, bps) = rt.readout.local_clock().unwrap();
-        assert!((c - rt.clock).abs() < 0.05 && (bps - s.tempo * 1.05 / 60.0).abs() < 1e-9);
+        // (at the tempo trimmed: 2.1 beats a second)
+        let sl = 0.02 + now_ns().saturating_sub(t0) as f64 * 1e-9 * 2.1;
+        assert!((c - rt.clock).abs() < sl && (bps - s.tempo * 1.05 / 60.0).abs() < 1e-9);
     }
 
     #[test]
@@ -8491,9 +8814,9 @@ mod track_delay_tests {
         rack.chains[0].devices.push(s.device("room_reverb").unwrap());
         s.tracks[a].devices.push(synth);
         s.tracks[a].devices.push(rack);
-        let before = PREPARED_USED.load(std::sync::atomic::Ordering::Relaxed);
+        let before = prepared_used();
         sync_song(&rt, &s);
-        let used = PREPARED_USED.load(std::sync::atomic::Ordering::Relaxed) - before;
+        let used = prepared_used() - before;
         // both top-level devices came ready-made (the rack with its chain inside)
         assert!(used >= 2, "{used}");
         let g = rt.lock().unwrap();
@@ -8504,15 +8827,15 @@ mod track_delay_tests {
         drop(g);
         // a second sync with nothing new makes nothing; the device ids cover the chain too
         assert!(device_ids(&rt.lock().unwrap()).len() >= 3);
-        let again = PREPARED_USED.load(std::sync::atomic::Ordering::Relaxed);
+        let again = prepared_used();
         sync_song(&rt, &s);
-        assert_eq!(PREPARED_USED.load(std::sync::atomic::Ordering::Relaxed), again);
+        assert_eq!(prepared_used(), again);
         // Hi-Quality switched on for the reverb in the rack's chain: the oversampled one is made
         // outside the lock too, and takes the old one's place
         s.tracks[a].devices[1].chains[0].devices[0].hq = true;
-        let before = PREPARED_USED.load(std::sync::atomic::Ordering::Relaxed);
+        let before = prepared_used();
         sync_song(&rt, &s);
-        assert!(PREPARED_USED.load(std::sync::atomic::Ordering::Relaxed) > before, "made ready outside the lock");
+        assert!(prepared_used() > before, "made ready outside the lock");
         let g = rt.lock().unwrap();
         assert!(g.tracks[&s.tracks[a].uid].devs[1].chains[0].devs[0].hq);
     }
@@ -9435,9 +9758,11 @@ mod parallel_tests {
     #[test]
     fn sharing_tracks_out_sounds_the_same() {
         let s = crate::model::demo_song();
-        let render = |threads: usize| -> Vec<f32> {
-            perf::THREADS.store(threads, std::sync::atomic::Ordering::SeqCst);
+        // (each engine's own thread count and count of shared blocks: the shared setting is
+        // changed by tests running alongside - #83; NaN counts as a difference - #180)
+        let render = |threads: usize| -> (Vec<f32>, usize) {
             let mut rt = Rt::new_offline(&s, 48_000.0);
+            rt.threads_here = threads;
             rt.back_to_arrangement();
             rt.beat = 0.0;
             rt.playing = true;
@@ -9446,13 +9771,14 @@ mod parallel_tests {
                 rt.render(512);
                 out.extend_from_slice(&rt.out[..1024]);
             }
-            out
+            (out, rt.blocks_shared)
         };
-        let one = render(1);
-        let four = render(4);
-        perf::THREADS.store(0, std::sync::atomic::Ordering::SeqCst);
+        let (one, none) = render(1);
+        let (four, shared) = render(4);
         assert!(one.iter().any(|v| v.abs() > 1e-4), "the demo plays");
-        let worst = one.iter().zip(&four).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
+        assert_eq!(none, 0, "one thread shares nothing out");
+        assert!(shared > 0, "four threads share the demo out");
+        let worst = super::worst_difference(&one, &four);
         assert!(worst < 1e-6, "differs by {worst}");
     }
 
@@ -9524,9 +9850,8 @@ mod wave_tests {
     fn groups_sidechains_and_routing_share_out_and_sound_the_same() {
         let s = tangled();
         let render = |threads: usize| -> (Vec<f32>, usize) {
-            perf::THREADS.store(threads, std::sync::atomic::Ordering::SeqCst);
-            let before = perf::PARALLEL_BLOCKS.load(std::sync::atomic::Ordering::SeqCst);
             let mut rt = Rt::new_offline(&s, 48_000.0);
+            rt.threads_here = threads;
             rt.back_to_arrangement();
             rt.beat = 16.0;
             rt.playing = true;
@@ -9535,16 +9860,26 @@ mod wave_tests {
                 rt.render(512);
                 out.extend_from_slice(&rt.out[..1024]);
             }
-            (out, perf::PARALLEL_BLOCKS.load(std::sync::atomic::Ordering::SeqCst) - before)
+            (out, rt.blocks_shared)
         };
-        let (one, _) = render(1);
+        let (one, none) = render(1);
         let (eight, shared) = render(8);
-        perf::THREADS.store(0, std::sync::atomic::Ordering::SeqCst);
         assert!(one.iter().any(|v| v.abs() > 1e-4), "it plays");
+        assert_eq!(none, 0, "one thread shares nothing out");
         assert!(shared > 0, "the tangled Set was shared out");
-        let worst = one.iter().zip(&eight).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
+        let worst = super::worst_difference(&one, &eight);
         assert!(worst < 1e-6, "differs by {worst}");
     }
+}
+
+/// The largest difference between two renders; infinite if either has a value that isn't a
+/// number (`max` drops NaN - #180).
+#[cfg(test)]
+fn worst_difference(a: &[f32], b: &[f32]) -> f32 {
+    if a.len() != b.len() || a.iter().chain(b).any(|x| !x.is_finite()) {
+        return f32::INFINITY;
+    }
+    a.iter().zip(b).map(|(x, y)| (x - y).abs()).fold(0.0f32, f32::max)
 }
 
 /// The export writers by extension, for `codec_tests` (`bits` is the bit rate in kbps for MP3).
@@ -9558,5 +9893,281 @@ pub fn write_file_for_tests(ext: &str, data: &[f32], ch: usize, path: &str, sr: 
         "aac" => write_other(ExportFormat::Aac, data, ch, path, sr, 16, bits as u32),
         "ogg" => write_other(ExportFormat::Ogg, data, ch, path, sr, 16, bits as u32),
         _ => write_wav_ch(data, ch as u16, path, sr, bits),
+    }
+}
+
+/// The live engine never starts worker threads in the audio callback: it asks, works the block
+/// through itself meanwhile, and the screen starts them and hands them over (#19).
+#[cfg(test)]
+mod pool_handover_tests {
+    use super::*;
+
+    #[test]
+    fn worker_threads_are_started_off_the_audio_thread() {
+        let s = crate::model::demo_song();
+        let e = Engine::new(&s);
+        {
+            let mut rt = e.lock();
+            assert!(!rt.offline);
+            rt.threads_here = 4;
+            rt.back_to_arrangement();
+            rt.playing = true;
+            rt.render(512);
+            assert!(rt.pool.is_none(), "no threads started in the callback");
+            assert_eq!(rt.blocks_shared, 0, "worked through on this thread meanwhile");
+        }
+        e.keep_pool();
+        let mut rt = e.lock();
+        assert_eq!(rt.pool.as_ref().map(|p| p.workers()), Some(3), "handed over");
+        for _ in 0..8 {
+            rt.render(512);
+        }
+        assert!(rt.blocks_shared > 0, "then shared out");
+    }
+}
+
+/// Sending MIDI to outside gear never waits or asks for memory on the audio thread: the queue
+/// is of fixed size and drops what doesn't fit when the port is stuck (#30).
+#[cfg(test)]
+mod midi_out_queue_tests {
+    use super::*;
+
+    #[test]
+    fn a_stuck_port_drops_messages_without_waiting() {
+        let (tx, rx) = std::sync::mpsc::sync_channel::<crate::midi_out::OutMsg>(crate::midi_out::QUEUE);
+        let events: Vec<Ev> = (0..600).map(|k| Ev { offset: 0, on: k % 3 != 2, pitch: (k % 128) as u8, vel: 100, id: 0 }).collect();
+        let mut ext_on = Vec::with_capacity(EXT_ON_MAX);
+        // (nobody reads: after the queue fills, the rest are dropped, and nothing waits)
+        let (allocs, frees, ()) = crate::alloc_count::count(|| {
+            for _ in 0..20 {
+                send_midi_out(&tx, 0, 0, &[[0xB0, 7, 100]], &events, &mut ext_on);
+            }
+        });
+        assert_eq!((allocs, frees), (0, 0));
+        assert!(ext_on.len() <= EXT_ON_MAX);
+        assert_eq!(rx.try_iter().count(), crate::midi_out::QUEUE, "the queue full, the rest dropped");
+    }
+}
+
+/// An export and a track render last as long as the Set plays them, following its tempo lane:
+/// sized by the Set's tempo alone, a song slowing down was cut short (#208).
+#[cfg(test)]
+mod tempo_lane_render_tests {
+    use super::*;
+
+    fn slowing_song() -> Song {
+        let mut s = Song::empty();
+        s.tempo = 120.0;
+        let t = s.add_track(TrackKind::Midi, 0);
+        let mut c = Clip::midi("c", [0, 0, 0], 8.0);
+        c.notes.push(Note { pitch: 60, start: 0.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() });
+        s.tracks[t].arrangement.push(ArrClip::new(0.0, 8.0, c));
+        // the lane holds 60 BPM throughout: 8 beats take 8 s, not the 4 s 120 BPM would
+        s.master.auto.push(AutoLane { target: AutoTarget::Tempo, points: vec![AutoPoint { beat: 0.0, value: crate::model::tempo_to_norm(60.0) }], unlinked: 0.0 });
+        s
+    }
+
+    #[test]
+    fn renders_follow_the_tempo_lane() {
+        let s = slowing_song();
+        assert!((crate::model::secs_between(&s, 0.0, 8.0) - 8.0).abs() < 1e-6);
+        let dir = std::env::temp_dir().join(format!("ablecraft-lane-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("x.wav");
+        let opts = ExportOpts { sr: 48_000, bits: 32, tail_secs: 0.0, ..Default::default() };
+        let (secs, _) = export_by(&s, &path.to_string_lossy(), &opts, None).expect("exports");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!((secs - 8.0).abs() < 0.05, "the whole song: {secs} s");
+        let (data, beats) = render_track(&s, 0, 48_000).expect("renders");
+        assert!((data.len() as f64 / 2.0 / 48_000.0 - 10.0).abs() < 0.05, "8 s and the 2 s tail: {}", data.len() / 2);
+        assert!((beats - 10.0).abs() < 1e-6, "its length in beats at the lane's tempo: {beats}");
+    }
+}
+
+/// A take records into chunks made ahead: nothing is grown and copied in the audio callback, and
+/// the take comes out whole (#18).
+#[cfg(test)]
+mod take_chunk_tests {
+    use super::*;
+
+    #[test]
+    fn a_long_take_fills_chunks_made_ahead() {
+        let secs = 30;
+        let mut spare: Vec<Vec<f32>> = (0..secs + 1).map(|_| Vec::with_capacity(TAKE_CHUNK)).collect();
+        let mut take = Take::default();
+        let frames = secs * TAKE_CHUNK / 2;
+        let (allocs, frees, ()) = crate::alloc_count::count(|| {
+            for i in 0..frames {
+                take.push2(i as f32, -(i as f32), &mut spare);
+            }
+        });
+        // (only the short list of chunks grows: a handful, never a copy of the audio)
+        assert!(allocs <= 8 && frees <= 8, "{allocs} allocations, {frees} frees");
+        assert!(take.chunks.iter().all(|c| c.capacity() == TAKE_CHUNK), "no chunk grew");
+        let v = take.into_vec();
+        assert_eq!(v.len(), frames * 2);
+        assert!(v.chunks(2).enumerate().all(|(i, f)| f[0] == i as f32 && f[1] == -(i as f32)), "in order");
+    }
+
+    /// The screen keeps two chunks ready for each armed track, and two more.
+    #[test]
+    fn room_is_made_for_each_armed_track() {
+        let e = Engine::new(&Song::empty());
+        e.keep_take_room(3);
+        assert_eq!(e.lock().spare_chunks.len(), 8);
+        assert!(e.lock().spare_chunks.iter().all(|c| c.capacity() == TAKE_CHUNK));
+        e.keep_take_room(1);
+        assert_eq!(e.lock().spare_chunks.len(), 8, "none taken back");
+    }
+}
+
+#[cfg(test)]
+/// Playing a Set asks for no memory on the audio thread, block after block: the demo Sets, and
+/// one with an Arpeggiator, Chord and Echo, a rack of two chains, an LFO mapped to the synth and
+/// sends to the returns (#20).
+mod playing_alloc_tests {
+    use super::*;
+    #[test]
+    fn playing_asks_for_no_memory() {
+        let busy = {
+            let mut s = crate::model::demo_song();
+            let mut t = Track::new(s.uid(), "busy", TrackKind::Midi, [0, 0, 0]);
+            let mut c = Clip::midi("c", [0, 0, 0], 4.0);
+            for k in 0..8 {
+                c.notes.push(Note { pitch: 60 + k as u8, start: k as f64 * 0.5, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() });
+            }
+            c.looping = true;
+            t.arrangement.push(ArrClip::new(0.0, 64.0, c));
+            for k in ["midi_arp", "midi_chord", "midi_echo"] {
+                t.devices.push(s.device(k).unwrap());
+            }
+            let synth = s.device("subtractive_synth").unwrap();
+            let su = synth.uid;
+            t.devices.push(synth);
+            let mut rack = s.device("rack").unwrap();
+            rack.chains = vec![crate::model::Chain::default(), crate::model::Chain::default()];
+            rack.chains[0].devices.push(s.device("chorus").unwrap());
+            rack.chains[1].devices.push(s.device("tempo_echo").unwrap());
+            t.devices.push(rack);
+            let mut lfo = s.device("mod_lfo").unwrap();
+            lfo.toggle_mod_target((su, 3));
+            t.devices.push(lfo);
+            t.sends = vec![0.5; s.returns.len()];
+            s.tracks.push(t);
+            s.fix();
+            s
+        };
+        // a track hearing and recording the input
+        let recording = {
+            let mut s = Song::empty();
+            let ti = s.add_track(TrackKind::Audio, 0);
+            s.fix();
+            s.tracks[ti].arm = true;
+            s.tracks[ti].monitor = 0;
+            s
+        };
+        for (name, s) in [("demo", crate::model::demo_song()), ("demo3", crate::demo_song3::song()), ("busy", busy), ("recording", recording)] {
+            let mut rt = Rt::new_offline(&s, 48_000.0);
+            if name == "recording" {
+                rt.sync(&s);
+                rt.input_fifo = Some(Arc::new(InputRing::from_frames(&vec![[0.25f32, -0.25]; 700 * 512])));
+                rt.rec_on = true;
+                rt.spare_chunks.extend((0..16).map(|_| Vec::with_capacity(TAKE_CHUNK)));
+            }
+            rt.threads_here = 1;
+            rt.back_to_arrangement();
+            rt.playing = true;
+            // (the lists that grow to their working size do so first)
+            for _ in 0..200 {
+                rt.render(512);
+            }
+            let (allocs, frees, ()) = crate::alloc_count::count(|| {
+                for _ in 0..400 {
+                    rt.render(512);
+                }
+            });
+            assert_eq!((allocs, frees), (0, 0), "{name}: 400 blocks");
+        }
+    }
+}
+
+/// The input ring passes frames from one thread to another in order, with no lock and no
+/// memory asked for; the reader keeps it to `keep` frames (#21).
+#[cfg(test)]
+mod input_ring_tests {
+    use super::*;
+
+    #[test]
+    fn frames_pass_between_threads_in_order() {
+        let ring = Arc::new(InputRing::new(1024));
+        let w = ring.clone();
+        let total = 200_000u32;
+        let writer = std::thread::spawn(move || {
+            let mut k = 0u32;
+            while k < total {
+                if w.push([k as f32, -(k as f32)]) {
+                    k += 1;
+                } else {
+                    std::thread::yield_now();
+                }
+            }
+        });
+        let mut next = 0u32;
+        let (allocs, _, ()) = crate::alloc_count::count(|| {
+            while next < total {
+                match ring.pop() {
+                    Some([l, r]) => {
+                        assert_eq!((l, r), (next as f32, -(next as f32)), "in order, none lost");
+                        next += 1;
+                    }
+                    None => std::thread::yield_now(),
+                }
+            }
+        });
+        writer.join().unwrap();
+        assert_eq!(allocs, 0, "the reader asks for no memory");
+        assert!(ring.is_empty());
+        // a full ring drops what doesn't fit; the reader keeps the newest `keep`
+        let r = InputRing::new(8);
+        for k in 0..10 {
+            r.push([k as f32, 0.0]);
+        }
+        assert_eq!(r.len(), 8);
+        r.set_keep(3);
+        r.trim();
+        assert_eq!(r.pop(), Some([5.0, 0.0]));
+        r.clear();
+        assert!(r.pop().is_none());
+    }
+}
+
+/// Deleting a rack's first chain keeps the later chains' running devices - their state and
+/// tails - instead of making them again under the engine's lock (#207).
+#[cfg(test)]
+mod rack_chain_keep_tests {
+    use super::*;
+
+    fn plugin_at(rt: &Rt, uid: u64, chain: usize) -> usize {
+        let d = &rt.tracks[&uid].devs[0].chains[chain].devs[0];
+        &*d.plugin as *const dyn soundcraft_dsp::Plugin as *const () as usize
+    }
+
+    #[test]
+    fn deleting_a_chain_keeps_the_others_devices() {
+        let mut s = Song::empty();
+        let ti = s.add_track(TrackKind::Audio, 0);
+        let mut rack = s.device("rack").unwrap();
+        rack.chains = vec![crate::model::Chain::default(), crate::model::Chain::default()];
+        rack.chains[0].devices.push(s.device("chorus").unwrap());
+        rack.chains[1].devices.push(s.device("tempo_echo").unwrap());
+        s.tracks[ti].devices = vec![rack];
+        let uid = s.tracks[ti].uid;
+        let mut rt = Rt::new_offline(&s, 48_000.0);
+        rt.sync(&s);
+        let echo = plugin_at(&rt, uid, 1);
+        s.tracks[ti].devices[0].chains.remove(0);
+        rt.sync(&s);
+        assert_eq!(rt.tracks[&uid].devs[0].chains.len(), 1);
+        assert_eq!(plugin_at(&rt, uid, 0), echo, "the echo kept running, not made again");
     }
 }

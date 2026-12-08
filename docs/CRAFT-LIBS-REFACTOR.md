@@ -1237,3 +1237,49 @@ Worked from REVIEW.md and review/ (each fix ticked there with its Fixed date; Ve
 - The Frequency Shifter's shift is in `FreqShifter::run(io, frames, every_sample)`, so its benchmark way can be tested without the shared control rate.
 - Removed as verified: #52 (`a_long_synced_echo_comes_on_time`: 2 bars at 90 BPM arrive at 5.33 s), #133 and #252 (`long_delays_fit_their_lines`), #139 and #144 (`lines_hold_their_longest_times`, at 48, 96 and 192 kHz), #257 (`the_benchmark_way_shifts_the_same`) - each checked to fail with its fix taken out. Fix group 7 has no findings left.
 - 574 tests pass; golden sounds unchanged; clippy clean.
+\n## Round 126 - the open test and startup findings (ISSUES.md)
+
+- Marked fixed, not yet verified, as the person asked: #83, #84, #85, #89, #91, #93, #94, #96, #177, #180, #181, #182, #189, #190, #191, #299, #302, #303, #304, #398, #447, #482. #95 re-checked: not a bug (the numbers are sample offsets, not channels). #90, #184 and #298 stay open.
+- Golden device data re-recorded: only the sample and drum instruments (now given a sample and note 36), Stutter Repeat and Expander/Gate changed; the demo Set's recording is unchanged.
+- 574 tests pass; clippy clean.
+\n## Round 127 - instruments and effects (ISSUES.md)
+
+- Marked fixed, not yet verified: #45, #140 (`held_chords_play_without_asking_for_memory`), #394 (`controls_are_found_by_id`), #391 (`many_mappings_apply_once_and_are_capped`), #253 (golden unchanged), #389 (`partitions_wait_when_the_builder_is_gone`), #397 (`a_pluck_fills_only_the_string_it_plays`) - the tests each checked to fail with their fix taken out.
+- 579 tests pass; golden sounds unchanged; clippy clean.
+\n## Round 128 - audio engine and MIDI out (ISSUES.md)
+
+- Marked fixed, not yet verified: #25 (`a_small_scratch_is_caught`, `a_short_buffer_is_caught`), #19 (`worker_threads_are_started_off_the_audio_thread`), #30 (`a_stuck_port_drops_messages_without_waiting`), #23 (`a_scene_tempo_is_handed_over_before_the_launch`), #24 (`the_widest_bus_plays_without_asking_for_memory`) - each checked to fail with its fix taken out.
+- 585 tests pass; clippy clean.
+\n## Round 129 - samples, test tone, tempo follower (ISSUES.md)
+
+- Marked fixed, not yet verified: #479 and #121 (`a_low_rate_file_keeps_its_rate`), #294 (`the_test_tone_is_not_freed_by_the_engine`), #60 (`listening_asks_for_no_memory_at_any_rate`) - each checked to fail with its fix taken out (the `lag_lo` floor is a guard the hop scaling already keeps from being needed).
+- 588 tests pass; clippy clean.
+\n## Round 130 - files and editing (ISSUES.md)
+
+- Marked fixed, not yet verified: #326 (`only_the_sets_own_refusals_are_counted`), #272 (`slicing_takes_only_the_audio_played`), #266 (`audio_quantize_keeps_hand_placed_markers`), #153 (`consolidated_warped_audio_stays_warped`) - each checked to fail with its fix taken out.
+- 592 tests pass; clippy clean.
+\n## Round 131 - tempo lane renders, browser filters (ISSUES.md)
+
+- Marked fixed, not yet verified: #208 (`renders_follow_the_tempo_lane`), #168 (`filter_checks_pick_the_right_rows_quickly`, with `a_long_list_is_ordered_quickly` from before) - each checked to fail with its fix taken out.
+- 594 tests pass; clippy clean.
+\n## Round 132 - Convert to MIDI, Cycle Blend (ISSUES.md)
+
+- Marked fixed, not yet verified: #118 (`converted_hits_follow_the_clips_warping`), #49 (`an_analysis_is_made_once_and_lives_with_its_sample`) - each checked to fail with its fix taken out. #175 got a note: the view shares the engine's analysis, kept with its sample; the analysis of a new sample still runs once on the interface thread.
+- 596 tests pass; clippy clean.
+\n## Round 133 - recording and the audio thread's memory (ISSUES.md)
+
+- Marked fixed, not yet verified: #18 (`a_long_take_fills_chunks_made_ahead`, `room_is_made_for_each_armed_track`), #20 (`playing_asks_for_no_memory`: the demo Sets, a busy Set with MIDI effects, a rack, an LFO and sends, and a track recording its input, 400 blocks each with no allocation) - each checked to fail with its fix taken out.
+- 599 tests pass; golden sounds unchanged; clippy clean.
+\n## Round 134 - the input ring and rack chains (ISSUES.md)
+
+- Marked fixed, not yet verified: #21 (`frames_pass_between_threads_in_order`, and the input tests now through the ring), #207 (`deleting_a_chain_keeps_the_others_devices`) - each checked to fail with its fix taken out.
+- 601 tests pass; clippy clean.
+\n## Round 135 - the edit fuzz (ISSUES.md)
+
+- Marked fixed, not yet verified: #184 (`the_check_catches_damage_the_fuzz_used_to_miss`), #298 (`random_edits_keep_the_set_whole` now asks for notes played; fails with the launches and jumps taken out), #90 (the four tests named, all passing).
+- 602 tests pass; clippy clean.
+\n## Round 136 - Network Sync note, hand-over pipe, convolution limit (ISSUES.md)
+
+- Marked fixed, not yet verified: #8 (the note in Settings), #126 (`the_secret_is_random_and_kept`, which checks the pipe is named with it), #390 (`a_long_decay_is_bounded_at_high_rates`) - the tests checked to fail with their fixes taken out.
+- The codec tests now give each file a folder of its own: sharing one, a test could take it away while another was about to write into it (a failure seen once, from the round 126 clean-up).
+- 604 tests pass (twice); clippy clean.

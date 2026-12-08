@@ -272,16 +272,10 @@ impl App {
             let zone = nd.zones.get(k).cloned();
             match zone.as_ref().and_then(|z| z.sample.data.clone()) {
                 Some(data) => {
-                    // the analysis, kept per sample (worked out again only for a new one)
-                    let key = egui::Id::new(("blend_an", std::sync::Arc::as_ptr(&data) as usize));
-                    let an: std::sync::Arc<crate::cycleblend::Analysis> = match ui.ctx().data(|m| m.get_temp(key)) {
-                        Some(a) => a,
-                        None => {
-                            let a = std::sync::Arc::new(crate::cycleblend::analyse_sample(&*data.sample));
-                            ui.ctx().data_mut(|m| m.insert_temp(key, a.clone()));
-                            a
-                        }
-                    };
+                    // the analysis, the one the engine plays: kept with the sample, gone with it
+                    // (it was kept by the sample's address, never let go, and a new sample at
+                    // an old address showed the old one's - #175)
+                    let an = crate::cycleblend::analysis_of(&(data.sample.clone() as std::sync::Arc<dyn soundcraft_dsp::SampleSource>));
                     let secs = data.seconds().max(0.001) as f32;
                     let t2x = |t: f32| r.left() + (t / secs).clamp(0.0, 1.0) * r.width();
                     // the attack, shaded

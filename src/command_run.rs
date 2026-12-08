@@ -405,7 +405,9 @@ mod tests {
     /// Close Window, greyed in the menu too, has nothing to run).
     #[test]
     fn every_ctrl_or_alt_command_runs() {
-        let src = include_str!("command_run.rs");
+        // (the code only, not these tests: an id named in a test passed with its case gone - #447)
+        let all = include_str!("command_run.rs");
+        let src = all.split("#[cfg(test)]").next().unwrap_or(all);
         for c in crate::commands::COMMANDS {
             let modified = c.keys.split('|').any(|k| k.contains("Ctrl+") || k.contains("Alt+"));
             if modified && c.id != "file.close_window" {

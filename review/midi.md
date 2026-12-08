@@ -3,11 +3,12 @@
 Each finding in this category, in full. The rules for recording findings, the review's
 progress and the Work list of every finding are in [`ISSUES.md`](../ISSUES.md).
 
-### - [ ] 30. Sending MIDI out can stall the audio thread, and its queue has no limit (Medium)
+### - [x] 30. Sending MIDI out can stall the audio thread, and its queue has no limit (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:18 UTC, commit `98281ca`
 - **Re-checked:** 2026-12-05 14:21 UTC, still present (targeted review of the rest of part 2)
+- **Fixed:** 2026-12-08 01:24 UTC, on top of commit `394002a`. MIDI out goes through a queue of fixed size (`midi_out::QUEUE`, `try_send`): nothing waits or asks for memory on the audio thread, and a stuck port drops messages instead of filling memory. `ext_on` has room for `EXT_ON_MAX` notes made up front.
 
 `src/midi_out.rs:21`: the engine's `send_midi_out` (`src/engine.rs:3754`) calls `tx.send` on an
 unbounded `std::sync::mpsc::channel` for every note and controller message. That channel allocates

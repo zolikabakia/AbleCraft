@@ -153,12 +153,13 @@ calls `apply_clock_ports()` every frame (`:515`). The window stutters while the 
 **Fix:** list the inputs when the page opens (and on rescan), and read the sample rate and latency
 from `self.rv`.
 
-### - [ ] 168. The browser does work that grows with the square of the list, every frame (Medium)
+### - [x] 168. The browser does work that grows with the square of the list, every frame (Medium)
 
-- **Status:** Fixed in part
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
 - **Re-checked:** 2026-12-05 13:27 UTC, still present (targeted review of the interface panels and dialogs)
 - **Note:** 2026-12-07 16:11 UTC. Fixed in part: `display_order` now finds each parent's children in one pass with its sort keys made once (tested in `a_long_list_is_ordered_quickly`, fails without it); the tag chips' `would_show` and `pass` still scan the list per chip.
+- **Fixed:** 2026-12-08 13:49 UTC, on top of commit `394002a`. The rest of it: the filter chips' checks use the picks split by group once (`picked_by_group`, `row_passes`), and each group's live tags are worked out once a frame; a chip looks itself up instead of scanning every row and building strings.
 
 `src/browser.rs:197` (`display_order`) scans every row for each top-level row, and with filters
 shown `would_show` (`:1248`) and `pass` (`:1383`) scan every row per tag chip, building strings. A
@@ -182,6 +183,7 @@ off and release, and the note stays held.
 
 - **Status:** Open
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Note:** 2026-12-08 14:07 UTC. 2026-12-08: the view now shares the engine's analysis (`cycleblend::analysis_of`), kept with its sample by a `Weak` - freed with it, and never taken for a new sample at an old address. Still open: a new sample's analysis runs once on the interface thread.
 
 `src/zoneview.rs:271` keys the analysis by the sample's pointer address: entries are never removed,
 the analysis runs on the interface thread (a freeze per new sample), and a new sample at a freed
@@ -201,10 +203,11 @@ stays as it is, so blending is a no-op until A is replaced.
 
 **Fix:** leave A empty, or say so in the comment and the hint.
 
-### - [ ] 177. A theme test races the other theme tests (Low)
+### - [x] 177. A theme test races the other theme tests (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Fixed:** 2026-12-07 23:05 UTC, on top of commit `394002a`. `every_theme_makes_a_craft_theme` takes `theme::tests::turn()` (now `pub(crate)`).
 
 `src/craftui.rs:153` (`every_theme_makes_a_craft_theme`) changes the global theme and Look trims
 without taking `theme::tests::turn()`, which the other theme tests take, so they fail at random.
@@ -348,10 +351,11 @@ note; with 100,000 notes that is stutter and memory churn.
 
 **Fix:** read `self.rv.sr`, keep the latency in the read-only view, and call `apply_clock_ports` only when a Sync toggle changes.
 
-### - [ ] 294. The test tone's audio is freed on the audio thread (Low)
+### - [x] 294. The test tone's audio is freed on the audio thread (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6b, third pass)
+- **Fixed:** 2026-12-08 01:46 UTC, on top of commit `394002a`. The app keeps a handle to the test tone's audio (`App::test_tone_keep`), so the engine letting go of it frees nothing in the audio callback.
 
 `src/dialogs.rs:878`: `test_tone` hands the engine the only `Arc` to its audio, and the engine drops it (`src/engine.rs:3354`), freeing about 270 KB in the callback. Browser previews avoid this because `browser_wave` keeps a reference.
 

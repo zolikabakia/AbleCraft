@@ -73,6 +73,9 @@ pub struct Oversampled {
     pad: Vec<f32>,
 }
 
+/// The widest bus the engine hands an effect (see `prepare_room`).
+const WIDEST_BUS: usize = crate::engine::EXT_CH;
+
 impl Oversampled {
     pub fn new(inner: Box<dyn Plugin>) -> Self {
         Self { inner, side: side_taps(), lanes: vec![], big: vec![], ext: vec![], key: vec![], key_n: 0, key2: vec![], pad: vec![] }
@@ -81,7 +84,9 @@ impl Oversampled {
     /// The working buffers for blocks of `max_block` and up to `channels` channels (at least
     /// six: a 5.1 bus), made before sound plays.
     fn prepare_room(&mut self, max_block: usize, channels: usize) {
-        let ch = channels.max(6);
+        // (room for the widest bus the engine sends an effect - the surround Main's six, the
+        // outside sends' eight - so `widen` never runs on the audio thread - #24)
+        let ch = channels.max(WIDEST_BUS);
         self.lanes = vec![Lane::new(); ch];
         self.big = vec![vec![0.0; max_block * 2]; ch];
         self.ext = Vec::with_capacity(TAPS + 4 * max_block);
@@ -232,6 +237,7 @@ impl Plugin for Oversampled {
         // a bus wider than prepared for (past six channels): room for the others, once, the
         // prepared ones keeping their state - else they would pass dry, and early
         if io.len() > self.lanes.len() {
+            debug_assert!(false, "a bus of {} channels, wider than any the engine sends", io.len());
             self.widen(io.len());
         }
         // a block larger than prepared for is worked in prepared-size pieces: nothing is resized
@@ -509,5 +515,21 @@ mod tests {
         let plain = tone(&mut Through(true));
         let hq = tone(&mut Oversampled::new(Box::new(Through(true))));
         assert!(hq < plain * 0.3, "fold-back: plain {plain}, hi-quality {hq}");
+    }
+}
+
+/// An oversampled effect prepared for stereo plays the widest bus the engine sends without
+/// asking for memory (#24).
+#[cfg(test)]
+mod wide_bus_tests {
+    use super::*;
+
+    #[test]
+    fn the_widest_bus_plays_without_asking_for_memory() {
+        let mut p = crate::fx::create("chorus").map(Oversampled::new).expect("chorus");
+        p.prepare(48_000.0, 512, 2);
+        let mut io = vec![vec![0.1f32; 512]; WIDEST_BUS];
+        let (allocs, frees, ()) = crate::alloc_count::count(|| p.process(&mut io, 512));
+        assert_eq!((allocs, frees), (0, 0));
     }
 }

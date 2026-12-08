@@ -6,8 +6,8 @@ the record of each finding's status. A group keeps its number for good, so the r
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-07 22:33 UTC: 13 groups with open work (88 open or partly fixed findings), and 13
-groups whose findings are all fixed and wait to be verified. 75 grouped findings are fixed and not
+As of 2026-12-08 16:38 UTC: 5 groups with open work (33 open or partly fixed findings), and 21
+groups whose findings are all fixed and wait to be verified. 130 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -45,7 +45,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #342 (Medium): Installing a newer version gives no update prompt, and the install location is not remembered
 - #427 (Medium): The Windows release may not start on a PC without the Visual C++ runtime
 - #428 (Medium): On macOS, double-clicking a .ablecraft or .als file does not open it
-- #96 (Low): A missing icon file builds the Windows exe without its icon, silently
+- #96 (Low - fixed, not yet verified): A missing icon file builds the Windows exe without its icon, silently
 - #112 (Low): The packaging and check scripts leave temporary folders behind
 - #312 (Low): The AppImage script assumes x86_64
 - #314 (Low): The advice for opening the unsigned macOS app no longer works
@@ -58,30 +58,30 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Make each test able to fail: compare every channel, count NaN, fail on skipped devices, play what is generated.
 
-- #83 (Medium): The "sounds the same with threads" tests can pass without testing anything
-- #89 (Medium): The device golden test checks nothing for 19 of its runs
-- #90 (Medium): The worst findings (#1, #17, #34, #55) have no test
-- #180 (Medium): The sound comparisons in tests miss NaN
-- #181 (Medium): 68 device golden runs are just the input passed through
-- #182 (Medium): The device golden test skips devices missing from the recording
-- #298 (Medium): The edit fuzz never plays most of the Sets it makes
-- #84 (Low): `new_devices_are_made_outside_the_lock` fails at random
-- #85 (Low): The Network Sync test depends on timing
-- #91 (Low): Any value of ABLECRAFT_WRITE_GOLDEN rewrites the golden data
-- #93 (Low): The codec and export tests only check the left channel
-- #94 (Low): A test opens the machine's real audio devices
+- #83 (Medium - fixed, not yet verified): The "sounds the same with threads" tests can pass without testing anything
+- #89 (Medium - fixed, not yet verified): The device golden test checks nothing for 19 of its runs
+- #90 (Medium - fixed, not yet verified): The worst findings (#1, #17, #34, #55) have no test
+- #180 (Medium - fixed, not yet verified): The sound comparisons in tests miss NaN
+- #181 (Medium - fixed, not yet verified): 68 device golden runs are just the input passed through
+- #182 (Medium - fixed, not yet verified): The device golden test skips devices missing from the recording
+- #298 (Medium - fixed, not yet verified): The edit fuzz never plays most of the Sets it makes
+- #84 (Low - fixed, not yet verified): `new_devices_are_made_outside_the_lock` fails at random
+- #85 (Low - fixed, not yet verified): The Network Sync test depends on timing
+- #91 (Low - fixed, not yet verified): Any value of ABLECRAFT_WRITE_GOLDEN rewrites the golden data
+- #93 (Low - fixed, not yet verified): The codec and export tests only check the left channel
+- #94 (Low - fixed, not yet verified): A test opens the machine's real audio devices
 - #95 (Low): The benchmark sends note-offs on the wrong channel
-- #177 (Low): A theme test races the other theme tests
-- #184 (Low): The edit fuzz copies #56's bug and cannot see that kind of damage
-- #189 (Low): The benchmark report says "best of three" but runs five
-- #190 (Low): The codec tests leave their files in the temp folder
-- #191 (Low): A test helper returns a constant that looks like a measurement
-- #299 (Low): The stress report's "Wait now" column times a sync with nothing to do
-- #302 (Low): The stacked stress Set is not mixed as its comment says
-- #303 (Low): `--profile` lists the External Instrument stand-in as a real device
-- #304 (Low): Re-recording the demo Set golden file fails without `tests/golden/`
-- #398 (Low): The every-control test silently skips any device whose two renders differ
-- #447 (Low): The command tests pass for ids that have no handler
+- #177 (Low - fixed, not yet verified): A theme test races the other theme tests
+- #184 (Low - fixed, not yet verified): The edit fuzz copies #56's bug and cannot see that kind of damage
+- #189 (Low - fixed, not yet verified): The benchmark report says "best of three" but runs five
+- #190 (Low - fixed, not yet verified): The codec tests leave their files in the temp folder
+- #191 (Low - fixed, not yet verified): A test helper returns a constant that looks like a measurement
+- #299 (Low - fixed, not yet verified): The stress report's "Wait now" column times a sync with nothing to do
+- #302 (Low - fixed, not yet verified): The stacked stress Set is not mixed as its comment says
+- #303 (Low - fixed, not yet verified): `--profile` lists the External Instrument stand-in as a real device
+- #304 (Low - fixed, not yet verified): Re-recording the demo Set golden file fails without `tests/golden/`
+- #398 (Low - fixed, not yet verified): The every-control test silently skips any device whose two renders differ
+- #447 (Low - fixed, not yet verified): The command tests pass for ids that have no handler
 - #452 (Low - fixed, not yet verified): The capacity test and benchmark start mid-song without chasing the notes already sounding
 - #454 (Low - fixed, not yet verified): The giant-Set report says it reopened whole after comparing only the track count
 
@@ -89,23 +89,23 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Give each device and the engine its buffers in `prepare`, use fixed-size lock-free queues, move frees and thread starts off the audio thread.
 
-- #18 (Medium): Long recordings reallocate the take on the audio thread
-- #20 (Medium): Many more allocations on the audio thread every block
-- #21 (Medium): The output waits on a lock shared with the input callback
-- #30 (Medium): Sending MIDI out can stall the audio thread, and its queue has no limit
-- #45 (Medium): Grain Studio allocates hundreds of strings on the audio thread every block
-- #49 (Medium): Loading a sample into Cycle Blend stalls the audio
-- #60 (Medium): The tempo follower does heavy work on the audio thread once a second
-- #207 (Medium): Deleting or reordering a rack chain rebuilds the later chains' devices under the audio lock
-- #391 (Medium): A drum kit with many macro mappings does quadratic work on every engine sync
-- #394 (Medium): The granular instruments look up controls by name inside per-sample and per-grain loops
-- #19 (Low): The worker threads are started on the audio thread
-- #23 (Low): Launching a scene with a tempo clones the whole Set under the lock
-- #24 (Low): A Hi-Quality effect on a wider bus allocates on the audio thread
-- #25 (Low): The FFT quietly takes a lock, or skips the transform, on bad input
-- #140 (Low): Grain Stream and Studio can allocate on the audio thread while a key is held
-- #294 (Low): The test tone's audio is freed on the audio thread
-- #389 (Low): If the Convolution Reverb's builder thread dies, the reverb stops updating and frees partitions on the audio thread
+- #18 (Medium - fixed, not yet verified): Long recordings reallocate the take on the audio thread
+- #20 (Medium - fixed, not yet verified): Many more allocations on the audio thread every block
+- #21 (Medium - fixed, not yet verified): The output waits on a lock shared with the input callback
+- #30 (Medium - fixed, not yet verified): Sending MIDI out can stall the audio thread, and its queue has no limit
+- #45 (Medium - fixed, not yet verified): Grain Studio allocates hundreds of strings on the audio thread every block
+- #49 (Medium - fixed, not yet verified): Loading a sample into Cycle Blend stalls the audio
+- #60 (Medium - fixed, not yet verified): The tempo follower does heavy work on the audio thread once a second
+- #207 (Medium - fixed, not yet verified): Deleting or reordering a rack chain rebuilds the later chains' devices under the audio lock
+- #391 (Medium - fixed, not yet verified): A drum kit with many macro mappings does quadratic work on every engine sync
+- #394 (Medium - fixed, not yet verified): The granular instruments look up controls by name inside per-sample and per-grain loops
+- #19 (Low - fixed, not yet verified): The worker threads are started on the audio thread
+- #23 (Low - fixed, not yet verified): Launching a scene with a tempo clones the whole Set under the lock
+- #24 (Low - fixed, not yet verified): A Hi-Quality effect on a wider bus allocates on the audio thread
+- #25 (Low - fixed, not yet verified): The FFT quietly takes a lock, or skips the transform, on bad input
+- #140 (Low - fixed, not yet verified): Grain Stream and Studio can allocate on the audio thread while a key is held
+- #294 (Low - fixed, not yet verified): The test tone's audio is freed on the audio thread
+- #389 (Low - fixed, not yet verified): If the Convolution Reverb's builder thread dies, the reverb stops updating and frees partitions on the audio thread
 
 ## 6. Interface details (2 Medium, 15 Low)
 
@@ -134,11 +134,11 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Shared helpers for a clip's played region (offset, loop, start marker, warp) used by recording, export, consolidate, convert and slice.
 
 - #171 (Medium - fixed, not yet verified): Stretch ×2 or /2 leaves the loop and markers behind
-- #118 (Medium): Convert to MIDI puts notes at the wrong times on looped or warped clips
-- #153 (Medium): Consolidated audio drifts out of time when the tempo changes
-- #208 (Medium): Export, freeze and bounce are cut short or padded when the Set has a tempo lane
-- #266 (Medium): Audio Quantize throws away hand-placed warp markers
-- #272 (Low): Slice to New MIDI Track slices audio the clip never plays
+- #118 (Medium - fixed, not yet verified): Convert to MIDI puts notes at the wrong times on looped or warped clips
+- #153 (Medium - fixed, not yet verified): Consolidated audio drifts out of time when the tempo changes
+- #208 (Medium - fixed, not yet verified): Export, freeze and bounce are cut short or padded when the Set has a tempo lane
+- #266 (Medium - fixed, not yet verified): Audio Quantize throws away hand-placed warp markers
+- #272 (Low - fixed, not yet verified): Slice to New MIDI Track slices audio the clip never plays
 
 ## 9. Interface work done every frame (3 Medium, 7 Low)
 
@@ -146,7 +146,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #66 (Medium - fixed, not yet verified): The note editor copies the whole Set every frame when folded to the scale
 - #167 (Medium - fixed, not yet verified): Settings > Audio lists the system's inputs every frame
-- #168 (Medium - fixed in part): The browser does work that grows with the square of the list, every frame
+- #168 (Medium - fixed, not yet verified): The browser does work that grows with the square of the list, every frame
 - #77 (Low - fixed, not yet verified): The Groove chooser reads every groove file every frame while open
 - #82 (Low - fixed, not yet verified): The interface takes the engine lock every frame to read the sample rate
 - #178 (Low - fixed, not yet verified): The status bar's clip overview copies the whole clip every frame
@@ -160,7 +160,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** One argument parser with clear errors, used by every mode.
 
 - #229 (Low - fixed, not yet verified): Any window error switches the Graphics setting back to OpenGL
-- #482 (Low): With an unknown ABLECRAFT_GRAPHICS value, a DirectX start that fails no longer puts the setting back
+- #482 (Low - fixed, not yet verified): With an unknown ABLECRAFT_GRAPHICS value, a DirectX start that fails no longer puts the setting back
 
 ## 13. Check and tool scripts (5 Low)
 
@@ -183,8 +183,8 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Rework the Multi Sampler's loop, release and event order, and read the SFZ/SF2 settings it already supports.
 
-- #121 (Low - fixed in part, see #479): A SoundFont sample below 8 kHz plays too high and too fast
-- #479 (Low): Every sample file below 8 kHz is still read as 8 kHz, so it plays too high and too fast (#121 again)
+- #121 (Low - fixed, not yet verified): A SoundFont sample below 8 kHz plays too high and too fast
+- #479 (Low - fixed, not yet verified): Every sample file below 8 kHz is still read as 8 kHz, so it plays too high and too fast (#121 again)
 - #231 (Low - fixed, not yet verified): The SFZ cap of 1,024 settings per header lets about 2,047 through
 
 ## 19. Hanging notes (1 Medium, 1 Low)
@@ -198,7 +198,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Check and limit packets and peers, agree on tempo and signature, report a failed start.
 
-- #8 (Info): Anyone on the network can change tempo and start/stop
+- #8 (Info - fixed, not yet verified): Anyone on the network can change tempo and start/stop
 - #29 (Medium - fixed, not yet verified): A stream of UDP packets stops Network Sync from sending
 - #192 (Medium - fixed, not yet verified): A copy joining Network Sync can switch the session to its own tempo
 - #368 (Low - fixed, not yet verified): Network Sync shows as on with no error when its thread cannot start
@@ -207,9 +207,9 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Bound the work per block (partitioned convolution, spreading fills, moving windows in blocks).
 
-- #390 (Medium): The Convolution Reverb with a long Decay is likely to overload the audio thread at high sample rates
-- #253 (Low): The spectral effects move their whole input window every sample
-- #397 (Low): A burst of notes on a Plucked Duo Synth can overload one audio block
+- #390 (Medium - fixed, not yet verified): The Convolution Reverb with a long Decay is likely to overload the audio thread at high sample rates
+- #253 (Low - fixed, not yet verified): The spectral effects move their whole input window every sample
+- #397 (Low - fixed, not yet verified): A burst of notes on a Plucked Duo Synth can overload one audio block
 
 ## 20. Playback, launching and the loop (2 Medium)
 
@@ -222,7 +222,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Tighten what an assistant or script may reach (links, Origin/Host, levels and their wording).
 
-- #126 (Low): On Windows, another user can take over AbleCraft's hand-over pipe
+- #126 (Low - fixed, not yet verified): On Windows, another user can take over AbleCraft's hand-over pipe
 - #6 (Low - fixed, not yet verified): Access tokens come from a hasher, not the system's random source
 
 ## 38. Comments and process (11 Low, 1 Info)

@@ -286,6 +286,9 @@ pub fn mod_id(t: &str, s: &str) -> String {
     format!("m_{t}_{s}")
 }
 
+/// No modulation amount for this control and source (see `Granular::mods`).
+const NO_MOD: u16 = u16::MAX;
+
 pub fn is_grain(kind: &str) -> bool {
     matches!(kind, "grain_player" | "grain_cloud" | "grain_stream" | "grain_studio")
 }
@@ -446,15 +449,19 @@ pub struct Granular {
     /// each note's own expression (bend, slide, pressure) as last given: a voice starting in a
     /// later part of the block takes it then, like the Duo Synth
     nexpr: Vec<(u32, u8, [f32; 3])>,
-    /// the latched notes (Hold)
-    latched: Vec<u8>,
     /// the sustain pedal (CC 64): down, and the notes it holds (note, id)
     pedal: bool,
     pedal_held: Vec<(u8, u32)>,
     /// where grains play now, for the display: (position 0..1, level) pairs, flattened
     view: Vec<f32>,
     /// the index of each control, looked up once
-    ix: Vec<(&'static str, usize)>,
+    /// Each control's place, by id: a hash look-up, not a scan with string compares over up to
+    /// 122 controls (one ran per sample per voice - #394).
+    ix: std::collections::HashMap<&'static str, usize>,
+    /// Grain Studio: for each control, the places of its modulation amounts from the eight
+    /// sources (`NO_MOD`: none), worked out once - their ids were built with `format!` for each
+    /// source every time a value was asked for, hundreds of strings a block (#45).
+    mods: Vec<[u16; 8]>,
     /// each voice's own filter (Grain Studio) and what it was set for
     vfilt: Vec<[Biquad; 4]>,
     vfkey: [(f32, f32, u8); MAX_VOICES],
@@ -480,7 +487,8 @@ impl Granular {
         Self::of(Kind::Studio, &GRAIN_STUDIO_INFO)
     }
     fn of(kind: Kind, info: &'static PluginInfo) -> Self {
-        let ix = info.params.iter().enumerate().map(|(i, p)| (p.id, i)).collect();
+        let ix: std::collections::HashMap<&'static str, usize> = info.params.iter().enumerate().map(|(i, p)| (p.id, i)).collect();
+        let mods = info.params.iter().map(|p| std::array::from_fn(|k| ix.get(mod_id(p.id, STUDIO_SOURCES[k].0).as_str()).map_or(NO_MOD, |&i| i as u16))).collect();
         Self {
             kind,
             p: Params::new(info),
@@ -501,12 +509,13 @@ impl Granular {
             bend_norm: 0.0,
             bend_range: 2.0,
             rpn: 0,
-            nexpr: Vec::with_capacity(16),
-            latched: Vec::with_capacity(16),
+            // (room for all 128 a block may give: made with 16, a busy MPE block grew it - #140)
+            nexpr: Vec::with_capacity(128),
             pedal: false,
             pedal_held: Vec::with_capacity(128),
             view: Vec::with_capacity(VIEW_MAX * 2),
             ix,
+            mods,
             vfilt: (0..MAX_VOICES).map(|_| [bq(), bq(), bq(), bq()]).collect(),
             vfkey: [(-1.0, -1.0, 255); MAX_VOICES],
             win: (0.0, 0.0, 0.0),
@@ -514,10 +523,10 @@ impl Granular {
     }
     /// A control's value by id (its default's 0 when the device has no such control).
     fn g(&self, id: &str) -> f32 {
-        self.ix.iter().find(|(k, _)| *k == id).map(|&(_, i)| self.p.g(i)).unwrap_or(0.0)
+        self.ix.get(id).map_or(0.0, |&i| self.p.g(i))
     }
     fn has(&self, id: &str) -> bool {
-        self.ix.iter().any(|(k, _)| *k == id)
+        self.ix.contains_key(id)
     }
     fn on(&self, id: &str) -> bool {
         self.g(id) >= 0.5
@@ -567,9 +576,7 @@ impl Granular {
                     v.env.release();
                     v.env2.release();
                 }
-                self.latched.clear();
             }
-            self.latched.push(note);
         }
         let max = self.max_voices();
         let mono = self.kind == Kind::Studio && self.on("mono");
@@ -643,11 +650,11 @@ impl Granular {
     /// Grain Studio: control `t`'s value for a voice with its modulation added (the amounts move
     /// the control across its range: 100 % with a full source travels the whole way).
     fn studio_value(&self, t: &str, src: &[f32; 8]) -> f32 {
-        let Some(&(_, i)) = self.ix.iter().find(|(k, _)| *k == t) else { return 0.0 };
+        let Some(&i) = self.ix.get(t) else { return 0.0 };
         let info = &self.p.info.params[i];
         let mut n = info.to_normalized(self.p.g(i));
-        for (k, (s, _)) in STUDIO_SOURCES.iter().enumerate() {
-            let a = self.g(&mod_id(t, s));
+        for (k, &m) in self.mods[i].iter().enumerate() {
+            let a = if m == NO_MOD { 0.0 } else { self.p.g(m as usize) };
             if a != 0.0 {
                 n += a / 100.0 * src[k];
             }
@@ -1054,7 +1061,6 @@ impl Plugin for Granular {
         }
     }
     fn all_notes_off(&mut self) {
-        self.latched.clear();
         // (the pedal is up and holds nothing: a note-off after this isn't held back)
         self.pedal = false;
         self.pedal_held.clear();
@@ -1167,6 +1173,8 @@ impl Plugin for Granular {
                     }
                 }
             }
+            // (read once for the stretch, not every sample - #394)
+            let studio_ty = if self.kind == Kind::Studio { self.g("flt_type").round() as u8 } else { 0 };
             for i in start..end {
                 // voices: their envelopes, Scan, and grains coming due
                 for vi in 0..MAX_VOICES {
@@ -1221,7 +1229,6 @@ impl Plugin for Granular {
                     }
                 }
                 let (mut l, mut r) = (0.0f32, 0.0f32);
-                let studio_ty = if self.kind == Kind::Studio { self.g("flt_type").round() as u8 } else { 0 };
                 for vi in 0..MAX_VOICES {
                     let v = &mut self.voices[vi];
                     if !v.on && acc[vi] == [0.0, 0.0] {
@@ -1302,9 +1309,8 @@ mod tests {
         g.midi(0, [0xB0, 121, 0]);
         assert_eq!((g.bend, g.slide), (0.0, 0.0));
         g.midi(0, [0xB0, 64, 127]);
-        g.latched.push(60);
         g.midi(0, [0xB0, 123, 0]);
-        assert!(g.latched.is_empty() && !g.pedal, "All Notes Off lets go of everything");
+        assert!(!g.pedal, "All Notes Off lets go of everything");
     }
 
     /// Grain Stream: with LFO Key up, a high note's LFO runs faster than a low one's, Restart
@@ -1592,5 +1598,55 @@ mod tests {
             }
         }
         assert!(peak > 0.01, "still sounding after the key went up ({peak})");
+    }
+}
+
+/// Grain Studio and Stream play held chords, with modulation and per-note expression, without
+/// asking for memory on the audio thread (#45, #140, #394).
+#[cfg(test)]
+mod no_alloc_tests {
+    use super::*;
+
+    #[test]
+    fn held_chords_play_without_asking_for_memory() {
+        for mut g in [Granular::studio(), Granular::stream()] {
+            g.prepare(48_000.0, 512, 2);
+            let s: Vec<f32> = (0..48_000).map(|i| (i as f32 * 0.03).sin() * 0.5).collect();
+            g.set_sample(Some(Arc::new(soundcraft_dsp::SampleBuffer { sample_rate: 48_000.0, channels: vec![s] })));
+            // modulation in use (Grain Studio): amounts from every source on a few controls
+            for t in ["size", "rate", "cutoff", "level"] {
+                for (src, _) in STUDIO_SOURCES {
+                    g.set_param(&mod_id(t, src), 40.0);
+                }
+            }
+            g.set_param("hold", 1.0);
+            let mut io = vec![vec![0.0f32; 512]; 2];
+            for k in 0..16u8 {
+                g.note_on(0, 48 + k, 100);
+            }
+            g.process(&mut io, 512);
+            let (allocs, frees, ()) = crate::alloc_count::count(|| {
+                for b in 0..20 {
+                    for k in 0..128u8 {
+                        g.note_expression_id(k, k as u32 + 1, (b as f32 * 0.01).sin(), 0.3, 0.5);
+                    }
+                    g.process(&mut io, 512);
+                }
+            });
+            assert_eq!((allocs, frees), (0, 0), "{}", g.info().id);
+            assert!(io[0].iter().any(|v| v.abs() > 1e-4), "{} plays", g.info().id);
+        }
+    }
+
+    /// A control's value read by its id and by the modulation table matches its place.
+    #[test]
+    fn controls_are_found_by_id() {
+        let mut g = Granular::studio();
+        g.set_param("res", 37.0);
+        assert_eq!(g.g("res"), 37.0);
+        assert_eq!(g.g("no_such_control"), 0.0);
+        let i = g.ix["size"];
+        let k = STUDIO_SOURCES.iter().position(|(s, _)| *s == "lfo").unwrap();
+        assert_eq!(g.mods[i][k] as usize, g.ix[mod_id("size", "lfo").as_str()]);
     }
 }

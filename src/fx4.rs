@@ -1057,7 +1057,10 @@ struct Stft {
     fwd: Arc<Fft>,
     inv: Arc<Fft>,
     win: Vec<f32>,
+    /// The last FFT_N samples in, as a ring: `inp_w` is where the next one goes (the oldest).
+    /// Moving the whole window along every sample was about 49 million floats a second (#253).
     inp: Vec<f32>,
+    inp_w: usize,
     out: Vec<f32>,
     buf: Vec<Complex32>,
     scratch: Scratch,
@@ -1070,26 +1073,29 @@ impl Stft {
         let inv = crate::fft::inverse(FFT_N);
         let sl = fwd.scratch();
         let win = (0..FFT_N).map(|i| 0.5 - 0.5 * (TAU * i as f32 / FFT_N as f32).cos()).collect();
-        Self { fwd, inv, win, inp: vec![0.0; FFT_N], out: vec![0.0; FFT_N * 2], buf: vec![Complex32::new(0.0, 0.0); FFT_N], scratch: sl, count: 0, pos: 0 }
+        Self { fwd, inv, win, inp: vec![0.0; FFT_N], inp_w: 0, out: vec![0.0; FFT_N * 2], buf: vec![Complex32::new(0.0, 0.0); FFT_N], scratch: sl, count: 0, pos: 0 }
     }
     fn zero(&mut self) {
         self.inp.iter_mut().for_each(|v| *v = 0.0);
         self.out.iter_mut().for_each(|v| *v = 0.0);
+        self.inp_w = 0;
         self.count = 0;
     }
     /// Feeds one sample in and returns one out (FFT_N samples later); `f` edits the half
     /// spectrum (bins 0..=N/2) of each frame.
     fn tick(&mut self, x: f32, f: &mut dyn FnMut(&mut [Complex32])) -> f32 {
-        self.inp.copy_within(1.., 0);
-        self.inp[FFT_N - 1] = x;
+        self.inp[self.inp_w] = x;
+        self.inp_w = (self.inp_w + 1) % FFT_N;
         let y = self.out[self.pos];
         self.out[self.pos] = 0.0;
         self.pos = (self.pos + 1) % self.out.len();
         self.count += 1;
         if self.count >= HOP {
             self.count = 0;
-            for i in 0..FFT_N {
-                self.buf[i] = Complex32::new(self.inp[i] * self.win[i], 0.0);
+            // (the ring unrolled, oldest first, only when a frame is due)
+            let (newer, older) = self.inp.split_at(self.inp_w);
+            for (i, v) in older.iter().chain(newer).enumerate() {
+                self.buf[i] = Complex32::new(v * self.win[i], 0.0);
             }
             self.fwd.process_with_scratch(&mut self.buf, &mut self.scratch);
             f(&mut self.buf[..BINS]);

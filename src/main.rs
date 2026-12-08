@@ -401,8 +401,9 @@ fn main() -> eframe::Result<()> {
     if !known {
         eprintln!("ablecraft: ABLECRAFT_GRAPHICS={} is not known (wgpu, directx, vulkan, metal or opengl): the Graphics setting decides", env.as_deref().unwrap_or("").trim());
     }
-    // (the setting chose it, not ABLECRAFT_GRAPHICS: only then is the setting put back)
-    let wgpu_by_setting = wgpu && env.is_none();
+    // (the setting chose it, not ABLECRAFT_GRAPHICS: only then is the setting put back - and an
+    // unknown ABLECRAFT_GRAPHICS leaves the choice to the setting too - #482)
+    let wgpu_by_setting = wgpu && (env.is_none() || !known);
     let renderer = if wgpu { eframe::Renderer::Wgpu } else { eframe::Renderer::Glow };
     let shots = screenshot.is_some();
     #[allow(unused_mut)]

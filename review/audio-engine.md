@@ -3,11 +3,12 @@
 Each finding in this category, in full. The rules for recording findings, the review's
 progress and the Work list of every finding are in [`ISSUES.md`](../ISSUES.md).
 
-### - [ ] 18. Long recordings reallocate the take on the audio thread (Medium)
+### - [x] 18. Long recordings reallocate the take on the audio thread (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:10 UTC, commit `98281ca`
 - **Re-checked:** 2026-12-04 05:05 UTC, still present (part 1, second pass)
+- **Fixed:** 2026-12-08 15:10 UTC, on top of commit `394002a`. A take records into chunks of a second (`Take`, `TAKE_CHUNK`); a full chunk is followed by an empty one the screen made ahead (`Engine::keep_take_room`, every frame, two for each armed track), so a long take is never grown and copied in the audio callback. The take is put together on the screen's side (`Take::into_vec`).
 
 `src/engine.rs:2886`: each take is a `Vec<f32>` grown with `push` in the audio callback, under the
 engine lock. Every time it doubles, the whole take is copied there: on a 10-minute stereo take at
@@ -17,11 +18,12 @@ against a 1–5 ms buffer, so both the output and the recording glitch.
 **Fix:** pass the input to a writer thread through a lock-free ring, or record into fixed chunks
 that another thread reserves ahead of time.
 
-### - [ ] 19. The worker threads are started on the audio thread (Low)
+### - [x] 19. The worker threads are started on the audio thread (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:10 UTC, commit `98281ca`
 - **Re-checked:** 2026-12-04 05:05 UTC, still present (part 1, second pass)
+- **Fixed:** 2026-12-08 01:24 UTC, on top of commit `394002a`. The live engine never starts worker threads in the audio callback: it asks (`Readout::pool_want`), works the block through itself meanwhile, and the screen starts them and hands them over (`Engine::keep_pool`, every frame). Offline renders make theirs as before.
 
 `src/engine.rs:2644`: `Pool::new(threads - 1)` is called from `render_chunk`, so the operating
 system threads are created (and their names formatted) in the audio callback, under the engine
@@ -31,11 +33,12 @@ playback. That can take milliseconds and drop a buffer.
 **Fix:** build or resize the pool on the interface side (in `sync_with`, or when `perf::THREADS`
 changes) and only hand it over under the lock.
 
-### - [ ] 20. Many more allocations on the audio thread every block (Medium)
+### - [x] 20. Many more allocations on the audio thread every block (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:10 UTC, commit `98281ca`
 - **Re-checked:** 2026-12-07 13:10 UTC, still present; also, when tracks are shared out over threads, each wave builds its `jobs` list (`Vec::with_capacity`, `src/engine.rs:3446`) and a `here` list. The pool itself no longer allocates (#5, verified by `the_pool_asks_for_no_memory`); that test can grow into one of a whole `render` once these are fixed.
+- **Fixed:** 2026-12-08 15:10 UTC, on top of commit `394002a`. Playing asks for no memory block after block: the sends' levels and the returns' Pre switches are read in place, the rack's sums are fixed arrays and its chains keep their note lists, the modulators read their targets and the notes in place, the Arpeggiator and Chord keep or fix their lists, the controller messages go in the track's own list and a fixed set (`ExprMsgs`), and the input is copied into fixed arrays (`input_channels`). Still allocating: the Delay Compensation lines when a delay's length changes (an edit, not every block).
 
 Beyond #5, the audio thread allocates on every block in: `process_rack` (`src/engine.rs:4432`,
 two `vec![0.0; n]` per rack), `mix_out` (`:3367`, `send_vals`), `render_chunk` (`:2587`,
@@ -49,11 +52,12 @@ allocator's lock (the interface freeing a big Set, say) becomes a dropout.
 **Fix:** fixed `[f32; CHUNK]` arrays, or scratch buffers kept in `DevRt`/`TrackRt`/`Rt` and cleared
 each block. Fix together with #5.
 
-### - [ ] 21. The output waits on a lock shared with the input callback (Medium)
+### - [x] 21. The output waits on a lock shared with the input callback (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:10 UTC, commit `98281ca`
 - **Re-checked:** 2026-12-04 05:05 UTC, still present (part 1, second pass)
+- **Fixed:** 2026-12-08 15:20 UTC, on top of commit `394002a`. The input goes to the engine through a lock-free ring with one writer and one reader (`InputRing`, room made up front): the output never waits on the input callback, and the input callback asks for no memory. A frame that doesn't fit is dropped; the engine keeps the queue to `keep` frames as it reads.
 
 `src/engine.rs:2548`: every chunk takes a blocking `lock()` on the sound-card input FIFO, which the
 input callback also holds while it pushes a whole buffer and trims it (`:4756`–`:4764`). The input
@@ -63,11 +67,12 @@ can miss its deadline (priority inversion).
 **Fix:** a lock-free single-producer, single-consumer ring for the input; at least `try_lock`, and
 count a busy lock as an input underrun.
 
-### - [ ] 23. Launching a scene with a tempo clones the whole Set under the lock (Low)
+### - [x] 23. Launching a scene with a tempo clones the whole Set under the lock (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:10 UTC, commit `98281ca`
 - **Re-checked:** 2026-12-04 05:05 UTC, still present (part 1, second pass)
+- **Fixed:** 2026-12-08 01:24 UTC, on top of commit `394002a`. Launching a scene with a tempo hands the tempo over first (`settle_edits`, the Set copied outside the lock); the engine copies the Set itself only when its tempo differs.
 
 `src/engine.rs:2203` (`launch_scene`): `(*song).clone()` of the whole Set, and freeing the old
 `Arc<Song>`, both happen under the engine lock. The comment on `sync_with` measures this as 27 ms
@@ -76,11 +81,12 @@ on the stress-test Set, so the audio callback waits on `rt.lock()` and drops out
 **Fix:** keep the tempo in a field outside `Song`, or use `Arc::make_mut` when the count is 1, or
 prepare the new Song before taking the lock, as `sync_song_counted` does.
 
-### - [ ] 24. A Hi-Quality effect on a wider bus allocates on the audio thread (Low)
+### - [x] 24. A Hi-Quality effect on a wider bus allocates on the audio thread (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:10 UTC, commit `98281ca`
 - **Re-checked:** 2026-12-04 05:05 UTC, still present (part 1, second pass)
+- **Fixed:** 2026-12-08 01:24 UTC, on top of commit `394002a`. The oversampler makes room for the widest bus the engine sends (`WIDEST_BUS`, eight channels) when prepared; `widen` on the audio thread is a `debug_assert`.
 
 `src/oversample.rs:234`: `widen()` pushes new `Lane`s, `big` buffers and key vectors in `process`
 when an effect gets more channels than it was prepared for (more than 6), and an effect that was
@@ -89,11 +95,12 @@ never prepared runs `prepare_room` there (`:230`).
 **Fix:** prepare for the widest bus the engine can send, or have the engine call `prepare` with the
 real channel count when it syncs.
 
-### - [ ] 25. The FFT quietly takes a lock, or skips the transform, on bad input (Low)
+### - [x] 25. The FFT quietly takes a lock, or skips the transform, on bad input (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:10 UTC, commit `98281ca`
 - **Re-checked:** 2026-12-04 05:05 UTC, still present (part 1, second pass)
+- **Fixed:** 2026-12-08 01:24 UTC, on top of commit `394002a`. A scratch too small or a buffer too short for the FFT is a `debug_assert` (caught in tests and debug builds); a release build still transforms through the locked scratch, and a short buffer comes back silent, not as its own input.
 
 `src/fft.rs:222`: `process_with_scratch` falls back to `process()`, which locks `self.scratch`,
 when the caller's scratch is too small (a `Scratch::default()`, say), so a spectral effect can
@@ -116,19 +123,21 @@ buffer an assertion or an error, not a silent no-op.
 
 **Fix:** rebuild from the UI's own Set (or `sync_song`) and carry over `midi_out`, `out_ports`, `clock_ports`, `chase` and the device instances, or have the UI apply them again after a reopen.
 
-### - [ ] 207. Deleting or reordering a rack chain rebuilds the later chains' devices under the audio lock (Medium)
+### - [x] 207. Deleting or reordering a rack chain rebuilds the later chains' devices under the audio lock (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 05:05 UTC, commit `3c2e5d3` (part 1, second pass with no finding limit)
+- **Fixed:** 2026-12-08 15:20 UTC, on top of commit `394002a`. A rack's (and a kit's return chains') old devices go into one pool and each new chain takes its own from it by id (`chain_rt`, `sync_devices_from`), so deleting or reordering a chain keeps the later chains' devices running. Still made under the lock: a device moved to another track or rack.
 
 `src/engine.rs:3976`: old chains are matched to new ones by position, and `prepare_devices` (`:3678`) skips device ids the engine already has, so moved devices are created, prepared and analysed in `sync_devices` under the engine lock. The same applies to kit returns (`:3993`) and a device moved to another track or rack. Deleting chain A of [A, B] where B holds a Cycle Blend and a hosted reverb stalls the audio, cuts the reverb tail and loses the plug-in's unsaved state.
 
 **Fix:** pool all of the rack's old chain devices by id before rebuilding, and have `prepare_devices` also prepare devices whose place (track, rack, chain) changed.
 
-### - [ ] 208. Export, freeze and bounce are cut short or padded when the Set has a tempo lane (Medium)
+### - [x] 208. Export, freeze and bounce are cut short or padded when the Set has a tempo lane (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 05:05 UTC, commit `3c2e5d3` (part 1, second pass with no finding limit)
+- **Fixed:** 2026-12-08 13:49 UTC, on top of commit `394002a`. Export sizes its render by the seconds the tempo lane gives (`model::secs_between`), and a track render (freeze, bounce) keeps the tempo lane and is sized the same way, its length in beats at the lane's tempo at the end.
 
 `src/engine.rs:5161`: the length is worked out from the static `song.tempo`, but rendering follows the tempo lane (`render_chunk`, `:2511`); `render_track` (`:5280`) does the same for freeze and bounce. A 64-bar song at 120 BPM that drops to 90 BPM for its second half exports 128 s and misses about the last 32 s.
 

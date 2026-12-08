@@ -5,10 +5,11 @@ progress and the Work list of every finding are in [`ISSUES.md`](../ISSUES.md).
 
 The undo history is capped (`prefs.undo_limit`, 10–2000), so it cannot grow without limit.
 
-### - [ ] 60. The tempo follower does heavy work on the audio thread once a second (Medium)
+### - [x] 60. The tempo follower does heavy work on the audio thread once a second (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:32 UTC, commit `98281ca`
+- **Fixed:** 2026-12-08 01:46 UTC, on top of commit `394002a`. The tempo follower is made and let go on the screen's side (`Rt::set_follow`); its estimates work in space made up front; its hop scales with the rate, so an estimate costs the same at any rate; `lag_lo` is at least 1.
 
 `src/follow.rs:82`: `TempoFollower::estimate` runs inside `feed` from `render_chunk`
 (`src/engine.rs:2527`) once a second, allocates two `Vec`s and computes a whole autocorrelation in
@@ -19,11 +20,12 @@ that thread too. A dropout once a second on a small buffer. Separately, `lag_lo 
 **Fix:** keep the buffers allocated up front, spread the correlation over several blocks or move it
 to a worker thread, and use `lag_lo.max(1)`.
 
-### - [ ] 153. Consolidated audio drifts out of time when the tempo changes (Medium)
+### - [x] 153. Consolidated audio drifts out of time when the tempo changes (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
 - **Re-checked:** 2026-12-05 13:01 UTC, still present (targeted review of the song model and editing)
+- **Fixed:** 2026-12-08 02:33 UTC, on top of commit `394002a`. Consolidated audio is warped at the tempo it was rendered at when the clips it replaces were warped, so it stays in time when the tempo changes (it is rendered at the fixed tempo, so it is sized by it).
 
 `src/editops.rs:520` (`render_audio_range`) makes the new clip with `Clip::midi`, so warping is off,
 though the clips it replaced usually followed the tempo; it also sizes the result by the fixed tempo
@@ -32,20 +34,22 @@ runs more than a bar ahead by bar 8. Consolidate Time to New Scene uses the same
 
 **Fix:** set `warp = true` and `warp_bpm = s.tempo` on the new clip, and size it by the tempo lane.
 
-### - [ ] 266. Audio Quantize throws away hand-placed warp markers (Medium)
+### - [x] 266. Audio Quantize throws away hand-placed warp markers (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 06:30 UTC, commit `53c9200` (part 5, third pass)
+- **Fixed:** 2026-12-08 02:33 UTC, on top of commit `394002a`. Audio Quantize keeps every warp marker there already, hand-placed ones included, and pins the hits between them in order, leaving a hit right at a kept marker to it.
 
 `src/editops.rs:153`: `quantize_audio` starts `pins` from the beat-0 markers only and overwrites `c.warp_markers` with them plus the hit pins, so markers at beats 8 and 12 on a warped vocal disappear and the audio between is stretched differently. Only Undo brings them back.
 
 **Fix:** keep the existing markers and add hit pins between them (skipping hits too close to a kept marker), or ask before replacing them.
 
-### - [ ] 272. Slice to New MIDI Track slices audio the clip never plays (Low)
+### - [x] 272. Slice to New MIDI Track slices audio the clip never plays (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 06:30 UTC, commit `53c9200` (part 5, third pass)
 - **Re-checked:** 2026-12-05 13:01 UTC, still present (targeted review of the song model and editing)
+- **Fixed:** 2026-12-08 02:33 UTC, on top of commit `394002a`. Slice to New MIDI Track slices a slot clip to its End, and an arrangement clip from where its play begins through its loop to its End or loop end, not audio it never plays.
 
 `src/editops.rs:231`: a slot clip is sliced from the start marker to `c.length`, ignoring a non-looping clip's End (`clip_end`), and a looping arrangement clip longer than its loop reads straight through the audio instead of wrapping as `clip_pos` does. An 8-beat clip with End at 4 makes 8 pads, 4 of unheard audio.
 

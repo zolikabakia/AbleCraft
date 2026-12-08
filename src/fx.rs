@@ -1060,6 +1060,8 @@ pub fn midi_effects() -> Vec<&'static PluginInfo> {
 /// A drum kit has a pad for every MIDI note (pad = note), shown 16 at a time in banks.
 pub const KIT_PADS: usize = 128;
 pub const KIT_BASE_NOTE: u8 = 0;
+/// The most macro mappings a kit takes: every control of every pad on every macro.
+const KIT_MAPS_MAX: usize = 8 * KIT_PADS * 3;
 /// The first pad the kit shows when made (C1, where kits usually start).
 pub const KIT_FIRST_SHOWN: u8 = 36;
 
@@ -1147,6 +1149,9 @@ struct KitPlayer {
     /// being handed over
     maps: Vec<(u8, usize, usize, f32, f32)>,
     staged: (u8, usize, usize, f32, f32),
+    /// Mappings handed over since the macros were last applied: applied once, at the next
+    /// `process`, not after each push - every push walked every mapping so far (#391).
+    maps_due: bool,
     /// per-pad effects: which pads have their own (the host plays those through them), and
     /// what the next block renders (-1 every pad, -2 the pads without their own effects, or
     /// one pad)
@@ -1159,7 +1164,7 @@ struct KitPlayer {
 
 impl KitPlayer {
     fn new() -> Self {
-        Self { p: Params::new(&DRUM_KIT_INFO), sr: 48000.0, pads: std::array::from_fn(|_| None), mix: [PadState::default(); KIT_PADS], base: [PadState::default(); KIT_PADS], maps: vec![], staged: (0, 0, 0, 0.0, 1.0), has_fx: [false; KIT_PADS], render_only: -1, target: 0, voices: [KitVoice::default(); 32], next: 0 }
+        Self { p: Params::new(&DRUM_KIT_INFO), sr: 48000.0, pads: std::array::from_fn(|_| None), mix: [PadState::default(); KIT_PADS], base: [PadState::default(); KIT_PADS], maps: vec![], staged: (0, 0, 0, 0.0, 1.0), maps_due: false, has_fx: [false; KIT_PADS], render_only: -1, target: 0, voices: [KitVoice::default(); 32], next: 0 }
     }
 
     /// The pads' settings as played: their own, then each macro's mapped controls set from it
@@ -1215,8 +1220,12 @@ impl Plugin for KitPlayer {
             "map_lo" => self.staged.3 = v.clamp(0.0, 1.0),
             "map_hi" => self.staged.4 = v.clamp(0.0, 1.0),
             "map_push" => {
-                self.maps.push(self.staged);
-                self.apply_macros();
+                // (a kit has 8 macros x 128 pads x 3 controls at most; a Set asking more is
+                // cut there - #391)
+                if self.maps.len() < KIT_MAPS_MAX {
+                    self.maps.push(self.staged);
+                }
+                self.maps_due = true;
             }
             _ => {}
         }
@@ -1308,6 +1317,10 @@ impl Plugin for KitPlayer {
         }
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+        if self.maps_due {
+            self.maps_due = false;
+            self.apply_macros();
+        }
         for c in io.iter_mut() {
             let n = frames.min(c.len());
             c[..n].fill(0.0);
@@ -1869,5 +1882,31 @@ mod long_echo_tests {
         }
         let at = first.expect("an echo") as f32 / 48_000.0;
         assert!((at - 16.0 / 3.0).abs() < 0.01, "the echo at {at} s");
+    }
+}
+
+/// A kit's macro mappings are applied once after they are handed over, not after each one, and
+/// a Set can't hand over more than a kit has room for (#391).
+#[cfg(test)]
+mod kit_maps_tests {
+    use super::*;
+
+    #[test]
+    fn many_mappings_apply_once_and_are_capped() {
+        let mut k = KitPlayer::new();
+        k.prepare(48_000.0, 512, 2);
+        k.set_param("macro1", 127.0);
+        k.set_param("map_clear", 0.0);
+        for n in 0..(KIT_MAPS_MAX + 500) {
+            k.set_param("map_mac", 0.0);
+            k.set_param("map_pad", (n % KIT_PADS) as f32);
+            k.set_param("map_ctl", 2.0);
+            k.set_param("map_push", 0.0);
+        }
+        assert_eq!(k.maps.len(), KIT_MAPS_MAX, "capped");
+        assert!(k.maps_due && k.mix[5].tune == 0.0, "not yet applied");
+        let mut io = vec![vec![0.0f32; 512]; 2];
+        k.process(&mut io, 512);
+        assert!(!k.maps_due && k.mix[5].tune == 24.0, "applied at the next block: {}", k.mix[5].tune);
     }
 }

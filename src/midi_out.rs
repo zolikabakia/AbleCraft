@@ -3,14 +3,14 @@
 //! channel, so sending never waits on the sound card. A MIDI track without an instrument whose
 //! MIDI To is one of these ports plays it.
 
-use std::sync::mpsc::{Sender, channel};
+use std::sync::mpsc::{SyncSender, channel, sync_channel};
 
 /// A message to send: the port's index and three MIDI bytes. A port of `usize::MAX` means
 /// "all notes off on every port and channel".
 pub type OutMsg = (usize, [u8; 3]);
 
 pub struct MidiOut {
-    pub tx: Sender<OutMsg>,
+    pub tx: SyncSender<OutMsg>,
     /// The names of the ports that opened (in the order of their indexes).
     pub ports: Vec<String>,
     /// When the ports took longer than a moment to open: their names come here later (the app
@@ -21,7 +21,9 @@ pub struct MidiOut {
 impl MidiOut {
     /// Opens every MIDI output port there is (none is fine: the list is just empty).
     pub fn open() -> Self {
-        let (tx, rx) = channel::<OutMsg>();
+        // (a queue of fixed size, made here: the audio thread's `try_send` never waits or asks
+        // for memory, and a stuck port drops messages instead of filling memory - #30)
+        let (tx, rx) = sync_channel::<OutMsg>(QUEUE);
         let (name_tx, name_rx) = channel::<Vec<String>>();
         std::thread::Builder::new()
             .name("ablecraft-midi-out".into())
@@ -59,6 +61,9 @@ impl MidiOut {
         }
     }
 }
+
+/// How many messages can wait for the MIDI-out thread; more are dropped.
+pub const QUEUE: usize = 4096;
 
 /// How many bytes a message with this status byte has.
 pub fn msg_len(status: u8) -> usize {

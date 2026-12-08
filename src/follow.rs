@@ -11,7 +11,14 @@ const MIN_BPM: f32 = 60.0;
 const MAX_BPM: f32 = 200.0;
 
 pub struct TempoFollower {
-    sr: f32,
+    pub(crate) sr: f32,
+    /// samples per hop: `HOP` at 48 kHz, scaled with the rate, so the onsets come about 188
+    /// times a second and an estimate costs the same at any rate (at 192 kHz it was 16 times
+    /// the work - #60)
+    hop: usize,
+    /// an estimate's working space, made here, not on the audio thread (#60)
+    seq: Vec<f32>,
+    ac: Vec<f32>,
     /// the onset strength per hop (a ring), where the next goes, and how many there are
     onsets: Vec<f32>,
     pos: usize,
@@ -31,13 +38,15 @@ pub struct TempoFollower {
 
 impl TempoFollower {
     pub fn new(sr: f32) -> Self {
-        let n = (SECONDS * sr / HOP as f32) as usize;
-        Self { sr, onsets: vec![0.0; n.max(64)], pos: 0, filled: 0, acc: 0.0, count: 0, last_level: 0.0, since: 0, tempo: None, pending: None, activity: 0.0 }
+        let sr = sr.max(1.0);
+        let hop = ((HOP as f32 * sr / 48_000.0).round() as usize).max(1);
+        let n = ((SECONDS * sr / hop as f32) as usize).max(64);
+        Self { sr, hop, seq: Vec::with_capacity(n), ac: Vec::with_capacity(n + 2), onsets: vec![0.0; n], pos: 0, filled: 0, acc: 0.0, count: 0, last_level: 0.0, since: 0, tempo: None, pending: None, activity: 0.0 }
     }
 
     /// Hops per second.
     fn rate(&self) -> f32 {
-        self.sr / HOP as f32
+        self.sr / self.hop as f32
     }
 
     /// Takes a block of the input (mono); returns a new tempo when the followed one moves.
@@ -46,8 +55,8 @@ impl TempoFollower {
         for &v in x {
             self.acc += v * v;
             self.count += 1;
-            if self.count == HOP {
-                let level = (1.0 + 1000.0 * self.acc / HOP as f32).ln();
+            if self.count == self.hop {
+                let level = (1.0 + 1000.0 * self.acc / self.hop as f32).ln();
                 let onset = (level - self.last_level).max(0.0);
                 self.last_level = level;
                 self.acc = 0.0;
@@ -70,7 +79,7 @@ impl TempoFollower {
     }
 
     /// The beat in the last seconds (BPM), or None when there isn't one clear enough.
-    pub fn estimate(&self) -> Option<f64> {
+    pub fn estimate(&mut self) -> Option<f64> {
         let len = self.onsets.len();
         // at least four seconds heard, and something happening
         if (self.filled as f32) < 4.0 * self.rate() || self.activity < 0.002 {
@@ -79,18 +88,38 @@ impl TempoFollower {
         let n = self.filled;
         // oldest to newest, the average taken away
         let start = (self.pos + len - n) % len;
-        let seq: Vec<f32> = (0..n).map(|k| self.onsets[(start + k) % len]).collect();
+        let mut seq = std::mem::take(&mut self.seq);
+        seq.clear();
+        seq.extend((0..n).map(|k| self.onsets[(start + k) % len]));
         let mean = seq.iter().sum::<f32>() / n as f32;
-        let seq: Vec<f32> = seq.iter().map(|v| v - mean).collect();
+        seq.iter_mut().for_each(|v| *v -= mean);
+        let est = self.estimate_from(&seq);
+        self.seq = seq;
+        est
+    }
+
+    /// The estimate from `seq`, the onsets with their average taken away.
+    fn estimate_from(&mut self, seq: &[f32]) -> Option<f64> {
+        let n = seq.len();
         let zero: f32 = seq.iter().map(|v| v * v).sum::<f32>().max(1e-9);
         let rate = self.rate();
-        let lag_lo = (60.0 / MAX_BPM * rate).floor() as usize;
+        // (at least 1: `lag_lo - 1` below - #60)
+        let lag_lo = ((60.0 / MAX_BPM * rate).floor() as usize).max(1);
         let lag_hi = ((60.0 / MIN_BPM * rate).ceil() as usize).min(n / 2);
         if lag_hi <= lag_lo + 2 {
             return None;
         }
         let corr = |lag: usize| -> f32 { (0..n - lag).map(|k| seq[k] * seq[k + lag]).sum::<f32>() / (n - lag) as f32 * n as f32 / zero };
-        let ac: Vec<f32> = (lag_lo - 1..=lag_hi + 1).map(corr).collect();
+        let mut ac = std::mem::take(&mut self.ac);
+        ac.clear();
+        ac.extend((lag_lo - 1..=lag_hi + 1).map(corr));
+        let est = Self::pick(&ac, lag_lo, rate);
+        self.ac = ac;
+        est
+    }
+
+    /// The beat from the comparisons `ac` (lags `lag_lo - 1` on), at `rate` hops a second.
+    fn pick(ac: &[f32], lag_lo: usize, rate: f32) -> Option<f64> {
         // the best lag, a little in favour of beats near 120 BPM
         let weight = |lag: f32| {
             let bpm = 60.0 * rate / lag;
@@ -191,5 +220,34 @@ mod tests {
             assert!(f.feed(&[0.0; 512]).is_none());
         }
         assert!(f.tempo.is_none());
+    }
+}
+
+/// The follower asks for no memory as it listens (its estimates included), costs the same at
+/// any rate, and a very low rate doesn't underflow (#60).
+#[cfg(test)]
+mod audio_thread_tests {
+    use super::*;
+
+    fn pulse(sr: f32, secs: f32) -> Vec<f32> {
+        let beat = (sr * 60.0 / 128.0) as usize;
+        (0..(sr * secs) as usize).map(|i| if i % beat < beat / 20 { 0.8 } else { 0.0 }).collect()
+    }
+
+    #[test]
+    fn listening_asks_for_no_memory_at_any_rate() {
+        for sr in [44_100.0f32, 192_000.0] {
+            let mut f = TempoFollower::new(sr);
+            let x = pulse(sr, 12.0);
+            let (allocs, frees, _) = crate::alloc_count::count(|| x.chunks(512).filter_map(|b| f.feed(b)).last());
+            assert_eq!((allocs, frees), (0, 0), "{sr}");
+            assert!(f.tempo.is_some_and(|t| (t - 128.0).abs() < 2.0), "{sr}: {:?}", f.tempo);
+            assert!((f.rate() - 187.5).abs() < 10.0, "about the same number of hops a second: {}", f.rate());
+        }
+        // a rate so low the shortest beat is under one hop
+        let mut f = TempoFollower::new(500.0);
+        for b in pulse(500.0, 12.0).chunks(64) {
+            f.feed(b);
+        }
     }
 }

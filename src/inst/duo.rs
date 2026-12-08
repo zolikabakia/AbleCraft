@@ -64,12 +64,17 @@ struct Eng {
     /// plucked (2) or not (0): the string's length follows the pitch as it plays
     ks_len: usize,
     ks_last: f32,
+    /// Since the pluck, the string from here to its end holds its noise: filled as far back as
+    /// the read head reaches, not all 9,728 samples on every note - a burst of 512 notes on
+    /// two Plucked engines wrote ten million in one block (#397). 0 once the string has come
+    /// round (every sample of it written since).
+    ks_lo: usize,
 }
 impl Eng {
     fn new() -> Self {
         // (not plucked yet: a Plucked engine chosen while a voice already sounds stays silent
         // until that voice's next note plucks it)
-        Self { ph: 0.0, lp: 0.0, ks: vec![0.0; KS_MAX], ks_pos: 0, ks_len: 0, ks_last: 0.0 }
+        Self { ph: 0.0, lp: 0.0, ks: vec![0.0; KS_MAX], ks_pos: 0, ks_len: 0, ks_last: 0.0, ks_lo: 0 }
     }
 }
 
@@ -142,7 +147,7 @@ pub struct DuoSynth {
 impl DuoSynth {
     pub fn new() -> Self {
         let voice = DuoVoice { note: 0, id: 0, ex: None, vel: 0.0, env: Adsr::default(), m_up: false, m_lvl: 0.0, a: Eng::new(), b: Eng::new(), s1: 0.0, s2: 0.0, g: 0.1, d: 1.0, tick: 0 };
-        Self { p: Params::new(&DUO_INFO), sr: 48000.0, v: vec![voice; MAX_VOICES], ev: Events::new(), lfo_ph: 0.0, lfo_hold: 0.0, nexpr: Vec::with_capacity(16), rng: 0x1357_9bdf, prng: 0x2468_ace1 }
+        Self { p: Params::new(&DUO_INFO), sr: 48000.0, v: vec![voice; MAX_VOICES], ev: Events::new(), lfo_ph: 0.0, lfo_hold: 0.0, nexpr: Vec::with_capacity(128), rng: 0x1357_9bdf, prng: 0x2468_ace1 }
     }
 }
 
@@ -189,6 +194,16 @@ fn engine(kind: usize, e: &mut Eng, f: f32, shape: f32, sr: f32, rng: &mut u32) 
             let i = (at as usize).min(KS_MAX - 1);
             let frac = at - i as f32;
             let j = if i + 1 == KS_MAX { 0 } else { i + 1 };
+            // (the pluck's noise put in as the read head first reaches it)
+            if i >= e.ks_pos && i < e.ks_lo {
+                for s in &mut e.ks[i..e.ks_lo] {
+                    *s = rnd(rng);
+                }
+                e.ks_lo = i;
+            }
+            if j == 0 && e.ks_pos == 0 && e.ks_lo > 0 {
+                e.ks[0] = rnd(rng);
+            }
             let out = e.ks[i] + (e.ks[j] - e.ks[i]) * frac;
             let d = 0.5 * (1.0 - shape);
             let y = (out * (1.0 - d) + e.ks_last * d) * 0.998;
@@ -197,6 +212,7 @@ fn engine(kind: usize, e: &mut Eng, f: f32, shape: f32, sr: f32, rng: &mut u32) 
             e.ks_pos += 1;
             if e.ks_pos >= KS_MAX {
                 e.ks_pos = 0;
+                e.ks_lo = 0;
             }
             out
         }
@@ -260,9 +276,9 @@ fn pitch_mod(amount: f32) -> f32 {
 /// A string plucked: the whole of it filled with a burst of noise, so whatever length the pitch
 /// reads it at - now or later in the note - there is a pluck there.
 fn pluck(e: &mut Eng, rng: &mut u32) {
-    for s in e.ks.iter_mut() {
-        *s = rnd(rng);
-    }
+    // (the noise goes in as it is first read - see `ks_lo`; a new seed for this note's string)
+    let _ = rnd(rng);
+    e.ks_lo = KS_MAX;
     e.ks_pos = 0;
     e.ks_len = 2;
     e.ks_last = 0.0;
@@ -690,5 +706,29 @@ mod tests {
         assert!(opened > closed * 1.5, "slide: {closed} -> {opened}");
         let pressed = play(&base, &[[0xD0, 127, 0]]);
         assert!(pressed.iter().zip(play(&base, &[])).any(|(a, b)| (a - b).abs() > 1e-3), "pressure changes it");
+    }
+}
+
+/// A pluck puts noise only into as much string as the note reads, as it reads it, not into all
+/// 9,728 samples on every note (#397); the string still sounds.
+#[cfg(test)]
+mod pluck_tests {
+    use super::*;
+
+    #[test]
+    fn a_pluck_fills_only_the_string_it_plays() {
+        let mut e = Eng::new();
+        e.ks.iter_mut().for_each(|s| *s = 7.0);
+        let mut rng = 0x1234_5678u32;
+        pluck(&mut e, &mut rng);
+        assert!(e.ks.iter().all(|s| *s == 7.0), "nothing written at the pluck");
+        // 440 Hz at 48 kHz: about 109 samples of string
+        let mut peak = 0.0f32;
+        for _ in 0..2_000 {
+            peak = peak.max(engine(2, &mut e, 440.0, 0.5, 48_000.0, &mut rng).abs());
+        }
+        let touched = e.ks.iter().filter(|s| **s != 7.0).count();
+        assert!(peak > 0.05, "it sounds: {peak}");
+        assert!(touched < 2_300, "only what it read and wrote: {touched} samples");
     }
 }

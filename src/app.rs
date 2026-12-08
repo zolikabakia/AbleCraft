@@ -371,6 +371,9 @@ pub struct App {
     pub browser_preview: bool,
     /// The last previewed browser item (its name) and its audio, drawn in the preview strip.
     pub browser_wave: Option<(String, Arc<AudioData>)>,
+    /// The test tone's audio, kept here while the engine plays it, so it is let go on this
+    /// thread, not freed in the audio callback (#294).
+    pub test_tone_keep: Option<Arc<AudioData>>,
     /// Raw preview: a single plain hit/note instead of a short phrase at the Set's tempo.
     pub browser_raw: bool,
     /// The Sound Libraries window.
@@ -822,6 +825,7 @@ impl App {
             highlight_scale: true,
             browser_preview: true,
             browser_wave: None,
+            test_tone_keep: None,
             browser_raw: false,
             show_libraries: false,
             show_undo_history: false,
@@ -2357,6 +2361,9 @@ impl App {
             self.song.sig_den = d.max(1);
             self.changed();
         }
+        // (the new tempo handed over now, its copy of the Set made outside the lock, so the
+        // engine doesn't copy the whole Set under it - #23)
+        self.settle_edits();
         self.engine.lock().launch_scene(s);
     }
 
@@ -3828,6 +3835,7 @@ impl App {
                 // samples on another computer the Set named weren't opened (that would send the
                 // person's sign-in there): said, with the way to allow them
                 let refused = crate::library::REFUSED.lock().map(|mut g| std::mem::take(&mut *g)).unwrap_or_default();
+                let refused = refused_by_set(refused, &self.song);
                 if let Some(first) = refused.first() {
                     // (the list keeps 64: past that, said as "64 or more")
                     let count = if refused.len() >= 64 { "64 or more".to_string() } else { refused.len().to_string() };
@@ -4100,6 +4108,13 @@ impl App {
     fn audio_watch(&mut self, now: f64) {
         if !self.frame_count.is_multiple_of(15) {
             return;
+        }
+        // (worker threads the engine asked for, started here rather than in the audio callback)
+        self.engine.keep_pool();
+        // (room for recording takes, made here ahead of the audio callback - #18)
+        if self.engine.input_open() {
+            let armed = self.song.tracks.iter().filter(|t| t.arm && t.kind == TrackKind::Audio).count();
+            self.engine.keep_take_room(armed);
         }
         let (problems, lost) = self.engine.take_problems();
         for p in &problems {
@@ -6000,7 +6015,9 @@ impl App {
                         rt.takes.insert(u, tk);
                     }
                 }
-                all
+                drop(rt);
+                // (put together here, outside the lock)
+                all.into_iter().map(|(u, (at, tk))| (u, (at, tk.into_vec()))).collect()
             } else {
                 HashMap::new()
             }
@@ -6045,7 +6062,7 @@ impl App {
             let Some(s) = rt.slot_rec.remove(&uid) else { return };
             (s, rt.takes.remove(&uid))
         };
-        let Some((_, data)) = take else { return };
+        let Some((_, data)) = take.map(|(at, tk)| (at, tk.into_vec())) else { return };
         let Some(ti) = self.song.tracks.iter().position(|t| t.uid == uid) else { return };
         // drop the frames the input arrived late by
         let (sr, lat) = {
@@ -6546,7 +6563,7 @@ impl App {
                 rt.click_sound = self.prefs.click_sound;
                 rt.click_div = self.prefs.click_div;
                 rt.follow_actions = self.follow_actions_on;
-                rt.follow = self.follow_tempo;
+                rt.set_follow(self.follow_tempo);
                 self.sent_settings = settings;
                 self.settings_at = now;
             }
@@ -6889,6 +6906,17 @@ fn old_bar_quant(s: &mut Song) {
             c.launch_quant = Some(4.0);
         }
     }
+}
+
+/// Of the network paths refused while a Set opened, the ones this Set names (by path, or by
+/// file name for one it looked for elsewhere): a refusal made at the same moment for something
+/// else - an SFZ in the browser, a preview - isn't counted for it (#326).
+pub(crate) fn refused_by_set(refused: Vec<String>, song: &Song) -> Vec<String> {
+    let name = |p: &str| p.rsplit(['/', '\\']).next().unwrap_or(p).to_lowercase();
+    let refs = song.audio_refs();
+    let paths: HashSet<&str> = refs.iter().map(|(_, a)| a.path.as_str()).collect();
+    let names: HashSet<String> = refs.iter().map(|(_, a)| name(&a.path)).collect();
+    refused.into_iter().filter(|r| paths.contains(r.as_str()) || names.contains(&name(r))).collect()
 }
 
 pub fn load_set(p: &std::path::Path) -> Result<Song, String> {
@@ -7492,6 +7520,127 @@ impl App {
 #[cfg(test)]
 mod app_tests {
     use super::*;
+
+    /// Convert to MIDI places each hit at its beat through the clip's warping, not along a
+    /// straight line from its first frame to its last (#118).
+    #[test]
+    fn converted_hits_follow_the_clips_warping() {
+        let sr = 48_000.0f32;
+        let mut x = vec![0.0f32; 96_000];
+        let mut seed = 1u32;
+        for at in [0.25f32, 1.25] {
+            let s = (at * sr) as usize;
+            for i in 0..2_000 {
+                seed ^= seed << 13;
+                seed ^= seed >> 17;
+                seed ^= seed << 5;
+                x[s + i] = (seed as f32 / u32::MAX as f32 - 0.5) * 1.6 * (1.0 - i as f32 / 2_000.0);
+            }
+        }
+        let mut app = App::for_tests();
+        let t = app.song.add_track(TrackKind::Audio, 0);
+        let mut c = Clip::midi("beat", [0, 0, 0], 4.0);
+        c.audio = Some(AudioRef { path: "beat.wav".into(), data: Some(Arc::new(AudioData::new(sr, vec![x]))) });
+        c.warp = true;
+        c.warp_bpm = 120.0;
+        // the first two beats squeezed into half a second, the next two stretched over 1.5 s
+        c.warp_markers = vec![[0.0, 0.0], [2.0, 0.5], [4.0, 2.0]];
+        app.song.tracks[t].slots = vec![Some(c)];
+        app.finish_edit();
+        app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
+        app.convert_to_midi("drums");
+        let starts: Vec<f64> = app.song.tracks.iter().filter_map(|tr| tr.slots.first().cloned().flatten()).filter(|c| !c.is_audio()).flat_map(|c| c.notes.into_iter().map(|n| n.start)).collect();
+        assert!(!starts.is_empty(), "hits found");
+        // the hit at 0.25 s is at beat 1, the one at 1.25 s at beat 3
+        assert!(starts.iter().any(|b| (b - 1.0).abs() < 0.1) && starts.iter().any(|b| (b - 3.0).abs() < 0.1), "{starts:?}");
+    }
+
+    /// Slice to New MIDI Track slices only the audio a clip plays: a slot clip to its End, an
+    /// arrangement clip that loops to its loop's end (#272).
+    #[test]
+    fn slicing_takes_only_the_audio_played() {
+        let dir = std::env::temp_dir().join(format!("ablecraft-slice-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let mut app = App::for_tests();
+        app.path = Some(dir.join("Set.ablecraft"));
+        let t = app.song.add_track(TrackKind::Audio, 0);
+        // 8 beats of sound at 120 BPM
+        let data = Arc::new(AudioData::new(48_000.0, vec![(0..192_000).map(|i| (i as f32 * 0.01).sin() * 0.5).collect()]));
+        let mut c = Clip::midi("loop", [0, 0, 0], 8.0);
+        c.audio = Some(AudioRef { path: "loop.wav".into(), data: Some(data) });
+        c.looping = false;
+        c.end_marker = 4.0;
+        app.song.tracks[t].slots = vec![Some(c.clone())];
+        app.finish_edit();
+        app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
+        app.slice_to_new_midi_track(3);
+        let notes = |app: &App| app.song.tracks.iter().filter_map(|tr| tr.slots.first().cloned().flatten().filter(|c| !c.is_audio()).map(|c| c.notes.len()).or_else(|| tr.arrangement.iter().find(|a| !a.clip.is_audio()).map(|a| a.clip.notes.len()))).max().unwrap_or(0);
+        let slot_slices = notes(&app);
+        // the same clip in the arrangement, looping its first 4 beats over 12
+        let mut app2 = App::for_tests();
+        app2.path = Some(dir.join("Set2.ablecraft"));
+        let t2 = app2.song.add_track(TrackKind::Audio, 0);
+        let mut lc = c.clone();
+        lc.looping = true;
+        lc.length = 4.0;
+        app2.song.tracks[t2].arrangement.push(ArrClip::new(0.0, 12.0, lc));
+        app2.finish_edit();
+        app2.sel.set_clip(Some(ClipSel::Arr(t2, 0)));
+        app2.slice_to_new_midi_track(3);
+        let arr_slices = notes(&app2);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(slot_slices, 4, "to the End: 4 beats, not 8");
+        assert_eq!(arr_slices, 4, "one pass of the 4-beat loop, not 12 beats read straight on");
+    }
+
+    /// Only the refused network paths the opened Set names are counted for it (#326).
+    #[test]
+    fn only_the_sets_own_refusals_are_counted() {
+        let mut s = Song::empty();
+        let t = s.add_track(TrackKind::Midi, 0);
+        let mut d = Device::new(1, "drum_sampler").unwrap();
+        d.sample = Some(AudioRef { path: "//nas/loops/Kick.wav".into(), data: None });
+        s.tracks[t].devices.push(d);
+        let refused = vec!["//nas/loops/Kick.wav".to_string(), "//other/sfz/Piano C4.wav".to_string(), "//nas2/old/kick.WAV".to_string()];
+        let got = refused_by_set(refused, &s);
+        assert_eq!(got, vec!["//nas/loops/Kick.wav".to_string(), "//nas2/old/kick.WAV".to_string()]);
+    }
+
+    /// The test tone's audio is held by the app too, so the engine letting go of it frees
+    /// nothing in the audio callback (#294).
+    #[test]
+    fn the_test_tone_is_not_freed_by_the_engine() {
+        let mut app = App::for_tests();
+        app.test_tone();
+        let mut rt = app.engine.lock();
+        let held = rt.preview.as_ref().map(|(d, _)| d.clone()).expect("the tone plays");
+        drop(held);
+        let (_, frees, ()) = crate::alloc_count::count(|| rt.preview = None);
+        assert_eq!(frees, 0, "nothing freed where the engine lets go");
+    }
+
+    /// Launching a scene with a tempo hands the tempo over before the launch, so the engine
+    /// keeps the Set it has instead of copying the whole of it under its lock (#23).
+    #[test]
+    fn a_scene_tempo_is_handed_over_before_the_launch() {
+        let mut app = App::for_tests();
+        if app.song.scenes.is_empty() {
+            app.song.scenes.push(Scene::new("1".to_string()));
+        }
+        app.song.scenes[0].tempo = Some(151.0);
+        app.finish_edit();
+        let before = app.engine.lock().song.clone();
+        app.launch_scene(0);
+        assert!(!app.dirty, "the tempo change handed over before the launch");
+        let rt = app.engine.lock();
+        assert_eq!(rt.song.tempo, 151.0);
+        assert!(!Arc::ptr_eq(&before, &rt.song), "the Set handed over");
+        // the engine kept what was handed over: no copy of its own made under the lock
+        let handed = rt.song.clone();
+        drop(rt);
+        app.engine.lock().launch_scene(0);
+        assert!(Arc::ptr_eq(&handed, &app.engine.lock().song), "nothing copied for a tempo already there");
+    }
 
     /// A render made this run that nothing uses is deleted at exit; one the Set, an undo step or
     /// a Set file written this run names is kept, and so is any file this run didn't make (#475).

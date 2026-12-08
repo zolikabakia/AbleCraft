@@ -145,6 +145,8 @@ mod tests {
     /// extremes too, makes a craft theme file that craft-theme accepts.
     #[test]
     fn every_theme_makes_a_craft_theme() {
+        // (in turn with the other tests that switch the theme - #177)
+        let _turn = crate::theme::tests::turn();
         let before = crate::theme::current();
         let (b0, s0) = crate::theme::adjust_now();
         let mut bad = vec![];

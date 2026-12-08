@@ -5,9 +5,28 @@
 use std::path::PathBuf;
 
 fn temp(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("ablecraft-codec-{}", std::process::id()));
+    // (a folder for each file: tests running side by side each take theirs away - one shared
+    // folder could go while another test was about to write into it)
+    let d = std::env::temp_dir().join(format!("ablecraft-codec-{}-{name}", std::process::id()));
     let _ = std::fs::create_dir_all(&d);
     d.join(name)
+}
+
+/// A test's file taken away once read, and its folder (#190).
+fn done(p: &std::path::Path) {
+    let _ = std::fs::remove_file(p);
+    if let Some(d) = p.parent() {
+        let _ = std::fs::remove_dir(d);
+    }
+}
+
+/// The largest difference between two signals; infinite if a value isn't a number (`max`
+/// drops NaN, so a writer turning out NaN passed - #180).
+fn worst(a: &[f32], b: &[f32]) -> f32 {
+    if a.iter().chain(b).any(|x| !x.is_finite()) {
+        return f32::INFINITY;
+    }
+    a.iter().zip(b).fold(0f32, |m, (x, y)| m.max((x - y).abs()))
 }
 
 /// A stereo test signal: two tones and a click, below full scale.
@@ -46,11 +65,12 @@ fn wav_files_read_as_before() {
         }
         w.finalize().unwrap();
         let a = crate::model::load_audio(&p.to_string_lossy()).unwrap();
+        done(&p);
         assert_eq!(a.sr, 48_000.0);
         assert_eq!(a.ch().len(), 2);
         for c in 0..2 {
             assert_eq!(a.ch()[c].len(), expected[c].len(), "{bits}-bit length");
-            let worst = a.ch()[c].iter().zip(&expected[c]).fold(0f32, |m, (x, y)| m.max((x - y).abs()));
+            let worst = worst(&a.ch()[c], &expected[c]);
             assert!(worst <= 1e-7, "{bits}-bit float {float}: off by {worst}");
         }
     }
@@ -70,13 +90,17 @@ fn exports_read_back() {
         assert_eq!(a.sr, 44_100.0, "{ext} {bits}");
         assert_eq!(a.frames(), l.len(), "{ext} {bits}: exact length");
         let step = if bits >= 32 { 0.0 } else { 1.0 / (1u64 << (bits - 1)) as f32 };
-        let worst = a.ch()[0].iter().zip(&l).fold(0f32, |m, (x, y)| m.max((x - y).abs()));
-        assert!(worst <= step * 0.5 + 1e-7, "{ext} {bits}: off by {worst} (a step is {step})");
+        // (both channels, each its own signal: a writer swapping or doubling them fails - #93)
+        for (c, want) in [&l, &r].into_iter().enumerate() {
+            let worst = worst(&a.ch()[c], want);
+            assert!(worst <= step * 0.5 + 1e-7, "{ext} {bits} channel {c}: off by {worst} (a step is {step})");
+        }
         if ext == "wav" {
             let h = hound::WavReader::open(&p).unwrap();
             assert_eq!((h.spec().channels, h.spec().sample_rate), (2, 44_100));
             assert_eq!(h.duration() as usize, l.len());
         }
+        done(&p);
     }
 }
 
@@ -91,11 +115,14 @@ fn mp3_export_keeps_length_and_level() {
         let p = temp(&format!("out-{kbps}.mp3"));
         crate::engine::write_file_for_tests("mp3", &inter, 2, &p.to_string_lossy(), 48_000, kbps as u16).unwrap();
         let new = crate::model::load_audio(&p.to_string_lossy()).unwrap();
+        done(&p);
         assert_eq!(new.sr, 48_000.0);
         let len_diff = (new.frames() as i64 - l.len() as i64).unsigned_abs() as usize;
         assert!(len_diff <= 2304, "{kbps} kbps: {} frames against {}", new.frames(), l.len());
-        let a = rms(&new.ch()[0]);
-        assert!((a / rms(&l) - 1.0).abs() < 0.03, "{kbps} kbps: level {a} against the input's {}", rms(&l));
+        for (c, want) in [&l, &r].into_iter().enumerate() {
+            let a = rms(&new.ch()[c]);
+            assert!((a / rms(want) - 1.0).abs() < 0.03, "{kbps} kbps channel {c}: level {a} against the input's {}", rms(want));
+        }
     }
 }
 
@@ -104,14 +131,33 @@ fn mp3_export_keeps_length_and_level() {
 #[test]
 fn ogg_vorbis_opens() {
     let (l, r) = signal(24_000, 48_000);
-    let buf = craft_audio::AudioBuffer { sample_rate: 48_000, channels: vec![l.clone(), r] };
+    let buf = craft_audio::AudioBuffer { sample_rate: 48_000, channels: vec![l.clone(), r.clone()] };
     let bytes = craft_audio::encode_ogg_vorbis(&buf, &craft_audio::OggVorbisOptions::default()).unwrap();
     let p = temp("in.ogg");
     std::fs::write(&p, bytes).unwrap();
     let a = crate::model::load_audio(&p.to_string_lossy()).unwrap();
+    done(&p);
     assert_eq!(a.sr, 48_000.0);
     assert_eq!(a.ch().len(), 2);
     assert!((a.frames() as i64 - l.len() as i64).abs() < 1024, "{} frames", a.frames());
     assert!((rms(&a.ch()[0]) / rms(&l) - 1.0).abs() < 0.1);
-    assert!(crate::model::load_audio(&temp("missing.ogg").to_string_lossy()).is_err());
+    assert!((rms(&a.ch()[1]) / rms(&r) - 1.0).abs() < 0.1);
+    let missing = std::env::temp_dir().join(format!("ablecraft-codec-missing-{}.ogg", std::process::id()));
+    assert!(crate::model::load_audio(&missing.to_string_lossy()).is_err());
+}
+
+/// A file at a rate below 8 kHz opens at its own rate, not raised to 8 kHz (#479, #121).
+#[test]
+fn a_low_rate_file_keeps_its_rate() {
+    let p = temp("low-4000.wav");
+    let spec = hound::WavSpec { channels: 1, sample_rate: 4_000, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+    let mut w = hound::WavWriter::create(&p, spec).unwrap();
+    for i in 0..4_000 {
+        w.write_sample(((i as f32 * 0.05).sin() * 10_000.0) as i16).unwrap();
+    }
+    w.finalize().unwrap();
+    let a = crate::model::load_audio(&p.to_string_lossy()).unwrap();
+    done(&p);
+    assert_eq!(a.sr, 4_000.0);
+    assert_eq!(a.frames(), 4_000);
 }

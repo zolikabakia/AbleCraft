@@ -3,11 +3,12 @@
 Each finding in this category, in full. The rules for recording findings, the review's
 progress and the Work list of every finding are in [`ISSUES.md`](../ISSUES.md).
 
-### - [ ] 118. Convert to MIDI puts notes at the wrong times on looped or warped clips (Medium)
+### - [x] 118. Convert to MIDI puts notes at the wrong times on looped or warped clips (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
 - **Re-checked:** 2026-12-05 12:55 UTC, still present (targeted review of the file loaders)
+- **Fixed:** 2026-12-08 14:07 UTC, on top of commit `394002a`. Convert to MIDI maps each frame back to its beat through the clip's warping (`beat_of_secs`), and converts one pass of what the clip plays: a slot clip to its End, an arrangement clip from where its play begins through its loop.
 
 `src/convert.rs:185`: `per_frame = (b1-b0)/(f1-f0)` assumes beats map to audio frames in a straight
 line, but `frame_at` stops at the end of the audio and warping is not linear. A 1-bar loop
@@ -18,11 +19,12 @@ one pass and repeat it, or refuse them.
 
 ### - [x] 121. A SoundFont sample below 8 kHz plays too high and too fast (Low)
 
-- **Status:** Fixed in part, see #479
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
 - **Re-checked:** 2026-12-05 12:55 UTC, still present (targeted review of the file loaders)
 - **Fixed:** 2026-12-06 20:55 UTC, on top of commit `d1496dd`. A SoundFont stretch is written at its own sample rate (only 0 is refused), so a sample below 8 kHz plays at its pitch and speed.
 - **Note:** 2026-12-07 01:31 UTC. The SoundFont writer keeps the stretch's own rate, but `load_audio` reads any file below 8 kHz back as 8 kHz, so the sample still plays too high: see #479.
+- **Fixed:** 2026-12-08 01:46 UTC, on top of commit `394002a`. The rest of it, with #479: a SoundFont's low-rate stretch, written at its own rate, is now read back at that rate too.
 
 `src/sf2.rs:60`: `sample_rate: r.sample_rate.max(8000)` labels the original frames with a higher
 rate, so a 4 kHz sample plays an octave high at double speed.
@@ -41,21 +43,23 @@ rate, so a 4 kHz sample plays an octave high at double speed.
 
 ### - [x] 326. The count of samples on another computer can be wrong (Low)
 
-- **Status:** Fixed in part
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 11:50 UTC, commit `7cc2736` (review of the fixes in commit `7cc2736`)
 - **Fixed:** 2026-12-04 12:23 UTC, on top of commit `abcd2cd` (not yet committed). Each refused path is listed once.
 - **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). Completed by #341.
 - **Reopened:** 2026-12-04 12:39 UTC: the review of the fixes in `56a9cb3` found the fix incomplete, see #341
 - **Note:** 2026-12-07 01:31 UTC. Each refused path is now counted once (`samples_on_another_computer_are_counted_right`, fails without it), but refusals from other threads in the same moment (SFZ loads, browser previews) still land in the same list.
+- **Fixed:** 2026-12-08 02:33 UTC, on top of commit `394002a`. The rest of it: only the refused paths the opened Set names count for it (`refused_by_set`, by path or file name), so a refusal from another thread at the same moment isn't counted.
 
 `src/library.rs:931`: `REFUSED` gets one entry per refusing `may_open` call, so a sample used by 10 clips counts 10 (up to the cap of 64), and refusals from other threads in the same window (SFZ loads through `par::map`, browser previews) count for this Set too. Example: a Set with one refused network loop used in 12 clips reports "12 sample(s) on another computer weren't opened".
 
 **Fix:** keep the entries unique (a set) and count only refusals made by this load, e.g. by returning them from `reload_audio`.
 
-### - [ ] 479. Every sample file below 8 kHz is still read as 8 kHz, so it plays too high and too fast (#121 again) (Low)
+### - [x] 479. Every sample file below 8 kHz is still read as 8 kHz, so it plays too high and too fast (#121 again) (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-07 01:31 UTC, commit `d1496dd` (verifying the fixes, on the uncommitted tree)
+- **Fixed:** 2026-12-08 01:46 UTC, on top of commit `394002a`. `load_audio` keeps a file's own rate however low (only 0 becomes 1), so a sample below 8 kHz plays at its pitch and speed.
 
 `src/model.rs:453`: `load_audio` labels any decoded file with `sr.max(8000)`. The fix for #121 now writes a SoundFont's low-rate stretch at its own rate, but reading it back raises a 4 kHz WAV to 8 kHz, so it still plays an octave high at double speed; the same happens to any WAV, AIFF or FLAC below 8 kHz dropped in from the browser. Found by `two_rates_of_one_stretch_are_two_files`'s first version: a 4,000 Hz SoundFont sample came back at 8,000 Hz.
 

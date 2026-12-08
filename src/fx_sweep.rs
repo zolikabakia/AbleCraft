@@ -149,14 +149,23 @@ fn not_for_sound(kind: &str, id: &str) -> bool {
 #[test]
 fn every_control_changes_the_sound() {
     let mut inert = Vec::new();
+    let mut skipped = Vec::new();
     for info in crate::fx::all_devices() {
         let kind = info.id;
         if crate::fx::is_midi_fx(kind) || crate::fx::is_modulator(kind) {
             continue;
         }
         // devices that use chance sound different every time: compare against themselves first
-        let (Some(base), Some(again)) = (render(kind, &[]), render(kind, &[])) else { continue };
+        // (one that doesn't render, or not the same twice, is set aside by name only: one that
+        // turned unrepeatable dropped out with all its controls unchecked - #398)
+        let (Some(base), Some(again)) = (render(kind, &[]), render(kind, &[])) else {
+            skipped.push(format!("{kind}: doesn't render"));
+            continue;
+        };
         if differs(&base, &again) {
+            if !UNREPEATABLE.contains(&kind) {
+                skipped.push(format!("{kind}: sounds different each time"));
+            }
             continue;
         }
         // starting points: the defaults, every knob moved, and each of those with one switch or
@@ -207,7 +216,12 @@ fn every_control_changes_the_sound() {
         }
     }
     assert!(inert.is_empty(), "controls that change nothing:\n{}", inert.join("\n"));
+    assert!(skipped.is_empty(), "devices not checked (name one that uses chance in UNREPEATABLE):\n{}", skipped.join("\n"));
 }
+
+/// Devices that use chance, so sound different each time they play: their controls can't be
+/// checked by comparing renders.
+const UNREPEATABLE: &[&str] = &[];
 
 
 /// Decay shapes the samplers' sound between the attack and Sustain (the sweep can't reach it).

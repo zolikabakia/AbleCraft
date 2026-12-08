@@ -16,11 +16,12 @@ practice, but it is not a cryptographic generator.
 
 **Fix:** `getrandom::fill(&mut [0u8; 32])` and hex-encode it.
 
-### - [ ] 8. Anyone on the network can change tempo and start/stop (Info)
+### - [x] 8. Anyone on the network can change tempo and start/stop (Info)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 02:32 UTC, commit `735e2e3`
 - **Re-checked:** 2026-12-05 12:33 UTC, still present (targeted review of the outside-input code); a forged "bye" packet (`src/netsync.rs:339`) also removes any peer from the list
+- **Fixed:** 2026-12-08 16:38 UTC, on top of commit `394002a`. Said next to the setting (Settings, Network Sync): there is no pairing or password; any device on the network can change the tempo and, with Start/Stop Sync, start and stop playback; switch it off on a network you don't trust (`NET_SYNC_OPEN`). The optional shared key stays for later.
 
 By design (as with Ableton Link) Network Sync has no pairing or password: with it on, any device on
 the same network can set the tempo and, when Start/Stop Sync is on, start and stop the transport.
@@ -43,10 +44,11 @@ and its own peer list and trim go stale.
 **Fix:** handle at most a fixed number of datagrams per round (say 64) or a time budget, then go on
 to sending and expiry.
 
-### - [ ] 126. On Windows, another user can take over AbleCraft's hand-over pipe (Low)
+### - [x] 126. On Windows, another user can take over AbleCraft's hand-over pipe (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Fixed:** 2026-12-08 16:38 UTC, on top of commit `394002a`. The Windows hand-over pipe's name holds a random secret kept in AbleCraft's folder in the user's own profile (`single::pipe_secret`), so another account can't know the name to make the pipe first. The server's user isn't checked: the name is what keeps it private.
 
 `src/single.rs:63`: the pipe is the predictable, global `\\.\pipe\ablecraft-<USERNAME>`, and any
 server answering on it counts as a running AbleCraft (the module comment says only this user can

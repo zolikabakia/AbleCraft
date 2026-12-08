@@ -789,12 +789,12 @@ pub fn card(ui: &mut egui::Ui, i: usize, chosen: bool) -> egui::Response {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// The tests that switch the app-wide theme take turns (they run side by side otherwise).
     static THEME_TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    pub(super) fn turn() -> std::sync::MutexGuard<'static, ()> {
+    pub(crate) fn turn() -> std::sync::MutexGuard<'static, ()> {
         THEME_TURN.lock().unwrap_or_else(|p| p.into_inner())
     }
 

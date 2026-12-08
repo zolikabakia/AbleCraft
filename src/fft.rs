@@ -54,6 +54,9 @@ impl Fft {
     /// no allocation, for the audio thread.
     pub fn process_with_scratch(&self, buf: &mut [Complex32], scratch: &mut Scratch) {
         if scratch.re.len() < self.plan.size() || scratch.im.len() < self.plan.size() {
+            // (a scratch too small is a mistake in the caller: it shows in tests and debug
+            // builds; a release build still transforms, through the locked scratch - #25)
+            debug_assert!(false, "the scratch holds {} of the {} the FFT needs: make it with `Fft::scratch`", scratch.re.len().min(scratch.im.len()), self.plan.size());
             return self.process(buf);
         }
         self.run(buf, &mut scratch.re, &mut scratch.im);
@@ -68,6 +71,10 @@ impl Fft {
     fn run(&self, buf: &mut [Complex32], re: &mut [f32], im: &mut [f32]) {
         let n = self.plan.size();
         if buf.len() < n {
+            // (not the input handed back as if it were its spectrum: an assertion in tests and
+            // debug builds, silence in a release build - #25)
+            debug_assert!(false, "a buffer of {} for an FFT of {n}", buf.len());
+            buf.fill(Complex32::new(0.0, 0.0));
             return;
         }
         for (i, c) in buf[..n].iter().enumerate() {
@@ -123,5 +130,27 @@ mod tests {
                 assert_eq!(ours, via_scratch, "n {n}: the scratch path gives the same");
             }
         }
+    }
+}
+
+/// A scratch too small or a buffer too short is caught, not passed over quietly (#25).
+#[cfg(test)]
+mod misuse_tests {
+    use super::*;
+
+    #[test]
+    #[should_panic(expected = "the scratch holds")]
+    fn a_small_scratch_is_caught() {
+        let f = forward(64);
+        let mut buf = vec![Complex32::new(1.0, 0.0); 64];
+        f.process_with_scratch(&mut buf, &mut Scratch::default());
+    }
+
+    #[test]
+    #[should_panic(expected = "a buffer of 32")]
+    fn a_short_buffer_is_caught() {
+        let f = forward(64);
+        let mut buf = vec![Complex32::new(1.0, 0.0); 32];
+        f.process(&mut buf);
     }
 }

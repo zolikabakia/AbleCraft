@@ -40,13 +40,20 @@ pub fn stacked_song(copies: usize) -> Song {
             let mut nt = t.clone();
             nt.uid = uid;
             nt.name = format!("{} {}", t.name, k + 1);
-            nt.volume_db -= 6.0 * (copies as f32).log2();
             for d in &mut nt.devices {
                 d.uid = s.uid();
             }
-            // (volume automation only: device automation would point at the old uids)
-            nt.auto.retain(|l| l.target == AutoTarget::Volume);
+            // (no device automation - it would point at the old uids)
+            nt.auto.clear();
             s.tracks[i] = nt;
+        }
+    }
+    // every copy turned down alike, the first too, and no volume lane to put a fader back to
+    // full: all 64 played at full level, clipping the mix (#302)
+    if copies > 1 {
+        for t in &mut s.tracks {
+            t.volume_db -= 6.0 * (copies as f32).log2();
+            t.auto.retain(|l| l.target != AutoTarget::Volume);
         }
     }
     s.fix();
@@ -118,6 +125,28 @@ pub fn check(s: &Song) -> Result<(), String> {
         if t.arrangement.iter().any(|a| !(fine(a.start) && a.len > 0.0 && a.len.is_finite() && fine(a.offset) && fine(a.fade_in) && fine(a.fade_out))) {
             return Err(format!("{}: an arrangement clip out of place", t.name));
         }
+        // (a Send lane for a return that is gone: the damage #56 did - #184)
+        if let Some(l) = t.auto.iter().find(|l| matches!(l.target, AutoTarget::Send(i) if i >= s.returns.len())) {
+            return Err(format!("{}: a {:?} lane for a return that is gone", t.name, l.target));
+        }
+    }
+    // (every device id once in the whole Set, racks' and kits' insides too; real numbers for
+    // the tempo and every fader and send - #184)
+    let mut devs = std::collections::HashSet::new();
+    for t in s.tracks.iter().chain(&s.returns).chain(std::iter::once(&s.master)) {
+        for d in &t.devices {
+            for u in crate::model::device_uids_deep(d) {
+                if !devs.insert(u) {
+                    return Err(format!("{}: device id {u} twice in the Set", t.name));
+                }
+            }
+        }
+        if !t.volume_db.is_finite() || !t.pan.is_finite() || t.sends.iter().any(|v| !v.is_finite()) {
+            return Err(format!("{}: a fader, pan or send that isn't a number", t.name));
+        }
+    }
+    if !(s.tempo.is_finite() && s.tempo > 0.0) {
+        return Err(format!("a tempo of {}", s.tempo));
     }
     Ok(())
 }
@@ -215,10 +244,9 @@ fn edit(s: &mut Song, d: &mut Dice, kinds: &[&'static str]) -> &'static str {
             if s.returns.len() < 6 {
                 s.add_return();
             } else {
-                s.returns.remove(d.below(s.returns.len()));
-                for t in &mut s.tracks {
-                    t.sends.truncate(s.returns.len());
-                }
+                // (the app's own routine: it takes out the removed return's send and lanes - the
+                // last one cut away was #56's bug, copied here, so the fuzz couldn't see it - #184)
+                s.remove_return(d.below(s.returns.len()));
             }
             "add or remove a return"
         }
@@ -273,6 +301,8 @@ pub struct FuzzResult {
     pub renders: usize,
     pub kinds: std::collections::BTreeMap<&'static str, usize>,
     pub max_tracks: usize,
+    /// Notes the engine played over the renders (slots launched and the placed clips reached).
+    pub notes: u64,
 }
 
 /// `steps` random edits from `seed`, with undo/redo, checks, renders and save round trips.
@@ -281,8 +311,12 @@ pub fn edit_fuzz(steps: usize, seed: u64) -> Result<FuzzResult, String> {
     let kinds: Vec<&'static str> = crate::fx::all_devices().iter().map(|i| i.id).filter(|k| !k.starts_with("ext_") && !crate::plugins::is_hosted(k)).collect();
     let mut s = crate::demo_song3::song();
     let (mut undo, mut redo): (Vec<Song>, Vec<Song>) = (vec![], vec![]);
-    let mut out = FuzzResult { steps, undos: 0, saves: 0, renders: 0, kinds: Default::default(), max_tracks: 0 };
+    let mut out = FuzzResult { steps, undos: 0, saves: 0, renders: 0, kinds: Default::default(), max_tracks: 0, notes: 0 };
+    // (scenes launch at once, and a jump plays the notes already sounding there, so a short
+    // render hears the clips - #298)
+    s.quant = 0.0;
     let mut rt = Rt::new_offline(&s, 48_000.0);
+    rt.chase = true;
     rt.back_to_arrangement();
     rt.play();
     for step in 0..steps {
@@ -314,8 +348,20 @@ pub fn edit_fuzz(steps: usize, seed: u64) -> Result<FuzzResult, String> {
         // the engine follows every edit; a short block now and then must hold only real numbers
         rt.sync(&s);
         if step % 4 == 0 {
+            // (now and then a scene launched and the playhead moved onto the placed clips: it
+            // played under a second from the start, so most clips and every slot went unheard
+            // - #298)
+            if step % 8 == 0 && !s.scenes.is_empty() {
+                rt.launch_scene(d.below(s.scenes.len()));
+            }
+            if step % 12 == 0 {
+                let end = s.arrangement_end().max(4.0);
+                rt.beat = (d.below(1000) as f64 / 1000.0) * end;
+                rt.chase_pending = true;
+            }
             rt.render(256);
             out.renders += 1;
+            out.notes = rt.notes_sent;
             if let Some(bad) = rt.out.iter().find(|x| !x.is_finite()) {
                 return Err(format!("step {step}: the engine gave {bad}"));
             }
@@ -348,6 +394,8 @@ pub fn sync_wait(s: &Song) -> (f64, f64) {
         let t0 = Instant::now();
         rt.sync(&s);
         before = before.min(t0.elapsed().as_secs_f64());
+        // (a change of its own for this one too: it timed a sync with nothing left to do - #299)
+        s.tracks[0].volume_db = -(k as f32) - 0.5;
         let copy = std::sync::Arc::new(crate::model::grooved(&s));
         let t0 = Instant::now();
         let old = rt.sync_with(&s, copy);
@@ -465,10 +513,37 @@ mod tests {
         let f = edit_fuzz(600, 0xC0FF_EE11).unwrap_or_else(|e| panic!("{e}"));
         assert!(f.kinds.len() >= 12, "most kinds of edit ran: {:?}", f.kinds);
         assert!(f.undos > 20 && f.saves >= 12 && f.renders >= 150);
+        assert!(f.notes > 40, "the Sets it made were played: {} notes", f.notes);
     }
 
     /// The fuzz's check catches a note of no length or before the clip, and an arrangement
     /// clip with a NaN offset or fade.
+    #[test]
+    fn the_check_catches_damage_the_fuzz_used_to_miss() {
+        // (#184: a Send lane for a return that is gone, a device id twice, NaN in the mixer)
+        let s = stacked_song(1);
+        check(&s).unwrap();
+        let mut b = s.clone();
+        let gone = b.returns.len();
+        b.tracks[0].auto.push(crate::model::AutoLane { target: AutoTarget::Send(gone), points: vec![], unlinked: 0.0 });
+        assert!(check(&b).is_err(), "a lane for a return that is gone");
+        let mut b = s.clone();
+        let d = b.tracks.iter().flat_map(|t| t.devices.iter()).next().cloned().expect("a device");
+        b.tracks.last_mut().unwrap().devices.push(d);
+        assert!(check(&b).is_err(), "a device id twice");
+        let mut b = s.clone();
+        b.tracks[0].volume_db = f32::NAN;
+        assert!(check(&b).is_err(), "a NaN fader");
+        // removing a return the app's way leaves no lane for it
+        let mut b = s.clone();
+        while b.returns.len() < 2 {
+            b.add_return();
+        }
+        b.tracks[0].auto.push(crate::model::AutoLane { target: AutoTarget::Send(1), points: vec![], unlinked: 0.0 });
+        b.remove_return(1);
+        check(&b).unwrap();
+    }
+
     #[test]
     fn the_check_catches_bad_notes_and_offsets() {
         let s = stacked_song(1);

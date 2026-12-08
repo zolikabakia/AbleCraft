@@ -23,6 +23,11 @@ pub static CONV_INFO: PluginInfo = PluginInfo { id: "convolution", name: "Convol
 pub const BLOCK: usize = 1024;
 /// The longest response used, in seconds.
 const MAX_SECS: f32 = 10.0;
+/// The most partitions a response takes: ten seconds at 96 kHz. The work grows with the square
+/// of the rate, so at 192 kHz (Hi-Quality on a 96 kHz Set) an 8-second response was 1,500
+/// partitions a side and overloaded the audio thread; there it is cut at five seconds, faded
+/// (#390).
+pub(crate) const MAX_PARTS: usize = 938;
 
 /// One channel's convolution: the response's partitions in the frequency domain, the delay
 /// line of the input's spectra, and the blocks coming in and going out.
@@ -97,17 +102,29 @@ fn builder() -> std::sync::mpsc::SyncSender<ToBuilder> {
     BUILDER
         .get_or_init(|| {
         let (tx, rx) = std::sync::mpsc::sync_channel::<ToBuilder>(64);
-        let _ = std::thread::Builder::new().name("ablecraft-convolution".into()).spawn(move || {
+        let started = std::thread::Builder::new().name("ablecraft-convolution".into()).spawn(move || {
             while let Ok(m) = rx.recv() {
                 if let ToBuilder::Build(j) = m {
-                    let ir = response_of(j.key, j.src.as_ref());
-                    let lanes = lanes_of(&ir, &j.fwd);
-                    if let Ok(mut g) = j.done.lock() {
-                        *g = Some((j.generation, j.key, lanes));
+                    // (a build that panics is that build lost, not the thread: it served every
+                    // reverb for the rest of the run - #389)
+                    let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        let ir = response_of(j.key, j.src.as_ref());
+                        lanes_of(&ir, &j.fwd)
+                    }));
+                    match built {
+                        Ok(lanes) => {
+                            if let Ok(mut g) = j.done.lock() {
+                                *g = Some((j.generation, j.key, lanes));
+                            }
+                        }
+                        Err(_) => log::error!("a Convolution Reverb response could not be built"),
                     }
                 }
             }
         });
+        if let Err(e) = started {
+            log::error!("the Convolution Reverb's builder thread could not start: {e}");
+        }
         tx
         })
         .clone()
@@ -193,7 +210,9 @@ impl Convolver {
     /// Partitions let go, to the builder thread to be freed there; kept for a later block when
     /// its queue is full (never freed here on the audio thread).
     fn let_go(&mut self, lanes: Vec<Lane>) {
-        if let Err(std::sync::mpsc::TrySendError::Full(ToBuilder::Free(back))) = self.tx.try_send(ToBuilder::Free(lanes)) {
+        // (with the builder gone - Disconnected - as with its queue full: never freed here, on the
+        // audio thread - #389)
+        if let Err(std::sync::mpsc::TrySendError::Full(ToBuilder::Free(back)) | std::sync::mpsc::TrySendError::Disconnected(ToBuilder::Free(back))) = self.tx.try_send(ToBuilder::Free(lanes)) {
             // (kept in a free waiting slot - a few fixed ones, nothing asked for; `take_built`
             // makes sure one is free before it lets anything go)
             if let Some(slot) = self.trash.iter_mut().find(|s| s.is_none()) {
@@ -333,7 +352,7 @@ impl Convolver {
 /// the made room; then the predelay and the tone controls.
 fn response_of(key: Key, src: Option<&Arc<dyn SampleSource>>) -> Vec<Vec<f32>> {
     let (decay, predelay, lowcut, highcut, sr, _) = key;
-    let max = (MAX_SECS * sr) as usize;
+    let max = ((MAX_SECS * sr) as usize).min(MAX_PARTS * BLOCK);
     let mut ch: Vec<Vec<f32>> = match src {
         Some(s) if s.frames() > 0 => {
             let ratio = s.sample_rate().max(1.0) / sr;
@@ -362,7 +381,14 @@ fn response_of(key: Key, src: Option<&Arc<dyn SampleSource>>) -> Vec<Vec<f32>> {
     for c in ch.iter_mut() {
         let mut v = vec![0.0; pre];
         v.extend_from_slice(c);
-        v.truncate(max);
+        if v.len() > max {
+            // (cut at the limit with a short fade, not a click)
+            v.truncate(max);
+            let fade = 2048.min(max);
+            for (k, x) in v[max - fade..].iter_mut().enumerate() {
+                *x *= 1.0 - k as f32 / fade as f32;
+            }
+        }
         let mut hp = Biquad::design(FilterType::HighPass, lowcut, 0.707, 0.0, sr);
         let mut lp = Biquad::design(FilterType::LowPass, highcut.min(sr * 0.45), 0.707, 0.0, sr);
         for x in v.iter_mut() {
@@ -679,5 +705,45 @@ mod tests {
         c.set_sample(None);
         c.set_param("decay", 4.0);
         assert!(c.response()[0].len() > made);
+    }
+}
+
+/// With the builder thread gone, old partitions still wait in a slot: none is freed on the audio
+/// thread (#389).
+#[cfg(test)]
+mod builder_gone_tests {
+    use super::*;
+
+    #[test]
+    fn partitions_wait_when_the_builder_is_gone() {
+        let mut c = Convolver::new();
+        c.prepare(48_000.0, 512, 2);
+        let (tx, rx) = std::sync::mpsc::sync_channel::<ToBuilder>(1);
+        drop(rx);
+        c.tx = tx;
+        let lanes = lanes_of(&response_of(c.key(), None), &c.fwd);
+        let (allocs, frees, ()) = crate::alloc_count::count(|| c.let_go(lanes));
+        assert_eq!((allocs, frees), (0, 0), "nothing freed on the audio thread");
+        assert!(c.trash.iter().any(|s| s.is_some()), "kept in a waiting slot");
+    }
+}
+
+/// At 192 kHz an 8-second Decay stays within the partition limit, so a block's work is bounded
+/// at any rate; at 48 kHz the response is as long as before (#390).
+#[cfg(test)]
+mod partition_limit_tests {
+    use super::*;
+
+    #[test]
+    fn a_long_decay_is_bounded_at_high_rates() {
+        let parts = |sr: f32| {
+            let mut c = Convolver::new();
+            c.prepare(sr, 512, 2);
+            c.set_param("decay", 8.0);
+            response_of(c.key(), None).iter().map(|ch| ch.len()).max().unwrap_or(0).div_ceil(BLOCK)
+        };
+        let (at48, at192) = (parts(48_000.0), parts(192_000.0));
+        assert!(at192 <= MAX_PARTS, "{at192} partitions at 192 kHz");
+        assert!(at48 < MAX_PARTS && at48 > 300, "{at48} partitions at 48 kHz: the whole decay");
     }
 }

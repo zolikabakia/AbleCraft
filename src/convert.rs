@@ -153,12 +153,17 @@ impl App {
         let src = match self.sel.clip()? {
             ClipSel::Slot(ti, s) => {
                 let c = self.song.tracks.get(ti)?.slots.get(s)?.clone()?;
-                Source { ti, b0: c.start_marker, b1: c.length.max(c.start_marker + 0.25), clip: c, slot: Some(s), arr_start: None }
+                // (to its End when it doesn't loop: past it is audio never heard - #118)
+                let b1 = clip_end(&c).max(c.start_marker + 0.25);
+                Source { ti, b0: c.start_marker, b1, clip: c, slot: Some(s), arr_start: None }
             }
             ClipSel::Arr(ti, k) => {
                 let a = self.song.tracks.get(ti)?.arrangement.get(k)?.clone();
-                let b0 = a.offset + a.clip.start_marker;
-                Source { ti, b0, b1: b0 + a.len, clip: a.clip, slot: None, arr_start: Some(a.start) }
+                // (one pass of what it plays, from where its play begins through its loop: past
+                // the loop's end the audio read straight on instead of wrapping - #118)
+                let b0 = clip_pos(&a.clip, a.offset);
+                let b1 = (b0 + a.len).min(clip_end(&a.clip)).max(b0 + 0.25);
+                Source { ti, b0, b1, clip: a.clip, slot: None, arr_start: Some(a.start) }
             }
         };
         if !src.clip.is_audio() {
@@ -190,8 +195,10 @@ impl App {
             return;
         }
         let x = mono(data.ch(), f0, f1);
-        let per_frame = (src.b1 - src.b0) / (f1 - f0) as f64;
-        let beat = |f: usize| f as f64 * per_frame;
+        // (each frame back to its beat through the clip's own warping, from where it begins:
+        // a straight line from the first frame to the last put a stretched or warped clip's
+        // notes at the wrong times - #118)
+        let beat = |f: usize| (crate::editops::beat_of_secs(&src.clip, (f0 + f) as f64 / sr as f64, tempo) - src.b0).max(0.0);
         let note = |pitch: u8, start: f64, len: f64, vel: u8| Note { pitch, start, len: len.max(1.0 / 64.0), vel, prob: 1.0, vel_dev: 0, expr: Default::default() };
         let (notes, instrument, label): (Vec<Note>, &str, &str) = match what {
             "drums" => (drum_hits(&x, sr).into_iter().map(|(f, p, v)| note(p, beat(f), 0.25, v)).collect(), "drum_synth", "Drums"),
@@ -212,7 +219,7 @@ impl App {
                 };
                 while b < total - 1e-6 {
                     let e = (b + 1.0).min(total);
-                    let (a, z) = ((b / per_frame) as usize, ((e / per_frame) as usize).min(x.len()));
+                    let (a, z) = (frame_at(src.b0 + b).saturating_sub(f0), frame_at(src.b0 + e).saturating_sub(f0).min(x.len()));
                     let c = if z > a + 512 { chord_of(&x[a..z], sr) } else { None };
                     match (last, c) {
                         (Some((lc, _)), Some(cc)) if lc == cc => {}

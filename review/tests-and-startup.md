@@ -3,10 +3,11 @@
 Each finding in this category, in full. The rules for recording findings, the review's
 progress and the Work list of every finding are in [`ISSUES.md`](../ISSUES.md).
 
-### - [ ] 83. The "sounds the same with threads" tests can pass without testing anything (Medium)
+### - [x] 83. The "sounds the same with threads" tests can pass without testing anything (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:47 UTC, commit `98281ca` (part 7 of the full `src/` review)
+- **Fixed:** 2026-12-07 23:05 UTC, on top of commit `394002a`. The two thread tests set the engine's own thread count (`Rt::threads_here`) and count its own shared blocks (`Rt::blocks_shared`), so tests running alongside can't change them; each checks one thread shares nothing and more threads share something.
 
 `src/engine.rs:7753` (`sharing_tracks_out_sounds_the_same`) and `:7816`
 (`groups_sidechains_and_routing_share_out_and_sound_the_same`) write the global `perf::THREADS` and
@@ -19,10 +20,11 @@ compared with another parallel render and a threading bug goes unseen; or it fai
 **Fix:** pass the thread count into the `Rt` (or hold a test-wide lock around these globals), count
 parallel blocks on the `Rt`, and set ABLECRAFT_HOME to a temporary folder for the test run.
 
-### - [ ] 84. `new_devices_are_made_outside_the_lock` fails at random (Low)
+### - [x] 84. `new_devices_are_made_outside_the_lock` fails at random (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:47 UTC, commit `98281ca`
+- **Fixed:** 2026-12-07 23:05 UTC, on top of commit `394002a`. The count of ready-made devices is per thread (`prepared_used()`), so another test's sync can't add to it.
 
 `src/engine.rs:7160`: it compares the process-wide `PREPARED_USED` counter before and after its own
 `sync_song` calls, but any other test syncing a Set with new devices at the same time adds to it
@@ -30,10 +32,11 @@ parallel blocks on the `Rt`, and set ABLECRAFT_HOME to a temporary folder for th
 
 **Fix:** count on the `Rt`, or have `sync_song` return how many ready-made devices it used.
 
-### - [ ] 85. The Network Sync test depends on timing (Low)
+### - [x] 85. The Network Sync test depends on timing (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:47 UTC, commit `98281ca`
+- **Fixed:** 2026-12-07 23:05 UTC, on top of commit `394002a`. The Network Sync test allows for the beats the session moved on while the test ran, measured.
 
 `src/engine.rs:7066` (`network_sync_starts_in_step_and_trims_the_speed`) stamps the session with
 `now_ns()` and checks within 0.05 beats at 2 beats a second, about 25 ms. A busy CI runner that
@@ -57,10 +60,11 @@ over Remote Desktop, or with an old graphics card.
 **Fix:** when `run_native` fails with wgpu, log the error, reset the setting and run again with
 OpenGL (`Renderer::Glow`); log any `run_native` error to the log file.
 
-### - [ ] 89. The device golden test checks nothing for 19 of its runs (Medium)
+### - [x] 89. The device golden test checks nothing for 19 of its runs (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:47 UTC, commit `98281ca`
+- **Fixed:** 2026-12-07 23:05 UTC, on top of commit `394002a`. The golden runs load a fixed generated sample (`test_sample`) into the sample instruments and play note 36 on the drum instruments; re-recording fails when a sound device's run is silent. Re-recorded: only the sample and drum instruments, Stutter Repeat and Expander/Gate changed.
 
 `src/golden.rs:151` (`every_device_sounds_as_recorded`): in `tests/golden/devices.json` the runs for
 sampler, multi_sampler, drum_kit, drum_sampler, drum_synth, grain_cloud, grain_player, cycle_blend
@@ -70,11 +74,12 @@ no sample, and drum_synth gets C3, which it doesn't play. A change to how they s
 **Fix:** load a fixed generated sample into the sample-based instruments, play a note the drum
 instruments use (such as 36), and make recording fail when an instrument's run is all silent.
 
-### - [ ] 90. The worst findings (#1, #17, #34, #55) have no test (Medium)
+### - [x] 90. The worst findings (#1, #17, #34, #55) have no test (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:47 UTC, commit `98281ca`
 - **Re-checked:** 2026-12-03 14:25 UTC, still present, and more High findings have no test: #26 and #27 (extreme packet values), #36 (network paths), #44 (Convolution rebuild), #54 (Main and return lanes in time edits) and #86 (renderer start failure) (second pass of part 7)
+- **Fixed:** 2026-12-08 16:11 UTC, on top of commit `394002a`. Each of the four now has its test: #1 `a_panicking_device_never_stops_the_audio`, #17 `the_arrangement_loop_plays_its_first_beat_every_time`, #34 `a_hostile_set_opens_without_a_crash`, #55 `reopening_loads_takes_racks_and_frozen_tracks` (all in FIXED.md, all passing).
 
 No test runs a device that panics on a worker (#1); no engine test turns the arrangement loop on
 and checks a note on the loop start on every pass (#17); the `.als` tests open only valid loop
@@ -84,11 +89,12 @@ all four bugs in the code, and a fix could break again unnoticed.
 
 **Fix:** add each finding's test together with its fix, failing before the fix and passing after.
 
-### - [ ] 91. Any value of ABLECRAFT_WRITE_GOLDEN rewrites the golden data (Low)
+### - [x] 91. Any value of ABLECRAFT_WRITE_GOLDEN rewrites the golden data (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:47 UTC, commit `98281ca`
 - **Re-checked:** 2026-12-05 14:26 UTC, still present (targeted review of part 7)
+- **Fixed:** 2026-12-07 23:05 UTC, on top of commit `394002a`. The golden tests re-record only with `ABLECRAFT_WRITE_GOLDEN=1` exactly (`writing_golden`), and say so when they do.
 
 `src/golden.rs:140`: the golden tests check `var_os(..).is_some()`, so `ABLECRAFT_WRITE_GOLDEN=0`
 or an empty value also rewrites `tests/golden/*.json` from the current code and passes. A changed
@@ -96,21 +102,23 @@ sound is then recorded as correct and committed.
 
 **Fix:** re-record only when the value is exactly `1`, and warn (or fail on CI) when recording.
 
-### - [ ] 93. The codec and export tests only check the left channel (Low)
+### - [x] 93. The codec and export tests only check the left channel (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:47 UTC, commit `98281ca`
 - **Re-checked:** 2026-12-05 14:26 UTC, still present (targeted review of part 7)
+- **Fixed:** 2026-12-07 23:05 UTC, on top of commit `394002a`. The export and codec tests check both channels, each with its own signal (WAV, FLAC, MP3, Ogg).
 
 `src/codec_tests.rs:73` and `:97`, and `src/engine.rs:6414`, never look at channel 1, so a writer
 that swaps or duplicates channels passes.
 
 **Fix:** put a different signal in each channel and check both.
 
-### - [ ] 94. A test opens the machine's real audio devices (Low)
+### - [x] 94. A test opens the machine's real audio devices (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:47 UTC, commit `98281ca`
+- **Fixed:** 2026-12-07 23:05 UTC, on top of commit `394002a`. `missing_audio_devices_are_reported` tests the choosing (`pick_device`) and the message (`missing_device_note`) with a stand-in device list; no real device is opened.
 
 `src/engine.rs:5407` (`missing_audio_devices_are_reported`) opens the real output and input, so
 what it does depends on the machine it runs on.
@@ -122,27 +130,30 @@ what it does depends on the machine it runs on.
 - **Status:** Open
 - **Found:** 2026-12-03 13:47 UTC, commit `98281ca`
 - **Re-checked:** 2026-12-05 14:26 UTC, still present (targeted review of part 7)
+- **Note:** 2026-12-07 23:05 UTC. Re-checked 2026-12-07: the 0 and 1 in `p.note_off(0, k)` / `p.note_on(1, k, 100)` are sample offsets in the block, not MIDI channels - the note is let go, then struck again one sample later. No voices pile up; nothing to fix.
 
 `src/bench.rs:266` sends the note-off on channel 0 and the note-on on channel 1, so voices can pile
 up and the profile measures more voices than intended.
 
 **Fix:** send both on the same channel.
 
-### - [ ] 96. A missing icon file builds the Windows exe without its icon, silently (Low)
+### - [x] 96. A missing icon file builds the Windows exe without its icon, silently (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:47 UTC, commit `98281ca`
+- **Fixed:** 2026-12-07 23:05 UTC, on top of commit `394002a`. build.rs prints a `cargo:warning` when `assets/icon/ablecraft.res` is missing, and when the target can't take the icon.
 
 `build.rs`: if `assets/icon/ablecraft.res` is missing, the exe is built without its icon and no
 warning is printed. The rest of `build.rs` (paths, platform checks) is fine.
 
 **Fix:** print `cargo:warning=` when the file is missing, or fail the release build.
 
-### - [ ] 180. The sound comparisons in tests miss NaN (Medium)
+### - [x] 180. The sound comparisons in tests miss NaN (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93` (second pass of part 7)
 - **Re-checked:** 2026-12-05 14:26 UTC, still present (targeted review of part 7)
+- **Fixed:** 2026-12-07 23:05 UTC, on top of commit `394002a`. `golden::difference` and `level_change_db`, the codec tests' `worst` and the thread tests' `worst_difference` count a value that isn't a number as an infinite difference.
 
 `src/golden.rs:134` (`difference`), the codec tests' `worst` (`src/codec_tests.rs:53`, `:73`) and the
 two "sounds the same with threads" tests (`src/engine.rs:7769`, `:7834`) fold with `f32::max`,
@@ -150,10 +161,11 @@ which drops NaN, so an export or render that turns NaN still passes.
 
 **Fix:** fail first if any value is not finite, or count NaN as an infinite difference.
 
-### - [ ] 181. 68 device golden runs are just the input passed through (Medium)
+### - [x] 181. 68 device golden runs are just the input passed through (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Fixed:** 2026-12-07 23:05 UTC, on top of commit `394002a`. Devices with no sound of their own (MIDI effects, modulators, rack, `ext_`, the meters, Surround Panner) aren't counted; re-recording fails when a sound device's run is the input as it came, but for a named list of ones neutral at their defaults; Stutter Repeat, Expander/Gate and the Sampler get settings that make them act (`acting`).
 
 `src/golden.rs:74`: effects get only audio, so every MIDI effect and modulator, plus rack and
 `ext_fx`, only pass the input along; the moved runs of Beat Repeat, Expander/Gate, Surround Panner
@@ -164,11 +176,12 @@ and Spectrum equal the input too. A change that breaks Beat Repeat still passes.
 recording when a sound device's run equals the input; give Beat Repeat and the gate settings that
 make them act.
 
-### - [ ] 182. The device golden test skips devices missing from the recording (Medium)
+### - [x] 182. The device golden test skips devices missing from the recording (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
 - **Re-checked:** 2026-12-05 14:26 UTC, still present (targeted review of part 7)
+- **Fixed:** 2026-12-07 23:05 UTC, on top of commit `394002a`. `every_device_sounds_as_recorded` fails on any device run that plays but isn't in the recording, but for a named list (`NOT_RECORDED`, empty today).
 
 `src/golden.rs:151`: recording drops devices that weren't repeatable or gave NaN, and the check
 only loops over the recorded ones, so Grain Stream and Grain Studio (`src/fx.rs:1467`–`:1468`) and
@@ -189,11 +202,12 @@ result is returned or logged, and buffered log lines can be lost.
 
 **Fix:** log the error and flush the logger first, and use a non-zero code on error.
 
-### - [ ] 184. The edit fuzz copies #56's bug and cannot see that kind of damage (Low)
+### - [x] 184. The edit fuzz copies #56's bug and cannot see that kind of damage (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
 - **Re-checked:** 2026-12-05 14:26 UTC, still present (targeted review of part 7)
+- **Fixed:** 2026-12-08 16:11 UTC, on top of commit `394002a`. The edit fuzz removes a return with the app's own routine (`Song::remove_return`), and `check()` also fails on a Send lane for a return that is gone, a device id twice anywhere in the Set (racks and kits included), and a tempo, fader, pan or send that isn't a real number.
 
 `src/stress.rs:217` removes a return's send with `truncate` (dropping the last, not the removed one)
 and edits the model directly, not through the app's paths; `check()` only compares counts, so
@@ -202,30 +216,33 @@ and edits the model directly, not through the app's paths; `check()` only compar
 **Fix:** delete returns with the app's routine, and extend `check()` to unique device ids (racks
 included), finite tempo and volumes, and Send lanes that point at a return that exists.
 
-### - [ ] 189. The benchmark report says "best of three" but runs five (Low)
+### - [x] 189. The benchmark report says "best of three" but runs five (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
 - **Re-checked:** 2026-12-05 14:26 UTC, still present (targeted review of part 7)
+- **Fixed:** 2026-12-07 23:05 UTC, on top of commit `394002a`. The benchmark's rounds are `bench::ROUNDS` and the report says "best of 5 runs" from it.
 
 `src/bench.rs:217` writes "best of three" while the rounds run `0..5` (`:154`).
 
 **Fix:** build the text from the round count.
 
-### - [ ] 190. The codec tests leave their files in the temp folder (Low)
+### - [x] 190. The codec tests leave their files in the temp folder (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
 - **Re-checked:** 2026-12-05 14:26 UTC, still present (targeted review of part 7)
+- **Fixed:** 2026-12-07 23:05 UTC, on top of commit `394002a`. The codec tests remove each file once read, and the folder with the last of them.
 
 `src/codec_tests.rs:8`: every test run leaves a new `ablecraft-codec-<pid>` folder of audio files.
 
 **Fix:** remove the files and folder after reading them back, or use a self-cleaning temp folder.
 
-### - [ ] 191. A test helper returns a constant that looks like a measurement (Low)
+### - [x] 191. A test helper returns a constant that looks like a measurement (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
+- **Fixed:** 2026-12-07 23:05 UTC, on top of commit `394002a`. `quiet_after` returns only the peak.
 
 `src/engine.rs:5839`: `quiet_after` in `play_test_no_note_hangs` returns `(peak, 0.0)`; the second
 value is always 0.0 and every caller ignores it.
@@ -243,51 +260,56 @@ value is always 0.0 and every caller ignores it.
 
 **Fix:** reset only for renderer start-up errors, and only when the setting chose wgpu; move the block above that comment.
 
-### - [ ] 298. The edit fuzz never plays most of the Sets it makes (Medium)
+### - [x] 298. The edit fuzz never plays most of the Sets it makes (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 7, third pass)
 - **Re-checked:** 2026-12-05 14:26 UTC, still present (targeted review of part 7)
+- **Fixed:** 2026-12-08 16:11 UTC, on top of commit `394002a`. The edit fuzz launches scenes at once and moves the playhead onto the placed clips, with Chase MIDI Notes on, so its short renders play the Sets it makes; the test asks that it played notes (84 now, 8 before).
 
 `src/stress.rs:315`: slot clips are never launched and the arrangement moves 256 frames every 4 steps, so the 600-step test renders about 0.8 s: clips at beats 2–63 and every session clip's notes are never played, and a clip that makes NaN or panics passes `random_edits_keep_the_set_whole`.
 
 **Fix:** launch some filled slots (or a scene) and jump `rt.beat` to the placed clips, or render longer, before checking `rt.out`.
 
-### - [ ] 299. The stress report's "Wait now" column times a sync with nothing to do (Low)
+### - [x] 299. The stress report's "Wait now" column times a sync with nothing to do (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 7, third pass)
 - **Re-checked:** 2026-12-05 14:26 UTC, still present (targeted review of part 7)
+- **Fixed:** 2026-12-07 23:05 UTC, on top of commit `394002a`. `sync_wait` changes the Set before each of the two timed syncs.
 
 `src/stress.rs:352`: each round applies the change with `rt.sync(&s)`, then times `rt.sync_with(&s, copy)` on the same, already-synced Set, so the report compares a real edit with a no-op.
 
 **Fix:** change the Set before each timed call so both columns measure a real edit.
 
-### - [ ] 302. The stacked stress Set is not mixed as its comment says (Low)
+### - [x] 302. The stacked stress Set is not mixed as its comment says (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 7, third pass)
 - **Re-checked:** 2026-12-05 14:26 UTC, still present (targeted review of part 7)
+- **Fixed:** 2026-12-07 23:05 UTC, on top of commit `394002a`. `stacked_song` turns every copy down alike, the first too, and keeps no volume lane on any of them.
 
 `src/stress.rs:43`: only the added copies are turned down, and the kept volume automation sets the fader anyway, so with `demo_song3`'s fade lanes all 64 copies play at full level and the capacity test renders a heavily clipped mix.
 
 **Fix:** turn down every copy, and scale or remove the copied volume lanes.
 
-### - [ ] 303. `--profile` lists the External Instrument stand-in as a real device (Low)
+### - [x] 303. `--profile` lists the External Instrument stand-in as a real device (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 7, third pass)
 - **Re-checked:** 2026-12-05 14:26 UTC, still present (targeted review of part 7)
+- **Fixed:** 2026-12-07 23:05 UTC, on top of commit `394002a`. `--profile` leaves out every `ext_` stand-in.
 
 `src/bench.rs:288` leaves out `ext_fx` but not `ext_inst`, both `fx4::Modulator` stubs (`src/fx.rs:1418`), so it shows an instrument costing ~0 ns.
 
 **Fix:** skip every `ext_` id, as `stress::edit_fuzz` does.
 
-### - [ ] 304. Re-recording the demo Set golden file fails without `tests/golden/` (Low)
+### - [x] 304. Re-recording the demo Set golden file fails without `tests/golden/` (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 7, third pass)
 - **Re-checked:** 2026-12-05 14:26 UTC, still present (targeted review of part 7)
+- **Fixed:** 2026-12-07 23:05 UTC, on top of commit `394002a`. `the_demo_set_renders_as_recorded` makes `tests/golden/` before re-recording.
 
 `src/golden.rs:202`: `the_demo_set_renders_as_recorded` writes without creating the folder; if it runs before the device test, `ABLECRAFT_WRITE_GOLDEN=1` panics with "No such file or directory".
 
@@ -303,10 +325,11 @@ value is always 0.0 and every caller ignores it.
 
 **Fix:** call `sanitize()` where the app does: after each edit and after re-reading the saved text.
 
-### - [ ] 398. The every-control test silently skips any device whose two renders differ (Low)
+### - [x] 398. The every-control test silently skips any device whose two renders differ (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-05 13:13 UTC, commit `db0b913` (targeted review of instruments and effects: `inst`, `inst/duo`, `grain`, `fx`–`fx5`, `fx_sweep`, `cycleblend`, `convo`)
+- **Fixed:** 2026-12-07 23:05 UTC, on top of commit `394002a`. `every_control_changes_the_sound` lists every device it couldn't check and fails, but for a named list of ones that use chance (`UNREPEATABLE`, empty today).
 
 `src/fx_sweep.rs:156`: when `differs(&base, &again)` is true the device is skipped with `continue` and no message, so a device that turns nondeterministic (a clock-seeded noise source, builder-thread timing) drops out with all its controls unchecked while the test still passes.
 
@@ -322,10 +345,11 @@ value is always 0.0 and every caller ignores it.
 
 **Fix:** run the same shutdown, and `finish_without_teardown` when `hosted_loaded()`, before every early return.
 
-### - [ ] 447. The command tests pass for ids that have no handler (Low)
+### - [x] 447. The command tests pass for ids that have no handler (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-05 14:21 UTC, commit `db0b913` (targeted review of the rest of part 2, `main.rs` and `build.rs`)
+- **Fixed:** 2026-12-07 23:05 UTC, on top of commit `394002a`. `every_ctrl_or_alt_command_runs` searches only the code before the tests; the menu test checks each menu-bar command by id.
 
 `src/command_run.rs:397`: `every_ctrl_or_alt_command_runs` searches all of `command_run.rs`, its own test cases included, so an id named in `keys_reach_their_commands` (`create.take_lane`, `edit.insert_silence`, …) passes with its `run_command` arm deleted; `the_menus_take_their_shortcuts_from_the_catalog` (`src/commands.rs:250`) counts calls rather than checking each id.
 
@@ -351,10 +375,11 @@ value is always 0.0 and every caller ignores it.
 
 **Fix:** compare `serde_json::to_string(&back)` with `text`, or at least the clip and note counts, as `edit_fuzz` does.
 
-### - [ ] 482. With an unknown ABLECRAFT_GRAPHICS value, a DirectX start that fails no longer puts the setting back (Low)
+### - [x] 482. With an unknown ABLECRAFT_GRAPHICS value, a DirectX start that fails no longer puts the setting back (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-07 01:31 UTC, commit `d1496dd` (verifying the fixes, on the uncommitted tree)
+- **Fixed:** 2026-12-07 23:05 UTC, on top of commit `394002a`. `wgpu_by_setting` is `wgpu && (env.is_none() || !known)`: an unknown ABLECRAFT_GRAPHICS leaves the choice, and the put-back, to the setting.
 
 `src/main.rs:403`: `wgpu_by_setting` is `wgpu && env.is_none()`. Since the fix for #188 an unknown value (say `ABLECRAFT_GRAPHICS=vulkn`) lets the Graphics setting decide, but the variable is still set, so when the setting's DirectX then fails to start, the fix for #86 doesn't put the setting back to OpenGL. Every start fails the same way while the variable stays set.
 

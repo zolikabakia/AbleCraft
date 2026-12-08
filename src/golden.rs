@@ -38,12 +38,59 @@ fn input() -> [Vec<f32>; 2] {
     [l, r]
 }
 
-/// Plays one device: effects get the test input, instruments a note (C3, velocity 100) that is
-/// let go halfway. Returns the two output channels.
+/// The sample the sample-based instruments play: a fixed half second, a decaying 220 Hz tone with
+/// a little of its octave, different on each side. They played nothing before - no sample - so
+/// their runs were all silence and checked nothing (#89).
+fn test_sample() -> std::sync::Arc<dyn soundcraft_dsp::SampleSource> {
+    let n = (SR * 0.5) as usize;
+    let ch = |k: f32| (0..n).map(|i| {
+        let t = i as f32 / SR;
+        ((std::f32::consts::TAU * 220.0 * t).sin() + k * (std::f32::consts::TAU * 440.0 * t).sin()) * 0.4 * (-t * 4.0).exp()
+    }).collect::<Vec<f32>>();
+    std::sync::Arc::new(soundcraft_dsp::SampleBuffer { sample_rate: SR, channels: vec![ch(0.3), ch(0.5)] })
+}
+
+/// The note an instrument plays: a drum's kick (36) for the drum instruments - they play
+/// nothing on C3 - else C3.
+fn note_for(kind: &str) -> u8 {
+    if matches!(kind, "drum_kit" | "drum_synth") { 36 } else { 60 }
+}
+
+/// Devices with no sound of their own (MIDI effects, modulators, an empty rack, stand-ins for
+/// outside gear): their runs are the input passed along, so they aren't counted as checked.
+fn passes_sound_along(kind: &str) -> bool {
+    crate::fx::is_midi_fx(kind) || crate::fx::is_modulator(kind) || kind == "rack" || kind.starts_with("ext_")
+        // (meters, and the Surround Panner, which the engine does itself on its own outputs)
+        || matches!(kind, "spectrum" | "tuner" | "surround_panner")
+}
+
+/// Settings a run needs to hear what a device does in the test's 0.17 s (after the moved ones):
+/// Stutter Repeat repeating from the start, the gate closing on the test input, the Sampler's key
+/// and velocity range taking the note the moved settings put outside it (#181).
+fn acting(kind: &str) -> &'static [(&'static str, f32)] {
+    match kind {
+        // (a 1/32 slice repeated each 1/16, at the fast tempo below: a repeat within 0.17 s)
+        "beat_repeat" => &[("interval", 1.0), ("grid", 0.0), ("offset", 0.0), ("chance", 100.0)],
+        "expander_gate" => &[("threshold", -3.0), ("hold", 0.0)],
+        "sampler" => &[("key_low", 0.0), ("key_high", 127.0), ("vel_low", 1.0), ("vel_high", 127.0)],
+        _ => &[],
+    }
+}
+
+/// Plays one device: effects get the test input, instruments a note (velocity 100, see
+/// `note_for`) that is let go halfway, the sample instruments with `test_sample` loaded.
+/// Returns the two output channels.
 fn render(kind: &str, moved: bool) -> Option<[Vec<f32>; 2]> {
     let mut p = crate::fx::create(kind)?;
     let info = p.info();
     p.prepare(SR, BLOCK, 2);
+    if info.is_instrument {
+        if kind == "drum_kit" {
+            p.set_param("target_pad", note_for(kind) as f32);
+        }
+        p.set_sample(Some(test_sample()));
+    }
+    let note = note_for(kind);
     if moved {
         for (k, pi) in info.params.iter().enumerate() {
             // every control moved to its own spot, not the same fraction for all
@@ -52,7 +99,11 @@ fn render(kind: &str, moved: bool) -> Option<[Vec<f32>; 2]> {
             p.set_param(pi.id, v);
         }
     }
-    let tr = Transport { playing: true, tempo: 120.0, numerator: 4, denominator: 4, ..Default::default() };
+    for (k, v) in acting(kind) {
+        p.set_param(k, *v);
+    }
+    let tempo = if kind == "beat_repeat" { 480.0 } else { 120.0 };
+    let tr = Transport { playing: true, tempo, numerator: 4, denominator: 4, ..Default::default() };
     let inp = input();
     let mut out = [vec![0.0f32; FRAMES], vec![0.0f32; FRAMES]];
     let mut pos = 0;
@@ -61,14 +112,14 @@ fn render(kind: &str, moved: bool) -> Option<[Vec<f32>; 2]> {
         let mut t = tr;
         t.samples = pos as i64;
         t.seconds = pos as f64 / SR as f64;
-        t.quarters = t.seconds * 2.0;
+        t.quarters = t.seconds * tempo / 60.0;
         p.set_transport(&t);
         if info.is_instrument {
             if pos == 0 {
-                p.note_on(0, 60, 100);
+                p.note_on(0, note, 100);
             }
             if pos == FRAMES / 2 {
-                p.note_off(0, 60);
+                p.note_off(0, note);
             }
         }
         let mut io: Vec<Vec<f32>> = (0..2).map(|c| if info.is_instrument { vec![0.0; n] } else { inp[c][pos..pos + n].to_vec() }).collect();
@@ -105,6 +156,20 @@ fn kinds() -> Vec<&'static str> {
     v
 }
 
+/// Runs left out of the recording on purpose: each one doesn't play the same twice (it uses
+/// chance) or plays nothing to compare. Any other device missing from it fails (#182).
+const NOT_RECORDED: &[&str] = &[];
+
+/// Runs of sound devices allowed to come out silent or as the input, each for its reason: these
+/// leave the sound as it is at their defaults (a flat EQ, 0 dB, no delay, the Looper stopped);
+/// their moved runs are checked.
+const MAY_CHECK_NOTHING: &[&str] = &["channel_eq", "channel_strip", "eq_1band", "eq_7band", "erode", "gain", "looper", "time_align", "time_shift", "transient", "trim"];
+
+/// What a device that only passes the input along would be recorded as.
+fn passed_along() -> Vec<f32> {
+    summary(&input())
+}
+
 fn golden_path() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/devices.json")
 }
@@ -125,9 +190,20 @@ fn record() -> BTreeMap<String, Vec<f32>> {
     m
 }
 
-/// The largest difference between two summaries, relative to the recorded one's largest value.
+/// Re-record the golden data instead of checking it: only with `ABLECRAFT_WRITE_GOLDEN=1`
+/// exactly (any value did, `0` or empty too, and a changed sound was recorded as right - #91).
+fn writing_golden() -> bool {
+    let on = std::env::var("ABLECRAFT_WRITE_GOLDEN").is_ok_and(|v| v == "1");
+    if on {
+        eprintln!("ABLECRAFT_WRITE_GOLDEN=1: recording the golden data from this build, not checking it");
+    }
+    on
+}
+
+/// The largest difference between two summaries, relative to the recorded one's largest value;
+/// infinite when a value isn't a number (`max` drops NaN, so it passed - #180).
 fn difference(old: &[f32], new: &[f32]) -> f32 {
-    if old.len() != new.len() {
+    if old.len() != new.len() || new.iter().chain(old).any(|x| !x.is_finite()) {
         return f32::INFINITY;
     }
     let peak = old.iter().fold(0f32, |m, x| m.max(x.abs())).max(1e-6);
@@ -138,7 +214,7 @@ fn difference(old: &[f32], new: &[f32]) -> f32 {
 /// whose recorded level is above -100 dB of the recording's loudest: a quiet channel or a tail
 /// that changes stands out here, though it stays far under the peak-relative limit.
 fn level_change_db(old: &[f32], new: &[f32], rms: impl Iterator<Item = usize>) -> f32 {
-    if old.len() != new.len() {
+    if old.len() != new.len() || new.iter().chain(old).any(|x| !x.is_finite()) {
         return f32::INFINITY;
     }
     let peak = old.iter().fold(0f32, |m, x| m.max(x.abs())).max(1e-6);
@@ -164,7 +240,14 @@ fn device_rms(len: usize) -> impl Iterator<Item = usize> {
 #[test]
 fn every_device_sounds_as_recorded() {
     let now = record();
-    if std::env::var_os("ABLECRAFT_WRITE_GOLDEN").is_some() {
+    if writing_golden() {
+        // (nothing recorded that checks nothing: an instrument that stays silent, or a sound
+        // device that only passes the input along - #89, #181)
+        let empty: Vec<&String> = now.iter().filter(|(k, v)| {
+            let kind = k.trim_end_matches("@moved");
+            !passes_sound_along(kind) && !MAY_CHECK_NOTHING.contains(&k.as_str()) && (v.iter().all(|x| *x == 0.0) || **v == passed_along())
+        }).map(|(k, _)| k).collect();
+        assert!(empty.is_empty(), "runs that would check nothing (silent, or the input as it came): {empty:?}");
         let text = serde_json::to_string(&now).unwrap();
         std::fs::create_dir_all(golden_path().parent().unwrap()).unwrap();
         std::fs::write(golden_path(), text).unwrap();
@@ -172,7 +255,9 @@ fn every_device_sounds_as_recorded() {
     }
     let Ok(text) = std::fs::read_to_string(golden_path()) else { panic!("{} is missing", golden_path().display()) };
     let old: BTreeMap<String, Vec<f32>> = serde_json::from_str(&text).unwrap();
-    assert!(old.len() > 150, "only {} recorded runs", old.len());
+    // (counting only the devices with sound of their own - #181)
+    let sounding = old.keys().filter(|k| !passes_sound_along(k.trim_end_matches("@moved"))).count();
+    assert!(sounding > 150, "only {sounding} recorded runs of devices with sound of their own");
     let report = std::env::var_os("ABLECRAFT_GOLDEN_REPORT").is_some();
     let mut bad = Vec::new();
     for (k, o) in &old {
@@ -189,6 +274,15 @@ fn every_device_sounds_as_recorded() {
             bad.push(format!("{k}: differs by {d:.2e} of its level"));
         } else if db > 1.0 {
             bad.push(format!("{k}: a part of it changed level by {db:.2} dB"));
+        }
+    }
+    // every device is checked: one playing now but not recorded (added later, or no longer
+    // the same twice) fails, but for those left out on purpose (#182)
+    for kind in kinds() {
+        for k in [kind.to_string(), format!("{kind}@moved")] {
+            if !old.contains_key(&k) && !NOT_RECORDED.contains(&k.as_str()) {
+                bad.push(format!("{k}: plays but isn't in the recording (record again, or name it in NOT_RECORDED)"));
+            }
         }
     }
     assert!(bad.is_empty(), "devices that sound different:\n{}", bad.join("\n"));
@@ -228,7 +322,9 @@ fn set_golden_path() -> std::path::PathBuf {
 #[test]
 fn the_demo_set_renders_as_recorded() {
     let now = render_demo_set();
-    if std::env::var_os("ABLECRAFT_WRITE_GOLDEN").is_some() {
+    if writing_golden() {
+        // (the folder made first: this test may run before the device one - #304)
+        std::fs::create_dir_all(set_golden_path().parent().unwrap()).unwrap();
         std::fs::write(set_golden_path(), serde_json::to_string(&now).unwrap()).unwrap();
         return;
     }

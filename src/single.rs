@@ -4,7 +4,8 @@
 //! front.
 //!
 //! The handover is a local socket (`interprocess`, the version craft-libs' craft-ipc pins) that
-//! only this user reaches: a named pipe on Windows; on Linux and macOS a socket file inside
+//! only this user can find: on Windows a named pipe whose name holds a secret kept in the user's
+//! own profile (another account can't make it first); on Linux and macOS a socket file inside
 //! AbleCraft's own folder, never the shared abstract namespace. The running copy feeds what it
 //! hears into craft-libs' `craft_platform::open::FileIntake`, which the window reads every frame
 //! (absolute paths, in natural order). Lines are absolute paths; an empty line just brings the
@@ -74,7 +75,10 @@ fn socket_name() -> std::io::Result<Name<'static>> {
             h.hash(&mut s);
             format!("-{:016x}", s.finish())
         });
-        format!("ablecraft-{user}{}", home.unwrap_or_default()).to_ns_name::<GenericNamespaced>().map(|n| n.into_owned())
+        // (and a secret only this user can read, from AbleCraft's folder in their profile: the
+        // name was predictable, so another account on a shared PC could make the pipe first,
+        // get every launch's Set paths and keep AbleCraft from opening - #126)
+        format!("ablecraft-{user}{}-{}", home.unwrap_or_default(), pipe_secret()).to_ns_name::<GenericNamespaced>().map(|n| n.into_owned())
     }
     #[cfg(not(windows))]
     {
@@ -83,6 +87,30 @@ fn socket_name() -> std::io::Result<Name<'static>> {
         let _ = std::fs::create_dir_all(&dir);
         dir.join("ablecraft.sock").to_fs_name::<GenericFilePath>().map(|n| n.into_owned())
     }
+}
+
+/// A random name part kept in AbleCraft's folder (in the user's own profile, which other
+/// accounts can't read), made on the first start. Empty when it can't be read or made: the pipe
+/// is then named as before.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn pipe_secret() -> String {
+    let dir = crate::prefs::app_dir();
+    let path = dir.join("instance.key");
+    let read = |p: &std::path::Path| std::fs::read_to_string(p).ok().map(|s| s.trim().to_string()).filter(|s| s.len() == 32 && s.chars().all(|c| c.is_ascii_hexdigit()));
+    if let Some(k) = read(&path) {
+        return k;
+    }
+    let mut b = [0u8; 16];
+    if getrandom::fill(&mut b).is_err() {
+        return String::new();
+    }
+    let k: String = b.iter().map(|x| format!("{x:02x}")).collect();
+    let _ = std::fs::create_dir_all(&dir);
+    // (made once: two first launches at once both read back the one that was written first)
+    if let Ok(mut f) = std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+        let _ = f.write_all(k.as_bytes());
+    }
+    read(&path).unwrap_or(k)
 }
 
 /// Hands `paths` to a running AbleCraft, or becomes the one others hand theirs to.
@@ -289,5 +317,19 @@ mod tests {
         }
         assert!(got.iter().any(|r| matches!(r, craft_platform::open::Intake::Open(p) if p == &vec![set.clone()])), "{got:?}");
         drop(idle);
+    }
+}
+
+/// The pipe's secret part is made once and kept: 32 hex digits, the same on every start (#126).
+#[cfg(test)]
+mod pipe_secret_tests {
+    #[test]
+    fn the_secret_is_random_and_kept() {
+        let a = super::pipe_secret();
+        #[cfg(windows)]
+        assert!(format!("{:?}", super::socket_name().unwrap()).contains(&a), "the pipe is named with it");
+        assert_eq!(a.len(), 32, "{a}");
+        assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_eq!(super::pipe_secret(), a, "the same next time");
     }
 }

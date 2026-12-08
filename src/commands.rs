@@ -246,9 +246,11 @@ mod tests {
             let id = part.split('"').next().unwrap_or("");
             assert!(COMMANDS.iter().any(|c| c.id == id), "the menus ask for an unknown command {id}");
         }
-        let asked = src.matches("crate::commands::keys(\"").count();
-        let in_bar = COMMANDS.iter().filter(|c| c.menu != RIGHT_CLICK && c.menu != KEYS_ONLY).count();
-        assert!(asked >= in_bar, "only {asked} menu entries use the catalog, for {in_bar} menu-bar commands");
+        // (each menu-bar command one by one: a count let one go missing behind another asked
+        // twice - #447)
+        let asked: std::collections::HashSet<&str> = src.split("crate::commands::keys(\"").skip(1).filter_map(|p| p.split('"').next()).collect();
+        let missing: Vec<&str> = COMMANDS.iter().filter(|c| c.menu != RIGHT_CLICK && c.menu != KEYS_ONLY && !asked.contains(c.id)).map(|c| c.id).collect();
+        assert!(missing.is_empty(), "menu-bar commands the menus don't take from the catalog: {missing:?}");
     }
 }
 

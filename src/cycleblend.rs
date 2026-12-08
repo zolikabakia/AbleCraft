@@ -14,6 +14,45 @@ use crate::fx::{Params, choice, lin, log};
 use soundcraft_dsp::{Category, ParamInfo, Plugin, PluginInfo, SampleSource, Unit, db_to_gain};
 use std::sync::Arc;
 
+/// The analyses made, each kept while its sample lives (a `Weak` to it: freed with it, and a
+/// new sample at a freed one's address is never taken for it).
+type Kept = Vec<(std::sync::Weak<dyn SampleSource>, Arc<Analysis>)>;
+static ANALYSES: std::sync::Mutex<Kept> = std::sync::Mutex::new(Vec::new());
+
+/// A sample's analysis: the one made already while it lives, else made now and kept. The
+/// screen asks for each Cycle Blend sample before the Set goes to the engine
+/// (`warm_analyses`), so `set_sample` - under the engine's lock - only finds it; it ran the
+/// whole analysis there, and the audio waited (#49).
+pub fn analysis_of(s: &Arc<dyn SampleSource>) -> Arc<Analysis> {
+    let found = ANALYSES.lock().ok().and_then(|m| m.iter().find(|(w, _)| w.upgrade().is_some_and(|x| Arc::ptr_eq(&x, s))).map(|(_, a)| a.clone()));
+    if let Some(a) = found {
+        return a;
+    }
+    let a = Arc::new(analyse_sample(&**s));
+    if let Ok(mut m) = ANALYSES.lock() {
+        m.retain(|(w, _)| w.strong_count() > 0);
+        m.push((Arc::downgrade(s), a.clone()));
+    }
+    a
+}
+
+/// Makes the analyses of every Cycle Blend sample in `devices` (racks included), outside the
+/// engine's lock.
+pub fn warm_analyses(devices: &[crate::model::Device]) {
+    for d in devices {
+        if d.kind == "cycle_blend" {
+            for z in &d.zones {
+                if let Some(data) = &z.sample.data {
+                    analysis_of(&(data.sample.clone() as Arc<dyn SampleSource>));
+                }
+            }
+        }
+        for c in d.chains.iter().chain(d.kit_returns.iter()) {
+            warm_analyses(&c.devices);
+        }
+    }
+}
+
 /// Samples each stored cycle is resampled to.
 pub const CYCLE_N: usize = 512;
 /// Most of a source analysed (seconds).
@@ -374,7 +413,7 @@ impl Plugin for CycleBlend {
         self.p.get(id)
     }
     fn set_sample(&mut self, sample: Option<Arc<dyn SampleSource>>) -> bool {
-        self.src[self.target] = sample.map(|s| Arc::new(analyse_sample(&*s)));
+        self.src[self.target] = sample.map(|s| analysis_of(&s));
         self.v = [Voice::default(); VOICES];
         true
     }
@@ -758,5 +797,33 @@ mod tests {
         // Blend: the cycles of both, everything bounded
         let mix = blend(a, b, &[("cycles", 2.0), ("blend", 50.0)], 60);
         assert!(mix.iter().all(|v| v.is_finite() && v.abs() < 4.0) && loud(&mix, 0, mix.len()) > 0.01);
+    }
+}
+
+/// A Cycle Blend sample's analysis is made once, before the engine's lock, and found there; it
+/// lives with its sample, and a new sample gets its own (#49, #175).
+#[cfg(test)]
+mod analysis_cache_tests {
+    use super::*;
+
+    fn tone(f: f32) -> Arc<dyn SampleSource> {
+        let ch = (0..24_000).map(|i| (i as f32 * f * std::f32::consts::TAU / 48_000.0).sin() * 0.5).collect();
+        Arc::new(soundcraft_dsp::SampleBuffer { sample_rate: 48_000.0, channels: vec![ch] })
+    }
+
+    #[test]
+    fn an_analysis_is_made_once_and_lives_with_its_sample() {
+        let s = tone(220.0);
+        let a = analysis_of(&s);
+        assert!(Arc::ptr_eq(&a, &analysis_of(&s)), "found, not made again");
+        // set_sample only finds it: no analysis under the engine's lock
+        let mut cb = CycleBlend::new();
+        let (allocs, _, _) = crate::alloc_count::count(|| cb.set_sample(Some(s.clone())));
+        assert!(allocs <= 2, "{allocs} allocations: the analysis ran again");
+        // gone with its sample: another sample gets its own
+        drop((cb, s));
+        let other = tone(330.0);
+        let b = analysis_of(&other);
+        assert!(!Arc::ptr_eq(&a, &b));
     }
 }

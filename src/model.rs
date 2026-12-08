@@ -476,7 +476,9 @@ fn decode_file(path: &str) -> Result<Arc<AudioData>, String> {
     if ch.len() == 2 && ch[1].len() != ch[0].len() {
         ch.pop();
     }
-    Ok(Arc::new(AudioData::new(sr.max(8000) as f32, ch)))
+    // (the file's own rate, however low - one below 8 kHz was raised to it and played too high
+    // and too fast - #479, #121; only 0 is made 1)
+    Ok(Arc::new(AudioData::new(sr.max(1) as f32, ch)))
 }
 
 /// Decodes a whole audio file: its sample rate and one `Vec` per channel (full scale ±1).
@@ -809,6 +811,27 @@ pub fn tempo_to_norm(bpm: f64) -> f32 {
 }
 pub fn norm_to_tempo(v: f32) -> f64 {
     120.0 * 2f64.powf(v.clamp(0.0, 1.0) as f64 * 2.0 - 1.0)
+}
+
+/// Seconds from beat `a` to beat `b`, at the tempo the tempo lane sets along the way (or the
+/// Set's tempo without one): a render's length follows the lane as its playing does - sized by
+/// the Set's tempo alone, an export of a song slowing down was cut short (#208).
+pub fn secs_between(song: &Song, a: f64, b: f64) -> f64 {
+    if b <= a {
+        return 0.0;
+    }
+    if tempo_at(song, a).is_none() {
+        return (b - a) * 60.0 / song.tempo.max(1.0);
+    }
+    let step: f64 = 1.0 / 16.0;
+    let (mut t, mut secs) = (a, 0.0);
+    while t < b {
+        let d = step.min(b - t);
+        let bpm = tempo_at(song, t + d * 0.5).unwrap_or(song.tempo).max(1.0);
+        secs += d * 60.0 / bpm;
+        t += d;
+    }
+    secs
 }
 
 /// The tempo the song's tempo lane sets at `beat`, when it has one.

@@ -6,6 +6,7 @@ use crate::model::*;
 use crate::widgets::*;
 use egui::{Align2, Color32, FontId, Id, Rect, Sense, Shape, Stroke, pos2, vec2};
 use soundcraft_dsp::Category;
+use std::collections::{HashMap, HashSet};
 
 pub const LIBRARY: [&str; 14] = [
     "All", "Sounds", "Drums", "Instruments", "Audio Effects", "MIDI Effects", "Modulators", "Script Devices", "Plug-Ins", "Clips", "Samples", "Grooves", "Tunings", "Templates",
@@ -1294,14 +1295,15 @@ impl App {
         if self.browser_tags_on && !rows.is_empty() {
             // a chip that would leave the list empty (given the tags picked in the other groups)
             // is dimmed, like the original's
-            let picked = self.browser_tags.clone();
-            let passes_others = |r: &Row, sec: &str| {
-                sections.iter().filter(|s| **s != sec).all(|s2| {
-                    let want: Vec<&String> = picked.iter().filter(|k| k.starts_with(&format!("{s2}:"))).collect();
-                    want.is_empty() || r.tags.iter().any(|(s, t)| s == s2 && want.iter().any(|k| **k == format!("{s2}:{t}")))
-                })
-            };
-            let would_show = |sec: &str, tag: &str| rows.iter().any(|r| r.tags.iter().any(|(s, t)| *s == sec && t == tag) && passes_others(r, sec));
+            // (worked out once for the frame: each group's tags that some row passing the other
+            // groups' picks has - a chip looks itself up, instead of scanning every row and
+            // building strings for each chip, which froze the window on a big folder - #168)
+            let picked = picked_by_group(&self.browser_tags);
+            let live: HashMap<&str, HashSet<&str>> = sections.iter().map(|&sec| {
+                let tags = rows.iter().filter(|r| row_passes(r, &sections, &picked, Some(sec))).flat_map(|r| r.tags.iter().filter(|(s, _)| *s == sec).map(|(_, t)| t.as_str())).collect();
+                (sec, tags)
+            }).collect();
+            let would_show = |sec: &str, tag: &str| live.get(sec).is_some_and(|t| t.contains(tag));
             for &sec in &sections {
                 let mut tags: Vec<String> = vec![];
                 for r in &rows {
@@ -1435,13 +1437,8 @@ impl App {
             }
             // keep rows that match a selected tag in every section that has one
             // (a preset stays inside its device when the device passes)
-            let sel = self.browser_tags.clone();
-            let pass = |r: &Row| {
-                sections.iter().all(|sec| {
-                    let want: Vec<&String> = sel.iter().filter(|k| k.starts_with(&format!("{sec}:"))).collect();
-                    want.is_empty() || r.tags.iter().any(|(s, t)| s == sec && want.iter().any(|k| **k == format!("{sec}:{t}")))
-                })
-            };
+            let sel = picked_by_group(&self.browser_tags);
+            let pass = |r: &Row| row_passes(r, &sections, &sel, None);
             let passed: std::collections::HashSet<String> = rows.iter().filter(|r| r.parent.is_none() && pass(r)).map(|r| r.name.clone()).collect();
             // a device also stays when one of its presets matches (picking Bass keeps every
             // instrument that has a bass sound, with just those sounds inside it)
@@ -2071,6 +2068,24 @@ impl App {
     }
 }
 
+/// The picked filter tags by group ("Group:tag" split once), for `row_passes`.
+fn picked_by_group(picked: &HashSet<String>) -> HashMap<String, HashSet<String>> {
+    let mut m: HashMap<String, HashSet<String>> = HashMap::new();
+    for k in picked {
+        if let Some((g, t)) = k.split_once(':') {
+            m.entry(g.to_string()).or_default().insert(t.to_string());
+        }
+    }
+    m
+}
+
+/// Whether a row has a picked tag in every group with picks (but `except`), building no strings.
+fn row_passes(r: &Row, sections: &[&str], picked: &HashMap<String, HashSet<String>>, except: Option<&str>) -> bool {
+    sections.iter().filter(|s| Some(**s) != except).all(|sec| match picked.get(*sec) {
+        None => true,
+        Some(want) => want.is_empty() || r.tags.iter().any(|(s, t)| s == sec && want.contains(t)),
+    })
+}
 
 #[cfg(test)]
 mod list_tests {
@@ -2328,5 +2343,33 @@ mod tests {
         let after = super::folder_items(&dir).len();
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(after, before + 1, "the new file shows up");
+    }
+}
+
+/// The filter chips' checks are worked out from the picks split once, with no strings built per
+/// row and chip; on 20,000 rows a whole frame's worth stays quick (#168).
+#[cfg(test)]
+mod tag_filter_tests {
+    use super::*;
+
+    #[test]
+    fn filter_checks_pick_the_right_rows_quickly() {
+        let rows: Vec<Row> = (0..20_000).map(|k| {
+            let ty = ["Bass", "Pad", "Lead"][k % 3];
+            let ch = ["Warm", "Bright"][k % 2];
+            row(None, format!("Item {k}"), BrowserItem::Sample(format!("{k}.wav").into()), &[("Sounds", ty), ("Character", ch)])
+        }).collect();
+        let sections = ["Sounds", "Character"];
+        let picked = picked_by_group(&["Sounds:Bass".to_string()].into_iter().collect());
+        let t0 = std::time::Instant::now();
+        let mut live: Vec<usize> = vec![];
+        for _ in 0..10 {
+            live = sections.iter().map(|&sec| rows.iter().filter(|r| row_passes(r, &sections, &picked, Some(sec))).count()).collect();
+        }
+        let took = t0.elapsed();
+        // Sounds' chips see every row (its own pick set aside); Character's see the basses only
+        assert_eq!(live, vec![20_000, 6_667]);
+        assert_eq!(rows.iter().filter(|r| row_passes(r, &sections, &picked, None)).count(), 6_667);
+        assert!(took < std::time::Duration::from_millis(500), "ten frames' checks took {took:?}");
     }
 }

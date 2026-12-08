@@ -182,7 +182,7 @@ pub fn onset_frames(ch: &[Vec<f32>], sr: f32, from: usize, to: usize) -> Vec<usi
 }
 
 /// The beat (into the clip) where its audio reaches `secs` - the inverse of `audio_secs`.
-fn beat_of_secs(c: &Clip, secs: f64, tempo: f64) -> f64 {
+pub(crate) fn beat_of_secs(c: &Clip, secs: f64, tempo: f64) -> f64 {
     let (mut lo, mut hi) = (0.0f64, 1.0f64);
     while audio_secs(c, hi, tempo) < secs && hi < 1e6 {
         hi *= 2.0;
@@ -212,22 +212,32 @@ pub fn quantize_audio(c: &mut Clip, grid: f64, amount: f64, tempo: f64) -> usize
     let len = data.ch().first().map(|x| x.len()).unwrap_or(0);
     let hits = onset_frames(data.ch(), sr, 0, len);
     let g = grid.max(1.0 / 64.0);
-    let mut pins: Vec<[f64; 2]> = c.warp_markers.iter().filter(|m| m[0] <= 1e-9).copied().collect();
+    // (every marker there already is kept - hand-placed ones included, which were thrown
+    // away - and the hits are pinned between them, a hit right at one left to it - #266)
+    let mut kept: Vec<[f64; 2]> = c.warp_markers.clone();
+    kept.sort_by(|a, b| a[1].total_cmp(&b[1]));
     let mut placed: Vec<[f64; 2]> = vec![];
     for f in hits.into_iter().skip(1) {
         let s = f as f64 / sr as f64;
+        if kept.iter().any(|k| (k[1] - s).abs() < 0.02) {
+            continue;
+        }
         let b = beat_of_secs(c, s, tempo);
         let t = (b / g).round() * g;
         let nb = b + (t - b) * amount.clamp(0.0, 1.0);
-        // keep the pins in order (two hits wanting one grid line: the first keeps it)
-        if placed.last().is_some_and(|p| nb <= p[0] + 1e-6 || s <= p[1] + 1e-6) || nb <= 1e-6 {
+        // in order with the markers on either side and the pins before it (two hits wanting
+        // one grid line: the first keeps it)
+        let after = kept.iter().filter(|k| k[1] < s).map(|k| k[0]).chain(placed.last().map(|p| p[0])).fold(0.0f64, f64::max);
+        let before = kept.iter().find(|k| k[1] > s).map_or(f64::MAX, |k| k[0]);
+        if nb <= after + 1e-6 || nb >= before - 1e-6 || placed.last().is_some_and(|p| s <= p[1] + 1e-6) || nb <= 1e-6 {
             continue;
         }
         placed.push([nb, s]);
     }
     let n = placed.len();
-    pins.extend(placed);
-    c.warp_markers = pins;
+    kept.extend(placed);
+    kept.sort_by(|a, b| a[1].total_cmp(&b[1]));
+    c.warp_markers = kept;
     n
 }
 
@@ -298,16 +308,22 @@ impl App {
         let (ti, clip, place) = match sel {
             ClipSel::Slot(ti, s) => match self.song.tracks.get(ti).and_then(|t| t.slots.get(s)).and_then(|c| c.clone()) {
                 Some(c) => {
+                    // (to the clip's End when it doesn't loop: past it is audio never heard -
+                    // #272)
                     let b0 = c.start_marker;
-                    let b1 = c.length.max(b0 + 0.25);
+                    let b1 = crate::model::clip_end(&c).max(b0 + 0.25);
                     (ti, c, (Some(s), None, b0, b1))
                 }
                 None => return,
             },
             ClipSel::Arr(ti, k) => match self.song.tracks.get(ti).and_then(|t| t.arrangement.get(k)).cloned() {
                 Some(a) => {
-                    let b0 = a.offset + a.clip.start_marker;
-                    (ti, a.clip, (None, Some(a.start), b0, b0 + a.len))
+                    // (where the clip's play begins, through its loop; and no further than its
+                    // End - or, looping, its loop's end: past it the audio read straight on
+                    // instead of wrapping as it plays - #272)
+                    let b0 = crate::model::clip_pos(&a.clip, a.offset);
+                    let b1 = (b0 + a.len).min(crate::model::clip_end(&a.clip)).max(b0 + 0.25);
+                    (ti, a.clip, (None, Some(a.start), b0, b1))
                 }
                 None => return,
             },
@@ -594,6 +610,12 @@ impl App {
         let mut c = Clip::midi(&name, color, len);
         c.looping = false;
         c.audio = Some(AudioRef { path, data: Some(audio) });
+        // (warped at the tempo it was rendered at when the clips it replaces followed the tempo:
+        // made unwarped, it ran ahead or behind once the tempo changed - #153)
+        if t.arrangement.iter().any(|a| a.clip.is_audio() && a.clip.warp && a.start < at + len && a.start + a.len > at) {
+            c.warp = true;
+            c.warp_bpm = s.tempo;
+        }
         Ok(c)
     }
 
@@ -749,6 +771,53 @@ mod tests {
         for (k, m) in c.warp_markers.iter().enumerate() {
             assert!((m[0] - (k + 1) as f64).abs() < 1e-9, "{:?}", c.warp_markers);
         }
+    }
+
+    /// Consolidated audio follows the tempo as the warped clips it replaces did (#153).
+    #[test]
+    fn consolidated_warped_audio_stays_warped() {
+        let dir = std::env::temp_dir().join(format!("ablecraft-consolidate-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let mut app = crate::app::App::for_tests();
+        app.path = Some(dir.join("Set.ablecraft"));
+        let t = app.song.add_track(TrackKind::Audio, 0);
+        let data = std::sync::Arc::new(AudioData::new(48_000.0, vec![vec![0.2f32; 96_000]]));
+        let mut c = Clip::midi("Loop", [0, 0, 0], 4.0);
+        c.audio = Some(AudioRef { path: "loop.wav".into(), data: Some(data) });
+        c.warp = true;
+        c.warp_bpm = 120.0;
+        app.song.tracks[t].arrangement.push(ArrClip::new(0.0, 4.0, c.clone()));
+        let warped = app.render_audio_range(t, 0.0, 4.0).expect("renders");
+        c.warp = false;
+        app.song.tracks[t].arrangement[0].clip = c;
+        let plain = app.render_audio_range(t, 0.0, 4.0).expect("renders");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(warped.warp && warped.warp_bpm == app.song.tempo, "follows the tempo");
+        assert!(!plain.warp, "unwarped audio stays unwarped");
+    }
+
+    /// Audio Quantize keeps hand-placed warp markers and pins the hits between them (#266).
+    #[test]
+    fn audio_quantize_keeps_hand_placed_markers() {
+        let sr = 48000.0;
+        let mut l = vec![0.0f32; 96000];
+        for (k, late) in [(1usize, 0.04f32), (2, 0.03), (3, -0.02)] {
+            let at = ((k as f32 * 0.5 + late) * sr) as usize;
+            for i in 0..1500 {
+                l[at + i] = (i as f32 * 0.3).sin() * 0.8 * (1.0 - i as f32 / 1500.0);
+            }
+        }
+        let mut c = Clip::midi("Loop", [0, 0, 0], 4.0);
+        c.audio = Some(AudioRef { path: "x.wav".into(), data: Some(std::sync::Arc::new(AudioData::new(sr, vec![l.clone(), l]))) });
+        c.warp = true;
+        c.warp_bpm = 120.0;
+        // a marker placed by hand between the second and third hits
+        let hand = [2.5, 1.27];
+        c.warp_markers = vec![hand];
+        let n = quantize_audio(&mut c, 1.0, 1.0, 120.0);
+        assert!(c.warp_markers.contains(&hand), "the hand-placed marker stays: {:?}", c.warp_markers);
+        assert_eq!(n, 3, "{:?}", c.warp_markers);
+        assert!(c.warp_markers.windows(2).all(|w| w[0][0] < w[1][0] && w[0][1] < w[1][1]), "in order: {:?}", c.warp_markers);
     }
 
     #[test]

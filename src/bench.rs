@@ -8,6 +8,10 @@ use crate::model::*;
 use std::sync::atomic::Ordering;
 use std::time::Instant;
 
+/// How many times each whole-Set setting is measured, the best kept (the report says so from
+/// this: it said "best of three" while five ran - #189).
+const ROUNDS: usize = 5;
+
 /// A Set heavy enough to measure: the demo song plus eight more synth tracks, each through a
 /// long effect chain; they play for the first eight bars and then fall silent (as most tracks
 /// in a real song do for long stretches).
@@ -152,7 +156,7 @@ pub fn run() -> String {
     // work then weighs on all of them alike
     let mut best = vec![f64::MAX; settings.len()];
     let mut used = vec![false; settings.len()];
-    for _round in 0..5 {
+    for _round in 0..ROUNDS {
         for (k, st) in settings.iter().enumerate() {
             apply(st);
             perf::PARALLEL_BLOCKS.store(0, Ordering::SeqCst);
@@ -189,7 +193,7 @@ pub fn run() -> String {
             break;
         }
         apply(&Setting { name: "", rest: true, flush: true, threads: t, ctrl: 16 });
-        let wall = (0..5).map(|_| render_secs(&song, secs)).fold(f64::MAX, f64::min);
+        let wall = (0..ROUNDS).map(|_| render_secs(&song, secs)).fold(f64::MAX, f64::min);
         if t == 1 {
             one = wall;
         }
@@ -202,7 +206,7 @@ pub fn run() -> String {
     for (label, t) in [("1 thread (before: such Sets were always processed one track at a time)", 1usize), ("shared out in waves (after)", threads)] {
         apply(&Setting { name: "", rest: true, flush: true, threads: t, ctrl: 16 });
         perf::PARALLEL_BLOCKS.store(0, Ordering::SeqCst);
-        let wall = (0..5).map(|_| render_secs(&tangled, secs)).fold(f64::MAX, f64::min);
+        let wall = (0..ROUNDS).map(|_| render_secs(&tangled, secs)).fold(f64::MAX, f64::min);
         if t == 1 {
             t_one = wall;
         }
@@ -217,7 +221,7 @@ pub fn run() -> String {
     r.push_str(&format!(
         "Set: the demo song plus eight synth layers, {tracks} tracks and {devices} devices in all, each layer through eight effects \
          (Auto Filter with a circuit, Transient Shaper, Auto Wah, Frequency Shifter, Chorus, Pump, Convolution Reverb, Room Reverb); \
-         the layers play for eight bars, then rest. {secs:.0} s of audio at 48 kHz, best of three. Computer: {cores} logical cores.\n\n"
+         the layers play for eight bars, then rest. {secs:.0} s of audio at 48 kHz, best of {ROUNDS} runs. Computer: {cores} logical cores.\n\n"
     ));
     r.push_str("## Whole Set, one optimization at a time\n\n");
     r.push_str("| Setting | Threads | ms per second of audio | Times realtime | Speed-up vs before |\n|---|---|---|---|---|\n");
@@ -289,7 +293,8 @@ pub fn device_ns(info: &soundcraft_dsp::PluginInfo) -> Option<f64> {
 pub fn device_profile() -> String {
     let mut list: Vec<(&'static soundcraft_dsp::PluginInfo, f64)> = crate::fx::all_devices()
         .into_iter()
-        .filter(|i| !crate::fx::is_midi_fx(i.id) && !crate::fx::is_modulator(i.id) && i.id != "rack" && i.id != "ext_fx")
+        // (no `ext_` stand-in: they pass sound to other gear and cost nothing here - #303)
+        .filter(|i| !crate::fx::is_midi_fx(i.id) && !crate::fx::is_modulator(i.id) && i.id != "rack" && !i.id.starts_with("ext_"))
         // ABLECRAFT_PROFILE_ONLY=id,id measures just those (for comparing one change quickly)
         .filter(|i| std::env::var("ABLECRAFT_PROFILE_ONLY").map_or(true, |o| o.split(',').any(|w| w.trim() == i.id)))
         .filter_map(|i| (0..3).filter_map(|_| device_ns(i)).reduce(f64::min).map(|ns| (i, ns)))
