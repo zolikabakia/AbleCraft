@@ -6959,9 +6959,17 @@ pub(crate) fn refused_by_set(refused: Vec<String>, song: &Song) -> Vec<String> {
     refused.into_iter().filter(|r| paths.contains(r.as_str()) || names.contains(&name(r))).collect()
 }
 
+/// The largest AbleCraft Set opened (1 GB): a huge file named .ablecraft would use up the
+/// memory (#408).
+pub const SET_LIMIT: u64 = 1 << 30;
+
 pub fn load_set(p: &std::path::Path) -> Result<Song, String> {
-    // (at most 1 GB: a huge file named .ablecraft would use up the memory)
-    let text = crate::files::read_text_limited(p, 1 << 30).map_err(|e| format!("Could not open {e}"))?;
+    load_set_from(p, SET_LIMIT)
+}
+
+/// As `load_set`, refusing a file past `limit` bytes before it is read.
+pub(crate) fn load_set_from(p: &std::path::Path, limit: u64) -> Result<Song, String> {
+    let text = crate::files::read_text_limited(p, limit).map_err(|e| format!("Could not open {e}"))?;
     let mut s: Song = serde_json::from_str(&text).map_err(|e| format!("Not an AbleCraft set: {e}"))?;
     // (an expression lane can hold 8 points; a file saying more is held to that)
     for c in s.tracks.iter_mut().flat_map(|t| t.slots.iter_mut().flatten().chain(t.arrangement.iter_mut().map(|a| &mut a.clip)).chain(t.takes.iter_mut().flat_map(|l| l.clips.iter_mut().map(|a| &mut a.clip)))) {
@@ -7757,6 +7765,71 @@ mod app_tests {
         assert!(starts.iter().any(|b| (b - 1.0).abs() < 0.1) && starts.iter().any(|b| (b - 3.0).abs() < 0.1), "{starts:?}");
     }
 
+    /// Convert to MIDI on a Set whose default MIDI track has an instrument and an effect: the
+    /// converter's instrument takes the default one's place, and the effect stays after it - one
+    /// instrument, never two (#236).
+    #[test]
+    fn convert_puts_one_instrument_on_a_default_track() {
+        let sr = 48_000.0f32;
+        let mut x = vec![0.0f32; 96_000];
+        for (i, v) in x.iter_mut().enumerate().skip(12_000).take(2_000) {
+            *v = if i % 2 == 0 { 0.8 } else { -0.8 };
+        }
+        let mut app = App::for_tests();
+        let mut d = crate::model::Track::new(1, "1 MIDI", TrackKind::Midi, [0, 0, 0]);
+        d.devices = vec![app.song.device("subtractive_synth").unwrap(), app.song.device("chorus").unwrap()];
+        app.prefs.default_midi_track = Some(serde_json::to_string(&d).unwrap());
+        let t = app.song.add_track(TrackKind::Audio, 0);
+        let mut c = Clip::midi("beat", [0, 0, 0], 4.0);
+        c.audio = Some(AudioRef { path: "beat.wav".into(), data: Some(Arc::new(AudioData::new(sr, vec![x]))) });
+        app.song.tracks[t].slots = vec![Some(c)];
+        app.finish_edit();
+        app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
+        let before = app.song.tracks.len();
+        app.convert_to_midi("drums");
+        assert_eq!(app.song.tracks.len(), before + 1, "a new track");
+        let nt = app.song.tracks.iter().find(|tr| tr.kind == TrackKind::Midi && tr.devices.iter().any(|d| d.kind == "drum_synth")).expect("the converted track");
+        let kinds: Vec<&str> = nt.devices.iter().map(|d| d.kind.as_str()).collect();
+        assert_eq!(nt.devices.iter().filter(|d| d.is_instrument()).count(), 1, "{kinds:?}");
+        assert_eq!(kinds, ["drum_synth", "chorus"], "the effect after the instrument");
+    }
+
+    /// A looped arrangement clip is converted one pass at a time: each hit at its beat in the
+    /// loop, not spread over the whole length the clip plays for (#118).
+    #[test]
+    fn a_looped_clip_converts_at_its_own_beats() {
+        let sr = 48_000.0f32;
+        let mut x = vec![0.0f32; 96_000];
+        let mut seed = 7u32;
+        for at in [0.25f32, 1.25] {
+            let s = (at * sr) as usize;
+            for i in 0..2_000 {
+                seed ^= seed << 13;
+                seed ^= seed >> 17;
+                seed ^= seed << 5;
+                x[s + i] = (seed as f32 / u32::MAX as f32 - 0.5) * 1.6 * (1.0 - i as f32 / 2_000.0);
+            }
+        }
+        let mut app = App::for_tests();
+        app.song.tempo = 120.0;
+        let t = app.song.add_track(TrackKind::Audio, 0);
+        let mut c = Clip::midi("loop", [0, 0, 0], 4.0);
+        c.audio = Some(AudioRef { path: "loop.wav".into(), data: Some(Arc::new(AudioData::new(sr, vec![x]))) });
+        c.warp = true;
+        c.warp_bpm = 120.0;
+        c.looping = true;
+        // the 2 s loop (4 beats) plays for 16 beats
+        app.song.tracks[t].arrangement.push(ArrClip::new(0.0, 16.0, c));
+        app.finish_edit();
+        app.sel.set_clip(Some(ClipSel::Arr(t, 0)));
+        app.convert_to_midi("drums");
+        let starts: Vec<f64> = app.song.tracks.iter().flat_map(|tr| tr.slots.iter().flatten().cloned().chain(tr.arrangement.iter().map(|a| a.clip.clone()))).filter(|c| !c.is_audio()).flat_map(|c| c.notes.into_iter().map(|n| n.start)).collect();
+        assert!(!starts.is_empty(), "hits found");
+        // the hit at 0.25 s is at beat 0.5, the one at 1.25 s at beat 2.5
+        assert!(starts.iter().any(|b| (b - 0.5).abs() < 0.1) && starts.iter().any(|b| (b - 2.5).abs() < 0.1), "{starts:?}");
+        assert!(starts.iter().all(|b| *b < 4.0), "within one pass: {starts:?}");
+    }
+
     /// Slice to New MIDI Track slices only the audio a clip plays: a slot clip to its End, an
     /// arrangement clip that loops to its loop's end (#272).
     #[test]
@@ -7825,6 +7898,19 @@ mod app_tests {
         assert_eq!(starts, vec![0.0, 3.0, 6.0]);
         assert_eq!(slot_slices, 4, "to the End: 4 beats, not 8");
         assert_eq!(arr_slices, 4, "one pass of the 4-beat loop, not 12 beats read straight on");
+    }
+
+    /// A Set file past the limit is refused before it is read: one named .ablecraft but huge
+    /// can't use up the memory (#408).
+    #[test]
+    fn a_set_past_the_limit_is_refused() {
+        let p = std::env::temp_dir().join(format!("ablecraft-big-set-{}.ablecraft", std::process::id()));
+        std::fs::write(&p, serde_json::to_string(&Song::empty()).unwrap()).unwrap();
+        let big = load_set_from(&p, 64);
+        let fine = load_set_from(&p, SET_LIMIT);
+        let _ = std::fs::remove_file(&p);
+        assert!(big.is_err_and(|e| e.contains("too big")));
+        assert!(fine.is_ok());
     }
 
     /// Only the refused network paths the opened Set names are counted for it (#326).

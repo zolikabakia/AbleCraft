@@ -9,7 +9,7 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES.md` under a new number that names the old one.
 
-On 2026-12-09 this list holds 350 findings: 21 High, 180 Medium and 149 Low.
+On 2026-12-09 this list holds 359 findings: 22 High, 183 Medium and 154 Low.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
@@ -196,7 +196,7 @@ of the commit that took the finding off the open list (named after it).
 | 545 | Low | Insert Track with a group selected puts the new track between the group's header and its members | 2026-12-09 16:40 | 2026-12-09 18:40 | Test `a_new_track_never_splits_a_group`, checked to fail with the fix taken out |
 | 546 | Low | Deleting an arrangement clip leaves the multi-clip selection naming other clips | 2026-12-09 16:40 | 2026-12-09 18:40 | Test `the_picked_clips_stay_the_same_clips`, checked to fail with the fix taken out |
 
-## Files (54)
+## Files (63)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -205,6 +205,7 @@ of the commit that took the finding off the open list (named after it).
 | 113 | High | A Live Set with a grouped return track crashes AbleCraft | 2026-12-04 05:42 | 2026-12-04 05:42 | Test `a_hostile_set_opens_without_a_crash` |
 | 219 | High | On Windows, `\??\` paths still let a Set reach another computer | 2026-12-04 07:33 | 2026-12-04 07:33 | Test `network_paths_from_files_are_refused` |
 | 226 | High | A Set whose samples are on another network share reopens silent, and saving keeps it that way | 2026-12-04 07:33 | 2026-12-04 07:33 | Test `network_paths_from_files_are_refused` |
+| 262 | High | Locate Missing Samples still reaches network computers a Set names | 2026-12-04 07:33 | 2026-12-09 18:15 | Test `model::own_folder_tests::a_network_folder_is_never_looked_in` (new; the folder choice moved into `own_folder` for it, same behaviour), checked to fail with the sample's own folder always trusted |
 | 437 | High | A Set file can give a note a pitch above 127, which can crash the audio thread |  | 2026-12-05 17:48, `20a6dd8` | A test checked to fail with its fix taken out (round 90 of the refactor log, which names the round’s tests together) |
 | 3 | Medium | A compressed Set or preset can unpack to any size (gzip bomb) | 2026-12-04 05:42 | 2026-12-06 01:37, `8365079` | Test `a_compressed_file_is_unpacked_only_up_to_the_limit` |
 | 35 | Medium | A Set can load with a NaN tempo, volume or setting | 2026-12-04 05:42 | 2026-12-06 01:37, `8365079` | Test `bad_numbers_in_a_live_set_are_kept_out` |
@@ -217,9 +218,11 @@ of the commit that took the finding off the open list (named after it).
 | 115 | Medium | A Set's audio clip can play at infinite or NaN gain or pitch | 2026-12-04 05:42 | 2026-12-06 01:37, `8365079` | Test `bad_numbers_in_a_live_set_are_kept_out` |
 | 116 | Medium | An SFZ with a "nan" value loads a zone that outputs NaN | 2026-12-04 05:42 | 2026-12-04 05:42 | Test `a_hostile_sfz_is_bounded` |
 | 117 | Medium | A Scala tuning file can set NaN or infinite pitches | 2026-12-04 05:42 | 2026-12-06 01:37, `8365079` | Test `a_tuning_with_pitches_out_of_range_is_refused` |
+| 118 | Medium | Convert to MIDI puts notes at the wrong times on looped or warped clips | 2026-12-08 14:07 | 2026-12-09 18:15 | Tests `app::app_tests::converted_hits_follow_the_clips_warping` (a warped clip) and the new `a_looped_clip_converts_at_its_own_beats` (a looped arrangement clip), each checked to fail with the old straight line from the first frame to the last |
 | 119 | Medium | A large SFZ can freeze AbleCraft while it is read | 2026-12-04 05:42 | 2026-12-04 05:42 | Test `a_hostile_sfz_is_bounded` |
 | 218 | Medium | A single SFZ define can still use up all memory before the size check runs | 2026-12-04 07:33 | 2026-12-04 07:33 | Test `a_hostile_sfz_is_bounded` |
 | 232 | Medium | Opening a Set decodes the same sample again for every clip that uses it |  | 2026-12-07 21:40, `eece927` | Test `a_file_in_use_is_decoded_once` |
+| 236 | Medium | Convert to New MIDI Track can put two instruments on one track | 2026-12-07 01:41 | 2026-12-09 18:15 | Test `app::app_tests::convert_puts_one_instrument_on_a_default_track` (new: a default MIDI track with an instrument and an effect), checked to fail with the instrument pushed after the default's devices |
 | 237 | Medium | Dragging a SoundFont or SFZ over an audio track reads the whole file on the UI thread |  | 2026-12-07 21:40, `eece927` | Test `only_presets_are_read_for_their_kind` |
 | 347 | Medium | Huge warp marker times in a Live Set can put NaN into the mix | 2026-12-04 15:43 | 2026-12-04 15:43 | Test `early_notes_main_automation_and_warp_markers` |
 | 348 | Medium | Notes before a MIDI clip's beat 0 are lost when a Live Set is opened | 2026-12-04 15:43 | 2026-12-04 15:43 | Test `early_notes_main_automation_and_warp_markers` |
@@ -232,26 +235,32 @@ of the commit that took the finding off the open list (named after it).
 | 375 | Medium | SFZ loop points and sample offsets are ignored |  | 2026-12-07 01:41, `b0988b6` | Test `comments_and_loop_points_are_read` |
 | 378 | Medium | Presets, kits, grooves and tunings that are not gzip-compressed are read with no size limit |  | 2026-12-07 01:41, `b0988b6` | Test `text_past_the_limit_is_refused` |
 | 400 | Medium | Freezing a track again overwrites the render that undo steps and duplicates still point to | 2026-12-05 17:28 | 2026-12-07 01:41, `b0988b6` | Test `each_freeze_writes_its_own_render` |
+| 501 | Medium | Separate Stems can still run out of memory on a recording that passes the 10-minute check (#43 again) | 2026-12-09 11:14 | 2026-12-09 18:40 | Test `blocks_give_the_same_stems_as_the_whole`, checked to fail with the fix taken out |
+| 503 | Medium | SFZ release-trigger regions, round-robins and random layers all play at once on every note | 2026-12-09 11:35 | 2026-12-09 18:40 | Test `only_the_first_layer_of_a_key_is_kept`, checked to fail with the fix taken out |
+| 504 | Medium | Convert Melody to MIDI hangs and fills memory on audio below 100 Hz sample rate | 2026-12-09 11:14 | 2026-12-09 18:15 | Test `convert::low_rate_tests::a_very_low_rate_ends` runs the case that hung (50 Hz and 1 Hz) and ends; not run without the fix, which loops for good and fills the memory |
+| 505 | Medium | Sets handed to the running AbleCraft can be lost while the new launch says they were handed over (#458 again) | 2026-12-09 11:14 | 2026-12-09 18:40 | Test `a_hand_over_not_taken_stays_with_the_launch`, checked to fail with the fix taken out |
+| 507 | Medium | Opening a huge `.sfz` reads the whole file into memory, twice, with no size limit | 2026-12-09 11:14 | 2026-12-09 18:40 | Test `a_huge_sfz_is_refused_before_it_is_read`, checked to fail with the fix taken out |
 | 42 | Low | A hostile SoundFont can fill the disk |  | 2026-12-07 01:41, `b0988b6` | Test `a_font_writes_only_so_much` |
 | 43 | Low | Separate Stems on a long file can run out of memory |  | 2026-12-07 01:41, `b0988b6` | Test `long_recordings_are_refused_by_stems_and_convert` |
 | 120 | Low | Convert to MIDI freezes the window on a long clip |  | 2026-12-07 01:41, `b0988b6` | Test `long_recordings_are_refused_by_stems_and_convert` |
+| 121 | Low | A SoundFont sample below 8 kHz plays too high and too fast | 2026-12-08 01:46 | 2026-12-09 18:15 | With #479: test `codec_tests::a_low_rate_file_keeps_its_rate` (a 4 kHz file opens at 4 kHz), checked to fail with rates raised to 8 kHz; the SoundFont writer keeps the stretch's own rate (`sf2::tests::two_rates_of_one_stretch_are_two_files`, #239) |
 | 122 | Low | A groove file's values are not checked | 2026-12-05 15:30 | 2026-12-06 01:37, `8365079` | Test `a_groove_file_out_of_range_is_refused` |
 | 123 | Low | A Set's song positions are not limited | 2026-12-04 05:42 | 2026-12-06 01:37, `8365079` | Test `bad_numbers_in_a_live_set_are_kept_out` |
 | 124 | Low | A huge GlobalQuantisation crashes debug builds | 2026-12-04 05:42 | 2026-12-06 01:37, `8365079` | Test `bad_numbers_in_a_live_set_are_kept_out` |
 | 230 | Low | A Set past 512 MB unpacked can report bad text instead of "too big" |  | 2026-12-07 01:41, `b0988b6` | Test `a_cut_inside_a_character_is_still_too_big` |
+| 231 | Low | The SFZ cap of 1,024 settings per header lets about 2,047 through | 2026-12-07 01:41 | 2026-12-09 18:15 | Test `sfz::tests::a_header_takes_at_most_1024_settings` (new), checked to fail with the whole body taken while under 1,024 |
 | 238 | Low | A huge octave in an SFZ note name overflows |  | 2026-12-05 17:48, `20a6dd8` | Test `model::bad_values_from_a_file_are_repaired` |
 | 239 | Low | Two SoundFont samples differing only in rate are written to the same file |  | 2026-12-07 01:41, `b0988b6` | Test `two_rates_of_one_stretch_are_two_files` |
 | 240 | Low | Automation point times from a Live Set are not limited | 2026-12-05 15:30 | 2026-12-06 01:37, `8365079` | Test `bad_numbers_in_a_live_set_are_kept_out` |
 | 241 | Low | A key written with a capital M for major is read as minor |  | 2026-12-07 01:41, `b0988b6` | Test `library::keys_and_genres_from_names` |
+| 326 | Low | The count of samples on another computer can be wrong | 2026-12-08 02:33 | 2026-12-09 18:15 | Test `app::app_tests::only_the_sets_own_refusals_are_counted`, checked to fail with every refusal counted |
 | 341 | Low | The count of samples on another computer stops at 64 | 2026-12-04 15:43 | 2026-12-07 01:41, `b0988b6` | Test `samples_on_another_computer_are_counted_right` |
 | 377 | Low | An SFZ root key pushed outside 0–127 by `transpose` plays at the wrong pitch |  | 2026-12-07 01:41, `b0988b6` | Test `sfz::a_root_pushed_past_the_keys_keeps_its_pitch` |
 | 379 | Low | Export MIDI Clip ignores the clip's start marker and loop |  | 2026-12-07 01:41, `b0988b6` | A test checked to fail with its fix taken out (round 115 of the refactor log; the test is not named per finding there) |
+| 408 | Low | Opening a huge `.ablecraft` file can use up all memory | 2026-12-07 01:41 | 2026-12-09 18:15 | Test `app::app_tests::a_set_past_the_limit_is_refused` (new; the read moved into `load_set_from` for it, `load_set` passes the 1 GB limit), checked to fail with the Set read with no limit |
 | 465 | Low | Sets saved with the old '1 Bar' launch quantization keep a fixed beat grid |  | 2026-12-07 01:41, `b0988b6` | Test `an_old_one_bar_launch_quantization_is_read_as_one_bar` |
 | 475 | Low | Every Freeze and Bounce writes new render files that are never deleted |  | 2026-12-07 21:40, `eece927` | Test `unused_renders_are_deleted` |
-| 501 | Medium | Separate Stems can still run out of memory on a recording that passes the 10-minute check (#43 again) | 2026-12-09 11:14 | 2026-12-09 18:40 | Test `blocks_give_the_same_stems_as_the_whole`, checked to fail with the fix taken out |
-| 505 | Medium | Sets handed to the running AbleCraft can be lost while the new launch says they were handed over (#458 again) | 2026-12-09 11:14 | 2026-12-09 18:40 | Test `a_hand_over_not_taken_stays_with_the_launch`, checked to fail with the fix taken out |
-| 507 | Medium | Opening a huge `.sfz` reads the whole file into memory, twice, with no size limit | 2026-12-09 11:14 | 2026-12-09 18:40 | Test `a_huge_sfz_is_refused_before_it_is_read`, checked to fail with the fix taken out |
-| 503 | Medium | SFZ release-trigger regions, round-robins and random layers all play at once on every note | 2026-12-09 11:35 | 2026-12-09 18:40 | Test `only_the_first_layer_of_a_key_is_kept`, checked to fail with the fix taken out |
+| 479 | Low | Every sample file below 8 kHz is still read as 8 kHz, so it plays too high and too fast (#121 again) | 2026-12-08 01:46 | 2026-12-09 18:15 | Test `codec_tests::a_low_rate_file_keeps_its_rate`, checked to fail with rates below 8 kHz raised to it |
 | 502 | Low | An empty or damaged `instance.key` breaks single-instance for good | 2026-12-09 13:10 | 2026-12-09 18:40 | Test `a_damaged_key_is_replaced_and_kept`, checked to fail with the fix taken out |
 | 508 | Low | Two SoundFonts of one name can share a sample folder when their 32-bit hashes collide | 2026-12-09 14:20 | 2026-12-09 18:40 | Test `a_folder_shared_by_two_fonts_keeps_both_sounds`, checked to fail with the fix taken out |
 

@@ -6,8 +6,8 @@ the record of each finding's status. A group keeps its number for good, so the r
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-09 18:03 UTC: 8 groups with open work (16 open or partly fixed findings), and 19
-groups whose findings are all fixed and wait to be verified. 187 grouped findings are fixed and not
+As of 2026-12-09 18:15 UTC: 8 groups with open work (16 open or partly fixed findings), and 19
+groups whose findings are all fixed and wait to be verified. 180 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -150,12 +150,11 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #426 (Low - fixed, not yet verified): The metronome popup's Volume goes to 200 %, Settings' slider only to 150 %
 - #443 (Low - fixed, not yet verified): A quick drag on an MPE point can add a new point instead of moving it
 
-## 8. Clip positions, loops, offsets and warp (4 Medium, 1 Low)
+## 8. Clip positions, loops, offsets and warp (3 Medium, 1 Low)
 
 **Shared fix:** Shared helpers for a clip's played region (offset, loop, start marker, warp) used by recording, export, consolidate, convert and slice.
 
 - #171 (Medium - fixed, not yet verified): Stretch ×2 or /2 leaves the loop and markers behind
-- #118 (Medium - fixed, not yet verified): Convert to MIDI puts notes at the wrong times on looped or warped clips
 - #153 (Medium - fixed in part, see #518): Consolidated audio drifts out of time when the tempo changes
 - #266 (Medium - fixed, not yet verified): Audio Quantize throws away hand-placed warp markers
 - #272 (Low - fixed, not yet verified): Slice to New MIDI Track slices audio the clip never plays
@@ -210,14 +209,11 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #170 (Medium - fixed, not yet verified): Rack macro mappings move to the wrong chain or device
 - #406 (Low - fixed, not yet verified): A clip drag moves whichever clip now sits at the dragged clip's old index
 
-## 14. Multi Sampler, SoundFont and SFZ playback (4 Low)
+## 14. Multi Sampler, SoundFont and SFZ playback (1 Low)
 
 **Shared fix:** Rework the Multi Sampler's loop, release and event order, and read the SFZ/SF2 settings it already supports.
 
 - #510 (Low - fixed, not yet verified): A Multi Sampler voice can keep playing a replaced sample at the old position and pitch
-- #121 (Low - fixed, not yet verified): A SoundFont sample below 8 kHz plays too high and too fast
-- #479 (Low - fixed, not yet verified): Every sample file below 8 kHz is still read as 8 kHz, so it plays too high and too fast (#121 again)
-- #231 (Low - fixed, not yet verified): The SFZ cap of 1,024 settings per header lets about 2,047 through
 
 ## 19. Hanging notes (1 Medium, 3 Low)
 
@@ -305,17 +301,15 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #369 (Low - fixed, not yet verified): A MIDI port plugged in while the inputs open can be opened twice or skipped
 - #444 (Low - fixed, not yet verified): If opening the MIDI outputs takes more than 3 s, AbleCraft starts with none
 
-## 10. No size or count limits on files and input (1 Low)
+## 10. No size or count limits on files and input ()
 
 **Shared fix:** A shared size-checked read for every file type, and caps on notes, devices, clip lengths and generated output.
 
-- #408 (Low - fixed, not yet verified): Opening a huge `.ablecraft` file can use up all memory
 
-## 3. Bad values from files reaching the engine (2 Medium)
+## 3. Bad values from files reaching the engine (1 Medium)
 
 **Shared fix:** One check when a Set, preset or Live Set is loaded (`Song::sanitize`): clamp pitches, gains, tunings, times and signatures, and drop non-finite values; plus NaN guards in feedback paths.
 
-- #504 (Medium - fixed, not yet verified): Convert Melody to MIDI hangs and fills memory on audio below 100 Hz sample rate
 - #244 (Medium - fixed, not yet verified): One NaN sample in an impulse response makes the Convolution Reverb output NaN for good
 
 ## 7. Effect and instrument sound bugs (1 Medium, 3 Low)
@@ -334,11 +328,10 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #534 (Low - fixed, not yet verified): The browser's Back and Forward keep Show Similar Files and the old folder lists
 - #76 (Low - fixed, not yet verified): Show Similar Files freezes the window while it analyses every sample
 
-## 15. Devices placed where the interface would refuse them (2 Medium)
+## 15. Devices placed where the interface would refuse them (1 Medium)
 
 **Shared fix:** One `place_device` rule (one instrument per MIDI track, MIDI effects only on MIDI tracks, no rack in a rack) used by MCP, paste, hot-swap, convert, slice, extract and ungroup.
 
-- #236 (Medium - fixed, not yet verified): Convert to New MIDI Track can put two instruments on one track
 - #265 (Medium - fixed, not yet verified): Slice to New MIDI Track can make a track with two instruments
 
 ## Fixed, waiting to be verified

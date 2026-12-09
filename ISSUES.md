@@ -13,11 +13,11 @@ Every finding is in one of two lists:
 
 |  | Count | Verified? |
 |---|---|---|
-| Fixed and verified (in `FIXED.md`) | 350 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 210 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed and verified (in `FIXED.md`) | 359 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
+| Fixed, not yet verified (here) | 201 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 5 | The fixed half isn't verified on its own; the rest isn't fixed yet |
 | Open, not fixed (here) | 11 | Nothing to verify yet |
-| Numbered findings | 576 | 350 fully verified (61 %) |
+| Numbered findings | 576 | 359 fully verified (62 %) |
 
 Separately:
 
@@ -249,8 +249,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-09 the list holds 13 High, 71 Medium and 140 Low findings
-and 2 Info: 11 open, 5 fixed in part and 210 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-09 the list holds 12 High, 68 Medium and 135 Low findings
+and 2 Info: 11 open, 5 fixed in part and 201 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -388,15 +388,6 @@ one leaves its group.
 | 553 | Tests and startup | Low | The rule that puts the Graphics setting back to OpenGL has no test, though it has broken three times | Fixed, not yet verified | 2026-12-09 07:52 | 2026-12-09 17:45 |  |
 | 554 | Tests and startup | Low | `play_test_no_note_hangs` passes in its Latch and Echo cases even if no note ever sounds | Fixed, not yet verified | 2026-12-09 07:52 | 2026-12-09 17:45 |  |
 | 556 | Tests and startup | Low | The error for two modes at once names only 7 of the 12 modes | Fixed, not yet verified | 2026-12-09 07:52 | 2026-12-09 13:10 |  |
-| 262 | Files | High | Locate Missing Samples still reaches network computers a Set names | Fixed, not yet verified | 2026-12-04 06:30 | 2026-12-04 07:33 |  |
-| 118 | Files | Medium | Convert to MIDI puts notes at the wrong times on looped or warped clips | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-08 14:07 |  |
-| 121 | Files | Low | A SoundFont sample below 8 kHz plays too high and too fast | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-08 01:46 |  |
-| 479 | Files | Low | Every sample file below 8 kHz is still read as 8 kHz, so it plays too high and too fast (#121 again) | Fixed, not yet verified | 2026-12-07 01:31 | 2026-12-08 01:46 |  |
-| 326 | Files | Low | The count of samples on another computer can be wrong | Fixed, not yet verified | 2026-12-04 11:50 | 2026-12-08 02:33 |  |
-| 231 | Files | Low | The SFZ cap of 1,024 settings per header lets about 2,047 through | Fixed, not yet verified | 2026-12-04 06:00 | 2026-12-07 01:41 |  |
-| 236 | Files | Medium | Convert to New MIDI Track can put two instruments on one track | Fixed, not yet verified | 2026-12-04 06:23 | 2026-12-07 01:41 |  |
-| 504 | Files | Medium | Convert Melody to MIDI hangs and fills memory on audio below 100 Hz sample rate | Fixed, not yet verified | 2026-12-09 07:16 | 2026-12-09 11:14 |  |
-| 408 | Files | Low | Opening a huge `.ablecraft` file can use up all memory | Fixed, not yet verified | 2026-12-05 13:19 | 2026-12-07 01:41 |  |
 | 506 | Files | Low | A launch whose hand-over write fails takes the single-instance socket from the copy still running | Fixed, not yet verified | 2026-12-09 07:16 | 2026-12-09 14:20 |  |
 | 45 | Instruments and effects | Medium | Grain Studio allocates hundreds of strings on the audio thread every block | Fixed, not yet verified | 2026-12-03 13:28 | 2026-12-08 00:13 |  |
 | 49 | Instruments and effects | Medium | Loading a sample into Cycle Blend stalls the audio | Fixed, not yet verified | 2026-12-03 13:28 | 2026-12-08 14:07 |  |
@@ -492,7 +483,7 @@ one leaves its group.
 - [Security and network](review/security-and-network.md) (8)
 - [MIDI](review/midi.md) (4)
 - [Interface](review/interface.md) (67)
-- [Files](review/files.md) (10)
+- [Files](review/files.md) (1)
 - [Instruments and effects](review/instruments-and-effects.md) (14)
 - [Song model and editing](review/song-model-and-editing.md) (9)
 - [Tests and startup](review/tests-and-startup.md) (37)

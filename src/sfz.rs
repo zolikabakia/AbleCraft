@@ -388,6 +388,17 @@ pub fn load(song: &mut Song, path: &Path) -> Result<(Device, Vec<String>), Strin
 mod tests {
     use super::*;
 
+    /// A header takes at most 1,024 settings: past them nothing more is read (#231).
+    #[test]
+    fn a_header_takes_at_most_1024_settings() {
+        let filler: String = (0..1_100).map(|k| format!("x{k}=1 ")).collect();
+        let r = parse(&format!("<region> sample=a.wav {filler}key=60"));
+        assert_eq!(r.len(), 1);
+        assert_eq!(r[0].lokey, 0, "the key past the 1,024th setting is not read");
+        let r = parse("<region> sample=a.wav key=60");
+        assert_eq!(r[0].lokey, 60);
+    }
+
     /// A `//` comment holding `/*` doesn't open a block comment (#374); loop points and offsets
     /// are read (#375).
     #[test]
