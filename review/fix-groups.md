@@ -6,7 +6,7 @@ the record of each finding's status. A group keeps its number for good, so the r
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-09 07:05 UTC: 11 groups with open work (22 open or partly fixed findings), and 16
+As of 2026-12-09 07:16 UTC: 15 groups with open work (32 open or partly fixed findings), and 12
 groups whose findings are all fixed and wait to be verified. 158 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
@@ -110,10 +110,11 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #294 (Low - fixed, not yet verified): The test tone's audio is freed on the audio thread
 - #389 (Low - fixed, not yet verified): If the Convolution Reverb's builder thread dies, the reverb stops updating and frees partitions on the audio thread
 
-## 6. Interface details (2 Medium, 15 Low)
+## 6. Interface details (2 Medium, 16 Low)
 
 **Shared fix:** Small per-widget fixes.
 
+- #509 (Low): A second, different file dialog asked for in the same frame is silently dropped
 - #161 (Medium - fixed, not yet verified): Moving an arrangement clip sweeps up automation it passes over
 - #197 (Low - fixed, not yet verified): The MPE tab freezes the window on a Set with a time signature of 0
 - #420 (Low - fixed, not yet verified): Options > Edit Key Map opens Settings every time, even when turning Key Map off
@@ -158,10 +159,13 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #290 (Low - fixed, not yet verified): With Settings open, the interface takes the engine lock several times a frame
 - #448 (Low - fixed, not yet verified): The MPE tab builds a curve for every note with expression each frame, visible or not
 
-## 12. Command line and startup (2 Low)
+## 12. Command line and startup (1 Medium, 4 Low)
 
 **Shared fix:** One argument parser with clear errors, used by every mode.
 
+- #506 (Low): A launch whose hand-over write fails takes the single-instance socket from the copy still running
+- #505 (Medium): Sets handed to the running AbleCraft can be lost while the new launch says they were handed over (#458 again)
+- #502 (Low): An empty or damaged `instance.key` breaks single-instance for good
 - #229 (Low - fixed, not yet verified): Any window error switches the Graphics setting back to OpenGL
 - #482 (Low - fixed, not yet verified): With an unknown ABLECRAFT_GRAPHICS value, a DirectX start that fails no longer puts the setting back
 
@@ -183,10 +187,13 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #170 (Medium - fixed, not yet verified): Rack macro mappings move to the wrong chain or device
 - #406 (Low - fixed, not yet verified): A clip drag moves whichever clip now sits at the dragged clip's old index
 
-## 14. Multi Sampler, SoundFont and SFZ playback (3 Low)
+## 14. Multi Sampler, SoundFont and SFZ playback (1 Medium, 5 Low)
 
 **Shared fix:** Rework the Multi Sampler's loop, release and event order, and read the SFZ/SF2 settings it already supports.
 
+- #510 (Low): A Multi Sampler voice can keep playing a replaced sample at the old position and pitch
+- #508 (Low): Two SoundFonts of one name can share a sample folder when their 32-bit hashes collide
+- #503 (Medium): SFZ release-trigger regions, round-robins and random layers all play at once on every note
 - #121 (Low - fixed, not yet verified): A SoundFont sample below 8 kHz plays too high and too fast
 - #479 (Low - fixed, not yet verified): Every sample file below 8 kHz is still read as 8 kHz, so it plays too high and too fast (#121 again)
 - #231 (Low - fixed, not yet verified): The SFZ cap of 1,024 settings per header lets about 2,047 through
@@ -292,23 +299,26 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #369 (Low - fixed, not yet verified): A MIDI port plugged in while the inputs open can be opened twice or skipped
 - #444 (Low - fixed, not yet verified): If opening the MIDI outputs takes more than 3 s, AbleCraft starts with none
 
-## 10. No size or count limits on files and input (1 Medium, 1 Low)
+## 10. No size or count limits on files and input (3 Medium, 1 Low)
 
 **Shared fix:** A shared size-checked read for every file type, and caps on notes, devices, clip lengths and generated output.
 
+- #507 (Medium): Opening a huge `.sfz` reads the whole file into memory, twice, with no size limit
+- #501 (Medium): Separate Stems can still run out of memory on a recording that passes the 10-minute check (#43 again)
 - #495 (Medium): `set_clip_notes` takes any clip length and any note start or length
 - #408 (Low - fixed, not yet verified): Opening a huge `.ablecraft` file can use up all memory
+
+## 3. Bad values from files reaching the engine (2 Medium)
+
+**Shared fix:** One check when a Set, preset or Live Set is loaded (`Song::sanitize`): clamp pitches, gains, tunings, times and signatures, and drop non-finite values; plus NaN guards in feedback paths.
+
+- #504 (Medium): Convert Melody to MIDI hangs and fills memory on audio below 100 Hz sample rate
+- #244 (Medium - fixed, not yet verified): One NaN sample in an impulse response makes the Convolution Reverb output NaN for good
 
 ## Fixed, waiting to be verified
 
 Every finding in these groups is fixed. Each needs a test that fails without its fix, or a
 try-out in the app, before it moves to FIXED.md.
-
-### 3. Bad values from files reaching the engine (1 Medium)
-
-**Shared fix:** One check when a Set, preset or Live Set is loaded (`Song::sanitize`): clamp pitches, gains, tunings, times and signatures, and drop non-finite values; plus NaN guards in feedback paths.
-
-- #244 (Medium - fixed, not yet verified): One NaN sample in an impulse response makes the Convolution Reverb output NaN for good
 
 ### 15. Devices placed where the interface would refuse them (2 Medium)
 

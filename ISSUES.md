@@ -16,8 +16,8 @@ Every finding is in one of two lists:
 | Fixed and verified (in `FIXED.md`) | 297 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
 | Fixed, not yet verified (here) | 181 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 21 | Nothing to verify yet |
-| Numbered findings | 500 | 297 fully verified (59 %) |
+| Open, not fixed (here) | 31 | Nothing to verify yet |
+| Numbered findings | 510 | 297 fully verified (58 %) |
 
 Separately:
 
@@ -138,7 +138,7 @@ files and the checklist for its area.
 |---|---|---|---|---|---|
 | 1 | Audio engine | `engine`, `par`, `oversample`, `dsp_common`, `fft` | ~8,600 | 2026-12-03 13:10 UTC, `98281ca` | #17–25; #1, #5 still present. Second pass 2026-12-04 05:05 UTC, `3c2e5d3`: #203–217; #1, #5, #17–25 still present. Medium review of the changes since `b0988b6`, 2026-12-09 06:57 UTC, `390eb8a`: #483–490; #18 fixed only in part |
 | 2 | Network, MCP, MIDI | `netsync`, `mcp`, `mcp_live`, `midi_in`, `midi_out`, `midifile`, `mpe`, `surface`, `control`, `plugins`, `command_run`, `commands` | ~5,700 | 2026-12-03 13:18 UTC, `98281ca` | #26–33; #2, #6, #7, #8 still present. Second pass 2026-12-04 05:02 UTC, `3c2e5d3`: #192–202; #2, #6–8, #26–33 still present. Medium review of the files as they stand, 2026-12-09, `fa46c86`: #491–500 |
-| 3 | Files: open, import, export | `als`, `library`, `sf2`, `sfz`, `multisamp`, `drumsamp`, `convert`, `stems`, `mp3enc`, `files`, `filedlg`, `places`, `prefs`, `single` | ~7,100 | 2026-12-03 13:23 UTC, `98281ca` | #34–43; #3 still present. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #113–126; #36 wider. Third pass 2026-12-04 06:23 UTC, `53c9200`: #232–243 |
+| 3 | Files: open, import, export | `als`, `library`, `sf2`, `sfz`, `multisamp`, `drumsamp`, `convert`, `stems`, `mp3enc`, `files`, `filedlg`, `places`, `prefs`, `single` | ~7,100 | 2026-12-03 13:23 UTC, `98281ca` | #34–43; #3 still present. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #113–126; #36 wider. Third pass 2026-12-04 06:23 UTC, `53c9200`: #232–243. Medium review of the files as they stand, 2026-12-09, `0aa8013`: #501–510 (#43 and #458 back as #501 and #505) |
 | 4 | Instruments and effects | `inst`, `inst/duo`, `grain`, `fx`–`fx5`, `fx_sweep`, `cycleblend`, `convo`, `transform` | ~11,200 | 2026-12-03 13:28 UTC, `98281ca` | #44–53. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #127–145. Third pass 2026-12-04 06:23 UTC, `53c9200`: #244–257 |
 | 6a | Interface: main views | `app`, `arrange`, `session`, `detail` | ~15,500 | 2026-12-03 13:38 UTC, `98281ca` | #65–72; #56 and #64 confirmed. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #156–165; #67, #82 wider. Third pass 2026-12-04 06:27 UTC, `53c9200`: #258–261 (read by risk rather than every line); full re-read 2026-12-04 06:42 UTC, `53c9200`: #277–288 |
 | 6b | Interface: panels and dialogs | `browser`, `clippanel`, `controlbar`, `craftdlg`, `craftui`, `device_about`, `device_modes`, `devview`, `dialogs`, `docs`, `glkeep`, `grainview`, `help`, `icons`, `kitview`, `menubar`, `menus`, `rackview`, `theme`, `widgets`, `zoneview` | ~13,500 | 2026-12-03 13:43 UTC, `98281ca` | #73–82. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #166–179. Third pass 2026-12-04 06:42 UTC, `53c9200`: #289–297 |
@@ -248,8 +248,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-09 the list holds 13 High, 73 Medium and 115 Low findings
-and 2 Info: 21 open, 1 fixed in part and 181 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-09 the list holds 13 High, 78 Medium and 120 Low findings
+and 2 Info: 31 open, 1 fixed in part and 181 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -350,6 +350,7 @@ one leaves its group.
 | 420 | Interface | Low | Options > Edit Key Map opens Settings every time, even when turning Key Map off | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-05 18:47 |  |
 | 170 | Interface | Medium | Rack macro mappings move to the wrong chain or device | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-07 01:41 |  |
 | 499 | Interface | Low | An MPE point drag can move a point on another note when the picked note changes mid-drag | Open | 2026-12-09 07:05 | | |
+| 509 | Interface | Low | A second, different file dialog asked for in the same frame is silently dropped | Open | 2026-12-09 07:16 | | |
 | 86 | Tests and startup | High | If the DirectX/Vulkan/Metal renderer can't start, AbleCraft never opens again | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-04 05:42 |  |
 | 83 | Tests and startup | Medium | The "sounds the same with threads" tests can pass without testing anything | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-07 23:05 |  |
 | 89 | Tests and startup | Medium | The device golden test checks nothing for 19 of its runs | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-07 23:05 |  |
@@ -389,7 +390,15 @@ one leaves its group.
 | 326 | Files | Low | The count of samples on another computer can be wrong | Fixed, not yet verified | 2026-12-04 11:50 | 2026-12-08 02:33 |  |
 | 231 | Files | Low | The SFZ cap of 1,024 settings per header lets about 2,047 through | Fixed, not yet verified | 2026-12-04 06:00 | 2026-12-07 01:41 |  |
 | 236 | Files | Medium | Convert to New MIDI Track can put two instruments on one track | Fixed, not yet verified | 2026-12-04 06:23 | 2026-12-07 01:41 |  |
+| 501 | Files | Medium | Separate Stems can still run out of memory on a recording that passes the 10-minute check (#43 again) | Open | 2026-12-09 07:16 | | |
+| 503 | Files | Medium | SFZ release-trigger regions, round-robins and random layers all play at once on every note | Open | 2026-12-09 07:16 | | |
+| 504 | Files | Medium | Convert Melody to MIDI hangs and fills memory on audio below 100 Hz sample rate | Open | 2026-12-09 07:16 | | |
+| 505 | Files | Medium | Sets handed to the running AbleCraft can be lost while the new launch says they were handed over (#458 again) | Open | 2026-12-09 07:16 | | |
+| 507 | Files | Medium | Opening a huge `.sfz` reads the whole file into memory, twice, with no size limit | Open | 2026-12-09 07:16 | | |
 | 408 | Files | Low | Opening a huge `.ablecraft` file can use up all memory | Fixed, not yet verified | 2026-12-05 13:19 | 2026-12-07 01:41 |  |
+| 502 | Files | Low | An empty or damaged `instance.key` breaks single-instance for good | Open | 2026-12-09 07:16 | | |
+| 506 | Files | Low | A launch whose hand-over write fails takes the single-instance socket from the copy still running | Open | 2026-12-09 07:16 | | |
+| 508 | Files | Low | Two SoundFonts of one name can share a sample folder when their 32-bit hashes collide | Open | 2026-12-09 07:16 | | |
 | 45 | Instruments and effects | Medium | Grain Studio allocates hundreds of strings on the audio thread every block | Fixed, not yet verified | 2026-12-03 13:28 | 2026-12-08 00:13 |  |
 | 49 | Instruments and effects | Medium | Loading a sample into Cycle Blend stalls the audio | Fixed, not yet verified | 2026-12-03 13:28 | 2026-12-08 14:07 |  |
 | 390 | Instruments and effects | Medium | The Convolution Reverb with a long Decay is likely to overload the audio thread at high sample rates | Fixed, not yet verified | 2026-12-05 13:13 | 2026-12-08 16:38 |  |
@@ -400,6 +409,7 @@ one leaves its group.
 | 389 | Instruments and effects | Low | If the Convolution Reverb's builder thread dies, the reverb stops updating and frees partitions on the audio thread | Fixed, not yet verified | 2026-12-05 13:13 | 2026-12-08 00:13 |  |
 | 397 | Instruments and effects | Low | A burst of notes on a Plucked Duo Synth can overload one audio block | Fixed, not yet verified | 2026-12-05 13:13 | 2026-12-08 00:13 |  |
 | 244 | Instruments and effects | Medium | One NaN sample in an impulse response makes the Convolution Reverb output NaN for good | Fixed, not yet verified | 2026-12-04 06:23 | 2026-12-05 15:30 |  |
+| 510 | Instruments and effects | Low | A Multi Sampler voice can keep playing a replaced sample at the old position and pitch | Open | 2026-12-09 07:16 | | |
 | 60 | Song model and editing | Medium | The tempo follower does heavy work on the audio thread once a second | Fixed, not yet verified | 2026-12-03 13:32 | 2026-12-08 01:46 |  |
 | 153 | Song model and editing | Medium | Consolidated audio drifts out of time when the tempo changes | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-08 02:33 |  |
 | 266 | Song model and editing | Medium | Audio Quantize throws away hand-placed warp markers | Fixed, not yet verified | 2026-12-04 06:30 | 2026-12-08 02:33 |  |
@@ -467,9 +477,9 @@ one leaves its group.
 - [Audio engine](review/audio-engine.md) (17)
 - [Security and network](review/security-and-network.md) (17)
 - [MIDI](review/midi.md) (7)
-- [Interface](review/interface.md) (51)
-- [Files](review/files.md) (8)
-- [Instruments and effects](review/instruments-and-effects.md) (10)
+- [Interface](review/interface.md) (52)
+- [Files](review/files.md) (16)
+- [Instruments and effects](review/instruments-and-effects.md) (11)
 - [Song model and editing](review/song-model-and-editing.md) (7)
 - [Tests and startup](review/tests-and-startup.md) (32)
 - [Build and release](review/build-and-release.md) (21)

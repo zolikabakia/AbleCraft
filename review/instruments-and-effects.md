@@ -120,3 +120,12 @@ with room for 16 but filled to 128, so busy MPE blocks reallocate it.
 `src/convo.rs:330`: `response_of` sums the energy (NaN), `g` becomes 0, and NaN × 0 is still NaN, so every partition and every block after it is NaN: the track, the mix and an export. Cycle Blend's `analyse` and the granular instruments play the same file as NaN too, because `load_audio`/`AudioData::new` never clean samples.
 
 **Fix:** replace non-finite samples with 0 once in `load_audio`, and make sure `g` is finite.
+
+### - [ ] 510. A Multi Sampler voice can keep playing a replaced sample at the old position and pitch (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09 07:16 UTC, commit `0aa8013` (medium review of part 3, files)
+
+`src/multisamp.rs:317`: a voice remembers its sample only by the `Arc`'s address (`Arc::as_ptr(src) as usize`) and stops only when the address differs. When the zones are sent again, the old sample may be freed and the new one allocated at the same address, so the check passes: a note held while its zone's sample is replaced continues on the new sample from the old frame position instead of stopping, a glitch or wrong pitch until it is released.
+
+**Fix:** Give each zone's sample a generation number, or keep a clone of the `Arc` (or a `Weak`) in the voice and compare with `Arc::ptr_eq`.

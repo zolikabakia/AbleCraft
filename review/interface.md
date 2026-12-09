@@ -587,3 +587,12 @@ or after the insert point.
 `src/mpe.rs:120`: the grab is stored per lane (`Id::new(("mpe_grab", l))`) and holds only a point index, so if the picked note `k` changes during the drag (an assistant's `select`, an undo, another selection) the next frames call `expr.set(l, i, ...)` on the newly picked note's point `i`. Dragging note 3's Pitch point 1 while an MCP edit moves the selection to note 0 keeps moving note 0's point 1.
 
 **Fix:** Store the note (index, or clip and note id) with the grab, and stop the drag when it no longer matches `k`.
+
+### - [ ] 509. A second, different file dialog asked for in the same frame is silently dropped (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09 07:16 UTC, commit `0aa8013` (medium review of part 3, files)
+
+`src/filedlg.rs:213`: `ask_files` keeps one `LAST_ASK` frame number per thread and returns early for any request in the same frame. It was meant to stop a dialog body laid out twice from asking twice, but it also drops a different dialog: a keyboard shortcut and a button click in one frame, or two device panels' Load buttons handled in one pass, show only the first dialog, and the second action does nothing without a word.
+
+**Fix:** Key the guard on the request (the dialog's title, filter or kind with the call site), or remove duplicates in the queue instead of by frame.
