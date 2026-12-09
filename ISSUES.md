@@ -16,8 +16,8 @@ Every finding is in one of two lists:
 | Fixed and verified (in `FIXED.md`) | 297 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
 | Fixed, not yet verified (here) | 181 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 31 | Nothing to verify yet |
-| Numbered findings | 510 | 297 fully verified (58 %) |
+| Open, not fixed (here) | 38 | Nothing to verify yet |
+| Numbered findings | 517 | 297 fully verified (57 %) |
 
 Separately:
 
@@ -139,7 +139,7 @@ files and the checklist for its area.
 | 1 | Audio engine | `engine`, `par`, `oversample`, `dsp_common`, `fft` | ~8,600 | 2026-12-03 13:10 UTC, `98281ca` | #17–25; #1, #5 still present. Second pass 2026-12-04 05:05 UTC, `3c2e5d3`: #203–217; #1, #5, #17–25 still present. Medium review of the changes since `b0988b6`, 2026-12-09 06:57 UTC, `390eb8a`: #483–490; #18 fixed only in part |
 | 2 | Network, MCP, MIDI | `netsync`, `mcp`, `mcp_live`, `midi_in`, `midi_out`, `midifile`, `mpe`, `surface`, `control`, `plugins`, `command_run`, `commands` | ~5,700 | 2026-12-03 13:18 UTC, `98281ca` | #26–33; #2, #6, #7, #8 still present. Second pass 2026-12-04 05:02 UTC, `3c2e5d3`: #192–202; #2, #6–8, #26–33 still present. Medium review of the files as they stand, 2026-12-09, `fa46c86`: #491–500 |
 | 3 | Files: open, import, export | `als`, `library`, `sf2`, `sfz`, `multisamp`, `drumsamp`, `convert`, `stems`, `mp3enc`, `files`, `filedlg`, `places`, `prefs`, `single` | ~7,100 | 2026-12-03 13:23 UTC, `98281ca` | #34–43; #3 still present. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #113–126; #36 wider. Third pass 2026-12-04 06:23 UTC, `53c9200`: #232–243. Medium review of the files as they stand, 2026-12-09, `0aa8013`: #501–510 (#43 and #458 back as #501 and #505) |
-| 4 | Instruments and effects | `inst`, `inst/duo`, `grain`, `fx`–`fx5`, `fx_sweep`, `cycleblend`, `convo`, `transform` | ~11,200 | 2026-12-03 13:28 UTC, `98281ca` | #44–53. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #127–145. Third pass 2026-12-04 06:23 UTC, `53c9200`: #244–257 |
+| 4 | Instruments and effects | `inst`, `inst/duo`, `grain`, `fx`–`fx5`, `fx_sweep`, `cycleblend`, `convo`, `transform` | ~11,200 | 2026-12-03 13:28 UTC, `98281ca` | #44–53. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #127–145. Third pass 2026-12-04 06:23 UTC, `53c9200`: #244–257. Medium review of the files as they stand, 2026-12-09, `be90d6c`: #511–517 (#131, #138 and #396 back as #512, #511 and #513) |
 | 6a | Interface: main views | `app`, `arrange`, `session`, `detail` | ~15,500 | 2026-12-03 13:38 UTC, `98281ca` | #65–72; #56 and #64 confirmed. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #156–165; #67, #82 wider. Third pass 2026-12-04 06:27 UTC, `53c9200`: #258–261 (read by risk rather than every line); full re-read 2026-12-04 06:42 UTC, `53c9200`: #277–288 |
 | 6b | Interface: panels and dialogs | `browser`, `clippanel`, `controlbar`, `craftdlg`, `craftui`, `device_about`, `device_modes`, `devview`, `dialogs`, `docs`, `glkeep`, `grainview`, `help`, `icons`, `kitview`, `menubar`, `menus`, `rackview`, `theme`, `widgets`, `zoneview` | ~13,500 | 2026-12-03 13:43 UTC, `98281ca` | #73–82. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #166–179. Third pass 2026-12-04 06:42 UTC, `53c9200`: #289–297 |
 | 7 | Tests and the rest | the test modules in `engine.rs` (from line 5399, skipped in part 1), `golden`, `stress`, `codec_tests`, `bench`, `main`, `build.rs` and the golden data in `tests/` (every other file in `src/` is in a part above) | ~5,000 | 2026-12-03 13:47 UTC, `98281ca` | #83–96. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #180–191; #90 wider. Third pass 2026-12-04 06:42 UTC, `53c9200`: #298–304 |
@@ -248,8 +248,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-09 the list holds 13 High, 78 Medium and 120 Low findings
-and 2 Info: 31 open, 1 fixed in part and 181 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-09 the list holds 13 High, 80 Medium and 125 Low findings
+and 2 Info: 38 open, 1 fixed in part and 181 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -409,7 +409,14 @@ one leaves its group.
 | 389 | Instruments and effects | Low | If the Convolution Reverb's builder thread dies, the reverb stops updating and frees partitions on the audio thread | Fixed, not yet verified | 2026-12-05 13:13 | 2026-12-08 00:13 |  |
 | 397 | Instruments and effects | Low | A burst of notes on a Plucked Duo Synth can overload one audio block | Fixed, not yet verified | 2026-12-05 13:13 | 2026-12-08 00:13 |  |
 | 244 | Instruments and effects | Medium | One NaN sample in an impulse response makes the Convolution Reverb output NaN for good | Fixed, not yet verified | 2026-12-04 06:23 | 2026-12-05 15:30 |  |
+| 511 | Instruments and effects | Medium | Grain Studio plays out of tune in a non-equal tuning, by several semitones with Glide up (#138 again) | Open | 2026-12-09 07:29 | | |
+| 512 | Instruments and effects | Medium | Duo Synth: with the pedal down, a key struck again is cut off at pedal-up (#131 again) | Open | 2026-12-09 07:29 | | |
 | 510 | Instruments and effects | Low | A Multi Sampler voice can keep playing a replaced sample at the old position and pitch | Open | 2026-12-09 07:16 | | |
+| 513 | Instruments and effects | Low | The six drum synths ignore All Sound Off and All Notes Off (#396 again) | Open | 2026-12-09 07:29 | | |
+| 514 | Instruments and effects | Low | Cycle Blend and the granular instruments start notes queued before a Stop, which then hang | Open | 2026-12-09 07:29 | | |
+| 515 | Instruments and effects | Low | A stolen granular voice's grains keep playing at the old pitch with the new note's envelope | Open | 2026-12-09 07:29 | | |
+| 516 | Instruments and effects | Low | Stutter Repeat with Grid 1 Bar cuts its slice short below about 28 BPM | Open | 2026-12-09 07:29 | | |
+| 517 | Instruments and effects | Low | The Saturating Limiter reports less latency than it adds when 3 ms isn't a whole number of samples | Open | 2026-12-09 07:29 | | |
 | 60 | Song model and editing | Medium | The tempo follower does heavy work on the audio thread once a second | Fixed, not yet verified | 2026-12-03 13:32 | 2026-12-08 01:46 |  |
 | 153 | Song model and editing | Medium | Consolidated audio drifts out of time when the tempo changes | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-08 02:33 |  |
 | 266 | Song model and editing | Medium | Audio Quantize throws away hand-placed warp markers | Fixed, not yet verified | 2026-12-04 06:30 | 2026-12-08 02:33 |  |
@@ -479,7 +486,7 @@ one leaves its group.
 - [MIDI](review/midi.md) (7)
 - [Interface](review/interface.md) (52)
 - [Files](review/files.md) (16)
-- [Instruments and effects](review/instruments-and-effects.md) (11)
+- [Instruments and effects](review/instruments-and-effects.md) (18)
 - [Song model and editing](review/song-model-and-editing.md) (7)
 - [Tests and startup](review/tests-and-startup.md) (32)
 - [Build and release](review/build-and-release.md) (21)

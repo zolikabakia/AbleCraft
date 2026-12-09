@@ -129,3 +129,66 @@ with room for 16 but filled to 128, so busy MPE blocks reallocate it.
 `src/multisamp.rs:317`: a voice remembers its sample only by the `Arc`'s address (`Arc::as_ptr(src) as usize`) and stops only when the address differs. When the zones are sent again, the old sample may be freed and the new one allocated at the same address, so the check passes: a note held while its zone's sample is replaced continues on the new sample from the old frame position instead of stopping, a glitch or wrong pitch until it is released.
 
 **Fix:** Give each zone's sample a generation number, or keep a clone of the `Arc` (or a `Weak`) in the voice and compare with `Arc::ptr_eq`.
+
+### - [ ] 511. Grain Studio plays out of tune in a non-equal tuning, by several semitones with Glide up (#138 again) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09 07:29 UTC, commit `be90d6c` (medium review of part 4, instruments and effects)
+
+`src/grain.rs:799`: `settle` saves `vref.pitch = pitch`, which already includes the key's tuning offset (`tuned`); on the next block line 698 glides from `v.pitch` and adds `tuned` again, so the offset piles up each block towards tuned/(1-glide). With a key tuned +10 cents, Glide 100 ms (it applies in poly mode too) and 64-frame chunks at 48 kHz (glide about 0.987), the voice settles about 7.7 semitones sharp instead of 0.1; at the default 1 ms glide it is still about 35 % too far off.
+
+**Fix:** Store the pitch without the offset (`vref.pitch = pitch - tuned`), or add `tuned` only when building `note_semis`.
+
+### - [ ] 512. Duo Synth: with the pedal down, a key struck again is cut off at pedal-up (#131 again) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09 07:29 UTC, commit `be90d6c` (medium review of part 4, instruments and effects)
+
+`src/inst/duo.rs:314`: Duo replaces `note_on_id` and only queues the event; unlike `basics!`'s `note_on` and `Granular::note_on_id` it never removes the held `(note, 0)` entry, and the engine always calls `note_on_id` (id 0 for notes without one). On a plain MIDI keyboard: pedal down, play C4 and release it (held as (60, 0)), play C4 again and keep it down, lift the pedal - the note-off (60, id 0) lets go of every C4 voice, the key still held included.
+
+**Fix:** As in `grain.rs`, `if id == 0 { self.ev.3.retain(|h| !(h.0 == note && h.1 == 0)); }` before `push_id`.
+
+### - [ ] 513. The six drum synths ignore All Sound Off and All Notes Off (#396 again) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09 07:29 UTC, commit `be90d6c` (medium review of part 4, instruments and effects)
+
+`src/inst.rs:1184`: `DrumSynth` (kick, snare, hat, clap, tom, cymbal) doesn't use `basics!`, so it has no `midi` handler and no `all_notes_off`, and the trait's defaults do nothing. A Cymbal Synth with Decay 4000 ms keeps ringing for up to about 32 s after CC 120 (All Sound Off), and hits already queued still play, while every other built-in instrument goes silent at once.
+
+**Fix:** Add `midi` handling CC 120 (and 123) by clearing `self.ev.0` and calling `reset()`, and an `all_notes_off` that clears the queue.
+
+### - [ ] 514. Cycle Blend and the granular instruments start notes queued before a Stop, which then hang (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09 07:29 UTC, commit `be90d6c` (medium review of part 4, instruments and effects)
+
+`src/cycleblend.rs:509` and `src/grain.rs:1063`: their `all_notes_off` releases voices and clears the pedal but leaves note-ons already in `self.events`, which the other synths clear in `Events::let_go`. A note-on queued for this block (offset 300) when Stop calls `all_notes_off` before `process` is started by `process` with held = true, and with the transport stopped no note-off follows: it hangs until another panic.
+
+**Fix:** `self.events.clear()` in both `all_notes_off` methods.
+
+### - [ ] 515. A stolen granular voice's grains keep playing at the old pitch with the new note's envelope (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09 07:29 UTC, commit `be90d6c` (medium review of part 4, instruments and effects)
+
+`src/grain.rs:879`: `Grain.voice` is only an index, and `start` overwrites `self.voices[k]` without turning off the grains that point at `k`. With all 8 voices of Grain Player busy, a new note that steals one sounds for up to a grain length (seconds at a large Size) with the stolen note's grains at its pitch and the new note's level.
+
+**Fix:** In `start`, turn off (or fade quickly) the grains with `g.voice == k` when a sounding voice is reused.
+
+### - [ ] 516. Stutter Repeat with Grid 1 Bar cuts its slice short below about 28 BPM (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09 07:29 UTC, commit `be90d6c` (medium review of part 4, instruments and effects)
+
+`src/fx3.rs:733`: the buffer holds 8.5 s ('one bar at 30 BPM') while the delays nearby are sized for 20 BPM, and `slice` is clamped to `cap`. At 20 BPM with Grid 1 Bar the slice wants 12 s and gets 8.5 s, so each repeat falls out of time with the song.
+
+**Fix:** Size the buffer for 20 BPM (`sr * 12.2`), as FilterDelay does.
+
+### - [ ] 517. The Saturating Limiter reports less latency than it adds when 3 ms isn't a whole number of samples (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09 07:29 UTC, commit `be90d6c` (medium review of part 4, instruments and effects)
+
+`src/fx4.rs:1574`: `latency()` truncates `sr * 0.003` to whole samples while `process` delays by the fraction (`read(la + 1.0)`, `la = sr * 0.003`). At 44.1 kHz with Lookahead on, the device delays 132.3 samples and reports 132, so its track lands 0.3 samples late against compensated parallel tracks: a slight comb filter when summed with a copy of itself.
+
+**Fix:** Round the lookahead to whole samples in both places, for example `la = (self.sr * 0.003) as usize as f32`.

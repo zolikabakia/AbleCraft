@@ -6,7 +6,7 @@ the record of each finding's status. A group keeps its number for good, so the r
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-09 07:16 UTC: 15 groups with open work (32 open or partly fixed findings), and 12
+As of 2026-12-09 07:29 UTC: 16 groups with open work (39 open or partly fixed findings), and 12
 groups whose findings are all fixed and wait to be verified. 158 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
@@ -198,10 +198,13 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #479 (Low - fixed, not yet verified): Every sample file below 8 kHz is still read as 8 kHz, so it plays too high and too fast (#121 again)
 - #231 (Low - fixed, not yet verified): The SFZ cap of 1,024 settings per header lets about 2,047 through
 
-## 19. Hanging notes (2 Medium, 1 Low)
+## 19. Hanging notes (3 Medium, 3 Low)
 
 **Shared fix:** Track sounding notes per output and send note-offs whenever a route, chain, effect or the engine changes or stops.
 
+- #514 (Low): Cycle Blend and the granular instruments start notes queued before a Stop, which then hang
+- #513 (Low): The six drum synths ignore All Sound Off and All Notes Off (#396 again)
+- #512 (Medium): Duo Synth: with the pedal down, a key struck again is cut off at pedal-up (#131 again)
 - #492 (Medium): All Notes Off from a keyboard leaves channel 1's notes and earlier notes on a channel held, and cuts other channels' notes
 - #438 (Medium - fixed, not yet verified): Quitting or turning the audio engine off leaves notes sounding on an external synth
 - #174 (Low - fixed, not yet verified): The Drum Synth's pads can leave a note held
@@ -314,6 +317,15 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #504 (Medium): Convert Melody to MIDI hangs and fills memory on audio below 100 Hz sample rate
 - #244 (Medium - fixed, not yet verified): One NaN sample in an impulse response makes the Convolution Reverb output NaN for good
+
+## 7. Effect and instrument sound bugs (1 Medium, 3 Low)
+
+**Shared fix:** Per-device fixes, each checked with the golden and every-control tests.
+
+- #511 (Medium): Grain Studio plays out of tune in a non-equal tuning, by several semitones with Glide up (#138 again)
+- #515 (Low): A stolen granular voice's grains keep playing at the old pitch with the new note's envelope
+- #516 (Low): Stutter Repeat with Grid 1 Bar cuts its slice short below about 28 BPM
+- #517 (Low): The Saturating Limiter reports less latency than it adds when 3 ms isn't a whole number of samples
 
 ## Fixed, waiting to be verified
 
