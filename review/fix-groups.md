@@ -6,8 +6,8 @@ the record of each finding's status. A group keeps its number for good, so the r
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-09 17:34 UTC: 5 groups with open work (7 open or partly fixed findings), and 22
-groups whose findings are all fixed and wait to be verified. 201 grouped findings are fixed and not
+As of 2026-12-09 17:38 UTC: 8 groups with open work (16 open or partly fixed findings), and 19
+groups whose findings are all fixed and wait to be verified. 200 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -98,13 +98,17 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #452 (Low - fixed, not yet verified): The capacity test and benchmark start mid-song without chasing the notes already sounding
 - #454 (Low - fixed, not yet verified): The giant-Set report says it reopened whole after comparing only the track count
 
-## 5. Audio thread: allocations, locks and thread starts (10 Medium, 8 Low)
+## 5. Audio thread: allocations, locks and thread starts (11 Medium, 11 Low)
 
 **Shared fix:** Give each device and the engine its buffers in `prepare`, use fixed-size lock-free queues, move frees and thread starts off the audio thread.
 
+- #574 (Low): After a device panics on a worker thread, its track's controller list is lost and grown again on the audio thread
+- #572 (Low): Moving Track Delay, or a device's latency changing, reallocates delay lines on the audio thread
+- #571 (Medium): Routing between tracks asks for memory on the audio thread every block (#20's fix doesn't cover it)
+- #570 (Low): A Hi-Quality effect hands its inner effect stale or zero sidechain channels
 - #488 (Low - fixed, not yet verified): `keep_pool` can start and then tear down a second worker pool for nothing
 - #18 (Medium - fixed, not yet verified): Long recordings reallocate the take on the audio thread
-- #20 (Medium - fixed, not yet verified): Many more allocations on the audio thread every block
+- #20 (Medium - fixed in part, see #571): Many more allocations on the audio thread every block
 - #21 (Medium - fixed, not yet verified): The output waits on a lock shared with the input callback
 - #30 (Medium - fixed, not yet verified): Sending MIDI out can stall the audio thread, and its queue has no limit
 - #45 (Medium - fixed, not yet verified): Grain Studio allocates hundreds of strings on the audio thread every block
@@ -224,10 +228,12 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #479 (Low - fixed, not yet verified): Every sample file below 8 kHz is still read as 8 kHz, so it plays too high and too fast (#121 again)
 - #231 (Low - fixed, not yet verified): The SFZ cap of 1,024 settings per header lets about 2,047 through
 
-## 19. Hanging notes (1 Medium, 2 Low)
+## 19. Hanging notes (2 Medium, 3 Low)
 
 **Shared fix:** Track sounding notes per output and send note-offs whenever a route, chain, effect or the engine changes or stops.
 
+- #575 (Low): A panic in `all_notes_off` when an instrument is switched off isn't counted
+- #569 (Medium): A muted or soloed-out chain in an instrument rack leaves notes hanging (#213 again)
 - #514 (Low - fixed, not yet verified): Cycle Blend and the granular instruments start notes queued before a Stop, which then hang
 - #438 (Medium - fixed, not yet verified): Quitting or turning the audio engine off leaves notes sounding on an external synth
 - #174 (Low - fixed, not yet verified): The Drum Synth's pads can leave a note held
@@ -325,10 +331,12 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #504 (Medium - fixed, not yet verified): Convert Melody to MIDI hangs and fills memory on audio below 100 Hz sample rate
 - #244 (Medium - fixed, not yet verified): One NaN sample in an impulse response makes the Convolution Reverb output NaN for good
 
-## 7. Effect and instrument sound bugs (2 Low)
+## 7. Effect and instrument sound bugs (1 Medium, 3 Low)
 
 **Shared fix:** Per-device fixes, each checked with the golden and every-control tests.
 
+- #576 (Low): `Rng` seeded with 0 stays at 0 for good
+- #573 (Medium): A sidechain on an effect inside a rack chain is ignored
 - #515 (Low - fixed, not yet verified): A stolen granular voice's grains keep playing at the old pitch with the new note's envelope
 - #516 (Low - fixed, not yet verified): Stutter Repeat with Grid 1 Bar cuts its slice short below about 28 BPM
 
