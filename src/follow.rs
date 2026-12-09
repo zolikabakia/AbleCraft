@@ -69,7 +69,13 @@ impl TempoFollower {
                 self.since += 1;
                 if self.since as f32 >= self.rate() {
                     self.since = 0;
-                    if let Some(t) = self.estimate().and_then(|e| self.settle(e)) {
+                    // (no estimate - silence, or too little to go on - forgets a far one waiting
+                    // for its second: two in a row means two in a row - #525)
+                    let est = self.estimate();
+                    if est.is_none() {
+                        self.pending = None;
+                    }
+                    if let Some(t) = est.and_then(|e| self.settle(e)) {
                         moved = Some(t);
                     }
                 }
@@ -156,7 +162,14 @@ impl TempoFollower {
     /// next estimate agrees.
     fn settle(&mut self, est: f64) -> Option<f64> {
         let now = match self.tempo {
-            None => Some(est),
+            // (the first tempo too needs a second estimate that agrees)
+            None => match self.pending {
+                Some(p) if (est / p - 1.0).abs() < 0.04 => Some((est + p) * 0.5),
+                _ => {
+                    self.pending = Some(est);
+                    None
+                }
+            },
             Some(t) if (est / t - 1.0).abs() < 0.04 => Some(t + (est - t) * 0.5),
             Some(_) => match self.pending {
                 Some(p) if (est / p - 1.0).abs() < 0.04 => Some((est + p) * 0.5),
@@ -211,6 +224,20 @@ mod tests {
             let t = follow(bpm, 14.0, 4).expect("a tempo");
             assert!((t - bpm).abs() < 1.5, "{bpm}: heard {t}");
         }
+    }
+
+    /// A jump - the first tempo too - needs two estimates in a row that agree (#525).
+    #[test]
+    fn a_jump_needs_two_estimates_that_agree() {
+        let mut f = TempoFollower::new(48_000.0);
+        assert_eq!(f.settle(120.0), None, "one estimate alone sets nothing");
+        assert_eq!(f.settle(120.4), Some(120.2));
+        assert_eq!(f.settle(90.0), None, "a far one waits");
+        // (silence in between: the block loop forgets it)
+        f.pending = None;
+        assert_eq!(f.settle(91.0), None, "not the second of a pair");
+        assert_eq!(f.tempo, Some(120.2));
+        assert_eq!(f.settle(90.6), Some(90.8), "two in a row move it");
     }
 
     #[test]

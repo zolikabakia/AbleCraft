@@ -604,6 +604,11 @@ impl Granular {
         });
         let r = self.rand() * 2.0 - 1.0;
         let restart = self.on("lfo_restart");
+        // (the grains of the note it played go with it: they would sound on at the old pitch
+        // with the new note's level - #515)
+        for g in self.grains.iter_mut().filter(|g| g.on && g.voice == k) {
+            g.on = false;
+        }
         let v = &mut self.voices[k];
         *v = Voice { on: true, held: true, note, id, vel: vel as f32 / 127.0, due: 1.0, rand: r, pitch: note as f32, bend, slide, press, ..Default::default() };
         v.env.start();
@@ -796,7 +801,9 @@ impl Granular {
             vref.set = st;
             vref.lfo_phase = lfo_ph;
             vref.lfo_rnd = Some(rnd);
-            vref.pitch = pitch;
+            // (kept without the key's tuning, which the next block adds again: kept with it,
+            // the offset piled up block after block - #511)
+            vref.pitch = pitch - tuned;
         }
         self.lfo_phase += lfo_hz * bs;
     }
@@ -1061,6 +1068,8 @@ impl Plugin for Granular {
         }
     }
     fn all_notes_off(&mut self) {
+        // (notes queued for this block don't start after it: nothing would end them - #514)
+        self.events.clear();
         // (the pedal is up and holds nothing: a note-off after this isn't held back)
         self.pedal = false;
         self.pedal_held.clear();
@@ -1471,6 +1480,32 @@ mod tests {
         table[60] = 1200.0;
         let tuned = soundcraft_dsp::with_tuning(Some(&table), play);
         assert!(plain > 50.0 && (tuned / plain - 2.0).abs() < 0.25, "{plain} -> {tuned}");
+    }
+
+    /// Grain Studio in a non-equal tuning, with Glide: the key's offset is added once, not piled
+    /// up block after block (#511).
+    #[test]
+    fn studio_glide_keeps_the_tuning() {
+        let play = || {
+            let mut g = Granular::studio();
+            g.prepare(48_000.0, 512, 2);
+            g.set_sample(Some(tone()));
+            g.set_param("glide", 100.0);
+            g.note_on(0, 60, 100);
+            let mut out = vec![];
+            for _ in 0..80 {
+                let mut io = vec![vec![0.0f32; 512]; 2];
+                g.process(&mut io, 512);
+                out.extend_from_slice(&io[0]);
+            }
+            out[19_200..].windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count() as f32
+        };
+        let plain = play();
+        let mut table = [0.0f32; 128];
+        table[60] = 100.0;
+        let tuned = soundcraft_dsp::with_tuning(Some(&table), play);
+        let semis = 12.0 * (tuned / plain).log2();
+        assert!(plain > 50.0 && (semis - 1.0).abs() < 0.3, "{plain} -> {tuned}: {semis} semitones");
     }
 
     /// Grain Studio's modulation row moves its controls: velocity on Volume makes a soft note

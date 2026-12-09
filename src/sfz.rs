@@ -184,6 +184,7 @@ pub fn parse(text: &str) -> Vec<Region> {
     let mut regions = vec![];
     let mut header = String::new();
     let mut cur: Ops = HashMap::new();
+    let skipped = std::cell::Cell::new(0usize);
     let finish = |header: &str, cur: &Ops, global: &Ops, master: &Ops, group: &Ops, control: &Ops, regions: &mut Vec<Region>| {
         // (at most `MAX_REGIONS`: a huge file stops there)
         if header != "region" || regions.len() >= MAX_REGIONS {
@@ -193,6 +194,16 @@ pub fn parse(text: &str) -> Vec<Region> {
         // <global> copied into every one of many regions froze the window)
         let get = |k: &str| cur.get(k).or_else(|| group.get(k)).or_else(|| master.get(k)).or_else(|| global.get(k));
         let Some(sample) = get("sample").filter(|s| !s.is_empty()) else { return };
+        // (a Multi Sampler zone plays on every note it covers: a release-trigger region, a
+        // later round-robin or a random layer past the first would all sound at once with the
+        // first - so only the region a plain key press plays is kept - #503)
+        let release_trigger = get("trigger").is_some_and(|t| matches!(t.trim(), "release" | "release_key"));
+        let later_round = get("seq_position").and_then(|v| v.trim().parse::<f32>().ok()).is_some_and(|p| p > 1.0);
+        let later_layer = get("lorand").and_then(|v| v.trim().parse::<f32>().ok()).is_some_and(|r| r > 1e-6);
+        if release_trigger || later_round || later_layer {
+            skipped.set(skipped.get() + 1);
+            return;
+        }
         let path = format!("{}{}", control.get("default_path").map(String::as_str).unwrap_or(""), sample).replace('\\', "/");
         // (a finite number only: "nan" parses, and passes through `clamp` into the zone's gain)
         let num = |k: &str| get(k).and_then(|v| v.trim().parse::<f32>().ok()).filter(|v| v.is_finite());
@@ -266,18 +277,44 @@ pub fn parse(text: &str) -> Vec<Region> {
         rest = &rest[p + q + 1..];
     }
     finish(&header, &cur, &global, &master, &group, &control, &mut regions);
+    if skipped.get() > 0 {
+        log::info!("SFZ: {} release-trigger, round-robin or random-layer region(s) left out (one zone plays per key)", skipped.get());
+    }
     regions
 }
 
 /// Builds the instrument at `path` as one Multi Sampler. Returns it and the samples that
 /// couldn't be read.
+/// The most an SFZ file may hold: they are a few KB to a few MB of text.
+const SFZ_LIMIT: u64 = 64 << 20;
+
+/// An SFZ file's text, refused past `SFZ_LIMIT` before it is read.
+fn read_sfz_text(path: &Path) -> Result<String, String> {
+    use std::io::Read;
+    let f = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    if f.metadata().map(|m| m.len()).unwrap_or(0) > SFZ_LIMIT {
+        return Err(format!("{}: too big to be an SFZ file (more than {} MB)", path.display(), SFZ_LIMIT >> 20));
+    }
+    let mut raw = Vec::new();
+    f.take(SFZ_LIMIT + 1).read_to_end(&mut raw).map_err(|e| format!("{}: {e}", path.display()))?;
+    if raw.len() as u64 > SFZ_LIMIT {
+        return Err(format!("{}: too big to be an SFZ file (more than {} MB)", path.display(), SFZ_LIMIT >> 20));
+    }
+    Ok(match String::from_utf8(raw) {
+        Ok(s) => s,
+        Err(e) => e.into_bytes().iter().map(|&b| b as char).collect(),
+    })
+}
+
 pub fn load(song: &mut Song, path: &Path) -> Result<(Device, Vec<String>), String> {
     // (a SoundFont goes the same way, through craft-sf2)
     if crate::sf2::is_sf2(path) {
         return crate::sf2::load(song, path);
     }
-    let raw = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let regions = parse(&String::from_utf8_lossy(&raw));
+    // (read with a size limit, as presets and kits are: a multi-GB file was read whole, twice -
+    // #507; text that isn't UTF-8 is read as Latin-1 rather than refused)
+    let text = read_sfz_text(path)?;
+    let regions = parse(&text);
     if regions.is_empty() {
         return Err(format!("{}: no samples in it", path.display()));
     }
@@ -494,5 +531,39 @@ mod tests {
         assert!(peak(55) > 1e-3, "a key the instrument covers plays");
         assert!(peak(100) < 1e-5, "a key it doesn't cover is silent");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// An SFZ file past the size limit is refused before it is read; text that isn't UTF-8 is read
+/// as Latin-1 (#507).
+#[cfg(test)]
+mod size_tests {
+    use super::*;
+
+    #[test]
+    fn a_huge_sfz_is_refused_before_it_is_read() {
+        let dir = std::env::temp_dir().join(format!("ablecraft-sfz-size-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let big = dir.join("big.sfz");
+        // (a sparse file: its length says too big without writing it)
+        std::fs::File::create(&big).and_then(|f| f.set_len(SFZ_LIMIT + 1)).unwrap();
+        let small = dir.join("latin.sfz");
+        std::fs::write(&small, b"<region> sample=caf\xe9.wav\n").unwrap();
+        let (a, b) = (read_sfz_text(&big), read_sfz_text(&small));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(a.is_err_and(|e| e.contains("too big")));
+        assert!(b.is_ok_and(|t| t.contains("caf\u{e9}.wav")));
+    }
+}
+
+/// Only the region a plain key press plays is kept: release triggers, later round-robins and
+/// random layers past the first stay out (#503).
+#[cfg(test)]
+mod layer_tests {
+    #[test]
+    fn only_the_first_layer_of_a_key_is_kept() {
+        let text = "<region> sample=a1.wav seq_length=2 seq_position=1\n<region> sample=a2.wav seq_length=2 seq_position=2\n<region> sample=rel.wav trigger=release\n<region> sample=r1.wav lorand=0 hirand=0.5\n<region> sample=r2.wav lorand=0.5 hirand=1\n<region> sample=plain.wav";
+        let names: Vec<String> = super::parse(text).into_iter().map(|r| r.sample).collect();
+        assert_eq!(names, vec!["a1.wav", "r1.wav", "plain.wav"]);
     }
 }

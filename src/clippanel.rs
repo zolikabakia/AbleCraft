@@ -1122,9 +1122,10 @@ impl App {
         if shown && self.section(ui, &p, x, w, &mut y, "generate", "Generate") {
             let gen_id = Id::new("gen_tool");
             let gi_last: usize = ui.ctx().data(|d| d.get_temp(gen_id).unwrap_or(0));
-            let gi: usize = nc.tool_get("gen").and_then(|v| v.first()).map(|&i| i.max(0) as usize).unwrap_or(gi_last);
-            let mut gen_pick: Option<usize> = None;
             let gens = crate::transform::GENERATORS;
+            // (one in the list: an index stored past its end is the last, marked in the menu too - #532)
+            let gi: usize = nc.tool_get("gen").and_then(|v| v.first()).map(|&i| i.max(0) as usize).unwrap_or(gi_last).min(gens.len() - 1);
+            let mut gen_pick: Option<usize> = None;
             let gresp = chooser(ui, Rect::from_min_size(pos2(lx, y), vec2(w - 20.0, 16.0)), Id::new("gen_kind"), gens[gi.min(gens.len() - 1)].name, true);
             egui::Popup::menu(&gresp).style(crate::menus::themed_popup).show(|ui| {
                 for (k, t) in gens.iter().enumerate() {
@@ -1306,7 +1307,8 @@ impl App {
             idx.sort_by(|a, b| nc.notes[*a].start.total_cmp(&nc.notes[*b].start));
             let n = idx.len().max(2) - 1;
             for (j, k) in idx.iter().enumerate() {
-                let v = ra as f64 + (rbv - ra) as f64 * j as f64 / n as f64;
+                // (the values as set this frame, a reset or drag included - #531)
+                let v = na as f64 + (nb - na) as f64 * j as f64 / n as f64;
                 nc.notes[*k].vel = v.round().clamp(1.0, 127.0) as u8;
             }
             *changed = true;

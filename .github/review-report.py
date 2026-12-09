@@ -111,7 +111,9 @@ def main():
     order = {c: k for k, c in enumerate(rank)}
     items.sort(key=lambda i: (i["level"] != "error", order[i["code"]], i["file"], i["line"]))
     url = f"https://github.com/{repo}/blob/{os.environ.get('GITHUB_SHA', 'main')}" if repo else ""
-    cur, body, full, cut = None, [], [], 0
+    # (cur: the last heading in the cut report; cur_full: in the full one, which has every item -
+    # a kind that never fit got a heading above each of its lines there - #564)
+    cur, cur_full, body, full, cut = None, None, [], [], 0
     # (each line counted with its newline, and a kind's heading only with its first item that
     # fits: a cut-off list kept empty headings - #108)
     size = sum(len(x) + 1 for x in out)
@@ -119,10 +121,11 @@ def main():
         loc = f"{i['file']}:{i['line']}"
         link = f"[{loc}]({url}/{i['file']}#L{i['line']})" if url else f"`{loc}`"
         line = f"- [ ] {link}: {i['msg']}" + (f" (fix: {i['fix']})" if i["fix"] else "")
-        head = f"\n### `{i['code']}`\n" if i["code"] != cur else None
-        if head:
-            full.append(head)
+        if i["code"] != cur_full:
+            full.append(f"\n### `{i['code']}`\n")
+            cur_full = i["code"]
         full.append(line)
+        head = f"\n### `{i['code']}`\n" if i["code"] != cur else None
         need = len(line) + 1 + (len(head) + 1 if head else 0)
         if size + need > LIMIT:
             cut += 1

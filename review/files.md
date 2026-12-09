@@ -98,74 +98,23 @@ rate, so a 4 kHz sample plays an octave high at double speed.
 
 **Fix:** check the file's size first, or read through `take(limit)`, and refuse anything past a sane limit with a clear message.
 
-### - [ ] 501. Separate Stems can still run out of memory on a recording that passes the 10-minute check (#43 again) (Medium)
+### - [x] 504. Convert Melody to MIDI hangs and fills memory on audio below 100 Hz sample rate (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-09 07:16 UTC, commit `0aa8013` (medium review of part 3, files)
-
-`src/stems.rs:76`: `separate` holds two input spectra, three magnitude grids and eight stem spectra for the whole file at once, about 92 bytes per time-frequency bin, so 600 s at 44.1 kHz peaks near 5.5 GB and at 96 kHz near 11 GB (`fits` counts seconds, not frames). A 9-minute 96 kHz stereo mix passes `fits`, then about 10 GB is allocated on the UI thread; on an 8-16 GB machine AbleCraft is killed or the system thrashes, and the unsaved Set is lost.
-
-**Fix:** Limit by frames times bins (a budget of about 1-1.5 GB) instead of seconds, or work through the file in overlapping time blocks so the full set of spectra is never held at once.
-
-### - [ ] 502. An empty or damaged `instance.key` breaks single-instance for good (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-09 07:16 UTC, commit `0aa8013` (medium review of part 3, files)
-
-`src/single.rs:110`: `pipe_secret` writes `instance.key` with `create_new` and then `write_all`, not atomically. If the file is left empty or wrong (a crash or full disk between create and write, or a second launch reading it before the first one's write lands), `read` fails, `create_new` fails because the file exists, and each launch returns a fresh random key - a different pipe name every time, so every double-click on a Set starts another AbleCraft, and nothing repairs it.
-
-**Fix:** Write the key with `files::write_atomic`, and replace an invalid file with a valid key instead of returning a one-off random key.
-
-### - [ ] 503. SFZ release-trigger regions, round-robins and random layers all play at once on every note (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-09 07:16 UTC, commit `0aa8013` (medium review of part 3, files)
-
-`src/sfz.rs:205`: `parse` reads only keys, velocities, volume, pan, tune and loop, and ignores `trigger=release`, `seq_length`/`seq_position` and `lorand`/`hirand`, so each such region becomes an ordinary Multi Sampler zone and `MultiSampler::start` starts a voice for every zone a note falls in. A piano SFZ with key-release noise and 4 round-robin layers plays all four layers and the release noise on every key press: about 12 dB louder, phasey, with the key-off thump at the attack.
-
-**Fix:** Leave out regions with `trigger=release` or `release_key`, keep only the first round-robin (`seq_position` 1 or missing) and the first random layer (`lorand` 0), and say what was skipped in the notes `load` returns.
-
-### - [ ] 504. Convert Melody to MIDI hangs and fills memory on audio below 100 Hz sample rate (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-09 07:16 UTC, commit `0aa8013` (medium review of part 3, files)
+- **Fixed:** 2026-12-09 11:14 UTC, on top of commit `289c039`. melody_notes steps at least a frame and windows at least two (rates under 100 Hz no longer loop for ever). Test a_very_low_rate_ends.
 
 `src/convert.rs:63`: `hop = (sr * 0.01) as usize` is 0 when the rate is below 100 Hz, which `load_audio` now keeps (only 0 becomes 1); with hop 0, `(0..).map(|k| k * hop).take_while(|i| i + win <= x.len())` never ends and `collect` grows without limit. A WAV whose header says 50 Hz, put in a clip and converted, freezes the window until memory runs out.
 
 **Fix:** `let hop = ((sr * 0.01) as usize).max(1)` and `win.max(2)`, or refuse rates below a few kHz in `convert_to_midi`.
 
-### - [ ] 505. Sets handed to the running AbleCraft can be lost while the new launch says they were handed over (#458 again) (Medium)
+### - [x] 506. A launch whose hand-over write fails takes the single-instance socket from the copy still running (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-09 07:16 UTC, commit `0aa8013` (medium review of part 3, files)
-
-`src/single.rs:205`: in `listen`, a connection that arrives while 8 readers are busy (under 3 s old and not finished), or while 64 reader threads are alive, is dropped by `continue`, after the sender has written into the pipe or socket buffer and returned `Start::Handed`. On Windows pipes `recv_timeout` does nothing, so stalled clients keep their threads and the cap can stay full for the session; from then on a double-clicked Set makes the new launch exit with 'handed 1 Set(s)', and the running AbleCraft never opens it.
-
-**Fix:** Never drop an accepted connection: queue it or read it on the listener thread with a short limit, or have the running copy acknowledge and let the sender open the Set itself without one.
-
-### - [ ] 506. A launch whose hand-over write fails takes the single-instance socket from the copy still running (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-09 07:16 UTC, commit `0aa8013` (medium review of part 3, files)
+- **Fixed:** 2026-12-09 14:20 UTC, on top of commit `289c039`. A launch that reached the running AbleCraft but couldn't finish the hand-over runs beside it and opens its Sets itself; it never takes over the running copy's socket.
 
 `src/single.rs:155`: in `claim_at`, when `Stream::connect` succeeds but `write_all`/`flush` fails, the code falls through to `ListenerOptions::try_overwrite(true)`, which on Linux and macOS unlinks the running copy's socket and binds a new one. If the running copy closes early (busy, or at its reader limit), the second launch gets EPIPE, replaces `ablecraft.sock` and runs as 'First': two windows, later Sets go to the newer one, and the first copy, which may hold unsaved work, can no longer be handed anything.
 
 **Fix:** Take over only when the connect itself failed; when the write fails, retry once or return `Start::Beside` / `First(None)` without overwriting.
 
-### - [ ] 507. Opening a huge `.sfz` reads the whole file into memory, twice, with no size limit (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-09 07:16 UTC, commit `0aa8013` (medium review of part 3, files)
-
-`src/sfz.rs:279`: `sfz::load` uses `std::fs::read` and then copies the bytes again through `String::from_utf8_lossy`, while kits, presets, grooves and tunings go through `files::read_text_limited(path, PRESET_LIMIT)` and refuse an oversized file first. A multi-GB file named `.sfz` dropped on a MIDI track is allocated twice on the UI thread before `parse` can refuse anything, freezing or killing AbleCraft.
-
-**Fix:** Read it with `crate::files::read_text_limited(path, 64 << 20)` (with a lossy UTF-8 fallback if needed), as the other text formats do.
-
-### - [ ] 508. Two SoundFonts of one name can share a sample folder when their 32-bit hashes collide (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-09 07:16 UTC, commit `0aa8013` (medium review of part 3, files)
-
-`src/sf2.rs:35`: `sample_dir` keys the folder on `content_hash(bytes) as u32`, 32 bits of an FNV-1a hash, and `load_into` skips any stretch file that already exists (`if !f.is_file()`), so after a collision (rare, but reachable on purpose, FNV is not collision-resistant) the second font's zones play the first font's WAVs for every stretch with the same preset name, span and rate.
-
-**Fix:** Use the full 64-bit hash (`{:016x}`), or check the stretch file's length or hash before reusing it.

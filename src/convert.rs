@@ -57,8 +57,10 @@ pub fn drum_hits(x: &[f32], sr: f32) -> Vec<(usize, u8, u8)> {
 /// A melody in `x`: (start frame, end frame, note, velocity), from the pitch followed every
 /// 10 ms; pitches held at least 60 ms become notes, quiet or unclear parts are rests.
 pub fn melody_notes(x: &[f32], sr: f32) -> Vec<(usize, usize, u8, u8)> {
-    let hop = (sr * 0.01) as usize;
-    let win = (sr * 0.064) as usize;
+    // (at least a frame's step and a short window: at a rate under 100 Hz the step was 0 and
+    // the frames never ended - #504)
+    let hop = ((sr * 0.01) as usize).max(1);
+    let win = ((sr * 0.064) as usize).max(2);
     // every frame's pitch worked out side by side over the processor's cores
     let starts: Vec<usize> = (0..).map(|k| k * hop).take_while(|i| i + win <= x.len()).collect();
     let frames = crate::par::map(&starts, |&i| {
@@ -322,5 +324,16 @@ mod tests {
             [220.0f32, 261.63, 329.63].iter().map(|f| (std::f32::consts::TAU * f * t).sin()).sum::<f32>() * 0.2
         }).collect();
         assert_eq!(chord_of(&y, SR), Some((9, true)));
+    }
+}
+
+/// Audio at a rate under 100 Hz is followed in steps of at least a frame: the frames end (#504).
+#[cfg(test)]
+mod low_rate_tests {
+    #[test]
+    fn a_very_low_rate_ends() {
+        let x = vec![0.2f32; 500];
+        let _ = super::melody_notes(&x, 50.0);
+        let _ = super::melody_notes(&x, 1.0);
     }
 }

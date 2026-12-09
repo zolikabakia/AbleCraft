@@ -76,19 +76,21 @@ in each Python script's `finally`.
 
 **Fix:** use `Resolve-Path -Relative` (the script already changes to the repository folder), or trim a trailing `\` from `$app`.
 
-### - [ ] 560. mcp-check.py can hang for good, and reports PASS when `wait_for_change` never answers (#102 again) (Medium)
+### - [x] 560. mcp-check.py can hang for good, and reports PASS when `wait_for_change` never answers (#102 again) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-09 08:07 UTC, commit `cdd0794` (medium review of part 8, tools, build scripts and workflows)
+- **Fixed:** 2026-12-09 13:10 UTC, on top of commit `289c039`. mcp-check.py's waiter thread is a daemon and the other process it starts is killed after the wait; a wait_for_change with no answer, an error or no change seen is counted as a failure.
 
 `tools/mcp-check.py:107`: the waiter thread's readline (line 100) blocks with no time limit and the thread isn't a daemon, and after `th.join(30)` a missing answer is only printed (lines 108-109), never added to `failures`. A bug that stops `wait_for_change` from noticing the tempo change prints `wait_for_change answered after 0.0 s: None` and then PASS, and the interpreter never exits because the thread is still in readline, so CI or the person running it waits forever.
 
 **Fix:** Make the thread a daemon (or kill `other` after the join), add `wait_for_change` to `failures` when it gave no answer, an error or no `what`, and end the `other` process.
 
-### - [ ] 568. single-instance-check.py can end with a traceback instead of FAIL (Low)
+### - [x] 568. single-instance-check.py can end with a traceback instead of FAIL (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-09 08:07 UTC, commit `cdd0794` (medium review of part 8, tools, build scripts and workflows)
+- **Fixed:** 2026-12-09 18:05 UTC, on top of commit `289c039`. single-instance-check.py reads a null result as 'not yet' and treats a reported path that isn't there as a mismatch (FAIL), not a traceback. The check was run against the release build and passed (the hand-over reached the running copy).
 
 `tools/single-instance-check.py:60`: `call("app.state").get("result", {})` (line 54) gives None when the answer has `"result": null` or is an auth error, so the next `.get("set")` fails, and `os.path.samefile(opened, song)` raises when the reported path doesn't exist, so a moved Set or a null result ends the run with an AttributeError or FileNotFoundError, not FAIL.
 

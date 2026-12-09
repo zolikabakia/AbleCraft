@@ -1557,6 +1557,11 @@ impl SatLimiter {
         let b = || bq(FilterType::LowShelf, 300.0, 0.7, 48000.0);
         Self { p: Params::new(&SL_INFO), sr: 48000.0, la: [Ring::new(8), Ring::new(8)], env: 1.0, hold: 0, gr: 0.0, tilt: [[b(), b()], [b(), b()]], key: -999.0 }
     }
+    /// The Lookahead's delay in whole samples (3 ms rounded), so the latency reported for
+    /// compensation is the delay it adds.
+    fn lookahead(&self) -> usize {
+        (self.sr * 0.003).round() as usize
+    }
 }
 impl Plugin for SatLimiter {
     basics!(SL_INFO);
@@ -1572,7 +1577,7 @@ impl Plugin for SatLimiter {
         self.hold = 0;
     }
     fn latency(&self) -> usize {
-        if self.p.g(5) >= 0.5 { (self.sr * 0.003) as usize } else { 0 }
+        if self.p.g(5) >= 0.5 { self.lookahead() } else { 0 }
     }
     fn gain_reduction_db(&self) -> f32 {
         self.gr
@@ -1591,7 +1596,8 @@ impl Plugin for SatLimiter {
         let ceil = db_to_gain(self.p.g(1));
         let sat = self.p.g(2) / 100.0;
         let rel = coef(self.p.g(4), self.sr);
-        let la = if self.p.g(5) >= 0.5 { self.sr * 0.003 } else { 0.0 };
+        // (whole samples, the very delay latency() reports)
+        let la = if self.p.g(5) >= 0.5 { self.lookahead() as f32 } else { 0.0 };
         let knee = 1.0 + sat * 2.0;
         let mut max_gr = 0.0f32;
         for i in 0..n {
@@ -2231,6 +2237,24 @@ mod lookahead_tests {
         assert!((io[0][at] - 1.0).abs() < 1e-3, "the peak at the ceiling: {}", io[0][at]);
         // (about 1.9 x 0.5; a recovering gain had it clipped at the ceiling)
         assert!((io[0][at + 1] - 0.95).abs() < 0.01, "the next sample by the same gain: {}", io[0][at + 1]);
+    }
+
+    /// At 44.1 kHz 3 ms is 132.3 samples: the delay is a whole 132, the latency reported (#517).
+    #[test]
+    fn the_delay_is_the_latency_reported_at_44_1() {
+        let mut p = SatLimiter::new();
+        p.prepare(44_100.0, 512, 2);
+        p.set_param("saturation", 0.0);
+        p.set_param("ceiling", 0.0);
+        let mut x = vec![0.0f32; 512];
+        x[50] = 0.5;
+        let mut io = vec![x.clone(), x];
+        p.process(&mut io, 512);
+        let lat = p.latency();
+        assert_eq!(lat, 132);
+        // (all of the click lands on the one sample: none smeared onto its neighbours)
+        assert!((io[0][50 + lat] - 0.5).abs() < 1e-3, "{}", io[0][50 + lat]);
+        assert!(io[0][49 + lat].abs() < 1e-4 && io[0][51 + lat].abs() < 1e-4, "{} {}", io[0][49 + lat], io[0][51 + lat]);
     }
 }
 

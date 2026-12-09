@@ -1139,82 +1139,96 @@ Worked from REVIEW.md and review/ (each fix ticked there with its Fixed date; Ve
 - New `app::app_tests`: Duplicate Time and Copy to Arrangement land where they should; Cut with notes selected cuts the notes, and Snap to Scale that moves nothing makes no step; scene mappings follow their scene, and a clip pasted onto a frozen track is refused; a frozen track refuses a dropped effect, keeps its clips' rows through a scene insert and keeps its name and routing at Unfreeze; Capture Scene's copies get ids of their own.
 - Removed as verified: #409, #411, #157, #413, #325, #282, #160, #401, #69 - each checked to fail with its fix taken out. #162 noted: its paste path is verified, its drop path still to be tried.
 - 484 tests pass; both sound golden tests unchanged; clippy clean.
-\n## Round 110 - fix group 16 (opening, importing, exporting), and more fixes verified
+
+## Round 110 - fix group 16 (opening, importing, exporting), and more fixes verified
 
 - Load IR finds a device on a return or the Main track (#40); Import Audio with several files puts each in a place of its own - the following empty slots, or one after another on the timeline (`import_audio_files`, #164); File > Collect All and Save copies the samples from outside the Set's folder into its Samples/Collected folder, points the Set at the copies and saves - nothing is moved or deleted (`collect_all_and_save`, #173); a rack preset's loose samples go on the pads from C1 upward (#371); a capital M in a file name is major (#241); Import MIDI File in the Session View adds a scene first when the Set has none (#387).
 - Verified with the test App: Locate Missing Samples is an undo step (#166); a default track's modulators point at its own devices (#285); a mapped control's move doesn't join the person's waiting edit (#477).
 - Removed as verified: #166, #285, #477, #40, #241, #371, #164, #173 - each checked to fail with its fix taken out. #387 is fixed, not yet verified.
 - 490 tests pass; both sound golden tests unchanged; clippy clean.
-\n## Round 111 - fix group 12 (command line and startup)
+
+## Round 111 - fix group 12 (command line and startup)
 
 - One parser reads every argument before anything runs (`parse_args`, `Cli`, `Mode`): a Set named after `--export` is the one exported, and one that won't open is an error, not the demo (#88); typos and missing values are errors with the usage, exit code 2 (#92); an option never takes another option as its value (#185); every Set named is kept and handed to a running AbleCraft (#187); `--export` writes the whole arrangement unless `--loop` (#300) and refuses an unknown file ending (#301); failures exit with 1. A launch with `--control` or `--arrangement` starts its own copy (#87); report write errors and a stress problem exit with 1 (#186); ABLECRAFT_GRAPHICS takes its names in any case and says an unknown one (#188); the Graphics setting goes back to OpenGL only for the renderer's start-up error, and only when the setting chose it (#229). The file log starts only for the window and the long runs.
 - Removed as verified: #88, #92, #185, #187, #300, #301 (`cli_tests`, and tried with the release build: a typo exits 2 with the usage, `mix.flc` and a broken Set exit 1, `--export --demo3` writes the whole 182 s). #87, #186, #188 and #229 are fixed, not yet verified.
 - 492 tests pass; both sound golden tests unchanged; clippy clean.
-\n## Round 112 - most of fix group 10 (size and count limits)
+
+## Round 112 - most of fix group 10 (size and count limits)
 
 - One size-checked text read, `files::read_text_limited`: kits, presets, grooves and tunings at most 64 MB, a plain (not gzip) preset or Set of the original's 512 MB, an AbleCraft Set 1 GB - refused before they are read (#378, #408). Gzip text is checked by its bytes before it becomes text (#230); an SFZ header stops at 1,024 settings (#231).
 - The Generate tools and Connect stop at 100,000 notes in the clip and a million grid steps (`MAX_GEN_NOTES`, `gen_end`, #134, #250); Arpeggiate skips a length that isn't a number, stops at the same limit (#169), and groups and marks its notes in one pass (#291). An assistant's call takes at most 32 effects on a new track, 64 devices on a track, and 100,000 notes in a call or a clip (#361).
 - Removed as verified: #134, #250 (`generators_stop_at_their_limits`), #169, #291 (`arpeggiate_is_bounded`), #361 (`one_call_cant_flood_the_set`), #378 (`text_past_the_limit_is_refused`), #230 (`a_cut_inside_a_character_is_still_too_big`) - each checked to fail with its fix taken out. #408 and #231 are fixed, not yet verified; #42, #43 and #120 stay open.
 - 497 tests pass; both sound golden tests unchanged; clippy clean.
-\n## Round 113 - the rest of fix group 10, and fix group 14 (Multi Sampler, SoundFont, SFZ)
+
+## Round 113 - the rest of fix group 10, and fix group 14 (Multi Sampler, SoundFont, SFZ)
 
 - Group 10: a SoundFont writes at most four times its sample pool as WAV files (#42), each named with its rate (#239); Separate Stems takes recordings up to 10 minutes (#43); Convert to MIDI analyses up to 5 minutes at once (#120).
 - Group 14: the Multi Sampler keeps a key struck again under the pedal (#233), queues the pedal and All Notes Off with the notes in their order (#376), plays on when its zones are sent again - a voice stops only when its zone is gone or holds another sample (#234) - and loops a looped zone through its release (#370). SFZ comments are read in order, any number a line (#374); its offsets and loop points reach the zones (#375); a root pushed past the keys keeps the rest in the tuning (#377). A SoundFont sample keeps its own rate (#121). The One-Shot Sampler fades its hits out over about 10 ms at Stop (#242).
 - Removed as verified: #233, #376, #234, #370 (`notes_live_through_pedals_zone_changes_and_loops`), #374, #375 (`comments_and_loop_points_are_read`), #242 (`stop_fades_a_hit_out`) - each checked to fail with its fix taken out. #42, #239, #43, #120, #377 and #121 are fixed, not yet verified.
 - 500 tests pass; both sound golden tests unchanged; clippy clean.
-\n## Round 114 - fix group 13 (check and tool scripts)
+
+## Round 114 - fix group 13 (check and tool scripts)
 
 - The check scripts can fail: each counts its failures and ends with 1 - linux-feature-check (every MCP reply, the exported and saved files, every export format, the stress report, the picture), mcp-batch-undo-check (the tempo after the batch), single-instance-check (PASS or FAIL), mcp-check (any tool error that isn't an expected refusal) (#102). They wait for AbleCraft properly and say when it doesn't start (#104, #310), report an error answer or a closed bridge instead of a traceback (#110, #311), and linux-feature-check runs from anywhere (#313). capture-popups' wheel step takes only its key names (#315); remove-unused-files.ps1 drops the stale soundcraft-dsp part and shows paths right at a drive root (#111, #436).
 - The hand-over pipe of a separate AbleCraft home (ABLECRAFT_HOME) is its own, so a check never hands its Set to the person's AbleCraft (#307). A launch with `--control` or `--arrangement` runs beside a running copy (asking with a probe line that does nothing) and is still the listener when none runs (#87, `claim_or_run_beside`) - the first version of #87 left such a copy not listening, which single-instance-check caught.
 - Removed as verified: #102, #104, #110, #307, #311 (single-instance-check, mcp-batch-undo-check and mcp-check run against the release build: PASS, exit 0; mcp-check's failure path seen with exit 1), #87 (`a_second_launch_hands_its_sets_over`, extended with the probe). #111, #436, #310, #315 and #313 are fixed, not yet verified.
 - 500 tests pass; both sound golden tests unchanged; clippy clean.
-\n## Round 115 - most of fix group 8 (clip positions, loops and offsets)
+
+## Round 115 - most of fix group 8 (clip positions, loops and offsets)
 
 - One helper stretches a clip's own timeline, `model::scale_clip_time` (length, loop start, markers, envelopes): a warped clip's tempo change moves its warp markers' beats and envelopes with it, and takes a tempo below the lowest as the lowest (#59, #273); Stretch x2 and /2 on the whole clip use it (#171).
 - Arpeggiate keeps each note's probability, velocity range and expression (#292). Consolidate takes only what is heard - not a deactivated clip (#382), not notes past a non-looping clip's End marker, notes cut at the loop's turn, at most 100,000 passes (#62) - and keeps the clips' groove and linked envelopes where they were heard (#154). Export MIDI Clip writes from the start marker to the clip's end (#379). A note recorded into a split clip's right half lands where that half plays from (#403). A clip let go after a drag cuts what it landed on, as Paste does (`land_arr_clip`, #405).
 - Removed as verified: #59, #273, #292, #382, #62, #154, #379, #403, #405 - each checked to fail with its fix taken out. #171 is fixed, not yet verified; #118, #153, #208, #266 and #272 stay open.
 - 505 tests pass; both sound golden tests unchanged; clippy clean.
-\n## Round 116 - part of fix group 7 (effect and instrument edge cases)
+
+## Round 116 - part of fix group 7 (effect and instrument edge cases)
 
 - Delay lines sized for the longest synced times at the slowest tempo (20 BPM): Tempo Echo 24.5 s with its read kept inside the line (#52), Granular Delay 26 s with grains never starting past it (#133, #252), Triple Filter Delay 12.2 s (#133); Spectral Delay's history from the sample rate (#139); Dual Reverb's predelay room for full Predelay and Size (#144); the Frequency Shifter's benchmark branch no longer shifts twice (#257). The recorded device sounds (golden) are unchanged: these only act at the edges.
 - Grain Stream keeps a per-voice LFO phase whenever LFO Key is up, so the key scales the rate (#393); the granular Random LFO holds a level for each cycle instead of a new one each block (#130); Cycle Blend's Blend mode plays sample B alone (#143). The every-control sweep lists Grain Stream's LFO Restart as not shown by its notes, which start where the shared LFO does; `the_lfo_follows_key_and_rate` covers it.
 - Removed as verified: #393, #130 (`the_lfo_follows_key_and_rate`), #143 (`blend_with_only_sample_b_plays`), each checked to fail with its fix taken out. #52, #133, #252, #139, #144 and #257 are fixed, not yet verified. The rest of group 7 changes default sounds and stays open for now.
 - 540 tests pass; both sound golden tests unchanged; clippy clean.
-\n## Round 117 - the reopened findings, a group drag, and part of fix group 9 (work every frame)
+
+## Round 117 - the reopened findings, a group drag, and part of fix group 9 (work every frame)
 
 - Network Sync: a copy still joining sends its tempo with stamp 0, so its first message can't switch the session, whatever its id (#480, completing #192). `stems::separate`'s doc comment back on it (#481).
 - Session View: a track header dragged moves a group with all its tracks, counts the columns shown, and the moved track joins the group it lands in (`Song::move_track_block`, #71).
 - Work no longer done every frame: the note editor's scale fold copies only the key and scale (`KeyScale`, #66); the browser's Current Project list, the files' dates and the User Library's folders are read once until a section is opened (#75, #78); the plug-in list stays in memory after its first read (#198, #289); the clip overview draws the clip in place, a few notes a pixel (#178); the Groove chooser's library grooves are read once (#77).
 - Removed as verified: #480 (`a_joining_copy_cant_switch_the_session`), #71 (`a_dragged_group_moves_whole`), #75 and #78 (`folder_lists_and_dates_are_read_once`) - each checked to fail with its fix taken out. #481, #192, #66, #198, #289, #178 and #77 are fixed, not yet verified.
 - 544 tests pass; both sound golden tests unchanged; clippy clean.
-\n## Round 118 - the rest of fix group 9 (work every frame)
+
+## Round 118 - the rest of fix group 9 (work every frame)
 
 - The engine publishes the recording latency and the browser preview's sound and position with its other readouts (`Glance::rec_latency`, `Glance::preview`, `RtView`): the control bar's sample rate, the browser's preview playhead, Settings' sample rate and latency, and an assistant's live state no longer lock the engine every frame (#82, #290, #202). Settings > Audio lists the inputs once and on rescan (#167) and hands clock ports on only when a Sync toggle changes (#290). The selection check reuses last frame's note check when nothing was edited or picked - no allocation on an idle frame (#385). The MPE tab draws only the curves in view (#448). The browser orders its list in one pass per row (#168, in part: the tag chips still scan per chip).
 - `live_state_counts_bars_from_zero` sets the frame's view (`rv.beat`) rather than the engine's, as `live_state` now reads it.
 - Removed as verified: #385 (`an_idle_frame_checks_nothing_again`, with the counting allocator), #202 (`live_state_counts_bars_from_zero`), each checked to fail with its fix taken out. #82, #290, #167 and #448 are fixed, not yet verified; #168 is partly fixed.
 - 546 tests pass; both sound golden tests unchanged; clippy clean.
-\n## Round 119 - part of fix group 6 (interface details)
+
+## Round 119 - part of fix group 6 (interface details)
 
 - Stacks' Chord Every reads as it writes ("1 Bar" for a chord a bar, #254); Euclidean says the hits it used (#255) and Chop the notes it cut (#256). Narrow Grid from a one-bar grid goes to the grid just finer than the bar in any signature (`grid_below_bar`, #286). Cut with a block of slots picked takes the one clip it copied (#402); copied notes are refused for an audio clip (#412). The signature denominator drags reach 32 and 64 (#295); Settings' metronome volume goes to 200 % like the popup (#426); loading Cycle Blend's B first leaves A empty (#176); the Clip panel's positions show whole sixteenths (#421).
 - Removed as verified: #254, #255, #256 (`the_tools_say_what_they_did`), #286 (`narrowing_a_bar_grid_goes_finer`), #402, #412 (`cut_and_paste_take_only_what_they_hold`) - each checked to fail with its fix taken out. #295, #426, #176 and #421 are fixed, not yet verified.
 - 549 tests pass; both sound golden tests unchanged; clippy clean.
-\n## Round 120 - most of the rest of fix group 6 (interface details)
+
+## Round 120 - most of the rest of fix group 6 (interface details)
 
 - A clip drag carries only the automation under it when the drag began (#161); a playing session clip dragged to the empty area keeps playing on the new track - its play state read before the engine is synced for the new track (#407). The View menu's zoom steps from the setting (#415); a squeezed fader ignores presses (#80); automation points follow Snap to Grid (#165); a Ctrl+drag on notes let go where it began leaves no copies (#410); tap to start needs two taps (#414); a new drum pad effect's chain is named after the pad's note (#424); the pad Volume knob has the chain list's range and the pad's own value (#425); a quick MPE point drag grabs the pressed point (#443).
 - Removed as verified: #407 (`a_playing_clip_moved_to_a_new_track_keeps_playing`, checked to fail without its fix). The rest are fixed, not yet verified (#161's rule is tested in `a_dragged_clip_carries_only_its_own_automation`; the drag that calls it is an interface path). #175 stays open.
 - 551 tests pass; both sound golden tests unchanged; clippy clean.
-\n## Round 121 - most of fix group 17 (samples decoded more than once)
+
+## Round 121 - most of fix group 17 (samples decoded more than once)
 
 - `load_audio` hands out a file already decoded and still in use, by path, size and time, instead of decoding it again: a loop in 60 clips, a sample in many zones and a SoundFont stretch in many regions are one copy (#232, #373). A SoundFont's samples go into a folder named after the font and a hash of its contents, and a stretch already written there isn't written again (#41). Only .adg and .adv presets are read to tell an audio-effect preset - not a SoundFont, SFZ or kit (#237). Missing samples are looked up by name in each folder walked once per load (kept half a minute, 50,000 entries at most) instead of a walk per sample (#39).
 - Removed as verified: #232, #373 (`a_file_in_use_is_decoded_once`), #41 (`fonts_of_one_name_keep_their_own_samples`), #237 (`only_presets_are_read_for_their_kind`), #39 (`missing_samples_are_found_from_one_walk`) - each checked to fail with its fix taken out. #271 (samples held twice in memory) stays open.
 - 555 tests pass; both sound golden tests unchanged; clippy clean.
-\n## Round 122 - samples held once, and fix group 5 (memory asked for on the audio thread)
+
+## Round 122 - samples held once, and fix group 5 (memory asked for on the audio thread)
 
 - A loaded sample's channels are held once, in the buffer the instruments play, and read through `AudioData::ch()` (#271).
 - Resonators keep their delay lengths in an array; Three-Band Dynamics splits each frame as it plays instead of into a buffer made each block; the Vocoder sets its filters in place when a band moves (#48). A drum kit macro is read by index, not by a name built each time (#51). The Multi Sampler and One-Shot Sampler reserve room for 256 events a block and drop any past it, and the pedal's held notes keep their room (#235). Pitch Correct's pitch detection works in space sized in `prepare` (#245). The Auto Filter's sidechain key is copied into two channels sized in `prepare` (#392).
 - Removed as verified: #271 (`a_sample_is_held_once`), #48, #245, #392 (`effects_play_without_asking_for_memory`, `the_auto_filter_hears_its_key`), #51 (`a_kit_macro_moves_without_asking_for_memory`), #235 (`samplers_queue_notes_without_asking_for_memory`) - each checked to fail with its fix taken out.
 - 560 tests pass; both sound golden tests unchanged; clippy clean.
-\n## Round 123 - unused renders deleted, and the first of fix group 7 (sound bugs)
+
+## Round 123 - unused renders deleted, and the first of fix group 7 (sound bugs)
 
 - The person allowed deleting old Freeze/Bounce renders and re-recording the reference sounds (2026-12-07). No old renders were found on this computer.
 - Each Freeze and Bounce render made in a run is kept track of; at exit those that the Set, no undo or redo step and no Set file written in the run uses are deleted. Renders from earlier runs are never touched: another Set sharing the Samples folder may use them (#475).
@@ -1222,7 +1236,8 @@ Worked from REVIEW.md and review/ (each fix ticked there with its Fixed date; Ve
 - Golden sounds re-recorded for multi_drive, pedal, tube_drive, vinyl and snare_synth only (the report showed no other device changed); the demo Set's recording followed.
 - Removed as verified: #475 (`unused_renders_are_deleted`, `each_freeze_writes_its_own_render`), #129, #137 (`drives_leave_no_offset`), #135 (`the_snare_tone_has_no_click_each_cycle`) - each checked to fail with its fix taken out.
 - 563 tests pass; clippy clean.
-\n## Round 124 - the rest of fix group 7's open sound bugs
+
+## Round 124 - the rest of fix group 7's open sound bugs
 
 - Pitch Correct analyses at about 24 kHz at any rate, so it works at 96 kHz and above (#46); its dry sound is delayed by its latency to meet the wet (#127); with nothing to correct it fades over 20 ms to one still read head at the latency instead of two heads 700 samples apart (#136).
 - The Saturating Limiter holds its lowest gain through the lookahead before releasing, so a peak seen ahead is still held down when it comes out (#128).
@@ -1232,85 +1247,151 @@ Worked from REVIEW.md and review/ (each fix ticked there with its Fixed date; Ve
 - Golden sounds re-recorded: only pitch_correct and the three spectral effects changed (the limiter's and looper's golden runs were unchanged).
 - Removed as verified: #46 (`pitch_correct_works_at_96_khz`), #127 (`pitch_correct_dry_meets_wet`), #136 (`pitch_correct_settles_to_one_head`), #128 (`a_peak_seen_ahead_is_held_down`), #203 (`an_echo_waits_for_its_first_repeat`), #246 (`spectral_dry_sound_is_in_time`), #247 (`overdub_writes_each_sample_once`) - each checked to fail with its fix taken out.
 - 570 tests pass; clippy clean.
-\n## Round 125 - fix group 7 closed
+
+## Round 125 - fix group 7 closed
 
 - The Frequency Shifter's shift is in `FreqShifter::run(io, frames, every_sample)`, so its benchmark way can be tested without the shared control rate.
 - Removed as verified: #52 (`a_long_synced_echo_comes_on_time`: 2 bars at 90 BPM arrive at 5.33 s), #133 and #252 (`long_delays_fit_their_lines`), #139 and #144 (`lines_hold_their_longest_times`, at 48, 96 and 192 kHz), #257 (`the_benchmark_way_shifts_the_same`) - each checked to fail with its fix taken out. Fix group 7 has no findings left.
 - 574 tests pass; golden sounds unchanged; clippy clean.
-\n## Round 126 - the open test and startup findings (ISSUES.md)
+
+## Round 126 - the open test and startup findings (ISSUES.md)
 
 - Marked fixed, not yet verified, as the person asked: #83, #84, #85, #89, #91, #93, #94, #96, #177, #180, #181, #182, #189, #190, #191, #299, #302, #303, #304, #398, #447, #482. #95 re-checked: not a bug (the numbers are sample offsets, not channels). #90, #184 and #298 stay open.
 - Golden device data re-recorded: only the sample and drum instruments (now given a sample and note 36), Stutter Repeat and Expander/Gate changed; the demo Set's recording is unchanged.
 - 574 tests pass; clippy clean.
-\n## Round 127 - instruments and effects (ISSUES.md)
+
+## Round 127 - instruments and effects (ISSUES.md)
 
 - Marked fixed, not yet verified: #45, #140 (`held_chords_play_without_asking_for_memory`), #394 (`controls_are_found_by_id`), #391 (`many_mappings_apply_once_and_are_capped`), #253 (golden unchanged), #389 (`partitions_wait_when_the_builder_is_gone`), #397 (`a_pluck_fills_only_the_string_it_plays`) - the tests each checked to fail with their fix taken out.
 - 579 tests pass; golden sounds unchanged; clippy clean.
-\n## Round 128 - audio engine and MIDI out (ISSUES.md)
+
+## Round 128 - audio engine and MIDI out (ISSUES.md)
 
 - Marked fixed, not yet verified: #25 (`a_small_scratch_is_caught`, `a_short_buffer_is_caught`), #19 (`worker_threads_are_started_off_the_audio_thread`), #30 (`a_stuck_port_drops_messages_without_waiting`), #23 (`a_scene_tempo_is_handed_over_before_the_launch`), #24 (`the_widest_bus_plays_without_asking_for_memory`) - each checked to fail with its fix taken out.
 - 585 tests pass; clippy clean.
-\n## Round 129 - samples, test tone, tempo follower (ISSUES.md)
+
+## Round 129 - samples, test tone, tempo follower (ISSUES.md)
 
 - Marked fixed, not yet verified: #479 and #121 (`a_low_rate_file_keeps_its_rate`), #294 (`the_test_tone_is_not_freed_by_the_engine`), #60 (`listening_asks_for_no_memory_at_any_rate`) - each checked to fail with its fix taken out (the `lag_lo` floor is a guard the hop scaling already keeps from being needed).
 - 588 tests pass; clippy clean.
-\n## Round 130 - files and editing (ISSUES.md)
+
+## Round 130 - files and editing (ISSUES.md)
 
 - Marked fixed, not yet verified: #326 (`only_the_sets_own_refusals_are_counted`), #272 (`slicing_takes_only_the_audio_played`), #266 (`audio_quantize_keeps_hand_placed_markers`), #153 (`consolidated_warped_audio_stays_warped`) - each checked to fail with its fix taken out.
 - 592 tests pass; clippy clean.
-\n## Round 131 - tempo lane renders, browser filters (ISSUES.md)
+
+## Round 131 - tempo lane renders, browser filters (ISSUES.md)
 
 - Marked fixed, not yet verified: #208 (`renders_follow_the_tempo_lane`), #168 (`filter_checks_pick_the_right_rows_quickly`, with `a_long_list_is_ordered_quickly` from before) - each checked to fail with its fix taken out.
 - 594 tests pass; clippy clean.
-\n## Round 132 - Convert to MIDI, Cycle Blend (ISSUES.md)
+
+## Round 132 - Convert to MIDI, Cycle Blend (ISSUES.md)
 
 - Marked fixed, not yet verified: #118 (`converted_hits_follow_the_clips_warping`), #49 (`an_analysis_is_made_once_and_lives_with_its_sample`) - each checked to fail with its fix taken out. #175 got a note: the view shares the engine's analysis, kept with its sample; the analysis of a new sample still runs once on the interface thread.
 - 596 tests pass; clippy clean.
-\n## Round 133 - recording and the audio thread's memory (ISSUES.md)
+
+## Round 133 - recording and the audio thread's memory (ISSUES.md)
 
 - Marked fixed, not yet verified: #18 (`a_long_take_fills_chunks_made_ahead`, `room_is_made_for_each_armed_track`), #20 (`playing_asks_for_no_memory`: the demo Sets, a busy Set with MIDI effects, a rack, an LFO and sends, and a track recording its input, 400 blocks each with no allocation) - each checked to fail with its fix taken out.
 - 599 tests pass; golden sounds unchanged; clippy clean.
-\n## Round 134 - the input ring and rack chains (ISSUES.md)
+
+## Round 134 - the input ring and rack chains (ISSUES.md)
 
 - Marked fixed, not yet verified: #21 (`frames_pass_between_threads_in_order`, and the input tests now through the ring), #207 (`deleting_a_chain_keeps_the_others_devices`) - each checked to fail with its fix taken out.
 - 601 tests pass; clippy clean.
-\n## Round 135 - the edit fuzz (ISSUES.md)
+
+## Round 135 - the edit fuzz (ISSUES.md)
 
 - Marked fixed, not yet verified: #184 (`the_check_catches_damage_the_fuzz_used_to_miss`), #298 (`random_edits_keep_the_set_whole` now asks for notes played; fails with the launches and jumps taken out), #90 (the four tests named, all passing).
 - 602 tests pass; clippy clean.
-\n## Round 136 - Network Sync note, hand-over pipe, convolution limit (ISSUES.md)
+
+## Round 136 - Network Sync note, hand-over pipe, convolution limit (ISSUES.md)
 
 - Marked fixed, not yet verified: #8 (the note in Settings), #126 (`the_secret_is_random_and_kept`, which checks the pipe is named with it), #390 (`a_long_decay_is_bounded_at_high_rates`) - the tests checked to fail with their fixes taken out.
 - The codec tests now give each file a folder of its own: sharing one, a test could take it away while another was about to write into it (a failure seen once, from the round 126 clean-up).
 - 604 tests pass (twice); clippy clean.
-\n## Round 137 - Cycle Blend analysis in the background (ISSUES.md)
+
+## Round 137 - Cycle Blend analysis in the background (ISSUES.md)
 
 - Checked: the folder is the same as GitHub (`d57bb02`, nothing changed beside it).
 - Marked fixed, not yet verified: #175 (`a_live_source_is_analysed_off_the_engine`, checked to fail with its fix taken out).
 - 605 tests pass; golden sounds unchanged; clippy clean.
-\n## Round 138 - packaging and check scripts (ISSUES.md)
+
+## Round 138 - packaging and check scripts (ISSUES.md)
 
 - Marked fixed, not yet verified: #112, #312, #432, #435, #314 (scripts checked with sh -n and py_compile; the version pattern tried on `version = "0.4.0" # beta`, `version="0.4.0-beta.1"` and an empty one). #107 noted: the scripts are done, build.yml is not.
 - The scripts were not run end to end here (they need Linux, macOS or the release build): a try-out on those systems will verify them.
-\n## Round 139 - the GitHub workflows (ISSUES.md)
+
+## Round 139 - the GitHub workflows (ISSUES.md)
 
 - Edits to `.github/` were allowed this time. Marked fixed, not yet verified (a CI run will verify them): #98, #97, #105, #430, #434, #429, #99, #106, #308, #101, #14, #108, #109, #15, #107.
 - Checked here: both workflows parse as YAML with the jobs, needs, conditions and groups intended; review-report.py tried on a fake clippy output of 3,000 findings (cut to 60,045 characters with no empty headings, the whole list written to its own file), on a failed clippy (says it did not run) and on a clean one (0 findings).
 - Left: #309 (pinning actions to commit SHAs needs their current SHAs) and #431 (pinning the Rust version, which also changes local builds), plus signing and packaging choices.
-\n## Round 140 - Windows runtime, Linux file type, older Linux (ISSUES.md)
+
+## Round 140 - Windows runtime, Linux file type, older Linux (ISSUES.md)
 
 - Marked fixed, not yet verified: #427 (static C runtime; the release exe's import table lists no C runtime DLL), #433 (Linux file type), #306 (Linux release built on Ubuntu 22.04). The scripts and the workflow parse; the next CI run and a try-out on Linux and a clean Windows verify them.
 - 605 tests pass with the new runtime setting; clippy clean.
-\n## Round 141 - pinned actions, Rust version and appimagetool (ISSUES.md)
+
+## Round 141 - pinned actions, Rust version and appimagetool (ISSUES.md)
 
 - Marked fixed, not yet verified: #309 (actions pinned to commits, with Dependabot), #431 (Rust 1.99.1 named in every job), #100 (appimagetool 1.9.1 checked by SHA-256; the x86_64 download matched). The workflows parse; the next CI run verifies them.
-\n## Round 142 - macOS file opening, a Windows installer, #95 closed (ISSUES.md)
+
+## Round 142 - macOS file opening, a Windows installer, #95 closed (ISSUES.md)
 
 - Asked the person which of the remaining issues to do: all three of the ones not needing accounts.
 - #428 marked fixed, not yet verified: the macOS Apple-event handler (craft-platform's `apple_events`, with `fmv-macos-events` 0.1.0 added to `vendor/crates` by hand from crates.io, its SHA-256 checked against crates.io's and Cargo.lock's). `cargo check --target aarch64-apple-darwin` passes with no warnings.
 - #342 fixed in part: a Windows installer (Inno Setup, `tools/ablecraft-setup.iss`), built by `package-windows.sh` and the Windows release job; not compiled here (no Inno Setup on this computer), the next CI run makes it. Still open: an in-app update check, macOS and Linux installers.
 - #95 closed at the person's request as not a bug, moved to FIXED.md with the reason.
-\n## Round 143 - downloads that update in place (ISSUES.md)
+
+## Round 143 - downloads that update in place (ISSUES.md)
 
 - The person declined an update check inside AbleCraft: one download per platform that installs or updates the earlier version, with the install folder chosen in the Windows setup.
 - #342 marked fixed, not yet verified: the Windows setup's folder page always shown; a Linux .tar.gz with an install.sh that remembers its folder and version and updates in place (tried here in a scratch home: install, update, remove); release notes per platform.
+
+## Round 145 - the new review's findings, first batch (ISSUES.md)
+
+- Marked fixed, not yet verified: #529 (High: empty waveforms), #483, #484, #485, #486, #487 (and the rest of #18), #488, #489, #490, #492, #493, #494, #495, #498 - each with a test checked to fail with its fix taken out where one applies.
+- 616 tests pass; clippy clean.
+
+## Round 146 - interface findings of the new review (ISSUES.md)
+
+- Marked fixed, not yet verified: #538, #540, #541, #543, #544, #526 - each with a test checked to fail with its fix taken out, but #526 and #540 (a field and a drag: a try-out verifies them).
+- 620 tests pass; clippy clean.
+
+## Round 147 - files, hand-over, instruments (ISSUES.md)
+
+- Marked fixed, not yet verified: #501, #504, #505, #507, #511, #512 - each with a test, checked to fail with its fix taken out (but #504, whose undone fix would hang the test).
+- 626 tests pass; clippy clean.
+
+## Round 148 - editing, SFZ layers, fuzz and panic counts (ISSUES.md)
+
+- Marked fixed, not yet verified: #503, #518, #519, #520, #550, #551 - each with a test checked to fail with its fix taken out.
+- 630 tests pass; clippy clean.
+
+## Round 149 - installers, CI, MCP check and small fixes (ISSUES.md)
+
+- Marked fixed, not yet verified: #502, #517, #521, #528, #549, #552, #556, #557, #558, #559, #560, #561. The tests for #502, #517 and #521 fail with the fix taken out; the installer and CI changes wait for a CI run.
+- 633 tests pass; clippy clean.
+## Round 150 - MIDI out, commands, MCP waits, dialogs and samplers (ISSUES.md)
+
+- Marked fixed, not yet verified: #491, #496, #497, #499, #500, #506, #508, #509, #510. The tests for #496, #497 and #508 fail with the fix taken out.
+- 636 tests pass; clippy clean.
+## Round 151 - instruments, slicing, tempo following and zones (ISSUES.md)
+
+- Marked fixed, not yet verified: #513, #514, #515, #516, #522, #523, #524, #525, #527. The tests for #513, #523 and #524 fail with the fix taken out.
+- 638 tests pass; clippy clean.
+## Round 152 - interface details (ISSUES.md)
+
+- Marked fixed, not yet verified: #530, #531, #532, #533, #534, #535, #536, #537, #539, #542, #545, #546, #547, #548. The tests for #542, #545 and #546 fail with the fix taken out.
+- 641 tests pass; clippy clean.
+## Round 153 - startup, tests, installers and CI (ISSUES.md)
+
+- Marked fixed, not yet verified: #553, #554, #555, #562, #563, #564, #565, #566, #567. The test for #555 fails with the fix taken out; install.sh's version order and review-report.py were tried by hand.
+- Also #568 (single-instance-check.py), run against the release build: PASS.
+- 643 tests pass; clippy clean.
+
+## Round 154 - 40 findings verified (ISSUES.md, FIXED.md)
+
+- Moved to FIXED.md: #484-487, #489, #490, #492-495, #498, #501-503, #505, #507, #508, #511-513, #517-521, #523, #524, #529, #538, #541-546, #550, #551, #555 - each by a test checked to fail with its fix taken out (#489 and #490 are comment changes, shown by the diff). The test names are in each row.
+- Left in ISSUES.md as fixed, not yet verified: the fixes without such a test (UI details, installers and CI, which need a try-out or a CI run), and #483, #488, #504.

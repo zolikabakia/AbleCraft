@@ -14,8 +14,9 @@ on:
   workflow_dispatch:
 
 concurrency:
-  # (a deleted tag never joins a branch of the same name - #434)
-  group: review-${{ github.event_name == 'delete' && format('{0}-{1}', github.event.ref_type, github.event.ref) || github.ref_name }}
+  # (a deleted tag never joins a branch of the same name - #434 - and a deletion's group never
+  # matches a push's: each kind has its own prefix - #565)
+  group: review-${{ github.event_name == 'delete' && format('delete-{0}-{1}', github.event.ref_type, github.event.ref) || format('run-{0}', github.ref_name) }}
   cancel-in-progress: true
 
 # (read only by default: only the jobs that write the fix list get issues: write, and the token

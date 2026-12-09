@@ -17,8 +17,15 @@ ISCC_EXE="${ISCC:-}"
 [ -n "$ISCC_EXE" ] || ISCC_EXE=$(command -v iscc || command -v ISCC || true)
 [ -n "$ISCC_EXE" ] || [ ! -x "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" ] || ISCC_EXE="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
 if [ -n "$ISCC_EXE" ]; then
-    "$ISCC_EXE" //Q "//DAppVersion=$VERSION" "//DAppExe=$(cygpath -w "$PWD/dist/AbleCraft-$VERSION-windows-x64.exe")" "//DOutDir=$(cygpath -w "$PWD/dist")" tools/ablecraft-setup.iss
+    # (Windows' version resource takes numbers only: a pre-release's "-beta.1" is left out of
+    # it - #558)
+    "$ISCC_EXE" //Q "//DAppVersion=$VERSION" "//DNumVersion=${VERSION%%[-+]*}" "//DAppExe=$(cygpath -w "$PWD/dist/AbleCraft-$VERSION-windows-x64.exe")" "//DOutDir=$(cygpath -w "$PWD/dist")" tools/ablecraft-setup.iss
     echo "made dist/AbleCraft-$VERSION-windows-x64-setup.exe"
+elif [ -n "${REQUIRE_INSTALLER:-}" ]; then
+    # (a release promises the setup: with no Inno Setup the build fails rather than going out
+    # without it - #561)
+    echo "no Inno Setup (ISCC), and REQUIRE_INSTALLER is set: the installer can't be made" >&2
+    exit 1
 else
     echo "no Inno Setup (ISCC): the installer isn't made, only the program"
 fi

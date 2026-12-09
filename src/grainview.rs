@@ -192,7 +192,8 @@ impl App {
         let stereo = data.ch().len() > 1;
         for x in 0..wave.width() as usize {
             let f = lo_v + (x as f32 / wave.width()) * (hi_v - lo_v);
-            let (lo, hi) = data.peaks[((f * nps as f32) as usize).min(nps - 1)];
+            // (audio with no frames has no peaks: drawn flat, not a crash - #529)
+            let (lo, hi) = data.peaks.get(((f * nps as f32) as usize).min(nps - 1)).copied().unwrap_or((0.0, 0.0));
             let xx = wave.left() + x as f32;
             wp.line_segment([pos2(xx, mid - hi * wave.height() * 0.45), pos2(xx, mid - lo * wave.height() * 0.45)], Stroke::new(1.0, shade(ACCENT(), 0.85)));
         }

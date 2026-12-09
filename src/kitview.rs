@@ -459,7 +459,8 @@ impl App {
             let mut fx_x = pr.left() + 4.0;
             p.text(pos2(fx_x, fx_y + 8.0), Align2::LEFT_CENTER, "FX", tiny(), DIM());
             fx_x += 18.0;
-            let mut remove_fx: Option<usize> = None;
+            // (by the effect's id: the edited kit's chains may have moved this pass - #530)
+            let mut remove_fx: Option<u64> = None;
             if let Some(ci) = ci {
                 for (k, dv) in d.chains[ci].devices.iter().enumerate() {
                     let name = dv.display_name();
@@ -473,10 +474,11 @@ impl App {
                     let dot = pos2(cr.left() + 7.0, cr.center().y);
                     p.circle_filled(dot, 3.5, if dv.on { ACCENT() } else { crate::theme::g(90) });
                     let onr = ui.interact(Rect::from_center_size(dot, vec2(12.0, 14.0)), Id::new(("kitfx_on", d.uid, i, k)), Sense::CLICK);
-                    if onr.clicked() {
-                        nd.chains[ci].devices[k].on = !dv.on;
-                        *changed = true;
-                    }
+                    if onr.clicked()
+                        && let Some(x) = nd.chains.iter_mut().flat_map(|c| c.devices.iter_mut()).find(|x| x.uid == dv.uid) {
+                            x.on = !dv.on;
+                            *changed = true;
+                        }
                     p.with_clip_rect(cr.shrink(1.0)).text(pos2(cr.left() + 13.0, cr.center().y), Align2::LEFT_CENTER, &name, tiny(), if dv.on { TEXT() } else { DIM() });
                     let r = ui.interact(Rect::from_min_max(pos2(cr.left() + 12.0, cr.top()), cr.max), Id::new(("kitfx", d.uid, i, k)), Sense::CLICK);
                     if r.clicked() {
@@ -484,7 +486,7 @@ impl App {
                     }
                     egui::Popup::context_menu(&r).style(crate::menus::dark_menu).show(|ui| {
                         if ui.button("Remove").clicked() {
-                            remove_fx = Some(k);
+                            remove_fx = Some(dv.uid);
                             ui.close();
                         }
                     });
@@ -540,13 +542,14 @@ impl App {
                     nd.chains[at].devices.push(dv);
                     *changed = true;
                 }
-            if let (Some(k), Some(ci)) = (remove_fx, ci) {
-                nd.chains[ci].devices.remove(k);
-                if nd.chains[ci].devices.is_empty() {
-                    nd.chains.remove(ci);
+            if let Some(uid) = remove_fx
+                && let Some((ci, k)) = nd.chains.iter().enumerate().filter(|(_, c)| c.key_lo as usize == i && c.key_hi as usize == i).find_map(|(c, ch)| ch.devices.iter().position(|x| x.uid == uid).map(|k| (c, k))) {
+                    nd.chains[ci].devices.remove(k);
+                    if nd.chains[ci].devices.is_empty() {
+                        nd.chains.remove(ci);
+                    }
+                    *changed = true;
                 }
-                *changed = true;
-            }
             // the effect being edited: its controls in a small window
             if let Some((kit, fx_uid)) = self.kit_fx_edit.filter(|(k, _)| *k == d.uid) {
                 // (a pad's effect, or one on the kit's returns: the returns come after the pads)
@@ -588,7 +591,8 @@ impl App {
                     let mid = wr.center().y;
                     let n = data.peaks.len().max(1);
                     for xx in 0..wr.width() as usize {
-                        let (lo, hi) = data.peaks[(xx * n / wr.width().max(1.0) as usize).min(n - 1)];
+                        // (audio with no frames has no peaks: drawn flat, not a crash - #529)
+                        let (lo, hi) = data.peaks.get((xx * n / wr.width().max(1.0) as usize).min(n - 1)).copied().unwrap_or((0.0, 0.0));
                         let px = wr.left() + xx as f32;
                         p.line_segment([pos2(px, mid - hi * wr.height() * 0.45), pos2(px, mid - lo * wr.height() * 0.45)], Stroke::new(1.0, ACCENT()));
                     }

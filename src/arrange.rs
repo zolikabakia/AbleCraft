@@ -827,7 +827,11 @@ impl App {
                     }
                     if idx < self.song.tracks[track].arrangement.len() {
                         if dst != track {
+                            // (the points noted were the first track's: they stay there, and
+                            // none of the new track's moves by mistake - #540)
+                            self.arr_move_auto.clear();
                             let mut ac = self.song.tracks[track].arrangement.remove(idx);
+                            self.sel.arr_clip_removed(track, idx);
                             ac.start = ns;
                             self.song.tracks[dst].arrangement.push(ac);
                             let ni = self.song.tracks[dst].arrangement.len() - 1;
@@ -991,15 +995,21 @@ impl App {
                     self.land_arr_clip(track, idx, clip);
                     self.drag = None;
                 }
-                Drag::ArrMove { track, idx, copy: true, .. } => {
+                Drag::ArrMove { track, idx, copy: true, clip, .. } => {
                     // a copying drag let go where it began: no second clip on top of the first
+                    let mut began = false;
                     if let Some((at, len)) = self.song.tracks.get(track).and_then(|t| t.arrangement.get(idx)).map(|a| (a.start, a.len)) {
                         let t = &mut self.song.tracks[track];
                         if let Some(j) = (0..t.arrangement.len()).rev().find(|&j| j != idx && (t.arrangement[j].start - at).abs() < 1e-9 && (t.arrangement[j].len - len).abs() < 1e-9) {
                             t.arrangement.remove(j);
                             self.sel.set_clip(Some(ClipSel::Arr(track, if j < idx { idx - 1 } else { idx })));
                             self.changed();
+                            began = true;
                         }
+                    }
+                    // let go elsewhere: the copy takes the place it landed on, as a paste (#538)
+                    if !began {
+                        self.land_arr_clip(track, idx, clip);
                     }
                     self.drag = None;
                 }
@@ -1693,7 +1703,8 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
             None if !narrow && can_widen => self.arr_adapt -= 1,
             _ => {}
         }
-        self.status = format!("Grid: {}", crate::arrange::grid_name(self.arr_grid()));
+        // (named as under the lanes: every size the steps reach, 1/8 and 2 bars included - #547)
+        self.status = format!("Grid: {}", crate::arrange::grid_fraction(self.arr_grid()));
     }
 
     /// The right-click menu of an arrangement lane, in the original's order: zoom, insert clip,

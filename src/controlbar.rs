@@ -1069,7 +1069,8 @@ impl App {
                     if let Some(data) = c.audio.as_ref().and_then(|a| a.data.as_ref()) {
                         let n = data.peaks.len().max(1);
                         for x in 0..inner.width() as usize {
-                            let (lo, hi) = data.peaks[(x * n / inner.width().max(1.0) as usize).min(n - 1)];
+                            // (audio with no frames has no peaks: drawn flat, not a crash - #529)
+                            let (lo, hi) = data.peaks.get((x * n / inner.width().max(1.0) as usize).min(n - 1)).copied().unwrap_or((0.0, 0.0));
                             let xx = inner.left() + x as f32;
                             mp.line_segment([pos2(xx, inner.center().y - hi * inner.height() * 0.5), pos2(xx, inner.center().y - lo * inner.height() * 0.5)], Stroke::new(1.0, crate::theme::g(120)));
                         }

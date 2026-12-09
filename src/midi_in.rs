@@ -176,6 +176,9 @@ pub struct MpeIn {
     /// The port's controller announced MPE.
     pub announced: bool,
     note: [Option<u8>; 16],
+    /// Every note held on each channel (a bit per pitch), the master channel's too: All Notes
+    /// Off lets each go, not only the last per channel (#492)
+    held: [u128; 16],
     /// Each channel's bend (-1..1, as sent), slide and pressure.
     last: [[Option<f32>; 3]; 16],
     rpn: [(u8, u8); 16],
@@ -199,7 +202,7 @@ impl Default for MpeIn {
 impl MpeIn {
     /// A port's state; `announced`: it announced MPE before (remembered by its name).
     pub fn new(announced: bool) -> Self {
-        Self { announced, note: [None; 16], last: [[None; 3]; 16], rpn: [(127, 127); 16], range: 48.0 }
+        Self { announced, note: [None; 16], held: [0; 16], last: [[None; 3]; 16], rpn: [(127, 127); 16], range: 48.0 }
     }
 
     /// MPE input on: `mode` is Settings' (0 Auto, 1 On, 2 Off).
@@ -220,6 +223,7 @@ impl MpeIn {
     /// channel sent just before it; nothing on the master channel or with MPE off.
     pub fn note_on(&mut self, ch: u8, note: u8, mode: u8) -> Vec<(usize, f32)> {
         let c = (ch & 15) as usize;
+        self.held[c] |= 1u128 << (note & 127);
         if c == 0 {
             return vec![];
         }
@@ -233,6 +237,7 @@ impl MpeIn {
     /// A note ends on channel `ch`: the channel's values go with it.
     pub fn note_off(&mut self, ch: u8, note: u8) {
         let c = (ch & 15) as usize;
+        self.held[c] &= !(1u128 << (note & 127));
         if self.note[c] == Some(note) {
             self.note[c] = None;
             self.last[c] = [None; 3];
@@ -271,12 +276,22 @@ impl MpeIn {
                     return out;
                 }
                 // All Notes Off / All Sound Off: on the master channel every note, else that one
+                // (every note held on the channel, the master channel's own too; the member
+                // channels only when MPE is on - a multi-timbral keyboard's other parts are left
+                // playing - #492)
                 120 | 123 => {
-                    let chans: Vec<usize> = if c == 0 { (1..16).collect() } else { vec![c] };
-                    for ch in chans {
-                        if let Some(n) = self.note[ch].take() {
-                            out.ended.push((ch as u8, n));
+                    let all = c == 0 && self.active(mode);
+                    for ch in 0..16 {
+                        if ch != c && !all {
+                            continue;
                         }
+                        for n in 0..128u8 {
+                            if self.held[ch] & (1u128 << n) != 0 {
+                                out.ended.push((ch as u8, n));
+                            }
+                        }
+                        self.held[ch] = 0;
+                        self.note[ch] = None;
                         self.last[ch] = [None; 3];
                     }
                     return out;
@@ -380,5 +395,44 @@ mod tests {
         assert!((bpm - 128.0).abs() < 0.5, "{bpm}");
         // a long gap starts over instead of dragging the tempo down
         assert_eq!(c.tick(0, 99_000_000), None);
+    }
+}
+
+/// All Notes Off lets go of every note held on its channel, channel 1's too, and of other
+/// channels' notes only with MPE on (#492).
+#[cfg(test)]
+mod all_notes_off_tests {
+    use super::*;
+
+    #[test]
+    fn all_notes_off_ends_every_note_of_its_channel() {
+        // an ordinary keyboard on channel 1, MPE off: its chord ends
+        let mut m = MpeIn::new(false);
+        for n in [60, 64, 67] {
+            m.note_on(0, n, 2);
+        }
+        let mut got = m.control([0xB0, 123, 0], 2).ended;
+        got.sort();
+        assert_eq!(got, vec![(0, 60), (0, 64), (0, 67)]);
+        // channel 3's chord, all of it
+        for n in [60, 64, 67] {
+            m.note_on(2, n, 2);
+        }
+        assert_eq!(m.control([0xB2, 123, 0], 2).ended.len(), 3);
+        // a multi-timbral keyboard: channel 1's All Notes Off leaves channel 5 playing
+        m.note_on(4, 50, 2);
+        m.note_on(0, 61, 2);
+        assert_eq!(m.control([0xB0, 123, 0], 2).ended, vec![(0, 61)]);
+        // with MPE on, the master channel's ends the member channels' notes too
+        let mut mpe = MpeIn::new(true);
+        mpe.note_on(1, 60, 1);
+        mpe.note_on(2, 62, 1);
+        let mut all = mpe.control([0xB0, 123, 0], 1).ended;
+        all.sort();
+        assert_eq!(all, vec![(1, 60), (2, 62)]);
+        // a note let go isn't ended again
+        mpe.note_on(3, 64, 1);
+        mpe.note_off(3, 64);
+        assert!(mpe.control([0xB3, 123, 0], 1).ended.is_empty());
     }
 }

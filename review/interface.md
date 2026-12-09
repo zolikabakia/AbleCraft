@@ -580,226 +580,171 @@ B's filter ends up moving the copy's device; a macro on a Reverb ends up on the 
 **Fix:** when a chain or device is inserted, raise the chain and device numbers of every mapping at
 or after the insert point.
 
-### - [ ] 499. An MPE point drag can move a point on another note when the picked note changes mid-drag (Low)
+### - [x] 499. An MPE point drag can move a point on another note when the picked note changes mid-drag (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-09 07:05 UTC, commit `fa46c86` (medium review of part 2, network, MCP and MIDI)
+- **Fixed:** 2026-12-09 14:20 UTC, on top of commit `289c039`. An MPE point drag holds its note (index, pitch and start) with the point, and stops when another note is picked mid-drag.
 
 `src/mpe.rs:120`: the grab is stored per lane (`Id::new(("mpe_grab", l))`) and holds only a point index, so if the picked note `k` changes during the drag (an assistant's `select`, an undo, another selection) the next frames call `expr.set(l, i, ...)` on the newly picked note's point `i`. Dragging note 3's Pitch point 1 while an MCP edit moves the selection to note 0 keeps moving note 0's point 1.
 
 **Fix:** Store the note (index, or clip and note id) with the grab, and stop the drag when it no longer matches `k`.
 
-### - [ ] 509. A second, different file dialog asked for in the same frame is silently dropped (Low)
+### - [x] 509. A second, different file dialog asked for in the same frame is silently dropped (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-09 07:16 UTC, commit `0aa8013` (medium review of part 3, files)
+- **Fixed:** 2026-12-09 14:20 UTC, on top of commit `289c039`. The file dialog guard is per place in the code (and per device for Load buttons) and per frame, so a second, different dialog asked for in one frame is queued. Test different_dialogs_in_one_frame_are_both_asked.
 
 `src/filedlg.rs:213`: `ask_files` keeps one `LAST_ASK` frame number per thread and returns early for any request in the same frame. It was meant to stop a dialog body laid out twice from asking twice, but it also drops a different dialog: a keyboard shortcut and a button click in one frame, or two device panels' Load buttons handled in one pass, show only the first dialog, and the second action does nothing without a word.
 
 **Fix:** Key the guard on the request (the dialog's title, filter or kind with the call site), or remove duplicates in the queue instead of by frame.
 
-### - [ ] 526. Dragging a Multi Sampler zone's End to 0 s makes it play the whole sample (Medium)
+### - [x] 526. Dragging a Multi Sampler zone's End to 0 s makes it play the whole sample (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-09 07:44 UTC, commit `48cc10c` (medium review of part 6b, interface panels and dialogs)
+- **Fixed:** 2026-12-09 08:54 UTC, on top of commit `289c039`. A zone's End dragged short of the sample's end is kept at least a frame past the Start; 0 (to the end) only when it reaches the end. Needs a try-out (a UI field).
 
 `src/zoneview.rs:188`: the End handler stores `(en * sr) as usize`, which is 0 when End is 0 (or under one frame), and `z.end == 0` means 'to the sample's end' everywhere else (`slice_zone`, `src/multisamp.rs:326`, the End field's own read-back on line 186). Dragging End all the way left shows the full duration again and the zone plays the whole file.
 
 **Fix:** Keep a dragged End at least `z.start + 1` frames, and write 0 only when it reaches the duration.
 
-### - [ ] 527. A zone's Start and End fields can cross, leaving a zone that plays one frame (Low)
+### - [x] 527. A zone's Start and End fields can cross, leaving a zone that plays one frame (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-09 07:44 UTC, commit `48cc10c` (medium review of part 6b, interface panels and dialogs)
+- **Fixed:** 2026-12-09 15:30 UTC, on top of commit `289c039`. A zone's Start can't be dragged past its End, nor End before Start.
 
 `src/zoneview.rs:181`: Start's range goes up to the duration whatever End is, and End's goes down to 0 whatever Start is. With End at 0.5 s, dragging Start to 1.0 s shows Start 1.0 / End 0.5, and the engine plays a 1-frame part (`src/multisamp.rs` forces `e0 = max(z.end, s0 + 1)`): a click.
 
 **Fix:** Limit Start to 0..=End and End to Start..=duration, or swap them when they cross.
 
-### - [ ] 528. The Tuner names octaves one higher than the rest of AbleCraft (Low)
+### - [x] 528. The Tuner names octaves one higher than the rest of AbleCraft (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-09 07:44 UTC, commit `48cc10c` (medium review of part 6b, interface panels and dialogs)
+- **Fixed:** 2026-12-09 13:10 UTC, on top of commit `289c039`. The Tuner names notes with widgets::note_name, as the MIDI Monitor and keyboards do (MIDI 60 is C3).
 
 `src/devview.rs:358`: the Tuner uses `div_euclid(12) - 1`, so MIDI 60 reads C4, while `widgets::note_name`, the MIDI Monitor (line 133) and the zone keyboard use `p / 12 - 2`, so MIDI 60 is C3. Playing middle C with the Tuner and a MIDI Monitor open shows C4 in one and C3 in the other.
 
 **Fix:** Use `crate::widgets::note_name(note as u8)` or the same -2 offset.
 
-### - [ ] 529. Drawing the waveform of audio with no frames crashes AbleCraft (High)
+### - [x] 530. Removing a drum pad's effect indexes the edited kit with positions found in the old one (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-09 07:44 UTC, commit `48cc10c` (medium review of part 6b, interface panels and dialogs)
-
-`src/kitview.rs:591` (and `src/controlbar.rs:1072`, `src/grainview.rs:195`, `src/zoneview.rs:296`, `src/browser.rs:1843`, `src/detail.rs:793`): the waveform loop indexes `data.peaks[... .min(n - 1)]` with `n = peaks.len().max(1)`, so with no frames `peaks` is empty and `peaks[0]` panics. `load_audio` refuses empty files, but `AudioData::new` accepts empty channels (recordings, renders, consolidates): a pad or clip whose sample is a recording stopped at once crashes the UI thread when its waveform is drawn.
-
-**Fix:** Skip drawing when `data.peaks.is_empty()`, or use `peaks.get(i)`, in all six places.
-
-### - [ ] 530. Removing a drum pad's effect indexes the edited kit with positions found in the old one (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-09 07:44 UTC, commit `48cc10c` (medium review of part 6b, interface panels and dialogs)
+- **Fixed:** 2026-12-09 16:40 UTC, on top of commit `289c039`. A drum pad's effect is switched and removed by its id, found again in the edited kit, not by positions from the old one.
 
 `src/kitview.rs:544`: the chain `ci` and device `k` are found in the old device `d` and then used on the edited copy `nd`. If `nd.chains` changed earlier in the same pass (an effect added that pushed a new chain, a chain removed elsewhere in `kit_rack`), `nd.chains[ci].devices.remove(k)` removes from the wrong chain or panics out of range.
 
 **Fix:** Find the chain again in `nd` (key_lo == key_hi == the pad) before removing, and check `k` against its device count.
 
-### - [ ] 531. Velocity Ramp uses the old values on the frame they are dragged or reset (Low)
+### - [x] 531. Velocity Ramp uses the old values on the frame they are dragged or reset (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-09 07:44 UTC, commit `48cc10c` (medium review of part 6b, interface panels and dialogs)
+- **Fixed:** 2026-12-09 16:40 UTC, on top of commit `289c039`. Velocity Ramp uses the values as set this frame (a reset or drag included).
 
 `src/clippanel.rs:1305`: the ramp loop uses `ra`/`rbv`, read before the drag, instead of `na`/`nb`, so double-clicking the first value to reset it and clicking Ramp in the same frame gives the notes the old range.
 
 **Fix:** Use `na` and `nb` in the ramp calculation.
 
-### - [ ] 532. The Generate picker marks no entry when a clip stores an index past the end (Low)
+### - [x] 532. The Generate picker marks no entry when a clip stores an index past the end (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-09 07:44 UTC, commit `48cc10c` (medium review of part 6b, interface panels and dialogs)
+- **Fixed:** 2026-12-09 16:40 UTC, on top of commit `289c039`. The Generate picker's index is clamped once when read, so the entry used is the one marked.
 
 `src/clippanel.rs:1131`: the picker highlights `k == gi` with the raw `gi`, while the label and the tool used come from `gi.min(gens.len() - 1)`. A clip whose `tool_get("gen")` is [9] with 4 generators shows 'Stacks' with nothing marked in its menu.
 
 **Fix:** Clamp `gi` once when reading it and use that everywhere.
 
-### - [ ] 533. After slicing or deleting a zone, the zone count under the editor is out of date for a frame (Low)
+### - [x] 533. After slicing or deleting a zone, the zone count under the editor is out of date for a frame (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-09 07:44 UTC, commit `48cc10c` (medium review of part 6b, interface panels and dialogs)
+- **Fixed:** 2026-12-09 16:40 UTC, on top of commit `289c039`. The zone line under the editor counts the zones as they are after a slice or removal.
 
 `src/zoneview.rs:223`: `zone_name` uses the `n` read before the splice or removal, so slicing one zone into 16 at 1/16 shows 'Zone 1 of 1' until the next frame.
 
 **Fix:** Use `nd.zones.len()` when building `zone_name`.
 
-### - [ ] 534. The browser's Back and Forward keep Show Similar Files and the old folder lists (Low)
+### - [x] 534. The browser's Back and Forward keep Show Similar Files and the old folder lists (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-09 07:44 UTC, commit `48cc10c` (medium review of part 6b, interface panels and dialogs)
+- **Fixed:** 2026-12-09 16:40 UTC, on top of commit `289c039`. The browser's Back and Forward clear Show Similar Files and read the folders afresh, as going to a section does.
 
 `src/browser.rs:355`: `browser_back` only sets `browser_cat` and clears the tags; unlike `browser_go` it doesn't clear `browser_similar` or `browser_similar_job` and doesn't call `refresh_folders`. After Show Similar Files in Samples, Back to another section leaves the similar-files filter or job over that section's list.
 
 **Fix:** Clear the similar state and call `refresh_folders` in `browser_back` too, as `browser_go` does.
 
-### - [ ] 535. A saved thread count above this computer's cores shows no choice in Settings but stays in use (Low)
+### - [x] 535. A saved thread count above this computer's cores shows no choice in Settings but stays in use (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-09 07:44 UTC, commit `48cc10c` (medium review of part 6b, interface panels and dialogs)
+- **Fixed:** 2026-12-09 16:40 UTC, on top of commit `289c039`. The Processing threads picker always offers the count in use, even one above this computer's cores.
 
 `src/dialogs.rs:406`: the Processing threads picker offers values up to `cores.max(2)` only, so settings saved with 32 threads opened on a 4-core laptop show nothing picked while 32 threads are still asked for.
 
 **Fix:** Always offer the current `prefs.threads`, or clamp it to the largest entry offered.
 
-### - [ ] 536. Settings re-applies the performance settings every frame it is shown (Low)
+### - [x] 536. Settings re-applies the performance settings every frame it is shown (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-09 07:44 UTC, commit `48cc10c` (medium review of part 6b, interface panels and dialogs)
+- **Fixed:** 2026-12-09 16:40 UTC, on top of commit `289c039`. The performance settings are applied only when one of them changed, not every frame Settings shows.
 
 `src/dialogs.rs:417`: `self.prefs.apply_performance()` runs every frame the Settings page is open, not only when threads, effect resting or denormal flushing changed, so with the Audio page open the thread and denormal settings are applied 60 times a second.
 
 **Fix:** Call it only when `pick`/`toggle` returned true for one of those settings.
 
-### - [ ] 537. The craft theme's JSON is rebuilt before every frame (Low)
+### - [x] 537. The craft theme's JSON is rebuilt before every frame (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-09 07:44 UTC, commit `48cc10c` (medium review of part 6b, interface panels and dialogs)
+- **Fixed:** 2026-12-09 16:40 UTC, on top of commit `289c039`. The craft theme is keyed on the theme and the Look trims, and its JSON is written only when one of them changed.
 
 `src/craftui.rs:128`: `craft_theme()` is called from `root_input` before every pass and always formats the whole theme JSON (23 colour lookups, about 1.5 KB) before checking its cache, which only skips the parse.
 
 **Fix:** Key the cache on `theme::current()` with the brightness and saturation, and build the JSON only when that key changes.
 
-### - [ ] 538. Recording, Duplicate, Copy to Arrangement and copy-drags can leave two clips playing over each other on one lane (#405 again) (Medium)
+### - [x] 539. After New or Open, tracks can show the old Set's lane heights and automation lanes (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-09 07:46 UTC, commit `af9fea6` (medium review of part 6a, interface main views)
-
-`src/app.rs:6148`: Paste and a plain clip move cut away what lies under the new clip (`replace_range`, `land_arr_clip`), but these paths only push a new clip: `place_audio_takes` with take lanes hidden (`src/app.rs:6148`), `duplicate_selected` for arrangement clips (2859), `clip_to_arrangement` (2879), `record_into` making or growing a four-bar Recording clip (194/212), and a copying drag let go away from where it started (`src/arrange.rs:994-1005`). Recording bars 3-5 over a clip at bars 1-8 with take lanes off leaves both playing at bars 3-5; Duplicate on a clip at bars 1-2 with another at 3-4 puts the copy on top of it.
-
-**Fix:** Place the clip with `Track::replace_range(start, len, clip)` or call `land_arr_clip` in each of these paths, as `paste` does.
-
-### - [ ] 539. After New or Open, tracks can show the old Set's lane heights and automation lanes (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-09 07:46 UTC, commit `af9fea6` (medium review of part 6a, interface main views)
+- **Fixed:** 2026-12-09 16:40 UTC, on top of commit `289c039`. Opening or starting a Set clears the lane heights, shown automation lanes and peak holds kept by track id.
 
 `src/app.rs:3687`: `lane_h`, `auto_show` and `peak_hold` are keyed by track uid, which are small per-Set counters, but `replace_song` and `fresh_set_view` never clear them. With track uid 3's lane dragged to 300 px and Automation Mode on in Set A, opening Set B, whose track also has uid 3, shows that lane 300 px tall with its automation lane, and Automation Mode reads as on.
 
 **Fix:** Clear `lane_h`, `auto_show` and `peak_hold` in `replace_song` before the `.als` folded heights are put in.
 
-### - [ ] 540. A clip dragged onto another track and then sideways moves the wrong automation (#161's fix doesn't cover it) (Medium)
+### - [x] 540. A clip dragged onto another track and then sideways moves the wrong automation (#161's fix doesn't cover it) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-09 07:46 UTC, commit `af9fea6` (medium review of part 6a, interface main views)
+- **Fixed:** 2026-12-09 08:54 UTC, on top of commit `289c039`. When a dragged clip changes track, the automation points noted on the first track are let go, so later moves touch none of the new track's. Needs a try-out (a drag).
 
 `src/arrange.rs:829`: after a lane change the drag goes on with `arr_move_auto`, recorded from the source track's lanes (lane index, beat, value), and later moves call `move_clip_automation(dst, ...)`, which looks those records up in the destination's lanes, while the source track's points stay where the earlier moves left them. A clip on track 1 over a volume point (beat 4, 0.5), with track 2's lane 0 also having a point at beat 4 of 0.5, dragged onto track 2 and 2 beats sideways moves track 2's own point to beat 6 and leaves track 1's half-moved.
 
 **Fix:** On a lane change, clear `arr_move_auto` (or record the destination's points again) so the records never apply to another track.
 
-### - [ ] 541. A device's Move Left and Move Right can put an effect before the instrument, and add empty undo steps (Medium)
+### - [x] 547. After Narrow or Widen Grid, the status line names the wrong grid (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-09 07:46 UTC, commit `af9fea6` (medium review of part 6a, interface main views)
-
-`src/detail.rs:174`: a plain `devices.swap` with no role check can put an audio effect before the instrument or a MIDI effect after it, against the order `put_device` enforces everywhere else, and the menu items (2873-2877) are always on, so Move Left on the first device still calls `changed()`. On a MIDI track with [Synth, Reverb], Move Left on Reverb gives [Reverb, Synth]: the reverb gets silence and the track's reverb is gone; Move Left on a first Synth adds an empty 'Change' undo step.
-
-**Fix:** Refuse a swap that breaks the order (MIDI effects, then the instrument, then audio effects) with a notice, and grey out the items at the chain's ends.
-
-### - [ ] 542. After inserting, duplicating or deleting a scene, the scenes below show a stray number beside their row number (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-09 07:46 UTC, commit `af9fea6` (medium review of part 6a, interface main views)
-
-`src/app.rs:2494` (and `delete_scene` at 2532, `duplicate_selected` at 2838): default scenes are named by their number (`Scene::new(format!("{}", at + 1))`) and `scene_slot` hides the name only when it equals the row number, but unlike track names in `add_track`/`delete_track` they are never renumbered. In a default Set with scenes 1-8, Insert Scene at row 2 makes the old '2' row 3, shown as '2' beside the number 3, and so on down.
-
-**Fix:** Renumber scenes still named by their old number when rows shift, or keep default scenes nameless.
-
-### - [ ] 543. Takes recorded at once on two tracks whose names clean up alike are written to one file, one over the other (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-09 07:46 UTC, commit `af9fea6` (medium review of part 6a, interface main views)
-
-`src/app.rs:6103`: `take_to_clip` builds the file name from the cleaned track name and a millisecond time stamp only, and `place_audio_takes` writes every track's take in one loop within the same millisecond, so names like 'Vox'/'Vox' or 'Bass/1'/'Bass:1' end up identical. Recording two armed tracks both named 'Vox' writes both to 'Vox Take <ms>.wav': the second overwrites the first and both clips play the second track's audio.
-
-**Fix:** Add the track uid (or a counter) to the file name, or check the path doesn't exist yet.
-
-### - [ ] 544. Notes recorded into a playing session clip land in the wrong place when its start marker or loop start isn't 0 (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-09 07:46 UTC, commit `af9fea6` (medium review of part 6a, interface main views)
-
-`src/app.rs:3602`: `record_note` takes the position as `(clock0 - ps.origin).rem_euclid(length)`, ignoring `start_marker` and `loop_start`, which `record_into` and the Clip View playhead (`clip_pos`) account for; the slot's progress bar (`src/session.rs:993`) uses the same formula and drifts the same way. In a 4-beat clip looping from beat 2, a note played once it has looped (playhead in beats 2-4) is written at elapsed % 4, elsewhere or outside what is heard.
-
-**Fix:** Map the elapsed time through `crate::model::clip_pos` (or `record_into`'s start and loop logic), in both places.
-
-### - [ ] 545. Insert Track with a group selected puts the new track between the group's header and its members (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-09 07:46 UTC, commit `af9fea6` (medium review of part 6a, interface main views)
-
-`src/app.rs:2393`: the new track goes at `i + 1` with `group` left None, unlike Paste Tracks, which puts it inside the group; `duplicate_track` for a group then computes `at = i + block.len()` assuming the members follow the header without a gap. Group 1 with members at 2-3: Insert MIDI Track puts an ungrouped track at 2 that reads as part of the group, and a later Duplicate of the group inserts the copy at 4, inside the original's members.
-
-**Fix:** When the selected track is a group, insert after its last member (or put the new track in the group).
-
-### - [ ] 546. Deleting an arrangement clip leaves the multi-clip selection naming other clips (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-09 07:46 UTC, commit `af9fea6` (medium review of part 6a, interface main views)
-
-`src/app.rs:2791`: `delete_selected` removes `arrangement[i]` but `sel.multi()` keeps (track, index) pairs, so pairs after `i` now name the clips that moved down; the cross-lane `ArrMove` remove (`src/arrange.rs:830`) does the same. With clips 0-2 Ctrl-picked, deleting clip 0 leaves (0,1) naming the old clip 2 and (0,2) out of range, and multi-clip note editing shows and edits the wrong clips.
-
-**Fix:** Drop the deleted pair and shift that track's later indices down in `sel.multi_mut()`, or clear the multi-selection when an arrangement clip is removed.
-
-### - [ ] 547. After Narrow or Widen Grid, the status line names the wrong grid (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-09 07:46 UTC, commit `af9fea6` (medium review of part 6a, interface main views)
+- **Fixed:** 2026-12-09 16:40 UTC, on top of commit `289c039`. Narrow and Widen Grid name the grid as the lanes' corner does (1/8, 1/2, 2/1...).
 
 `src/arrange.rs:1696`: `arr_grid_step` reports `grid_name(self.arr_grid())`, which knows only 1/16, 1/4, 1 Bar and 4 Bars, so 1/8 reads '1/4', 1/2 reads '1 Bar' and 2 or 8 bars read '4 Bars', while the lanes' corner label uses `grid_fraction` and is right. Narrow Grid from 1/4 says 'Grid: 1/4'.
 
 **Fix:** Use `grid_fraction(self.arr_grid())` for the status text.
 
-### - [ ] 548. With the computer MIDI keyboard on a non-QWERTY layout, some key mappings never fire and some note keys stop playing (Low)
+### - [x] 548. With the computer MIDI keyboard on a non-QWERTY layout, some key mappings never fire and some note keys stop playing (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-09 07:46 UTC, commit `af9fea6` (medium review of part 6a, interface main views)
+- **Fixed:** 2026-12-09 16:40 UTC, on top of commit `289c039`. Key mappings and the metronome and draw keys check the computer MIDI keyboard's keys by position, as the notes are played.
 
 `src/app.rs:6314`: the note keys and the letter shortcuts check the physical key position (`pkey`), but the key-mapping check (`plays_notes`) and the metronome/draw check (`free_key`, 6335) use the printed letter (`key`). On AZERTY, a control mapped to 'A' (QWERTY's Q position) never fires because 'A' counts as a note key, and mapping 'Q' (QWERTY's A position) fires and swallows the note that position plays.
 

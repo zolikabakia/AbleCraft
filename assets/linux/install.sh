@@ -20,7 +20,11 @@ mime_dir="${XDG_DATA_HOME:-$HOME/.local/share}/mime"
 state="${XDG_CONFIG_HOME:-$HOME/.config}/AbleCraft/install.conf"
 
 refresh() {
-    command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -q -t "$icons_dir" 2>/dev/null || true
+    # (the icon cache only brought up to date when there is one: written fresh, GTK would trust
+    # it over icons other apps copy in later without updating it - #566)
+    if [ -f "$icons_dir/icon-theme.cache" ]; then
+        command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -q -t "$icons_dir" 2>/dev/null || true
+    fi
     command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database -q "$apps_dir" 2>/dev/null || true
     command -v update-mime-database >/dev/null 2>&1 && update-mime-database "$mime_dir" 2>/dev/null || true
 }
@@ -32,6 +36,34 @@ if [ -f "$state" ]; then
     old_dir=$(sed -n 's/^dir=//p' "$state" | head -1)
     old_version=$(sed -n 's/^version=//p' "$state" | head -1)
 fi
+
+# compares two versions in semver order: prints -1 (the first is older), 0 or 1. A build part
+# (+...) doesn't count, and a pre-release (1.2.0-beta.1) is older than its release (#563).
+cmp_versions() {
+    a="${1%%+*}"
+    b="${2%%+*}"
+    ac="${a%%-*}"
+    bc="${b%%-*}"
+    if [ "$ac" != "$bc" ]; then
+        first=$(printf '%s\n%s\n' "$ac" "$bc" | sort -V | head -1)
+        if [ "$first" = "$ac" ]; then echo -1; else echo 1; fi
+        return
+    fi
+    ap=""
+    bp=""
+    case "$a" in *-*) ap="${a#*-}" ;; esac
+    case "$b" in *-*) bp="${b#*-}" ;; esac
+    if [ "$ap" = "$bp" ]; then
+        echo 0
+    elif [ -z "$ap" ]; then
+        echo 1
+    elif [ -z "$bp" ]; then
+        echo -1
+    else
+        first=$(printf '%s\n%s\n' "$ap" "$bp" | sort -V | head -1)
+        if [ "$first" = "$ap" ]; then echo -1; else echo 1; fi
+    fi
+}
 
 ask() {
     # (no terminal to answer from: yes, as a script running it means it)
@@ -58,6 +90,14 @@ if [ "$1" = "--dir" ]; then
     mkdir -p "$2"
     bin_dir="$(cd "$2" && pwd)"
 fi
+# (the menu entry names the program in quotes, as the desktop-entry rules ask - a space in the
+# folder's path broke it; the four characters those quotes can't hold plainly are refused
+# rather than half-escaped - #557)
+case "$bin_dir" in
+    *'"'* | *'`'* | *'$'* | *'\'*)
+        echo "The install folder's path can't hold \" \` \$ or \\ : choose another with --dir" >&2
+        exit 1 ;;
+esac
 
 # the program: the download's, or the source folder's build
 binary="$here/ablecraft"
@@ -72,24 +112,22 @@ version=""
 
 # an earlier install: said, and asked about
 if [ -n "$old_version" ] && [ -n "$version" ]; then
-    older=$(printf '%s\n%s\n' "${old_version%%-*}" "${version%%-*}" | sort -V | head -1)
-    if [ "$old_version" = "$version" ]; then
-        ask "AbleCraft $version is installed already ($old_dir). Install it again?" || exit 0
-    elif [ "$older" = "${old_version%%-*}" ]; then
-        ask "Update AbleCraft $old_version to $version (in $bin_dir)? Your settings, library and Sets stay as they are." || exit 0
-    else
-        ask "A newer AbleCraft ($old_version) is installed. Replace it with the older $version?" || exit 0
-    fi
-    # (moved with --dir: the old copy goes)
-    if [ -n "$old_dir" ] && [ "$old_dir" != "$bin_dir" ]; then
-        rm -f "$old_dir/ablecraft"
-    fi
+    case "$(cmp_versions "$old_version" "$version")" in
+        0) ask "AbleCraft $version is installed already ($old_dir). Install it again?" || exit 0 ;;
+        -1) ask "Update AbleCraft $old_version to $version (in $bin_dir)? Your settings, library and Sets stay as they are." || exit 0 ;;
+        *) ask "A newer AbleCraft ($old_version) is installed. Replace it with the older $version?" || exit 0 ;;
+    esac
 fi
 
 mkdir -p "$bin_dir"
 # (a running copy keeps the old file open: it is replaced, not written over)
 cp "$binary" "$bin_dir/ablecraft.new"
 mv -f "$bin_dir/ablecraft.new" "$bin_dir/ablecraft"
+# (moved with --dir: the old copy goes once the new one is in, whether or not either version
+# could be read - the next --remove only knows the new folder - #562)
+if [ -n "$old_dir" ] && [ "$old_dir" != "$bin_dir" ]; then
+    rm -f "$old_dir/ablecraft"
+fi
 
 # the icon in every size (the desktop picks the one it needs)
 for size_dir in "$here"/assets/icon/hicolor/*; do
@@ -100,7 +138,10 @@ done
 
 # the menu entry, pointing at the installed program (works even when the folder isn't on PATH)
 mkdir -p "$apps_dir"
-sed "s|^Exec=ablecraft|Exec=$bin_dir/ablecraft|" "$here/assets/linux/ablecraft.desktop" > "$apps_dir/ablecraft.desktop"
+{
+    grep -v '^Exec=' "$here/assets/linux/ablecraft.desktop"
+    printf 'Exec="%s/ablecraft" %%f\n' "$bin_dir"
+} > "$apps_dir/ablecraft.desktop"
 chmod 644 "$apps_dir/ablecraft.desktop"
 
 # the .ablecraft file type, so double-clicking a Set opens it with AbleCraft (#433)

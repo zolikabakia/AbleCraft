@@ -161,19 +161,21 @@ file's description of the issue.
 
 **Fix:** add the ref type to the group, or skip tag deletes at the trigger.
 
-### - [ ] 564. Once the review report is cut, the full report gets a heading above every item (Low)
+### - [x] 564. Once the review report is cut, the full report gets a heading above every item (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-09 08:07 UTC, commit `cdd0794` (medium review of part 8, tools, build scripts and workflows)
+- **Fixed:** 2026-12-09 17:45 UTC, on top of commit `289c039`. review-report.py keeps the full report's last heading apart from the cut report's. Tried with 2,000 made-up findings over the limit: the full report has one heading per kind (2), not one per line.
 
 `.github/review-report.py:122` decides whether to add a heading by comparing with `cur`, which changes only when an item fits the cut report (line 132), so every item of a lint kind that never fit gets its own `### kind` heading in `full`. With 2,000 `clippy::needless_return` findings past the 60,000-character limit, review-report-full.md shows that heading above each of the 2,000 lines.
 
 **Fix:** Keep a separate `cur_full` for `full`, and use `cur` only for `body`.
 
-### - [ ] 565. Deleting a branch can cancel another branch's review run (#434's fix covers only tags) (Low)
+### - [x] 565. Deleting a branch can cancel another branch's review run (#434's fix covers only tags) (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-09 08:07 UTC, commit `cdd0794` (medium review of part 8, tools, build scripts and workflows)
+- **Fixed:** 2026-12-09 17:45 UTC, on top of commit `289c039`. The review workflow's concurrency groups have a prefix per kind (delete- or run-), so a deleted branch can never cancel another branch's review. Needs a CI run.
 
 `.github/workflows/review.yml:18`: a delete event's concurrency group is `review-<ref_type>-<ref>` and a push's is `review-<branch name>`, so the two can be the same string: with `branch-x` being reviewed (group `review-branch-x`), deleting a branch named `x` also gives `review-branch-x`, and `cancel-in-progress: true` cancels `branch-x`'s review, so its fix-list issue isn't updated.
 

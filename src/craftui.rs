@@ -120,14 +120,18 @@ pub fn craft_theme_json() -> String {
 /// The craft theme of the AbleCraft theme shown now, for the runtime's root values; built again
 /// only when the theme or the Look trims change. `None` (craft-ui's own look) if it would not parse.
 pub fn craft_theme() -> Option<std::sync::Arc<craft_theme::ThemeDef>> {
-    type Cached = Option<(String, Option<std::sync::Arc<craft_theme::ThemeDef>>)>;
+    type Cached = Option<((usize, u32, u32), Option<std::sync::Arc<craft_theme::ThemeDef>>)>;
     static CACHE: std::sync::Mutex<Cached> = std::sync::Mutex::new(None);
-    let json = craft_theme_json();
+    // (keyed on what the colours come from - the theme and the Look trims, as the theme's id
+    // is - so the JSON is only written when one of them changed, not before every frame - #537)
+    let (b, s) = crate::theme::adjust_now();
+    let now = (crate::theme::current(), b.to_bits(), s.to_bits());
     let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((key, theme)) = cache.as_ref()
-        && *key == json {
+        && *key == now {
             return theme.clone();
         }
+    let json = craft_theme_json();
     let theme = match craft_theme::format::parse(json.as_bytes()) {
         Ok(file) => Some(std::sync::Arc::new(file.theme)),
         Err(e) => {
@@ -135,7 +139,7 @@ pub fn craft_theme() -> Option<std::sync::Arc<craft_theme::ThemeDef>> {
             None
         }
     };
-    *cache = Some((json, theme.clone()));
+    *cache = Some((now, theme.clone()));
     theme
 }
 

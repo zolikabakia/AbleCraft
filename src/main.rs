@@ -141,7 +141,7 @@ enum Mode {
     Version,
 }
 
-const USAGE: &str = "ablecraft [SET.ablecraft ...] [--arrangement] [--screenshot OUT.png] [--control PORT] [--demo3] [--export [OUT.wav|.aiff|.flac|.m4a|.ogg|.mp3] [--loop]] [--bench [REPORT.md]] [--profile [REPORT.md]] [--docs [DIR]] [--make-demo [DIR]] [--make-demo3 [DIR]] [--stress [REPORT.md]] [--mcp [FOLDER]] [--mcp-stdio] [--version]";
+const USAGE: &str = "ablecraft [SET.ablecraft ...] [--arrangement] [--screenshot OUT.png] [--control PORT] [--demo3] [--export [OUT.wav|.aiff|.flac|.m4a|.ogg|.mp3] [--loop]] [--bench [REPORT.md]] [--profile [REPORT.md]] [--docs [DIR]] [--make-demo [DIR]] [--make-demo3 [DIR]] [--stress [REPORT.md]] [--mcp [FOLDER]] [--mcp-stdio] [--version] [--help]";
 
 /// Reads every argument before anything is done (so a Set named after `--export` is the one
 /// exported). An option's value is the next argument unless that is another option; a value
@@ -155,7 +155,7 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Cli, String> {
     }
     let mode = |m: Mode, cli: &mut Cli| -> Result<(), String> {
         if cli.mode != Mode::Window {
-            return Err("give one of --export, --docs, --mcp, --make-demo, --stress, --profile, --bench at a time".into());
+            return Err("give one of --export, --docs, --mcp, --mcp-stdio, --make-demo, --make-demo3, --stress, --profile, --bench, --help, --version at a time".into());
         }
         cli.mode = m;
         Ok(())
@@ -185,7 +185,42 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Cli, String> {
             s => cli.sets.push(PathBuf::from(s)),
         }
     }
+    options_fit(&cli)?;
     Ok(cli)
+}
+
+/// Options the chosen mode wouldn't use are refused, not passed over without a word (#555):
+/// --loop and --demo3 go with --export, which exports one Set (or the demo); --screenshot,
+/// --control and --arrangement go with the window; Sets with the window or --export.
+fn options_fit(cli: &Cli) -> Result<(), String> {
+    let window = cli.mode == Mode::Window;
+    let export = matches!(cli.mode, Mode::Export(_));
+    if matches!(cli.mode, Mode::Help | Mode::Version) {
+        return Ok(());
+    }
+    if !export && cli.loop_only {
+        return Err("--loop goes with --export".into());
+    }
+    if !export && cli.demo3 {
+        return Err("--demo3 goes with --export".into());
+    }
+    if export && cli.demo3 && !cli.sets.is_empty() {
+        return Err("--export takes a Set or --demo3, not both".into());
+    }
+    if export && cli.sets.len() > 1 {
+        return Err("--export exports one Set at a time".into());
+    }
+    if !window {
+        for (on, name) in [(cli.screenshot.is_some(), "--screenshot"), (cli.control.is_some(), "--control"), (cli.arrange, "--arrangement")] {
+            if on {
+                return Err(format!("{name} goes with the window, not with another mode"));
+            }
+        }
+        if !export && !cli.sets.is_empty() {
+            return Err(format!("a Set ({}) can't be named with this mode", cli.sets[0].display()));
+        }
+    }
+    Ok(())
 }
 
 /// A report written where asked, saying so - or why not (an exit code of 1 then).
@@ -261,6 +296,8 @@ fn main() -> eframe::Result<()> {
             let dir = folder.as_ref().map(PathBuf::from).unwrap_or_else(|| prefs::app_dir().join("MCP"));
             if let Err(e) = mcp::serve(dir) {
                 log::error!("the MCP server stopped: {e}");
+                // (a server that could not start or broke off is an error to the assistant)
+                fail(format!("the MCP server stopped: {e}"));
             }
             plugins::finish(0);
             return Ok(());
@@ -384,7 +421,7 @@ fn main() -> eframe::Result<()> {
         // running it is the copy later launches hand their Sets to)
         match if scripted { single::claim_or_run_beside() } else { single::claim(&sets) } {
             single::Start::Handed => return Ok(()),
-            single::Start::Beside => log::info!("another AbleCraft runs: this launch (with --control or --arrangement) runs beside it"),
+            single::Start::Beside => log::info!("another AbleCraft runs: this launch runs beside it"),
             single::Start::First(intake) => {
                 // (macOS: a Set double-clicked in Finder, opened with AbleCraft or dropped on its
                 // Dock icon arrives as an Apple event, not on the command line - caught from
@@ -418,9 +455,6 @@ fn main() -> eframe::Result<()> {
     if !known {
         eprintln!("ablecraft: ABLECRAFT_GRAPHICS={} is not known (wgpu, directx, vulkan, metal or opengl): the Graphics setting decides", env.as_deref().unwrap_or("").trim());
     }
-    // (the setting chose it, not ABLECRAFT_GRAPHICS: only then is the setting put back - and an
-    // unknown ABLECRAFT_GRAPHICS leaves the choice to the setting too - #482)
-    let wgpu_by_setting = wgpu && (env.is_none() || !known);
     let renderer = if wgpu { eframe::Renderer::Wgpu } else { eframe::Renderer::Glow };
     let shots = screenshot.is_some();
     #[allow(unused_mut)]
@@ -443,7 +477,7 @@ fn main() -> eframe::Result<()> {
     // when the setting chose it (another window error leaves the person's choice alone)
     if let Err(e) = &result {
         eprintln!("AbleCraft couldn't open its window: {e}");
-        if wgpu_by_setting && !shots && matches!(e, eframe::Error::Wgpu(_)) {
+        if reset_graphics(env.is_some(), known, wgpu, shots, matches!(e, eframe::Error::Wgpu(_))) {
             let mut p = prefs::Prefs::load();
             if p.graphics == 1 {
                 p.graphics = 0;
@@ -472,6 +506,15 @@ fn graphics_choice(env: Option<&str>, setting: impl Fn() -> bool) -> (bool, bool
         Some(_) => (setting(), false),
         None => (setting(), true),
     }
+}
+
+/// Whether a window that failed to open puts the Graphics setting back to OpenGL: only when
+/// the setting chose DirectX / Vulkan / Metal (no ABLECRAFT_GRAPHICS, or one not known, which
+/// leaves the choice to the setting - #482), not for a screenshot run, and only for the
+/// renderer's own start-up error (#86, #229) - else every start fails the same way (#553).
+fn reset_graphics(env_set: bool, known: bool, wgpu: bool, shots: bool, err_is_wgpu: bool) -> bool {
+    let by_setting = wgpu && (!env_set || !known);
+    by_setting && !shots && err_is_wgpu
 }
 
 /// The app icon, built into the program (assets/icon/ablecraft-256.png).
@@ -602,6 +645,23 @@ mod cli_tests {
         assert!(p(&["--export", "a.wav", "--docs"]).is_err(), "one mode at a time");
     }
 
+    /// Options the chosen mode wouldn't use are refused, not passed over (#555).
+    #[test]
+    fn options_that_dont_apply_are_refused() {
+        assert!(p(&["--loop"]).is_err(), "--loop without --export");
+        assert!(p(&["--demo3"]).is_err());
+        assert!(p(&["--export", "o.wav", "--demo3", "song.ablecraft"]).is_err(), "a Set and the demo");
+        assert!(p(&["a.ablecraft", "b.ablecraft", "--export", "mix.wav"]).is_err(), "two Sets to one export");
+        assert!(p(&["--stress", "--screenshot", "x.png"]).is_err());
+        assert!(p(&["--bench", "--control", "0"]).is_err());
+        assert!(p(&["--docs", "d", "--arrangement"]).is_err());
+        assert!(p(&["--profile", "a.ablecraft"]).is_err() || p(&["--profile", "r.md", "a.ablecraft"]).is_err());
+        // (what does fit)
+        assert!(p(&["a.ablecraft", "--arrangement", "--screenshot", "x.png", "--control", "0"]).is_ok());
+        assert!(p(&["--export", "o.wav", "--loop", "a.ablecraft"]).is_ok());
+        assert!(p(&["--help", "--loop"]).is_ok(), "help is always shown");
+    }
+
     /// An export name with an unknown ending is refused, not written as WAV (#301).
     #[test]
     fn export_names_must_say_a_format() {
@@ -637,5 +697,19 @@ mod report_tests {
         assert_eq!(g(Some("vulkn"), || true), (true, false), "a typo: the setting's DirectX");
         assert_eq!(g(Some("vulkn"), || false), (false, false));
         assert_eq!(g(None, || true), (true, true));
+    }
+
+    /// The Graphics setting goes back to OpenGL only when it chose DirectX and DirectX failed
+    /// to start, outside screenshot runs (#553).
+    #[test]
+    fn only_a_failed_directx_start_by_the_setting_resets_it() {
+        use super::reset_graphics as r;
+        // (env set, known, wgpu, screenshot run, the error is the renderer's)
+        assert!(r(false, true, true, false, true), "no variable: the setting chose it");
+        assert!(r(true, false, true, false, true), "an unknown value leaves it to the setting");
+        assert!(!r(true, true, true, false, true), "ABLECRAFT_GRAPHICS=wgpu chose it, not the setting");
+        assert!(!r(false, true, false, false, true), "OpenGL was in use");
+        assert!(!r(false, true, true, true, true), "a screenshot run");
+        assert!(!r(false, true, true, false, false), "another window error");
     }
 }

@@ -102,6 +102,10 @@ pub struct MultiSampler {
     p: Params,
     sr: f32,
     zones: Vec<ZoneRt>,
+    /// The zones before they were last sent again, kept until the next time: their samples
+    /// stay alive while the new ones come in, so a new sample can't take a freed one's address
+    /// and pass for it (#510).
+    old_zones: Vec<ZoneRt>,
     target: usize,
     v: [Voice; VOICES],
     events: Vec<(usize, u8, u8)>,
@@ -113,7 +117,7 @@ pub struct MultiSampler {
 
 impl MultiSampler {
     pub fn new() -> Self {
-        Self { p: Params::new(&MS_INFO), sr: 48000.0, zones: vec![], target: 0, v: [Voice::default(); VOICES], events: Vec::with_capacity(EVENTS_MAX), pedal: false, pedal_held: Vec::with_capacity(128), tempo: 120.0 }
+        Self { p: Params::new(&MS_INFO), sr: 48000.0, zones: vec![], old_zones: vec![], target: 0, v: [Voice::default(); VOICES], events: Vec::with_capacity(EVENTS_MAX), pedal: false, pedal_held: Vec::with_capacity(128), tempo: 120.0 }
     }
     fn g(&self, id: &str) -> f32 {
         self.p.get(id).unwrap_or(0.0)
@@ -207,6 +211,9 @@ impl Plugin for MultiSampler {
                 // (the zones are sent again whenever one changes - a Tune or Gain dragged while a
                 // chord is held: the voices play on; one whose zone is gone or holds another
                 // sample stops in `process`)
+                // (the zones before are kept, with their samples, until the next time; the two
+                // lists swap, so no memory is asked for once both have grown)
+                std::mem::swap(&mut self.zones, &mut self.old_zones);
                 self.zones.clear();
             }
             "target_zone" => self.target = v.max(0.0) as usize,
@@ -238,8 +245,15 @@ impl Plugin for MultiSampler {
         }
     }
     fn set_sample(&mut self, sample: Option<Arc<dyn SampleSource>>) -> bool {
+        let t = self.target;
+        let now = sample.as_ref().map_or(0, |s| Arc::as_ptr(s) as *const () as usize);
         if let Some(z) = self.zone() {
             z.sample = sample;
+            // (a voice of this zone started on another sample stops now, while the one it
+            // played is still alive and its address can't have been given to the new one)
+            for v in self.v.iter_mut().filter(|v| v.on && v.zone == t && v.src != now) {
+                v.on = false;
+            }
         }
         true
     }

@@ -40,7 +40,8 @@ pub fn inverse(n: usize) -> Arc<Fft> {
 }
 
 impl Fft {
-    /// Transforms the first `len()` values of `buf` in place; a shorter buffer is left as it is.
+    /// Transforms the first `len()` values of `buf` in place; a shorter buffer is filled with
+    /// silence (and is an assertion in a debug build).
     pub fn process(&self, buf: &mut [Complex32]) {
         let mut guard = match self.scratch.lock() {
             Ok(g) => g,
@@ -138,6 +139,8 @@ mod tests {
 mod misuse_tests {
     use super::*;
 
+    // (the check is a debug assertion: CI tests the release build, where it is off - #483)
+    #[cfg(debug_assertions)]
     #[test]
     #[should_panic(expected = "the scratch holds")]
     fn a_small_scratch_is_caught() {
@@ -146,6 +149,8 @@ mod misuse_tests {
         f.process_with_scratch(&mut buf, &mut Scratch::default());
     }
 
+    // (the check is a debug assertion: CI tests the release build, where it is off - #483)
+    #[cfg(debug_assertions)]
     #[test]
     #[should_panic(expected = "a buffer of 32")]
     fn a_short_buffer_is_caught() {

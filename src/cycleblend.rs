@@ -507,6 +507,8 @@ impl Plugin for CycleBlend {
         crate::inst::queue_note(&mut self.events, (offset, note, 0, 0), CB_NOTES);
     }
     fn all_notes_off(&mut self) {
+        // (notes queued for this block don't start after it: nothing would end them - #514)
+        self.events.clear();
         self.pedal = false;
         self.pedal_held.clear();
         self.v.iter_mut().for_each(|v| v.held = false);

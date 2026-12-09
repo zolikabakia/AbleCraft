@@ -132,12 +132,19 @@ impl App {
                     // (the point under the press, not where a quick flick has taken the pointer)
                     let at = ui.input(|i| i.pointer.press_origin()).unwrap_or(pp);
                     let i = near(at).or_else(|| nc.notes[k].expr.add(l, x2t(at.x), y2v(at.y)));
-                    ui.ctx().data_mut(|d| d.insert_temp(grab_id, i));
+                    // (the grab holds its note too: picked another way mid-drag - an
+                    // assistant, an undo - the drag stops instead of moving that note's point)
+                    let grab = i.map(|i| (k, note.pitch, note.start.to_bits(), i));
+                    ui.ctx().data_mut(|d| d.insert_temp(grab_id, grab));
                     changed |= i.is_some();
                 } else if resp.dragged()
-                    && let Some(i) = ui.ctx().data(|d| d.get_temp::<Option<usize>>(grab_id)).flatten() {
-                        nc.notes[k].expr.set(l, i, x2t(pp.x), y2v(pp.y));
-                        changed = true;
+                    && let Some((gk, gp, gs, i)) = ui.ctx().data(|d| d.get_temp::<Option<(usize, u8, u64, usize)>>(grab_id)).flatten() {
+                        if (gk, gp, gs) == (k, note.pitch, note.start.to_bits()) {
+                            nc.notes[k].expr.set(l, i, x2t(pp.x), y2v(pp.y));
+                            changed = true;
+                        } else {
+                            ui.ctx().data_mut(|d| d.insert_temp::<Option<(usize, u8, u64, usize)>>(grab_id, None));
+                        }
                     }
             }
             if let Some(pp) = resp.hover_pos() {

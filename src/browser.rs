@@ -358,6 +358,10 @@ impl App {
             self.browser_hist_i = ni as usize;
             self.browser_cat = self.browser_hist[self.browser_hist_i].clone();
             self.browser_tags.clear();
+            // (as browser_go does: no Show Similar Files left over the section, its folders read afresh - #534)
+            self.browser_similar = None;
+            self.browser_similar_job = None;
+            refresh_folders();
         }
     }
 
@@ -1840,7 +1844,8 @@ impl App {
             let h = wr.height() * 0.5;
             let w = wr.width().max(1.0) as usize;
             for x in 0..w {
-                let (lo, hi) = data.peaks[(x * n / w).min(n - 1)];
+                // (audio with no frames has no peaks: drawn flat, not a crash - #529)
+                let (lo, hi) = data.peaks.get((x * n / w).min(n - 1)).copied().unwrap_or((0.0, 0.0));
                 let xx = wr.left() + x as f32 + 0.5;
                 wp.line_segment([pos2(xx, mid - hi.min(1.0) * h), pos2(xx, mid - lo.max(-1.0) * h + 0.5)], Stroke::new(1.0, crate::theme::g(150)));
             }

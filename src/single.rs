@@ -94,7 +94,13 @@ fn socket_name() -> std::io::Result<Name<'static>> {
 /// is then named as before.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn pipe_secret() -> String {
-    let dir = crate::prefs::app_dir();
+    secret_in(&crate::prefs::app_dir())
+}
+
+/// The secret kept in `dir` (see pipe_secret).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn secret_in(dir: &std::path::Path) -> String {
+    let dir = dir.to_path_buf();
     let path = dir.join("instance.key");
     let read = |p: &std::path::Path| std::fs::read_to_string(p).ok().map(|s| s.trim().to_string()).filter(|s| s.len() == 32 && s.chars().all(|c| c.is_ascii_hexdigit()));
     if let Some(k) = read(&path) {
@@ -106,9 +112,15 @@ pub(crate) fn pipe_secret() -> String {
     }
     let k: String = b.iter().map(|x| format!("{x:02x}")).collect();
     let _ = std::fs::create_dir_all(&dir);
-    // (made once: two first launches at once both read back the one that was written first)
-    if let Ok(mut f) = std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
-        let _ = f.write_all(k.as_bytes());
+    // (made once and whole: the key is written to a file of its own, then linked in only if
+    // there is no key yet - two first launches at once both read back the one linked first)
+    let tmp = dir.join(format!("instance.key.{}.tmp", std::process::id()));
+    if std::fs::write(&tmp, k.as_bytes()).is_ok() {
+        if std::fs::hard_link(&tmp, &path).is_err() && path.exists() && read(&path).is_none() {
+            // an empty or damaged key (left by a crash) is replaced, not kept for good
+            let _ = crate::files::write_atomic(&path, k.as_bytes());
+        }
+        let _ = std::fs::remove_file(&tmp);
     }
     read(&path).unwrap_or(k)
 }
@@ -146,10 +158,23 @@ fn claim_at(name: Name<'static>, paths: &[PathBuf], hand_over: bool) -> Start {
         if paths.is_empty() {
             text.push('\n');
         }
+        text.push_str(END);
+        text.push('\n');
         if conn.write_all(text.as_bytes()).and_then(|_| conn.flush()).is_ok() {
-            log::info!("handed {} Set(s) to the AbleCraft already running", paths.len());
-            return Start::Handed;
+            // (handed over only when the running copy says it has them: a hand-over it couldn't
+            // take - all its readers busy - was lost while this launch said it was handed;
+            // with no answer this launch opens its Sets itself, beside it - #505)
+            if acknowledged(conn) {
+                log::info!("handed {} Set(s) to the AbleCraft already running", paths.len());
+                return Start::Handed;
+            }
+            log::warn!("the AbleCraft already running didn't take the Sets: this launch opens them itself");
+            return Start::Beside;
         }
+        // (it answered the connect, so it is running: its socket is never taken over - a write
+        // it broke off leaves this launch beside it, opening its Sets itself - #506)
+        log::warn!("the AbleCraft already running broke off the hand-over: this launch opens the Sets itself");
+        return Start::Beside;
     }
     // nobody answered: a socket file left by a run that crashed is taken over
     let listener = match ListenerOptions::new().name(name).try_overwrite(true).create_sync() {
@@ -174,17 +199,56 @@ const HANDOVER_MAX: u64 = 64 * 4096;
 /// system has read time limits - not Windows pipes - it stops reading then).
 const HANDOVER_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
 
+/// The line a hand-over ends with (the running copy answers `ACK` once it has read it).
+const END: &str = "--end";
+const ACK: &str = "--ok";
+
+/// Whether the running copy answered `ACK` within `HANDOVER_WAIT` (read on a thread of its own:
+/// a pipe's read can't be given a time limit on every system).
+fn acknowledged(conn: Stream) -> bool {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let _ = std::thread::Builder::new().name("ablecraft-handover-ack".into()).spawn(move || {
+        let mut line = String::new();
+        let _ = BufReader::new(conn).read_line(&mut line);
+        let _ = tx.send(line.trim() == ACK);
+    });
+    rx.recv_timeout(HANDOVER_WAIT + std::time::Duration::from_secs(1)).unwrap_or(false)
+}
+
 /// What one launch sends, up to `HANDOVER_MAX` bytes; `None` when its time ran out with nothing
 /// sent. (Read blocking: on Windows a pipe read without waiting can't tell "nothing yet" from
 /// "closed", which would take a slow launch's Sets for a bare "come to the front".)
 fn read_handover(conn: Stream) -> Option<Vec<u8>> {
-    use std::io::Read;
     let _ = conn.set_recv_timeout(Some(HANDOVER_WAIT));
+    // (line by line, to the END line - then `ACK` is sent back - or the sender closing, as an
+    // older AbleCraft does)
+    let mut r = BufReader::new(conn);
     let mut out = vec![];
-    match conn.take(HANDOVER_MAX).read_to_end(&mut out) {
-        Err(_) if out.is_empty() => None,
-        _ => Some(out),
+    let mut ended = false;
+    loop {
+        let mut line = vec![];
+        let room = HANDOVER_MAX.saturating_sub(out.len() as u64);
+        if room == 0 {
+            break;
+        }
+        match std::io::Read::take(&mut r, room).read_until(b'\n', &mut line) {
+            Ok(0) => break,
+            Ok(_) => {
+                if line.trim_ascii() == END.as_bytes() {
+                    ended = true;
+                    break;
+                }
+                out.extend_from_slice(&line);
+            }
+            Err(_) if out.is_empty() => return None,
+            Err(_) => break,
+        }
     }
+    if ended {
+        let c = r.get_mut();
+        let _ = c.write_all(format!("{ACK}\n").as_bytes()).and_then(|_| c.flush());
+    }
+    Some(out)
 }
 
 /// At most this many hand-overs are read at once (a reader stalled past `HANDOVER_WAIT` gives
@@ -331,5 +395,55 @@ mod pipe_secret_tests {
         assert_eq!(a.len(), 32, "{a}");
         assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
         assert_eq!(super::pipe_secret(), a, "the same next time");
+    }
+
+    /// An empty or damaged key is replaced by a good one that is then kept (#502).
+    #[test]
+    fn a_damaged_key_is_replaced_and_kept() {
+        let dir = std::env::temp_dir().join(format!("ablecraft-key-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for bad in ["", "not a key", "0123"] {
+            std::fs::write(dir.join("instance.key"), bad).unwrap();
+            let a = super::secret_in(&dir);
+            assert_eq!(a.len(), 32, "{a}");
+            assert_eq!(std::fs::read_to_string(dir.join("instance.key")).unwrap(), a, "written whole");
+            assert_eq!(super::secret_in(&dir), a, "the same next time");
+        }
+        // (no work files left beside it)
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// A running copy that doesn't answer (all its readers busy) leaves the Sets with the launch,
+/// which opens them itself beside it: they are never lost (#505).
+#[cfg(test)]
+mod ack_tests {
+    use super::*;
+
+    #[test]
+    fn a_hand_over_not_taken_stays_with_the_launch() {
+        let tag = format!("ack-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() % 1_000_000_000).unwrap_or(0));
+        #[cfg(windows)]
+        let name = || {
+            use interprocess::local_socket::GenericNamespaced;
+            format!("ablecraft-test-{tag}").to_ns_name::<GenericNamespaced>().map(|n| n.into_owned()).unwrap()
+        };
+        #[cfg(not(windows))]
+        let name = || {
+            use interprocess::local_socket::GenericFilePath;
+            std::env::temp_dir().join(format!("ablecraft-test-{tag}.sock")).to_fs_name::<GenericFilePath>().map(|n| n.into_owned()).unwrap()
+        };
+        // a copy that takes the connection and never answers
+        let listener = ListenerOptions::new().name(name()).create_sync().expect("a listener");
+        let silent = std::thread::spawn(move || {
+            let conn = listener.incoming().flatten().next();
+            std::thread::sleep(HANDOVER_WAIT + std::time::Duration::from_secs(2));
+            drop(conn);
+        });
+        let set = std::env::temp_dir().join("Song.ablecraft");
+        assert!(matches!(claim_at(name(), std::slice::from_ref(&set), true), Start::Beside), "not handed: opened by this launch");
+        let _ = silent.join();
     }
 }

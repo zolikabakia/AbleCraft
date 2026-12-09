@@ -3024,6 +3024,18 @@ impl Song {
         at
     }
 
+    /// Scenes from row `from` on moved by `shift` rows (1 inserted above: 1; one deleted: -1):
+    /// those still named by their old row number take the new one, as tracks named by their
+    /// number do, so no stray number shows beside the row's own (#542).
+    pub fn renumber_scenes(&mut self, from: usize, shift: i64) {
+        for (i, sc) in self.scenes.iter_mut().enumerate().skip(from) {
+            let old = i as i64 + 1 - shift;
+            if old >= 1 && sc.name == old.to_string() {
+                sc.name = (i + 1).to_string();
+            }
+        }
+    }
+
     /// Keys and controllers mapped to a clip slot or a scene follow their row when scenes are
     /// inserted or deleted (`f`: a row's new number; None: the row went, and so do they).
     pub fn remap_scene_rows(&mut self, f: impl Fn(usize) -> Option<usize>) {
@@ -3471,6 +3483,11 @@ fn delete_time_in(t: &mut Track, a: f64, len: f64) {
             }
         }
     }
+    // (a frozen track's original, which Unfreeze brings back, keeps in line with it: it came
+    // back at its old beats - #520)
+    if let Some(fz) = t.frozen.as_deref_mut() {
+        delete_time_in(fz, a, len);
+    }
 }
 
 /// A gap of `len` opened at `at` in one track's timeline (clips, automation, take lanes).
@@ -3513,6 +3530,10 @@ fn insert_time_in(t: &mut Track, at: f64, len: f64) {
             l.points.insert(k, AutoPoint { beat: at + len, value: v });
             l.points.insert(k, AutoPoint { beat: at, value: v });
         }
+    }
+    // (the frozen original too, for Unfreeze - #520)
+    if let Some(fz) = t.frozen.as_deref_mut() {
+        insert_time_in(fz, at, len);
     }
 }
 
@@ -5957,5 +5978,27 @@ mod repair_tests {
         let p = &e.pts[0][..e.n[0] as usize];
         assert!(p.iter().all(|q| q[0].is_finite() && (0.0..=1.0).contains(&q[0]) && q[1].is_finite()), "{p:?}");
         assert!(p.windows(2).all(|w| w[0][0] <= w[1][0]), "{p:?}");
+    }
+}
+
+/// Inserting and deleting time on a frozen track moves its original too, so Unfreeze brings it
+/// back in line (#520).
+#[cfg(test)]
+mod frozen_time_tests {
+    use super::*;
+
+    #[test]
+    fn time_edits_reach_a_frozen_tracks_original() {
+        let mut s = Song::empty();
+        let t = s.add_track(TrackKind::Midi, 0);
+        let mut orig = s.tracks[t].clone();
+        orig.arrangement.push(ArrClip::new(32.0, 4.0, Clip::midi("c", [0, 0, 0], 4.0)));
+        s.tracks[t].frozen = Some(Box::new(orig));
+        s.tracks[t].arrangement.push(ArrClip::new(32.0, 4.0, Clip::midi("frozen", [0, 0, 0], 4.0)));
+        s.insert_time(0.0, 16.0);
+        let fz = |s: &Song| s.tracks[t].frozen.as_ref().unwrap().arrangement[0].start;
+        assert_eq!((s.tracks[t].arrangement[0].start, fz(&s)), (48.0, 48.0));
+        s.delete_time(0.0, 8.0);
+        assert_eq!((s.tracks[t].arrangement[0].start, fz(&s)), (40.0, 40.0));
     }
 }

@@ -5,11 +5,12 @@ progress and the Work list of every finding are in [`ISSUES.md`](../ISSUES.md).
 
 ### - [x] 18. Long recordings reallocate the take on the audio thread (Medium)
 
-- **Status:** Fixed in part, see #487
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:10 UTC, commit `98281ca`
 - **Re-checked:** 2026-12-04 05:05 UTC, still present (part 1, second pass)
 - **Fixed:** 2026-12-08 15:10 UTC, on top of commit `394002a`. A take records into chunks of a second (`Take`, `TAKE_CHUNK`); a full chunk is followed by an empty one the screen made ahead (`Engine::keep_take_room`, every frame, two for each armed track), so a long take is never grown and copied in the audio callback. The take is put together on the screen's side (`Take::into_vec`).
 - **Note:** 2026-12-09 06:57 UTC. The take chunks are made ahead only every 15th frame, so with a slow or minimized window recording at 96 kHz still allocates on the audio thread: see #487.
+- **Fixed:** 2026-12-09 08:32 UTC, on top of commit `289c039`. The rest of it, with #487: the spares are kept every frame and sized from the sample rate.
 
 `src/engine.rs:2886`: each take is a `Vec<f32>` grown with `push` in the audio callback, under the
 engine lock. Every time it doubles, the whole take is copied there: on a 10-minute stereo take at
@@ -167,46 +168,11 @@ buffer an assertion or an error, not a silent no-op.
 
 **Fix:** try the same index first, or build a uid-to-index map once outside the per-track loop, ideally before the lock is taken, in `sync_song`.
 
-### - [ ] 484. Recorded and monitored input can be seconds old after the engine stops reading for a while (#21's fix) (Medium)
+### - [x] 488. `keep_pool` can start and then tear down a second worker pool for nothing (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-09 06:57 UTC, commit `390eb8a` (medium review of part 1, the audio engine)
-
-`src/engine.rs:1829`: the new lock-free `InputRing` drops the newest frame when it is full, and only the reader trims it; the old input callback dropped the oldest frames itself to stay within `keep`. When the output stream is lost (headphones unplugged) or rendering stops while the input runs, the 384,000-frame ring fills in about 8 s at 48 kHz and every new frame is dropped. When output comes back, `trim()` keeps the newest `keep` frames still in the ring, which are seconds or minutes old: monitored tracks play old audio, takes record it, and `rec_latency` is thrown off.
-
-**Fix:** Let the writer move `head` forward to drop the oldest frames (or keep a writer-side limit) instead of dropping new ones, or clear the ring when the reader starts again.
-
-### - [ ] 485. An External Audio Effect on a return track or Main passes its sound through dry (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-09 06:57 UTC, commit `390eb8a` (medium review of part 1, the audio engine)
-
-`src/engine.rs:3790`: returns and Main run their devices through `run_devices` with `ext = None`, so the `ext_fx` branch hits `let Some(..) = ext.as_mut() else { continue }`, while `src/app.rs:5987` opens the input for `ext_fx` on every track, returns and Main included. An External Audio Effect on a return, pair 3/4, sends nothing to outputs 3/4 and never mixes the hardware's return in, with no warning.
-
-**Fix:** Pass `Some((&mut self.ext_send, &self.in_buf))` for returns (line 3745) and Main, as the sequential track path does.
-
-### - [ ] 486. A modulator on Main aimed at Main's own volume or pan does nothing (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-09 06:57 UTC, commit `390eb8a` (medium review of part 1, the audio engine)
-
-`src/engine.rs:3795`: Main's devices now run through `run_devices` and `modulate`, which sets `tr.mod_vol`/`tr.mod_pan`, but Main's mix (`mvol`/`mpan`, lines 3795-3802) reads only the set values and the automation, never `tr.mod_vol`/`tr.mod_pan`. An LFO on Main mapped to Main Volume moves on screen while the output level stays the same.
-
-**Fix:** Apply `tr.mod_vol`/`tr.mod_pan` to Main as `mix_out` does for tracks, or refuse Main's own mixer as a target.
-
-### - [ ] 487. Recording still asks for memory on the audio thread when the window draws slowly (#18 again) (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-09 06:57 UTC, commit `390eb8a` (medium review of part 1, the audio engine)
-
-`src/engine.rs:1865`: `keep_take_room`, which makes the spare chunks for takes, is called only from `audio_watch`, and only every 15th frame (`src/app.rs:4109`). At 96 kHz each armed track uses a 96,000-sample chunk every 0.5 s, so with the window minimized or idle (a few frames a second) the spares (2*4+2 = 10 chunks for 4 tracks) last about 1.25 s, after which `Take::push2` falls back to `Vec::with_capacity(TAKE_CHUNK)` in the audio callback - a 384 KB block every half second per track, and dropouts.
-
-**Fix:** Call `keep_take_room` every frame while recording, or size the spares from the sample rate and the time between calls.
-
-### - [ ] 488. `keep_pool` can start and then tear down a second worker pool for nothing (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-09 06:57 UTC, commit `390eb8a` (medium review of part 1, the audio engine)
+- **Fixed:** 2026-12-09 08:32 UTC, on top of commit `289c039`. keep_pool skips the swap when the engine already has a pool of the size asked for, checked before building and again under the lock, and clears the request there. Test a_pool_asked_for_twice_is_made_once.
 
 `src/engine.rs:1880`: `keep_pool` clears `pool_want` before it builds the new pool and installs it under the lock, but the audio thread stores the request again on every block until the new pool is in place. Threads going from 1 to 4: the audio thread stores 3, `keep_pool` takes it and spawns, a block stores 3 again; the pool is installed, and on the next call a second 3-thread pool is built and the first one's threads are joined on the screen thread.
 

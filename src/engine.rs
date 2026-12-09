@@ -276,6 +276,24 @@ unsafe impl Send for DevJob {}
 /// is silenced and the audio goes on; the panic's message went to the log).
 pub static DSP_PANICS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
+thread_local! {
+    /// The panics caught on this thread: a test reads its own, which tests running alongside
+    /// can't add to (#551)
+    static PANICS_HERE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// A device's panic caught: counted for the process and for this thread.
+fn count_panic() {
+    DSP_PANICS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let _ = PANICS_HERE.try_with(|c| c.set(c.get() + 1));
+}
+
+/// The panics caught on this thread so far.
+#[cfg(test)]
+pub(crate) fn panics_here() -> usize {
+    PANICS_HERE.with(|c| c.get())
+}
+
 impl DevJob {
     /// `run`, with a panic in a device's code caught: the track is silent for the block and
     /// the audio goes on (a panic on a worker would otherwise leave the audio thread waiting
@@ -284,9 +302,10 @@ impl DevJob {
         // SAFETY: see `DevJob`
         let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe { self.run() })).is_ok();
         if !ok {
-            DSP_PANICS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            count_panic();
             // SAFETY: as `run` - this job's track is still this job's alone
             unsafe {
+                (*self.tr).panics += 1;
                 for c in (*self.tr).buf.iter_mut() {
                     c.fill(0.0);
                 }
@@ -761,6 +780,9 @@ pub struct Glance {
 pub struct TrackRt {
     /// what the screen reads of this track without the lock
     pub cell: Arc<TrackCell>,
+    /// Blocks this track's devices panicked in, caught (counted here as well as in the
+    /// process-wide `DSP_PANICS`, so a test can read its own engine's)
+    pub(crate) panics: usize,
     /// This block's controller messages for the instrument, kept for the shared-out device pass
     ctl: Vec<Ctl>,
     devs: Vec<DevRt>,
@@ -1018,6 +1040,7 @@ impl TrackRt {
             buf: vec![vec![0.0; CHUNK]; 2],
             events: Vec::with_capacity(512),
             mod_vol: None,
+            panics: 0,
             mod_pan: None,
             ext_on: Vec::with_capacity(EXT_ON_MAX),
             expr_on: false,
@@ -1059,12 +1082,16 @@ pub struct InputRing {
     head: std::sync::atomic::AtomicUsize,
     tail: std::sync::atomic::AtomicUsize,
     keep: std::sync::atomic::AtomicUsize,
+    /// set by the writer when a frame found the ring full (nobody read for a while): the reader
+    /// then lets everything waiting go, so it carries on with fresh input, not seconds-old
+    /// sound (#484)
+    overflowed: std::sync::atomic::AtomicBool,
 }
 
 impl InputRing {
     pub fn new(room: usize) -> Self {
         let room = room.max(2);
-        Self { buf: (0..room).map(|_| std::sync::atomic::AtomicU64::new(0)).collect(), head: Default::default(), tail: Default::default(), keep: std::sync::atomic::AtomicUsize::new(room) }
+        Self { buf: (0..room).map(|_| std::sync::atomic::AtomicU64::new(0)).collect(), head: Default::default(), tail: Default::default(), keep: std::sync::atomic::AtomicUsize::new(room), overflowed: Default::default() }
     }
 
     /// A ring holding `frames` (for tests).
@@ -1086,6 +1113,7 @@ impl InputRing {
         let t = self.tail.load(std::sync::atomic::Ordering::Relaxed);
         let h = self.head.load(std::sync::atomic::Ordering::Acquire);
         if t.wrapping_sub(h) >= self.buf.len() {
+            self.overflowed.store(true, std::sync::atomic::Ordering::Release);
             return false;
         }
         self.buf[t % self.buf.len()].store((l.to_bits() as u64) | ((r.to_bits() as u64) << 32), std::sync::atomic::Ordering::Relaxed);
@@ -1116,6 +1144,10 @@ impl InputRing {
 
     /// The reader: the oldest frames past `keep` let go.
     pub fn trim(&self) {
+        if self.overflowed.swap(false, std::sync::atomic::Ordering::Acquire) {
+            self.clear();
+            return;
+        }
         let keep = self.keep.load(std::sync::atomic::Ordering::Relaxed);
         let t = self.tail.load(std::sync::atomic::Ordering::Acquire);
         let h = self.head.load(std::sync::atomic::Ordering::Relaxed);
@@ -1133,7 +1165,10 @@ impl InputRing {
 /// Samples (interleaved stereo) in each chunk of a take: a second at 48 kHz.
 pub const TAKE_CHUNK: usize = 96_000;
 /// The most empty chunks kept ready.
-pub const TAKE_SPARES_MAX: usize = 64;
+pub const TAKE_SPARES_MAX: usize = 512;
+/// How many seconds of recording the spare chunks cover for each armed track: the screen may
+/// draw only a few times a second (minimized, idle) - #487.
+pub const TAKE_AHEAD_SECS: f32 = 4.0;
 
 /// A take being recorded: its audio in chunks of `TAKE_CHUNK` samples. A full chunk is followed
 /// by an empty one the screen made ahead, so a long take is never grown and copied in the audio
@@ -3742,7 +3777,9 @@ impl Rt {
             if playing {
                 apply_device_auto(&mut tr.devs, &t.auto, a0, a0);
             }
-            run_devices(tr, t, &[], &transport, &song, frame0, self.sr, n, playing, c0, &self.sc_bus, None);
+            // (with the sound card's outputs and input: an External Audio Effect on a return
+            // passed its sound through dry - #485)
+            run_devices(tr, t, &[], &transport, &song, frame0, self.sr, n, playing, c0, &self.sc_bus, Some((&mut self.ext_send, &self.in_buf)));
             // kept for tracks that take their sound from this return
             if let Some(p) = self.prev_ret.get_mut(ri) {
                 for c in 0..2 {
@@ -3787,7 +3824,7 @@ impl Rt {
             for c in 0..2 {
                 tr.buf[c][..n].copy_from_slice(&self.master_buf[c][..n]);
             }
-            run_devices(tr, &song.master, &[], &transport, &song, frame0, self.sr, n, playing, c0, &self.sc_bus, None);
+            run_devices(tr, &song.master, &[], &transport, &song, frame0, self.sr, n, playing, c0, &self.sc_bus, Some((&mut self.ext_send, &self.in_buf)));
             for c in 0..2 {
                 self.master_buf[c][..n].copy_from_slice(&tr.buf[c][..n]);
             }
@@ -3800,6 +3837,9 @@ impl Rt {
                 (Some(b), Some(l)) => AutoTarget::Pan.denorm(&song.master, l.value_at(b)).unwrap_or(song.master.pan),
                 _ => song.master.pan,
             };
+            // (a modulator on Main aimed at Main's own volume or pan takes over, as on a track -
+            // #486)
+            let (mvol, mpan) = (tr.mod_vol.unwrap_or(mvol), tr.mod_pan.unwrap_or(mpan));
             let g = db_to_gain(mvol);
             let (gl, gr) = pan_gains(mpan);
             for i in 0..n {
@@ -4383,6 +4423,28 @@ fn prepare_devices(song: &Song, have: &HashMap<u64, (String, bool)>, sr: f32, of
 
 /// Every device the engine has (in racks' and kits' chains too): its kind and whether it runs
 /// Hi-Quality, by id.
+/// The devices this engine has switched off after a panic in their code, and the blocks a
+/// track's devices panicked in: what the edit fuzz checks after each render (#550).
+pub(crate) fn faults(rt: &Rt) -> (Vec<String>, usize) {
+    fn walk(ds: &[DevRt], out: &mut Vec<String>) {
+        for d in ds {
+            if d.faulted {
+                out.push(d.kind.clone());
+            }
+            for c in d.chains.iter().chain(d.returns.iter()) {
+                walk(&c.devs, out);
+            }
+        }
+    }
+    let mut out = vec![];
+    let mut panics = 0;
+    for tr in rt.tracks.values() {
+        walk(&tr.devs, &mut out);
+        panics += tr.panics;
+    }
+    (out, panics)
+}
+
 fn device_ids(rt: &Rt) -> HashMap<u64, (String, bool)> {
     fn walk(ds: &[DevRt], out: &mut HashMap<u64, (String, bool)>) {
         for d in ds {
@@ -4578,7 +4640,7 @@ fn sync_devices_from(old: &mut Vec<DevRt>, devices: &[Device], sr: f32, offline:
                     dr.faulted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| p.reset())).is_err();
                     if dr.faulted {
                         dr.retry_failed = true;
-                        DSP_PANICS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        count_panic();
                     }
                 }
                 if dr.on && !d.on && dr.instrument && !dr.faulted {
@@ -4833,7 +4895,7 @@ fn run_devices(tr: &mut TrackRt, t: &Track, ctl: &[Ctl], transport: &Transport, 
     // the External Audio Effect's track: the track is silent for the block and the audio goes on)
     let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| soundcraft_dsp::with_tuning(tuning.as_deref(), || run_devices_tuned(tr, t, ctl, transport, song, frame0, sr, n, playing, c0, sc_bus, ext)))).is_ok();
     if !ok {
-        DSP_PANICS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        count_panic();
         for c in tr.buf.iter_mut() {
             c.fill(0.0);
         }
@@ -4854,7 +4916,7 @@ fn run_devices_tuned(tr: &mut TrackRt, t: &Track, ctl: &[Ctl], transport: &Trans
                 if !ok {
                     tr.devs[di].faulted = true;
                     tr.devs[di].mod_out = 0.0;
-                    DSP_PANICS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    count_panic();
                 }
             } else {
                 tr.devs[di].mod_out = 0.0;
@@ -4865,7 +4927,7 @@ fn run_devices_tuned(tr: &mut TrackRt, t: &Track, ctl: &[Ctl], transport: &Trans
         // (a device that failed gets nothing more; the transport with a panic caught)
         if !d.faulted && std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| transport_to(d, transport))).is_err() {
             d.faulted = true;
-            DSP_PANICS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            count_panic();
         }
         if d.kind == "rack" {
             // a rack plays its chains (notes for an instrument rack, sound for an effect rack)
@@ -5095,7 +5157,7 @@ fn not_a_number_out(d: &mut DevRt, buf: &mut [Vec<f32>], n: usize) {
         let p = &mut d.plugin;
         if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| p.reset())).is_err() {
             d.faulted = true;
-            DSP_PANICS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            count_panic();
         }
     }
 }
@@ -5104,7 +5166,7 @@ fn not_a_number_out(d: &mut DevRt, buf: &mut [Vec<f32>], n: usize) {
 /// and counted for the interface to say so.
 fn fault(d: &mut DevRt, buf: &mut [Vec<f32>]) {
     d.faulted = true;
-    DSP_PANICS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    count_panic();
     for c in buf.iter_mut() {
         c.fill(0.0);
     }
@@ -5763,15 +5825,17 @@ impl Engine {
         self.stream.is_some()
     }
 
-    /// Starts the worker threads the engine asked for, here on the screen's thread, and hands
-    /// them over under the lock; the pool they replace is let go here too (its threads are
-    /// joined). Called every frame; nothing to do almost always.
     /// Makes the empty chunks recording takes will fill next, here on the screen's thread, and
-    /// hands them over: two for each of `armed` tracks and two more, up to `TAKE_SPARES_MAX`.
+    /// hands them over: `TAKE_AHEAD_SECS` of recording at this rate for each of `armed` tracks,
+    /// and two more, up to `TAKE_SPARES_MAX` (two a track were half a second at 96 kHz - #487).
     /// Called every frame; nothing to do almost always.
     pub fn keep_take_room(&self, armed: usize) {
-        let want = (2 * armed + 2).min(TAKE_SPARES_MAX);
-        let have = self.lock().spare_chunks.len();
+        let (have, sr) = {
+            let rt = self.lock();
+            (rt.spare_chunks.len(), rt.sr)
+        };
+        let per_track = ((TAKE_AHEAD_SECS * sr * 2.0) / TAKE_CHUNK as f32).ceil().max(2.0) as usize;
+        let want = (per_track * armed + 2).min(TAKE_SPARES_MAX);
         if have >= want {
             return;
         }
@@ -5784,13 +5848,29 @@ impl Engine {
         }
     }
 
+    /// Starts the worker threads the engine asked for, here on the screen's thread, and hands
+    /// them over under the lock; the pool they replace is let go here too (its threads are
+    /// joined). Called every frame; nothing to do almost always.
     pub fn keep_pool(&self) {
         let want = self.readout.pool_want.swap(0, std::sync::atomic::Ordering::Relaxed);
         if want == 0 {
             return;
         }
+        // (the audio thread asks again every block until a pool is in place: one asked for
+        // twice isn't made twice - #488)
+        if self.lock().pool.as_ref().is_some_and(|p| p.workers() == want) {
+            return;
+        }
         let pool = Pool::new(want);
-        let old = self.lock().pool.replace(pool);
+        let old = {
+            let mut rt = self.lock();
+            if rt.pool.as_ref().is_some_and(|p| p.workers() == want) {
+                None
+            } else {
+                rt.readout.pool_want.store(0, std::sync::atomic::Ordering::Relaxed);
+                rt.pool.replace(pool)
+            }
+        };
         drop(old);
     }
 
@@ -7459,11 +7539,16 @@ mod routing_engine_tests {
         let ev = |track: u64, on: bool, pitch: u8, id: u32| LiveEv { track, on, pitch, vel: if on { 100 } else { 0 }, id };
         for inst in ["duo_synth", "subtractive_synth", "rack:duo_synth", "rack:subtractive_synth"] {
             // Latch, Toggle: a press latches, the next press of the key lets it go
+            // (each case checks the note sounded first: a quiet end proves nothing about a
+            // device that drops every note - #554)
+            let shown = inst;
             let left = quiet_after(inst, &[("midi_latch", &[("mode", 1.0)])], &|rt, u| {
                 rt.live.push(ev(u, true, 60, 1));
                 rt.render(4_800);
                 rt.live.push(ev(u, false, 60, 1));
+                rt.tracks.get_mut(&u).unwrap().peak = [0.0; 2];
                 rt.render(4_800);
+                assert!(rt.tracks[&u].peak[0] > 1e-3, "{shown}: the latched note sounds after the key is let go");
                 rt.live.push(ev(u, true, 60, 2));
                 rt.render(4_800);
                 rt.live.push(ev(u, false, 60, 2));
@@ -7473,7 +7558,9 @@ mod routing_engine_tests {
             // Echo: the copies end on their own; the original's note-off doesn't cut them
             let left = quiet_after(inst, &[("midi_echo", &[])], &|rt, u| {
                 rt.live.push(ev(u, true, 60, 1));
+                rt.tracks.get_mut(&u).unwrap().peak = [0.0; 2];
                 rt.render(2_400);
+                assert!(rt.tracks[&u].peak[0] > 1e-3, "{shown}: the note sounds through Echo");
                 rt.live.push(ev(u, false, 60, 1));
             });
             assert!(left < 1e-4, "{inst}: an echo hangs ({left})");
@@ -9650,13 +9737,13 @@ mod panic_tests {
         rt.tracks.get_mut(&u).unwrap().devs[0].plugin = Box::new(BreaksOnReset);
         rt.render(1_024);
         assert!(rt.tracks[&u].devs[0].faulted);
-        let before = DSP_PANICS.load(std::sync::atomic::Ordering::Relaxed);
+        let before = panics_here();
         s.tracks[a].devices[0].on = false;
         for _ in 0..5 {
             rt.sync(&s);
         }
         assert!(rt.tracks[&u].devs[0].faulted, "it stays off");
-        assert_eq!(DSP_PANICS.load(std::sync::atomic::Ordering::Relaxed) - before, 1, "one retry, counted once");
+        assert_eq!(panics_here() - before, 1, "one retry, counted once");
     }
 
     /// An instrument that panics on a note is switched off once, not caught again on every
@@ -9672,13 +9759,13 @@ mod panic_tests {
         let mut rt = Rt::new(&s, 48_000.0);
         let u = s.tracks[m].uid;
         rt.tracks.get_mut(&u).unwrap().devs[0].plugin = Box::new(BreaksOnNote);
-        let before = DSP_PANICS.load(std::sync::atomic::Ordering::Relaxed);
+        let before = panics_here();
         for k in 0..4 {
             rt.live.push(LiveEv { track: u, on: true, pitch: 60 + k, vel: 100, id: 0 });
             rt.render(1_024);
         }
         assert!(rt.tracks[&u].devs[0].faulted);
-        assert_eq!(DSP_PANICS.load(std::sync::atomic::Ordering::Relaxed) - before, 1);
+        assert_eq!(panics_here() - before, 1);
     }
 
     /// A device whose code panics - on a track rendered on one thread, on a return, on the Main
@@ -9716,14 +9803,14 @@ mod panic_tests {
         let mut rt2 = Rt::new(&s2, 48_000.0);
         let um2 = s2.tracks[m].uid;
         rt2.tracks.get_mut(&um2).unwrap().devs[0].chains[0].devs[0].plugin = Box::new(Breaks);
-        let before = DSP_PANICS.load(std::sync::atomic::Ordering::Relaxed);
+        // (counted on each engine, not by the process-wide counter, which other tests running
+        // alongside add to - #551; what the edit fuzz reads - #550)
         rt2.live.push(LiveEv { track: um2, on: true, pitch: 60, vel: 100, id: 0 });
         rt2.render(4_800);
         rt2.render(4_800);
-        assert_eq!(DSP_PANICS.load(std::sync::atomic::Ordering::Relaxed) - before, 1, "the racked synth failed once");
+        assert_eq!(faults(&rt2).0, vec!["subtractive_synth".to_string()], "the racked synth failed, and only it");
         assert!(rt2.tracks[&um2].devs[0].chains[0].devs[0].faulted);
         assert!(rt2.tracks[&um2].devs[0].chains[0].buf.iter().all(|c| !c.is_empty()), "the chain's buffer is put back");
-        let before = DSP_PANICS.load(std::sync::atomic::Ordering::Relaxed);
         rt.play();
         rt.render(4_800);
         rt.render(4_800);
@@ -9732,7 +9819,7 @@ mod panic_tests {
         // (four devices: a new return comes with its own reverb)
         let broken: usize = [ua, ur, um].iter().map(|u| rt.tracks[u].devs.len()).sum();
         assert_eq!(broken, 4);
-        assert_eq!(DSP_PANICS.load(std::sync::atomic::Ordering::Relaxed) - before, broken, "each failure caught once");
+        assert_eq!(faults(&rt).0.len(), broken, "each failure caught and the device switched off");
         assert!(rt.out.iter().all(|v| v.is_finite()));
         for u in [ua, ur, um] {
             assert!(rt.tracks[&u].devs.iter().all(|d| d.faulted));
@@ -10069,10 +10156,11 @@ mod take_chunk_tests {
     fn room_is_made_for_each_armed_track() {
         let e = Engine::new(&Song::empty());
         e.keep_take_room(3);
-        assert_eq!(e.lock().spare_chunks.len(), 8);
+        // (4 s at 48 kHz is 4 chunks a track: 3 tracks and 2 more)
+        assert_eq!(e.lock().spare_chunks.len(), 14);
         assert!(e.lock().spare_chunks.iter().all(|c| c.capacity() == TAKE_CHUNK));
         e.keep_take_room(1);
-        assert_eq!(e.lock().spare_chunks.len(), 8, "none taken back");
+        assert_eq!(e.lock().spare_chunks.len(), 14, "none taken back");
     }
 }
 
@@ -10188,9 +10276,20 @@ mod input_ring_tests {
             r.push([k as f32, 0.0]);
         }
         assert_eq!(r.len(), 8);
+        // (nobody read while it filled: the reader lets the stale input go, and goes on with
+        // what comes next - #484)
+        r.trim();
+        assert!(r.pop().is_none(), "stale input let go");
+        r.push([42.0, 0.0]);
+        r.trim();
+        assert_eq!(r.pop(), Some([42.0, 0.0]), "fresh input heard");
+        // the reader keeps it to `keep` frames
+        for k in 0..6 {
+            r.push([k as f32, 0.0]);
+        }
         r.set_keep(3);
         r.trim();
-        assert_eq!(r.pop(), Some([5.0, 0.0]));
+        assert_eq!(r.pop(), Some([3.0, 0.0]));
         r.clear();
         assert!(r.pop().is_none());
     }
@@ -10224,5 +10323,99 @@ mod rack_chain_keep_tests {
         rt.sync(&s);
         assert_eq!(rt.tracks[&uid].devs[0].chains.len(), 1);
         assert_eq!(plugin_at(&rt, uid, 0), echo, "the echo kept running, not made again");
+    }
+}
+
+/// The worker pool asked for again before it was handed over isn't made a second time (#488).
+#[cfg(test)]
+mod pool_twice_tests {
+    use super::*;
+
+    #[test]
+    fn a_pool_asked_for_twice_is_made_once() {
+        let e = Engine::new(&Song::empty());
+        e.readout.pool_want.store(2, std::sync::atomic::Ordering::Relaxed);
+        e.keep_pool();
+        let first = e.lock().pool.as_ref().map(|p| p as *const Pool as usize);
+        e.readout.pool_want.store(2, std::sync::atomic::Ordering::Relaxed);
+        e.keep_pool();
+        let again = e.lock().pool.as_ref().map(|p| p as *const Pool as usize);
+        assert!(first.is_some() && first == again, "the same pool kept");
+    }
+}
+
+/// An External Audio Effect on a return or Main sends out of its pair and brings the return in
+/// (#485); a modulator on Main aimed at Main's volume moves Main's level (#486).
+#[cfg(test)]
+mod return_and_main_tests {
+    use super::*;
+
+    /// A song whose one audio track hears the input (0.5 both sides) and sends it to return A.
+    fn hearing_song() -> (Song, usize) {
+        let mut song = Song::empty();
+        let ti = song.add_track(TrackKind::Audio, 0);
+        song.fix();
+        song.tracks[ti].monitor = 0;
+        (song, ti)
+    }
+
+    fn ext_out(rt: &Rt, c: usize) -> f32 {
+        rt.ext_out.iter().skip(c).step_by(EXT_CH).fold(0.0f32, |m, v| m.max(v.abs()))
+    }
+
+    #[test]
+    fn an_external_effect_on_a_return_or_main_goes_out() {
+        for on_main in [false, true] {
+            let (mut song, ti) = hearing_song();
+            let mut fx = crate::model::Device::new(9300, "ext_fx").expect("the device");
+            fx.set("to", 1.0);
+            fx.set("mix", 100.0);
+            if on_main {
+                song.tracks[ti].sends.iter_mut().for_each(|x| *x = 0.0);
+                song.master.devices.push(fx);
+            } else {
+                if song.returns.is_empty() {
+                    song.add_return();
+                }
+                song.tracks[ti].sends.iter_mut().for_each(|x| *x = 0.0);
+                song.tracks[ti].sends[0] = 1.0;
+                song.tracks[ti].output = "Sends Only".into();
+                song.returns[0].devices.push(fx);
+            }
+            let mut rt = Rt::new_offline(&song, 48000.0);
+            rt.sync(&song);
+            rt.input_fifo = Some(Arc::new(InputRing::from_frames(&[[0.5f32, 0.5]; 4096])));
+            rt.render(512);
+            assert!(ext_out(&rt, 2) > 0.1 && ext_out(&rt, 3) > 0.1, "on {}: out of 3/4: {}", if on_main { "Main" } else { "a return" }, ext_out(&rt, 2));
+        }
+    }
+
+    #[test]
+    fn a_modulator_on_main_moves_mains_volume() {
+        let level = |with_lfo: bool| {
+            let (mut song, ti) = hearing_song();
+            song.tracks[ti].sends.iter_mut().for_each(|x| *x = 0.0);
+            if with_lfo {
+                let mut lfo = crate::model::Device::new(9301, "mod_lfo").expect("lfo");
+                lfo.set("sync", 0.0);
+                lfo.set("rate", 20.0);
+                lfo.set("depth", 100.0);
+                lfo.set("free_run", 1.0);
+                let mu = song.master.uid;
+                lfo.toggle_mod_target((mu, 0));
+                song.master.devices.push(lfo);
+            }
+            let mut rt = Rt::new_offline(&song, 48000.0);
+            rt.sync(&song);
+            rt.input_fifo = Some(Arc::new(InputRing::from_frames(&vec![[0.5f32, 0.5]; 48_000])));
+            (0..40).map(|_| {
+                rt.render(512);
+                rt.out.iter().fold(0.0f32, |m, v| m.max(v.abs()))
+            }).collect::<Vec<f32>>()
+        };
+        let spread = |v: &[f32]| v.iter().cloned().fold(f32::MIN, f32::max) - v.iter().cloned().fold(f32::MAX, f32::min);
+        let (plain, moved) = (level(false), level(true));
+        assert!(spread(&plain[4..]) < 1e-3, "steady without it: {plain:?}");
+        assert!(spread(&moved[4..]) > 0.05, "Main's level moves with the LFO: {moved:?}");
     }
 }

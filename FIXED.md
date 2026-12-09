@@ -9,12 +9,12 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES.md` under a new number that names the old one.
 
-On 2026-12-08 this list holds 297 findings: 20 High, 153 Medium and 124 Low.
+On 2026-12-09 this list holds 337 findings: 21 High, 175 Medium and 141 Low.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
 
-## Audio engine (38)
+## Audio engine (42)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -56,8 +56,12 @@ of the commit that took the finding off the open list (named after it).
 | 358 | Low | A crashed rack keeps running while Delay Compensation counts it as 0 | 2026-12-05 15:30 | 2026-12-07 01:41, `b0988b6` | Test `a_failed_device_or_rack_holds_nothing_back` |
 | 473 | Low | A Repeat clip with '1 Bar' quantization retriggers every 4 beats, not every bar |  | 2026-12-07 01:41, `b0988b6` | Test `a_repeat_clip_retriggers_on_the_bars` |
 | 474 | Low | Note-offs from a timed MIDI effect being switched off can come after a later note-on |  | 2026-12-07 01:41, `b0988b6` | Test `let_go_note_offs_come_first` |
+| 484 | Medium | Recorded and monitored input can be seconds old after the engine stops reading for a while (#21's fix) | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `frames_pass_between_threads_in_order`, checked to fail with the fix taken out |
+| 485 | Medium | An External Audio Effect on a return track or Main passes its sound through dry | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `an_external_effect_on_a_return_or_main_goes_out`, checked to fail with the fix taken out |
+| 486 | Medium | A modulator on Main aimed at Main's own volume or pan does nothing | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `a_modulator_on_main_moves_mains_volume`, checked to fail with the fix taken out |
+| 487 | Medium | Recording still asks for memory on the audio thread when the window draws slowly (#18 again) | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `room_is_made_for_each_armed_track`, checked to fail with the fix taken out |
 
-## Security and network (22)
+## Security and network (28)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -83,8 +87,14 @@ of the commit that took the finding off the open list (named after it).
 | 458 | Low | Eight idle connections still stop the single-instance listener for good |  | 2026-12-07 01:41, `b0988b6` | Test `idle_connections_dont_stop_the_hand_overs` |
 | 463 | Low | Network Sync drops gossiped addresses on VPNs and LANs with public addresses |  | 2026-12-07 01:41, `b0988b6` | Test `gossip_keeps_vpn_and_same_subnet_addresses` |
 | 466 | Low | Every MCP message, read-only ones too, makes the next edit run the full Set check |  | 2026-12-07 01:41, `b0988b6` | A test checked to fail with its fix taken out (round 108 of the refactor log, which names the round’s tests together) |
+| 493 | Medium | At the 'Play & navigate' level an assistant can edit the Set through `view.take_lanes` | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `view_commands_that_edit_or_save_need_more`, checked to fail with the fix taken out |
+| 494 | Medium | At the 'Play & navigate' level an assistant can change the person's saved settings through View zoom | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `view_commands_that_edit_or_save_need_more`, checked to fail with the fix taken out |
+| 495 | Medium | `set_clip_notes` takes any clip length and any note start or length | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `an_assistant_builds_and_exports_a_song`, checked to fail with the fix taken out |
+| 498 | Low | The MCP server refuses a valid token when the client writes 'bearer' in another case | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `view_commands_that_edit_or_save_need_more`, checked to fail with the fix taken out |
+| 496 | Low | `run_command` reports success for commands that did nothing | 2026-12-09 14:20 | 2026-12-09 18:40 | Test `keys_and_commands_act_only_where_they_belong`, checked to fail with the fix taken out |
+| 497 | Low | `wait_for_change` ends on an assistant's own edits, not only the person's | 2026-12-09 14:20 | 2026-12-09 18:40 | Test `a_wait_ends_on_the_persons_edits_only`, checked to fail with the fix taken out |
 
-## MIDI (4)
+## MIDI (5)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -92,8 +102,9 @@ of the commit that took the finding off the open list (named after it).
 | 459 | Medium | Every Stop sends Sustain Off and All Notes Off to every MIDI output port |  | 2026-12-07 01:41, `b0988b6` | Test `notes_sent_out_always_end` |
 | 460 | Medium | Reopening the output at another sample rate leaves notes hanging on an external synth |  | 2026-12-07 01:41, `b0988b6` | Test `a_new_output_rate_keeps_midi_out_and_the_groove` |
 | 470 | Medium | After the output changes sample rate, MIDI clock out stops |  | 2026-12-07 01:41, `b0988b6` | Test `a_new_output_rate_keeps_midi_out_and_the_groove` |
+| 492 | Medium | All Notes Off from a keyboard leaves channel 1's notes and earlier notes on a channel held, and cuts other channels' notes | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `all_notes_off_ends_every_note_of_its_channel`, checked to fail with the fix taken out |
 
-## Interface (66)
+## Interface (74)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -163,8 +174,16 @@ of the commit that took the finding off the open list (named after it).
 | 442 | Low | Launch Quantization '1 Bar' (Ctrl+9) keeps the bar length from when it was pressed | 2026-12-05 20:24 | 2026-12-06 01:37, `8365079` | Test `bar_quantization_follows_the_time_signature` |
 | 445 | Low | Insert Silence and Paste Time run outside the Arrangement from the menu bar or `app.command` | 2026-12-05 19:27 | 2026-12-07 01:41, `b0988b6` | A test checked to fail with its fix taken out (round 108 of the refactor log, which names the round’s tests together) |
 | 477 | Low | An edit made just after moving a mapped control is merged into the control's undo step |  | 2026-12-07 01:41, `b0988b6` | A test checked to fail with its fix taken out (round 110 of the refactor log, which names the round’s tests together) |
+| 529 | High | Drawing the waveform of audio with no frames crashes AbleCraft | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `audio_with_no_frames_draws`, checked to fail with the fix taken out |
+| 538 | Medium | Recording, Duplicate, Copy to Arrangement and copy-drags can leave two clips playing over each other on one lane (#405 again) | 2026-12-09 08:54 | 2026-12-09 18:40 | Test `new_clips_take_their_place_on_the_lane`, checked to fail with the fix taken out |
+| 541 | Medium | A device's Move Left and Move Right can put an effect before the instrument, and add empty undo steps | 2026-12-09 08:54 | 2026-12-09 18:40 | Test `device_moves_keep_the_chain_in_order`, checked to fail with the fix taken out |
+| 543 | Medium | Takes recorded at once on two tracks whose names clean up alike are written to one file, one over the other | 2026-12-09 08:54 | 2026-12-09 18:40 | Test `takes_of_two_tracks_of_one_name_keep_their_own_files`, checked to fail with the fix taken out |
+| 544 | Medium | Notes recorded into a playing session clip land in the wrong place when its start marker or loop start isn't 0 | 2026-12-09 08:54 | 2026-12-09 18:40 | Test `a_recorded_note_lands_where_the_clip_plays`, checked to fail with the fix taken out |
+| 542 | Low | After inserting, duplicating or deleting a scene, the scenes below show a stray number beside their row number | 2026-12-09 16:40 | 2026-12-09 18:40 | Test `numbered_scenes_follow_their_rows`, checked to fail with the fix taken out |
+| 545 | Low | Insert Track with a group selected puts the new track between the group's header and its members | 2026-12-09 16:40 | 2026-12-09 18:40 | Test `a_new_track_never_splits_a_group`, checked to fail with the fix taken out |
+| 546 | Low | Deleting an arrangement clip leaves the multi-clip selection naming other clips | 2026-12-09 16:40 | 2026-12-09 18:40 | Test `the_picked_clips_stay_the_same_clips`, checked to fail with the fix taken out |
 
-## Files (48)
+## Files (54)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -216,8 +235,14 @@ of the commit that took the finding off the open list (named after it).
 | 379 | Low | Export MIDI Clip ignores the clip's start marker and loop |  | 2026-12-07 01:41, `b0988b6` | A test checked to fail with its fix taken out (round 115 of the refactor log; the test is not named per finding there) |
 | 465 | Low | Sets saved with the old '1 Bar' launch quantization keep a fixed beat grid |  | 2026-12-07 01:41, `b0988b6` | Test `an_old_one_bar_launch_quantization_is_read_as_one_bar` |
 | 475 | Low | Every Freeze and Bounce writes new render files that are never deleted |  | 2026-12-07 21:40, `eece927` | Test `unused_renders_are_deleted` |
+| 501 | Medium | Separate Stems can still run out of memory on a recording that passes the 10-minute check (#43 again) | 2026-12-09 11:14 | 2026-12-09 18:40 | Test `blocks_give_the_same_stems_as_the_whole`, checked to fail with the fix taken out |
+| 505 | Medium | Sets handed to the running AbleCraft can be lost while the new launch says they were handed over (#458 again) | 2026-12-09 11:14 | 2026-12-09 18:40 | Test `a_hand_over_not_taken_stays_with_the_launch`, checked to fail with the fix taken out |
+| 507 | Medium | Opening a huge `.sfz` reads the whole file into memory, twice, with no size limit | 2026-12-09 11:14 | 2026-12-09 18:40 | Test `a_huge_sfz_is_refused_before_it_is_read`, checked to fail with the fix taken out |
+| 503 | Medium | SFZ release-trigger regions, round-robins and random layers all play at once on every note | 2026-12-09 11:35 | 2026-12-09 18:40 | Test `only_the_first_layer_of_a_key_is_kept`, checked to fail with the fix taken out |
+| 502 | Low | An empty or damaged `instance.key` breaks single-instance for good | 2026-12-09 13:10 | 2026-12-09 18:40 | Test `a_damaged_key_is_replaced_and_kept`, checked to fail with the fix taken out |
+| 508 | Low | Two SoundFonts of one name can share a sample folder when their 32-bit hashes collide | 2026-12-09 14:20 | 2026-12-09 18:40 | Test `a_folder_shared_by_two_fonts_keeps_both_sounds`, checked to fail with the fix taken out |
 
-## Instruments and effects (54)
+## Instruments and effects (58)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -275,8 +300,12 @@ of the commit that took the finding off the open list (named after it).
 | 392 | Low | The Auto Filter allocates on the audio thread the first time it gets a sidechain key |  | 2026-12-07 21:40, `eece927` | Test `effects_play_without_asking_for_memory` |
 | 395 | Low | In a non-equal tuning, bending a note past half a semitone makes its pitch jump |  | 2026-12-05 23:43, `2ad3cf7` | Test `a_bend_glides_between_tuned_keys` |
 | 476 | Low | The Set check raises very quiet sample zones to -70 dB |  | 2026-12-07 01:41, `b0988b6` | Test `the_set_check_keeps_imported_zone_tune_and_gain` |
+| 511 | Medium | Grain Studio plays out of tune in a non-equal tuning, by several semitones with Glide up (#138 again) | 2026-12-09 11:14 | 2026-12-09 18:40 | Test `studio_glide_keeps_the_tuning`, checked to fail with the fix taken out |
+| 512 | Medium | Duo Synth: with the pedal down, a key struck again is cut off at pedal-up (#131 again) | 2026-12-09 11:14 | 2026-12-09 18:40 | Test `a_key_struck_again_under_the_pedal_stays`, checked to fail with the fix taken out |
+| 517 | Low | The Saturating Limiter reports less latency than it adds when 3 ms isn't a whole number of samples | 2026-12-09 13:10 | 2026-12-09 18:40 | Test `the_delay_is_the_latency_reported_at_44_1`, checked to fail with the fix taken out |
+| 513 | Low | The six drum synths ignore All Sound Off and All Notes Off (#396 again) | 2026-12-09 15:30 | 2026-12-09 18:40 | Test `drum_synths_obey_the_all_offs`, checked to fail with the fix taken out |
 
-## Song model and editing (45)
+## Song model and editing (51)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -325,8 +354,14 @@ of the commit that took the finding off the open list (named after it).
 | 387 | Low | Import MIDI File in Session View loses the clips when the Set has no scenes |  | 2026-12-07 01:41, `b0988b6` | Test `midi_import_is_bounded_and_keeps_its_clips` |
 | 388 | Low | With a return or the Main track selected, the next- and previous-track keys jump to the wrong track | 2026-12-05 18:47 | 2026-12-07 01:41, `b0988b6` | A test checked to fail with its fix taken out (round 108 of the refactor log, which names the round’s tests together) |
 | 478 | Low | Grouping tracks from two sub-groups of one group takes them out of that group |  | 2026-12-07 01:41, `b0988b6` | Test `grouping_from_two_sub_groups_stays_in_their_group` |
+| 518 | Medium | Consolidate gives out-of-time audio in a Set with a tempo lane (#153's fix doesn't reach it) | 2026-12-09 11:35 | 2026-12-09 18:40 | Test `consolidate_follows_the_tempo_lane`, checked to fail with the fix taken out |
+| 519 | Medium | Consolidating MIDI puts clip envelope points where the clip was never heard (#154 again) | 2026-12-09 11:35 | 2026-12-09 18:40 | Test `consolidated_envelopes_are_where_the_clips_play`, checked to fail with the fix taken out |
+| 520 | Medium | Insert, Delete, Cut, Paste and Duplicate Time on a frozen track are undone by Unfreeze | 2026-12-09 11:35 | 2026-12-09 18:40 | Test `time_edits_reach_a_frozen_tracks_original`, checked to fail with the fix taken out |
+| 521 | Low | Audio Quantize turns warping on and sets the clip's tempo even when it pins no hits | 2026-12-09 13:10 | 2026-12-09 18:40 | Test `audio_quantize_with_no_hits_leaves_the_clip_alone`, checked to fail with the fix taken out |
+| 523 | Low | Slice to New MIDI Track's '1 Bar' uses the Set's base time signature | 2026-12-09 15:30 | 2026-12-09 18:40 | Test `slicing_takes_only_the_audio_played`, checked to fail with the fix taken out |
+| 524 | Low | Slice to New MIDI Track doesn't keep the source clip's loop | 2026-12-09 15:30 | 2026-12-09 18:40 | Test `slicing_takes_only_the_audio_played` (its loop cases), checked to fail with the fix taken out |
 
-## Tests and startup (13)
+## Tests and startup (16)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -343,6 +378,9 @@ of the commit that took the finding off the open list (named after it).
 | 453 | Low | The edit fuzz's check passes notes with zero or negative lengths and clips with a NaN offset |  | 2026-12-07 01:41, `b0988b6` | Test `the_check_catches_bad_notes_and_offsets` |
 | 455 | Low | The benchmark reports a device it could not create as costing nothing |  | 2026-12-07 01:41, `b0988b6` | Test `a_missing_device_is_not_measured` |
 | 456 | Low | The golden comparison measures every difference against the loudest value of both channels |  | 2026-12-07 01:41, `b0988b6` | Test `a_changed_sound_is_caught` |
+| 550 | Medium | The edit fuzz can't see a device that crashes during its renders | 2026-12-09 11:35 | 2026-12-09 18:40 | Tests `random_edits_keep_the_set_whole` and `a_panicking_device_never_stops_the_audio` (both read `engine::faults`), checked to fail with the fix taken out |
+| 551 | Low | The panic tests can fail at random on the shared panic counter | 2026-12-09 11:35 | 2026-12-09 18:40 | Tests `a_device_failing_on_reset_is_retried_once`, `an_instrument_failing_on_a_note_is_switched_off` and `a_panicking_device_never_stops_the_audio`, counting on their own engine and thread, checked to fail with the fix taken out |
+| 555 | Low | Command-line options that don't apply to the chosen mode are ignored without a word | 2026-12-09 17:45 | 2026-12-09 18:40 | Test `options_that_dont_apply_are_refused`, checked to fail with the fix taken out |
 
 ## CI (1)
 
@@ -360,8 +398,11 @@ of the commit that took the finding off the open list (named after it).
 | 307 | Low | On Windows the single-instance check hands over to the person's own AbleCraft |  | 2026-12-07 01:41, `b0988b6` | Check scripts run against the release build: PASS, exit 0; the failure path seen with exit 1 (round 114 of the refactor log) |
 | 311 | Low | mcp-check crashes with a traceback instead of saying what failed |  | 2026-12-07 01:41, `b0988b6` | Check scripts run against the release build: PASS, exit 0; the failure path seen with exit 1 (round 114 of the refactor log) |
 
-## Code quality (1)
+## Code quality (3)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
 | 9 | Low | About 290 clippy findings, all style | 2026-12-04 16:20 | 2026-12-04 16:20 | `cargo clippy --all-targets` runs with no warnings (on Windows) |
+| 489 | Low | `keep_take_room` carries `keep_pool`'s doc comment | 2026-12-09 08:32 | 2026-12-09 18:40 | A comment change: reading the diff shows keep_pool's doc comment back on keep_pool and keep_take_room with its own |
+| 490 | Low | `Fft::process`'s doc says a short buffer is left as it is, but it is now zeroed | 2026-12-09 08:32 | 2026-12-09 18:40 | A comment change: reading the diff shows Fft::process's doc saying a short buffer is filled with silence |
+

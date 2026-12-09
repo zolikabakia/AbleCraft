@@ -354,8 +354,8 @@ pub fn device_display(ui: &mut egui::Ui, r: Rect, d: &Device, probe: Option<&cra
                     let midi = 69.0 + 12.0 * (f / reference).log2();
                     let note = midi.round();
                     let cents = ((midi - note) * 100.0).clamp(-50.0, 50.0);
-                    const N: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
-                    let name = format!("{}{}", N[(note as i32).rem_euclid(12) as usize], (note as i32).div_euclid(12) - 1);
+                    // (named as everywhere else in AbleCraft: MIDI 60 is C3)
+                    let name = crate::widgets::note_name(note.clamp(0.0, 127.0) as u8);
                     let in_tune = cents.abs() < 5.0;
                     let ncol = if in_tune { GREEN } else { col };
                     p.text(pos2(inner.center().x, inner.top() + inner.height() * 0.36), Align2::CENTER_CENTER, name, egui::FontId::proportional(30.0), ncol);

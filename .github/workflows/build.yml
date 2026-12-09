@@ -115,6 +115,9 @@ jobs:
       - name: Build exe
         id: build
         shell: bash
+        env:
+          # (the release notes promise the setup: no Inno Setup fails the build - #561)
+          REQUIRE_INSTALLER: "1"
         run: |
           set -o pipefail
           sh tools/package-windows.sh 2>&1 | tee build.log

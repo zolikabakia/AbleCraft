@@ -92,6 +92,7 @@ try:
     def waiter():
         # a second assistant, through plain --mcp, waits for the next change
         other = subprocess.Popen([exe, "--mcp"], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        waited["other"] = other
         steps = [("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "w", "version": "1"}}), ("tools/call", {"name": "wait_for_change", "arguments": {"seconds": 20}})]
         for i, (m, p) in enumerate(steps):
             other.stdin.write(json.dumps({"jsonrpc": "2.0", "id": i + 1, "method": m, "params": p}) + "\n")
@@ -100,13 +101,23 @@ try:
             waited[m] = (json.loads(other.stdout.readline()), time.time() - t0)
         other.stdin.close()
 
-    th = threading.Thread(target=waiter)
+    # (a daemon thread, and the second process ended after the wait: a wait_for_change that
+    # never answers can't keep the check from finishing - and counts as a failure - #560)
+    th = threading.Thread(target=waiter, daemon=True)
     th.start()
     time.sleep(3.0)
     tool("set_tempo_key", {"tempo": 99})
     th.join(30)
+    if waited.get("other"):
+        try:
+            waited["other"].kill()
+        except Exception:
+            pass
     r, secs = waited.get("tools/call", ({}, 0))
-    print(f"wait_for_change answered after {secs:.1f} s:", ((r.get("result") or {}).get("structuredContent") or {}).get("what"))
+    what = ((r.get("result") or {}).get("structuredContent") or {}).get("what")
+    print(f"wait_for_change answered after {secs:.1f} s:", what)
+    if not what or (r.get("result") or {}).get("isError") or r.get("error"):
+        failures.append("wait_for_change (no answer or no change seen)")
     tool("launch", {"action": "stop_all"})
     # every action: list them, pick a clip, run one, and one that needs the person is refused
     cmds = tool("list_commands")

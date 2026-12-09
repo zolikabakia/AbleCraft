@@ -65,18 +65,30 @@ pub fn command_level(id: &str) -> Option<u8> {
         // offers; showing the browser puts the typing cursor in its search box, taking the
         // person's next keys)
         | "edit.arm_track" | "playback.record_arrangement" | "playback.record_session" | "navigate.browser"
+        // (they change the person's saved settings - the interface zoom, the Clip View's height
+        // - which no level offers: #494)
+        | "view.zoom_in" | "view.zoom_out" | "view.expand_clip_view"
     ) {
         return None;
     }
     let group = id.split('.').next().unwrap_or("");
     Some(match (group, id) {
         (_, "file.new" | "file.save") => 3,
+        // (it changes the Set - a track's take lanes shown, an undo step - so it is an edit, not
+        // a view: #493)
+        (_, "view.take_lanes") => 2,
         (_, id) if id.starts_with("options.quantization") || matches!(id, "options.smaller_quantization" | "options.larger_quantization") => 2,
         ("playback" | "view" | "navigate", _) => 1,
         (_, "arrange.zoom_back" | "arrange.zoom_in_time" | "arrange.zoom_out_time" | "arrange.triplet_grid" | "session.launch_selected" | "options.follow" | "options.draw_mode" | "options.highlight_scales") => 1,
         ("edit" | "create" | "clip" | "arrange" | "options", _) => 2,
         _ => return None,
     })
+}
+
+/// The token of an `Authorization: Bearer <token>` header, the scheme in any case (RFC 7235:
+/// a client writing `bearer` was refused - #498).
+fn bearer_token(header: &str) -> Option<&str> {
+    header.trim().split_once(' ').filter(|(s, _)| s.eq_ignore_ascii_case("bearer")).map(|(_, t)| t.trim())
 }
 
 /// The level a tool call needs (an action's own, for run_command).
@@ -366,7 +378,7 @@ fn serve(mut stream: TcpStream, token: &str, port: u16, tx: &mpsc::Sender<McpReq
     } else if method != "POST" && method != "DELETE" {
         // no server-sent event stream (GET): AbleCraft never sends requests of its own
         Some(("405 Method Not Allowed", "", "Allow: POST, DELETE\r\n"))
-    } else if !header("authorization").and_then(|a| a.strip_prefix("Bearer ")).is_some_and(|t| same_secret(t.trim(), token)) {
+    } else if !header("authorization").and_then(bearer_token).is_some_and(|t| same_secret(t.trim(), token)) {
         Some(("401 Unauthorized", "missing or wrong access token (AbleCraft: Settings > MCP)", "WWW-Authenticate: Bearer\r\n"))
     } else {
         None
@@ -635,6 +647,9 @@ pub struct McpState {
     studio: Option<Server<crate::mcp::Studio>>,
     /// wait_for_change calls waiting for the person's next change.
     pub waits: Vec<McpWait>,
+    /// How many of the edit steps (`edit_gen`) the assistants made: a wait ends on the
+    /// person's edits only (#497).
+    own_edits: u64,
     /// The taskbar was asked to flash for the change waiting now (minimized window).
     pub asked_attention: bool,
     /// The window's context, for the actions run_command runs.
@@ -852,7 +867,13 @@ impl App {
             None
         };
         if self.mcp.running_with != want {
-            self.mcp.server = None;
+            // (requests already queued for the old server are refused in words, not left to
+            // time out - #500)
+            if let Some(s) = self.mcp.server.take() {
+                for req in s.rx.try_iter() {
+                    let _ = req.reply.send(refuse(&req.msg, "the MCP settings changed"));
+                }
+            }
             self.mcp.allow_all = false;
             // waiting changes are answered: the settings they were asked under are gone
             for p in std::mem::take(&mut self.mcp.pending) {
@@ -1015,7 +1036,7 @@ impl App {
         // (from the read-only view, as the clips are: no lock ten times a second while waiting)
         let playing = self.rv.playing;
         let clips = self.song.tracks.iter().map(|t| (t.uid, self.rv.tracks.get(&t.uid).and_then(|v| v.playing.map(|p| p.slot)))).collect();
-        LiveSnap { edits: self.edit_gen, playing, clips, sel: (format!("{:?}", self.sel.track()), format!("{:?}", self.sel.clip())) }
+        LiveSnap { edits: self.edit_gen.wrapping_sub(self.mcp.own_edits), playing, clips, sel: (format!("{:?}", self.sel.track()), format!("{:?}", self.sel.clip())) }
     }
 
     /// The live state of the open Set, for live_state and wait_for_change.
@@ -1431,6 +1452,7 @@ impl App {
             self.commit_now();
         }
         if !self.person_busy() {
+            let gen0 = self.edit_gen;
             let r = self.mcp_one_call(m);
             if self.dirty {
                 // (whatever an assistant changed gets the full check before the engine has it;
@@ -1439,6 +1461,8 @@ impl App {
                 self.settle_edits();
                 self.commit_now();
             }
+            // (the assistant's own steps: an assistant waiting for the person isn't woken by them)
+            self.mcp.own_edits = self.mcp.own_edits.wrapping_add(self.edit_gen.wrapping_sub(gen0));
             return r;
         }
         // the person holds a drag: only calls that read run; anything that could change the
@@ -1894,5 +1918,47 @@ mod token_preview_tests {
         assert_eq!(super::token_preview("abcdefghijkl"), "abcdefgh\u{2026}");
         assert_eq!(super::token_preview("\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}"), "\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{2026}");
         assert_eq!(super::token_preview("short"), "(none yet)");
+    }
+}
+
+/// 'Play & navigate' changes neither the Set nor the person's settings (#493, #494); the token
+/// is read whatever the case of 'Bearer' (#498).
+#[cfg(test)]
+mod level_tests {
+    use super::*;
+
+    #[test]
+    fn view_commands_that_edit_or_save_need_more() {
+        assert_eq!(command_level("view.take_lanes"), Some(2), "an undoable edit");
+        for id in ["view.zoom_in", "view.zoom_out", "view.expand_clip_view"] {
+            assert_eq!(command_level(id), None, "{id} saves the person's settings");
+        }
+        assert_eq!(command_level("view.mixer"), Some(1));
+        assert_eq!(bearer_token("Bearer abc"), Some("abc"));
+        assert_eq!(bearer_token("bearer abc"), Some("abc"));
+        assert_eq!(bearer_token("BEARER  abc "), Some("abc"));
+        assert_eq!(bearer_token("Basic abc"), None);
+        assert_eq!(bearer_token("Bearerabc"), None);
+    }
+}
+
+/// An assistant's own edits don't end a wait_for_change; the person's do (#497).
+#[cfg(test)]
+mod wait_tests {
+    use super::*;
+
+    #[test]
+    fn a_wait_ends_on_the_persons_edits_only() {
+        let mut app = App::for_tests();
+        app.prefs.mcp_level = 3;
+        let before = app.live_snapshot();
+        let tracks = app.song.tracks.len();
+        let r = app.mcp_handle(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "add_track", "arguments": {"kind": "midi"}}}));
+        assert_eq!(app.song.tracks.len(), tracks + 1, "{r:?}");
+        assert!(app.live_snapshot().edits == before.edits, "the assistant's edit is not the person's");
+        app.song.tempo += 1.0;
+        app.dirty = true;
+        app.finish_edit();
+        assert!(app.live_snapshot().edits != before.edits, "the person's edit ends the wait");
     }
 }

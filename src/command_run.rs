@@ -32,13 +32,22 @@ impl App {
         let chord = Chord::new(Mods::from_egui(mods, Platform::current()), k);
         let panel = if self.view_is_arrangement() { "Arrangement" } else { "Session" };
         match crate::commands::keymap().lookup(&chord, false, &Active::panel(panel)) {
-            Lookup::Run(c) => self.run_command(ctx, &c.id),
+            // (a known command takes its key even when it had nothing to do)
+            Lookup::Run(c) => self.run_command_at(ctx, &c.id).is_some(),
             _ => false,
         }
     }
 
-    /// Runs command `id`; false for an id it does not know (or one with nothing to do here).
+    /// Runs command `id`; false for an id it does not know (or one with nothing to do here),
+    /// which the assistants and the control channel report as not done (#496).
     pub(crate) fn run_command(&mut self, ctx: &egui::Context, id: &str) -> bool {
+        self.run_command_at(ctx, id) == Some(true)
+    }
+
+    /// Runs command `id`: None for an id it does not know here, Some(false) for one that had
+    /// nothing to act on.
+    fn run_command_at(&mut self, ctx: &egui::Context, id: &str) -> Option<bool> {
+        let mut did = true;
         let arr = self.view_is_arrangement();
         let sel_ti = if let TrackRef::Track(ti) = self.sel.track() { Some(ti) } else { None };
         match id {
@@ -67,6 +76,8 @@ impl App {
             "edit.ungroup" => {
                 if let Some(ti) = sel_ti.filter(|&ti| self.song.tracks.get(ti).is_some_and(|t| t.is_group)) {
                     self.ungroup(ti);
+                } else {
+                    did = false;
                 }
             }
             // in the Session View a selected slot's stop button comes and goes; elsewhere it splits
@@ -79,7 +90,11 @@ impl App {
                         self.unfreeze_track(ti);
                     } else if self.song.tracks.get(ti).is_some_and(|t| !t.is_group && (!t.arrangement.is_empty() || t.slots.iter().any(Option::is_some))) {
                         self.freeze_track(ti, true);
+                    } else {
+                        did = false;
                     }
+                } else {
+                    did = false;
                 }
             }
             // the time commands work in the Arrangement; elsewhere their keys cut, paste, duplicate
@@ -106,7 +121,14 @@ impl App {
             "create.capture_scene" => self.capture_scene(),
             "create.midi_clip" => self.insert_empty_midi_clip(),
             "create.capture_midi" => self.capture_midi(),
-            "create.fade" => self.create_fade(),
+            "create.fade" => {
+                let audio = matches!(self.sel.clip(), Some(ClipSel::Arr(ti, ci)) if self.song.tracks.get(ti).and_then(|t| t.arrangement.get(ci)).is_some_and(|a| a.clip.is_audio()));
+                if audio {
+                    self.create_fade();
+                } else {
+                    did = false;
+                }
+            }
             // Playback
             "playback.play_from_insert" => {
                 self.stop();
@@ -182,6 +204,8 @@ impl App {
                     self.launch_clip(t, s);
                 } else if let Some(s) = self.picked_scene().filter(|_| self.view == View::Session) {
                     self.launch_scene(s);
+                } else {
+                    did = false;
                 }
             }
             "view.show_io" => self.show_io = !self.show_io,
@@ -247,19 +271,20 @@ impl App {
             "view.take_lanes" => self.toggle_take_lanes(),
             // the selected Session clip's own commands (its right-click menu shows their keys)
             "clip.crop" | "clip.follow_chain" => {
-                let Some(ClipSel::Slot(t, s)) = self.sel.clip() else { return false };
+                // (with no Session clip picked the key is left to the key handler, as before)
+                let Some(ClipSel::Slot(t, s)) = self.sel.clip() else { return None };
                 if id == "clip.crop" {
                     if self.song.tracks.get(t).and_then(|tr| tr.slots.get(s)).and_then(|c| c.as_ref()).is_some_and(|c| c.is_audio()) {
-                        return false;
+                        return None;
                     }
                     self.crop_session_clip(t, s);
                 } else {
                     self.follow_action_chain(t, s);
                 }
             }
-            _ => return false,
+            _ => return None,
         }
-        true
+        Some(did)
     }
 }
 

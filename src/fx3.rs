@@ -729,8 +729,8 @@ impl Plugin for StutterRepeat {
     plugin_basics!(BR_INFO);
     fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
         self.sr = sr;
-        // room for one bar at a slow 30 BPM
-        let len = (sr * 8.5) as usize;
+        // room for one 4/4 bar at the slowest tempo, 20 BPM (12 s), as the delays have (#516)
+        let len = (sr * 12.2) as usize;
         self.buf = [vec![0.0; len], vec![0.0; len]];
     }
     fn reset(&mut self) {

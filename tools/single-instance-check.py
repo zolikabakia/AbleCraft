@@ -51,13 +51,19 @@ try:
     print(f"second launch ended after {time.time() - t0:.1f} s with code {second.returncode}")
     opened = None
     for _ in range(40):
-        opened = call("app.state").get("result", {}).get("set")
+        # (a null result or an error answer is "not yet", never a traceback - #568)
+        opened = (call("app.state").get("result") or {}).get("set")
         if opened:
             break
         time.sleep(0.25)
     print("first copy now has open:", opened)
     print("state:", call("app.state").get("result"))
-    ok = bool(opened) and os.path.samefile(opened, song) and second.returncode == 0
+    try:
+        same = bool(opened) and os.path.samefile(opened, song)
+    except OSError:
+        # (a path that isn't there is a mismatch: FAIL, not a traceback)
+        same = False
+    ok = same and second.returncode == 0
     print("PASS" if ok else "FAIL")
 finally:
     try:

@@ -1182,6 +1182,20 @@ impl Plugin for DrumSynth {
         self.ev.push((offset, note, velocity.max(1)));
     }
     fn note_off(&mut self, _offset: usize, _note: u8) {}
+    /// All Notes Off: the hits not yet played are dropped (one already struck rings out, as a
+    /// drum does - #513).
+    fn all_notes_off(&mut self) {
+        self.ev.let_go();
+    }
+    /// All Sound Off (CC 120) silences at once; All Notes Off (CC 123) drops the queued hits.
+    fn midi(&mut self, _offset: usize, msg: [u8; 3]) {
+        if msg[0] & 0xF0 == 0xB0 && matches!(msg[1], 120 | 123) {
+            self.all_notes_off();
+            if msg[1] == 120 {
+                self.reset();
+            }
+        }
+    }
     fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
         self.sr = sr;
     }
@@ -1650,5 +1664,29 @@ mod fast_maths_tests {
         // and the pitch table is the notes' pitches
         let t = pitch_table(0.0);
         assert!((t[69] - mtof(69.0)).abs() < 1e-3 && (t[60] - mtof(60.0)).abs() < 1e-3);
+    }
+}
+
+/// All Sound Off silences the drum synths at once and All Notes Off drops their queued hits
+/// (#513).
+#[cfg(test)]
+mod all_off_tests {
+    fn loud(p: &mut Box<dyn soundcraft_dsp::Plugin>) -> f32 {
+        let mut io = vec![vec![0.0f32; 512]; 2];
+        p.process(&mut io, 512);
+        io[0].iter().chain(&io[1]).fold(0.0f32, |m, v| m.max(v.abs()))
+    }
+
+    #[test]
+    fn drum_synths_obey_the_all_offs() {
+        let mut cym = crate::fx::create("cymbal_synth").unwrap();
+        cym.prepare(48_000.0, 512, 2);
+        cym.note_on(0, 60, 120);
+        assert!(loud(&mut cym) > 0.01, "it rings");
+        cym.midi(0, [0xB0, 120, 0]);
+        assert!(loud(&mut cym) < 1e-6, "All Sound Off silences it");
+        cym.note_on(300, 60, 120);
+        cym.midi(0, [0xB0, 123, 0]);
+        assert!(loud(&mut cym) < 1e-6, "the queued hit is dropped");
     }
 }

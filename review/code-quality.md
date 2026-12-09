@@ -126,20 +126,3 @@ The doc of `read_saved` now sits on `CLICK_RHYTHMS` (`src/prefs.rs:404`); `desce
 
 **Fix:** move each doc comment back onto its own item.
 
-### - [ ] 489. `keep_take_room` carries `keep_pool`'s doc comment (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-09 06:57 UTC, commit `390eb8a` (medium review of part 1, the audio engine)
-
-`src/engine.rs:1859`: `keep_take_room` starts with `keep_pool`'s doc text ('Starts the worker threads...') before its own, and `keep_pool` has none, so rustdoc and hovers describe `keep_take_room` as starting worker threads.
-
-**Fix:** Move the first three doc lines down onto `keep_pool`.
-
-### - [ ] 490. `Fft::process`'s doc says a short buffer is left as it is, but it is now zeroed (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-09 06:57 UTC, commit `390eb8a` (medium review of part 1, the audio engine)
-
-`src/fft.rs:43`: the doc still says 'a shorter buffer is left as it is', but `run` now fills a short buffer with silence (and asserts in debug builds), so a caller who trusts it gets zeros back in release builds.
-
-**Fix:** Say a short buffer is filled with silence.

@@ -161,7 +161,10 @@ fn parse_notes(a: &Value) -> Result<Vec<Note>, String> {
             let pitch = g("pitch").ok_or("each note needs a pitch (MIDI number, 60 = middle C)")?;
             let start = g("start").unwrap_or(0.0);
             let len = g("length").unwrap_or(1.0);
-            if !(0.0..=127.0).contains(&pitch) || !(start.is_finite() && start >= 0.0 && len.is_finite() && len > 0.0) {
+            // (within the Arrangement's reach - MAX_BAR bars of up to 16 beats: a start or length
+            // of 1e300 was taken, and start + length overflowed - #495)
+            let reach = (MAX_BAR + 1.0) * 16.0;
+            if !(0.0..=127.0).contains(&pitch) || !(start.is_finite() && start >= 0.0 && len.is_finite() && len > 0.0 && start + len <= reach) {
                 return Err(format!("a note out of range: {n}"));
             }
             Ok(Note { pitch: pitch as u8, start, len, vel: g("velocity").unwrap_or(100.0).clamp(1.0, 127.0) as u8, prob: 1.0, vel_dev: 0, expr: Default::default() })
@@ -559,7 +562,8 @@ impl Studio {
                 let add = text("mode").is_some_and(|m| m.eq_ignore_ascii_case("add"));
                 let scene = a.get("scene").and_then(Value::as_u64).map(|v| v as usize);
                 let arr = a.get("clip").and_then(Value::as_u64).map(|v| v as usize);
-                let bars = f("bars").filter(|b| b.is_finite() && *b >= 0.25);
+                // (held to 256 bars as add_clip does: 1e12 was taken - #495)
+                let bars = f("bars").filter(|b| b.is_finite() && *b >= 0.25).map(|b| b.min(256.0));
                 self.edit(|s| {
                     let bar = s.bar_len();
                     let t = &mut s.tracks[ti];
@@ -731,6 +735,14 @@ mod tests {
         assert_eq!(sv.tools().song.tracks[0].arrangement[0].clip.notes.len(), 1);
         let (err, _) = call(&mut sv, 21, "set_clip_notes", json!({"track": 0, "clip": 5, "notes": []}));
         assert!(err);
+        // a vast clip or a note past the Arrangement's reach is refused or held in (#495)
+        let (err, msg) = call(&mut sv, 23, "set_clip_notes", json!({"track": 0, "clip": 0, "notes": [{"pitch": 60, "start": 1e300, "length": 1e300}]}));
+        assert!(err && msg.contains("out of range"), "{msg}");
+        let (err, msg) = call(&mut sv, 24, "set_clip_notes", json!({"track": 0, "clip": 0, "bars": 1e12, "notes": [{"pitch": 60, "start": 0}]}));
+        assert!(!err, "{msg}");
+        let bar = sv.tools().song.bar_len();
+        assert!(sv.tools().song.tracks[0].arrangement[0].clip.length <= 256.0 * bar + 1e-9, "held to 256 bars");
+        assert!(!call(&mut sv, 25, "undo", json!({})).0);
         assert!(!call(&mut sv, 22, "undo", json!({})).0);
         let (err, msg) = call(&mut sv, 8, "export_audio", json!({"file": "../escape.wav"}));
         assert!(err && msg.contains("plain file name"), "{msg}");

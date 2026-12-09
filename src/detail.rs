@@ -171,13 +171,19 @@ impl App {
                                     Err(why) => Some(why),
                                 };
                             }
-                            -1 if di > 0 => t.devices.swap(di, di - 1),
-                            1 if di + 1 < t.devices.len() => t.devices.swap(di, di + 1),
+                            // (only where the chain's order allows it - MIDI effects, then the
+                            // instrument, then audio effects - and only when there is a place to
+                            // go: an effect before the instrument heard silence, and a move at an
+                            // end added an empty undo step - #541)
+                            -1 | 1 => match can_move(&t.devices, di, a) {
+                                Ok(to) => t.devices.swap(di, to),
+                                Err(why) => said = Some(why.to_string()),
+                            },
                             _ => {}
                         }
                     }
-                    // (a refused Ungroup changed nothing: no undo step)
-                    let refused = said.as_deref().is_some_and(|s| s.ends_with("the rack stays."));
+                    // (a refused Ungroup or move changed nothing: no undo step)
+                    let refused = said.as_deref().is_some_and(|s| s.ends_with("the rack stays.") || s.starts_with(MOVE_REFUSED));
                     if let Some(s) = said {
                         self.notify(&s);
                     }
@@ -504,8 +510,9 @@ impl App {
                     Err(e) => self.notify(&e),
                 }
             }
-            egui::Popup::menu(&more).style(crate::menus::dark_menu).show(|ui| act = device_menu(ui, &d));
-            egui::Popup::context_menu(&tresp).style(crate::menus::dark_menu).show(|ui| act = device_menu(ui, &d));
+            let moves = self.song.track(tr).map_or((false, false), |t| (can_move(&t.devices, di, -1).is_ok(), can_move(&t.devices, di, 1).is_ok()));
+            egui::Popup::menu(&more).style(crate::menus::dark_menu).show(|ui| act = device_menu(ui, &d, moves));
+            egui::Popup::context_menu(&tresp).style(crate::menus::dark_menu).show(|ui| act = device_menu(ui, &d, moves));
             match act {
                 DevAct::None => {}
                 DevAct::Cut | DevAct::Copy => {
@@ -790,7 +797,8 @@ impl App {
                     let mid = wave.center().y;
                     let n = data.peaks.len().max(1);
                     for x in 0..wave.width() as usize {
-                        let (lo, hi) = data.peaks[(x * n / wave.width() as usize).min(n - 1)];
+                        // (audio with no frames has no peaks: drawn flat, not a crash - #529)
+                        let (lo, hi) = data.peaks.get((x * n / wave.width() as usize).min(n - 1)).copied().unwrap_or((0.0, 0.0));
                         let xx = wave.left() + x as f32;
                         let f = x as f32 / wave.width();
                         let inside = f >= st && f <= en;
@@ -2820,7 +2828,28 @@ enum DevAct {
 /// edit commands, naming, delete and grouping, fold and the preset-name switch, then saving
 /// the default. Group puts the device into a new rack (one chain); Ungroup takes a rack's
 /// devices out of it.
-fn device_menu(ui: &mut egui::Ui, d: &Device) -> DevAct {
+/// The start of every notice that a device can't move there.
+const MOVE_REFUSED: &str = "The device can't move";
+
+/// Where device `di` goes when moved `dir` (-1 left, 1 right): the place it swaps with, if the
+/// chain keeps its order (MIDI effects, then the instrument, then audio effects).
+pub(crate) fn can_move(devs: &[Device], di: usize, dir: i32) -> Result<usize, &'static str> {
+    let to = if dir < 0 { di.checked_sub(1) } else { Some(di + 1).filter(|&k| k < devs.len()) };
+    let Some(to) = to else { return Err("The device can't move: it is at the end of the chain already.") };
+    let rank = |d: &Device| match d.role() {
+        crate::model::DeviceRole::MidiEffect => 0,
+        crate::model::DeviceRole::Instrument => 1,
+        crate::model::DeviceRole::Other => 2,
+    };
+    let (a, b) = (di.min(to), di.max(to));
+    // after the swap the earlier place holds devs[b]: it mustn't come later in the order
+    if rank(&devs[b]) > rank(&devs[a]) {
+        return Err("The device can't move there: MIDI effects come before the instrument, audio effects after it.");
+    }
+    Ok(to)
+}
+
+fn device_menu(ui: &mut egui::Ui, d: &Device, moves: (bool, bool)) -> DevAct {
     use crate::menus::{ctx_check as check, ctx_item as item};
     let mut act = DevAct::None;
     if item(ui, "Cut", &crate::commands::keys("edit.cut"), true) {
@@ -2870,10 +2899,10 @@ fn device_menu(ui: &mut egui::Ui, d: &Device) -> DevAct {
         act = DevAct::SaveDefault;
     }
     ui.separator();
-    if item(ui, "Move Left", "", true) {
+    if item(ui, "Move Left", "", moves.0) {
         act = DevAct::MoveLeft;
     }
-    if item(ui, "Move Right", "", true) {
+    if item(ui, "Move Right", "", moves.1) {
         act = DevAct::MoveRight;
     }
     if d.kind == "drum_kit" {

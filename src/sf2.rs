@@ -32,7 +32,7 @@ pub fn is_sf2(path: &Path) -> bool {
 fn sample_dir(path: &Path, bytes: &[u8]) -> PathBuf {
     let stem = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "SoundFont".into());
     let safe: String = stem.chars().map(|c| if c.is_alphanumeric() || " -_".contains(c) { c } else { '_' }).collect();
-    crate::prefs::app_dir().join("SoundFonts").join(format!("{safe} {:08x}", content_hash(bytes) as u32))
+    crate::prefs::app_dir().join("SoundFonts").join(format!("{safe} {:016x}", content_hash(bytes)))
 }
 
 /// A stable hash of a file's contents (FNV-1a): the same font always gets the same folder.
@@ -83,14 +83,25 @@ fn load_into(song: &mut Song, path: &Path, bytes: &[u8], dir: &Path) -> Result<(
                     break;
                 }
                 // (the rate in the name too: two stretches differing only in rate are two files)
-                let f = dir.join(format!("{} {s}-{e} {}.wav", dev.preset.chars().filter(|c| c.is_alphanumeric() || *c == ' ').collect::<String>().trim(), r.sample_rate));
+                let base = format!("{} {s}-{e} {}", dev.preset.chars().filter(|c| c.is_alphanumeric() || *c == ' ').collect::<String>().trim(), r.sample_rate);
                 // (the folder is this font's alone: a stretch written by an earlier load is the
-                // same, and isn't written again)
-                if !f.is_file() {
-                    let buf = craft_audio::AudioBuffer { sample_rate: r.sample_rate.max(1), channels: vec![font.pool[s..e].to_vec()] };
-                    let wav = craft_audio::encode(&buf, &craft_audio::EncodeOptions::new(craft_audio::EncodeFormat::Wav).with_bit_depth(craft_audio::BitDepth::Float32)).map_err(|e| e.to_string())?;
-                    crate::files::write_atomic(&f, wav)?;
-                }
+                // same, and isn't written again. One with other bytes - a hash shared by two
+                // fonts - is left for the Sets that use it, and this one gets a name of its own
+                // - #508)
+                let buf = craft_audio::AudioBuffer { sample_rate: r.sample_rate.max(1), channels: vec![font.pool[s..e].to_vec()] };
+                let wav = craft_audio::encode(&buf, &craft_audio::EncodeOptions::new(craft_audio::EncodeFormat::Wav).with_bit_depth(craft_audio::BitDepth::Float32)).map_err(|e| e.to_string())?;
+                let mut n = 1;
+                let f = loop {
+                    let f = dir.join(if n == 1 { format!("{base}.wav") } else { format!("{base} ({n}).wav") });
+                    match std::fs::read(&f) {
+                        Ok(old) if old == wav => break f,
+                        Ok(_) if n < 100 => n += 1,
+                        _ => {
+                            crate::files::write_atomic(&f, &wav)?;
+                            break f;
+                        }
+                    }
+                };
                 let f = f.to_string_lossy().to_string();
                 written.insert(key, f.clone());
                 f
@@ -193,6 +204,30 @@ mod tests {
         assert_eq!(rate(0), 22_050.0);
         assert_eq!(rate(1), 44_100.0);
         assert_ne!(dev.zones[0].sample.path, dev.zones[1].sample.path, "one file per rate");
+    }
+
+    /// Two fonts whose samples land in one folder (a hash they share) each keep their own
+    /// sounds: the second never plays, nor writes over, the first one's file (#508).
+    #[test]
+    fn a_folder_shared_by_two_fonts_keeps_both_sounds() {
+        use craft_sf2::fixture::{Sample, range};
+        let font = |f: f32| {
+            let tone: Vec<i16> = (0..500).map(|i| ((i as f32 * f).sin() * 12000.0) as i16).collect();
+            craft_sf2::fixture::build(&[Sample { data: tone, rate: 44_100, pitch: 60, gens: vec![(43, range(0, 127))] }], &[], 1)
+        };
+        let (a, b) = (font(0.05), font(0.13));
+        let dir = std::env::temp_dir().join(format!("ablecraft-sf2-shared-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut song = Song::default_set_with(1);
+        let (da, _) = load_into(&mut song, Path::new("Same.sf2"), &a, &dir).unwrap();
+        let first = std::fs::read(&da.zones[0].sample.path).unwrap();
+        let (db, _) = load_into(&mut song, Path::new("Same.sf2"), &b, &dir).unwrap();
+        assert_ne!(da.zones[0].sample.path, db.zones[0].sample.path, "a file of its own");
+        assert_eq!(std::fs::read(&da.zones[0].sample.path).unwrap(), first, "the first one's file is untouched");
+        // (the same font again reuses its own file)
+        let (db2, _) = load_into(&mut song, Path::new("Same.sf2"), &b, &dir).unwrap();
+        assert_eq!(db2.zones[0].sample.path, db.zones[0].sample.path);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Regions that each cover the whole pool again write only so much before the rest are left

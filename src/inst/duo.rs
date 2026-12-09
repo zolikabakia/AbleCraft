@@ -312,6 +312,10 @@ impl Plugin for DuoSynth {
         true
     }
     fn note_on_id(&mut self, offset: usize, note: u8, velocity: u8, id: u32) {
+        // (a key struck again under the pedal is a new note: pedal-up doesn't end it - #512)
+        if id == 0 {
+            self.ev.3.retain(|h| !(h.0 == note && h.1 == 0));
+        }
         self.ev.push_id((offset, note, velocity.max(1), id));
     }
     fn note_off_id(&mut self, offset: usize, note: u8, id: u32) {
@@ -537,6 +541,25 @@ mod tests {
     /// The sustain pedal lets each held-over note go by its own id: a key pressed again while
     /// the pedal is down keeps sounding when the pedal comes up. A note-off whose id no voice has
     /// never lets go of another finger's note.
+    /// A plain keyboard (no note ids): pedal down, C played and let go, C struck again and held,
+    /// pedal up - the key still down keeps sounding (#512).
+    #[test]
+    fn a_key_struck_again_under_the_pedal_stays() {
+        let mut d = DuoSynth::new();
+        d.prepare(48_000.0, 512, 2);
+        let mut io = vec![vec![0.0f32; 512]; 2];
+        d.midi(0, [0xB0, 64, 127]);
+        d.note_on_id(0, 60, 100, 0);
+        d.process(&mut io, 512);
+        d.note_off_id(0, 60, 0);
+        d.process(&mut io, 512);
+        d.note_on_id(0, 60, 100, 0);
+        d.process(&mut io, 512);
+        d.midi(0, [0xB0, 64, 0]);
+        d.process(&mut io, 512);
+        assert!(d.v.iter().any(|x| x.env.active() && x.env.stage != 4), "the key still down sounds");
+    }
+
     #[test]
     fn the_pedal_and_lost_note_offs_spare_other_notes() {
         let held = |d: &DuoSynth| -> Vec<u32> { d.v.iter().filter(|x| x.env.active() && x.env.stage != 4).map(|x| x.id).collect() };

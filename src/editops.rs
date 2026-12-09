@@ -78,6 +78,38 @@ pub fn arr_clip_notes(a: &ArrClip) -> Vec<Note> {
     out
 }
 
+/// Where an arrangement clip's envelope point at clip position `p` is heard, on the clip's own
+/// timeline (beats from where it starts on the arrangement), within its length: once from the
+/// start marker, and on each loop pass for a looping clip - as `arr_clip_notes` places notes.
+fn arr_point_times(a: &ArrClip, p: f64) -> Vec<f64> {
+    let c = &a.clip;
+    let le = c.length.max(0.0625);
+    let st = c.start_marker.clamp(0.0, le - 0.0625);
+    let ls = c.loop_start.clamp(0.0, le - 0.0625);
+    let span = (le - ls).max(0.0625);
+    let first_end = if c.looping { le } else { clip_end(c) };
+    let mut out = vec![];
+    let mut put = |el: f64| {
+        let t = el - a.offset;
+        if t >= -1e-9 && t < a.len - 1e-9 {
+            out.push(t.max(0.0));
+        }
+    };
+    if p >= st - 1e-9 && p < first_end {
+        put(p - st);
+    }
+    if c.looping && p >= ls - 1e-9 && p < le {
+        let mut el = (le - st) + (p - ls);
+        let mut passes = 0;
+        while el - a.offset < a.len && passes < crate::transform::MAX_GEN_NOTES {
+            put(el);
+            el += span;
+            passes += 1;
+        }
+    }
+    out
+}
+
 impl Track {
     /// Consolidate: the MIDI clips between `at` and `at + len` become one looping clip that
     /// covers exactly that time (named and coloured after the first). False when no MIDI clip
@@ -103,10 +135,16 @@ impl Track {
             clip.groove = first.clip.groove;
         }
         for c in &over {
-            let st = c.clip.start_marker.clamp(0.0, c.clip.length.max(0.0625));
             for lane in c.clip.envelopes.iter().filter(|l| l.unlinked <= 0.0) {
-                let shift = c.start - at - c.offset - st;
-                let pts: Vec<AutoPoint> = lane.points.iter().map(|p| AutoPoint { beat: p.beat + shift, value: p.value }).filter(|p| p.beat >= -1e-9 && p.beat < len).collect();
+                // (each point where the clip plays it: on every loop pass, not past the clip's
+                // own end on the arrangement - a trimmed-off point landed over the next clip's
+                // time - #519)
+                let pts: Vec<AutoPoint> = lane
+                    .points
+                    .iter()
+                    .flat_map(|p| arr_point_times(c, p.beat).into_iter().map(move |t| AutoPoint { beat: c.start + t - at, value: p.value }))
+                    .filter(|p| p.beat >= -1e-9 && p.beat < len)
+                    .collect();
                 if pts.is_empty() {
                     continue;
                 }
@@ -203,6 +241,8 @@ pub(crate) fn beat_of_secs(c: &Clip, secs: f64, tempo: f64) -> f64 {
 /// many hits were pinned.
 pub fn quantize_audio(c: &mut Clip, grid: f64, amount: f64, tempo: f64) -> usize {
     let Some(data) = c.audio.as_ref().and_then(|a| a.data.clone()) else { return 0 };
+    // (put back when no hit is pinned: a clip quantized to nothing is left as it was)
+    let was = (c.warp, c.warp_bpm);
     if !c.warp {
         // warped at the speed it was playing: nothing moves yet
         c.warp = true;
@@ -235,6 +275,10 @@ pub fn quantize_audio(c: &mut Clip, grid: f64, amount: f64, tempo: f64) -> usize
         placed.push([nb, s]);
     }
     let n = placed.len();
+    if n == 0 {
+        (c.warp, c.warp_bpm) = was;
+        return 0;
+    }
     kept.extend(placed);
     kept.sort_by(|a, b| a[1].total_cmp(&b[1]));
     c.warp_markers = kept;
@@ -323,7 +367,7 @@ impl App {
                     // instead of wrapping as it plays - #272)
                     let b0 = crate::model::clip_pos(&a.clip, a.offset);
                     let b1 = (b0 + a.len).min(crate::model::clip_end(&a.clip)).max(b0 + 0.25);
-                    (ti, a.clip, (None, Some(a.start), b0, b1))
+                    (ti, a.clip, (None, Some((a.start, a.len)), b0, b1))
                 }
                 None => return,
             },
@@ -332,7 +376,10 @@ impl App {
             self.notify("That isn't an audio clip (or its audio isn't loaded)");
             return;
         };
-        let (slot, arr_start, b0, b1) = place;
+        let (slot, arr_start, play0, b1) = place;
+        // a looping clip is sliced from its loop's start too (when that is before where it
+        // plays from), so the new clip loops as it does: the intro once, then the loop - #524
+        let b0 = if clip.looping { play0.min(clip.loop_start.clamp(0.0, (b1 - 0.25).max(0.0))) } else { play0 };
         let tempo = self.song.tempo;
         let sr = data.sr.max(1.0);
         let frame_at = |b: f64| ((crate::model::audio_secs(&clip, b, tempo) * sr as f64).max(0.0) as usize).min(data.ch().first().map(|c| c.len()).unwrap_or(0));
@@ -342,7 +389,13 @@ impl App {
             return;
         }
         // slice starts, in beats from the clip's start
-        let step = if by == 4 { self.song.bar_len() } else { SLICE_BY.get(by).map(|s| s.1).unwrap_or(0.0) };
+        // (a bar as long as the clip's own signature or, in the Arrangement, the bar where it
+        // stands says - #523)
+        let bar = match (clip.sig, arr_start) {
+            (None, Some((st, _))) => self.song.bar_info(st).2,
+            _ => self.song.clip_bar_len(&clip),
+        };
+        let step = if by == 4 { bar } else { SLICE_BY.get(by).map(|s| s.1).unwrap_or(0.0) };
         let mut starts: Vec<f64> = if step > 0.0 {
             let mut v = vec![];
             let mut b = 0.0;
@@ -370,6 +423,10 @@ impl App {
         kit.preset = clip.name.clone();
         let mut midi = Clip::midi(&clip.name, clip.color, b1 - b0);
         midi.looping = clip.looping;
+        midi.start_marker = play0 - b0;
+        if clip.looping {
+            midi.loop_start = (clip.loop_start - b0).clamp(0.0, (b1 - b0 - 0.0625).max(0.0));
+        }
         for (k, &sb) in starts.iter().enumerate() {
             let eb = starts.get(k + 1).copied().unwrap_or(b1 - b0);
             let (fa, fb) = (frame_at(b0 + sb), frame_at(b0 + eb));
@@ -413,8 +470,9 @@ impl App {
             }
             t.slots[s] = Some(midi);
             self.sel.set_clip(Some(ClipSel::Slot(nt, s)));
-        } else if let Some(st) = arr_start {
-            let len = midi.length;
+        } else if let Some((st, alen)) = arr_start {
+            // (looping, it fills the place the clip filled; else as long as what it plays)
+            let len = if midi.looping { alen } else { b1 - play0 };
             t.arrangement.push(ArrClip::new(st, len, midi));
         }
         self.notify(&format!("Sliced into {n} pads on a new track"));
@@ -474,6 +532,8 @@ impl App {
             let Ok(audio) = load_audio(&path) else { continue };
             // a copy of the clip (its warping, loop and markers) playing the stem
             let mut c = clip.clone();
+            // (on, even when the clip it came from was switched off: the stems stand in for it - #522)
+            c.active = true;
             c.name = format!("{} {name}", clip.name);
             c.audio = Some(AudioRef { path, data: Some(audio) });
             self.sel.set_track(TrackRef::Track(after));
@@ -591,10 +651,22 @@ impl App {
                 c.start -= at;
             }
         }
+        // the tempo lane moved back with the clips, so the render plays at the tempos of
+        // at..at+len, not of 0..len (#518)
+        if let Some(l) = s.master.auto.iter_mut().find(|l| l.target == AutoTarget::Tempo && !l.points.is_empty()) {
+            let v0 = l.value_at(at);
+            l.points.retain(|p| p.beat > at + 1e-9);
+            for p in &mut l.points {
+                p.beat -= at;
+            }
+            l.points.insert(0, AutoPoint { beat: 0.0, value: v0 });
+        }
+        let secs = crate::model::secs_between(&self.song, at, at + len);
         let sr = (self.engine.lock().sr as u32).max(8000);
         let (mut data, _) = crate::engine::render_track(&s, ti, sr)?;
-        // exactly the chosen time (no tail): it lines up with what was there
-        let frames = (len * 60.0 / s.tempo.max(1.0) * sr as f64).round() as usize;
+        // exactly the chosen time (no tail), as long as the tempo lane makes it: it lines up
+        // with what was there
+        let frames = (secs * sr as f64).round() as usize;
         data.resize(frames * 2, 0.0);
         let dir = match &self.path {
             Some(p) => p.parent().map(|d| d.join("Samples").join("Consolidated")).unwrap_or_else(|| crate::prefs::app_dir().join("Consolidated")),
@@ -614,7 +686,9 @@ impl App {
         // made unwarped, it ran ahead or behind once the tempo changed - #153)
         if t.arrangement.iter().any(|a| a.clip.is_audio() && a.clip.warp && a.start < at + len && a.start + a.len > at) {
             c.warp = true;
-            c.warp_bpm = s.tempo;
+            // (the tempo it was rendered at, on average over the range: the Set's own tempo
+            // was wrong under a tempo lane - #518)
+            c.warp_bpm = if secs > 1e-9 { len * 60.0 / secs } else { s.tempo };
         }
         Ok(c)
     }
@@ -751,6 +825,18 @@ mod tests {
         }
     }
 
+    /// A clip with no hits to pin is left as it was: not warped, its tempo untouched (#521).
+    #[test]
+    fn audio_quantize_with_no_hits_leaves_the_clip_alone() {
+        let mut c = Clip::midi("Quiet", [0, 0, 0], 4.0);
+        c.audio = Some(AudioRef { path: "x.wav".into(), data: Some(std::sync::Arc::new(AudioData::new(48000.0, vec![vec![0.0; 96000]; 2]))) });
+        c.warp_bpm = 97.0;
+        assert_eq!(quantize_audio(&mut c, 1.0, 1.0, 120.0), 0);
+        assert!(!c.warp);
+        assert_eq!(c.warp_bpm, 97.0);
+        assert!(c.warp_markers.is_empty());
+    }
+
     #[test]
     fn audio_quantize_pins_hits_to_the_grid() {
         // hits a little late of each beat (120 BPM: a beat is half a second)
@@ -774,6 +860,52 @@ mod tests {
     }
 
     /// Consolidated audio follows the tempo as the warped clips it replaces did (#153).
+    /// Consolidating MIDI keeps each envelope point only where its clip is heard: a point in a
+    /// trimmed-off part stays out, and a looping clip's point comes round each pass (#519).
+    #[test]
+    fn consolidated_envelopes_are_where_the_clips_play() {
+        let mut t = Track::new(1, "t", TrackKind::Midi, [0, 0, 0]);
+        let env = |beat: f64| AutoLane { target: AutoTarget::Volume, points: vec![AutoPoint { beat, value: 0.3 }], unlinked: 0.0 };
+        // A: 8 beats long with a point at 3, trimmed to 0..2
+        let mut a = Clip::midi("A", [0, 0, 0], 8.0);
+        a.envelopes = vec![env(3.0)];
+        // B: a 1-beat loop with a point at 0.5, placed for 2 beats at 2..4
+        let mut b = Clip::midi("B", [0, 0, 0], 1.0);
+        b.looping = true;
+        b.envelopes = vec![env(0.5)];
+        t.arrangement = vec![ArrClip::new(0.0, 2.0, a), ArrClip::new(2.0, 2.0, b)];
+        let c = t.midi_range_clip(0.0, 4.0).expect("a clip");
+        let beats: Vec<f64> = c.envelopes.iter().flat_map(|l| l.points.iter().map(|p| p.beat)).collect();
+        assert_eq!(beats, vec![2.5, 3.5], "A's trimmed-off point out, B's on both passes");
+    }
+
+    /// Consolidating under a tempo lane renders at the tempos of the range, and as long as the
+    /// range lasts (#518).
+    #[test]
+    fn consolidate_follows_the_tempo_lane() {
+        let dir = std::env::temp_dir().join(format!("ablecraft-consolidate-lane-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let mut app = crate::app::App::for_tests();
+        app.path = Some(dir.join("Set.ablecraft"));
+        app.song.tempo = 120.0;
+        let t = app.song.add_track(TrackKind::Audio, 0);
+        let data = std::sync::Arc::new(AudioData::new(48_000.0, vec![vec![0.2f32; 48_000 * 40]]));
+        let mut c = Clip::midi("Loop", [0, 0, 0], 80.0);
+        c.audio = Some(AudioRef { path: "loop.wav".into(), data: Some(data) });
+        c.warp = true;
+        c.warp_bpm = 120.0;
+        app.song.tracks[t].arrangement.push(ArrClip::new(0.0, 80.0, c));
+        // 120 BPM until beat 64, then 60 BPM
+        let n = |b: f64| crate::model::tempo_to_norm(b);
+        app.song.master.auto.push(AutoLane { target: AutoTarget::Tempo, points: vec![AutoPoint { beat: 0.0, value: n(120.0) }, AutoPoint { beat: 64.0, value: n(120.0) }, AutoPoint { beat: 64.001, value: n(60.0) }], unlinked: 0.0 });
+        let out = app.render_audio_range(t, 64.0, 8.0).expect("renders");
+        let _ = std::fs::remove_dir_all(&dir);
+        let frames = out.audio.as_ref().and_then(|a| a.data.as_ref()).map(|d| d.frames()).unwrap_or(0);
+        // 8 beats at 60 BPM: 8 s
+        assert!((frames as f64 / 48_000.0 - 8.0).abs() < 0.05, "{} s", frames as f64 / 48_000.0);
+        assert!((out.warp_bpm - 60.0).abs() < 0.5, "warped at {}", out.warp_bpm);
+    }
+
     #[test]
     fn consolidated_warped_audio_stays_warped() {
         let dir = std::env::temp_dir().join(format!("ablecraft-consolidate-{}", std::process::id()));

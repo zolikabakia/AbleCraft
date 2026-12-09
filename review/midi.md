@@ -60,20 +60,13 @@ front.
 
 **Fix:** send `(usize::MAX, [0;3])` from Stop/Panic, from `toggle_audio_engine` and when the app closes, and wait for the MIDI-out thread to drain it before exiting.
 
-### - [ ] 491. A MIDI output plugged in or out while the outputs open can be opened twice or skipped (Low)
+### - [x] 491. A MIDI output plugged in or out while the outputs open can be opened twice or skipped (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-09 07:05 UTC, commit `fa46c86` (medium review of part 2, network, MCP and MIDI)
+- **Fixed:** 2026-12-09 14:20 UTC, on top of commit `289c039`. The MIDI outputs are listed once and each is connected from that list, as the inputs are, so a device plugged in or out meanwhile can't shift which port is opened.
 
 `src/midi_out.rs:33`: the thread counts the ports, then makes a new `MidiOutput` for each index `k` and takes `ports().get(k)`, so a device plugged in or out while the loop runs shifts the indexes and the port names stop matching the connections. With [A, B, C] counted and a new device plugged in at index 1, A, New and B open and C is dropped, so a track whose MIDI To is C sends nothing; on some backends a port that comes back at a new index is opened twice. The inputs had the same bug (#369).
 
 **Fix:** List the ports once, as `MidiIn::open` already does, and connect each one from that list.
 
-### - [ ] 492. All Notes Off from a keyboard leaves channel 1's notes and earlier notes on a channel held, and cuts other channels' notes (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-09 07:05 UTC, commit `fa46c86` (medium review of part 2, network, MCP and MIDI)
-
-`src/midi_in.rs:274`: on channel 1 (`c == 0`) the code ends the notes on channels 2-16 but never channel 1's own, because `note_on` doesn't record notes on index 0; it does so with MPE off too; and `note[c]` keeps only the last note per channel. An ordinary keyboard on channel 1 holding a chord sends CC123: `out.ended` is empty and the notes stay held (and the MIDI In light). A keyboard on channel 3 holds C-E-G and sends CC123: only G ends. A multi-timbral keyboard sends CC123 on channel 1: a note held on channel 5 is cut.
-
-**Fix:** Track every held note per channel (a set, not an Option); on a channel's All Notes Off end that channel's notes, channel 1 included, and the other channels only when MPE is on for that port.

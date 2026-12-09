@@ -9,6 +9,9 @@
 #ifndef AppVersion
   #error AppVersion is needed: ISCC /DAppVersion=x.y.z
 #endif
+#ifndef NumVersion
+  #define NumVersion AppVersion
+#endif
 #ifndef AppExe
   #define AppExe "..\target\release\ablecraft.exe"
 #endif
@@ -23,10 +26,13 @@ AppName=AbleCraft
 AppVersion={#AppVersion}
 AppVerName=AbleCraft {#AppVersion}
 AppPublisher=AbleCraft
-VersionInfoVersion={#AppVersion}
+VersionInfoVersion={#NumVersion}
 ; (for this user by default, no administrator needed; the dialog offers all users)
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
+; (an update keeps the mode of the install it updates - for all users, or for this user - so it
+; finds that install's folder instead of making a second copy - #559)
+UsePreviousPrivileges=yes
 DefaultDirName={autopf}\AbleCraft
 ; (the folder page is always shown: the place the last install went is offered, and can be
 ; changed - #342)
@@ -61,8 +67,10 @@ Name: "{autodesktop}\AbleCraft"; Filename: "{app}\ablecraft.exe"; Tasks: desktop
 
 [Registry]
 ; where it went and which version, for the next update and for AbleCraft itself
-Root: HKCU; Subkey: "Software\AbleCraft"; ValueType: string; ValueName: "InstallDir"; ValueData: "{app}"; Flags: uninsdeletekey
-Root: HKCU; Subkey: "Software\AbleCraft"; ValueType: string; ValueName: "Version"; ValueData: "{#AppVersion}"
+; (under the install's own mode - HKLM for all users, HKCU for this user - so two installs
+; never share one key, and uninstalling one leaves the other's - #559)
+Root: HKA; Subkey: "Software\AbleCraft"; ValueType: string; ValueName: "InstallDir"; ValueData: "{app}"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\AbleCraft"; ValueType: string; ValueName: "Version"; ValueData: "{#AppVersion}"
 ; the .ablecraft file type
 Root: HKA; Subkey: "Software\Classes\.ablecraft"; ValueType: string; ValueName: ""; ValueData: "AbleCraft.Set"; Flags: uninsdeletevalue; Tasks: assoc
 Root: HKA; Subkey: "Software\Classes\AbleCraft.Set"; ValueType: string; ValueName: ""; ValueData: "AbleCraft Set"; Flags: uninsdeletekey; Tasks: assoc
@@ -76,28 +84,67 @@ Filename: "{app}\ablecraft.exe"; Description: "Start AbleCraft"; Flags: nowait p
 // The installed version (from the last install), or '' when there is none.
 function InstalledVersion(): String;
 begin
-  if not RegQueryStringValue(HKCU, 'Software\AbleCraft', 'Version', Result) then
-    Result := '';
+  // (the install for all users first, then this user's)
+  if not RegQueryStringValue(HKLM, 'Software\AbleCraft', 'Version', Result) then
+    if not RegQueryStringValue(HKCU, 'Software\AbleCraft', 'Version', Result) then
+      Result := '';
 end;
 
 // -1, 0 or 1 as version a is older than, the same as or newer than b (x.y.z, numbers only;
 // a pre-release part after '-' is left out).
-function CompareVersions(a, b: String): Integer;
+// The first dot-separated part of s, taken off s.
+function TakePart(var s: String): String;
 var
-  pa, pb, na, nb: Integer;
+  p: Integer;
+begin
+  p := Pos('.', s);
+  if p > 0 then begin Result := Copy(s, 1, p - 1); s := Copy(s, p + 1, Length(s)); end
+  else begin Result := s; s := ''; end;
+end;
+
+// Dot-separated parts compared in order: numbers as numbers, words as text (a number before
+// a word, as semver orders pre-release parts).
+function CompareParts(a, b: String): Integer;
+var
+  xa, xb: String;
+  na, nb: Integer;
 begin
   Result := 0;
-  pa := Pos('-', a); if pa > 0 then a := Copy(a, 1, pa - 1);
-  pb := Pos('-', b); if pb > 0 then b := Copy(b, 1, pb - 1);
   while (Result = 0) and ((a <> '') or (b <> '')) do
   begin
-    pa := Pos('.', a); pb := Pos('.', b);
-    if pa > 0 then begin na := StrToIntDef(Copy(a, 1, pa - 1), 0); a := Copy(a, pa + 1, Length(a)); end
-    else begin na := StrToIntDef(a, 0); a := ''; end;
-    if pb > 0 then begin nb := StrToIntDef(Copy(b, 1, pb - 1), 0); b := Copy(b, pb + 1, Length(b)); end
-    else begin nb := StrToIntDef(b, 0); b := ''; end;
-    if na < nb then Result := -1 else if na > nb then Result := 1;
+    xa := TakePart(a); xb := TakePart(b);
+    na := StrToIntDef(xa, -1); nb := StrToIntDef(xb, -1);
+    if xa = '' then na := 0;
+    if xb = '' then nb := 0;
+    if (na >= 0) and (nb >= 0) then
+    begin
+      if na < nb then Result := -1 else if na > nb then Result := 1;
+    end
+    else if na >= 0 then Result := -1
+    else if nb >= 0 then Result := 1
+    else Result := CompareStr(xa, xb);
   end;
+end;
+
+// -1, 0 or 1 in semver order: a build part (+...) doesn't count, and a pre-release
+// (1.2.0-beta.1) comes before its release (#563).
+function CompareVersions(a, b: String): Integer;
+var
+  p: Integer;
+  pra, prb: String;
+begin
+  p := Pos('+', a); if p > 0 then a := Copy(a, 1, p - 1);
+  p := Pos('+', b); if p > 0 then b := Copy(b, 1, p - 1);
+  pra := ''; prb := '';
+  p := Pos('-', a); if p > 0 then begin pra := Copy(a, p + 1, Length(a)); a := Copy(a, 1, p - 1); end;
+  p := Pos('-', b); if p > 0 then begin prb := Copy(b, p + 1, Length(b)); b := Copy(b, 1, p - 1); end;
+  Result := CompareParts(a, b);
+  if Result <> 0 then
+    Exit;
+  if pra = prb then Result := 0
+  else if pra = '' then Result := 1
+  else if prb = '' then Result := -1
+  else Result := CompareParts(pra, prb);
 end;
 
 // An AbleCraft installed before: asked whether to update it (or, for the same or a newer one,

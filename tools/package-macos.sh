@@ -91,6 +91,11 @@ if [ -n "$SIGN_IDENTITY" ]; then
 EOF
     codesign --force --deep --options runtime --entitlements "$WORK/entitlements.plist" \
         --sign "$SIGN_IDENTITY" "$APP"
+else
+    # (no identity: the bundle as a whole is still signed ad hoc, as CI does - with only the
+    # linker's signature on the binary, Apple silicon calls a downloaded copy "damaged" and
+    # offers no Open Anyway - #567)
+    codesign --force --deep --sign - "$APP"
 fi
 # the disk image: the app beside a shortcut to Applications, to drag it across
 STAGE="$WORK/stage"

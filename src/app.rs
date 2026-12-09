@@ -188,13 +188,20 @@ fn record_into(clips: &mut Vec<ArrClip>, color: [u8; 3], bar: f64, beat0: f64, p
     let idx = match clips.iter().position(|a| beat0 >= a.start && beat0 < a.start + a.len) {
         Some(i) => i,
         None => {
-            let start = (beat0 / bar).floor() * bar;
-            let mut c = Clip::midi("Recording", color, bar * 4.0);
+            // (between the clips already on the lane: from the bar the note is in, or the end
+            // of a clip still playing there, to four bars on or the next clip - never over
+            // one, #538)
+            let prev_end = clips.iter().filter(|a| a.start <= beat0).map(|a| a.start + a.len).fold(f64::MIN, f64::max);
+            let start = ((beat0 / bar).floor() * bar).max(prev_end).min(beat0);
+            let next = clips.iter().filter(|a| a.start > beat0).map(|a| a.start).fold(f64::MAX, f64::min);
+            let len = (bar * 4.0).min(next - start).max(1.0 / 64.0);
+            let mut c = Clip::midi("Recording", color, len);
             c.looping = false;
-            clips.push(ArrClip::new(start, bar * 4.0, c));
+            clips.push(ArrClip::new(start, len, c));
             clips.len() - 1
         }
     };
+    let next = clips.iter().filter(|o| o.start > clips[idx].start + 1e-9).map(|o| o.start).fold(f64::MAX, f64::min);
     let a = &mut clips[idx];
     // (where in the clip the arrangement is there: past a split's offset and the start marker,
     // round the loop for a looping clip - as playback reads it)
@@ -209,7 +216,8 @@ fn record_into(clips: &mut Vec<ArrClip>, color: [u8; 3], bar: f64, beat0: f64, p
     };
     if !a.clip.looping && start + len > a.clip.length {
         a.clip.length = ((start + len) / bar).ceil() * bar;
-        a.len = a.len.max(a.clip.length - st - a.offset);
+        // (grown no further than the next clip on the lane - #538)
+        a.len = a.len.max(a.clip.length - st - a.offset).min((next - a.start).max(a.len));
     }
     a.clip.notes.push(Note { pitch, start, len, vel, prob: 1.0, vel_dev: 0, expr: Default::default() });
 }
@@ -2389,11 +2397,20 @@ impl App {
     // -------------------------------------------------------------- creation
 
     pub fn insert_track(&mut self, kind: TrackKind) -> usize {
-        let at = match self.sel.track() {
-            TrackRef::Track(i) => i + 1,
-            _ => self.song.tracks.len(),
+        // (after a picked group's last track, beside it; after a picked track, in its group -
+        // never between a group's header and its members - #545)
+        let (at, parent) = match self.sel.track() {
+            TrackRef::Track(i) if i < self.song.tracks.len() => {
+                let t = &self.song.tracks[i];
+                let end = if t.is_group { i + 1 + self.song.descendants(t.uid).len() } else { i + 1 };
+                (end.min(self.song.tracks.len()), t.group)
+            }
+            _ => (self.song.tracks.len(), None),
         };
         let i = self.song.add_track(kind, at);
+        if let Some(t) = self.song.tracks.get_mut(i) {
+            t.group = parent;
+        }
         // a track saved as the default for its kind (track menu) sets the devices, colour and
         // mixer of the new one; it keeps its own id, name and empty slots
         let saved = match kind {
@@ -2492,6 +2509,7 @@ impl App {
             _ => self.song.scenes.len(),
         };
         self.song.scenes.insert(at, Scene::new(format!("{}", at + 1)));
+        self.song.renumber_scenes(at + 1, 1);
         for t in &mut self.song.tracks {
             t.slots.insert(at.min(t.slots.len()), None);
             // (a frozen track's kept original too: Unfreeze puts its clips back in their rows)
@@ -2530,6 +2548,7 @@ impl App {
             return;
         }
         self.song.scenes.remove(s);
+        self.song.renumber_scenes(s, -1);
         for t in &mut self.song.tracks {
             if s < t.slots.len() {
                 t.slots.remove(s);
@@ -2790,6 +2809,7 @@ impl App {
                     && i < tr.arrangement.len() {
                         tr.arrangement.remove(i);
                         self.sel.set_clip(None);
+                        self.sel.arr_clip_removed(t, i);
                         self.changed();
                     }
             }
@@ -2836,6 +2856,7 @@ impl App {
                 c.id = crate::model::new_clip_id();
                 if s + 1 >= self.song.scenes.len() || self.song.tracks[t].slots[s + 1].is_some() {
                     self.song.scenes.insert(s + 1, Scene::new(format!("{}", s + 2)));
+                    self.song.renumber_scenes(s + 2, 1);
                     for tr in &mut self.song.tracks {
                         tr.slots.insert((s + 1).min(tr.slots.len()), None);
                         if let Some(fz) = tr.frozen.as_deref_mut() {
@@ -2854,10 +2875,14 @@ impl App {
             Some(ClipSel::Arr(t, i)) => {
                 let Some(ac) = self.song.tracks.get(t).and_then(|tr| tr.arrangement.get(i)).cloned() else { return };
                 let mut n = ac.clone();
-                n.clip.id = crate::model::new_clip_id();
+                let id = crate::model::new_clip_id();
+                n.clip.id = id;
                 n.start = ac.start + ac.len;
-                self.song.tracks[t].arrangement.push(n);
-                self.sel.set_clip(Some(ClipSel::Arr(t, self.song.tracks[t].arrangement.len() - 1)));
+                // (in place of what lay there, as a paste: not on top of it - #538)
+                let tr = &mut self.song.tracks[t];
+                tr.replace_range(n.start, n.len, n);
+                let ni = tr.arrangement.iter().position(|a| a.clip.id == id).unwrap_or(0);
+                self.sel.set_clip(Some(ClipSel::Arr(t, ni)));
                 self.changed();
             }
             None => {
@@ -2876,7 +2901,8 @@ impl App {
         // (not before the song start: during a count-in the playhead is still short of it)
         let at = ((self.rv.beat / bar).floor() * bar).max(0.0);
         let len = c.length;
-        self.song.tracks[t].arrangement.push(ArrClip::new(at, len, c));
+        // (in place of what lay there, as a paste: not on top of it - #538)
+        self.song.tracks[t].replace_range(at, len, ArrClip::new(at, len, c));
         self.status = format!("Clip placed in the arrangement at bar {}", (at / bar) as i64 + 1);
         self.changed();
     }
@@ -3599,7 +3625,9 @@ impl App {
             if let Some(ps) = tv.playing {
                 if let Some(Some(clip)) = self.song.tracks[ti].slots.get_mut(ps.slot) {
                     let l = clip.length.max(0.25);
-                    let start = (clock0 - ps.origin).rem_euclid(l);
+                    // (where the clip is in itself: its start marker and loop count - the
+                    // elapsed time alone put notes elsewhere, or where they're never heard - #544)
+                    let start = crate::model::clip_pos(clip, (clock0 - ps.origin).max(0.0)).min(l - 1.0 / 64.0).max(0.0);
                     let len = len.min(l);
                     if !self.overdub {
                         // overdub off: the new take replaces whatever it plays over
@@ -3687,6 +3715,11 @@ impl App {
     fn replace_song(&mut self, s: Song, path: Option<PathBuf>) {
         // (menu actions waiting for the frame's end named the old Set's tracks and scenes)
         self.later.clear();
+        // (lane heights, shown automation lanes and peak holds are kept by track id, which the
+        // next Set reuses: they start afresh - its own folded heights are put in below - #539)
+        self.lane_h.clear();
+        self.auto_show.clear();
+        self.peak_hold.clear();
         self.song = s;
         self.route_snapshot = None;
         // (a Set from anywhere: unique ids, and every note and point checked once, as it comes in)
@@ -4106,16 +4139,19 @@ impl App {
     /// and with no output at all AbleCraft tries again every few seconds and says when sound is
     /// back.
     fn audio_watch(&mut self, now: f64) {
+        // (room for recording takes, made ahead of the audio callback every frame an armed
+        // track can record - not every 15th: a slow-drawing window ran out - #18, #487)
+        if self.engine.input_open() {
+            let armed = self.song.tracks.iter().filter(|t| t.arm && t.kind == TrackKind::Audio).count();
+            if armed > 0 {
+                self.engine.keep_take_room(armed);
+            }
+        }
         if !self.frame_count.is_multiple_of(15) {
             return;
         }
         // (worker threads the engine asked for, started here rather than in the audio callback)
         self.engine.keep_pool();
-        // (room for recording takes, made here ahead of the audio callback - #18)
-        if self.engine.input_open() {
-            let armed = self.song.tracks.iter().filter(|t| t.arm && t.kind == TrackKind::Audio).count();
-            self.engine.keep_take_room(armed);
-        }
         let (problems, lost) = self.engine.take_problems();
         for p in &problems {
             self.notify(p);
@@ -6100,7 +6136,9 @@ impl App {
         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
         let t = &self.song.tracks[ti];
         let safe: String = t.name.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '_' }).collect();
-        let path = dir.join(format!("{} Take {stamp}.wav", safe.trim())).to_string_lossy().to_string();
+        // (the track's id too: two tracks whose names clean up alike, recorded in one
+        // millisecond, wrote one file - #543)
+        let path = dir.join(format!("{} Take {} {stamp}.wav", safe.trim(), t.uid)).to_string_lossy().to_string();
         if let Err(e) = crate::engine::write_render(data, &path, sr) {
             self.notify(&format!("Couldn't save the recording: {e}"));
             return None;
@@ -6145,7 +6183,8 @@ impl App {
                 tr.takes[k].clips.push(ac);
                 tr.comp_take(k, start, start + len);
             } else {
-                tr.arrangement.push(ac);
+                // (in place of what was there, as a paste: not playing over it - #538)
+                tr.replace_range(start, len, ac);
             }
             made += 1;
         }
@@ -6311,7 +6350,8 @@ impl App {
             // a mapped key works its control (keys the computer MIDI keyboard plays stay notes)
             if !self.key_map_mode && pressed && !repeat && !cmd && !modifiers.alt && !modifiers.shift {
                 let name = key.name();
-                let plays_notes = self.keys_on && computer_keyboard_key(&format!("{key:?}"));
+                // (a note key by where it sits, as the notes are played - #548)
+                let plays_notes = self.keys_on && computer_keyboard_key(&format!("{pkey:?}"));
                 let targets: Vec<(MapTarget, (f32, f32))> = self.song.key_maps.iter().filter(|m| m.key == name).map(|m| (m.target, m.range())).collect();
                 if !targets.is_empty() && !plays_notes {
                     for (t, range) in targets {
@@ -6332,7 +6372,7 @@ impl App {
                 }
                 // with the computer MIDI keyboard on, only its own keys are taken; other
                 // letters (B for Draw Mode, say) keep working
-                let free_key = !self.keys_on || !computer_keyboard_key(&key_name);
+                let free_key = !self.keys_on || !computer_keyboard_key(&format!("{pkey:?}"));
                 if free_key && key_name == self.prefs.key_metronome {
                     self.metronome = !self.metronome;
                     continue;
@@ -7521,6 +7561,111 @@ impl App {
 mod app_tests {
     use super::*;
 
+    /// Duplicate, Copy to Arrangement and a recorded note's new clip never leave two clips
+    /// playing over each other on one lane (#538).
+    #[test]
+    fn new_clips_take_their_place_on_the_lane() {
+        let overlaps = |clips: &[ArrClip]| {
+            let mut v: Vec<(f64, f64)> = clips.iter().map(|a| (a.start, a.start + a.len)).collect();
+            v.sort_by(|a, b| a.0.total_cmp(&b.0));
+            v.windows(2).any(|w| w[1].0 < w[0].1 - 1e-9)
+        };
+        let mut app = App::for_tests();
+        let t = app.song.add_track(TrackKind::Midi, 0);
+        let bar = app.song.bar_len();
+        let clip = |name: &str| Clip::midi(name, [0, 0, 0], bar);
+        app.song.tracks[t].arrangement = vec![ArrClip::new(0.0, bar, clip("a")), ArrClip::new(bar, bar, clip("b"))];
+        app.finish_edit();
+        app.sel.set_clip(Some(ClipSel::Arr(t, 0)));
+        app.duplicate_selected();
+        assert!(!overlaps(&app.song.tracks[t].arrangement), "Duplicate");
+        app.song.tracks[t].slots = vec![Some(Clip::midi("s", [0, 0, 0], bar * 2.0))];
+        app.rv.beat = 0.0;
+        app.clip_to_arrangement(t, 0);
+        assert!(!overlaps(&app.song.tracks[t].arrangement), "Copy to Arrangement");
+        // a note recorded just before a clip: the new Recording clip stops where that one starts
+        let mut lane = vec![ArrClip::new(bar * 2.0, bar, clip("c"))];
+        super::record_into(&mut lane, [0, 0, 0], bar, bar * 1.5, 60, 0.5, 100);
+        assert!(!overlaps(&lane), "a recorded note's clip: {:?}", lane.iter().map(|a| (a.start, a.len)).collect::<Vec<_>>());
+    }
+
+    /// Move Left / Right keep the chain's order and refuse a move off its ends (#541).
+    #[test]
+    fn device_moves_keep_the_chain_in_order() {
+        let mut s = Song::empty();
+        let arp = s.device("midi_arp").unwrap();
+        let synth = s.device("subtractive_synth").unwrap();
+        let rev = s.device("room_reverb").unwrap();
+        let chorus = s.device("chorus").unwrap();
+        let devs = vec![arp, synth, rev, chorus];
+        assert!(crate::detail::can_move(&devs, 2, -1).is_err(), "the reverb can't go before the synth");
+        assert!(crate::detail::can_move(&devs, 1, -1).is_err(), "the synth can't go before the arpeggiator");
+        assert!(crate::detail::can_move(&devs, 0, -1).is_err(), "nothing left of the first");
+        assert!(crate::detail::can_move(&devs, 3, 1).is_err(), "nothing right of the last");
+        assert_eq!(crate::detail::can_move(&devs, 2, 1), Ok(3), "two effects swap");
+        assert_eq!(crate::detail::can_move(&devs, 3, -1), Ok(2));
+    }
+
+    /// A note recorded into a playing clip that loops from beat 2 lands where the clip is
+    /// playing, its loop counted (#544).
+    #[test]
+    fn a_recorded_note_lands_where_the_clip_plays() {
+        let mut app = App::for_tests();
+        let t = app.song.add_track(TrackKind::Midi, 0);
+        let mut c = Clip::midi("loop", [0, 0, 0], 4.0);
+        c.looping = true;
+        c.loop_start = 2.0;
+        app.song.tracks[t].slots = vec![Some(c)];
+        let uid = app.song.tracks[t].uid;
+        app.rv.tracks.insert(uid, TrackView { playing: Some(crate::engine::PlayState { slot: 0, origin: 0.0, started_at: 0.0, clip: 0 }), ..Default::default() });
+        // 5 beats in: the clip played 0-4, then 2-3 - it is at beat 3
+        app.record_note(&[uid], 60, 5.0, 5.0, 0.25, 100);
+        let notes = &app.song.tracks[t].slots[0].as_ref().unwrap().notes;
+        assert_eq!(notes.len(), 1);
+        assert!((notes[0].start - 3.0).abs() < 1e-9, "at beat 3: {}", notes[0].start);
+    }
+
+    /// Takes on two tracks of one name, made in one millisecond, go to two files (#543).
+    #[test]
+    fn takes_of_two_tracks_of_one_name_keep_their_own_files() {
+        let dir = std::env::temp_dir().join(format!("ablecraft-takes-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let mut app = App::for_tests();
+        app.path = Some(dir.join("Set.ablecraft"));
+        let a = app.song.add_track(TrackKind::Audio, 0);
+        let b = app.song.add_track(TrackKind::Audio, 1);
+        app.song.tracks[a].name = "Vox".into();
+        app.song.tracks[b].name = "Vox".into();
+        let data = vec![0.1f32; 4_096];
+        let ca = app.take_to_clip(a, &data).expect("a take");
+        let cb = app.take_to_clip(b, &data).expect("a take");
+        let (pa, pb) = (ca.audio.unwrap().path, cb.audio.unwrap().path);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_ne!(pa, pb);
+        // (named with the track: the same millisecond can't give one name)
+        let (ua, ub) = (app.song.tracks[a].uid, app.song.tracks[b].uid);
+        assert!(pa.contains(&format!(" {ua} ")) && pb.contains(&format!(" {ub} ")), "{pa} {pb}");
+    }
+
+    /// A clip of audio with no frames (a recording stopped at once) is drawn without a crash:
+    /// its waveform has no peaks to read (#529).
+    #[test]
+    fn audio_with_no_frames_draws() {
+        let mut app = App::for_tests();
+        let t = app.song.add_track(TrackKind::Audio, 0);
+        let empty = Arc::new(AudioData::new(48_000.0, vec![vec![], vec![]]));
+        assert!(empty.peaks.is_empty());
+        let mut c = Clip::midi("empty", [0, 0, 0], 4.0);
+        c.audio = Some(AudioRef { path: "empty.wav".into(), data: Some(empty) });
+        app.song.tracks[t].slots = vec![Some(c)];
+        app.finish_edit();
+        app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
+        let ctx = egui::Context::default();
+        for _ in 0..2 {
+            ctx.run_ui(egui::RawInput::default(), |ui| app.status_bar(ui)).drop_without_applying_deltas();
+        }
+    }
+
     /// The Output Channel chooser always answers: a MIDI port's channels, Ext. Out's pairs,
     /// Track In for another track or the group, nothing (greyed) for Main - and its pick is
     /// kept (Ext. Out's pair in `out_ch`).
@@ -7626,7 +7771,39 @@ mod app_tests {
         app2.sel.set_clip(Some(ClipSel::Arr(t2, 0)));
         app2.slice_to_new_midi_track(3);
         let arr_slices = notes(&app2);
+        let new_arr = |app: &App| app.song.tracks.iter().flat_map(|tr| tr.arrangement.iter()).find(|a| !a.clip.is_audio()).cloned().expect("a MIDI clip");
+        let m = new_arr(&app2);
+        assert!(m.clip.looping && (m.len - 12.0).abs() < 1e-9, "it loops over the 12 beats the clip filled: {}", m.len);
+        // a 2-beat intro before the loop (loop start 2, length 8) filling 32 beats: the new
+        // clip plays the intro once and then loops (#524)
+        let mut app3 = App::for_tests();
+        app3.path = Some(dir.join("Set3.ablecraft"));
+        let t3 = app3.song.add_track(TrackKind::Audio, 0);
+        let mut ic = c.clone();
+        ic.looping = true;
+        ic.length = 8.0;
+        ic.loop_start = 2.0;
+        app3.song.tracks[t3].arrangement.push(ArrClip::new(0.0, 32.0, ic));
+        app3.finish_edit();
+        app3.sel.set_clip(Some(ClipSel::Arr(t3, 0)));
+        app3.slice_to_new_midi_track(3);
+        let m = new_arr(&app3);
+        assert!((m.len - 32.0).abs() < 1e-9, "{}", m.len);
+        assert_eq!((m.clip.loop_start, m.clip.start_marker, m.clip.length), (2.0, 0.0, 8.0));
+        // by the bar, where the Set changes to 3/4 at beat 8: bars of 3 beats (#523)
+        let mut app4 = App::for_tests();
+        app4.path = Some(dir.join("Set4.ablecraft"));
+        let t4 = app4.song.add_track(TrackKind::Audio, 0);
+        app4.song.sig_changes.push(crate::model::SigChange { beat: 8.0, num: 3, den: 4 });
+        let mut bc = c.clone();
+        bc.end_marker = 0.0;
+        app4.song.tracks[t4].arrangement.push(ArrClip::new(8.0, 8.0, bc));
+        app4.finish_edit();
+        app4.sel.set_clip(Some(ClipSel::Arr(t4, 0)));
+        app4.slice_to_new_midi_track(4);
+        let starts: Vec<f64> = new_arr(&app4).clip.notes.iter().map(|n| n.start).collect();
         let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(starts, vec![0.0, 3.0, 6.0]);
         assert_eq!(slot_slices, 4, "to the End: 4 beats, not 8");
         assert_eq!(arr_slices, 4, "one pass of the 4-beat loop, not 12 beats read straight on");
     }
@@ -8179,8 +8356,11 @@ mod app_tests {
         }
         app.view = View::Arrange;
         app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
-        app.run_command(&ctx, "session.launch_selected");
+        assert!(!app.run_command(&ctx, "session.launch_selected"), "reported as not done (#496)");
         assert!(app.engine.lock().tracks.get(&uid).is_some_and(|tr| tr.queued.is_none()), "not launched from the Arrangement");
+        // (commands with nothing to act on say so)
+        assert!(!app.run_command(&ctx, "edit.ungroup"), "no group picked");
+        assert!(!app.run_command(&ctx, "create.fade"), "no audio clip picked");
         app.view = View::Session;
         app.run_command(&ctx, "session.launch_selected");
         assert!(app.engine.lock().tracks.get(&uid).is_some_and(|tr| tr.queued.is_some()), "launched from the Session View");
@@ -8979,5 +9159,79 @@ mod load_set_tests {
         std::fs::write(&p, serde_json::to_string(&s).unwrap()).unwrap();
         assert!(super::load_set(&p).is_ok());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// Scenes named by their row number follow their row when scenes are inserted or deleted; a
+/// scene given a name of its own keeps it (#542).
+#[cfg(test)]
+mod scene_number_tests {
+    use super::*;
+
+    #[test]
+    fn numbered_scenes_follow_their_rows() {
+        let mut app = App::for_tests();
+        let t = app.song.add_track(TrackKind::Midi, 0);
+        app.song.scenes = (1..=4).map(|k| crate::model::Scene::new(k.to_string())).collect();
+        app.song.scenes[2].name = "Chorus".into();
+        app.song.fix();
+        app.finish_edit();
+        let names = |app: &App| app.song.scenes.iter().map(|s| s.name.clone()).collect::<Vec<_>>();
+        app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
+        app.insert_scene();
+        assert_eq!(names(&app), ["1", "2", "3", "Chorus", "5"]);
+        app.delete_scene(0);
+        assert_eq!(names(&app), ["1", "2", "Chorus", "4"]);
+    }
+}
+
+/// Insert Track with a group picked goes after the group's members, beside the group; with a
+/// member picked, into its group - never between a header and its members (#545).
+#[cfg(test)]
+mod insert_by_group_tests {
+    use super::*;
+
+    #[test]
+    fn a_new_track_never_splits_a_group() {
+        let mut app = App::for_tests();
+        let a = app.song.add_track(TrackKind::Midi, 0);
+        let b = app.song.add_track(TrackKind::Midi, a + 1);
+        let (ua, ub) = (app.song.tracks[a].uid, app.song.tracks[b].uid);
+        app.song.fix();
+        app.finish_edit();
+        let gi = app.song.group_tracks(&[a, b]).expect("grouped");
+        app.song.fix();
+        app.finish_edit();
+        let guid = app.song.tracks[gi].uid;
+        let at = |app: &App, u: u64| app.song.tracks.iter().position(|t| t.uid == u).unwrap();
+        app.sel.set_track(TrackRef::Track(gi));
+        let n = app.insert_track(TrackKind::Midi);
+        assert_eq!(n, at(&app, ub) + 1, "after the last member");
+        assert_eq!(app.song.tracks[n].group, app.song.tracks[gi].group, "beside the group");
+        assert_eq!(app.song.tracks[at(&app, ua)].group, Some(guid));
+        app.sel.set_track(TrackRef::Track(at(&app, ua)));
+        let m = app.insert_track(TrackKind::Midi);
+        assert_eq!(app.song.tracks[m].group, Some(guid), "in the picked member's group");
+    }
+}
+
+/// Deleting an Arrangement clip keeps the other picked clips picked, by what they are (#546).
+#[cfg(test)]
+mod multi_after_delete_tests {
+    use super::*;
+
+    #[test]
+    fn the_picked_clips_stay_the_same_clips() {
+        let mut app = App::for_tests();
+        let t = app.song.add_track(TrackKind::Midi, 0);
+        for k in 0..3 {
+            app.song.tracks[t].arrangement.push(crate::model::ArrClip::new(k as f64 * 4.0, 4.0, crate::model::Clip::midi(&format!("c{k}"), [0, 0, 0], 4.0)));
+        }
+        app.finish_edit();
+        app.sel.set_clip(Some(ClipSel::Arr(t, 0)));
+        app.sel.set_multi(vec![(t, 0), (t, 1), (t, 2)]);
+        app.delete_selected();
+        let names: Vec<String> = app.sel.multi().iter().map(|&(mt, mi)| app.song.tracks[mt].arrangement[mi].clip.name.clone()).collect();
+        assert_eq!(names, ["c1", "c2"]);
     }
 }

@@ -365,6 +365,12 @@ pub fn edit_fuzz(steps: usize, seed: u64) -> Result<FuzzResult, String> {
             if let Some(bad) = rt.out.iter().find(|x| !x.is_finite()) {
                 return Err(format!("step {step}: the engine gave {bad}"));
             }
+            // (a device that panicked is switched off and silenced, and the sound stays finite:
+            // it counts as a problem all the same - #550)
+            let (faulted, panics) = crate::engine::faults(&rt);
+            if !faulted.is_empty() || panics > 0 {
+                return Err(format!("step {step}: a device crashed during the render ({}{panics} panic(s))", if faulted.is_empty() { String::new() } else { format!("{}; ", faulted.join(", ")) }));
+            }
         }
         if step % 50 == 0 {
             let text = serde_json::to_string(&s).map_err(|e| format!("step {step}: save: {e}"))?;
@@ -500,6 +506,10 @@ pub fn run() -> String {
         save * 1000.0,
         open * 1000.0,
     );
+    // (the exit code reads this line: a Set that does not come back whole fails the run)
+    if !same {
+        r += "\n**Problem:** the giant Set did not open whole after saving\n";
+    }
     r
 }
 

@@ -30,11 +30,17 @@ impl MidiOut {
             .spawn(move || {
                 let mut conns = vec![];
                 let mut names = vec![];
-                let count = midir::MidiOutput::new("AbleCraft").map(|m| m.ports().len()).unwrap_or(0);
-                for k in 0..count {
+                // (the ports listed once, each connected from that list, as the inputs are: a
+                // port plugged in or out meanwhile can't shift the numbers - #491)
+                let list: Vec<(midir::MidiOutputPort, String)> = match midir::MidiOutput::new("AbleCraft") {
+                    Ok(m) => m.ports().into_iter().enumerate().map(|(k, p)| {
+                        let name = m.port_name(&p).unwrap_or_else(|_| format!("MIDI Out {}", k + 1));
+                        (p, name)
+                    }).collect(),
+                    Err(_) => vec![],
+                };
+                for (port, name) in list {
                     let Ok(out) = midir::MidiOutput::new("AbleCraft") else { continue };
-                    let Some(port) = out.ports().get(k).cloned() else { continue };
-                    let name = out.port_name(&port).unwrap_or_else(|_| format!("MIDI Out {}", k + 1));
                     if let Ok(c) = out.connect(&port, "ablecraft-out") {
                         conns.push(c);
                         names.push(name);

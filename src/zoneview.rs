@@ -178,14 +178,21 @@ impl App {
                 // the part it plays, in seconds
                 ui.label(egui::RichText::new("Start").size(10.0).color(DIM()));
                 let mut st = z.start as f64 / sr;
-                if ui.add(egui::DragValue::new(&mut st).range(0.0..=dur).speed(0.002).max_decimals(3).suffix(" s")).changed() {
+                // (Start stays before End and End after Start: crossed, the zone played one
+                // frame - #527)
+                let end_s = if z.end == 0 { dur } else { z.end as f64 / sr };
+                let st_max = (end_s - 1.0 / sr).max(0.0);
+                if ui.add(egui::DragValue::new(&mut st).range(0.0..=st_max).speed(0.002).max_decimals(3).suffix(" s")).changed() {
                     z.start = (st * sr) as usize;
                     *changed = true;
                 }
                 ui.label(egui::RichText::new("End").size(10.0).color(DIM()));
                 let mut en = if z.end == 0 { dur } else { z.end as f64 / sr };
-                if ui.add(egui::DragValue::new(&mut en).range(0.0..=dur).speed(0.002).max_decimals(3).suffix(" s")).changed() {
-                    z.end = if en >= dur - 1e-6 { 0 } else { (en * sr) as usize };
+                let en_min = ((z.start + 1) as f64 / sr).min(dur);
+                if ui.add(egui::DragValue::new(&mut en).range(en_min..=dur).speed(0.002).max_decimals(3).suffix(" s")).changed() {
+                    // (0 means "to the sample's end": an End dragged to 0 s is kept a frame past
+                    // the Start instead of playing the whole sample - #526)
+                    z.end = if en >= dur - 1e-6 { 0 } else { ((en * sr) as usize).max(z.start + 1) };
                     *changed = true;
                 }
                 // Warp: the part keeps its length in beats at the Set's tempo, notes move the pitch
@@ -220,7 +227,8 @@ impl App {
                 self.status = "Nothing to slice there: no hits found (try 1/16 or 1/8)".into();
             }
         }
-        let zone_name = nd.zones.get(sel).map(|z| format!("Zone {} of {n}: {}", sel + 1, std::path::Path::new(&z.sample.path).file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default()));
+        // (the count as it is now, after a slice or a removal this frame - #533)
+        let zone_name = nd.zones.get(sel).map(|z| format!("Zone {} of {}: {}", sel + 1, nd.zones.len(), std::path::Path::new(&z.sample.path).file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default()));
         eui.horizontal(|ui| {
             if ui.button("Add Sample...").clicked() {
                 // (the new zones go to this Multi Sampler when the files are chosen)
@@ -293,7 +301,8 @@ impl App {
                     let mid = r.center().y;
                     let nps = data.peaks.len().max(1);
                     for x in 0..r.width() as usize {
-                        let (lo, hi) = data.peaks[(x * nps / r.width().max(1.0) as usize).min(nps - 1)];
+                        // (audio with no frames has no peaks: drawn flat, not a crash - #529)
+                        let (lo, hi) = data.peaks.get((x * nps / r.width().max(1.0) as usize).min(nps - 1)).copied().unwrap_or((0.0, 0.0));
                         let xx = r.left() + x as f32;
                         p.line_segment([pos2(xx, mid - hi * r.height() * 0.4), pos2(xx, mid - lo * r.height() * 0.4)], Stroke::new(1.0, crate::theme::g(80)));
                     }

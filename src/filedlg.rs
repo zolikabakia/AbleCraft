@@ -39,19 +39,47 @@ fn device_mut(devs: &mut [Device], uid: u64) -> Option<&mut Device> {
 
 impl App {
     /// Asks for files with `dialog`; `then` runs with the paths once they are chosen.
+    #[track_caller]
     pub(crate) fn ask_files(&mut self, dialog: FileDialog, then: impl FnOnce(&mut App, &egui::Context, Vec<PathBuf>) + 'static) {
-        // one request per frame: a dialog body laid out twice in a pass (craft frames measure,
-        // then paint) must never queue the same dialog twice
-        thread_local!(static LAST_ASK: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) });
-        if LAST_ASK.with(|c| c.replace(Some(self.frame_count))) == Some(self.frame_count) {
+        self.ask_files_for(0, dialog, then);
+    }
+
+    /// ask_files for the thing `who` (a device's id; 0 for none). One request per place in the
+    /// code and `who` per frame: a dialog body laid out twice in a pass (craft frames measure,
+    /// then paint) never queues the same dialog twice, while a different dialog asked for in
+    /// the same frame (a key and a click, two devices' Load buttons) is still queued (#509).
+    #[track_caller]
+    fn ask_files_for(&mut self, who: u64, dialog: FileDialog, then: impl FnOnce(&mut App, &egui::Context, Vec<PathBuf>) + 'static) {
+        type Asked = (u64, Vec<(&'static std::panic::Location<'static>, u64)>);
+        thread_local!(static ASKED: std::cell::RefCell<Asked> = const { std::cell::RefCell::new((u64::MAX, Vec::new())) });
+        let key = (std::panic::Location::caller(), who);
+        let again = ASKED.with(|a| {
+            let mut a = a.borrow_mut();
+            if a.0 != self.frame_count {
+                *a = (self.frame_count, Vec::new());
+            }
+            let again = a.1.contains(&key);
+            if !again {
+                a.1.push(key);
+            }
+            again
+        });
+        if again {
             return;
         }
         self.dialogs.ask(dialog, Box::new(then));
     }
 
     /// Asks for one file or folder; `then` runs with it.
+    #[track_caller]
     pub(crate) fn ask_file(&mut self, dialog: FileDialog, then: impl FnOnce(&mut App, &egui::Context, PathBuf) + 'static) {
-        self.ask_files(dialog, move |app, ctx, paths| {
+        self.ask_file_for(0, dialog, then);
+    }
+
+    /// ask_file for the thing `who` (see ask_files_for).
+    #[track_caller]
+    fn ask_file_for(&mut self, who: u64, dialog: FileDialog, then: impl FnOnce(&mut App, &egui::Context, PathBuf) + 'static) {
+        self.ask_files_for(who, dialog, move |app, ctx, paths| {
             if let Some(p) = paths.into_iter().next() {
                 then(app, ctx, p);
             }
@@ -81,9 +109,10 @@ impl App {
 
     /// A device panel's Load button: asks for an audio file (of `exts`) and makes it the sample of
     /// the device with id `uid` once it is chosen and read.
+    #[track_caller]
     pub(crate) fn ask_device_sample(&mut self, uid: u64, exts: &[&str]) {
         let dialog = FileDialog::open().filter("Audio files", exts);
-        self.ask_file(dialog, move |app, _, f| match crate::model::load_audio(&f.to_string_lossy()) {
+        self.ask_file_for(uid, dialog, move |app, _, f| match crate::model::load_audio(&f.to_string_lossy()) {
             Ok(data) => app.edit_device(uid, |dev| dev.sample = Some(crate::model::AudioRef { path: f.to_string_lossy().into(), data: Some(data) })),
             Err(e) => app.status = e,
         });
@@ -153,5 +182,27 @@ mod no_blocking_dialogs {
             }
         }
         assert!(found.is_empty(), "blocking file dialogs in: {found:?}");
+    }
+}
+
+/// Two different dialogs asked for in one frame are both queued; one asked twice in a frame
+/// (a body laid out twice) only once (#509).
+#[cfg(test)]
+mod same_frame_tests {
+    use super::*;
+
+    #[test]
+    fn different_dialogs_in_one_frame_are_both_asked() {
+        let mut app = App::for_tests();
+        let n0 = app.dialogs.queued();
+        for _ in 0..2 {
+            app.ask_device_sample(11, &["wav"]);
+        }
+        app.ask_device_sample(12, &["wav"]);
+        app.ask_file(FileDialog::open(), |_, _, _| {});
+        assert_eq!(app.dialogs.queued() - n0, 3, "one per device and one for the other place");
+        app.frame_count += 1;
+        app.ask_device_sample(11, &["wav"]);
+        assert_eq!(app.dialogs.queued() - n0, 4, "the next frame asks again");
     }
 }

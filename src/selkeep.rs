@@ -109,6 +109,15 @@ impl Selection {
         self.notes = n;
         self.chosen.notes = true;
     }
+    /// Arrangement clip `i` of track `t` was removed: its pair goes and the track's later clips,
+    /// moved down one, keep being the ones picked (#546).
+    pub fn arr_clip_removed(&mut self, t: usize, i: usize) {
+        let m = self.multi_mut();
+        m.retain(|&(mt, mi)| (mt, mi) != (t, i));
+        for p in m.iter_mut().filter(|p| p.0 == t && p.1 > i) {
+            p.1 -= 1;
+        }
+    }
     /// The picked clips, to change in place (counts as setting them).
     pub fn multi_mut(&mut self) -> &mut Vec<(usize, usize)> {
         self.chosen.multi = true;

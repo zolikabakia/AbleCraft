@@ -124,64 +124,11 @@ paths over.
 
 **Fix:** return an 'unavailable here' error separately from 'unknown id' (check `COMMANDS` first).
 
-### - [ ] 493. At the 'Play & navigate' level an assistant can edit the Set through `view.take_lanes` (Medium)
+### - [x] 500. Requests queued when the MCP server restarts get a 504 timeout instead of a clear refusal (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-09 07:05 UTC, commit `fa46c86` (medium review of part 2, network, MCP and MIDI)
-
-`src/mcp_live.rs:75`: every `view.*` command is level 1, but `view.take_lanes` (`toggle_take_lanes`) flips `track.show_takes` and calls `self.changed()`, an undoable edit that marks the Set unsaved. With 'Play & navigate', whose text promises no edits, `run_command {id:'view.take_lanes'}` toggles the take lanes, adds an undo step and leaves the Set unsaved.
-
-**Fix:** Give `view.take_lanes` level 2, and check every level-1 command for edits to `self.song`.
-
-### - [ ] 494. At the 'Play & navigate' level an assistant can change the person's saved settings through View zoom (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-09 07:05 UTC, commit `fa46c86` (medium review of part 2, network, MCP and MIDI)
-
-`src/mcp_live.rs:75`: `view.zoom_in` and `view.zoom_out` call `set_ui_zoom`, which writes `prefs.ui_scale` and saves the preferences, and `view.expand_clip_view` changes `prefs.detail_h`, though `command_level`'s doc says commands that change the person's setup are never offered. Ten `view.zoom_in` calls leave the interface at 200 %, saved, after a restart too.
-
-**Fix:** Hold these back (return None), as `options.computer_keyboard` already is, or give them a higher level.
-
-### - [ ] 495. `set_clip_notes` takes any clip length and any note start or length (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-09 07:05 UTC, commit `fa46c86` (medium review of part 2, network, MCP and MIDI)
-
-`src/mcp.rs:562`: `bars` is only checked to be finite and at least 0.25, so `c.length = b * bar` can be 1e12 bars, and `parse_notes` only checks starts and lengths are finite and positive, so 1e300 passes and `start + len` can overflow to infinity. `add_clip` holds these to 256 bars and `MAX_BAR` for this reason. `set_clip_notes {track:0, scene:0, bars:1e12, notes:[{pitch:60,start:1e300,length:1e300}]}` succeeds, and looping, consolidating, capturing or drawing that clip works on vast or infinite ranges.
-
-**Fix:** Clamp `bars` to 0.25..=256 as `add_clip` does, and bound each note's start and length (for example start + length <= (MAX_BAR+1) * bar).
-
-### - [ ] 496. `run_command` reports success for commands that did nothing (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-09 07:05 UTC, commit `fa46c86` (medium review of part 2, network, MCP and MIDI)
-
-`src/command_run.rs:67`: `edit.ungroup` with no group selected, `edit.freeze_track` with no track or an empty track, `create.fade` with nothing to fade, `session.launch_selected` outside the Session View and similar arms fall through to `true`, while the MCP `run_command` tool (`src/mcp_live.rs:1143`) and the control channel's `app.command` rely on `false` for 'nothing to do right now'. With no track selected, `run_command {id:'edit.freeze_track'}` answers 'Ran Freeze Track', and the assistant believes the track is frozen.
-
-**Fix:** Make these arms return false when they have nothing to act on.
-
-### - [ ] 497. `wait_for_change` ends on an assistant's own edits, not only the person's (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-09 07:05 UTC, commit `fa46c86` (medium review of part 2, network, MCP and MIDI)
-
-`src/mcp_live.rs:693`: `LiveSnap.edits` is `edit_gen`, which every assistant edit also bumps, though the tool promises to wait for the person's next edit. An assistant waiting while another assistant (or a second connection) calls `add_clip` is told at once that the Set was edited, as if the person had acted.
-
-**Fix:** Count only the person's edits (a separate generation, or `edit_gen` read after each MCP call), or say in the tool's description that any edit ends the wait.
-
-### - [ ] 498. The MCP server refuses a valid token when the client writes 'bearer' in another case (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-09 07:05 UTC, commit `fa46c86` (medium review of part 2, network, MCP and MIDI)
-
-`src/mcp_live.rs:369`: the Authorization check uses `strip_prefix("Bearer ")`, which is case-sensitive, but the HTTP auth scheme is not (RFC 7235), so a client library sending `Authorization: bearer <token>` with the right token always gets 401 'missing or wrong access token'.
-
-**Fix:** Split on the first space and compare the scheme with `eq_ignore_ascii_case("bearer")`.
-
-### - [ ] 500. Requests queued when the MCP server restarts get a 504 timeout instead of a clear refusal (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-09 07:05 UTC, commit `fa46c86` (medium review of part 2, network, MCP and MIDI)
+- **Fixed:** 2026-12-09 14:20 UTC, on top of commit `289c039`. When the MCP settings change, requests still queued for the old server are answered 'the MCP settings changed' instead of timing out.
 
 `src/mcp_live.rs:855`: on a restart (a new token, a port change, MCP switched off) the server is dropped with its receiver, so requests still queued in its channel are dropped unanswered; their connection threads see `Disconnected` from `rrx.recv_timeout` and answer 504 'AbleCraft did not answer in time'. Clicking 'New token' while an assistant's `add_clip` is queued gives it a timeout, and it may retry against the old token.
 

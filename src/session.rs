@@ -990,7 +990,8 @@ impl App {
                 }
                 if is_playing
                     && let Some(ps) = tv.playing {
-                        let prog = ((self.rv.clock - ps.origin) / c.length.max(0.25)).rem_euclid(1.0) as f32;
+                        // (where the clip is in itself, start marker and loop counted - #544)
+                        let prog = (crate::model::clip_pos(c, (self.rv.clock - ps.origin).max(0.0)) / c.length.max(0.25)).clamp(0.0, 1.0) as f32;
                         let full = tile.right() - 3.0 - (pill.right() + 3.0);
                         let br = Rect::from_min_size(pos2(pill.right() + 3.0, tile.bottom() - 3.0), vec2(full * prog, 2.0));
                         p.rect_filled(br, 1.0, shade(fill, 0.45));

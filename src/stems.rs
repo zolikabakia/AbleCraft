@@ -75,14 +75,52 @@ fn ramp(f: f32, a: f32, b: f32) -> f32 {
 /// past this a long recording would use up the memory (and AbleCraft would be stopped).
 pub const MAX_SECS: f32 = 600.0;
 
-/// Whether a recording of `frames` at `sr` is short enough to separate.
+/// Whether a recording of `frames` at `sr` is short enough to separate: up to `MAX_SECS` at
+/// 48 kHz, counted in frames (the stems' memory follows the frames, not the seconds: ten
+/// minutes at 96 kHz passed and held twice as much - #501).
 pub fn fits(frames: usize, sr: f32) -> bool {
-    frames as f32 / sr.max(1.0) <= MAX_SECS
+    frames as f32 / sr.max(1.0) <= MAX_SECS && frames <= (MAX_SECS * 48_000.0) as usize
 }
 
+/// Samples of a block worked out at once (30 s at 48 kHz), and the margin read on each side
+/// so its middle comes out as it would from the whole file: the time medians reach 8 frames
+/// and a frame's window one more.
+const BLOCK: usize = 2_812 * HOP;
+const MARGIN: usize = 20 * HOP;
+
 /// Splits a mix (one or two channels at `sr`) into vocals, drums, bass and other - each with
-/// the mix's channels and length.
+/// the mix's channels and length - a block at a time, so the spectra of the whole file are
+/// never held at once (about 92 bytes per time-frequency bin: 10 GB for 10 minutes at 96 kHz
+/// - #501).
 pub fn separate(ch: &[Vec<f32>], sr: f32) -> [Vec<Vec<f32>>; 4] {
+    separate_in_blocks(ch, sr, BLOCK)
+}
+
+/// `separate`, `block` samples (a whole number of hops) at a time.
+fn separate_in_blocks(ch: &[Vec<f32>], sr: f32, block: usize) -> [Vec<Vec<f32>>; 4] {
+    let len = ch.first().map(|c| c.len()).unwrap_or(0);
+    if len <= block + 2 * MARGIN {
+        return separate_whole(ch, sr);
+    }
+    let mut out: [Vec<Vec<f32>>; 4] = std::array::from_fn(|_| ch.iter().map(|_| vec![0.0f32; len]).collect());
+    let mut s = 0;
+    while s < len {
+        let (a, b) = (s.saturating_sub(MARGIN), (s + block + MARGIN).min(len));
+        let part: Vec<Vec<f32>> = ch.iter().map(|c| c[a..b].to_vec()).collect();
+        let stems = separate_whole(&part, sr);
+        let end = (s + block).min(len);
+        for (o, st) in out.iter_mut().zip(stems.iter()) {
+            for (oc, sc) in o.iter_mut().zip(st.iter()) {
+                oc[s..end].copy_from_slice(&sc[s - a..end - a]);
+            }
+        }
+        s = end;
+    }
+    out
+}
+
+/// The separation of the whole of `ch` at once.
+fn separate_whole(ch: &[Vec<f32>], sr: f32) -> [Vec<Vec<f32>>; 4] {
     let len = ch.first().map(|c| c.len()).unwrap_or(0);
     let left = ch.first().cloned().unwrap_or_default();
     let right = ch.get(1).cloned().unwrap_or_else(|| left.clone());
@@ -206,5 +244,37 @@ mod tests {
         // and the stems add back up to the mix
         let worst = (8820..n - 8820).map(|i| (vocals[0][i] + drums[0][i] + bass[0][i] + other[0][i] - l[i]).abs()).fold(0.0f32, f32::max);
         assert!(worst < 1e-3, "sum differs by {worst}");
+    }
+}
+
+/// Worked a block at a time, the stems come out as from the whole file at once (#501).
+#[cfg(test)]
+mod block_tests {
+    use super::*;
+
+    #[test]
+    fn blocks_give_the_same_stems_as_the_whole() {
+        let sr = 22_050.0f32;
+        let n = (sr * 6.0) as usize;
+        let mut seed = 7u32;
+        let mut sig = |k: f32| -> Vec<f32> {
+            (0..n).map(|i| {
+                seed ^= seed << 13;
+                seed ^= seed >> 17;
+                seed ^= seed << 5;
+                let t = i as f32 / sr;
+                (t * 220.0 * k * std::f32::consts::TAU).sin() * 0.3 + (t * 55.0 * std::f32::consts::TAU).sin() * 0.2 + if i % 5_000 < 200 { (seed as f32 / u32::MAX as f32 - 0.5) * 0.8 } else { 0.0 }
+            }).collect()
+        };
+        let ch = vec![sig(1.0), sig(1.5)];
+        let whole = separate_whole(&ch, sr);
+        let blocks = separate_in_blocks(&ch, sr, 40 * HOP);
+        for (w, b) in whole.iter().zip(blocks.iter()) {
+            for (wc, bc) in w.iter().zip(b.iter()) {
+                let worst = wc.iter().zip(bc).fold(0.0f32, |m, (x, y)| m.max((x - y).abs()));
+                assert!(worst < 1e-4, "a stem differs by {worst}");
+            }
+        }
+        assert!(fits(48_000 * 600, 96_000.0) && !fits(48_000 * 600 + 1, 96_000.0), "counted in frames");
     }
 }

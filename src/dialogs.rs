@@ -240,6 +240,8 @@ impl App {
         }
         let mut open = true;
         let mut changed = false;
+        // (a performance setting changed this frame)
+        let mut perf = false;
         let mut restart: Option<Option<String>> = None;
         // a craft panel (src/craftdlg.rs) in AbleCraft's colours: its pages stay AbleCraft's layout;
         // Close or Escape closes it
@@ -405,17 +407,28 @@ impl App {
                                 let auto = crate::engine::perf::auto_threads();
                                 let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2);
                                 let mut choices = vec![craft_ui::contract::Entry::new(0u8, format!("Automatic ({auto})")), craft_ui::contract::Entry::new(1u8, "1 (the audio thread alone)")];
-                                for v in [2u8, 4, 6, 8, 12, 16, 24, 32, 48, 64] {
-                                    if (v as usize) <= cores.max(2) {
+                                // (the count in use is always offered, even when saved on a computer
+                                // with more cores than this one - #535)
+                                let now = self.prefs.threads;
+                                let counts = [2u8, 4, 6, 8, 12, 16, 24, 32, 48, 64];
+                                for v in counts {
+                                    if (v as usize) <= cores.max(2) || v == now {
                                         choices.push(craft_ui::contract::Entry::new(v, v.to_string()));
                                     }
                                 }
-                                changed |= crate::craftdlg::pick(ui, "Processing threads", &mut self.prefs.threads, &choices);
+                                if now > 1 && !counts.contains(&now) {
+                                    choices.push(craft_ui::contract::Entry::new(now, now.to_string()));
+                                }
+                                perf |= crate::craftdlg::pick(ui, "Processing threads", &mut self.prefs.threads, &choices);
                             });
-                            changed |= crate::craftdlg::toggle(ui, &mut self.prefs.rest_effects, "Silent effects rest (skip effects whose tail has died away)");
-                            changed |= crate::craftdlg::toggle(ui, &mut self.prefs.flush_denormals, "Treat tiny numbers as zero (keeps fading tails cheap)");
+                            perf |= crate::craftdlg::toggle(ui, &mut self.prefs.rest_effects, "Silent effects rest (skip effects whose tail has died away)");
+                            perf |= crate::craftdlg::toggle(ui, &mut self.prefs.flush_denormals, "Treat tiny numbers as zero (keeps fading tails cheap)");
                             ui.label(egui::RichText::new("Tracks are shared over the threads when no sidechain or track-to-track audio ties them together. See docs/performance.md for measured numbers.").small().color(DIM()));
-                            self.prefs.apply_performance();
+                            // (applied when one of them changed, not every frame the page shows - #536)
+                            if perf {
+                                self.prefs.apply_performance();
+                                changed = true;
+                            }
                             ui.add_space(8.0);
                             ui.horizontal(|ui| {
                                 if crate::craftdlg::button(ui, if self.engine.is_open() { "Turn audio off" } else { "Turn audio on" }) {
