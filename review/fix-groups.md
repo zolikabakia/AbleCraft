@@ -6,8 +6,8 @@ the record of each finding's status. A group keeps its number for good, so the r
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-09 07:29 UTC: 16 groups with open work (39 open or partly fixed findings), and 12
-groups whose findings are all fixed and wait to be verified. 158 grouped findings are fixed and not
+As of 2026-12-09 07:40 UTC: 19 groups with open work (48 open or partly fixed findings), and 9
+groups whose findings are all fixed and wait to be verified. 157 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -110,10 +110,11 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #294 (Low - fixed, not yet verified): The test tone's audio is freed on the audio thread
 - #389 (Low - fixed, not yet verified): If the Convolution Reverb's builder thread dies, the reverb stops updating and frees partitions on the audio thread
 
-## 6. Interface details (2 Medium, 16 Low)
+## 6. Interface details (2 Medium, 17 Low)
 
 **Shared fix:** Small per-widget fixes.
 
+- #522 (Low): Separate Stems on a deactivated clip makes silent, deactivated stems
 - #509 (Low): A second, different file dialog asked for in the same frame is silently dropped
 - #161 (Medium - fixed, not yet verified): Moving an arrangement clip sweeps up automation it passes over
 - #197 (Low - fixed, not yet verified): The MPE tab freezes the window on a Set with a time signature of 0
@@ -133,13 +134,18 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #426 (Low - fixed, not yet verified): The metronome popup's Volume goes to 200 %, Settings' slider only to 150 %
 - #443 (Low - fixed, not yet verified): A quick drag on an MPE point can add a new point instead of moving it
 
-## 8. Clip positions, loops, offsets and warp (5 Medium, 1 Low)
+## 8. Clip positions, loops, offsets and warp (7 Medium, 4 Low)
 
 **Shared fix:** Shared helpers for a clip's played region (offset, loop, start marker, warp) used by recording, export, consolidate, convert and slice.
 
+- #524 (Low): Slice to New MIDI Track doesn't keep the source clip's loop
+- #523 (Low): Slice to New MIDI Track's '1 Bar' uses the Set's base time signature
+- #521 (Low): Audio Quantize turns warping on and sets the clip's tempo even when it pins no hits
+- #519 (Medium): Consolidating MIDI puts clip envelope points where the clip was never heard (#154 again)
+- #518 (Medium): Consolidate gives out-of-time audio in a Set with a tempo lane (#153's fix doesn't reach it)
 - #171 (Medium - fixed, not yet verified): Stretch ×2 or /2 leaves the loop and markers behind
 - #118 (Medium - fixed, not yet verified): Convert to MIDI puts notes at the wrong times on looped or warped clips
-- #153 (Medium - fixed, not yet verified): Consolidated audio drifts out of time when the tempo changes
+- #153 (Medium - fixed in part, see #518): Consolidated audio drifts out of time when the tempo changes
 - #208 (Medium - fixed, not yet verified): Export, freeze and bounce are cut short or padded when the Set has a tempo lane
 - #266 (Medium - fixed, not yet verified): Audio Quantize throws away hand-placed warp markers
 - #272 (Low - fixed, not yet verified): Slice to New MIDI Track slices audio the clip never plays
@@ -226,10 +232,11 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #253 (Low - fixed, not yet verified): The spectral effects move their whole input window every sample
 - #397 (Low - fixed, not yet verified): A burst of notes on a Plucked Duo Synth can overload one audio block
 
-## 20. Playback, launching and the loop (2 Medium)
+## 20. Playback, launching and the loop (2 Medium, 1 Low)
 
 **Shared fix:** Engine fixes around clip launch, the loop wrap, reopening the output and chasing.
 
+- #525 (Low): The Tempo Follower can jump on one fresh estimate after a silence
 - #205 (Medium - fixed, not yet verified): Reopening the output at another sample rate drops MIDI out, chase and plug-in state
 - #283 (Medium - fixed, not yet verified): Clicking the beat ruler while playing skips note chasing
 
@@ -281,10 +288,11 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #364 (Medium - fixed, not yet verified): `map_modulator` maps to the wrong control on a plug-in with more than 256 parameters
 - #446 (Low - fixed, not yet verified): `app.command` answers 'unknown command' for commands that exist but can't run here
 
-## 24. Frozen tracks and Unfreeze (1 Medium)
+## 24. Frozen tracks and Unfreeze (2 Medium)
 
 **Shared fix:** Make Unfreeze restore only what Freeze replaced, give each render a unique file, and refuse edits to a frozen track's devices and clips.
 
+- #520 (Medium): Insert, Delete, Cut, Paste and Duplicate Time on a frozen track are undone by Unfreeze
 - #162 (Medium - fixed, not yet verified): A clip dropped or pasted onto a group or frozen track disappears
 
 ## 26. Undo steps that flood the history or are empty (1 Medium)

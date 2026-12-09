@@ -14,10 +14,10 @@ Every finding is in one of two lists:
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 297 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 181 | Not yet: each needs a test, a CI run or a try-out |
-| Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 38 | Nothing to verify yet |
-| Numbered findings | 517 | 297 fully verified (57 %) |
+| Fixed, not yet verified (here) | 180 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed in part (here) | 2 | The fixed half isn't verified on its own; the rest isn't fixed yet |
+| Open, not fixed (here) | 46 | Nothing to verify yet |
+| Numbered findings | 525 | 297 fully verified (57 %) |
 
 Separately:
 
@@ -140,6 +140,7 @@ files and the checklist for its area.
 | 2 | Network, MCP, MIDI | `netsync`, `mcp`, `mcp_live`, `midi_in`, `midi_out`, `midifile`, `mpe`, `surface`, `control`, `plugins`, `command_run`, `commands` | ~5,700 | 2026-12-03 13:18 UTC, `98281ca` | #26–33; #2, #6, #7, #8 still present. Second pass 2026-12-04 05:02 UTC, `3c2e5d3`: #192–202; #2, #6–8, #26–33 still present. Medium review of the files as they stand, 2026-12-09, `fa46c86`: #491–500 |
 | 3 | Files: open, import, export | `als`, `library`, `sf2`, `sfz`, `multisamp`, `drumsamp`, `convert`, `stems`, `mp3enc`, `files`, `filedlg`, `places`, `prefs`, `single` | ~7,100 | 2026-12-03 13:23 UTC, `98281ca` | #34–43; #3 still present. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #113–126; #36 wider. Third pass 2026-12-04 06:23 UTC, `53c9200`: #232–243. Medium review of the files as they stand, 2026-12-09, `0aa8013`: #501–510 (#43 and #458 back as #501 and #505) |
 | 4 | Instruments and effects | `inst`, `inst/duo`, `grain`, `fx`–`fx5`, `fx_sweep`, `cycleblend`, `convo`, `transform` | ~11,200 | 2026-12-03 13:28 UTC, `98281ca` | #44–53. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #127–145. Third pass 2026-12-04 06:23 UTC, `53c9200`: #244–257. Medium review of the files as they stand, 2026-12-09, `be90d6c`: #511–517 (#131, #138 and #396 back as #512, #511 and #513) |
+| 5 | Song model and editing | `model`, `editops`, `selkeep`, `actions`, `follow`, `demo`, `demo_song3` | ~7,400 | 2026-12-03 13:32 UTC, `98281ca` | #54–64 (#64 is in `app.rs`, seen in passing). Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #146–155. Third pass 2026-12-04 06:30 UTC, `53c9200`: #262–276. Medium review of the files as they stand, 2026-12-09, `f953797` (the riskier parts of `model.rs`): #518–525; #153 fixed only in part, #154 back as #519 |
 | 6a | Interface: main views | `app`, `arrange`, `session`, `detail` | ~15,500 | 2026-12-03 13:38 UTC, `98281ca` | #65–72; #56 and #64 confirmed. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #156–165; #67, #82 wider. Third pass 2026-12-04 06:27 UTC, `53c9200`: #258–261 (read by risk rather than every line); full re-read 2026-12-04 06:42 UTC, `53c9200`: #277–288 |
 | 6b | Interface: panels and dialogs | `browser`, `clippanel`, `controlbar`, `craftdlg`, `craftui`, `device_about`, `device_modes`, `devview`, `dialogs`, `docs`, `glkeep`, `grainview`, `help`, `icons`, `kitview`, `menubar`, `menus`, `rackview`, `theme`, `widgets`, `zoneview` | ~13,500 | 2026-12-03 13:43 UTC, `98281ca` | #73–82. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #166–179. Third pass 2026-12-04 06:42 UTC, `53c9200`: #289–297 |
 | 7 | Tests and the rest | the test modules in `engine.rs` (from line 5399, skipped in part 1), `golden`, `stress`, `codec_tests`, `bench`, `main`, `build.rs` and the golden data in `tests/` (every other file in `src/` is in a part above) | ~5,000 | 2026-12-03 13:47 UTC, `98281ca` | #83–96. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #180–191; #90 wider. Third pass 2026-12-04 06:42 UTC, `53c9200`: #298–304 |
@@ -248,8 +249,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-09 the list holds 13 High, 80 Medium and 125 Low findings
-and 2 Info: 38 open, 1 fixed in part and 181 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-09 the list holds 13 High, 83 Medium and 130 Low findings
+and 2 Info: 46 open, 2 fixed in part and 180 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -418,12 +419,20 @@ one leaves its group.
 | 516 | Instruments and effects | Low | Stutter Repeat with Grid 1 Bar cuts its slice short below about 28 BPM | Open | 2026-12-09 07:29 | | |
 | 517 | Instruments and effects | Low | The Saturating Limiter reports less latency than it adds when 3 ms isn't a whole number of samples | Open | 2026-12-09 07:29 | | |
 | 60 | Song model and editing | Medium | The tempo follower does heavy work on the audio thread once a second | Fixed, not yet verified | 2026-12-03 13:32 | 2026-12-08 01:46 |  |
-| 153 | Song model and editing | Medium | Consolidated audio drifts out of time when the tempo changes | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-08 02:33 |  |
+| 153 | Song model and editing | Medium | Consolidated audio drifts out of time when the tempo changes | Fixed in part, see #518 | 2026-12-03 14:25 | 2026-12-08 02:33 |  |
 | 266 | Song model and editing | Medium | Audio Quantize throws away hand-placed warp markers | Fixed, not yet verified | 2026-12-04 06:30 | 2026-12-08 02:33 |  |
 | 272 | Song model and editing | Low | Slice to New MIDI Track slices audio the clip never plays | Fixed, not yet verified | 2026-12-04 06:30 | 2026-12-08 02:33 |  |
 | 155 | Song model and editing | Low | The Showcase's Info text gets the Fill's follow action backwards | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
 | 148 | Song model and editing | Medium | Save as Default Set drops hosted plug-ins' settings | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-04 07:33 |  |
 | 265 | Song model and editing | Medium | Slice to New MIDI Track can make a track with two instruments | Fixed, not yet verified | 2026-12-04 06:30 | 2026-12-07 01:41 |  |
+| 518 | Song model and editing | Medium | Consolidate gives out-of-time audio in a Set with a tempo lane (#153's fix doesn't reach it) | Open | 2026-12-09 07:40 | | |
+| 519 | Song model and editing | Medium | Consolidating MIDI puts clip envelope points where the clip was never heard (#154 again) | Open | 2026-12-09 07:40 | | |
+| 520 | Song model and editing | Medium | Insert, Delete, Cut, Paste and Duplicate Time on a frozen track are undone by Unfreeze | Open | 2026-12-09 07:40 | | |
+| 521 | Song model and editing | Low | Audio Quantize turns warping on and sets the clip's tempo even when it pins no hits | Open | 2026-12-09 07:40 | | |
+| 522 | Song model and editing | Low | Separate Stems on a deactivated clip makes silent, deactivated stems | Open | 2026-12-09 07:40 | | |
+| 523 | Song model and editing | Low | Slice to New MIDI Track's '1 Bar' uses the Set's base time signature | Open | 2026-12-09 07:40 | | |
+| 524 | Song model and editing | Low | Slice to New MIDI Track doesn't keep the source clip's loop | Open | 2026-12-09 07:40 | | |
+| 525 | Song model and editing | Low | The Tempo Follower can jump on one fresh estimate after a silence | Open | 2026-12-09 07:40 | | |
 | 12 | Build and release | High | Recording is silent in the macOS builds | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 13 | Build and release | Medium | A release mixes builds from different commits | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 11 | Build and release | Medium | A second macOS workflow builds every push twice | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
@@ -487,7 +496,7 @@ one leaves its group.
 - [Interface](review/interface.md) (52)
 - [Files](review/files.md) (16)
 - [Instruments and effects](review/instruments-and-effects.md) (18)
-- [Song model and editing](review/song-model-and-editing.md) (7)
+- [Song model and editing](review/song-model-and-editing.md) (15)
 - [Tests and startup](review/tests-and-startup.md) (32)
 - [Build and release](review/build-and-release.md) (21)
 - [CI](review/ci.md) (13)
