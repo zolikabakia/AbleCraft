@@ -14,10 +14,10 @@ Every finding is in one of two lists:
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 297 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 180 | Not yet: each needs a test, a CI run or a try-out |
-| Fixed in part (here) | 2 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 58 | Nothing to verify yet |
-| Numbered findings | 537 | 297 fully verified (55 %) |
+| Fixed, not yet verified (here) | 179 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
+| Open, not fixed (here) | 69 | Nothing to verify yet |
+| Numbered findings | 548 | 297 fully verified (54 %) |
 
 Separately:
 
@@ -141,7 +141,7 @@ files and the checklist for its area.
 | 3 | Files: open, import, export | `als`, `library`, `sf2`, `sfz`, `multisamp`, `drumsamp`, `convert`, `stems`, `mp3enc`, `files`, `filedlg`, `places`, `prefs`, `single` | ~7,100 | 2026-12-03 13:23 UTC, `98281ca` | #34–43; #3 still present. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #113–126; #36 wider. Third pass 2026-12-04 06:23 UTC, `53c9200`: #232–243. Medium review of the files as they stand, 2026-12-09, `0aa8013`: #501–510 (#43 and #458 back as #501 and #505) |
 | 4 | Instruments and effects | `inst`, `inst/duo`, `grain`, `fx`–`fx5`, `fx_sweep`, `cycleblend`, `convo`, `transform` | ~11,200 | 2026-12-03 13:28 UTC, `98281ca` | #44–53. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #127–145. Third pass 2026-12-04 06:23 UTC, `53c9200`: #244–257. Medium review of the files as they stand, 2026-12-09, `be90d6c`: #511–517 (#131, #138 and #396 back as #512, #511 and #513) |
 | 5 | Song model and editing | `model`, `editops`, `selkeep`, `actions`, `follow`, `demo`, `demo_song3` | ~7,400 | 2026-12-03 13:32 UTC, `98281ca` | #54–64 (#64 is in `app.rs`, seen in passing). Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #146–155. Third pass 2026-12-04 06:30 UTC, `53c9200`: #262–276. Medium review of the files as they stand, 2026-12-09, `f953797` (the riskier parts of `model.rs`): #518–525; #153 fixed only in part, #154 back as #519 |
-| 6a | Interface: main views | `app`, `arrange`, `session`, `detail` | ~15,500 | 2026-12-03 13:38 UTC, `98281ca` | #65–72; #56 and #64 confirmed. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #156–165; #67, #82 wider. Third pass 2026-12-04 06:27 UTC, `53c9200`: #258–261 (read by risk rather than every line); full re-read 2026-12-04 06:42 UTC, `53c9200`: #277–288 |
+| 6a | Interface: main views | `app`, `arrange`, `session`, `detail` | ~15,500 | 2026-12-03 13:38 UTC, `98281ca` | #65–72; #56 and #64 confirmed. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #156–165; #67, #82 wider. Third pass 2026-12-04 06:27 UTC, `53c9200`: #258–261 (read by risk rather than every line); full re-read 2026-12-04 06:42 UTC, `53c9200`: #277–288. Medium review of the files as they stand, 2026-12-09, `af9fea6`: #538–548; #161 fixed only in part, #405 back as #538 |
 | 6b | Interface: panels and dialogs | `browser`, `clippanel`, `controlbar`, `craftdlg`, `craftui`, `device_about`, `device_modes`, `devview`, `dialogs`, `docs`, `glkeep`, `grainview`, `help`, `icons`, `kitview`, `menubar`, `menus`, `rackview`, `theme`, `widgets`, `zoneview` | ~13,500 | 2026-12-03 13:43 UTC, `98281ca` | #73–82. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #166–179. Third pass 2026-12-04 06:42 UTC, `53c9200`: #289–297. Medium review of the files as they stand, 2026-12-09, `48cc10c` (riskiest parts closely, the rest by pattern searches): #526–537 |
 | 7 | Tests and the rest | the test modules in `engine.rs` (from line 5399, skipped in part 1), `golden`, `stress`, `codec_tests`, `bench`, `main`, `build.rs` and the golden data in `tests/` (every other file in `src/` is in a part above) | ~5,000 | 2026-12-03 13:47 UTC, `98281ca` | #83–96. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #180–191; #90 wider. Third pass 2026-12-04 06:42 UTC, `53c9200`: #298–304 |
 | 8 | Tools, build scripts and workflows | `tools/`, `build-linux.sh`, `.github/` | ~1,500 | 2026-12-03 14:03 UTC, `cf199d9` | #97–112; #14–16 still present, #11–13 fixed in the code. Third pass 2026-12-04 06:42 UTC, `53c9200`: #305–315; #14–16 and #97–112 still present |
@@ -249,8 +249,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-09 the list holds 14 High, 84 Medium and 140 Low findings
-and 2 Info: 58 open, 2 fixed in part and 180 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-09 the list holds 14 High, 89 Medium and 146 Low findings
+and 2 Info: 69 open, 3 fixed in part and 179 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -316,7 +316,7 @@ one leaves its group.
 | 279 | Interface | High | Deleting a scene from its menu crashes AbleCraft when a row below is visible | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-04 07:33 |  |
 | 280 | Interface | High | Deleting a locator or time signature change from its menu crashes AbleCraft | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-04 07:33 |  |
 | 529 | Interface | High | Drawing the waveform of audio with no frames crashes AbleCraft | Open | 2026-12-09 07:44 | | |
-| 161 | Interface | Medium | Moving an arrangement clip sweeps up automation it passes over | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-07 17:16 |  |
+| 161 | Interface | Medium | Moving an arrangement clip sweeps up automation it passes over | Fixed in part, see #540 | 2026-12-03 14:25 | 2026-12-07 17:16 |  |
 | 162 | Interface | Medium | A clip dropped or pasted onto a group or frozen track disappears | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-05 17:28 |  |
 | 167 | Interface | Medium | Settings > Audio lists the system's inputs every frame | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-07 16:11 |  |
 | 168 | Interface | Medium | The browser does work that grows with the square of the list, every frame | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-08 13:49 |  |
@@ -352,6 +352,11 @@ one leaves its group.
 | 420 | Interface | Low | Options > Edit Key Map opens Settings every time, even when turning Key Map off | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-05 18:47 |  |
 | 170 | Interface | Medium | Rack macro mappings move to the wrong chain or device | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-07 01:41 |  |
 | 526 | Interface | Medium | Dragging a Multi Sampler zone's End to 0 s makes it play the whole sample | Open | 2026-12-09 07:44 | | |
+| 538 | Interface | Medium | Recording, Duplicate, Copy to Arrangement and copy-drags can leave two clips playing over each other on one lane (#405 again) | Open | 2026-12-09 07:46 | | |
+| 540 | Interface | Medium | A clip dragged onto another track and then sideways moves the wrong automation (#161's fix doesn't cover it) | Open | 2026-12-09 07:46 | | |
+| 541 | Interface | Medium | A device's Move Left and Move Right can put an effect before the instrument, and add empty undo steps | Open | 2026-12-09 07:46 | | |
+| 543 | Interface | Medium | Takes recorded at once on two tracks whose names clean up alike are written to one file, one over the other | Open | 2026-12-09 07:46 | | |
+| 544 | Interface | Medium | Notes recorded into a playing session clip land in the wrong place when its start marker or loop start isn't 0 | Open | 2026-12-09 07:46 | | |
 | 499 | Interface | Low | An MPE point drag can move a point on another note when the picked note changes mid-drag | Open | 2026-12-09 07:05 | | |
 | 509 | Interface | Low | A second, different file dialog asked for in the same frame is silently dropped | Open | 2026-12-09 07:16 | | |
 | 527 | Interface | Low | A zone's Start and End fields can cross, leaving a zone that plays one frame | Open | 2026-12-09 07:44 | | |
@@ -364,6 +369,12 @@ one leaves its group.
 | 535 | Interface | Low | A saved thread count above this computer's cores shows no choice in Settings but stays in use | Open | 2026-12-09 07:44 | | |
 | 536 | Interface | Low | Settings re-applies the performance settings every frame it is shown | Open | 2026-12-09 07:44 | | |
 | 537 | Interface | Low | The craft theme's JSON is rebuilt before every frame | Open | 2026-12-09 07:44 | | |
+| 539 | Interface | Low | After New or Open, tracks can show the old Set's lane heights and automation lanes | Open | 2026-12-09 07:46 | | |
+| 542 | Interface | Low | After inserting, duplicating or deleting a scene, the scenes below show a stray number beside their row number | Open | 2026-12-09 07:46 | | |
+| 545 | Interface | Low | Insert Track with a group selected puts the new track between the group's header and its members | Open | 2026-12-09 07:46 | | |
+| 546 | Interface | Low | Deleting an arrangement clip leaves the multi-clip selection naming other clips | Open | 2026-12-09 07:46 | | |
+| 547 | Interface | Low | After Narrow or Widen Grid, the status line names the wrong grid | Open | 2026-12-09 07:46 | | |
+| 548 | Interface | Low | With the computer MIDI keyboard on a non-QWERTY layout, some key mappings never fire and some note keys stop playing | Open | 2026-12-09 07:46 | | |
 | 86 | Tests and startup | High | If the DirectX/Vulkan/Metal renderer can't start, AbleCraft never opens again | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-04 05:42 |  |
 | 83 | Tests and startup | Medium | The "sounds the same with threads" tests can pass without testing anything | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-07 23:05 |  |
 | 89 | Tests and startup | Medium | The device golden test checks nothing for 19 of its runs | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-07 23:05 |  |
@@ -505,7 +516,7 @@ one leaves its group.
 - [Audio engine](review/audio-engine.md) (17)
 - [Security and network](review/security-and-network.md) (17)
 - [MIDI](review/midi.md) (7)
-- [Interface](review/interface.md) (64)
+- [Interface](review/interface.md) (75)
 - [Files](review/files.md) (16)
 - [Instruments and effects](review/instruments-and-effects.md) (18)
 - [Song model and editing](review/song-model-and-editing.md) (15)

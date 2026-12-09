@@ -6,8 +6,8 @@ the record of each finding's status. A group keeps its number for good, so the r
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-09 07:44 UTC: 21 groups with open work (60 open or partly fixed findings), and 7
-groups whose findings are all fixed and wait to be verified. 157 grouped findings are fixed and not
+As of 2026-12-09 07:46 UTC: 22 groups with open work (72 open or partly fixed findings), and 6
+groups whose findings are all fixed and wait to be verified. 156 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -110,10 +110,14 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #294 (Low - fixed, not yet verified): The test tone's audio is freed on the audio thread
 - #389 (Low - fixed, not yet verified): If the Convolution Reverb's builder thread dies, the reverb stops updating and frees partitions on the audio thread
 
-## 6. Interface details (1 High, 3 Medium, 23 Low)
+## 6. Interface details (1 High, 4 Medium, 26 Low)
 
 **Shared fix:** Small per-widget fixes.
 
+- #548 (Low): With the computer MIDI keyboard on a non-QWERTY layout, some key mappings never fire and some note keys stop playing
+- #547 (Low): After Narrow or Widen Grid, the status line names the wrong grid
+- #543 (Medium): Takes recorded at once on two tracks whose names clean up alike are written to one file, one over the other
+- #542 (Low): After inserting, duplicating or deleting a scene, the scenes below show a stray number beside their row number
 - #535 (Low): A saved thread count above this computer's cores shows no choice in Settings but stays in use
 - #533 (Low): After slicing or deleting a zone, the zone count under the editor is out of date for a frame
 - #532 (Low): The Generate picker marks no entry when a clip stores an index past the end
@@ -124,7 +128,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #526 (Medium): Dragging a Multi Sampler zone's End to 0 s makes it play the whole sample
 - #522 (Low): Separate Stems on a deactivated clip makes silent, deactivated stems
 - #509 (Low): A second, different file dialog asked for in the same frame is silently dropped
-- #161 (Medium - fixed, not yet verified): Moving an arrangement clip sweeps up automation it passes over
+- #161 (Medium - fixed in part, see #540): Moving an arrangement clip sweeps up automation it passes over
 - #197 (Low - fixed, not yet verified): The MPE tab freezes the window on a Set with a time signature of 0
 - #420 (Low - fixed, not yet verified): Options > Edit Key Map opens Settings every time, even when turning Key Map off
 - #423 (Low - fixed, not yet verified): Dragging a rack from the browser into a chain nests a rack inside a rack
@@ -142,10 +146,12 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #426 (Low - fixed, not yet verified): The metronome popup's Volume goes to 200 %, Settings' slider only to 150 %
 - #443 (Low - fixed, not yet verified): A quick drag on an MPE point can add a new point instead of moving it
 
-## 8. Clip positions, loops, offsets and warp (7 Medium, 4 Low)
+## 8. Clip positions, loops, offsets and warp (9 Medium, 4 Low)
 
 **Shared fix:** Shared helpers for a clip's played region (offset, loop, start marker, warp) used by recording, export, consolidate, convert and slice.
 
+- #544 (Medium): Notes recorded into a playing session clip land in the wrong place when its start marker or loop start isn't 0
+- #538 (Medium): Recording, Duplicate, Copy to Arrangement and copy-drags can leave two clips playing over each other on one lane (#405 again)
 - #524 (Low): Slice to New MIDI Track doesn't keep the source clip's loop
 - #523 (Low): Slice to New MIDI Track's '1 Bar' uses the Set's base time signature
 - #521 (Low): Audio Quantize turns warping on and sets the clip's tempo even when it pins no hits
@@ -195,10 +201,14 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #315 (Low - fixed, not yet verified): capture-popups passes any extra word in a wheel step as a key flag
 - #436 (Low - fixed, not yet verified): remove-unused-files.ps1 cuts the first letter off every path when the repository is at a drive root
 
-## 11. Ids and indices left stale after inserts, deletes and moves (1 Medium, 3 Low)
+## 11. Ids and indices left stale after inserts, deletes and moves (2 Medium, 6 Low)
 
 **Shared fix:** Refer to tracks, chains, devices and clips by id instead of by position.
 
+- #546 (Low): Deleting an arrangement clip leaves the multi-clip selection naming other clips
+- #545 (Low): Insert Track with a group selected puts the new track between the group's header and its members
+- #540 (Medium): A clip dragged onto another track and then sideways moves the wrong automation (#161's fix doesn't cover it)
+- #539 (Low): After New or Open, tracks can show the old Set's lane heights and automation lanes
 - #530 (Low): Removing a drum pad's effect indexes the edited kit with positions found in the old one
 - #499 (Low): An MPE point drag can move a point on another note when the picked note changes mid-drag
 - #170 (Medium - fixed, not yet verified): Rack macro mappings move to the wrong chain or device
@@ -353,17 +363,18 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #534 (Low): The browser's Back and Forward keep Show Similar Files and the old folder lists
 - #76 (Low - fixed, not yet verified): Show Similar Files freezes the window while it analyses every sample
 
+## 15. Devices placed where the interface would refuse them (3 Medium)
+
+**Shared fix:** One `place_device` rule (one instrument per MIDI track, MIDI effects only on MIDI tracks, no rack in a rack) used by MCP, paste, hot-swap, convert, slice, extract and ungroup.
+
+- #541 (Medium): A device's Move Left and Move Right can put an effect before the instrument, and add empty undo steps
+- #236 (Medium - fixed, not yet verified): Convert to New MIDI Track can put two instruments on one track
+- #265 (Medium - fixed, not yet verified): Slice to New MIDI Track can make a track with two instruments
+
 ## Fixed, waiting to be verified
 
 Every finding in these groups is fixed. Each needs a test that fails without its fix, or a
 try-out in the app, before it moves to FIXED.md.
-
-### 15. Devices placed where the interface would refuse them (2 Medium)
-
-**Shared fix:** One `place_device` rule (one instrument per MIDI track, MIDI effects only on MIDI tracks, no rack in a rack) used by MCP, paste, hot-swap, convert, slice, extract and ungroup.
-
-- #236 (Medium - fixed, not yet verified): Convert to New MIDI Track can put two instruments on one track
-- #265 (Medium - fixed, not yet verified): Slice to New MIDI Track can make a track with two instruments
 
 ### 33. Plug-in hosting (3 Medium, 1 Low)
 

@@ -101,10 +101,11 @@ grid step (a 1-bar loop with a 2-bar fixed grid, or zoomed far out), and unsaved
 
 ### - [x] 161. Moving an arrangement clip sweeps up automation it passes over (Medium)
 
-- **Status:** Fixed, not yet verified
+- **Status:** Fixed in part, see #540
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
 - **Re-checked:** 2026-12-05 13:19 UTC, still present (targeted review of the main interface views)
 - **Fixed:** 2026-12-07 17:16 UTC, on top of commit `4c07b09`. A clip drag notes the automation points under the clip when it begins (`record_clip_automation`) and moves only those (`move_clip_automation`, tested in `a_dragged_clip_carries_only_its_own_automation`), not points it passes over.
+- **Note:** 2026-12-09 07:46 UTC. A clip dragged onto another track and then sideways applies the source track's automation records to the destination: see #540.
 
 `src/arrange.rs:753`: with Lock Envelopes off, each drag frame moves the points under the clip's
 current position, so points the clip slides over are carried along: a volume dip at beats 8–9 ends
@@ -704,3 +705,102 @@ or after the insert point.
 `src/craftui.rs:128`: `craft_theme()` is called from `root_input` before every pass and always formats the whole theme JSON (23 colour lookups, about 1.5 KB) before checking its cache, which only skips the parse.
 
 **Fix:** Key the cache on `theme::current()` with the brightness and saturation, and build the JSON only when that key changes.
+
+### - [ ] 538. Recording, Duplicate, Copy to Arrangement and copy-drags can leave two clips playing over each other on one lane (#405 again) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09 07:46 UTC, commit `af9fea6` (medium review of part 6a, interface main views)
+
+`src/app.rs:6148`: Paste and a plain clip move cut away what lies under the new clip (`replace_range`, `land_arr_clip`), but these paths only push a new clip: `place_audio_takes` with take lanes hidden (`src/app.rs:6148`), `duplicate_selected` for arrangement clips (2859), `clip_to_arrangement` (2879), `record_into` making or growing a four-bar Recording clip (194/212), and a copying drag let go away from where it started (`src/arrange.rs:994-1005`). Recording bars 3-5 over a clip at bars 1-8 with take lanes off leaves both playing at bars 3-5; Duplicate on a clip at bars 1-2 with another at 3-4 puts the copy on top of it.
+
+**Fix:** Place the clip with `Track::replace_range(start, len, clip)` or call `land_arr_clip` in each of these paths, as `paste` does.
+
+### - [ ] 539. After New or Open, tracks can show the old Set's lane heights and automation lanes (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09 07:46 UTC, commit `af9fea6` (medium review of part 6a, interface main views)
+
+`src/app.rs:3687`: `lane_h`, `auto_show` and `peak_hold` are keyed by track uid, which are small per-Set counters, but `replace_song` and `fresh_set_view` never clear them. With track uid 3's lane dragged to 300 px and Automation Mode on in Set A, opening Set B, whose track also has uid 3, shows that lane 300 px tall with its automation lane, and Automation Mode reads as on.
+
+**Fix:** Clear `lane_h`, `auto_show` and `peak_hold` in `replace_song` before the `.als` folded heights are put in.
+
+### - [ ] 540. A clip dragged onto another track and then sideways moves the wrong automation (#161's fix doesn't cover it) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09 07:46 UTC, commit `af9fea6` (medium review of part 6a, interface main views)
+
+`src/arrange.rs:829`: after a lane change the drag goes on with `arr_move_auto`, recorded from the source track's lanes (lane index, beat, value), and later moves call `move_clip_automation(dst, ...)`, which looks those records up in the destination's lanes, while the source track's points stay where the earlier moves left them. A clip on track 1 over a volume point (beat 4, 0.5), with track 2's lane 0 also having a point at beat 4 of 0.5, dragged onto track 2 and 2 beats sideways moves track 2's own point to beat 6 and leaves track 1's half-moved.
+
+**Fix:** On a lane change, clear `arr_move_auto` (or record the destination's points again) so the records never apply to another track.
+
+### - [ ] 541. A device's Move Left and Move Right can put an effect before the instrument, and add empty undo steps (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09 07:46 UTC, commit `af9fea6` (medium review of part 6a, interface main views)
+
+`src/detail.rs:174`: a plain `devices.swap` with no role check can put an audio effect before the instrument or a MIDI effect after it, against the order `put_device` enforces everywhere else, and the menu items (2873-2877) are always on, so Move Left on the first device still calls `changed()`. On a MIDI track with [Synth, Reverb], Move Left on Reverb gives [Reverb, Synth]: the reverb gets silence and the track's reverb is gone; Move Left on a first Synth adds an empty 'Change' undo step.
+
+**Fix:** Refuse a swap that breaks the order (MIDI effects, then the instrument, then audio effects) with a notice, and grey out the items at the chain's ends.
+
+### - [ ] 542. After inserting, duplicating or deleting a scene, the scenes below show a stray number beside their row number (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09 07:46 UTC, commit `af9fea6` (medium review of part 6a, interface main views)
+
+`src/app.rs:2494` (and `delete_scene` at 2532, `duplicate_selected` at 2838): default scenes are named by their number (`Scene::new(format!("{}", at + 1))`) and `scene_slot` hides the name only when it equals the row number, but unlike track names in `add_track`/`delete_track` they are never renumbered. In a default Set with scenes 1-8, Insert Scene at row 2 makes the old '2' row 3, shown as '2' beside the number 3, and so on down.
+
+**Fix:** Renumber scenes still named by their old number when rows shift, or keep default scenes nameless.
+
+### - [ ] 543. Takes recorded at once on two tracks whose names clean up alike are written to one file, one over the other (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09 07:46 UTC, commit `af9fea6` (medium review of part 6a, interface main views)
+
+`src/app.rs:6103`: `take_to_clip` builds the file name from the cleaned track name and a millisecond time stamp only, and `place_audio_takes` writes every track's take in one loop within the same millisecond, so names like 'Vox'/'Vox' or 'Bass/1'/'Bass:1' end up identical. Recording two armed tracks both named 'Vox' writes both to 'Vox Take <ms>.wav': the second overwrites the first and both clips play the second track's audio.
+
+**Fix:** Add the track uid (or a counter) to the file name, or check the path doesn't exist yet.
+
+### - [ ] 544. Notes recorded into a playing session clip land in the wrong place when its start marker or loop start isn't 0 (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09 07:46 UTC, commit `af9fea6` (medium review of part 6a, interface main views)
+
+`src/app.rs:3602`: `record_note` takes the position as `(clock0 - ps.origin).rem_euclid(length)`, ignoring `start_marker` and `loop_start`, which `record_into` and the Clip View playhead (`clip_pos`) account for; the slot's progress bar (`src/session.rs:993`) uses the same formula and drifts the same way. In a 4-beat clip looping from beat 2, a note played once it has looped (playhead in beats 2-4) is written at elapsed % 4, elsewhere or outside what is heard.
+
+**Fix:** Map the elapsed time through `crate::model::clip_pos` (or `record_into`'s start and loop logic), in both places.
+
+### - [ ] 545. Insert Track with a group selected puts the new track between the group's header and its members (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09 07:46 UTC, commit `af9fea6` (medium review of part 6a, interface main views)
+
+`src/app.rs:2393`: the new track goes at `i + 1` with `group` left None, unlike Paste Tracks, which puts it inside the group; `duplicate_track` for a group then computes `at = i + block.len()` assuming the members follow the header without a gap. Group 1 with members at 2-3: Insert MIDI Track puts an ungrouped track at 2 that reads as part of the group, and a later Duplicate of the group inserts the copy at 4, inside the original's members.
+
+**Fix:** When the selected track is a group, insert after its last member (or put the new track in the group).
+
+### - [ ] 546. Deleting an arrangement clip leaves the multi-clip selection naming other clips (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09 07:46 UTC, commit `af9fea6` (medium review of part 6a, interface main views)
+
+`src/app.rs:2791`: `delete_selected` removes `arrangement[i]` but `sel.multi()` keeps (track, index) pairs, so pairs after `i` now name the clips that moved down; the cross-lane `ArrMove` remove (`src/arrange.rs:830`) does the same. With clips 0-2 Ctrl-picked, deleting clip 0 leaves (0,1) naming the old clip 2 and (0,2) out of range, and multi-clip note editing shows and edits the wrong clips.
+
+**Fix:** Drop the deleted pair and shift that track's later indices down in `sel.multi_mut()`, or clear the multi-selection when an arrangement clip is removed.
+
+### - [ ] 547. After Narrow or Widen Grid, the status line names the wrong grid (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09 07:46 UTC, commit `af9fea6` (medium review of part 6a, interface main views)
+
+`src/arrange.rs:1696`: `arr_grid_step` reports `grid_name(self.arr_grid())`, which knows only 1/16, 1/4, 1 Bar and 4 Bars, so 1/8 reads '1/4', 1/2 reads '1 Bar' and 2 or 8 bars read '4 Bars', while the lanes' corner label uses `grid_fraction` and is right. Narrow Grid from 1/4 says 'Grid: 1/4'.
+
+**Fix:** Use `grid_fraction(self.arr_grid())` for the status text.
+
+### - [ ] 548. With the computer MIDI keyboard on a non-QWERTY layout, some key mappings never fire and some note keys stop playing (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09 07:46 UTC, commit `af9fea6` (medium review of part 6a, interface main views)
+
+`src/app.rs:6314`: the note keys and the letter shortcuts check the physical key position (`pkey`), but the key-mapping check (`plays_notes`) and the metronome/draw check (`free_key`, 6335) use the printed letter (`key`). On AZERTY, a control mapped to 'A' (QWERTY's Q position) never fires because 'A' counts as a note key, and mapping 'Q' (QWERTY's A position) fires and swallows the note that position plays.
+
+**Fix:** Use `physical_key.unwrap_or(key)` in those two checks too.
