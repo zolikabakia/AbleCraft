@@ -6,8 +6,8 @@ the record of each finding's status. A group keeps its number for good, so the r
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-09 06:10 UTC: 2 groups with open work (3 open or partly fixed findings), and 24
-groups whose findings are all fixed and wait to be verified. 159 grouped findings are fixed and not
+As of 2026-12-09 06:58 UTC: 5 groups with open work (12 open or partly fixed findings), and 22
+groups whose findings are all fixed and wait to be verified. 158 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -54,10 +54,11 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #435 (Low - fixed, not yet verified): A pre-release version gives the macOS app an invalid bundle version
 - #451 (Low - fixed, not yet verified): Windows GNU builds get no icon, with no warning
 
-## 4. Tests that can pass without testing (7 Medium, 18 Low)
+## 4. Tests that can pass without testing (8 Medium, 18 Low)
 
 **Shared fix:** Make each test able to fail: compare every channel, count NaN, fail on skipped devices, play what is generated.
 
+- #483 (Medium): The two new FFT misuse tests fail in CI, which tests the release build
 - #83 (Medium - fixed, not yet verified): The "sounds the same with threads" tests can pass without testing anything
 - #89 (Medium - fixed, not yet verified): The device golden test checks nothing for 19 of its runs
 - #90 (Medium - fixed, not yet verified): The worst findings (#1, #17, #34, #55) have no test
@@ -84,11 +85,14 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #452 (Low - fixed, not yet verified): The capacity test and benchmark start mid-song without chasing the notes already sounding
 - #454 (Low - fixed, not yet verified): The giant-Set report says it reopened whole after comparing only the track count
 
-## 5. Audio thread: allocations, locks and thread starts (10 Medium, 7 Low)
+## 5. Audio thread: allocations, locks and thread starts (12 Medium, 8 Low)
 
 **Shared fix:** Give each device and the engine its buffers in `prepare`, use fixed-size lock-free queues, move frees and thread starts off the audio thread.
 
-- #18 (Medium - fixed, not yet verified): Long recordings reallocate the take on the audio thread
+- #488 (Low): `keep_pool` can start and then tear down a second worker pool for nothing
+- #487 (Medium): Recording still asks for memory on the audio thread when the window draws slowly (#18 again)
+- #484 (Medium): Recorded and monitored input can be seconds old after the engine stops reading for a while (#21's fix)
+- #18 (Medium - fixed in part, see #487): Long recordings reallocate the take on the audio thread
 - #20 (Medium - fixed, not yet verified): Many more allocations on the audio thread every block
 - #21 (Medium - fixed, not yet verified): The output waits on a lock shared with the input callback
 - #30 (Medium - fixed, not yet verified): Sending MIDI out can stall the audio thread, and its queue has no limit
@@ -217,6 +221,13 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #205 (Medium - fixed, not yet verified): Reopening the output at another sample rate drops MIDI out, chase and plug-in state
 - #283 (Medium - fixed, not yet verified): Clicking the beat ruler while playing skips note chasing
 
+## 25. Return tracks and sends (2 Medium)
+
+**Shared fix:** One `remove_return` that moves sends, lanes and clip envelopes, and engine support for devices on returns and Main.
+
+- #485 (Medium): An External Audio Effect on a return track or Main passes its sound through dry
+- #486 (Medium): A modulator on Main aimed at Main's own volume or pan does nothing
+
 ## 37. MCP and scripting: permissions and paths (2 Low)
 
 **Shared fix:** Tighten what an assistant or script may reach (links, Origin/Host, levels and their wording).
@@ -224,10 +235,12 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #126 (Low - fixed, not yet verified): On Windows, another user can take over AbleCraft's hand-over pipe
 - #6 (Low - fixed, not yet verified): Access tokens come from a hasher, not the system's random source
 
-## 38. Comments and process (11 Low, 1 Info)
+## 38. Comments and process (13 Low, 1 Info)
 
 **Shared fix:** Move or update the comments; keep fixes going through pull requests.
 
+- #490 (Low): `Fft::process`'s doc says a short buffer is left as it is, but it is now zeroed
+- #489 (Low): `keep_take_room` carries `keep_pool`'s doc comment
 - #329 (Info): The fix commits reached `main` without a pull request
 - #481 (Low - fixed, not yet verified): `stems::separate`'s doc comment sits on `MAX_SECS`
 - #145 (Low - fixed, not yet verified): The `TUNE` table is written but never read

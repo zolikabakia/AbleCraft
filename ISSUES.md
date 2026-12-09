@@ -14,10 +14,10 @@ Every finding is in one of two lists:
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 297 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 182 | Not yet: each needs a test, a CI run or a try-out |
-| Fixed in part (here) | 0 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 3 | Nothing to verify yet |
-| Numbered findings | 482 | 297 fully verified (62 %) |
+| Fixed, not yet verified (here) | 181 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
+| Open, not fixed (here) | 11 | Nothing to verify yet |
+| Numbered findings | 490 | 297 fully verified (61 %) |
 
 Separately:
 
@@ -136,7 +136,7 @@ files and the checklist for its area.
 
 | Part | Area | Files | Lines | Done | Findings |
 |---|---|---|---|---|---|
-| 1 | Audio engine | `engine`, `par`, `oversample`, `dsp_common`, `fft` | ~8,600 | 2026-12-03 13:10 UTC, `98281ca` | #17–25; #1, #5 still present. Second pass 2026-12-04 05:05 UTC, `3c2e5d3`: #203–217; #1, #5, #17–25 still present |
+| 1 | Audio engine | `engine`, `par`, `oversample`, `dsp_common`, `fft` | ~8,600 | 2026-12-03 13:10 UTC, `98281ca` | #17–25; #1, #5 still present. Second pass 2026-12-04 05:05 UTC, `3c2e5d3`: #203–217; #1, #5, #17–25 still present. Medium review of the changes since `b0988b6`, 2026-12-09 06:57 UTC, `390eb8a`: #483–490; #18 fixed only in part |
 | 2 | Network, MCP, MIDI | `netsync`, `mcp`, `mcp_live`, `midi_in`, `midi_out`, `midifile`, `mpe`, `surface`, `control`, `plugins`, `command_run`, `commands` | ~5,700 | 2026-12-03 13:18 UTC, `98281ca` | #26–33; #2, #6, #7, #8 still present. Second pass 2026-12-04 05:02 UTC, `3c2e5d3`: #192–202; #2, #6–8, #26–33 still present |
 | 3 | Files: open, import, export | `als`, `library`, `sf2`, `sfz`, `multisamp`, `drumsamp`, `convert`, `stems`, `mp3enc`, `files`, `filedlg`, `places`, `prefs`, `single` | ~7,100 | 2026-12-03 13:23 UTC, `98281ca` | #34–43; #3 still present. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #113–126; #36 wider. Third pass 2026-12-04 06:23 UTC, `53c9200`: #232–243 |
 | 4 | Instruments and effects | `inst`, `inst/duo`, `grain`, `fx`–`fx5`, `fx_sweep`, `cycleblend`, `convo`, `transform` | ~11,200 | 2026-12-03 13:28 UTC, `98281ca` | #44–53. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #127–145. Third pass 2026-12-04 06:23 UTC, `53c9200`: #244–257 |
@@ -248,8 +248,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-09 the list holds 13 High, 64 Medium and 106 Low findings
-and 2 Info: 3 open, 0 fixed in part and 182 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-09 the list holds 13 High, 69 Medium and 109 Low findings
+and 2 Info: 11 open, 1 fixed in part and 181 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -258,18 +258,23 @@ one leaves its group.
 
 | # | Category | Priority | Finding | Status | Found | Fixed | Verified |
 |---|---|---|---|---|---|---|---|
-| 18 | Audio engine | Medium | Long recordings reallocate the take on the audio thread | Fixed, not yet verified | 2026-12-03 13:10 | 2026-12-08 15:10 |  |
+| 18 | Audio engine | Medium | Long recordings reallocate the take on the audio thread | Fixed in part, see #487 | 2026-12-03 13:10 | 2026-12-08 15:10 |  |
 | 20 | Audio engine | Medium | Many more allocations on the audio thread every block | Fixed, not yet verified | 2026-12-03 13:10 | 2026-12-08 15:10 |  |
 | 21 | Audio engine | Medium | The output waits on a lock shared with the input callback | Fixed, not yet verified | 2026-12-03 13:10 | 2026-12-08 15:20 |  |
 | 205 | Audio engine | Medium | Reopening the output at another sample rate drops MIDI out, chase and plug-in state | Fixed, not yet verified | 2026-12-04 05:05 | 2026-12-06 02:27 |  |
 | 207 | Audio engine | Medium | Deleting or reordering a rack chain rebuilds the later chains' devices under the audio lock | Fixed, not yet verified | 2026-12-04 05:05 | 2026-12-08 15:20 |  |
 | 208 | Audio engine | Medium | Export, freeze and bounce are cut short or padded when the Set has a tempo lane | Fixed, not yet verified | 2026-12-04 05:05 | 2026-12-08 13:49 |  |
 | 220 | Audio engine | Medium | After the output device changes rate, recording runs at the wrong speed again | Fixed, not yet verified | 2026-12-04 06:00 | 2026-12-04 07:33 |  |
+| 484 | Audio engine | Medium | Recorded and monitored input can be seconds old after the engine stops reading for a while (#21's fix) | Open | 2026-12-09 06:57 | | |
+| 485 | Audio engine | Medium | An External Audio Effect on a return track or Main passes its sound through dry | Open | 2026-12-09 06:57 | | |
+| 486 | Audio engine | Medium | A modulator on Main aimed at Main's own volume or pan does nothing | Open | 2026-12-09 06:57 | | |
+| 487 | Audio engine | Medium | Recording still asks for memory on the audio thread when the window draws slowly (#18 again) | Open | 2026-12-09 06:57 | | |
 | 19 | Audio engine | Low | The worker threads are started on the audio thread | Fixed, not yet verified | 2026-12-03 13:10 | 2026-12-08 01:24 |  |
 | 23 | Audio engine | Low | Launching a scene with a tempo clones the whole Set under the lock | Fixed, not yet verified | 2026-12-03 13:10 | 2026-12-08 01:24 |  |
 | 24 | Audio engine | Low | A Hi-Quality effect on a wider bus allocates on the audio thread | Fixed, not yet verified | 2026-12-03 13:10 | 2026-12-08 01:24 |  |
 | 25 | Audio engine | Low | The FFT quietly takes a lock, or skips the transform, on bad input | Fixed, not yet verified | 2026-12-03 13:10 | 2026-12-08 01:24 |  |
 | 338 | Audio engine | Low | Syncing the engine searches the old track list once per track, under the lock | Fixed, not yet verified | 2026-12-04 12:39 | 2026-12-04 15:43 |  |
+| 488 | Audio engine | Low | `keep_pool` can start and then tear down a second worker pool for nothing | Open | 2026-12-09 06:57 | | |
 | 364 | Security and network | Medium | `map_modulator` maps to the wrong control on a plug-in with more than 256 parameters | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 16:46 |  |
 | 6 | Security and network | Low | Access tokens come from a hasher, not the system's random source | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-05 22:43 |  |
 | 368 | Security and network | Low | Network Sync shows as on with no error when its thread cannot start | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 16:46 |  |
@@ -351,6 +356,7 @@ one leaves its group.
 | 181 | Tests and startup | Medium | 68 device golden runs are just the input passed through | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-07 23:05 |  |
 | 182 | Tests and startup | Medium | The device golden test skips devices missing from the recording | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-07 23:05 |  |
 | 298 | Tests and startup | Medium | The edit fuzz never plays most of the Sets it makes | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-08 16:11 |  |
+| 483 | Tests and startup | Medium | The two new FFT misuse tests fail in CI, which tests the release build | Open | 2026-12-09 06:57 | | |
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
 | 184 | Tests and startup | Low | The edit fuzz copies #56's bug and cannot see that kind of damage | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-08 16:11 |  |
 | 189 | Tests and startup | Low | The benchmark report says "best of three" but runs five | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-07 23:05 |  |
@@ -442,20 +448,22 @@ one leaves its group.
 | 449 | Code quality | Low | Three doc comments about the command catalog are out of date | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 20:24 |  |
 | 450 | Code quality | Low | The plug-in shutdown comment in `main.rs` sits above the graphics fallback | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 20:24 |  |
 | 467 | Code quality | Low | Four more doc comments sit on the wrong item | Fixed, not yet verified | 2026-12-06 00:48 | 2026-12-07 01:41 |  |
+| 489 | Code quality | Low | `keep_take_room` carries `keep_pool`'s doc comment | Open | 2026-12-09 06:57 | | |
+| 490 | Code quality | Low | `Fft::process`'s doc says a short buffer is left as it is, but it is now zeroed | Open | 2026-12-09 06:57 | | |
 | 10 | Dependencies | Low | `url` 2.5.8 has a known hole; one crate is yanked | Fixed, not yet verified | 2026-12-03 02:51 | 2026-12-04 21:10 |  |
 
 ## Findings in full, by category
 
-- [Audio engine](review/audio-engine.md) (12)
+- [Audio engine](review/audio-engine.md) (17)
 - [Security and network](review/security-and-network.md) (10)
 - [MIDI](review/midi.md) (5)
 - [Interface](review/interface.md) (50)
 - [Files](review/files.md) (8)
 - [Instruments and effects](review/instruments-and-effects.md) (10)
 - [Song model and editing](review/song-model-and-editing.md) (7)
-- [Tests and startup](review/tests-and-startup.md) (31)
+- [Tests and startup](review/tests-and-startup.md) (32)
 - [Build and release](review/build-and-release.md) (21)
 - [CI](review/ci.md) (13)
 - [Tools and check scripts](review/tools-and-check-scripts.md) (6)
-- [Code quality](review/code-quality.md) (11)
+- [Code quality](review/code-quality.md) (13)
 - [Dependencies](review/dependencies.md) (1)

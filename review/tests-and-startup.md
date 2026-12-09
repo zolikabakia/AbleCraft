@@ -372,3 +372,12 @@ value is always 0.0 and every caller ignores it.
 `src/main.rs:403`: `wgpu_by_setting` is `wgpu && env.is_none()`. Since the fix for #188 an unknown value (say `ABLECRAFT_GRAPHICS=vulkn`) lets the Graphics setting decide, but the variable is still set, so when the setting's DirectX then fails to start, the fix for #86 doesn't put the setting back to OpenGL. Every start fails the same way while the variable stays set.
 
 **Fix:** count the setting as the chooser whenever `graphics_choice` fell back to it: `wgpu && (env.is_none() || !known)`.
+
+### - [ ] 483. The two new FFT misuse tests fail in CI, which tests the release build (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09 06:57 UTC, commit `390eb8a` (medium review of part 1, the audio engine)
+
+`src/fft.rs:141` (`misuse_tests`): `a_small_scratch_is_caught` and `a_short_buffer_is_caught` are `#[should_panic]`, but the panics come only from `debug_assert!`, which is off in the release build CI tests (`cargo test --release` in `build.yml:157` and `review.yml:126`; `[profile.release]` doesn't turn debug assertions on). In CI the small scratch is used without a panic and the short buffer is zeroed, so both fail with 'test did not panic as expected' and the build goes red (see #25).
+
+**Fix:** Mark both tests `#[cfg(debug_assertions)]`, or make the checks run in every build profile.
