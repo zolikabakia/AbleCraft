@@ -596,3 +596,111 @@ or after the insert point.
 `src/filedlg.rs:213`: `ask_files` keeps one `LAST_ASK` frame number per thread and returns early for any request in the same frame. It was meant to stop a dialog body laid out twice from asking twice, but it also drops a different dialog: a keyboard shortcut and a button click in one frame, or two device panels' Load buttons handled in one pass, show only the first dialog, and the second action does nothing without a word.
 
 **Fix:** Key the guard on the request (the dialog's title, filter or kind with the call site), or remove duplicates in the queue instead of by frame.
+
+### - [ ] 526. Dragging a Multi Sampler zone's End to 0 s makes it play the whole sample (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09 07:44 UTC, commit `48cc10c` (medium review of part 6b, interface panels and dialogs)
+
+`src/zoneview.rs:188`: the End handler stores `(en * sr) as usize`, which is 0 when End is 0 (or under one frame), and `z.end == 0` means 'to the sample's end' everywhere else (`slice_zone`, `src/multisamp.rs:326`, the End field's own read-back on line 186). Dragging End all the way left shows the full duration again and the zone plays the whole file.
+
+**Fix:** Keep a dragged End at least `z.start + 1` frames, and write 0 only when it reaches the duration.
+
+### - [ ] 527. A zone's Start and End fields can cross, leaving a zone that plays one frame (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09 07:44 UTC, commit `48cc10c` (medium review of part 6b, interface panels and dialogs)
+
+`src/zoneview.rs:181`: Start's range goes up to the duration whatever End is, and End's goes down to 0 whatever Start is. With End at 0.5 s, dragging Start to 1.0 s shows Start 1.0 / End 0.5, and the engine plays a 1-frame part (`src/multisamp.rs` forces `e0 = max(z.end, s0 + 1)`): a click.
+
+**Fix:** Limit Start to 0..=End and End to Start..=duration, or swap them when they cross.
+
+### - [ ] 528. The Tuner names octaves one higher than the rest of AbleCraft (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09 07:44 UTC, commit `48cc10c` (medium review of part 6b, interface panels and dialogs)
+
+`src/devview.rs:358`: the Tuner uses `div_euclid(12) - 1`, so MIDI 60 reads C4, while `widgets::note_name`, the MIDI Monitor (line 133) and the zone keyboard use `p / 12 - 2`, so MIDI 60 is C3. Playing middle C with the Tuner and a MIDI Monitor open shows C4 in one and C3 in the other.
+
+**Fix:** Use `crate::widgets::note_name(note as u8)` or the same -2 offset.
+
+### - [ ] 529. Drawing the waveform of audio with no frames crashes AbleCraft (High)
+
+- **Status:** Open
+- **Found:** 2026-12-09 07:44 UTC, commit `48cc10c` (medium review of part 6b, interface panels and dialogs)
+
+`src/kitview.rs:591` (and `src/controlbar.rs:1072`, `src/grainview.rs:195`, `src/zoneview.rs:296`, `src/browser.rs:1843`, `src/detail.rs:793`): the waveform loop indexes `data.peaks[... .min(n - 1)]` with `n = peaks.len().max(1)`, so with no frames `peaks` is empty and `peaks[0]` panics. `load_audio` refuses empty files, but `AudioData::new` accepts empty channels (recordings, renders, consolidates): a pad or clip whose sample is a recording stopped at once crashes the UI thread when its waveform is drawn.
+
+**Fix:** Skip drawing when `data.peaks.is_empty()`, or use `peaks.get(i)`, in all six places.
+
+### - [ ] 530. Removing a drum pad's effect indexes the edited kit with positions found in the old one (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09 07:44 UTC, commit `48cc10c` (medium review of part 6b, interface panels and dialogs)
+
+`src/kitview.rs:544`: the chain `ci` and device `k` are found in the old device `d` and then used on the edited copy `nd`. If `nd.chains` changed earlier in the same pass (an effect added that pushed a new chain, a chain removed elsewhere in `kit_rack`), `nd.chains[ci].devices.remove(k)` removes from the wrong chain or panics out of range.
+
+**Fix:** Find the chain again in `nd` (key_lo == key_hi == the pad) before removing, and check `k` against its device count.
+
+### - [ ] 531. Velocity Ramp uses the old values on the frame they are dragged or reset (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09 07:44 UTC, commit `48cc10c` (medium review of part 6b, interface panels and dialogs)
+
+`src/clippanel.rs:1305`: the ramp loop uses `ra`/`rbv`, read before the drag, instead of `na`/`nb`, so double-clicking the first value to reset it and clicking Ramp in the same frame gives the notes the old range.
+
+**Fix:** Use `na` and `nb` in the ramp calculation.
+
+### - [ ] 532. The Generate picker marks no entry when a clip stores an index past the end (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09 07:44 UTC, commit `48cc10c` (medium review of part 6b, interface panels and dialogs)
+
+`src/clippanel.rs:1131`: the picker highlights `k == gi` with the raw `gi`, while the label and the tool used come from `gi.min(gens.len() - 1)`. A clip whose `tool_get("gen")` is [9] with 4 generators shows 'Stacks' with nothing marked in its menu.
+
+**Fix:** Clamp `gi` once when reading it and use that everywhere.
+
+### - [ ] 533. After slicing or deleting a zone, the zone count under the editor is out of date for a frame (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09 07:44 UTC, commit `48cc10c` (medium review of part 6b, interface panels and dialogs)
+
+`src/zoneview.rs:223`: `zone_name` uses the `n` read before the splice or removal, so slicing one zone into 16 at 1/16 shows 'Zone 1 of 1' until the next frame.
+
+**Fix:** Use `nd.zones.len()` when building `zone_name`.
+
+### - [ ] 534. The browser's Back and Forward keep Show Similar Files and the old folder lists (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09 07:44 UTC, commit `48cc10c` (medium review of part 6b, interface panels and dialogs)
+
+`src/browser.rs:355`: `browser_back` only sets `browser_cat` and clears the tags; unlike `browser_go` it doesn't clear `browser_similar` or `browser_similar_job` and doesn't call `refresh_folders`. After Show Similar Files in Samples, Back to another section leaves the similar-files filter or job over that section's list.
+
+**Fix:** Clear the similar state and call `refresh_folders` in `browser_back` too, as `browser_go` does.
+
+### - [ ] 535. A saved thread count above this computer's cores shows no choice in Settings but stays in use (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09 07:44 UTC, commit `48cc10c` (medium review of part 6b, interface panels and dialogs)
+
+`src/dialogs.rs:406`: the Processing threads picker offers values up to `cores.max(2)` only, so settings saved with 32 threads opened on a 4-core laptop show nothing picked while 32 threads are still asked for.
+
+**Fix:** Always offer the current `prefs.threads`, or clamp it to the largest entry offered.
+
+### - [ ] 536. Settings re-applies the performance settings every frame it is shown (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09 07:44 UTC, commit `48cc10c` (medium review of part 6b, interface panels and dialogs)
+
+`src/dialogs.rs:417`: `self.prefs.apply_performance()` runs every frame the Settings page is open, not only when threads, effect resting or denormal flushing changed, so with the Audio page open the thread and denormal settings are applied 60 times a second.
+
+**Fix:** Call it only when `pick`/`toggle` returned true for one of those settings.
+
+### - [ ] 537. The craft theme's JSON is rebuilt before every frame (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09 07:44 UTC, commit `48cc10c` (medium review of part 6b, interface panels and dialogs)
+
+`src/craftui.rs:128`: `craft_theme()` is called from `root_input` before every pass and always formats the whole theme JSON (23 colour lookups, about 1.5 KB) before checking its cache, which only skips the parse.
+
+**Fix:** Key the cache on `theme::current()` with the brightness and saturation, and build the JSON only when that key changes.

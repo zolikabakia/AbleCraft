@@ -6,7 +6,7 @@ the record of each finding's status. A group keeps its number for good, so the r
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-09 07:40 UTC: 19 groups with open work (48 open or partly fixed findings), and 9
+As of 2026-12-09 07:44 UTC: 21 groups with open work (60 open or partly fixed findings), and 7
 groups whose findings are all fixed and wait to be verified. 157 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
@@ -110,10 +110,18 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #294 (Low - fixed, not yet verified): The test tone's audio is freed on the audio thread
 - #389 (Low - fixed, not yet verified): If the Convolution Reverb's builder thread dies, the reverb stops updating and frees partitions on the audio thread
 
-## 6. Interface details (2 Medium, 17 Low)
+## 6. Interface details (1 High, 3 Medium, 23 Low)
 
 **Shared fix:** Small per-widget fixes.
 
+- #535 (Low): A saved thread count above this computer's cores shows no choice in Settings but stays in use
+- #533 (Low): After slicing or deleting a zone, the zone count under the editor is out of date for a frame
+- #532 (Low): The Generate picker marks no entry when a clip stores an index past the end
+- #531 (Low): Velocity Ramp uses the old values on the frame they are dragged or reset
+- #529 (High): Drawing the waveform of audio with no frames crashes AbleCraft
+- #528 (Low): The Tuner names octaves one higher than the rest of AbleCraft
+- #527 (Low): A zone's Start and End fields can cross, leaving a zone that plays one frame
+- #526 (Medium): Dragging a Multi Sampler zone's End to 0 s makes it play the whole sample
 - #522 (Low): Separate Stems on a deactivated clip makes silent, deactivated stems
 - #509 (Low): A second, different file dialog asked for in the same frame is silently dropped
 - #161 (Medium - fixed, not yet verified): Moving an arrangement clip sweeps up automation it passes over
@@ -150,10 +158,12 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #266 (Medium - fixed, not yet verified): Audio Quantize throws away hand-placed warp markers
 - #272 (Low - fixed, not yet verified): Slice to New MIDI Track slices audio the clip never plays
 
-## 9. Interface work done every frame (3 Medium, 7 Low)
+## 9. Interface work done every frame (3 Medium, 9 Low)
 
 **Shared fix:** Cache what is read from disk or the engine, recompute only on change, and draw only what is visible.
 
+- #537 (Low): The craft theme's JSON is rebuilt before every frame
+- #536 (Low): Settings re-applies the performance settings every frame it is shown
 - #66 (Medium - fixed, not yet verified): The note editor copies the whole Set every frame when folded to the scale
 - #167 (Medium - fixed, not yet verified): Settings > Audio lists the system's inputs every frame
 - #168 (Medium - fixed, not yet verified): The browser does work that grows with the square of the list, every frame
@@ -185,10 +195,11 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #315 (Low - fixed, not yet verified): capture-popups passes any extra word in a wheel step as a key flag
 - #436 (Low - fixed, not yet verified): remove-unused-files.ps1 cuts the first letter off every path when the repository is at a drive root
 
-## 11. Ids and indices left stale after inserts, deletes and moves (1 Medium, 2 Low)
+## 11. Ids and indices left stale after inserts, deletes and moves (1 Medium, 3 Low)
 
 **Shared fix:** Refer to tracks, chains, devices and clips by id instead of by position.
 
+- #530 (Low): Removing a drum pad's effect indexes the edited kit with positions found in the old one
 - #499 (Low): An MPE point drag can move a point on another note when the picked note changes mid-drag
 - #170 (Medium - fixed, not yet verified): Rack macro mappings move to the wrong chain or device
 - #406 (Low - fixed, not yet verified): A clip drag moves whichever clip now sits at the dragged clip's old index
@@ -335,6 +346,13 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #516 (Low): Stutter Repeat with Grid 1 Bar cuts its slice short below about 28 BPM
 - #517 (Low): The Saturating Limiter reports less latency than it adds when 3 ms isn't a whole number of samples
 
+## 30. Browser (2 Low)
+
+**Shared fix:** Refresh folder caches on change, open every folder level, move analysis off the UI thread.
+
+- #534 (Low): The browser's Back and Forward keep Show Similar Files and the old folder lists
+- #76 (Low - fixed, not yet verified): Show Similar Files freezes the window while it analyses every sample
+
 ## Fixed, waiting to be verified
 
 Every finding in these groups is fixed. Each needs a test that fails without its fix, or a
@@ -346,12 +364,6 @@ try-out in the app, before it moves to FIXED.md.
 
 - #236 (Medium - fixed, not yet verified): Convert to New MIDI Track can put two instruments on one track
 - #265 (Medium - fixed, not yet verified): Slice to New MIDI Track can make a track with two instruments
-
-### 30. Browser (1 Low)
-
-**Shared fix:** Refresh folder caches on change, open every folder level, move analysis off the UI thread.
-
-- #76 (Low - fixed, not yet verified): Show Similar Files freezes the window while it analyses every sample
 
 ### 33. Plug-in hosting (3 Medium, 1 Low)
 
