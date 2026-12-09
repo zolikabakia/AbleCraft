@@ -6,7 +6,7 @@ the record of each finding's status. A group keeps its number for good, so the r
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-09 06:58 UTC: 5 groups with open work (12 open or partly fixed findings), and 22
+As of 2026-12-09 07:05 UTC: 11 groups with open work (22 open or partly fixed findings), and 16
 groups whose findings are all fixed and wait to be verified. 158 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
@@ -175,10 +175,11 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #315 (Low - fixed, not yet verified): capture-popups passes any extra word in a wheel step as a key flag
 - #436 (Low - fixed, not yet verified): remove-unused-files.ps1 cuts the first letter off every path when the repository is at a drive root
 
-## 11. Ids and indices left stale after inserts, deletes and moves (1 Medium, 1 Low)
+## 11. Ids and indices left stale after inserts, deletes and moves (1 Medium, 2 Low)
 
 **Shared fix:** Refer to tracks, chains, devices and clips by id instead of by position.
 
+- #499 (Low): An MPE point drag can move a point on another note when the picked note changes mid-drag
 - #170 (Medium - fixed, not yet verified): Rack macro mappings move to the wrong chain or device
 - #406 (Low - fixed, not yet verified): A clip drag moves whichever clip now sits at the dragged clip's old index
 
@@ -190,10 +191,11 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #479 (Low - fixed, not yet verified): Every sample file below 8 kHz is still read as 8 kHz, so it plays too high and too fast (#121 again)
 - #231 (Low - fixed, not yet verified): The SFZ cap of 1,024 settings per header lets about 2,047 through
 
-## 19. Hanging notes (1 Medium, 1 Low)
+## 19. Hanging notes (2 Medium, 1 Low)
 
 **Shared fix:** Track sounding notes per output and send note-offs whenever a route, chain, effect or the engine changes or stops.
 
+- #492 (Medium): All Notes Off from a keyboard leaves channel 1's notes and earlier notes on a channel held, and cuts other channels' notes
 - #438 (Medium - fixed, not yet verified): Quitting or turning the audio engine off leaves notes sounding on an external synth
 - #174 (Low - fixed, not yet verified): The Drum Synth's pads can leave a note held
 
@@ -228,10 +230,13 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #485 (Medium): An External Audio Effect on a return track or Main passes its sound through dry
 - #486 (Medium): A modulator on Main aimed at Main's own volume or pan does nothing
 
-## 37. MCP and scripting: permissions and paths (2 Low)
+## 37. MCP and scripting: permissions and paths (2 Medium, 3 Low)
 
 **Shared fix:** Tighten what an assistant or script may reach (links, Origin/Host, levels and their wording).
 
+- #498 (Low): The MCP server refuses a valid token when the client writes 'bearer' in another case
+- #494 (Medium): At the 'Play & navigate' level an assistant can change the person's saved settings through View zoom
+- #493 (Medium): At the 'Play & navigate' level an assistant can edit the Set through `view.take_lanes`
 - #126 (Low - fixed, not yet verified): On Windows, another user can take over AbleCraft's hand-over pipe
 - #6 (Low - fixed, not yet verified): Access tokens come from a hasher, not the system's random source
 
@@ -254,10 +259,13 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #450 (Low - fixed, not yet verified): The plug-in shutdown comment in `main.rs` sits above the graphics fallback
 - #467 (Low - fixed, not yet verified): Four more doc comments sit on the wrong item
 
-## 21. MCP: tool behaviour (3 Medium, 1 Low)
+## 21. MCP: tool behaviour (3 Medium, 4 Low)
 
 **Shared fix:** Per-tool fixes in `mcp.rs`/`mcp_live.rs`.
 
+- #500 (Low): Requests queued when the MCP server restarts get a 504 timeout instead of a clear refusal
+- #497 (Low): `wait_for_change` ends on an assistant's own edits, not only the person's
+- #496 (Low): `run_command` reports success for commands that did nothing
 - #195 (Medium - fixed, not yet verified): In live mode, an assistant's `save_set` saves hosted plug-ins at their last-saved patch
 - #196 (Medium - fixed, not yet verified): An assistant's `export_audio` starts hosted plug-ins off the UI thread, with stale state
 - #364 (Medium - fixed, not yet verified): `map_modulator` maps to the wrong control on a plug-in with more than 256 parameters
@@ -275,6 +283,22 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #281 (Medium - fixed, not yet verified): MIDI clock, mapped knobs and control surfaces flood the undo history
 
+## 31. MIDI devices (1 Medium, 3 Low)
+
+**Shared fix:** Open, rescan and wake on MIDI ports correctly.
+
+- #491 (Low): A MIDI output plugged in or out while the outputs open can be opened twice or skipped
+- #416 (Medium - fixed, not yet verified): On Windows, Rescan MIDI Inputs drops every keyboard that was already connected
+- #369 (Low - fixed, not yet verified): A MIDI port plugged in while the inputs open can be opened twice or skipped
+- #444 (Low - fixed, not yet verified): If opening the MIDI outputs takes more than 3 s, AbleCraft starts with none
+
+## 10. No size or count limits on files and input (1 Medium, 1 Low)
+
+**Shared fix:** A shared size-checked read for every file type, and caps on notes, devices, clip lengths and generated output.
+
+- #495 (Medium): `set_clip_notes` takes any clip length and any note start or length
+- #408 (Low - fixed, not yet verified): Opening a huge `.ablecraft` file can use up all memory
+
 ## Fixed, waiting to be verified
 
 Every finding in these groups is fixed. Each needs a test that fails without its fix, or a
@@ -285,12 +309,6 @@ try-out in the app, before it moves to FIXED.md.
 **Shared fix:** One check when a Set, preset or Live Set is loaded (`Song::sanitize`): clamp pitches, gains, tunings, times and signatures, and drop non-finite values; plus NaN guards in feedback paths.
 
 - #244 (Medium - fixed, not yet verified): One NaN sample in an impulse response makes the Convolution Reverb output NaN for good
-
-### 10. No size or count limits on files and input (1 Low)
-
-**Shared fix:** A shared size-checked read for every file type, and caps on notes, devices, clip lengths and generated output.
-
-- #408 (Low - fixed, not yet verified): Opening a huge `.ablecraft` file can use up all memory
 
 ### 15. Devices placed where the interface would refuse them (2 Medium)
 
@@ -304,14 +322,6 @@ try-out in the app, before it moves to FIXED.md.
 **Shared fix:** Refresh folder caches on change, open every folder level, move analysis off the UI thread.
 
 - #76 (Low - fixed, not yet verified): Show Similar Files freezes the window while it analyses every sample
-
-### 31. MIDI devices (1 Medium, 2 Low)
-
-**Shared fix:** Open, rescan and wake on MIDI ports correctly.
-
-- #416 (Medium - fixed, not yet verified): On Windows, Rescan MIDI Inputs drops every keyboard that was already connected
-- #369 (Low - fixed, not yet verified): A MIDI port plugged in while the inputs open can be opened twice or skipped
-- #444 (Low - fixed, not yet verified): If opening the MIDI outputs takes more than 3 s, AbleCraft starts with none
 
 ### 33. Plug-in hosting (3 Medium, 1 Low)
 

@@ -578,3 +578,12 @@ B's filter ends up moving the copy's device; a macro on a Reverb ends up on the 
 
 **Fix:** when a chain or device is inserted, raise the chain and device numbers of every mapping at
 or after the insert point.
+
+### - [ ] 499. An MPE point drag can move a point on another note when the picked note changes mid-drag (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09 07:05 UTC, commit `fa46c86` (medium review of part 2, network, MCP and MIDI)
+
+`src/mpe.rs:120`: the grab is stored per lane (`Id::new(("mpe_grab", l))`) and holds only a point index, so if the picked note `k` changes during the drag (an assistant's `select`, an undo, another selection) the next frames call `expr.set(l, i, ...)` on the newly picked note's point `i`. Dragging note 3's Pitch point 1 while an MCP edit moves the selection to note 0 keeps moving note 0's point 1.
+
+**Fix:** Store the note (index, or clip and note id) with the grab, and stop the drag when it no longer matches `k`.
