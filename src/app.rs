@@ -7521,6 +7521,44 @@ impl App {
 mod app_tests {
     use super::*;
 
+    /// The Output Channel chooser always answers: a MIDI port's channels, Ext. Out's pairs,
+    /// Track In for another track or the group, nothing (greyed) for Main - and its pick is
+    /// kept (Ext. Out's pair in `out_ch`).
+    #[test]
+    fn the_output_channel_chooser_follows_the_output_type() {
+        let mut app = App::for_tests();
+        let a = app.song.add_track(TrackKind::Audio, 0);
+        let b = app.song.add_track(TrackKind::Audio, 1);
+        app.engine.channels = 8;
+        let ch = |app: &App| app.out_channels(TrackRef::Track(a));
+        assert_eq!(ch(&app), (vec![], String::new(), true), "Main: nothing to choose");
+        app.song.tracks[a].output = crate::engine::EXT_OUT.into();
+        assert_eq!(ch(&app).0, vec!["1/2", "3/4", "5/6", "7/8"]);
+        assert!(crate::session::set_out_channel(&mut app.song.tracks[a], "5/6"));
+        assert_eq!((app.song.tracks[a].out_ch, ch(&app).1.as_str()), (2, "5/6"));
+        app.song.tracks[a].output = crate::model::track_tag(b, &app.song.tracks[b]);
+        assert_eq!(ch(&app), (vec!["Track In".to_string()], "Track In".to_string(), false));
+        let m = app.song.add_track(TrackKind::Midi, 0);
+        app.song.tracks[m].devices.clear();
+        app.midi_out_ports = vec!["Synth A".into()];
+        app.song.tracks[m].output = "Synth A".into();
+        let (items, cur, dim) = app.out_channels(TrackRef::Track(m));
+        assert_eq!((items.len(), cur.as_str(), dim), (16, "Ch. 1", false));
+        assert!(crate::session::set_out_channel(&mut app.song.tracks[m], "Ch. 10"));
+        assert_eq!(app.song.tracks[m].out_ch, 9);
+        assert!(!crate::session::set_out_channel(&mut app.song.tracks[m], "Track In"));
+    }
+
+    /// Every In/Out chooser has its own hover text and Info View entry.
+    #[test]
+    fn every_io_chooser_explains_itself() {
+        for (id, title) in [("io_in", "Input Type"), ("arr_inch", "Input Channel"), ("io_out", "Output Type"), ("io_outch", "Output Channel"), ("arr_outch", "Output Channel"), ("io_mainout", "Main Output"), ("io_cue", "Cue Output")] {
+            let (t, text) = crate::session::io_hint(id);
+            assert_eq!(t, title, "{id}");
+            assert!(text.len() > 60, "{id}: {text}");
+        }
+    }
+
     /// Convert to MIDI places each hit at its beat through the clip's warping, not along a
     /// straight line from its first frame to its last (#118).
     #[test]
@@ -8773,8 +8811,8 @@ fn computer_keyboard_key(name: &str) -> bool {
 pub(crate) fn install_theme_font(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
     let tweak = |scale: f32| egui::epaint::text::FontTweak { scale, ..Default::default() };
-    fonts.font_data.insert("inter".into(), std::sync::Arc::new(egui::FontData::from_static(include_bytes!("../assets/fonts/Inter-Regular.ttf")).tweak(tweak(0.92))));
-    fonts.font_data.insert("inter-semibold".into(), std::sync::Arc::new(egui::FontData::from_static(include_bytes!("../assets/fonts/Inter-SemiBold.ttf")).tweak(tweak(0.92))));
+    fonts.font_data.insert("inter".into(), std::sync::Arc::new(egui::FontData::from_static(crate::manual_pdf::INTER_REGULAR).tweak(tweak(0.92))));
+    fonts.font_data.insert("inter-semibold".into(), std::sync::Arc::new(egui::FontData::from_static(crate::manual_pdf::INTER_SEMIBOLD).tweak(tweak(0.92))));
     fonts.families.entry(egui::FontFamily::Proportional).or_default().insert(0, "inter".into());
     let fallback = fonts.families.get(&egui::FontFamily::Proportional).cloned().unwrap_or_default();
     let mut semi = vec!["inter-semibold".to_string()];

@@ -83,6 +83,9 @@ craft-audio = { path = "vendor/craft-libs/crates/audio", default-features = fals
 midir = "0.11"
 # Reading other programs' rack and kit preset files (.adg / .adv: gzip-compressed XML).
 flate2 = "1.1"
+# the manual as a PDF (src/manual_pdf.rs): the embedded font's widths and metrics; already built
+# for other crates, so nothing new to download
+ttf-parser = "0.25"
 roxmltree = "0.21"
 
 [dev-dependencies]
@@ -96,6 +99,10 @@ craft-sf2 = { path = "vendor/craft-libs/crates/sf2", features = ["test-support"]
 craft-audio = { path = "vendor/craft-libs/crates/audio", default-features = false, features = ["vorbis-encode"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+# Finder's open-documents Apple event (a double-clicked Set, Open With, a drop on the Dock icon):
+# craft-platform's handler, through fmv-macos-events (vendored by hand from crates.io 0.1.0, its
+# checksum checked) - Finder never passes the file on the command line (#428)
+craft-platform = { path = "vendor/craft-libs/crates/platform", features = ["apple-events"] }
 winit = "0.30"
 
 [profile.dev]

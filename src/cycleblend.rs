@@ -36,14 +36,58 @@ pub fn analysis_of(s: &Arc<dyn SampleSource>) -> Arc<Analysis> {
     a
 }
 
-/// Makes the analyses of every Cycle Blend sample in `devices` (racks included), outside the
-/// engine's lock.
+/// A sample's analysis when it is made already; never waits (a lock that is busy is "not yet")
+/// and asks for no memory - the audio thread asks this.
+pub fn analysis_ready(s: &Arc<dyn SampleSource>) -> Option<Arc<Analysis>> {
+    ANALYSES.try_lock().ok()?.iter().find(|(w, _)| w.upgrade().is_some_and(|x| Arc::ptr_eq(&x, s))).map(|(_, a)| a.clone())
+}
+
+/// Samples being analysed on threads of their own now.
+static WORKING: std::sync::Mutex<Vec<std::sync::Weak<dyn SampleSource>>> = std::sync::Mutex::new(Vec::new());
+
+/// Has `s` analysed on a thread of its own, unless it is made or being made already: the
+/// interface and the engine never wait for it - a new sample froze the window while it was
+/// analysed (#175). (With no thread to be had, it is analysed here.)
+pub fn request_analysis(s: &Arc<dyn SampleSource>) {
+    if analysis_ready(s).is_some() {
+        return;
+    }
+    {
+        let Ok(mut w) = WORKING.lock() else { return };
+        w.retain(|x| x.strong_count() > 0);
+        if w.iter().any(|x| x.upgrade().is_some_and(|x| Arc::ptr_eq(&x, s))) {
+            return;
+        }
+        w.push(Arc::downgrade(s));
+    }
+    let job = s.clone();
+    let done = move || {
+        analysis_of(&job);
+        if let Ok(mut w) = WORKING.lock() {
+            w.retain(|x| x.upgrade().is_some_and(|x| !Arc::ptr_eq(&x, &job)));
+        }
+    };
+    let shared = std::sync::Arc::new(std::sync::Mutex::new(Some(done)));
+    let run = shared.clone();
+    let started = std::thread::Builder::new().name("ablecraft-cycle-analysis".into()).spawn(move || {
+        if let Some(f) = run.lock().ok().and_then(|mut g| g.take()) {
+            f();
+        }
+    });
+    if started.is_err()
+        && let Some(f) = shared.lock().ok().and_then(|mut g| g.take()) {
+            f();
+        }
+}
+
+/// Starts the analyses of every Cycle Blend sample in `devices` (racks included), on threads
+/// of their own, outside the engine's lock.
 pub fn warm_analyses(devices: &[crate::model::Device]) {
     for d in devices {
         if d.kind == "cycle_blend" {
             for z in &d.zones {
                 if let Some(data) = &z.sample.data {
-                    analysis_of(&(data.sample.clone() as Arc<dyn SampleSource>));
+                    request_analysis(&(data.sample.clone() as Arc<dyn SampleSource>));
                 }
             }
         }
@@ -322,6 +366,11 @@ pub struct CycleBlend {
     p: Params,
     sr: f32,
     src: [Option<Arc<Analysis>>; 2],
+    /// A source whose analysis is still being made (live only): taken up by `process` once it
+    /// is ready, so the engine's lock never waits for it (#175)
+    pending: [Option<Arc<dyn SampleSource>>; 2],
+    /// Playing live (not rendering offline): a new source is analysed on a thread of its own
+    live: bool,
     target: usize,
     v: [Voice; VOICES],
     events: Vec<crate::inst::NoteEv>,
@@ -337,7 +386,7 @@ pub struct CycleBlend {
 
 impl CycleBlend {
     pub fn new() -> Self {
-        Self { p: Params::new(&CB_INFO), sr: 48_000.0, src: [None, None], target: 0, v: [Voice::default(); VOICES], events: Vec::with_capacity(crate::inst::queue_room(CB_NOTES)), bend: 0.0, bend_norm: 0.0, bend_range: 2.0, rpn: 0, pedal: false, pedal_held: Vec::with_capacity(128) }
+        Self { p: Params::new(&CB_INFO), sr: 48_000.0, src: [None, None], pending: [None, None], live: false, target: 0, v: [Voice::default(); VOICES], events: Vec::with_capacity(crate::inst::queue_room(CB_NOTES)), bend: 0.0, bend_norm: 0.0, bend_range: 2.0, rpn: 0, pedal: false, pedal_held: Vec::with_capacity(128) }
     }
     fn g(&self, id: &str) -> f32 {
         self.p.get(id).unwrap_or(0.0)
@@ -397,6 +446,7 @@ impl Plugin for CycleBlend {
         match id {
             "zone_clear" => {
                 self.src = [None, None];
+                self.pending = [None, None];
                 self.v = [Voice::default(); VOICES];
                 true
             }
@@ -413,9 +463,27 @@ impl Plugin for CycleBlend {
         self.p.get(id)
     }
     fn set_sample(&mut self, sample: Option<Arc<dyn SampleSource>>) -> bool {
-        self.src[self.target] = sample.map(|s| analysis_of(&s));
+        let t = self.target.min(1);
+        self.pending[t] = None;
+        self.src[t] = match sample {
+            // (live: made on its own thread if not ready - taken up when it is; offline - an
+            // export, a test - made here, so the render has it from its first sample)
+            Some(s) if self.live => match analysis_ready(&s) {
+                Some(a) => Some(a),
+                None => {
+                    request_analysis(&s);
+                    self.pending[t] = Some(s);
+                    None
+                }
+            },
+            Some(s) => Some(analysis_of(&s)),
+            None => None,
+        };
         self.v = [Voice::default(); VOICES];
         true
+    }
+    fn set_offline(&mut self, offline: bool) {
+        self.live = !offline;
     }
     fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
         self.sr = sr.max(1.0);
@@ -481,6 +549,14 @@ impl Plugin for CycleBlend {
         (self.g("release") * 0.001 * self.sr * 8.0) as usize
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+        // (a source analysed meanwhile is taken up - no waiting, no memory asked for)
+        for t in 0..2 {
+            if let Some(s) = &self.pending[t]
+                && let Some(a) = analysis_ready(s) {
+                    self.src[t] = Some(a);
+                    self.pending[t] = None;
+                }
+        }
         let n = io.iter().map(|c| c.len()).min().unwrap_or(0).min(frames);
         for c in io.iter_mut() {
             c[..n].fill(0.0);
@@ -825,5 +901,31 @@ mod analysis_cache_tests {
         let other = tone(330.0);
         let b = analysis_of(&other);
         assert!(!Arc::ptr_eq(&a, &b));
+    }
+}
+
+/// Playing live, a new source is analysed on a thread of its own: `set_sample` hands it over
+/// at once, and the device takes the analysis up in `process` when it is ready (#175).
+#[cfg(test)]
+mod background_analysis_tests {
+    use super::*;
+
+    #[test]
+    fn a_live_source_is_analysed_off_the_engine() {
+        let ch = (0..96_000).map(|i| (i as f32 * 277.0 * std::f32::consts::TAU / 48_000.0).sin() * 0.5).collect();
+        let s: Arc<dyn SampleSource> = Arc::new(soundcraft_dsp::SampleBuffer { sample_rate: 48_000.0, channels: vec![ch] });
+        let mut cb = CycleBlend::new();
+        cb.set_offline(false);
+        cb.prepare(48_000.0, 512, 2);
+        cb.set_sample(Some(s.clone()));
+        assert!(cb.src[0].is_none() && cb.pending[0].is_some(), "not analysed under the engine's lock");
+        let mut io = vec![vec![0.0f32; 512]; 2];
+        let t0 = std::time::Instant::now();
+        while cb.src[0].is_none() && t0.elapsed() < std::time::Duration::from_secs(20) {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            cb.process(&mut io, 512);
+        }
+        assert!(cb.src[0].is_some() && cb.pending[0].is_none(), "taken up when ready");
+        assert!(Arc::ptr_eq(cb.src[0].as_ref().unwrap(), &analysis_of(&s)), "the one kept for the sample");
     }
 }

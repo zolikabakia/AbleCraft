@@ -5,11 +5,18 @@
 #   UNIVERSAL=1 sh tools/package-macos.sh  # Apple silicon and Intel in one (needs both targets:
 #                                          # rustup target add aarch64-apple-darwin x86_64-apple-darwin)
 # Needs Rust and the Xcode command-line tools (xcode-select --install). The app is not signed
-# unless SIGN_IDENTITY names a "Developer ID Application" certificate in the keychain; an
-# unsigned app opens the first time with right-click > Open.
+# unless SIGN_IDENTITY names a "Developer ID Application" certificate in the keychain. An
+# unsigned app is blocked the first time; on macOS 15 and later open it once, then in System
+# Settings > Privacy & Security click Open Anyway beside AbleCraft's name (right-click > Open no
+# longer does it - #314). On older macOS, right-click > Open works.
 set -e
 cd "$(dirname "$0")/.."
-VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+# (the version alone, whatever follows its closing quote, and none at all is an error - #107)
+VERSION=$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' Cargo.toml | head -1)
+[ -n "$VERSION" ] || { echo "no version found in Cargo.toml" >&2; exit 1; }
+# (Apple allows up to three numbers: a pre-release's "-beta.1" or build's "+..." is left out of
+# the bundle's version - #435)
+BUNDLE_VERSION=${VERSION%%[-+]*}
 T="${CARGO_TARGET_DIR:-target}"
 if [ -n "$UNIVERSAL" ]; then
     cargo build --release --offline --locked --target aarch64-apple-darwin
@@ -21,6 +28,8 @@ else
     BIN="$T/release/ablecraft"
 fi
 WORK=$(mktemp -d)
+# (the app copy made here is taken away however the script ends - #112)
+trap 'rm -rf "$WORK"' EXIT
 APP="$WORK/AbleCraft.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/ablecraft"
@@ -41,8 +50,8 @@ cat > "$APP/Contents/Info.plist" <<EOF
     <key>CFBundleName</key><string>AbleCraft</string>
     <key>CFBundleDisplayName</key><string>AbleCraft</string>
     <key>CFBundleIdentifier</key><string>app.ablecraft.AbleCraft</string>
-    <key>CFBundleVersion</key><string>$VERSION</string>
-    <key>CFBundleShortVersionString</key><string>$VERSION</string>
+    <key>CFBundleVersion</key><string>$BUNDLE_VERSION</string>
+    <key>CFBundleShortVersionString</key><string>$BUNDLE_VERSION</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleExecutable</key><string>ablecraft</string>
     <key>CFBundleIconFile</key><string>ablecraft</string>
@@ -90,5 +99,16 @@ cp -R "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
 mkdir -p dist
 OUT="dist/AbleCraft-$VERSION-macos.dmg"
-hdiutil create -volname "AbleCraft" -srcfolder "$STAGE" -ov -format UDZO "$OUT"
+# (hdiutil now and then says "Resource busy" while the system still looks at the new files: tried
+# again a few times before giving up - #432)
+tries=0
+until hdiutil create -volname "AbleCraft" -srcfolder "$STAGE" -ov -format UDZO "$OUT"; do
+    tries=$((tries + 1))
+    if [ "$tries" -ge 5 ]; then
+        echo "hdiutil failed $tries times" >&2
+        exit 1
+    fi
+    echo "hdiutil failed; trying again in 5 s ($tries of 5)" >&2
+    sleep 5
+done
 echo "made $OUT"

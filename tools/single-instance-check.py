@@ -3,7 +3,7 @@ starts AbleCraft with its control channel, launches it a second time with a Set,
 first copy (over the control channel) which Set it has open; then quits it.
     python tools/single-instance-check.py path/to/ablecraft[.exe]
 A window opens for a few seconds."""
-import json, os, socket, subprocess, sys, tempfile, time
+import json, os, shutil, socket, subprocess, sys, tempfile, time
 
 exe = os.path.abspath(sys.argv[1])
 home = tempfile.mkdtemp(prefix="ablecraft-single-")
@@ -66,4 +66,10 @@ finally:
     except Exception:
         first.kill()
     print("first copy closed with code", first.poll())
+    # (the separate AbleCraft home made for this check goes with it - #112)
+    try:
+        first.wait(timeout=10)
+    except Exception:
+        pass
+    shutil.rmtree(home, ignore_errors=True)
 sys.exit(0 if ok else 1)

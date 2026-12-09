@@ -188,10 +188,18 @@ impl App {
             let mut si = self.manual_at.min(reference);
             let qid = egui::Id::new("manual_search");
             let mut query: String = ctx.data(|d| d.get_temp(qid)).unwrap_or_default();
+            let mut save_pdf = false;
             crate::craftdlg::tool_window(ctx, "manual", "AbleCraft Manual", &mut open, [860.0, 600.0], crate::craftdlg::Place::Middle, |ui| {
                 ui.horizontal_top(|ui| {
                     ui.vertical(|ui| {
                         ui.set_width(190.0);
+                        // the whole manual as a PDF, to read or print away from AbleCraft
+                        let pdf = ui.add_sized([185.0, 22.0], egui::Button::new("Save as PDF..."));
+                        if pdf.clicked() {
+                            save_pdf = true;
+                        }
+                        pdf.on_hover_text("Saves the whole manual - every chapter and the Device Reference - as a PDF, with a contents page and bookmarks, and opens it.");
+                        ui.add_space(4.0);
                         ui.add(egui::TextEdit::singleline(&mut query).hint_text("Search the manual").desired_width(185.0));
                         ui.add_space(4.0);
                         let hits = crate::docs::search(&query);
@@ -237,7 +245,28 @@ impl App {
             ctx.data_mut(|d| d.insert_temp(qid, query));
             self.manual_at = si;
             self.show_manual = open;
+            if save_pdf {
+                self.save_manual_pdf();
+            }
         }
+    }
+}
+
+impl App {
+    /// Help > Read the AbleCraft Manual > Save as PDF...: the manual written where the person
+    /// chooses, then opened in their PDF reader.
+    pub fn save_manual_pdf(&mut self) {
+        let dialog = craft_dialogs::FileDialog::save().filter("PDF", &["pdf"]).file_name("AbleCraft Manual.pdf");
+        self.ask_file(dialog, |app, _, p| {
+            let p = if p.extension().is_none() { p.with_extension("pdf") } else { p };
+            match crate::manual_pdf::write_manual(&p) {
+                Ok(()) => {
+                    app.notify(&format!("Saved the manual as {}", p.display()));
+                    let _ = craft_platform::open::open_external(&p.to_string_lossy());
+                }
+                Err(e) => app.notify(&format!("Couldn't save the manual: {e}")),
+            }
+        });
     }
 }
 

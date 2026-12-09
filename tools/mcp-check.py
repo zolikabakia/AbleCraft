@@ -2,7 +2,7 @@
 on, then talks to it the way an assistant does, through `ablecraft --mcp-stdio`, and prints each
 answer. Nothing of the person's own settings is touched.
     python tools/mcp-check.py path/to/ablecraft[.exe] [level 0-3] [confirm 0/1]"""
-import json, os, socket, subprocess, sys, tempfile, time
+import json, os, shutil, socket, subprocess, sys, tempfile, time
 
 exe = os.path.abspath(sys.argv[1])
 level = int(sys.argv[2]) if len(sys.argv) > 2 else 3
@@ -126,4 +126,10 @@ try:
     print("FAIL: " + ", ".join(failures) if failures else "PASS")
 finally:
     app.kill()
+    # (the separate AbleCraft home made for this check goes with it - #112)
+    try:
+        app.wait(timeout=10)
+    except Exception:
+        pass
+    shutil.rmtree(home, ignore_errors=True)
 sys.exit(1 if failures else 0)

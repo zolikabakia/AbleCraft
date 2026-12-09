@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- AbleCraft's own file type, so a desktop opens a Set with AbleCraft (installed with the
+     desktop entry: assets/linux/install.sh and the AppImage) -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-ablecraft">
+    <comment>AbleCraft Set</comment>
+    <glob pattern="*.ablecraft"/>
+    <icon name="ablecraft"/>
+  </mime-type>
+</mime-info>

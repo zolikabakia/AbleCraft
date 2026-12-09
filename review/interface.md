@@ -179,11 +179,12 @@ off and release, and the note stays held.
 
 **Fix:** remember the pressed pad and send its note-off on any release.
 
-### - [ ] 175. Cycle Blend's view caches analyses by memory address (Low)
+### - [x] 175. Cycle Blend's view caches analyses by memory address (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
 - **Note:** 2026-12-08 14:07 UTC. 2026-12-08: the view now shares the engine's analysis (`cycleblend::analysis_of`), kept with its sample by a `Weak` - freed with it, and never taken for a new sample at an old address. Still open: a new sample's analysis runs once on the interface thread.
+- **Fixed:** 2026-12-08 17:22 UTC, on top of commit `d57bb02`. The rest of it: a new Cycle Blend sample is analysed on a thread of its own (`cycleblend::request_analysis`); the view shows 'Analysing the sample...' meanwhile instead of freezing, and a live Cycle Blend takes the analysis up in `process` when it is ready (`analysis_ready`, which never waits). Offline renders still analyse at once, so an export has it from its first sample.
 
 `src/zoneview.rs:271` keys the analysis by the sample's pointer address: entries are never removed,
 the analysis runs on the interface thread (a freeze per new sample), and a new sample at a freed

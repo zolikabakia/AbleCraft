@@ -1982,7 +1982,7 @@ impl App {
                     }
                     self.changed();
                 }
-                pc.rect_filled(row(126.0), crate::theme::rr(1.0), IO_FIELD());
+                self.out_channel_drop(ui, &pc, row(126.0), clip, tr, "io_outch");
             }
             TrackKind::Midi | TrackKind::Audio => {
                 let midi = t.kind == TrackKind::Midi;
@@ -2051,19 +2051,8 @@ impl App {
                     }
                     self.changed();
                 }
-                // sending to an external MIDI port: the channel it sends on
-                if midi_out && self.midi_out_ports.contains(&t.output) {
-                    let chans: Vec<String> = (1..=16).map(|c| format!("Ch. {c}")).collect();
-                    let cur = format!("Ch. {}", t.out_ch.min(15) + 1);
-                    if let Some(v) = self.io_drop(ui, &pc, row(my + 52.0 - r.top()), clip, ("io_outch", t.uid), &cur, &chans, false) {
-                        if let (Some(tt), Some(c)) = (self.song.track_mut(tr), v.strip_prefix("Ch. ").and_then(|c| c.parse::<u8>().ok())) {
-                            tt.out_ch = c.saturating_sub(1).min(15);
-                        }
-                        self.changed();
-                    }
-                } else {
-                    pc.rect_filled(row(my + 52.0 - r.top()), crate::theme::rr(1.0), IO_FIELD());
-                }
+                // the output's channel: a MIDI port's channel, Ext. Out's pair, Track In
+                self.out_channel_drop(ui, &pc, row(my + 52.0 - r.top()), clip, tr, "io_outch");
             }
             TrackKind::Return => {
                 pc.text(pos2(x0, r.top() + 98.0), Align2::LEFT_CENTER, "Audio To", f, IO_LABEL());
@@ -2075,7 +2064,7 @@ impl App {
                     }
                     self.changed();
                 }
-                pc.rect_filled(row(126.0), crate::theme::rr(1.0), IO_FIELD());
+                self.out_channel_drop(ui, &pc, row(126.0), clip, tr, "io_outch");
             }
             TrackKind::Master => {
                 // the sound card's output pairs: the cue (previews, click, cued tracks) can
@@ -2189,7 +2178,13 @@ impl App {
         if resp.hovered() {
             pc.rect_stroke(r, crate::theme::rr(1.0), Stroke::new(1.0, crate::theme::g(110)), StrokeKind::Inside);
         }
+        let (title, text) = io_hint(id.0);
+        self.hint(&resp, title, text);
         let mut picked = None;
+        // (nothing to choose - an output to Main has no channel: the field says so on hover)
+        if items.is_empty() {
+            return None;
+        }
         egui::Popup::menu(&resp).style(crate::menus::themed_popup).show(|ui| {
             ui.set_min_width(r.width().max(110.0));
             for it in items {
@@ -2207,8 +2202,69 @@ impl App {
                 }
             }
         });
-        self.hint(&resp, "Routing", "Click to choose where this track's sound or notes come from or go. Configure... opens the audio settings.");
         picked
+    }
+
+    /// The Output Channel chooser's entries, its current one and whether it is greyed: an
+    /// external MIDI port's channels, Ext. Out's output pairs, Track In for another track or the
+    /// group, and nothing for Main, Sends Only or No Output.
+    pub(crate) fn out_channels(&self, tr: TrackRef) -> (Vec<String>, String, bool) {
+        let Some(t) = self.song.track(tr) else { return (vec![], String::new(), true) };
+        let midi_out = t.kind == TrackKind::Midi && !t.devices.iter().any(|d| d.is_instrument());
+        if midi_out && self.midi_out_ports.contains(&t.output) {
+            return ((1..=16).map(|c| format!("Ch. {c}")).collect(), format!("Ch. {}", t.out_ch.min(15) + 1), false);
+        }
+        if !midi_out && t.output == crate::engine::EXT_OUT {
+            let pairs = (self.engine.channels / 2).clamp(1, crate::engine::EXT_CH / 2);
+            let items: Vec<String> = (0..pairs).map(|k| format!("{}/{}", k * 2 + 1, k * 2 + 2)).collect();
+            let cur = items.get(t.out_ch as usize).cloned().unwrap_or_else(|| items[0].clone());
+            return (items, cur, false);
+        }
+        let to_group = !midi_out && t.group.is_some() && t.kind != TrackKind::Return;
+        let to_track = !t.output.is_empty() && !matches!(t.output.as_str(), "Sends Only" | "No Output" | "Main");
+        if to_group || to_track {
+            return (vec!["Track In".into()], "Track In".into(), false);
+        }
+        (vec![], String::new(), true)
+    }
+
+    /// The Output Channel chooser of track `tr` in `r` (id `kind`), and what is picked in it.
+    pub(crate) fn out_channel_drop(&mut self, ui: &mut egui::Ui, pc: &egui::Painter, r: Rect, clip: Rect, tr: TrackRef, kind: &str) {
+        let Some(uid) = self.song.track(tr).map(|t| t.uid) else { return };
+        let (items, cur, dim) = self.out_channels(tr);
+        if let Some(v) = self.io_drop(ui, pc, r, clip, (kind, uid), &cur, &items, dim)
+            && let Some(tt) = self.song.track_mut(tr)
+            && set_out_channel(tt, &v)
+        {
+            self.changed();
+        }
+    }
+}
+
+/// The Output Channel picked: a MIDI channel ("Ch. 3") or an output pair ("3/4"), into
+/// `Track::out_ch`. False when there is nothing to keep (Track In).
+pub(crate) fn set_out_channel(t: &mut Track, v: &str) -> bool {
+    if let Some(c) = v.strip_prefix("Ch. ").and_then(|c| c.parse::<u8>().ok()) {
+        t.out_ch = c.saturating_sub(1).min(15);
+        return true;
+    }
+    if let Some(a) = v.split_once('/').and_then(|(a, _)| a.parse::<u8>().ok()) {
+        t.out_ch = (a.saturating_sub(1) / 2).min(crate::engine::EXT_CH as u8 / 2 - 1);
+        return true;
+    }
+    false
+}
+
+/// What each In/Out chooser is, for the hover text and Info View.
+pub(crate) fn io_hint(kind: &str) -> (&'static str, &'static str) {
+    match kind {
+        "io_in" | "arr_in" => ("Input Type", "Where this track's sound or notes come from: the sound card's inputs (Ext. In), MIDI ports or the computer keyboard (All Ins), or another track. The Input Channel chooser below picks the channel of it."),
+        "io_ch" | "arr_inch" => ("Input Channel", "Which channel of the input chosen above this track listens to: a MIDI channel (or all of them), the sound card's input pair, or one input alone. What it offers follows the Input Type above it."),
+        "io_out" | "arr_out" => ("Output Type", "Where this track's sound or notes go: Main, another track, a group, the sound card's outputs (Ext. Out), or for a MIDI track without an instrument a MIDI port or another track's instrument. Sends Only reaches the returns but not Main. The Output Channel chooser below picks the channel of it."),
+        "io_outch" | "arr_outch" => ("Output Channel", "Which channel of the output chosen above this track uses: the MIDI channel a MIDI port gets, the sound card output pair for Ext. Out, or Track In when it goes to another track or its group. Main has no channel to choose: its outputs are set on the Main track. What it offers follows the Output Type above it."),
+        "io_mainout" | "arr_mainout" => ("Main Output", "The sound card outputs the Main track plays out of: a stereo pair, or 5.1 for six speakers placed by Surround Panners. Configure... opens the audio settings."),
+        "io_cue" => ("Cue Output", "The sound card outputs the cue plays out of - previews, the click and cued tracks - so headphones can hear them on a pair of their own."),
+        _ => ("Routing", "Click to choose where this track's sound or notes come from or go. Configure... opens the audio settings."),
     }
 }
 

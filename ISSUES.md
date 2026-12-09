@@ -13,18 +13,19 @@ Every finding is in one of two lists:
 
 |  | Count | Verified? |
 |---|---|---|
-| Fixed and verified (in `FIXED.md`) | 296 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 153 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed and verified (in `FIXED.md`) | 297 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
+| Fixed, not yet verified (here) | 182 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 0 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 33 | Nothing to verify yet |
-| Numbered findings | 482 | 296 fully verified (61 %) |
+| Open, not fixed (here) | 3 | Nothing to verify yet |
+| Numbered findings | 482 | 297 fully verified (62 %) |
 
 Separately:
 
 - **The GitHub issues "Automated review: fix list (&lt;branch&gt;)":** one per branch, rewritten on every push
   to that branch by the Review workflow (`.github/workflows/review.yml`): clippy lints in the
-  project's own code, known security holes in its dependencies (cargo audit) and the test run.
-  The same report is on each run's summary page. A deleted branch's issue is closed.
+  project's own code and known security holes in its dependencies (cargo audit). The tests run
+  in the same workflow's `tests` job; their result is on the run's page, not in the issue. The
+  report is also on each run's summary page. A deleted branch's issue is closed.
 
 Overall the code is careful: the MCP server bounds every read and checks Host, Origin and a token,
 MCP file access is confined to its folder, Network Sync packets are length-checked and their
@@ -247,8 +248,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-08 the list holds 13 High, 64 Medium and 107 Low findings
-and 2 Info: 33 open, 0 fixed in part and 153 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-09 the list holds 13 High, 64 Medium and 106 Low findings
+and 2 Info: 3 open, 0 fixed in part and 182 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -310,7 +311,7 @@ one leaves its group.
 | 331 | Interface | Medium | Edit > Delete with notes selected deletes the whole clip again | Fixed, not yet verified | 2026-12-04 12:39 | 2026-12-04 15:43 |  |
 | 165 | Interface | Low | Automation points snap to the grid with Snap off | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-07 17:16 |  |
 | 174 | Interface | Low | The Drum Synth's pads can leave a note held | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-05 16:05 |  |
-| 175 | Interface | Low | Cycle Blend's view caches analyses by memory address | Open | 2026-12-03 14:25 | | |
+| 175 | Interface | Low | Cycle Blend's view caches analyses by memory address | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-08 17:22 |  |
 | 176 | Interface | Low | Loading Cycle Blend's source B also fills an empty A | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-07 16:33 |  |
 | 177 | Interface | Low | A theme test races the other theme tests | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-07 23:05 |  |
 | 178 | Interface | Low | The status bar's clip overview copies the whole clip every frame | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-07 15:42 |  |
@@ -345,7 +346,6 @@ one leaves its group.
 | 91 | Tests and startup | Low | Any value of ABLECRAFT_WRITE_GOLDEN rewrites the golden data | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-07 23:05 |  |
 | 93 | Tests and startup | Low | The codec and export tests only check the left channel | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-07 23:05 |  |
 | 94 | Tests and startup | Low | A test opens the machine's real audio devices | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-07 23:05 |  |
-| 95 | Tests and startup | Low | The benchmark sends note-offs on the wrong channel | Open | 2026-12-03 13:47 | | |
 | 96 | Tests and startup | Low | A missing icon file builds the Windows exe without its icon, silently | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-07 23:05 |  |
 | 180 | Tests and startup | Medium | The sound comparisons in tests miss NaN | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-07 23:05 |  |
 | 181 | Tests and startup | Medium | 68 device golden runs are just the input passed through | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-07 23:05 |  |
@@ -395,38 +395,38 @@ one leaves its group.
 | 13 | Build and release | Medium | A release mixes builds from different commits | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 11 | Build and release | Medium | A second macOS workflow builds every push twice | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 16 | Build and release | Medium | The Windows program is not signed, so SmartScreen warns about it | Open | 2026-12-03 12:13 | | |
-| 98 | Build and release | High | A commit whose tests fail is still published as the Latest release | Open | 2026-12-03 14:03 | | |
+| 98 | Build and release | High | A commit whose tests fail is still published as the Latest release | Fixed, not yet verified | 2026-12-03 14:03 | 2026-12-08 18:18 |  |
 | 103 | Build and release | High | The macOS builds are not notarized, so macOS blocks them | Open | 2026-12-03 14:03 | | |
 | 305 | Build and release | High | The macOS build is likely to refuse third-party plug-ins | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-04 07:33 |  |
-| 97 | Build and release | Medium | Running Build by hand on any branch publishes that branch as the Latest release | Open | 2026-12-03 14:03 | | |
-| 100 | Build and release | Medium | The Linux release is packed by an unpinned, unchecked download | Open | 2026-12-03 14:03 | | |
-| 306 | Build and release | Medium | The Linux AppImage needs glibc 2.38 or newer | Open | 2026-12-04 06:42 | | |
-| 342 | Build and release | Medium | Installing a newer version gives no update prompt, and the install location is not remembered | Open | 2026-12-04 12:58 | | |
-| 427 | Build and release | Medium | The Windows release may not start on a PC without the Visual C++ runtime | Open | 2026-12-05 14:19 | | |
-| 428 | Build and release | Medium | On macOS, double-clicking a .ablecraft or .als file does not open it | Open | 2026-12-05 14:19 | | |
-| 105 | Build and release | Low | One Build run can cancel another branch's, and Build has no token limits | Open | 2026-12-03 14:03 | | |
-| 107 | Build and release | Low | The release job and the packaging scripts read the version differently | Open | 2026-12-03 14:03 | | |
-| 312 | Build and release | Low | The AppImage script assumes x86_64 | Open | 2026-12-04 06:42 | | |
-| 314 | Build and release | Low | The advice for opening the unsigned macOS app no longer works | Open | 2026-12-04 06:42 | | |
-| 432 | Build and release | Low | The macOS release fails at random when hdiutil reports "Resource busy" | Open | 2026-12-05 14:19 | | |
-| 433 | Build and release | Low | On Linux, .ablecraft files are not associated with AbleCraft | Open | 2026-12-05 14:19 | | |
-| 435 | Build and release | Low | A pre-release version gives the macOS app an invalid bundle version | Open | 2026-12-05 14:19 | | |
+| 97 | Build and release | Medium | Running Build by hand on any branch publishes that branch as the Latest release | Fixed, not yet verified | 2026-12-03 14:03 | 2026-12-08 18:18 |  |
+| 100 | Build and release | Medium | The Linux release is packed by an unpinned, unchecked download | Fixed, not yet verified | 2026-12-03 14:03 | 2026-12-08 19:53 |  |
+| 306 | Build and release | Medium | The Linux AppImage needs glibc 2.38 or newer | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-08 19:03 |  |
+| 342 | Build and release | Medium | Installing a newer version gives no update prompt, and the install location is not remembered | Fixed, not yet verified | 2026-12-04 12:58 | 2026-12-09 06:10 |  |
+| 427 | Build and release | Medium | The Windows release may not start on a PC without the Visual C++ runtime | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 19:03 |  |
+| 428 | Build and release | Medium | On macOS, double-clicking a .ablecraft or .als file does not open it | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 20:03 |  |
+| 105 | Build and release | Low | One Build run can cancel another branch's, and Build has no token limits | Fixed, not yet verified | 2026-12-03 14:03 | 2026-12-08 18:18 |  |
+| 107 | Build and release | Low | The release job and the packaging scripts read the version differently | Fixed, not yet verified | 2026-12-03 14:03 | 2026-12-08 18:18 |  |
+| 312 | Build and release | Low | The AppImage script assumes x86_64 | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-08 18:13 |  |
+| 314 | Build and release | Low | The advice for opening the unsigned macOS app no longer works | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-08 18:13 |  |
+| 432 | Build and release | Low | The macOS release fails at random when hdiutil reports "Resource busy" | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 18:13 |  |
+| 433 | Build and release | Low | On Linux, .ablecraft files are not associated with AbleCraft | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 19:03 |  |
+| 435 | Build and release | Low | A pre-release version gives the macOS app an invalid bundle version | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 18:13 |  |
 | 451 | Build and release | Low | Windows GNU builds get no icon, with no warning | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-06 13:32 |  |
-| 429 | CI | Medium | Build scripts of vendored crates can read a token that can write issues | Open | 2026-12-05 14:19 | | |
-| 14 | CI | Low | The review report points to a full list that does not exist | Open | 2026-12-03 11:50 | | |
-| 15 | CI | Low | A failure before the build shows "No such file" instead of the real error | Open | 2026-12-03 11:50 | | |
-| 99 | CI | Medium | A branch name with a quote can overwrite or close another branch's fix list | Open | 2026-12-03 14:03 | | |
-| 101 | CI | Medium | If clippy cannot run, the fix list says "0 findings" | Open | 2026-12-03 14:03 | | |
-| 309 | CI | Medium | Third-party actions are pinned to movable tags | Open | 2026-12-04 06:42 | | |
-| 106 | CI | Low | Two quick pushes to a new branch can make two fix-list issues | Open | 2026-12-03 14:03 | | |
-| 108 | CI | Low | A cut-off report keeps empty lint headings | Open | 2026-12-03 14:03 | | |
-| 109 | CI | Low | The fix-list issue never says whether the tests passed | Open | 2026-12-03 14:03 | | |
-| 308 | CI | Low | The review workflow can miss its fix-list issue and open a duplicate | Open | 2026-12-04 06:42 | | |
-| 430 | CI | Low | A push to main can cancel main's own release halfway through its upload | Open | 2026-12-05 14:19 | | |
-| 431 | CI | Low | Builds and the clippy report change with every new Rust release | Open | 2026-12-05 14:19 | | |
-| 434 | CI | Low | Deleting a tag can cancel the review run of a branch with the same name | Open | 2026-12-05 14:19 | | |
+| 429 | CI | Medium | Build scripts of vendored crates can read a token that can write issues | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 18:18 |  |
+| 14 | CI | Low | The review report points to a full list that does not exist | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-08 18:18 |  |
+| 15 | CI | Low | A failure before the build shows "No such file" instead of the real error | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-08 18:18 |  |
+| 99 | CI | Medium | A branch name with a quote can overwrite or close another branch's fix list | Fixed, not yet verified | 2026-12-03 14:03 | 2026-12-08 18:18 |  |
+| 101 | CI | Medium | If clippy cannot run, the fix list says "0 findings" | Fixed, not yet verified | 2026-12-03 14:03 | 2026-12-08 18:18 |  |
+| 309 | CI | Medium | Third-party actions are pinned to movable tags | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-08 19:53 |  |
+| 106 | CI | Low | Two quick pushes to a new branch can make two fix-list issues | Fixed, not yet verified | 2026-12-03 14:03 | 2026-12-08 18:18 |  |
+| 108 | CI | Low | A cut-off report keeps empty lint headings | Fixed, not yet verified | 2026-12-03 14:03 | 2026-12-08 18:18 |  |
+| 109 | CI | Low | The fix-list issue never says whether the tests passed | Fixed, not yet verified | 2026-12-03 14:03 | 2026-12-08 18:18 |  |
+| 308 | CI | Low | The review workflow can miss its fix-list issue and open a duplicate | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-08 18:18 |  |
+| 430 | CI | Low | A push to main can cancel main's own release halfway through its upload | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 18:18 |  |
+| 431 | CI | Low | Builds and the clippy report change with every new Rust release | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 19:53 |  |
+| 434 | CI | Low | Deleting a tag can cancel the review run of a branch with the same name | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 18:18 |  |
 | 111 | Tools and check scripts | Low | `remove-unused-files.ps1`: the soundcraft-dsp part is stale and its module test can misfire | Fixed, not yet verified | 2026-12-03 14:03 | 2026-12-06 21:36 |  |
-| 112 | Tools and check scripts | Low | The packaging and check scripts leave temporary folders behind | Open | 2026-12-03 14:03 | | |
+| 112 | Tools and check scripts | Low | The packaging and check scripts leave temporary folders behind | Fixed, not yet verified | 2026-12-03 14:03 | 2026-12-08 18:13 |  |
 | 310 | Tools and check scripts | Low | capture-popups' startup wait can crash or not wait at all | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-06 21:36 |  |
 | 313 | Tools and check scripts | Low | linux-feature-check finds nothing when run outside the repository root | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-06 21:36 |  |
 | 315 | Tools and check scripts | Low | capture-popups passes any extra word in a wheel step as a key flag | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-06 21:36 |  |
@@ -453,7 +453,7 @@ one leaves its group.
 - [Files](review/files.md) (8)
 - [Instruments and effects](review/instruments-and-effects.md) (10)
 - [Song model and editing](review/song-model-and-editing.md) (7)
-- [Tests and startup](review/tests-and-startup.md) (32)
+- [Tests and startup](review/tests-and-startup.md) (31)
 - [Build and release](review/build-and-release.md) (21)
 - [CI](review/ci.md) (13)
 - [Tools and check scripts](review/tools-and-check-scripts.md) (6)

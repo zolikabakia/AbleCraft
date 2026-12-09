@@ -9,7 +9,7 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES.md` under a new number that names the old one.
 
-On 2026-12-07 this list holds 296 findings: 20 High, 153 Medium and 123 Low.
+On 2026-12-08 this list holds 297 findings: 20 High, 153 Medium and 124 Low.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
@@ -326,7 +326,7 @@ of the commit that took the finding off the open list (named after it).
 | 388 | Low | With a return or the Main track selected, the next- and previous-track keys jump to the wrong track | 2026-12-05 18:47 | 2026-12-07 01:41, `b0988b6` | A test checked to fail with its fix taken out (round 108 of the refactor log, which names the round’s tests together) |
 | 478 | Low | Grouping tracks from two sub-groups of one group takes them out of that group |  | 2026-12-07 01:41, `b0988b6` | Test `grouping_from_two_sub_groups_stays_in_their_group` |
 
-## Tests and startup (12)
+## Tests and startup (13)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -334,6 +334,7 @@ of the commit that took the finding off the open list (named after it).
 | 300 | Medium | `--export` writes only the loop when the Set was saved with the loop on |  | 2026-12-07 01:41, `b0988b6` | Tests in `main::cli_tests`, and tried with the release build (round 111 of the refactor log) |
 | 87 | Low | A second launch drops `--control` and `--arrangement` |  | 2026-12-07 01:41, `b0988b6` | Test `a_second_launch_hands_its_sets_over` |
 | 92 | Low | Command-line typos are read as Set names |  | 2026-12-07 01:41, `b0988b6` | Tests in `main::cli_tests`, and tried with the release build (round 111 of the refactor log) |
+| 95 | Low | The benchmark sends note-offs on the wrong channel |  | 2026-12-08 20:30 | Not a bug, closed at the person's request: re-checked 2026-12-07, the 0 and 1 in `p.note_off(0, k)` / `p.note_on(1, k, 100)` (`src/bench.rs`) are sample offsets in the block, not MIDI channels - the note is let go, then struck again one sample later; no voices pile up |
 | 185 | Low | Command-line options take the next option as their value |  | 2026-12-07 01:41, `b0988b6` | Tests in `main::cli_tests`, and tried with the release build (round 111 of the refactor log) |
 | 186 | Low | `--stress` and `--profile` hide write errors and problems |  | 2026-12-07 01:41, `b0988b6` | Test `an_unwritable_report_fails` |
 | 187 | Low | With several Sets on the command line, only the last opens |  | 2026-12-07 01:41, `b0988b6` | Tests in `main::cli_tests`, and tried with the release build (round 111 of the refactor log) |

@@ -6,8 +6,8 @@ the record of each finding's status. A group keeps its number for good, so the r
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-08 16:38 UTC: 5 groups with open work (33 open or partly fixed findings), and 21
-groups whose findings are all fixed and wait to be verified. 130 grouped findings are fixed and not
+As of 2026-12-09 06:10 UTC: 2 groups with open work (3 open or partly fixed findings), and 24
+groups whose findings are all fixed and wait to be verified. 159 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -16,23 +16,23 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Tidy `build.yml`/`review.yml`: permissions, concurrency, pinned versions, honest reports.
 
-- #98 (High): A commit whose tests fail is still published as the Latest release
-- #97 (Medium): Running Build by hand on any branch publishes that branch as the Latest release
-- #99 (Medium): A branch name with a quote can overwrite or close another branch's fix list
-- #101 (Medium): If clippy cannot run, the fix list says "0 findings"
-- #309 (Medium): Third-party actions are pinned to movable tags
-- #429 (Medium): Build scripts of vendored crates can read a token that can write issues
-- #14 (Low): The review report points to a full list that does not exist
-- #15 (Low): A failure before the build shows "No such file" instead of the real error
-- #105 (Low): One Build run can cancel another branch's, and Build has no token limits
-- #106 (Low): Two quick pushes to a new branch can make two fix-list issues
-- #107 (Low): The release job and the packaging scripts read the version differently
-- #108 (Low): A cut-off report keeps empty lint headings
-- #109 (Low): The fix-list issue never says whether the tests passed
-- #308 (Low): The review workflow can miss its fix-list issue and open a duplicate
-- #430 (Low): A push to main can cancel main's own release halfway through its upload
-- #431 (Low): Builds and the clippy report change with every new Rust release
-- #434 (Low): Deleting a tag can cancel the review run of a branch with the same name
+- #98 (High - fixed, not yet verified): A commit whose tests fail is still published as the Latest release
+- #97 (Medium - fixed, not yet verified): Running Build by hand on any branch publishes that branch as the Latest release
+- #99 (Medium - fixed, not yet verified): A branch name with a quote can overwrite or close another branch's fix list
+- #101 (Medium - fixed, not yet verified): If clippy cannot run, the fix list says "0 findings"
+- #309 (Medium - fixed, not yet verified): Third-party actions are pinned to movable tags
+- #429 (Medium - fixed, not yet verified): Build scripts of vendored crates can read a token that can write issues
+- #14 (Low - fixed, not yet verified): The review report points to a full list that does not exist
+- #15 (Low - fixed, not yet verified): A failure before the build shows "No such file" instead of the real error
+- #105 (Low - fixed, not yet verified): One Build run can cancel another branch's, and Build has no token limits
+- #106 (Low - fixed, not yet verified): Two quick pushes to a new branch can make two fix-list issues
+- #107 (Low - fixed, not yet verified): The release job and the packaging scripts read the version differently
+- #108 (Low - fixed, not yet verified): A cut-off report keeps empty lint headings
+- #109 (Low - fixed, not yet verified): The fix-list issue never says whether the tests passed
+- #308 (Low - fixed, not yet verified): The review workflow can miss its fix-list issue and open a duplicate
+- #430 (Low - fixed, not yet verified): A push to main can cancel main's own release halfway through its upload
+- #431 (Low - fixed, not yet verified): Builds and the clippy report change with every new Rust release
+- #434 (Low - fixed, not yet verified): Deleting a tag can cancel the review run of a branch with the same name
 
 ## 2. Release packaging (1 High, 6 Medium, 8 Low)
 
@@ -40,21 +40,21 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #103 (High): The macOS builds are not notarized, so macOS blocks them
 - #16 (Medium): The Windows program is not signed, so SmartScreen warns about it
-- #100 (Medium): The Linux release is packed by an unpinned, unchecked download
-- #306 (Medium): The Linux AppImage needs glibc 2.38 or newer
-- #342 (Medium): Installing a newer version gives no update prompt, and the install location is not remembered
-- #427 (Medium): The Windows release may not start on a PC without the Visual C++ runtime
-- #428 (Medium): On macOS, double-clicking a .ablecraft or .als file does not open it
+- #100 (Medium - fixed, not yet verified): The Linux release is packed by an unpinned, unchecked download
+- #306 (Medium - fixed, not yet verified): The Linux AppImage needs glibc 2.38 or newer
+- #342 (Medium - fixed, not yet verified): Installing a newer version gives no update prompt, and the install location is not remembered
+- #427 (Medium - fixed, not yet verified): The Windows release may not start on a PC without the Visual C++ runtime
+- #428 (Medium - fixed, not yet verified): On macOS, double-clicking a .ablecraft or .als file does not open it
 - #96 (Low - fixed, not yet verified): A missing icon file builds the Windows exe without its icon, silently
-- #112 (Low): The packaging and check scripts leave temporary folders behind
-- #312 (Low): The AppImage script assumes x86_64
-- #314 (Low): The advice for opening the unsigned macOS app no longer works
-- #432 (Low): The macOS release fails at random when hdiutil reports "Resource busy"
-- #433 (Low): On Linux, .ablecraft files are not associated with AbleCraft
-- #435 (Low): A pre-release version gives the macOS app an invalid bundle version
+- #112 (Low - fixed, not yet verified): The packaging and check scripts leave temporary folders behind
+- #312 (Low - fixed, not yet verified): The AppImage script assumes x86_64
+- #314 (Low - fixed, not yet verified): The advice for opening the unsigned macOS app no longer works
+- #432 (Low - fixed, not yet verified): The macOS release fails at random when hdiutil reports "Resource busy"
+- #433 (Low - fixed, not yet verified): On Linux, .ablecraft files are not associated with AbleCraft
+- #435 (Low - fixed, not yet verified): A pre-release version gives the macOS app an invalid bundle version
 - #451 (Low - fixed, not yet verified): Windows GNU builds get no icon, with no warning
 
-## 4. Tests that can pass without testing (7 Medium, 19 Low)
+## 4. Tests that can pass without testing (7 Medium, 18 Low)
 
 **Shared fix:** Make each test able to fail: compare every channel, count NaN, fail on skipped devices, play what is generated.
 
@@ -70,7 +70,6 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #91 (Low - fixed, not yet verified): Any value of ABLECRAFT_WRITE_GOLDEN rewrites the golden data
 - #93 (Low - fixed, not yet verified): The codec and export tests only check the left channel
 - #94 (Low - fixed, not yet verified): A test opens the machine's real audio devices
-- #95 (Low): The benchmark sends note-offs on the wrong channel
 - #177 (Low - fixed, not yet verified): A theme test races the other theme tests
 - #184 (Low - fixed, not yet verified): The edit fuzz copies #56's bug and cannot see that kind of damage
 - #189 (Low - fixed, not yet verified): The benchmark report says "best of three" but runs five
@@ -118,7 +117,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #415 (Medium - fixed, not yet verified): View > Zoom In makes the interface smaller on a display scaled above 100 %
 - #80 (Low - fixed, not yet verified): A very short fader jumps to +6 dB when pressed
 - #165 (Low - fixed, not yet verified): Automation points snap to the grid with Snap off
-- #175 (Low): Cycle Blend's view caches analyses by memory address
+- #175 (Low - fixed, not yet verified): Cycle Blend's view caches analyses by memory address
 - #176 (Low - fixed, not yet verified): Loading Cycle Blend's source B also fills an empty A
 - #295 (Low - fixed, not yet verified): Dragging the time signature denominator from 32 or 64 jumps elsewhere
 - #410 (Low - fixed, not yet verified): A Ctrl+drag on notes that ends where it started leaves a duplicate on top of each note

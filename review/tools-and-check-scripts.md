@@ -23,10 +23,11 @@ declaration, so a file brought back that way would be listed as unused and delet
 `^\s*(#\[[^\]]*\]\s*)*(pub(\([^)]*\))?\s+)?mod\s+$m\b`; use `Resolve-Path -Relative` or
 `.ProviderPath` for display.
 
-### - [ ] 112. The packaging and check scripts leave temporary folders behind (Low)
+### - [x] 112. The packaging and check scripts leave temporary folders behind (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:03 UTC, commit `cf199d9`
+- **Fixed:** 2026-12-08 18:13 UTC, on top of commit `d57bb02`. The AppImage and macOS packaging scripts take their temporary folder away however they end (trap ... EXIT), and the four Python checks remove their temporary AbleCraft home in their finally, once the app has closed.
 
 `tools/package-macos.sh:23` and `tools/package-appimage.sh:14` never remove their `mktemp -d`
 folders (a full app copy each run), and the Python checks (`mcp-check`, `mcp-batch-undo-check`,

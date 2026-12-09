@@ -275,7 +275,16 @@ impl App {
                     // the analysis, the one the engine plays: kept with the sample, gone with it
                     // (it was kept by the sample's address, never let go, and a new sample at
                     // an old address showed the old one's - #175)
-                    let an = crate::cycleblend::analysis_of(&(data.sample.clone() as std::sync::Arc<dyn soundcraft_dsp::SampleSource>));
+                    // (made on a thread of its own: the window says so meanwhile, instead of
+                    // freezing while a new sample is analysed - #175)
+                    let src = data.sample.clone() as std::sync::Arc<dyn soundcraft_dsp::SampleSource>;
+                    let ready = crate::cycleblend::analysis_ready(&src);
+                    if ready.is_none() {
+                        crate::cycleblend::request_analysis(&src);
+                        p.text(r.center(), Align2::CENTER_CENTER, "Analysing the sample...", tiny(), DIM());
+                        ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+                    }
+                    if let Some(an) = ready {
                     let secs = data.seconds().max(0.001) as f32;
                     let t2x = |t: f32| r.left() + (t / secs).clamp(0.0, 1.0) * r.width();
                     // the attack, shaded
@@ -301,6 +310,7 @@ impl App {
                     p.with_clip_rect(r).text(r.left_top() + vec2(16.0, 3.0), Align2::LEFT_TOP, format!("{name}  -  {} cycles, {:.0} Hz", an.cycles(), an.median), tiny(), TEXT());
                     let resp = ui.interact(r, egui::Id::new(("blend_src", d.uid, k)), Sense::hover());
                     self.hint(&resp, if k == 0 { "Source A" } else { "Source B" }, "The sound cut into its cycles: the cyan line is its pitch curve (around its middle pitch), the orange its amp curve, the shaded start its attack. The knobs choose which source gives the cycles, the pitch, the loudness and the attack.");
+                    }
                 }
                 None => {
                     p.text(r.center(), Align2::CENTER_CENTER, format!("Drop a sample for source {}", if k == 0 { "A" } else { "B" }), tiny(), DIM());

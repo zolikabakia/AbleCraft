@@ -8,7 +8,7 @@ A step is one of:
   "hold:KEY" / "release" (a key held down, let go), "cmd:<command id>".
 With no steps only the window is pictured. A step it doesn't know stops the run.
 Pictures are saved as OUTDIR/<n>.png."""
-import base64, json, os, socket, subprocess, sys, tempfile, time
+import base64, json, os, shutil, socket, subprocess, sys, tempfile, time
 
 exe, theme, out = os.path.abspath(sys.argv[1]), sys.argv[2], os.path.abspath(sys.argv[3])
 steps = sys.argv[4:]
@@ -135,3 +135,9 @@ finally:
         app.wait(timeout=10)
     except Exception:
         app.kill()
+    # (the separate AbleCraft home made for this check goes with it - #112)
+    try:
+        app.wait(timeout=10)
+    except Exception:
+        pass
+    shutil.rmtree(home, ignore_errors=True)

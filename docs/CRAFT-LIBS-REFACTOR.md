@@ -1283,3 +1283,34 @@ Worked from REVIEW.md and review/ (each fix ticked there with its Fixed date; Ve
 - Marked fixed, not yet verified: #8 (the note in Settings), #126 (`the_secret_is_random_and_kept`, which checks the pipe is named with it), #390 (`a_long_decay_is_bounded_at_high_rates`) - the tests checked to fail with their fixes taken out.
 - The codec tests now give each file a folder of its own: sharing one, a test could take it away while another was about to write into it (a failure seen once, from the round 126 clean-up).
 - 604 tests pass (twice); clippy clean.
+\n## Round 137 - Cycle Blend analysis in the background (ISSUES.md)
+
+- Checked: the folder is the same as GitHub (`d57bb02`, nothing changed beside it).
+- Marked fixed, not yet verified: #175 (`a_live_source_is_analysed_off_the_engine`, checked to fail with its fix taken out).
+- 605 tests pass; golden sounds unchanged; clippy clean.
+\n## Round 138 - packaging and check scripts (ISSUES.md)
+
+- Marked fixed, not yet verified: #112, #312, #432, #435, #314 (scripts checked with sh -n and py_compile; the version pattern tried on `version = "0.4.0" # beta`, `version="0.4.0-beta.1"` and an empty one). #107 noted: the scripts are done, build.yml is not.
+- The scripts were not run end to end here (they need Linux, macOS or the release build): a try-out on those systems will verify them.
+\n## Round 139 - the GitHub workflows (ISSUES.md)
+
+- Edits to `.github/` were allowed this time. Marked fixed, not yet verified (a CI run will verify them): #98, #97, #105, #430, #434, #429, #99, #106, #308, #101, #14, #108, #109, #15, #107.
+- Checked here: both workflows parse as YAML with the jobs, needs, conditions and groups intended; review-report.py tried on a fake clippy output of 3,000 findings (cut to 60,045 characters with no empty headings, the whole list written to its own file), on a failed clippy (says it did not run) and on a clean one (0 findings).
+- Left: #309 (pinning actions to commit SHAs needs their current SHAs) and #431 (pinning the Rust version, which also changes local builds), plus signing and packaging choices.
+\n## Round 140 - Windows runtime, Linux file type, older Linux (ISSUES.md)
+
+- Marked fixed, not yet verified: #427 (static C runtime; the release exe's import table lists no C runtime DLL), #433 (Linux file type), #306 (Linux release built on Ubuntu 22.04). The scripts and the workflow parse; the next CI run and a try-out on Linux and a clean Windows verify them.
+- 605 tests pass with the new runtime setting; clippy clean.
+\n## Round 141 - pinned actions, Rust version and appimagetool (ISSUES.md)
+
+- Marked fixed, not yet verified: #309 (actions pinned to commits, with Dependabot), #431 (Rust 1.99.1 named in every job), #100 (appimagetool 1.9.1 checked by SHA-256; the x86_64 download matched). The workflows parse; the next CI run verifies them.
+\n## Round 142 - macOS file opening, a Windows installer, #95 closed (ISSUES.md)
+
+- Asked the person which of the remaining issues to do: all three of the ones not needing accounts.
+- #428 marked fixed, not yet verified: the macOS Apple-event handler (craft-platform's `apple_events`, with `fmv-macos-events` 0.1.0 added to `vendor/crates` by hand from crates.io, its SHA-256 checked against crates.io's and Cargo.lock's). `cargo check --target aarch64-apple-darwin` passes with no warnings.
+- #342 fixed in part: a Windows installer (Inno Setup, `tools/ablecraft-setup.iss`), built by `package-windows.sh` and the Windows release job; not compiled here (no Inno Setup on this computer), the next CI run makes it. Still open: an in-app update check, macOS and Linux installers.
+- #95 closed at the person's request as not a bug, moved to FIXED.md with the reason.
+\n## Round 143 - downloads that update in place (ISSUES.md)
+
+- The person declined an update check inside AbleCraft: one download per platform that installs or updates the earlier version, with the install folder chosen in the Windows setup.
+- #342 marked fixed, not yet verified: the Windows setup's folder page always shown; a Linux .tar.gz with an install.sh that remembers its folder and version and updates in place (tried here in a scratch home: install, update, remove); release notes per platform.

@@ -20,3 +20,12 @@ replace-with = "vendored-sources"
 
 [source.vendored-sources]
 directory = "vendor/crates"
+
+# The Windows program carries the C runtime inside it: linked dynamically, it needed the Visual
+# C++ Redistributable, and on a PC without it (a fresh Windows, Windows Sandbox) it wouldn't
+# start, "VCRUNTIME140.dll was not found" (#427).
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.aarch64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

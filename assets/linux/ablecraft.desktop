@@ -10,3 +10,4 @@ Categories=AudioVideo;Audio;Midi;Music;
 Keywords=music;daw;audio;midi;clips;sequencer;
 StartupWMClass=ablecraft
 StartupNotify=true
+MimeType=application/x-ablecraft;

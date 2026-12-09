@@ -3,6 +3,7 @@ name: Review
 # Lints this project's own code (clippy), checks its dependencies for known security holes
 # (cargo audit) and runs the tests, on every push to any branch. Each branch has its own fix
 # list: the issue "Automated review: fix list (<branch>)", so a branch never overwrites main's.
+# The fix list holds the lints and the audit; the tests' result is on the run's page (#109).
 # The same report is on each run's summary page. When a branch is deleted its issue is closed.
 # vendor/ is not reviewed.
 
@@ -13,21 +14,29 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: review-${{ github.event_name == 'delete' && github.event.ref || github.ref_name }}
+  # (a deleted tag never joins a branch of the same name - #434)
+  group: review-${{ github.event_name == 'delete' && format('{0}-{1}', github.event.ref_type, github.event.ref) || github.ref_name }}
   cancel-in-progress: true
 
+# (read only by default: only the jobs that write the fix list get issues: write, and the token
+# isn't left in .git/config for the ~600 vendored crates' build scripts to read - #429)
 permissions:
   contents: read
-  issues: write
 
 jobs:
   review:
     if: github.event_name != 'delete'
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: "1.99.1"
           components: clippy
       - name: Install Linux system libraries
         run: |
@@ -35,59 +44,84 @@ jobs:
           sudo apt-get install -y build-essential pkg-config libasound2-dev libgtk-3-dev \
             libx11-dev libxcb1-dev libxkbcommon-dev libxcursor-dev libxrandr-dev libxi-dev \
             libwayland-dev libgl1-mesa-dev libfontconfig1-dev libudev-dev
-      - uses: Swatinem/rust-cache@v2
-      - uses: taiki-e/install-action@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347 # v2
         with:
           tool: cargo-audit
       - name: Clippy
-        run: cargo clippy --offline --locked --all-targets --message-format=json > clippy.json || true
+        # (its exit status kept: a clippy that couldn't run is said so, not taken for "0 findings"
+        # - #101)
+        run: |
+          set +e
+          cargo clippy --offline --locked --all-targets --message-format=json > clippy.json
+          echo "$?" > clippy.status
       - name: Audit dependencies
         run: cargo audit --json > audit.json || true
       - name: Write the report
         run: |
-          python3 .github/review-report.py clippy.json audit.json > review-report.md
+          CLIPPY_STATUS=$(cat clippy.status) FULL_REPORT=review-report-full.md \
+            python3 .github/review-report.py clippy.json audit.json > review-report.md
           cat review-report.md >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: review-report
-          path: review-report.md
+          path: |
+            review-report.md
+            review-report-full.md
       - name: Update this branch's fix-list issue
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           BRANCH: ${{ github.ref_name }}
         run: |
-          title="Automated review: fix list ($BRANCH)"
+          export TITLE="Automated review: fix list ($BRANCH)"
+          # (found by its label among up to 1000 issues and matched by its whole title, passed to
+          # jq as a variable: the search lagged behind a new issue and stopped at 30, so a second
+          # list was made (#106, #308), and a quote in a branch name could match another
+          # branch's list (#99))
+          gh label create fix-list --color BFD4F2 --description "Automated review fix lists" 2>/dev/null || true
           find_issue() {
-            gh issue list --state all --search "in:title \"$1\"" --json number,title \
-              --jq "map(select(.title == \"$1\"))[0].number // empty"
+            gh issue list --state all --limit 1000 "$@" --json number,title \
+              --jq 'map(select(.title == env.TITLE))[0].number // empty'
           }
-          n=$(find_issue "$title")
+          n=$(find_issue --label fix-list)
+          if [ -z "$n" ]; then
+            # (a list made before the label: found by its title, then labelled)
+            n=$(find_issue)
+            [ -n "$n" ] && gh issue edit "$n" --add-label fix-list
+          fi
           if [ -z "$n" ] && [ "$BRANCH" = main ]; then
             # main's list was called "Automated review: fix list" before lists were per branch
-            n=$(find_issue "Automated review: fix list")
-            [ -n "$n" ] && gh issue edit "$n" --title "$title"
+            n=$(TITLE="Automated review: fix list" find_issue)
+            [ -n "$n" ] && gh issue edit "$n" --title "$TITLE" --add-label fix-list
           fi
           if [ -n "$n" ]; then
             gh issue edit "$n" --body-file review-report.md
             gh issue reopen "$n" 2>/dev/null || true
           else
-            gh issue create --title "$title" --body-file review-report.md
+            gh issue create --title "$TITLE" --label fix-list --body-file review-report.md
           fi
 
   tests:
     if: github.event_name != 'delete'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: "1.99.1"
       - name: Install Linux system libraries
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential pkg-config libasound2-dev libgtk-3-dev \
             libx11-dev libxcb1-dev libxkbcommon-dev libxcursor-dev libxrandr-dev libxi-dev \
             libwayland-dev libgl1-mesa-dev libfontconfig1-dev libudev-dev
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Run the tests
         run: cargo test --release --offline --locked
 
@@ -95,6 +129,8 @@ jobs:
     # a deleted branch's fix list is closed (not deleted), so its history stays readable
     if: github.event_name == 'delete' && github.event.ref_type == 'branch'
     runs-on: ubuntu-latest
+    permissions:
+      issues: write
     steps:
       - name: Close the deleted branch's fix-list issue
         env:
@@ -102,9 +138,9 @@ jobs:
           GH_REPO: ${{ github.repository }}
           BRANCH: ${{ github.event.ref }}
         run: |
-          title="Automated review: fix list ($BRANCH)"
-          n=$(gh issue list --state open --search "in:title \"$title\"" --json number,title \
-              --jq "map(select(.title == \"$title\"))[0].number // empty")
+          export TITLE="Automated review: fix list ($BRANCH)"
+          n=$(gh issue list --state open --limit 1000 --json number,title \
+              --jq 'map(select(.title == env.TITLE))[0].number // empty')
           if [ -n "$n" ]; then
             gh issue close "$n" --comment "Branch \`$BRANCH\` was deleted."
           fi

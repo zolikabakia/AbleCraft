@@ -125,18 +125,6 @@ what it does depends on the machine it runs on.
 
 **Fix:** test the reporting with a stand-in device list, not the real hardware.
 
-### - [ ] 95. The benchmark sends note-offs on the wrong channel (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-03 13:47 UTC, commit `98281ca`
-- **Re-checked:** 2026-12-05 14:26 UTC, still present (targeted review of part 7)
-- **Note:** 2026-12-07 23:05 UTC. Re-checked 2026-12-07: the 0 and 1 in `p.note_off(0, k)` / `p.note_on(1, k, 100)` are sample offsets in the block, not MIDI channels - the note is let go, then struck again one sample later. No voices pile up; nothing to fix.
-
-`src/bench.rs:266` sends the note-off on channel 0 and the note-on on channel 1, so voices can pile
-up and the profile measures more voices than intended.
-
-**Fix:** send both on the same channel.
-
 ### - [x] 96. A missing icon file builds the Windows exe without its icon, silently (Low)
 
 - **Status:** Fixed, not yet verified

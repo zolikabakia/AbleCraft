@@ -54,6 +54,7 @@ mod bench;
 mod demo;
 mod demo_song3;
 mod docs;
+mod manual_pdf;
 mod drumsamp;
 mod follow;
 mod oversample;
@@ -288,6 +289,12 @@ fn main() -> eframe::Result<()> {
                 Ok(p) => println!("wrote {}", p.display()),
                 Err(e) => fail(format!("couldn't write the reference: {e}")),
             }
+            // (and the whole manual as a PDF beside it)
+            let pdf = std::path::Path::new(dir).join("AbleCraft-Manual.pdf");
+            match manual_pdf::write_manual(&pdf) {
+                Ok(()) => println!("wrote {}", pdf.display()),
+                Err(e) => fail(format!("couldn't write the manual PDF: {e}")),
+            }
             return Ok(());
         }
         // the 3-minute demo song as a Set file and a rendered AAC (M4A) file in DIR
@@ -369,6 +376,9 @@ fn main() -> eframe::Result<()> {
     // port or a view - a script's, which the running copy couldn't honour - start a copy of
     // their own)
     let scripted = control::PORT_FLAG.get().is_some() || view_arrange;
+    // (kept until the window closes: the Apple-event handlers stay registered while it lives)
+    #[cfg(target_os = "macos")]
+    let mut _apple_events: Option<craft_platform::open::apple_events::AppleEvents> = None;
     if screenshot.is_none() && std::env::var_os("ABLECRAFT_MULTI").is_none() {
         // (a script's launch never hands over - it runs beside a running copy - but with none
         // running it is the copy later launches hand their Sets to)
@@ -376,6 +386,13 @@ fn main() -> eframe::Result<()> {
             single::Start::Handed => return Ok(()),
             single::Start::Beside => log::info!("another AbleCraft runs: this launch (with --control or --arrangement) runs beside it"),
             single::Start::First(intake) => {
+                // (macOS: a Set double-clicked in Finder, opened with AbleCraft or dropped on its
+                // Dock icon arrives as an Apple event, not on the command line - caught from
+                // before the window opens, the launch's own event too - #428)
+                #[cfg(target_os = "macos")]
+                if let Some(i) = &intake {
+                    _apple_events = Some(craft_platform::open::apple_events::install(i.sender()));
+                }
                 single::keep(intake);
                 if sets.len() > 1 {
                     log::warn!("{} Sets named: {} opens (one window holds one Set)", sets.len(), sets[0].display());

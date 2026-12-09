@@ -3,6 +3,12 @@
 fix list for this project's own code (vendor/ is skipped).
 
     python review-report.py clippy.json [audit.json] > report.md
+
+CLIPPY_STATUS: clippy's exit status (when it isn't 0 and clippy.json holds no compiler
+messages, the report says clippy did not run, not "0 findings"). FULL_REPORT: a file to write
+the whole list to when the report has to be cut to fit an issue.
+The tests run in the workflow's separate `tests` job; their result is on the run's page, not
+in this report.
 """
 import collections
 import json
@@ -75,6 +81,9 @@ def audit(path):
 
 def main():
     items = clippy(sys.argv[1])
+    # (a clippy that failed with nothing to say didn't run: never "0 findings" - #101)
+    status = os.environ.get("CLIPPY_STATUS", "0").strip()
+    ran = status in ("", "0") or bool(items) or any('"reason":"compiler-message"' in line for line in open(sys.argv[1], encoding="utf-8", errors="replace"))
     adv = audit(sys.argv[2]) if len(sys.argv) > 2 else None
     repo, sha = os.environ.get("GITHUB_REPOSITORY", ""), os.environ.get("GITHUB_SHA", "")[:7]
     errors = sum(1 for i in items if i["level"] == "error")
@@ -83,7 +92,9 @@ def main():
     out.append(f"Updated by the Review workflow{f' for commit `{sha}`' if sha else ''}{f' on branch `{branch}`' if branch else ''}. "
                f"Manual review findings are in [ISSUES.md](https://github.com/{repo}/blob/{branch or 'main'}/ISSUES.md); fixed and verified ones in [FIXED.md](https://github.com/{repo}/blob/{branch or 'main'}/FIXED.md)." if repo else "Manual review findings are in ISSUES.md; fixed and verified ones in FIXED.md.")
     out.append("")
-    out.append(f"**{len(items)} lint findings** ({errors} errors) in this project's own code (checked on Linux: code for Windows or macOS only can show as unused); "
+    lints = (f"**{len(items)} lint findings** ({errors} errors) in this project's own code (checked on Linux: code for Windows or macOS only can show as unused); "
+             if ran else f"**clippy did not run** (it stopped with status {status}: see the run's log), so there is no lint list this time; ")
+    out.append(lints
                + ("**no known vulnerable dependencies**." if adv == [] else
                   f"**{len(adv)} dependency advisories**." if adv else "dependency audit did not run."))
     out.append("")
@@ -100,21 +111,38 @@ def main():
     order = {c: k for k, c in enumerate(rank)}
     items.sort(key=lambda i: (i["level"] != "error", order[i["code"]], i["file"], i["line"]))
     url = f"https://github.com/{repo}/blob/{os.environ.get('GITHUB_SHA', 'main')}" if repo else ""
-    cur, body, cut = None, [], 0
+    cur, body, full, cut = None, [], [], 0
+    # (each line counted with its newline, and a kind's heading only with its first item that
+    # fits: a cut-off list kept empty headings - #108)
+    size = sum(len(x) + 1 for x in out)
     for i in items:
-        if i["code"] != cur:
-            cur = i["code"]
-            body.append(f"\n### `{cur}`\n")
         loc = f"{i['file']}:{i['line']}"
         link = f"[{loc}]({url}/{i['file']}#L{i['line']})" if url else f"`{loc}`"
         line = f"- [ ] {link}: {i['msg']}" + (f" (fix: {i['fix']})" if i["fix"] else "")
-        if sum(map(len, out)) + sum(map(len, body)) + len(line) > LIMIT:
+        head = f"\n### `{i['code']}`\n" if i["code"] != cur else None
+        if head:
+            full.append(head)
+        full.append(line)
+        need = len(line) + 1 + (len(head) + 1 if head else 0)
+        if size + need > LIMIT:
             cut += 1
             continue
+        if head:
+            body.append(head)
+            cur = i["code"]
         body.append(line)
+        size += need
     out += body
     if cut:
-        out += ["", f"... and {cut} more (full list in the run's `review-report` artifact)."]
+        # (the whole list is written to its own file, uploaded with the run: the note pointed
+        # to a full list that was the same cut-off report - #14)
+        where = os.environ.get("FULL_REPORT")
+        if where:
+            with open(where, "w", encoding="utf-8") as f:
+                f.write("\n".join(out[: len(out) - len(body)] + full) + "\n")
+            out += ["", f"... and {cut} more: the whole list is `{os.path.basename(where)}` in the run's `review-report` artifact."]
+        else:
+            out += ["", f"... and {cut} more, left out to fit."]
     print("\n".join(out))
 
 

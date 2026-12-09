@@ -1308,6 +1308,9 @@ pub struct Rt {
     /// External Audio Effects: what goes out of output pairs 1/2..7/8 (8 channels) this
     /// block, and interleaved for the sound card
     ext_send: Vec<Vec<f32>>,
+    /// A track or return sent to Ext. Out, mixed here first, then added to its output pair
+    /// (the Output Channel chooser's: `Track::out_ch`)
+    ext_tmp: Vec<Vec<f32>>,
     pub ext_out: Vec<f32>,
     /// While the arrangement position is below this beat, the click plays (count-in).
     pub count_in_end: Option<f64>,
@@ -2348,6 +2351,7 @@ impl Rt {
             out6: Vec::new(),
             cue_buf: vec![vec![0.0; CHUNK]; 2],
             ext_send: vec![vec![0.0; CHUNK]; EXT_CH],
+            ext_tmp: vec![vec![0.0; CHUNK]; 2],
             ext_out: Vec::new(),
             count_in_end: None,
             nudge: 1.0,
@@ -3263,6 +3267,20 @@ impl Rt {
                             mix_out(t, tr, n, any_solo, self.xfader, &mut self.ret_bus, &mut into, auto_beat, clip_env, send_pre, pdc.send.get(ti).copied().unwrap_or(0), None, self.sr);
                             audio_in.insert(d, into);
                         }
+                        // Audio To Ext. Out: after the fader, out of the sound card pair its
+                        // Output Channel names, not into Main
+                        None if t.output == EXT_OUT => {
+                            for c in self.ext_tmp.iter_mut() {
+                                c[..n].fill(0.0);
+                            }
+                            mix_out(t, tr, n, any_solo, self.xfader, &mut self.ret_bus, &mut self.ext_tmp, auto_beat, clip_env, send_pre, pdc.send.get(ti).copied().unwrap_or(0), None, self.sr);
+                            let pair = (t.out_ch as usize).min(EXT_CH / 2 - 1);
+                            for c in 0..2 {
+                                for i in 0..n {
+                                    self.ext_send[pair * 2 + c][i] += self.ext_tmp[c][i];
+                                }
+                            }
+                        }
                         None => mix_out(t, tr, n, any_solo, self.xfader, &mut self.ret_bus, &mut self.master_buf, auto_beat, clip_env, send_pre, pdc.send.get(ti).copied().unwrap_or(0), song.surround.then_some(&mut self.sur_buf[..]), self.sr),
                     }
                     // Cue mode with a cue output of its own: a cued track is heard there too (before
@@ -3739,7 +3757,21 @@ impl Rt {
             for (b, h) in self.ret_bus.iter_mut().zip(self.ret_hold.iter_mut()).take(ri + 1) {
                 std::mem::swap(b, h);
             }
-            mix_out(t, tr, n, false, self.xfader, &mut self.ret_bus, &mut self.master_buf, r_auto, None, &[], 0, song.surround.then_some(&mut self.sur_buf[..]), self.sr);
+            if t.output == EXT_OUT {
+                // (a return sent to Ext. Out: out of its pair, as a track)
+                for c in self.ext_tmp.iter_mut() {
+                    c[..n].fill(0.0);
+                }
+                mix_out(t, tr, n, false, self.xfader, &mut self.ret_bus, &mut self.ext_tmp, r_auto, None, &[], 0, None, self.sr);
+                let pair = (t.out_ch as usize).min(EXT_CH / 2 - 1);
+                for c in 0..2 {
+                    for i in 0..n {
+                        self.ext_send[pair * 2 + c][i] += self.ext_tmp[c][i];
+                    }
+                }
+            } else {
+                mix_out(t, tr, n, false, self.xfader, &mut self.ret_bus, &mut self.master_buf, r_auto, None, &[], 0, song.surround.then_some(&mut self.sur_buf[..]), self.sr);
+            }
             for (b, h) in self.ret_bus.iter_mut().zip(self.ret_hold.iter_mut()).take(ri + 1) {
                 std::mem::swap(b, h);
             }
@@ -4191,6 +4223,8 @@ fn emit_notes(clip: &Clip, origin: f64, reg_s: f64, reg_e: f64, t0: f64, t1: f64
 
 /// How many sound card outputs the External Audio Effect can send to (pairs 1/2..7/8).
 pub const EXT_CH: usize = 8;
+/// A track's or return's output naming the sound card's own outputs (the pair is `out_ch`).
+pub const EXT_OUT: &str = "Ext. Out";
 
 /// MPE Control on one message: pitch bend scaled by Bend; slide (CC 74) and pressure (channel
 /// or key) bent by their curves (below 0 slower at first, above 0 faster) and scaled by their
@@ -7922,6 +7956,27 @@ mod routing_engine_tests {
         assert!(ch(0) < 1e-6 && ch(4) < 1e-6, "nothing on the other pairs");
         let back = rt.out.iter().fold(0.0f32, |m, v| m.max(v.abs()));
         assert!((back - 0.25).abs() < 0.03, "the return at -6 dB reaches the mix: {back}");
+    }
+
+    /// Audio To Ext. Out sends the track out of the pair its Output Channel names, not into
+    /// Main; a return too.
+    #[test]
+    fn ext_out_goes_to_its_output_pair() {
+        let mut song = crate::model::Song::empty();
+        let ti = song.add_track(TrackKind::Audio, 0);
+        song.fix();
+        song.tracks[ti].monitor = 0;
+        song.tracks[ti].sends.iter_mut().for_each(|x| *x = 0.0);
+        song.tracks[ti].output = EXT_OUT.into();
+        song.tracks[ti].out_ch = 2;
+        let mut rt = Rt::new_offline(&song, 48000.0);
+        rt.sync(&song);
+        rt.input_fifo = Some(Arc::new(InputRing::from_frames(&[[0.5f32, 0.5]; 4096])));
+        rt.render(512);
+        let ch = |rt: &Rt, c: usize| rt.ext_out.iter().skip(c).step_by(EXT_CH).fold(0.0f32, |m, v| m.max(v.abs()));
+        assert!(ch(&rt, 4) > 0.3 && ch(&rt, 5) > 0.3, "out on 5/6: {} {}", ch(&rt, 4), ch(&rt, 5));
+        assert!(ch(&rt, 0) < 1e-6 && ch(&rt, 2) < 1e-6, "nothing on the other pairs");
+        assert!(rt.out.iter().all(|v| v.abs() < 1e-6), "not in Main");
     }
 
     #[test]

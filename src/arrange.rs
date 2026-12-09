@@ -2324,17 +2324,14 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
                         io_k += 1;
                     }
                     if fits(io_k) {
-                        // the output's channel (a MIDI port's), else an empty field
+                        // the output's channel: a MIDI port's channel, Ext. Out's pair, Track
+                        // In; empty (with its hover text) for Main
                         let fr = io_row(io_k);
-                        if midi && !has_inst && self.midi_out_ports.contains(&t.output) {
-                            let chans: Vec<String> = (1..=16).map(|c| format!("Ch. {c}")).collect();
-                            let cur = format!("Ch. {}", t.out_ch.min(15) + 1);
-                            if let Some(c) = self.io_drop(ui, p, fr, clip, ("arr_outch", uid), &cur, &chans, false).and_then(|v| v.strip_prefix("Ch. ").and_then(|c| c.parse::<u8>().ok())) {
-                                nt.out_ch = c.saturating_sub(1).min(15);
-                                changed = true;
-                            }
-                        } else if fr.intersects(clip) {
-                            empty_field(p, fr);
+                        let (items, cur, dim) = self.out_channels(tr);
+                        if let Some(v) = self.io_drop(ui, p, fr, clip, ("arr_outch", uid), &cur, &items, dim)
+                            && crate::session::set_out_channel(&mut nt, &v)
+                        {
+                            changed = true;
                         }
                     }
                 }

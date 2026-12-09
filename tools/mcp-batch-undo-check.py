@@ -2,7 +2,7 @@
 step before it) and that the answer says "Undone.": starts AbleCraft in a separate home with
 MCP on and talks HTTP to it directly (batches are an MCP 2025-03-26 feature).
     python tools/mcp-batch-undo-check.py path/to/ablecraft[.exe]"""
-import json, os, socket, subprocess, sys, tempfile, time, http.client
+import json, os, shutil, socket, subprocess, sys, tempfile, time, http.client
 
 exe = os.path.abspath(sys.argv[1])
 home = tempfile.mkdtemp(prefix="ablecraft-mcpb-")
@@ -58,3 +58,9 @@ try:
     print("PASS")
 finally:
     app.kill()
+    # (the separate AbleCraft home made for this check goes with it - #112)
+    try:
+        app.wait(timeout=10)
+    except Exception:
+        pass
+    shutil.rmtree(home, ignore_errors=True)
