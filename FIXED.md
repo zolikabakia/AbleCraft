@@ -9,12 +9,12 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES.md` under a new number that names the old one.
 
-On 2026-12-09 this list holds 337 findings: 21 High, 175 Medium and 141 Low.
+On 2026-12-09 this list holds 345 findings: 21 High, 178 Medium and 146 Low.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
 
-## Audio engine (42)
+## Audio engine (50)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -22,9 +22,12 @@ of the commit that took the finding off the open list (named after it).
 | 17 | High | The arrangement loop drops notes on its first beat | 2026-12-04 05:42 | 2026-12-04 05:42 | Test `the_arrangement_loop_plays_its_first_beat_every_time` |
 | 204 | High | Recording plays at the wrong speed and pitch when input and output rates differ | 2026-12-04 07:33 | 2026-12-06 01:37, `8365079` | Test `an_input_at_another_rate_is_converted` |
 | 227 | High | Device code outside the worker pool is still not guarded against panics | 2026-12-04 15:43 | 2026-12-04 15:43 | Test `a_panicking_device_never_stops_the_audio`, `an_instrument_failing_on_a_note_is_switched_off` |
+| 18 | Medium | Long recordings reallocate the take on the audio thread | 2026-12-09 08:32 | 2026-12-09 17:49 | Test `engine::take_chunk_tests::a_long_take_fills_chunks_made_ahead`, checked to fail with a new chunk made in the callback each time; the spares kept every frame are #487's (in this list) |
 | 22 | Medium | An Arpeggiator switched off and on keeps released keys and bursts notes |  | 2026-12-05 17:48, `20a6dd8` | A test checked to fail with its fix taken out (round 90 of the refactor log, which names the round’s tests together) |
 | 203 | Medium | A delay or reverb can switch itself off before its echo comes out |  | 2026-12-07 21:40, `eece927` | Test `an_echo_waits_for_its_first_repeat` |
 | 206 | Medium | Notes hang when a pitch-changing MIDI effect changes while a key is held |  | 2026-12-05 17:48, `20a6dd8` | A test checked to fail with its fix taken out (round 90 of the refactor log, which names the round’s tests together) |
+| 207 | Medium | Deleting or reordering a rack chain rebuilds the later chains' devices under the audio lock | 2026-12-08 15:20 | 2026-12-09 17:49 | Test `engine::rack_chain_keep_tests::deleting_a_chain_keeps_the_others_devices`, checked to fail with chains matched by place |
+| 208 | Medium | Export, freeze and bounce are cut short or padded when the Set has a tempo lane | 2026-12-08 13:49 | 2026-12-09 17:49 | Test `engine::tempo_lane_render_tests::renders_follow_the_tempo_lane`, checked to fail with export and track renders sized by the Set's tempo |
 | 209 | Medium | Automation and modulators on a return track's devices do nothing |  | 2026-12-05 23:43, `2ad3cf7` | Test `a_returns_devices_follow_automation_and_modulators` |
 | 210 | Medium | An Arpeggiator Gate above 100 % makes repeated notes shorter |  | 2026-12-05 17:48, `20a6dd8` | Test `a_long_arpeggiator_gate_never_cuts_the_next_note` |
 | 211 | Medium | MIDI Echo sends note-offs for echoes that never sounded, cutting later notes |  | 2026-12-05 17:48, `20a6dd8` | A test checked to fail with its fix taken out (round 90 of the refactor log, which names the round’s tests together) |
@@ -44,7 +47,15 @@ of the commit that took the finding off the open list (named after it).
 | 469 | Medium | A drum pad or kit-return effect that outputs NaN silences the kit for good |  | 2026-12-07 01:41, `b0988b6` | Test `a_nan_from_a_pad_effect_leaves_the_kit_playing` |
 | 471 | Medium | 'N Bars' launches follow the wrong bars while the arrangement loop is on |  | 2026-12-07 01:41, `b0988b6` | Test `bar_quantization_follows_the_playhead_in_a_loop` |
 | 472 | Medium | Switching off a whole rack leaves notes held by a Latch, Arpeggiator, Note Length or Echo inside it |  | 2026-12-07 01:41, `b0988b6` | Test `a_rack_switched_off_lets_go_of_its_latched_notes` |
+| 484 | Medium | Recorded and monitored input can be seconds old after the engine stops reading for a while (#21's fix) | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `frames_pass_between_threads_in_order`, checked to fail with the fix taken out |
+| 485 | Medium | An External Audio Effect on a return track or Main passes its sound through dry | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `an_external_effect_on_a_return_or_main_goes_out`, checked to fail with the fix taken out |
+| 486 | Medium | A modulator on Main aimed at Main's own volume or pan does nothing | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `a_modulator_on_main_moves_mains_volume`, checked to fail with the fix taken out |
+| 487 | Medium | Recording still asks for memory on the audio thread when the window draws slowly (#18 again) | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `room_is_made_for_each_armed_track`, checked to fail with the fix taken out |
 | 5 | Low | The worker pool allocates on the audio thread every block | 2026-12-04 05:42 | 2026-12-07 13:12, `eb0e180` | Test `the_pool_asks_for_no_memory` |
+| 19 | Low | The worker threads are started on the audio thread | 2026-12-08 01:24 | 2026-12-09 17:49 | Test `engine::pool_handover_tests::worker_threads_are_started_off_the_audio_thread`, checked to fail with the pool made in the callback |
+| 23 | Low | Launching a scene with a tempo clones the whole Set under the lock | 2026-12-08 01:24 | 2026-12-09 17:49 | Test `app::app_tests::a_scene_tempo_is_handed_over_before_the_launch`, checked to fail with each half taken out: without `settle_edits` before the launch, and with the engine copying the Set for a tempo already there |
+| 24 | Low | A Hi-Quality effect on a wider bus allocates on the audio thread | 2026-12-08 01:24 | 2026-12-09 17:49 | Test `oversample::wide_bus_tests::the_widest_bus_plays_without_asking_for_memory`, checked to fail with room made only for the prepared channels |
+| 25 | Low | The FFT quietly takes a lock, or skips the transform, on bad input | 2026-12-08 01:24 | 2026-12-09 17:49 | Tests `fft::misuse_tests` (debug builds: the two checks) and `a_release_build_answers_misuse_safely` (release builds, as CI tests: a short buffer comes back silent, a small scratch still transforms), each checked to fail with its part of the fix taken out |
 | 214 | Low | Changing a track's MIDI To port during a note leaves it stuck on the old synth |  | 2026-12-05 17:48, `20a6dd8` | Test `notes_sent_out_always_end` |
 | 215 | Low | Launching a scene also launches deactivated clips |  | 2026-12-05 17:48, `20a6dd8` | Test `a_scene_launch_skips_deactivated_clips` |
 | 216 | Low | A return track's sends to other returns are silently dropped |  | 2026-12-05 23:43, `2ad3cf7` | Test `a_return_sends_on_to_later_returns_only` |
@@ -56,10 +67,7 @@ of the commit that took the finding off the open list (named after it).
 | 358 | Low | A crashed rack keeps running while Delay Compensation counts it as 0 | 2026-12-05 15:30 | 2026-12-07 01:41, `b0988b6` | Test `a_failed_device_or_rack_holds_nothing_back` |
 | 473 | Low | A Repeat clip with '1 Bar' quantization retriggers every 4 beats, not every bar |  | 2026-12-07 01:41, `b0988b6` | Test `a_repeat_clip_retriggers_on_the_bars` |
 | 474 | Low | Note-offs from a timed MIDI effect being switched off can come after a later note-on |  | 2026-12-07 01:41, `b0988b6` | Test `let_go_note_offs_come_first` |
-| 484 | Medium | Recorded and monitored input can be seconds old after the engine stops reading for a while (#21's fix) | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `frames_pass_between_threads_in_order`, checked to fail with the fix taken out |
-| 485 | Medium | An External Audio Effect on a return track or Main passes its sound through dry | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `an_external_effect_on_a_return_or_main_goes_out`, checked to fail with the fix taken out |
-| 486 | Medium | A modulator on Main aimed at Main's own volume or pan does nothing | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `a_modulator_on_main_moves_mains_volume`, checked to fail with the fix taken out |
-| 487 | Medium | Recording still asks for memory on the audio thread when the window draws slowly (#18 again) | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `room_is_made_for_each_armed_track`, checked to fail with the fix taken out |
+| 488 | Low | `keep_pool` can start and then tear down a second worker pool for nothing | 2026-12-09 08:32 | 2026-12-09 17:49 | Test `engine::pool_twice_tests::a_pool_asked_for_twice_is_made_once`, corrected to tell pools apart by their workers' channels (it compared the slot holding the pool, so it could not fail), then checked to fail without the skip |
 
 ## Security and network (28)
 

@@ -10336,10 +10336,11 @@ mod pool_twice_tests {
         let e = Engine::new(&Song::empty());
         e.readout.pool_want.store(2, std::sync::atomic::Ordering::Relaxed);
         e.keep_pool();
-        let first = e.lock().pool.as_ref().map(|p| p as *const Pool as usize);
+        // (a pool is told apart by its workers' channels: the slot holding it stays put)
+        let first = e.lock().pool.as_ref().map(|p| p.senders.as_ptr() as usize);
         e.readout.pool_want.store(2, std::sync::atomic::Ordering::Relaxed);
         e.keep_pool();
-        let again = e.lock().pool.as_ref().map(|p| p as *const Pool as usize);
+        let again = e.lock().pool.as_ref().map(|p| p.senders.as_ptr() as usize);
         assert!(first.is_some() && first == again, "the same pool kept");
     }
 }

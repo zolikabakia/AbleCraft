@@ -13,11 +13,11 @@ Every finding is in one of two lists:
 
 |  | Count | Verified? |
 |---|---|---|
-| Fixed and verified (in `FIXED.md`) | 337 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 223 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed and verified (in `FIXED.md`) | 345 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
+| Fixed, not yet verified (here) | 215 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 5 | The fixed half isn't verified on its own; the rest isn't fixed yet |
 | Open, not fixed (here) | 11 | Nothing to verify yet |
-| Numbered findings | 576 | 337 fully verified (59 %) |
+| Numbered findings | 576 | 345 fully verified (60 %) |
 
 Separately:
 
@@ -249,8 +249,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-09 the list holds 13 High, 76 Medium and 148 Low findings
-and 2 Info: 11 open, 5 fixed in part and 223 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-09 the list holds 13 High, 73 Medium and 143 Low findings
+and 2 Info: 11 open, 5 fixed in part and 215 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -259,22 +259,14 @@ one leaves its group.
 
 | # | Category | Priority | Finding | Status | Found | Fixed | Verified |
 |---|---|---|---|---|---|---|---|
-| 18 | Audio engine | Medium | Long recordings reallocate the take on the audio thread | Fixed, not yet verified | 2026-12-03 13:10 | 2026-12-09 08:32 |  |
 | 20 | Audio engine | Medium | Many more allocations on the audio thread every block | Fixed in part, see #571 | 2026-12-03 13:10 | 2026-12-08 15:10 |  |
 | 21 | Audio engine | Medium | The output waits on a lock shared with the input callback | Fixed, not yet verified | 2026-12-03 13:10 | 2026-12-08 15:20 |  |
 | 205 | Audio engine | Medium | Reopening the output at another sample rate drops MIDI out, chase and plug-in state | Fixed, not yet verified | 2026-12-04 05:05 | 2026-12-06 02:27 |  |
-| 207 | Audio engine | Medium | Deleting or reordering a rack chain rebuilds the later chains' devices under the audio lock | Fixed, not yet verified | 2026-12-04 05:05 | 2026-12-08 15:20 |  |
-| 208 | Audio engine | Medium | Export, freeze and bounce are cut short or padded when the Set has a tempo lane | Fixed, not yet verified | 2026-12-04 05:05 | 2026-12-08 13:49 |  |
 | 220 | Audio engine | Medium | After the output device changes rate, recording runs at the wrong speed again | Fixed, not yet verified | 2026-12-04 06:00 | 2026-12-04 07:33 |  |
 | 569 | Audio engine | Medium | A muted or soloed-out chain in an instrument rack leaves notes hanging (#213 again) | Open | 2026-12-09 17:38 | | |
 | 571 | Audio engine | Medium | Routing between tracks asks for memory on the audio thread every block (#20's fix doesn't cover it) | Open | 2026-12-09 17:38 | | |
 | 573 | Audio engine | Medium | A sidechain on an effect inside a rack chain is ignored | Open | 2026-12-09 17:38 | | |
-| 19 | Audio engine | Low | The worker threads are started on the audio thread | Fixed, not yet verified | 2026-12-03 13:10 | 2026-12-08 01:24 |  |
-| 23 | Audio engine | Low | Launching a scene with a tempo clones the whole Set under the lock | Fixed, not yet verified | 2026-12-03 13:10 | 2026-12-08 01:24 |  |
-| 24 | Audio engine | Low | A Hi-Quality effect on a wider bus allocates on the audio thread | Fixed, not yet verified | 2026-12-03 13:10 | 2026-12-08 01:24 |  |
-| 25 | Audio engine | Low | The FFT quietly takes a lock, or skips the transform, on bad input | Fixed, not yet verified | 2026-12-03 13:10 | 2026-12-08 01:24 |  |
 | 338 | Audio engine | Low | Syncing the engine searches the old track list once per track, under the lock | Fixed, not yet verified | 2026-12-04 12:39 | 2026-12-04 15:43 |  |
-| 488 | Audio engine | Low | `keep_pool` can start and then tear down a second worker pool for nothing | Fixed, not yet verified | 2026-12-09 06:57 | 2026-12-09 08:32 |  |
 | 570 | Audio engine | Low | A Hi-Quality effect hands its inner effect stale or zero sidechain channels | Open | 2026-12-09 17:38 | | |
 | 572 | Audio engine | Low | Moving Track Delay, or a device's latency changing, reallocates delay lines on the audio thread | Open | 2026-12-09 17:38 | | |
 | 574 | Audio engine | Low | After a device panics on a worker thread, its track's controller list is lost and grown again on the audio thread | Open | 2026-12-09 17:38 | | |
@@ -501,7 +493,7 @@ one leaves its group.
 
 ## Findings in full, by category
 
-- [Audio engine](review/audio-engine.md) (21)
+- [Audio engine](review/audio-engine.md) (13)
 - [Security and network](review/security-and-network.md) (11)
 - [MIDI](review/midi.md) (6)
 - [Interface](review/interface.md) (67)

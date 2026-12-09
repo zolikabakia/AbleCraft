@@ -158,4 +158,20 @@ mod misuse_tests {
         let mut buf = vec![Complex32::new(1.0, 0.0); 32];
         f.process(&mut buf);
     }
+
+    /// In a release build (as CI tests) a short buffer comes back silent, not as its own input,
+    /// and a small scratch still transforms, through the locked one.
+    #[cfg(not(debug_assertions))]
+    #[test]
+    fn a_release_build_answers_misuse_safely() {
+        let f = forward(64);
+        let mut buf = vec![Complex32::new(1.0, 0.0); 32];
+        f.process(&mut buf);
+        assert!(buf.iter().all(|c| c.norm() == 0.0), "a short buffer comes back silent");
+        let mut a = vec![Complex32::new(1.0, 0.0); 64];
+        let mut b = a.clone();
+        f.process_with_scratch(&mut a, &mut Scratch::default());
+        f.process(&mut b);
+        assert_eq!(a, b, "a small scratch still transforms");
+    }
 }
