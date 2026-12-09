@@ -381,3 +381,75 @@ value is always 0.0 and every caller ignores it.
 `src/fft.rs:141` (`misuse_tests`): `a_small_scratch_is_caught` and `a_short_buffer_is_caught` are `#[should_panic]`, but the panics come only from `debug_assert!`, which is off in the release build CI tests (`cargo test --release` in `build.yml:157` and `review.yml:126`; `[profile.release]` doesn't turn debug assertions on). In CI the small scratch is used without a panic and the short buffer is zeroed, so both fail with 'test did not panic as expected' and the build goes red (see #25).
 
 **Fix:** Mark both tests `#[cfg(debug_assertions)]`, or make the checks run in every build profile.
+
+### - [ ] 549. `--stress` exits 0 when the giant Set doesn't reopen whole (#186 again) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09 07:52 UTC, commit `4581c79` (medium review of part 7, tests and the rest)
+
+`src/main.rs:332`: the exit code looks only for '**Problem:**' in the report, but the giant-Set check writes '**It did not open whole.**' instead (`src/stress.rs:495`). A change that breaks saving clips or notes in the giant Set is reported in the text while the process exits 0, so CI and scripts running `--stress` see a pass.
+
+**Fix:** Write a '**Problem:**' line there too, or have `stress::run` return a pass/fail flag beside the report and set the exit code from it.
+
+### - [ ] 550. The edit fuzz can't see a device that crashes during its renders (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09 07:52 UTC, commit `4581c79` (medium review of part 7, tests and the rest)
+
+`src/stress.rs:366`: the engine catches a device's panic, switches it off, silences it and counts it in `DSP_PANICS`, but the fuzz only checks that the output is finite. A random control value that makes a built-in effect panic in `process` leaves the output finite, so `edit_fuzz` returns Ok, the report says 'No problems', and both `--stress` and `random_edits_keep_the_set_whole` pass with a crashing device.
+
+**Fix:** Read `crate::engine::DSP_PANICS` (or the `faulted` flags in `rt`) before and after each render, and return an error naming the step when it rises.
+
+### - [ ] 551. The panic tests can fail at random on the shared panic counter (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09 07:52 UTC, commit `4581c79` (medium review of part 7, tests and the rest)
+
+`src/engine.rs:9457`: they assert exact rises in the global `DSP_PANICS` (`- before == 1`, `== broken`), but `ONE_AT_A_TIME` keeps only those three tests apart; any test running at the same time that faults a device (the edit fuzz with random controls, a NaN reset that panics) adds to it. `a_panicking_device_never_stops_the_audio` reads `before`, another test's device faults, and it sees 5 instead of 4 and fails with nothing wrong.
+
+**Fix:** Count faults per engine (a counter on `Rt` the tests read), or count the `faulted` flags on the test's own devices.
+
+### - [ ] 552. `--mcp` exits 0 when the MCP server stops on an error (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09 07:52 UTC, commit `4581c79` (medium review of part 7, tests and the rest)
+
+`src/main.rs:262`: an error from `mcp::serve` (stdin or stdout broken, an I/O error) is only logged, then `plugins::finish(0)` runs and `Ok(())` is returned, while every other mode uses `fail` and exits 1. A client or wrapper script sees a normal exit, not a failure.
+
+**Fix:** On Err, `fail(format!("the MCP server stopped: {e}"))` (or `plugins::finish(1)` and exit 1).
+
+### - [ ] 553. The rule that puts the Graphics setting back to OpenGL has no test, though it has broken three times (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09 07:52 UTC, commit `4581c79` (medium review of part 7, tests and the rest)
+
+`src/main.rs:423`: the rule is spread through `main()` (`wgpu_by_setting`, the `!shots` check, `matches!(e, eframe::Error::Wgpu(_))`), and only `graphics_choice` is tested, though it has gone wrong in #86, #229 and #482. A later change to how `wgpu_by_setting` is worked out could leave the setting on after a failed DirectX start, so AbleCraft never opens again, with no test to catch it.
+
+**Fix:** Move the decision into a pure function (for example `fn reset_graphics(env, known, wgpu, shots, err_is_wgpu) -> bool`) and test its cases: the variable set or unset, an unknown value, a screenshot run, an error that isn't wgpu's.
+
+### - [ ] 554. `play_test_no_note_hangs` passes in its Latch and Echo cases even if no note ever sounds (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09 07:52 UTC, commit `4581c79` (medium review of part 7, tests and the rest)
+
+`src/engine.rs:7421`: in the Latch Toggle and Echo cases it only checks that the track is quiet at the end (`left < 1e-4`), never that the instrument sounded; only the transpose case checks that sound came out. A change that makes `midi_latch` or `midi_echo` drop every note leaves the track silent and the test passing for all four instruments.
+
+**Fix:** In each `play` closure, check the track's peak after the first note-on, as the transpose case does, before letting go.
+
+### - [ ] 555. Command-line options that don't apply to the chosen mode are ignored without a word (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09 07:52 UTC, commit `4581c79` (medium review of part 7, tests and the rest)
+
+`src/main.rs:170`: `--loop` or `--demo3` without `--export`, `--demo3` with a Set named, a second Set with `--export`, and `--screenshot`, `--control` or `--arrangement` with a mode like `--stress` all parse and are ignored. `ablecraft a.ablecraft b.ablecraft --export mix.wav` exports only a.ablecraft and exits 0; `--loop --export out.wav --demo3 song.ablecraft` exports song.ablecraft and drops `--demo3`.
+
+**Fix:** After parsing, refuse (or warn about) options the chosen mode doesn't use, and more than one Set with `--export`.
+
+### - [ ] 556. The error for two modes at once names only 7 of the 12 modes (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09 07:52 UTC, commit `4581c79` (medium review of part 7, tests and the rest)
+
+`src/main.rs:158`: the message leaves out `--mcp-stdio`, `--make-demo3`, `--help` and `--version`, and `USAGE` doesn't list `--help` either. `ablecraft --help --version` exits 2 with 'give one of --export, --docs, --mcp, --make-demo, --stress, --profile, --bench at a time', naming neither flag typed.
+
+**Fix:** Name every mode flag in the message (or the two that clashed), and add `--help` to `USAGE`.

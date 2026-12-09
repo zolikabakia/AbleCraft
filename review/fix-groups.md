@@ -6,7 +6,7 @@ the record of each finding's status. A group keeps its number for good, so the r
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-09 07:46 UTC: 22 groups with open work (72 open or partly fixed findings), and 6
+As of 2026-12-09 07:52 UTC: 22 groups with open work (80 open or partly fixed findings), and 6
 groups whose findings are all fixed and wait to be verified. 156 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
@@ -54,10 +54,15 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #435 (Low - fixed, not yet verified): A pre-release version gives the macOS app an invalid bundle version
 - #451 (Low - fixed, not yet verified): Windows GNU builds get no icon, with no warning
 
-## 4. Tests that can pass without testing (8 Medium, 18 Low)
+## 4. Tests that can pass without testing (9 Medium, 22 Low)
 
 **Shared fix:** Make each test able to fail: compare every channel, count NaN, fail on skipped devices, play what is generated.
 
+- #554 (Low): `play_test_no_note_hangs` passes in its Latch and Echo cases even if no note ever sounds
+- #553 (Low): The rule that puts the Graphics setting back to OpenGL has no test, though it has broken three times
+- #551 (Low): The panic tests can fail at random on the shared panic counter
+- #550 (Medium): The edit fuzz can't see a device that crashes during its renders
+- #549 (Low): `--stress` exits 0 when the giant Set doesn't reopen whole (#186 again)
 - #483 (Medium): The two new FFT misuse tests fail in CI, which tests the release build
 - #83 (Medium - fixed, not yet verified): The "sounds the same with threads" tests can pass without testing anything
 - #89 (Medium - fixed, not yet verified): The device golden test checks nothing for 19 of its runs
@@ -181,10 +186,13 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #290 (Low - fixed, not yet verified): With Settings open, the interface takes the engine lock several times a frame
 - #448 (Low - fixed, not yet verified): The MPE tab builds a curve for every note with expression each frame, visible or not
 
-## 12. Command line and startup (1 Medium, 4 Low)
+## 12. Command line and startup (1 Medium, 7 Low)
 
 **Shared fix:** One argument parser with clear errors, used by every mode.
 
+- #556 (Low): The error for two modes at once names only 7 of the 12 modes
+- #555 (Low): Command-line options that don't apply to the chosen mode are ignored without a word
+- #552 (Low): `--mcp` exits 0 when the MCP server stops on an error
 - #506 (Low): A launch whose hand-over write fails takes the single-instance socket from the copy still running
 - #505 (Medium): Sets handed to the running AbleCraft can be lost while the new launch says they were handed over (#458 again)
 - #502 (Low): An empty or damaged `instance.key` breaks single-instance for good

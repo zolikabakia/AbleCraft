@@ -16,8 +16,8 @@ Every finding is in one of two lists:
 | Fixed and verified (in `FIXED.md`) | 297 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
 | Fixed, not yet verified (here) | 179 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 69 | Nothing to verify yet |
-| Numbered findings | 548 | 297 fully verified (54 %) |
+| Open, not fixed (here) | 77 | Nothing to verify yet |
+| Numbered findings | 556 | 297 fully verified (53 %) |
 
 Separately:
 
@@ -143,7 +143,7 @@ files and the checklist for its area.
 | 5 | Song model and editing | `model`, `editops`, `selkeep`, `actions`, `follow`, `demo`, `demo_song3` | ~7,400 | 2026-12-03 13:32 UTC, `98281ca` | #54–64 (#64 is in `app.rs`, seen in passing). Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #146–155. Third pass 2026-12-04 06:30 UTC, `53c9200`: #262–276. Medium review of the files as they stand, 2026-12-09, `f953797` (the riskier parts of `model.rs`): #518–525; #153 fixed only in part, #154 back as #519 |
 | 6a | Interface: main views | `app`, `arrange`, `session`, `detail` | ~15,500 | 2026-12-03 13:38 UTC, `98281ca` | #65–72; #56 and #64 confirmed. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #156–165; #67, #82 wider. Third pass 2026-12-04 06:27 UTC, `53c9200`: #258–261 (read by risk rather than every line); full re-read 2026-12-04 06:42 UTC, `53c9200`: #277–288. Medium review of the files as they stand, 2026-12-09, `af9fea6`: #538–548; #161 fixed only in part, #405 back as #538 |
 | 6b | Interface: panels and dialogs | `browser`, `clippanel`, `controlbar`, `craftdlg`, `craftui`, `device_about`, `device_modes`, `devview`, `dialogs`, `docs`, `glkeep`, `grainview`, `help`, `icons`, `kitview`, `menubar`, `menus`, `rackview`, `theme`, `widgets`, `zoneview` | ~13,500 | 2026-12-03 13:43 UTC, `98281ca` | #73–82. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #166–179. Third pass 2026-12-04 06:42 UTC, `53c9200`: #289–297. Medium review of the files as they stand, 2026-12-09, `48cc10c` (riskiest parts closely, the rest by pattern searches): #526–537 |
-| 7 | Tests and the rest | the test modules in `engine.rs` (from line 5399, skipped in part 1), `golden`, `stress`, `codec_tests`, `bench`, `main`, `build.rs` and the golden data in `tests/` (every other file in `src/` is in a part above) | ~5,000 | 2026-12-03 13:47 UTC, `98281ca` | #83–96. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #180–191; #90 wider. Third pass 2026-12-04 06:42 UTC, `53c9200`: #298–304 |
+| 7 | Tests and the rest | the test modules in `engine.rs` (from line 5399, skipped in part 1), `golden`, `stress`, `codec_tests`, `bench`, `main`, `build.rs`, `manual_pdf`, `alloc_count` and the golden data in `tests/` (every other file in `src/` is in a part above) | ~5,000 | 2026-12-03 13:47 UTC, `98281ca` | #83–96. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #180–191; #90 wider. Third pass 2026-12-04 06:42 UTC, `53c9200`: #298–304. Medium review of the test modules (by risk) and the other files as they stand, 2026-12-09, `4581c79`: #549–556; #186 back as #549 |
 | 8 | Tools, build scripts and workflows | `tools/`, `build-linux.sh`, `.github/` | ~1,500 | 2026-12-03 14:03 UTC, `cf199d9` | #97–112; #14–16 still present, #11–13 fixed in the code. Third pass 2026-12-04 06:42 UTC, `53c9200`: #305–315; #14–16 and #97–112 still present |
 
 The full read of `src/` was finished on 2026-12-03 at 13:47 UTC, at commit `98281ca`: 80 new
@@ -249,8 +249,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-09 the list holds 14 High, 89 Medium and 146 Low findings
-and 2 Info: 69 open, 3 fixed in part and 179 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-09 the list holds 14 High, 90 Medium and 153 Low findings
+and 2 Info: 77 open, 3 fixed in part and 179 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -392,6 +392,7 @@ one leaves its group.
 | 182 | Tests and startup | Medium | The device golden test skips devices missing from the recording | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-07 23:05 |  |
 | 298 | Tests and startup | Medium | The edit fuzz never plays most of the Sets it makes | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-08 16:11 |  |
 | 483 | Tests and startup | Medium | The two new FFT misuse tests fail in CI, which tests the release build | Open | 2026-12-09 06:57 | | |
+| 550 | Tests and startup | Medium | The edit fuzz can't see a device that crashes during its renders | Open | 2026-12-09 07:52 | | |
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
 | 184 | Tests and startup | Low | The edit fuzz copies #56's bug and cannot see that kind of damage | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-08 16:11 |  |
 | 189 | Tests and startup | Low | The benchmark report says "best of three" but runs five | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-07 23:05 |  |
@@ -407,6 +408,13 @@ one leaves its group.
 | 447 | Tests and startup | Low | The command tests pass for ids that have no handler | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-07 23:05 |  |
 | 452 | Tests and startup | Low | The capacity test and benchmark start mid-song without chasing the notes already sounding | Fixed, not yet verified | 2026-12-05 14:26 | 2026-12-06 13:32 |  |
 | 454 | Tests and startup | Low | The giant-Set report says it reopened whole after comparing only the track count | Fixed, not yet verified | 2026-12-05 14:26 | 2026-12-06 13:32 |  |
+| 549 | Tests and startup | Low | `--stress` exits 0 when the giant Set doesn't reopen whole (#186 again) | Open | 2026-12-09 07:52 | | |
+| 551 | Tests and startup | Low | The panic tests can fail at random on the shared panic counter | Open | 2026-12-09 07:52 | | |
+| 552 | Tests and startup | Low | `--mcp` exits 0 when the MCP server stops on an error | Open | 2026-12-09 07:52 | | |
+| 553 | Tests and startup | Low | The rule that puts the Graphics setting back to OpenGL has no test, though it has broken three times | Open | 2026-12-09 07:52 | | |
+| 554 | Tests and startup | Low | `play_test_no_note_hangs` passes in its Latch and Echo cases even if no note ever sounds | Open | 2026-12-09 07:52 | | |
+| 555 | Tests and startup | Low | Command-line options that don't apply to the chosen mode are ignored without a word | Open | 2026-12-09 07:52 | | |
+| 556 | Tests and startup | Low | The error for two modes at once names only 7 of the 12 modes | Open | 2026-12-09 07:52 | | |
 | 262 | Files | High | Locate Missing Samples still reaches network computers a Set names | Fixed, not yet verified | 2026-12-04 06:30 | 2026-12-04 07:33 |  |
 | 118 | Files | Medium | Convert to MIDI puts notes at the wrong times on looped or warped clips | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-08 14:07 |  |
 | 121 | Files | Low | A SoundFont sample below 8 kHz plays too high and too fast | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-08 01:46 |  |
@@ -520,7 +528,7 @@ one leaves its group.
 - [Files](review/files.md) (16)
 - [Instruments and effects](review/instruments-and-effects.md) (18)
 - [Song model and editing](review/song-model-and-editing.md) (15)
-- [Tests and startup](review/tests-and-startup.md) (32)
+- [Tests and startup](review/tests-and-startup.md) (40)
 - [Build and release](review/build-and-release.md) (21)
 - [CI](review/ci.md) (13)
 - [Tools and check scripts](review/tools-and-check-scripts.md) (6)
