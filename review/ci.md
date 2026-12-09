@@ -152,10 +152,29 @@ file's description of the issue.
 
 ### - [x] 434. Deleting a tag can cancel the review run of a branch with the same name (Low)
 
-- **Status:** Fixed, not yet verified
+- **Status:** Fixed in part, see #565
 - **Found:** 2026-12-05 14:19 UTC, commit `db0b913` (targeted review of part 8: workflows, build and packaging scripts)
 - **Fixed:** 2026-12-08 18:18 UTC, on top of commit `d57bb02`. The review workflow's group for a delete event names the ref type with the ref, so a deleted tag never joins a branch of the same name.
+- **Note:** 2026-12-09 08:07 UTC. Deleting a branch can still cancel another branch's review, since push groups have no prefix: see #565.
 
 `.github/workflows/review.yml:16`: the concurrency group of a `delete` event uses `github.event.ref` without `ref_type`, so deleting tag `v0.3.0` joins `review-v0.3.0` and cancels a branch `v0.3.0`'s clippy, test and fix-list run.
 
 **Fix:** add the ref type to the group, or skip tag deletes at the trigger.
+
+### - [ ] 564. Once the review report is cut, the full report gets a heading above every item (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09 08:07 UTC, commit `cdd0794` (medium review of part 8, tools, build scripts and workflows)
+
+`.github/review-report.py:122` decides whether to add a heading by comparing with `cur`, which changes only when an item fits the cut report (line 132), so every item of a lint kind that never fit gets its own `### kind` heading in `full`. With 2,000 `clippy::needless_return` findings past the 60,000-character limit, review-report-full.md shows that heading above each of the 2,000 lines.
+
+**Fix:** Keep a separate `cur_full` for `full`, and use `cur` only for `body`.
+
+### - [ ] 565. Deleting a branch can cancel another branch's review run (#434's fix covers only tags) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09 08:07 UTC, commit `cdd0794` (medium review of part 8, tools, build scripts and workflows)
+
+`.github/workflows/review.yml:18`: a delete event's concurrency group is `review-<ref_type>-<ref>` and a push's is `review-<branch name>`, so the two can be the same string: with `branch-x` being reviewed (group `review-branch-x`), deleting a branch named `x` also gives `review-branch-x`, and `cancel-in-progress: true` cancels `branch-x`'s review, so its fix-list issue isn't updated.
+
+**Fix:** Give the push and dispatch groups a prefix too (for example `format('push-{0}', github.ref_name)`), so the two kinds can never match.

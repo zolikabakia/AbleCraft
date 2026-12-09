@@ -208,7 +208,7 @@ With `version = "0.4.0" # beta`, the files are named `0.4.0 # beta` and the tag 
 
 ### - [x] 342. Installing a newer version gives no update prompt, and the install location is not remembered (Medium)
 
-- **Status:** Fixed, not yet verified
+- **Status:** Fixed in part, see #559
 - **Found:** 2026-12-04 12:58 UTC, commit `56a9cb3` (asked for by the person: a feature request, not a code reading)
 - **Note:** 2026-12-08 20:03 UTC. 2026-12-08: fixed in part - a Windows installer (tools/ablecraft-setup.iss, made by package-windows.sh when Inno Setup is there, and in the releases): it finds an earlier install and asks before updating it in place (or reinstalling or downgrading), remembers where it went in HKCU Software AbleCraft (InstallDir, Version), closes a running AbleCraft, adds the Start menu entry and the .ablecraft type, and its uninstaller keeps the settings unless asked. Still open: AbleCraft checking for updates itself, and macOS and Linux installers.
 - **Fixed:** 2026-12-09 06:10 UTC, on top of commit `d57bb02`. The rest of it, as the person chose (no update check inside AbleCraft - one download per platform that updates the earlier install): the Windows setup always shows the install-folder page, offering the last folder; Linux gets a .tar.gz with install.sh, which remembers its folder and version (install.conf in AbleCraft's settings folder), asks before updating, reinstalling or going back, takes --dir and --remove; the macOS .dmg updates by dragging onto Applications (Replace). Release notes say how. install.sh tried here: install into a chosen folder, update in place there, remove.
@@ -220,6 +220,7 @@ With `version = "0.4.0" # beta`, the files are named `0.4.0 # beta` and the tag 
 - **Choose the install location and remember it.** The first install asks where to install, with each platform's usual folder as the default. The choice is saved: on Windows under `HKCU\Software\AbleCraft` (`InstallDir`, `Version`), on macOS and Linux in a small file in AbleCraft's settings folder. Later updates use the saved place without asking again, with an option to change it.
 - **A safe update.** Ask to close a running AbleCraft first (the single-instance lock, `src/single.rs`, can tell). Keep settings, the User Library, plug-in lists and MCP tokens. Update shortcuts, the Start menu or app-menu entry, the icon and file associations. Offer an uninstall that removes what was installed and, only if asked, the settings.
 - **Update prompts in AbleCraft itself.** At start, at most once a day and with a setting to turn it off, AbleCraft checks the latest GitHub release. If it is newer, a prompt says so with "Update now", "Later" and "Skip this version"; "Update now" downloads the installer for this platform, checks it against the release's checksum and runs it with the saved location. The check sends nothing about the person but the version.
+- **Note:** 2026-12-09 08:07 UTC. Updating an all-users install with the default per-user choice installs a second copy, and both share one HKCU key: see #559.
 - Tie in with #16 and #103 (signing and notarization), so the installer and the downloaded update are not blocked by SmartScreen or Gatekeeper.
 
 ### - [x] 427. The Windows release may not start on a PC without the Visual C++ runtime (Medium)
@@ -281,3 +282,75 @@ With `version = "0.4.0" # beta`, the files are named `0.4.0 # beta` and the tag 
 `build.rs:16`: the `.res` is linked only for `msvc` targets, so `--target x86_64-pc-windows-gnu` builds an exe without an icon silently; and `rerun-if-changed` on a missing `.res` re-runs the build script on every build.
 
 **Fix:** print a `cargo:warning=` for windows-gnu or a missing file (see #96), and print `rerun-if-changed` only when the file exists.
+
+### - [ ] 557. The Linux menu entry doesn't start AbleCraft when the install folder's path has a space, and a pipe or ampersand in it can stop the install (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09 08:07 UTC, commit `cdd0794` (medium review of part 8, tools, build scripts and workflows)
+
+`assets/linux/install.sh:103` pastes `$bin_dir` into the desktop entry's Exec line with sed, without quoting or escaping. `sh install.sh --dir "$HOME/My Apps/AbleCraft"` writes `Exec=/home/u/My Apps/AbleCraft/ablecraft %f`, so the menu entry and double-clicking a Set run `/home/u/My`; an `&` in the folder name puts the matched text into the path, and a `|` makes sed fail, which under `set -e` stops the script after the program is copied but before the desktop entry and file type are written.
+
+**Fix:** Quote the path in the Exec line as the desktop-entry spec requires (`Exec="/path with space/ablecraft" %f`) and escape `\`, `|` and `&` before sed sees them, or write the Exec line with printf.
+
+### - [ ] 558. The Windows installer won't build for a pre-release version (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09 08:07 UTC, commit `cdd0794` (medium review of part 8, tools, build scripts and workflows)
+
+`tools/ablecraft-setup.iss:26` sets `VersionInfoVersion={#AppVersion}`, which Inno Setup accepts only as up to four numbers, and `tools/package-windows.sh` passes the full Cargo.toml version. With version 0.4.0-beta.1, ISCC stops with 'Value of [Setup] section directive VersionInfoVersion is invalid', the Windows job fails, and the release job, which needs every platform, publishes nothing.
+
+**Fix:** Give `VersionInfoVersion` only the numbers (strip anything after `-` or `+` in package-windows.sh and pass it as a second define), as package-macos.sh does for the bundle version (#435).
+
+### - [ ] 559. Updating a Windows install made for all users can install a second copy instead (#342's fix doesn't cover it) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09 08:07 UTC, commit `cdd0794` (medium review of part 8, tools, build scripts and workflows)
+
+`tools/ablecraft-setup.iss:64`: the installed version and folder are kept only in HKCU (lines 64-65, read on line 79), while `UsePreviousAppDir` looks in the current mode's uninstall key and the privileges dialog defaults to per-user every time. With 0.3.0 installed for all users (Program Files), the 0.4.0 setup with its default 'for me only' asks 'Update AbleCraft 0.3.0 to 0.4.0?' but offers %LOCALAPPDATA%\Programs\AbleCraft: two installs, two Start menu and uninstall entries, and uninstalling either deletes HKCU\Software\AbleCraft, which the other still uses.
+
+**Fix:** Store and read the install mode too, or read Inno's uninstall key under both HKLM and HKCU and pick the matching mode; don't put the shared `uninsdeletekey` on the HKCU key both installs use.
+
+### - [ ] 561. A release can go out without the Windows installer its notes promise (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-09 08:07 UTC, commit `cdd0794` (medium review of part 8, tools, build scripts and workflows)
+
+`tools/package-windows.sh:22`: when ISCC isn't found (lines 17-18) the script prints a note and exits 0, the Windows job uploads only the plain .exe, and `if-no-files-found` still passes. If the runner image drops Inno Setup or moves it out of `C:\Program Files (x86)\Inno Setup 6`, the build is marked Latest with notes saying 'Windows: the setup installs or updates an earlier install in place' and no setup to download.
+
+**Fix:** Have CI require the installer (for example REQUIRE_INSTALLER=1 in build.yml, making the missing-ISCC branch exit 1), or have the release job check that `*-setup.exe` exists.
+
+### - [ ] 562. Moving a Linux install with `--dir` leaves the old program behind when either version is unknown (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09 08:07 UTC, commit `cdd0794` (medium review of part 8, tools, build scripts and workflows)
+
+`assets/linux/install.sh:84`: the old copy is removed only inside the `[ -n "$old_version" ] && [ -n "$version" ]` block (line 74), and install.conf is then rewritten with the new folder, so `--remove` can no longer find the old copy. Installing from a source folder whose version can't be read with `--dir ~/Apps/AbleCraft` leaves ~/.local/bin/ablecraft on the PATH for good.
+
+**Fix:** Move the 'moved with --dir: the old copy goes' step (lines 84-86) out of the version block, so it runs whenever `old_dir` is set and differs from `bin_dir`.
+
+### - [ ] 563. The installers call a move between a release and its pre-release an update the wrong way round (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09 08:07 UTC, commit `cdd0794` (medium review of part 8, tools, build scripts and workflows)
+
+`assets/linux/install.sh:75` drops everything after `-` before comparing, so 0.3.0 installed and 0.3.0-beta.1 offered is asked as 'Update AbleCraft 0.3.0 to 0.3.0-beta.1?', really a downgrade; `tools/ablecraft-setup.iss`'s `CompareVersions` (lines 90-91) does the same, and neither strips `+build`, so `StrToIntDef('0+abc')` is 0 and 1.2.3+abc compares wrongly.
+
+**Fix:** Compare the numbers first and, when they are equal, treat the version with a pre-release part as older (semver order); strip `+...` in both places.
+
+### - [ ] 566. The Linux install writes an icon cache that can hide icons other apps add later (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09 08:07 UTC, commit `cdd0794` (medium review of part 8, tools, build scripts and workflows)
+
+`assets/linux/install.sh:23`: `gtk-update-icon-cache -t` writes icon-theme.cache into ~/.local/share/icons/hicolor; once it exists GTK uses it, so an app that later copies its icon there without updating the cache (a Flatpak export, a pip-installed app) shows a blank icon until someone runs the command by hand, and `--remove` leaves the cache behind.
+
+**Fix:** Update the cache only if one was already there (`[ -f "$icons_dir/icon-theme.cache" ]`), or don't run it for the per-user hicolor folder.
+
+### - [ ] 567. A macOS build made without SIGN_IDENTITY isn't signed as a bundle, so a shared copy shows as 'damaged' (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-09 08:07 UTC, commit `cdd0794` (medium review of part 8, tools, build scripts and workflows)
+
+`tools/package-macos.sh:77`: without SIGN_IDENTITY only the linker's signature on the binary remains, none on the bundle as a whole. On Apple silicon, Gatekeeper usually calls such a downloaded app 'damaged' instead of offering Open Anyway as the header comment describes: a .dmg made with `sh tools/package-macos.sh` on an M-series Mac and shared gives 'AbleCraft is damaged and can't be opened' with no Open Anyway (see #314).
+
+**Fix:** When SIGN_IDENTITY is empty, ad-hoc sign the bundle (`codesign --force --deep -s - "$APP"`), as CI already does with SIGN_IDENTITY="-".

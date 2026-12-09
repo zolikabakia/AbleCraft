@@ -6,16 +6,18 @@ the record of each finding's status. A group keeps its number for good, so the r
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-09 07:52 UTC: 22 groups with open work (80 open or partly fixed findings), and 6
-groups whose findings are all fixed and wait to be verified. 156 grouped findings are fixed and not
+As of 2026-12-09 08:07 UTC: 24 groups with open work (94 open or partly fixed findings), and 4
+groups whose findings are all fixed and wait to be verified. 154 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
-## 1. CI workflows (1 High, 5 Medium, 11 Low)
+## 1. CI workflows (1 High, 5 Medium, 13 Low)
 
 **Shared fix:** Tidy `build.yml`/`review.yml`: permissions, concurrency, pinned versions, honest reports.
 
+- #565 (Low): Deleting a branch can cancel another branch's review run (#434's fix covers only tags)
+- #564 (Low): Once the review report is cut, the full report gets a heading above every item
 - #98 (High - fixed, not yet verified): A commit whose tests fail is still published as the Latest release
 - #97 (Medium - fixed, not yet verified): Running Build by hand on any branch publishes that branch as the Latest release
 - #99 (Medium - fixed, not yet verified): A branch name with a quote can overwrite or close another branch's fix list
@@ -32,17 +34,25 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #308 (Low - fixed, not yet verified): The review workflow can miss its fix-list issue and open a duplicate
 - #430 (Low - fixed, not yet verified): A push to main can cancel main's own release halfway through its upload
 - #431 (Low - fixed, not yet verified): Builds and the clippy report change with every new Rust release
-- #434 (Low - fixed, not yet verified): Deleting a tag can cancel the review run of a branch with the same name
+- #434 (Low - fixed in part, see #565): Deleting a tag can cancel the review run of a branch with the same name
 
-## 2. Release packaging (1 High, 6 Medium, 8 Low)
+## 2. Release packaging (1 High, 10 Medium, 12 Low)
 
 **Shared fix:** Signing, notarization, runtime and file associations per platform.
 
+- #567 (Low): A macOS build made without SIGN_IDENTITY isn't signed as a bundle, so a shared copy shows as 'damaged'
+- #566 (Low): The Linux install writes an icon cache that can hide icons other apps add later
+- #563 (Low): The installers call a move between a release and its pre-release an update the wrong way round
+- #562 (Low): Moving a Linux install with `--dir` leaves the old program behind when either version is unknown
+- #561 (Medium): A release can go out without the Windows installer its notes promise
+- #559 (Medium): Updating a Windows install made for all users can install a second copy instead (#342's fix doesn't cover it)
+- #558 (Medium): The Windows installer won't build for a pre-release version
+- #557 (Medium): The Linux menu entry doesn't start AbleCraft when the install folder's path has a space, and a pipe or ampersand in it can stop the install
 - #103 (High): The macOS builds are not notarized, so macOS blocks them
 - #16 (Medium): The Windows program is not signed, so SmartScreen warns about it
 - #100 (Medium - fixed, not yet verified): The Linux release is packed by an unpinned, unchecked download
 - #306 (Medium - fixed, not yet verified): The Linux AppImage needs glibc 2.38 or newer
-- #342 (Medium - fixed, not yet verified): Installing a newer version gives no update prompt, and the install location is not remembered
+- #342 (Medium - fixed in part, see #559): Installing a newer version gives no update prompt, and the install location is not remembered
 - #427 (Medium - fixed, not yet verified): The Windows release may not start on a PC without the Visual C++ runtime
 - #428 (Medium - fixed, not yet verified): On macOS, double-clicking a .ablecraft or .als file does not open it
 - #96 (Low - fixed, not yet verified): A missing icon file builds the Windows exe without its icon, silently
@@ -199,10 +209,12 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #229 (Low - fixed, not yet verified): Any window error switches the Graphics setting back to OpenGL
 - #482 (Low - fixed, not yet verified): With an unknown ABLECRAFT_GRAPHICS value, a DirectX start that fails no longer puts the setting back
 
-## 13. Check and tool scripts (5 Low)
+## 13. Check and tool scripts (1 Medium, 6 Low)
 
 **Shared fix:** Make the scripts fail clearly and run from anywhere.
 
+- #568 (Low): single-instance-check.py can end with a traceback instead of FAIL
+- #560 (Medium): mcp-check.py can hang for good, and reports PASS when `wait_for_change` never answers (#102 again)
 - #111 (Low - fixed, not yet verified): `remove-unused-files.ps1`: the soundcraft-dsp part is stale and its module test can misfire
 - #310 (Low - fixed, not yet verified): capture-popups' startup wait can crash or not wait at all
 - #313 (Low - fixed, not yet verified): linux-feature-check finds nothing when run outside the repository root
