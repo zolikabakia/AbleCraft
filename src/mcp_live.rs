@@ -1942,6 +1942,40 @@ mod level_tests {
     }
 }
 
+/// A request still queued when the server restarts (a new token here) is answered with a
+/// refusal in words, not left to time out (#500).
+#[cfg(test)]
+mod restart_tests {
+    use super::*;
+
+    #[test]
+    fn queued_requests_are_refused_when_the_server_restarts() {
+        use std::io::{Read, Write};
+        let mut app = App::for_tests();
+        app.prefs.mcp_enabled = true;
+        app.prefs.mcp_port = 0;
+        let ctx = egui::Context::default();
+        app.mcp_logic(&ctx);
+        let port = app.mcp.server.as_ref().expect("listening").port;
+        let token = app.prefs.mcp_token.clone();
+        let client = std::thread::spawn(move || {
+            let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).expect("connects");
+            let body = r#"{"jsonrpc":"2.0","id":7,"method":"tools/list"}"#;
+            let _ = s.write_all(format!("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes());
+            let mut out = String::new();
+            let _ = s.read_to_string(&mut out);
+            out
+        });
+        // (the request is queued for the app, which doesn't look before the restart)
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        app.prefs.mcp_token = new_token();
+        app.mcp_logic(&ctx);
+        let out = client.join().unwrap();
+        assert!(out.contains("settings changed"), "{out}");
+        assert!(!out.contains("504"), "{out}");
+    }
+}
+
 /// An assistant's own edits don't end a wait_for_change; the person's do (#497).
 #[cfg(test)]
 mod wait_tests {

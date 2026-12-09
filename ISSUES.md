@@ -13,11 +13,11 @@ Every finding is in one of two lists:
 
 |  | Count | Verified? |
 |---|---|---|
-| Fixed and verified (in `FIXED.md`) | 345 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 215 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed and verified (in `FIXED.md`) | 350 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
+| Fixed, not yet verified (here) | 210 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 5 | The fixed half isn't verified on its own; the rest isn't fixed yet |
 | Open, not fixed (here) | 11 | Nothing to verify yet |
-| Numbered findings | 576 | 345 fully verified (60 %) |
+| Numbered findings | 576 | 350 fully verified (61 %) |
 
 Separately:
 
@@ -249,8 +249,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-09 the list holds 13 High, 73 Medium and 143 Low findings
-and 2 Info: 11 open, 5 fixed in part and 215 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-09 the list holds 13 High, 71 Medium and 140 Low findings
+and 2 Info: 11 open, 5 fixed in part and 210 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -275,19 +275,14 @@ one leaves its group.
 | 364 | Security and network | Medium | `map_modulator` maps to the wrong control on a plug-in with more than 256 parameters | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 16:46 |  |
 | 6 | Security and network | Low | Access tokens come from a hasher, not the system's random source | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-05 22:43 |  |
 | 368 | Security and network | Low | Network Sync shows as on with no error when its thread cannot start | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 16:46 |  |
-| 446 | Security and network | Low | `app.command` answers 'unknown command' for commands that exist but can't run here | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 16:46 |  |
 | 8 | Security and network | Info | Anyone on the network can change tempo and start/stop | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-08 16:38 |  |
 | 29 | Security and network | Medium | A stream of UDP packets stops Network Sync from sending | Fixed, not yet verified | 2026-12-03 13:18 | 2026-12-05 16:46 |  |
 | 192 | Security and network | Medium | A copy joining Network Sync can switch the session to its own tempo | Fixed, not yet verified | 2026-12-04 05:02 | 2026-12-07 15:42 |  |
 | 195 | Security and network | Medium | In live mode, an assistant's `save_set` saves hosted plug-ins at their last-saved patch | Fixed, not yet verified | 2026-12-04 05:02 | 2026-12-05 16:46 |  |
 | 196 | Security and network | Medium | An assistant's `export_audio` starts hosted plug-ins off the UI thread, with stale state | Fixed, not yet verified | 2026-12-04 05:02 | 2026-12-05 16:46 |  |
-| 126 | Security and network | Low | On Windows, another user can take over AbleCraft's hand-over pipe | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-08 16:38 |  |
-| 500 | Security and network | Low | Requests queued when the MCP server restarts get a 504 timeout instead of a clear refusal | Fixed, not yet verified | 2026-12-09 07:05 | 2026-12-09 14:20 |  |
-| 30 | MIDI | Medium | Sending MIDI out can stall the audio thread, and its queue has no limit | Fixed, not yet verified | 2026-12-03 13:18 | 2026-12-08 01:24 |  |
 | 416 | MIDI | Medium | On Windows, Rescan MIDI Inputs drops every keyboard that was already connected | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-05 22:28 |  |
 | 369 | MIDI | Low | A MIDI port plugged in while the inputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 22:28 |  |
 | 444 | MIDI | Low | If opening the MIDI outputs takes more than 3 s, AbleCraft starts with none | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 22:28 |  |
-| 438 | MIDI | Medium | Quitting or turning the audio engine off leaves notes sounding on an external synth | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 16:05 |  |
 | 491 | MIDI | Low | A MIDI output plugged in or out while the outputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-09 07:05 | 2026-12-09 14:20 |  |
 | 363 | Interface | Medium | The first plug-in folder change of a session rescans the old folders | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 21:13 |  |
 | 415 | Interface | Medium | View > Zoom In makes the interface smaller on a display scaled above 100 % | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 17:16 |  |
@@ -494,8 +489,8 @@ one leaves its group.
 ## Findings in full, by category
 
 - [Audio engine](review/audio-engine.md) (13)
-- [Security and network](review/security-and-network.md) (11)
-- [MIDI](review/midi.md) (6)
+- [Security and network](review/security-and-network.md) (8)
+- [MIDI](review/midi.md) (4)
 - [Interface](review/interface.md) (67)
 - [Files](review/files.md) (10)
 - [Instruments and effects](review/instruments-and-effects.md) (14)

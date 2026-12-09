@@ -7561,6 +7561,25 @@ impl App {
 mod app_tests {
     use super::*;
 
+    /// Turning the audio engine off and quitting both end every note sent to outside gear: All
+    /// Notes Off goes to every port (#438).
+    #[test]
+    fn engine_off_and_quit_end_notes_sent_out() {
+        for quit in [false, true] {
+            let mut app = App::for_tests();
+            let (tx, rx) = std::sync::mpsc::sync_channel(crate::midi_out::QUEUE);
+            app.engine.lock().midi_out = Some(tx);
+            if quit {
+                eframe::App::on_exit(&mut app, None);
+            } else {
+                app.audio_on = true;
+                app.toggle_audio_engine();
+                assert!(!app.audio_on);
+            }
+            assert!(rx.try_iter().any(|(p, _)| p == usize::MAX), "every port told, quit: {quit}");
+        }
+    }
+
     /// Duplicate, Copy to Arrangement and a recorded note's new clip never leave two clips
     /// playing over each other on one lane (#538).
     #[test]

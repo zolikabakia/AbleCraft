@@ -6,8 +6,8 @@ the record of each finding's status. A group keeps its number for good, so the r
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-09 17:49 UTC: 8 groups with open work (16 open or partly fixed findings), and 19
-groups whose findings are all fixed and wait to be verified. 192 grouped findings are fixed and not
+As of 2026-12-09 18:03 UTC: 8 groups with open work (16 open or partly fixed findings), and 19
+groups whose findings are all fixed and wait to be verified. 187 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -98,7 +98,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #452 (Low - fixed, not yet verified): The capacity test and benchmark start mid-song without chasing the notes already sounding
 - #454 (Low - fixed, not yet verified): The giant-Set report says it reopened whole after comparing only the track count
 
-## 5. Audio thread: allocations, locks and thread starts (9 Medium, 6 Low)
+## 5. Audio thread: allocations, locks and thread starts (8 Medium, 6 Low)
 
 **Shared fix:** Give each device and the engine its buffers in `prepare`, use fixed-size lock-free queues, move frees and thread starts off the audio thread.
 
@@ -108,7 +108,6 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #570 (Low): A Hi-Quality effect hands its inner effect stale or zero sidechain channels
 - #20 (Medium - fixed in part, see #571): Many more allocations on the audio thread every block
 - #21 (Medium - fixed, not yet verified): The output waits on a lock shared with the input callback
-- #30 (Medium - fixed, not yet verified): Sending MIDI out can stall the audio thread, and its queue has no limit
 - #45 (Medium - fixed, not yet verified): Grain Studio allocates hundreds of strings on the audio thread every block
 - #49 (Medium - fixed, not yet verified): Loading a sample into Cycle Blend stalls the audio
 - #60 (Medium - fixed, not yet verified): The tempo follower does heavy work on the audio thread once a second
@@ -220,14 +219,13 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #479 (Low - fixed, not yet verified): Every sample file below 8 kHz is still read as 8 kHz, so it plays too high and too fast (#121 again)
 - #231 (Low - fixed, not yet verified): The SFZ cap of 1,024 settings per header lets about 2,047 through
 
-## 19. Hanging notes (2 Medium, 3 Low)
+## 19. Hanging notes (1 Medium, 3 Low)
 
 **Shared fix:** Track sounding notes per output and send note-offs whenever a route, chain, effect or the engine changes or stops.
 
 - #575 (Low): A panic in `all_notes_off` when an instrument is switched off isn't counted
 - #569 (Medium): A muted or soloed-out chain in an instrument rack leaves notes hanging (#213 again)
 - #514 (Low - fixed, not yet verified): Cycle Blend and the granular instruments start notes queued before a Stop, which then hang
-- #438 (Medium - fixed, not yet verified): Quitting or turning the audio engine off leaves notes sounding on an external synth
 - #174 (Low - fixed, not yet verified): The Drum Synth's pads can leave a note held
 
 ## 22. Network Sync (2 Medium, 1 Low, 1 Info)
@@ -255,11 +253,10 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #205 (Medium - fixed, not yet verified): Reopening the output at another sample rate drops MIDI out, chase and plug-in state
 - #283 (Medium - fixed, not yet verified): Clicking the beat ruler while playing skips note chasing
 
-## 37. MCP and scripting: permissions and paths (2 Low)
+## 37. MCP and scripting: permissions and paths (1 Low)
 
 **Shared fix:** Tighten what an assistant or script may reach (links, Origin/Host, levels and their wording).
 
-- #126 (Low - fixed, not yet verified): On Windows, another user can take over AbleCraft's hand-over pipe
 - #6 (Low - fixed, not yet verified): Access tokens come from a hasher, not the system's random source
 
 ## 38. Comments and process (11 Low, 1 Info)
@@ -279,15 +276,13 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #450 (Low - fixed, not yet verified): The plug-in shutdown comment in `main.rs` sits above the graphics fallback
 - #467 (Low - fixed, not yet verified): Four more doc comments sit on the wrong item
 
-## 21. MCP: tool behaviour (3 Medium, 2 Low)
+## 21. MCP: tool behaviour (3 Medium)
 
 **Shared fix:** Per-tool fixes in `mcp.rs`/`mcp_live.rs`.
 
-- #500 (Low - fixed, not yet verified): Requests queued when the MCP server restarts get a 504 timeout instead of a clear refusal
 - #195 (Medium - fixed, not yet verified): In live mode, an assistant's `save_set` saves hosted plug-ins at their last-saved patch
 - #196 (Medium - fixed, not yet verified): An assistant's `export_audio` starts hosted plug-ins off the UI thread, with stale state
 - #364 (Medium - fixed, not yet verified): `map_modulator` maps to the wrong control on a plug-in with more than 256 parameters
-- #446 (Low - fixed, not yet verified): `app.command` answers 'unknown command' for commands that exist but can't run here
 
 ## 24. Frozen tracks and Unfreeze (1 Medium)
 

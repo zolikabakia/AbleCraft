@@ -9,7 +9,7 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES.md` under a new number that names the old one.
 
-On 2026-12-09 this list holds 345 findings: 21 High, 178 Medium and 146 Low.
+On 2026-12-09 this list holds 350 findings: 21 High, 180 Medium and 149 Low.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
@@ -69,7 +69,7 @@ of the commit that took the finding off the open list (named after it).
 | 474 | Low | Note-offs from a timed MIDI effect being switched off can come after a later note-on |  | 2026-12-07 01:41, `b0988b6` | Test `let_go_note_offs_come_first` |
 | 488 | Low | `keep_pool` can start and then tear down a second worker pool for nothing | 2026-12-09 08:32 | 2026-12-09 17:49 | Test `engine::pool_twice_tests::a_pool_asked_for_twice_is_made_once`, corrected to tell pools apart by their workers' channels (it compared the slot holding the pool, so it could not fail), then checked to fail without the skip |
 
-## Security and network (28)
+## Security and network (31)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -82,31 +82,36 @@ of the commit that took the finding off the open list (named after it).
 | 362 | Medium | A device an assistant adds to a frozen track is lost at Unfreeze |  | 2026-12-05 17:48, `20a6dd8` | Test `edits_take_only_what_they_need` |
 | 468 | Medium | A forged Network Sync stamp can still freeze the tempo, and now also cuts honest copies off (#27 again) |  | 2026-12-07 01:41, `b0988b6` | Test `a_forged_stamp_neither_freezes_nor_cuts_off` |
 | 480 | Medium | A joining copy whose first message arrives before it hears the session still switches it to its tempo (#192 again) |  | 2026-12-07 21:40, `eece927` | Test `a_joining_copy_cant_switch_the_session` |
+| 493 | Medium | At the 'Play & navigate' level an assistant can edit the Set through `view.take_lanes` | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `view_commands_that_edit_or_save_need_more`, checked to fail with the fix taken out |
+| 494 | Medium | At the 'Play & navigate' level an assistant can change the person's saved settings through View zoom | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `view_commands_that_edit_or_save_need_more`, checked to fail with the fix taken out |
+| 495 | Medium | `set_clip_notes` takes any clip length and any note start or length | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `an_assistant_builds_and_exports_a_song`, checked to fail with the fix taken out |
 | 7 | Low | A symbolic link in the MCP folder leads outside it |  | 2026-12-05 23:43, `2ad3cf7` | Test `a_link_inside_the_folder_is_refused` |
 | 31 | Low | The MCP server accepts `Origin: null` and a missing Host |  | 2026-12-05 23:43, `2ad3cf7` | Test `null_origins_and_missing_hosts_are_refused` |
 | 32 | Low | A link in the Automation folder lets screenshots be written outside it |  | 2026-12-05 23:43, `2ad3cf7` | Test `a_link_inside_the_folder_is_refused` |
 | 125 | Low | The single-instance listener can be stalled or made to use up memory | 2026-12-05 22:43 | 2026-12-07 01:41, `b0988b6` | Test `idle_connections_dont_stop_the_hand_overs` |
+| 126 | Low | On Windows, another user can take over AbleCraft's hand-over pipe | 2026-12-08 16:38 | 2026-12-09 18:03 | Tests `single::pipe_secret_tests::the_secret_is_random_and_kept` (the pipe is named with the secret) and the new `each_home_gets_its_own_secret` (from the system's random source), each checked to fail with its part of the fix taken out |
 | 199 | Low | At the Edit level an assistant can record from the microphone, which the permission text does not say |  | 2026-12-05 23:43, `2ad3cf7` | Test `every_action_has_a_level_or_is_held_back` |
 | 200 | Low | The Allow window describes `file.new` as writing a file, but it replaces the open Set |  | 2026-12-05 23:43, `2ad3cf7` | Test `new_set_by_command_is_described_as_replacing` |
 | 201 | Low | An assistant can still focus the browser search box through `navigate.browser` |  | 2026-12-05 23:43, `2ad3cf7` | Test `every_action_has_a_level_or_is_held_back` |
 | 365 | Low | MCP tools count bars from 1 in `live_state` and from 0 everywhere else | 2026-12-05 16:46 | 2026-12-07 01:41, `b0988b6` | Test `live_state_counts_bars_from_zero` |
 | 366 | Low | An MCP export that outlasts the HTTP wait keeps rendering and blocks every later export | 2026-12-05 16:46 | 2026-12-06 01:57, `d1496dd` | Test `an_export_past_its_deadline_stops` |
 | 367 | Low | `set_tempo_key` turns any scale word other than 'minor' into major |  | 2026-12-05 17:48, `20a6dd8` | Test `edits_take_only_what_they_need` |
+| 446 | Low | `app.command` answers 'unknown command' for commands that exist but can't run here | 2026-12-05 16:46 | 2026-12-09 18:03 | Test `control::command_answer_tests::a_known_command_is_not_called_unknown`, checked to fail with every failure called unknown (the answer moved into `command_answer` for it, same behaviour) |
 | 458 | Low | Eight idle connections still stop the single-instance listener for good |  | 2026-12-07 01:41, `b0988b6` | Test `idle_connections_dont_stop_the_hand_overs` |
 | 463 | Low | Network Sync drops gossiped addresses on VPNs and LANs with public addresses |  | 2026-12-07 01:41, `b0988b6` | Test `gossip_keeps_vpn_and_same_subnet_addresses` |
 | 466 | Low | Every MCP message, read-only ones too, makes the next edit run the full Set check |  | 2026-12-07 01:41, `b0988b6` | A test checked to fail with its fix taken out (round 108 of the refactor log, which names the round’s tests together) |
-| 493 | Medium | At the 'Play & navigate' level an assistant can edit the Set through `view.take_lanes` | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `view_commands_that_edit_or_save_need_more`, checked to fail with the fix taken out |
-| 494 | Medium | At the 'Play & navigate' level an assistant can change the person's saved settings through View zoom | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `view_commands_that_edit_or_save_need_more`, checked to fail with the fix taken out |
-| 495 | Medium | `set_clip_notes` takes any clip length and any note start or length | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `an_assistant_builds_and_exports_a_song`, checked to fail with the fix taken out |
-| 498 | Low | The MCP server refuses a valid token when the client writes 'bearer' in another case | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `view_commands_that_edit_or_save_need_more`, checked to fail with the fix taken out |
 | 496 | Low | `run_command` reports success for commands that did nothing | 2026-12-09 14:20 | 2026-12-09 18:40 | Test `keys_and_commands_act_only_where_they_belong`, checked to fail with the fix taken out |
 | 497 | Low | `wait_for_change` ends on an assistant's own edits, not only the person's | 2026-12-09 14:20 | 2026-12-09 18:40 | Test `a_wait_ends_on_the_persons_edits_only`, checked to fail with the fix taken out |
+| 498 | Low | The MCP server refuses a valid token when the client writes 'bearer' in another case | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `view_commands_that_edit_or_save_need_more`, checked to fail with the fix taken out |
+| 500 | Low | Requests queued when the MCP server restarts get a 504 timeout instead of a clear refusal | 2026-12-09 14:20 | 2026-12-09 18:03 | Test `mcp_live::restart_tests::queued_requests_are_refused_when_the_server_restarts` (new: a request queued over HTTP, then a new token), checked to fail with the server dropped with its queue |
 
-## MIDI (5)
+## MIDI (7)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
+| 30 | Medium | Sending MIDI out can stall the audio thread, and its queue has no limit | 2026-12-08 01:24 | 2026-12-09 18:03 | Test `engine::midi_out_queue_tests::a_stuck_port_drops_messages_without_waiting` (no memory asked for, the queue full and the rest dropped), checked to fail with the list of notes sent out left to grow; the queue's limit is in its type (`SyncSender`, made by `sync_channel(QUEUE)`) |
 | 360 | Medium | With EXT sync on, an external MIDI Start, Stop or Continue waits for the next redraw |  | 2026-12-05 23:43, `2ad3cf7` | Test `transport_messages_wake_the_window` |
+| 438 | Medium | Quitting or turning the audio engine off leaves notes sounding on an external synth | 2026-12-05 16:05 | 2026-12-09 18:03 | Tests `app::app_tests::engine_off_and_quit_end_notes_sent_out` (new: turning the engine off and quitting) and `engine::routing_engine_tests::notes_sent_out_always_end`, checked to fail with each of the three parts taken out |
 | 459 | Medium | Every Stop sends Sustain Off and All Notes Off to every MIDI output port |  | 2026-12-07 01:41, `b0988b6` | Test `notes_sent_out_always_end` |
 | 460 | Medium | Reopening the output at another sample rate leaves notes hanging on an external synth |  | 2026-12-07 01:41, `b0988b6` | Test `a_new_output_rate_keeps_midi_out_and_the_groove` |
 | 470 | Medium | After the output changes sample rate, MIDI clock out stops |  | 2026-12-07 01:41, `b0988b6` | Test `a_new_output_rate_keeps_midi_out_and_the_groove` |
