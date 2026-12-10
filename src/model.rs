@@ -774,6 +774,27 @@ pub struct AutoPoint {
     pub beat: f64,
     /// Normalized 0..1 (0 = the control's lowest position, 1 = its highest).
     pub value: f32,
+    /// How the line to the next point bends (-1..1, 0 straight): above 0 it starts slowly and
+    /// speeds up, below 0 it starts quickly and eases in. Bent by Alt-dragging the line.
+    #[serde(default, skip_serializing_if = "is_zero_f32")]
+    pub curve: f32,
+}
+
+fn is_zero_f32(x: &f32) -> bool {
+    *x == 0.0
+}
+
+/// Where a bent segment is at `t` (0..1 along it) for its `curve` (-1..1, 0 straight).
+pub fn curved(t: f64, curve: f32) -> f64 {
+    let t = t.clamp(0.0, 1.0);
+    let c = curve.clamp(-1.0, 1.0) as f64;
+    if c.abs() < 1e-4 {
+        t
+    } else if c > 0.0 {
+        t.powf(1.0 + 4.0 * c)
+    } else {
+        1.0 - (1.0 - t).powf(1.0 - 4.0 * c)
+    }
 }
 
 /// What an envelope draws on.
@@ -872,7 +893,7 @@ impl AutoLane {
             let (a, b) = (w[0], w[1]);
             if beat >= a.beat && beat <= b.beat {
                 let span = (b.beat - a.beat).max(1e-9);
-                return a.value + (b.value - a.value) * ((beat - a.beat) / span) as f32;
+                return a.value + (b.value - a.value) * curved((beat - a.beat) / span, a.curve) as f32;
             }
         }
         last.value
@@ -932,7 +953,7 @@ impl Track {
             let end = end_beat.max(16.0);
             self.auto.push(AutoLane {
                 target,
-                points: vec![AutoPoint { beat: 0.0, value: v }, AutoPoint { beat: end, value: v }],
+                points: vec![AutoPoint { beat: 0.0, value: v, curve: 0.0 }, AutoPoint { beat: end, value: v, curve: 0.0 }],
                 unlinked: 0.0,
             });
         }
@@ -3497,9 +3518,9 @@ fn delete_time_in(t: &mut Track, a: f64, len: f64) {
         }
         if after {
             let at = l.points.partition_point(|p| p.beat < a);
-            l.points.insert(at, AutoPoint { beat: a, value: vb });
+            l.points.insert(at, AutoPoint { beat: a, value: vb, curve: 0.0 });
             if (va - vb).abs() > 1e-6 {
-                l.points.insert(at, AutoPoint { beat: a, value: va });
+                l.points.insert(at, AutoPoint { beat: a, value: va, curve: 0.0 });
             }
         }
     }
@@ -3547,8 +3568,8 @@ fn insert_time_in(t: &mut Track, at: f64, len: f64) {
         }
         if after {
             let k = l.points.partition_point(|p| p.beat < at);
-            l.points.insert(k, AutoPoint { beat: at + len, value: v });
-            l.points.insert(k, AutoPoint { beat: at, value: v });
+            l.points.insert(k, AutoPoint { beat: at + len, value: v, curve: 0.0 });
+            l.points.insert(k, AutoPoint { beat: at, value: v, curve: 0.0 });
         }
     }
     // (the frozen original too, for Unfreeze - #520)
@@ -3572,9 +3593,9 @@ impl Song {
                     .iter()
                     .filter(|l| !l.points.is_empty())
                     .map(|l| {
-                        let mut v = vec![AutoPoint { beat: 0.0, value: l.value_at(a) }];
-                        v.extend(l.points.iter().filter(|p| p.beat > a && p.beat < b).map(|p| AutoPoint { beat: p.beat - a, value: p.value }));
-                        v.push(AutoPoint { beat: (len - 1e-6).max(0.0), value: l.value_at(b) });
+                        let mut v = vec![AutoPoint { beat: 0.0, value: l.value_at(a), curve: 0.0 }];
+                        v.extend(l.points.iter().filter(|p| p.beat > a && p.beat < b).map(|p| AutoPoint { beat: p.beat - a, value: p.value, curve: 0.0 }));
+                        v.push(AutoPoint { beat: (len - 1e-6).max(0.0), value: l.value_at(b), curve: 0.0 });
                         (l.target, v)
                     })
                     .collect();
@@ -3698,7 +3719,7 @@ impl Song {
                 let l = t.ensure_auto(*target, end);
                 // (the pasted piece replaces the held gap `insert_time` left)
                 l.points.retain(|p| !(p.beat >= at && p.beat < end));
-                l.points.extend(pts.iter().map(|p| AutoPoint { beat: p.beat + at, value: p.value }));
+                l.points.extend(pts.iter().map(|p| AutoPoint { beat: p.beat + at, value: p.value, curve: 0.0 }));
                 l.points.sort_by(|x, y| x.beat.total_cmp(&y.beat));
             }
             t.arrangement.sort_by(|x, y| x.start.total_cmp(&y.start));
@@ -3743,7 +3764,7 @@ mod time_tests {
     fn time_edits_keep_edges_signatures_and_locators() {
         let mut s = Song::empty();
         let a = s.add_track(TrackKind::Audio, 0);
-        s.tracks[a].auto = vec![AutoLane { target: AutoTarget::Volume, points: vec![AutoPoint { beat: 0.0, value: 0.0 }, AutoPoint { beat: 100.0, value: 1.0 }], unlinked: 0.0 }];
+        s.tracks[a].auto = vec![AutoLane { target: AutoTarget::Volume, points: vec![AutoPoint { beat: 0.0, value: 0.0, curve: 0.0 }, AutoPoint { beat: 100.0, value: 1.0, curve: 0.0 }], unlinked: 0.0 }];
         s.delete_time(10.0, 80.0);
         let l = &s.tracks[a].auto[0];
         // just after the cut, the volume the audio there played at (0.9), not a line from 0 to 1
@@ -3795,7 +3816,7 @@ mod time_tests {
     fn time_edits_move_every_lane() {
         let mut s = Song::empty();
         let a = s.add_track(TrackKind::Audio, 0);
-        s.master.auto.push(AutoLane { target: AutoTarget::Tempo, points: vec![AutoPoint { beat: 0.0, value: 0.2 }, AutoPoint { beat: 128.0, value: 0.8 }], unlinked: 0.0 });
+        s.master.auto.push(AutoLane { target: AutoTarget::Tempo, points: vec![AutoPoint { beat: 0.0, value: 0.2, curve: 0.0 }, AutoPoint { beat: 128.0, value: 0.8, curve: 0.0 }], unlinked: 0.0 });
         s.sig_changes.push(SigChange { beat: 64.0, num: 3, den: 4 });
         let clip = ArrClip { start: 40.0, len: 8.0, clip: Clip::midi("t", [0, 0, 0], 8.0), offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0 };
         s.tracks[a].takes = vec![TakeLane { name: "Take 1".into(), clips: vec![clip], comped: vec![(40.0, 48.0)] }];
@@ -3810,8 +3831,8 @@ mod time_tests {
         let mut s = Song::empty();
         let a = s.add_track(TrackKind::Audio, 0);
         s.tracks[a].auto = vec![
-            AutoLane { target: AutoTarget::Volume, points: vec![AutoPoint { beat: 1.0, value: 0.9 }], unlinked: 0.0 },
-            AutoLane { target: AutoTarget::Pan, points: vec![AutoPoint { beat: 2.0, value: 0.1 }], unlinked: 0.0 },
+            AutoLane { target: AutoTarget::Volume, points: vec![AutoPoint { beat: 1.0, value: 0.9, curve: 0.0 }], unlinked: 0.0 },
+            AutoLane { target: AutoTarget::Pan, points: vec![AutoPoint { beat: 2.0, value: 0.1, curve: 0.0 }], unlinked: 0.0 },
         ];
         let chunk = s.copy_time(0.0, 4.0);
         s.tracks[a].auto.remove(0);
@@ -4033,15 +4054,15 @@ mod time_tests {
         // pitch: an octave up doubles, the envelope adds to the knob
         c.transpose = 12.0;
         assert!((clip_pitch(&c, 0.0, 0.0) - 2.0).abs() < 1e-9);
-        c.envelopes.push(AutoLane { target: AutoTarget::Transpose, points: vec![AutoPoint { beat: 0.0, value: 0.375 }], unlinked: 0.0 });
+        c.envelopes.push(AutoLane { target: AutoTarget::Transpose, points: vec![AutoPoint { beat: 0.0, value: 0.375, curve: 0.0 }], unlinked: 0.0 });
         assert!((clip_pitch(&c, 0.0, 0.0) - 1.0).abs() < 1e-6, "12 + (0.375 * 96 - 48) = 0");
         // an unlinked envelope loops on its own: a two-beat ramp read after five beats of play
-        let mut l = AutoLane { target: AutoTarget::Volume, points: vec![AutoPoint { beat: 0.0, value: 0.0 }, AutoPoint { beat: 2.0, value: 1.0 }], unlinked: 0.0 };
+        let mut l = AutoLane { target: AutoTarget::Volume, points: vec![AutoPoint { beat: 0.0, value: 0.0, curve: 0.0 }, AutoPoint { beat: 2.0, value: 1.0, curve: 0.0 }], unlinked: 0.0 };
         assert!((l.value_in_clip(1.0, 5.0) - 0.5).abs() < 1e-6, "linked reads the clip position");
         l.unlinked = 2.0;
         assert!((l.value_in_clip(1.0, 5.0) - 0.5).abs() < 1e-6 && (l.value_in_clip(0.0, 4.5) - 0.25).abs() < 1e-6, "unlinked reads its own loop");
         // sample offset: the middle is none, the top eight sixteenths ahead
-        c.envelopes.push(AutoLane { target: AutoTarget::SampleOffset, points: vec![AutoPoint { beat: 0.0, value: 1.0 }], unlinked: 0.0 });
+        c.envelopes.push(AutoLane { target: AutoTarget::SampleOffset, points: vec![AutoPoint { beat: 0.0, value: 1.0, curve: 0.0 }], unlinked: 0.0 });
         assert!((clip_offset(&c, 0.0, 0.0) - 2.0).abs() < 1e-9);
     }
 
@@ -4155,7 +4176,7 @@ mod auto_tests {
     fn envelope_holds_and_interpolates() {
         let lane = AutoLane {
             target: AutoTarget::Volume,
-            points: vec![AutoPoint { beat: 4.0, value: 0.25 }, AutoPoint { beat: 8.0, value: 0.75 }], unlinked: 0.0
+            points: vec![AutoPoint { beat: 4.0, value: 0.25, curve: 0.0 }, AutoPoint { beat: 8.0, value: 0.75, curve: 0.0 }], unlinked: 0.0
         };
         assert!((lane.value_at(0.0) - 0.25).abs() < 1e-6, "holds before the first point");
         assert!((lane.value_at(4.0) - 0.25).abs() < 1e-6);
@@ -4581,11 +4602,11 @@ pub fn demo_song() -> Song {
     s.tracks[ki].auto.push(AutoLane {
         target: AutoTarget::Volume,
         points: vec![
-            AutoPoint { beat: 0.0, value: vol_norm(-14.0) },
-            AutoPoint { beat: 16.0, value: vol_norm(-14.0) },
-            AutoPoint { beat: 32.0, value: vol_norm(-4.0) },
-            AutoPoint { beat: 44.0, value: vol_norm(-4.0) },
-            AutoPoint { beat: 48.0, value: vol_norm(-9.0) },
+            AutoPoint { beat: 0.0, value: vol_norm(-14.0), curve: 0.0 },
+            AutoPoint { beat: 16.0, value: vol_norm(-14.0), curve: 0.0 },
+            AutoPoint { beat: 32.0, value: vol_norm(-4.0), curve: 0.0 },
+            AutoPoint { beat: 44.0, value: vol_norm(-4.0), curve: 0.0 },
+            AutoPoint { beat: 48.0, value: vol_norm(-9.0), curve: 0.0 },
         ], unlinked: 0.0
     });
     if let Some(uid) = flt_uid {
@@ -4602,10 +4623,10 @@ pub fn demo_song() -> Song {
             s.tracks[bi].auto.push(AutoLane {
                 target: AutoTarget::Device { dev: uid, param: idx as u8 },
                 points: vec![
-                    AutoPoint { beat: 0.0, value: lo },
-                    AutoPoint { beat: 24.0, value: lo },
-                    AutoPoint { beat: 40.0, value: hi },
-                    AutoPoint { beat: 56.0, value: lo },
+                    AutoPoint { beat: 0.0, value: lo, curve: 0.0 },
+                    AutoPoint { beat: 24.0, value: lo, curve: 0.0 },
+                    AutoPoint { beat: 40.0, value: hi, curve: 0.0 },
+                    AutoPoint { beat: 56.0, value: lo, curve: 0.0 },
                 ], unlinked: 0.0
             });
         }
@@ -5412,7 +5433,7 @@ mod return_tests {
         }
         s.fix();
         s.tracks[a].sends = vec![0.1, 0.2, 0.3];
-        let lane = |k: usize| AutoLane { target: AutoTarget::Send(k), points: vec![AutoPoint { beat: 0.0, value: 0.5 }], unlinked: 0.0 };
+        let lane = |k: usize| AutoLane { target: AutoTarget::Send(k), points: vec![AutoPoint { beat: 0.0, value: 0.5, curve: 0.0 }], unlinked: 0.0 };
         s.tracks[a].auto = vec![lane(0), lane(1)];
         let mut c = Clip::midi("c", [0, 0, 0], 4.0);
         c.envelopes = vec![lane(0), lane(2)];
@@ -5563,7 +5584,7 @@ mod group_block_tests {
         let mut c = Clip::midi("w", [0, 0, 0], 8.0);
         c.warp_bpm = 120.0;
         c.warp_markers = vec![[2.0, 1.0]];
-        c.envelopes = vec![AutoLane { target: AutoTarget::Volume, points: vec![AutoPoint { beat: 4.0, value: 0.5 }], unlinked: 0.0 }];
+        c.envelopes = vec![AutoLane { target: AutoTarget::Volume, points: vec![AutoPoint { beat: 4.0, value: 0.5, curve: 0.0 }], unlinked: 0.0 }];
         // (the clip's beats scale by new / old tempo, as its length always did)
         set_warp_bpm(&mut c, 60.0);
         assert_eq!(c.length, 4.0);
@@ -6020,5 +6041,23 @@ mod frozen_time_tests {
         assert_eq!((s.tracks[t].arrangement[0].start, fz(&s)), (48.0, 48.0));
         s.delete_time(0.0, 8.0);
         assert_eq!((s.tracks[t].arrangement[0].start, fz(&s)), (40.0, 40.0));
+    }
+}
+
+/// A bent automation segment passes below (curve up) or above (curve down) the straight line
+/// between its points, and a Set saved before curves existed still reads (straight lines).
+#[cfg(test)]
+mod curve_tests {
+    use super::*;
+
+    #[test]
+    fn a_bent_segment_bends_and_old_sets_still_read() {
+        let lane = |c: f32| AutoLane { target: AutoTarget::Volume, points: vec![AutoPoint { beat: 0.0, value: 0.0, curve: c }, AutoPoint { beat: 4.0, value: 1.0, curve: 0.0 }], unlinked: 0.0 };
+        let straight = lane(0.0).value_at(2.0);
+        assert!(lane(0.8).value_at(2.0) < straight - 0.1, "a curve up starts slowly");
+        assert!(lane(-0.8).value_at(2.0) > straight + 0.1, "a curve down starts quickly");
+        assert!((lane(0.8).value_at(4.0) - 1.0).abs() < 1e-6 && lane(0.8).value_at(0.0).abs() < 1e-6, "the ends stay put");
+        let old: AutoPoint = serde_json::from_str(r#"{"beat":1.0,"value":0.5}"#).unwrap();
+        assert_eq!(old.curve, 0.0);
     }
 }

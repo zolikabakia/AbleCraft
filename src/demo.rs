@@ -295,10 +295,10 @@ pub fn showcase_song(samples: &Path) -> Song {
     s.master.auto.push(AutoLane {
         target: AutoTarget::Tempo,
         points: vec![
-            AutoPoint { beat: 0.0, value: tempo_to_norm(120.0) },
-            AutoPoint { beat: 40.0, value: tempo_to_norm(120.0) },
-            AutoPoint { beat: 48.0, value: tempo_to_norm(124.0) },
-            AutoPoint { beat: 56.0, value: tempo_to_norm(118.0) },
+            AutoPoint { beat: 0.0, value: tempo_to_norm(120.0), curve: 0.0 },
+            AutoPoint { beat: 40.0, value: tempo_to_norm(120.0), curve: 0.0 },
+            AutoPoint { beat: 48.0, value: tempo_to_norm(124.0), curve: 0.0 },
+            AutoPoint { beat: 56.0, value: tempo_to_norm(118.0), curve: 0.0 },
         ],
         unlinked: 0.0,
     });
@@ -405,7 +405,7 @@ pub fn arrange_three_minutes(s: &mut Song) {
     s.loop_len = b(16.0);
     // the tempo: 120, rising through each build to 124 for the drops, easing to 116 at the end
     s.master.auto.retain(|l| !matches!(l.target, AutoTarget::Tempo | AutoTarget::Volume));
-    let tp = |bars: f64, bpm: f64| AutoPoint { beat: b(bars), value: tempo_to_norm(bpm) };
+    let tp = |bars: f64, bpm: f64| AutoPoint { beat: b(bars), value: tempo_to_norm(bpm), curve: 0.0 };
     s.master.auto.push(AutoLane {
         target: AutoTarget::Tempo,
         points: vec![tp(0.0, 120.0), tp(24.0, 120.0), tp(32.0, 124.0), tp(47.9, 124.0), tp(48.0, 120.0), tp(56.0, 120.0), tp(60.0, 124.0), tp(76.0, 124.0), tp(90.0, 116.0)],
@@ -413,14 +413,14 @@ pub fn arrange_three_minutes(s: &mut Song) {
     });
     // a fade at the end
     let vol = |db: f32| ((db + 70.0) / 76.0).clamp(0.0, 1.0);
-    s.master.auto.push(AutoLane { target: AutoTarget::Volume, points: vec![AutoPoint { beat: 0.0, value: vol(0.0) }, AutoPoint { beat: b(86.0), value: vol(0.0) }, AutoPoint { beat: b(90.0), value: vol(-40.0) }], unlinked: 0.0 });
+    s.master.auto.push(AutoLane { target: AutoTarget::Volume, points: vec![AutoPoint { beat: 0.0, value: vol(0.0), curve: 0.0 }, AutoPoint { beat: b(86.0), value: vol(0.0), curve: 0.0 }, AutoPoint { beat: b(90.0), value: vol(-40.0), curve: 0.0 }], unlinked: 0.0 });
     // the keys swell into each drop and sink back for the breakdown
     if let Some(ki) = s.tracks.iter().position(|t| t.name == "3 Keys") {
         let t = &mut s.tracks[ki];
         t.auto.retain(|l| l.target != AutoTarget::Volume);
         t.auto.push(AutoLane {
             target: AutoTarget::Volume,
-            points: [(0.0, -16.0), (16.0, -10.0), (32.0, -4.0), (48.0, -9.0), (56.0, -9.0), (60.0, -4.0), (76.0, -6.0), (90.0, -14.0)].iter().map(|(at, db)| AutoPoint { beat: b(*at), value: vol(*db) }).collect(),
+            points: [(0.0, -16.0), (16.0, -10.0), (32.0, -4.0), (48.0, -9.0), (56.0, -9.0), (60.0, -4.0), (76.0, -6.0), (90.0, -14.0)].iter().map(|(at, db)| AutoPoint { beat: b(*at), value: vol(*db), curve: 0.0 }).collect(),
             unlinked: 0.0,
         });
     }
@@ -438,7 +438,7 @@ pub fn arrange_three_minutes(s: &mut Song) {
             t.auto.retain(|l| l.target != target);
             t.auto.push(AutoLane {
                 target,
-                points: [(8.0, 600.0), (24.0, 900.0), (32.0, 2600.0), (48.0, 2600.0), (49.0, 700.0), (56.0, 700.0), (60.0, 2800.0), (76.0, 2800.0), (90.0, 500.0)].iter().map(|(at, hz)| AutoPoint { beat: b(*at), value: f(*hz) }).collect(),
+                points: [(8.0, 600.0), (24.0, 900.0), (32.0, 2600.0), (48.0, 2600.0), (49.0, 700.0), (56.0, 700.0), (60.0, 2800.0), (76.0, 2800.0), (90.0, 500.0)].iter().map(|(at, hz)| AutoPoint { beat: b(*at), value: f(*hz), curve: 0.0 }).collect(),
                 unlinked: 0.0,
             });
         }

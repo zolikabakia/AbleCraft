@@ -122,11 +122,13 @@ impl App {
             }
             ui.horizontal_top(|ui| {
                 let mut action: Option<(usize, i32)> = None;
+                self.dev_rects.clear();
                 for di in 0..n {
                     if let Some(a) = self.device_panel(ui, tr, di, h - 14.0) {
                         action = Some((di, a));
                     }
                 }
+                self.device_drag_frame(ui, tr);
                 if let Some((di, a)) = action {
                     // a new rack for Group (made before the track is borrowed)
                     let rack = match a {
@@ -347,11 +349,25 @@ impl App {
             (knobs_x + cols_total.max(if disp { 0.0 } else { min_w }) + extra_w).max(name_need)
         };
         let track_uid = self.song.track(tr).map(|t| t.uid).unwrap_or(0);
+        // every device that sounds shows its output, left and right, in a strip at its right
+        // edge - red above full scale - so what it does to the level is seen on the device itself
+        // (the Drum Bus has its own Out meter in its panel)
+        let metered = !d.folded && !crate::fx::is_midi_fx(&d.kind) && !crate::fx::is_modulator(&d.kind) && d.kind != "drum_bus";
+        let meter_w = if metered { METER_STRIP_W } else { 0.0 };
+        let w = w + meter_w;
         let (r, resp) = ui.allocate_exact_size(vec2(w, h), Sense::CLICK);
         let p = ui.painter().clone();
         let selected = self.sel.device() == Some(di);
         p.rect_filled(r, crate::theme::rr(3.0), PANEL2());
         p.rect_stroke(r, crate::theme::rr(3.0), Stroke::new(1.0, if selected { SEL() } else { LINE() }), StrokeKind::Inside);
+        self.dev_rects.push((di, r));
+        if metered {
+            let mr = Rect::from_min_max(pos2(r.right() - meter_w + 2.0, r.top() + 24.0), pos2(r.right() - 4.0, r.bottom() - 6.0));
+            let peaks = self.probes.get(&d.uid).filter(|_| d.on).map(|pr| pr.peak_lr).unwrap_or([0.0; 2]);
+            self.device_meter(ui, &p, mr, d.uid, peaks);
+        }
+        // (the controls keep to the left of the meter strip)
+        let r = Rect::from_min_max(r.min, pos2(r.right() - meter_w, r.bottom()));
         if resp.clicked() {
             self.sel.set_device(Some(di));
             self.sel.set_clip(None);
@@ -378,10 +394,18 @@ impl App {
         } else {
             Rect::from_min_max(title.min + vec2(18.0, 0.0), title.max - vec2(58.0, 0.0))
         };
-        let tresp = ui.interact(title_hit, Id::new(("dtitle", d.uid)), Sense::CLICK);
+        let tresp = ui.interact(title_hit, Id::new(("dtitle", d.uid)), Sense::CLICK | Sense::DRAG);
         if tresp.clicked() {
             self.sel.set_device(Some(di));
             self.sel.set_clip(None);
+        }
+        // dragging the title moves the device left or right along the chain
+        if tresp.drag_started() {
+            self.dev_drag = Some((tr, di));
+            self.sel.set_device(Some(di));
+        }
+        if tresp.hovered() && self.dev_drag.is_none() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
         }
         if tresp.double_clicked() {
             nd.folded = !nd.folded;
@@ -738,7 +762,9 @@ impl App {
             }
             if own_panel {
                 let body = Rect::from_min_max(pos2(r.left() + 2.0, title.bottom() + 2.0), pos2(r.right() - 2.0, r.bottom() - 4.0));
-                if d.kind == "grain_stream" {
+                if d.kind == "drum_bus" {
+                    self.drum_bus_panel(ui, &p, body, &d, &mut nd, &mut changed);
+                } else if d.kind == "grain_stream" {
                     self.grain_stream_panel(ui, &p, body, &d, &mut nd, &mut changed);
                 } else {
                     self.grain_studio_panel(ui, &p, body, &d, &mut nd, &mut changed);
@@ -1167,7 +1193,18 @@ impl App {
             p.text(pos2(area.center().x, area.top() + 14.0), Align2::CENTER_CENTER, "Click to draw an envelope for this control", egui::FontId::proportional(12.0), crate::theme::g(150));
         } else {
             let mut line: Vec<egui::Pos2> = vec![pos2(area.left(), v2y(pts[0].value))];
-            line.extend(pts.iter().map(|q| pos2(b2x(q.beat), v2y(q.value))));
+            // (a bent segment through steps along its curve)
+            for (k, q) in pts.iter().enumerate() {
+                line.push(pos2(b2x(q.beat), v2y(q.value)));
+                if let Some(nx) = pts.get(k + 1)
+                    && q.curve.abs() > 1e-4 {
+                        for s in 1..16 {
+                            let t = s as f64 / 16.0;
+                            let v = q.value + (nx.value - q.value) * crate::model::curved(t, q.curve) as f32;
+                            line.push(pos2(b2x(q.beat + (nx.beat - q.beat) * t), v2y(v)));
+                        }
+                    }
+            }
             line.push(pos2(area.right(), v2y(pts[pts.len() - 1].value)));
             p.add(egui::Shape::line(line, Stroke::new(1.8, col)));
             for q in &pts {
@@ -1185,6 +1222,48 @@ impl App {
         let snap = |b: f64| ((b / grid).round() * grid).clamp(0.0, len);
         let near = |pos: egui::Pos2| pts.iter().position(|q| (pos2(b2x(q.beat), v2y(q.value)) - pos).length() < 7.0);
         let drag_id = Id::new("cenv_drag");
+        // Alt+drag between two points bends the line into a curve; Alt+double-click straightens it
+        let alt = ui.input(|i| i.modifiers.alt);
+        let seg_at = |x: f32| -> Option<usize> {
+            let b = x2b(x);
+            pts.windows(2).position(|w| b >= w[0].beat && b < w[1].beat)
+        };
+        let curve_id = Id::new("cenv_curve");
+        if let Some(pos) = resp.hover_pos() {
+            ui.ctx().set_cursor_icon(if near(pos).is_some() {
+                if resp.dragged() { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab }
+            } else if alt && li.is_some() {
+                egui::CursorIcon::ResizeVertical
+            } else {
+                egui::CursorIcon::Crosshair
+            });
+        }
+        if alt && li.is_some() {
+            if resp.drag_started()
+                && let Some(pos) = resp.interact_pointer_pos() {
+                    ui.ctx().data_mut(|d| d.insert_temp(curve_id, seg_at(pos.x)));
+                }
+            if resp.dragged()
+                && let (Some(i), Some(Some(k))) = (li, ui.ctx().data(|d| d.get_temp::<Option<usize>>(curve_id)))
+                    && k + 1 < nc.envelopes[i].points.len() {
+                        let ps = &mut nc.envelopes[i].points;
+                        let rising = ps[k + 1].value >= ps[k].value;
+                        let d = resp.drag_delta().y / 80.0 * if rising { 1.0 } else { -1.0 };
+                        ps[k].curve = (ps[k].curve + d).clamp(-1.0, 1.0);
+                        changed = true;
+                    }
+            if resp.double_clicked()
+                && let (Some(i), Some(pos)) = (li, resp.interact_pointer_pos())
+                    && let Some(k) = seg_at(pos.x)
+                        && let Some(q) = nc.envelopes[i].points.get_mut(k) {
+                            q.curve = 0.0;
+                            changed = true;
+                        }
+        }
+        if resp.drag_stopped() {
+            ui.ctx().data_mut(|d| d.remove::<Option<usize>>(curve_id));
+        }
+        let alt_edit = alt && li.is_some();
         // the value under the pointer
         if let Some(pos) = resp.hover_pos() {
             let v = y2v(pos.y);
@@ -1194,7 +1273,9 @@ impl App {
             };
             p.text(pos + vec2(10.0, -10.0), Align2::LEFT_BOTTOM, shown, egui::FontId::proportional(11.0), TEXT());
         }
-        if resp.double_clicked() {
+        if alt_edit {
+            // (bending, above: no point is added or moved)
+        } else if resp.double_clicked() {
             if let (Some(pos), Some(i)) = (resp.interact_pointer_pos(), li)
                 && let Some(k) = near(pos) {
                     nc.envelopes[i].points.remove(k);
@@ -1219,9 +1300,9 @@ impl App {
                         let (nb, nv) = (snap(x2b(pos.x)), y2v(pos.y));
                         let ps = &mut nc.envelopes[i].points;
                         if ps.is_empty() && nb > 0.0 {
-                            ps.push(AutoPoint { beat: 0.0, value: base_v });
+                            ps.push(AutoPoint { beat: 0.0, value: base_v, curve: 0.0 });
                         }
-                        ps.push(AutoPoint { beat: nb, value: nv });
+                        ps.push(AutoPoint { beat: nb, value: nv, curve: 0.0 });
                         ps.sort_by(|a, b| a.beat.total_cmp(&b.beat));
                         ps.iter().position(|q| (q.beat - nb).abs() < 1e-9 && (q.value - nv).abs() < 1e-6).unwrap_or(0)
                     }
@@ -1229,7 +1310,7 @@ impl App {
                 ui.ctx().data_mut(|d| d.insert_temp(drag_id, k));
                 changed = true;
             }
-        if resp.dragged() {
+        if resp.dragged() && !alt_edit {
             let k = ui.ctx().data(|d| d.get_temp::<usize>(drag_id));
             let i = nc.envelopes.iter().position(|l| l.target == target);
             if let (Some(pos), Some(k), Some(i)) = (resp.interact_pointer_pos(), k, i) {
@@ -1258,7 +1339,7 @@ impl App {
                 changed = true;
             }
         });
-        self.hint(&resp, "Clip Envelope", "Click to add a point, drag a point to move it (Shift: off the grid), double-click a point to take it away. The envelope loops with the clip; Clip Volume is a share of the track's volume.");
+        self.hint(&resp, "Clip Envelope", "Click to add a point, drag a point to move it (Shift: off the grid), double-click a point to take it away. Alt+drag between two points bends the line into a curve; Alt+double-click straightens it. The envelope loops with the clip; Clip Volume is a share of the track's volume.");
         changed
     }
 
@@ -2670,6 +2751,148 @@ fn row_group(kind: &str) -> Option<usize> {
     match kind {
         "filter_delay" => Some(9),
         _ => None,
+    }
+}
+
+/// How wide the stereo meter strip at a device's right edge is.
+pub const METER_STRIP_W: f32 = 16.0;
+
+/// A device meter's state between frames: the levels shown (falling back slowly), the peak
+/// held at the top for a moment, and when each side last went over full scale.
+#[derive(Clone, Copy, Default)]
+pub struct MeterState {
+    level: [f32; 2],
+    hold: [f32; 2],
+    hold_at: [f64; 2],
+    clip_at: [f64; 2],
+}
+
+/// Where `db` (dBFS, -60 to +6) sits up a meter of height `h`, from its bottom.
+fn meter_y(db: f32, h: f32) -> f32 {
+    ((db.clamp(-60.0, 6.0) + 60.0) / 66.0) * h
+}
+
+impl App {
+    /// A device dragged by its title: a line where it would land, between the panels under the
+    /// pointer; let go, it moves there - by the same steps as Move Left / Right, so it never
+    /// lands where the chain's order forbids (an effect before the instrument...).
+    fn device_drag_frame(&mut self, ui: &mut egui::Ui, tr: TrackRef) {
+        let Some((dtr, from)) = self.dev_drag else { return };
+        if dtr != tr || self.dev_rects.is_empty() {
+            self.dev_drag = None;
+            return;
+        }
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        let (down, at) = ui.input(|i| (i.pointer.primary_down(), i.pointer.interact_pos()));
+        let Some(p) = at else { return };
+        // the gap the pointer is nearest: before the first panel whose middle is right of it
+        let gap = self.dev_rects.iter().filter(|(_, r)| r.center().x < p.x).count();
+        let target = if gap > from { gap - 1 } else { gap };
+        if down {
+            if target != from {
+                let x = match gap {
+                    0 => self.dev_rects[0].1.left() - 2.0,
+                    g => self.dev_rects[(g - 1).min(self.dev_rects.len() - 1)].1.right() + 2.0,
+                };
+                let r0 = self.dev_rects[0].1;
+                let lp = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, Id::new("devdrop")));
+                lp.line_segment([pos2(x, r0.top()), pos2(x, r0.bottom())], Stroke::new(3.0, ACCENT()));
+            }
+            return;
+        }
+        self.dev_drag = None;
+        if target == from {
+            return;
+        }
+        let step = if target > from { 1 } else { -1 };
+        let mut cur = from;
+        let mut said = None;
+        if let Some(t) = self.song.track_mut(tr) {
+            while cur != target {
+                match can_move(&t.devices, cur, step) {
+                    Ok(to) => {
+                        t.devices.swap(cur, to);
+                        cur = to;
+                    }
+                    Err(why) => {
+                        said = Some(why.to_string());
+                        break;
+                    }
+                }
+            }
+        }
+        if cur != from {
+            self.sel.set_device(Some(cur));
+            self.changed();
+        }
+        if let Some(why) = said {
+            self.notify(&why);
+        }
+    }
+
+    /// A stereo meter (left and right bars) of what a device puts out: green, yellow near full
+    /// scale and red above it, a held peak line, and a red light on each side that stays lit for
+    /// a while after it went over (a click puts the lights out).
+    pub(crate) fn device_meter(&mut self, ui: &mut egui::Ui, p: &egui::Painter, r: Rect, uid: u64, peaks: [f32; 2]) {
+        // (a device switched off shows nothing: its caller hands no peaks)
+        let now = ui.input(|i| i.time);
+        let on = true;
+        let st = self.dev_meters.entry(uid).or_default();
+        for k in 0..2 {
+            let v = if on { peaks[k] } else { 0.0 };
+            st.level[k] = v.max(st.level[k] * 0.86);
+            if v >= st.hold[k] || now - st.hold_at[k] > 1.5 {
+                st.hold[k] = v;
+                st.hold_at[k] = now;
+            }
+            if v > 1.0 {
+                st.clip_at[k] = now;
+            }
+        }
+        let st = *st;
+        p.rect_filled(r, crate::theme::rr(1.5), crate::theme::g(26));
+        let lamp_h = 4.0;
+        let bars = Rect::from_min_max(pos2(r.left() + 1.0, r.top() + lamp_h + 2.0), pos2(r.right() - 1.0, r.bottom() - 1.0));
+        let bw = (bars.width() - 1.0) * 0.5;
+        let h = bars.height();
+        let db = |x: f32| soundcraft_dsp::gain_to_db(x.max(1e-6));
+        for k in 0..2 {
+            let x0 = bars.left() + k as f32 * (bw + 1.0);
+            let col = Rect::from_min_max(pos2(x0, bars.top()), pos2(x0 + bw, bars.bottom()));
+            let lv = db(st.level[k]);
+            if lv > -60.0 {
+                // segments: green up to -12 dB, yellow to 0 dB, red above full scale
+                for (lo, hi, c) in [(-60.0f32, -12.0f32, GREEN), (-12.0, 0.0, Color32::from_rgb(230, 200, 60)), (0.0, 6.0, Color32::from_rgb(235, 60, 50))] {
+                    if lv <= lo {
+                        break;
+                    }
+                    let y0 = col.bottom() - meter_y(lo, h);
+                    let y1 = col.bottom() - meter_y(lv.min(hi), h);
+                    p.rect_filled(Rect::from_min_max(pos2(col.left(), y1), pos2(col.right(), y0)), 0.0, c);
+                }
+            }
+            let hv = db(st.hold[k]);
+            if hv > -60.0 {
+                let y = col.bottom() - meter_y(hv, h);
+                p.line_segment([pos2(col.left(), y), pos2(col.right(), y)], Stroke::new(1.0, if hv > 0.0 { Color32::from_rgb(235, 60, 50) } else { crate::theme::g(220) }));
+            }
+            let lit = st.clip_at[k] > 0.0 && now - st.clip_at[k] < 3.0;
+            let lamp = Rect::from_min_size(pos2(x0, r.top() + 1.0), vec2(bw, lamp_h));
+            p.rect_filled(lamp, 0.0, if lit { Color32::from_rgb(235, 60, 50) } else { crate::theme::g(52) });
+        }
+        // the 0 dB line
+        let y0 = bars.bottom() - meter_y(0.0, h);
+        p.line_segment([pos2(bars.left(), y0), pos2(bars.right(), y0)], Stroke::new(1.0, crate::theme::g(120)));
+        let resp = ui.interact(r, Id::new(("devmeter", uid)), Sense::CLICK);
+        if resp.clicked()
+            && let Some(m) = self.dev_meters.get_mut(&uid) {
+                m.clip_at = [0.0; 2];
+            }
+        let peak_txt = |x: f32| if x > 1e-6 { format!("{:.1} dB", db(x)) } else { "-inf dB".into() };
+        self.hint(&resp, "Output Meter", &format!("What the device puts out, left and right (red above 0 dB, where it clips). Held peaks: L {}, R {}. The lights at the top stay red a while after a side went over; click to put them out.", peak_txt(st.hold[0]), peak_txt(st.hold[1])));
+        if on && (st.level[0] > 1e-4 || st.level[1] > 1e-4) {
+            ui.ctx().request_repaint();
+        }
     }
 }
 

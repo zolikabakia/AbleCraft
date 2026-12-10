@@ -295,7 +295,7 @@ pub fn is_grain(kind: &str) -> bool {
 
 /// The granular devices with a panel of their own (the others use the knob grid).
 pub fn has_own_panel(kind: &str) -> bool {
-    matches!(kind, "grain_stream" | "grain_studio")
+    matches!(kind, "grain_stream" | "grain_studio" | "drum_bus")
 }
 
 /// Devices whose panel shows their sample's waveform (and take a sample dropped on them).

@@ -245,7 +245,7 @@ impl App {
         if let Some(t) = self.song.track_mut(tr) {
             let lane = t.ensure_auto(target, end);
             let at = lane.points.partition_point(|q| q.beat < beat);
-            lane.points.insert(at, AutoPoint { beat, value });
+            lane.points.insert(at, AutoPoint { beat, value, curve: 0.0 });
             self.changed();
         }
     }
@@ -2038,7 +2038,19 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
         let inner_h = (vis.height() - AUTO_PAD * 2.0).max(1.0);
         let v2y = |v: f32| vis.bottom() - AUTO_PAD - v.clamp(0.0, 1.0) * inner_h;
         let y2v = |y: f32| ((vis.bottom() - AUTO_PAD - y) / inner_h).clamp(0.0, 1.0);
-        let pts: Vec<(f32, f32)> = points.iter().map(|q| (b2x(q.beat), v2y(q.value))).collect();
+        // (each bent segment drawn through steps along its curve - see AutoPoint::curve)
+        let mut pts: Vec<(f32, f32)> = Vec::with_capacity(points.len() * 2);
+        for (k, q) in points.iter().enumerate() {
+            pts.push((b2x(q.beat), v2y(q.value)));
+            if let Some(nx) = points.get(k + 1)
+                && q.curve.abs() > 1e-4 {
+                    for s in 1..16 {
+                        let t = s as f64 / 16.0;
+                        let v = q.value + (nx.value - q.value) * crate::model::curved(t, q.curve) as f32;
+                        pts.push((b2x(q.beat + (nx.beat - q.beat) * t), v2y(v)));
+                    }
+                }
+        }
         let fill_col = Color32::from_rgba_unmultiplied(col.r(), col.g(), col.b(), 26);
 
         if pts.is_empty() {
@@ -2085,6 +2097,47 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
 
         // lane interactions (below the points, so points win)
         let lresp = ui.interact(vis, Id::new(("autolane", uid)), Sense::CLICK | Sense::DRAG);
+        // Alt+drag on a line between two points bends it (up or down), Alt+double-click
+        // straightens it again; the pointer shows it while Alt is held over the line
+        let alt = ui.input(|i| i.modifiers.alt);
+        let seg_at = |x: f32| -> Option<usize> {
+            let b = x2b(x);
+            points.windows(2).position(|w| b >= w[0].beat && b < w[1].beat)
+        };
+        if alt && lane_idx.is_some() && lresp.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
+        }
+        let curve_id = Id::new(("autocurve", uid));
+        if lresp.drag_started() && alt
+            && let Some(pos) = lresp.interact_pointer_pos() {
+                ui.ctx().data_mut(|d| d.insert_temp(curve_id, seg_at(pos.x)));
+            }
+        if lresp.dragged()
+            && let (Some(li), Some(Some(k))) = (lane_idx, ui.ctx().data(|d| d.get_temp::<Option<usize>>(curve_id))) {
+                let dy = lresp.drag_delta().y;
+                if let Some(t) = self.song.track_mut(tr)
+                    && let Some(lane) = t.auto.get_mut(li)
+                        && k + 1 < lane.points.len() {
+                            // (dragging up bends the line up, whichever way it runs)
+                            let rising = lane.points[k + 1].value >= lane.points[k].value;
+                            let d = dy / 80.0 * if rising { 1.0 } else { -1.0 };
+                            lane.points[k].curve = (lane.points[k].curve + d).clamp(-1.0, 1.0);
+                            self.changed();
+                        }
+                ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
+            }
+        if lresp.drag_stopped() {
+            ui.ctx().data_mut(|d| d.remove::<Option<usize>>(curve_id));
+        }
+        if lresp.double_clicked() && alt
+            && let (Some(li), Some(pos)) = (lane_idx, lresp.interact_pointer_pos())
+                && let Some(k) = seg_at(pos.x)
+                    && let Some(t) = self.song.track_mut(tr)
+                        && let Some(lane) = t.auto.get_mut(li)
+                            && let Some(q) = lane.points.get_mut(k) {
+                                q.curve = 0.0;
+                                self.changed();
+                            }
         if lresp.clicked() {
             self.sel.set_track(tr);
             // like the original: clicking the dashed line of a lane that doesn't exist
@@ -2098,17 +2151,17 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
                         if let Some(t) = self.song.track_mut(tr) {
                             let lane = t.ensure_auto(target, end);
                             let at = lane.points.partition_point(|q| q.beat < beat);
-                            lane.points.insert(at, AutoPoint { beat, value: ghost_v });
+                            lane.points.insert(at, AutoPoint { beat, value: ghost_v, curve: 0.0 });
                             self.changed();
                         }
                     }
                 }
         }
-        if lresp.double_clicked()
+        if lresp.double_clicked() && !alt
             && let Some(pos) = lresp.interact_pointer_pos() {
                 self.add_auto_point(tr, target, snap(x2b(pos.x)).max(0.0), y2v(pos.y));
             }
-        self.hint(&lresp, "Automation Lane", "Double-click to drop a point; drag points to shape the movement; double-click a point to remove it. Right-click for more options.");
+        self.hint(&lresp, "Automation Lane", "Double-click to drop a point; drag points to shape the movement; double-click a point to remove it. Alt+drag a line between two points to bend it into a curve; Alt+double-click straightens it. Right-click for more options.");
         egui::Popup::context_menu(&lresp).style(crate::menus::dark_menu).show(|ui| {
             if ui.button("Add Point Here").clicked() {
                 if let Some(pos) = ui.input(|i| i.pointer.hover_pos()) {
@@ -2146,6 +2199,9 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
                 let pr = Rect::from_center_size(pos2(x, y), vec2(9.0, 9.0));
                 let pres = ui.interact(pr, Id::new(("autopt", uid, li, idx)), Sense::CLICK | Sense::DRAG);
                 let hov = pres.hovered() || pres.dragged();
+                if hov {
+                    ui.ctx().set_cursor_icon(if pres.dragged() { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab });
+                }
                 p.rect_filled(Rect::from_center_size(pos2(x, y), vec2(6.5, 6.5)), crate::theme::rr(1.0), if hov { ACCENT() } else { crate::theme::g(235) });
                 if pres.drag_started() {
                     self.drag = Some(Drag::AutoPoint { tr, li, idx, area: vis });

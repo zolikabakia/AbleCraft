@@ -44,6 +44,7 @@ const STUDIO_MOD: [(&str, &[&str]); 4] = [
 /// How wide a granular device with its own panel is.
 pub fn panel_width(kind: &str) -> f32 {
     match kind {
+        "drum_bus" => crate::drumbusview::DRUM_BUS_W,
         "grain_stream" => {
             let cols: usize = STREAM_SECTIONS.iter().map(|(_, c)| c.len().div_ceil(2)).sum();
             cols as f32 * (CELL[0] + 2.0) + STREAM_SECTIONS.len() as f32 * 8.0 + 12.0

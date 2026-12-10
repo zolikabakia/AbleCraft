@@ -54,6 +54,8 @@ struct DevRt {
     scope_pos: usize,
     gr: f32,
     peak: f32,
+    /// the left and right peaks of its output since the last look (for its panel's meter)
+    peak_lr: [f32; 2],
     /// what the device reports for its display (a granular instrument's grains)
     points: Vec<f32>,
     /// what the timed MIDI effects remember between chunks
@@ -443,6 +445,8 @@ pub struct Probe {
     pub scope: Vec<f32>,
     pub gr: f32,
     pub peak: f32,
+    /// its output's left and right peaks
+    pub peak_lr: [f32; 2],
     /// a modulator's output now (-1..1, depth included)
     pub modv: f32,
     /// MIDI Monitor: its latest events (pitch, velocity, on) and the notes held now
@@ -2267,10 +2271,17 @@ fn apply_device_auto(devs: &mut [DevRt], lanes: &[AutoLane], beat: f64, elapsed:
 
 fn probe_update(d: &mut DevRt, buf: &[Vec<f32>], n: usize) {
     let mut pk = 0.0f32;
-    for c in buf.iter().take(2) {
+    for (k, c) in buf.iter().take(2).enumerate() {
+        let mut ch = 0.0f32;
         for v in &c[..n] {
-            pk = pk.max(v.abs());
+            ch = ch.max(v.abs());
         }
+        d.peak_lr[k] = d.peak_lr[k].max(ch);
+        pk = pk.max(ch);
+    }
+    // (a mono device: its one channel on both sides)
+    if buf.len() == 1 {
+        d.peak_lr[1] = d.peak_lr[1].max(d.peak_lr[0]);
     }
     d.peak = d.peak.max(pk);
     d.gr = d.gr.max(d.plugin.gain_reduction_db());
@@ -2584,9 +2595,10 @@ impl Rt {
             scope.extend_from_slice(&d.scope[d.scope_pos..]);
             scope.extend_from_slice(&d.scope[..d.scope_pos]);
         }
-        let p = Probe { scope, gr: d.gr, peak: d.peak, modv: d.mod_out, notes: d.mfx.log.clone(), held: d.mfx.down.clone(), chain: d.hit_chain, points: d.points.clone() };
+        let p = Probe { scope, gr: d.gr, peak: d.peak, peak_lr: d.peak_lr, modv: d.mod_out, notes: d.mfx.log.clone(), held: d.mfx.down.clone(), chain: d.hit_chain, points: d.points.clone() };
         d.gr = 0.0;
         d.peak = 0.0;
+        d.peak_lr = [0.0; 2];
         Some(p)
     }
 
@@ -4598,7 +4610,7 @@ fn sync_devices_from(old: &mut Vec<DevRt>, devices: &[Device], sr: f32, offline:
                         }
                         let instrument = p.info().is_instrument;
                         let scope = if crate::fx::wants_scope(&d.kind) { vec![0.0; SCOPE_LEN] } else { vec![] };
-                        let mut dr = DevRt { sounding: Vec::with_capacity(if instrument { 128 } else { 0 }), retiring: None, quiet: 0, uid: d.uid, kind: d.kind.clone(), hit_chain: None, returns: vec![], kit_sep: vec![], sc_src: None, sc_lag: 0, sc_line: vec![], sc_pos: 0, kit_lag: vec![], work: vec![], faulted: false, retry_failed: false, hq, plugin: p, instrument, on: true, cache: vec![], sample_ptr: 0, scope, scope_pos: 0, gr: 0.0, peak: 0.0, points: Vec::with_capacity(96), mfx: MidiFxState { echo_copies: if d.kind == "midi_echo" { Vec::with_capacity(256) } else { vec![] }, ..Default::default() }, mod_targets: vec![], mod_phase: 0.0, mod_env: 0.0, mod_out: 0.0, mod_src: [0.0, 0.0, 0.5, 0.0, 0.0, 0.0], mod_stage: 0, mod_held: 0, chains: vec![], macro_maps: vec![] };
+                        let mut dr = DevRt { sounding: Vec::with_capacity(if instrument { 128 } else { 0 }), retiring: None, quiet: 0, uid: d.uid, kind: d.kind.clone(), hit_chain: None, returns: vec![], kit_sep: vec![], sc_src: None, sc_lag: 0, sc_line: vec![], sc_pos: 0, kit_lag: vec![], work: vec![], faulted: false, retry_failed: false, hq, plugin: p, instrument, on: true, cache: vec![], sample_ptr: 0, scope, scope_pos: 0, gr: 0.0, peak: 0.0, peak_lr: [0.0; 2], points: Vec::with_capacity(96), mfx: MidiFxState { echo_copies: if d.kind == "midi_echo" { Vec::with_capacity(256) } else { vec![] }, ..Default::default() }, mod_targets: vec![], mod_phase: 0.0, mod_env: 0.0, mod_out: 0.0, mod_src: [0.0, 0.0, 0.5, 0.0, 0.0, 0.0], mod_stage: 0, mod_held: 0, chains: vec![], macro_maps: vec![] };
                         if trust_plugin {
                             // (the Set's own values count as already sent: the restored patch is
                             // the plug-in's truth, and those values - its defaults when it was
@@ -6765,7 +6777,7 @@ mod routing_engine_tests {
     #[test]
     fn a_returns_devices_follow_automation_and_modulators() {
         let (mut s, ua, ut_a, _) = with_returns();
-        s.returns[0].auto.push(AutoLane { target: AutoTarget::Device { dev: ut_a, param: 0 }, points: vec![AutoPoint { beat: 0.0, value: 0.0 }, AutoPoint { beat: 64.0, value: 0.0 }], unlinked: 0.0 });
+        s.returns[0].auto.push(AutoLane { target: AutoTarget::Device { dev: ut_a, param: 0 }, points: vec![AutoPoint { beat: 0.0, value: 0.0, curve: 0.0 }, AutoPoint { beat: 64.0, value: 0.0, curve: 0.0 }], unlinked: 0.0 });
         let mut lfo = s.device("mod_lfo").expect("an LFO");
         lfo.toggle_mod_target((ut_a, 1));
         s.returns[0].devices.insert(0, lfo);
@@ -7080,7 +7092,7 @@ mod routing_engine_tests {
         let (fast, slow) = (crate::model::tempo_to_norm(233.0), crate::model::tempo_to_norm(60.0));
         s.master.auto.push(crate::model::AutoLane {
             target: crate::model::AutoTarget::Tempo,
-            points: vec![crate::model::AutoPoint { beat: 0.0, value: fast }, crate::model::AutoPoint { beat: 4.0, value: fast }, crate::model::AutoPoint { beat: 4.0, value: slow }, crate::model::AutoPoint { beat: 64.0, value: slow }],
+            points: vec![crate::model::AutoPoint { beat: 0.0, value: fast, curve: 0.0 }, crate::model::AutoPoint { beat: 4.0, value: fast, curve: 0.0 }, crate::model::AutoPoint { beat: 4.0, value: slow, curve: 0.0 }, crate::model::AutoPoint { beat: 64.0, value: slow, curve: 0.0 }],
             unlinked: 0.0,
         });
         s.loop_on = true;
@@ -8571,7 +8583,7 @@ mod render_track_tests {
         let loud = peak(&super::render_session_clip(&song, ti, s, sr).unwrap().0);
         // Clip Volume drawn at 0% all the way: the clip is silent; 100% leaves it as it was
         let c = song.tracks[ti].slots[s].as_mut().unwrap();
-        c.envelopes = vec![crate::model::AutoLane { target: crate::model::AutoTarget::Volume, points: vec![crate::model::AutoPoint { beat: 0.0, value: 0.0 }], unlinked: 0.0 }];
+        c.envelopes = vec![crate::model::AutoLane { target: crate::model::AutoTarget::Volume, points: vec![crate::model::AutoPoint { beat: 0.0, value: 0.0, curve: 0.0 }], unlinked: 0.0 }];
         let quiet = peak(&super::render_session_clip(&song, ti, s, sr).unwrap().0);
         assert!(loud > 1e-3 && quiet < loud * 0.01, "loud {loud}, quiet {quiet}");
         // and the clip-local position wraps for looping clips
@@ -9173,7 +9185,7 @@ mod rack_automation_tests {
             s.tracks[a].monitor = 0;
             if automate {
                 // the utility's gain held at its lowest (-35 dB) all along the timeline
-                s.tracks[a].auto.push(AutoLane { target: AutoTarget::Device { dev: util_uid, param: gain_k }, points: vec![AutoPoint { beat: 0.0, value: 0.0 }, AutoPoint { beat: 64.0, value: 0.0 }], unlinked: 0.0 });
+                s.tracks[a].auto.push(AutoLane { target: AutoTarget::Device { dev: util_uid, param: gain_k }, points: vec![AutoPoint { beat: 0.0, value: 0.0, curve: 0.0 }, AutoPoint { beat: 64.0, value: 0.0, curve: 0.0 }], unlinked: 0.0 });
             }
             let uid = s.tracks[a].uid;
             let mut rt = Rt::new(&s, 48_000.0);
@@ -9519,7 +9531,7 @@ mod tempo_automation_tests {
         assert!((crate::model::norm_to_tempo(0.5) - 120.0).abs() < 1e-9);
         let mut s = Song::default_set_with(1);
         // 120 BPM rising to 240 over eight beats
-        s.master.auto.push(AutoLane { target: AutoTarget::Tempo, points: vec![AutoPoint { beat: 0.0, value: 0.5 }, AutoPoint { beat: 8.0, value: 1.0 }], unlinked: 0.0 });
+        s.master.auto.push(AutoLane { target: AutoTarget::Tempo, points: vec![AutoPoint { beat: 0.0, value: 0.5, curve: 0.0 }, AutoPoint { beat: 8.0, value: 1.0, curve: 0.0 }], unlinked: 0.0 });
         let mut rt = Rt::new_offline(&s, 48_000.0);
         rt.back_to_arrangement();
         rt.beat = 0.0;
@@ -10119,7 +10131,7 @@ mod tempo_lane_render_tests {
         c.notes.push(Note { pitch: 60, start: 0.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() });
         s.tracks[t].arrangement.push(ArrClip::new(0.0, 8.0, c));
         // the lane holds 60 BPM throughout: 8 beats take 8 s, not the 4 s 120 BPM would
-        s.master.auto.push(AutoLane { target: AutoTarget::Tempo, points: vec![AutoPoint { beat: 0.0, value: crate::model::tempo_to_norm(60.0) }], unlinked: 0.0 });
+        s.master.auto.push(AutoLane { target: AutoTarget::Tempo, points: vec![AutoPoint { beat: 0.0, value: crate::model::tempo_to_norm(60.0), curve: 0.0 }], unlinked: 0.0 });
         s
     }
 

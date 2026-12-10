@@ -236,22 +236,22 @@ pub fn song() -> Song {
     s.tracks[pi].auto.push(AutoLane {
         target: AutoTarget::Volume,
         points: vec![
-            AutoPoint { beat: 0.0, value: vol(-20.0) },
-            AutoPoint { beat: 8.0 * BAR, value: vol(-3.0) },
-            AutoPoint { beat: 48.0 * BAR, value: vol(-3.0) },
-            AutoPoint { beat: 52.0 * BAR, value: vol(2.0) },
-            AutoPoint { beat: 56.0 * BAR, value: vol(-3.0) },
+            AutoPoint { beat: 0.0, value: vol(-20.0), curve: 0.0 },
+            AutoPoint { beat: 8.0 * BAR, value: vol(-3.0), curve: 0.0 },
+            AutoPoint { beat: 48.0 * BAR, value: vol(-3.0), curve: 0.0 },
+            AutoPoint { beat: 52.0 * BAR, value: vol(2.0), curve: 0.0 },
+            AutoPoint { beat: 56.0 * BAR, value: vol(-3.0), curve: 0.0 },
         ],
         unlinked: 0.0,
     });
     s.tracks[li].auto.push(AutoLane {
         target: AutoTarget::Volume,
-        points: vec![AutoPoint { beat: 47.0 * BAR, value: vol(0.0) }, AutoPoint { beat: 48.0 * BAR, value: vol(-6.0) }, AutoPoint { beat: 63.0 * BAR, value: vol(-6.0) }, AutoPoint { beat: 64.0 * BAR, value: vol(0.0) }],
+        points: vec![AutoPoint { beat: 47.0 * BAR, value: vol(0.0), curve: 0.0 }, AutoPoint { beat: 48.0 * BAR, value: vol(-6.0), curve: 0.0 }, AutoPoint { beat: 63.0 * BAR, value: vol(-6.0), curve: 0.0 }, AutoPoint { beat: 64.0 * BAR, value: vol(0.0), curve: 0.0 }],
         unlinked: 0.0,
     });
     for ti in [pi, ki] {
         let lv = s.tracks[ti].volume_db;
-        let lane = AutoLane { target: AutoTarget::Volume, points: vec![AutoPoint { beat: 88.0 * BAR, value: vol(lv) }, AutoPoint { beat: BARS * BAR, value: vol(-70.0) }], unlinked: 0.0 };
+        let lane = AutoLane { target: AutoTarget::Volume, points: vec![AutoPoint { beat: 88.0 * BAR, value: vol(lv), curve: 0.0 }, AutoPoint { beat: BARS * BAR, value: vol(-70.0), curve: 0.0 }], unlinked: 0.0 };
         match s.tracks[ti].auto.iter_mut().find(|l| l.target == AutoTarget::Volume) {
             Some(l) => l.points.extend(lane.points),
             None => s.tracks[ti].auto.push(lane),

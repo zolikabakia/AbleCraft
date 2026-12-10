@@ -98,7 +98,7 @@ fn envelope_lanes(envs: roxmltree::Node, tag: &str, map: &[(String, AutoTarget, 
             };
             // (the first event sits far before the start: it is the value at the start)
             // (held to a million beats, like every song position read)
-            points.push(AutoPoint { beat: (t + shift).clamp(0.0, 1e6), value: conv.norm(v) });
+            points.push(AutoPoint { beat: (t + shift).clamp(0.0, 1e6), value: conv.norm(v), curve: 0.0 });
         }
         points.sort_by(|a, b| a.beat.total_cmp(&b.beat));
         // two points at one beat: the later wins (a step); identical neighbours are dropped

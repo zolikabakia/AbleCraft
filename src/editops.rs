@@ -22,7 +22,7 @@ mod consolidate_tests {
         a.end_marker = 4.0;
         a.notes = vec![n(60, 0.0, 1.0), n(62, 5.0, 1.0)];
         a.groove = Some(1);
-        a.envelopes = vec![AutoLane { target: AutoTarget::Volume, points: vec![AutoPoint { beat: 2.0, value: 0.3 }], unlinked: 0.0 }];
+        a.envelopes = vec![AutoLane { target: AutoTarget::Volume, points: vec![AutoPoint { beat: 2.0, value: 0.3, curve: 0.0 }], unlinked: 0.0 }];
         let mut off = Clip::midi("off", [0, 0, 0], 4.0);
         off.active = false;
         off.notes = vec![n(40, 0.0, 1.0)];
@@ -142,7 +142,7 @@ impl Track {
                 let pts: Vec<AutoPoint> = lane
                     .points
                     .iter()
-                    .flat_map(|p| arr_point_times(c, p.beat).into_iter().map(move |t| AutoPoint { beat: c.start + t - at, value: p.value }))
+                    .flat_map(|p| arr_point_times(c, p.beat).into_iter().map(move |t| AutoPoint { beat: c.start + t - at, value: p.value, curve: 0.0 }))
                     .filter(|p| p.beat >= -1e-9 && p.beat < len)
                     .collect();
                 if pts.is_empty() {
@@ -659,7 +659,7 @@ impl App {
             for p in &mut l.points {
                 p.beat -= at;
             }
-            l.points.insert(0, AutoPoint { beat: 0.0, value: v0 });
+            l.points.insert(0, AutoPoint { beat: 0.0, value: v0, curve: 0.0 });
         }
         let secs = crate::model::secs_between(&self.song, at, at + len);
         let sr = (self.engine.lock().sr as u32).max(8000);
@@ -865,7 +865,7 @@ mod tests {
     #[test]
     fn consolidated_envelopes_are_where_the_clips_play() {
         let mut t = Track::new(1, "t", TrackKind::Midi, [0, 0, 0]);
-        let env = |beat: f64| AutoLane { target: AutoTarget::Volume, points: vec![AutoPoint { beat, value: 0.3 }], unlinked: 0.0 };
+        let env = |beat: f64| AutoLane { target: AutoTarget::Volume, points: vec![AutoPoint { beat, value: 0.3, curve: 0.0 }], unlinked: 0.0 };
         // A: 8 beats long with a point at 3, trimmed to 0..2
         let mut a = Clip::midi("A", [0, 0, 0], 8.0);
         a.envelopes = vec![env(3.0)];
@@ -897,7 +897,7 @@ mod tests {
         app.song.tracks[t].arrangement.push(ArrClip::new(0.0, 80.0, c));
         // 120 BPM until beat 64, then 60 BPM
         let n = |b: f64| crate::model::tempo_to_norm(b);
-        app.song.master.auto.push(AutoLane { target: AutoTarget::Tempo, points: vec![AutoPoint { beat: 0.0, value: n(120.0) }, AutoPoint { beat: 64.0, value: n(120.0) }, AutoPoint { beat: 64.001, value: n(60.0) }], unlinked: 0.0 });
+        app.song.master.auto.push(AutoLane { target: AutoTarget::Tempo, points: vec![AutoPoint { beat: 0.0, value: n(120.0), curve: 0.0 }, AutoPoint { beat: 64.0, value: n(120.0), curve: 0.0 }, AutoPoint { beat: 64.001, value: n(60.0), curve: 0.0 }], unlinked: 0.0 });
         let out = app.render_audio_range(t, 64.0, 8.0).expect("renders");
         let _ = std::fs::remove_dir_all(&dir);
         let frames = out.audio.as_ref().and_then(|a| a.data.as_ref()).map(|d| d.frames()).unwrap_or(0);

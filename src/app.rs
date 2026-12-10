@@ -644,6 +644,12 @@ pub struct App {
     pub inputs: Option<Vec<String>>,
     pub toast: Option<(String, f64)>,
     pub probes: HashMap<u64, crate::engine::Probe>,
+    /// Each device meter's falling levels, held peaks and clip lights (src/detail.rs).
+    pub dev_meters: HashMap<u64, crate::detail::MeterState>,
+    /// Where each device panel of the chain shown sits this frame (for dragging devices).
+    pub dev_rects: Vec<(usize, egui::Rect)>,
+    /// A device being dragged along the chain by its title: its track and place.
+    pub dev_drag: Option<(TrackRef, usize)>,
     pub spec_cache: HashMap<u64, Vec<f32>>,
     pub peak_hold: HashMap<u64, (f32, f64)>,
     pub mixer_split_y: Option<f32>,
@@ -1004,6 +1010,9 @@ impl App {
             inputs: None,
             toast: None,
             probes: HashMap::new(),
+            dev_meters: HashMap::new(),
+            dev_rects: vec![],
+            dev_drag: None,
             spec_cache: HashMap::new(),
             peak_hold: HashMap::new(),
             mixer_split_y: None,
@@ -1317,12 +1326,12 @@ impl App {
                     let l = c.length;
                     c.envelopes = vec![AutoLane {
                         target: AutoTarget::Volume,
-                        points: vec![AutoPoint { beat: 0.0, value: 1.0 }, AutoPoint { beat: l * 0.5, value: 0.35 }, AutoPoint { beat: l * 0.75, value: 0.8 }, AutoPoint { beat: l, value: 1.0 }], unlinked: 0.0
+                        points: vec![AutoPoint { beat: 0.0, value: 1.0, curve: 0.0 }, AutoPoint { beat: l * 0.5, value: 0.35, curve: 0.0 }, AutoPoint { beat: l * 0.75, value: 0.8, curve: 0.0 }, AutoPoint { beat: l, value: 1.0, curve: 0.0 }], unlinked: 0.0
                     }];
                     // (ABLECRAFT_ENVELOPE=unlinked: the envelope loops over three beats of its own)
                     if std::env::var("ABLECRAFT_ENVELOPE").is_ok_and(|v| v == "unlinked") {
                         c.envelopes[0].unlinked = 3.0;
-                        c.envelopes[0].points = vec![AutoPoint { beat: 0.0, value: 1.0 }, AutoPoint { beat: 1.5, value: 0.3 }, AutoPoint { beat: 3.0, value: 1.0 }];
+                        c.envelopes[0].points = vec![AutoPoint { beat: 0.0, value: 1.0, curve: 0.0 }, AutoPoint { beat: 1.5, value: 0.3, curve: 0.0 }, AutoPoint { beat: 3.0, value: 1.0, curve: 0.0 }];
                     }
                 }
         }
@@ -8959,7 +8968,7 @@ mod app_tests {
     fn a_dragged_clip_carries_only_its_own_automation() {
         let mut app = App::for_tests();
         let t = app.song.add_track(TrackKind::Midi, 0);
-        app.song.tracks[t].auto.push(crate::model::AutoLane { target: crate::model::AutoTarget::Volume, points: vec![crate::model::AutoPoint { beat: 2.0, value: 0.3 }, crate::model::AutoPoint { beat: 9.0, value: 0.8 }], unlinked: 0.0 });
+        app.song.tracks[t].auto.push(crate::model::AutoLane { target: crate::model::AutoTarget::Volume, points: vec![crate::model::AutoPoint { beat: 2.0, value: 0.3, curve: 0.0 }, crate::model::AutoPoint { beat: 9.0, value: 0.8, curve: 0.0 }], unlinked: 0.0 });
         app.record_clip_automation(t, 0.0, 4.0);
         for _ in 0..4 {
             app.move_clip_automation(t, 4.0);

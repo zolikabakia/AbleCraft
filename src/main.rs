@@ -46,6 +46,7 @@ mod plugins;
 mod session;
 mod glkeep;
 mod plugkeys;
+mod drumbusview;
 mod editops;
 mod midifile;
 mod selkeep;

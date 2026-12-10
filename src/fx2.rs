@@ -385,7 +385,10 @@ impl Plugin for TubeDrive {
 
 // ------------------------------------------------------------------ Drum Bus
 
-static DRUMBUS_PARAMS: [ParamInfo; 11] = [
+/// The Drum Bus's drive curves: gentle, firmer, and nearly a clipper.
+pub const DRUMBUS_DRIVE_TYPES: &[&str] = &["Soft", "Medium", "Hard"];
+
+static DRUMBUS_PARAMS: [ParamInfo; 12] = [
     lin("trim", "Trim", -24.0, 0.0, 0.0, Unit::Db),
     toggle("comp", "Comp", false),
     lin("drive", "Drive", 0.0, 100.0, 20.0, Unit::Percent),
@@ -397,6 +400,8 @@ static DRUMBUS_PARAMS: [ParamInfo; 11] = [
     lin("boom_decay", "Boom Decay", 0.0, 100.0, 50.0, Unit::Percent),
     lin("output", "Output", -24.0, 12.0, 0.0, Unit::Db),
     lin("mix", "Dry/Wet", 0.0, 100.0, 100.0, Unit::Percent),
+    // (added last, so older Sets load: they keep the soft curve they had)
+    choice("drive_type", "Drive Type", DRUMBUS_DRIVE_TYPES, 0),
 ];
 pub static DRUMBUS_INFO: PluginInfo = PluginInfo { id: "drum_bus", name: "Drum Bus", short_name: "DrumBus", category: Category::Dynamics, params: &DRUMBUS_PARAMS, is_instrument: false, audiosuite: true };
 
@@ -410,6 +415,8 @@ pub struct DrumBus {
     damp: [Biquad; 2],
     boom_in: [Biquad; 2],
     boom: [Biquad; 2],
+    /// how loud the Boom's resonance is now (0..1, for the panel's Bass meter)
+    boom_level: f32,
 }
 impl DrumBus {
     pub fn new() -> Self {
@@ -423,11 +430,16 @@ impl DrumBus {
             damp: bq(LP, 9200.0, 0.707, 0.0, 48000.0),
             boom_in: bq(LP, 120.0, 0.707, 0.0, 48000.0),
             boom: bq(BP, 50.0, 8.0, 0.0, 48000.0),
+            boom_level: 0.0,
         }
     }
 }
 impl Plugin for DrumBus {
     plugin_basics!(DRUMBUS_INFO);
+    /// The panel's Bass meter: how loud the Boom is now.
+    fn display_points(&self, out: &mut Vec<f32>) {
+        out.push(self.boom_level);
+    }
     fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
         self.sr = sr;
     }
@@ -452,7 +464,9 @@ impl Plugin for DrumBus {
         let boom = self.p.g(6) / 100.0;
         let out = db_to_gain(self.p.g(9));
         let wet = self.p.g(10) / 100.0;
+        let curve = self.p.g(11).round() as usize;
         let kf = (-1.0 / (0.002 * self.sr)).exp();
+        let mut boom_peak = 0.0f32;
         let ks = (-1.0 / (0.05 * self.sr)).exp();
         let kc = (-1.0 / (0.08 * self.sr)).exp();
         for i in 0..n {
@@ -468,15 +482,24 @@ impl Plugin for DrumBus {
             for c in 0..nc {
                 let x = io[c][i];
                 let v = x * trim * self.comp * tgain;
-                let mut y = (v * drive).tanh() / drive.tanh().max(0.3);
+                // the drive's curve: Soft rounds gently, Medium pushes harder, Hard all but clips
+                let mut y = match curve {
+                    1 => ((v * drive * 1.8).tanh() * 0.85 + (v * drive * 0.5).tanh() * 0.15) / (drive * 1.8).tanh().max(0.3),
+                    2 => (v * drive * 3.0).clamp(-1.0, 1.0) * 0.9 + (v * drive * 3.0).tanh() * 0.1,
+                    _ => (v * drive).tanh() / drive.tanh().max(0.3),
+                };
                 let hi = self.crunch_hp[c].process_sample(y);
                 y += ((hi * 6.0).tanh() * 0.3 - hi * 0.3) * crunch;
                 y = self.damp[c].process_sample(y);
                 let low = self.boom_in[c].process_sample(v);
-                y += self.boom[c].process_sample(low) * boom * 3.0;
+                let b = self.boom[c].process_sample(low) * boom * 3.0;
+                boom_peak = boom_peak.max(b.abs());
+                y += b;
                 io[c][i] = x * (1.0 - wet) + y * out * wet;
             }
         }
+        // (the Bass meter falls back gently)
+        self.boom_level = boom_peak.min(1.0).max(self.boom_level * 0.9);
     }
 }
 
