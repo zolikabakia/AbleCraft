@@ -361,6 +361,16 @@ impl Pool {
     /// Runs every job - spread over the workers, the calling thread taking its share - and
     /// returns when all are done.
     fn run(&self, jobs: &[DevJob]) {
+        // The first time a thread waits on a channel, the channel sets up that thread's wait
+        // record (two allocations, kept for the thread's life). Done here on the thread's first
+        // run (a short wait, once), not on whichever later block first waits past DONE_SPIN (a
+        // slow machine: the Linux CI runner).
+        thread_local! {
+            static WAITED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+        }
+        if !WAITED.with(|w| w.replace(true)) {
+            let _ = self.done.recv_timeout(std::time::Duration::from_micros(200));
+        }
         let w = self.senders.len();
         let mut sent = 0;
         // (the jobs a full queue sent back, kept here without asking for memory; past the room,
