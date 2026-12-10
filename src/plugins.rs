@@ -45,15 +45,28 @@ pub fn search_override() -> Option<Vec<PathBuf>> {
 /// Apply the search-folder policy to both hosts (once per process): the test / environment
 /// override, else the folders chosen in Settings (the standard ones and the person's own).
 pub fn configure() {
-    CONFIGURED.get_or_init(|| {
-        if let Some(dirs) = search_override() {
-            soundcraft_clap_host::set_search_paths(Some(dirs.clone()));
-            soundcraft_vst3_host::set_search_paths(Some(dirs));
-        } else {
-            let p = crate::prefs::Prefs::load();
-            set_folders(p.plugin_std_dirs, &p.plugin_dirs);
-        }
+    configure_in(&CONFIGURED, search_override(), || {
+        let p = crate::prefs::Prefs::load();
+        (p.plugin_std_dirs, p.plugin_dirs)
     });
+}
+
+/// `configure` with its once-flag, override and saved folders given (for the test). The flag is
+/// set outside any `get_or_init`: `set_folders` sets it too, and setting a OnceLock from inside
+/// its own initialisation waits for itself - the first plug-in scan or plug-in added froze
+/// AbleCraft for good.
+fn configure_in(done: &OnceLock<()>, over: Option<Vec<PathBuf>>, saved: impl FnOnce() -> (bool, Vec<String>)) {
+    if done.get().is_some() {
+        return;
+    }
+    if let Some(dirs) = over {
+        let _ = done.set(());
+        soundcraft_clap_host::set_search_paths(Some(dirs.clone()));
+        soundcraft_vst3_host::set_search_paths(Some(dirs));
+    } else {
+        let (std, extra) = saved();
+        set_folders_in(done, None, std, &extra);
+    }
 }
 
 /// Set once the hosts have their folders: by `configure` from the saved settings, or by
@@ -62,10 +75,14 @@ static CONFIGURED: OnceLock<()> = OnceLock::new();
 
 /// Which folders the hosts scan: the standard CLAP / VST3 folders (when `std`) and `extra`.
 pub fn set_folders(std: bool, extra: &[String]) {
-    if search_override().is_some() {
+    set_folders_in(&CONFIGURED, search_override(), std, extra);
+}
+
+fn set_folders_in(done: &OnceLock<()>, over: Option<Vec<PathBuf>>, std: bool, extra: &[String]) {
+    if over.is_some() {
         return;
     }
-    let _ = CONFIGURED.set(());
+    let _ = done.set(());
     if std && extra.is_empty() {
         soundcraft_clap_host::set_search_paths(None);
         soundcraft_vst3_host::set_search_paths(None);
@@ -199,7 +216,19 @@ pub fn scan_hosted(rescan: bool) -> Vec<PluginEntry> {
     if allow_hosting().is_err() {
         return v;
     }
+    // (each step logged with its time: a plug-in that hangs while it loads is named in the log)
+    let t0 = std::time::Instant::now();
+    log::info!("plug-in scan: CLAP folders");
     let clap = if rescan { soundcraft_clap_host::rescan() } else { soundcraft_clap_host::scan() };
+    log::info!("plug-in scan: {} CLAP plug-ins in {:.1} s", clap.len(), t0.elapsed().as_secs_f64());
+    {
+        for b in soundcraft_vst3_host::scan::find_bundles(&soundcraft_vst3_host::scan::default_search_paths()) {
+            let t = std::time::Instant::now();
+            log::info!("plug-in scan: loading {}", b.display());
+            let r = soundcraft_vst3_host::load_bundle(&b);
+            log::info!("plug-in scan: {} {} in {:.1} s", b.display(), if r.is_ok() { "read" } else { "failed" }, t.elapsed().as_secs_f64());
+        }
+    }
     for d in clap {
         v.push(PluginEntry { id: d.id, name: d.name, vendor: d.vendor, format: "CLAP", category: cat_name(d.category), path: d.path.to_string_lossy().to_string(), version: d.version });
     }
@@ -416,5 +445,83 @@ mod label_tests {
         let list = vec![e("vst3:A", "Doom Comp", "VST3", "C:/Common/VST3/Doom Comp.vst3"), e("vst3:B", "Doom Comp", "VST3", "D:/MyPlugins/Doom Comp.vst3")];
         assert_eq!(plugin_labels(&list), vec!["Doom Comp (VST3, VST3)", "Doom Comp (VST3, MyPlugins)"]);
         assert!(plugin_origin(&list[1]).contains("D:/MyPlugins/Doom Comp.vst3"));
+    }
+}
+
+/// The plug-in folders are set up once without waiting on themselves: the first plug-in scan or
+/// plug-in added froze AbleCraft for good (a OnceLock set from inside its own initialisation).
+#[cfg(test)]
+mod configure_tests {
+    use super::*;
+
+    #[test]
+    fn setting_up_the_folders_never_waits_on_itself() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let done: &'static OnceLock<()> = Box::leak(Box::new(OnceLock::new()));
+            // (the saved settings' path, as a real start takes - the folders of an empty test dir)
+            let dir = std::env::temp_dir().join(format!("ablecraft-cfg-{}", std::process::id()));
+            configure_in(done, None, || (false, vec![dir.to_string_lossy().to_string()]));
+            let first = done.get().is_some();
+            configure_in(done, None, || panic!("set up twice"));
+            // (put the hosts back on the tests' own empty folder)
+            let none = search_override().unwrap_or_default();
+            soundcraft_clap_host::set_search_paths(Some(none.clone()));
+            soundcraft_vst3_host::set_search_paths(Some(none));
+            let _ = tx.send(first);
+        });
+        let r = rx.recv_timeout(std::time::Duration::from_secs(10));
+        assert_eq!(r, Ok(true), "set up once, without hanging");
+    }
+}
+
+/// Loads each installed plug-in bundle on its own, with a time limit, and says which hang.
+/// Run by hand: `cargo test plugin_bundle_probe -- --ignored --nocapture`.
+#[cfg(test)]
+mod bundle_probe {
+    #[test]
+    #[ignore]
+    fn plugin_bundle_probe() {
+        let mut paths: Vec<(bool, std::path::PathBuf)> = vec![];
+        for d in soundcraft_vst3_host::scan::default_search_paths() {
+            for b in soundcraft_vst3_host::scan::find_bundles(&[d]) {
+                paths.push((true, b));
+            }
+        }
+        for d in ["C:/Program Files/Common Files/CLAP"] {
+            for e in walk(std::path::Path::new(d)) {
+                paths.push((false, e));
+            }
+        }
+        for (vst, p) in paths {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let q = p.clone();
+            let t0 = std::time::Instant::now();
+            std::thread::spawn(move || {
+                let r = if vst {
+                    soundcraft_vst3_host::load_bundle(&q).map(|v| v.iter().map(|d| d.name.clone()).collect::<Vec<_>>()).map_err(|e| e.to_string())
+                } else {
+                    soundcraft_clap_host::load_bundle(&q).map(|v| v.iter().map(|d| d.name.clone()).collect::<Vec<_>>()).map_err(|e| e.to_string())
+                };
+                let _ = tx.send(r);
+            });
+            match rx.recv_timeout(std::time::Duration::from_secs(25)) {
+                Ok(r) => println!("{:.1}s {} -> {:?}", t0.elapsed().as_secs_f64(), p.display(), r),
+                Err(_) => println!("HANG (25 s) {}", p.display()),
+            }
+        }
+    }
+
+    fn walk(d: &std::path::Path) -> Vec<std::path::PathBuf> {
+        let mut out = vec![];
+        for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.extension().is_some_and(|x| x == "clap") {
+                out.push(p);
+            } else if p.is_dir() {
+                out.extend(walk(&p));
+            }
+        }
+        out
     }
 }

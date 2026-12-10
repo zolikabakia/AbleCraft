@@ -3,22 +3,6 @@
 Each finding in this category, in full. The rules for recording findings, the review's
 progress and the Work list of every finding are in [`ISSUES.md`](../ISSUES.md).
 
-### - [x] 30. Sending MIDI out can stall the audio thread, and its queue has no limit (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 13:18 UTC, commit `98281ca`
-- **Re-checked:** 2026-12-05 14:21 UTC, still present (targeted review of the rest of part 2)
-- **Fixed:** 2026-12-08 01:24 UTC, on top of commit `394002a`. MIDI out goes through a queue of fixed size (`midi_out::QUEUE`, `try_send`): nothing waits or asks for memory on the audio thread, and a stuck port drops messages instead of filling memory. `ext_on` has room for `EXT_ON_MAX` notes made up front.
-
-`src/midi_out.rs:21`: the engine's `send_midi_out` (`src/engine.rs:3754`) calls `tx.send` on an
-unbounded `std::sync::mpsc::channel` for every note and controller message. That channel allocates
-a new block every few dozen messages, on the audio thread, and `ext_on.push` there can allocate too.
-If the port's send blocks (a stuck driver or virtual port), messages pile up until memory runs out.
-MIDI input, MIDI files, control-surface and pad decoding showed no panics on bad data.
-
-**Fix:** a fixed-size lock-free ring that drops on overflow, and give `ext_on` its capacity up
-front.
-
 ### - [x] 369. A MIDI port plugged in while the inputs open can be opened twice or skipped (Low)
 
 - **Status:** Fixed, not yet verified
@@ -48,17 +32,6 @@ front.
 `src/midi_out.rs:52`: `recv_timeout(3s)` gives up and the names sent later are lost, so `out_ports` stays empty while the thread still holds the ports (exclusively on Windows); start-up also blocks the window for up to 3 s. A slow virtual driver leaves MIDI To empty and surface feedback silent.
 
 **Fix:** keep the receiver and pick up the names later in the UI loop, or let the thread report them asynchronously.
-
-### - [x] 438. Quitting or turning the audio engine off leaves notes sounding on an external synth (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-05 14:21 UTC, commit `db0b913` (targeted review of the rest of part 2, `main.rs` and `build.rs`)
-- **Fixed:** 2026-12-05 16:05 UTC, on top of commit `07a31e6`. `Rt::release_midi_out` sends each note sent out its note-off on its own port and channel, then All Notes Off on every port: at Stop (so when the engine is turned off too) and when AbleCraft closes (with a moment for the MIDI-out thread). Stop is tested (`notes_sent_out_always_end`); quitting is not.
-- **Note:** 2026-12-07 UTC. Put back from the verified list: it was covered only by tests that would also pass without the fix, or by reading; it needs a test that fails without it.
-
-`src/midi_out.rs:40`: the "all notes off on every port" message (port `usize::MAX`) is handled, but nothing in `src/` sends it, and the open notes in `ext_on` are never released at shutdown. A held chord on a hardware synth keeps droning after AbleCraft quits or the engine is turned off.
-
-**Fix:** send `(usize::MAX, [0;3])` from Stop/Panic, from `toggle_audio_engine` and when the app closes, and wait for the MIDI-out thread to drain it before exiting.
 
 ### - [x] 491. A MIDI output plugged in or out while the outputs open can be opened twice or skipped (Low)
 

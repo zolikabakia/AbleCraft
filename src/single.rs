@@ -397,6 +397,18 @@ mod pipe_secret_tests {
         assert_eq!(super::pipe_secret(), a, "the same next time");
     }
 
+    /// Each home gets a secret of its own, from the system's random source: another account
+    /// can't work it out to make the pipe first (#126).
+    #[test]
+    fn each_home_gets_its_own_secret() {
+        let base = std::env::temp_dir().join(format!("ablecraft-keys-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let (a, b) = (super::secret_in(&base.join("a")), super::secret_in(&base.join("b")));
+        let _ = std::fs::remove_dir_all(&base);
+        assert_eq!(a.len(), 32);
+        assert_ne!(a, b, "two homes, two secrets");
+    }
+
     /// An empty or damaged key is replaced by a good one that is then kept (#502).
     #[test]
     fn a_damaged_key_is_replaced_and_kept() {

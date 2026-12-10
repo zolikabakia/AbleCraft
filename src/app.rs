@@ -97,6 +97,12 @@ impl BrowserItem {
     }
 }
 
+/// The computer MIDI keyboard's note keys (by where they sit) and their steps above the octave's C.
+const NOTE_KEYS: [(Key, u8); 18] = [
+    (Key::A, 0), (Key::W, 1), (Key::S, 2), (Key::E, 3), (Key::D, 4), (Key::F, 5), (Key::T, 6), (Key::G, 7), (Key::Y, 8),
+    (Key::H, 9), (Key::U, 10), (Key::J, 11), (Key::K, 12), (Key::O, 13), (Key::L, 14), (Key::P, 15), (Key::Semicolon, 16), (Key::Quote, 17),
+];
+
 /// Where a browser item was dropped.
 #[derive(Clone, Copy, Debug)]
 pub enum DropTarget {
@@ -524,7 +530,14 @@ pub struct App {
     /// The piano-roll key held down now: the track it plays on and its pitch (so its note-off
     /// goes to that track whatever is selected by the time it is let go).
     pub pr_key: Option<(u64, u8)>,
+    /// The press on the piano-roll keys that is down now (or just came up) already sounded
+    /// while held: its click doesn't play it again. (`pr_key` can't tell: it is let go before
+    /// the piano roll sees the button come up.)
+    pub pr_key_heard: bool,
     pub pr_audition: Option<(u64, u8, f64)>,
+    /// The previewed note sounds while the mouse stays down on the note it was pressed on (a
+    /// press plays it, letting go ends it - not a second time on the release).
+    pub pr_audition_held: bool,
     /// the piano roll's listen toggle: notes and keys you touch are heard
     pub pr_preview: bool,
     /// the note editor's insert mark (a beat), set by clicking empty grid
@@ -583,6 +596,8 @@ pub struct App {
     pub meters: HashMap<u64, [f32; 2]>,
     pub master_meter: [f32; 2],
     pub drop_zones: Vec<(Rect, DropTarget)>,
+    /// The sample being dragged from the browser and its length in seconds (read once a drag).
+    pub drag_len_cache: Option<(std::path::PathBuf, f64)>,
     pub drag: Option<crate::arrange::Drag>,
     pub show_about: bool,
     /// Help > Built-In Lessons (which lesson and page) and Help > Read the AbleCraft Manual
@@ -923,7 +938,9 @@ impl App {
             pr_scale: true,
             pr_fold: 0,
             pr_key: None,
+            pr_key_heard: false,
             pr_audition: None,
+            pr_audition_held: false,
             pr_preview: true,
             pr_insert: None,
             pr_lane_chance: false,
@@ -954,6 +971,7 @@ impl App {
             meters: HashMap::new(),
             master_meter: [0.0; 2],
             drop_zones: vec![],
+            drag_len_cache: None,
             drag: None,
             show_about: false,
             show_lessons: false,
@@ -2137,9 +2155,10 @@ impl App {
     /// the window loses focus (the key-up goes to the other window), and a piano-roll key that
     /// was pressed when its editor went away (switching views mid-press) or the mouse button
     /// came up outside the window. Each sounded on before.
-    fn release_stuck_notes(&mut self, ctx: &egui::Context) {
+    pub(crate) fn release_stuck_notes(&mut self, ctx: &egui::Context) {
         let (focused, down) = ctx.input(|i| (i.focused, i.pointer.primary_down()));
-        if !focused && !self.held_keys.is_empty() {
+        // (not while a plug-in's window is in front: its keys are read from the system then)
+        if !focused && !self.held_keys.is_empty() && !self.plugin_keys_on(ctx) {
             for (_, p) in std::mem::take(&mut self.held_keys) {
                 self.live_note(p, false, 0);
             }
@@ -2148,6 +2167,36 @@ impl App {
             && let Some((uid, p)) = self.pr_key.take() {
                 self.engine.lock().live.push(crate::engine::LiveEv { track: uid, on: false, pitch: p, vel: 0, id: 0 });
             }
+    }
+
+    /// Whether the computer MIDI keyboard is read from the system: a plug-in's window of
+    /// AbleCraft's is in front (its window takes the keys), with the computer keyboard on and no
+    /// file dialog open.
+    fn plugin_keys_on(&self, ctx: &egui::Context) -> bool {
+        self.keys_on && !self.plug_editors.is_empty() && !ctx.input(|i| i.focused) && !self.dialogs.is_open() && crate::plugkeys::own_other_window_in_front()
+    }
+
+    /// The computer MIDI keyboard while a plug-in's own window is in front (editing its sound):
+    /// the note keys are read from the system each frame and played on the selected track, as
+    /// when AbleCraft's window has the keys; let go when AbleCraft can no longer tell.
+    pub(crate) fn plugin_window_keys(&mut self, ctx: &egui::Context) {
+        if !self.plugin_keys_on(ctx) {
+            return;
+        }
+        for (key, off) in NOTE_KEYS {
+            let down = crate::plugkeys::key_down(key);
+            let held = self.held_keys.contains_key(&key);
+            if down && !held {
+                let p = ((self.octave + 2) * 12 + off as i32).clamp(0, 127) as u8;
+                self.held_keys.insert(key, p);
+                self.live_note(p, true, self.velocity);
+            } else if !down && held
+                && let Some(p) = self.held_keys.remove(&key) {
+                    self.live_note(p, false, 0);
+                }
+        }
+        // (no key events reach AbleCraft meanwhile: it looks again shortly)
+        ctx.request_repaint_after(std::time::Duration::from_millis(10));
     }
 
     /// The pitches being played live right now (MIDI keyboards and the computer keyboard).
@@ -2917,6 +2966,16 @@ impl App {
                 let p = *INSTRUMENT_PRESETS.get(*i)?;
                 let mut d = self.song.device(p.1)?;
                 apply_preset(&mut d, &p);
+                // (a named Sound of a sample-playing instrument comes with its Core Library
+                // sample: it was silent until one was dropped in)
+                if d.sample.is_none()
+                    && let Some(rel) = crate::library::preset_sample(p.0) {
+                        let path = crate::library::library_dir().join(rel);
+                        match crate::model::load_audio(&path.to_string_lossy()) {
+                            Ok(data) => d.sample = Some(AudioRef { path: path.to_string_lossy().into(), data: Some(data) }),
+                            Err(e) => log::warn!("{}: its sample {}: {e}", p.0, path.display()),
+                        }
+                    }
                 Some(d)
             }
             BrowserItem::Drum(i) => {
@@ -3134,6 +3193,29 @@ impl App {
         self.sel.set_track(r);
         self.detail = DetailMode::Devices;
         self.changed();
+    }
+
+    /// How long, in beats, the clip a dragged browser item makes would be: a library clip's
+    /// length, a sample's at the tempo its name gives or the Set's (as `add_item` makes it);
+    /// None for items that make no clip. A sample is read once per drag.
+    pub(crate) fn drag_clip_beats(&mut self, item: &BrowserItem) -> Option<f64> {
+        match item {
+            BrowserItem::Clip(i) => self.lib_clips.get(*i).map(|c| c.2.length),
+            BrowserItem::Sample(p) => {
+                let secs = match &self.drag_len_cache {
+                    Some((q, s)) if q == p => *s,
+                    _ => {
+                        let s = crate::model::load_audio(&p.to_string_lossy()).map(|d| d.seconds()).unwrap_or(0.0);
+                        self.drag_len_cache = Some((p.clone(), s));
+                        s
+                    }
+                };
+                let name = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+                let bpm = crate::model::bpm_from_name(&name).unwrap_or(self.song.tempo);
+                (secs > 0.0).then(|| (secs * bpm / 60.0).max(0.25))
+            }
+            _ => None,
+        }
     }
 
     pub fn add_item(&mut self, item: &BrowserItem, target: DropTarget) {
@@ -5301,20 +5383,22 @@ impl App {
     /// Opens (or raises) a hosted plug-in's own editor window.
     pub fn open_plugin_window(&mut self, uid: u64, name: &str) {
         let _keep = crate::glkeep::GlKeep::new();
-        let res = {
-            let mut rt = self.engine.lock();
-            let r = rt.open_editor(uid);
-            let h = if r.is_ok() { rt.editor_handle(uid) } else { None };
-            (r, h)
-        };
-        match res {
-            (Ok(()), Some(h)) => {
-                if !self.plug_editors.iter().any(|(u, _)| *u == uid) {
-                    self.plug_editors.push((uid, h));
-                }
+        // (only the editor's handle is taken with the engine held; the window is made with the
+        // engine let go: a plug-in that waits for its own sound while it builds its window -
+        // or simply takes long - froze AbleCraft, the sound card waiting on the engine)
+        if let Some(k) = self.plug_editors.iter().position(|(u, _)| *u == uid) {
+            if let Err(e) = self.plug_editors[k].1.open() {
+                self.notify(&format!("{name}: {e}"));
             }
-            (Err(e), _) => self.notify(&format!("{name}: {e}")),
-            _ => {}
+            return;
+        }
+        let handle = self.engine.lock().editor_handle(uid);
+        match handle {
+            Some(mut h) => match h.open() {
+                Ok(()) => self.plug_editors.push((uid, h)),
+                Err(e) => self.notify(&format!("{name}: {e}")),
+            },
+            None => self.notify(&format!("{name}: this plug-in has no editor, or it isn't running")),
         }
     }
 
@@ -6305,6 +6389,46 @@ impl App {
         // sink holds focus the rest of the time, and Tab only switches views.
         let typing = ctx.text_edit_focused() || self.renaming.is_some();
         let events = ctx.input(|i| i.events.clone());
+        // Ctrl+C, Ctrl+X and Ctrl+V from a real keyboard arrive as the window's clipboard events,
+        // not as keys (a text field takes them as such): outside text fields they are AbleCraft's
+        // Copy, Cut and Paste. A Paste event comes only while the system clipboard holds text, so
+        // a copy here leaves a line of text there too - else Ctrl+V did nothing after Ctrl+C.
+        // (the window passes Ctrl+C, Ctrl+X and Ctrl+V on as keys - see main.rs): in a text field
+        // they are the field's own copy, cut and paste, handed to it as clipboard events
+        if typing {
+            let mut add = vec![];
+            for e in &events {
+                if let egui::Event::Key { key, pressed: true, modifiers, .. } = e
+                    && modifiers.command_only() {
+                        match key {
+                            Key::C => add.push(egui::Event::Copy),
+                            Key::X => add.push(egui::Event::Cut),
+                            Key::V => {
+                                if let Some(text) = arboard::Clipboard::new().ok().and_then(|mut c| c.get_text().ok()).filter(|t| !t.is_empty()) {
+                                    add.push(egui::Event::Paste(text.replace("\r\n", "\n")));
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+            }
+            if !add.is_empty() {
+                ctx.input_mut(|i| i.events.extend(add));
+            }
+        }
+        if !typing {
+            for e in &events {
+                let (id, copies) = match e {
+                    egui::Event::Copy => ("edit.copy", true),
+                    egui::Event::Cut => ("edit.cut", true),
+                    egui::Event::Paste(_) => ("edit.paste", false),
+                    _ => continue,
+                };
+                if self.run_command(ctx, id) && copies {
+                    ctx.copy_text(format!("AbleCraft: {}", self.status));
+                }
+            }
+        }
         if !typing && !ctx.any_popup_open() {
             for e in &events {
                 let egui::Event::Key { key: Key::Tab, pressed: true, repeat: false, modifiers, .. } = e else { continue };
@@ -6530,10 +6654,7 @@ impl App {
             if !self.keys_on || modifiers.alt {
                 continue;
             }
-            const MAP: [(Key, u8); 18] = [
-                (Key::A, 0), (Key::W, 1), (Key::S, 2), (Key::E, 3), (Key::D, 4), (Key::F, 5), (Key::T, 6), (Key::G, 7), (Key::Y, 8),
-                (Key::H, 9), (Key::U, 10), (Key::J, 11), (Key::K, 12), (Key::O, 13), (Key::L, 14), (Key::P, 15), (Key::Semicolon, 16), (Key::Quote, 17),
-            ];
+            const MAP: [(Key, u8); 18] = NOTE_KEYS;
             if pressed && !repeat {
                 match pkey {
                     Key::Z => {
@@ -6836,14 +6957,31 @@ impl App {
                 let r = Rect::from_min_size(p + vec2(12.0, 6.0), vec2(text.len() as f32 * 6.5 + 12.0, 18.0));
                 lp.rect_filled(r, crate::theme::rr(2.0), shade(ACCENT(), 0.85));
                 lp.text(r.left_center() + vec2(6.0, 0.0), Align2::LEFT_CENTER, text, small(), Color32::BLACK);
-                // in the session the target column lights up instead (drawn by the session view)
-                if self.view != View::Session {
-                    for (zr, _) in &self.drop_zones {
-                        if zr.contains(p) {
-                            lp.rect_stroke(*zr, 0.0, Stroke::new(1.5, ACCENT()), StrokeKind::Inside);
-                            break;
+                // where it will land - the same drop area the release takes (the last one under
+                // the pointer). A clip or sample shows a see-through copy of the clip it makes, in
+                // its slot or at its beat on the lane, as long as it will be; anything else
+                // outlines the lane (in the session the target column lights up instead)
+                let target = self.drop_zones.iter().rev().find(|(zr, _)| zr.contains(p)).copied();
+                let beats = self.drag_clip_beats(&item);
+                let ghost = |r: Rect| {
+                    lp.rect_filled(r, crate::theme::rr(2.0), Color32::from_rgba_unmultiplied(255, 255, 255, 70));
+                    lp.rect_stroke(r, crate::theme::rr(2.0), Stroke::new(1.5, ACCENT()), StrokeKind::Inside);
+                    lp.with_clip_rect(r).text(r.left_top() + vec2(4.0, 2.0), Align2::LEFT_TOP, item.label(self), small(), Color32::WHITE);
+                };
+                match (target, beats) {
+                    (Some((zr, DropTarget::Slot(..))), Some(_)) => ghost(zr.shrink2(vec2(1.0, 1.0))),
+                    (Some((zr, DropTarget::ArrLane(_, beat))), Some(len)) => {
+                        let x0 = zr.left() + ((beat - self.arr_scroll as f64) as f32) * self.arr_zoom;
+                        let x1 = x0 + (len as f32 * self.arr_zoom).max(4.0);
+                        let r = Rect::from_min_max(pos2(x0, zr.top() + 1.0), pos2(x1, zr.bottom() - 1.0)).intersect(zr);
+                        if r.width() > 0.0 {
+                            ghost(r);
                         }
                     }
+                    (Some((zr, _)), _) if self.view != View::Session => {
+                        lp.rect_stroke(zr, 0.0, Stroke::new(1.5, ACCENT()), StrokeKind::Inside);
+                    }
+                    _ => {}
                 }
             }
             if ctx.input(|i| i.pointer.any_released()) {
@@ -6959,9 +7097,17 @@ pub(crate) fn refused_by_set(refused: Vec<String>, song: &Song) -> Vec<String> {
     refused.into_iter().filter(|r| paths.contains(r.as_str()) || names.contains(&name(r))).collect()
 }
 
+/// The largest AbleCraft Set opened (1 GB): a huge file named .ablecraft would use up the
+/// memory (#408).
+pub const SET_LIMIT: u64 = 1 << 30;
+
 pub fn load_set(p: &std::path::Path) -> Result<Song, String> {
-    // (at most 1 GB: a huge file named .ablecraft would use up the memory)
-    let text = crate::files::read_text_limited(p, 1 << 30).map_err(|e| format!("Could not open {e}"))?;
+    load_set_from(p, SET_LIMIT)
+}
+
+/// As `load_set`, refusing a file past `limit` bytes before it is read.
+pub(crate) fn load_set_from(p: &std::path::Path, limit: u64) -> Result<Song, String> {
+    let text = crate::files::read_text_limited(p, limit).map_err(|e| format!("Could not open {e}"))?;
     let mut s: Song = serde_json::from_str(&text).map_err(|e| format!("Not an AbleCraft set: {e}"))?;
     // (an expression lane can hold 8 points; a file saying more is held to that)
     for c in s.tracks.iter_mut().flat_map(|t| t.slots.iter_mut().flatten().chain(t.arrangement.iter_mut().map(|a| &mut a.clip)).chain(t.takes.iter_mut().flat_map(|l| l.clips.iter_mut().map(|a| &mut a.clip)))) {
@@ -7184,6 +7330,7 @@ impl eframe::App for App {
         self.browser_hover = false;
         self.handle_midi();
         self.apply_stop_drag(&ctx);
+        self.plugin_window_keys(&ctx);
         self.release_stuck_notes(&ctx);
         self.surface_feedback();
         self.grid_feedback();
@@ -7561,6 +7708,25 @@ impl App {
 mod app_tests {
     use super::*;
 
+    /// Turning the audio engine off and quitting both end every note sent to outside gear: All
+    /// Notes Off goes to every port (#438).
+    #[test]
+    fn engine_off_and_quit_end_notes_sent_out() {
+        for quit in [false, true] {
+            let mut app = App::for_tests();
+            let (tx, rx) = std::sync::mpsc::sync_channel(crate::midi_out::QUEUE);
+            app.engine.lock().midi_out = Some(tx);
+            if quit {
+                eframe::App::on_exit(&mut app, None);
+            } else {
+                app.audio_on = true;
+                app.toggle_audio_engine();
+                assert!(!app.audio_on);
+            }
+            assert!(rx.try_iter().any(|(p, _)| p == usize::MAX), "every port told, quit: {quit}");
+        }
+    }
+
     /// Duplicate, Copy to Arrangement and a recorded note's new clip never leave two clips
     /// playing over each other on one lane (#538).
     #[test]
@@ -7738,6 +7904,71 @@ mod app_tests {
         assert!(starts.iter().any(|b| (b - 1.0).abs() < 0.1) && starts.iter().any(|b| (b - 3.0).abs() < 0.1), "{starts:?}");
     }
 
+    /// Convert to MIDI on a Set whose default MIDI track has an instrument and an effect: the
+    /// converter's instrument takes the default one's place, and the effect stays after it - one
+    /// instrument, never two (#236).
+    #[test]
+    fn convert_puts_one_instrument_on_a_default_track() {
+        let sr = 48_000.0f32;
+        let mut x = vec![0.0f32; 96_000];
+        for (i, v) in x.iter_mut().enumerate().skip(12_000).take(2_000) {
+            *v = if i % 2 == 0 { 0.8 } else { -0.8 };
+        }
+        let mut app = App::for_tests();
+        let mut d = crate::model::Track::new(1, "1 MIDI", TrackKind::Midi, [0, 0, 0]);
+        d.devices = vec![app.song.device("subtractive_synth").unwrap(), app.song.device("chorus").unwrap()];
+        app.prefs.default_midi_track = Some(serde_json::to_string(&d).unwrap());
+        let t = app.song.add_track(TrackKind::Audio, 0);
+        let mut c = Clip::midi("beat", [0, 0, 0], 4.0);
+        c.audio = Some(AudioRef { path: "beat.wav".into(), data: Some(Arc::new(AudioData::new(sr, vec![x]))) });
+        app.song.tracks[t].slots = vec![Some(c)];
+        app.finish_edit();
+        app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
+        let before = app.song.tracks.len();
+        app.convert_to_midi("drums");
+        assert_eq!(app.song.tracks.len(), before + 1, "a new track");
+        let nt = app.song.tracks.iter().find(|tr| tr.kind == TrackKind::Midi && tr.devices.iter().any(|d| d.kind == "drum_synth")).expect("the converted track");
+        let kinds: Vec<&str> = nt.devices.iter().map(|d| d.kind.as_str()).collect();
+        assert_eq!(nt.devices.iter().filter(|d| d.is_instrument()).count(), 1, "{kinds:?}");
+        assert_eq!(kinds, ["drum_synth", "chorus"], "the effect after the instrument");
+    }
+
+    /// A looped arrangement clip is converted one pass at a time: each hit at its beat in the
+    /// loop, not spread over the whole length the clip plays for (#118).
+    #[test]
+    fn a_looped_clip_converts_at_its_own_beats() {
+        let sr = 48_000.0f32;
+        let mut x = vec![0.0f32; 96_000];
+        let mut seed = 7u32;
+        for at in [0.25f32, 1.25] {
+            let s = (at * sr) as usize;
+            for i in 0..2_000 {
+                seed ^= seed << 13;
+                seed ^= seed >> 17;
+                seed ^= seed << 5;
+                x[s + i] = (seed as f32 / u32::MAX as f32 - 0.5) * 1.6 * (1.0 - i as f32 / 2_000.0);
+            }
+        }
+        let mut app = App::for_tests();
+        app.song.tempo = 120.0;
+        let t = app.song.add_track(TrackKind::Audio, 0);
+        let mut c = Clip::midi("loop", [0, 0, 0], 4.0);
+        c.audio = Some(AudioRef { path: "loop.wav".into(), data: Some(Arc::new(AudioData::new(sr, vec![x]))) });
+        c.warp = true;
+        c.warp_bpm = 120.0;
+        c.looping = true;
+        // the 2 s loop (4 beats) plays for 16 beats
+        app.song.tracks[t].arrangement.push(ArrClip::new(0.0, 16.0, c));
+        app.finish_edit();
+        app.sel.set_clip(Some(ClipSel::Arr(t, 0)));
+        app.convert_to_midi("drums");
+        let starts: Vec<f64> = app.song.tracks.iter().flat_map(|tr| tr.slots.iter().flatten().cloned().chain(tr.arrangement.iter().map(|a| a.clip.clone()))).filter(|c| !c.is_audio()).flat_map(|c| c.notes.into_iter().map(|n| n.start)).collect();
+        assert!(!starts.is_empty(), "hits found");
+        // the hit at 0.25 s is at beat 0.5, the one at 1.25 s at beat 2.5
+        assert!(starts.iter().any(|b| (b - 0.5).abs() < 0.1) && starts.iter().any(|b| (b - 2.5).abs() < 0.1), "{starts:?}");
+        assert!(starts.iter().all(|b| *b < 4.0), "within one pass: {starts:?}");
+    }
+
     /// Slice to New MIDI Track slices only the audio a clip plays: a slot clip to its End, an
     /// arrangement clip that loops to its loop's end (#272).
     #[test]
@@ -7806,6 +8037,19 @@ mod app_tests {
         assert_eq!(starts, vec![0.0, 3.0, 6.0]);
         assert_eq!(slot_slices, 4, "to the End: 4 beats, not 8");
         assert_eq!(arr_slices, 4, "one pass of the 4-beat loop, not 12 beats read straight on");
+    }
+
+    /// A Set file past the limit is refused before it is read: one named .ablecraft but huge
+    /// can't use up the memory (#408).
+    #[test]
+    fn a_set_past_the_limit_is_refused() {
+        let p = std::env::temp_dir().join(format!("ablecraft-big-set-{}.ablecraft", std::process::id()));
+        std::fs::write(&p, serde_json::to_string(&Song::empty()).unwrap()).unwrap();
+        let big = load_set_from(&p, 64);
+        let fine = load_set_from(&p, SET_LIMIT);
+        let _ = std::fs::remove_file(&p);
+        assert!(big.is_err_and(|e| e.contains("too big")));
+        assert!(fine.is_ok());
     }
 
     /// Only the refused network paths the opened Set names are counted for it (#326).
@@ -9233,5 +9477,37 @@ mod multi_after_delete_tests {
         app.delete_selected();
         let names: Vec<String> = app.sel.multi().iter().map(|&(mt, mi)| app.song.tracks[mt].arrangement[mi].clip.name.clone()).collect();
         assert_eq!(names, ["c1", "c2"]);
+    }
+}
+
+/// Ctrl+C in the Session View and Ctrl+V in the Arrangement, as a real keyboard sends them (the
+/// window's Copy and Paste events, not keys): the clip lands on the track, and the copy leaves a
+/// line of text on the system clipboard so the next Ctrl+V comes through.
+#[cfg(test)]
+mod clipboard_event_tests {
+    use super::*;
+
+    #[test]
+    fn copy_and_paste_events_move_a_clip_between_views() {
+        let mut app = App::for_tests();
+        let t = app.song.add_track(TrackKind::Midi, 0);
+        app.song.tracks[t].slots[0] = Some(crate::model::Clip::midi("c", [0, 0, 0], 4.0));
+        app.finish_edit();
+        let ctx = egui::Context::default();
+        app.view = View::Session;
+        app.sel.set_track(TrackRef::Track(t));
+        app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
+        let frame = |app: &mut App, ev: egui::Event| {
+            let mut out = ctx.run_ui(egui::RawInput { events: vec![ev], focused: true, ..Default::default() }, |ui| app.handle_keys(ui.ctx()));
+            let copied = out.platform_output.commands.iter().any(|c| matches!(c, egui::OutputCommand::CopyText(t) if t.starts_with("AbleCraft")));
+            out.textures_delta.clear();
+            copied
+        };
+        assert!(frame(&mut app, egui::Event::Copy), "text left on the system clipboard");
+        assert!(app.clipboard.is_some());
+        app.view = View::Arrange;
+        app.sel.set_clip(None);
+        let _ = frame(&mut app, egui::Event::Paste("AbleCraft: Copied clip".into()));
+        assert_eq!(app.song.tracks[t].arrangement.len(), 1, "pasted into the Arrangement");
     }
 }

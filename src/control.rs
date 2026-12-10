@@ -112,16 +112,8 @@ impl App {
                     "app.command" if self.pointer_down => Reply::Done(json!({"ok": false, "busy": true, "error": "a mouse button is down (a change may be in progress); nothing was done - try again once it is released"})),
                     "app.command" => {
                         let id = req.params.get("id").and_then(Value::as_str).unwrap_or("").to_string();
-                        // (a command that exists but has nothing to act on here - no clip selected,
-                        // another view - is told apart from an id that doesn't exist)
-                        let known = crate::commands::COMMANDS.iter().any(|c| c.id == id);
-                        Reply::from_result(if self.run_command(ctx, &id) {
-                            Ok(json!(null))
-                        } else if known {
-                            Err(format!("{id:?} can't run here: it has nothing to act on (select what it works on, or switch to the view it belongs to)"))
-                        } else {
-                            Err(format!("unknown command {id:?} (see app.commands)"))
-                        })
+                        let ran = self.run_command(ctx, &id);
+                        Reply::from_result(command_answer(&id, ran))
                     }
                     "app.state" => Reply::from_result(Ok(self.control_state())),
                     other => Reply::from_result(Err(format!("unknown method {other}"))),
@@ -151,6 +143,36 @@ impl App {
             "modified": self.modified,
             "tracks": self.song.tracks.len(),
         })
+    }
+}
+
+/// The answer to `app.command`: a command that exists but has nothing to act on here - no clip
+/// selected, another view - is told apart from an id that doesn't exist (#446).
+fn command_answer(id: &str, ran: bool) -> Result<Value, String> {
+    let known = crate::commands::COMMANDS.iter().any(|c| c.id == id);
+    if ran {
+        Ok(json!(null))
+    } else if known {
+        Err(format!("{id:?} can't run here: it has nothing to act on (select what it works on, or switch to the view it belongs to)"))
+    } else {
+        Err(format!("unknown command {id:?} (see app.commands)"))
+    }
+}
+
+#[cfg(test)]
+mod command_answer_tests {
+    use super::*;
+
+    /// A listed command with nothing to act on says so; only an id not in the list is unknown
+    /// (#446).
+    #[test]
+    fn a_known_command_is_not_called_unknown() {
+        let id = crate::commands::COMMANDS[0].id;
+        assert!(command_answer(id, true).is_ok());
+        let e = command_answer(id, false).unwrap_err();
+        assert!(e.contains("can't run here") && !e.contains("unknown"), "{e}");
+        let e = command_answer("no.such.command", false).unwrap_err();
+        assert!(e.contains("unknown command"), "{e}");
     }
 }
 

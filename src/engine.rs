@@ -4590,8 +4590,12 @@ fn sync_devices_from(old: &mut Vec<DevRt>, devices: &[Device], sr: f32, offline:
                         let scope = if crate::fx::wants_scope(&d.kind) { vec![0.0; SCOPE_LEN] } else { vec![] };
                         let mut dr = DevRt { sounding: Vec::with_capacity(if instrument { 128 } else { 0 }), retiring: None, quiet: 0, uid: d.uid, kind: d.kind.clone(), hit_chain: None, returns: vec![], kit_sep: vec![], sc_src: None, sc_lag: 0, sc_line: vec![], sc_pos: 0, kit_lag: vec![], work: vec![], faulted: false, retry_failed: false, hq, plugin: p, instrument, on: true, cache: vec![], sample_ptr: 0, scope, scope_pos: 0, gr: 0.0, peak: 0.0, points: Vec::with_capacity(96), mfx: MidiFxState { echo_copies: if d.kind == "midi_echo" { Vec::with_capacity(256) } else { vec![] }, ..Default::default() }, mod_targets: vec![], mod_phase: 0.0, mod_env: 0.0, mod_out: 0.0, mod_src: [0.0, 0.0, 0.5, 0.0, 0.0, 0.0], mod_stage: 0, mod_held: 0, chains: vec![], macro_maps: vec![] };
                         if trust_plugin {
+                            // (the Set's own values count as already sent: the restored patch is
+                            // the plug-in's truth, and those values - its defaults when it was
+                            // added, mostly 0 - were sent over it below, which silenced a reopened
+                            // Set's Surge XT. A value changed from here on is still sent.)
                             let info = dr.plugin.info();
-                            dr.cache = info.params.iter().map(|pi| dr.plugin.param(pi.id).unwrap_or(pi.default)).collect();
+                            dr.cache = info.params.iter().enumerate().map(|(i, pi)| d.params.get(i).copied().unwrap_or_else(|| dr.plugin.param(pi.id).unwrap_or(pi.default))).collect();
                         }
                         dr
                     }
@@ -10336,10 +10340,11 @@ mod pool_twice_tests {
         let e = Engine::new(&Song::empty());
         e.readout.pool_want.store(2, std::sync::atomic::Ordering::Relaxed);
         e.keep_pool();
-        let first = e.lock().pool.as_ref().map(|p| p as *const Pool as usize);
+        // (a pool is told apart by its workers' channels: the slot holding it stays put)
+        let first = e.lock().pool.as_ref().map(|p| p.senders.as_ptr() as usize);
         e.readout.pool_want.store(2, std::sync::atomic::Ordering::Relaxed);
         e.keep_pool();
-        let again = e.lock().pool.as_ref().map(|p| p as *const Pool as usize);
+        let again = e.lock().pool.as_ref().map(|p| p.senders.as_ptr() as usize);
         assert!(first.is_some() && first == again, "the same pool kept");
     }
 }

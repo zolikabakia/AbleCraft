@@ -92,7 +92,9 @@ fn chooser(ui: &mut egui::Ui, r: Rect, id: Id, text: &str, enabled: bool) -> egu
     p.rect_filled(r, crate::theme::rr(2.0), fill);
     p.rect_stroke(r, crate::theme::rr(2.0), Stroke::new(1.0, crate::theme::g(if resp.hovered() && enabled { 110 } else { 60 })), egui::StrokeKind::Inside);
     let col = if enabled { crate::theme::ink(TXT(), fill) } else { crate::theme::ink_dim(crate::theme::g(105), fill) };
-    p.with_clip_rect(r).text(pos2(r.left() + 4.0, r.center().y), Align2::LEFT_CENTER, text, FontId::proportional(12.0), col);
+    // (the text stops short of the chevron: a long name ran under it)
+    let text_r = Rect::from_min_max(r.min, pos2((r.right() - 14.0).max(r.left()), r.bottom()));
+    p.with_clip_rect(text_r).text(pos2(r.left() + 4.0, r.center().y), Align2::LEFT_CENTER, text, FontId::proportional(12.0), col);
     // the Craft apps' chevron
     let c = pos2(r.right() - 7.0, r.center().y);
     p.add(Shape::line(vec![pos2(c.x - 3.5, c.y - 1.8), pos2(c.x, c.y + 1.8), pos2(c.x + 3.5, c.y - 1.8)], Stroke::new(1.4, col)));

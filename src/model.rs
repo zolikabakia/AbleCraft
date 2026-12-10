@@ -2346,6 +2346,25 @@ pub enum TrackRef {
     Master,
 }
 
+/// The folder Locate Missing Samples looks in beside the Places: the sample's own, only when it
+/// is on this computer - a network folder a Set names is never trusted, so it can't make Windows
+/// send the person's sign-in there (#262).
+pub(crate) fn own_folder(path: &str) -> std::path::PathBuf {
+    std::path::Path::new(path).parent().filter(|p| !crate::library::is_network_path(p)).map(|p| p.to_path_buf()).unwrap_or_default()
+}
+
+/// The sample's own folder is looked in only when it is on this computer (#262).
+#[cfg(test)]
+mod own_folder_tests {
+    #[test]
+    fn a_network_folder_is_never_looked_in() {
+        assert_eq!(super::own_folder(r"\\attacker\share\kick.wav"), std::path::PathBuf::new());
+        assert_eq!(super::own_folder("//attacker/share/kick.wav"), std::path::PathBuf::new());
+        let local = std::env::temp_dir().join("kick.wav");
+        assert_eq!(super::own_folder(&local.to_string_lossy()), std::env::temp_dir());
+    }
+}
+
 impl Song {
     pub fn empty() -> Self {
         let mut s = Self {
@@ -3177,9 +3196,7 @@ impl Song {
             if a.data.is_some() || a.path.is_empty() {
                 return;
             }
-            // (the sample's own folder is looked in only when it is on this computer: a network
-            // folder a Set names is never trusted - only the Places are)
-            let here = std::path::Path::new(&a.path).parent().filter(|p| !crate::library::is_network_path(p)).map(|p| p.to_path_buf()).unwrap_or_default();
+            let here = own_folder(&a.path);
             match crate::library::locate_sample(&Some(a.path.clone()), &None, &here, folders).and_then(|f| {
                 let fs = f.to_string_lossy().to_string();
                 load_audio(&fs).ok().map(|d| (fs, d))

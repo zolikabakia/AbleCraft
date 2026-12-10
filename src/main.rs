@@ -45,6 +45,7 @@ mod model;
 mod plugins;
 mod session;
 mod glkeep;
+mod plugkeys;
 mod editops;
 mod midifile;
 mod selkeep;
@@ -458,7 +459,10 @@ fn main() -> eframe::Result<()> {
     let renderer = if wgpu { eframe::Renderer::Wgpu } else { eframe::Renderer::Glow };
     let shots = screenshot.is_some();
     #[allow(unused_mut)]
-    let mut options = eframe::NativeOptions { viewport, renderer, ..Default::default() };
+    // (Ctrl+C, Ctrl+X and Ctrl+V come in as keys, so they reach AbleCraft's Copy, Cut and Paste;
+    // the window's default turned them into text-clipboard events that never got there. Text
+    // fields get them back as such from handle_keys.)
+    let mut options = eframe::NativeOptions { viewport, renderer, clipboard_shortcuts: false, ..Default::default() };
     #[cfg(target_os = "macos")]
     if screenshot.is_some() {
         use winit::platform::macos::EventLoopBuilderExtMacOS;
