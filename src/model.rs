@@ -2358,8 +2358,11 @@ pub(crate) fn own_folder(path: &str) -> std::path::PathBuf {
 mod own_folder_tests {
     #[test]
     fn a_network_folder_is_never_looked_in() {
-        assert_eq!(super::own_folder(r"\\attacker\share\kick.wav"), std::path::PathBuf::new());
-        assert_eq!(super::own_folder("//attacker/share/kick.wav"), std::path::PathBuf::new());
+        // (network paths are a Windows thing: elsewhere "//attacker/share" is a local folder)
+        if cfg!(windows) {
+            assert_eq!(super::own_folder(r"\\attacker\share\kick.wav"), std::path::PathBuf::new());
+            assert_eq!(super::own_folder("//attacker/share/kick.wav"), std::path::PathBuf::new());
+        }
         let local = std::env::temp_dir().join("kick.wav");
         assert_eq!(super::own_folder(&local.to_string_lossy()), std::env::temp_dir());
     }

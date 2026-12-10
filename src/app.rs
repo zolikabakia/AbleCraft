@@ -8237,7 +8237,9 @@ mod app_tests {
     }
 
     /// Opening a Set whose samples are on another computer: those aren't opened, and the note
-    /// counts each sample once (#326) and says "64 or more" past the list's 64 (#341).
+    /// counts each sample once (#326) and says "64 or more" past the list's 64 (#341). Windows
+    /// only: elsewhere `\\server\share` paths aren't network paths (`library::is_network_path`).
+    #[cfg(windows)]
     #[test]
     fn samples_on_another_computer_are_counted_right() {
         let dir = std::env::temp_dir().join(format!("ablecraft-refused-{}", std::process::id()));
