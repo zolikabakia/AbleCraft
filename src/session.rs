@@ -468,14 +468,21 @@ impl App {
                         pos2(tracks_area.left() + lefts[vi] - self.session_scroll_x + 1.0, slots_top + s as f32 * SLOT_H - self.session_scroll_y + 1.0),
                         vec2(widths[vi] - 2.0, SLOT_H - 2.0),
                     ),
-                    None => Rect::from_min_size(pos2(p.x - 14.0, p.y - SLOT_H * 0.5), vec2(COL_W * 0.6, SLOT_H - 2.0)),
+                    None => Rect::from_min_size(pos2(p.x - 14.0, p.y - SLOT_H * 0.5), vec2(COL_W - 3.0, SLOT_H - 2.0)),
                 };
                 let lp = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, Id::new("clip_ghost")));
-                let cc = rgb(c.color);
-                lp.rect_filled(gr, crate::theme::rr(1.0), Color32::from_rgba_unmultiplied(cc.r(), cc.g(), cc.b(), 150));
-                let pb = Rect::from_min_size(gr.min, vec2(14.0, gr.height()));
-                lp.rect_filled(pb, crate::theme::rr(1.0), Color32::from_rgba_unmultiplied(20, 20, 20, 120));
-                play_triangle(&lp, pb.center(), 7.0, Color32::from_rgba_unmultiplied(20, 20, 20, 200));
+                // (drawn as the clip itself is - its fill, launch pill, triangle and name - a little
+                // see-through, so it reads as the clip being moved)
+                let see = |c: Color32| Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 200);
+                let fill = shade(if c.active { rgb(c.color) } else { crate::theme::g(108) }, 0.86);
+                let rad = crate::theme::rr(3.0);
+                lp.rect_filled(gr, rad, see(fill));
+                lp.rect_stroke(gr, rad, Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 160)), StrokeKind::Inside);
+                let pill = Rect::from_min_max(gr.min + vec2(2.0, 2.0), pos2(gr.left() + 17.0, gr.bottom() - 2.0));
+                lp.rect_filled(pill, crate::theme::rr(2.0), see(shade(fill, 0.7)));
+                play_triangle(&lp, pill.center() + vec2(0.5, 0.0), 8.0, see(text_on(shade(fill, 0.7))));
+                lp.with_clip_rect(Rect::from_min_max(pos2(pill.right(), gr.top()), pos2(gr.right() - 3.0, gr.bottom())))
+                    .text(pos2(pill.right() + 5.0, gr.center().y), Align2::LEFT_CENTER, &c.name, small(), see(text_on(fill)));
                 if ui.input(|i| i.modifiers.ctrl || i.modifiers.alt) {
                     // copying: a small plus at the end
                     lp.text(pos2(gr.right() - 6.0, gr.center().y), Align2::CENTER_CENTER, "+", small(), Color32::WHITE);
@@ -520,7 +527,6 @@ impl App {
         for ri in 0..n_ret_shown {
             let col = Rect::from_min_max(pos2(x, area.top()), pos2(x + COL_W, area.bottom()));
             self.drop_zones.push((col, DropTarget::Track(TrackRef::Return(ri))));
-            let uid = self.song.returns[ri].uid;
             let selected = self.sel.track() == TrackRef::Return(ri);
             if selected {
                 painter.with_clip_rect(slots_rect).rect_filled(Rect::from_min_max(pos2(x, slots_top), pos2(x + COL_W, stop_top)), 0.0, hilite());
@@ -532,18 +538,9 @@ impl App {
                 if y + SLOT_H < slots_top || y > stop_top {
                     continue;
                 }
+                // (a return holds no clips: its rows are empty, without the stop squares a
+                // track's empty slots show, as the person says the original's are)
                 scp.line_segment([pos2(x, y + SLOT_H - 1.0), pos2(x + COL_W, y + SLOT_H - 1.0)], Stroke::new(1.0, LINE()));
-                let sq = Rect::from_min_size(pos2(x + 1.0, y + (SLOT_H - 9.0) * 0.5), vec2(9.0, 9.0));
-                if sq.intersects(slots_rect) {
-                    stop_square_ui(self, ui, &scp, sq, uid, false);
-                }
-            }
-            let sq = Rect::from_min_size(pos2(x + 1.0, stop_top + (STOP_H - 9.0) * 0.5), vec2(9.0, 9.0));
-            let resp = ui.interact(sq.intersect(right_area), Id::new(("stopbtn", uid)), Sense::CLICK);
-            painter.rect_filled(sq, 1.5, BTN());
-            self.hint(&resp, "Return Stop", "Stops this return's input.");
-            if resp.clicked() {
-                self.engine.lock().stop_track(uid);
             }
             if show_mixer {
                 let mr = Rect::from_min_max(pos2(x, area.bottom() - mixer_h), pos2(x + COL_W, area.bottom()));
@@ -843,7 +840,10 @@ impl App {
         groups_in.reverse();
         let indent = groups_in.len() as f32 * 3.0;
         let text_x = if is_group { r.left() + 18.0 + indent } else { r.left() + 5.0 + indent };
-        p.text(pos2(text_x, r.center().y), Align2::LEFT_CENTER, &shown, small(), text_on(fill));
+        // (the name stops short of the chain button when there is one: a long name ran under it)
+        let chains_btn = matches!(tr, TrackRef::Track(_)) && crate::model::chain_mixer(t).is_some();
+        let name_r = Rect::from_min_max(r.min, pos2(r.right() - if chains_btn { 20.0 } else { 2.0 }, r.bottom())).intersect(clip);
+        p.with_clip_rect(name_r).text(pos2(text_x, r.center().y), Align2::LEFT_CENTER, &shown, small(), text_on(fill));
         for (k, gc) in groups_in.iter().enumerate() {
             // a member: a stripe in each group's colour along its left edge, one per level
             p.rect_filled(Rect::from_min_size(r.min + vec2(k as f32 * 3.0, 0.0), vec2(3.0, r.height())), 0.0, shade(rgb(*gc), 0.75));
@@ -859,9 +859,10 @@ impl App {
             p.add(egui::Shape::convex_polygon(tri, text_on(fill), Stroke::NONE));
             let fr = Rect::from_center_size(c, vec2(16.0, r.height()));
             let fresp = ui.interact(fr, Id::new(("groupfold", t.uid)), Sense::CLICK);
-            if fresp.clicked() {
+            // (a sweep across group fold buttons folds - or opens - every group it passes)
+            if let Some(fold) = crate::widgets::paint_toggle(ui, &fresp, "session_group_fold", group_folded) {
                 if let Some(tt) = self.song.track_mut(tr) {
-                    tt.group_folded = !tt.group_folded;
+                    tt.group_folded = fold;
                 }
                 self.changed();
                 return;
@@ -2303,8 +2304,9 @@ impl App {
                     p.rect_stroke(ar, rad, Stroke::new(1.0, crate::theme::g(200)), StrokeKind::Inside);
                 }
                 p.text(ar.center(), Align2::CENTER_CENTER, &num, egui::FontId::proportional(15.0), fg);
-                if resp.clicked() {
-                    nt.mute = !nt.mute;
+                // (sweeping across them sets every one the same way, as the first press did)
+                if let Some(on) = crate::widgets::paint_toggle(ui, &resp, "track_on", !t.mute) {
+                    nt.mute = !on;
                     *changed = true;
                 }
                 self.hint(&resp, "Track Activator", "Switches the track on and off. It dims while another track is soloed.");

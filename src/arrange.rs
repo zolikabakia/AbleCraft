@@ -203,6 +203,25 @@ impl App {
     /// A clip dragged into place on track `track` (at `idx`, id `clip`): the clips it lies over
     /// are cut where it begins and ends (`Track::replace_range`); nothing changes when it lies
     /// over none.
+    /// The other Arrangement clips picked with clip `idx` of `track` (Ctrl+click), by track and
+    /// clip id: they move with it when it is dragged. None for a copying drag, or a clip not
+    /// among the picked ones.
+    fn arr_group_of(&self, track: usize, idx: usize, copy: bool) -> Vec<(usize, u64)> {
+        let m = self.sel.multi();
+        if copy || m.len() < 2 || !m.contains(&(track, idx)) {
+            return vec![];
+        }
+        m.iter()
+            .filter(|&&p| p != (track, idx))
+            .filter_map(|&(t, i)| self.song.tracks.get(t).filter(|tr| tr.frozen.is_none()).and_then(|tr| tr.arrangement.get(i)).map(|a| (t, a.clip.id)))
+            .collect()
+    }
+
+    /// Track `t`'s Arrangement clip with clip id `id`.
+    fn arr_clip_by_id(&self, t: usize, id: u64) -> Option<&ArrClip> {
+        self.song.tracks.get(t)?.arrangement.iter().find(|a| a.clip.id == id)
+    }
+
     pub(crate) fn land_arr_clip(&mut self, track: usize, idx: usize, clip: u64) {
         let Some(t) = self.song.tracks.get_mut(track) else { return };
         let Some(a) = t.arrangement.get(idx).filter(|a| a.clip.id == clip) else { return };
@@ -278,6 +297,8 @@ impl App {
         let x2b = move |x: f32| ((x - lanes_left) / zoom + scroll) as f64;
 
         // wheel: scroll / zoom
+        // (an Alt+wheel's notches and where: the track there changes height once the lanes are laid out)
+        let mut alt_height: (f32, f32) = (0.0, 0.0);
         if let Some(p) = ui.input(|i| i.pointer.hover_pos())
             && area.contains(p) {
                 let zd = ui.input(|i| i.zoom_delta());
@@ -286,7 +307,7 @@ impl App {
                     self.arr_zoom = (self.arr_zoom * zd).clamp(1.5, 400.0);
                     self.arr_scroll = (at as f32 - (p.x - lanes_left) / self.arr_zoom).max(0.0);
                 } else {
-                    // Alt+wheel zooms the timeline around the pointer, one step per
+                    // Alt+wheel (the track's height, below), one step per
                     // notch, from the raw events so the smoothed delta can't also
                     // scroll the lanes with the same notch
                     let mut tick = 0.0f32;
@@ -307,13 +328,20 @@ impl App {
                             }
                         });
                     }
-                    if tick.abs() > 1e-3 && p.x < lanes_right {
-                        let f = (0.10 * tick).exp();
-                        let at = x2b(p.x);
-                        self.arr_zoom = (self.arr_zoom * f).clamp(1.5, 400.0);
-                        self.arr_scroll = (at as f32 - (p.x - lanes_left) / self.arr_zoom).max(0.0);
-                        self.status = format!("Arrangement zoom: {:.0} px per bar", self.arr_zoom * bar as f32);
-                    } else {
+                    // (the smoothed wheel hands a notch out over the next frames too: while Alt is
+                    // held, and a moment after an Alt notch, the lanes don't scroll - Alt+wheel
+                    // only zooms, it doesn't also move the tracks up or down)
+                    let now = ui.input(|i| i.time);
+                    let alt_id = Id::new("arr_alt_wheel_at");
+                    if tick.abs() > 1e-3 {
+                        ui.ctx().data_mut(|d| d.insert_temp(alt_id, now));
+                    }
+                    let alt_recent = ui.input(|i| i.modifiers.alt) || ui.ctx().data(|d| d.get_temp::<f64>(alt_id)).is_some_and(|t| now - t < 0.5);
+                    if tick.abs() > 1e-3 {
+                        // Alt+wheel makes the track under the pointer taller or shorter (applied once
+                        // the lanes are laid out, below); Ctrl+wheel zooms the timeline
+                        alt_height = (tick, p.y);
+                    } else if !alt_recent {
                         let d = ui.input(|i| i.smooth_scroll_delta);
                         let shift = ui.input(|i| i.modifiers.shift);
                         if shift {
@@ -414,6 +442,19 @@ impl App {
             lanes.push((TrackRef::Master, LaneKind::Auto, lanes_end, AUTO_H));
             lanes_end += AUTO_H;
         }
+        // Alt+wheel over a track (its lane or its header): 8 pixels taller or shorter a notch
+        if alt_height.0.abs() > 1e-3
+            && let Some(&(tr, _, _, h)) = lanes.iter().find(|(_, kind, ly, h)| *kind == LaneKind::Clips && alt_height.1 >= *ly && alt_height.1 < ly + h)
+            && let Some(t) = self.song.track(tr) {
+                let (uid, kind) = (t.uid, t.kind);
+                let nh = (h + alt_height.0 * 8.0).clamp(crate::als::FOLDED_LANE_H, 600.0).round();
+                if (nh - lane_h(kind)).abs() < 0.5 {
+                    self.lane_h.remove(&uid);
+                } else {
+                    self.lane_h.insert(uid, nh);
+                }
+                self.status = format!("{}: {nh:.0} px tall", t.name);
+            }
 
         let lp = painter.with_clip_rect(lanes_rect.intersect(timeline));
         let first_bar = (x2b(lanes_left) / bar).floor().max(0.0);
@@ -523,7 +564,7 @@ impl App {
                     self.arr_new_midi_clip(ti, start, bar);
                 }
             egui::Popup::context_menu(&resp).style(crate::menus::dark_menu).show(|ui| self.arr_lane_menu(ui, tr));
-            self.hint(&resp, "Arrangement Lane", "Click to set the insert mark; drag to select time across tracks; double-click a MIDI track to make an empty clip. Right-click for the grid, loop and clip commands. Alt+wheel zooms.");
+            self.hint(&resp, "Arrangement Lane", "Click to set the insert mark; drag to select time across tracks; double-click a MIDI track to make an empty clip. Right-click for the grid, loop and clip commands. Ctrl+wheel zooms; Alt+wheel makes the track taller or shorter.");
         }
         // the insert mark: a cyan line in the selected track's lane while nothing is selected
         if self.arr_sel.is_none() && !self.rv.playing
@@ -811,10 +852,27 @@ impl App {
             let down = ui.input(|i| i.pointer.primary_down());
             match d {
                 Drag::ArrMove { track, idx, grab, copy, .. } if down => {
-                    let ns = snap(pointer_beat - grab).max(0.0);
+                    let mut ns = snap(pointer_beat - grab).max(0.0);
+                    // the other clips picked with this one (Ctrl+click) move with it, by the same
+                    // time, each on its own lane; a group stays on its lanes
+                    let group = self.arr_group_of(track, idx, copy);
+                    if !group.is_empty()
+                        && let Some(old) = self.song.tracks.get(track).and_then(|t| t.arrangement.get(idx)).map(|a| a.start) {
+                            // (none goes before the song's start: the earliest stops at 0)
+                            let earliest = group.iter().filter_map(|&(t, id)| self.arr_clip_by_id(t, id).map(|a| a.start)).fold(old, f64::min);
+                            ns = ns.max(old - earliest);
+                            let d = ns - old;
+                            if d.abs() > 1e-9 {
+                                for &(t, id) in &group {
+                                    if let Some(a) = self.song.tracks.get_mut(t).and_then(|tr| tr.arrangement.iter_mut().find(|a| a.clip.id == id)) {
+                                        a.start += d;
+                                    }
+                                }
+                            }
+                        }
                     // move to another lane of the same kind
                     let mut dst = track;
-                    if let Some(p) = hover {
+                    if let Some(p) = hover.filter(|_| group.is_empty()) {
                         for (tr, kind, ly, h) in &lanes {
                             if let TrackRef::Track(o) = tr
                                 && *kind == LaneKind::Clips && p.y >= *ly && p.y < ly + h && self.song.tracks[*o].kind == self.song.tracks[track].kind
@@ -991,8 +1049,23 @@ impl App {
                 }
                 Drag::ArrMove { track, idx, copy: false, clip, .. } => {
                     // the clip let go takes the place it landed on, as a paste does: what lay
-                    // under it is cut away, so no two clips play over each other on one lane
+                    // under it is cut away, so no two clips play over each other on one lane -
+                    // and so does each clip moved with it, all of them staying picked
+                    let group = self.arr_group_of(track, idx, false);
                     self.land_arr_clip(track, idx, clip);
+                    for &(t, id) in &group {
+                        if let Some(i) = self.song.tracks.get(t).and_then(|tr| tr.arrangement.iter().position(|a| a.clip.id == id)) {
+                            self.land_arr_clip(t, i, id);
+                        }
+                    }
+                    if !group.is_empty() {
+                        let ids: Vec<(usize, u64)> = group.iter().copied().chain(std::iter::once((track, clip))).collect();
+                        let picked: Vec<(usize, usize)> = ids.iter().filter_map(|&(t, id)| self.song.tracks.get(t).and_then(|tr| tr.arrangement.iter().position(|a| a.clip.id == id)).map(|i| (t, i))).collect();
+                        if let Some(&(t, i)) = picked.last() {
+                            self.sel.set_clip(Some(ClipSel::Arr(t, i)));
+                        }
+                        self.sel.set_multi(picked);
+                    }
                     self.drag = None;
                 }
                 Drag::ArrMove { track, idx, copy: true, clip, .. } => {
@@ -1719,6 +1792,16 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
                 self.arr_scroll = s;
             }
         ui.separator();
+        // a copied clip - from the Session View too - goes onto this track at the insert mark
+        // (where the right-click put it), as Ctrl+V does
+        let clip_copied = matches!(self.clipboard, Some(crate::app::Clipboard::Clip(_)) | Some(crate::app::Clipboard::Arr(_)));
+        let lane_ok = matches!(tr, TrackRef::Track(ti) if self.song.tracks.get(ti).is_some_and(|t| !t.is_group && t.frozen.is_none()));
+        if ctx_item(ui, "Paste", &crate::commands::keys("edit.paste"), clip_copied && lane_ok) {
+            self.sel.set_track(tr);
+            self.sel.set_clip(None);
+            self.paste();
+        }
+        ui.separator();
         if ctx_item(ui, "Insert Empty MIDI Clip", &crate::commands::keys("create.midi_clip"), midi)
             && let TrackRef::Track(ti) = tr {
                 let (start, len) = match self.arr_sel {
@@ -2173,13 +2256,14 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
             vec![pos2(pc.x - s, pc.y - s * 0.55), pos2(pc.x + s, pc.y - s * 0.55), pos2(pc.x, pc.y + s * 0.95)]
         };
         p.add(egui::Shape::convex_polygon(tri, ink, Stroke::NONE));
-        if presp.clicked() {
+        // (a sweep across fold buttons folds - or opens - every track it passes)
+        if let Some(fold) = crate::widgets::paint_toggle(ui, &presp, "arr_fold", folded) {
             if t.is_group {
                 if let Some(tt) = self.song.track_mut(tr) {
-                    tt.group_folded = !tt.group_folded;
+                    tt.group_folded = fold;
                 }
                 self.changed();
-            } else if folded {
+            } else if !fold {
                 let open = match t.kind {
                     TrackKind::Midi | TrackKind::Audio => lane_h(t.kind),
                     _ => 68.0,
@@ -2400,13 +2484,20 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
                 TrackRef::Return(i) => format!("{}", (b'A' + i as u8 % 26) as char),
                 TrackRef::Master => String::new(),
             };
-            if col_act.intersects(clip) && toggle_box(ui, Id::new(("aact", uid)), col_act, !t.mute, &num, ACCENT()).on_hover_text("Track Activator").clicked() {
-                nt.mute = !nt.mute;
-                changed = true;
+            // (sweeping across them sets every one the same way, as the first press did)
+            if col_act.intersects(clip) {
+                let r = toggle_box(ui, Id::new(("aact", uid)), col_act, !t.mute, &num, ACCENT()).on_hover_text("Track Activator");
+                if let Some(on) = crate::widgets::paint_toggle(ui, &r, "track_on", !t.mute) {
+                    nt.mute = !on;
+                    changed = true;
+                }
             }
-            if col_s.intersects(clip) && toggle_box(ui, Id::new(("asolo", uid)), col_s, t.solo, "S", SOLO()).on_hover_text("Solo").clicked() {
-                nt.solo = !nt.solo;
-                changed = true;
+            if col_s.intersects(clip) {
+                let r = toggle_box(ui, Id::new(("asolo", uid)), col_s, t.solo, "S", SOLO()).on_hover_text("Solo");
+                if let Some(on) = crate::widgets::paint_toggle(ui, &r, "track_solo", t.solo) {
+                    nt.solo = on;
+                    changed = true;
+                }
             }
             match tr {
                 TrackRef::Return(k) => {

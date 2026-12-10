@@ -2001,6 +2001,12 @@ impl App {
         // clear the keys can be played: with the listen button in, a click plays that pitch on
         // the track's instrument without putting a note down
         let held_key = self.pr_key.map(|(_, p)| p);
+        // (a new press on the keys: nothing of it has sounded yet)
+        if kresp.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_pressed()) {
+            self.pr_key_heard = false;
+        }
+        // (a click whose press already sounded while held: the release doesn't play it again)
+        let quick_click = kresp.clicked() && held_key.is_none() && !self.pr_key_heard;
         if let Some(hp) = kresp.hover_pos() {
             let pitch = y2p(hp.y).clamp(0.0, 127.0) as u8;
             let y = p2y(pitch as f32);
@@ -2012,7 +2018,7 @@ impl App {
         }
         // pressing a key also selects every note of that pitch, like the original (Shift adds
         // them to the notes already selected)
-        if (kresp.drag_started() || (kresp.clicked() && held_key.is_none()))
+        if (kresp.drag_started() || quick_click)
             && let Some(pp) = kresp.interact_pointer_pos() {
                 let pitch = y2p(pp.y).clamp(0.0, 127.0) as u8;
                 let of_pitch: Vec<usize> = clip.notes.iter().enumerate().filter(|(_, n)| n.pitch == pitch).map(|(i, _)| i).collect();
@@ -2025,7 +2031,7 @@ impl App {
                     }
                 }
             }
-        if kresp.clicked() && held_key.is_none() {
+        if quick_click {
             // a click too quick to be seen held still plays a short note
             if let (Some(pp), Some(uid)) = (kresp.interact_pointer_pos(), uid) {
                 let pitch = y2p(pp.y).clamp(0.0, 127.0) as u8;
@@ -2049,12 +2055,22 @@ impl App {
                         rt.live.push(crate::engine::LiveEv { track: uid, on: true, pitch, vel: 100, id: 0 });
                     }
                     self.pr_key = Some((uid, pitch));
+                    self.pr_key_heard = true;
                 }
             }
         } else if let Some((ou, old)) = self.pr_key.take() {
             self.engine.lock().live.push(crate::engine::LiveEv { track: ou, on: false, pitch: old, vel: 0, id: 0 });
         }
+        // (a note pressed sounds until the mouse is let go; others for a quarter second)
+        let mouse_down = ui.input(|i| i.pointer.primary_down());
+        if self.pr_audition_held && !mouse_down {
+            self.pr_audition_held = false;
+            if let Some((u, pitch, _)) = self.pr_audition.take() {
+                self.engine.lock().live.push(crate::engine::LiveEv { track: u, on: false, pitch, vel: 0, id: 0 });
+            }
+        }
         if let Some((u, pitch, t0)) = self.pr_audition
+            && !self.pr_audition_held
             && now_t - t0 > 0.25 {
                 self.engine.lock().live.push(crate::engine::LiveEv { track: u, on: false, pitch, vel: 0, id: 0 });
                 self.pr_audition = None;
@@ -2214,11 +2230,14 @@ impl App {
                 } else if add && resp.clicked() {
                     self.sel.notes_mut().retain(|x| *x != i);
                 }
-                if resp.clicked() && !add
-                    && let Some(u) = uid {
-                        self.pr_hear(u, n.pitch, now_t);
-                    }
             }
+            // the note sounds from the press until the mouse is let go (as a key does), not
+            // when the click ends: the release never plays it a second time
+            if !draw && resp.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_pressed() && !(i.modifiers.shift || i.modifiers.command))
+                && let Some(u) = uid {
+                    self.pr_hear(u, n.pitch, now_t);
+                    self.pr_audition_held = self.pr_audition.is_some();
+                }
             if resp.double_clicked() && !draw {
                 remove = Some(i);
             }
@@ -2937,6 +2956,128 @@ mod drum_row_tests {
             let y = 100.3 + i as f32 * 24.0 * 0.83;
             let px = super::snap_px(y, 1.25) * 1.25;
             assert!((px - px.round()).abs() < 1e-3);
+        }
+    }
+}
+
+/// A note pressed in the piano roll sounds from the press until the mouse is let go, and the
+/// release doesn't play it again - for a quick click and a long hold alike.
+#[cfg(test)]
+mod note_press_tests {
+    use super::*;
+
+    /// What the preview sent in each frame of a press at frame 2 let go at frame `up`.
+    fn sent(up: usize, frames: usize) -> Vec<Vec<String>> {
+        let mut app = App::for_tests();
+        let t = app.song.add_track(crate::model::TrackKind::Midi, 0);
+        let mut clip = Clip::midi("c", [0, 0, 0], 16.0);
+        // (a note on every row, the clip's whole length: the press lands on one)
+        for p in 0..128u8 {
+            clip.notes.push(Note { pitch: p, start: 0.0, len: 16.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() });
+        }
+        app.song.tracks[t].slots = vec![Some(clip.clone())];
+        app.pr_preview = true;
+        let ctx = egui::Context::default();
+        let at = egui::pos2(600.0, 300.0);
+        let area = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1200.0, 700.0));
+        let button = |pressed: bool| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        let mut out = vec![];
+        for k in 0..frames {
+            let events = match k {
+                0 => vec![egui::Event::PointerMoved(at)],
+                2 => vec![button(true)],
+                _ if k == up => vec![button(false)],
+                _ => vec![],
+            };
+            let input = egui::RawInput { events, time: Some(k as f64 * 0.06), screen_rect: Some(area), ..Default::default() };
+            ctx.run_ui(input, |ui| {
+                let _ = app.piano_roll(ui, area, &mut clip, ClipSel::Slot(t, 0));
+            }).drop_without_applying_deltas();
+            out.push(app.engine.lock().live.drain(..).map(|e| format!("{}{}", if e.on { "on" } else { "off" }, e.pitch)).collect());
+        }
+        out
+    }
+
+    /// The piano keys left of the roll: a press sounds the key until it is let go, and the
+    /// release doesn't play it again - with the frame's stuck-note check running first, as in
+    /// the app, which lets go of the held key before the roll sees the button come up.
+    #[test]
+    fn a_piano_key_pressed_sounds_once() {
+        let area = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1200.0, 700.0));
+        // (where the keys are: the first point left of the grid whose press sounds)
+        let run = |x: f32, up: usize| -> Vec<Vec<String>> {
+            let mut app = App::for_tests();
+            let t = app.song.add_track(crate::model::TrackKind::Midi, 0);
+            let mut clip = Clip::midi("c", [0, 0, 0], 16.0);
+            app.song.tracks[t].slots = vec![Some(clip.clone())];
+            app.pr_preview = true;
+            let ctx = egui::Context::default();
+            let at = egui::pos2(x, 300.0);
+            let button = |pressed: bool| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+            let mut out = vec![];
+            for k in 0..up + 4 {
+                let events = match k {
+                    0 => vec![egui::Event::PointerMoved(at)],
+                    2 => vec![button(true)],
+                    _ if k == up => vec![button(false)],
+                    _ => vec![],
+                };
+                let input = egui::RawInput { events, time: Some(k as f64 * 0.06), screen_rect: Some(area), focused: true, ..Default::default() };
+                ctx.run_ui(input, |ui| {
+                    app.release_stuck_notes(ui.ctx());
+                    let _ = app.piano_roll(ui, area, &mut clip, ClipSel::Slot(t, 0));
+                }).drop_without_applying_deltas();
+                out.push(app.engine.lock().live.drain(..).map(|e| format!("{}{}", if e.on { "on" } else { "off" }, e.pitch)).collect());
+            }
+            out
+        };
+        let x = (0..120).map(|k| k as f32 * 2.5).find(|&x| run(x, 4)[2].iter().any(|e| e.starts_with("on"))).expect("the keys are found");
+        for up in [4, 12] {
+            let s = run(x, up);
+            assert!(s[2].iter().any(|e| e.starts_with("on")), "the press plays it: {s:?}");
+            assert!(s[up].iter().any(|e| e.starts_with("off")), "letting go ends it: {s:?}");
+            assert_eq!(s.iter().flatten().filter(|e| e.starts_with("on")).count(), 1, "played once, not again on the release: {s:?}");
+        }
+    }
+
+    #[test]
+    fn a_pressed_note_sounds_until_let_go_and_only_once() {
+        for up in [4, 30] {
+            let s = sent(up, up + 8);
+            assert!(s[2].len() == 1 && s[2][0].starts_with("on"), "the press plays it: {s:?}");
+            assert!(s[3..up].iter().all(|f| f.is_empty()), "it sounds on while held ({up}): {s:?}");
+            assert!(s[up].len() == 1 && s[up][0].starts_with("off"), "letting go ends it: {s:?}");
+            assert!(s.iter().flatten().filter(|e| e.starts_with("on")).count() == 1, "played once: {s:?}");
+        }
+    }
+}
+
+/// Every device's panel draws in a few frames on a track whose clip holds no sound - no sample
+/// loaded, nothing played - and none of them hangs.
+#[cfg(test)]
+mod empty_device_panel_tests {
+    use super::*;
+
+    #[test]
+    fn every_device_panel_draws_with_no_sound() {
+        let ctx = egui::Context::default();
+        let area = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1400.0, 320.0));
+        for info in crate::fx::all_devices() {
+            let mut app = App::for_tests();
+            let Some(d) = app.song.device(info.id) else { continue };
+            let t = app.song.add_track(if d.is_instrument() || crate::fx::is_midi_fx(info.id) { crate::model::TrackKind::Midi } else { crate::model::TrackKind::Audio }, 0);
+            app.song.tracks[t].devices = vec![d];
+            app.song.tracks[t].slots = vec![Some(Clip::midi("empty", [0, 0, 0], 4.0))];
+            app.song.fix();
+            app.finish_edit();
+            app.sel.set_track(TrackRef::Track(t));
+            app.sel.set_device(Some(0));
+            let started = std::time::Instant::now();
+            for k in 0..3 {
+                let input = egui::RawInput { time: Some(k as f64 * 0.05), screen_rect: Some(area), ..Default::default() };
+                ctx.run_ui(input, |ui| app.device_chain(ui)).drop_without_applying_deltas();
+            }
+            assert!(started.elapsed().as_secs_f64() < 5.0, "{} took {:?}", info.id, started.elapsed());
         }
     }
 }

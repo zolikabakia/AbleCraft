@@ -486,6 +486,26 @@ pub fn fader(ui: &mut Ui, id: egui::Id, rect: Rect, db: &mut f32, meter: [f32; 2
 }
 
 /// Small square toggle with a label, as on the mixer strips.
+/// Drag across toggles of one `kind` (fold buttons, track on/off...): a press flips the toggle
+/// under it, and every toggle of the kind the held mouse then passes over is set the same way -
+/// so a sweep folds (or opens, or switches off) a row of tracks. Returns the state this toggle
+/// should take now, or None to leave it. Call it in place of `resp.clicked()`.
+pub fn paint_toggle(ui: &Ui, resp: &Response, kind: &'static str, on: bool) -> Option<bool> {
+    let key = egui::Id::new(("paint_toggle", kind));
+    let (pressed, down, at) = ui.input(|i| (i.pointer.primary_pressed(), i.pointer.primary_down(), i.pointer.interact_pos()));
+    if !down && !pressed {
+        // (the sweep ends with the button)
+        ui.ctx().data_mut(|d| d.remove::<bool>(key));
+        return None;
+    }
+    if pressed && resp.is_pointer_button_down_on() {
+        ui.ctx().data_mut(|d| d.insert_temp(key, !on));
+        return Some(!on);
+    }
+    let want = ui.ctx().data(|d| d.get_temp::<bool>(key))?;
+    (at.is_some_and(|p| resp.rect.contains(p)) && want != on).then_some(want)
+}
+
 pub fn toggle_box(ui: &mut Ui, id: egui::Id, rect: Rect, on: bool, label: &str, on_color: Color32) -> Response {
     let resp = ui.interact(rect, id, Sense::CLICK);
     let p = ui.painter();

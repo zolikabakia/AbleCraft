@@ -1395,3 +1395,17 @@ Worked from REVIEW.md and review/ (each fix ticked there with its Fixed date; Ve
 
 - Moved to FIXED.md: #484-487, #489, #490, #492-495, #498, #501-503, #505, #507, #508, #511-513, #517-521, #523, #524, #529, #538, #541-546, #550, #551, #555 - each by a test checked to fail with its fix taken out (#489 and #490 are comment changes, shown by the diff). The test names are in each row.
 - Left in ISSUES.md as fixed, not yet verified: the fixes without such a test (UI details, installers and CI, which need a try-out or a CI run), and #483, #488, #504.
+
+## Round 155 - the person's reports: a note heard twice, a plug-in that froze AbleCraft
+
+- Piano roll: a note pressed sounds from the press until the mouse is let go, and the release no longer plays it a second time (it used to sound only when the click ended, and a long press not at all). Test `a_pressed_note_sounds_until_let_go_and_only_once`, checked to fail with the fix taken out.
+- A hosted plug-in's window is opened with the engine let go: only its editor handle is taken with the engine held. Before, the engine stayed locked while the plug-in built its window, so a plug-in that waited for its own audio then froze AbleCraft (the sound card waiting on the engine). No plug-in is installed here to try it; a new test draws every built-in device's panel on a track with no sound, and none hangs.
+- 654 tests pass; clippy clean; the release build is made. The debug build couldn't be replaced while the person's AbleCraft is open.
+
+## Round 156 - the plug-in freeze found and fixed
+
+- Reproduced with the person's steps in a separate copy (its own settings folder): a clip made by a double-click, then Plug-Ins in the browser - AbleCraft stopped answering, idle, before any plug-in was loaded.
+- Cause: `plugins::configure` set the plug-in folders inside `CONFIGURED.get_or_init`, and `set_folders` there called `CONFIGURED.set` - a OnceLock set from inside its own initialisation waits for itself. The first plug-in scan, plug-in added or plug-in window in a session froze AbleCraft for good; the tests never took that path (they use their own empty plug-in folder).
+- Fix: the flag is set outside any `get_or_init` (`configure_in` / `set_folders_in`). Test `setting_up_the_folders_never_waits_on_itself`, checked to fail (hang) with the old code. The scan now logs each step with its time.
+- Tried again with the same steps: the Plug-Ins list shows (CLAP 0.1 s; Kontakt 8 0.6 s, the slowest VST3), Surge XT (VST3) loads onto the MIDI track and its window opens, and AbleCraft answers throughout.
+- 655 tests pass (one diagnostic test ignored: `plugin_bundle_probe`, run by hand); clippy clean.

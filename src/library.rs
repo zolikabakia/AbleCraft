@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 /// Bump when the generated sounds change, so old copies are rebuilt.
-const LIBRARY_VERSION: u32 = 2;
+const LIBRARY_VERSION: u32 = 3;
 const SR: u32 = 48_000;
 
 pub fn library_dir() -> PathBuf {
@@ -1225,6 +1225,12 @@ pub fn ensure_core_library() -> Result<(), String> {
         let data = render_pattern(*bpm, pat, &find);
         write_wav(&loops.join(format!("{name}.wav")), &data)?;
     }
+    // tones for the sampled sounds that aren't drums (the grain instruments' Sounds)
+    let tones = dir.join("Tones");
+    std::fs::create_dir_all(&tones).map_err(|e| e.to_string())?;
+    for (name, data) in core_tones() {
+        write_wav(&tones.join(format!("{name}.wav")), &data)?;
+    }
     // kits
     let kits = dir.join("Kits");
     std::fs::create_dir_all(&kits).map_err(|e| e.to_string())?;
@@ -1237,6 +1243,58 @@ pub fn ensure_core_library() -> Result<(), String> {
         crate::files::write_atomic(kits.join(format!("{kit}.{KIT_EXT}")), serde_json::to_string_pretty(&k).unwrap_or_default())?;
     }
     crate::files::write_atomic(marker, LIBRARY_VERSION.to_string())
+}
+
+/// The Core Library sample a named Sound of a sample-playing instrument starts with (its path
+/// inside the library): without one those Sounds were silent until a sample was dropped in.
+/// The plain devices (Sampler, Grain Player...) still start empty.
+pub fn preset_sample(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "Sampled Drop" => "Drums/808/808 Long.wav",
+        "Ring Hit" => "Drums/Snare/Snare Snappy.wav",
+        "Crunch Hit" => "Drums/Kick/Kick Punch.wav",
+        "FM Smear" => "Drums/Tom/Tom Low.wav",
+        "Frozen Moment" | "Slow Smear" => "Tones/Pad C3.wav",
+        "Shimmer Cloud" => "Tones/Bell C4.wav",
+        "Stutter Grains" => "Loops/Loop Broken 96 bpm.wav",
+        _ => return None,
+    })
+}
+
+/// The library's tones (all original: detuned saws, and a two-operator bell).
+fn core_tones() -> Vec<(&'static str, Vec<f32>)> {
+    let two_pi = std::f32::consts::TAU;
+    // a soft pad: five detuned saws on C3, a gentle low-pass, slow in and out
+    let n = secs(4.0);
+    let f0 = 130.81f32;
+    let mut pad = vec![0.0f32; n];
+    let mut lp = 0.0f32;
+    for (i, x) in pad.iter_mut().enumerate() {
+        let t = i as f32 / SR as f32;
+        let mut s = 0.0;
+        for d in [-0.012f32, -0.006, 0.0, 0.006, 0.012] {
+            let ph = (t * f0 * (1.0 + d)).fract();
+            s += 2.0 * ph - 1.0;
+        }
+        lp += (s / 5.0 - lp) * 0.08;
+        let env = (t / 0.6).min(1.0) * ((4.0 - t) / 1.0).clamp(0.0, 1.0);
+        *x = lp * env;
+    }
+    // a bell: a sine on C4 bent by another at 3.5 times its pitch, the brightness dying first
+    let n = secs(3.0);
+    let f1 = 261.63f32;
+    let bell: Vec<f32> = (0..n)
+        .map(|i| {
+            let t = i as f32 / SR as f32;
+            let idx = 3.0 * (-t * 2.5).exp();
+            (two_pi * f1 * t + idx * (two_pi * f1 * 3.5 * t).sin()).sin() * (-t * 1.4).exp() * (t / 0.002).min(1.0)
+        })
+        .collect();
+    let norm = |v: Vec<f32>| {
+        let peak = v.iter().fold(0f32, |m, x| m.max(x.abs())).max(1e-6);
+        v.iter().map(|x| x / peak * 0.8).collect::<Vec<f32>>()
+    };
+    vec![("Pad C3", norm(pad)), ("Bell C4", norm(bell))]
 }
 
 /// A built-in kit: its name and pads (note, folder, sample name).
@@ -1808,5 +1866,49 @@ mod limit_tests {
             assert!(try_one(&g).is_err(), "bad groove {k} was taken");
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// Every named Sound of a sample-playing instrument comes with a Core Library sample the
+/// library really writes, and makes sound with it (they were silent until a sample was dropped).
+#[cfg(test)]
+mod preset_sample_tests {
+    use super::*;
+
+    #[test]
+    fn named_sample_sounds_have_a_sample_and_sound() {
+        // (what ensure_core_library writes, by path inside the library)
+        let mut made: Vec<(String, Vec<f32>)> = core_hits().into_iter().map(|(f, n, d)| (format!("Drums/{f}/{n}.wav"), d)).collect();
+        let hits = core_hits();
+        let find = |n: &str| hits.iter().find(|h| h.1 == n).map(|h| h.2.clone()).unwrap_or_default();
+        made.extend(LOOPS.iter().map(|(n, bpm, pat)| (format!("Loops/{n}.wav"), render_pattern(*bpm, pat, &find))));
+        made.extend(core_tones().into_iter().map(|(n, d)| (format!("Tones/{n}.wav"), d)));
+        let sampled = ["sampler", "drum_sampler", "grain_player", "grain_cloud", "grain_stream", "grain_studio"];
+        let mut checked = 0;
+        for p in crate::model::INSTRUMENT_PRESETS {
+            if !sampled.contains(&p.1) || p.0 == crate::model::device_title(p.1) {
+                continue;
+            }
+            let rel = preset_sample(p.0).unwrap_or_else(|| panic!("{} has no sample", p.0));
+            let data = made.iter().find(|(r, _)| r == rel).map(|(_, d)| d.clone()).unwrap_or_else(|| panic!("{}: {rel} isn't made", p.0));
+            // (played through the engine with that sample)
+            let mut s = crate::model::Song::empty();
+            let t = s.add_track(crate::model::TrackKind::Midi, 0);
+            let mut d = s.device(p.1).unwrap();
+            crate::model::apply_preset(&mut d, p);
+            d.sample = Some(crate::model::AudioRef { path: rel.into(), data: Some(std::sync::Arc::new(crate::model::AudioData::new(SR as f32, vec![data]))) });
+            s.tracks[t].devices.push(d);
+            let u = s.tracks[t].uid;
+            let mut rt = crate::engine::Rt::new(&s, 48_000.0);
+            rt.live.push(crate::engine::LiveEv { track: u, on: true, pitch: 60, vel: 100, id: 1 });
+            let mut peak = 0.0f32;
+            for _ in 0..100 {
+                rt.render(480);
+                peak = peak.max(rt.tracks[&u].peak[0]);
+            }
+            assert!(peak > 1e-3, "{} is silent with {rel}", p.0);
+            checked += 1;
+        }
+        assert!(checked >= 8, "{checked}");
     }
 }

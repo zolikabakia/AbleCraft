@@ -20,6 +20,10 @@ soundcraft-vst3-host = { path = "vendor/soundcraft-vst3-host" }
 # The system's random source, for the MCP access token and session ids (already in the build
 # through other crates).
 getrandom = "0.4"
+# The system clipboard's text (MIT OR Apache-2.0, already in the build through egui-winit): with
+# the window passing Ctrl+C/X/V on as keys (they are AbleCraft's Copy, Cut and Paste), a text
+# field's Ctrl+V reads the clipboard here
+arboard = { version = "3.6", default-features = false }
 eframe = { version = "0.37.0", features = ["glow", "wgpu"] }
 egui = "0.37.0"
 cpal = "0.18.2"
