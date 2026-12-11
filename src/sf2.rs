@@ -167,7 +167,7 @@ mod tests {
         let bytes = craft_sf2::fixture::build(&[low, high], &[], 1);
         let font = craft_sf2::read(&bytes).unwrap();
         let preset = font.presets.iter().find(|p| !p.regions.is_empty()).expect("the fixture has a preset");
-        let dir = std::env::temp_dir().join(format!("ablecraft-sf2-{}", std::process::id()));
+        let dir = crate::test_dir::TestDir::new("sf2");
         let mut song = Song::default_set_with(1);
         let (dev, _) = load_into(&mut song, Path::new("Test.sf2"), &bytes, &dir).unwrap();
         assert_eq!(dev.kind, "multi_sampler");
@@ -195,10 +195,9 @@ mod tests {
         let font = craft_sf2::read(&bytes).unwrap();
         let spans: Vec<_> = font.presets[0].regions.iter().map(|r| r.span).collect();
         assert!(spans.len() == 2 && spans[0] == spans[1], "one stretch: {spans:?}");
-        let dir = std::env::temp_dir().join(format!("ablecraft-sf2-rate-{}", std::process::id()));
+        let dir = crate::test_dir::TestDir::new("sf2-rate");
         let mut song = Song::default_set_with(1);
         let (dev, _) = load_into(&mut song, Path::new("Rates.sf2"), &bytes, &dir).unwrap();
-        let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(dev.zones.len(), 2);
         let rate = |k: usize| dev.zones[k].sample.data.as_ref().unwrap().sr;
         assert_eq!(rate(0), 22_050.0);
@@ -216,8 +215,7 @@ mod tests {
             craft_sf2::fixture::build(&[Sample { data: tone, rate: 44_100, pitch: 60, gens: vec![(43, range(0, 127))] }], &[], 1)
         };
         let (a, b) = (font(0.05), font(0.13));
-        let dir = std::env::temp_dir().join(format!("ablecraft-sf2-shared-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::test_dir::TestDir::new("sf2-shared");
         let mut song = Song::default_set_with(1);
         let (da, _) = load_into(&mut song, Path::new("Same.sf2"), &a, &dir).unwrap();
         let first = std::fs::read(&da.zones[0].sample.path).unwrap();
@@ -227,7 +225,6 @@ mod tests {
         // (the same font again reuses its own file)
         let (db2, _) = load_into(&mut song, Path::new("Same.sf2"), &b, &dir).unwrap();
         assert_eq!(db2.zones[0].sample.path, db.zones[0].sample.path);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Regions that each cover the whole pool again write only so much before the rest are left
@@ -242,11 +239,10 @@ mod tests {
             samples.push(Sample { data: vec![0; 4], rate: 44_100, pitch: 60, gens: vec![(4, -100)] });
         }
         let bytes = craft_sf2::fixture::build(&samples, &[], 1);
-        let dir = std::env::temp_dir().join(format!("ablecraft-sf2-budget-{}", std::process::id()));
+        let dir = crate::test_dir::TestDir::new("sf2-budget");
         let mut song = Song::default_set_with(1);
         let (dev, notes) = load_into(&mut song, Path::new("Hostile.sf2"), &bytes, &dir).unwrap();
         let written: u64 = std::fs::read_dir(&dir).map(|d| d.flatten().filter_map(|e| e.metadata().ok()).map(|m| m.len()).sum()).unwrap_or(0);
-        let _ = std::fs::remove_dir_all(&dir);
         assert!(dev.zones.len() < 201, "the rest left out: {} zones", dev.zones.len());
         assert!(notes.iter().any(|n| n.contains("left out")), "{notes:?}");
         assert!(written <= (sf2_write_budget(30_000 + 800) as u64 + 30_000) * 4 + 64 * 1024, "{written} bytes written");

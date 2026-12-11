@@ -317,4 +317,3 @@ value is always 0.0 and every caller ignores it.
 `src/engine.rs:7421`: in the Latch Toggle and Echo cases it only checks that the track is quiet at the end (`left < 1e-4`), never that the instrument sounded; only the transpose case checks that sound came out. A change that makes `midi_latch` or `midi_echo` drop every note leaves the track silent and the test passing for all four instruments.
 
 **Fix:** In each `play` closure, check the track's peak after the first note-on, as the transpose case does, before letting go.
-

@@ -47,14 +47,12 @@ mod tests {
     /// Exports stereo through the export path (craft-audio's encoder) and opens it again:
     /// (the file's size, the decoded channels).
     fn round_trip(l: &[f32], r: &[f32], sr: u32, kbps: u32) -> (usize, Vec<Vec<f32>>) {
-        let dir = std::env::temp_dir().join(format!("ablecraft_mp3_{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("mp3");
         let p = dir.join(format!("t{sr}-{kbps}-{}.mp3", l.len()));
         let inter: Vec<f32> = l.iter().zip(r).flat_map(|(a, b)| [*a, *b]).collect();
         crate::engine::write_file_for_tests("mp3", &inter, 2, &p.to_string_lossy(), sr, kbps as u16).unwrap();
         let size = std::fs::metadata(&p).unwrap().len() as usize;
         let d = crate::model::load_audio(&p.to_string_lossy()).expect("the MP3 decodes");
-        let _ = std::fs::remove_file(&p);
         assert_eq!(d.sr, sr as f32);
         (size, d.ch().clone())
     }

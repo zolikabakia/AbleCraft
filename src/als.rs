@@ -1595,15 +1595,13 @@ mod tests {
     #[test]
     fn a_compressed_set_file_opens_too() {
         use std::io::Write;
-        let dir = std::env::temp_dir().join("ablecraft_als_test");
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("als");
         let p = dir.join("Song.als");
         let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
         gz.write_all(SET.as_bytes()).unwrap();
         std::fs::write(&p, gz.finish().unwrap()).unwrap();
         let (s, _) = load_als(&p).expect("opens");
         assert_eq!(s.tracks.len(), 3);
-        let _ = std::fs::remove_file(&p);
     }
 
     #[test]

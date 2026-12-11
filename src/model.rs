@@ -5306,7 +5306,7 @@ mod relink_tests {
     fn missing_samples_are_found_by_the_end_of_their_path() {
         // a Set made on another computer: its sample sat under "Z:/Old/Library/..."; here the
         // same library lives in a folder the person picks
-        let root = std::env::temp_dir().join("ablecraft_relink_test");
+        let root = crate::test_dir::TestDir::new("relink");
         let dir = root.join("Library").join("Samples").join("Loops");
         std::fs::create_dir_all(&dir).unwrap();
         let wav = dir.join("take.wav");

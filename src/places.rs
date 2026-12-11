@@ -27,7 +27,7 @@ mod tests {
     /// Hidden files are left out, names sort naturally and folders are marked.
     #[test]
     fn folders_list_like_people_count() {
-        let d = std::env::temp_dir().join(format!("ablecraft-places-{}", std::process::id()));
+        let d = crate::test_dir::TestDir::new("places");
         let _ = std::fs::create_dir_all(d.join("Loops"));
         for f in ["Kick 10.wav", "Kick 2.wav", ".hidden.wav"] {
             std::fs::write(d.join(f), b"").unwrap();

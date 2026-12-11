@@ -92,13 +92,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&out);
     }
 
-    /// A new, empty folder (named by the time too: Windows reuses process numbers, and an older
-    /// run's folder with the same number may still hold its files).
-    fn temp_dir(name: &str) -> std::path::PathBuf {
-        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-        let d = std::env::temp_dir().join(format!("ablecraft-files-{name}-{}-{t}", std::process::id()));
-        let _ = std::fs::create_dir_all(&d);
-        d
+    /// A new, empty folder, taken away when the test ends (#582).
+    fn temp_dir(name: &str) -> crate::test_dir::TestDir {
+        crate::test_dir::TestDir::new(&format!("files-{name}"))
     }
 
     /// A replaced file holds the new bytes, no staging file is left beside it, and a folder in
