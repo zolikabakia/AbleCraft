@@ -1,7 +1,7 @@
 # Code review findings: Security and network
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(112).md`](../ISSUES(112).md).
+progress and the Work list of every finding are in [`ISSUES(106).md`](../ISSUES(106).md).
 
 ### - [x] 6. Access tokens do not come from the system's random source (Low)
 
@@ -16,19 +16,6 @@ hashes of the time and the process id. `RandomState`'s keys are random, so this 
 practice, but it is not a cryptographic generator.
 
 **Fix:** `getrandom::fill(&mut [0u8; 32])` and hex-encode it.
-
-### - [x] 8. Anyone on the network can change tempo and start/stop (Info)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 02:32 UTC, commit `735e2e3`
-- **Re-checked:** 2026-12-05 12:33 UTC, still present (targeted review of the outside-input code); a forged "bye" packet (`src/netsync.rs:339`) also removes any peer from the list
-- **Fixed:** 2026-12-08 16:38 UTC, on top of commit `394002a`. Said next to the setting (Settings, Network Sync): there is no pairing or password; any device on the network can change the tempo and, with Start/Stop Sync, start and stop playback; switch it off on a network you don't trust (`NET_SYNC_OPEN`). The optional shared key stays for later.
-
-By design (as with Ableton Link) Network Sync has no pairing or password: with it on, any device on
-the same network can set the tempo and, when Start/Stop Sync is on, start and stop the transport.
-
-**Fix:** say so next to the Network Sync setting. If it matters later, add an optional shared
-session name or key that packets must carry (an HMAC over the packet with the key).
 
 ### - [x] 29. A stream of UDP packets stops Network Sync from sending (Medium)
 

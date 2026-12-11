@@ -5,7 +5,7 @@ The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
 Every finding is in one of two lists:
 
-- **This file (`ISSUES(112).md`) and `review/`:** every finding not yet shown to be solved: open,
+- **This file (`ISSUES(106).md`) and `review/`:** every finding not yet shown to be solved: open,
   fixed in part, or fixed and not yet verified. This file has the rules and the Work list, one
   row per finding; each finding's full write-up is in its category's file under `review/`.
 - **[`FIXED.md`](FIXED.md):** every finding that is fixed and verified, with how it was verified.
@@ -17,11 +17,11 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 
 |  | Count | Verified? |
 |---|---|---|
-| Fixed and verified (in `FIXED.md`) | 478 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 98 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed and verified (in `FIXED.md`) | 484 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
+| Fixed, not yet verified (here) | 92 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
 | Open, not fixed (here) | 11 | Nothing to verify yet |
-| Numbered findings | 590 | 478 fully verified (81 %) |
+| Numbered findings | 590 | 484 fully verified (82 %) |
 
 Separately:
 
@@ -253,8 +253,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-11 the list holds 4 High, 30 Medium and 76 Low findings
-and 2 Info: 11 open, 3 fixed in part and 98 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-11 the list holds 4 High, 28 Medium and 73 Low findings
+and 1 Info: 11 open, 3 fixed in part and 92 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -276,7 +276,6 @@ one leaves its group.
 | 364 | Security and network | Medium | `map_modulator` maps to the wrong control on a plug-in with more than 256 parameters | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 16:46 |  |
 | 6 | Security and network | Low | Access tokens come from a hasher, not the system's random source | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-05 22:43 |  |
 | 368 | Security and network | Low | Network Sync shows as on with no error when its thread cannot start | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 16:46 |  |
-| 8 | Security and network | Info | Anyone on the network can change tempo and start/stop | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-08 16:38 |  |
 | 29 | Security and network | Medium | A stream of UDP packets stops Network Sync from sending | Fixed, not yet verified | 2026-12-03 13:18 | 2026-12-05 16:46 |  |
 | 192 | Security and network | Medium | A copy joining Network Sync can switch the session to its own tempo | Fixed, not yet verified | 2026-12-04 05:02 | 2026-12-07 15:42 |  |
 | 195 | Security and network | Medium | In live mode, an assistant's `save_set` saves hosted plug-ins at their last-saved patch | Fixed, not yet verified | 2026-12-04 05:02 | 2026-12-05 16:46 |  |
@@ -355,13 +354,8 @@ one leaves its group.
 | 451 | Build and release | Low | Windows GNU builds get no icon, with no warning | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-06 13:32 |  |
 | 563 | Build and release | Low | The installers call a move between a release and its pre-release an update the wrong way round | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 17:45 |  |
 | 567 | Build and release | Low | A macOS build made without SIGN_IDENTITY isn't signed as a bundle, so a shared copy shows as 'damaged' | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 17:45 |  |
-| 14 | CI | Low | The review report points to a full list that does not exist | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-08 18:18 |  |
 | 15 | CI | Low | A failure before the build shows "No such file" instead of the real error | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-08 18:18 |  |
-| 99 | CI | Medium | A branch name with a quote can overwrite or close another branch's fix list | Fixed, not yet verified | 2026-12-03 14:03 | 2026-12-08 18:18 |  |
-| 101 | CI | Medium | If clippy cannot run, the fix list says "0 findings" | Fixed, not yet verified | 2026-12-03 14:03 | 2026-12-08 18:18 |  |
 | 106 | CI | Low | Two quick pushes to a new branch can make two fix-list issues | Fixed, not yet verified | 2026-12-03 14:03 | 2026-12-08 18:18 |  |
-| 108 | CI | Low | A cut-off report keeps empty lint headings | Fixed, not yet verified | 2026-12-03 14:03 | 2026-12-08 18:18 |  |
-| 109 | CI | Low | The fix-list issue never says whether the tests passed | Fixed, not yet verified | 2026-12-03 14:03 | 2026-12-08 18:18 |  |
 | 308 | CI | Low | The review workflow can miss its fix-list issue and open a duplicate | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-08 18:18 |  |
 | 430 | CI | Low | A push to main can cancel main's own release halfway through its upload | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 18:18 |  |
 | 434 | CI | Low | Deleting a tag can cancel the review run of a branch with the same name | Fixed in part, see #565 | 2026-12-05 14:19 | 2026-12-08 18:18 |  |
@@ -379,7 +373,7 @@ one leaves its group.
 ## Findings in full, by category
 
 - [Audio engine](review/audio-engine.md) (10)
-- [Security and network](review/security-and-network.md) (8)
+- [Security and network](review/security-and-network.md) (7)
 - [MIDI](review/midi.md) (4)
 - [Interface](review/interface.md) (33)
 - [Files](review/files.md) (1)
@@ -387,7 +381,7 @@ one leaves its group.
 - [Song model and editing](review/song-model-and-editing.md) (1)
 - [Tests and startup](review/tests-and-startup.md) (15)
 - [Build and release](review/build-and-release.md) (17)
-- [CI](review/ci.md) (11)
+- [CI](review/ci.md) (6)
 - [Tools and check scripts](review/tools-and-check-scripts.md) (7)
 - [Code quality](review/code-quality.md) (1)
 - [Dependencies](review/dependencies.md) (1)

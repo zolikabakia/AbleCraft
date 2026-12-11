@@ -9027,7 +9027,7 @@ mod app_tests {
         app.keys_on = true;
         app.finish_edit();
         let ctx = egui::Context::default();
-        let mut press = |app: &mut App, key: egui::Key, physical: egui::Key| {
+        let press = |app: &mut App, key: egui::Key, physical: egui::Key| {
             for pressed in [true, false] {
                 let ev = egui::Event::Key { key, physical_key: Some(physical), pressed, repeat: false, modifiers: Default::default() };
                 let _ = ctx.run_ui(egui::RawInput { events: vec![ev], ..Default::default() }, |ui| app.handle_keys(ui.ctx()));

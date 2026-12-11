@@ -1,7 +1,7 @@
 # AbleCraft: fixed and verified
 
 Every review finding whose fix is in and has been shown to work, with how it was shown. The
-findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(112).md`](ISSUES(112).md);
+findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(106).md`](ISSUES(106).md);
 the rules for both lists are there, under "How findings are tracked".
 
 A finding moves here only once a test, a CI run or a try-out shows its fix works (or, for a
@@ -9,7 +9,7 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES(N).md` under a new number that names the old one.
 
-On 2026-12-11 this list holds 478 findings: 30 High, 224 Medium and 224 Low.
+On 2026-12-11 this list holds 484 findings: 30 High, 226 Medium and 227 Low.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
@@ -82,7 +82,7 @@ of the commit that took the finding off the open list (named after it).
 | 578 | Low | Lifting the sustain pedal while a rack chain is muted doesn't reach its instrument (#569's fix doesn't cover it) | 2026-12-11 08:40 | 2026-12-11 13:12 | Test `engine::routing_engine_tests::a_muted_chain_hears_the_pedal_lifted`, checked to fail with the fix taken out (a note held only by the pedal still sounds after unmuting) |
 | 579 | Low | An effect in a rack chain gets its sidechain key without Delay Compensation (#573's fix doesn't cover it) | 2026-12-11 08:40 | 2026-12-11 13:12 | Test `engine::routing_engine_tests::a_chain_compressor_ducks_on_time`, checked to fail with the fix taken out (the chain's compressor, given the raw key, ducked 10 blocks of 8 samples early) |
 
-## Security and network (31)
+## Security and network (32)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -117,6 +117,7 @@ of the commit that took the finding off the open list (named after it).
 | 497 | Low | `wait_for_change` ends on an assistant's own edits, not only the person's | 2026-12-09 14:20 | 2026-12-09 18:40 | Test `a_wait_ends_on_the_persons_edits_only`, checked to fail with the fix taken out |
 | 498 | Low | The MCP server refuses a valid token when the client writes 'bearer' in another case | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `view_commands_that_edit_or_save_need_more`, checked to fail with the fix taken out |
 | 500 | Low | Requests queued when the MCP server restarts get a 504 timeout instead of a clear refusal | 2026-12-09 14:20 | 2026-12-09 18:03 | Test `mcp_live::restart_tests::queued_requests_are_refused_when_the_server_restarts` (new: a request queued over HTTP, then a new token), checked to fail with the server dropped with its queue |
+| 8 | Info | Anyone on the network can change tempo and start/stop | 2026-12-08 16:38 | 2026-12-11 14:24 | A text change: reading the code on 2026-12-11 shows NET_SYNC_OPEN ('There is no pairing or password: ... any device on the same network can change the tempo, and with Start/Stop Sync start and stop playback') shown under the Network Sync setting |
 
 ## MIDI (7)
 
@@ -512,7 +513,7 @@ of the commit that took the finding off the open list (named after it).
 | 100 | Medium | The Linux release is packed by an unpinned, unchecked download | 2026-12-08 19:53 | 2026-12-11 13:45 | CI run 48788323755: the linux job fetched appimagetool 1.9.1, it passed the SHA-256 check and the AppImage was made; a try-out (2026-12-11) with a stand-in download: a file that doesn't match is refused, not kept, and the script stops |
 | 312 | Low | The AppImage script assumes x86_64 | 2026-12-08 18:13 | 2026-12-11 13:45 | A try-out (2026-12-11) of package-appimage.sh with a stand-in uname: aarch64 picks the aarch64 tool and its hash, armv7l stops with 'AppImages are made here for x86_64 and aarch64, not armv7l' |
 
-## CI (5)
+## CI (10)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -521,6 +522,11 @@ of the commit that took the finding off the open list (named after it).
 | 309 | Medium | Third-party actions are pinned to movable tags | 2026-12-08 19:53 | 2026-12-11 13:45 | CI runs 48788323755 (Build) and 48788323693 (Review): every action is fetched by full commit SHA (checkout, rust-cache, rust-toolchain, upload-artifact, download-artifact, install-action) |
 | 429 | Medium | Build scripts of vendored crates can read a token that can write issues | 2026-12-08 18:18 | 2026-12-11 13:45 | CI runs 48788323755 and 48788323693: every job that builds or tests checks out with persist-credentials: false (only Build's release job keeps it, and it runs no cargo); only Review's review job gets Issues: write, every other job Contents: read |
 | 431 | Low | Builds and the clippy report change with every new Rust release | 2026-12-08 19:53 | 2026-12-11 13:45 | CI runs 48788323755 and 48788323693: every job installs and runs rustc 1.99.1 |
+| 109 | Low | The fix-list issue never says whether the tests passed | 2026-12-08 18:18 | 2026-12-11 14:24 | A text change: reading on 2026-12-11 shows review.yml, review-report.py and the ISSUES file say the fix list holds the lints and the audit and the tests' result is on the run's page |
+| 14 | Low | The review report points to a full list that does not exist | 2026-12-08 18:18 | 2026-12-11 14:24 | A try-out (2026-12-11) of review-report.py with 1,201 lint findings: the cut report's note names full.md, written with all 1,201; the d57bb02 script pointed to a full list that was never written |
+| 108 | Low | A cut-off report keeps empty lint headings | 2026-12-08 18:18 | 2026-12-11 14:24 | The same try-out: no heading without items in the cut report; the d57bb02 script left two (redundant_clone, and a kind whose one item didn't fit) |
+| 101 | Medium | If clippy cannot run, the fix list says "0 findings" | 2026-12-08 18:18 | 2026-12-11 14:24 | A try-out (2026-12-11): CLIPPY_STATUS=101 with no compiler messages gives 'clippy did not run (it stopped with status 101 ...)'; the d57bb02 script said '0 lint findings' |
+| 99 | Medium | A branch name with a quote can overwrite or close another branch's fix list | 2026-12-08 18:18 | 2026-12-11 14:24 | A try-out (2026-12-11) of review.yml's lookup against this repository (read only): main's title finds issue 1; titles with quotes and a jq filter in the branch name find nothing |
 
 ## Tools and check scripts (7)
 

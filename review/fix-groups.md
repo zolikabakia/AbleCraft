@@ -1,32 +1,27 @@
 # Fix groups
 
-The open findings of [`ISSUES(112).md`](../ISSUES(112).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(106).md`](../ISSUES(106).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-11 14:22 UTC: 7 groups with open work (14 open or partly fixed findings), and 15
-groups whose findings are all fixed and wait to be verified. 89 grouped findings are fixed and not
+As of 2026-12-11 14:24 UTC: 7 groups with open work (14 open or partly fixed findings), and 15
+groups whose findings are all fixed and wait to be verified. 83 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
-## 1. CI workflows (3 Medium, 11 Low)
+## 1. CI workflows (1 Medium, 8 Low)
 
 **Shared fix:** Tidy `build.yml`/`review.yml`: permissions, concurrency, pinned versions, honest reports.
 
 - #565 (Low - fixed, not yet verified): Deleting a branch can cancel another branch's review run (#434's fix covers only tags)
 - #97 (Medium - fixed, not yet verified): Running Build by hand on any branch publishes that branch as the Latest release
-- #99 (Medium - fixed, not yet verified): A branch name with a quote can overwrite or close another branch's fix list
-- #101 (Medium - fixed, not yet verified): If clippy cannot run, the fix list says "0 findings"
-- #14 (Low - fixed, not yet verified): The review report points to a full list that does not exist
 - #15 (Low - fixed, not yet verified): A failure before the build shows "No such file" instead of the real error
 - #105 (Low - fixed, not yet verified): One Build run can cancel another branch's, and Build has no token limits
 - #106 (Low - fixed, not yet verified): Two quick pushes to a new branch can make two fix-list issues
 - #107 (Low - fixed, not yet verified): The release job and the packaging scripts read the version differently
-- #108 (Low - fixed, not yet verified): A cut-off report keeps empty lint headings
-- #109 (Low - fixed, not yet verified): The fix-list issue never says whether the tests passed
 - #308 (Low - fixed, not yet verified): The review workflow can miss its fix-list issue and open a duplicate
 - #430 (Low - fixed, not yet verified): A push to main can cancel main's own release halfway through its upload
 - #434 (Low - fixed in part, see #565): Deleting a tag can cancel the review run of a branch with the same name
@@ -148,11 +143,10 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #588 (Low): `only_one_rewrites_the_golden_data` changes ABLECRAFT_WRITE_GOLDEN while the golden tests run, breaking a re-record (from #91's fix)
 - #589 (Low): The test build scans one fixed, guessable temp folder for plug-ins (from #582's fix)
 
-## 22. Network Sync (2 Medium, 1 Low, 1 Info)
+## 22. Network Sync (2 Medium, 1 Low)
 
 **Shared fix:** Check and limit packets and peers, agree on tempo and signature, report a failed start.
 
-- #8 (Info - fixed, not yet verified): Anyone on the network can change tempo and start/stop
 - #29 (Medium - fixed, not yet verified): A stream of UDP packets stops Network Sync from sending
 - #192 (Medium - fixed, not yet verified): A copy joining Network Sync can switch the session to its own tempo
 - #368 (Low - fixed, not yet verified): Network Sync shows as on with no error when its thread cannot start
