@@ -10,13 +10,15 @@ pub struct Harness {
     nodes: Vec<(String, Rect)>,
     /// Every text painted on the last frame (painter text has no label in the tree).
     pub painted: Vec<String>,
+    /// The labels of the widgets shown as picked (selected or toggled on) on the last frame.
+    pub picked: Vec<String>,
 }
 
 impl Harness {
     pub fn new(w: f32, h: f32) -> Self {
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
-        Harness { ctx, area: Rect::from_min_size(pos2(0.0, 0.0), vec2(w, h)), k: 0, nodes: Vec::new(), painted: Vec::new() }
+        Harness { ctx, area: Rect::from_min_size(pos2(0.0, 0.0), vec2(w, h)), k: 0, nodes: Vec::new(), painted: Vec::new(), picked: Vec::new() }
     }
 
     /// One frame with these events; remembers every labelled widget it drew.
@@ -27,6 +29,7 @@ impl Harness {
         out.textures_delta.clear();
         self.nodes.clear();
         self.painted.clear();
+        self.picked.clear();
         fn texts(s: &egui::Shape, into: &mut Vec<String>) {
             match s {
                 egui::Shape::Text(t) => into.push(t.galley.text().to_string()),
@@ -39,6 +42,9 @@ impl Harness {
         }
         if let Some(u) = out.platform_output.accesskit_update {
             for (_, n) in u.nodes {
+                if let Some(l) = n.label().filter(|_| n.is_selected() == Some(true) || n.toggled() == Some(egui::accesskit::Toggled::True)) {
+                    self.picked.push(l.trim().to_string());
+                }
                 if let (Some(l), Some(b)) = (n.label().or(n.value()), n.bounds()) {
                     self.nodes.push((l.to_string(), Rect::from_min_max(pos2(b.x0 as f32, b.y0 as f32), pos2(b.x1 as f32, b.y1 as f32))));
                 }

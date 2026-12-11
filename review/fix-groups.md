@@ -1,13 +1,13 @@
 # Fix groups
 
-The open findings of [`ISSUES(90).md`](../ISSUES(90).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(89).md`](../ISSUES(89).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-11 15:58 UTC: 7 groups with open work (15 open or partly fixed findings), and 14
-groups whose findings are all fixed and wait to be verified. 66 grouped findings are fixed and not
+As of 2026-12-11 16:06 UTC: 7 groups with open work (15 open or partly fixed findings), and 14
+groups whose findings are all fixed and wait to be verified. 65 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -67,12 +67,11 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #21 (Medium - fixed, not yet verified): The output waits on a lock shared with the input callback
 - #394 (Medium - fixed, not yet verified): The granular instruments look up controls by name inside per-sample and per-grain loops
 
-## 6. Interface details (7 Low)
+## 6. Interface details (6 Low)
 
 **Shared fix:** Small per-widget fixes.
 
 - #535 (Low - fixed, not yet verified): A saved thread count above this computer's cores shows no choice in Settings but stays in use
-- #532 (Low - fixed, not yet verified): The Generate picker marks no entry when a clip stores an index past the end
 - #531 (Low - fixed, not yet verified): Velocity Ramp uses the old values on the frame they are dragged or reset
 - #175 (Low - fixed, not yet verified): Cycle Blend's view caches analyses by memory address
 - #176 (Low - fixed, not yet verified): Loading Cycle Blend's source B also fills an empty A

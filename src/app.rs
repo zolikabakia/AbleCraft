@@ -9116,6 +9116,30 @@ mod app_tests {
         assert!(!h.painted.iter().any(|x| x.ends_with(".  5")), "no fifth sixteenth: {:?}", h.painted);
     }
 
+    /// A clip that stores a Generate index past the end of the list: the picker marks the
+    /// generator it uses, the last one, instead of none (#532).
+    #[test]
+    fn the_generate_picker_marks_the_one_in_use() {
+        use crate::testui::Harness;
+        let mut app = App::for_tests();
+        let t = midi_with_clip(&mut app);
+        app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
+        let mut nc = app.song.tracks[t].slots[0].clone().unwrap();
+        nc.tool_set("gen", vec![99]);
+        let mut h = Harness::new(320.0, 4000.0);
+        // (the Generate section opened: it starts closed)
+        h.ctx.data_mut(|d| d.insert_temp(egui::Id::new(("clipsec", "generate")), true));
+        let area = h.area;
+        let mut changed = false;
+        let mut view = |ui: &mut egui::Ui| app.clip_panel(ui, area, &mut nc, &mut changed);
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        let chooser = h.rect_of(egui::Id::new("gen_kind")).expect("the Generate chooser");
+        h.click(chooser.center(), false, &mut view);
+        let last = crate::transform::GENERATORS.last().unwrap().name;
+        assert!(h.picked.iter().any(|p| p == last), "{last} marked: picked {:?}", h.picked);
+    }
+
     /// The browser's Back leaves no Show Similar Files over the section it goes back to (#534).
     #[test]
     fn going_back_in_the_browser_ends_show_similar() {

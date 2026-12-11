@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(90).md`](../ISSUES(90).md).
+progress and the Work list of every finding are in [`ISSUES(89).md`](../ISSUES(89).md).
 
 ### - [x] 66. The note editor copies the whole Set every frame when folded to the scale (Medium)
 
@@ -212,16 +212,6 @@ note; with 100,000 notes that is stutter and memory churn.
 `src/clippanel.rs:1305`: the ramp loop uses `ra`/`rbv`, read before the drag, instead of `na`/`nb`, so double-clicking the first value to reset it and clicking Ramp in the same frame gives the notes the old range.
 
 **Fix:** Use `na` and `nb` in the ramp calculation.
-
-### - [x] 532. The Generate picker marks no entry when a clip stores an index past the end (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-09 07:44 UTC, commit `48cc10c` (medium review of part 6b, interface panels and dialogs)
-- **Fixed:** 2026-12-09 16:40 UTC, on top of commit `289c039`. The Generate picker's index is clamped once when read, so the entry used is the one marked.
-
-`src/clippanel.rs:1131`: the picker highlights `k == gi` with the raw `gi`, while the label and the tool used come from `gi.min(gens.len() - 1)`. A clip whose `tool_get("gen")` is [9] with 4 generators shows 'Stacks' with nothing marked in its menu.
-
-**Fix:** Clamp `gi` once when reading it and use that everywhere.
 
 ### - [x] 535. A saved thread count above this computer's cores shows no choice in Settings but stays in use (Low)
 
