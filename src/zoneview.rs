@@ -476,3 +476,31 @@ mod zone_field_tests {
         assert!(z.end > z.start, "End dragged far left stays after Start: start {} end {}", z.start, z.end);
     }
 }
+
+/// Slicing a zone: the zone line under the editor counts the slices on the frame they are made,
+/// not the zones from before (#533).
+#[cfg(test)]
+mod slice_count_tests {
+    use super::*;
+
+    #[test]
+    fn the_zone_line_counts_the_slices_at_once() {
+        let mut app = App::for_tests();
+        app.song.tempo = 120.0;
+        let mut d = app.song.device("multi_sampler").expect("a multi sampler");
+        let data = std::sync::Arc::new(AudioData::new(48_000.0, vec![vec![0.1f32; 96_000]]));
+        d.zones = vec![Zone::whole(AudioRef { path: "loop.wav".into(), data: Some(data) }, 60)];
+        let mut nd = d.clone();
+        let mut h = crate::testui::Harness::new(900.0, 300.0);
+        let body = h.area;
+        let mut changed = false;
+        let mut view = |ui: &mut egui::Ui| app.zone_view(ui, body, &d, &mut nd, &mut changed);
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        assert!(h.click_label("1/4", &mut view), "the slice buttons: {:?}", h.labels());
+        let line = h.labels().iter().chain(h.painted.iter().map(|s| s.as_str()).collect::<Vec<_>>().iter()).find(|l| l.starts_with("Zone ")).map(|l| l.to_string());
+        drop(view);
+        assert_eq!(nd.zones.len(), 4, "sliced in four");
+        assert!(line.as_deref().is_some_and(|l| l.starts_with("Zone 1 of 4")), "the line counts them: {line:?}");
+    }
+}

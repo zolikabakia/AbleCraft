@@ -689,3 +689,46 @@ fn choke_menu(resp: &egui::Response, current: u8) -> Option<u8> {
     });
     picked
 }
+
+/// The drum pad panel's Volume knob covers -70 to +12 dB, as the chain list does: a pad at
+/// -50 dB nudged up stays near -50, it didn't jump to -36 (the knob's old floor) (#425).
+#[cfg(test)]
+mod pad_volume_tests {
+    use super::*;
+
+    #[test]
+    fn a_quiet_pad_nudged_stays_quiet() {
+        // (with a macro mapped to the pad's volume and turned up, the knob still starts from
+        // the pad's own setting - what it writes - not where the macro put it)
+        for with_macro in [false, true] {
+            let mut app = App::for_tests();
+            let t = app.song.tracks[0].uid;
+            let mut kit = app.song.device("drum_kit").unwrap();
+            kit.sel_pad = 0;
+            mix_mut(&mut kit, 0).vol = -50.0;
+            if with_macro {
+                kit.macro_maps = vec![crate::model::MacroMap { mac: 0, chain: 0, dev: 0, param: 0, lo: 0.0, hi: 1.0 }];
+                kit.set("macro1", 127.0);
+            }
+            let d = kit.clone();
+            let mut nd = kit;
+            let mut h = crate::testui::Harness::new(1200.0, 400.0);
+            let body = h.area;
+            let mut changed = false;
+            let mut view = |ui: &mut egui::Ui| app.kit_rack(ui, body, &d, &mut nd, &mut changed, t);
+            h.frame(vec![], &mut view);
+            h.frame(vec![], &mut view);
+            let k = h.rect_of(Id::new(("kitknob", d.uid, 0usize, 0usize))).expect("the pad's Volume knob").center();
+            let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+            h.frame(vec![egui::Event::PointerMoved(k)], &mut view);
+            h.frame(vec![button(k, true)], &mut view);
+            for s in 1..=6 {
+                h.frame(vec![egui::Event::PointerMoved(k - vec2(0.0, s as f32 * 2.0))], &mut view);
+            }
+            h.frame(vec![button(k - vec2(0.0, 12.0), false)], &mut view);
+            drop(view);
+            let v = mix_of(&nd, 0).vol;
+            assert!(v > -50.0 && v < -40.0, "nudged up a little from -50 dB (macro: {with_macro}): {v}");
+        }
+    }
+}

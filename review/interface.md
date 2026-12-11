@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(92).md`](../ISSUES(92).md).
+progress and the Work list of every finding are in [`ISSUES(90).md`](../ISSUES(90).md).
 
 ### - [x] 66. The note editor copies the whole Set every frame when folded to the scale (Medium)
 
@@ -173,16 +173,6 @@ note; with 100,000 notes that is stutter and memory churn.
 
 **Fix:** `note_name(crate::fx::KIT_BASE_NOTE + i as u8)`.
 
-### - [x] 425. The drum pad panel's Volume knob jumps a quiet pad up and can store a macro's value (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-05 13:27 UTC, commit `db0b913` (targeted review of the interface panels and dialogs)
-- **Fixed:** 2026-12-07 17:16 UTC, on top of commit `4c07b09`. The drum pad panel's Volume knob covers -70 to +12 dB, as the chain list, and starts from the pad's own setting, not a macro's.
-
-`src/kitview.rs:602`: the knob covers −36…+12 dB while the chain list allows −70…+12, so a pad at −60 dB jumps to about −36 dB when nudged; the knob also starts from `kit_pad_mix` (the macro-moved value), so turning it writes that into the pad's own setting.
-
-**Fix:** give the knob the chain list's range and start it from the pad's own setting (`mix_of`).
-
 ### - [x] 426. The metronome popup's Volume goes to 200 %, Settings' slider only to 150 % (Low)
 
 - **Status:** Fixed, not yet verified
@@ -232,16 +222,6 @@ note; with 100,000 notes that is stutter and memory churn.
 `src/clippanel.rs:1131`: the picker highlights `k == gi` with the raw `gi`, while the label and the tool used come from `gi.min(gens.len() - 1)`. A clip whose `tool_get("gen")` is [9] with 4 generators shows 'Stacks' with nothing marked in its menu.
 
 **Fix:** Clamp `gi` once when reading it and use that everywhere.
-
-### - [x] 533. After slicing or deleting a zone, the zone count under the editor is out of date for a frame (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-09 07:44 UTC, commit `48cc10c` (medium review of part 6b, interface panels and dialogs)
-- **Fixed:** 2026-12-09 16:40 UTC, on top of commit `289c039`. The zone line under the editor counts the zones as they are after a slice or removal.
-
-`src/zoneview.rs:223`: `zone_name` uses the `n` read before the splice or removal, so slicing one zone into 16 at 1/16 shows 'Zone 1 of 1' until the next frame.
-
-**Fix:** Use `nd.zones.len()` when building `zone_name`.
 
 ### - [x] 535. A saved thread count above this computer's cores shows no choice in Settings but stays in use (Low)
 
