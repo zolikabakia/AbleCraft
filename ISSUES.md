@@ -13,11 +13,11 @@ Every finding is in one of two lists:
 
 |  | Count | Verified? |
 |---|---|---|
-| Fixed and verified (in `FIXED.md`) | 405 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
+| Fixed and verified (in `FIXED.md`) | 406 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
 | Fixed, not yet verified (here) | 163 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 5 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 9 | Nothing to verify yet |
-| Numbered findings | 582 | 405 fully verified (70 %) |
+| Open, not fixed (here) | 8 | Nothing to verify yet |
+| Numbered findings | 582 | 406 fully verified (70 %) |
 
 Separately:
 
@@ -372,7 +372,6 @@ one leaves its group.
 | 549 | Tests and startup | Low | `--stress` exits 0 when the giant Set doesn't reopen whole (#186 again) | Fixed, not yet verified | 2026-12-09 07:52 | 2026-12-09 13:10 |  |
 | 552 | Tests and startup | Low | `--mcp` exits 0 when the MCP server stops on an error | Fixed, not yet verified | 2026-12-09 07:52 | 2026-12-09 13:10 |  |
 | 554 | Tests and startup | Low | `play_test_no_note_hangs` passes in its Latch and Echo cases even if no note ever sounds | Fixed, not yet verified | 2026-12-09 07:52 | 2026-12-09 17:45 |  |
-| 582 | Tests and startup | Low | Tests leave folders in the temp folder: one per run, more when a check fails | Open | 2026-12-11 07:10 | | |
 | 506 | Files | Low | A launch whose hand-over write fails takes the single-instance socket from the copy still running | Fixed, not yet verified | 2026-12-09 07:16 | 2026-12-09 14:20 |  |
 | 49 | Instruments and effects | Medium | Loading a sample into Cycle Blend stalls the audio | Fixed, not yet verified | 2026-12-03 13:28 | 2026-12-08 14:07 |  |
 | 390 | Instruments and effects | Medium | The Convolution Reverb with a long Decay is likely to overload the audio thread at high sample rates | Fixed, not yet verified | 2026-12-05 13:13 | 2026-12-08 16:38 |  |
@@ -446,7 +445,7 @@ one leaves its group.
 - [Files](review/files.md) (1)
 - [Instruments and effects](review/instruments-and-effects.md) (6)
 - [Song model and editing](review/song-model-and-editing.md) (2)
-- [Tests and startup](review/tests-and-startup.md) (28)
+- [Tests and startup](review/tests-and-startup.md) (27)
 - [Build and release](review/build-and-release.md) (29)
 - [CI](review/ci.md) (15)
 - [Tools and check scripts](review/tools-and-check-scripts.md) (8)

@@ -2291,8 +2291,7 @@ mod folder_tests {
     /// and read again when a section is opened (#75, #78).
     #[test]
     fn folder_lists_and_dates_are_read_once() {
-        let dir = std::env::temp_dir().join(format!("ablecraft-wavcache-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
+        let dir = crate::test_dir::TestDir::new("wavcache");
         let a = dir.join("a.wav");
         std::fs::write(&a, b"RIFF").unwrap();
         refresh_folders();
@@ -2307,7 +2306,6 @@ mod folder_tests {
         assert_eq!(now.len(), 1);
         assert!(now[0].ends_with("b.wav"), "opened again: read afresh");
         assert_eq!(file_date(&a), None);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Expand All opens every level of a nested folder, so the deepest one shows.
@@ -2327,9 +2325,8 @@ mod tests {
     /// the sidebar: the folder's scan isn't kept for the whole session (#419).
     #[test]
     fn opening_a_section_again_reads_its_folders_afresh() {
-        let dir = std::env::temp_dir().join(format!("ablecraft-places-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        // (a folder of its own: places.rs's test used the same name, and the two ran side by side)
+        let dir = crate::test_dir::TestDir::new("browser-places");
         let wav = |name: &str| {
             let spec = hound::WavSpec { channels: 1, sample_rate: 48000, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
             let mut w = hound::WavWriter::create(dir.join(name), spec).unwrap();
@@ -2346,7 +2343,6 @@ mod tests {
         assert_eq!(super::folder_items(&dir).len(), before, "kept while the section stays open");
         app.browser_go("Places");
         let after = super::folder_items(&dir).len();
-        let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(after, before + 1, "the new file shows up");
     }
 }

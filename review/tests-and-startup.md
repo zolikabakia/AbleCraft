@@ -317,12 +317,3 @@ value is always 0.0 and every caller ignores it.
 `src/engine.rs:7421`: in the Latch Toggle and Echo cases it only checks that the track is quiet at the end (`left < 1e-4`), never that the instrument sounded; only the transpose case checks that sound came out. A change that makes `midi_latch` or `midi_echo` drop every note leaves the track silent and the test passing for all four instruments.
 
 **Fix:** In each `play` closure, check the track's peak after the first note-on, as the transpose case does, before letting go.
-
-### - [ ] 582. Tests leave folders in the temp folder: one per run, more when a check fails (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-11 07:10 UTC, commit `d7b4a0f` (by hand, while clearing out disk space: 1,286 `ablecraft-*` folders, 88 MB, had built up in the temp folder)
-
-Several tests make a folder named by the process number and never take it away, so every run of the suite leaves more: `src/places.rs:30` (`ablecraft-places-<pid>`), `src/prefs.rs:482` (`ablecraft-prefs-import-<pid>`, `ablecraft-prefs-damaged-<pid>`), `src/sf2.rs:170` (`ablecraft-sf2-<pid>`), `src/files.rs:99` (`ablecraft-files-replace-<pid>-<time>`) and `src/plugins.rs:37` (the empty `ablecraft-no-plugins-<pid>` the test build scans instead of the plug-in folders). Other tests take their folder away only on the last line, so a check that fails first leaves it too (the sf2 tests, `src/browser.rs:2294`, the codec tests' `done`). And `src/browser.rs:2330` uses the same `ablecraft-places-<pid>` folder as the places test and deletes it at its start and end while the two run side by side, so either can fail at random.
-
-**Fix:** A test folder that takes itself away when dropped (also when a check panics), with a name of its own per test; the plug-in stand-in folder one fixed name for every run.

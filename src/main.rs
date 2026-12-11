@@ -92,6 +92,8 @@ mod single;
 mod codec_tests;
 #[cfg(test)]
 mod alloc_count;
+#[cfg(test)]
+mod test_dir;
 
 use std::path::PathBuf;
 

@@ -34,7 +34,8 @@ pub fn hosting_disabled() -> bool {
 /// (a PATH-style list), or an empty private folder in tests. `None` means the standard folders.
 pub fn search_override() -> Option<Vec<PathBuf>> {
     if cfg!(test) {
-        let d = std::env::temp_dir().join(format!("ablecraft-no-plugins-{}", std::process::id()));
+        // (one empty folder for every run, not one per run left behind each time - #582)
+        let d = std::env::temp_dir().join("ablecraft-no-plugins");
         let _ = std::fs::create_dir_all(&d);
         return Some(vec![d]);
     }

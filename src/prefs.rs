@@ -478,10 +478,8 @@ mod tests {
         assert_eq!(click_rhythm(f64::NAN), 0.0);
     }
 
-    fn temp_dir(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("ablecraft-prefs-{name}-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&d);
-        d
+    fn temp_dir(name: &str) -> crate::test_dir::TestDir {
+        crate::test_dir::TestDir::new(&format!("prefs-{name}"))
     }
 
     /// The first start after the move to craft-settings: the old Preferences.json's values come
@@ -492,7 +490,7 @@ mod tests {
         let mut old = Prefs { theme: "PhotoCraft Pro (Dark)".into(), ui_scale: 1.25, places: vec!["D:/Samples".into()], ..Default::default() };
         old.user_tags.insert("Kick One".into(), vec!["Punchy".into()]);
         std::fs::write(d.join("Preferences.json"), serde_json::to_string(&old).unwrap()).unwrap();
-        let mut s = open_store(d.clone());
+        let mut s = open_store(d.to_path_buf());
         assert_eq!(s.get().theme, old.theme);
         assert_eq!(s.get().places, old.places);
         assert_eq!(s.get().user_tags, old.user_tags);
@@ -504,7 +502,7 @@ mod tests {
         assert!(d.join("config.toml").is_file());
         assert!(d.join("Preferences.json").is_file(), "the old file is left for an older AbleCraft");
         drop(s);
-        let again = open_store(d);
+        let again = open_store(d.to_path_buf());
         assert_eq!(again.get(), &changed, "everything comes back from config.toml");
     }
 
@@ -513,7 +511,7 @@ mod tests {
     fn a_damaged_file_is_set_aside() {
         let d = temp_dir("damaged");
         std::fs::write(d.join("config.toml"), "schema_version = 1\ntheme = \"unterminated").unwrap();
-        let s = open_store(d.clone());
+        let s = open_store(d.to_path_buf());
         assert_eq!(s.get(), &Prefs::default());
         let aside = std::fs::read_dir(&d).unwrap().flatten().any(|e| e.file_name().to_string_lossy().starts_with("config.broken-"));
         assert!(aside, "the damaged file is kept beside");
