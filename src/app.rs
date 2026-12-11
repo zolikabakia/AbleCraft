@@ -3973,9 +3973,7 @@ impl App {
                     let count = if refused.len() >= 64 { "64 or more".to_string() } else { refused.len().to_string() };
                     self.notify(&format!("Opened {}. {count} sample(s) on another computer weren't opened (first: {first}): add their folder under Places, then use Locate Missing Samples.", p.display()));
                 } else {
-                    // (and what this computer hasn't got: plug-ins not installed, samples not found)
-                    let missing = crate::missing::opening_note(&self.song);
-                    self.notify(&format!("Opened {}{missing}", p.display()));
+                    self.notify(&format!("Opened {}", p.display()));
                 }
             }
             Err(e) => self.notify(&e),
@@ -4039,11 +4037,6 @@ impl App {
             hosted(&mut t.devices, &mut |d| {
                 if let Some(s) = self.engine.lock().hosted_state(d.uid) {
                     d.state = Some(s);
-                }
-                // (and what it is, for a computer without it: Sets saved before the name was
-                // kept get it now, when this one knows the plug-in)
-                if d.plugin.is_none() {
-                    d.plugin = crate::model::PluginTag::of(&d.kind);
                 }
             });
         }

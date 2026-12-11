@@ -478,10 +478,7 @@ impl App {
                 nd.chains[ci].devices[di].on = !dv.on;
                 *changed = true;
             }
-            // (a plug-in that isn't here is named in amber)
-            let gone = crate::plugins::is_hosted(&dv.kind) && dv.info().is_none();
-            let ncol = if gone { crate::missing::MISSING_COL } else if dv.on { TEXT() } else { DIM() };
-            p.with_clip_rect(tr.shrink(1.0)).text(pos2(tr.left() + 16.0, tr.center().y), Align2::LEFT_CENTER, &name, tiny(), ncol);
+            p.with_clip_rect(tr.shrink(1.0)).text(pos2(tr.left() + 16.0, tr.center().y), Align2::LEFT_CENTER, &name, tiny(), if dv.on { TEXT() } else { DIM() });
             let resp = ui.interact(Rect::from_min_max(pos2(tr.left() + 14.0, tr.top()), tr.max), Id::new(("rk_dev", d.uid, ci, di)), Sense::click());
             if resp.clicked() {
                 nd.sel_in_chain = di;
@@ -508,22 +505,8 @@ impl App {
         // the picked device's controls
         let Some(dv) = ch.devices.get(d.sel_in_chain) else { return };
         let di = d.sel_in_chain;
+        let Some(info) = dv.info() else { return };
         let grid = Rect::from_min_max(pos2(devs_r.left(), ty + 24.0), devs_r.max);
-        let Some(info) = dv.info() else {
-            // a plug-in that isn't here: what it was, in place of its controls (it stays in the
-            // chain with its saved sound)
-            if crate::plugins::is_hosted(&dv.kind) {
-                let why = match crate::plugins::missing_without_loading(&dv.kind) {
-                    crate::plugins::Missing::NotInstalled => "not installed on this computer",
-                    crate::plugins::Missing::WontLoad => "installed here but it didn't load",
-                    crate::plugins::Missing::HostingOff => "plug-ins are off in this run",
-                };
-                let text = format!("Plug-in missing: {} - {why}. Its sound and settings are kept in the Set.", crate::missing::plugin_label(dv));
-                let g = ui.painter().layout(text, tiny(), crate::missing::MISSING_COL, grid.width() - 8.0);
-                p.galley(pos2(grid.left() + 4.0, grid.top() + 4.0), g, crate::missing::MISSING_COL);
-            }
-            return;
-        };
         let rows = ((grid.height() / 56.0).floor() as usize).max(1);
         for (k, pi) in info.params.iter().enumerate() {
             let (c, r) = (k / rows, k % rows);

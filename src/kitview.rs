@@ -597,13 +597,9 @@ impl App {
                         p.line_segment([pos2(px, mid - hi * wr.height() * 0.45), pos2(px, mid - lo * wr.height() * 0.45)], Stroke::new(1.0, ACCENT()));
                     }
                 }
-                None => match d.pads.get(i).and_then(|p| p.as_ref()).filter(|a| !a.path.is_empty()) {
-                    // a pad whose sample file wasn't found: named, so it can be found again
-                    Some(a) => crate::missing::draw_missing_audio(&p, wr, &a.path),
-                    None => {
-                        p.text(wr.center(), Align2::CENTER_CENTER, "Drop a sample on a pad", tiny(), DIM());
-                    }
-                },
+                None => {
+                    p.text(wr.center(), Align2::CENTER_CENTER, "Drop a sample on a pad", tiny(), DIM());
+                }
             }
             // (the pad's own setting - what the knob writes - not where a macro has moved it,
             // and the chain list's range, so a quiet pad doesn't jump up when nudged)

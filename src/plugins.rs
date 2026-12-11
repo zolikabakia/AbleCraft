@@ -338,57 +338,7 @@ pub fn info(id: &str) -> Option<&'static PluginInfo> {
     soundcraft_vst3_host::plugin_info(id)
 }
 
-//// Why a hosted plug-in in the Set isn't playing here.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Missing {
-    /// Not in this computer's plug-in list: not installed (or not found by the last scan).
-    NotInstalled,
-    /// In the list, but it didn't load.
-    WontLoad,
-    /// Plug-in hosting is switched off for this run.
-    HostingOff,
-}
-
-/// Whether plug-in `id` is missing here, and why (None: it loads). Loads the plug-in the first
-/// time it is asked about, as showing its controls does.
-pub fn missing(id: &str) -> Option<Missing> {
-    if !is_hosted(id) || info(id).is_some() {
-        return None;
-    }
-    Some(missing_without_loading(id))
-}
-
-/// As `missing` for a plug-in already known not to load: why, from the plug-in list alone.
-pub fn missing_without_loading(id: &str) -> Missing {
-    if hosting_disabled() {
-        Missing::HostingOff
-    } else if list().iter().any(|e| e.id == id) {
-        Missing::WontLoad
-    } else {
-        Missing::NotInstalled
-    }
-}
-
-/// The same plug-in installed here under another id - its other format (VST3 for CLAP, or
-/// the other way), or another build - found by its saved name (and maker, when both say).
-pub fn same_elsewhere(id: &str, name: &str, vendor: &str) -> Option<PluginEntry> {
-    same_in(&list(), id, name, vendor)
-}
-
-fn same_in(list: &[PluginEntry], id: &str, name: &str, vendor: &str) -> Option<PluginEntry> {
-    let name = name.trim().to_lowercase();
-    if name.is_empty() {
-        return None;
-    }
-    let vendor = vendor.trim().to_lowercase();
-    list.iter()
-        .filter(|e| e.id != id && e.name.trim().to_lowercase() == name)
-        .find(|e| vendor.is_empty() || e.vendor.is_empty() || e.vendor.trim().to_lowercase() == vendor)
-        .cloned()
-}
-
-
-// Create a hosted plug-in instance by id. Errors are returned, never panics.
+/// Create a hosted plug-in instance by id. Errors are returned, never panics.
 pub fn create(id: &str) -> Result<Box<dyn Plugin>, String> {
     if !is_hosted(id) {
         return Err(format!("not a hosted plug-in: {id}"));
