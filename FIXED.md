@@ -1,20 +1,20 @@
 # AbleCraft: fixed and verified
 
 Every review finding whose fix is in and has been shown to work, with how it was shown. The
-findings still open, fixed in part or fixed but not yet verified are in [`ISSUES.md`](ISSUES.md);
+findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(148).md`](ISSUES(148).md);
 the rules for both lists are there, under "How findings are tracked".
 
 A finding moves here only once a test, a CI run or a try-out shows its fix works (or, for a
 comment or text change, a reading of the diff shows it, said so in its row). Its number stays
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
-is added to `ISSUES.md` under a new number that names the old one.
+is added to `ISSUES(N).md` under a new number that names the old one.
 
-On 2026-12-11 this list holds 405 findings: 22 High, 194 Medium and 189 Low.
+On 2026-12-11 this list holds 433 findings: 29 High, 206 Medium and 198 Low.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
 
-## Audio engine (57)
+## Audio engine (61)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -75,6 +75,10 @@ of the commit that took the finding off the open list (named after it).
 | 573 | Medium | A sidechain on an effect inside a rack chain is ignored | 2026-12-11 09:30 | 2026-12-11 09:30 | Test `a_rack_chain_effect_gets_its_sidechain`, checked to fail with the fix taken out |
 | 575 | Low | A panic in `all_notes_off` when an instrument is switched off isn't counted | 2026-12-11 09:30 | 2026-12-11 | Test `a_panic_switching_off_an_instrument_is_counted`, checked to fail with the fix taken out |
 | 576 | Low | `Rng` seeded with 0 stays at 0 for good | 2026-12-11 09:30 | 2026-12-11 09:30 | Test `a_zero_seed_still_varies`, checked to fail with the fix taken out |
+| 577 | Medium | A muted rack chain leaves a Chord effect's added notes hanging (#569's fix doesn't cover it) | 2026-12-11 08:40 | 2026-12-11 08:40 | Test `a_muted_chain_lets_go_of_a_chords_tones`, checked to fail with the fix taken out |
+| 580 | Low | Changing Track Delay can still ask for memory on the audio thread (#572's fix doesn't cover it) | 2026-12-11 08:40 | 2026-12-11 08:40 | Test `moving_track_delay_asks_for_no_memory`, checked to fail with the fix taken out |
+| 581 | Medium | A delay line going from one channel to two can panic on the audio thread (from #572's fix) | 2026-12-11 08:40 | 2026-12-11 08:40 | Test `moving_track_delay_asks_for_no_memory`, checked to fail with the fix taken out |
+| 20 | Medium | Many more allocations on the audio thread every block | 2026-12-11 08:40 | 2026-12-11 08:40 | Test `playing_asks_for_no_memory` (a memory request put back makes it fail), with its routed Set for #571, and `moving_track_delay_asks_for_no_memory` for the delay lines (#572, #580) |
 
 ## Security and network (31)
 
@@ -124,7 +128,7 @@ of the commit that took the finding off the open list (named after it).
 | 470 | Medium | After the output changes sample rate, MIDI clock out stops |  | 2026-12-07 01:41, `b0988b6` | Test `a_new_output_rate_keeps_midi_out_and_the_groove` |
 | 492 | Medium | All Notes Off from a keyboard leaves channel 1's notes and earlier notes on a channel held, and cuts other channels' notes | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `all_notes_off_ends_every_note_of_its_channel`, checked to fail with the fix taken out |
 
-## Interface (78)
+## Interface (98)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -206,6 +210,26 @@ of the commit that took the finding off the open list (named after it).
 | 420 | Low | Options > Edit Key Map opens Settings every time, even when turning Key Map off | 2026-12-05 18:47 | 2026-12-11 | Test `map_modes_toggle_one_at_a_time`, checked to fail with Settings opened again by the toggle (the menu item calls the same `toggle_map_mode`) |
 | 414 | Low | With tap-to-start on and a 1/x time signature, the first tap starts playback at the old tempo | 2026-12-07 17:16 | 2026-12-11 | Test `tap_to_start_waits_for_a_tempo` (new), checked to fail with the fix taken out |
 | 547 | Low | After Narrow or Widen Grid, the status line names the wrong grid | 2026-12-09 16:40 | 2026-12-11 | Test `narrow_grid_names_the_grid_it_lands_on` (new), checked to fail with the fix taken out (named by `grid_name`) |
+| 331 | Medium | Edit > Delete with notes selected deletes the whole clip again | 2026-12-04 15:43 | 2026-12-11 09:00 | A try-out (2026-12-11): a clip with two notes, one selected, Edit > Delete chosen from the menu bar - the selected note went, the clip and its other note stayed |
+| 540 | Medium | A clip dragged onto another track and then sideways moves the wrong automation (#161's fix doesn't cover it) | 2026-12-09 08:54 | 2026-12-11 09:10 | Test `a_clip_dragged_to_another_track_leaves_its_automation_alone` (new: pointer events through the real Arrangement view - the clip dragged onto another track and sideways), checked to fail with the fix taken out |
+| 161 | Medium | Moving an arrangement clip sweeps up automation it passes over | 2026-12-07 17:16 | 2026-12-11 09:10 | Test `a_dragged_clip_carries_only_its_own_automation`, checked to fail with the fix taken out (2026-12-11); its other half by #540's test |
+| 406 | Low | A clip drag moves whichever clip now sits at the dragged clip's old index | 2026-12-06 15:28 | 2026-12-11 09:25 | Test `a_drag_ends_when_its_clip_is_gone` (new: pointer events through the real Arrangement view, the dragged clip removed mid-drag), checked to fail with the fix taken out |
+| 410 | Low | A Ctrl+drag on notes that ends where it started leaves a duplicate on top of each note | 2026-12-07 17:16 | 2026-12-11 09:25 | Test `a_copy_drag_back_to_its_start_leaves_no_copies` (new: a Ctrl+drag through the real piano roll, out and back), checked to fail with the fix taken out |
+| 443 | Low | A quick drag on an MPE point can add a new point instead of moving it | 2026-12-07 17:16 | 2026-12-11 10:05 | Test `a_quick_flick_moves_the_point_it_began_on` (new: pointer events through the real MPE editor, the pointer far off one frame after the press), checked to fail with the fix taken out |
+| 499 | Low | An MPE point drag can move a point on another note when the picked note changes mid-drag | 2026-12-09 14:20 | 2026-12-11 10:05 | Test `a_drag_stops_when_another_note_is_picked` (new: pointer events through the real MPE editor, the other note picked mid-drag), checked to fail with the fix taken out |
+| 295 | Low | Dragging the time signature denominator from 32 or 64 jumps elsewhere | 2026-12-07 16:33 | 2026-12-11 11:20 | A try-out (2026-12-11): dragging the denominator in the control bar went 4→32→64 and 64→8→1, and in the Clip panel 4→8→64 and 64→8→1; 32 and 64 were never taken for 4 |
+| 283 | Medium | Clicking the beat ruler while playing skips note chasing | 2026-12-05 16:05 | 2026-12-11 11:20 | Test arrange::ruler_click_tests::a_ruler_click_while_playing_chases_the_notes_there clicks the ruler at beat 10 while playing over a long note and hears it at once; setting the beat directly instead of locate fails it |
+| 526 | Medium | Dragging a Multi Sampler zone's End to 0 s makes it play the whole sample | 2026-12-09 08:54 | 2026-12-11 11:40 | Test zoneview::zone_field_tests::an_end_dragged_to_zero_keeps_a_short_part drags the End field of a 2 s zone far left and gets a part a frame long, not the whole sample; the old End handler fails it |
+| 527 | Low | A zone's Start and End fields can cross, leaving a zone that plays one frame | 2026-12-09 15:30 | 2026-12-11 11:40 | Test zoneview::zone_field_tests::start_and_end_never_cross drags Start far past End and End far before Start and they never cross; the old ranges fail it |
+| 156 | High | Dragging the loop brace's start handle can crash AbleCraft | 2026-12-04 05:42 | 2026-12-11 12:30 | Test arrange::menu_delete_tests::a_loop_shorter_than_the_grid_keeps_its_start_handle_safe drags the start handle of a 1-bar loop under a 2-bar grid through the real view; the old clamp panics |
+| 277 | High | Delete or Cut from an arrangement clip's menu crashes AbleCraft | 2026-12-04 07:33 | 2026-12-11 12:30 | Test arrange::menu_delete_tests::deleting_the_first_of_three_clips_from_its_menu right-clicks the first of three clips and picks Delete; indexing the clip list as before panics |
+| 278 | High | Deleting or ungrouping a track from Session View's name plate crashes AbleCraft | 2026-12-04 07:33 | 2026-12-11 12:30 | Tests session::menu_delete_tests::deleting_the_second_of_four_tracks_from_its_name_plate and grouping_and_ungrouping_from_the_name_plates use the name plate menus' Delete, Group Tracks and Ungroup Tracks; deleting or ungrouping at once (not after the frame) panics |
+| 279 | High | Deleting a scene from its menu crashes AbleCraft when a row below is visible | 2026-12-04 07:33 | 2026-12-11 12:30 | Test session::menu_delete_tests::deleting_the_third_of_eight_scenes_from_its_menu deletes scene 3 of 8 from its menu; deleting at once (not after the frame) panics |
+| 280 | High | Deleting a locator or time signature change from its menu crashes AbleCraft | 2026-12-04 07:33 | 2026-12-11 12:30 | Test arrange::menu_delete_tests::deleting_the_first_of_three_locators_and_a_time_signature_change uses both menus; indexing the locators or the time signature changes as before panics |
+| 259 | High | Dragging a clip envelope's last point can crash AbleCraft | 2026-12-04 07:33 | 2026-12-11 13:10 | Test detail::envelope_drag_tests::the_last_point_past_a_shortened_end_drags_safely grabs a clip envelope's last point with its neighbour past the shortened end in the real Clip view; the old clamp panics |
+| 260 | High | Dragging an automation point crashes on a Set with points out of order or NaN | 2026-12-04 07:33 | 2026-12-11 13:10 | Test app_tests::automation_out_of_order_is_put_in_order_on_opening opens a Set with points at 8, 4, 12 and gets them in order, and drops NaN/infinite points; removing the sort or the check fails it (with points in order the drag's own max/min guard can't be reached, so it is not tested on its own) |
+| 261 | Medium | Edit > Delete from the menu deletes the whole clip while notes are selected | 2026-12-04 15:43 | 2026-12-11 14:20 | Test app_tests::edit_delete_from_the_menu_bar_deletes_what_was_picked_last draws the whole window and uses the menu bar's Edit > Delete while working in the note editor: the selected note goes, the clip stays; with neither Delete path taking the notes first it fails |
+| 318 | Medium | Edit > Delete deletes leftover selected notes instead of the track or clip just picked | 2026-12-04 15:43 | 2026-12-11 14:20 | The same test: a note picked in one clip, another clip clicked, then Edit > Delete from the menu bar deletes that clip; with a pick left over and the note editor not in use, the menu still takes the clip; without the focus check it deletes a note instead |
 
 ## Files (63)
 
@@ -346,7 +370,7 @@ of the commit that took the finding off the open list (named after it).
 | 515 | Low | A stolen granular voice's grains keep playing at the old pitch with the new note's envelope | 2026-12-09 15:30 | 2026-12-11 | Test `a_stolen_voice_drops_its_old_grains` (new), checked to fail with the fix taken out |
 | 516 | Low | Stutter Repeat with Grid 1 Bar cuts its slice short below about 28 BPM | 2026-12-09 15:30 | 2026-12-11 | Test `a_one_bar_slice_fits_at_20_bpm` (new), checked to fail with the fix taken out (an 8.5 s buffer) |
 
-## Song model and editing (58)
+## Song model and editing (59)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -408,6 +432,7 @@ of the commit that took the finding off the open list (named after it).
 | 155 | Low | The Showcase's Info text gets the Fill's follow action backwards | 2026-12-05 21:13 | 2026-12-11 | A text change: reading the code on 2026-12-11 shows the Info text saying the Fill is followed by the clip above it, and `demo.rs` giving it `FollowAction::Previous` |
 | 265 | Medium | Slice to New MIDI Track can make a track with two instruments | 2026-12-07 01:41 | 2026-12-11 | Test `slicing_puts_one_instrument_on_a_default_track` (new), checked to fail with the fix taken out (the kit pushed after the default track's synth) |
 | 522 | Low | Separate Stems on a deactivated clip makes silent, deactivated stems | 2026-12-09 15:30 | 2026-12-11 | Test `stems_of_a_switched_off_clip_play` (new), checked to fail with the fix taken out |
+| 153 | Medium | Consolidated audio drifts out of time when the tempo changes | 2026-12-11 08:40 | 2026-12-11 08:40 | Test `consolidated_warped_audio_stays_warped`, checked to fail with the fix taken out; the tempo-lane half by #518's `consolidate_follows_the_tempo_lane` |
 
 ## Tests and startup (26)
 
@@ -440,11 +465,19 @@ of the commit that took the finding off the open list (named after it).
 | 482 | Low | With an unknown ABLECRAFT_GRAPHICS value, a DirectX start that fails no longer puts the setting back | 2026-12-07 23:05 | 2026-12-11 | Test `only_a_failed_directx_start_by_the_setting_resets_it` (the unknown-value case), checked to fail with an unknown ABLECRAFT_GRAPHICS taken as a choice again |
 | 556 | Low | The error for two modes at once names only 7 of the 12 modes | 2026-12-09 13:10 | 2026-12-11 | Test `cli_tests::the_two_modes_error_names_every_mode` (new), checked to fail with the fix taken out (a mode left out of the error) |
 
-## CI (1)
+## Build and release (2)
+
+| # | Priority | Finding | Fixed | Verified | How verified |
+|---|---|---|---|---|---|
+| 557 | Medium | The Linux menu entry doesn't start AbleCraft when the install folder's path has a space, and a pipe or ampersand in it can stop the install | 2026-12-09 13:10 | 2026-12-11 08:40 | A try-out of install.sh in a scratch home folder (2026-12-09): an install folder with spaces and an ampersand gives a quoted Exec line; one with a dollar is refused |
+| 314 | Low | The advice for opening the unsigned macOS app no longer works | 2026-12-08 18:13 | 2026-12-11 08:40 | A comment change: reading the diff shows package-macos.sh giving the macOS 15 steps (open once, then Privacy & Security > Open Anyway) and right-click > Open for older macOS |
+
+## CI (2)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
 | 4 | Medium | CI never ran the tests | 2026-12-03 02:32 | 2026-12-03 02:51 | First Review run: all tests pass (commit `044252c`) |
+| 564 | Low | Once the review report is cut, the full report gets a heading above every item | 2026-12-09 17:45 | 2026-12-11 08:40 | A try-out of review-report.py with 2,000 made-up findings past the limit (2026-12-09): the full report has one heading per kind, not one per line |
 
 ## Tools and check scripts (5)
 

@@ -1415,3 +1415,49 @@ Worked from REVIEW.md and review/ (each fix ticked there with its Fixed date; Ve
 - Fixed: #569 (muted rack chains let go of notes), #570 (a mono key stays mono through Hi-Quality), #571 (routing between tracks asks for no memory), #572 (Track Delay lines keep their room), #573 (sidechains inside rack chains), #574 (the controller list survives a worker panic), #575 (a switch-off panic is counted), #576 (a zero seed still gives noise).
 - The tests for #569, #570, #571, #572, #573 and #576 fail with the fix taken out (for #571, a memory request put back on either routing path is caught); those six move to FIXED.md. #574 and #575 are left as fixed, not yet verified.
 - 664 tests pass; clippy clean.
+
+## Round 164 - the review of the engine fixes (#577-581), and #20 and #153 finished
+
+- Fixed: #577 (a Chord in a muted chain lets go of all its tones), #578 (a pedal lifted while a chain is muted), #579 (a chain effect's key waits for Delay Compensation), #580 (every delay line gets its room at sync), #581 (a line gaining a channel can't panic).
+- Moved to FIXED.md: #577, #580, #581 (tests checked to fail with the fix taken out), and #20 and #153, whose missing parts (#571, #572/#580; #518) are now fixed and verified. #578 and #579 stay fixed, not yet verified (#579's test covers the lag, not the key's hand-over).
+- The Build run on main 48716619406 failed only because Ubuntu's package mirror (packages.microsoft.com) answered 403 before the tests ran; the Linux, Windows and macOS builds passed, the Windows job building the installer with REQUIRE_INSTALLER set.
+- 684 tests pass; clippy clean.
+
+## Round 165 - try-outs and checks already done move to FIXED.md
+
+- Moved: #557 and #564 (tried by hand when fixed: install.sh in a scratch home, review-report.py with 2,000 made-up findings), #314 (a comment change, read in the diff), #331 (tried today: Edit > Delete from the menu bar deletes the selected note, not the clip).
+- FIXED.md gained a Build and release section; every section's count and the totals are worked out from the rows.
+- 414 verified; 161 fixed, not yet verified; 3 partly fixed; 3 open.
+
+## Round 166 - drags tested through the real views
+
+- New tests drive the Arrangement view and the piano roll with pointer events (headless): `a_clip_dragged_to_another_track_leaves_its_automation_alone` (#540), `a_drag_ends_when_its_clip_is_gone` (#406), `a_copy_drag_back_to_its_start_leaves_no_copies` (#410); each fails with its fix taken out. #161's own test was checked the same way.
+- Moved to FIXED.md: #161, #406, #410, #540 (418 verified; 158 fixed, not yet verified; 2 partly fixed; 3 open). target/mv.py moves findings safely (makes a missing section, recounts from the rows).
+- 687 tests pass; clippy clean.
+
+## Round 167 - MPE point drags tested through the real editor
+
+- New tests drive the MPE editor with pointer events (headless): `a_quick_flick_moves_the_point_it_began_on` (#443) and `a_drag_stops_when_another_note_is_picked` (#499); each fails with its fix taken out. Both moved to FIXED.md (420 verified; 156 fixed, not yet verified; 2 partly fixed; 3 open).
+- Left for a try-out: #283 (ruler click while playing) and #295 (denominator drag), whose strips' places the tests would have to work out.
+- 689 tests pass; clippy clean.
+
+### Round 168 (2026-12-11 11:45 UTC): four more verified
+
+- #295 by a try-out: the time signature denominator steps through 32 and 64 in the control bar and the Clip panel.
+- #283 by `arrange::ruler_click_tests` (a ruler click while playing chases a long note; caught when `locate` is swapped for a plain beat set).
+- #526 and #527 by `zoneview::zone_field_tests`, which drag a zone's Start and End fields through the real editor; both caught with the old handlers.
+- FIXED.md 424; 152 fixed but not yet verified, 2 partly fixed, 3 open.
+
+### Round 169 (2026-12-11 13:15 UTC): the crash findings, verified
+
+- New test helper `src/testui.rs` (tests only): draws a view with no window, feeds it clicks and drags, and finds buttons by their label through egui's accessibility tree (menu entries read "Label Shortcut") or widgets by id.
+- #156, #277, #280 by `arrange::menu_delete_tests` (loop start handle under a coarse grid; Delete from a clip's, a locator's and a time signature tag's menu).
+- #278, #279 by `session::menu_delete_tests` (Delete, Group Tracks and Ungroup Tracks from a name plate; Delete from a scene's menu).
+- #259 by `detail::envelope_drag_tests`; #260 by `app_tests::automation_out_of_order_is_put_in_order_on_opening`.
+- Each caught with its fix undone. FIXED.md 431; 145 fixed but not yet verified, 2 partly fixed, 3 open.
+
+### Round 170 (2026-12-11 14:25 UTC): Edit > Delete through the whole window
+
+- `app_tests::edit_delete_from_the_menu_bar_deletes_what_was_picked_last` draws the whole window (`eframe::App::ui` with a test Frame) and uses the real menu bar; verifies #261 and #318. Picking another clip already drops the old notes in three places (Session click, selection keeper, Clip view), so the test sets a left-over pick by hand to reach Edit > Delete's own check.
+- `testui::Harness::find` trims labels (the menu bar indents them) and prefers an exact label.
+- The findings list is now `ISSUES(N).md`; `target/issues_name.py` renames it after each move (now `ISSUES(148).md`). FIXED.md 433; 143 fixed but not yet verified, 2 partly fixed, 3 open.

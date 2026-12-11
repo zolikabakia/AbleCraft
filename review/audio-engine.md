@@ -1,28 +1,7 @@
 # Code review findings: Audio engine
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES.md`](../ISSUES.md).
-
-### - [x] 20. Many more allocations on the audio thread every block (Medium)
-
-- **Status:** Fixed in part, see #571
-- **Found:** 2026-12-03 13:10 UTC, commit `98281ca`
-- **Re-checked:** 2026-12-07 13:10 UTC, still present; also, when tracks are shared out over threads, each wave builds its `jobs` list (`Vec::with_capacity`, `src/engine.rs:3446`) and a `here` list. The pool itself no longer allocates (#5, verified by `the_pool_asks_for_no_memory`); that test can grow into one of a whole `render` once these are fixed.
-- **Fixed:** 2026-12-08 15:10 UTC, on top of commit `394002a`. Playing asks for no memory block after block: the sends' levels and the returns' Pre switches are read in place, the rack's sums are fixed arrays and its chains keep their note lists, the modulators read their targets and the notes in place, the Arpeggiator and Chord keep or fix their lists, the controller messages go in the track's own list and a fixed set (`ExprMsgs`), and the input is copied into fixed arrays (`input_channels`). Still allocating: the Delay Compensation lines when a delay's length changes (an edit, not every block).
-- **Note:** 2026-12-09 17:38 UTC. Routing between tracks (Audio From, Audio To, a sidechain source's first block) still allocates every block, which `playing_asks_for_no_memory` doesn't cover: see #571.
-- **Note:** 2026-12-09 17:49 UTC. The fixed half is verified: `playing_asks_for_no_memory` fails with the modulator targets cloned every block. Routing between tracks is still to do (#571).
-
-Beyond #5, the audio thread allocates on every block in: `process_rack` (`src/engine.rs:4432`,
-two `vec![0.0; n]` per rack), `mix_out` (`:3367`, `send_vals`), `render_chunk` (`:2587`,
-`send_pre`; `:2665`/`:2671`, `taps`/`audio_in`), `modulate` (`:1819`, a clone of `mod_targets`;
-`:1701`, `notes`), `input_channels` (`:1660`, a `to_vec` per monitored or Ext track, used at
-`:2870`/`:4146`/`:4187`), `expression_msgs` (`:3637`), the Arpeggiator's `keys`/`seq`
-(`:1562`–`:1566`), Chord's `shifts` (`:1176`), and `lag_block`/`sline` when a delay length
-changes (`:788`/`:3389`). About 750 blocks a second, several allocations each: any wait on the
-allocator's lock (the interface freeing a big Set, say) becomes a dropout.
-
-**Fix:** fixed `[f32; CHUNK]` arrays, or scratch buffers kept in `DevRt`/`TrackRt`/`Rt` and cleared
-each block. Fix together with #5.
+progress and the Work list of every finding are in [`ISSUES(148).md`](../ISSUES(148).md).
 
 ### - [x] 21. The output waits on a lock shared with the input callback (Medium)
 
@@ -90,23 +69,12 @@ count a busy lock as an input underrun.
 
 **To verify:** 2026-12-11: not reachable by a test as the code stands: `run_devices` catches every device panic itself, so `run_guarded`'s panic branch (the path this fix covers) is only a backstop. Verify by reading in a review, or with a test hook that panics outside `run_devices`.
 
-### - [ ] 577. A muted rack chain leaves a Chord effect's added notes hanging (#569's fix doesn't cover it) (Medium)
+### - [x] 578. Lifting the sustain pedal while a rack chain is muted doesn't reach its instrument (#569's fix doesn't cover it) (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-11 04:59 UTC, commit `b66a0fa` (medium review of the #569–576 fixes on `main`)
 - **Fixed:**
-
-`src/engine.rs:1593`: `chain_note_offs` passes note-offs through timed MIDI effects and nested racks only, not through plain MIDI effects (`midi_fx_apply`), so a Chord effect never turns one note-off into one per chord tone.
-
-Instrument rack chain: Chord (+4, +7) → synth. Hold C4 (C4, E4, G4 sound with one id), mute the chain, let go: one note-off reaches the synth and `deliver_notes` ends one tone; E4 and G4 stay in `sounding` and hang when the chain is unmuted.
-
-**Fix:** In `chain_note_offs`, pass the note-offs through `midi_fx_apply` for MIDI effects that are on and not timed, as the unmuted path does.
-
-### - [ ] 578. Lifting the sustain pedal while a rack chain is muted doesn't reach its instrument (#569's fix doesn't cover it) (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-11 04:59 UTC, commit `b66a0fa` (medium review of the #569–576 fixes on `main`)
-- **Fixed:**
+- **Fixed:** 2026-12-11 08:40 UTC, on top of commit `d7b4a0f`. A muted chain's instruments get the block's controller messages (a pedal lifted) even when no note-off comes in the block.
 
 `src/engine.rs:1608`: `chain_note_offs` calls `deliver` only when there are note-offs (`!evs.is_empty()`), and `deliver` is also what sends the block's controller messages, so a pedal-up in a block with no note-off is never sent.
 
@@ -114,11 +82,12 @@ Pedal down, play C4 into a chain, mute the chain, let go of C4 (sustained), lift
 
 **Fix:** Call `deliver` when `!evs.is_empty() || !ctl.is_empty()`.
 
-### - [ ] 579. An effect in a rack chain gets its sidechain key without Delay Compensation (#573's fix doesn't cover it) (Low)
+### - [x] 579. An effect in a rack chain gets its sidechain key without Delay Compensation (#573's fix doesn't cover it) (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-11 04:59 UTC, commit `b66a0fa` (medium review of the #569–576 fixes on `main`)
 - **Fixed:**
+- **Fixed:** 2026-12-11 08:40 UTC, on top of commit `d7b4a0f`. sc_lag is worked out for devices in rack chains too (a chain starts where its rack does), and an effect in a chain gets its key through keyed_sidechain, which holds it back by sc_lag. Test a_chain_effects_key_waits_like_a_tracks_own (the lag; not the hand-over).
 
 `src/engine.rs:5600`: the new chain path calls `dv.plugin.sidechain(k, n)` on the raw `sc_bus` buffer; top-level devices go through `run_keyed`, which delays the key by `sc_lag`, but `sc_lag` is worked out only for `tr.devs` (around line 3197).
 
@@ -126,26 +95,3 @@ A track with a look-ahead limiter, then a rack whose chain holds a compressor ke
 
 **Fix:** Work out `sc_lag` for devices in chains too (from the chain latencies) and run chain devices through `run_keyed`.
 
-### - [ ] 580. Changing Track Delay can still ask for memory on the audio thread (#572's fix doesn't cover it) (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-11 04:59 UTC, commit `b66a0fa` (medium review of the #569–576 fixes on `main`)
-- **Fixed:**
-
-`src/engine.rs:2653`: the sync reserves delay-line room only for `song.tracks` with `delay_ms != 0`, up to `2*MAX + CHUNK`. Returns use `track_delay` too (line 3946) but get none; a track at 0 ms is delayed when another track has a negative delay; `pdc.wait` and `pdc.ret` can exceed the `CHUNK` headroom; `tline`, `pline` and rack `ch.lag` lines get no reserve.
-
-Track 1 at 0 ms with an empty line; set track 2 to -20 ms: track 1's `delay_samples` becomes 960 and `lag_block` grows its line on the audio thread. The same for a return with Track Delay, or a plug-in's latency pushing `pdc.wait` past `CHUNK`.
-
-**Fix:** Reserve for every track and return whose lag can be non-zero, sized 2*MAX plus the largest PDC wait, and reserve `tline`, `pline` and the rack `ch.lag` lines too.
-
-### - [ ] 581. A delay line going from one channel to two can panic on the audio thread (from #572's fix) (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-11 04:59 UTC, commit `b66a0fa` (medium review of the #569–576 fixes on `main`)
-- **Fixed:**
-
-`src/engine.rs:908`: when `line.len() != ch`, `lag_block` pads with empty `Vec`s but checks only `line.first()`'s length; if the first channel already has `samples` entries, the new second channel stays empty and `line[1][p]` is out of bounds. The old code rebuilt every channel when the count changed.
-
-A line last used with a one-channel buffer (`line = [[..; samples]]`), then a two-channel buffer: `resize_with` adds an empty channel, the first's length matches, and the swap loop panics on the audio thread (caught: the track goes silent for the block and counts a panic).
-
-**Fix:** Reset every channel when the channel count changes, or check every channel's length.

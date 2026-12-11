@@ -1,7 +1,7 @@
 # Code review findings: Build and release
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES.md`](../ISSUES.md).
+progress and the Work list of every finding are in [`ISSUES(148).md`](../ISSUES(148).md).
 
 ### - [x] 12. Recording is silent in the macOS builds (High)
 
@@ -196,16 +196,6 @@ With `version = "0.4.0" # beta`, the files are named `0.4.0 # beta` and the tag 
 
 **Fix:** take the architecture from `uname -m`, or stop with a clear message on anything but x86_64.
 
-### - [x] 314. The advice for opening the unsigned macOS app no longer works (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 8, third pass)
-- **Fixed:** 2026-12-08 18:13 UTC, on top of commit `d57bb02`. The comment in the macOS packaging script gives the macOS 15 steps (open once, then System Settings > Privacy & Security > Open Anyway), right-click > Open for older macOS. No other copy of the advice was found (README, BUILDING.md).
-
-`tools/package-macos.sh:9` says right-click > Open, which macOS 15 Sequoia no longer accepts; the person must use System Settings > Privacy & Security > Open Anyway.
-
-**Fix:** update the comment, and any copy in BUILDING.md or the release notes, to the Sequoia steps.
-
 ### - [x] 342. Installing a newer version gives no update prompt, and the install location is not remembered (Medium)
 
 - **Status:** Fixed in part, see #559
@@ -282,16 +272,6 @@ With `version = "0.4.0" # beta`, the files are named `0.4.0 # beta` and the tag 
 `build.rs:16`: the `.res` is linked only for `msvc` targets, so `--target x86_64-pc-windows-gnu` builds an exe without an icon silently; and `rerun-if-changed` on a missing `.res` re-runs the build script on every build.
 
 **Fix:** print a `cargo:warning=` for windows-gnu or a missing file (see #96), and print `rerun-if-changed` only when the file exists.
-
-### - [x] 557. The Linux menu entry doesn't start AbleCraft when the install folder's path has a space, and a pipe or ampersand in it can stop the install (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-09 08:07 UTC, commit `cdd0794` (medium review of part 8, tools, build scripts and workflows)
-- **Fixed:** 2026-12-09 13:10 UTC, on top of commit `289c039`. install.sh refuses an install folder holding a double quote, backtick, dollar or backslash, and writes the menu entry's Exec line with the path in quotes. Tried in a scratch home: a folder with spaces and an ampersand gives a quoted Exec line; a folder with a dollar is refused.
-
-`assets/linux/install.sh:103` pastes `$bin_dir` into the desktop entry's Exec line with sed, without quoting or escaping. `sh install.sh --dir "$HOME/My Apps/AbleCraft"` writes `Exec=/home/u/My Apps/AbleCraft/ablecraft %f`, so the menu entry and double-clicking a Set run `/home/u/My`; an `&` in the folder name puts the matched text into the path, and a `|` makes sed fail, which under `set -e` stops the script after the program is copied but before the desktop entry and file type are written.
-
-**Fix:** Quote the path in the Exec line as the desktop-entry spec requires (`Exec="/path with space/ablecraft" %f`) and escape `\`, `|` and `&` before sed sees them, or write the Exec line with printf.
 
 ### - [x] 558. The Windows installer won't build for a pre-release version (Medium)
 

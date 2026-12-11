@@ -2596,6 +2596,14 @@ impl App {
         }
     }
 
+    /// For tests that draw one view: runs what it left for after the frame.
+    #[cfg(test)]
+    pub(crate) fn run_later(&mut self) {
+        for f in std::mem::take(&mut self.later) {
+            f(self);
+        }
+    }
+
     /// Runs `f` once this frame's views are drawn (see `App::later`).
     pub(crate) fn after_frame(&mut self, f: impl FnOnce(&mut App) + 'static) {
         self.later.push(Box::new(f));
@@ -8075,6 +8083,35 @@ mod app_tests {
         assert_eq!(arr_slices, 4, "one pass of the 4-beat loop, not 12 beats read straight on");
     }
 
+    /// A Set with automation points out of order (hand-edited, or from another program) opens
+    /// with them in order, and points with no number are dropped: dragging one between its
+    /// neighbours can't panic (#260).
+    #[test]
+    fn automation_out_of_order_is_put_in_order_on_opening() {
+        use crate::model::{AutoLane, AutoPoint, AutoTarget, Clip};
+        let pt = |beat: f64, value: f32| AutoPoint { beat, value, curve: 0.0 };
+        let mut s = Song::empty();
+        let a = s.add_track(TrackKind::Midi, 0);
+        s.tracks[a].auto.push(AutoLane { target: AutoTarget::Volume, points: vec![pt(8.0, 0.1), pt(4.0, 0.2), pt(12.0, 0.3)], unlinked: 0.0 });
+        let mut c = Clip::midi("c", [1, 2, 3], 4.0);
+        c.envelopes.push(AutoLane { target: AutoTarget::Volume, points: vec![pt(3.0, 0.5), pt(1.0, 0.6)], unlinked: 0.0 });
+        s.tracks[a].arrangement.push(ArrClip::new(0.0, 4.0, c));
+        let p = std::env::temp_dir().join(format!("ablecraft-auto-order-{}.ablecraft", std::process::id()));
+        std::fs::write(&p, serde_json::to_string(&s).unwrap()).unwrap();
+        let opened = load_set(&p);
+        let _ = std::fs::remove_file(&p);
+        let o = opened.expect("the Set opens");
+        let beats = |l: &AutoLane| l.points.iter().map(|q| q.beat).collect::<Vec<_>>();
+        assert_eq!(beats(&o.tracks[a].auto[0]), vec![4.0, 8.0, 12.0]);
+        assert_eq!(beats(&o.tracks[a].arrangement[0].clip.envelopes[0]), vec![1.0, 3.0]);
+        // (a Set file can't hold NaN; an edit made in AbleCraft, by an assistant say, can)
+        let mut s = o;
+        s.tracks[a].auto[0].points.insert(1, pt(f64::NAN, 0.5));
+        s.tracks[a].auto[0].points.push(pt(16.0, f32::INFINITY));
+        s.sanitize();
+        assert_eq!(beats(&s.tracks[a].auto[0]), vec![4.0, 8.0, 12.0]);
+    }
+
     /// A Set file past the limit is refused before it is read: one named .ablecraft but huge
     /// can't use up the memory (#408).
     #[test]
@@ -8766,6 +8803,75 @@ mod app_tests {
         let placed = app.song.tracks[t].arrangement.len() - 1;
         assert_eq!(placed, before);
         assert!(app.song.tracks[t].arrangement[placed].start >= 0.0, "not before the song start");
+    }
+
+    /// Edit > Delete from the real menu bar, with the whole window drawn: notes left selected in
+    /// a clip, then another clip clicked - that clip goes, not a note of it (#318); working in the
+    /// note editor, the selected note goes and the clip stays (#261).
+    #[test]
+    fn edit_delete_from_the_menu_bar_deletes_what_was_picked_last() {
+        use crate::testui::Harness;
+        let mut app = App::for_tests();
+        app.view = View::Session;
+        let t = midi_with_clip(&mut app);
+        let uid = app.song.tracks[t].uid;
+        let second = app.song.tracks[t].slots[0].clone();
+        app.song.tracks[t].slots[1] = second;
+        app.song.tracks[t].slots[0].as_mut().unwrap().notes.push(crate::model::Note { pitch: 64, start: 1.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() });
+        app.finish_edit();
+        let mut h = Harness::new(1600.0, 1000.0);
+        let mut frame = eframe::Frame::_new_kittest();
+        let mut view = |ui: &mut egui::Ui| eframe::App::ui(&mut app, ui, &mut frame);
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        drop(view);
+        // a note picked in the first clip's editor
+        app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
+        app.sel.set_editor(Some(ClipSel::Slot(t, 0)));
+        app.sel.set_notes(vec![0]);
+        app.detail = DetailMode::Clip;
+        app.show_detail = true;
+        app.pr_focus = true;
+        let mut view = |ui: &mut egui::Ui| eframe::App::ui(&mut app, ui, &mut frame);
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        drop(view);
+        assert_eq!(app.sel.notes(), &vec![0], "a note is selected in the first clip");
+        // the clip in the next scene, then Edit > Delete
+        let slot = h.rect_of(egui::Id::new(("slot", uid, 1usize))).expect("the second clip");
+        let mut view = |ui: &mut egui::Ui| eframe::App::ui(&mut app, ui, &mut frame);
+        h.click(slot.center(), false, &mut view);
+        drop(view);
+        assert_eq!(app.sel.clip(), Some(ClipSel::Slot(t, 1)), "the second clip is picked");
+        assert!(app.sel.notes().is_empty(), "picking it let go of the first clip's notes");
+        // (and should a pick ever be left over in the clip now shown - the case Edit > Delete's
+        // own check is for - with the note editor not in use, the menu still takes the clip)
+        app.sel.set_editor(Some(ClipSel::Slot(t, 1)));
+        app.sel.set_notes(vec![0]);
+        app.pr_focus = false;
+        let mut view = |ui: &mut egui::Ui| eframe::App::ui(&mut app, ui, &mut frame);
+        assert!(h.click_label("Edit", &mut view), "the menu bar shows Edit: {:?}", h.labels());
+        assert!(h.click_label("Delete Del", &mut view), "the Edit menu shows Delete: {:?}", h.labels());
+        h.frame(vec![], &mut view);
+        drop(view);
+        assert!(app.song.tracks[t].slots[1].is_none(), "the clip picked last went: {:?}", app.song.tracks[t].slots[1].as_ref().map(|c| c.notes.len()));
+        let notes = app.song.tracks[t].slots[0].as_ref().expect("the clip stays").notes.len();
+        assert_eq!(notes, 2, "the notes left selected stay");
+        // working in the note editor (#261): the selected note goes, the clip stays
+        app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
+        app.sel.set_editor(Some(ClipSel::Slot(t, 0)));
+        app.sel.set_notes(vec![1]);
+        app.detail = DetailMode::Clip;
+        app.show_detail = true;
+        app.pr_focus = true;
+        let mut view = |ui: &mut egui::Ui| eframe::App::ui(&mut app, ui, &mut frame);
+        h.frame(vec![], &mut view);
+        assert!(h.click_label("Edit", &mut view), "the menu bar shows Edit: {:?}", h.labels());
+        assert!(h.click_label("Delete Del", &mut view), "the Edit menu shows Delete: {:?}", h.labels());
+        h.frame(vec![], &mut view);
+        drop(view);
+        let c = app.song.tracks[t].slots[0].as_ref().expect("the clip stays");
+        assert_eq!(c.notes.iter().map(|n| n.pitch).collect::<Vec<_>>(), vec![60], "only the selected note went");
     }
 
     /// Cut with notes selected cuts the notes, not the clip, whatever has the focus (#157);

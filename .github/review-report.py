@@ -11,9 +11,11 @@ The tests run in the workflow's separate `tests` job; their result is on the run
 in this report.
 """
 import collections
+import glob
 import json
 import os
 import sys
+from urllib.parse import quote
 
 LIMIT = 60000
 # lints that point at likely bugs or dead code rather than style: listed first
@@ -79,6 +81,13 @@ def audit(path):
     return out
 
 
+def open_list():
+    """The findings list: ISSUES(N).md, N being how many findings it holds."""
+    here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+    found = sorted(os.path.basename(p) for p in glob.glob(os.path.join(here, "ISSUES(*).md")))
+    return found[0] if found else "ISSUES(N).md"
+
+
 def main():
     items = clippy(sys.argv[1])
     # (a clippy that failed with nothing to say didn't run: never "0 findings" - #101)
@@ -88,9 +97,10 @@ def main():
     repo, sha = os.environ.get("GITHUB_REPOSITORY", ""), os.environ.get("GITHUB_SHA", "")[:7]
     errors = sum(1 for i in items if i["level"] == "error")
     branch = os.environ.get("GITHUB_REF_NAME", "")
+    issues = open_list()
     out = ["<!-- automated review -->", f"# Automated review: fix list{f' ({branch})' if branch else ''}", ""]
     out.append(f"Updated by the Review workflow{f' for commit `{sha}`' if sha else ''}{f' on branch `{branch}`' if branch else ''}. "
-               f"Manual review findings are in [ISSUES.md](https://github.com/{repo}/blob/{branch or 'main'}/ISSUES.md); fixed and verified ones in [FIXED.md](https://github.com/{repo}/blob/{branch or 'main'}/FIXED.md)." if repo else "Manual review findings are in ISSUES.md; fixed and verified ones in FIXED.md.")
+               f"Manual review findings are in [{issues}](https://github.com/{repo}/blob/{branch or 'main'}/{quote(issues)}); fixed and verified ones in [FIXED.md](https://github.com/{repo}/blob/{branch or 'main'}/FIXED.md)." if repo else f"Manual review findings are in {issues}; fixed and verified ones in FIXED.md.")
     out.append("")
     lints = (f"**{len(items)} lint findings** ({errors} errors) in this project's own code (checked on Linux: code for Windows or macOS only can show as unused); "
              if ran else f"**clippy did not run** (it stopped with status {status}: see the run's log), so there is no lint list this time; ")

@@ -4,7 +4,7 @@
 # through another library, already at its newest version; the way off it is that library's own
 # update. They are listed here by id, so only these notices are passed over: any new advisory -
 # a vulnerability in one of these crates included - still shows in the fix list.
-# Look again when egui, winit, accesskit or craft-libs are updated (ISSUES.md #10).
+# Look again when egui, winit, accesskit or craft-libs are updated (ISSUES(N).md / FIXED.md #10).
 
 [advisories]
 ignore = [

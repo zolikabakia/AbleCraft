@@ -2613,3 +2613,98 @@ mod chain_mixer_tests {
         assert!(chain_mixer(&s.tracks[2]).is_none());
     }
 }
+
+/// Deleting a track or a scene from its right-click menu while the rest are drawn (#278, #279).
+#[cfg(test)]
+mod menu_delete_tests {
+    use super::*;
+    use crate::testui::Harness;
+
+    fn session(tracks: usize, scenes: usize) -> (App, Harness) {
+        let mut app = App::for_tests();
+        app.view = crate::app::View::Session;
+        while app.song.tracks.len() < tracks {
+            let n = app.song.tracks.len();
+            app.song.add_track(TrackKind::Midi, n);
+        }
+        while app.song.scenes.len() < scenes {
+            app.insert_scene();
+        }
+        app.finish_edit();
+        (app, Harness::new(1400.0, 800.0))
+    }
+
+    #[test]
+    fn deleting_the_second_of_four_tracks_from_its_name_plate() {
+        let (mut app, mut h) = session(4, 2);
+        let uids: Vec<u64> = app.song.tracks.iter().map(|t| t.uid).collect();
+        let mut view = |ui: &mut egui::Ui| {
+            app.session_view(ui);
+            app.run_later();
+        };
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        let plate = h.rect_of(Id::new(("thead", uids[1]))).expect("the second track's name plate");
+        h.click(plate.center(), true, &mut view);
+        assert!(h.click_label("Delete", &mut view), "the track's menu shows Delete: {:?}", h.labels());
+        h.frame(vec![], &mut view);
+        drop(view);
+        let left: Vec<u64> = app.song.tracks.iter().map(|t| t.uid).collect();
+        assert_eq!(left, vec![uids[0], uids[2], uids[3]]);
+    }
+
+    #[test]
+    fn deleting_the_third_of_eight_scenes_from_its_menu() {
+        let (mut app, mut h) = session(2, 8);
+        for (i, sc) in app.song.scenes.iter_mut().enumerate() {
+            sc.name = format!("Scene {}", (b'A' + i as u8) as char);
+        }
+        let names: Vec<String> = app.song.scenes.iter().map(|s| s.name.clone()).collect();
+        let mut view = |ui: &mut egui::Ui| {
+            app.session_view(ui);
+            app.run_later();
+        };
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        assert!(h.rect_of(Id::new(("scene", 7usize))).is_some(), "all eight scenes are on screen");
+        let slot = h.rect_of(Id::new(("scene", 2usize))).expect("the third scene");
+        h.click(slot.center(), true, &mut view);
+        assert!(h.click_label("Delete", &mut view), "the scene's menu shows Delete: {:?}", h.labels());
+        h.frame(vec![], &mut view);
+        drop(view);
+        let left: Vec<String> = app.song.scenes.iter().map(|s| s.name.clone()).collect();
+        assert_eq!(left.len(), 7);
+        assert_eq!(left[2], names[3], "the scene after it moved up");
+    }
+
+    #[test]
+    fn grouping_and_ungrouping_from_the_name_plates() {
+        let (mut app, mut h) = session(4, 2);
+        let uids: Vec<u64> = app.song.tracks.iter().map(|t| t.uid).collect();
+        let mut view = |ui: &mut egui::Ui| {
+            app.session_view(ui);
+            app.run_later();
+        };
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        let plate = h.rect_of(Id::new(("thead", uids[1]))).expect("the second track's name plate");
+        h.click(plate.center(), true, &mut view);
+        assert!(h.click_label("Group Tracks", &mut view), "the track's menu shows Group Tracks: {:?}", h.labels());
+        h.frame(vec![], &mut view);
+        drop(view);
+        let group = app.song.tracks.iter().find(|t| t.is_group).map(|t| t.uid).expect("a group track");
+        assert_eq!(app.song.tracks.len(), 5);
+        let mut view = |ui: &mut egui::Ui| {
+            app.session_view(ui);
+            app.run_later();
+        };
+        h.frame(vec![], &mut view);
+        let plate = h.rect_of(Id::new(("thead", group))).expect("the group's name plate");
+        h.click(plate.center(), true, &mut view);
+        assert!(h.click_label("Ungroup Tracks", &mut view), "the group's menu shows Ungroup Tracks: {:?}", h.labels());
+        h.frame(vec![], &mut view);
+        drop(view);
+        let left: Vec<u64> = app.song.tracks.iter().map(|t| t.uid).collect();
+        assert_eq!(left, uids, "the four tracks are back as they were");
+    }
+}

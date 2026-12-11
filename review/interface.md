@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES.md`](../ISSUES.md).
+progress and the Work list of every finding are in [`ISSUES(148).md`](../ISSUES(148).md).
 
 ### - [x] 66. The note editor copies the whole Set every frame when folded to the scale (Medium)
 
@@ -87,31 +87,6 @@ blocks, and the audio thread can wait on the interface.
 
 The browser has no rename, delete or move actions on files (it only adds and removes Places
 folders), so it cannot lose files.
-
-### - [x] 156. Dragging the loop brace's start handle can crash AbleCraft (High)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93` (second pass of part 6a)
-- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. `min`/`max` instead of `clamp`, which cannot panic.
-
-`src/arrange.rs:837`: `snap(beat).clamp(0.0, end - grid)` panics when the loop is shorter than one
-grid step (a 1-bar loop with a 2-bar fixed grid, or zoomed far out), and unsaved work is lost.
-
-**Fix:** `.max(0.0).min((end - grid.min(end)).max(0.0))`, or limit the step to the loop's length.
-
-### - [x] 161. Moving an arrangement clip sweeps up automation it passes over (Medium)
-
-- **Status:** Fixed in part, see #540
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Re-checked:** 2026-12-05 13:19 UTC, still present (targeted review of the main interface views)
-- **Fixed:** 2026-12-07 17:16 UTC, on top of commit `4c07b09`. A clip drag notes the automation points under the clip when it begins (`record_clip_automation`) and moves only those (`move_clip_automation`, tested in `a_dragged_clip_carries_only_its_own_automation`), not points it passes over.
-- **Note:** 2026-12-09 07:46 UTC. A clip dragged onto another track and then sideways applies the source track's automation records to the destination: see #540.
-
-`src/arrange.rs:753`: with Lock Envelopes off, each drag frame moves the points under the clip's
-current position, so points the clip slides over are carried along: a volume dip at beats 8–9 ends
-up at 20–21 after dragging a clip from 0 to 16.
-
-**Fix:** record which points were under the clip when the drag starts, and move only those.
 
 ### - [x] 162. A clip dropped or pasted onto a group or frozen track disappears (Medium)
 
@@ -237,78 +212,6 @@ note; with 100,000 notes that is stutter and memory churn.
 
 **Fix:** cache the list and labels in the App, and refresh them only after a scan or rescan.
 
-### - [x] 259. Dragging a clip envelope's last point can crash AbleCraft (High)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 06:27 UTC, commit `53c9200` (part 6a, third pass)
-- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). `max`/`min` instead of `clamp`.
-
-`src/detail.rs:1223`: for the last point `hi` is the envelope length and `lo` the previous point's beat, but points past the end are never trimmed, so `lo > hi` after the clip is shortened or the unlinked Envelope Length is dragged down (`:1091` allows 1 beat), and `f64::clamp` panics. On a 4-beat clip with points at 3 and 3.5, shorten it to 2 beats and drag the last point: AbleCraft crashes and unsaved work is lost.
-
-**Fix:** use `x.max(lo).min(hi.max(lo))`, as `model::move_warp_marker` does, or trim and sort envelope points when the length changes.
-
-### - [x] 260. Dragging an automation point crashes on a Set with points out of order or NaN (High)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 06:27 UTC, commit `53c9200` (part 6a, third pass)
-- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). `max`/`min` instead of `clamp`; `Song::fix` drops non-finite points and sorts every automation lane and clip envelope.
-
-`src/arrange.rs:856`: `snap(..).clamp(lo, hi)` takes `lo` and `hi` from the neighbouring points, and `Song::fix` never sorts `track.auto` or drops non-finite points, so a hand-edited or hostile Set with a Volume lane at beats [8, 4, 12] (or a NaN beat) makes `f64::clamp` panic when a point is dragged. Breaks the rule that a file must never crash AbleCraft.
-
-**Fix:** sort lanes and drop non-finite points in `Song::fix`, and use `.max(lo).min(hi.max(lo))` here.
-
-### - [x] 261. Edit > Delete from the menu deletes the whole clip while notes are selected (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 06:27 UTC, commit `53c9200` (part 6a, third pass)
-- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). The menu's Delete removes the selected notes while the note editor is open, as Cut does.
-- **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). Completed by #331.
-- **Reopened:** 2026-12-04 12:39 UTC: the review of the fixes in `56a9cb3` found the fix incomplete, see #331
-
-`src/app.rs:2618`: clicking the menu bar sets `pr_focus` to false (`src/detail.rs:2366`), so `delete_selected` skips the notes and removes the clip. Commit `686a37a` fixed this for Cut (#157) but not for Delete (`src/menus.rs:417` and the `edit.delete` command). Undo brings the clip back.
-
-**Fix:** in the menu's Delete and `edit.delete`, call `delete_selected_notes()` first while the note editor is open, as Cut does.
-
-### - [x] 277. Delete or Cut from an arrangement clip's menu crashes AbleCraft (High)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6a, full re-read)
-- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). The clip loop reads each clip with `get` and stops when one is gone.
-
-`src/arrange.rs:494`: the clip loop runs `for ci in 0..arrangement.len()` with the length taken once, and the menu (`:661`, `:673`) removes clip `ci` inside the loop, so a later pass indexes past the end. With clips 0, 1 and 2 on a track, Delete on clip 0 panics at `arrangement[2]`; unsaved work is lost. egui's `Popup::show` runs the menu inline, in the middle of the loop.
-
-**Fix:** record the menu's action and apply it after the loop, or use `get()` at the top of each pass.
-
-### - [x] 278. Deleting or ungrouping a track from Session View's name plate crashes AbleCraft (High)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6a, full re-read)
-- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). The track menu's Cut, Duplicate, Delete, Group, Ungroup and group moves wait until the frame is drawn (`App::after_frame`).
-
-`src/session.rs:275`: `cols` is built before the loop, and `track_header` (`:257`) runs `track_menu`, which deletes or ungroups at once; later passes index `self.song.tracks[ti]` with old indices (`:275`, `:296`, `:303`). Deleting a return from its header does the same at `:526`. Four visible tracks, Delete on track 1: `tracks[3]` panics.
-
-**Fix:** defer the menu's structural changes until the view is drawn, or rebuild `cols` and use `get()`.
-
-### - [x] 279. Deleting a scene from its menu crashes AbleCraft when a row below is visible (High)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6a, full re-read)
-- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). Insert Scene and Delete Scene from the scene menu wait until the frame is drawn (`App::after_frame`).
-
-`src/session.rs:1305`: the loop at `:566` runs to the `n_scenes` counted before drawing, `delete_scene` runs inside the menu (`:1356`), and the next `scene_slot` indexes `self.song.scenes[s]` past the end. Eight scenes on screen, Delete scene 3: `scenes[7]` panics.
-
-**Fix:** defer the deletion until after the loop, or use `scenes.get(s)` and return early in `scene_slot`.
-
-### - [x] 280. Deleting a locator or time signature change from its menu crashes AbleCraft (High)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6a, full re-read)
-- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). The locator and time signature loops read with `get` and stop when an item is gone.
-
-`src/arrange.rs:1199`: `for li in 0..self.song.locators.len()` fixes its range and the menu removes `locators[li]` (`:1257`), so a later pass reads out of range; Delete Time Signature Change (`:1290`) does the same to `sig_changes` (`:1266`). Three locators, Delete the first: `locators[2]` panics.
-
-**Fix:** apply these deletions after their loops, or use `get()` and stop when the item is gone.
-
 ### - [x] 281. MIDI clock, mapped knobs and control surfaces flood the undo history (Medium)
 
 - **Status:** Fixed, not yet verified
@@ -319,17 +222,6 @@ note; with 100,000 notes that is stutter and memory churn.
 `src/app.rs:5199`: external MIDI changes the Set through `changed()`, which commits an undo step on every frame. MIDI clock tempo (`:5199`–`:5201`), mapped CCs via `set_mapping_value` (`:5535`–`:5788`) and Mackie faders in `surface_act` (`:5234`) each add a stream of steps; a 3-second knob sweep makes about 180, pushing the person's edits out at the 100-step limit and clearing Redo. The comment at `:1606` says outside tempo changes shouldn't be undo steps, but only the network and Tempo Follower use `tempo_outside_history`.
 
 **Fix:** send MIDI clock tempo through `tempo_outside_history`, and gather controller and surface moves into one step committed after the input has been idle briefly.
-
-### - [x] 283. Clicking the beat ruler while playing skips note chasing (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6a, full re-read)
-- **Re-checked:** 2026-12-05 13:01 UTC, still present (targeted review of the song model and editing)
-- **Fixed:** 2026-12-05 16:05 UTC, on top of commit `07a31e6`. A ruler click while playing calls `locate`, which chases.
-
-`src/arrange.rs:1092` sets `engine.beat` directly instead of calling `locate()`, unlike `set_position`, `jump_locator` and scrubbing. A long note at the new place doesn't sound, and the old chord rings on to its old end times.
-
-**Fix:** call `self.engine.lock().locate(b)`.
 
 ### - [x] 289. Settings > Plug-Ins reads the plug-in list from disk every frame (Low)
 
@@ -353,29 +245,6 @@ note; with 100,000 notes that is stutter and memory churn.
 
 **Fix:** read `self.rv.sr`, keep the latency in the read-only view, and call `apply_clock_ports` only when a Sync toggle changes.
 
-### - [x] 295. Dragging the time signature denominator from 32 or 64 jumps elsewhere (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6b, third pass)
-- **Re-checked:** 2026-12-05 13:27 UTC, still present (targeted review of the interface panels and dialogs)
-- **Fixed:** 2026-12-07 16:33 UTC, on top of commit `4c07b09`. The control bar's and the Clip panel's denominator drags step through 1, 2, 4, 8, 16, 32 and 64, so 32 and 64 are no longer taken for 4.
-
-`src/controlbar.rs:467`: the list is `[1, 2, 4, 8, 16]` and `position(...).unwrap_or(2)` treats 32 or 64 as 4, so 7/32 steps to 7/8 or 7/2; `src/clippanel.rs:487` is the same.
-
-**Fix:** add 32 and 64 to both lists, or find the nearest entry.
-
-### - [x] 318. Edit > Delete deletes leftover selected notes instead of the track or clip just picked (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 11:50 UTC, commit `7cc2736` (review of the fixes in commit `7cc2736`)
-- **Fixed:** 2026-12-04 12:23 UTC, on top of commit `abcd2cd` (not yet committed). Edit > Delete deletes notes only when the note editor had the focus when the menu opened (`pr_focus_before_menu`).
-- **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). Completed by #331.
-- **Reopened:** 2026-12-04 12:39 UTC: the review of the fixes in `56a9cb3` found the fix incomplete, see #331
-
-`src/menus.rs:418`: Edit > Delete now deletes selected notes whenever the Clip View is open, without the `pr_focus` check `delete_selected` uses (`src/app.rs:2651`). That check exists so leftover notes are not deleted in place of what the person just picked. Example: select notes in a clip, click a track header or another clip, then choose Edit > Delete: the old notes are deleted and the track or clip stays.
-
-**Fix:** delete notes only when the note editor last had focus, e.g. keep `pr_focus` from before the menu opened and test it here.
-
 ### - [x] 327. `Song::fix` now checks every note and lane on every frame with a pending edit (Low)
 
 - **Status:** Fixed, not yet verified
@@ -388,16 +257,6 @@ note; with 100,000 notes that is stutter and memory churn.
 
 **Fix:** do the full cleanup when a Set, preset or MCP edit comes in, not in the per-frame settle path.
 
-### - [x] 331. Edit > Delete with notes selected deletes the whole clip again (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 12:39 UTC, commit `56a9cb3` (review of the fixes in commit `56a9cb3`)
-- **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). The note editor keeps its focus through clicks on the menu bar and in open menus (`menu_bar_rect`, popup layers), and Edit > Delete reads that focus.
-
-`src/menus.rs:284`: the new check `ui.ctx().any_popup_open()` reads this pass's open popups, which egui clears at the start of the pass and fills only as popups are shown. `menu_bar` runs first in the frame, so the check is always false and `pr_focus_before_menu` copies `pr_focus` every frame. The click that opens the Edit menu makes `src/detail.rs:2376` clear `pr_focus`, so on the next frame the saved value is false too. Example: select notes in the note editor, open Edit, choose Delete: `delete_selected()` deletes the whole clip (#261 and #318 again).
-
-**Fix:** read the previous pass (`ctx.prev_pass_state`, or `egui::Popup::is_any_open`/memory), or remember `pr_focus` at the moment a press lands outside the note editor instead of copying it every frame.
-
 ### - [x] 363. The first plug-in folder change of a session rescans the old folders (Medium)
 
 - **Status:** Fixed, not yet verified
@@ -407,26 +266,6 @@ note; with 100,000 notes that is stutter and memory churn.
 `src/plugins.rs:54`: `set_folders` sets the hosts' paths, then `scan_hosted` calls `allow_hosting`, which runs `configure()` for the first time; `configure()` reads `Prefs::load()` from disk, where the change is not saved yet, and calls `set_folders` again with the old folders. After a fresh start, removing D:/OldPlugins in Settings > Plug-Ins still scans it and writes its plug-ins to `plugin-list.json`, and the browser shows them until the next rescan.
 
 **Fix:** have `set_folders` mark `configure`'s OnceLock as done (or call `configure()` first), so a later `configure()` never overwrites folders set on purpose.
-
-### - [x] 406. A clip drag moves whichever clip now sits at the dragged clip's old index (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-05 13:19 UTC, commit `db0b913` (targeted review of the main interface views: `app`, `arrange`, `session`, `detail`, by risk)
-- **Fixed:** 2026-12-06 15:28 UTC, on top of commit `d1496dd`. A clip drag follows the clip by its id (`ArrMove::clip`) and ends when it is gone; no direct track indexing before that check.
-
-`src/arrange.rs:735`: ArrMove holds a raw (track, idx) pair and checks only `idx < len`. Delete, Cut or a mapped command during the drag (none is blocked) remove the dragged clip, and the rest of the drag moves the next clip; lines 730 and 745 index `self.song.tracks[track]` directly, which panics if the track list shrinks.
-
-**Fix:** follow the dragged clip by its id, use `get`, and end the drag when the clip is gone.
-
-### - [x] 410. A Ctrl+drag on notes that ends where it started leaves a duplicate on top of each note (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-05 13:19 UTC, commit `db0b913` (targeted review of the main interface views: `app`, `arrange`, `session`, `detail`, by risk)
-- **Fixed:** 2026-12-07 17:16 UTC, on top of commit `4c07b09`. A Ctrl+drag on notes let go where it began takes its copies away again and picks the notes it started from.
-
-`src/detail.rs:2211`: the copies are added at drag start and nothing removes them on a release that didn't move, unlike the arrangement's copy-drag (`src/arrange.rs:901`–912); the instrument then gets doubled note-ons and overlapping note-offs.
-
-**Fix:** on release of a copying note drag with no movement, remove the copies the same way.
 
 ### - [x] 415. View > Zoom In makes the interface smaller on a display scaled above 100 % (Medium)
 
@@ -477,16 +316,6 @@ note; with 100,000 notes that is stutter and memory churn.
 `src/controlbar.rs:531`: a level above 150 % set in the popup shows in Settings > Record, Warp & Launch as the slider pinned at its end, and can't be set from there.
 
 **Fix:** use one range in both places.
-
-### - [x] 443. A quick drag on an MPE point can add a new point instead of moving it (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-05 14:21 UTC, commit `db0b913` (targeted review of the rest of part 2, `main.rs` and `build.rs`)
-- **Fixed:** 2026-12-07 17:16 UTC, on top of commit `4c07b09`. A quick drag on an MPE point grabs the point under the press (`press_origin`), not where the flick has taken the pointer.
-
-`src/mpe.rs:131`: `drag_started()` looks for the nearest point at `interact_pointer_pos()`, where the pointer is once the drag starts, not where it was pressed; after a fast flick of more than 8 px a second point is added and dragged and the original stays.
-
-**Fix:** look for the nearest point at `ui.input(|i| i.pointer.press_origin())`.
 
 ### - [x] 448. The MPE tab builds a curve for every note with expression each frame, visible or not (Low)
 
@@ -549,16 +378,6 @@ B's filter ends up moving the copy's device; a macro on a Reverb ends up on the 
 **Fix:** when a chain or device is inserted, raise the chain and device numbers of every mapping at
 or after the insert point.
 
-### - [x] 499. An MPE point drag can move a point on another note when the picked note changes mid-drag (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-09 07:05 UTC, commit `fa46c86` (medium review of part 2, network, MCP and MIDI)
-- **Fixed:** 2026-12-09 14:20 UTC, on top of commit `289c039`. An MPE point drag holds its note (index, pitch and start) with the point, and stops when another note is picked mid-drag.
-
-`src/mpe.rs:120`: the grab is stored per lane (`Id::new(("mpe_grab", l))`) and holds only a point index, so if the picked note `k` changes during the drag (an assistant's `select`, an undo, another selection) the next frames call `expr.set(l, i, ...)` on the newly picked note's point `i`. Dragging note 3's Pitch point 1 while an MCP edit moves the selection to note 0 keeps moving note 0's point 1.
-
-**Fix:** Store the note (index, or clip and note id) with the grab, and stop the drag when it no longer matches `k`.
-
 ### - [x] 509. A second, different file dialog asked for in the same frame is silently dropped (Low)
 
 - **Status:** Fixed, not yet verified
@@ -568,26 +387,6 @@ or after the insert point.
 `src/filedlg.rs:213`: `ask_files` keeps one `LAST_ASK` frame number per thread and returns early for any request in the same frame. It was meant to stop a dialog body laid out twice from asking twice, but it also drops a different dialog: a keyboard shortcut and a button click in one frame, or two device panels' Load buttons handled in one pass, show only the first dialog, and the second action does nothing without a word.
 
 **Fix:** Key the guard on the request (the dialog's title, filter or kind with the call site), or remove duplicates in the queue instead of by frame.
-
-### - [x] 526. Dragging a Multi Sampler zone's End to 0 s makes it play the whole sample (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-09 07:44 UTC, commit `48cc10c` (medium review of part 6b, interface panels and dialogs)
-- **Fixed:** 2026-12-09 08:54 UTC, on top of commit `289c039`. A zone's End dragged short of the sample's end is kept at least a frame past the Start; 0 (to the end) only when it reaches the end. Needs a try-out (a UI field).
-
-`src/zoneview.rs:188`: the End handler stores `(en * sr) as usize`, which is 0 when End is 0 (or under one frame), and `z.end == 0` means 'to the sample's end' everywhere else (`slice_zone`, `src/multisamp.rs:326`, the End field's own read-back on line 186). Dragging End all the way left shows the full duration again and the zone plays the whole file.
-
-**Fix:** Keep a dragged End at least `z.start + 1` frames, and write 0 only when it reaches the duration.
-
-### - [x] 527. A zone's Start and End fields can cross, leaving a zone that plays one frame (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-09 07:44 UTC, commit `48cc10c` (medium review of part 6b, interface panels and dialogs)
-- **Fixed:** 2026-12-09 15:30 UTC, on top of commit `289c039`. A zone's Start can't be dragged past its End, nor End before Start.
-
-`src/zoneview.rs:181`: Start's range goes up to the duration whatever End is, and End's goes down to 0 whatever Start is. With End at 0.5 s, dragging Start to 1.0 s shows Start 1.0 / End 0.5, and the engine plays a 1-frame part (`src/multisamp.rs` forces `e0 = max(z.end, s0 + 1)`): a click.
-
-**Fix:** Limit Start to 0..=End and End to Start..=duration, or swap them when they cross.
 
 ### - [x] 528. The Tuner names octaves one higher than the rest of AbleCraft (Low)
 
@@ -688,16 +487,6 @@ or after the insert point.
 `src/app.rs:3687`: `lane_h`, `auto_show` and `peak_hold` are keyed by track uid, which are small per-Set counters, but `replace_song` and `fresh_set_view` never clear them. With track uid 3's lane dragged to 300 px and Automation Mode on in Set A, opening Set B, whose track also has uid 3, shows that lane 300 px tall with its automation lane, and Automation Mode reads as on.
 
 **Fix:** Clear `lane_h`, `auto_show` and `peak_hold` in `replace_song` before the `.als` folded heights are put in.
-
-### - [x] 540. A clip dragged onto another track and then sideways moves the wrong automation (#161's fix doesn't cover it) (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-09 07:46 UTC, commit `af9fea6` (medium review of part 6a, interface main views)
-- **Fixed:** 2026-12-09 08:54 UTC, on top of commit `289c039`. When a dragged clip changes track, the automation points noted on the first track are let go, so later moves touch none of the new track's. Needs a try-out (a drag).
-
-`src/arrange.rs:829`: after a lane change the drag goes on with `arr_move_auto`, recorded from the source track's lanes (lane index, beat, value), and later moves call `move_clip_automation(dst, ...)`, which looks those records up in the destination's lanes, while the source track's points stay where the earlier moves left them. A clip on track 1 over a volume point (beat 4, 0.5), with track 2's lane 0 also having a point at beat 4 of 0.5, dragged onto track 2 and 2 beats sideways moves track 2's own point to beat 6 and leaves track 1's half-moved.
-
-**Fix:** On a lane change, clear `arr_move_auto` (or record the destination's points again) so the records never apply to another track.
 
 ### - [x] 548. With the computer MIDI keyboard on a non-QWERTY layout, some key mappings never fire and some note keys stop playing (Low)
 

@@ -909,7 +909,9 @@ fn lag_block(line: &mut Vec<Vec<f32>>, pos: &mut usize, samples: usize, buf: &mu
     }
     // a new length: the line starts silent again, within the room it has (kept from before or
     // reserved when the Set synced) - asking for memory only when it must grow (#572)
-    if line.first().is_some_and(|l| l.len() != samples) {
+    // (every channel checked: a line gaining a channel had its first at the right length and
+    // the new one empty, which panicked - #581)
+    if line.iter().any(|l| l.len() != samples) {
         for l in line.iter_mut() {
             l.clear();
             l.resize(samples, 0.0);
@@ -1590,7 +1592,8 @@ fn let_go_timed(st: &mut MidiFxState, evs: &mut Vec<Ev>) {
 /// A rack chain that makes no sound this block (muted, or soloed out): its devices still get the
 /// block's note-offs - its timed MIDI effects let go of the notes they hold, its instruments of
 /// theirs, a rack inside it the same way - without running its audio.
-fn chain_note_offs(ch: &mut ChainRt, events: &[Ev], ctl: &[Ctl], notes: NoteCtx, n: usize) {
+#[allow(clippy::too_many_arguments)]
+fn chain_note_offs(ch: &mut ChainRt, events: &[Ev], ctl: &[Ctl], notes: NoteCtx, n: usize, song: &Song, frame0: u64) {
     let mut evs = std::mem::take(&mut ch.evs);
     evs.clear();
     evs.extend(events.iter().copied().filter(|e| !e.on));
@@ -1602,9 +1605,16 @@ fn chain_note_offs(ch: &mut ChainRt, events: &[Ev], ctl: &[Ctl], notes: NoteCtx,
             let_go_timed(&mut dv.mfx, &mut evs);
         } else if !dv.chains.is_empty() {
             for c in dv.chains.iter_mut() {
-                chain_note_offs(c, &evs, ctl, notes, n);
+                chain_note_offs(c, &evs, ctl, notes, n, song, frame0);
             }
-        } else if dv.instrument && !evs.is_empty() {
+        } else if crate::fx::is_midi_fx(&dv.kind) {
+            // a plain MIDI effect (Chord...) makes its note-offs as it made its notes: one per
+            // chord tone, not one for the key alone (#577)
+            if dv.on && !evs.is_empty() {
+                midi_fx_apply(&dv.kind, &*dv.plugin, song, frame0, &mut evs);
+            }
+        } else if dv.instrument && (!evs.is_empty() || !ctl.is_empty()) {
+            // (the block's controllers too: a pedal lifted while the chain is muted - #578)
             let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| deliver(&mut *dv.plugin, &mut dv.sounding, &evs, ctl, notes.held, n))).is_ok();
             if !ok {
                 count_panic();
@@ -2648,17 +2658,42 @@ impl Rt {
         }
         self.ret_bus.resize_with(song.returns.len(), || vec![vec![0.0; CHUNK]; 2]);
         self.ret_hold.resize_with(song.returns.len(), Vec::new);
-        // a track with Track Delay gets its line's whole room now, so moving the delay while
-        // playing asks the audio thread for no memory (#572)
-        let full = ((2.0 * MAX_TRACK_DELAY_MS) * self.sr / 1000.0).ceil() as usize + CHUNK;
-        for t in &song.tracks {
-            if t.delay_ms != 0.0
-                && let Some(tr) = self.tracks.get_mut(&t.uid) {
-                    tr.dline.resize_with(2, Vec::new);
-                    for l in tr.dline.iter_mut() {
-                        l.reserve(full.saturating_sub(l.len()));
+        // the delay lines get their whole room now, so moving Track Delay or a device's
+        // latency changing while playing asks the audio thread for no memory (#572, #580):
+        // with any Track Delay in the Set (a negative one delays every other track) every
+        // track's and return's line can reach the whole range, and Delay Compensation's waits
+        // can add up to twice the slowest chain; the lines for Audio From, the master, the
+        // rack chains and the sidechain keys likewise. A Set with neither reserves nothing.
+        let any_delay = song.all_tracks().any(|t| t.delay_ms != 0.0);
+        let delay_room = if any_delay { ((2.0 * MAX_TRACK_DELAY_MS) * self.sr / 1000.0).ceil() as usize } else { 0 };
+        let slowest = self.tracks.values().map(|tr| chain_devs_latency(&tr.devs, self.sr, 0)).max().unwrap_or(0);
+        let need = delay_room + 2 * slowest;
+        if need > 0 {
+            fn reserve_line(line: &mut Vec<Vec<f32>>, room: usize) {
+                line.resize_with(2, Vec::new);
+                for l in line.iter_mut() {
+                    l.reserve(room.saturating_sub(l.len()));
+                }
+            }
+            fn reserve_devs(devs: &mut [DevRt], room: usize) {
+                for d in devs.iter_mut() {
+                    if d.sc_src.is_some() {
+                        reserve_line(&mut d.sc_line, room);
+                    }
+                    for c in d.chains.iter_mut() {
+                        reserve_line(&mut c.lag, room);
+                        reserve_devs(&mut c.devs, room);
                     }
                 }
+            }
+            let room = need + CHUNK;
+            for tr in self.tracks.values_mut() {
+                reserve_line(&mut tr.dline, room);
+                reserve_line(&mut tr.pline, room);
+                reserve_line(&mut tr.tline, room);
+                reserve_devs(&mut tr.devs, room);
+            }
+            reserve_line(&mut self.mline, room);
         }
         // routing room for every track, and a key buffer for every track listened to (#571)
         let nt = song.tracks.len();
@@ -3194,14 +3229,20 @@ impl Rt {
             let starts = song.tracks.iter().enumerate().map(|(i, t)| (t.uid, p.ready.get(i).copied().unwrap_or(0))).chain(song.returns.iter().map(|r| (r.uid, p.ret_ready)));
             for (uid, start) in starts.collect::<Vec<_>>() {
                 let Some(tr) = self.tracks.get_mut(&uid) else { continue };
-                let mut at = start;
-                for d in tr.devs.iter_mut() {
-                    d.sc_lag = match d.sc_src.and_then(|src| index.get(&src)) {
-                        Some(&s) if on => at.saturating_sub(p.done.get(s).copied().unwrap_or(0)),
-                        _ => 0,
-                    };
-                    at += if on { dev_latency(d, sr, trip) } else { 0 };
+                // (devices in rack chains too: a chain starts where its rack does - #579)
+                fn lags(devs: &mut [DevRt], mut at: usize, on: bool, index: &HashMap<u64, usize>, done: &[usize], sr: f32, trip: usize) {
+                    for d in devs.iter_mut() {
+                        d.sc_lag = match d.sc_src.and_then(|src| index.get(&src)) {
+                            Some(&s) if on => at.saturating_sub(done.get(s).copied().unwrap_or(0)),
+                            _ => 0,
+                        };
+                        for c in d.chains.iter_mut() {
+                            lags(&mut c.devs, at, on, index, done, sr, trip);
+                        }
+                        at += if on { dev_latency(d, sr, trip) } else { 0 };
+                    }
                 }
+                lags(&mut tr.devs, start, on, &index, &p.done, sr, trip);
             }
             self.pdc = Arc::new(p);
         }
@@ -5184,6 +5225,29 @@ fn run_devices_tuned(tr: &mut TrackRt, t: &Track, ctl: &[Ctl], transport: &Trans
 
 /// `run_effect` with the sidechain key held back as long as Delay Compensation says (so the
 /// key lines up with the sound reaching the device).
+/// Hands an effect in a rack chain its sidechain key, held back as long as Delay Compensation
+/// says (`sc_lag`, worked out for chain devices too), as `run_keyed` does for a track's own -
+/// else the ducking led the sound it ducks (#579).
+fn keyed_sidechain(d: &mut DevRt, k: &[Vec<f32>], n: usize) {
+    if d.sc_lag == 0 && d.sc_line.is_empty() {
+        d.plugin.sidechain(k, n);
+        return;
+    }
+    let mut key = std::mem::take(&mut d.work);
+    if key.len() < k.len() || key.iter().any(|c| c.len() < n) {
+        key = vec![vec![0.0; n.max(CHUNK)]; k.len().max(2)];
+    }
+    for (dst, src) in key.iter_mut().zip(k) {
+        let m = n.min(src.len());
+        dst[..m].copy_from_slice(&src[..m]);
+        dst[m..n].fill(0.0);
+    }
+    let lag = d.sc_lag;
+    lag_block(&mut d.sc_line, &mut d.sc_pos, lag, &mut key, n);
+    d.plugin.sidechain(&key, n);
+    d.work = key;
+}
+
 fn run_keyed(d: &mut DevRt, buf: &mut [Vec<f32>], n: usize, sc: Option<&Vec<Vec<f32>>>) {
     match sc {
         Some(k) if d.sc_lag > 0 || !d.sc_line.is_empty() => {
@@ -5520,7 +5584,7 @@ fn process_rack(d: &mut DevRt, events: &[Ev], ctl: &[Ctl], notes: NoteCtx, buf: 
             // a chain muted or soloed out still lets go of its notes (else a note held as it
             // went quiet hung on when it came back), and its delay line moves on with silence
             // (else it played what it held from before) - #569
-            chain_note_offs(ch, events, ctl, notes, n);
+            chain_note_offs(ch, events, ctl, notes, n, song, frame0);
             for c in ch.buf.iter_mut() {
                 let m = n.min(c.len());
                 c[..m].fill(0.0);
@@ -5598,7 +5662,7 @@ fn process_rack(d: &mut DevRt, events: &[Ev], ctl: &[Ctl], notes: NoteCtx, buf: 
                 } else {
                     // (an effect in a chain keyed by another track gets that track's sound - #573)
                     if let Some(k) = dv.sc_src.and_then(|s| notes.sc_bus.get(&s)) {
-                        dv.plugin.sidechain(k, n);
+                        keyed_sidechain(dv, k, n);
                     }
                     dv.plugin.process(&mut b, n);
                     ring_out(dv, &mut b, n);
@@ -7561,6 +7625,62 @@ mod routing_engine_tests {
         rt.tracks.get_mut(&u).unwrap().peak = [0.0; 2];
         rt.render(4_800);
         assert!(rt.tracks[&u].peak[0] > 1e-3, "the second note still sounds");
+    }
+
+    /// A Chord in a rack chain muted while a key is held: all the chord's tones end when the
+    /// key is let go, not only the key's own (#577).
+    #[test]
+    fn a_muted_chain_lets_go_of_a_chords_tones() {
+        let (mut s, _, _, uc) = set();
+        let ci = s.tracks.iter().position(|t| t.uid == uc).unwrap();
+        let chord = s.device("midi_chord").unwrap();
+        let mut synth = s.device("subtractive_synth").unwrap();
+        synth.set("release", 20.0);
+        let mut rack = s.device("rack").unwrap();
+        rack.chains = vec![crate::model::Chain { name: "Chords".into(), devices: vec![chord, synth], ..Default::default() }];
+        s.tracks[ci].devices.push(rack);
+        s.tracks[ci].monitor = 0;
+        let mut rt = Rt::new(&s, 48_000.0);
+        rt.play();
+        rt.live.push(LiveEv { track: uc, on: true, pitch: 60, vel: 100, id: 1 });
+        rt.render(4_800);
+        let held = rt.tracks[&uc].devs[0].chains[0].devs[1].sounding.len();
+        assert!(held > 1, "the chord's tones sound: {held}");
+        s.tracks[ci].devices[0].chains[0].mute = true;
+        rt.sync(&s);
+        rt.render(480);
+        rt.live.push(LiveEv { track: uc, on: false, pitch: 60, vel: 0, id: 1 });
+        rt.render(480);
+        assert_eq!(rt.tracks[&uc].devs[0].chains[0].devs[1].sounding.len(), 0, "every tone let go");
+    }
+
+    /// An effect in a rack chain keyed by another track waits for its key as long as the same
+    /// effect would on the track itself, after a device with latency (#579).
+    #[test]
+    fn a_chain_effects_key_waits_like_a_tracks_own() {
+        let lag_of = |in_rack: bool| {
+            let (mut s, ua, ub, _) = set();
+            let bi = s.tracks.iter().position(|t| t.uid == ub).unwrap();
+            let lim = s.device("color_limiter").unwrap();
+            let mut comp = s.device("compressor").unwrap();
+            comp.sidechain = Some(ua);
+            s.tracks[bi].devices = vec![lim];
+            if in_rack {
+                let mut rack = s.device("rack").unwrap();
+                rack.chains = vec![crate::model::Chain { name: "Duck".into(), devices: vec![comp], ..Default::default() }];
+                s.tracks[bi].devices.push(rack);
+            } else {
+                s.tracks[bi].devices.push(comp);
+            }
+            let mut rt = Rt::new(&s, 48_000.0);
+            rt.playing = true;
+            rt.render(480);
+            let d = &rt.tracks[&ub].devs[1];
+            if in_rack { d.chains[0].devs[0].sc_lag } else { d.sc_lag }
+        };
+        let (own, chain) = (lag_of(false), lag_of(true));
+        assert!(own > 0, "the limiter's lookahead is waited for: {own}");
+        assert_eq!(chain, own);
     }
 
     /// An instrument rack: a note held in a chain that is then muted, let go while muted, is
@@ -10551,6 +10671,20 @@ mod playing_alloc_tests {
         let full = ((2.0 * MAX_TRACK_DELAY_MS) * 48_000.0 / 1000.0) as usize;
         let tr = &rt.tracks[&s.tracks[0].uid];
         assert!(tr.dline.len() == 2 && tr.dline.iter().all(|l| l.capacity() >= full), "the whole room, made when the Set synced");
+        // every other track and every return too: a negative Track Delay elsewhere, or Delay
+        // Compensation, can delay them as well (#580)
+        for t in s.tracks.iter().chain(s.returns.iter()) {
+            let tr = &rt.tracks[&t.uid];
+            assert!(tr.dline.iter().all(|l| l.capacity() >= full), "{}: room for its line", t.name);
+        }
+        // a line used with one channel, then two at the same length: the new channel is made
+        // the right length too, not left empty to be written past (#581)
+        let (mut line, mut pos) = (vec![], 0);
+        let mut mono = vec![vec![0.5f32; 64]];
+        lag_block(&mut line, &mut pos, 100, &mut mono, 64);
+        let mut stereo = vec![vec![0.5f32; 64]; 2];
+        lag_block(&mut line, &mut pos, 100, &mut stereo, 64);
+        assert!(line.len() == 2 && line.iter().all(|l| l.len() == 100));
         // the line taking new lengths within that room - as Track Delay moves - asks for nothing
         let mut line: Vec<Vec<f32>> = (0..2).map(|_| Vec::with_capacity(full)).collect();
         let mut pos = 0;

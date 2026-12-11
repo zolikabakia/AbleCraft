@@ -1,23 +1,22 @@
 # Fix groups
 
-The open findings of [`ISSUES.md`](../ISSUES.md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(148).md`](../ISSUES(148).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-11 05:51 UTC: 8 groups with open work (13 open or partly fixed findings), and 16
-groups whose findings are all fixed and wait to be verified. 142 grouped findings are fixed and not
+As of 2026-12-11 14:20 UTC: 3 groups with open work (5 open or partly fixed findings), and 21
+groups whose findings are all fixed and wait to be verified. 132 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
-## 1. CI workflows (1 High, 5 Medium, 13 Low)
+## 1. CI workflows (1 High, 5 Medium, 12 Low)
 
 **Shared fix:** Tidy `build.yml`/`review.yml`: permissions, concurrency, pinned versions, honest reports.
 
 - #565 (Low - fixed, not yet verified): Deleting a branch can cancel another branch's review run (#434's fix covers only tags)
-- #564 (Low - fixed, not yet verified): Once the review report is cut, the full report gets a heading above every item
 - #98 (High - fixed, not yet verified): A commit whose tests fail is still published as the Latest release
 - #97 (Medium - fixed, not yet verified): Running Build by hand on any branch publishes that branch as the Latest release
 - #99 (Medium - fixed, not yet verified): A branch name with a quote can overwrite or close another branch's fix list
@@ -36,7 +35,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #431 (Low - fixed, not yet verified): Builds and the clippy report change with every new Rust release
 - #434 (Low - fixed in part, see #565): Deleting a tag can cancel the review run of a branch with the same name
 
-## 2. Release packaging (1 High, 10 Medium, 12 Low)
+## 2. Release packaging (1 High, 9 Medium, 11 Low)
 
 **Shared fix:** Signing, notarization, runtime and file associations per platform.
 
@@ -47,7 +46,6 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #561 (Medium - fixed, not yet verified): A release can go out without the Windows installer its notes promise
 - #559 (Medium - fixed, not yet verified): Updating a Windows install made for all users can install a second copy instead (#342's fix doesn't cover it)
 - #558 (Medium - fixed, not yet verified): The Windows installer won't build for a pre-release version
-- #557 (Medium - fixed, not yet verified): The Linux menu entry doesn't start AbleCraft when the install folder's path has a space, and a pipe or ampersand in it can stop the install
 - #103 (High): The macOS builds are not notarized, so macOS blocks them
 - #16 (Medium): The Windows program is not signed, so SmartScreen warns about it
 - #100 (Medium - fixed, not yet verified): The Linux release is packed by an unpinned, unchecked download
@@ -58,7 +56,6 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #96 (Low - fixed, not yet verified): A missing icon file builds the Windows exe without its icon, silently
 - #112 (Low - fixed, not yet verified): The packaging and check scripts leave temporary folders behind
 - #312 (Low - fixed, not yet verified): The AppImage script assumes x86_64
-- #314 (Low - fixed, not yet verified): The advice for opening the unsigned macOS app no longer works
 - #432 (Low - fixed, not yet verified): The macOS release fails at random when hdiutil reports "Resource busy"
 - #433 (Low - fixed, not yet verified): On Linux, .ablecraft files are not associated with AbleCraft
 - #435 (Low - fixed, not yet verified): A pre-release version gives the macOS app an invalid bundle version
@@ -90,20 +87,17 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #452 (Low - fixed, not yet verified): The capacity test and benchmark start mid-song without chasing the notes already sounding
 - #454 (Low - fixed, not yet verified): The giant-Set report says it reopened whole after comparing only the track count
 
-## 5. Audio thread: allocations, locks and thread starts (5 Medium, 3 Low)
+## 5. Audio thread: allocations, locks and thread starts (3 Medium, 2 Low)
 
 **Shared fix:** Give each device and the engine its buffers in `prepare`, use fixed-size lock-free queues, move frees and thread starts off the audio thread.
 
-- #581 (Medium): A delay line going from one channel to two can panic on the audio thread (from #572's fix)
-- #580 (Low): Changing Track Delay can still ask for memory on the audio thread (#572's fix doesn't cover it)
 - #574 (Low - fixed, not yet verified): After a device panics on a worker thread, its track's controller list is lost and grown again on the audio thread
-- #20 (Medium - fixed in part, see #571): Many more allocations on the audio thread every block
 - #21 (Medium - fixed, not yet verified): The output waits on a lock shared with the input callback
 - #49 (Medium - fixed, not yet verified): Loading a sample into Cycle Blend stalls the audio
 - #394 (Medium - fixed, not yet verified): The granular instruments look up controls by name inside per-sample and per-grain loops
 - #389 (Low - fixed, not yet verified): If the Convolution Reverb's builder thread dies, the reverb stops updating and frees partitions on the audio thread
 
-## 6. Interface details (3 Medium, 21 Low)
+## 6. Interface details (1 Medium, 17 Low)
 
 **Shared fix:** Small per-widget fixes.
 
@@ -113,10 +107,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #532 (Low - fixed, not yet verified): The Generate picker marks no entry when a clip stores an index past the end
 - #531 (Low - fixed, not yet verified): Velocity Ramp uses the old values on the frame they are dragged or reset
 - #528 (Low - fixed, not yet verified): The Tuner names octaves one higher than the rest of AbleCraft
-- #527 (Low - fixed, not yet verified): A zone's Start and End fields can cross, leaving a zone that plays one frame
-- #526 (Medium - fixed, not yet verified): Dragging a Multi Sampler zone's End to 0 s makes it play the whole sample
 - #509 (Low - fixed, not yet verified): A second, different file dialog asked for in the same frame is silently dropped
-- #161 (Medium - fixed in part, see #540): Moving an arrangement clip sweeps up automation it passes over
 - #197 (Low - fixed, not yet verified): The MPE tab freezes the window on a Set with a time signature of 0
 - #423 (Low - fixed, not yet verified): Dragging a rack from the browser into a chain nests a rack inside a rack
 - #415 (Medium - fixed, not yet verified): View > Zoom In makes the interface smaller on a display scaled above 100 %
@@ -124,20 +115,16 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #165 (Low - fixed, not yet verified): Automation points snap to the grid with Snap off
 - #175 (Low - fixed, not yet verified): Cycle Blend's view caches analyses by memory address
 - #176 (Low - fixed, not yet verified): Loading Cycle Blend's source B also fills an empty A
-- #295 (Low - fixed, not yet verified): Dragging the time signature denominator from 32 or 64 jumps elsewhere
-- #410 (Low - fixed, not yet verified): A Ctrl+drag on notes that ends where it started leaves a duplicate on top of each note
 - #421 (Low - fixed, not yet verified): The Clip panel's Start, End, Position and Length can show an impossible sixteenth
 - #424 (Low - fixed, not yet verified): An effect added to an empty drum pad names its chain after the wrong note
 - #425 (Low - fixed, not yet verified): The drum pad panel's Volume knob jumps a quiet pad up and can store a macro's value
 - #426 (Low - fixed, not yet verified): The metronome popup's Volume goes to 200 %, Settings' slider only to 150 %
-- #443 (Low - fixed, not yet verified): A quick drag on an MPE point can add a new point instead of moving it
 
-## 8. Clip positions, loops, offsets and warp (2 Medium)
+## 8. Clip positions, loops, offsets and warp (1 Medium)
 
 **Shared fix:** Shared helpers for a clip's played region (offset, loop, start marker, warp) used by recording, export, consolidate, convert and slice.
 
 - #171 (Medium - fixed, not yet verified): Stretch ×2 or /2 leaves the loop and markers behind
-- #153 (Medium - fixed in part, see #518): Consolidated audio drifts out of time when the tempo changes
 
 ## 9. Interface work done every frame (3 Medium, 9 Low)
 
@@ -176,23 +163,19 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #315 (Low - fixed, not yet verified): capture-popups passes any extra word in a wheel step as a key flag
 - #436 (Low - fixed, not yet verified): remove-unused-files.ps1 cuts the first letter off every path when the repository is at a drive root
 
-## 11. Ids and indices left stale after inserts, deletes and moves (2 Medium, 4 Low)
+## 11. Ids and indices left stale after inserts, deletes and moves (1 Medium, 2 Low)
 
 **Shared fix:** Refer to tracks, chains, devices and clips by id instead of by position.
 
-- #540 (Medium - fixed, not yet verified): A clip dragged onto another track and then sideways moves the wrong automation (#161's fix doesn't cover it)
 - #539 (Low - fixed, not yet verified): After New or Open, tracks can show the old Set's lane heights and automation lanes
 - #530 (Low - fixed, not yet verified): Removing a drum pad's effect indexes the edited kit with positions found in the old one
-- #499 (Low - fixed, not yet verified): An MPE point drag can move a point on another note when the picked note changes mid-drag
 - #170 (Medium - fixed, not yet verified): Rack macro mappings move to the wrong chain or device
-- #406 (Low - fixed, not yet verified): A clip drag moves whichever clip now sits at the dragged clip's old index
 
-## 19. Hanging notes (1 Medium, 2 Low)
+## 19. Hanging notes (2 Low)
 
 **Shared fix:** Track sounding notes per output and send note-offs whenever a route, chain, effect or the engine changes or stops.
 
-- #578 (Low): Lifting the sustain pedal while a rack chain is muted doesn't reach its instrument (#569's fix doesn't cover it)
-- #577 (Medium): A muted rack chain leaves a Chord effect's added notes hanging (#569's fix doesn't cover it)
+- #578 (Low - fixed, not yet verified): Lifting the sustain pedal while a rack chain is muted doesn't reach its instrument (#569's fix doesn't cover it)
 - #174 (Low - fixed, not yet verified): The Drum Synth's pads can leave a note held
 
 ## 22. Network Sync (2 Medium, 1 Low, 1 Info)
@@ -211,12 +194,11 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #390 (Medium - fixed, not yet verified): The Convolution Reverb with a long Decay is likely to overload the audio thread at high sample rates
 - #253 (Low - fixed, not yet verified): The spectral effects move their whole input window every sample
 
-## 20. Playback, launching and the loop (2 Medium)
+## 20. Playback, launching and the loop (1 Medium)
 
 **Shared fix:** Engine fixes around clip launch, the loop wrap, reopening the output and chasing.
 
 - #205 (Medium - fixed, not yet verified): Reopening the output at another sample rate drops MIDI out, chase and plug-in state
-- #283 (Medium - fixed, not yet verified): Clicking the beat ruler while playing skips note chasing
 
 ## 37. MCP and scripting: permissions and paths (1 Low)
 
@@ -269,7 +251,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Per-device fixes, each checked with the golden and every-control tests.
 
-- #579 (Low): An effect in a rack chain gets its sidechain key without Delay Compensation (#573's fix doesn't cover it)
+- #579 (Low - fixed, not yet verified): An effect in a rack chain gets its sidechain key without Delay Compensation (#573's fix doesn't cover it)
 
 ## 30. Browser (2 Low)
 

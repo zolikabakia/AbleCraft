@@ -161,3 +161,91 @@ impl App {
 fn fmt_val(lane: usize, v: f32) -> String {
     if lane == 0 { format!("{v:+.1} st") } else { format!("{:.0}%", v * 100.0) }
 }
+
+/// MPE point drags through the real editor (headless, pointer events): a quick flick moves the
+/// point under the press instead of adding one where the flick ended (#443), and a drag stops
+/// when another note is picked meanwhile instead of moving that note's point (#499).
+#[cfg(test)]
+mod point_drag_tests {
+    use super::*;
+    use crate::model::Note;
+
+    const AREA: Rect = Rect { min: egui::Pos2 { x: 0.0, y: 0.0 }, max: egui::Pos2 { x: 1200.0, y: 700.0 } };
+
+    /// Where lane `l`'s drawing area is (as `mpe_editor` lays it out in `AREA`).
+    fn lane_area(l: usize) -> Rect {
+        let top_bottom = AREA.top() + (AREA.height() * 0.38).max(60.0);
+        let lanes = Rect::from_min_max(pos2(AREA.left(), top_bottom + 8.0), pos2(AREA.right() - 8.0, AREA.bottom() - 6.0));
+        let lane_h = (lanes.height() / 3.0).max(30.0);
+        let row = Rect::from_min_size(pos2(lanes.left(), lanes.top() + l as f32 * lane_h), vec2(lanes.width(), lane_h - 6.0));
+        Rect::from_min_max(pos2(row.left() + 80.0, row.top()), row.max)
+    }
+
+    fn clip_with(points: &[(f32, f32)]) -> Clip {
+        let mut c = Clip::midi("mpe", [0, 0, 0], 4.0);
+        for pitch in [60u8, 64] {
+            let mut n = Note { pitch, start: 0.0, len: 4.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() };
+            for &(t, v) in points {
+                n.expr.add(1, t, v);
+            }
+            c.notes.push(n);
+        }
+        c
+    }
+
+    fn run(app: &mut App, ctx: &egui::Context, clip: &mut Clip, k: usize, events: Vec<egui::Event>, between: impl FnOnce(&mut App)) {
+        between(app);
+        let input = egui::RawInput { events, time: Some(k as f64 * 0.05), screen_rect: Some(AREA), ..Default::default() };
+        let mut out = ctx.run_ui(input, |ui| {
+            let _ = app.mpe_editor(ui, AREA, clip);
+        });
+        out.textures_delta.clear();
+    }
+
+    fn button(pos: egui::Pos2, pressed: bool) -> egui::Event {
+        egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() }
+    }
+
+    #[test]
+    fn a_quick_flick_moves_the_point_it_began_on() {
+        let mut app = App::for_tests();
+        app.sel.set_notes(vec![0]);
+        let mut clip = clip_with(&[(0.5, 0.5)]);
+        let ctx = egui::Context::default();
+        let a = lane_area(1);
+        let at = pos2(a.left() + a.width() * 0.5, a.bottom() - 0.5 * a.height());
+        run(&mut app, &ctx, &mut clip, 0, vec![egui::Event::PointerMoved(at)], |_| {});
+        run(&mut app, &ctx, &mut clip, 1, vec![button(at, true)], |_| {});
+        // one frame later the pointer is already far off (a flick)
+        let far = pos2(at.x + 80.0, at.y - 30.0);
+        run(&mut app, &ctx, &mut clip, 2, vec![egui::Event::PointerMoved(far)], |_| {});
+        let farther = pos2(far.x + 10.0, far.y);
+        run(&mut app, &ctx, &mut clip, 3, vec![egui::Event::PointerMoved(farther)], |_| {});
+        run(&mut app, &ctx, &mut clip, 4, vec![button(farther, false)], |_| {});
+        let lane = clip.notes[0].expr.lane(1);
+        assert_eq!(lane.len(), 1, "no point added: {lane:?}");
+        assert!(lane[0][0] > 0.52, "the point moved along: {lane:?}");
+    }
+
+    #[test]
+    fn a_drag_stops_when_another_note_is_picked() {
+        let mut app = App::for_tests();
+        app.sel.set_notes(vec![0]);
+        let mut clip = clip_with(&[(0.5, 0.5)]);
+        let ctx = egui::Context::default();
+        let a = lane_area(1);
+        let at = pos2(a.left() + a.width() * 0.5, a.bottom() - 0.5 * a.height());
+        run(&mut app, &ctx, &mut clip, 0, vec![egui::Event::PointerMoved(at)], |_| {});
+        run(&mut app, &ctx, &mut clip, 1, vec![button(at, true)], |_| {});
+        for s in 1..=3 {
+            run(&mut app, &ctx, &mut clip, 1 + s, vec![egui::Event::PointerMoved(pos2(at.x + s as f32 * 10.0, at.y))], |_| {});
+        }
+        // the other note picked mid-drag (an assistant, an undo...)
+        let before = clip.notes[1].expr.lane(1).to_vec();
+        for s in 4..=8 {
+            run(&mut app, &ctx, &mut clip, 1 + s, vec![egui::Event::PointerMoved(pos2(at.x + s as f32 * 10.0, at.y - s as f32 * 4.0))], |app| app.sel.set_notes(vec![1]));
+        }
+        run(&mut app, &ctx, &mut clip, 20, vec![button(at, false)], |_| {});
+        assert_eq!(clip.notes[1].expr.lane(1), &before[..], "the other note's point stays put");
+    }
+}

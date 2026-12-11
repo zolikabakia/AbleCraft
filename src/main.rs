@@ -66,6 +66,8 @@ mod surface;
 mod theme;
 mod transform;
 mod widgets;
+#[cfg(test)]
+mod testui;
 mod zoneview;
 #[cfg(test)]
 mod golden;

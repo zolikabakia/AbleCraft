@@ -398,3 +398,81 @@ mod tests {
         assert_eq!((w.key_lo, w.key_hi, w.root), (0, 127, 60));
     }
 }
+
+/// The Start and End fields of a Multi Sampler zone, dragged as a person would (#526, #527).
+#[cfg(test)]
+mod zone_field_tests {
+    use super::*;
+
+    /// Draws the zone editor for `nd`, feeding `events`; returns the Start and End fields' rects.
+    fn frame(app: &mut App, ctx: &egui::Context, k: usize, d: &Device, nd: &mut Device, events: Vec<egui::Event>) -> (Rect, Rect) {
+        let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(900.0, 300.0));
+        let input = egui::RawInput { events, time: Some(k as f64 * 0.05), screen_rect: Some(screen), focused: true, ..Default::default() };
+        let mut changed = false;
+        let mut out = ctx.run_ui(input, |ui| app.zone_view(ui, screen, d, nd, &mut changed));
+        out.textures_delta.clear();
+        // the second line of the zone's settings starts with Start and End
+        let mut rows: Vec<Rect> = ctx.interactive_rects_last_pass().into_iter().filter(|r| r.top() > 300.0 - 4.0 - 78.0).collect();
+        rows.sort_by(|a, b| a.top().total_cmp(&b.top()).then(a.left().total_cmp(&b.left())));
+        let first = rows[0].center().y;
+        let mut second: Vec<Rect> = rows.into_iter().filter(|r| r.center().y > first + 6.0).collect();
+        let y = second[0].center().y;
+        second.retain(|r| (r.center().y - y).abs() < 4.0);
+        (second[0], second[1])
+    }
+
+    fn drag(app: &mut App, ctx: &egui::Context, k: &mut usize, d: &Device, nd: &mut Device, field: usize, dx: f32) {
+        let (s, e) = frame(app, ctx, *k, d, nd, vec![]);
+        let at = if field == 0 { s.center() } else { e.center() };
+        let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        let steps: Vec<Vec<egui::Event>> = vec![
+            vec![egui::Event::PointerMoved(at)],
+            vec![button(at, true)],
+            vec![egui::Event::PointerMoved(at + vec2(dx * 0.25, 0.0))],
+            vec![egui::Event::PointerMoved(at + vec2(dx * 0.5, 0.0))],
+            vec![egui::Event::PointerMoved(at + vec2(dx, 0.0))],
+            vec![button(at + vec2(dx, 0.0), false)],
+        ];
+        for ev in steps {
+            *k += 1;
+            frame(app, ctx, *k, d, nd, ev);
+        }
+    }
+
+    fn sampler(app: &mut App, secs: usize) -> Device {
+        let mut d = app.song.device("sampler").expect("a sampler");
+        let sr = 48_000usize;
+        let data = std::sync::Arc::new(AudioData::new(sr as f32, vec![vec![0.1f32; secs * sr]]));
+        d.zones = vec![Zone::whole(AudioRef { path: "pad.wav".into(), data: Some(data) }, 60)];
+        d
+    }
+
+    #[test]
+    fn an_end_dragged_to_zero_keeps_a_short_part() {
+        let mut app = App::for_tests();
+        let ctx = egui::Context::default();
+        let d = sampler(&mut app, 2);
+        let mut nd = d.clone();
+        let mut k = 0;
+        drag(&mut app, &ctx, &mut k, &d, &mut nd, 1, -1500.0);
+        let z = &nd.zones[0];
+        assert!(z.end != 0 && z.end <= z.start + 48, "End at 0 s keeps a frame past Start, not the whole sample: start {} end {}", z.start, z.end);
+    }
+
+    #[test]
+    fn start_and_end_never_cross() {
+        let mut app = App::for_tests();
+        let ctx = egui::Context::default();
+        let d = sampler(&mut app, 2);
+        let mut nd = d.clone();
+        nd.zones[0].end = 24_000;
+        let mut k = 0;
+        drag(&mut app, &ctx, &mut k, &d, &mut nd, 0, 1500.0);
+        let z = &nd.zones[0];
+        assert!(z.start < z.end, "Start dragged far right stays before End: start {} end {}", z.start, z.end);
+        nd.zones[0].start = 12_000;
+        drag(&mut app, &ctx, &mut k, &d, &mut nd, 1, -1500.0);
+        let z = &nd.zones[0];
+        assert!(z.end > z.start, "End dragged far left stays after Start: start {} end {}", z.start, z.end);
+    }
+}

@@ -3304,3 +3304,86 @@ mod empty_device_panel_tests {
         }
     }
 }
+
+/// A Ctrl+drag on notes let go where it began leaves no copies on top of them (#410).
+#[cfg(test)]
+mod note_copy_drag_tests {
+    use super::*;
+
+    #[test]
+    fn a_copy_drag_back_to_its_start_leaves_no_copies() {
+        let mut app = App::for_tests();
+        let t = app.song.add_track(crate::model::TrackKind::Midi, 0);
+        let mut clip = Clip::midi("c", [0, 0, 0], 16.0);
+        for p in 0..128u8 {
+            clip.notes.push(Note { pitch: p, start: 0.0, len: 16.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() });
+        }
+        app.song.tracks[t].slots = vec![Some(clip.clone())];
+        let ctx = egui::Context::default();
+        let area = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1200.0, 700.0));
+        let at = egui::pos2(600.0, 300.0);
+        let ctrl = egui::Modifiers::COMMAND;
+        let button = |pos: egui::Pos2, pressed: bool| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: ctrl };
+        let path: Vec<egui::Pos2> = (1..=6).map(|s| egui::pos2(at.x + s as f32 * 10.0, at.y)).chain((0..6).rev().map(|s| egui::pos2(at.x + s as f32 * 10.0, at.y))).collect();
+        let mut frames: Vec<Vec<egui::Event>> = vec![vec![egui::Event::ModifiersChanged(ctrl), egui::Event::PointerMoved(at)], vec![button(at, true)]];
+        frames.extend(path.iter().map(|p| vec![egui::Event::PointerMoved(*p)]));
+        frames.push(vec![button(at, false)]);
+        frames.push(vec![]);
+        let mut most = 0;
+        for (k, events) in frames.into_iter().enumerate() {
+            let input = egui::RawInput { events, time: Some(k as f64 * 0.05), screen_rect: Some(area), ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| {
+                let _ = app.piano_roll(ui, area, &mut clip, ClipSel::Slot(t, 0));
+            });
+            out.textures_delta.clear();
+            most = most.max(clip.notes.len());
+        }
+        assert!(most > 128, "the drag made its copies while it went on: {most}");
+        assert_eq!(clip.notes.len(), 128, "let go where it began: the copies are gone");
+    }
+}
+
+/// A clip envelope's last point dragged when its neighbour lies past the envelope's end (the clip
+/// was shortened after they were drawn) (#259).
+#[cfg(test)]
+mod envelope_drag_tests {
+    use super::*;
+    use crate::model::{AutoLane, AutoPoint, Clip};
+    use crate::testui::Harness;
+
+    #[test]
+    fn the_last_point_past_a_shortened_end_drags_safely() {
+        let mut app = App::for_tests();
+        let a = app.song.add_track(TrackKind::Midi, 0);
+        let mut clip = Clip::midi("c", [90, 90, 90], 2.0);
+        let pt = |beat: f64, value: f32| AutoPoint { beat, value, curve: 0.0 };
+        clip.envelopes.push(AutoLane { target: AutoTarget::Volume, points: vec![pt(0.0, 0.5), pt(2.001, 0.0), pt(2.002, 1.0)], unlinked: 0.0 });
+        app.song.tracks[a].arrangement.push(ArrClip::new(0.0, 2.0, clip));
+        app.finish_edit();
+        app.sel.set_clip(Some(ClipSel::Arr(a, 0)));
+        app.detail = DetailMode::Clip;
+        app.clip_tab = 1;
+        app.clip_env_target = AutoTarget::Volume;
+        let mut h = Harness::new(1200.0, 400.0);
+        let mut view = |ui: &mut egui::Ui| app.detail_view(ui);
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        let area = h.rect_of(Id::new("cenv_area")).expect("the envelope editor");
+        // the last point sits a pixel or two past the right edge, at the top: grab it from inside
+        let at = pos2(area.right() - 1.0, area.top() + 1.0);
+        let to = pos2(area.right() - 1.0, area.center().y);
+        let press = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        h.frame(vec![egui::Event::PointerMoved(at)], &mut view);
+        h.frame(vec![press(at, true)], &mut view);
+        // (the drag starts where the pointer is once it has moved far enough: still near the point)
+        h.frame(vec![egui::Event::PointerMoved(at + vec2(0.0, -6.5))], &mut view);
+        h.frame(vec![egui::Event::PointerMoved(to)], &mut view);
+        h.frame(vec![press(to, false)], &mut view);
+        h.frame(vec![], &mut view);
+        drop(view);
+        let ps = &app.song.tracks[a].arrangement[0].clip.envelopes[0].points;
+        let last = ps.last().unwrap();
+        assert!(last.value < 0.8, "the last point was dragged down: {ps:?}");
+        assert!(ps.windows(2).all(|w| w[0].beat <= w[1].beat), "the points stay in order: {ps:?}");
+    }
+}

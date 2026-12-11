@@ -2936,3 +2936,267 @@ mod header_value_tests {
         assert_eq!(fmt_pan(-0.5), "25L");
     }
 }
+
+/// Dragging a clip through the real Arrangement view (headless, with pointer events): a clip
+/// moved onto another track and then sideways leaves that track's own automation where it was
+/// (#540); and, on its own track, it carries only the points it sat on (#161).
+#[cfg(test)]
+mod clip_drag_view_tests {
+    use super::*;
+    use crate::model::{AutoLane, AutoPoint, Clip};
+
+    /// Runs one frame of the Arrangement with `events`.
+    fn frame(app: &mut App, ctx: &egui::Context, k: usize, events: Vec<egui::Event>) {
+        let area = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1400.0, 700.0));
+        let input = egui::RawInput { events, time: Some(k as f64 * 0.05), screen_rect: Some(area), focused: true, ..Default::default() };
+        let mut out = ctx.run_ui(input, |ui| app.arrange_view(ui));
+        out.textures_delta.clear();
+    }
+
+    fn lane_of(app: &App, ti: usize) -> egui::Rect {
+        app.drop_zones.iter().find(|(_, t)| matches!(t, crate::app::DropTarget::ArrLane(i, _) if *i == ti)).map(|(r, _)| *r).expect("the lane is shown")
+    }
+
+    #[test]
+    fn a_clip_dragged_to_another_track_leaves_its_automation_alone() {
+        let mut app = App::for_tests();
+        app.view = crate::app::View::Arrange;
+        let a = app.song.add_track(TrackKind::Midi, 0);
+        let b = app.song.add_track(TrackKind::Midi, 1);
+        let pts = |v: f32| vec![AutoPoint { beat: 0.0, value: 0.2, curve: 0.0 }, AutoPoint { beat: 4.0, value: v, curve: 0.0 }, AutoPoint { beat: 12.0, value: 0.2, curve: 0.0 }];
+        app.song.tracks[a].auto = vec![AutoLane { target: AutoTarget::Volume, points: pts(0.5), unlinked: 0.0 }];
+        app.song.tracks[b].auto = vec![AutoLane { target: AutoTarget::Volume, points: pts(0.5), unlinked: 0.0 }];
+        app.song.tracks[a].arrangement.push(ArrClip::new(2.0, 4.0, Clip::midi("c", [0, 0, 0], 4.0)));
+        app.arr_scroll = 0.0;
+        app.finish_edit();
+        let ctx = egui::Context::default();
+        let mut k = 0;
+        frame(&mut app, &ctx, k, vec![]);
+        k += 1;
+        frame(&mut app, &ctx, k, vec![]);
+        let (la, lb) = (lane_of(&app, a), lane_of(&app, b));
+        let x_of = |beat: f64| la.left() + ((beat - app.arr_scroll as f64) as f32) * app.arr_zoom;
+        let start = egui::pos2(x_of(4.0), la.center().y);
+        // press on the clip, move down onto track 2 (same time), then 2 beats right, let go
+        let mut path = vec![start];
+        for s in 1..=6 {
+            path.push(egui::pos2(start.x, la.center().y + (lb.center().y - la.center().y) * s as f32 / 6.0));
+        }
+        let down = *path.last().unwrap();
+        for s in 1..=6 {
+            path.push(egui::pos2(down.x + (x_of(6.0) - x_of(4.0)) * s as f32 / 6.0, down.y));
+        }
+        let button = |pos: egui::Pos2, pressed: bool| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        k += 1;
+        frame(&mut app, &ctx, k, vec![egui::Event::PointerMoved(start)]);
+        k += 1;
+        frame(&mut app, &ctx, k, vec![button(start, true)]);
+        for p in path.iter().skip(1) {
+            k += 1;
+            frame(&mut app, &ctx, k, vec![egui::Event::PointerMoved(*p)]);
+        }
+        let end = *path.last().unwrap();
+        k += 1;
+        frame(&mut app, &ctx, k, vec![button(end, false)]);
+        k += 1;
+        frame(&mut app, &ctx, k, vec![]);
+        assert!(app.song.tracks[b].arrangement.len() == 1 && app.song.tracks[a].arrangement.is_empty(), "the clip moved to track 2");
+        let beats = |t: usize| app.song.tracks[t].auto[0].points.iter().map(|q| q.beat).collect::<Vec<_>>();
+        assert!(beats(b).contains(&4.0), "track 2's own point stays at beat 4: {:?}", beats(b));
+        assert!(beats(a).contains(&4.0), "track 1's point isn't left half-moved: {:?}", beats(a));
+    }
+
+    /// A clip deleted in the middle of its drag: the drag ends, and the clip now first on the
+    /// lane - at the dragged one's old place in the list - is never moved instead (#406).
+    #[test]
+    fn a_drag_ends_when_its_clip_is_gone() {
+        let mut app = App::for_tests();
+        app.view = crate::app::View::Arrange;
+        let a = app.song.add_track(TrackKind::Midi, 0);
+        app.song.tracks[a].arrangement.push(ArrClip::new(2.0, 2.0, Clip::midi("dragged", [0, 0, 0], 2.0)));
+        app.song.tracks[a].arrangement.push(ArrClip::new(8.0, 2.0, Clip::midi("other", [0, 0, 0], 2.0)));
+        app.arr_scroll = 0.0;
+        app.finish_edit();
+        let ctx = egui::Context::default();
+        frame(&mut app, &ctx, 0, vec![]);
+        frame(&mut app, &ctx, 1, vec![]);
+        let la = lane_of(&app, a);
+        let x_of = |beat: f64| la.left() + ((beat - app.arr_scroll as f64) as f32) * app.arr_zoom;
+        let start = egui::pos2(x_of(3.0), la.center().y);
+        let button = |pos: egui::Pos2, pressed: bool| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        frame(&mut app, &ctx, 2, vec![egui::Event::PointerMoved(start)]);
+        frame(&mut app, &ctx, 3, vec![button(start, true)]);
+        for s in 1..=4 {
+            frame(&mut app, &ctx, 3 + s, vec![egui::Event::PointerMoved(egui::pos2(start.x + s as f32 * 6.0, start.y))]);
+        }
+        // the dragged clip goes (Delete, a command, an assistant) while the button is still down
+        let gone = app.song.tracks[a].arrangement.iter().position(|c| c.clip.name == "dragged").expect("still there");
+        app.song.tracks[a].arrangement.remove(gone);
+        for s in 5..=12 {
+            frame(&mut app, &ctx, 3 + s, vec![egui::Event::PointerMoved(egui::pos2(start.x + s as f32 * 12.0, start.y))]);
+        }
+        let end = egui::pos2(start.x + 144.0, start.y);
+        frame(&mut app, &ctx, 20, vec![button(end, false)]);
+        let other = &app.song.tracks[a].arrangement[0];
+        assert_eq!((other.clip.name.as_str(), other.start), ("other", 8.0), "the other clip stays where it was");
+    }
+}
+
+/// A click on the beat ruler while playing chases in the notes sounding at the new place: a long
+/// note under it is heard at once, not only from its next start (#283).
+#[cfg(test)]
+mod ruler_click_tests {
+    use super::*;
+    use crate::model::{Clip, Note};
+
+    #[test]
+    fn a_ruler_click_while_playing_chases_the_notes_there() {
+        let mut app = App::for_tests();
+        app.view = crate::app::View::Arrange;
+        let a = app.song.add_track(TrackKind::Midi, 0);
+        let synth = app.song.device("subtractive_synth").unwrap();
+        app.song.tracks[a].devices = vec![synth];
+        let mut clip = Clip::midi("long", [0, 0, 0], 16.0);
+        clip.notes.push(Note { pitch: 60, start: 6.0, len: 10.0, vel: 110, prob: 1.0, vel_dev: 0, expr: Default::default() });
+        app.song.tracks[a].arrangement.push(ArrClip::new(0.0, 16.0, clip));
+        app.arr_scroll = 0.0;
+        app.finish_edit();
+        let uid = app.song.tracks[a].uid;
+        {
+            let s = app.song.clone();
+            let mut rt = app.engine.lock();
+            rt.sync(&s);
+            rt.play();
+            rt.render(2_400);
+        }
+        app.rv.playing = true;
+        let ctx = egui::Context::default();
+        let area = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1400.0, 700.0));
+        let run = |app: &mut App, k: usize, events: Vec<egui::Event>| {
+            let input = egui::RawInput { events, time: Some(k as f64 * 0.05), screen_rect: Some(area), focused: true, ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| app.arrange_view(ui));
+            out.textures_delta.clear();
+        };
+        run(&mut app, 0, vec![]);
+        run(&mut app, 1, vec![]);
+        let lane = app.drop_zones.iter().find(|(_, t)| matches!(t, crate::app::DropTarget::ArrLane(i, _) if *i == a)).map(|(r, _)| *r).expect("the lane");
+        // the beat ruler sits under the overview strip at the top of the view
+        let at = egui::pos2(lane.left() + ((10.0 - app.arr_scroll as f64) as f32) * app.arr_zoom, OVERVIEW_H + RULER_H * 0.5);
+        let button = |pressed: bool| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        run(&mut app, 2, vec![egui::Event::PointerMoved(at)]);
+        run(&mut app, 3, vec![button(true)]);
+        run(&mut app, 4, vec![button(false)]);
+        let mut rt = app.engine.lock();
+        assert!((rt.beat - 10.0).abs() < 0.5, "the play position moved to the click: {}", rt.beat);
+        rt.tracks.get_mut(&uid).unwrap().peak = [0.0; 2];
+        rt.render(4_800);
+        assert!(rt.tracks[&uid].peak[0] > 1e-3, "the long note under the new place sounds at once");
+    }
+}
+
+/// Right-click menus that delete what is being drawn, and the loop brace's start handle, used as a
+/// person would; none may crash (#156, #277, #280).
+#[cfg(test)]
+mod menu_delete_tests {
+    use super::*;
+    use crate::model::Clip;
+    use crate::testui::Harness;
+
+    fn lane_of(app: &App, ti: usize) -> Rect {
+        app.drop_zones.iter().find(|(_, t)| matches!(t, crate::app::DropTarget::ArrLane(i, _) if *i == ti)).map(|(r, _)| *r).expect("the lane")
+    }
+
+    fn x_of(app: &App, lane: Rect, beat: f64) -> f32 {
+        lane.left() + ((beat - app.arr_scroll as f64) as f32) * app.arr_zoom
+    }
+
+    fn arrange() -> (App, Harness) {
+        let mut app = App::for_tests();
+        app.view = crate::app::View::Arrange;
+        app.arr_scroll = 0.0;
+        (app, Harness::new(1400.0, 700.0))
+    }
+
+    #[test]
+    fn deleting_the_first_of_three_clips_from_its_menu() {
+        let (mut app, mut h) = arrange();
+        let a = app.song.add_track(TrackKind::Midi, 0);
+        for b in [0.0, 4.0, 8.0] {
+            app.song.tracks[a].arrangement.push(ArrClip::new(b, 4.0, Clip::midi("c", [90, 90, 90], 4.0)));
+        }
+        app.finish_edit();
+        let mut view = |ui: &mut egui::Ui| app.arrange_view(ui);
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        drop(view);
+        let lane = lane_of(&app, a);
+        let at = egui::pos2(x_of(&app, lane, 1.0), lane.center().y);
+        let mut view = |ui: &mut egui::Ui| app.arrange_view(ui);
+        h.click(at, true, &mut view);
+        assert!(h.click_label("Delete", &mut view), "the clip's menu shows Delete: {:?}", h.labels());
+        h.frame(vec![], &mut view);
+        drop(view);
+        let starts: Vec<f64> = app.song.tracks[a].arrangement.iter().map(|c| c.start).collect();
+        assert_eq!(starts, vec![4.0, 8.0], "the first clip is gone, the others stay");
+    }
+
+    #[test]
+    fn deleting_the_first_of_three_locators_and_a_time_signature_change() {
+        let (mut app, mut h) = arrange();
+        let _ = app.song.add_track(TrackKind::Midi, 0);
+        for b in [4.0, 8.0, 12.0] {
+            app.song.locators.push(crate::model::Locator { beat: b, name: format!("L{b}") });
+        }
+        app.song.sig_changes.push(crate::model::SigChange { beat: 16.0, num: 3, den: 4 });
+        app.song.sig_changes.push(crate::model::SigChange { beat: 19.0, num: 4, den: 4 });
+        app.finish_edit();
+        let mut view = |ui: &mut egui::Ui| app.arrange_view(ui);
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        drop(view);
+        let lane = lane_of(&app, 0);
+        let y = OVERVIEW_H + RULER_H + LOOP_H + LOC_H * 0.5;
+        let (loc, sig) = (egui::pos2(x_of(&app, lane, 4.0) + 2.0, y), egui::pos2(x_of(&app, lane, 16.0) + 6.0, y));
+        let mut view = |ui: &mut egui::Ui| app.arrange_view(ui);
+        h.click(loc, true, &mut view);
+        assert!(h.click_label("Delete Locator", &mut view), "the locator's menu shows Delete Locator: {:?}", h.labels());
+        h.frame(vec![], &mut view);
+        h.click(sig, true, &mut view);
+        assert!(h.click_label("Delete Time Signature Change", &mut view), "the tag's menu shows Delete Time Signature Change");
+        h.frame(vec![], &mut view);
+        drop(view);
+        let beats: Vec<f64> = app.song.locators.iter().map(|l| l.beat).collect();
+        assert_eq!(beats, vec![8.0, 12.0]);
+        let sigs: Vec<f64> = app.song.sig_changes.iter().map(|c| c.beat).collect();
+        assert_eq!(sigs, vec![19.0]);
+    }
+
+    #[test]
+    fn a_loop_shorter_than_the_grid_keeps_its_start_handle_safe() {
+        let (mut app, mut h) = arrange();
+        let _ = app.song.add_track(TrackKind::Midi, 0);
+        // a 1-bar loop from beat 2, with a fixed 2-bar grid
+        app.song.loop_start = 2.0;
+        app.song.loop_len = 4.0;
+        app.song.loop_on = true;
+        app.arr_fixed = Some(8.0);
+        app.finish_edit();
+        let mut view = |ui: &mut egui::Ui| app.arrange_view(ui);
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        drop(view);
+        let lane = lane_of(&app, 0);
+        let at = egui::pos2(x_of(&app, lane, 2.0) + 4.0, OVERVIEW_H + RULER_H + LOOP_H * 0.5);
+        let to = at + egui::vec2(app.arr_zoom * 1.5, 0.0);
+        let press = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        let mut view = |ui: &mut egui::Ui| app.arrange_view(ui);
+        h.frame(vec![egui::Event::PointerMoved(at)], &mut view);
+        h.frame(vec![press(at, true)], &mut view);
+        h.frame(vec![egui::Event::PointerMoved(at + egui::vec2(8.0, 0.0))], &mut view);
+        h.frame(vec![egui::Event::PointerMoved(to)], &mut view);
+        h.frame(vec![press(to, false)], &mut view);
+        drop(view);
+        assert!(app.song.loop_start >= 0.0 && app.song.loop_len > 0.0, "the loop stays a loop: {} + {}", app.song.loop_start, app.song.loop_len);
+        assert!((app.song.loop_start + app.song.loop_len - 6.0).abs() < 1e-9, "its end stays put");
+    }
+}
