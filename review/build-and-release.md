@@ -1,7 +1,7 @@
 # Code review findings: Build and release
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(85).md`](../ISSUES(85).md).
+progress and the Work list of every finding are in [`ISSUES(76).md`](../ISSUES(76).md).
 
 ### - [x] 12. Recording is silent in the macOS builds (High)
 
@@ -63,19 +63,6 @@ recommends, no longer works. The macOS counterpart of #16.
 (`xcrun notarytool submit --wait`, then `xcrun stapler staple`). Until then, tell users in the
 header and the release notes to use System Settings > Privacy & Security > Open Anyway.
 
-### - [x] 107. The release job and the packaging scripts read the version differently (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 14:03 UTC, commit `cf199d9`
-- **Note:** 2026-12-08 18:13 UTC. 2026-12-08: the three packaging scripts now read the version with one strict pattern (the text between the quotes only) and stop when it is empty. Still open: build.yml reads it its own way (the .github folder, not changed here).
-- **Fixed:** 2026-12-08 18:18 UTC, on top of commit `d57bb02`. The rest of it: build.yml's macOS step now reads the version with the same strict pattern as the release job and the packaging scripts.
-
-`.github/workflows/build.yml:119` accepts `version="x"` and a comment after it; the `package-*.sh`
-scripts and `build.yml:33` need exactly `version = "x"`, and keep any text after the closing quote.
-With `version = "0.4.0" # beta`, the files are named `0.4.0 # beta` and the tag `0.4.0`.
-
-**Fix:** one strict pattern everywhere (`[^"]*`), and stop with an error when the version is empty.
-
 ### - [x] 305. The macOS build is likely to refuse third-party plug-ins (High)
 
 - **Status:** Fixed, not yet verified
@@ -113,16 +100,6 @@ With `version = "0.4.0" # beta`, the files are named `0.4.0 # beta` and the tag 
 
 **Fix:** handle `application:openURLs:` (a winit-fork hook or an objc2 NSApplicationDelegate method) and pass the paths into the open/single-instance path, or drop CFBundleDocumentTypes until then.
 
-### - [x] 432. The macOS release fails at random when hdiutil reports "Resource busy" (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-05 14:19 UTC, commit `db0b913` (targeted review of part 8: workflows, build and packaging scripts)
-- **Fixed:** 2026-12-08 18:13 UTC, on top of commit `d57bb02`. The macOS packaging script tries hdiutil create up to five times, 5 s apart, before giving up.
-
-`tools/package-macos.sh:93`: `hdiutil create` sometimes fails this way on GitHub's macOS runners; under `set -e` the macOS job fails with no retry, and `release`, which needs all three jobs, is skipped for that commit.
-
-**Fix:** retry `hdiutil create` a few times with a short sleep, and fail only if every try fails.
-
 ### - [x] 433. On Linux, .ablecraft files are not associated with AbleCraft (Low)
 
 - **Status:** Fixed, not yet verified
@@ -132,26 +109,6 @@ With `version = "0.4.0" # beta`, the files are named `0.4.0 # beta` and the tag 
 `tools/package-appimage.sh:19`: the packed `assets/linux/ablecraft.desktop` has `Exec=ablecraft %f` but no `MimeType=` line, and no shared-mime-info XML is shipped for .ablecraft, so double-clicking a Set in Nautilus says no app is installed for it (or opens a text editor).
 
 **Fix:** add a MimeType (for example `application/x-ablecraft`) to the desktop entry, and ship a mime package XML under usr/share/mime/packages in the AppDir and in install.sh.
-
-### - [x] 435. A pre-release version gives the macOS app an invalid bundle version (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-05 14:19 UTC, commit `db0b913` (targeted review of part 8: workflows, build and packaging scripts)
-- **Fixed:** 2026-12-08 18:13 UTC, on top of commit `d57bb02`. The macOS bundle's version keys take the version without a pre-release or build part (everything from the first - or +), as Apple asks.
-
-`tools/package-macos.sh:44`: CFBundleVersion and CFBundleShortVersionString are copied straight from Cargo.toml, but Apple allows at most three dot-separated numbers, so `0.4.0-beta.1` is handled wrongly by LaunchServices and rejected by notarization (#103).
-
-**Fix:** strip everything after the first `-` or `+` for both keys.
-
-### - [x] 451. Windows GNU builds get no icon, with no warning (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-05 14:21 UTC, commit `db0b913` (targeted review of the rest of part 2, `main.rs` and `build.rs`)
-- **Fixed:** 2026-12-06 13:32 UTC, on top of commit `d1496dd`. `build.rs` warns when a Windows build can't get its icon (a non-msvc target, or a missing `ablecraft.res`), and watches the `.res` only when it is there.
-
-`build.rs:16`: the `.res` is linked only for `msvc` targets, so `--target x86_64-pc-windows-gnu` builds an exe without an icon silently; and `rerun-if-changed` on a missing `.res` re-runs the build script on every build.
-
-**Fix:** print a `cargo:warning=` for windows-gnu or a missing file (see #96), and print `rerun-if-changed` only when the file exists.
 
 ### - [x] 558. The Windows installer won't build for a pre-release version (Medium)
 
@@ -188,6 +145,7 @@ With `version = "0.4.0" # beta`, the files are named `0.4.0 # beta` and the tag 
 - **Status:** Fixed, not yet verified
 - **Found:** 2026-12-09 08:07 UTC, commit `cdd0794` (medium review of part 8, tools, build scripts and workflows)
 - **Fixed:** 2026-12-09 17:45 UTC, on top of commit `289c039`. package-macos.sh signs the bundle ad hoc when no SIGN_IDENTITY is given. Needs a Mac to try.
+- **Note:** 2026-12-11 16:41 UTC. A try-out on 2026-12-11 of package-macos.sh with stand-in tools and no SIGN_IDENTITY: it runs `codesign --force --deep --sign -` on the bundle. Whether a shared copy then opens on Apple silicon still needs a Mac.
 
 `tools/package-macos.sh:77`: without SIGN_IDENTITY only the linker's signature on the binary remains, none on the bundle as a whole. On Apple silicon, Gatekeeper usually calls such a downloaded app 'damaged' instead of offering Open Anyway as the header comment describes: a .dmg made with `sh tools/package-macos.sh` on an M-series Mac and shared gives 'AbleCraft is damaged and can't be opened' with no Open Anyway (see #314).
 

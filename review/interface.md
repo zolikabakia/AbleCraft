@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(85).md`](../ISSUES(85).md).
+progress and the Work list of every finding are in [`ISSUES(76).md`](../ISSUES(76).md).
 
 ### - [x] 66. The note editor copies the whole Set every frame when folded to the scale (Medium)
 
@@ -138,18 +138,6 @@ note; with 100,000 notes that is stutter and memory churn.
 `src/dialogs.rs:361` (sample rate), `:377` (`rec_latency`) and `apply_clock_ports()` at `:515` (`src/app.rs:5435`) lock every frame. The same pattern as #82, in places #82 doesn't list.
 
 **Fix:** read `self.rv.sr`, keep the latency in the read-only view, and call `apply_clock_ports` only when a Sync toggle changes.
-
-### - [x] 327. `Song::fix` now checks every note and lane on every frame with a pending edit (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 11:50 UTC, commit `7cc2736` (review of the fixes in commit `7cc2736`)
-- **Fixed:** 2026-12-04 12:23 UTC, on top of commit `abcd2cd` (not yet committed). The per-note and per-point cleanup moved to `Song::sanitize`, run when a Set comes in, for assistant edits and after edits made with the pointer up; `fix` (every drag frame) no longer does it.
-- **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). Completed by #335.
-- **Reopened:** 2026-12-04 12:39 UTC: the review of the fixes in `56a9cb3` found the fix incomplete, see #335
-
-`src/model.rs:2506`: `Song::fix` now goes through every note of every clip and sorts every automation lane and envelope, and `settle_edits` calls it on every frame with a pending edit, every frame of a drag included. Not measured: in a big Set (the stress Set's 128x64 clips) this may take milliseconds per frame, so a fader drag stutters.
-
-**Fix:** do the full cleanup when a Set, preset or MCP edit comes in, not in the per-frame settle path.
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 

@@ -1,26 +1,12 @@
 # Code review findings: Tools and check scripts
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(85).md`](../ISSUES(85).md).
+progress and the Work list of every finding are in [`ISSUES(76).md`](../ISSUES(76).md).
 
 The cleanup script `tools/remove-unused-files.ps1` was checked closely: it reads each crate's
 name and version from its own `Cargo.toml`, matches them against `Cargo.lock`, and stops if the
 lock lists fewer than 300 packages, so it cannot delete the wrong vendored crate (see #111 for its
 one weak spot).
-
-### - [x] 112. The packaging and check scripts leave temporary folders behind (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 14:03 UTC, commit `cf199d9`
-- **Fixed:** 2026-12-08 18:13 UTC, on top of commit `d57bb02`. The AppImage and macOS packaging scripts take their temporary folder away however they end (trap ... EXIT), and the four Python checks remove their temporary AbleCraft home in their finally, once the app has closed.
-- **Note:** 2026-12-11 13:45 UTC. Tried on 2026-12-11: the AppImage script removes its temporary folder on every failure tried (wrong machine, a download that doesn't match), and mcp-check, mcp-batch-undo-check, single-instance-check and capture-popups left no temporary home. Still to try: package-macos.sh (needs a Mac).
-
-`tools/package-macos.sh:23` and `tools/package-appimage.sh:14` never remove their `mktemp -d`
-folders (a full app copy each run), and the Python checks (`mcp-check`, `mcp-batch-undo-check`,
-`single-instance-check`, `capture-popups`) leave their temporary AbleCraft homes.
-
-**Fix:** `trap 'rm -rf "$WORK"' EXIT` in the shell scripts, `shutil.rmtree(home, ignore_errors=True)`
-in each Python script's `finally`.
 
 ### - [x] 310. capture-popups' startup wait can crash or not wait at all (Low)
 

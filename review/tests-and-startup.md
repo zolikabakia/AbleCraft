@@ -1,7 +1,7 @@
 # Code review findings: Tests and startup
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(85).md`](../ISSUES(85).md).
+progress and the Work list of every finding are in [`ISSUES(76).md`](../ISSUES(76).md).
 
 ### - [x] 84. `new_devices_are_made_outside_the_lock` fails at random (Low)
 
@@ -28,21 +28,6 @@ pauses the test thread longer than that fails it.
 **Fix:** pass the clock in (`now` into `set_session`, `play` and `local_clock`), or widen the
 tolerance.
 
-### - [x] 86. If the DirectX/Vulkan/Metal renderer can't start, AbleCraft never opens again (High)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 13:47 UTC, commit `98281ca`
-- **Fixed:** 2026-12-04 05:42 UTC, in commit `686a37a`. When DirectX/Vulkan/Metal can't start, the Graphics setting goes back to OpenGL and the error is printed, so the next start opens. An automatic restart in the same launch was not done (a change to restart the program was refused by this session's approvals).
-
-`src/main.rs:279`: when wgpu is chosen in Settings and the graphics driver can't start it,
-`run_native` returns an error, `main` returns it, and there is no fallback to OpenGL. The choice is
-saved, so every later start fails the same way, with no window and no visible message (only
-standard error), unless the person knows to set ABLECRAFT_GRAPHICS. Likely on a virtual machine,
-over Remote Desktop, or with an old graphics card.
-
-**Fix:** when `run_native` fails with wgpu, log the error, reset the setting and run again with
-OpenGL (`Renderer::Glow`); log any `run_native` error to the log file.
-
 ### - [x] 183. After a plug-in was loaded, a window error is lost and the exit code is 0 (Low)
 
 - **Status:** Fixed, not yet verified
@@ -54,17 +39,6 @@ OpenGL (`Renderer::Glow`); log any `run_native` error to the log file.
 result is returned or logged, and buffered log lines can be lost.
 
 **Fix:** log the error and flush the logger first, and use a non-zero code on error.
-
-### - [x] 229. Any window error switches the Graphics setting back to OpenGL (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 06:00 UTC, commit `f42c86a` (review of the fixes in pull request #7)
-- **Re-checked:** 2026-12-05 14:21 UTC, still present (targeted review of the rest of part 2)
-- **Fixed:** 2026-12-06 18:24 UTC, on top of commit `d1496dd`. The Graphics setting goes back to OpenGL only for the renderer's own start-up error (`eframe::Error::Wgpu`) and only when the setting chose it, not ABLECRAFT_GRAPHICS.
-
-`src/main.rs:307` (the fix for #86) resets the setting on any `Err` from eframe, and also when wgpu was chosen by `ABLECRAFT_GRAPHICS` rather than the setting. An event-loop error unrelated to wgpu changes the person's DirectX choice without asking. The block also sits between the comment about releasing VST3 factories and the code it describes.
-
-**Fix:** reset only for renderer start-up errors, and only when the setting chose wgpu; move the block above that comment.
 
 ### - [x] 299. The stress report's "Wait now" column times a sync with nothing to do (Low)
 
@@ -106,16 +80,6 @@ result is returned or logged, and buffered log lines can be lost.
 `src/stress.rs:63`: `realtime_factor` sets `rt.beat` and `rt.playing = true` directly instead of `Rt::locate()`/`Rt::play()`, so `chase_pending` is never set and `clock` stays at 0; `bench::render_secs` (`src/bench.rs:87`–88) and `edit_fuzz` (`src/stress.rs:284`) start the same way. Rendering from beat 256 of demo_song3 skips the pad and keys chords begun earlier, so "the drop, every track busy" runs fewer voices and the times-real-time figure is too optimistic.
 
 **Fix:** call `rt.locate(from_beat)` and then `rt.play()` instead of writing the fields.
-
-### - [x] 552. `--mcp` exits 0 when the MCP server stops on an error (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-09 07:52 UTC, commit `4581c79` (medium review of part 7, tests and the rest)
-- **Fixed:** 2026-12-09 13:10 UTC, on top of commit `289c039`. An MCP server that stops with an error exits 1 with the error shown, not 0.
-
-`src/main.rs:262`: an error from `mcp::serve` (stdin or stdout broken, an I/O error) is only logged, then `plugins::finish(0)` runs and `Ok(())` is returned, while every other mode uses `fail` and exits 1. A client or wrapper script sees a normal exit, not a failure.
-
-**Fix:** On Err, `fail(format!("the MCP server stopped: {e}"))` (or `plugins::finish(1)` and exit 1).
 
 ### - [ ] 588. `only_one_rewrites_the_golden_data` changes ABLECRAFT_WRITE_GOLDEN while the golden tests run, breaking a re-record (from #91's fix) (Low)
 

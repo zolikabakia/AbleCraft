@@ -5,7 +5,7 @@ The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
 Every finding is in one of two lists:
 
-- **This file (`ISSUES(85).md`) and `review/`:** every finding not yet shown to be solved: open,
+- **This file (`ISSUES(76).md`) and `review/`:** every finding not yet shown to be solved: open,
   fixed in part, or fixed and not yet verified. This file has the rules and the Work list, one
   row per finding; each finding's full write-up is in its category's file under `review/`.
 - **[`FIXED.md`](FIXED.md):** every finding that is fixed and verified, with how it was verified.
@@ -17,11 +17,11 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 
 |  | Count | Verified? |
 |---|---|---|
-| Fixed and verified (in `FIXED.md`) | 506 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 70 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed and verified (in `FIXED.md`) | 515 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
+| Fixed, not yet verified (here) | 61 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
 | Open, not fixed (here) | 12 | Nothing to verify yet |
-| Numbered findings | 591 | 506 fully verified (86 %) |
+| Numbered findings | 591 | 515 fully verified (87 %) |
 
 Separately:
 
@@ -253,8 +253,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-11 the list holds 4 High, 22 Medium and 58 Low findings
-and 1 Info: 12 open, 3 fixed in part and 70 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-11 the list holds 3 High, 22 Medium and 50 Low findings
+and 1 Info: 12 open, 3 fixed in part and 61 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -292,7 +292,6 @@ one leaves its group.
 | 177 | Interface | Low | A theme test races the other theme tests | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-07 23:05 |  |
 | 178 | Interface | Low | The status bar's clip overview copies the whole clip every frame | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-07 15:42 |  |
 | 290 | Interface | Low | With Settings open, the interface takes the engine lock several times a frame | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-07 16:11 |  |
-| 327 | Interface | Low | `Song::fix` now checks every note and lane on every frame with a pending edit | Fixed, not yet verified | 2026-12-04 11:50 | 2026-12-04 15:43 |  |
 | 424 | Interface | Low | An effect added to an empty drum pad names its chain after the wrong note | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 17:16 |  |
 | 426 | Interface | Low | The metronome popup's Volume goes to 200 %, Settings' slider only to 150 % | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 16:33 |  |
 | 448 | Interface | Low | The MPE tab builds a curve for every note with expression each frame, visible or not | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-07 16:11 |  |
@@ -300,16 +299,13 @@ one leaves its group.
 | 535 | Interface | Low | A saved thread count above this computer's cores shows no choice in Settings but stays in use | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
 | 536 | Interface | Low | Settings re-applies the performance settings every frame it is shown | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
 | 537 | Interface | Low | The craft theme's JSON is rebuilt before every frame | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
-| 86 | Tests and startup | High | If the DirectX/Vulkan/Metal renderer can't start, AbleCraft never opens again | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-04 05:42 |  |
 | 439 | Tests and startup | Medium | The command-line modes can hang on exit after loading a hosted plug-in | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 21:13 |  |
 | 84 | Tests and startup | Low | `new_devices_are_made_outside_the_lock` fails at random | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-07 23:05 |  |
 | 85 | Tests and startup | Low | The Network Sync test depends on timing | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-07 23:05 |  |
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
-| 229 | Tests and startup | Low | Any window error switches the Graphics setting back to OpenGL | Fixed, not yet verified | 2026-12-04 06:00 | 2026-12-06 18:24 |  |
 | 299 | Tests and startup | Low | The stress report's "Wait now" column times a sync with nothing to do | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-07 23:05 |  |
 | 340 | Tests and startup | Low | The edit fuzz still uses `fix()` where the app now uses `sanitize()` | Fixed, not yet verified | 2026-12-04 12:39 | 2026-12-04 15:43 |  |
 | 452 | Tests and startup | Low | The capacity test and benchmark start mid-song without chasing the notes already sounding | Fixed, not yet verified | 2026-12-05 14:26 | 2026-12-06 13:32 |  |
-| 552 | Tests and startup | Low | `--mcp` exits 0 when the MCP server stops on an error | Fixed, not yet verified | 2026-12-09 07:52 | 2026-12-09 13:10 |  |
 | 588 | Tests and startup | Low | `only_one_rewrites_the_golden_data` changes ABLECRAFT_WRITE_GOLDEN while the golden tests run, breaking a re-record (from #91's fix) | Open | 2026-12-11 13:05 | | |
 | 589 | Tests and startup | Low | The test build scans one fixed, guessable temp folder for plug-ins (from #582's fix) | Open | 2026-12-11 13:05 | | |
 | 506 | Files | Low | A launch whose hand-over write fails takes the single-instance socket from the copy still running | Fixed, not yet verified | 2026-12-09 07:16 | 2026-12-09 14:20 |  |
@@ -325,11 +321,7 @@ one leaves its group.
 | 428 | Build and release | Medium | On macOS, double-clicking a .ablecraft or .als file does not open it | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 20:03 |  |
 | 558 | Build and release | Medium | The Windows installer won't build for a pre-release version | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 13:10 |  |
 | 559 | Build and release | Medium | Updating a Windows install made for all users can install a second copy instead (#342's fix doesn't cover it) | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 13:10 |  |
-| 107 | Build and release | Low | The release job and the packaging scripts read the version differently | Fixed, not yet verified | 2026-12-03 14:03 | 2026-12-08 18:18 |  |
-| 432 | Build and release | Low | The macOS release fails at random when hdiutil reports "Resource busy" | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 18:13 |  |
 | 433 | Build and release | Low | On Linux, .ablecraft files are not associated with AbleCraft | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 19:03 |  |
-| 435 | Build and release | Low | A pre-release version gives the macOS app an invalid bundle version | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 18:13 |  |
-| 451 | Build and release | Low | Windows GNU builds get no icon, with no warning | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-06 13:32 |  |
 | 563 | Build and release | Low | The installers call a move between a release and its pre-release an update the wrong way round | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 17:45 |  |
 | 567 | Build and release | Low | A macOS build made without SIGN_IDENTITY isn't signed as a bundle, so a shared copy shows as 'damaged' | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 17:45 |  |
 | 591 | Build and release | Low | After building with `ablecraft.res` missing, putting it back still builds the Windows program without its icon (from #451's fix) | Open | 2026-12-11 14:37 | | |
@@ -341,7 +333,6 @@ one leaves its group.
 | 565 | CI | Low | Deleting a branch can cancel another branch's review run (#434's fix covers only tags) | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 17:45 |  |
 | 560 | Tools and check scripts | Medium | mcp-check.py can hang for good, and reports PASS when `wait_for_change` never answers (#102 again) | Fixed in part, see #590 | 2026-12-09 08:07 | 2026-12-09 13:10 |  |
 | 590 | Tools and check scripts | Low | mcp-check.py passes when `wait_for_change` sees no change (#560's fix doesn't cover it) | Open | 2026-12-11 13:45 | | |
-| 112 | Tools and check scripts | Low | The packaging and check scripts leave temporary folders behind | Fixed, not yet verified | 2026-12-03 14:03 | 2026-12-08 18:13 |  |
 | 310 | Tools and check scripts | Low | capture-popups' startup wait can crash or not wait at all | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-06 21:36 |  |
 | 313 | Tools and check scripts | Low | linux-feature-check finds nothing when run outside the repository root | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-06 21:36 |  |
 | 436 | Tools and check scripts | Low | remove-unused-files.ps1 cuts the first letter off every path when the repository is at a drive root | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-06 21:36 |  |
@@ -354,13 +345,13 @@ one leaves its group.
 - [Audio engine](review/audio-engine.md) (10)
 - [Security and network](review/security-and-network.md) (5)
 - [MIDI](review/midi.md) (4)
-- [Interface](review/interface.md) (18)
+- [Interface](review/interface.md) (17)
 - [Files](review/files.md) (1)
 - [Instruments and effects](review/instruments-and-effects.md) (3)
 - [Song model and editing](review/song-model-and-editing.md) (1)
-- [Tests and startup](review/tests-and-startup.md) (12)
-- [Build and release](review/build-and-release.md) (16)
+- [Tests and startup](review/tests-and-startup.md) (9)
+- [Build and release](review/build-and-release.md) (12)
 - [CI](review/ci.md) (6)
-- [Tools and check scripts](review/tools-and-check-scripts.md) (7)
+- [Tools and check scripts](review/tools-and-check-scripts.md) (6)
 - [Code quality](review/code-quality.md) (1)
 - [Dependencies](review/dependencies.md) (1)

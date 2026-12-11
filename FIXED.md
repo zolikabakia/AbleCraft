@@ -1,7 +1,7 @@
 # AbleCraft: fixed and verified
 
 Every review finding whose fix is in and has been shown to work, with how it was shown. The
-findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(85).md`](ISSUES(85).md);
+findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(76).md`](ISSUES(76).md);
 the rules for both lists are there, under "How findings are tracked".
 
 A finding moves here only once a test, a CI run or a try-out shows its fix works (or, for a
@@ -9,7 +9,7 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES(N).md` under a new number that names the old one.
 
-On 2026-12-11 this list holds 506 findings: 30 High, 232 Medium and 243 Low.
+On 2026-12-11 this list holds 515 findings: 31 High, 232 Medium and 251 Low.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
@@ -133,7 +133,7 @@ of the commit that took the finding off the open list (named after it).
 | 470 | Medium | After the output changes sample rate, MIDI clock out stops |  | 2026-12-07 01:41, `b0988b6` | Test `a_new_output_rate_keeps_midi_out_and_the_groove` |
 | 492 | Medium | All Notes Off from a keyboard leaves channel 1's notes and earlier notes on a channel held, and cuts other channels' notes | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `all_notes_off_ends_every_note_of_its_channel`, checked to fail with the fix taken out |
 
-## Interface (123)
+## Interface (124)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -260,6 +260,7 @@ of the commit that took the finding off the open list (named after it).
 | 532 | Low | The Generate picker marks no entry when a clip stores an index past the end | 2026-12-09 16:40 | 2026-12-11 16:06 | Test `the_generate_picker_marks_the_one_in_use` (a clip storing generator 99, the picker opened): Stacks, the last, is marked; checked to fail with the clamp taken out where the index is read (nothing marked) |
 | 176 | Low | Loading Cycle Blend's source B also fills an empty A | 2026-12-07 16:33 | 2026-12-11 16:11 | Test `zoneview::blend_load_tests::loading_b_first_leaves_a_empty` (source B's Load... pressed, the file dialog answered with a WAV through the dialogs' test override): A stays empty, B has the sample; checked to fail with the old line put back (A got B's file) |
 | 530 | Low | Removing a drum pad's effect indexes the edited kit with positions found in the old one | 2026-12-09 16:40 | 2026-12-11 16:17 | Test `kitview::pad_fx_remove_tests::removing_a_pad_effect_finds_it_by_id` (the edited kit with another pad's chain put in front, a pad effect removed from its menu): the effect clicked goes, the other chain is untouched; checked to fail with the removal by the old kit's positions put back (another chain's effect went instead) |
+| 327 | Low | `Song::fix` now checks every note and lane on every frame with a pending edit | 2026-12-04 15:43 | 2026-12-11 16:41 | Its fix is #335's (completed by it), which this file verifies by a test checked to fail without it |
 
 ## Files (63)
 
@@ -467,7 +468,7 @@ of the commit that took the finding off the open list (named after it).
 | 522 | Low | Separate Stems on a deactivated clip makes silent, deactivated stems | 2026-12-09 15:30 | 2026-12-11 | Test `stems_of_a_switched_off_clip_play` (new), checked to fail with the fix taken out |
 | 153 | Medium | Consolidated audio drifts out of time when the tempo changes | 2026-12-11 08:40 | 2026-12-11 08:40 | Test `consolidated_warped_audio_stays_warped`, checked to fail with the fix taken out; the tempo-lane half by #518's `consolidate_follows_the_tempo_lane` |
 
-## Tests and startup (44)
+## Tests and startup (47)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -515,8 +516,11 @@ of the commit that took the finding off the open list (named after it).
 | 90 | Medium | The worst findings (#1, #17, #34, #55) have no test | 2026-12-08 16:11 | 2026-12-11 14:33 | Each of the four now has its own test, each its finding's verification in this file (#1 a_panicking_device_never_stops_the_audio, #17 the_arrangement_loop_plays_its_first_beat_every_time, #34 a_hostile_set_opens_without_a_crash, #55 reopening_loads_takes_racks_and_frozen_tracks), run by every CI tests job (run 48788323755 on 2026-12-11) |
 | 94 | Low | A test opens the machine's real audio devices | 2026-12-07 23:05 | 2026-12-11 14:33 | A test-only change: reading the code on 2026-12-11 shows `missing_audio_devices_are_reported` testing `pick_device` and `missing_device_note` with a stand-in device list (no host device opened), and it passes |
 | 96 | Low | A missing icon file builds the Windows exe without its icon, silently | 2026-12-07 23:05 | 2026-12-11 14:37 | A try-out (2026-12-11): a release build with assets/icon/ablecraft.res moved away prints 'warning: ablecraft@0.3.0: assets/icon/ablecraft.res is missing: this build has no icon'. (Putting the file back isn't noticed: #591) |
+| 86 | High | If the DirectX/Vulkan/Metal renderer can't start, AbleCraft never opens again | 2026-12-04 05:42 | 2026-12-11 16:41 | A try-out (2026-12-11) of the release build with a separate home whose Graphics setting is DirectX/Vulkan, and WGPU_BACKEND=metal so the renderer can't start: it printed 'AbleCraft couldn't open its window' and 'Graphics set back to OpenGL', exit 1, and the setting went from 1 to 0; the next start in the same environment opened and ran until stopped |
+| 229 | Low | Any window error switches the Graphics setting back to OpenGL | 2026-12-06 18:24 | 2026-12-11 16:41 | Test `report_tests::only_a_failed_directx_start_by_the_setting_resets_it`, checked to fail with the renderer-error condition taken out ('another window error') and with the setting check taken out ('ABLECRAFT_GRAPHICS=wgpu chose it, not the setting') |
+| 552 | Low | `--mcp` exits 0 when the MCP server stops on an error | 2026-12-09 13:10 | 2026-12-11 16:41 | A try-out (2026-12-11) of `--mcp` with the release build: input ended normally exits 0; with the reader of its output gone it exits 1 with 'the MCP server stopped: The pipe is being closed. (os error 232)' |
 
-## Build and release (14)
+## Build and release (18)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -534,6 +538,10 @@ of the commit that took the finding off the open list (named after it).
 | 312 | Low | The AppImage script assumes x86_64 | 2026-12-08 18:13 | 2026-12-11 13:45 | A try-out (2026-12-11) of package-appimage.sh with a stand-in uname: aarch64 picks the aarch64 tool and its hash, armv7l stops with 'AppImages are made here for x86_64 and aarch64, not armv7l' |
 | 97 | Medium | Running Build by hand on any branch publishes that branch as the Latest release | 2026-12-08 18:18 | 2026-12-11 16:26 | CI runs 48817813292 (verify/unverified-fixes) and 48817818466 (fix/engine-577-581), Build run by hand on 2026-12-11: every build job ran, the release job was skipped, and no release was published (the latest stayed v0.3.0-5315132) |
 | 105 | Low | One Build run can cancel another branch's, and Build has no token limits | 2026-12-08 18:18 | 2026-12-11 16:26 | CI run 48788323755 shows every Build job with Contents: read; runs 48817813292 and 48817818466, started by hand on two branches at once, both ran to the end - neither cancelled the other |
+| 451 | Low | Windows GNU builds get no icon, with no warning | 2026-12-06 13:32 | 2026-12-11 16:41 | A try-out (2026-12-11): build.rs compiled on its own and run with TARGET=x86_64-pc-windows-gnu prints the 'only from the Microsoft linker ... has none' warning; with the msvc target it links the icon, with a Linux target it does neither (the missing-file warning: #96) |
+| 107 | Low | The release job and the packaging scripts read the version differently | 2026-12-08 18:18 | 2026-12-11 16:41 | Reading on 2026-12-11 shows build.yml's macOS step, the release job and the three packaging scripts use the very same sed command; a try-out of it on version lines with a comment, no spaces, a build part and more after the quote gives the version alone each time; the CI release v0.3.0-5315132 names all its files 0.3.0 |
+| 435 | Low | A pre-release version gives the macOS app an invalid bundle version | 2026-12-08 18:13 | 2026-12-11 16:41 | A try-out (2026-12-11) of package-macos.sh with stand-in tools and version 1.2.0-beta.1+build.5: Info.plist's CFBundleVersion and CFBundleShortVersionString are 1.2.0 |
+| 432 | Low | The macOS release fails at random when hdiutil reports "Resource busy" | 2026-12-08 18:13 | 2026-12-11 16:41 | The same try-out with an hdiutil that says 'Resource busy' twice: the script tried again after 5 s each time and made the disk image on the third try |
 
 ## CI (10)
 
@@ -550,7 +558,7 @@ of the commit that took the finding off the open list (named after it).
 | 101 | Medium | If clippy cannot run, the fix list says "0 findings" | 2026-12-08 18:18 | 2026-12-11 14:24 | A try-out (2026-12-11): CLIPPY_STATUS=101 with no compiler messages gives 'clippy did not run (it stopped with status 101 ...)'; the d57bb02 script said '0 lint findings' |
 | 99 | Medium | A branch name with a quote can overwrite or close another branch's fix list | 2026-12-08 18:18 | 2026-12-11 14:24 | A try-out (2026-12-11) of review.yml's lookup against this repository (read only): main's title finds issue 1; titles with quotes and a jq filter in the branch name find nothing |
 
-## Tools and check scripts (7)
+## Tools and check scripts (8)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -561,6 +569,7 @@ of the commit that took the finding off the open list (named after it).
 | 311 | Low | mcp-check crashes with a traceback instead of saying what failed |  | 2026-12-07 01:41, `b0988b6` | Check scripts run against the release build: PASS, exit 0; the failure path seen with exit 1 (round 114 of the refactor log) |
 | 315 | Low | capture-popups passes any extra word in a wheel step as a key flag | 2026-12-06 21:36 | 2026-12-11 13:45 | A try-out (2026-12-11) against the release build: the step wheel:400,300,0,1,bogus stops with 'a wheel step takes ctrl, shift or alt, not 'bogus'' |
 | 111 | Low | `remove-unused-files.ps1`: the soundcraft-dsp part is stale and its module test can misfire | 2026-12-06 21:36 | 2026-12-11 13:45 | A dead-code removal: the stale soundcraft-dsp part is gone (read on 2026-12-11) and the script, run without -Apply, lists vendor/crates correctly ('Nothing to remove') |
+| 112 | Low | The packaging and check scripts leave temporary folders behind | 2026-12-08 18:13 | 2026-12-11 16:41 | Tried on 2026-12-11: the AppImage script and the macOS script (stand-in tools) leave no temporary folder, on failure and on success; mcp-check, mcp-batch-undo-check, single-instance-check and capture-popups left no temporary home |
 
 ## Code quality (13)
 

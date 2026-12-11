@@ -1,30 +1,29 @@
 # Fix groups
 
-The open findings of [`ISSUES(85).md`](../ISSUES(85).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(76).md`](../ISSUES(76).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-11 16:26 UTC: 7 groups with open work (15 open or partly fixed findings), and 13
-groups whose findings are all fixed and wait to be verified. 61 grouped findings are fixed and not
+As of 2026-12-11 16:41 UTC: 7 groups with open work (15 open or partly fixed findings), and 13
+groups whose findings are all fixed and wait to be verified. 54 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
-## 1. CI workflows (7 Low)
+## 1. CI workflows (6 Low)
 
 **Shared fix:** Tidy `build.yml`/`review.yml`: permissions, concurrency, pinned versions, honest reports.
 
 - #565 (Low - fixed, not yet verified): Deleting a branch can cancel another branch's review run (#434's fix covers only tags)
 - #15 (Low - fixed, not yet verified): A failure before the build shows "No such file" instead of the real error
 - #106 (Low - fixed, not yet verified): Two quick pushes to a new branch can make two fix-list issues
-- #107 (Low - fixed, not yet verified): The release job and the packaging scripts read the version differently
 - #308 (Low - fixed, not yet verified): The review workflow can miss its fix-list issue and open a duplicate
 - #430 (Low - fixed, not yet verified): A push to main can cancel main's own release halfway through its upload
 - #434 (Low - fixed in part, see #565): Deleting a tag can cancel the review run of a branch with the same name
 
-## 2. Release packaging (1 High, 5 Medium, 8 Low)
+## 2. Release packaging (1 High, 5 Medium, 4 Low)
 
 **Shared fix:** Signing, notarization, runtime and file associations per platform.
 
@@ -37,11 +36,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #16 (Medium): The Windows program is not signed, so SmartScreen warns about it
 - #342 (Medium - fixed in part, see #559): Installing a newer version gives no update prompt, and the install location is not remembered
 - #428 (Medium - fixed, not yet verified): On macOS, double-clicking a .ablecraft or .als file does not open it
-- #112 (Low - fixed, not yet verified): The packaging and check scripts leave temporary folders behind
-- #432 (Low - fixed, not yet verified): The macOS release fails at random when hdiutil reports "Resource busy"
 - #433 (Low - fixed, not yet verified): On Linux, .ablecraft files are not associated with AbleCraft
-- #435 (Low - fixed, not yet verified): A pre-release version gives the macOS app an invalid bundle version
-- #451 (Low - fixed, not yet verified): Windows GNU builds get no icon, with no warning
 
 ## 4. Tests that can pass without testing (5 Low)
 
@@ -89,13 +84,11 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #290 (Low - fixed, not yet verified): With Settings open, the interface takes the engine lock several times a frame
 - #448 (Low - fixed, not yet verified): The MPE tab builds a curve for every note with expression each frame, visible or not
 
-## 12. Command line and startup (3 Low)
+## 12. Command line and startup (1 Low)
 
 **Shared fix:** One argument parser with clear errors, used by every mode.
 
-- #552 (Low - fixed, not yet verified): `--mcp` exits 0 when the MCP server stops on an error
 - #506 (Low - fixed, not yet verified): A launch whose hand-over write fails takes the single-instance socket from the copy still running
-- #229 (Low - fixed, not yet verified): Any window error switches the Graphics setting back to OpenGL
 
 ## 13. Check and tool scripts (1 Medium, 5 Low)
 
