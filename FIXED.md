@@ -1,7 +1,7 @@
 # AbleCraft: fixed and verified
 
 Every review finding whose fix is in and has been shown to work, with how it was shown. The
-findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(88).md`](ISSUES(88).md);
+findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(87).md`](ISSUES(87).md);
 the rules for both lists are there, under "How findings are tracked".
 
 A finding moves here only once a test, a CI run or a try-out shows its fix works (or, for a
@@ -9,7 +9,7 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES(N).md` under a new number that names the old one.
 
-On 2026-12-11 this list holds 503 findings: 30 High, 231 Medium and 241 Low.
+On 2026-12-11 this list holds 504 findings: 30 High, 231 Medium and 242 Low.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
@@ -133,7 +133,7 @@ of the commit that took the finding off the open list (named after it).
 | 470 | Medium | After the output changes sample rate, MIDI clock out stops |  | 2026-12-07 01:41, `b0988b6` | Test `a_new_output_rate_keeps_midi_out_and_the_groove` |
 | 492 | Medium | All Notes Off from a keyboard leaves channel 1's notes and earlier notes on a channel held, and cuts other channels' notes | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `all_notes_off_ends_every_note_of_its_channel`, checked to fail with the fix taken out |
 
-## Interface (122)
+## Interface (123)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -259,6 +259,7 @@ of the commit that took the finding off the open list (named after it).
 | 425 | Low | The drum pad panel's Volume knob jumps a quiet pad up and can store a macro's value | 2026-12-07 17:16 | 2026-12-11 15:58 | Test `kitview::pad_volume_tests::a_quiet_pad_nudged_stays_quiet` (a pad at -50 dB nudged up, with and without a macro on its volume turned up): it moves a little from -50; checked to fail with the old -36 dB floor (-35.4 dB) and with the old macro-moved reading (+12 dB stored) |
 | 532 | Low | The Generate picker marks no entry when a clip stores an index past the end | 2026-12-09 16:40 | 2026-12-11 16:06 | Test `the_generate_picker_marks_the_one_in_use` (a clip storing generator 99, the picker opened): Stacks, the last, is marked; checked to fail with the clamp taken out where the index is read (nothing marked) |
 | 176 | Low | Loading Cycle Blend's source B also fills an empty A | 2026-12-07 16:33 | 2026-12-11 16:11 | Test `zoneview::blend_load_tests::loading_b_first_leaves_a_empty` (source B's Load... pressed, the file dialog answered with a WAV through the dialogs' test override): A stays empty, B has the sample; checked to fail with the old line put back (A got B's file) |
+| 530 | Low | Removing a drum pad's effect indexes the edited kit with positions found in the old one | 2026-12-09 16:40 | 2026-12-11 16:17 | Test `kitview::pad_fx_remove_tests::removing_a_pad_effect_finds_it_by_id` (the edited kit with another pad's chain put in front, a pad effect removed from its menu): the effect clicked goes, the other chain is untouched; checked to fail with the removal by the old kit's positions put back (another chain's effect went instead) |
 
 ## Files (63)
 

@@ -1,13 +1,13 @@
 # Fix groups
 
-The open findings of [`ISSUES(88).md`](../ISSUES(88).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(87).md`](../ISSUES(87).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-11 16:11 UTC: 7 groups with open work (15 open or partly fixed findings), and 14
-groups whose findings are all fixed and wait to be verified. 64 grouped findings are fixed and not
+As of 2026-12-11 16:17 UTC: 7 groups with open work (15 open or partly fixed findings), and 13
+groups whose findings are all fixed and wait to be verified. 63 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -109,12 +109,6 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #310 (Low - fixed, not yet verified): capture-popups' startup wait can crash or not wait at all
 - #313 (Low - fixed, not yet verified): linux-feature-check finds nothing when run outside the repository root
 - #436 (Low - fixed, not yet verified): remove-unused-files.ps1 cuts the first letter off every path when the repository is at a drive root
-
-## 11. Ids and indices left stale after inserts, deletes and moves (1 Low)
-
-**Shared fix:** Refer to tracks, chains, devices and clips by id instead of by position.
-
-- #530 (Low - fixed, not yet verified): Removing a drum pad's effect indexes the edited kit with positions found in the old one
 
 ## 19. Hanging notes (1 Medium)
 

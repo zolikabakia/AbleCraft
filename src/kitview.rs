@@ -732,3 +732,39 @@ mod pad_volume_tests {
         }
     }
 }
+
+/// A pad's effect removed from its menu while the edited kit's chains have moved this pass (a
+/// chain put in front of it): the effect clicked goes, found by its id - not whatever sits at
+/// its old place in another chain (#530).
+#[cfg(test)]
+mod pad_fx_remove_tests {
+    use super::*;
+    use crate::model::Chain;
+
+    #[test]
+    fn removing_a_pad_effect_finds_it_by_id() {
+        let mut app = App::for_tests();
+        let t = app.song.tracks[0].uid;
+        let dev = |app: &mut App, k: &str| app.song.device(k).unwrap();
+        let mut kit = dev(&mut app, "drum_kit");
+        kit.chains = vec![Chain { name: "Pad 1".into(), key_lo: 0, key_hi: 0, devices: vec![dev(&mut app, "compressor"), dev(&mut app, "room_reverb")], ..Default::default() }];
+        kit.sel_pad = 0;
+        let d = kit.clone();
+        let mut nd = kit;
+        nd.chains.insert(0, Chain { name: "Pad 8".into(), key_lo: 7, key_hi: 7, devices: vec![dev(&mut app, "overdrive"), dev(&mut app, "color_limiter")], ..Default::default() });
+        let mut h = crate::testui::Harness::new(1200.0, 400.0);
+        let body = h.area;
+        let mut changed = false;
+        let mut view = |ui: &mut egui::Ui| app.kit_rack(ui, body, &d, &mut nd, &mut changed, t);
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        let chip = h.rect_of(Id::new(("kitfx", d.uid, 0usize, 1usize))).expect("the reverb's chip");
+        h.click(chip.center(), true, &mut view);
+        assert!(h.click_label("Remove", &mut view), "the chip's menu: {:?}", h.labels());
+        drop(view);
+        let kinds = |c: &Chain| c.devices.iter().map(|x| x.kind.clone()).collect::<Vec<_>>();
+        let pad = |n: u8| nd.chains.iter().find(|c| c.key_lo == n).unwrap();
+        assert_eq!(kinds(pad(0)), vec!["compressor"], "the reverb went");
+        assert_eq!(kinds(pad(7)), vec!["overdrive", "color_limiter"], "the other pad's chain is untouched");
+    }
+}

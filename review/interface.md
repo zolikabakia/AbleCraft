@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(88).md`](../ISSUES(88).md).
+progress and the Work list of every finding are in [`ISSUES(87).md`](../ISSUES(87).md).
 
 ### - [x] 66. The note editor copies the whole Set every frame when folded to the scale (Medium)
 
@@ -181,16 +181,6 @@ note; with 100,000 notes that is stutter and memory churn.
 `src/mpe.rs:53`: a 17-point Vec and line shape per note per frame, including notes outside the view, so a clip with thousands of MPE-recorded notes slows the window.
 
 **Fix:** skip notes outside `top`, and reuse one point buffer.
-
-### - [x] 530. Removing a drum pad's effect indexes the edited kit with positions found in the old one (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-09 07:44 UTC, commit `48cc10c` (medium review of part 6b, interface panels and dialogs)
-- **Fixed:** 2026-12-09 16:40 UTC, on top of commit `289c039`. A drum pad's effect is switched and removed by its id, found again in the edited kit, not by positions from the old one.
-
-`src/kitview.rs:544`: the chain `ci` and device `k` are found in the old device `d` and then used on the edited copy `nd`. If `nd.chains` changed earlier in the same pass (an effect added that pushed a new chain, a chain removed elsewhere in `kit_rack`), `nd.chains[ci].devices.remove(k)` removes from the wrong chain or panics out of range.
-
-**Fix:** Find the chain again in `nd` (key_lo == key_hi == the pad) before removing, and check `k` against its device count.
 
 ### - [x] 531. Velocity Ramp uses the old values on the frame they are dragged or reset (Low)
 
