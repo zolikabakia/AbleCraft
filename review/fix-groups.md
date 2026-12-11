@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(148).md`](../ISSUES(148).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(155).md`](../ISSUES(155).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-11 14:20 UTC: 3 groups with open work (5 open or partly fixed findings), and 21
+As of 2026-12-11 13:11 UTC: 6 groups with open work (12 open or partly fixed findings), and 19
 groups whose findings are all fixed and wait to be verified. 132 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
@@ -87,10 +87,14 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #452 (Low - fixed, not yet verified): The capacity test and benchmark start mid-song without chasing the notes already sounding
 - #454 (Low - fixed, not yet verified): The giant-Set report says it reopened whole after comparing only the track count
 
-## 5. Audio thread: allocations, locks and thread starts (3 Medium, 2 Low)
+## 5. Audio thread: allocations, locks and thread starts (3 Medium, 6 Low)
 
 **Shared fix:** Give each device and the engine its buffers in `prepare`, use fixed-size lock-free queues, move frees and thread starts off the audio thread.
 
+- #583 (Low): Delay Compensation's reserved room is too small when tracks chain through groups or Audio From (#580's fix doesn't cover it)
+- #584 (Low): The room reserved for Delay Compensation leaves out External Audio Effect and External Instrument round trips
+- #585 (Low): A Drum Kit's own delay lines are never reserved, so its Delay Compensation still asks for memory on the audio thread
+- #586 (Low): A latency that rises between syncs still grows the delay lines on the audio thread
 - #574 (Low - fixed, not yet verified): After a device panics on a worker thread, its track's controller list is lost and grown again on the audio thread
 - #21 (Medium - fixed, not yet verified): The output waits on a lock shared with the input callback
 - #49 (Medium - fixed, not yet verified): Loading a sample into Cycle Blend stalls the audio
@@ -171,12 +175,20 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #530 (Low - fixed, not yet verified): Removing a drum pad's effect indexes the edited kit with positions found in the old one
 - #170 (Medium - fixed, not yet verified): Rack macro mappings move to the wrong chain or device
 
-## 19. Hanging notes (2 Low)
+## 19. Hanging notes (1 Medium, 2 Low)
 
 **Shared fix:** Track sounding notes per output and send note-offs whenever a route, chain, effect or the engine changes or stops.
 
+- #587 (Medium): A muted rack chain's Multi Sampler can drop note-offs once pedal messages fill its queue (from #578's fix)
 - #578 (Low - fixed, not yet verified): Lifting the sustain pedal while a rack chain is muted doesn't reach its instrument (#569's fix doesn't cover it)
 - #174 (Low - fixed, not yet verified): The Drum Synth's pads can leave a note held
+
+## 40. Tests' side effects on the machine (2 Low)
+
+**Shared fix:** Tests touch only what is theirs: no process-wide environment changes, folders of their own removed when done.
+
+- #588 (Low): `only_one_rewrites_the_golden_data` changes ABLECRAFT_WRITE_GOLDEN while the golden tests run, breaking a re-record (from #91's fix)
+- #589 (Low): The test build scans one fixed, guessable temp folder for plug-ins (from #582's fix)
 
 ## 22. Network Sync (2 Medium, 1 Low, 1 Info)
 

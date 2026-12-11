@@ -1,7 +1,7 @@
 # Code review findings: Audio engine
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(148).md`](../ISSUES(148).md).
+progress and the Work list of every finding are in [`ISSUES(155).md`](../ISSUES(155).md).
 
 ### - [x] 21. The output waits on a lock shared with the input callback (Medium)
 
@@ -95,3 +95,47 @@ A track with a look-ahead limiter, then a rack whose chain holds a compressor ke
 
 **Fix:** Work out `sc_lag` for devices in chains too (from the chain latencies) and run chain devices through `run_keyed`.
 
+### - [ ] 583. Delay Compensation's reserved room is too small when tracks chain through groups or Audio From (#580's fix doesn't cover it) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-11 13:05 UTC, commit `5315132` (medium review of the changes merged to `main` since `b66a0fa`: the #577–581 fixes, the new interface tests and #582)
+
+`src/engine.rs:2671`: the room `Rt::sync` reserves for the delay lines assumes Delay Compensation never waits more than twice the slowest chain (`2 * slowest`), but `pdc_compute` adds latencies along a whole routing path (track → group → parent group, or A → B taps A → C taps B), so a path k deep can wait k times the slowest chain. Three nested groups, each with a limiter of lookahead L, and a plain track at the top: that track waits 3L, only 2L plus a chunk is reserved, and nudging a latency while playing makes `lag_block` grow the line on the audio thread - the case #580 was meant to close.
+
+**Fix:** Reserve from the actual worst wait (run `pdc_compute` at sync, or sum the latencies along the deepest route), not `2 * slowest`.
+
+### - [ ] 584. The room reserved for Delay Compensation leaves out External Audio Effect and External Instrument round trips (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-11 13:05 UTC, commit `5315132` (medium review of the changes merged to `main` since `b66a0fa`: the #577–581 fixes, the new interface tests and #582)
+
+`src/engine.rs:2668`: `slowest` is worked out with `chain_devs_latency(&tr.devs, self.sr, 0)`, a round trip of 0, while `pdc_for` uses `self.round_trip`, which `dev_latency` adds for `ext_fx` and `ext_inst`. With an External Audio Effect and a sound card round trip of 1,000 samples, the lines need about 1,000 samples more than reserved and grow on the audio thread while playing.
+
+**Fix:** Use the measured `self.round_trip` when working out `slowest`.
+
+### - [ ] 585. A Drum Kit's own delay lines are never reserved, so its Delay Compensation still asks for memory on the audio thread (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-11 13:05 UTC, commit `5315132` (medium review of the changes merged to `main` since `b66a0fa`: the #577–581 fixes, the new interface tests and #582)
+
+`src/engine.rs:2677`: `reserve_devs` reserves `c.lag` for a device's `chains`, but a Drum Kit lines up its pads and returns with `d.kit_lag[..]` and each return's `rc.lag` (`d.returns`), which it never visits; devices with a sidechain inside kit returns are skipped too. A kit whose pad holds a look-ahead limiter, played while that latency or Track Delay changes: `lag_block` on `kit_lag` resizes past its room and asks for memory on the audio thread.
+
+**Fix:** In `reserve_devs`, also reserve every `kit_lag` line and each return chain's `lag`, and go into the returns' devices.
+
+### - [ ] 586. A latency that rises between syncs still grows the delay lines on the audio thread (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-11 13:05 UTC, commit `5315132` (medium review of the changes merged to `main` since `b66a0fa`: the #577–581 fixes, the new interface tests and #582)
+
+`src/engine.rs:2669`: the comment says a latency changing while playing asks for no memory, but the room is worked out only when the Set syncs. A Set with no Track Delay and no latency at sync reserves nothing (`need == 0`); a latency that rises without a sync (a hosted plug-in reporting a new latency, an automated look-ahead, the sound card's round trip changing) then grows the lines on the audio thread. A Set with one hosted plug-in at 0 latency that switches to a high-quality mode reporting 4,096 samples while playing: `pdc_for` works out new waits and `lag_block` resizes empty lines on the audio thread.
+
+**Fix:** Reserve a fixed headroom whatever the Set holds, or reserve again off the audio thread when `pdc_for` sees a new key; otherwise correct the comment.
+
+### - [ ] 587. A muted rack chain's Multi Sampler can drop note-offs once pedal messages fill its queue (from #578's fix) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-11 13:05 UTC, commit `5315132` (medium review of the changes merged to `main` since `b66a0fa`: the #577–581 fixes, the new interface tests and #582)
+
+`src/engine.rs:1616`: since #578, `chain_note_offs` delivers the block's controller messages to a muted chain's instruments every block, but never calls `process`, which is what drains an instrument's event queue. The Multi Sampler queues each CC64/120/123 (`queue` stops at `EVENTS_MAX`), so a pedal sending controllers all the time fills the queue and a later note-off is dropped without notice. A chain with a Multi Sampler muted while a half-pedal streams CC64: once the queue is full a key let go isn't queued, and the note hangs when the chain is unmuted.
+
+**Fix:** Deliver only the controllers that end notes (the pedal's last state, All Notes Off), or drain or clear the instrument's queue while muted (for example `process` into a scratch buffer).
