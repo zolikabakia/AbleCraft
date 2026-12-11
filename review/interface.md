@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(122).md).
+progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(118).md).
 
 ### - [x] 66. The note editor copies the whole Set every frame when folded to the scale (Medium)
 
@@ -240,16 +240,6 @@ note; with 100,000 notes that is stutter and memory churn.
 
 **Fix:** have `set_folders` mark `configure`'s OnceLock as done (or call `configure()` first), so a later `configure()` never overwrites folders set on purpose.
 
-### - [x] 415. View > Zoom In makes the interface smaller on a display scaled above 100 % (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-05 13:27 UTC, commit `db0b913` (targeted review of the interface panels and dialogs)
-- **Fixed:** 2026-12-07 17:16 UTC, on top of commit `4c07b09`. View > Zoom In and Zoom Out step from the setting (`prefs.ui_scale`), as Ctrl+= does, not from the window's zoom factor that holds the system's scaling.
-
-`src/menus.rs:676`: the menu starts from `ctx.zoom_factor()`, which `apply_zoom` sets to ui_scale divided by the system scale, and saves that ± 0.1 as the new ui_scale; Ctrl+= (`src/command_run.rs:111`) correctly starts from `self.prefs.ui_scale`. At 150 % Windows scaling, Zoom In sets 0.767 and the interface shrinks to 77 %, saved; Zoom Out makes it larger.
-
-**Fix:** use `self.prefs.ui_scale ± 0.1`, as the keyboard command does.
-
 ### - [x] 421. The Clip panel's Start, End, Position and Length can show an impossible sixteenth (Low)
 
 - **Status:** Fixed, not yet verified
@@ -300,17 +290,6 @@ note; with 100,000 notes that is stutter and memory churn.
 
 **Fix:** skip notes outside `top`, and reuse one point buffer.
 
-### - [x] 423. Dragging a rack from the browser into a chain nests a rack inside a rack (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-05 13:27 UTC, commit `db0b913` (targeted review of the interface panels and dialogs)
-- **Fixed:** 2026-12-06 13:44 UTC, on top of commit `d1496dd`. A rack or kit dropped from the browser onto a rack's chain is refused, as the Add Device menu leaves them out.
-- **Note:** 2026-12-07 UTC. Put back from the verified list: the fix was checked only by reading, which is not a test, CI run or try-out.
-
-`src/rackview.rs:454`: the chain's Add Device menu leaves racks out on purpose (`filter(|i| i.id != "rack")` at `:423`), but the drop rules out only samples, clips, templates and Set files, so 'Audio Effect Rack' dropped on a rack's device area goes into the selected chain.
-
-**Fix:** refuse items whose device is a rack (or a kit), as the menu does; check how the engine and panel handle a rack two deep (#152).
-
 ### - [x] 197. The MPE tab freezes the window on a Set with a time signature of 0 (Low)
 
 - **Status:** Fixed, not yet verified
@@ -322,21 +301,6 @@ note; with 100,000 notes that is stutter and memory churn.
 `src/mpe.rs:34`: `clip_bar_len` returns `bar_len()`, which is 0 when `sig_num` is 0, so `b += bar` never moves and `while b <= len` never ends. `Song::fix` does not repair a 0 signature (#58). Open a hand-edited or foreign Set with `sig_num: 0`, select a MIDI clip and open Clip View > MPE: the window stops answering and unsaved work is lost. A different trigger from #28's huge length.
 
 **Fix:** `let bar = self.song.clip_bar_len(nc).max(1.0/16.0)`, cap the number of lines, and clamp the signature in `Song::fix` (#58).
-
-### - [x] 170. Rack macro mappings move to the wrong chain or device (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Fixed:** 2026-12-07 01:41 UTC, in commit `b0988b6`.
-- **Note:** 2026-12-07 UTC. Put back from the verified list: it was covered only by tests that would also pass without the fix, or by reading; it needs a test that fails without it.
-
-`src/rackview.rs:259`: Duplicate Chain inserts the copy after the original without shifting the
-macro mappings on later chains (Delete Chain does shift them), and Add Device (`:446`) and a browser
-drop (`:461`) put MIDI effects at the front without shifting the device numbers. A macro on chain
-B's filter ends up moving the copy's device; a macro on a Reverb ends up on the Synth.
-
-**Fix:** when a chain or device is inserted, raise the chain and device numbers of every mapping at
-or after the insert point.
 
 ### - [x] 509. A second, different file dialog asked for in the same frame is silently dropped (Low)
 
@@ -437,16 +401,6 @@ or after the insert point.
 `src/craftui.rs:128`: `craft_theme()` is called from `root_input` before every pass and always formats the whole theme JSON (23 colour lookups, about 1.5 KB) before checking its cache, which only skips the parse.
 
 **Fix:** Key the cache on `theme::current()` with the brightness and saturation, and build the JSON only when that key changes.
-
-### - [x] 539. After New or Open, tracks can show the old Set's lane heights and automation lanes (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-09 07:46 UTC, commit `af9fea6` (medium review of part 6a, interface main views)
-- **Fixed:** 2026-12-09 16:40 UTC, on top of commit `289c039`. Opening or starting a Set clears the lane heights, shown automation lanes and peak holds kept by track id.
-
-`src/app.rs:3687`: `lane_h`, `auto_show` and `peak_hold` are keyed by track uid, which are small per-Set counters, but `replace_song` and `fresh_set_view` never clear them. With track uid 3's lane dragged to 300 px and Automation Mode on in Set A, opening Set B, whose track also has uid 3, shows that lane 300 px tall with its automation lane, and Automation Mode reads as on.
-
-**Fix:** Clear `lane_h`, `auto_show` and `peak_hold` in `replace_song` before the `.als` folded heights are put in.
 
 ### - [x] 548. With the computer MIDI keyboard on a non-QWERTY layout, some key mappings never fire and some note keys stop playing (Low)
 

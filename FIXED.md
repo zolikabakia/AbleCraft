@@ -1,7 +1,7 @@
 # AbleCraft: fixed and verified
 
 Every review finding whose fix is in and has been shown to work, with how it was shown. The
-findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(122).md`](ISSUES(122).md);
+findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(118).md`](ISSUES(118).md);
 the rules for both lists are there, under "How findings are tracked".
 
 A finding moves here only once a test, a CI run or a try-out shows its fix works (or, for a
@@ -9,7 +9,7 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES(N).md` under a new number that names the old one.
 
-On 2026-12-11 this list holds 468 findings: 30 High, 220 Medium and 218 Low.
+On 2026-12-11 this list holds 472 findings: 30 High, 222 Medium and 220 Low.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
@@ -130,7 +130,7 @@ of the commit that took the finding off the open list (named after it).
 | 470 | Medium | After the output changes sample rate, MIDI clock out stops |  | 2026-12-07 01:41, `b0988b6` | Test `a_new_output_rate_keeps_midi_out_and_the_groove` |
 | 492 | Medium | All Notes Off from a keyboard leaves channel 1's notes and earlier notes on a channel held, and cuts other channels' notes | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `all_notes_off_ends_every_note_of_its_channel`, checked to fail with the fix taken out |
 
-## Interface (101)
+## Interface (105)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -235,6 +235,10 @@ of the commit that took the finding off the open list (named after it).
 | 171 | Medium | Stretch ×2 or /2 leaves the loop and markers behind | 2026-12-07 01:41 | 2026-12-11 13:34 | Test `app::app_tests::stretching_a_clip_takes_its_loop_and_markers_along` (presses ×2 and /2 in the clip panel), checked to fail with the fix taken out (the loop and markers stayed at 4, 2 and 8) |
 | 165 | Low | Automation points snap to the grid with Snap off | 2026-12-07 17:16 | 2026-12-11 13:34 | Test `arrange::menu_delete_tests::automation_points_snap_only_with_snap_on` (double-clicks the lane at beat 1.4), checked to fail with the fix taken out (the point snapped to beat 1) |
 | 162 | Medium | A clip dropped or pasted onto a group or frozen track disappears | 2026-12-05 17:28 | 2026-12-11 13:34 | Paste: test `scene_mappings_follow_and_clips_stay_off_groups`. Session drop: test `a_session_clip_is_not_dropped_onto_a_group_or_frozen_track`. Arrangement drag: test `arrange::clip_drag_view_tests::a_clip_is_not_dragged_onto_a_group_or_frozen_lane`. Each checked to fail with its check taken out (the group and frozen halves of the lane drag on their own too) |
+| 170 | Medium | Rack macro mappings move to the wrong chain or device | 2026-12-07 01:41 | 2026-12-11 14:06 | Tests `duplicating_a_chain_keeps_the_macros_on_their_chains` (Duplicate Chain from the chain's menu) and `devices_dropped_into_a_chain` (a MIDI Chord dragged in front of the mapped instrument), each checked to fail with its macro fix-up taken out; the Add Device menu makes the same call |
+| 539 | Low | After New or Open, tracks can show the old Set's lane heights and automation lanes | 2026-12-09 16:40 | 2026-12-11 14:06 | Test `a_new_set_forgets_the_old_sets_lane_views`, checked to fail with the clears taken out of `replace_song` |
+| 415 | Medium | View > Zoom In makes the interface smaller on a display scaled above 100 % | 2026-12-07 17:16 | 2026-12-11 14:06 | Test `zoom_in_grows_the_interface_on_a_scaled_display` (native scaling 150 %, View > Zoom In through `run_command`), checked to fail with the step taken from the window's zoom factor again |
+| 423 | Low | Dragging a rack from the browser into a chain nests a rack inside a rack | 2026-12-06 13:44 | 2026-12-11 14:06 | Test `devices_dropped_into_a_chain`: a Rack dragged from the browser into a chain is refused; checked to fail with the refusal taken out (the rack went in) |
 
 ## Files (63)
 

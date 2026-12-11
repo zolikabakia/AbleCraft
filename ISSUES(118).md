@@ -5,7 +5,7 @@ The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
 Every finding is in one of two lists:
 
-- **This file (`ISSUES(122).md`) and `review/`:** every finding not yet shown to be solved: open,
+- **This file (`ISSUES(118).md`) and `review/`:** every finding not yet shown to be solved: open,
   fixed in part, or fixed and not yet verified. This file has the rules and the Work list, one
   row per finding; each finding's full write-up is in its category's file under `review/`.
 - **[`FIXED.md`](FIXED.md):** every finding that is fixed and verified, with how it was verified.
@@ -17,11 +17,11 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 
 |  | Count | Verified? |
 |---|---|---|
-| Fixed and verified (in `FIXED.md`) | 468 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 108 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed and verified (in `FIXED.md`) | 472 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
+| Fixed, not yet verified (here) | 104 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
 | Open, not fixed (here) | 11 | Nothing to verify yet |
-| Numbered findings | 590 | 468 fully verified (79 %) |
+| Numbered findings | 590 | 472 fully verified (80 %) |
 
 Separately:
 
@@ -253,8 +253,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-11 the list holds 4 High, 34 Medium and 82 Low findings
-and 2 Info: 11 open, 3 fixed in part and 108 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-11 the list holds 4 High, 32 Medium and 80 Low findings
+and 2 Info: 11 open, 3 fixed in part and 104 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -286,7 +286,6 @@ one leaves its group.
 | 444 | MIDI | Low | If opening the MIDI outputs takes more than 3 s, AbleCraft starts with none | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 22:28 |  |
 | 491 | MIDI | Low | A MIDI output plugged in or out while the outputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-09 07:05 | 2026-12-09 14:20 |  |
 | 363 | Interface | Medium | The first plug-in folder change of a session rescans the old folders | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 21:13 |  |
-| 415 | Interface | Medium | View > Zoom In makes the interface smaller on a display scaled above 100 % | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 17:16 |  |
 | 66 | Interface | Medium | The note editor copies the whole Set every frame when folded to the scale | Fixed, not yet verified | 2026-12-03 13:38 | 2026-12-07 15:42 |  |
 | 67 | Interface | Medium | A very long note or clip freezes the editors | Fixed, not yet verified | 2026-12-03 13:38 | 2026-12-04 07:33 |  |
 | 76 | Interface | Low | Show Similar Files freezes the window while it analyses every sample | Fixed, not yet verified | 2026-12-03 13:43 | 2026-12-05 21:59 |  |
@@ -310,9 +309,7 @@ one leaves its group.
 | 425 | Interface | Low | The drum pad panel's Volume knob jumps a quiet pad up and can store a macro's value | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 17:16 |  |
 | 426 | Interface | Low | The metronome popup's Volume goes to 200 %, Settings' slider only to 150 % | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 16:33 |  |
 | 448 | Interface | Low | The MPE tab builds a curve for every note with expression each frame, visible or not | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-07 16:11 |  |
-| 423 | Interface | Low | Dragging a rack from the browser into a chain nests a rack inside a rack | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-06 13:44 |  |
 | 197 | Interface | Low | The MPE tab freezes the window on a Set with a time signature of 0 | Fixed, not yet verified | 2026-12-04 05:02 | 2026-12-05 15:30 |  |
-| 170 | Interface | Medium | Rack macro mappings move to the wrong chain or device | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-07 01:41 |  |
 | 509 | Interface | Low | A second, different file dialog asked for in the same frame is silently dropped | Fixed, not yet verified | 2026-12-09 07:16 | 2026-12-09 14:20 |  |
 | 528 | Interface | Low | The Tuner names octaves one higher than the rest of AbleCraft | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 13:10 |  |
 | 530 | Interface | Low | Removing a drum pad's effect indexes the edited kit with positions found in the old one | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
@@ -323,7 +320,6 @@ one leaves its group.
 | 535 | Interface | Low | A saved thread count above this computer's cores shows no choice in Settings but stays in use | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
 | 536 | Interface | Low | Settings re-applies the performance settings every frame it is shown | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
 | 537 | Interface | Low | The craft theme's JSON is rebuilt before every frame | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
-| 539 | Interface | Low | After New or Open, tracks can show the old Set's lane heights and automation lanes | Fixed, not yet verified | 2026-12-09 07:46 | 2026-12-09 16:40 |  |
 | 548 | Interface | Low | With the computer MIDI keyboard on a non-QWERTY layout, some key mappings never fire and some note keys stop playing | Fixed, not yet verified | 2026-12-09 07:46 | 2026-12-09 16:40 |  |
 | 86 | Tests and startup | High | If the DirectX/Vulkan/Metal renderer can't start, AbleCraft never opens again | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-04 05:42 |  |
 | 90 | Tests and startup | Medium | The worst findings (#1, #17, #34, #55) have no test | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-08 16:11 |  |
@@ -391,7 +387,7 @@ one leaves its group.
 - [Audio engine](review/audio-engine.md) (10)
 - [Security and network](review/security-and-network.md) (8)
 - [MIDI](review/midi.md) (4)
-- [Interface](review/interface.md) (40)
+- [Interface](review/interface.md) (36)
 - [Files](review/files.md) (1)
 - [Instruments and effects](review/instruments-and-effects.md) (6)
 - [Song model and editing](review/song-model-and-editing.md) (1)

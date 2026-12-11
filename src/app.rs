@@ -8952,6 +8952,103 @@ mod app_tests {
         assert!(app.song.tracks[pi].slots[1].is_some(), "a plain track takes the clip");
     }
 
+    /// Duplicate Chain from a rack chain's menu: a macro mapped onto a later chain stays on that
+    /// chain, now one further down (#170).
+    #[test]
+    fn duplicating_a_chain_keeps_the_macros_on_their_chains() {
+        use crate::model::{Chain, MacroMap};
+        use crate::testui::Harness;
+        let mut app = App::for_tests();
+        let mut rack = app.song.device("rack").unwrap();
+        let comp = app.song.device("compressor").unwrap();
+        let verb = app.song.device("room_reverb").unwrap();
+        rack.chains = vec![Chain { name: "One".into(), devices: vec![comp], ..Default::default() }, Chain { name: "Two".into(), devices: vec![verb], ..Default::default() }];
+        rack.macro_maps = vec![MacroMap { mac: 0, chain: 1, dev: 0, param: 0, lo: 0.0, hi: 1.0 }];
+        let d = rack.clone();
+        let mut nd = rack;
+        let mut h = Harness::new(900.0, 300.0);
+        let body = h.area;
+        let mut changed = false;
+        let mut view = |ui: &mut egui::Ui| app.rack_view(ui, body, &d, &mut nd, &mut changed);
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        let row = h.rect_of(egui::Id::new(("rk_ch", d.uid, 0usize))).expect("chain One's row");
+        h.click(row.center(), true, &mut view);
+        assert!(h.click_label("Duplicate Chain", &mut view), "the chain's menu: {:?}", h.labels());
+        drop(view);
+        assert_eq!(nd.chains.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), vec!["One", "One Copy", "Two"]);
+        assert_eq!(nd.macro_maps[0].chain, 2, "the macro stays on chain Two");
+    }
+
+    /// Devices dragged from the browser into a rack's chain: a MIDI effect goes in front of the
+    /// instrument and the macro mapped onto that instrument follows it (#170); a rack dropped in
+    /// is refused, as the Add Device menu leaves racks out (#423).
+    #[test]
+    fn devices_dropped_into_a_chain() {
+        use crate::model::{Chain, MacroMap};
+        use crate::testui::Harness;
+        let mut app = App::for_tests();
+        let mut rack = app.song.device("rack").unwrap();
+        let synth = app.song.device("subtractive_synth").unwrap();
+        rack.chains = vec![Chain { name: "Keys".into(), devices: vec![synth], ..Default::default() }];
+        rack.macro_maps = vec![MacroMap { mac: 0, chain: 0, dev: 0, param: 0, lo: 0.0, hi: 1.0 }];
+        let d = rack.clone();
+        let mut nd = rack;
+        let mut h = Harness::new(900.0, 300.0);
+        let body = h.area;
+        let mut changed = false;
+        let mut drop_in = |h: &mut Harness, app: &mut App, nd: &mut crate::model::Device, item: BrowserItem| {
+            let mut view = |ui: &mut egui::Ui| app.rack_view(ui, body, &d, nd, &mut changed);
+            h.frame(vec![], &mut view);
+            let add = h.rect_of(egui::Id::new(("rk_adddev", d.uid))).expect("the chain's Add Device button");
+            let at = add.center() + egui::vec2(0.0, 40.0);
+            egui::DragAndDrop::set_payload(&h.ctx, item);
+            h.frame(vec![egui::Event::PointerMoved(at)], &mut view);
+            h.frame(vec![egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed: false, modifiers: Default::default() }], &mut view);
+            h.frame(vec![], &mut view);
+        };
+        drop_in(&mut h, &mut app, &mut nd, BrowserItem::Effect("midi_chord"));
+        let kinds = |nd: &crate::model::Device| nd.chains[0].devices.iter().map(|x| x.kind.clone()).collect::<Vec<_>>();
+        assert_eq!(kinds(&nd), vec!["midi_chord", "subtractive_synth"], "the MIDI effect went in front");
+        assert_eq!((nd.macro_maps[0].chain, nd.macro_maps[0].dev), (0, 1), "the macro follows the instrument");
+        drop_in(&mut h, &mut app, &mut nd, BrowserItem::Effect("rack"));
+        assert_eq!(kinds(&nd), vec!["midi_chord", "subtractive_synth"], "no rack inside the rack");
+    }
+
+    /// New Set: the lane heights and shown automation lanes kept by track id are cleared, so the
+    /// new Set's tracks (which may reuse the ids) start as they should (#539).
+    #[test]
+    fn a_new_set_forgets_the_old_sets_lane_views() {
+        let mut app = App::for_tests();
+        let uids: Vec<u64> = app.song.tracks.iter().map(|t| t.uid).collect();
+        for &u in &uids {
+            app.lane_h.insert(u, 140.0);
+            app.auto_show.insert(u);
+        }
+        app.new_set();
+        assert!(app.lane_h.is_empty(), "no lane height left from the old Set: {:?}", app.lane_h);
+        assert!(app.auto_show.is_empty(), "no automation lane left shown");
+    }
+
+    /// View > Zoom In on a display scaled to 150 %: the interface grows, a step from the zoom
+    /// setting - not from the window's zoom factor, which holds the system's scaling (#415).
+    #[test]
+    fn zoom_in_grows_the_interface_on_a_scaled_display() {
+        let mut app = App::for_tests();
+        let ctx = egui::Context::default();
+        let mut input = egui::RawInput::default();
+        input.viewports.entry(egui::ViewportId::ROOT).or_default().native_pixels_per_point = Some(1.5);
+        let _ = ctx.run_ui(input.clone(), |_| {});
+        app.prefs.ui_scale = 1.0;
+        App::apply_zoom(&ctx, 1.0);
+        let _ = ctx.run_ui(input.clone(), |_| {});
+        let before = ctx.zoom_factor();
+        assert!(app.run_command(&ctx, "view.zoom_in"));
+        let _ = ctx.run_ui(input, |_| {});
+        assert!((app.prefs.ui_scale - 1.1).abs() < 1e-4, "the setting went up a step: {}", app.prefs.ui_scale);
+        assert!(ctx.zoom_factor() > before, "the interface grew: {before} -> {}", ctx.zoom_factor());
+    }
+
     /// Cut with notes selected cuts the notes, not the clip, whatever has the focus (#157);
     /// Snap to Scale that moves no note makes no undo step (#413).
     #[test]

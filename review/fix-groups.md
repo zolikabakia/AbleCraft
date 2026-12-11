@@ -1,13 +1,13 @@
 # Fix groups
 
-The open findings of [`ISSUES(122).md`](../ISSUES(122).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(118).md`](../ISSUES(118).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-11 14:00 UTC: 7 groups with open work (14 open or partly fixed findings), and 15
-groups whose findings are all fixed and wait to be verified. 99 grouped findings are fixed and not
+As of 2026-12-11 14:06 UTC: 7 groups with open work (14 open or partly fixed findings), and 15
+groups whose findings are all fixed and wait to be verified. 95 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -76,7 +76,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #394 (Medium - fixed, not yet verified): The granular instruments look up controls by name inside per-sample and per-grain loops
 - #389 (Low - fixed, not yet verified): If the Convolution Reverb's builder thread dies, the reverb stops updating and frees partitions on the audio thread
 
-## 6. Interface details (1 Medium, 16 Low)
+## 6. Interface details (15 Low)
 
 **Shared fix:** Small per-widget fixes.
 
@@ -88,8 +88,6 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #528 (Low - fixed, not yet verified): The Tuner names octaves one higher than the rest of AbleCraft
 - #509 (Low - fixed, not yet verified): A second, different file dialog asked for in the same frame is silently dropped
 - #197 (Low - fixed, not yet verified): The MPE tab freezes the window on a Set with a time signature of 0
-- #423 (Low - fixed, not yet verified): Dragging a rack from the browser into a chain nests a rack inside a rack
-- #415 (Medium - fixed, not yet verified): View > Zoom In makes the interface smaller on a display scaled above 100 %
 - #80 (Low - fixed, not yet verified): A very short fader jumps to +6 dB when pressed
 - #175 (Low - fixed, not yet verified): Cycle Blend's view caches analyses by memory address
 - #176 (Low - fixed, not yet verified): Loading Cycle Blend's source B also fills an empty A
@@ -134,13 +132,11 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #313 (Low - fixed, not yet verified): linux-feature-check finds nothing when run outside the repository root
 - #436 (Low - fixed, not yet verified): remove-unused-files.ps1 cuts the first letter off every path when the repository is at a drive root
 
-## 11. Ids and indices left stale after inserts, deletes and moves (1 Medium, 2 Low)
+## 11. Ids and indices left stale after inserts, deletes and moves (1 Low)
 
 **Shared fix:** Refer to tracks, chains, devices and clips by id instead of by position.
 
-- #539 (Low - fixed, not yet verified): After New or Open, tracks can show the old Set's lane heights and automation lanes
 - #530 (Low - fixed, not yet verified): Removing a drum pad's effect indexes the edited kit with positions found in the old one
-- #170 (Medium - fixed, not yet verified): Rack macro mappings move to the wrong chain or device
 
 ## 19. Hanging notes (1 Medium, 1 Low)
 
