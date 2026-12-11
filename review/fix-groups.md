@@ -1,13 +1,13 @@
 # Fix groups
 
-The open findings of [`ISSUES(97).md`](../ISSUES(97).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(96).md`](../ISSUES(96).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-11 14:45 UTC: 7 groups with open work (15 open or partly fixed findings), and 14
-groups whose findings are all fixed and wait to be verified. 73 grouped findings are fixed and not
+As of 2026-12-11 14:49 UTC: 7 groups with open work (15 open or partly fixed findings), and 14
+groups whose findings are all fixed and wait to be verified. 72 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -67,7 +67,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #21 (Medium - fixed, not yet verified): The output waits on a lock shared with the input callback
 - #394 (Medium - fixed, not yet verified): The granular instruments look up controls by name inside per-sample and per-grain loops
 
-## 6. Interface details (13 Low)
+## 6. Interface details (12 Low)
 
 **Shared fix:** Small per-widget fixes.
 
@@ -76,7 +76,6 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #532 (Low - fixed, not yet verified): The Generate picker marks no entry when a clip stores an index past the end
 - #531 (Low - fixed, not yet verified): Velocity Ramp uses the old values on the frame they are dragged or reset
 - #528 (Low - fixed, not yet verified): The Tuner names octaves one higher than the rest of AbleCraft
-- #197 (Low - fixed, not yet verified): The MPE tab freezes the window on a Set with a time signature of 0
 - #80 (Low - fixed, not yet verified): A very short fader jumps to +6 dB when pressed
 - #175 (Low - fixed, not yet verified): Cycle Blend's view caches analyses by memory address
 - #176 (Low - fixed, not yet verified): Loading Cycle Blend's source B also fills an empty A

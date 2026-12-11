@@ -162,6 +162,31 @@ fn fmt_val(lane: usize, v: f32) -> String {
     if lane == 0 { format!("{v:+.1} st") } else { format!("{:.0}%", v * 100.0) }
 }
 
+/// The MPE tab on a clip of a huge length: its bar lines are counted and thinned to one per
+/// two pixels, so a frame draws a few hundred of them, not one per bar (#197: with a step of
+/// nothing, or a length out of reach, the window froze).
+#[cfg(test)]
+mod huge_clip_tests {
+    use super::*;
+
+    #[test]
+    fn a_huge_clip_draws_a_bounded_number_of_lines() {
+        let mut app = App::for_tests();
+        let mut clip = Clip::midi("long", [0, 0, 0], 1_000_000.0);
+        clip.sig = Some((0, 4));
+        let area = Rect::from_min_max(pos2(0.0, 0.0), pos2(1200.0, 700.0));
+        let ctx = egui::Context::default();
+        let input = egui::RawInput { screen_rect: Some(area), ..Default::default() };
+        let t0 = std::time::Instant::now();
+        let out = ctx.run_ui(input, |ui| {
+            let _ = app.mpe_editor(ui, area, &mut clip);
+        });
+        let shapes = out.shapes.len();
+        assert!(shapes < 5_000, "a bounded number of shapes: {shapes}");
+        assert!(t0.elapsed().as_secs() < 5, "drawn at once");
+    }
+}
+
 /// MPE point drags through the real editor (headless, pointer events): a quick flick moves the
 /// point under the press instead of adding one where the flick ended (#443), and a drag stops
 /// when another note is picked meanwhile instead of moving that note's point (#499).

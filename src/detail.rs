@@ -3345,6 +3345,28 @@ mod note_copy_drag_tests {
 
 /// A clip envelope's last point dragged when its neighbour lies past the envelope's end (the clip
 /// was shortened after they were drawn) (#259).
+/// A clip of a huge length in the envelope editor: the grid's lines are counted and thinned to
+/// one per two pixels, so a frame draws a bounded number of them, not one per bar (#67).
+#[cfg(test)]
+mod huge_envelope_tests {
+    use super::*;
+    use crate::model::Clip;
+
+    #[test]
+    fn a_huge_clip_draws_a_bounded_envelope_grid() {
+        let mut app = App::for_tests();
+        let a = app.song.add_track(TrackKind::Midi, 0);
+        let mut clip = Clip::midi("long", [0, 0, 0], 1_000_000.0);
+        app.song.tracks[a].slots[0] = Some(clip.clone());
+        let area = Rect::from_min_max(pos2(0.0, 0.0), pos2(1200.0, 400.0));
+        let ctx = egui::Context::default();
+        let out = ctx.run_ui(egui::RawInput { screen_rect: Some(area), ..Default::default() }, |ui| {
+            let _ = app.clip_envelopes(ui, area, &mut clip, ClipSel::Slot(a, 0));
+        });
+        assert!(out.shapes.len() < 5_000, "a bounded grid: {} shapes", out.shapes.len());
+    }
+}
+
 #[cfg(test)]
 mod envelope_drag_tests {
     use super::*;

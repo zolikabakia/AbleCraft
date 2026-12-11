@@ -2940,6 +2940,34 @@ mod header_value_tests {
 /// Dragging a clip through the real Arrangement view (headless, with pointer events): a clip
 /// moved onto another track and then sideways leaves that track's own automation where it was
 /// (#540); and, on its own track, it carries only the points it sat on (#161).
+/// A short loop in a very long arrangement clip, scrolled far into it: the loop seams are
+/// drawn from the first pass on screen, at most 512, not every one from the clip's start (#67).
+#[cfg(test)]
+mod loop_seam_tests {
+    use super::*;
+    use crate::model::Clip;
+
+    #[test]
+    fn far_into_a_long_looped_clip_the_seams_are_bounded() {
+        let mut app = App::for_tests();
+        app.view = crate::app::View::Arrange;
+        let a = app.song.add_track(TrackKind::Midi, 0);
+        let mut c = Clip::midi("loop", [0, 0, 0], 1.0);
+        c.looping = true;
+        app.song.tracks[a].arrangement.push(ArrClip::new(0.0, 400_000.0, c));
+        app.finish_edit();
+        app.arr_scroll = 399_000.0;
+        let area = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1400.0, 700.0));
+        let ctx = egui::Context::default();
+        let mut shapes = 0;
+        for k in 0..2 {
+            let out = ctx.run_ui(egui::RawInput { time: Some(k as f64 * 0.05), screen_rect: Some(area), ..Default::default() }, |ui| app.arrange_view(ui));
+            shapes = out.shapes.len();
+        }
+        assert!(shapes < 20_000, "a bounded number of seams: {shapes} shapes");
+    }
+}
+
 #[cfg(test)]
 mod clip_drag_view_tests {
     use super::*;

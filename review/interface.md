@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(97).md`](../ISSUES(97).md).
+progress and the Work list of every finding are in [`ISSUES(96).md`](../ISSUES(96).md).
 
 ### - [x] 66. The note editor copies the whole Set every frame when folded to the scale (Medium)
 
@@ -23,6 +23,7 @@ times a second: stutter, CPU and memory taken from the audio. The same clone is 
 - **Re-checked:** 2026-12-03 14:25 UTC, still present; a fourth place: the note editor's beat lines (`src/detail.rs:1726`) draw every bar of a zoomed-out long clip (second pass of part 6a)
 - **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). The envelope grid counts its lines (at most one per two pixels), loop seams start at the first visible pass (at most 512), E+click looks only near the click; lengths are limited as for #28.
 - **Note:** 2026-12-07 00:59 UTC. The length limits are verified by `huge_lengths_are_held_in_reach` (fails without them); the three bounded loops (E+click, the envelope grid, the loop seams) were checked by reading only and are still to be tried.
+- **Note:** 2026-12-11 14:49 UTC. Tests on 2026-12-11: `detail::huge_envelope_tests::a_huge_clip_draws_a_bounded_envelope_grid` and `arrange::loop_seam_tests::far_into_a_long_looped_clip_the_seams_are_bounded` each fail with their bound taken out (500,124 and 399,833 shapes). Still only read: E+click looking at the grid lines near the click.
 
 The same kind of loop as #28, in three more places: E+click to split a note scans every grid step of
 the note's length (`src/detail.rs:2172`); the clip envelope editor draws one grid line per beat over
@@ -235,18 +236,6 @@ note; with 100,000 notes that is stutter and memory churn.
 `src/mpe.rs:53`: a 17-point Vec and line shape per note per frame, including notes outside the view, so a clip with thousands of MPE-recorded notes slows the window.
 
 **Fix:** skip notes outside `top`, and reuse one point buffer.
-
-### - [x] 197. The MPE tab freezes the window on a Set with a time signature of 0 (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 05:02 UTC, commit `3c2e5d3` (part 2, second pass with no finding limit)
-- **Re-checked:** 2026-12-05 14:21 UTC, still present (targeted review of the rest of part 2)
-- **Fixed:** 2026-12-05 15:30 UTC, on top of commit `07a31e6`. The MPE tab's bar step is at least a sixteenth and its lines are counted; `Song::fix` repairs a 0 signature (#58).
-- **Note:** 2026-12-07 UTC. Put back from the verified list: it was covered only by tests that would also pass without the fix, or by reading; it needs a test that fails without it.
-
-`src/mpe.rs:34`: `clip_bar_len` returns `bar_len()`, which is 0 when `sig_num` is 0, so `b += bar` never moves and `while b <= len` never ends. `Song::fix` does not repair a 0 signature (#58). Open a hand-edited or foreign Set with `sig_num: 0`, select a MIDI clip and open Clip View > MPE: the window stops answering and unsaved work is lost. A different trigger from #28's huge length.
-
-**Fix:** `let bar = self.song.clip_bar_len(nc).max(1.0/16.0)`, cap the number of lines, and clamp the signature in `Song::fix` (#58).
 
 ### - [x] 528. The Tuner names octaves one higher than the rest of AbleCraft (Low)
 
