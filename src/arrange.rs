@@ -119,6 +119,11 @@ pub fn draw_clip_body_at(p: &egui::Painter, body: Rect, clip: &Clip, len: f64, o
         }
         return;
     }
+    // an audio clip whose file wasn't found: marked, with the file's name
+    if let Some(a) = clip.audio.as_ref() {
+        crate::missing::draw_missing_audio(p, body, &a.path);
+        return;
+    }
     if clip.notes.is_empty() {
         return;
     }
@@ -2961,7 +2966,8 @@ mod loop_seam_tests {
         let ctx = egui::Context::default();
         let mut shapes = 0;
         for k in 0..2 {
-            let out = ctx.run_ui(egui::RawInput { time: Some(k as f64 * 0.05), screen_rect: Some(area), ..Default::default() }, |ui| app.arrange_view(ui));
+            let mut out = ctx.run_ui(egui::RawInput { time: Some(k as f64 * 0.05), screen_rect: Some(area), ..Default::default() }, |ui| app.arrange_view(ui));
+            out.textures_delta.clear();
             shapes = out.shapes.len();
         }
         assert!(shapes < 20_000, "a bounded number of seams: {shapes} shapes");

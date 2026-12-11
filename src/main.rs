@@ -49,11 +49,13 @@ mod plugkeys;
 mod drumbusview;
 mod editops;
 mod midifile;
+mod missing;
 mod selkeep;
 mod sfz;
 mod sf2;
 mod bench;
 mod demo;
+mod desktop;
 mod demo_song3;
 mod docs;
 mod manual_pdf;
@@ -278,7 +280,8 @@ fn main() -> eframe::Result<()> {
         std::process::exit(1);
     };
     match &cli.mode {
-        Mode::Window => {}
+        // (on Linux: the .ablecraft file type and the menu entry, when they aren't set up yet)
+        Mode::Window => desktop::register_in_background(),
         Mode::Help => {
             println!("AbleCraft {}", app::version_text());
             println!("{USAGE}");

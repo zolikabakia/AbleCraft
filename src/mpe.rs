@@ -178,9 +178,10 @@ mod huge_clip_tests {
         let ctx = egui::Context::default();
         let input = egui::RawInput { screen_rect: Some(area), ..Default::default() };
         let t0 = std::time::Instant::now();
-        let out = ctx.run_ui(input, |ui| {
+        let mut out = ctx.run_ui(input, |ui| {
             let _ = app.mpe_editor(ui, area, &mut clip);
         });
+        out.textures_delta.clear();
         let shapes = out.shapes.len();
         assert!(shapes < 5_000, "a bounded number of shapes: {shapes}");
         assert!(t0.elapsed().as_secs() < 5, "drawn at once");

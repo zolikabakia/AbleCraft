@@ -1114,6 +1114,29 @@ pub struct Device {
     /// A rack's stored macro settings ("variations"): a name and the eight macro values.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub macro_vars: Vec<(String, [f32; 8])>,
+    /// A hosted plug-in's name, maker and format, saved with it: on a computer without the
+    /// plug-in, its place in the chain still says what it was (and a copy in another format can
+    /// be offered in its place).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugin: Option<PluginTag>,
+}
+
+/// What a hosted plug-in was, kept in the Set beside its id (see `Device::plugin`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PluginTag {
+    pub name: String,
+    #[serde(default)]
+    pub vendor: String,
+    /// "CLAP" or "VST3".
+    #[serde(default)]
+    pub format: String,
+}
+
+impl PluginTag {
+    /// The tag for plug-in `id` from the last scan's list, when it is in it.
+    pub fn of(id: &str) -> Option<PluginTag> {
+        crate::plugins::list().into_iter().find(|e| e.id == id).map(|e| PluginTag { name: e.name, vendor: e.vendor, format: e.format.to_string() })
+    }
 }
 
 /// One chain of a rack: its devices, its own volume, pan, mute and solo, and its zones - the
@@ -1381,6 +1404,7 @@ impl Device {
             sel_chain: 0,
             sel_in_chain: 0,
             macro_vars: vec![],
+            plugin: if crate::plugins::is_hosted(kind) { PluginTag::of(kind) } else { None },
         })
     }
     pub fn info(&self) -> Option<&'static soundcraft_dsp::PluginInfo> {
@@ -1437,6 +1461,11 @@ impl Device {
     pub fn display_name(&self) -> String {
         if !self.preset.is_empty() {
             return self.preset.clone();
+        }
+        // (a plug-in's saved name: also when it isn't installed here, where its id alone is all
+        // the device would otherwise have)
+        if let Some(t) = self.plugin.as_ref().filter(|t| !t.name.is_empty()) {
+            return t.name.clone();
         }
         device_title(&self.kind)
     }
@@ -4165,7 +4194,7 @@ mod time_tests {
 }
 
 fn unreachable_device(uid: u64) -> Device {
-    Device { uid, kind: "gain".into(), info: String::new(), on: true, params: vec![], preset: String::new(), sample: None, folded: false, pads: vec![], zones: vec![], pad_mix: vec![], sel_pad: 0, pad_view: 36, pads_by_note: true, show_chains: false, show_pad_panel: true, show_preset_name: true, hq: false, state: None, mod_target: None, mod_more: vec![], shown_params: vec![], sidechain: None, auto_select: false, kit_returns: vec![], chains: vec![], macro_maps: vec![], sel_chain: 0, sel_in_chain: 0, macro_vars: vec![] }
+    Device { uid, kind: "gain".into(), info: String::new(), on: true, params: vec![], preset: String::new(), sample: None, folded: false, pads: vec![], zones: vec![], pad_mix: vec![], sel_pad: 0, pad_view: 36, pads_by_note: true, show_chains: false, show_pad_panel: true, show_preset_name: true, hq: false, state: None, mod_target: None, mod_more: vec![], shown_params: vec![], sidechain: None, auto_select: false, kit_returns: vec![], chains: vec![], macro_maps: vec![], sel_chain: 0, sel_in_chain: 0, macro_vars: vec![], plugin: None }
 }
 
 #[cfg(test)]

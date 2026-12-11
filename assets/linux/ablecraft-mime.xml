@@ -4,6 +4,8 @@
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
   <mime-type type="application/x-ablecraft">
     <comment>AbleCraft Set</comment>
+    <!-- (a Set is JSON inside: a text editor can still be picked to open one) -->
+    <sub-class-of type="application/json"/>
     <glob pattern="*.ablecraft"/>
     <icon name="ablecraft"/>
   </mime-type>

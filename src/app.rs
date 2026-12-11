@@ -3973,7 +3973,9 @@ impl App {
                     let count = if refused.len() >= 64 { "64 or more".to_string() } else { refused.len().to_string() };
                     self.notify(&format!("Opened {}. {count} sample(s) on another computer weren't opened (first: {first}): add their folder under Places, then use Locate Missing Samples.", p.display()));
                 } else {
-                    self.notify(&format!("Opened {}", p.display()));
+                    // (and what this computer hasn't got: plug-ins not installed, samples not found)
+                    let missing = crate::missing::opening_note(&self.song);
+                    self.notify(&format!("Opened {}{missing}", p.display()));
                 }
             }
             Err(e) => self.notify(&e),
@@ -4037,6 +4039,11 @@ impl App {
             hosted(&mut t.devices, &mut |d| {
                 if let Some(s) = self.engine.lock().hosted_state(d.uid) {
                     d.state = Some(s);
+                }
+                // (and what it is, for a computer without it: Sets saved before the name was
+                // kept get it now, when this one knows the plug-in)
+                if d.plugin.is_none() {
+                    d.plugin = crate::model::PluginTag::of(&d.kind);
                 }
             });
         }
@@ -9023,14 +9030,14 @@ mod app_tests {
         use crate::model::{KeyMapping, MapTarget};
         let mut app = App::for_tests();
         let (u0, u1) = (app.song.tracks[0].uid, app.song.tracks[1].uid);
-        app.song.key_maps = vec![KeyMapping::new("Q".into(), MapTarget::Solo(u0)), KeyMapping::new("M".into(), MapTarget::Solo(u1))];
+        app.song.key_maps = vec![KeyMapping::new("Q", MapTarget::Solo(u0)), KeyMapping::new("M", MapTarget::Solo(u1))];
         app.keys_on = true;
         app.finish_edit();
         let ctx = egui::Context::default();
         let press = |app: &mut App, key: egui::Key, physical: egui::Key| {
             for pressed in [true, false] {
                 let ev = egui::Event::Key { key, physical_key: Some(physical), pressed, repeat: false, modifiers: Default::default() };
-                let _ = ctx.run_ui(egui::RawInput { events: vec![ev], ..Default::default() }, |ui| app.handle_keys(ui.ctx()));
+                ctx.run_ui(egui::RawInput { events: vec![ev], ..Default::default() }, |ui| app.handle_keys(ui.ctx())).textures_delta.clear();
             }
         };
         press(&mut app, egui::Key::Q, egui::Key::A);
@@ -9174,13 +9181,13 @@ mod app_tests {
         let ctx = egui::Context::default();
         let mut input = egui::RawInput::default();
         input.viewports.entry(egui::ViewportId::ROOT).or_default().native_pixels_per_point = Some(1.5);
-        let _ = ctx.run_ui(input.clone(), |_| {});
+        ctx.run_ui(input.clone(), |_| {}).textures_delta.clear();
         app.prefs.ui_scale = 1.0;
         App::apply_zoom(&ctx, 1.0);
-        let _ = ctx.run_ui(input.clone(), |_| {});
+        ctx.run_ui(input.clone(), |_| {}).textures_delta.clear();
         let before = ctx.zoom_factor();
         assert!(app.run_command(&ctx, "view.zoom_in"));
-        let _ = ctx.run_ui(input, |_| {});
+        ctx.run_ui(input, |_| {}).textures_delta.clear();
         assert!((app.prefs.ui_scale - 1.1).abs() < 1e-4, "the setting went up a step: {}", app.prefs.ui_scale);
         assert!(ctx.zoom_factor() > before, "the interface grew: {before} -> {}", ctx.zoom_factor());
     }

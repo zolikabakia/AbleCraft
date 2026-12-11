@@ -1,0 +1,136 @@
+//! Linux: the `.ablecraft` file type and the app-menu entry, registered for this user when the
+//! program starts and they aren't there yet. `install.sh` sets them up too, but the AppImage and
+//! a program just unpacked and run never did, so a Set showed as a plain text file and opening
+//! it didn't open AbleCraft. Nothing is written when they are already in place; an entry made
+//! by `install.sh` is left alone unless the program it names is gone (an AppImage moved).
+
+use std::path::{Path, PathBuf};
+
+const MIME_XML: &str = include_str!("../assets/linux/ablecraft-mime.xml");
+const DESKTOP: &str = include_str!("../assets/linux/ablecraft.desktop");
+const ICON_256: &[u8] = include_bytes!("../assets/icon/ablecraft-256.png");
+
+/// What `register` changed, so the desktop's caches are brought up to date for those only.
+#[derive(Debug, Default, PartialEq)]
+pub struct Changed {
+    pub mime: bool,
+    pub desktop: bool,
+    pub icon: bool,
+}
+
+/// The desktop entry, starting `exe` with the file it is given.
+fn desktop_entry(exe: &Path) -> String {
+    let mut s: String = DESKTOP.lines().filter(|l| !l.starts_with("Exec=")).map(|l| format!("{l}\n")).collect();
+    s.push_str(&format!("Exec=\"{}\" %f\n", exe.display()));
+    s
+}
+
+/// The program a desktop entry starts (its `Exec=` line's first word, quotes taken off).
+fn entry_program(entry: &str) -> Option<PathBuf> {
+    let line = entry.lines().find_map(|l| l.strip_prefix("Exec="))?.trim();
+    let prog = match line.strip_prefix('"') {
+        Some(rest) => rest.split('"').next()?,
+        None => line.split_whitespace().next()?,
+    };
+    Some(PathBuf::from(prog))
+}
+
+/// Puts the file type, the menu entry and the icon under `data` (the user's
+/// `$XDG_DATA_HOME`, usually `~/.local/share`) where they are missing or out of date.
+pub fn register(data: &Path, exe: &Path) -> std::io::Result<Changed> {
+    let mut ch = Changed::default();
+    let mime = data.join("mime").join("packages").join("ablecraft-mime.xml");
+    if std::fs::read_to_string(&mime).ok().as_deref() != Some(MIME_XML) {
+        std::fs::create_dir_all(mime.parent().unwrap_or(data))?;
+        std::fs::write(&mime, MIME_XML)?;
+        ch.mime = true;
+    }
+    let entry = data.join("applications").join("ablecraft.desktop");
+    let keep = std::fs::read_to_string(&entry).ok().and_then(|e| entry_program(&e)).is_some_and(|p| p.exists());
+    if !keep {
+        std::fs::create_dir_all(entry.parent().unwrap_or(data))?;
+        std::fs::write(&entry, desktop_entry(exe))?;
+        ch.desktop = true;
+    }
+    let icon = data.join("icons").join("hicolor").join("256x256").join("apps").join("ablecraft.png");
+    if !icon.exists() {
+        std::fs::create_dir_all(icon.parent().unwrap_or(data))?;
+        std::fs::write(&icon, ICON_256)?;
+        ch.icon = true;
+    }
+    Ok(ch)
+}
+
+/// At start-up (the window only), on a thread of its own: registers the file type for this
+/// user, then refreshes the desktop's databases for what changed. Skipped off Linux, for a run
+/// with its own home (`ABLECRAFT_HOME`: tests, try-outs, portable use) and when
+/// `ABLECRAFT_NO_DESKTOP_FILES` is set.
+pub fn register_in_background() {
+    if !cfg!(target_os = "linux") || std::env::var_os("ABLECRAFT_HOME").is_some() || std::env::var_os("ABLECRAFT_NO_DESKTOP_FILES").is_some() {
+        return;
+    }
+    std::thread::spawn(|| {
+        let data = match std::env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty()) {
+            Some(d) => PathBuf::from(d),
+            None => match std::env::var_os("HOME") {
+                Some(h) => PathBuf::from(h).join(".local").join("share"),
+                None => return,
+            },
+        };
+        // (an AppImage runs from a temporary mount: the entry names the AppImage file itself)
+        let exe = std::env::var_os("APPIMAGE").map(PathBuf::from).or_else(|| std::env::current_exe().ok());
+        let Some(exe) = exe else { return };
+        match register(&data, &exe) {
+            Ok(ch) => {
+                let run = |prog: &str, arg: PathBuf| {
+                    let _ = std::process::Command::new(prog).arg(arg).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
+                };
+                if ch.mime {
+                    log::info!("registered the .ablecraft file type in {}", data.display());
+                    run("update-mime-database", data.join("mime"));
+                }
+                if ch.desktop {
+                    run("update-desktop-database", data.join("applications"));
+                }
+            }
+            Err(e) => log::warn!("couldn't register the .ablecraft file type: {e}"),
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The file type, entry and icon are written once; a second start changes nothing; an
+    /// entry naming a program that is gone (a moved AppImage) is written again, one naming a
+    /// program that is there (from install.sh) is kept.
+    #[test]
+    fn the_file_type_is_registered_once_and_kept_up_to_date() {
+        let td = crate::test_dir::TestDir::new("desktop-files");
+        let dir = td.path().to_path_buf();
+        let exe = dir.join("AbleCraft.AppImage");
+        std::fs::write(&exe, b"x").unwrap();
+        let first = register(&dir, &exe).unwrap();
+        assert_eq!(first, Changed { mime: true, desktop: true, icon: true });
+        let mime = std::fs::read_to_string(dir.join("mime/packages/ablecraft-mime.xml")).unwrap();
+        assert!(mime.contains("*.ablecraft") && mime.contains("application/x-ablecraft"));
+        let entry = std::fs::read_to_string(dir.join("applications/ablecraft.desktop")).unwrap();
+        assert!(entry.contains("MimeType=application/x-ablecraft;"));
+        assert_eq!(entry_program(&entry).as_deref(), Some(exe.as_path()));
+        assert_eq!(entry.matches("Exec=").count(), 1);
+        assert_eq!(register(&dir, &exe).unwrap(), Changed::default(), "nothing to do the second time");
+        // the AppImage moved: the entry follows it
+        let moved = dir.join("Apps").join("AbleCraft.AppImage");
+        std::fs::create_dir_all(moved.parent().unwrap()).unwrap();
+        std::fs::rename(&exe, &moved).unwrap();
+        assert!(register(&dir, &moved).unwrap().desktop);
+        // an entry from install.sh naming a program that is there stays
+        let installed = dir.join("bin").join("ablecraft");
+        std::fs::create_dir_all(installed.parent().unwrap()).unwrap();
+        std::fs::write(&installed, b"x").unwrap();
+        std::fs::write(dir.join("applications/ablecraft.desktop"), desktop_entry(&installed)).unwrap();
+        assert!(!register(&dir, &moved).unwrap().desktop);
+        assert_eq!(entry_program(&std::fs::read_to_string(dir.join("applications/ablecraft.desktop")).unwrap()).as_deref(), Some(installed.as_path()));
+    }
+}
