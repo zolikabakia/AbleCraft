@@ -486,6 +486,20 @@ mod configure_tests {
         let r = rx.recv_timeout(std::time::Duration::from_secs(10));
         assert_eq!(r, Ok(true), "set up once, without hanging");
     }
+
+    /// The first folder change of a session (Settings > Plug-Ins) counts as set up: a later
+    /// `configure` doesn't put the saved, old folders back over it before it is saved (#363).
+    #[test]
+    fn a_folder_change_is_not_undone_by_the_saved_folders() {
+        let done: &'static OnceLock<()> = Box::leak(Box::new(OnceLock::new()));
+        let dir = std::env::temp_dir().join(format!("ablecraft-cfg-new-{}", std::process::id()));
+        set_folders_in(done, None, false, &[dir.to_string_lossy().to_string()]);
+        let r = std::panic::catch_unwind(|| configure_in(done, None, || panic!("the saved folders were put back")));
+        let none = search_override().unwrap_or_default();
+        soundcraft_clap_host::set_search_paths(Some(none.clone()));
+        soundcraft_vst3_host::set_search_paths(Some(none));
+        assert!(r.is_ok(), "the change stays");
+    }
 }
 
 /// Loads each installed plug-in bundle on its own, with a time limit, and says which hang.

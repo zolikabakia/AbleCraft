@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(100).md`](../ISSUES(100).md).
+progress and the Work list of every finding are in [`ISSUES(99).md`](../ISSUES(99).md).
 
 ### - [x] 66. The note editor copies the whole Set every frame when folded to the scale (Medium)
 
@@ -185,16 +185,6 @@ note; with 100,000 notes that is stutter and memory churn.
 `src/model.rs:2506`: `Song::fix` now goes through every note of every clip and sorts every automation lane and envelope, and `settle_edits` calls it on every frame with a pending edit, every frame of a drag included. Not measured: in a big Set (the stress Set's 128x64 clips) this may take milliseconds per frame, so a fader drag stutters.
 
 **Fix:** do the full cleanup when a Set, preset or MCP edit comes in, not in the per-frame settle path.
-
-### - [x] 363. The first plug-in folder change of a session rescans the old folders (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-05 12:33 UTC, commit `db0b913` (targeted review of `mcp`, `mcp_live`, `netsync`, `midi_in`, `plugins`)
-- **Fixed:** 2026-12-05 21:13 UTC, on top of commit `20a6dd8`. `set_folders` marks the hosts configured (`CONFIGURED`), so a later `configure()` never puts the saved (old) folders back over a change not saved yet.
-
-`src/plugins.rs:54`: `set_folders` sets the hosts' paths, then `scan_hosted` calls `allow_hosting`, which runs `configure()` for the first time; `configure()` reads `Prefs::load()` from disk, where the change is not saved yet, and calls `set_folders` again with the old folders. After a fresh start, removing D:/OldPlugins in Settings > Plug-Ins still scans it and writes its plug-ins to `plugin-list.json`, and the browser shows them until the next rescan.
-
-**Fix:** have `set_folders` mark `configure`'s OnceLock as done (or call `configure()` first), so a later `configure()` never overwrites folders set on purpose.
 
 ### - [x] 421. The Clip panel's Start, End, Position and Length can show an impossible sixteenth (Low)
 

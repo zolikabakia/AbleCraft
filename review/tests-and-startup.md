@@ -1,7 +1,7 @@
 # Code review findings: Tests and startup
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(100).md`](../ISSUES(100).md).
+progress and the Work list of every finding are in [`ISSUES(99).md`](../ISSUES(99).md).
 
 ### - [x] 84. `new_devices_are_made_outside_the_lock` fails at random (Low)
 
@@ -42,17 +42,6 @@ over Remote Desktop, or with an old graphics card.
 
 **Fix:** when `run_native` fails with wgpu, log the error, reset the setting and run again with
 OpenGL (`Renderer::Glow`); log any `run_native` error to the log file.
-
-### - [x] 96. A missing icon file builds the Windows exe without its icon, silently (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 13:47 UTC, commit `98281ca`
-- **Fixed:** 2026-12-07 23:05 UTC, on top of commit `394002a`. build.rs prints a `cargo:warning` when `assets/icon/ablecraft.res` is missing, and when the target can't take the icon.
-
-`build.rs`: if `assets/icon/ablecraft.res` is missing, the exe is built without its icon and no
-warning is printed. The rest of `build.rs` (paths, platform checks) is fine.
-
-**Fix:** print `cargo:warning=` when the file is missing, or fail the release build.
 
 ### - [x] 183. After a plug-in was loaded, a window error is lost and the exit code is 0 (Low)
 

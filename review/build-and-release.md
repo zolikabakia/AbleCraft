@@ -1,7 +1,7 @@
 # Code review findings: Build and release
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(100).md`](../ISSUES(100).md).
+progress and the Work list of every finding are in [`ISSUES(99).md`](../ISSUES(99).md).
 
 ### - [x] 12. Recording is silent in the macOS builds (High)
 
@@ -220,3 +220,12 @@ With `version = "0.4.0" # beta`, the files are named `0.4.0 # beta` and the tag 
 `tools/package-macos.sh:77`: without SIGN_IDENTITY only the linker's signature on the binary remains, none on the bundle as a whole. On Apple silicon, Gatekeeper usually calls such a downloaded app 'damaged' instead of offering Open Anyway as the header comment describes: a .dmg made with `sh tools/package-macos.sh` on an M-series Mac and shared gives 'AbleCraft is damaged and can't be opened' with no Open Anyway (see #314).
 
 **Fix:** When SIGN_IDENTITY is empty, ad-hoc sign the bundle (`codesign --force --deep -s - "$APP"`), as CI already does with SIGN_IDENTITY="-".
+
+### - [ ] 591. After building with `ablecraft.res` missing, putting it back still builds the Windows program without its icon (from #451's fix) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-11 14:37 UTC, commit `558d2f5` (by hand, trying out #96: a release build with the file moved away, then put back)
+
+`build.rs:16`: when `assets/icon/ablecraft.res` is missing, the script watches only `build.rs` (`rerun-if-changed=build.rs`), so Cargo never runs it again when the file comes back: the next builds replay the old warning ('assets/icon/ablecraft.res is missing: this build has no icon') and link no icon, until `build.rs` itself changes or the build folder is cleaned. Tried on 2026-12-11: with the file back, two further `cargo build --release` runs still printed the warning; touching `build.rs` brought the icon back.
+
+**Fix:** When the file is missing, watch its folder (`cargo:rerun-if-changed=assets/icon`), so the file coming back runs the script again; watching the missing file itself would run it on every build.

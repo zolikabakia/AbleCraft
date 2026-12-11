@@ -1,13 +1,13 @@
 # Fix groups
 
-The open findings of [`ISSUES(100).md`](../ISSUES(100).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(99).md`](../ISSUES(99).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-11 14:33 UTC: 7 groups with open work (14 open or partly fixed findings), and 14
-groups whose findings are all fixed and wait to be verified. 77 grouped findings are fixed and not
+As of 2026-12-11 14:37 UTC: 7 groups with open work (15 open or partly fixed findings), and 14
+groups whose findings are all fixed and wait to be verified. 75 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -30,6 +30,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Signing, notarization, runtime and file associations per platform.
 
+- #591 (Low): After building with `ablecraft.res` missing, putting it back still builds the Windows program without its icon (from #451's fix)
 - #567 (Low - fixed, not yet verified): A macOS build made without SIGN_IDENTITY isn't signed as a bundle, so a shared copy shows as 'damaged'
 - #563 (Low - fixed, not yet verified): The installers call a move between a release and its pre-release an update the wrong way round
 - #559 (Medium - fixed, not yet verified): Updating a Windows install made for all users can install a second copy instead (#342's fix doesn't cover it)
@@ -38,7 +39,6 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #16 (Medium): The Windows program is not signed, so SmartScreen warns about it
 - #342 (Medium - fixed in part, see #559): Installing a newer version gives no update prompt, and the install location is not remembered
 - #428 (Medium - fixed, not yet verified): On macOS, double-clicking a .ablecraft or .als file does not open it
-- #96 (Low - fixed, not yet verified): A missing icon file builds the Windows exe without its icon, silently
 - #112 (Low - fixed, not yet verified): The packaging and check scripts leave temporary folders behind
 - #432 (Low - fixed, not yet verified): The macOS release fails at random when hdiutil reports "Resource busy"
 - #433 (Low - fixed, not yet verified): On Linux, .ablecraft files are not associated with AbleCraft
@@ -204,11 +204,10 @@ Groups with open work are listed by their highest open priority, then by how muc
 Every finding in these groups is fixed. Each needs a test that fails without its fix, or a
 try-out in the app, before it moves to FIXED.md.
 
-### 33. Plug-in hosting (3 Medium, 1 Low)
+### 33. Plug-in hosting (2 Medium, 1 Low)
 
 **Shared fix:** Run the plug-in shutdown on every exit path and keep folder settings set on purpose.
 
 - #148 (Medium - fixed, not yet verified): Save as Default Set drops hosted plug-ins' settings
-- #363 (Medium - fixed, not yet verified): The first plug-in folder change of a session rescans the old folders
 - #439 (Medium - fixed, not yet verified): The command-line modes can hang on exit after loading a hosted plug-in
 - #183 (Low - fixed, not yet verified): After a plug-in was loaded, a window error is lost and the exit code is 0
