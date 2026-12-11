@@ -5,7 +5,7 @@ The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
 Every finding is in one of two lists:
 
-- **This file (`ISSUES(89).md`) and `review/`:** every finding not yet shown to be solved: open,
+- **This file (`ISSUES(88).md`) and `review/`:** every finding not yet shown to be solved: open,
   fixed in part, or fixed and not yet verified. This file has the rules and the Work list, one
   row per finding; each finding's full write-up is in its category's file under `review/`.
 - **[`FIXED.md`](FIXED.md):** every finding that is fixed and verified, with how it was verified.
@@ -17,11 +17,11 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 
 |  | Count | Verified? |
 |---|---|---|
-| Fixed and verified (in `FIXED.md`) | 502 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 74 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed and verified (in `FIXED.md`) | 503 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
+| Fixed, not yet verified (here) | 73 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
 | Open, not fixed (here) | 12 | Nothing to verify yet |
-| Numbered findings | 591 | 502 fully verified (85 %) |
+| Numbered findings | 591 | 503 fully verified (85 %) |
 
 Separately:
 
@@ -253,8 +253,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-11 the list holds 4 High, 23 Medium and 61 Low findings
-and 1 Info: 12 open, 3 fixed in part and 74 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-11 the list holds 4 High, 23 Medium and 60 Low findings
+and 1 Info: 12 open, 3 fixed in part and 73 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -289,7 +289,6 @@ one leaves its group.
 | 167 | Interface | Medium | Settings > Audio lists the system's inputs every frame | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-07 16:11 |  |
 | 168 | Interface | Medium | The browser does work that grows with the square of the list, every frame | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-08 13:49 |  |
 | 175 | Interface | Low | Cycle Blend's view caches analyses by memory address | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-08 17:22 |  |
-| 176 | Interface | Low | Loading Cycle Blend's source B also fills an empty A | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-07 16:33 |  |
 | 177 | Interface | Low | A theme test races the other theme tests | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-07 23:05 |  |
 | 178 | Interface | Low | The status bar's clip overview copies the whole clip every frame | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-07 15:42 |  |
 | 290 | Interface | Low | With Settings open, the interface takes the engine lock several times a frame | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-07 16:11 |  |
@@ -358,7 +357,7 @@ one leaves its group.
 - [Audio engine](review/audio-engine.md) (10)
 - [Security and network](review/security-and-network.md) (5)
 - [MIDI](review/midi.md) (4)
-- [Interface](review/interface.md) (20)
+- [Interface](review/interface.md) (19)
 - [Files](review/files.md) (1)
 - [Instruments and effects](review/instruments-and-effects.md) (3)
 - [Song model and editing](review/song-model-and-editing.md) (1)

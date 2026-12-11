@@ -504,3 +504,50 @@ mod slice_count_tests {
         assert!(line.as_deref().is_some_and(|l| l.starts_with("Zone 1 of 4")), "the line counts them: {line:?}");
     }
 }
+
+/// Cycle Blend's source B loaded before A (Load... answered with a file): A stays empty, not
+/// filled with B's sample (#176).
+#[cfg(test)]
+mod blend_load_tests {
+    use super::*;
+
+    #[test]
+    fn loading_b_first_leaves_a_empty() {
+        let dir = crate::test_dir::TestDir::new("blend-b");
+        let wav = dir.join("b.wav");
+        let spec = hound::WavSpec { channels: 1, sample_rate: 48_000, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+        let mut w = hound::WavWriter::create(&wav, spec).unwrap();
+        for i in 0..24_000 {
+            w.write_sample(((i as f32 * 0.05).sin() * 8000.0) as i16).unwrap();
+        }
+        w.finalize().unwrap();
+        let mut app = App::for_tests();
+        let mut dev = app.song.device("cycle_blend").unwrap();
+        dev.zones.clear();
+        let uid = dev.uid;
+        app.song.tracks[0].devices.push(dev);
+        app.finish_edit();
+        let d = app.song.tracks[0].devices.iter().find(|x| x.uid == uid).unwrap().clone();
+        let mut nd = d.clone();
+        let mut h = crate::testui::Harness::new(900.0, 400.0);
+        let body = h.area;
+        let mut changed = false;
+        let mut view = |ui: &mut egui::Ui| app.blend_view(ui, body, &d, &mut nd, &mut changed);
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        let loads = h.find_all("Load...");
+        assert_eq!(loads.len(), 2, "Load buttons for A and B: {:?}", h.labels());
+        h.click(loads[1].center(), false, &mut view);
+        drop(view);
+        let answer = wav.clone();
+        app.dialogs.set_override(Some(Box::new(move |_| craft_dialogs::Answer::Paths(vec![answer.clone()]))));
+        let frame = eframe::Frame::_new_kittest();
+        for _ in 0..3 {
+            app.file_dialogs_frame(&h.ctx, &frame);
+        }
+        let z = &app.song.tracks[0].devices.iter().find(|x| x.uid == uid).unwrap().zones;
+        assert_eq!(z.len(), 2, "A and B");
+        assert!(z[0].sample.data.is_none() && z[0].sample.path.is_empty(), "A stays empty: {}", z[0].sample.path);
+        assert!(z[1].sample.data.is_some(), "B has the sample");
+    }
+}

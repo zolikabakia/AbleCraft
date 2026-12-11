@@ -60,6 +60,13 @@ impl Harness {
         exact.or_else(|| self.nodes.iter().find(|(l, _)| l.trim().strip_prefix(label).is_some_and(|rest| rest.starts_with(' ')))).map(|(_, r)| *r)
     }
 
+    /// Where every widget labelled `label` was drawn on the last frame, in order.
+    pub fn find_all(&self, label: &str) -> Vec<Rect> {
+        let mut v: Vec<Rect> = self.nodes.iter().filter(|(l, _)| l.trim() == label).map(|(_, r)| *r).collect();
+        v.sort_by(|a, b| a.top().total_cmp(&b.top()).then(a.left().total_cmp(&b.left())));
+        v
+    }
+
     /// Whether `text` was painted on the last frame.
     pub fn shows(&self, text: &str) -> bool {
         self.painted.iter().any(|t| t == text)

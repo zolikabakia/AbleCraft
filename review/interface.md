@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(89).md`](../ISSUES(89).md).
+progress and the Work list of every finding are in [`ISSUES(88).md`](../ISSUES(88).md).
 
 ### - [x] 66. The note editor copies the whole Set every frame when folded to the scale (Medium)
 
@@ -105,17 +105,6 @@ address shows the old sample's analysis.
 
 **Fix:** keep the analysis with the audio data, drop it with the sample, and analyse off the
 interface thread (with #49).
-
-### - [x] 176. Loading Cycle Blend's source B also fills an empty A (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Fixed:** 2026-12-07 16:33 UTC, on top of commit `4c07b09`. Loading Cycle Blend's source B before A leaves A empty (a zone with no sample), not filled with B's sample.
-
-`src/zoneview.rs:321`: Load... on B with no A also puts the sample in A, though the comment says A
-stays as it is, so blending is a no-op until A is replaced.
-
-**Fix:** leave A empty, or say so in the comment and the hint.
 
 ### - [x] 177. A theme test races the other theme tests (Low)
 
