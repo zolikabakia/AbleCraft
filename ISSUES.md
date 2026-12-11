@@ -13,11 +13,11 @@ Every finding is in one of two lists:
 
 |  | Count | Verified? |
 |---|---|---|
-| Fixed and verified (in `FIXED.md`) | 399 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 169 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed and verified (in `FIXED.md`) | 405 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
+| Fixed, not yet verified (here) | 163 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 5 | The fixed half isn't verified on its own; the rest isn't fixed yet |
 | Open, not fixed (here) | 8 | Nothing to verify yet |
-| Numbered findings | 581 | 399 fully verified (69 %) |
+| Numbered findings | 581 | 405 fully verified (70 %) |
 
 Separately:
 
@@ -249,8 +249,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-11 the list holds 12 High, 59 Medium and 109 Low findings
-and 2 Info: 8 open, 5 fixed in part and 169 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-11 the list holds 12 High, 59 Medium and 103 Low findings
+and 2 Info: 8 open, 5 fixed in part and 163 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -351,8 +351,6 @@ one leaves its group.
 | 439 | Tests and startup | Medium | The command-line modes can hang on exit after loading a hosted plug-in | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 21:13 |  |
 | 84 | Tests and startup | Low | `new_devices_are_made_outside_the_lock` fails at random | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-07 23:05 |  |
 | 85 | Tests and startup | Low | The Network Sync test depends on timing | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-07 23:05 |  |
-| 482 | Tests and startup | Low | With an unknown ABLECRAFT_GRAPHICS value, a DirectX start that fails no longer puts the setting back | Fixed, not yet verified | 2026-12-07 01:31 | 2026-12-07 23:05 |  |
-| 91 | Tests and startup | Low | Any value of ABLECRAFT_WRITE_GOLDEN rewrites the golden data | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-07 23:05 |  |
 | 93 | Tests and startup | Low | The codec and export tests only check the left channel | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-07 23:05 |  |
 | 94 | Tests and startup | Low | A test opens the machine's real audio devices | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-07 23:05 |  |
 | 96 | Tests and startup | Low | A missing icon file builds the Windows exe without its icon, silently | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-07 23:05 |  |
@@ -366,18 +364,14 @@ one leaves its group.
 | 191 | Tests and startup | Low | A test helper returns a constant that looks like a measurement | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-07 23:05 |  |
 | 229 | Tests and startup | Low | Any window error switches the Graphics setting back to OpenGL | Fixed, not yet verified | 2026-12-04 06:00 | 2026-12-06 18:24 |  |
 | 299 | Tests and startup | Low | The stress report's "Wait now" column times a sync with nothing to do | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-07 23:05 |  |
-| 302 | Tests and startup | Low | The stacked stress Set is not mixed as its comment says | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-07 23:05 |  |
-| 303 | Tests and startup | Low | `--profile` lists the External Instrument stand-in as a real device | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-07 23:05 |  |
 | 304 | Tests and startup | Low | Re-recording the demo Set golden file fails without `tests/golden/` | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-07 23:05 |  |
 | 340 | Tests and startup | Low | The edit fuzz still uses `fix()` where the app now uses `sanitize()` | Fixed, not yet verified | 2026-12-04 12:39 | 2026-12-04 15:43 |  |
 | 398 | Tests and startup | Low | The every-control test silently skips any device whose two renders differ | Fixed, not yet verified | 2026-12-05 13:13 | 2026-12-07 23:05 |  |
-| 447 | Tests and startup | Low | The command tests pass for ids that have no handler | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-07 23:05 |  |
 | 452 | Tests and startup | Low | The capacity test and benchmark start mid-song without chasing the notes already sounding | Fixed, not yet verified | 2026-12-05 14:26 | 2026-12-06 13:32 |  |
 | 454 | Tests and startup | Low | The giant-Set report says it reopened whole after comparing only the track count | Fixed, not yet verified | 2026-12-05 14:26 | 2026-12-06 13:32 |  |
 | 549 | Tests and startup | Low | `--stress` exits 0 when the giant Set doesn't reopen whole (#186 again) | Fixed, not yet verified | 2026-12-09 07:52 | 2026-12-09 13:10 |  |
 | 552 | Tests and startup | Low | `--mcp` exits 0 when the MCP server stops on an error | Fixed, not yet verified | 2026-12-09 07:52 | 2026-12-09 13:10 |  |
 | 554 | Tests and startup | Low | `play_test_no_note_hangs` passes in its Latch and Echo cases even if no note ever sounds | Fixed, not yet verified | 2026-12-09 07:52 | 2026-12-09 17:45 |  |
-| 556 | Tests and startup | Low | The error for two modes at once names only 7 of the 12 modes | Fixed, not yet verified | 2026-12-09 07:52 | 2026-12-09 13:10 |  |
 | 506 | Files | Low | A launch whose hand-over write fails takes the single-instance socket from the copy still running | Fixed, not yet verified | 2026-12-09 07:16 | 2026-12-09 14:20 |  |
 | 49 | Instruments and effects | Medium | Loading a sample into Cycle Blend stalls the audio | Fixed, not yet verified | 2026-12-03 13:28 | 2026-12-08 14:07 |  |
 | 390 | Instruments and effects | Medium | The Convolution Reverb with a long Decay is likely to overload the audio thread at high sample rates | Fixed, not yet verified | 2026-12-05 13:13 | 2026-12-08 16:38 |  |
@@ -451,7 +445,7 @@ one leaves its group.
 - [Files](review/files.md) (1)
 - [Instruments and effects](review/instruments-and-effects.md) (6)
 - [Song model and editing](review/song-model-and-editing.md) (2)
-- [Tests and startup](review/tests-and-startup.md) (33)
+- [Tests and startup](review/tests-and-startup.md) (27)
 - [Build and release](review/build-and-release.md) (29)
 - [CI](review/ci.md) (15)
 - [Tools and check scripts](review/tools-and-check-scripts.md) (8)

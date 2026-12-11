@@ -310,6 +310,18 @@ pub fn device_profile() -> String {
 
 #[cfg(test)]
 mod tests {
+    /// `--profile` leaves out the External Instrument and Audio Effect stand-ins: they pass
+    /// sound to other gear and cost nothing here (#303).
+    #[test]
+    fn the_profile_leaves_out_the_external_stand_ins() {
+        // SAFETY: only `device_profile` reads this variable
+        unsafe { std::env::set_var("ABLECRAFT_PROFILE_ONLY", "ext_fx,ext_inst,chorus") };
+        let report = super::device_profile();
+        unsafe { std::env::remove_var("ABLECRAFT_PROFILE_ONLY") };
+        assert_eq!(report.lines().filter(|l| l.starts_with("| ") && !l.starts_with("| Device")).count(), 1, "the Chorus measured, nothing else: {report}");
+        assert!(!report.contains("External"), "no stand-in listed: {report}");
+    }
+
     /// A device that can't be made is not measured, rather than reported as free (#455).
     #[test]
     fn a_missing_device_is_not_measured() {

@@ -6,8 +6,8 @@ the record of each finding's status. A group keeps its number for good, so the r
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-11 05:39 UTC: 8 groups with open work (13 open or partly fixed findings), and 16
-groups whose findings are all fixed and wait to be verified. 148 grouped findings are fixed and not
+As of 2026-12-11 05:51 UTC: 8 groups with open work (13 open or partly fixed findings), and 16
+groups whose findings are all fixed and wait to be verified. 142 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -64,7 +64,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #435 (Low - fixed, not yet verified): A pre-release version gives the macOS app an invalid bundle version
 - #451 (Low - fixed, not yet verified): Windows GNU builds get no icon, with no warning
 
-## 4. Tests that can pass without testing (5 Medium, 20 Low)
+## 4. Tests that can pass without testing (5 Medium, 16 Low)
 
 **Shared fix:** Make each test able to fail: compare every channel, count NaN, fail on skipped devices, play what is generated.
 
@@ -77,7 +77,6 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #298 (Medium - fixed, not yet verified): The edit fuzz never plays most of the Sets it makes
 - #84 (Low - fixed, not yet verified): `new_devices_are_made_outside_the_lock` fails at random
 - #85 (Low - fixed, not yet verified): The Network Sync test depends on timing
-- #91 (Low - fixed, not yet verified): Any value of ABLECRAFT_WRITE_GOLDEN rewrites the golden data
 - #93 (Low - fixed, not yet verified): The codec and export tests only check the left channel
 - #94 (Low - fixed, not yet verified): A test opens the machine's real audio devices
 - #177 (Low - fixed, not yet verified): A theme test races the other theme tests
@@ -86,11 +85,8 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #190 (Low - fixed, not yet verified): The codec tests leave their files in the temp folder
 - #191 (Low - fixed, not yet verified): A test helper returns a constant that looks like a measurement
 - #299 (Low - fixed, not yet verified): The stress report's "Wait now" column times a sync with nothing to do
-- #302 (Low - fixed, not yet verified): The stacked stress Set is not mixed as its comment says
-- #303 (Low - fixed, not yet verified): `--profile` lists the External Instrument stand-in as a real device
 - #304 (Low - fixed, not yet verified): Re-recording the demo Set golden file fails without `tests/golden/`
 - #398 (Low - fixed, not yet verified): The every-control test silently skips any device whose two renders differ
-- #447 (Low - fixed, not yet verified): The command tests pass for ids that have no handler
 - #452 (Low - fixed, not yet verified): The capacity test and benchmark start mid-song without chasing the notes already sounding
 - #454 (Low - fixed, not yet verified): The giant-Set report says it reopened whole after comparing only the track count
 
@@ -160,15 +156,13 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #290 (Low - fixed, not yet verified): With Settings open, the interface takes the engine lock several times a frame
 - #448 (Low - fixed, not yet verified): The MPE tab builds a curve for every note with expression each frame, visible or not
 
-## 12. Command line and startup (5 Low)
+## 12. Command line and startup (3 Low)
 
 **Shared fix:** One argument parser with clear errors, used by every mode.
 
-- #556 (Low - fixed, not yet verified): The error for two modes at once names only 7 of the 12 modes
 - #552 (Low - fixed, not yet verified): `--mcp` exits 0 when the MCP server stops on an error
 - #506 (Low - fixed, not yet verified): A launch whose hand-over write fails takes the single-instance socket from the copy still running
 - #229 (Low - fixed, not yet verified): Any window error switches the Graphics setting back to OpenGL
-- #482 (Low - fixed, not yet verified): With an unknown ABLECRAFT_GRAPHICS value, a DirectX start that fails no longer puts the setting back
 
 ## 13. Check and tool scripts (1 Medium, 6 Low)
 

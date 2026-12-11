@@ -72,19 +72,6 @@ all four bugs in the code, and a fix could break again unnoticed.
 
 **Fix:** add each finding's test together with its fix, failing before the fix and passing after.
 
-### - [x] 91. Any value of ABLECRAFT_WRITE_GOLDEN rewrites the golden data (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 13:47 UTC, commit `98281ca`
-- **Re-checked:** 2026-12-05 14:26 UTC, still present (targeted review of part 7)
-- **Fixed:** 2026-12-07 23:05 UTC, on top of commit `394002a`. The golden tests re-record only with `ABLECRAFT_WRITE_GOLDEN=1` exactly (`writing_golden`), and say so when they do.
-
-`src/golden.rs:140`: the golden tests check `var_os(..).is_some()`, so `ABLECRAFT_WRITE_GOLDEN=0`
-or an empty value also rewrites `tests/golden/*.json` from the current code and passes. A changed
-sound is then recorded as correct and committed.
-
-**Fix:** re-record only when the value is exactly `1`, and warn (or fail on CI) when recording.
-
 ### - [x] 93. The codec and export tests only check the left channel (Low)
 
 - **Status:** Fixed, not yet verified
@@ -240,28 +227,6 @@ value is always 0.0 and every caller ignores it.
 
 **Fix:** change the Set before each timed call so both columns measure a real edit.
 
-### - [x] 302. The stacked stress Set is not mixed as its comment says (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 7, third pass)
-- **Re-checked:** 2026-12-05 14:26 UTC, still present (targeted review of part 7)
-- **Fixed:** 2026-12-07 23:05 UTC, on top of commit `394002a`. `stacked_song` turns every copy down alike, the first too, and keeps no volume lane on any of them.
-
-`src/stress.rs:43`: only the added copies are turned down, and the kept volume automation sets the fader anyway, so with `demo_song3`'s fade lanes all 64 copies play at full level and the capacity test renders a heavily clipped mix.
-
-**Fix:** turn down every copy, and scale or remove the copied volume lanes.
-
-### - [x] 303. `--profile` lists the External Instrument stand-in as a real device (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 7, third pass)
-- **Re-checked:** 2026-12-05 14:26 UTC, still present (targeted review of part 7)
-- **Fixed:** 2026-12-07 23:05 UTC, on top of commit `394002a`. `--profile` leaves out every `ext_` stand-in.
-
-`src/bench.rs:288` leaves out `ext_fx` but not `ext_inst`, both `fx4::Modulator` stubs (`src/fx.rs:1418`), so it shows an instrument costing ~0 ns.
-
-**Fix:** skip every `ext_` id, as `stress::edit_fuzz` does.
-
 ### - [x] 304. Re-recording the demo Set golden file fails without `tests/golden/` (Low)
 
 - **Status:** Fixed, not yet verified
@@ -303,16 +268,6 @@ value is always 0.0 and every caller ignores it.
 
 **Fix:** run the same shutdown, and `finish_without_teardown` when `hosted_loaded()`, before every early return.
 
-### - [x] 447. The command tests pass for ids that have no handler (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-05 14:21 UTC, commit `db0b913` (targeted review of the rest of part 2, `main.rs` and `build.rs`)
-- **Fixed:** 2026-12-07 23:05 UTC, on top of commit `394002a`. `every_ctrl_or_alt_command_runs` searches only the code before the tests; the menu test checks each menu-bar command by id.
-
-`src/command_run.rs:397`: `every_ctrl_or_alt_command_runs` searches all of `command_run.rs`, its own test cases included, so an id named in `keys_reach_their_commands` (`create.take_lane`, `edit.insert_silence`, …) passes with its `run_command` arm deleted; `the_menus_take_their_shortcuts_from_the_catalog` (`src/commands.rs:250`) counts calls rather than checking each id.
-
-**Fix:** search only the text before `#[cfg(test)]`, and check each menu-bar id one by one.
-
 ### - [x] 452. The capacity test and benchmark start mid-song without chasing the notes already sounding (Low)
 
 - **Status:** Fixed, not yet verified
@@ -332,16 +287,6 @@ value is always 0.0 and every caller ignores it.
 `src/stress.rs:438`: `copy.tracks.len() == g.tracks.len()` is always true, so a save/open that loses clips, notes or scenes still prints "It opened whole."
 
 **Fix:** compare `serde_json::to_string(&back)` with `text`, or at least the clip and note counts, as `edit_fuzz` does.
-
-### - [x] 482. With an unknown ABLECRAFT_GRAPHICS value, a DirectX start that fails no longer puts the setting back (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-07 01:31 UTC, commit `d1496dd` (verifying the fixes, on the uncommitted tree)
-- **Fixed:** 2026-12-07 23:05 UTC, on top of commit `394002a`. `wgpu_by_setting` is `wgpu && (env.is_none() || !known)`: an unknown ABLECRAFT_GRAPHICS leaves the choice, and the put-back, to the setting.
-
-`src/main.rs:403`: `wgpu_by_setting` is `wgpu && env.is_none()`. Since the fix for #188 an unknown value (say `ABLECRAFT_GRAPHICS=vulkn`) lets the Graphics setting decide, but the variable is still set, so when the setting's DirectX then fails to start, the fix for #86 doesn't put the setting back to OpenGL. Every start fails the same way while the variable stays set.
-
-**Fix:** count the setting as the chooser whenever `graphics_choice` fell back to it: `wgpu && (env.is_none() || !known)`.
 
 ### - [x] 549. `--stress` exits 0 when the giant Set doesn't reopen whole (#186 again) (Low)
 
@@ -373,12 +318,3 @@ value is always 0.0 and every caller ignores it.
 
 **Fix:** In each `play` closure, check the track's peak after the first note-on, as the transpose case does, before letting go.
 
-### - [x] 556. The error for two modes at once names only 7 of the 12 modes (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-09 07:52 UTC, commit `4581c79` (medium review of part 7, tests and the rest)
-- **Fixed:** 2026-12-09 13:10 UTC, on top of commit `289c039`. The error for two modes at once names every mode (--mcp-stdio, --make-demo3, --help and --version included), and the usage lists --help.
-
-`src/main.rs:158`: the message leaves out `--mcp-stdio`, `--make-demo3`, `--help` and `--version`, and `USAGE` doesn't list `--help` either. `ablecraft --help --version` exits 2 with 'give one of --export, --docs, --mcp, --make-demo, --stress, --profile, --bench at a time', naming neither flag typed.
-
-**Fix:** Name every mode flag in the message (or the two that clashed), and add `--help` to `USAGE`.

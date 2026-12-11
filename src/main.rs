@@ -650,6 +650,16 @@ mod cli_tests {
         assert!(p(&["--export", "a.wav", "--docs"]).is_err(), "one mode at a time");
     }
 
+    /// The error for two modes at once names every mode, and the usage lists --help (#556).
+    #[test]
+    fn the_two_modes_error_names_every_mode() {
+        let e = p(&["--docs", "--stress"]).unwrap_err();
+        for m in ["--export", "--docs", "--mcp", "--mcp-stdio", "--make-demo", "--make-demo3", "--stress", "--profile", "--bench", "--help", "--version"] {
+            assert!(e.contains(m), "{m} named: {e}");
+        }
+        assert!(super::USAGE.contains("--help"));
+    }
+
     /// Options the chosen mode wouldn't use are refused, not passed over (#555).
     #[test]
     fn options_that_dont_apply_are_refused() {

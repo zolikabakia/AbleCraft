@@ -517,6 +517,21 @@ pub fn run() -> String {
 mod tests {
     use super::*;
 
+    /// The stacked Set turns every copy down alike, the first too, and keeps no volume lane
+    /// to put a fader back to full (#302).
+    #[test]
+    fn every_stacked_copy_is_turned_down_alike() {
+        let base = crate::demo_song3::song();
+        let s = stacked_song(4);
+        let n = base.tracks.len();
+        assert_eq!(s.tracks.len(), n * 4);
+        for (k, t) in s.tracks.iter().enumerate() {
+            let want = base.tracks[k % n].volume_db - 12.0;
+            assert!((t.volume_db - want).abs() < 1e-4, "{}: {} dB, not {want}", t.name, t.volume_db);
+            assert!(t.auto.iter().all(|l| l.target != AutoTarget::Volume), "{}: no volume lane", t.name);
+        }
+    }
+
     /// A shorter run of the random edits: every check holds at every step.
     #[test]
     fn random_edits_keep_the_set_whole() {

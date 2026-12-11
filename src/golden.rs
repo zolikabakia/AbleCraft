@@ -391,3 +391,16 @@ fn nan_is_an_infinite_difference() {
     assert_eq!(crate::engine::worst_difference(&old, &bad), f32::INFINITY);
     assert!(difference(&old, &old) == 0.0, "equal sounds don't differ");
 }
+
+/// Only ABLECRAFT_WRITE_GOLDEN=1 re-records the golden data: 0 or an empty value checks it
+/// (#91). (1 is never set here: tests running alongside would re-record.)
+#[test]
+fn only_one_rewrites_the_golden_data() {
+    for v in ["0", "", "yes"] {
+        // SAFETY: the golden tests read this variable; a value other than 1 checks, as unset does
+        unsafe { std::env::set_var("ABLECRAFT_WRITE_GOLDEN", v) };
+        assert!(!writing_golden(), "{v:?} checks");
+    }
+    unsafe { std::env::remove_var("ABLECRAFT_WRITE_GOLDEN") };
+    assert!(!writing_golden());
+}

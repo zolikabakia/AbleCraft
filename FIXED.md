@@ -9,7 +9,7 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES.md` under a new number that names the old one.
 
-On 2026-12-11 this list holds 399 findings: 22 High, 194 Medium and 183 Low.
+On 2026-12-11 this list holds 405 findings: 22 High, 194 Medium and 189 Low.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
@@ -409,7 +409,7 @@ of the commit that took the finding off the open list (named after it).
 | 265 | Medium | Slice to New MIDI Track can make a track with two instruments | 2026-12-07 01:41 | 2026-12-11 | Test `slicing_puts_one_instrument_on_a_default_track` (new), checked to fail with the fix taken out (the kit pushed after the default track's synth) |
 | 522 | Low | Separate Stems on a deactivated clip makes silent, deactivated stems | 2026-12-09 15:30 | 2026-12-11 | Test `stems_of_a_switched_off_clip_play` (new), checked to fail with the fix taken out |
 
-## Tests and startup (20)
+## Tests and startup (26)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -433,6 +433,12 @@ of the commit that took the finding off the open list (named after it).
 | 180 | Medium | The sound comparisons in tests miss NaN | 2026-12-07 23:05 | 2026-12-11 | Test `golden::nan_is_an_infinite_difference` (new), checked to fail with the NaN check taken out of each of `difference`, `level_change_db`, `codec_tests::worst` and `worst_difference` |
 | 483 | Medium | The two new FFT misuse tests fail in CI, which tests the release build | 2026-12-09 08:32 | 2026-12-11 | CI run 48602639352 (`205bd84`): the release-build tests pass, `a_release_build_answers_misuse_safely` included |
 | 553 | Low | The rule that puts the Graphics setting back to OpenGL has no test, though it has broken three times | 2026-12-09 17:45 | 2026-12-11 | Test `only_a_failed_directx_start_by_the_setting_resets_it`, checked to fail with the screenshot-run condition taken out of `reset_graphics` |
+| 91 | Low | Any value of ABLECRAFT_WRITE_GOLDEN rewrites the golden data | 2026-12-07 23:05 | 2026-12-11 | Test `golden::only_one_rewrites_the_golden_data` (new: 0, empty and another value check, unset checks), checked to fail with the fix taken out (any value rewriting) |
+| 302 | Low | The stacked stress Set is not mixed as its comment says | 2026-12-07 23:05 | 2026-12-11 | Test `stress::tests::every_stacked_copy_is_turned_down_alike` (new), checked to fail with the fix taken out (the first copy left at full level) |
+| 303 | Low | `--profile` lists the External Instrument stand-in as a real device | 2026-12-07 23:05 | 2026-12-11 | Test `bench::tests::the_profile_leaves_out_the_external_stand_ins` (new), checked to fail with the fix taken out |
+| 447 | Low | The command tests pass for ids that have no handler | 2026-12-07 23:05 | 2026-12-11 | Test `every_ctrl_or_alt_command_runs` fails with the `view.groove_pool` case taken out of `run_command` (an id its own test names); with the fix also taken out it passes, as the finding says |
+| 482 | Low | With an unknown ABLECRAFT_GRAPHICS value, a DirectX start that fails no longer puts the setting back | 2026-12-07 23:05 | 2026-12-11 | Test `only_a_failed_directx_start_by_the_setting_resets_it` (the unknown-value case), checked to fail with an unknown ABLECRAFT_GRAPHICS taken as a choice again |
+| 556 | Low | The error for two modes at once names only 7 of the 12 modes | 2026-12-09 13:10 | 2026-12-11 | Test `cli_tests::the_two_modes_error_names_every_mode` (new), checked to fail with the fix taken out (a mode left out of the error) |
 
 ## CI (1)
 
