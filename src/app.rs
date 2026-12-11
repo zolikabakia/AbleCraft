@@ -9015,6 +9015,53 @@ mod app_tests {
         assert_eq!(kinds(&nd), vec!["midi_chord", "subtractive_synth"], "no rack inside the rack");
     }
 
+    /// With the computer MIDI keyboard on, on an AZERTY keyboard: the key where QWERTY has A
+    /// types Q, and plays its note - a mapping on "Q" doesn't fire instead; a key off the note
+    /// keys still works its mapping; the metronome and draw keys go by position too (#548).
+    #[test]
+    fn key_mappings_skip_note_keys_by_where_they_sit() {
+        use crate::model::{KeyMapping, MapTarget};
+        let mut app = App::for_tests();
+        let (u0, u1) = (app.song.tracks[0].uid, app.song.tracks[1].uid);
+        app.song.key_maps = vec![KeyMapping::new("Q".into(), MapTarget::Solo(u0)), KeyMapping::new("M".into(), MapTarget::Solo(u1))];
+        app.keys_on = true;
+        app.finish_edit();
+        let ctx = egui::Context::default();
+        let mut press = |app: &mut App, key: egui::Key, physical: egui::Key| {
+            for pressed in [true, false] {
+                let ev = egui::Event::Key { key, physical_key: Some(physical), pressed, repeat: false, modifiers: Default::default() };
+                let _ = ctx.run_ui(egui::RawInput { events: vec![ev], ..Default::default() }, |ui| app.handle_keys(ui.ctx()));
+            }
+        };
+        press(&mut app, egui::Key::Q, egui::Key::A);
+        assert!(!app.song.tracks[0].solo, "the note key played its note, not the mapping on Q");
+        press(&mut app, egui::Key::M, egui::Key::M);
+        assert!(app.song.tracks[1].solo, "a key off the note keys works its mapping");
+        // the metronome and draw keys too: Q from the A position plays, Q from its own toggles
+        // (no mapping on Q now: a free Q would work it before the metronome or draw key)
+        app.song.key_maps.clear();
+        for metronome in [true, false] {
+            (app.prefs.key_metronome, app.prefs.key_draw) = if metronome { ("Q".into(), "F9".into()) } else { ("F9".into(), "Q".into()) };
+            let was = |app: &App| if metronome { app.metronome } else { app.draw_mode };
+            let before = was(&app);
+            press(&mut app, egui::Key::Q, egui::Key::A);
+            assert_eq!(was(&app), before, "a note key doesn't toggle it (metronome: {metronome})");
+            press(&mut app, egui::Key::Q, egui::Key::Q);
+            assert_eq!(was(&app), !before, "a free key toggles it (metronome: {metronome})");
+        }
+    }
+
+    /// The browser's Back leaves no Show Similar Files over the section it goes back to (#534).
+    #[test]
+    fn going_back_in_the_browser_ends_show_similar() {
+        let mut app = App::for_tests();
+        app.browser_go("Places");
+        app.browser_go("Samples");
+        app.browser_similar = Some(std::path::PathBuf::from("kick.wav"));
+        app.browser_back(-1);
+        assert!(app.browser_similar.is_none(), "Show Similar Files went with the section");
+    }
+
     /// New Set: the lane heights and shown automation lanes kept by track id are cleared, so the
     /// new Set's tracks (which may reuse the ids) start as they should (#539).
     #[test]

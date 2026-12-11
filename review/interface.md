@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(118).md).
+progress and the Work list of every finding are in [`ISSUES(116).md`](../ISSUES(116).md).
 
 ### - [x] 66. The note editor copies the whole Set every frame when folded to the scale (Medium)
 
@@ -362,16 +362,6 @@ note; with 100,000 notes that is stutter and memory churn.
 
 **Fix:** Use `nd.zones.len()` when building `zone_name`.
 
-### - [x] 534. The browser's Back and Forward keep Show Similar Files and the old folder lists (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-09 07:44 UTC, commit `48cc10c` (medium review of part 6b, interface panels and dialogs)
-- **Fixed:** 2026-12-09 16:40 UTC, on top of commit `289c039`. The browser's Back and Forward clear Show Similar Files and read the folders afresh, as going to a section does.
-
-`src/browser.rs:355`: `browser_back` only sets `browser_cat` and clears the tags; unlike `browser_go` it doesn't clear `browser_similar` or `browser_similar_job` and doesn't call `refresh_folders`. After Show Similar Files in Samples, Back to another section leaves the similar-files filter or job over that section's list.
-
-**Fix:** Clear the similar state and call `refresh_folders` in `browser_back` too, as `browser_go` does.
-
 ### - [x] 535. A saved thread count above this computer's cores shows no choice in Settings but stays in use (Low)
 
 - **Status:** Fixed, not yet verified
@@ -402,12 +392,3 @@ note; with 100,000 notes that is stutter and memory churn.
 
 **Fix:** Key the cache on `theme::current()` with the brightness and saturation, and build the JSON only when that key changes.
 
-### - [x] 548. With the computer MIDI keyboard on a non-QWERTY layout, some key mappings never fire and some note keys stop playing (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-09 07:46 UTC, commit `af9fea6` (medium review of part 6a, interface main views)
-- **Fixed:** 2026-12-09 16:40 UTC, on top of commit `289c039`. Key mappings and the metronome and draw keys check the computer MIDI keyboard's keys by position, as the notes are played.
-
-`src/app.rs:6314`: the note keys and the letter shortcuts check the physical key position (`pkey`), but the key-mapping check (`plays_notes`) and the metronome/draw check (`free_key`, 6335) use the printed letter (`key`). On AZERTY, a control mapped to 'A' (QWERTY's Q position) never fires because 'A' counts as a note key, and mapping 'Q' (QWERTY's A position) fires and swallows the note that position plays.
-
-**Fix:** Use `physical_key.unwrap_or(key)` in those two checks too.

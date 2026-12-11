@@ -1,7 +1,7 @@
 # Code review findings: Dependencies
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(118).md).
+progress and the Work list of every finding are in [`ISSUES(116).md`](../ISSUES(116).md).
 
 ### - [x] 10. Dependencies: one advisory to fix, some to watch (Low)
 

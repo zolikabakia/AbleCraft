@@ -1,13 +1,13 @@
 # Fix groups
 
-The open findings of [`ISSUES(118).md`](../ISSUES(118).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(116).md`](../ISSUES(116).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-11 14:06 UTC: 7 groups with open work (14 open or partly fixed findings), and 15
-groups whose findings are all fixed and wait to be verified. 95 grouped findings are fixed and not
+As of 2026-12-11 14:15 UTC: 7 groups with open work (14 open or partly fixed findings), and 15
+groups whose findings are all fixed and wait to be verified. 93 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -76,11 +76,10 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #394 (Medium - fixed, not yet verified): The granular instruments look up controls by name inside per-sample and per-grain loops
 - #389 (Low - fixed, not yet verified): If the Convolution Reverb's builder thread dies, the reverb stops updating and frees partitions on the audio thread
 
-## 6. Interface details (15 Low)
+## 6. Interface details (14 Low)
 
 **Shared fix:** Small per-widget fixes.
 
-- #548 (Low - fixed, not yet verified): With the computer MIDI keyboard on a non-QWERTY layout, some key mappings never fire and some note keys stop playing
 - #535 (Low - fixed, not yet verified): A saved thread count above this computer's cores shows no choice in Settings but stays in use
 - #533 (Low - fixed, not yet verified): After slicing or deleting a zone, the zone count under the editor is out of date for a frame
 - #532 (Low - fixed, not yet verified): The Generate picker marks no entry when a clip stores an index past the end
@@ -215,11 +214,10 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #244 (Medium - fixed, not yet verified): One NaN sample in an impulse response makes the Convolution Reverb output NaN for good
 
-## 30. Browser (2 Low)
+## 30. Browser (1 Low)
 
 **Shared fix:** Refresh folder caches on change, open every folder level, move analysis off the UI thread.
 
-- #534 (Low - fixed, not yet verified): The browser's Back and Forward keep Show Similar Files and the old folder lists
 - #76 (Low - fixed, not yet verified): Show Similar Files freezes the window while it analyses every sample
 
 ## Fixed, waiting to be verified

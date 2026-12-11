@@ -1,7 +1,7 @@
 # AbleCraft: fixed and verified
 
 Every review finding whose fix is in and has been shown to work, with how it was shown. The
-findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(118).md`](ISSUES(118).md);
+findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(116).md`](ISSUES(116).md);
 the rules for both lists are there, under "How findings are tracked".
 
 A finding moves here only once a test, a CI run or a try-out shows its fix works (or, for a
@@ -9,7 +9,7 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES(N).md` under a new number that names the old one.
 
-On 2026-12-11 this list holds 472 findings: 30 High, 222 Medium and 220 Low.
+On 2026-12-11 this list holds 474 findings: 30 High, 222 Medium and 222 Low.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
@@ -130,7 +130,7 @@ of the commit that took the finding off the open list (named after it).
 | 470 | Medium | After the output changes sample rate, MIDI clock out stops |  | 2026-12-07 01:41, `b0988b6` | Test `a_new_output_rate_keeps_midi_out_and_the_groove` |
 | 492 | Medium | All Notes Off from a keyboard leaves channel 1's notes and earlier notes on a channel held, and cuts other channels' notes | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `all_notes_off_ends_every_note_of_its_channel`, checked to fail with the fix taken out |
 
-## Interface (105)
+## Interface (107)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -239,6 +239,8 @@ of the commit that took the finding off the open list (named after it).
 | 539 | Low | After New or Open, tracks can show the old Set's lane heights and automation lanes | 2026-12-09 16:40 | 2026-12-11 14:06 | Test `a_new_set_forgets_the_old_sets_lane_views`, checked to fail with the clears taken out of `replace_song` |
 | 415 | Medium | View > Zoom In makes the interface smaller on a display scaled above 100 % | 2026-12-07 17:16 | 2026-12-11 14:06 | Test `zoom_in_grows_the_interface_on_a_scaled_display` (native scaling 150 %, View > Zoom In through `run_command`), checked to fail with the step taken from the window's zoom factor again |
 | 423 | Low | Dragging a rack from the browser into a chain nests a rack inside a rack | 2026-12-06 13:44 | 2026-12-11 14:06 | Test `devices_dropped_into_a_chain`: a Rack dragged from the browser into a chain is refused; checked to fail with the refusal taken out (the rack went in) |
+| 548 | Low | With the computer MIDI keyboard on a non-QWERTY layout, some key mappings never fire and some note keys stop playing | 2026-12-09 16:40 | 2026-12-11 14:15 | Test `key_mappings_skip_note_keys_by_where_they_sit` (AZERTY: Q typed from the A position): a mapping on Q doesn't fire and neither the metronome nor the draw key toggles, a free key works; checked to fail with the mapping check, then the metronome/draw check, going by the typed letter again |
+| 534 | Low | The browser's Back and Forward keep Show Similar Files and the old folder lists | 2026-12-09 16:40 | 2026-12-11 14:15 | Test `going_back_in_the_browser_ends_show_similar`, checked to fail with the clear taken out of `browser_back` |
 
 ## Files (63)
 
