@@ -1,7 +1,7 @@
 # Code review findings: Tests and startup
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(106).md`](../ISSUES(106).md).
+progress and the Work list of every finding are in [`ISSUES(100).md`](../ISSUES(100).md).
 
 ### - [x] 84. `new_devices_are_made_outside_the_lock` fails at random (Low)
 
@@ -42,32 +42,6 @@ over Remote Desktop, or with an old graphics card.
 
 **Fix:** when `run_native` fails with wgpu, log the error, reset the setting and run again with
 OpenGL (`Renderer::Glow`); log any `run_native` error to the log file.
-
-### - [x] 90. The worst findings (#1, #17, #34, #55) have no test (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 13:47 UTC, commit `98281ca`
-- **Re-checked:** 2026-12-03 14:25 UTC, still present, and more High findings have no test: #26 and #27 (extreme packet values), #36 (network paths), #44 (Convolution rebuild), #54 (Main and return lanes in time edits) and #86 (renderer start failure) (second pass of part 7)
-- **Fixed:** 2026-12-08 16:11 UTC, on top of commit `394002a`. Each of the four now has its test: #1 `a_panicking_device_never_stops_the_audio`, #17 `the_arrangement_loop_plays_its_first_beat_every_time`, #34 `a_hostile_set_opens_without_a_crash`, #55 `reopening_loads_takes_racks_and_frozen_tracks` (all in FIXED.md, all passing).
-
-No test runs a device that panics on a worker (#1); no engine test turns the arrangement loop on
-and checks a note on the loop start on every pass (#17); the `.als` tests open only valid loop
-values, not -1e308 or -inf (#34); and the `relink_missing` test (`src/model.rs:4243`) and the
-`reload_audio` path have no take-lane clip or racked Simpler (#55). The whole suite is green with
-all four bugs in the code, and a fix could break again unnoticed.
-
-**Fix:** add each finding's test together with its fix, failing before the fix and passing after.
-
-### - [x] 94. A test opens the machine's real audio devices (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 13:47 UTC, commit `98281ca`
-- **Fixed:** 2026-12-07 23:05 UTC, on top of commit `394002a`. `missing_audio_devices_are_reported` tests the choosing (`pick_device`) and the message (`missing_device_note`) with a stand-in device list; no real device is opened.
-
-`src/engine.rs:5407` (`missing_audio_devices_are_reported`) opens the real output and input, so
-what it does depends on the machine it runs on.
-
-**Fix:** test the reporting with a stand-in device list, not the real hardware.
 
 ### - [x] 96. A missing icon file builds the Windows exe without its icon, silently (Low)
 

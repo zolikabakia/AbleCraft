@@ -161,6 +161,26 @@ fn gunzip_limited(raw: &[u8], limit: u64) -> std::io::Result<Option<String>> {
     String::from_utf8(bytes).map(Some).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
 }
 
+/// The Groove chooser's library grooves are read once, not every frame it is open, and read
+/// again after `forget_user_grooves` (opening a browser section, saving a groove) (#77).
+#[cfg(test)]
+mod groove_cache_tests {
+    use super::*;
+
+    #[test]
+    fn library_grooves_are_read_once() {
+        let _ = user_grooves();
+        let stand_in = GrooveFile { format: "ablecraft-groove".into(), version: 1, name: "Kept".into(), grid: 0.25, length: 4.0, timing: vec![], velocity: vec![] };
+        let before = USER_GROOVES.lock().unwrap().replace(vec![stand_in.clone()]);
+        let kept = user_grooves();
+        forget_user_grooves();
+        let again = user_grooves();
+        *USER_GROOVES.lock().unwrap() = before;
+        assert_eq!(kept, vec![stand_in.clone()], "served from memory, not read again");
+        assert!(!again.contains(&stand_in), "read afresh once forgotten");
+    }
+}
+
 #[cfg(test)]
 mod locate_tests {
     use super::*;

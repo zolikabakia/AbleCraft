@@ -1,13 +1,13 @@
 # Fix groups
 
-The open findings of [`ISSUES(106).md`](../ISSUES(106).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(100).md`](../ISSUES(100).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-11 14:24 UTC: 7 groups with open work (14 open or partly fixed findings), and 15
-groups whose findings are all fixed and wait to be verified. 83 grouped findings are fixed and not
+As of 2026-12-11 14:33 UTC: 7 groups with open work (14 open or partly fixed findings), and 14
+groups whose findings are all fixed and wait to be verified. 77 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -45,14 +45,12 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #435 (Low - fixed, not yet verified): A pre-release version gives the macOS app an invalid bundle version
 - #451 (Low - fixed, not yet verified): Windows GNU builds get no icon, with no warning
 
-## 4. Tests that can pass without testing (1 Medium, 6 Low)
+## 4. Tests that can pass without testing (5 Low)
 
 **Shared fix:** Make each test able to fail: compare every channel, count NaN, fail on skipped devices, play what is generated.
 
-- #90 (Medium - fixed, not yet verified): The worst findings (#1, #17, #34, #55) have no test
 - #84 (Low - fixed, not yet verified): `new_devices_are_made_outside_the_lock` fails at random
 - #85 (Low - fixed, not yet verified): The Network Sync test depends on timing
-- #94 (Low - fixed, not yet verified): A test opens the machine's real audio devices
 - #177 (Low - fixed, not yet verified): A theme test races the other theme tests
 - #299 (Low - fixed, not yet verified): The stress report's "Wait now" column times a sync with nothing to do
 - #452 (Low - fixed, not yet verified): The capacity test and benchmark start mid-song without chasing the notes already sounding
@@ -87,7 +85,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #425 (Low - fixed, not yet verified): The drum pad panel's Volume knob jumps a quiet pad up and can store a macro's value
 - #426 (Low - fixed, not yet verified): The metronome popup's Volume goes to 200 %, Settings' slider only to 150 %
 
-## 9. Interface work done every frame (3 Medium, 9 Low)
+## 9. Interface work done every frame (3 Medium, 6 Low)
 
 **Shared fix:** Cache what is read from disk or the engine, recompute only on change, and draw only what is visible.
 
@@ -96,11 +94,8 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #66 (Medium - fixed, not yet verified): The note editor copies the whole Set every frame when folded to the scale
 - #167 (Medium - fixed, not yet verified): Settings > Audio lists the system's inputs every frame
 - #168 (Medium - fixed, not yet verified): The browser does work that grows with the square of the list, every frame
-- #77 (Low - fixed, not yet verified): The Groove chooser reads every groove file every frame while open
 - #82 (Low - fixed, not yet verified): The interface takes the engine lock every frame to read the sample rate
 - #178 (Low - fixed, not yet verified): The status bar's clip overview copies the whole clip every frame
-- #198 (Low - fixed, not yet verified): The Plug-Ins browser reads and parses the plug-in list from disk every frame
-- #289 (Low - fixed, not yet verified): Settings > Plug-Ins reads the plug-in list from disk every frame
 - #290 (Low - fixed, not yet verified): With Settings open, the interface takes the engine lock several times a frame
 - #448 (Low - fixed, not yet verified): The MPE tab builds a curve for every note with expression each frame, visible or not
 
@@ -182,12 +177,6 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #195 (Medium - fixed, not yet verified): In live mode, an assistant's `save_set` saves hosted plug-ins at their last-saved patch
 - #196 (Medium - fixed, not yet verified): An assistant's `export_audio` starts hosted plug-ins off the UI thread, with stale state
 - #364 (Medium - fixed, not yet verified): `map_modulator` maps to the wrong control on a plug-in with more than 256 parameters
-
-## 26. Undo steps that flood the history or are empty (1 Medium)
-
-**Shared fix:** Add undo steps only for real edits by the person, and only when something changed.
-
-- #281 (Medium - fixed, not yet verified): MIDI clock, mapped knobs and control surfaces flood the undo history
 
 ## 31. MIDI devices (1 Medium, 3 Low)
 

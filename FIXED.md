@@ -1,7 +1,7 @@
 # AbleCraft: fixed and verified
 
 Every review finding whose fix is in and has been shown to work, with how it was shown. The
-findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(106).md`](ISSUES(106).md);
+findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(100).md`](ISSUES(100).md);
 the rules for both lists are there, under "How findings are tracked".
 
 A finding moves here only once a test, a CI run or a try-out shows its fix works (or, for a
@@ -9,7 +9,7 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES(N).md` under a new number that names the old one.
 
-On 2026-12-11 this list holds 484 findings: 30 High, 226 Medium and 227 Low.
+On 2026-12-11 this list holds 490 findings: 30 High, 228 Medium and 231 Low.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
@@ -131,7 +131,7 @@ of the commit that took the finding off the open list (named after it).
 | 470 | Medium | After the output changes sample rate, MIDI clock out stops |  | 2026-12-07 01:41, `b0988b6` | Test `a_new_output_rate_keeps_midi_out_and_the_groove` |
 | 492 | Medium | All Notes Off from a keyboard leaves channel 1's notes and earlier notes on a channel held, and cuts other channels' notes | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `all_notes_off_ends_every_note_of_its_channel`, checked to fail with the fix taken out |
 
-## Interface (108)
+## Interface (112)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -243,6 +243,10 @@ of the commit that took the finding off the open list (named after it).
 | 548 | Low | With the computer MIDI keyboard on a non-QWERTY layout, some key mappings never fire and some note keys stop playing | 2026-12-09 16:40 | 2026-12-11 14:15 | Test `key_mappings_skip_note_keys_by_where_they_sit` (AZERTY: Q typed from the A position): a mapping on Q doesn't fire and neither the metronome nor the draw key toggles, a free key works; checked to fail with the mapping check, then the metronome/draw check, going by the typed letter again |
 | 534 | Low | The browser's Back and Forward keep Show Similar Files and the old folder lists | 2026-12-09 16:40 | 2026-12-11 14:15 | Test `going_back_in_the_browser_ends_show_similar`, checked to fail with the clear taken out of `browser_back` |
 | 509 | Low | A second, different file dialog asked for in the same frame is silently dropped | 2026-12-09 14:20 | 2026-12-11 14:22 | Test `filedlg::same_frame_tests::different_dialogs_in_one_frame_are_both_asked`, checked to fail with the old one-per-frame guard (1 dialog queued, not 3) |
+| 198 | Low | The Plug-Ins browser reads and parses the plug-in list from disk every frame | 2026-12-07 15:42 | 2026-12-11 14:33 | Test `plugins::tests::the_plugin_list_is_kept_in_memory`: after the first read, `list()` serves the list kept in memory; checked to fail with the kept list skipped (read again) |
+| 289 | Low | Settings > Plug-Ins reads the plug-in list from disk every frame | 2026-12-07 15:42 | 2026-12-11 14:33 | Settings > Plug-Ins counts `plugins::list()` (read on 2026-12-11), which test `the_plugin_list_is_kept_in_memory` shows is kept in memory; checked to fail with the kept list skipped |
+| 77 | Low | The Groove chooser reads every groove file every frame while open | 2026-12-07 15:42 | 2026-12-11 14:33 | Test `library::groove_cache_tests::library_grooves_are_read_once` (kept, then read afresh after `forget_user_grooves`), checked to fail with the kept list dropped every call |
+| 281 | Medium | MIDI clock, mapped knobs and control surfaces flood the undo history | 2026-12-05 18:47 | 2026-12-11 14:33 | Test `a_controller_sweep_is_one_undo_step` (whole window): a mapped knob swept for 20 frames is one undo step, MIDI clock tempo makes none; checked to fail without the grouping (20 steps) and with clock tempo as an edit again (2 more steps) |
 
 ## Files (63)
 
@@ -450,7 +454,7 @@ of the commit that took the finding off the open list (named after it).
 | 522 | Low | Separate Stems on a deactivated clip makes silent, deactivated stems | 2026-12-09 15:30 | 2026-12-11 | Test `stems_of_a_switched_off_clip_play` (new), checked to fail with the fix taken out |
 | 153 | Medium | Consolidated audio drifts out of time when the tempo changes | 2026-12-11 08:40 | 2026-12-11 08:40 | Test `consolidated_warped_audio_stays_warped`, checked to fail with the fix taken out; the tempo-lane half by #518's `consolidate_follows_the_tempo_lane` |
 
-## Tests and startup (41)
+## Tests and startup (43)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -495,6 +499,8 @@ of the commit that took the finding off the open list (named after it).
 | 304 | Low | Re-recording the demo Set golden file fails without `tests/golden/` | 2026-12-07 23:05 | 2026-12-11 14:00 | A try-out (2026-12-11): with tests/golden/ moved away, re-recording `the_demo_set_renders_as_recorded` makes the folder and writes demo-set.json; with the create_dir_all taken out it fails with 'The system cannot find the path specified' |
 | 189 | Low | The benchmark report says "best of three" but runs five | 2026-12-07 23:05 | 2026-12-11 14:00 | A text change: reading the code on 2026-12-11 shows the benchmark report's 'best of {ROUNDS} runs' taken from bench::ROUNDS, which the loops use (the device profile's 'best of three' matches its own three rounds) |
 | 191 | Low | A test helper returns a constant that looks like a measurement | 2026-12-07 23:05 | 2026-12-11 14:00 | A test-helper change: reading the code on 2026-12-11 shows `quiet_after` returning only the peak, and the tests that use it pass |
+| 90 | Medium | The worst findings (#1, #17, #34, #55) have no test | 2026-12-08 16:11 | 2026-12-11 14:33 | Each of the four now has its own test, each its finding's verification in this file (#1 a_panicking_device_never_stops_the_audio, #17 the_arrangement_loop_plays_its_first_beat_every_time, #34 a_hostile_set_opens_without_a_crash, #55 reopening_loads_takes_racks_and_frozen_tracks), run by every CI tests job (run 48788323755 on 2026-12-11) |
+| 94 | Low | A test opens the machine's real audio devices | 2026-12-07 23:05 | 2026-12-11 14:33 | A test-only change: reading the code on 2026-12-11 shows `missing_audio_devices_are_reported` testing `pick_device` and `missing_device_note` with a stand-in device list (no host device opened), and it passes |
 
 ## Build and release (12)
 

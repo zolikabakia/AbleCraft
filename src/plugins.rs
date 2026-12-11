@@ -407,6 +407,18 @@ pub fn finish_without_teardown(code: i32) -> ! {
 mod tests {
     use super::*;
 
+    /// The plug-in list is kept in memory after its first read: the browser and Settings ask
+    /// for it every frame, and it isn't read from disk again (#198, #289).
+    #[test]
+    fn the_plugin_list_is_kept_in_memory() {
+        let _ = list();
+        let stand_in = PluginEntry { id: "clap:test.kept".into(), name: "Kept".into(), vendor: String::new(), format: "CLAP", category: "Instrument", path: String::new(), version: String::new() };
+        let before = LIST.lock().unwrap().replace(vec![stand_in.clone()]);
+        let got = list();
+        *LIST.lock().unwrap() = before;
+        assert_eq!(got, vec![stand_in], "served from memory, not read again");
+    }
+
     #[test]
     fn hosted_ids_are_recognised() {
         assert!(is_hosted("clap:com.vendor.thing"));

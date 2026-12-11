@@ -5,7 +5,7 @@ The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
 Every finding is in one of two lists:
 
-- **This file (`ISSUES(106).md`) and `review/`:** every finding not yet shown to be solved: open,
+- **This file (`ISSUES(100).md`) and `review/`:** every finding not yet shown to be solved: open,
   fixed in part, or fixed and not yet verified. This file has the rules and the Work list, one
   row per finding; each finding's full write-up is in its category's file under `review/`.
 - **[`FIXED.md`](FIXED.md):** every finding that is fixed and verified, with how it was verified.
@@ -17,11 +17,11 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 
 |  | Count | Verified? |
 |---|---|---|
-| Fixed and verified (in `FIXED.md`) | 484 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 92 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed and verified (in `FIXED.md`) | 490 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
+| Fixed, not yet verified (here) | 86 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
 | Open, not fixed (here) | 11 | Nothing to verify yet |
-| Numbered findings | 590 | 484 fully verified (82 %) |
+| Numbered findings | 590 | 490 fully verified (83 %) |
 
 Separately:
 
@@ -253,8 +253,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-11 the list holds 4 High, 28 Medium and 73 Low findings
-and 1 Info: 11 open, 3 fixed in part and 92 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-11 the list holds 4 High, 26 Medium and 69 Low findings
+and 1 Info: 11 open, 3 fixed in part and 86 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -288,19 +288,15 @@ one leaves its group.
 | 66 | Interface | Medium | The note editor copies the whole Set every frame when folded to the scale | Fixed, not yet verified | 2026-12-03 13:38 | 2026-12-07 15:42 |  |
 | 67 | Interface | Medium | A very long note or clip freezes the editors | Fixed, not yet verified | 2026-12-03 13:38 | 2026-12-04 07:33 |  |
 | 76 | Interface | Low | Show Similar Files freezes the window while it analyses every sample | Fixed, not yet verified | 2026-12-03 13:43 | 2026-12-05 21:59 |  |
-| 77 | Interface | Low | The Groove chooser reads every groove file every frame while open | Fixed, not yet verified | 2026-12-03 13:43 | 2026-12-07 15:42 |  |
 | 80 | Interface | Low | A very short fader jumps to +6 dB when pressed | Fixed, not yet verified | 2026-12-03 13:43 | 2026-12-07 17:16 |  |
 | 82 | Interface | Low | The interface takes the engine lock every frame to read the sample rate | Fixed, not yet verified | 2026-12-03 13:43 | 2026-12-07 16:11 |  |
 | 167 | Interface | Medium | Settings > Audio lists the system's inputs every frame | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-07 16:11 |  |
 | 168 | Interface | Medium | The browser does work that grows with the square of the list, every frame | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-08 13:49 |  |
-| 281 | Interface | Medium | MIDI clock, mapped knobs and control surfaces flood the undo history | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-05 18:47 |  |
 | 174 | Interface | Low | The Drum Synth's pads can leave a note held | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-05 16:05 |  |
 | 175 | Interface | Low | Cycle Blend's view caches analyses by memory address | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-08 17:22 |  |
 | 176 | Interface | Low | Loading Cycle Blend's source B also fills an empty A | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-07 16:33 |  |
 | 177 | Interface | Low | A theme test races the other theme tests | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-07 23:05 |  |
 | 178 | Interface | Low | The status bar's clip overview copies the whole clip every frame | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-07 15:42 |  |
-| 198 | Interface | Low | The Plug-Ins browser reads and parses the plug-in list from disk every frame | Fixed, not yet verified | 2026-12-04 05:02 | 2026-12-07 15:42 |  |
-| 289 | Interface | Low | Settings > Plug-Ins reads the plug-in list from disk every frame | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-07 15:42 |  |
 | 290 | Interface | Low | With Settings open, the interface takes the engine lock several times a frame | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-07 16:11 |  |
 | 327 | Interface | Low | `Song::fix` now checks every note and lane on every frame with a pending edit | Fixed, not yet verified | 2026-12-04 11:50 | 2026-12-04 15:43 |  |
 | 421 | Interface | Low | The Clip panel's Start, End, Position and Length can show an impossible sixteenth | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 16:33 |  |
@@ -318,11 +314,9 @@ one leaves its group.
 | 536 | Interface | Low | Settings re-applies the performance settings every frame it is shown | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
 | 537 | Interface | Low | The craft theme's JSON is rebuilt before every frame | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
 | 86 | Tests and startup | High | If the DirectX/Vulkan/Metal renderer can't start, AbleCraft never opens again | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-04 05:42 |  |
-| 90 | Tests and startup | Medium | The worst findings (#1, #17, #34, #55) have no test | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-08 16:11 |  |
 | 439 | Tests and startup | Medium | The command-line modes can hang on exit after loading a hosted plug-in | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 21:13 |  |
 | 84 | Tests and startup | Low | `new_devices_are_made_outside_the_lock` fails at random | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-07 23:05 |  |
 | 85 | Tests and startup | Low | The Network Sync test depends on timing | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-07 23:05 |  |
-| 94 | Tests and startup | Low | A test opens the machine's real audio devices | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-07 23:05 |  |
 | 96 | Tests and startup | Low | A missing icon file builds the Windows exe without its icon, silently | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-07 23:05 |  |
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
 | 229 | Tests and startup | Low | Any window error switches the Graphics setting back to OpenGL | Fixed, not yet verified | 2026-12-04 06:00 | 2026-12-06 18:24 |  |
@@ -375,11 +369,11 @@ one leaves its group.
 - [Audio engine](review/audio-engine.md) (10)
 - [Security and network](review/security-and-network.md) (7)
 - [MIDI](review/midi.md) (4)
-- [Interface](review/interface.md) (33)
+- [Interface](review/interface.md) (29)
 - [Files](review/files.md) (1)
 - [Instruments and effects](review/instruments-and-effects.md) (3)
 - [Song model and editing](review/song-model-and-editing.md) (1)
-- [Tests and startup](review/tests-and-startup.md) (15)
+- [Tests and startup](review/tests-and-startup.md) (13)
 - [Build and release](review/build-and-release.md) (17)
 - [CI](review/ci.md) (6)
 - [Tools and check scripts](review/tools-and-check-scripts.md) (7)

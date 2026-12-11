@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(106).md`](../ISSUES(106).md).
+progress and the Work list of every finding are in [`ISSUES(100).md`](../ISSUES(100).md).
 
 ### - [x] 66. The note editor copies the whole Set every frame when folded to the scale (Medium)
 
@@ -46,18 +46,6 @@ of samples the window stops responding until it is done.
 
 **Fix:** run it on a worker thread with a progress note, and cap the candidates (or reuse cached
 features).
-
-### - [x] 77. The Groove chooser reads every groove file every frame while open (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 13:43 UTC, commit `98281ca`
-- **Re-checked:** 2026-12-05 13:27 UTC, still present (targeted review of the interface panels and dialogs)
-- **Fixed:** 2026-12-07 15:42 UTC, on top of commit `4c07b09`. The Groove chooser's library grooves are read once (`library::user_grooves`) and read again when a browser section is opened or a groove saved.
-
-`src/clippanel.rs:520`: the menu calls `scan_dir` and `load_groove` on every file in
-`User Library/Grooves` on each frame it is open, so with many grooves the menu lags.
-
-**Fix:** build the list once when the menu opens, or cache it and refresh in `refresh_folders`.
 
 ### - [x] 80. A very short fader jumps to +6 dB when pressed (Low)
 
@@ -174,38 +162,6 @@ without taking `theme::tests::turn()`, which the other theme tests take, so they
 note; with 100,000 notes that is stutter and memory churn.
 
 **Fix:** borrow the clip, and draw only as many notes as the overview's width can show.
-
-### - [x] 198. The Plug-Ins browser reads and parses the plug-in list from disk every frame (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 05:02 UTC, commit `3c2e5d3` (part 2, second pass with no finding limit)
-- **Fixed:** 2026-12-07 15:42 UTC, on top of commit `4c07b09`. `plugins::list` keeps the list in memory after its first read; a scan replaces it.
-
-`src/plugins.rs:274`: `rows_for` runs every frame (`src/browser.rs:1128`) and calls `plugins::list()` (a file read and JSON parse) and `plugin_labels`, which lower-cases every name against every other name: about 4 million string allocations a frame with 2,000 plug-ins, so the interface stutters. If the list file can't be read or written, `scan_hosted` and `save_list` (an atomic write and sync) run every frame instead. The same pattern as #75.
-
-**Fix:** cache the list and labels in the App, and refresh them only after a scan or rescan.
-
-### - [x] 281. MIDI clock, mapped knobs and control surfaces flood the undo history (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6a, full re-read)
-- **Re-checked:** 2026-12-05 14:21 UTC, still present (targeted review of the rest of part 2)
-- **Fixed:** 2026-12-05 18:47 UTC, on top of commit `20a6dd8`. MIDI clock tempo goes through `tempo_outside_history`; changes from MIDI-mapped controls and control surfaces are kept as one undo step once they have been still for 0.6 s (`controller_edit_at`, `CONTROLLER_IDLE`).
-
-`src/app.rs:5199`: external MIDI changes the Set through `changed()`, which commits an undo step on every frame. MIDI clock tempo (`:5199`–`:5201`), mapped CCs via `set_mapping_value` (`:5535`–`:5788`) and Mackie faders in `surface_act` (`:5234`) each add a stream of steps; a 3-second knob sweep makes about 180, pushing the person's edits out at the 100-step limit and clearing Redo. The comment at `:1606` says outside tempo changes shouldn't be undo steps, but only the network and Tempo Follower use `tempo_outside_history`.
-
-**Fix:** send MIDI clock tempo through `tempo_outside_history`, and gather controller and surface moves into one step committed after the input has been idle briefly.
-
-### - [x] 289. Settings > Plug-Ins reads the plug-in list from disk every frame (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6b, third pass)
-- **Re-checked:** 2026-12-05 13:27 UTC, still present (targeted review of the interface panels and dialogs)
-- **Fixed:** 2026-12-07 15:42 UTC, on top of commit `4c07b09`. Settings > Plug-Ins counts the list `plugins::list` keeps in memory (see #198).
-
-`src/dialogs.rs:716` calls `plugins::list().len()` every frame, a file read and JSON parse (`src/plugins.rs:238`), or a whole `scan_hosted` when the file can't be read. #198 in a second place.
-
-**Fix:** cache the count or list in the App and refresh it after Rescan, Add Folder or Remove.
 
 ### - [x] 290. With Settings open, the interface takes the engine lock several times a frame (Low)
 

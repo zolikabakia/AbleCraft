@@ -9051,6 +9051,46 @@ mod app_tests {
         }
     }
 
+    /// A mapped knob swept from a MIDI controller, a change every frame for a second, then
+    /// still: one undo step for the whole sweep, not one per change; MIDI clock tempo makes none
+    /// (#281).
+    #[test]
+    fn a_controller_sweep_is_one_undo_step() {
+        use crate::testui::Harness;
+        let mut app = App::for_tests();
+        let u = app.song.tracks[0].uid;
+        let mut h = Harness::new(1400.0, 900.0);
+        let mut frame = eframe::Frame::_new_kittest();
+        for _ in 0..4 {
+            h.frame(vec![], &mut |ui: &mut egui::Ui| eframe::App::ui(&mut app, ui, &mut frame));
+        }
+        let steps = app.undo.len();
+        for k in 0..20 {
+            app.set_mapping_value(crate::model::MapTarget::Volume(u), k as f32 / 20.0);
+            h.frame(vec![], &mut |ui: &mut egui::Ui| eframe::App::ui(&mut app, ui, &mut frame));
+        }
+        for _ in 0..30 {
+            h.frame(vec![], &mut |ui: &mut egui::Ui| eframe::App::ui(&mut app, ui, &mut frame));
+        }
+        assert_eq!(app.undo.len(), steps + 1, "the sweep is one step");
+        // MIDI clock from an input set to Sync: the tempo follows it, with no undo steps
+        app.ext_sync = true;
+        let steps = app.undo.len();
+        let mut t = 0u64;
+        for bpm in [100.0f64, 125.0] {
+            for _ in 0..24 * 8 {
+                t += (60_000_000.0 / bpm / 24.0) as u64;
+                app.follow_clock(0, [0xF8, 0, 0], t);
+            }
+            h.frame(vec![], &mut |ui: &mut egui::Ui| eframe::App::ui(&mut app, ui, &mut frame));
+        }
+        for _ in 0..30 {
+            h.frame(vec![], &mut |ui: &mut egui::Ui| eframe::App::ui(&mut app, ui, &mut frame));
+        }
+        assert!((app.song.tempo - 125.0).abs() < 0.5, "the tempo follows the clock: {}", app.song.tempo);
+        assert_eq!(app.undo.len(), steps, "and makes no undo steps");
+    }
+
     /// The browser's Back leaves no Show Similar Files over the section it goes back to (#534).
     #[test]
     fn going_back_in_the_browser_ends_show_similar() {
