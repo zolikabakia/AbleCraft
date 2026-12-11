@@ -1,25 +1,23 @@
 # Fix groups
 
-The open findings of [`ISSUES(87).md`](../ISSUES(87).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(85).md`](../ISSUES(85).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-11 16:17 UTC: 7 groups with open work (15 open or partly fixed findings), and 13
-groups whose findings are all fixed and wait to be verified. 63 grouped findings are fixed and not
+As of 2026-12-11 16:26 UTC: 7 groups with open work (15 open or partly fixed findings), and 13
+groups whose findings are all fixed and wait to be verified. 61 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
-## 1. CI workflows (1 Medium, 8 Low)
+## 1. CI workflows (7 Low)
 
 **Shared fix:** Tidy `build.yml`/`review.yml`: permissions, concurrency, pinned versions, honest reports.
 
 - #565 (Low - fixed, not yet verified): Deleting a branch can cancel another branch's review run (#434's fix covers only tags)
-- #97 (Medium - fixed, not yet verified): Running Build by hand on any branch publishes that branch as the Latest release
 - #15 (Low - fixed, not yet verified): A failure before the build shows "No such file" instead of the real error
-- #105 (Low - fixed, not yet verified): One Build run can cancel another branch's, and Build has no token limits
 - #106 (Low - fixed, not yet verified): Two quick pushes to a new branch can make two fix-list issues
 - #107 (Low - fixed, not yet verified): The release job and the packaging scripts read the version differently
 - #308 (Low - fixed, not yet verified): The review workflow can miss its fix-list issue and open a duplicate

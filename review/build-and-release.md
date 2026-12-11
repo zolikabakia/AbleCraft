@@ -1,7 +1,7 @@
 # Code review findings: Build and release
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(87).md`](../ISSUES(87).md).
+progress and the Work list of every finding are in [`ISSUES(85).md`](../ISSUES(85).md).
 
 ### - [x] 12. Recording is silent in the macOS builds (High)
 
@@ -49,18 +49,6 @@ certificate no longer skips this). Options, as of December 2026 (check prices an
 Apply to SignPath first; Certum if it is not accepted. **To verify:** the downloaded `.exe` shows
 the publisher under Properties → Digital Signatures, and `signtool verify /pa` passes on it.
 
-### - [x] 97. Running Build by hand on any branch publishes that branch as the Latest release (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 14:03 UTC, commit `cf199d9` (part 8: `tools/`, `build-linux.sh`, `.github/`)
-- **Fixed:** 2026-12-08 18:18 UTC, on top of commit `d57bb02`. The release job runs only on main (if: github.ref == refs/heads/main); Build run by hand elsewhere builds but releases nothing.
-
-`.github/workflows/build.yml:6`: `workflow_dispatch` can start on any branch, and the `release` job
-does not check which one. Dispatching Build on `feature/x` to try a build makes
-`v<version>-<commit>` from that unreviewed branch the Latest download.
-
-**Fix:** `if: github.ref == 'refs/heads/main'` on the `release` job.
-
 ### - [ ] 103. The macOS builds are not notarized, so macOS blocks them (High)
 
 - **Status:** Open
@@ -74,22 +62,6 @@ recommends, no longer works. The macOS counterpart of #16.
 **Fix:** with a Developer ID (Apple Developer Program), notarize the `.dmg`
 (`xcrun notarytool submit --wait`, then `xcrun stapler staple`). Until then, tell users in the
 header and the release notes to use System Settings > Privacy & Security > Open Anyway.
-
-### - [x] 105. One Build run can cancel another branch's, and Build has no token limits (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 14:03 UTC, commit `cf199d9`
-- **Fixed:** 2026-12-08 18:18 UTC, on top of commit `d57bb02`. No workflow-wide group: each build job cancels only its own earlier run on the same branch (a group per ref and job); build.yml reads only by default (top-level permissions: contents: read), the release job alone writes; review.yml gives issues: write only to the jobs that write the fix list.
-- **Note:** 2026-12-11 13:45 UTC. CI run 48788323755 (2026-12-11) shows every Build job with Contents: read. The concurrency half (one branch's run can't cancel another's) needs two Build runs on different branches at once; Build runs on pushes to main only, so it needs a manual run.
-
-`.github/workflows/build.yml:8`: one concurrency group, `build`, with cancel-in-progress, so a run on
-any branch cancels `main`'s, release included. `build.yml` has no top-level `permissions:`, so its
-build jobs get the repository's default token, which `actions/checkout` leaves in `.git/config`
-where `build.rs` and tests can read it; in `review.yml` the `tests` job gets `issues: write` it
-does not need.
-
-**Fix:** `group: build-${{ github.ref }}`; top-level `permissions: contents: read` in `build.yml`;
-`issues: write` only on the jobs that write issues.
 
 ### - [x] 107. The release job and the packaging scripts read the version differently (Low)
 

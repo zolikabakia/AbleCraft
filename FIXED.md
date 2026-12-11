@@ -1,7 +1,7 @@
 # AbleCraft: fixed and verified
 
 Every review finding whose fix is in and has been shown to work, with how it was shown. The
-findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(87).md`](ISSUES(87).md);
+findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(85).md`](ISSUES(85).md);
 the rules for both lists are there, under "How findings are tracked".
 
 A finding moves here only once a test, a CI run or a try-out shows its fix works (or, for a
@@ -9,7 +9,7 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES(N).md` under a new number that names the old one.
 
-On 2026-12-11 this list holds 504 findings: 30 High, 231 Medium and 242 Low.
+On 2026-12-11 this list holds 506 findings: 30 High, 232 Medium and 243 Low.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
@@ -516,7 +516,7 @@ of the commit that took the finding off the open list (named after it).
 | 94 | Low | A test opens the machine's real audio devices | 2026-12-07 23:05 | 2026-12-11 14:33 | A test-only change: reading the code on 2026-12-11 shows `missing_audio_devices_are_reported` testing `pick_device` and `missing_device_note` with a stand-in device list (no host device opened), and it passes |
 | 96 | Low | A missing icon file builds the Windows exe without its icon, silently | 2026-12-07 23:05 | 2026-12-11 14:37 | A try-out (2026-12-11): a release build with assets/icon/ablecraft.res moved away prints 'warning: ablecraft@0.3.0: assets/icon/ablecraft.res is missing: this build has no icon'. (Putting the file back isn't noticed: #591) |
 
-## Build and release (12)
+## Build and release (14)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -532,6 +532,8 @@ of the commit that took the finding off the open list (named after it).
 | 566 | Low | The Linux install writes an icon cache that can hide icons other apps add later | 2026-12-09 17:45 | 2026-12-11 13:45 | A try-out (2026-12-11) of install.sh in a throwaway home with a stand-in gtk-update-icon-cache: no cache is written on a first install, one already there is updated; install.sh from `289c039` wrote one |
 | 100 | Medium | The Linux release is packed by an unpinned, unchecked download | 2026-12-08 19:53 | 2026-12-11 13:45 | CI run 48788323755: the linux job fetched appimagetool 1.9.1, it passed the SHA-256 check and the AppImage was made; a try-out (2026-12-11) with a stand-in download: a file that doesn't match is refused, not kept, and the script stops |
 | 312 | Low | The AppImage script assumes x86_64 | 2026-12-08 18:13 | 2026-12-11 13:45 | A try-out (2026-12-11) of package-appimage.sh with a stand-in uname: aarch64 picks the aarch64 tool and its hash, armv7l stops with 'AppImages are made here for x86_64 and aarch64, not armv7l' |
+| 97 | Medium | Running Build by hand on any branch publishes that branch as the Latest release | 2026-12-08 18:18 | 2026-12-11 16:26 | CI runs 48817813292 (verify/unverified-fixes) and 48817818466 (fix/engine-577-581), Build run by hand on 2026-12-11: every build job ran, the release job was skipped, and no release was published (the latest stayed v0.3.0-5315132) |
+| 105 | Low | One Build run can cancel another branch's, and Build has no token limits | 2026-12-08 18:18 | 2026-12-11 16:26 | CI run 48788323755 shows every Build job with Contents: read; runs 48817813292 and 48817818466, started by hand on two branches at once, both ran to the end - neither cancelled the other |
 
 ## CI (10)
 

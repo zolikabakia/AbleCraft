@@ -5,7 +5,7 @@ The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
 Every finding is in one of two lists:
 
-- **This file (`ISSUES(87).md`) and `review/`:** every finding not yet shown to be solved: open,
+- **This file (`ISSUES(85).md`) and `review/`:** every finding not yet shown to be solved: open,
   fixed in part, or fixed and not yet verified. This file has the rules and the Work list, one
   row per finding; each finding's full write-up is in its category's file under `review/`.
 - **[`FIXED.md`](FIXED.md):** every finding that is fixed and verified, with how it was verified.
@@ -17,11 +17,11 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 
 |  | Count | Verified? |
 |---|---|---|
-| Fixed and verified (in `FIXED.md`) | 504 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 72 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed and verified (in `FIXED.md`) | 506 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
+| Fixed, not yet verified (here) | 70 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
 | Open, not fixed (here) | 12 | Nothing to verify yet |
-| Numbered findings | 591 | 504 fully verified (85 %) |
+| Numbered findings | 591 | 506 fully verified (86 %) |
 
 Separately:
 
@@ -253,8 +253,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-11 the list holds 4 High, 23 Medium and 59 Low findings
-and 1 Info: 12 open, 3 fixed in part and 72 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-11 the list holds 4 High, 22 Medium and 58 Low findings
+and 1 Info: 12 open, 3 fixed in part and 70 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -321,12 +321,10 @@ one leaves its group.
 | 16 | Build and release | Medium | The Windows program is not signed, so SmartScreen warns about it | Open | 2026-12-03 12:13 | | |
 | 103 | Build and release | High | The macOS builds are not notarized, so macOS blocks them | Open | 2026-12-03 14:03 | | |
 | 305 | Build and release | High | The macOS build is likely to refuse third-party plug-ins | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-04 07:33 |  |
-| 97 | Build and release | Medium | Running Build by hand on any branch publishes that branch as the Latest release | Fixed, not yet verified | 2026-12-03 14:03 | 2026-12-08 18:18 |  |
 | 342 | Build and release | Medium | Installing a newer version gives no update prompt, and the install location is not remembered | Fixed in part, see #559 | 2026-12-04 12:58 | 2026-12-09 06:10 |  |
 | 428 | Build and release | Medium | On macOS, double-clicking a .ablecraft or .als file does not open it | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 20:03 |  |
 | 558 | Build and release | Medium | The Windows installer won't build for a pre-release version | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 13:10 |  |
 | 559 | Build and release | Medium | Updating a Windows install made for all users can install a second copy instead (#342's fix doesn't cover it) | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 13:10 |  |
-| 105 | Build and release | Low | One Build run can cancel another branch's, and Build has no token limits | Fixed, not yet verified | 2026-12-03 14:03 | 2026-12-08 18:18 |  |
 | 107 | Build and release | Low | The release job and the packaging scripts read the version differently | Fixed, not yet verified | 2026-12-03 14:03 | 2026-12-08 18:18 |  |
 | 432 | Build and release | Low | The macOS release fails at random when hdiutil reports "Resource busy" | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 18:13 |  |
 | 433 | Build and release | Low | On Linux, .ablecraft files are not associated with AbleCraft | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 19:03 |  |
@@ -361,7 +359,7 @@ one leaves its group.
 - [Instruments and effects](review/instruments-and-effects.md) (3)
 - [Song model and editing](review/song-model-and-editing.md) (1)
 - [Tests and startup](review/tests-and-startup.md) (12)
-- [Build and release](review/build-and-release.md) (18)
+- [Build and release](review/build-and-release.md) (16)
 - [CI](review/ci.md) (6)
 - [Tools and check scripts](review/tools-and-check-scripts.md) (7)
 - [Code quality](review/code-quality.md) (1)
