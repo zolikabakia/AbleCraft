@@ -9091,6 +9091,31 @@ mod app_tests {
         assert_eq!(app.undo.len(), steps, "and makes no undo steps");
     }
 
+    /// The clip panel's Start shows whole sixteenths, as the bar counter does: a start at 3.99
+    /// beats is 1. 4. 4, never the impossible 1. 4. 5; End and Position the same (#421).
+    #[test]
+    fn the_clip_panel_shows_whole_sixteenths() {
+        use crate::testui::Harness;
+        let mut app = App::for_tests();
+        let t = midi_with_clip(&mut app);
+        app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
+        let mut nc = app.song.tracks[t].slots[0].clone().unwrap();
+        nc.length = 7.99;
+        nc.looping = true;
+        nc.loop_start = 1.99;
+        nc.start_marker = 3.99;
+        let mut h = Harness::new(320.0, 4000.0);
+        let area = h.area;
+        let mut changed = false;
+        let mut view = |ui: &mut egui::Ui| app.clip_panel(ui, area, &mut nc, &mut changed);
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        assert!(h.shows("1.  4.  4"), "Start in the last sixteenth of bar 1: {:?}", h.painted);
+        assert!(h.shows("1.  2.  4"), "Position (the loop start) at 1.99: {:?}", h.painted);
+        assert!(h.shows("2.  4.  4"), "End (the loop end) at 7.99: {:?}", h.painted);
+        assert!(!h.painted.iter().any(|x| x.ends_with(".  5")), "no fifth sixteenth: {:?}", h.painted);
+    }
+
     /// The browser's Back leaves no Show Similar Files over the section it goes back to (#534).
     #[test]
     fn going_back_in_the_browser_ends_show_similar() {

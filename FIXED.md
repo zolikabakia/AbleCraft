@@ -1,7 +1,7 @@
 # AbleCraft: fixed and verified
 
 Every review finding whose fix is in and has been shown to work, with how it was shown. The
-findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(96).md`](ISSUES(96).md);
+findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(94).md`](ISSUES(94).md);
 the rules for both lists are there, under "How findings are tracked".
 
 A finding moves here only once a test, a CI run or a try-out shows its fix works (or, for a
@@ -9,7 +9,7 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES(N).md` under a new number that names the old one.
 
-On 2026-12-11 this list holds 495 findings: 30 High, 231 Medium and 233 Low.
+On 2026-12-11 this list holds 497 findings: 30 High, 231 Medium and 235 Low.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
@@ -133,7 +133,7 @@ of the commit that took the finding off the open list (named after it).
 | 470 | Medium | After the output changes sample rate, MIDI clock out stops |  | 2026-12-07 01:41, `b0988b6` | Test `a_new_output_rate_keeps_midi_out_and_the_groove` |
 | 492 | Medium | All Notes Off from a keyboard leaves channel 1's notes and earlier notes on a channel held, and cuts other channels' notes | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `all_notes_off_ends_every_note_of_its_channel`, checked to fail with the fix taken out |
 
-## Interface (114)
+## Interface (116)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -251,6 +251,8 @@ of the commit that took the finding off the open list (named after it).
 | 281 | Medium | MIDI clock, mapped knobs and control surfaces flood the undo history | 2026-12-05 18:47 | 2026-12-11 14:33 | Test `a_controller_sweep_is_one_undo_step` (whole window): a mapped knob swept for 20 frames is one undo step, MIDI clock tempo makes none; checked to fail without the grouping (20 steps) and with clock tempo as an edit again (2 more steps) |
 | 363 | Medium | The first plug-in folder change of a session rescans the old folders | 2026-12-05 21:13 | 2026-12-11 14:37 | Test `plugins::configure_tests::a_folder_change_is_not_undone_by_the_saved_folders`, checked to fail with the flag not set by `set_folders_in` (the saved folders were put back) |
 | 197 | Low | The MPE tab freezes the window on a Set with a time signature of 0 | 2026-12-05 15:30 | 2026-12-11 14:49 | Test `mpe::huge_clip_tests::a_huge_clip_draws_a_bounded_number_of_lines` (a clip a million beats long, signature 0/4): a few shapes a frame; checked to fail with the line thinning taken out (1,000,005 shapes). The 0 signature itself is held to a sixteenth by clip_bar_len and repaired by Song::fix (#58) |
+| 421 | Low | The Clip panel's Start, End, Position and Length can show an impossible sixteenth | 2026-12-07 16:33 | 2026-12-11 15:23 | Test `the_clip_panel_shows_whole_sixteenths` (the panel drawn, its painted text read): Start 3.99, the loop start 1.99 and a loop end at 7.99 show 1. 4. 4, 1. 2. 4 and 2. 4. 4; checked to fail with each field's old rounding put back (1. 4. 5 and the like) |
+| 528 | Low | The Tuner names octaves one higher than the rest of AbleCraft | 2026-12-09 13:10 | 2026-12-11 15:23 | Test `devview::tuner_name_tests::the_tuner_names_440_hz_a3` (a 440 Hz scope): the Tuner paints A3; checked to fail with the old naming put back (A4) |
 
 ## Files (63)
 

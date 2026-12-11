@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(96).md`](../ISSUES(96).md).
+progress and the Work list of every finding are in [`ISSUES(94).md`](../ISSUES(94).md).
 
 ### - [x] 66. The note editor copies the whole Set every frame when folded to the scale (Medium)
 
@@ -187,21 +187,12 @@ note; with 100,000 notes that is stutter and memory churn.
 
 **Fix:** do the full cleanup when a Set, preset or MCP edit comes in, not in the per-frame settle path.
 
-### - [x] 421. The Clip panel's Start, End, Position and Length can show an impossible sixteenth (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-05 13:27 UTC, commit `db0b913` (targeted review of the interface panels and dialogs)
-- **Fixed:** 2026-12-07 16:33 UTC, on top of commit `4c07b09`. The Clip panel's Start, End and Position show whole sixteenths through `widgets::bbs_parts`, as the bar counter does (0.875 beats is 1.1.4, 3.99 is 2.1.1).
-
-`src/clippanel.rs:363`: each field floors the beat and then rounds the fraction (`(rem.fract() * 4.0).round()`, at `:365`–367, `:385`, `:450`–453, `:470`), so 0.875 beats shows '1. 1. 5' and 3.99 shows '1. 4. 5' instead of '2. 1. 1'. `widgets::bbs_parts` was written to avoid this.
-
-**Fix:** format with `crate::widgets::bbs_parts` / `fmt_pos` (and the length variant).
-
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 
 - **Status:** Fixed, not yet verified
 - **Found:** 2026-12-05 13:27 UTC, commit `db0b913` (targeted review of the interface panels and dialogs)
 - **Fixed:** 2026-12-07 17:16 UTC, on top of commit `4c07b09`. An effect added to an empty drum pad names its chain after the pad's note (`KIT_BASE_NOTE + i`).
+- **Note:** 2026-12-11 15:23 UTC. 2026-12-11: no test can tell the fix apart today: KIT_BASE_NOTE is 0, so the old name (note_name(i)) and the new one (note_name(KIT_BASE_NOTE + i)) are the same; a test adding an effect to an empty pad passed with the old line put back.
 
 `src/kitview.rs:535`: the fallback name is `note_name(i as u8)` with i the pad index, not the pad's note `KIT_BASE_NOTE + i`, so '+ Add Pad Effect' on pad C1 titles the effect 'C-2 · Reverb'.
 
@@ -236,16 +227,6 @@ note; with 100,000 notes that is stutter and memory churn.
 `src/mpe.rs:53`: a 17-point Vec and line shape per note per frame, including notes outside the view, so a clip with thousands of MPE-recorded notes slows the window.
 
 **Fix:** skip notes outside `top`, and reuse one point buffer.
-
-### - [x] 528. The Tuner names octaves one higher than the rest of AbleCraft (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-09 07:44 UTC, commit `48cc10c` (medium review of part 6b, interface panels and dialogs)
-- **Fixed:** 2026-12-09 13:10 UTC, on top of commit `289c039`. The Tuner names notes with widgets::note_name, as the MIDI Monitor and keyboards do (MIDI 60 is C3).
-
-`src/devview.rs:358`: the Tuner uses `div_euclid(12) - 1`, so MIDI 60 reads C4, while `widgets::note_name`, the MIDI Monitor (line 133) and the zone keyboard use `p / 12 - 2`, so MIDI 60 is C3. Playing middle C with the Tuner and a MIDI Monitor open shows C4 in one and C3 in the other.
-
-**Fix:** Use `crate::widgets::note_name(note as u8)` or the same -2 offset.
 
 ### - [x] 530. Removing a drum pad's effect indexes the edited kit with positions found in the old one (Low)
 

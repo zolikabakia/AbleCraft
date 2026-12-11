@@ -8,13 +8,15 @@ pub struct Harness {
     pub area: Rect,
     k: usize,
     nodes: Vec<(String, Rect)>,
+    /// Every text painted on the last frame (painter text has no label in the tree).
+    pub painted: Vec<String>,
 }
 
 impl Harness {
     pub fn new(w: f32, h: f32) -> Self {
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
-        Harness { ctx, area: Rect::from_min_size(pos2(0.0, 0.0), vec2(w, h)), k: 0, nodes: Vec::new() }
+        Harness { ctx, area: Rect::from_min_size(pos2(0.0, 0.0), vec2(w, h)), k: 0, nodes: Vec::new(), painted: Vec::new() }
     }
 
     /// One frame with these events; remembers every labelled widget it drew.
@@ -24,6 +26,17 @@ impl Harness {
         let mut out = self.ctx.run_ui(input, |ui| view(ui));
         out.textures_delta.clear();
         self.nodes.clear();
+        self.painted.clear();
+        fn texts(s: &egui::Shape, into: &mut Vec<String>) {
+            match s {
+                egui::Shape::Text(t) => into.push(t.galley.text().to_string()),
+                egui::Shape::Vec(v) => v.iter().for_each(|s| texts(s, into)),
+                _ => {}
+            }
+        }
+        for c in &out.shapes {
+            texts(&c.shape, &mut self.painted);
+        }
         if let Some(u) = out.platform_output.accesskit_update {
             for (_, n) in u.nodes {
                 if let (Some(l), Some(b)) = (n.label().or(n.value()), n.bounds()) {
@@ -39,6 +52,11 @@ impl Harness {
         // (the menu bar's entries are indented with spaces; an exact label wins over a prefix)
         let exact = self.nodes.iter().find(|(l, _)| l.trim() == label);
         exact.or_else(|| self.nodes.iter().find(|(l, _)| l.trim().strip_prefix(label).is_some_and(|rest| rest.starts_with(' ')))).map(|(_, r)| *r)
+    }
+
+    /// Whether `text` was painted on the last frame.
+    pub fn shows(&self, text: &str) -> bool {
+        self.painted.iter().any(|t| t == text)
     }
 
     /// Every label drawn on the last frame (for a failing test's message).

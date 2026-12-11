@@ -750,3 +750,25 @@ pub fn device_display(ui: &mut egui::Ui, r: Rect, d: &Device, probe: Option<&cra
 }
 
 pub fn unused(_: Rect) {}
+
+/// The Tuner names the note it hears as the rest of AbleCraft does: 440 Hz is A3, as MIDI 69 is
+/// on the keyboards and in the MIDI Monitor (it said A4) (#528).
+#[cfg(test)]
+mod tuner_name_tests {
+    use super::*;
+
+    #[test]
+    fn the_tuner_names_440_hz_a3() {
+        let d = crate::model::Device::new(1, "tuner").unwrap();
+        let sr = 48_000.0f32;
+        let probe = crate::engine::Probe { scope: (0..4096).map(|i| (i as f32 * 440.0 * std::f32::consts::TAU / sr).sin() * 0.5).collect(), ..Default::default() };
+        let mut h = crate::testui::Harness::new(400.0, 300.0);
+        let area = h.area;
+        let mut view = |ui: &mut egui::Ui| {
+            let _ = device_display(ui, area, &d, Some(&probe), sr, 120.0, &mut Vec::new());
+        };
+        h.frame(vec![], &mut view);
+        assert!(h.shows(&crate::widgets::note_name(69)), "{}: {:?}", crate::widgets::note_name(69), h.painted);
+        assert!(h.shows("A3"), "{:?}", h.painted);
+    }
+}
