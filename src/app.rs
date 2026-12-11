@@ -8874,6 +8874,84 @@ mod app_tests {
         assert_eq!(c.notes.iter().map(|n| n.pitch).collect::<Vec<_>>(), vec![60], "only the selected note went");
     }
 
+    /// The clip panel's Stretch ×2 and /2 with no note selected stretch the whole clip: its
+    /// loop start, start and end markers and envelope points move with the notes (#171).
+    #[test]
+    fn stretching_a_clip_takes_its_loop_and_markers_along() {
+        use crate::model::{AutoLane, AutoPoint, AutoTarget};
+        use crate::testui::Harness;
+        let mut app = App::for_tests();
+        let t = midi_with_clip(&mut app);
+        app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
+        app.sel.set_notes(vec![]);
+        let mut nc = app.song.tracks[t].slots[0].clone().unwrap();
+        nc.length = 8.0;
+        nc.looping = true;
+        nc.loop_start = 4.0;
+        nc.start_marker = 2.0;
+        nc.end_marker = 8.0;
+        nc.notes[0].start = 4.0;
+        nc.envelopes = vec![AutoLane { target: AutoTarget::Volume, points: vec![AutoPoint { beat: 4.0, value: 0.5, curve: 0.0 }, AutoPoint { beat: 6.0, value: 1.0, curve: 0.0 }], unlinked: 0.0 }];
+        // (the panel alone, tall enough to show every section without scrolling)
+        let mut h = Harness::new(320.0, 4000.0);
+        let press = |h: &mut Harness, app: &mut App, nc: &mut crate::model::Clip, id: &str| {
+            let area = h.area;
+            let mut changed = false;
+            let mut view = |ui: &mut egui::Ui| app.clip_panel(ui, area, nc, &mut changed);
+            h.frame(vec![], &mut view);
+            h.frame(vec![], &mut view);
+            let r = h.rect_of(egui::Id::new(id)).unwrap_or_else(|| panic!("the clip panel shows {id}"));
+            h.click(r.center(), false, &mut view);
+            drop(view);
+            assert!(changed, "{id} edits the clip");
+        };
+        press(&mut h, &mut app, &mut nc, "cp_x2");
+        assert_eq!((nc.notes[0].start, nc.length), (8.0, 16.0), "the notes and length doubled");
+        assert_eq!((nc.loop_start, nc.start_marker, nc.end_marker), (8.0, 4.0, 16.0), "the loop and markers went with them");
+        assert_eq!(nc.envelopes[0].points.iter().map(|p| p.beat).collect::<Vec<_>>(), vec![8.0, 12.0], "and the envelope");
+        press(&mut h, &mut app, &mut nc, "cp_d2");
+        assert_eq!((nc.notes[0].start, nc.length, nc.loop_start, nc.start_marker, nc.end_marker), (4.0, 8.0, 4.0, 2.0, 8.0), "/2 puts it all back");
+        assert_eq!(nc.envelopes[0].points.iter().map(|p| p.beat).collect::<Vec<_>>(), vec![4.0, 6.0]);
+    }
+
+    /// A Session clip dragged onto a group track or a frozen track stays where it was, with a
+    /// note why; onto a plain track of its kind it moves (#162).
+    #[test]
+    fn a_session_clip_is_not_dropped_onto_a_group_or_frozen_track() {
+        use crate::model::{AudioRef, Clip};
+        let mut app = App::for_tests();
+        let a = app.song.add_track(TrackKind::Audio, app.song.tracks.len());
+        let member = app.song.add_track(TrackKind::Audio, app.song.tracks.len());
+        let plain = app.song.add_track(TrackKind::Audio, app.song.tracks.len());
+        let (ua, up) = (app.song.tracks[a].uid, app.song.tracks[plain].uid);
+        app.song.group_tracks(&[member]).expect("a group");
+        let at = |app: &App, u: u64| app.song.tracks.iter().position(|t| t.uid == u).unwrap();
+        let g = app.song.tracks.iter().position(|t| t.is_group).expect("the group track");
+        let mut clip = Clip::midi("Loop", [1, 2, 3], 4.0);
+        clip.audio = Some(AudioRef { path: "loop.wav".into(), data: None });
+        let ai = at(&app, ua);
+        app.song.tracks[ai].slots[0] = Some(clip);
+        app.finish_edit();
+        app.move_session_clip(ClipDrag { ti: ai, s: 0 }, DropTarget::Slot(g, 0), false);
+        assert!(app.song.tracks[g].slots[0].is_none(), "nothing lands on the group track");
+        assert!(app.song.tracks[at(&app, ua)].slots[0].is_some(), "the clip stays where it was");
+        assert!(app.status.contains("group"), "a note says why: {}", app.status);
+        // a frozen MIDI track
+        let m = app.song.add_track(TrackKind::Midi, app.song.tracks.len());
+        let f = app.song.add_track(TrackKind::Midi, app.song.tracks.len());
+        app.song.tracks[m].slots[0] = Some(Clip::midi("Notes", [1, 2, 3], 4.0));
+        app.song.tracks[f].frozen = Some(Box::new(app.song.tracks[f].clone()));
+        app.finish_edit();
+        app.move_session_clip(ClipDrag { ti: m, s: 0 }, DropTarget::Slot(f, 0), false);
+        assert!(app.song.tracks[f].slots[0].is_none(), "nothing lands on the frozen track");
+        assert!(app.song.tracks[m].slots[0].is_some());
+        assert!(app.status.contains("frozen"), "a note says why: {}", app.status);
+        // (a plain audio track takes it)
+        let (ai, pi) = (at(&app, ua), at(&app, up));
+        app.move_session_clip(ClipDrag { ti: ai, s: 0 }, DropTarget::Slot(pi, 1), false);
+        assert!(app.song.tracks[pi].slots[1].is_some(), "a plain track takes the clip");
+    }
+
     /// Cut with notes selected cuts the notes, not the clip, whatever has the focus (#157);
     /// Snap to Scale that moves no note makes no undo step (#413).
     #[test]

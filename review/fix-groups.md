@@ -1,13 +1,13 @@
 # Fix groups
 
-The open findings of [`ISSUES(152).md`](../ISSUES(152).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(149).md`](../ISSUES(149).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-11 13:12 UTC: 6 groups with open work (12 open or partly fixed findings), and 18
-groups whose findings are all fixed and wait to be verified. 129 grouped findings are fixed and not
+As of 2026-12-11 13:34 UTC: 6 groups with open work (12 open or partly fixed findings), and 16
+groups whose findings are all fixed and wait to be verified. 126 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -100,7 +100,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #394 (Medium - fixed, not yet verified): The granular instruments look up controls by name inside per-sample and per-grain loops
 - #389 (Low - fixed, not yet verified): If the Convolution Reverb's builder thread dies, the reverb stops updating and frees partitions on the audio thread
 
-## 6. Interface details (1 Medium, 17 Low)
+## 6. Interface details (1 Medium, 16 Low)
 
 **Shared fix:** Small per-widget fixes.
 
@@ -115,19 +115,12 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #423 (Low - fixed, not yet verified): Dragging a rack from the browser into a chain nests a rack inside a rack
 - #415 (Medium - fixed, not yet verified): View > Zoom In makes the interface smaller on a display scaled above 100 %
 - #80 (Low - fixed, not yet verified): A very short fader jumps to +6 dB when pressed
-- #165 (Low - fixed, not yet verified): Automation points snap to the grid with Snap off
 - #175 (Low - fixed, not yet verified): Cycle Blend's view caches analyses by memory address
 - #176 (Low - fixed, not yet verified): Loading Cycle Blend's source B also fills an empty A
 - #421 (Low - fixed, not yet verified): The Clip panel's Start, End, Position and Length can show an impossible sixteenth
 - #424 (Low - fixed, not yet verified): An effect added to an empty drum pad names its chain after the wrong note
 - #425 (Low - fixed, not yet verified): The drum pad panel's Volume knob jumps a quiet pad up and can store a macro's value
 - #426 (Low - fixed, not yet verified): The metronome popup's Volume goes to 200 %, Settings' slider only to 150 %
-
-## 8. Clip positions, loops, offsets and warp (1 Medium)
-
-**Shared fix:** Shared helpers for a clip's played region (offset, loop, start marker, warp) used by recording, export, consolidate, convert and slice.
-
-- #171 (Medium - fixed, not yet verified): Stretch ×2 or /2 leaves the loop and markers behind
 
 ## 9. Interface work done every frame (3 Medium, 9 Low)
 
@@ -229,12 +222,6 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #195 (Medium - fixed, not yet verified): In live mode, an assistant's `save_set` saves hosted plug-ins at their last-saved patch
 - #196 (Medium - fixed, not yet verified): An assistant's `export_audio` starts hosted plug-ins off the UI thread, with stale state
 - #364 (Medium - fixed, not yet verified): `map_modulator` maps to the wrong control on a plug-in with more than 256 parameters
-
-## 24. Frozen tracks and Unfreeze (1 Medium)
-
-**Shared fix:** Make Unfreeze restore only what Freeze replaced, give each render a unique file, and refuse edits to a frozen track's devices and clips.
-
-- #162 (Medium - fixed, not yet verified): A clip dropped or pasted onto a group or frozen track disappears
 
 ## 26. Undo steps that flood the history or are empty (1 Medium)
 

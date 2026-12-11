@@ -3006,6 +3006,68 @@ mod clip_drag_view_tests {
         assert!(beats(a).contains(&4.0), "track 1's point isn't left half-moved: {:?}", beats(a));
     }
 
+    /// A clip dragged down onto a frozen track's lane, or an audio clip onto a group track's,
+    /// stays on its own lane: a group lane shows only its members' clips and Unfreeze replaces a
+    /// frozen track's, so a clip put there would be lost (#162).
+    #[test]
+    fn a_clip_is_not_dragged_onto_a_group_or_frozen_lane() {
+        use crate::model::AudioRef;
+        let drag_down = |app: &mut App, from: usize, to: usize| {
+            let ctx = egui::Context::default();
+            let mut k = 0;
+            frame(app, &ctx, k, vec![]);
+            k += 1;
+            frame(app, &ctx, k, vec![]);
+            let (la, lb) = (lane_of(app, from), lane_of(app, to));
+            let start = egui::pos2(la.left() + ((1.0 - app.arr_scroll as f64) as f32) * app.arr_zoom, la.center().y);
+            let button = |pos: egui::Pos2, pressed: bool| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+            k += 1;
+            frame(app, &ctx, k, vec![egui::Event::PointerMoved(start)]);
+            k += 1;
+            frame(app, &ctx, k, vec![button(start, true)]);
+            let mut end = start;
+            for s in 1..=6 {
+                end = egui::pos2(start.x, la.center().y + (lb.center().y - la.center().y) * s as f32 / 6.0);
+                k += 1;
+                frame(app, &ctx, k, vec![egui::Event::PointerMoved(end)]);
+            }
+            k += 1;
+            frame(app, &ctx, k, vec![button(end, false)]);
+            k += 1;
+            frame(app, &ctx, k, vec![]);
+        };
+        // a frozen MIDI track below
+        let mut app = App::for_tests();
+        app.view = crate::app::View::Arrange;
+        app.arr_scroll = 0.0;
+        let a = app.song.add_track(TrackKind::Midi, 0);
+        let f = app.song.add_track(TrackKind::Midi, 1);
+        app.song.tracks[a].arrangement.push(ArrClip::new(0.0, 4.0, Clip::midi("c", [0, 0, 0], 4.0)));
+        app.song.tracks[f].frozen = Some(Box::new(app.song.tracks[f].clone()));
+        app.finish_edit();
+        drag_down(&mut app, a, f);
+        assert!(app.song.tracks[f].arrangement.is_empty(), "nothing lands on the frozen track");
+        assert_eq!(app.song.tracks[a].arrangement.len(), 1, "the clip stays on its own lane");
+        // a group track below an audio track
+        let mut app = App::for_tests();
+        app.view = crate::app::View::Arrange;
+        app.arr_scroll = 0.0;
+        let x = app.song.add_track(TrackKind::Audio, 0);
+        let y = app.song.add_track(TrackKind::Audio, 1);
+        let ux = app.song.tracks[x].uid;
+        app.song.group_tracks(&[y]).expect("a group");
+        let x = app.song.tracks.iter().position(|t| t.uid == ux).unwrap();
+        let g = app.song.tracks.iter().position(|t| t.is_group).unwrap();
+        assert!(g > x, "the group's lane is below the audio track's");
+        let mut c = Clip::midi("a", [0, 0, 0], 4.0);
+        c.audio = Some(AudioRef { path: "loop.wav".into(), data: None });
+        app.song.tracks[x].arrangement.push(ArrClip::new(0.0, 4.0, c));
+        app.finish_edit();
+        drag_down(&mut app, x, g);
+        assert!(app.song.tracks[g].arrangement.is_empty(), "nothing lands on the group track");
+        assert_eq!(app.song.tracks[x].arrangement.len(), 1, "the clip stays on its own lane");
+    }
+
     /// A clip deleted in the middle of its drag: the drag ends, and the clip now first on the
     /// lane - at the dragged one's old place in the list - is never moved instead (#406).
     #[test]
@@ -3115,6 +3177,39 @@ mod menu_delete_tests {
         app.view = crate::app::View::Arrange;
         app.arr_scroll = 0.0;
         (app, Harness::new(1400.0, 700.0))
+    }
+
+    /// A point double-clicked onto an automation lane lands where it is put with Snap to Grid
+    /// off, and on the grid with it on (#165).
+    #[test]
+    fn automation_points_snap_only_with_snap_on() {
+        let beat_of_new_point = |snap: bool| {
+            let (mut app, mut h) = arrange();
+            let a = app.song.add_track(TrackKind::Midi, 0);
+            let uid = app.song.tracks[a].uid;
+            app.auto_show.insert(uid);
+            app.arr_snap = snap;
+            app.finish_edit();
+            let mut view = |ui: &mut egui::Ui| app.arrange_view(ui);
+            h.frame(vec![], &mut view);
+            h.frame(vec![], &mut view);
+            drop(view);
+            let lane = lane_of(&app, a);
+            let auto = h.rect_of(egui::Id::new(("autolane", uid))).expect("the automation lane");
+            let at = egui::pos2(x_of(&app, lane, 1.4), auto.center().y);
+            let mut view = |ui: &mut egui::Ui| app.arrange_view(ui);
+            h.click(at, false, &mut view);
+            h.click(at, false, &mut view);
+            drop(view);
+            let pts: Vec<f64> = app.song.tracks[a].auto.iter().flat_map(|l| l.points.iter().map(|p| p.beat)).collect();
+            // (a new lane starts with a point at each end; the one put in is between them)
+            assert_eq!(pts.len(), 3, "one point was put in: {pts:?}");
+            pts[1]
+        };
+        let free = beat_of_new_point(false);
+        assert!((free - 1.4).abs() < 1e-3, "Snap off: the point is where it was put ({free})");
+        let snapped = beat_of_new_point(true);
+        assert!((snapped - 1.4).abs() > 0.01 && (snapped / 0.0625 - (snapped / 0.0625).round()).abs() < 1e-9, "Snap on: on a grid line ({snapped})");
     }
 
     #[test]

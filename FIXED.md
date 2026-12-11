@@ -1,7 +1,7 @@
 # AbleCraft: fixed and verified
 
 Every review finding whose fix is in and has been shown to work, with how it was shown. The
-findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(152).md`](ISSUES(152).md);
+findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(149).md`](ISSUES(149).md);
 the rules for both lists are there, under "How findings are tracked".
 
 A finding moves here only once a test, a CI run or a try-out shows its fix works (or, for a
@@ -9,7 +9,7 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES(N).md` under a new number that names the old one.
 
-On 2026-12-11 this list holds 437 findings: 29 High, 206 Medium and 202 Low.
+On 2026-12-11 this list holds 440 findings: 29 High, 208 Medium and 203 Low.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
@@ -130,7 +130,7 @@ of the commit that took the finding off the open list (named after it).
 | 470 | Medium | After the output changes sample rate, MIDI clock out stops |  | 2026-12-07 01:41, `b0988b6` | Test `a_new_output_rate_keeps_midi_out_and_the_groove` |
 | 492 | Medium | All Notes Off from a keyboard leaves channel 1's notes and earlier notes on a channel held, and cuts other channels' notes | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `all_notes_off_ends_every_note_of_its_channel`, checked to fail with the fix taken out |
 
-## Interface (98)
+## Interface (101)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -232,6 +232,9 @@ of the commit that took the finding off the open list (named after it).
 | 260 | High | Dragging an automation point crashes on a Set with points out of order or NaN | 2026-12-04 07:33 | 2026-12-11 13:10 | Test app_tests::automation_out_of_order_is_put_in_order_on_opening opens a Set with points at 8, 4, 12 and gets them in order, and drops NaN/infinite points; removing the sort or the check fails it (with points in order the drag's own max/min guard can't be reached, so it is not tested on its own) |
 | 261 | Medium | Edit > Delete from the menu deletes the whole clip while notes are selected | 2026-12-04 15:43 | 2026-12-11 14:20 | Test app_tests::edit_delete_from_the_menu_bar_deletes_what_was_picked_last draws the whole window and uses the menu bar's Edit > Delete while working in the note editor: the selected note goes, the clip stays; with neither Delete path taking the notes first it fails |
 | 318 | Medium | Edit > Delete deletes leftover selected notes instead of the track or clip just picked | 2026-12-04 15:43 | 2026-12-11 14:20 | The same test: a note picked in one clip, another clip clicked, then Edit > Delete from the menu bar deletes that clip; with a pick left over and the note editor not in use, the menu still takes the clip; without the focus check it deletes a note instead |
+| 171 | Medium | Stretch ×2 or /2 leaves the loop and markers behind | 2026-12-07 01:41 | 2026-12-11 13:34 | Test `app::app_tests::stretching_a_clip_takes_its_loop_and_markers_along` (presses ×2 and /2 in the clip panel), checked to fail with the fix taken out (the loop and markers stayed at 4, 2 and 8) |
+| 165 | Low | Automation points snap to the grid with Snap off | 2026-12-07 17:16 | 2026-12-11 13:34 | Test `arrange::menu_delete_tests::automation_points_snap_only_with_snap_on` (double-clicks the lane at beat 1.4), checked to fail with the fix taken out (the point snapped to beat 1) |
+| 162 | Medium | A clip dropped or pasted onto a group or frozen track disappears | 2026-12-05 17:28 | 2026-12-11 13:34 | Paste: test `scene_mappings_follow_and_clips_stay_off_groups`. Session drop: test `a_session_clip_is_not_dropped_onto_a_group_or_frozen_track`. Arrangement drag: test `arrange::clip_drag_view_tests::a_clip_is_not_dragged_onto_a_group_or_frozen_lane`. Each checked to fail with its check taken out (the group and frozen halves of the lane drag on their own too) |
 
 ## Files (63)
 

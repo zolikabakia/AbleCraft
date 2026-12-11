@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(152).md`](../ISSUES(152).md).
+progress and the Work list of every finding are in [`ISSUES(149).md`](../ISSUES(149).md).
 
 ### - [x] 66. The note editor copies the whole Set every frame when folded to the scale (Medium)
 
@@ -87,33 +87,6 @@ blocks, and the audio thread can wait on the interface.
 
 The browser has no rename, delete or move actions on files (it only adds and removes Places
 folders), so it cannot lose files.
-
-### - [x] 162. A clip dropped or pasted onto a group or frozen track disappears (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Re-checked:** 2026-12-05 13:19 UTC, still present (targeted review of the main interface views)
-- **Fixed:** 2026-12-05 17:28 UTC, on top of commit `07a31e6`. Clips can't be moved, dropped or pasted onto a group or frozen track (Session moves, Arrangement lane moves, Paste); a note says why.
-- **Note:** 2026-12-06 16:50 UTC. Paste onto a frozen track verified by the test App (`scene_mappings_follow_and_clips_stay_off_groups`, fails without the fix); the drop path is still to be tried.
-- **Note:** 2026-12-07 00:59 UTC. The Arrangement lane drop and the Session move now check for group and frozen tracks in the code (read, not yet tried).
-
-`src/arrange.rs:729`: moving a clip between lanes only compares the track kind, and group tracks
-are Audio; `move_session_clip` (`src/app.rs:2516`) and Paste (`:4188`, `:4197`) don't check groups
-or frozen tracks either. A group lane draws only its members' clips, so the clip can't be seen; a
-clip on a frozen track is dropped by Unfreeze.
-
-**Fix:** skip group and frozen tracks as drop or paste destinations in all three places.
-
-### - [x] 165. Automation points snap to the grid with Snap off (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Fixed:** 2026-12-07 17:16 UTC, on top of commit `4c07b09`. Automation points drawn with Snap to Grid off land where they are put.
-
-`src/arrange.rs:1808`: `auto_lane_ui` has its own snap that ignores Snap to Grid, so new points land
-on grid lines (while dragging them is free).
-
-**Fix:** pass the view's snap setting into `auto_lane_ui`.
 
 ### - [x] 167. Settings > Audio lists the system's inputs every frame (Medium)
 
@@ -337,19 +310,6 @@ note; with 100,000 notes that is stutter and memory churn.
 `src/rackview.rs:454`: the chain's Add Device menu leaves racks out on purpose (`filter(|i| i.id != "rack")` at `:423`), but the drop rules out only samples, clips, templates and Set files, so 'Audio Effect Rack' dropped on a rack's device area goes into the selected chain.
 
 **Fix:** refuse items whose device is a rack (or a kit), as the menu does; check how the engine and panel handle a rack two deep (#152).
-
-### - [x] 171. Stretch ×2 or /2 leaves the loop and markers behind (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Fixed:** 2026-12-07 01:41 UTC, in commit `b0988b6`.
-- **Note:** 2026-12-07 UTC. Put back from the verified list: it was covered only by tests that would also pass without the fix, or by reading; it needs a test that fails without it.
-
-`src/clippanel.rs:889`: stretching the whole clip scales its length and notes but not the loop
-start, start and end markers or envelopes. A clip looping 4–8 stretched /2 loops a sliver; ×2 loops
-4–16 with the notes at 8–16.
-
-**Fix:** scale the loop start, markers and envelope points by the same factor.
 
 ### - [x] 197. The MPE tab freezes the window on a Set with a time signature of 0 (Low)
 
