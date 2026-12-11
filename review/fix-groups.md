@@ -1,13 +1,13 @@
 # Fix groups
 
-The open findings of [`ISSUES(135).md`](../ISSUES(135).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(122).md`](../ISSUES(122).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-11 13:45 UTC: 7 groups with open work (14 open or partly fixed findings), and 15
-groups whose findings are all fixed and wait to be verified. 112 grouped findings are fixed and not
+As of 2026-12-11 14:00 UTC: 7 groups with open work (14 open or partly fixed findings), and 15
+groups whose findings are all fixed and wait to be verified. 99 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -50,30 +50,17 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #435 (Low - fixed, not yet verified): A pre-release version gives the macOS app an invalid bundle version
 - #451 (Low - fixed, not yet verified): Windows GNU builds get no icon, with no warning
 
-## 4. Tests that can pass without testing (5 Medium, 15 Low)
+## 4. Tests that can pass without testing (1 Medium, 6 Low)
 
 **Shared fix:** Make each test able to fail: compare every channel, count NaN, fail on skipped devices, play what is generated.
 
-- #554 (Low - fixed, not yet verified): `play_test_no_note_hangs` passes in its Latch and Echo cases even if no note ever sounds
-- #549 (Low - fixed, not yet verified): `--stress` exits 0 when the giant Set doesn't reopen whole (#186 again)
-- #89 (Medium - fixed, not yet verified): The device golden test checks nothing for 19 of its runs
 - #90 (Medium - fixed, not yet verified): The worst findings (#1, #17, #34, #55) have no test
-- #181 (Medium - fixed, not yet verified): 68 device golden runs are just the input passed through
-- #182 (Medium - fixed, not yet verified): The device golden test skips devices missing from the recording
-- #298 (Medium - fixed, not yet verified): The edit fuzz never plays most of the Sets it makes
 - #84 (Low - fixed, not yet verified): `new_devices_are_made_outside_the_lock` fails at random
 - #85 (Low - fixed, not yet verified): The Network Sync test depends on timing
-- #93 (Low - fixed, not yet verified): The codec and export tests only check the left channel
 - #94 (Low - fixed, not yet verified): A test opens the machine's real audio devices
 - #177 (Low - fixed, not yet verified): A theme test races the other theme tests
-- #184 (Low - fixed, not yet verified): The edit fuzz copies #56's bug and cannot see that kind of damage
-- #189 (Low - fixed, not yet verified): The benchmark report says "best of three" but runs five
-- #191 (Low - fixed, not yet verified): A test helper returns a constant that looks like a measurement
 - #299 (Low - fixed, not yet verified): The stress report's "Wait now" column times a sync with nothing to do
-- #304 (Low - fixed, not yet verified): Re-recording the demo Set golden file fails without `tests/golden/`
-- #398 (Low - fixed, not yet verified): The every-control test silently skips any device whose two renders differ
 - #452 (Low - fixed, not yet verified): The capacity test and benchmark start mid-song without chasing the notes already sounding
-- #454 (Low - fixed, not yet verified): The giant-Set report says it reopened whole after comparing only the track count
 
 ## 5. Audio thread: allocations, locks and thread starts (3 Medium, 6 Low)
 

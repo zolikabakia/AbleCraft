@@ -5,7 +5,7 @@ The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
 Every finding is in one of two lists:
 
-- **This file (`ISSUES(135).md`) and `review/`:** every finding not yet shown to be solved: open,
+- **This file (`ISSUES(122).md`) and `review/`:** every finding not yet shown to be solved: open,
   fixed in part, or fixed and not yet verified. This file has the rules and the Work list, one
   row per finding; each finding's full write-up is in its category's file under `review/`.
 - **[`FIXED.md`](FIXED.md):** every finding that is fixed and verified, with how it was verified.
@@ -17,11 +17,11 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 
 |  | Count | Verified? |
 |---|---|---|
-| Fixed and verified (in `FIXED.md`) | 455 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 121 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed and verified (in `FIXED.md`) | 468 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
+| Fixed, not yet verified (here) | 108 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
 | Open, not fixed (here) | 11 | Nothing to verify yet |
-| Numbered findings | 590 | 455 fully verified (77 %) |
+| Numbered findings | 590 | 468 fully verified (79 %) |
 
 Separately:
 
@@ -253,8 +253,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-11 the list holds 4 High, 38 Medium and 91 Low findings
-and 2 Info: 11 open, 3 fixed in part and 121 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-11 the list holds 4 High, 34 Medium and 82 Low findings
+and 2 Info: 11 open, 3 fixed in part and 108 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -326,31 +326,18 @@ one leaves its group.
 | 539 | Interface | Low | After New or Open, tracks can show the old Set's lane heights and automation lanes | Fixed, not yet verified | 2026-12-09 07:46 | 2026-12-09 16:40 |  |
 | 548 | Interface | Low | With the computer MIDI keyboard on a non-QWERTY layout, some key mappings never fire and some note keys stop playing | Fixed, not yet verified | 2026-12-09 07:46 | 2026-12-09 16:40 |  |
 | 86 | Tests and startup | High | If the DirectX/Vulkan/Metal renderer can't start, AbleCraft never opens again | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-04 05:42 |  |
-| 89 | Tests and startup | Medium | The device golden test checks nothing for 19 of its runs | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-07 23:05 |  |
 | 90 | Tests and startup | Medium | The worst findings (#1, #17, #34, #55) have no test | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-08 16:11 |  |
 | 439 | Tests and startup | Medium | The command-line modes can hang on exit after loading a hosted plug-in | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 21:13 |  |
 | 84 | Tests and startup | Low | `new_devices_are_made_outside_the_lock` fails at random | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-07 23:05 |  |
 | 85 | Tests and startup | Low | The Network Sync test depends on timing | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-07 23:05 |  |
-| 93 | Tests and startup | Low | The codec and export tests only check the left channel | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-07 23:05 |  |
 | 94 | Tests and startup | Low | A test opens the machine's real audio devices | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-07 23:05 |  |
 | 96 | Tests and startup | Low | A missing icon file builds the Windows exe without its icon, silently | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-07 23:05 |  |
-| 181 | Tests and startup | Medium | 68 device golden runs are just the input passed through | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-07 23:05 |  |
-| 182 | Tests and startup | Medium | The device golden test skips devices missing from the recording | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-07 23:05 |  |
-| 298 | Tests and startup | Medium | The edit fuzz never plays most of the Sets it makes | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-08 16:11 |  |
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
-| 184 | Tests and startup | Low | The edit fuzz copies #56's bug and cannot see that kind of damage | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-08 16:11 |  |
-| 189 | Tests and startup | Low | The benchmark report says "best of three" but runs five | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-07 23:05 |  |
-| 191 | Tests and startup | Low | A test helper returns a constant that looks like a measurement | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-07 23:05 |  |
 | 229 | Tests and startup | Low | Any window error switches the Graphics setting back to OpenGL | Fixed, not yet verified | 2026-12-04 06:00 | 2026-12-06 18:24 |  |
 | 299 | Tests and startup | Low | The stress report's "Wait now" column times a sync with nothing to do | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-07 23:05 |  |
-| 304 | Tests and startup | Low | Re-recording the demo Set golden file fails without `tests/golden/` | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-07 23:05 |  |
 | 340 | Tests and startup | Low | The edit fuzz still uses `fix()` where the app now uses `sanitize()` | Fixed, not yet verified | 2026-12-04 12:39 | 2026-12-04 15:43 |  |
-| 398 | Tests and startup | Low | The every-control test silently skips any device whose two renders differ | Fixed, not yet verified | 2026-12-05 13:13 | 2026-12-07 23:05 |  |
 | 452 | Tests and startup | Low | The capacity test and benchmark start mid-song without chasing the notes already sounding | Fixed, not yet verified | 2026-12-05 14:26 | 2026-12-06 13:32 |  |
-| 454 | Tests and startup | Low | The giant-Set report says it reopened whole after comparing only the track count | Fixed, not yet verified | 2026-12-05 14:26 | 2026-12-06 13:32 |  |
-| 549 | Tests and startup | Low | `--stress` exits 0 when the giant Set doesn't reopen whole (#186 again) | Fixed, not yet verified | 2026-12-09 07:52 | 2026-12-09 13:10 |  |
 | 552 | Tests and startup | Low | `--mcp` exits 0 when the MCP server stops on an error | Fixed, not yet verified | 2026-12-09 07:52 | 2026-12-09 13:10 |  |
-| 554 | Tests and startup | Low | `play_test_no_note_hangs` passes in its Latch and Echo cases even if no note ever sounds | Fixed, not yet verified | 2026-12-09 07:52 | 2026-12-09 17:45 |  |
 | 588 | Tests and startup | Low | `only_one_rewrites_the_golden_data` changes ABLECRAFT_WRITE_GOLDEN while the golden tests run, breaking a re-record (from #91's fix) | Open | 2026-12-11 13:05 | | |
 | 589 | Tests and startup | Low | The test build scans one fixed, guessable temp folder for plug-ins (from #582's fix) | Open | 2026-12-11 13:05 | | |
 | 506 | Files | Low | A launch whose hand-over write fails takes the single-instance socket from the copy still running | Fixed, not yet verified | 2026-12-09 07:16 | 2026-12-09 14:20 |  |
@@ -408,7 +395,7 @@ one leaves its group.
 - [Files](review/files.md) (1)
 - [Instruments and effects](review/instruments-and-effects.md) (6)
 - [Song model and editing](review/song-model-and-editing.md) (1)
-- [Tests and startup](review/tests-and-startup.md) (28)
+- [Tests and startup](review/tests-and-startup.md) (15)
 - [Build and release](review/build-and-release.md) (17)
 - [CI](review/ci.md) (11)
 - [Tools and check scripts](review/tools-and-check-scripts.md) (7)

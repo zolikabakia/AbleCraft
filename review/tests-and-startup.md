@@ -1,7 +1,7 @@
 # Code review findings: Tests and startup
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(135).md`](../ISSUES(135).md).
+progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(122).md).
 
 ### - [x] 84. `new_devices_are_made_outside_the_lock` fails at random (Low)
 
@@ -43,20 +43,6 @@ over Remote Desktop, or with an old graphics card.
 **Fix:** when `run_native` fails with wgpu, log the error, reset the setting and run again with
 OpenGL (`Renderer::Glow`); log any `run_native` error to the log file.
 
-### - [x] 89. The device golden test checks nothing for 19 of its runs (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 13:47 UTC, commit `98281ca`
-- **Fixed:** 2026-12-07 23:05 UTC, on top of commit `394002a`. The golden runs load a fixed generated sample (`test_sample`) into the sample instruments and play note 36 on the drum instruments; re-recording fails when a sound device's run is silent. Re-recorded: only the sample and drum instruments, Stutter Repeat and Expander/Gate changed.
-
-`src/golden.rs:151` (`every_device_sounds_as_recorded`): in `tests/golden/devices.json` the runs for
-sampler, multi_sampler, drum_kit, drum_sampler, drum_synth, grain_cloud, grain_player, cycle_blend
-and ext_inst (default and moved), and tuner@moved, are all exactly zero: the sample instruments get
-no sample, and drum_synth gets C3, which it doesn't play. A change to how they sound still passes.
-
-**Fix:** load a fixed generated sample into the sample-based instruments, play a note the drum
-instruments use (such as 36), and make recording fail when an instrument's run is all silent.
-
 ### - [x] 90. The worst findings (#1, #17, #34, #55) have no test (Medium)
 
 - **Status:** Fixed, not yet verified
@@ -71,18 +57,6 @@ values, not -1e308 or -inf (#34); and the `relink_missing` test (`src/model.rs:4
 all four bugs in the code, and a fix could break again unnoticed.
 
 **Fix:** add each finding's test together with its fix, failing before the fix and passing after.
-
-### - [x] 93. The codec and export tests only check the left channel (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 13:47 UTC, commit `98281ca`
-- **Re-checked:** 2026-12-05 14:26 UTC, still present (targeted review of part 7)
-- **Fixed:** 2026-12-07 23:05 UTC, on top of commit `394002a`. The export and codec tests check both channels, each with its own signal (WAV, FLAC, MP3, Ogg).
-
-`src/codec_tests.rs:73` and `:97`, and `src/engine.rs:6414`, never look at channel 1, so a writer
-that swaps or duplicates channels passes.
-
-**Fix:** put a different signal in each channel and check both.
 
 ### - [x] 94. A test opens the machine's real audio devices (Low)
 
@@ -106,35 +80,6 @@ warning is printed. The rest of `build.rs` (paths, platform checks) is fine.
 
 **Fix:** print `cargo:warning=` when the file is missing, or fail the release build.
 
-### - [x] 181. 68 device golden runs are just the input passed through (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Fixed:** 2026-12-07 23:05 UTC, on top of commit `394002a`. Devices with no sound of their own (MIDI effects, modulators, rack, `ext_`, the meters, Surround Panner) aren't counted; re-recording fails when a sound device's run is the input as it came, but for a named list of ones neutral at their defaults; Stutter Repeat, Expander/Gate and the Sampler get settings that make them act (`acting`).
-
-`src/golden.rs:74`: effects get only audio, so every MIDI effect and modulator, plus rack and
-`ext_fx`, only pass the input along; the moved runs of Beat Repeat, Expander/Gate, Surround Panner
-and Spectrum equal the input too. A change that breaks Beat Repeat still passes. Separate from #89
-(all-zero runs).
-
-**Fix:** list the devices with no sound of their own and leave them out of the count; fail
-recording when a sound device's run equals the input; give Beat Repeat and the gate settings that
-make them act.
-
-### - [x] 182. The device golden test skips devices missing from the recording (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Re-checked:** 2026-12-05 14:26 UTC, still present (targeted review of part 7)
-- **Fixed:** 2026-12-07 23:05 UTC, on top of commit `394002a`. `every_device_sounds_as_recorded` fails on any device run that plays but isn't in the recording, but for a named list (`NOT_RECORDED`, empty today).
-
-`src/golden.rs:151`: recording drops devices that weren't repeatable or gave NaN, and the check
-only loops over the recorded ones, so Grain Stream and Grain Studio (`src/fx.rs:1467`–`:1468`) and
-any device added later are never tested.
-
-**Fix:** fail on devices present now but not recorded; keep the ones left out on purpose in a named
-list.
-
 ### - [x] 183. After a plug-in was loaded, a window error is lost and the exit code is 0 (Low)
 
 - **Status:** Fixed, not yet verified
@@ -147,42 +92,6 @@ result is returned or logged, and buffered log lines can be lost.
 
 **Fix:** log the error and flush the logger first, and use a non-zero code on error.
 
-### - [x] 184. The edit fuzz copies #56's bug and cannot see that kind of damage (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Re-checked:** 2026-12-05 14:26 UTC, still present (targeted review of part 7)
-- **Fixed:** 2026-12-08 16:11 UTC, on top of commit `394002a`. The edit fuzz removes a return with the app's own routine (`Song::remove_return`), and `check()` also fails on a Send lane for a return that is gone, a device id twice anywhere in the Set (racks and kits included), and a tempo, fader, pan or send that isn't a real number.
-
-`src/stress.rs:217` removes a return's send with `truncate` (dropping the last, not the removed one)
-and edits the model directly, not through the app's paths; `check()` only compares counts, so
-`--stress` reports "No problems" with #54 and #56 in the code.
-
-**Fix:** delete returns with the app's routine, and extend `check()` to unique device ids (racks
-included), finite tempo and volumes, and Send lanes that point at a return that exists.
-
-### - [x] 189. The benchmark report says "best of three" but runs five (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Re-checked:** 2026-12-05 14:26 UTC, still present (targeted review of part 7)
-- **Fixed:** 2026-12-07 23:05 UTC, on top of commit `394002a`. The benchmark's rounds are `bench::ROUNDS` and the report says "best of 5 runs" from it.
-
-`src/bench.rs:217` writes "best of three" while the rounds run `0..5` (`:154`).
-
-**Fix:** build the text from the round count.
-
-### - [x] 191. A test helper returns a constant that looks like a measurement (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Fixed:** 2026-12-07 23:05 UTC, on top of commit `394002a`. `quiet_after` returns only the peak.
-
-`src/engine.rs:5839`: `quiet_after` in `play_test_no_note_hangs` returns `(peak, 0.0)`; the second
-value is always 0.0 and every caller ignores it.
-
-**Fix:** return only the peak.
-
 ### - [x] 229. Any window error switches the Graphics setting back to OpenGL (Low)
 
 - **Status:** Fixed, not yet verified
@@ -193,17 +102,6 @@ value is always 0.0 and every caller ignores it.
 `src/main.rs:307` (the fix for #86) resets the setting on any `Err` from eframe, and also when wgpu was chosen by `ABLECRAFT_GRAPHICS` rather than the setting. An event-loop error unrelated to wgpu changes the person's DirectX choice without asking. The block also sits between the comment about releasing VST3 factories and the code it describes.
 
 **Fix:** reset only for renderer start-up errors, and only when the setting chose wgpu; move the block above that comment.
-
-### - [x] 298. The edit fuzz never plays most of the Sets it makes (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 7, third pass)
-- **Re-checked:** 2026-12-05 14:26 UTC, still present (targeted review of part 7)
-- **Fixed:** 2026-12-08 16:11 UTC, on top of commit `394002a`. The edit fuzz launches scenes at once and moves the playhead onto the placed clips, with Chase MIDI Notes on, so its short renders play the Sets it makes; the test asks that it played notes (84 now, 8 before).
-
-`src/stress.rs:315`: slot clips are never launched and the arrangement moves 256 frames every 4 steps, so the 600-step test renders about 0.8 s: clips at beats 2–63 and every session clip's notes are never played, and a clip that makes NaN or panics passes `random_edits_keep_the_set_whole`.
-
-**Fix:** launch some filled slots (or a scene) and jump `rt.beat` to the placed clips, or render longer, before checking `rt.out`.
 
 ### - [x] 299. The stress report's "Wait now" column times a sync with nothing to do (Low)
 
@@ -216,17 +114,6 @@ value is always 0.0 and every caller ignores it.
 
 **Fix:** change the Set before each timed call so both columns measure a real edit.
 
-### - [x] 304. Re-recording the demo Set golden file fails without `tests/golden/` (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 7, third pass)
-- **Re-checked:** 2026-12-05 14:26 UTC, still present (targeted review of part 7)
-- **Fixed:** 2026-12-07 23:05 UTC, on top of commit `394002a`. `the_demo_set_renders_as_recorded` makes `tests/golden/` before re-recording.
-
-`src/golden.rs:202`: `the_demo_set_renders_as_recorded` writes without creating the folder; if it runs before the device test, `ABLECRAFT_WRITE_GOLDEN=1` panics with "No such file or directory".
-
-**Fix:** call `create_dir_all` on the parent first, as `every_device_sounds_as_recorded` does.
-
 ### - [x] 340. The edit fuzz still uses `fix()` where the app now uses `sanitize()` (Low)
 
 - **Status:** Fixed, not yet verified
@@ -236,16 +123,6 @@ value is always 0.0 and every caller ignores it.
 `src/stress.rs:308`: after each edit and on the save round trip (line 325) the fuzz calls `fix()`, but the app now runs `sanitize()` after edits and `load_set` runs it on load. Example: a fuzz edit that leaves an out-of-order envelope point or a huge note passes through `fix()` untouched, so the fuzz checks and renders a Set the app would have cleaned, and the round trip no longer matches `load_set`.
 
 **Fix:** call `sanitize()` where the app does: after each edit and after re-reading the saved text.
-
-### - [x] 398. The every-control test silently skips any device whose two renders differ (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-05 13:13 UTC, commit `db0b913` (targeted review of instruments and effects: `inst`, `inst/duo`, `grain`, `fx`–`fx5`, `fx_sweep`, `cycleblend`, `convo`)
-- **Fixed:** 2026-12-07 23:05 UTC, on top of commit `394002a`. `every_control_changes_the_sound` lists every device it couldn't check and fails, but for a named list of ones that use chance (`UNREPEATABLE`, empty today).
-
-`src/fx_sweep.rs:156`: when `differs(&base, &again)` is true the device is skipped with `continue` and no message, so a device that turns nondeterministic (a clock-seeded noise source, builder-thread timing) drops out with all its controls unchecked while the test still passes.
-
-**Fix:** record skipped devices and fail (or at least list them) unless they are on an explicit allow-list.
 
 ### - [x] 439. The command-line modes can hang on exit after loading a hosted plug-in (Medium)
 
@@ -267,26 +144,6 @@ value is always 0.0 and every caller ignores it.
 
 **Fix:** call `rt.locate(from_beat)` and then `rt.play()` instead of writing the fields.
 
-### - [x] 454. The giant-Set report says it reopened whole after comparing only the track count (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-05 14:26 UTC, commit `db0b913` (targeted review of part 7: `golden`, `stress`, `codec_tests`, `bench`)
-- **Fixed:** 2026-12-06 13:32 UTC, on top of commit `d1496dd`. The giant-Set report says it opened whole only when the Set read back writes the very same text as was saved.
-
-`src/stress.rs:438`: `copy.tracks.len() == g.tracks.len()` is always true, so a save/open that loses clips, notes or scenes still prints "It opened whole."
-
-**Fix:** compare `serde_json::to_string(&back)` with `text`, or at least the clip and note counts, as `edit_fuzz` does.
-
-### - [x] 549. `--stress` exits 0 when the giant Set doesn't reopen whole (#186 again) (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-09 07:52 UTC, commit `4581c79` (medium review of part 7, tests and the rest)
-- **Fixed:** 2026-12-09 13:10 UTC, on top of commit `289c039`. The stress report adds a Problem line when the giant Set does not open whole after saving, so the run exits 1.
-
-`src/main.rs:332`: the exit code looks only for '**Problem:**' in the report, but the giant-Set check writes '**It did not open whole.**' instead (`src/stress.rs:495`). A change that breaks saving clips or notes in the giant Set is reported in the text while the process exits 0, so CI and scripts running `--stress` see a pass.
-
-**Fix:** Write a '**Problem:**' line there too, or have `stress::run` return a pass/fail flag beside the report and set the exit code from it.
-
 ### - [x] 552. `--mcp` exits 0 when the MCP server stops on an error (Low)
 
 - **Status:** Fixed, not yet verified
@@ -296,16 +153,6 @@ value is always 0.0 and every caller ignores it.
 `src/main.rs:262`: an error from `mcp::serve` (stdin or stdout broken, an I/O error) is only logged, then `plugins::finish(0)` runs and `Ok(())` is returned, while every other mode uses `fail` and exits 1. A client or wrapper script sees a normal exit, not a failure.
 
 **Fix:** On Err, `fail(format!("the MCP server stopped: {e}"))` (or `plugins::finish(1)` and exit 1).
-
-### - [x] 554. `play_test_no_note_hangs` passes in its Latch and Echo cases even if no note ever sounds (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-09 07:52 UTC, commit `4581c79` (medium review of part 7, tests and the rest)
-- **Fixed:** 2026-12-09 17:45 UTC, on top of commit `289c039`. play_test_no_note_hangs checks in its Latch and Echo cases that the note sounded before checking that the track ends quiet.
-
-`src/engine.rs:7421`: in the Latch Toggle and Echo cases it only checks that the track is quiet at the end (`left < 1e-4`), never that the instrument sounded; only the transpose case checks that sound came out. A change that makes `midi_latch` or `midi_echo` drop every note leaves the track silent and the test passing for all four instruments.
-
-**Fix:** In each `play` closure, check the track's peak after the first note-on, as the transpose case does, before letting go.
 
 ### - [ ] 588. `only_one_rewrites_the_golden_data` changes ABLECRAFT_WRITE_GOLDEN while the golden tests run, breaking a re-record (from #91's fix) (Low)
 

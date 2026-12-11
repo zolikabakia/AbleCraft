@@ -1,7 +1,7 @@
 # AbleCraft: fixed and verified
 
 Every review finding whose fix is in and has been shown to work, with how it was shown. The
-findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(135).md`](ISSUES(135).md);
+findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(122).md`](ISSUES(122).md);
 the rules for both lists are there, under "How findings are tracked".
 
 A finding moves here only once a test, a CI run or a try-out shows its fix works (or, for a
@@ -9,7 +9,7 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES(N).md` under a new number that names the old one.
 
-On 2026-12-11 this list holds 455 findings: 30 High, 216 Medium and 209 Low.
+On 2026-12-11 this list holds 468 findings: 30 High, 220 Medium and 218 Low.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
@@ -439,7 +439,7 @@ of the commit that took the finding off the open list (named after it).
 | 522 | Low | Separate Stems on a deactivated clip makes silent, deactivated stems | 2026-12-09 15:30 | 2026-12-11 | Test `stems_of_a_switched_off_clip_play` (new), checked to fail with the fix taken out |
 | 153 | Medium | Consolidated audio drifts out of time when the tempo changes | 2026-12-11 08:40 | 2026-12-11 08:40 | Test `consolidated_warped_audio_stays_warped`, checked to fail with the fix taken out; the tempo-lane half by #518's `consolidate_follows_the_tempo_lane` |
 
-## Tests and startup (28)
+## Tests and startup (41)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -471,6 +471,19 @@ of the commit that took the finding off the open list (named after it).
 | 556 | Low | The error for two modes at once names only 7 of the 12 modes | 2026-12-09 13:10 | 2026-12-11 | Test `cli_tests::the_two_modes_error_names_every_mode` (new), checked to fail with the fix taken out (a mode left out of the error) |
 | 582 | Low | Tests leave folders in the temp folder: one per run, more when a check fails | 2026-12-11 07:22 | 2026-12-11 07:22 | Test `test_dir::tests::a_test_folder_goes_when_its_test_ends` (a passing and a panicking test's folder are both gone); checked to fail with the drop taken out; a full run of the suite (682 passed) leaves no folder or file named by its process in the temp folder |
 | 190 | Low | The codec tests leave their files in the temp folder | 2026-12-07 23:05 | 2026-12-11 13:12 | A try-out (2026-12-11): a full run of the test suite (process 14824) left no `ablecraft-codec` folder or file in the temp folder |
+| 554 | Low | `play_test_no_note_hangs` passes in its Latch and Echo cases even if no note ever sounds | 2026-12-09 17:45 | 2026-12-11 14:00 | Test `play_test_no_note_hangs`, checked to fail with MIDI Latch, then MIDI Echo, made to let no note through ('the latched note sounds after the key is let go', 'the note sounds through Echo') |
+| 93 | Low | The codec and export tests only check the left channel | 2026-12-07 23:05 | 2026-12-11 14:00 | Tests `codec_tests::exports_read_back` and `mp3_export_keeps_length_and_level`, checked to fail with every writer given the left channel on both sides |
+| 182 | Medium | The device golden test skips devices missing from the recording | 2026-12-07 23:05 | 2026-12-11 14:00 | Test `every_device_sounds_as_recorded`, checked to fail with `compressor` taken out of tests/golden/devices.json ('compressor: plays but isn't in the recording') |
+| 181 | Medium | 68 device golden runs are just the input passed through | 2026-12-07 23:05 | 2026-12-11 14:00 | A try-out (2026-12-11): with Overdrive made to pass its input along, a re-record (ABLECRAFT_WRITE_GOLDEN=1) stops before writing: 'runs that would check nothing (silent, or the input as it came): [overdrive, overdrive@moved]' |
+| 89 | Medium | The device golden test checks nothing for 19 of its runs | 2026-12-07 23:05 | 2026-12-11 14:00 | A try-out (2026-12-11): with the generated test sample made silent, a re-record stops before writing and names cycle_blend, drum_kit, drum_sampler, the grain instruments and the other sample instruments |
+| 398 | Low | The every-control test silently skips any device whose two renders differ | 2026-12-07 23:05 | 2026-12-11 14:00 | Test `every_control_changes_the_sound`, checked to fail with Overdrive given a little noise from the clock ('overdrive: sounds different each time') |
+| 298 | Medium | The edit fuzz never plays most of the Sets it makes | 2026-12-08 16:11 | 2026-12-11 14:00 | Test `random_edits_keep_the_set_whole`, checked to fail with the fuzz's scene launches and playhead moves taken out ('the Sets it made were played: 6 notes') |
+| 184 | Low | The edit fuzz copies #56's bug and cannot see that kind of damage | 2026-12-08 16:11 | 2026-12-11 14:00 | Test `the_check_catches_damage_the_fuzz_used_to_miss`, checked to fail with the Send-lane check, then the device-id check, taken out of `check()` |
+| 454 | Low | The giant-Set report says it reopened whole after comparing only the track count | 2026-12-06 13:32 | 2026-12-11 14:00 | A try-out (2026-12-11): `--stress` with the giant Set made to lose one clip's notes on reading back reports '**It did not open whole.**' (the track count alone was the same) |
+| 549 | Low | `--stress` exits 0 when the giant Set doesn't reopen whole (#186 again) | 2026-12-09 13:10 | 2026-12-11 14:00 | The same try-out: the report adds '**Problem:** the giant Set did not open whole after saving' (its only Problem line) and `--stress` exits 1 |
+| 304 | Low | Re-recording the demo Set golden file fails without `tests/golden/` | 2026-12-07 23:05 | 2026-12-11 14:00 | A try-out (2026-12-11): with tests/golden/ moved away, re-recording `the_demo_set_renders_as_recorded` makes the folder and writes demo-set.json; with the create_dir_all taken out it fails with 'The system cannot find the path specified' |
+| 189 | Low | The benchmark report says "best of three" but runs five | 2026-12-07 23:05 | 2026-12-11 14:00 | A text change: reading the code on 2026-12-11 shows the benchmark report's 'best of {ROUNDS} runs' taken from bench::ROUNDS, which the loops use (the device profile's 'best of three' matches its own three rounds) |
+| 191 | Low | A test helper returns a constant that looks like a measurement | 2026-12-07 23:05 | 2026-12-11 14:00 | A test-helper change: reading the code on 2026-12-11 shows `quiet_after` returning only the peak, and the tests that use it pass |
 
 ## Build and release (12)
 
