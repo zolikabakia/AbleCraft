@@ -1,7 +1,7 @@
 # Code review findings: Build and release
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(149).md`](../ISSUES(149).md).
+progress and the Work list of every finding are in [`ISSUES(135).md`](../ISSUES(135).md).
 
 ### - [x] 12. Recording is silent in the macOS builds (High)
 
@@ -21,43 +21,6 @@ armed track recorded silence and macOS never showed the permission prompt that
 and passes it to `codesign --entitlements`. **To verify:** install the `.dmg` from the next CI run,
 arm a track and record: macOS should ask for the microphone, and the clip should have sound.
 `codesign -d --entitlements - /Applications/AbleCraft.app` should list the entitlement.
-
-### - [x] 13. A release mixes builds from different commits (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 11:50 UTC, commit `3f195e3`
-- **Re-checked:** 2026-12-03 14:03 UTC, the new release logic is in the code (part 8); waiting for a push to `main`
-- **Fixed:** 2026-12-03 11:55 UTC
-- **Verified:** waiting for the next push to `main`
-
-`.github/workflows/build.yml` (`release` job) made the release and tag `v<version>` once, at the
-first commit with that version, and every later push uploaded over its files with `--clobber`. The
-job also ran when a platform failed (`if: !cancelled()`), so only the platforms that built were
-replaced. After five pushes at 0.3.0 with a failed macOS build on the fifth, `v0.3.0` held Windows
-and Linux files from push 5, macOS files from push 4, and a tag pointing at push 1's source.
-
-**Fix:** the release job now runs only when every build succeeded, and each commit gets its own
-release and tag, `v<version>-<commit>` (for example `v0.3.0-3f195e3`), marked Latest. Building the
-same commit again by hand replaces that release's files. Nothing is deleted: older releases stay,
-and can be removed by hand on the Releases page. **To verify:** after the next push to `main`, the
-Releases page shows `v<version>-<commit>` as Latest, with all four files and the tag on that commit.
-
-### - [x] 11. A second macOS workflow builds every push twice (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 11:50 UTC, commit `3f195e3` (untracked file in the working tree)
-- **Re-checked:** 2026-12-03 14:03 UTC, the file is gone from the code (part 8); waiting for a CI run to verify
-- **Fixed:** 2026-12-03 11:55 UTC
-- **Verified:** waiting for the next push to `main`
-
-`.github/workflows/build-macos.yml` was an old copy of the `macos` job in `build.yml` (same matrix,
-script and artifact names), left over from before commit `c67a9cc` merged the builds into one
-workflow. Once committed, every push would run four Mac builds instead of two, without a
-concurrency group to cancel older runs and with the default token permissions, and its `.dmg`
-files would never reach the Releases page.
-
-**Fix:** the file is deleted. **To verify:** the next push to `main` starts one Build run with two
-macOS jobs.
 
 ### - [ ] 16. The Windows program is not signed, so SmartScreen warns about it (Medium)
 
@@ -98,32 +61,6 @@ does not check which one. Dispatching Build on `feature/x` to try a build makes
 
 **Fix:** `if: github.ref == 'refs/heads/main'` on the `release` job.
 
-### - [x] 98. A commit whose tests fail is still published as the Latest release (High)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 14:03 UTC, commit `cf199d9`
-- **Fixed:** 2026-12-08 18:18 UTC, on top of commit `d57bb02`. build.yml has a tests job (the whole suite, release mode, on Linux) and the release job needs it with the three builds.
-
-`.github/workflows/build.yml:101`: the `release` job waits only for the three package builds. The
-tests run in the separate Review workflow, which Build does not wait for, so a push to `main` that
-breaks a test still becomes the Latest release.
-
-**Fix:** add a `tests` job (`cargo test --release --offline --locked`) to `build.yml` and put it in
-the `release` job's `needs`.
-
-### - [x] 100. The Linux release is packed by an unpinned, unchecked download (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 14:03 UTC, commit `cf199d9`
-- **Fixed:** 2026-12-08 19:53 UTC, on top of commit `d57bb02`. The AppImage script fetches appimagetool release 1.9.1 (not the moving continuous build) and checks its SHA-256 before running it (the hashes GitHub publishes for 1.9.1; the x86_64 file downloaded here matched); a mismatch stops the script.
-
-`tools/package-appimage.sh:39` downloads appimagetool from the moving `continuous` tag on every CI
-build, with no version or checksum. If it changes, breaks or is tampered with upstream, the next
-AppImage ships packed by it, or the Linux build fails for reasons outside the repository.
-
-**Fix:** download a tagged release and check its sha256 before running it, or cache a known-good
-copy.
-
 ### - [ ] 103. The macOS builds are not notarized, so macOS blocks them (High)
 
 - **Status:** Open
@@ -143,6 +80,7 @@ header and the release notes to use System Settings > Privacy & Security > Open 
 - **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:03 UTC, commit `cf199d9`
 - **Fixed:** 2026-12-08 18:18 UTC, on top of commit `d57bb02`. No workflow-wide group: each build job cancels only its own earlier run on the same branch (a group per ref and job); build.yml reads only by default (top-level permissions: contents: read), the release job alone writes; review.yml gives issues: write only to the jobs that write the fix list.
+- **Note:** 2026-12-11 13:45 UTC. CI run 48788323755 (2026-12-11) shows every Build job with Contents: read. The concurrency half (one branch's run can't cancel another's) needs two Build runs on different branches at once; Build runs on pushes to main only, so it needs a manual run.
 
 `.github/workflows/build.yml:8`: one concurrency group, `build`, with cancel-in-progress, so a run on
 any branch cancels `main`'s, release included. `build.yml` has no top-level `permissions:`, so its
@@ -176,26 +114,6 @@ With `version = "0.4.0" # beta`, the files are named `0.4.0 # beta` and the tag 
 
 **Fix:** add `com.apple.security.cs.disable-library-validation` to the entitlements, and check that a plug-in loads in the CI .dmg.
 
-### - [x] 306. The Linux AppImage needs glibc 2.38 or newer (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 8, third pass)
-- **Fixed:** 2026-12-08 19:03 UTC, on top of commit `d57bb02`. The Linux release is built on Ubuntu 22.04, so the AppImage runs with glibc 2.35 or newer (Ubuntu 22.04, Debian 12); BUILDING.md says so.
-
-`.github/workflows/build.yml:47` builds on `ubuntu-24.04` and the AppImage does not bundle glibc, so on Ubuntu 22.04 or Debian 12 it fails at once with "GLIBC_2.38 not found".
-
-**Fix:** build the Linux release on an older base (ubuntu-22.04 or a manylinux/Debian 11 container), or state the minimum glibc in BUILDING.md and the release notes.
-
-### - [x] 312. The AppImage script assumes x86_64 (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 8, third pass)
-- **Fixed:** 2026-12-08 18:13 UTC, on top of commit `d57bb02`. The AppImage script takes the architecture from uname -m: x86_64 or aarch64, the matching appimagetool and file name; anything else stops with a clear message.
-
-`tools/package-appimage.sh:45` downloads `appimagetool-x86_64` and sets `ARCH=x86_64` whatever the machine, so on aarch64 it fails with "Exec format error" or mislabels the file.
-
-**Fix:** take the architecture from `uname -m`, or stop with a clear message on anything but x86_64.
-
 ### - [x] 342. Installing a newer version gives no update prompt, and the install location is not remembered (Medium)
 
 - **Status:** Fixed in part, see #559
@@ -212,16 +130,6 @@ With `version = "0.4.0" # beta`, the files are named `0.4.0 # beta` and the tag 
 - **Update prompts in AbleCraft itself.** At start, at most once a day and with a setting to turn it off, AbleCraft checks the latest GitHub release. If it is newer, a prompt says so with "Update now", "Later" and "Skip this version"; "Update now" downloads the installer for this platform, checks it against the release's checksum and runs it with the saved location. The check sends nothing about the person but the version.
 - **Note:** 2026-12-09 08:07 UTC. Updating an all-users install with the default per-user choice installs a second copy, and both share one HKCU key: see #559.
 - Tie in with #16 and #103 (signing and notarization), so the installer and the downloaded update are not blocked by SmartScreen or Gatekeeper.
-
-### - [x] 427. The Windows release may not start on a PC without the Visual C++ runtime (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-05 14:19 UTC, commit `db0b913` (targeted review of part 8: workflows, build and packaging scripts)
-- **Fixed:** 2026-12-08 19:03 UTC, on top of commit `d57bb02`. The Windows build carries the C runtime inside it (.cargo/config.toml: +crt-static for the x86_64 and aarch64 MSVC targets). The release exe built here imports no vcruntime, msvcp or api-ms-win-crt DLL (checked in its import table); a try-out in a clean Windows Sandbox will verify it.
-
-`tools/package-windows.sh:8`: the script calls the exe one file with "nothing else needed", but it is built for the default MSVC target, which links the C runtime dynamically, and neither `.cargo/config.toml`, `Cargo.toml` nor `build.rs` sets `+crt-static`. On a fresh Windows 11 install or in Windows Sandbox without the Visual C++ Redistributable, double-clicking it shows a missing VCRUNTIME140.dll error.
-
-**Fix:** add `[target.x86_64-pc-windows-msvc] rustflags = ["-C", "target-feature=+crt-static"]` to `.cargo/config.toml`, then try the exe in a clean Windows Sandbox.
 
 ### - [x] 428. On macOS, double-clicking a .ablecraft or .als file does not open it (Medium)
 
@@ -293,26 +201,6 @@ With `version = "0.4.0" # beta`, the files are named `0.4.0 # beta` and the tag 
 
 **Fix:** Store and read the install mode too, or read Inno's uninstall key under both HKLM and HKCU and pick the matching mode; don't put the shared `uninsdeletekey` on the HKCU key both installs use.
 
-### - [x] 561. A release can go out without the Windows installer its notes promise (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-09 08:07 UTC, commit `cdd0794` (medium review of part 8, tools, build scripts and workflows)
-- **Fixed:** 2026-12-09 13:10 UTC, on top of commit `289c039`. The Windows CI build sets REQUIRE_INSTALLER, and package-windows.sh stops with an error when ISCC is missing instead of shipping no installer. Not yet run in CI.
-
-`tools/package-windows.sh:22`: when ISCC isn't found (lines 17-18) the script prints a note and exits 0, the Windows job uploads only the plain .exe, and `if-no-files-found` still passes. If the runner image drops Inno Setup or moves it out of `C:\Program Files (x86)\Inno Setup 6`, the build is marked Latest with notes saying 'Windows: the setup installs or updates an earlier install in place' and no setup to download.
-
-**Fix:** Have CI require the installer (for example REQUIRE_INSTALLER=1 in build.yml, making the missing-ISCC branch exit 1), or have the release job check that `*-setup.exe` exists.
-
-### - [x] 562. Moving a Linux install with `--dir` leaves the old program behind when either version is unknown (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-09 08:07 UTC, commit `cdd0794` (medium review of part 8, tools, build scripts and workflows)
-- **Fixed:** 2026-12-09 17:45 UTC, on top of commit `289c039`. install.sh removes the old copy after a move with --dir whenever the folder changed, whether or not either version could be read, once the new copy is in.
-
-`assets/linux/install.sh:84`: the old copy is removed only inside the `[ -n "$old_version" ] && [ -n "$version" ]` block (line 74), and install.conf is then rewritten with the new folder, so `--remove` can no longer find the old copy. Installing from a source folder whose version can't be read with `--dir ~/Apps/AbleCraft` leaves ~/.local/bin/ablecraft on the PATH for good.
-
-**Fix:** Move the 'moved with --dir: the old copy goes' step (lines 84-86) out of the version block, so it runs whenever `old_dir` is set and differs from `bin_dir`.
-
 ### - [x] 563. The installers call a move between a release and its pre-release an update the wrong way round (Low)
 
 - **Status:** Fixed, not yet verified
@@ -322,16 +210,6 @@ With `version = "0.4.0" # beta`, the files are named `0.4.0 # beta` and the tag 
 `assets/linux/install.sh:75` drops everything after `-` before comparing, so 0.3.0 installed and 0.3.0-beta.1 offered is asked as 'Update AbleCraft 0.3.0 to 0.3.0-beta.1?', really a downgrade; `tools/ablecraft-setup.iss`'s `CompareVersions` (lines 90-91) does the same, and neither strips `+build`, so `StrToIntDef('0+abc')` is 0 and 1.2.3+abc compares wrongly.
 
 **Fix:** Compare the numbers first and, when they are equal, treat the version with a pre-release part as older (semver order); strip `+...` in both places.
-
-### - [x] 566. The Linux install writes an icon cache that can hide icons other apps add later (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-09 08:07 UTC, commit `cdd0794` (medium review of part 8, tools, build scripts and workflows)
-- **Fixed:** 2026-12-09 17:45 UTC, on top of commit `289c039`. install.sh updates the per-user icon cache only when one is already there.
-
-`assets/linux/install.sh:23`: `gtk-update-icon-cache -t` writes icon-theme.cache into ~/.local/share/icons/hicolor; once it exists GTK uses it, so an app that later copies its icon there without updating the cache (a Flatpak export, a pip-installed app) shows a blank icon until someone runs the command by hand, and `--remove` leaves the cache behind.
-
-**Fix:** Update the cache only if one was already there (`[ -f "$icons_dir/icon-theme.cache" ]`), or don't run it for the per-user hicolor folder.
 
 ### - [x] 567. A macOS build made without SIGN_IDENTITY isn't signed as a bundle, so a shared copy shows as 'damaged' (Low)
 

@@ -1,7 +1,7 @@
 # Code review findings: CI
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(149).md`](../ISSUES(149).md).
+progress and the Work list of every finding are in [`ISSUES(135).md`](../ISSUES(135).md).
 
 ### - [x] 14. The review report points to a full list that does not exist (Low)
 
@@ -110,26 +110,6 @@ file's description of the issue.
 
 **Fix:** pass `--limit 1000` (or page), or keep the issue number per branch in a label or hidden marker.
 
-### - [x] 309. Third-party actions are pinned to movable tags (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 8, third pass)
-- **Fixed:** 2026-12-08 19:53 UTC, on top of commit `d57bb02`. Every third-party action in both workflows is pinned to a full commit SHA, its tag in a comment (checkout, upload-artifact, download-artifact, rust-cache, install-action, rust-toolchain); .github/dependabot.yml proposes updates weekly.
-
-`.github/workflows/review.yml:39` and `build.yml:25`–`26`, `:50`, `:57`, `:78`–`79`: `taiki-e/install-action`, `dtolnay/rust-toolchain` and `Swatinem/rust-cache` run by tag with a write-scoped token (`issues: write`, and the build jobs' artifacts that become the release). A moved tag runs someone else's code there.
-
-**Fix:** pin them to full commit SHAs and let Dependabot update them.
-
-### - [x] 429. Build scripts of vendored crates can read a token that can write issues (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-05 14:19 UTC, commit `db0b913` (targeted review of part 8: workflows, build and packaging scripts)
-- **Fixed:** 2026-12-08 18:18 UTC, on top of commit `d57bb02`. issues: write only on the review and close-branch-list jobs; every checkout followed by a cargo build or test sets persist-credentials: false, so no token is left in .git/config for build scripts to read.
-
-`.github/workflows/review.yml:19`: the workflow-level `issues: write` also applies to the `tests` job, and `actions/checkout` keeps the token in `.git/config`, where every build.rs and proc-macro of the ~600 vendored crates can read it during clippy and `cargo test`; build.yml's jobs have the repository's default permissions (see #105). A crate update with a hostile build script could create, edit or close issues.
-
-**Fix:** put `issues: write` on the `review` job only, give `tests` `contents: read`, and set `persist-credentials: false` on every checkout followed by a cargo build.
-
 ### - [x] 430. A push to main can cancel main's own release halfway through its upload (Low)
 
 - **Status:** Fixed, not yet verified
@@ -139,16 +119,6 @@ file's description of the issue.
 `.github/workflows/build.yml:8`: the single `build` concurrency group with cancel-in-progress also cancels the release job while `gh release create` or `gh release upload --clobber` runs, leaving a draft release or a tag with only some files that nothing cleans up. #105 is about other branches cancelling main; this is main against main.
 
 **Fix:** give the release job its own concurrency group with `cancel-in-progress: false`, or cancel only the build jobs.
-
-### - [x] 431. Builds and the clippy report change with every new Rust release (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-05 14:19 UTC, commit `db0b913` (targeted review of part 8: workflows, build and packaging scripts)
-- **Fixed:** 2026-12-08 19:53 UTC, on top of commit `d57bb02`. Every job installs Rust 1.99.1 by name (dtolnay/rust-toolchain with toolchain: 1.99.1, clippy where needed), so a new stable release no longer changes the builds or the lint list overnight. Local builds are untouched (no rust-toolchain.toml, which would make an offline build download a toolchain).
-
-`.github/workflows/build.yml:25`: every job uses `dtolnay/rust-toolchain@stable` (also `review.yml:29`) and there is no rust-toolchain.toml, so a new stable release can fail all three builds or add dozens of lints to the fix list overnight with no change in the code.
-
-**Fix:** pin the version in a rust-toolchain.toml (with clippy) and use it in the workflows.
 
 ### - [x] 434. Deleting a tag can cancel the review run of a branch with the same name (Low)
 

@@ -1,28 +1,25 @@
 # Fix groups
 
-The open findings of [`ISSUES(149).md`](../ISSUES(149).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(135).md`](../ISSUES(135).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-11 13:34 UTC: 6 groups with open work (12 open or partly fixed findings), and 16
-groups whose findings are all fixed and wait to be verified. 126 grouped findings are fixed and not
+As of 2026-12-11 13:45 UTC: 7 groups with open work (14 open or partly fixed findings), and 15
+groups whose findings are all fixed and wait to be verified. 112 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
-## 1. CI workflows (1 High, 5 Medium, 12 Low)
+## 1. CI workflows (3 Medium, 11 Low)
 
 **Shared fix:** Tidy `build.yml`/`review.yml`: permissions, concurrency, pinned versions, honest reports.
 
 - #565 (Low - fixed, not yet verified): Deleting a branch can cancel another branch's review run (#434's fix covers only tags)
-- #98 (High - fixed, not yet verified): A commit whose tests fail is still published as the Latest release
 - #97 (Medium - fixed, not yet verified): Running Build by hand on any branch publishes that branch as the Latest release
 - #99 (Medium - fixed, not yet verified): A branch name with a quote can overwrite or close another branch's fix list
 - #101 (Medium - fixed, not yet verified): If clippy cannot run, the fix list says "0 findings"
-- #309 (Medium - fixed, not yet verified): Third-party actions are pinned to movable tags
-- #429 (Medium - fixed, not yet verified): Build scripts of vendored crates can read a token that can write issues
 - #14 (Low - fixed, not yet verified): The review report points to a full list that does not exist
 - #15 (Low - fixed, not yet verified): A failure before the build shows "No such file" instead of the real error
 - #105 (Low - fixed, not yet verified): One Build run can cancel another branch's, and Build has no token limits
@@ -32,30 +29,22 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #109 (Low - fixed, not yet verified): The fix-list issue never says whether the tests passed
 - #308 (Low - fixed, not yet verified): The review workflow can miss its fix-list issue and open a duplicate
 - #430 (Low - fixed, not yet verified): A push to main can cancel main's own release halfway through its upload
-- #431 (Low - fixed, not yet verified): Builds and the clippy report change with every new Rust release
 - #434 (Low - fixed in part, see #565): Deleting a tag can cancel the review run of a branch with the same name
 
-## 2. Release packaging (1 High, 9 Medium, 11 Low)
+## 2. Release packaging (1 High, 5 Medium, 8 Low)
 
 **Shared fix:** Signing, notarization, runtime and file associations per platform.
 
 - #567 (Low - fixed, not yet verified): A macOS build made without SIGN_IDENTITY isn't signed as a bundle, so a shared copy shows as 'damaged'
-- #566 (Low - fixed, not yet verified): The Linux install writes an icon cache that can hide icons other apps add later
 - #563 (Low - fixed, not yet verified): The installers call a move between a release and its pre-release an update the wrong way round
-- #562 (Low - fixed, not yet verified): Moving a Linux install with `--dir` leaves the old program behind when either version is unknown
-- #561 (Medium - fixed, not yet verified): A release can go out without the Windows installer its notes promise
 - #559 (Medium - fixed, not yet verified): Updating a Windows install made for all users can install a second copy instead (#342's fix doesn't cover it)
 - #558 (Medium - fixed, not yet verified): The Windows installer won't build for a pre-release version
 - #103 (High): The macOS builds are not notarized, so macOS blocks them
 - #16 (Medium): The Windows program is not signed, so SmartScreen warns about it
-- #100 (Medium - fixed, not yet verified): The Linux release is packed by an unpinned, unchecked download
-- #306 (Medium - fixed, not yet verified): The Linux AppImage needs glibc 2.38 or newer
 - #342 (Medium - fixed in part, see #559): Installing a newer version gives no update prompt, and the install location is not remembered
-- #427 (Medium - fixed, not yet verified): The Windows release may not start on a PC without the Visual C++ runtime
 - #428 (Medium - fixed, not yet verified): On macOS, double-clicking a .ablecraft or .als file does not open it
 - #96 (Low - fixed, not yet verified): A missing icon file builds the Windows exe without its icon, silently
 - #112 (Low - fixed, not yet verified): The packaging and check scripts leave temporary folders behind
-- #312 (Low - fixed, not yet verified): The AppImage script assumes x86_64
 - #432 (Low - fixed, not yet verified): The macOS release fails at random when hdiutil reports "Resource busy"
 - #433 (Low - fixed, not yet verified): On Linux, .ablecraft files are not associated with AbleCraft
 - #435 (Low - fixed, not yet verified): A pre-release version gives the macOS app an invalid bundle version
@@ -147,16 +136,15 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #506 (Low - fixed, not yet verified): A launch whose hand-over write fails takes the single-instance socket from the copy still running
 - #229 (Low - fixed, not yet verified): Any window error switches the Graphics setting back to OpenGL
 
-## 13. Check and tool scripts (1 Medium, 6 Low)
+## 13. Check and tool scripts (1 Medium, 5 Low)
 
 **Shared fix:** Make the scripts fail clearly and run from anywhere.
 
 - #568 (Low - fixed, not yet verified): single-instance-check.py can end with a traceback instead of FAIL
-- #560 (Medium - fixed, not yet verified): mcp-check.py can hang for good, and reports PASS when `wait_for_change` never answers (#102 again)
-- #111 (Low - fixed, not yet verified): `remove-unused-files.ps1`: the soundcraft-dsp part is stale and its module test can misfire
+- #560 (Medium - fixed in part, see #590): mcp-check.py can hang for good, and reports PASS when `wait_for_change` never answers (#102 again)
+- #590 (Low): mcp-check.py passes when `wait_for_change` sees no change (#560's fix doesn't cover it)
 - #310 (Low - fixed, not yet verified): capture-popups' startup wait can crash or not wait at all
 - #313 (Low - fixed, not yet verified): linux-feature-check finds nothing when run outside the repository root
-- #315 (Low - fixed, not yet verified): capture-popups passes any extra word in a wheel step as a key flag
 - #436 (Low - fixed, not yet verified): remove-unused-files.ps1 cuts the first letter off every path when the repository is at a drive root
 
 ## 11. Ids and indices left stale after inserts, deletes and moves (1 Medium, 2 Low)

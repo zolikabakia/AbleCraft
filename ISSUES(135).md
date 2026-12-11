@@ -5,7 +5,7 @@ The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
 Every finding is in one of two lists:
 
-- **This file (`ISSUES(149).md`) and `review/`:** every finding not yet shown to be solved: open,
+- **This file (`ISSUES(135).md`) and `review/`:** every finding not yet shown to be solved: open,
   fixed in part, or fixed and not yet verified. This file has the rules and the Work list, one
   row per finding; each finding's full write-up is in its category's file under `review/`.
 - **[`FIXED.md`](FIXED.md):** every finding that is fixed and verified, with how it was verified.
@@ -17,11 +17,11 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 
 |  | Count | Verified? |
 |---|---|---|
-| Fixed and verified (in `FIXED.md`) | 440 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 137 | Not yet: each needs a test, a CI run or a try-out |
-| Fixed in part (here) | 2 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 10 | Nothing to verify yet |
-| Numbered findings | 589 | 440 fully verified (75 %) |
+| Fixed and verified (in `FIXED.md`) | 455 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
+| Fixed, not yet verified (here) | 121 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
+| Open, not fixed (here) | 11 | Nothing to verify yet |
+| Numbered findings | 590 | 455 fully verified (77 %) |
 
 Separately:
 
@@ -253,8 +253,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-11 the list holds 5 High, 46 Medium and 96 Low findings
-and 2 Info: 10 open, 2 fixed in part and 137 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-11 the list holds 4 High, 38 Medium and 91 Low findings
+and 2 Info: 11 open, 3 fixed in part and 121 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -362,52 +362,38 @@ one leaves its group.
 | 244 | Instruments and effects | Medium | One NaN sample in an impulse response makes the Convolution Reverb output NaN for good | Fixed, not yet verified | 2026-12-04 06:23 | 2026-12-05 15:30 |  |
 | 148 | Song model and editing | Medium | Save as Default Set drops hosted plug-ins' settings | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-04 07:33 |  |
 | 12 | Build and release | High | Recording is silent in the macOS builds | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
-| 13 | Build and release | Medium | A release mixes builds from different commits | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
-| 11 | Build and release | Medium | A second macOS workflow builds every push twice | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 16 | Build and release | Medium | The Windows program is not signed, so SmartScreen warns about it | Open | 2026-12-03 12:13 | | |
-| 98 | Build and release | High | A commit whose tests fail is still published as the Latest release | Fixed, not yet verified | 2026-12-03 14:03 | 2026-12-08 18:18 |  |
 | 103 | Build and release | High | The macOS builds are not notarized, so macOS blocks them | Open | 2026-12-03 14:03 | | |
 | 305 | Build and release | High | The macOS build is likely to refuse third-party plug-ins | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-04 07:33 |  |
 | 97 | Build and release | Medium | Running Build by hand on any branch publishes that branch as the Latest release | Fixed, not yet verified | 2026-12-03 14:03 | 2026-12-08 18:18 |  |
-| 100 | Build and release | Medium | The Linux release is packed by an unpinned, unchecked download | Fixed, not yet verified | 2026-12-03 14:03 | 2026-12-08 19:53 |  |
-| 306 | Build and release | Medium | The Linux AppImage needs glibc 2.38 or newer | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-08 19:03 |  |
 | 342 | Build and release | Medium | Installing a newer version gives no update prompt, and the install location is not remembered | Fixed in part, see #559 | 2026-12-04 12:58 | 2026-12-09 06:10 |  |
-| 427 | Build and release | Medium | The Windows release may not start on a PC without the Visual C++ runtime | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 19:03 |  |
 | 428 | Build and release | Medium | On macOS, double-clicking a .ablecraft or .als file does not open it | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 20:03 |  |
 | 558 | Build and release | Medium | The Windows installer won't build for a pre-release version | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 13:10 |  |
 | 559 | Build and release | Medium | Updating a Windows install made for all users can install a second copy instead (#342's fix doesn't cover it) | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 13:10 |  |
-| 561 | Build and release | Medium | A release can go out without the Windows installer its notes promise | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 13:10 |  |
 | 105 | Build and release | Low | One Build run can cancel another branch's, and Build has no token limits | Fixed, not yet verified | 2026-12-03 14:03 | 2026-12-08 18:18 |  |
 | 107 | Build and release | Low | The release job and the packaging scripts read the version differently | Fixed, not yet verified | 2026-12-03 14:03 | 2026-12-08 18:18 |  |
-| 312 | Build and release | Low | The AppImage script assumes x86_64 | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-08 18:13 |  |
 | 432 | Build and release | Low | The macOS release fails at random when hdiutil reports "Resource busy" | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 18:13 |  |
 | 433 | Build and release | Low | On Linux, .ablecraft files are not associated with AbleCraft | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 19:03 |  |
 | 435 | Build and release | Low | A pre-release version gives the macOS app an invalid bundle version | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 18:13 |  |
 | 451 | Build and release | Low | Windows GNU builds get no icon, with no warning | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-06 13:32 |  |
-| 562 | Build and release | Low | Moving a Linux install with `--dir` leaves the old program behind when either version is unknown | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 17:45 |  |
 | 563 | Build and release | Low | The installers call a move between a release and its pre-release an update the wrong way round | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 17:45 |  |
-| 566 | Build and release | Low | The Linux install writes an icon cache that can hide icons other apps add later | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 17:45 |  |
 | 567 | Build and release | Low | A macOS build made without SIGN_IDENTITY isn't signed as a bundle, so a shared copy shows as 'damaged' | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 17:45 |  |
-| 429 | CI | Medium | Build scripts of vendored crates can read a token that can write issues | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 18:18 |  |
 | 14 | CI | Low | The review report points to a full list that does not exist | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-08 18:18 |  |
 | 15 | CI | Low | A failure before the build shows "No such file" instead of the real error | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-08 18:18 |  |
 | 99 | CI | Medium | A branch name with a quote can overwrite or close another branch's fix list | Fixed, not yet verified | 2026-12-03 14:03 | 2026-12-08 18:18 |  |
 | 101 | CI | Medium | If clippy cannot run, the fix list says "0 findings" | Fixed, not yet verified | 2026-12-03 14:03 | 2026-12-08 18:18 |  |
-| 309 | CI | Medium | Third-party actions are pinned to movable tags | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-08 19:53 |  |
 | 106 | CI | Low | Two quick pushes to a new branch can make two fix-list issues | Fixed, not yet verified | 2026-12-03 14:03 | 2026-12-08 18:18 |  |
 | 108 | CI | Low | A cut-off report keeps empty lint headings | Fixed, not yet verified | 2026-12-03 14:03 | 2026-12-08 18:18 |  |
 | 109 | CI | Low | The fix-list issue never says whether the tests passed | Fixed, not yet verified | 2026-12-03 14:03 | 2026-12-08 18:18 |  |
 | 308 | CI | Low | The review workflow can miss its fix-list issue and open a duplicate | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-08 18:18 |  |
 | 430 | CI | Low | A push to main can cancel main's own release halfway through its upload | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 18:18 |  |
-| 431 | CI | Low | Builds and the clippy report change with every new Rust release | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 19:53 |  |
 | 434 | CI | Low | Deleting a tag can cancel the review run of a branch with the same name | Fixed in part, see #565 | 2026-12-05 14:19 | 2026-12-08 18:18 |  |
 | 565 | CI | Low | Deleting a branch can cancel another branch's review run (#434's fix covers only tags) | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 17:45 |  |
-| 560 | Tools and check scripts | Medium | mcp-check.py can hang for good, and reports PASS when `wait_for_change` never answers (#102 again) | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 13:10 |  |
-| 111 | Tools and check scripts | Low | `remove-unused-files.ps1`: the soundcraft-dsp part is stale and its module test can misfire | Fixed, not yet verified | 2026-12-03 14:03 | 2026-12-06 21:36 |  |
+| 560 | Tools and check scripts | Medium | mcp-check.py can hang for good, and reports PASS when `wait_for_change` never answers (#102 again) | Fixed in part, see #590 | 2026-12-09 08:07 | 2026-12-09 13:10 |  |
+| 590 | Tools and check scripts | Low | mcp-check.py passes when `wait_for_change` sees no change (#560's fix doesn't cover it) | Open | 2026-12-11 13:45 | | |
 | 112 | Tools and check scripts | Low | The packaging and check scripts leave temporary folders behind | Fixed, not yet verified | 2026-12-03 14:03 | 2026-12-08 18:13 |  |
 | 310 | Tools and check scripts | Low | capture-popups' startup wait can crash or not wait at all | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-06 21:36 |  |
 | 313 | Tools and check scripts | Low | linux-feature-check finds nothing when run outside the repository root | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-06 21:36 |  |
-| 315 | Tools and check scripts | Low | capture-popups passes any extra word in a wheel step as a key flag | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-06 21:36 |  |
 | 436 | Tools and check scripts | Low | remove-unused-files.ps1 cuts the first letter off every path when the repository is at a drive root | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-06 21:36 |  |
 | 568 | Tools and check scripts | Low | single-instance-check.py can end with a traceback instead of FAIL | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 18:05 |  |
 | 329 | Code quality | Info | The fix commits reached `main` without a pull request | Open | 2026-12-04 11:50 | | |
@@ -423,8 +409,8 @@ one leaves its group.
 - [Instruments and effects](review/instruments-and-effects.md) (6)
 - [Song model and editing](review/song-model-and-editing.md) (1)
 - [Tests and startup](review/tests-and-startup.md) (28)
-- [Build and release](review/build-and-release.md) (27)
-- [CI](review/ci.md) (14)
-- [Tools and check scripts](review/tools-and-check-scripts.md) (8)
+- [Build and release](review/build-and-release.md) (17)
+- [CI](review/ci.md) (11)
+- [Tools and check scripts](review/tools-and-check-scripts.md) (7)
 - [Code quality](review/code-quality.md) (1)
 - [Dependencies](review/dependencies.md) (1)

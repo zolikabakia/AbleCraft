@@ -1,7 +1,7 @@
 # AbleCraft: fixed and verified
 
 Every review finding whose fix is in and has been shown to work, with how it was shown. The
-findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(149).md`](ISSUES(149).md);
+findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(135).md`](ISSUES(135).md);
 the rules for both lists are there, under "How findings are tracked".
 
 A finding moves here only once a test, a CI run or a try-out shows its fix works (or, for a
@@ -9,7 +9,7 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES(N).md` under a new number that names the old one.
 
-On 2026-12-11 this list holds 440 findings: 29 High, 208 Medium and 203 Low.
+On 2026-12-11 this list holds 455 findings: 30 High, 216 Medium and 209 Low.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
@@ -472,21 +472,34 @@ of the commit that took the finding off the open list (named after it).
 | 582 | Low | Tests leave folders in the temp folder: one per run, more when a check fails | 2026-12-11 07:22 | 2026-12-11 07:22 | Test `test_dir::tests::a_test_folder_goes_when_its_test_ends` (a passing and a panicking test's folder are both gone); checked to fail with the drop taken out; a full run of the suite (682 passed) leaves no folder or file named by its process in the temp folder |
 | 190 | Low | The codec tests leave their files in the temp folder | 2026-12-07 23:05 | 2026-12-11 13:12 | A try-out (2026-12-11): a full run of the test suite (process 14824) left no `ablecraft-codec` folder or file in the temp folder |
 
-## Build and release (2)
+## Build and release (12)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
 | 557 | Medium | The Linux menu entry doesn't start AbleCraft when the install folder's path has a space, and a pipe or ampersand in it can stop the install | 2026-12-09 13:10 | 2026-12-11 08:40 | A try-out of install.sh in a scratch home folder (2026-12-09): an install folder with spaces and an ampersand gives a quoted Exec line; one with a dollar is refused |
 | 314 | Low | The advice for opening the unsigned macOS app no longer works | 2026-12-08 18:13 | 2026-12-11 08:40 | A comment change: reading the diff shows package-macos.sh giving the macOS 15 steps (open once, then Privacy & Security > Open Anyway) and right-click > Open for older macOS |
+| 98 | High | A commit whose tests fail is still published as the Latest release | 2026-12-08 18:18 | 2026-12-11 13:45 | CI run 48716619406 (Build on `b66a0fa`): the tests job failed and the release job was skipped; run 48788323755 (`5315132`): tests passed and the release went out after them |
+| 13 | Medium | A release mixes builds from different commits | 2026-12-03 11:55 | 2026-12-11 13:45 | CI run 48788323755: release v0.3.0-5315132 holds the files built by that run from that one commit, all uploaded in the same seconds |
+| 11 | Medium | A second macOS workflow builds every push twice | 2026-12-03 11:55 | 2026-12-11 13:45 | CI runs on 2026-12-10 and 2026-12-11: each push to main starts exactly two workflows, Build and Review - no second macOS build |
+| 427 | Medium | The Windows release may not start on a PC without the Visual C++ runtime | 2026-12-08 19:03 | 2026-12-11 13:45 | A try-out (2026-12-11): the Windows exe of release v0.3.0-5315132 imports no C runtime DLL (no vcruntime, msvcp, api-ms-win-crt or ucrtbase), where release v0.3.0-b0988b6's imported VCRUNTIME140.dll and six api-ms-win-crt DLLs |
+| 306 | Medium | The Linux AppImage needs glibc 2.38 or newer | 2026-12-08 19:03 | 2026-12-11 13:45 | CI run 48788323755: the linux job ran on ubuntu-22.04; a try-out (2026-12-11): the Linux program in release v0.3.0-5315132 asks for nothing newer than GLIBC_2.35 |
+| 561 | Medium | A release can go out without the Windows installer its notes promise | 2026-12-09 13:10 | 2026-12-11 13:45 | CI run 48788323755: the windows job sets REQUIRE_INSTALLER: 1 and made the setup; a try-out (2026-12-11) of package-windows.sh with no ISCC: exit 1 with the message when REQUIRE_INSTALLER is set, exit 0 with a note when not |
+| 562 | Low | Moving a Linux install with `--dir` leaves the old program behind when either version is unknown | 2026-12-09 17:45 | 2026-12-11 13:45 | A try-out (2026-12-11) of install.sh in a throwaway home: moved with --dir with the old version unknown, then the new one unknown, the old copy is gone each time; install.sh from `289c039` left it |
+| 566 | Low | The Linux install writes an icon cache that can hide icons other apps add later | 2026-12-09 17:45 | 2026-12-11 13:45 | A try-out (2026-12-11) of install.sh in a throwaway home with a stand-in gtk-update-icon-cache: no cache is written on a first install, one already there is updated; install.sh from `289c039` wrote one |
+| 100 | Medium | The Linux release is packed by an unpinned, unchecked download | 2026-12-08 19:53 | 2026-12-11 13:45 | CI run 48788323755: the linux job fetched appimagetool 1.9.1, it passed the SHA-256 check and the AppImage was made; a try-out (2026-12-11) with a stand-in download: a file that doesn't match is refused, not kept, and the script stops |
+| 312 | Low | The AppImage script assumes x86_64 | 2026-12-08 18:13 | 2026-12-11 13:45 | A try-out (2026-12-11) of package-appimage.sh with a stand-in uname: aarch64 picks the aarch64 tool and its hash, armv7l stops with 'AppImages are made here for x86_64 and aarch64, not armv7l' |
 
-## CI (2)
+## CI (5)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
 | 4 | Medium | CI never ran the tests | 2026-12-03 02:32 | 2026-12-03 02:51 | First Review run: all tests pass (commit `044252c`) |
 | 564 | Low | Once the review report is cut, the full report gets a heading above every item | 2026-12-09 17:45 | 2026-12-11 08:40 | A try-out of review-report.py with 2,000 made-up findings past the limit (2026-12-09): the full report has one heading per kind, not one per line |
+| 309 | Medium | Third-party actions are pinned to movable tags | 2026-12-08 19:53 | 2026-12-11 13:45 | CI runs 48788323755 (Build) and 48788323693 (Review): every action is fetched by full commit SHA (checkout, rust-cache, rust-toolchain, upload-artifact, download-artifact, install-action) |
+| 429 | Medium | Build scripts of vendored crates can read a token that can write issues | 2026-12-08 18:18 | 2026-12-11 13:45 | CI runs 48788323755 and 48788323693: every job that builds or tests checks out with persist-credentials: false (only Build's release job keeps it, and it runs no cargo); only Review's review job gets Issues: write, every other job Contents: read |
+| 431 | Low | Builds and the clippy report change with every new Rust release | 2026-12-08 19:53 | 2026-12-11 13:45 | CI runs 48788323755 and 48788323693: every job installs and runs rustc 1.99.1 |
 
-## Tools and check scripts (5)
+## Tools and check scripts (7)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -495,6 +508,8 @@ of the commit that took the finding off the open list (named after it).
 | 110 | Low | `mcp-batch-undo-check.py` crashes on an error answer |  | 2026-12-07 01:41, `b0988b6` | Check scripts run against the release build: PASS, exit 0; the failure path seen with exit 1 (round 114 of the refactor log) |
 | 307 | Low | On Windows the single-instance check hands over to the person's own AbleCraft |  | 2026-12-07 01:41, `b0988b6` | Check scripts run against the release build: PASS, exit 0; the failure path seen with exit 1 (round 114 of the refactor log) |
 | 311 | Low | mcp-check crashes with a traceback instead of saying what failed |  | 2026-12-07 01:41, `b0988b6` | Check scripts run against the release build: PASS, exit 0; the failure path seen with exit 1 (round 114 of the refactor log) |
+| 315 | Low | capture-popups passes any extra word in a wheel step as a key flag | 2026-12-06 21:36 | 2026-12-11 13:45 | A try-out (2026-12-11) against the release build: the step wheel:400,300,0,1,bogus stops with 'a wheel step takes ctrl, shift or alt, not 'bogus'' |
+| 111 | Low | `remove-unused-files.ps1`: the soundcraft-dsp part is stale and its module test can misfire | 2026-12-06 21:36 | 2026-12-11 13:45 | A dead-code removal: the stale soundcraft-dsp part is gone (read on 2026-12-11) and the script, run without -Apply, lists vendor/crates correctly ('Nothing to remove') |
 
 ## Code quality (13)
 
