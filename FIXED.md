@@ -1,7 +1,7 @@
 # AbleCraft: fixed and verified
 
 Every review finding whose fix is in and has been shown to work, with how it was shown. The
-findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(94).md`](ISSUES(94).md);
+findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(92).md`](ISSUES(92).md);
 the rules for both lists are there, under "How findings are tracked".
 
 A finding moves here only once a test, a CI run or a try-out shows its fix works (or, for a
@@ -9,7 +9,7 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES(N).md` under a new number that names the old one.
 
-On 2026-12-11 this list holds 497 findings: 30 High, 231 Medium and 235 Low.
+On 2026-12-11 this list holds 499 findings: 30 High, 231 Medium and 237 Low.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
@@ -133,7 +133,7 @@ of the commit that took the finding off the open list (named after it).
 | 470 | Medium | After the output changes sample rate, MIDI clock out stops |  | 2026-12-07 01:41, `b0988b6` | Test `a_new_output_rate_keeps_midi_out_and_the_groove` |
 | 492 | Medium | All Notes Off from a keyboard leaves channel 1's notes and earlier notes on a channel held, and cuts other channels' notes | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `all_notes_off_ends_every_note_of_its_channel`, checked to fail with the fix taken out |
 
-## Interface (116)
+## Interface (118)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -253,6 +253,8 @@ of the commit that took the finding off the open list (named after it).
 | 197 | Low | The MPE tab freezes the window on a Set with a time signature of 0 | 2026-12-05 15:30 | 2026-12-11 14:49 | Test `mpe::huge_clip_tests::a_huge_clip_draws_a_bounded_number_of_lines` (a clip a million beats long, signature 0/4): a few shapes a frame; checked to fail with the line thinning taken out (1,000,005 shapes). The 0 signature itself is held to a sixteenth by clip_bar_len and repaired by Song::fix (#58) |
 | 421 | Low | The Clip panel's Start, End, Position and Length can show an impossible sixteenth | 2026-12-07 16:33 | 2026-12-11 15:23 | Test `the_clip_panel_shows_whole_sixteenths` (the panel drawn, its painted text read): Start 3.99, the loop start 1.99 and a loop end at 7.99 show 1. 4. 4, 1. 2. 4 and 2. 4. 4; checked to fail with each field's old rounding put back (1. 4. 5 and the like) |
 | 528 | Low | The Tuner names octaves one higher than the rest of AbleCraft | 2026-12-09 13:10 | 2026-12-11 15:23 | Test `devview::tuner_name_tests::the_tuner_names_440_hz_a3` (a 440 Hz scope): the Tuner paints A3; checked to fail with the old naming put back (A4) |
+| 80 | Low | A very short fader jumps to +6 dB when pressed | 2026-12-07 17:16 | 2026-12-11 15:29 | Test `widgets::short_fader_tests::a_fader_with_no_travel_stays_put` (a fader 8 points tall, pressed and dragged up), checked to fail with the travel check taken out (it jumped to +6 dB) |
+| 174 | Low | The Drum Synth's pads can leave a note held | 2026-12-05 16:05 | 2026-12-11 15:29 | Test `devview::drum_pad_release_tests::a_pad_let_go_off_the_device_ends_its_note` (a pad pressed, dragged off the device, let go there), checked to fail with the old release-over-the-pad handling put back (the note stayed held) |
 
 ## Files (63)
 

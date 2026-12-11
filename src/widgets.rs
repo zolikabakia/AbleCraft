@@ -690,3 +690,30 @@ mod meter_tests {
         assert!(meter_colour(0.5).r() > 240 && meter_colour(0.5).g() < 100, "over 0 dB is red");
     }
 }
+
+/// A fader squeezed so short it has no travel: pressing and dragging it moves nothing (it
+/// divided by zero and jumped to +6 dB) (#80).
+#[cfg(test)]
+mod short_fader_tests {
+    use super::*;
+
+    #[test]
+    fn a_fader_with_no_travel_stays_put() {
+        let mut h = crate::testui::Harness::new(200.0, 200.0);
+        let rect = Rect::from_min_size(pos2(20.0, 20.0), vec2(30.0, 8.0));
+        let mut db = -10.0f32;
+        let mut view = |ui: &mut egui::Ui| {
+            let _ = fader(ui, egui::Id::new("short"), rect, &mut db, [0.0, 0.0]);
+        };
+        let at = rect.center();
+        let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        h.frame(vec![egui::Event::PointerMoved(at)], &mut view);
+        h.frame(vec![button(at, true)], &mut view);
+        for k in 1..=6 {
+            h.frame(vec![egui::Event::PointerMoved(at - vec2(0.0, k as f32 * 3.0))], &mut view);
+        }
+        h.frame(vec![button(at - vec2(0.0, 18.0), false)], &mut view);
+        drop(view);
+        assert_eq!(db, -10.0, "the level stays");
+    }
+}

@@ -772,3 +772,35 @@ mod tuner_name_tests {
         assert!(h.shows("A3"), "{:?}", h.painted);
     }
 }
+
+/// A Drum Synth pad pressed, then dragged off the device and let go there: its note still ends
+/// (a release only over the pad left the note held) (#174).
+#[cfg(test)]
+mod drum_pad_release_tests {
+    use super::*;
+
+    #[test]
+    fn a_pad_let_go_off_the_device_ends_its_note() {
+        let d = crate::model::Device::new(1, "drum_synth").unwrap();
+        let mut h = crate::testui::Harness::new(600.0, 400.0);
+        let area = Rect::from_min_size(pos2(0.0, 0.0), vec2(300.0, 200.0));
+        let mut live: Vec<(u8, bool)> = Vec::new();
+        let mut view = |ui: &mut egui::Ui| {
+            let _ = device_display(ui, area, &d, None, 48_000.0, 120.0, &mut live);
+        };
+        h.frame(vec![], &mut view);
+        let pad = h.rect_of(egui::Id::new(("pad", d.uid, 0usize))).expect("the first pad");
+        let off = pos2(550.0, 350.0);
+        let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        h.frame(vec![egui::Event::PointerMoved(pad.center())], &mut view);
+        h.frame(vec![button(pad.center(), true)], &mut view);
+        h.frame(vec![egui::Event::PointerMoved(off)], &mut view);
+        h.frame(vec![button(off, false)], &mut view);
+        h.frame(vec![], &mut view);
+        drop(view);
+        let on: Vec<u8> = live.iter().filter(|e| e.1).map(|e| e.0).collect();
+        let off: Vec<u8> = live.iter().filter(|e| !e.1).map(|e| e.0).collect();
+        assert_eq!(on.len(), 1, "the pad played: {live:?}");
+        assert_eq!(off, on, "and its note ended: {live:?}");
+    }
+}

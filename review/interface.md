@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(94).md`](../ISSUES(94).md).
+progress and the Work list of every finding are in [`ISSUES(92).md`](../ISSUES(92).md).
 
 ### - [x] 66. The note editor copies the whole Set every frame when folded to the scale (Medium)
 
@@ -48,19 +48,6 @@ of samples the window stops responding until it is done.
 **Fix:** run it on a worker thread with a progress note, and cap the candidates (or reuse cached
 features).
 
-### - [x] 80. A very short fader jumps to +6 dB when pressed (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 13:43 UTC, commit `98281ca`
-- **Fixed:** 2026-12-07 17:16 UTC, on top of commit `4c07b09`. A fader squeezed to no travel ignores the press, and a value that isn't a number is never taken.
-
-`src/widgets.rs:453`: when the fader is 8 points tall or less, its track height is 0 or negative;
-with no pointer movement `0/0` is NaN, `clamp` keeps it, and `meter_db(NaN)` falls through to 6.0.
-Squeeze the mixer and press a fader without moving: +6 dB.
-
-**Fix:** skip the drag maths unless the height is above 1, and keep the old value when the result
-is not finite.
-
 ### - [x] 82. The interface takes the engine lock every frame to read the sample rate (Low)
 
 - **Status:** Fixed, not yet verified
@@ -104,18 +91,6 @@ shown `would_show` (`:1248`) and `pass` (`:1383`) scan every row per tag chip, b
 folder of 20,000 WAVs is about 4e8 steps a frame: the window freezes.
 
 **Fix:** group children by parent in one pass, and work out the tag sets once per list.
-
-### - [x] 174. The Drum Synth's pads can leave a note held (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Re-checked:** 2026-12-05 13:27 UTC, still present (targeted review of the interface panels and dialogs)
-- **Fixed:** 2026-12-05 16:05 UTC, on top of commit `07a31e6`. The pressed pad is remembered (egui memory) and its note-off sent on any release.
-
-`src/devview.rs:746`: a pad sends its note-off only when released over the same pad; press, drag
-off and release, and the note stays held.
-
-**Fix:** remember the pressed pad and send its note-off on any release.
 
 ### - [x] 175. Cycle Blend's view caches analyses by memory address (Low)
 
