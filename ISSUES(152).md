@@ -5,7 +5,7 @@ The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
 Every finding is in one of two lists:
 
-- **This file (`ISSUES(155).md`) and `review/`:** every finding not yet shown to be solved: open,
+- **This file (`ISSUES(152).md`) and `review/`:** every finding not yet shown to be solved: open,
   fixed in part, or fixed and not yet verified. This file has the rules and the Work list, one
   row per finding; each finding's full write-up is in its category's file under `review/`.
 - **[`FIXED.md`](FIXED.md):** every finding that is fixed and verified, with how it was verified.
@@ -17,11 +17,11 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 
 |  | Count | Verified? |
 |---|---|---|
-| Fixed and verified (in `FIXED.md`) | 434 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 143 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed and verified (in `FIXED.md`) | 437 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
+| Fixed, not yet verified (here) | 140 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 2 | The fixed half isn't verified on its own; the rest isn't fixed yet |
 | Open, not fixed (here) | 10 | Nothing to verify yet |
-| Numbered findings | 589 | 434 fully verified (74 %) |
+| Numbered findings | 589 | 437 fully verified (74 %) |
 
 Separately:
 
@@ -253,8 +253,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-11 the list holds 5 High, 48 Medium and 100 Low findings
-and 2 Info: 10 open, 2 fixed in part and 143 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-11 the list holds 5 High, 48 Medium and 97 Low findings
+and 2 Info: 10 open, 2 fixed in part and 140 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -269,8 +269,6 @@ one leaves its group.
 | 587 | Audio engine | Medium | A muted rack chain's Multi Sampler can drop note-offs once pedal messages fill its queue (from #578's fix) | Open | 2026-12-11 13:05 | | |
 | 338 | Audio engine | Low | Syncing the engine searches the old track list once per track, under the lock | Fixed, not yet verified | 2026-12-04 12:39 | 2026-12-04 15:43 |  |
 | 574 | Audio engine | Low | After a device panics on a worker thread, its track's controller list is lost and grown again on the audio thread | Fixed, not yet verified | 2026-12-09 17:38 | 2026-12-11 09:30 |  |
-| 578 | Audio engine | Low | Lifting the sustain pedal while a rack chain is muted doesn't reach its instrument (#569's fix doesn't cover it) | Fixed, not yet verified | 2026-12-11 04:59 | 2026-12-11 08:40 |  |
-| 579 | Audio engine | Low | An effect in a rack chain gets its sidechain key without Delay Compensation (#573's fix doesn't cover it) | Fixed, not yet verified | 2026-12-11 04:59 | 2026-12-11 08:40 |  |
 | 583 | Audio engine | Low | Delay Compensation's reserved room is too small when tracks chain through groups or Audio From (#580's fix doesn't cover it) | Open | 2026-12-11 13:05 | | |
 | 584 | Audio engine | Low | The room reserved for Delay Compensation leaves out External Audio Effect and External Instrument round trips | Open | 2026-12-11 13:05 | | |
 | 585 | Audio engine | Low | A Drum Kit's own delay lines are never reserved, so its Delay Compensation still asks for memory on the audio thread | Open | 2026-12-11 13:05 | | |
@@ -345,7 +343,6 @@ one leaves its group.
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
 | 184 | Tests and startup | Low | The edit fuzz copies #56's bug and cannot see that kind of damage | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-08 16:11 |  |
 | 189 | Tests and startup | Low | The benchmark report says "best of three" but runs five | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-07 23:05 |  |
-| 190 | Tests and startup | Low | The codec tests leave their files in the temp folder | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-07 23:05 |  |
 | 191 | Tests and startup | Low | A test helper returns a constant that looks like a measurement | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-07 23:05 |  |
 | 229 | Tests and startup | Low | Any window error switches the Graphics setting back to OpenGL | Fixed, not yet verified | 2026-12-04 06:00 | 2026-12-06 18:24 |  |
 | 299 | Tests and startup | Low | The stress report's "Wait now" column times a sync with nothing to do | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-07 23:05 |  |
@@ -421,14 +418,14 @@ one leaves its group.
 
 ## Findings in full, by category
 
-- [Audio engine](review/audio-engine.md) (12)
+- [Audio engine](review/audio-engine.md) (10)
 - [Security and network](review/security-and-network.md) (8)
 - [MIDI](review/midi.md) (4)
 - [Interface](review/interface.md) (43)
 - [Files](review/files.md) (1)
 - [Instruments and effects](review/instruments-and-effects.md) (6)
 - [Song model and editing](review/song-model-and-editing.md) (1)
-- [Tests and startup](review/tests-and-startup.md) (29)
+- [Tests and startup](review/tests-and-startup.md) (28)
 - [Build and release](review/build-and-release.md) (27)
 - [CI](review/ci.md) (14)
 - [Tools and check scripts](review/tools-and-check-scripts.md) (8)

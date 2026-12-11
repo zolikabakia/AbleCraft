@@ -1,7 +1,7 @@
 # Code review findings: Audio engine
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(155).md`](../ISSUES(155).md).
+progress and the Work list of every finding are in [`ISSUES(152).md`](../ISSUES(152).md).
 
 ### - [x] 21. The output waits on a lock shared with the input callback (Medium)
 
@@ -68,32 +68,6 @@ count a busy lock as an input underrun.
 **Fix:** Restore `ctl` in a guard, or take and restore it in `run_guarded` around the `catch_unwind`.
 
 **To verify:** 2026-12-11: not reachable by a test as the code stands: `run_devices` catches every device panic itself, so `run_guarded`'s panic branch (the path this fix covers) is only a backstop. Verify by reading in a review, or with a test hook that panics outside `run_devices`.
-
-### - [x] 578. Lifting the sustain pedal while a rack chain is muted doesn't reach its instrument (#569's fix doesn't cover it) (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-11 04:59 UTC, commit `b66a0fa` (medium review of the #569–576 fixes on `main`)
-- **Fixed:**
-- **Fixed:** 2026-12-11 08:40 UTC, on top of commit `d7b4a0f`. A muted chain's instruments get the block's controller messages (a pedal lifted) even when no note-off comes in the block.
-
-`src/engine.rs:1608`: `chain_note_offs` calls `deliver` only when there are note-offs (`!evs.is_empty()`), and `deliver` is also what sends the block's controller messages, so a pedal-up in a block with no note-off is never sent.
-
-Pedal down, play C4 into a chain, mute the chain, let go of C4 (sustained), lift the pedal in a later block: the pedal-up is dropped and C4 is still held when the chain is unmuted.
-
-**Fix:** Call `deliver` when `!evs.is_empty() || !ctl.is_empty()`.
-
-### - [x] 579. An effect in a rack chain gets its sidechain key without Delay Compensation (#573's fix doesn't cover it) (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-11 04:59 UTC, commit `b66a0fa` (medium review of the #569–576 fixes on `main`)
-- **Fixed:**
-- **Fixed:** 2026-12-11 08:40 UTC, on top of commit `d7b4a0f`. sc_lag is worked out for devices in rack chains too (a chain starts where its rack does), and an effect in a chain gets its key through keyed_sidechain, which holds it back by sc_lag. Test a_chain_effects_key_waits_like_a_tracks_own (the lag; not the hand-over).
-
-`src/engine.rs:5600`: the new chain path calls `dv.plugin.sidechain(k, n)` on the raw `sc_bus` buffer; top-level devices go through `run_keyed`, which delays the key by `sc_lag`, but `sc_lag` is worked out only for `tr.devs` (around line 3197).
-
-A track with a look-ahead limiter, then a rack whose chain holds a compressor keyed by the kick track: the key arrives early by the latency, so the ducking leads the kick.
-
-**Fix:** Work out `sc_lag` for devices in chains too (from the chain latencies) and run chain devices through `run_keyed`.
 
 ### - [ ] 583. Delay Compensation's reserved room is too small when tracks chain through groups or Audio From (#580's fix doesn't cover it) (Low)
 

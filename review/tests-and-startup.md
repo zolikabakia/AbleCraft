@@ -1,7 +1,7 @@
 # Code review findings: Tests and startup
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(155).md`](../ISSUES(155).md).
+progress and the Work list of every finding are in [`ISSUES(152).md`](../ISSUES(152).md).
 
 ### - [x] 84. `new_devices_are_made_outside_the_lock` fails at random (Low)
 
@@ -171,17 +171,6 @@ included), finite tempo and volumes, and Send lanes that point at a return that 
 `src/bench.rs:217` writes "best of three" while the rounds run `0..5` (`:154`).
 
 **Fix:** build the text from the round count.
-
-### - [x] 190. The codec tests leave their files in the temp folder (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Re-checked:** 2026-12-05 14:26 UTC, still present (targeted review of part 7)
-- **Fixed:** 2026-12-07 23:05 UTC, on top of commit `394002a`. The codec tests remove each file once read, and the folder with the last of them.
-
-`src/codec_tests.rs:8`: every test run leaves a new `ablecraft-codec-<pid>` folder of audio files.
-
-**Fix:** remove the files and folder after reading them back, or use a self-cleaning temp folder.
 
 ### - [x] 191. A test helper returns a constant that looks like a measurement (Low)
 

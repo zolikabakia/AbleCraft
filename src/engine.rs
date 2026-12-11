@@ -7654,6 +7654,45 @@ mod routing_engine_tests {
         assert_eq!(rt.tracks[&uc].devs[0].chains[0].devs[1].sounding.len(), 0, "every tone let go");
     }
 
+    /// A rack chain muted with a note held on the pedal: the key let go while muted, then the
+    /// pedal lifted in a later block with no note-off - the note is over when the chain is
+    /// unmuted, the pedal-up reached the chain's instrument (#578).
+    #[test]
+    fn a_muted_chain_hears_the_pedal_lifted() {
+        let (mut s, _, _, uc) = set();
+        let ci = s.tracks.iter().position(|t| t.uid == uc).unwrap();
+        let mut synth = s.device("fm_synth").unwrap();
+        synth.set("release", 50.0);
+        let mut rack = s.device("rack").unwrap();
+        rack.chains = vec![crate::model::Chain { name: "Keys".into(), devices: vec![synth], ..Default::default() }];
+        s.tracks[ci].devices.push(rack);
+        s.tracks[ci].monitor = 0;
+        let mut rt = Rt::new(&s, 48_000.0);
+        rt.play();
+        let pedal = |rt: &mut Rt, down: bool| {
+            let at = rt.live.len();
+            rt.live_midi.push((uc, [0xB0, 64, if down { 127 } else { 0 }], false, at));
+        };
+        pedal(&mut rt, true);
+        rt.live.push(LiveEv { track: uc, on: true, pitch: 60, vel: 100, id: 1 });
+        rt.render(4_800);
+        s.tracks[ci].devices[0].chains[0].mute = true;
+        rt.sync(&s);
+        rt.render(480);
+        rt.live.push(LiveEv { track: uc, on: false, pitch: 60, vel: 0, id: 1 });
+        rt.render(4_800);
+        // a later block: the pedal comes up, and no note-off with it
+        pedal(&mut rt, false);
+        rt.render(4_800);
+        s.tracks[ci].devices[0].chains[0].mute = false;
+        rt.sync(&s);
+        rt.render(48_000);
+        rt.tracks.get_mut(&uc).unwrap().peak = [0.0; 2];
+        rt.render(4_800);
+        let left = rt.tracks[&uc].peak[0];
+        assert!(left < 1e-4, "the note the pedal held still sounds after unmuting ({left})");
+    }
+
     /// An effect in a rack chain keyed by another track waits for its key as long as the same
     /// effect would on the track itself, after a device with latency (#579).
     #[test]
@@ -7681,6 +7720,47 @@ mod routing_engine_tests {
         let (own, chain) = (lag_of(false), lag_of(true));
         assert!(own > 0, "the limiter's lookahead is waited for: {own}");
         assert_eq!(chain, own);
+    }
+
+    /// The key itself, not only the lag worked out for it: a compressor in a rack chain after a
+    /// look-ahead limiter starts ducking on the same sample as the same compressor on the track
+    /// (#579).
+    #[test]
+    fn a_chain_compressor_ducks_on_time() {
+        let onset = |in_rack: bool| {
+            let (mut s, ua, ub, _) = set();
+            let bi = s.tracks.iter().position(|t| t.uid == ub).unwrap();
+            let lim = s.device("color_limiter").unwrap();
+            let mut comp = s.device("compressor").unwrap();
+            comp.set("threshold", -40.0);
+            comp.set("attack", 0.0);
+            comp.sidechain = Some(ua);
+            s.tracks[bi].devices = vec![lim];
+            if in_rack {
+                let mut rack = s.device("rack").unwrap();
+                rack.chains = vec![crate::model::Chain { name: "Duck".into(), devices: vec![comp], ..Default::default() }];
+                s.tracks[bi].devices.push(rack);
+            } else {
+                s.tracks[bi].devices.push(comp);
+            }
+            let mut rt = Rt::new(&s, 48_000.0);
+            rt.playing = true;
+            rt.render(480);
+            let lag = if in_rack { rt.tracks[&ub].devs[1].chains[0].devs[0].sc_lag } else { rt.tracks[&ub].devs[1].sc_lag };
+            rt.live.push(LiveEv { track: ua, on: true, pitch: 60, vel: 110, id: 0 });
+            for block in 0..600 {
+                rt.render(8);
+                let d = &rt.tracks[&ub].devs[1];
+                let p = if in_rack { &d.chains[0].devs[0].plugin } else { &d.plugin };
+                if p.gain_reduction_db().abs() > 0.5 {
+                    return (block, lag);
+                }
+            }
+            panic!("the compressor never ducked (in a rack: {in_rack})");
+        };
+        let ((own, lag), (chain, _)) = (onset(false), onset(true));
+        assert!(lag >= 16, "the limiter's lookahead holds the key back by more than one block: {lag}");
+        assert_eq!(chain, own, "the chain's compressor ducks when the track's own would");
     }
 
     /// An instrument rack: a note held in a chain that is then muted, let go while muted, is

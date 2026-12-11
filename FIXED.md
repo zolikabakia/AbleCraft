@@ -1,7 +1,7 @@
 # AbleCraft: fixed and verified
 
 Every review finding whose fix is in and has been shown to work, with how it was shown. The
-findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(155).md`](ISSUES(155).md);
+findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(152).md`](ISSUES(152).md);
 the rules for both lists are there, under "How findings are tracked".
 
 A finding moves here only once a test, a CI run or a try-out shows its fix works (or, for a
@@ -9,12 +9,12 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES(N).md` under a new number that names the old one.
 
-On 2026-12-11 this list holds 434 findings: 29 High, 206 Medium and 199 Low.
+On 2026-12-11 this list holds 437 findings: 29 High, 206 Medium and 202 Low.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
 
-## Audio engine (61)
+## Audio engine (63)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -79,6 +79,8 @@ of the commit that took the finding off the open list (named after it).
 | 580 | Low | Changing Track Delay can still ask for memory on the audio thread (#572's fix doesn't cover it) | 2026-12-11 08:40 | 2026-12-11 08:40 | Test `moving_track_delay_asks_for_no_memory`, checked to fail with the fix taken out |
 | 581 | Medium | A delay line going from one channel to two can panic on the audio thread (from #572's fix) | 2026-12-11 08:40 | 2026-12-11 08:40 | Test `moving_track_delay_asks_for_no_memory`, checked to fail with the fix taken out |
 | 20 | Medium | Many more allocations on the audio thread every block | 2026-12-11 08:40 | 2026-12-11 08:40 | Test `playing_asks_for_no_memory` (a memory request put back makes it fail), with its routed Set for #571, and `moving_track_delay_asks_for_no_memory` for the delay lines (#572, #580) |
+| 578 | Low | Lifting the sustain pedal while a rack chain is muted doesn't reach its instrument (#569's fix doesn't cover it) | 2026-12-11 08:40 | 2026-12-11 13:12 | Test `engine::routing_engine_tests::a_muted_chain_hears_the_pedal_lifted`, checked to fail with the fix taken out (a note held only by the pedal still sounds after unmuting) |
+| 579 | Low | An effect in a rack chain gets its sidechain key without Delay Compensation (#573's fix doesn't cover it) | 2026-12-11 08:40 | 2026-12-11 13:12 | Test `engine::routing_engine_tests::a_chain_compressor_ducks_on_time`, checked to fail with the fix taken out (the chain's compressor, given the raw key, ducked 10 blocks of 8 samples early) |
 
 ## Security and network (31)
 
@@ -434,7 +436,7 @@ of the commit that took the finding off the open list (named after it).
 | 522 | Low | Separate Stems on a deactivated clip makes silent, deactivated stems | 2026-12-09 15:30 | 2026-12-11 | Test `stems_of_a_switched_off_clip_play` (new), checked to fail with the fix taken out |
 | 153 | Medium | Consolidated audio drifts out of time when the tempo changes | 2026-12-11 08:40 | 2026-12-11 08:40 | Test `consolidated_warped_audio_stays_warped`, checked to fail with the fix taken out; the tempo-lane half by #518's `consolidate_follows_the_tempo_lane` |
 
-## Tests and startup (27)
+## Tests and startup (28)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -465,6 +467,7 @@ of the commit that took the finding off the open list (named after it).
 | 482 | Low | With an unknown ABLECRAFT_GRAPHICS value, a DirectX start that fails no longer puts the setting back | 2026-12-07 23:05 | 2026-12-11 | Test `only_a_failed_directx_start_by_the_setting_resets_it` (the unknown-value case), checked to fail with an unknown ABLECRAFT_GRAPHICS taken as a choice again |
 | 556 | Low | The error for two modes at once names only 7 of the 12 modes | 2026-12-09 13:10 | 2026-12-11 | Test `cli_tests::the_two_modes_error_names_every_mode` (new), checked to fail with the fix taken out (a mode left out of the error) |
 | 582 | Low | Tests leave folders in the temp folder: one per run, more when a check fails | 2026-12-11 07:22 | 2026-12-11 07:22 | Test `test_dir::tests::a_test_folder_goes_when_its_test_ends` (a passing and a panicking test's folder are both gone); checked to fail with the drop taken out; a full run of the suite (682 passed) leaves no folder or file named by its process in the temp folder |
+| 190 | Low | The codec tests leave their files in the temp folder | 2026-12-07 23:05 | 2026-12-11 13:12 | A try-out (2026-12-11): a full run of the test suite (process 14824) left no `ablecraft-codec` folder or file in the temp folder |
 
 ## Build and release (2)
 

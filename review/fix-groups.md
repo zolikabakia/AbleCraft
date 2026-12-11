@@ -1,13 +1,13 @@
 # Fix groups
 
-The open findings of [`ISSUES(155).md`](../ISSUES(155).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(152).md`](../ISSUES(152).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-11 13:11 UTC: 6 groups with open work (12 open or partly fixed findings), and 19
-groups whose findings are all fixed and wait to be verified. 132 grouped findings are fixed and not
+As of 2026-12-11 13:12 UTC: 6 groups with open work (12 open or partly fixed findings), and 18
+groups whose findings are all fixed and wait to be verified. 129 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -61,7 +61,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #435 (Low - fixed, not yet verified): A pre-release version gives the macOS app an invalid bundle version
 - #451 (Low - fixed, not yet verified): Windows GNU builds get no icon, with no warning
 
-## 4. Tests that can pass without testing (5 Medium, 16 Low)
+## 4. Tests that can pass without testing (5 Medium, 15 Low)
 
 **Shared fix:** Make each test able to fail: compare every channel, count NaN, fail on skipped devices, play what is generated.
 
@@ -79,7 +79,6 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #177 (Low - fixed, not yet verified): A theme test races the other theme tests
 - #184 (Low - fixed, not yet verified): The edit fuzz copies #56's bug and cannot see that kind of damage
 - #189 (Low - fixed, not yet verified): The benchmark report says "best of three" but runs five
-- #190 (Low - fixed, not yet verified): The codec tests leave their files in the temp folder
 - #191 (Low - fixed, not yet verified): A test helper returns a constant that looks like a measurement
 - #299 (Low - fixed, not yet verified): The stress report's "Wait now" column times a sync with nothing to do
 - #304 (Low - fixed, not yet verified): Re-recording the demo Set golden file fails without `tests/golden/`
@@ -175,12 +174,11 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #530 (Low - fixed, not yet verified): Removing a drum pad's effect indexes the edited kit with positions found in the old one
 - #170 (Medium - fixed, not yet verified): Rack macro mappings move to the wrong chain or device
 
-## 19. Hanging notes (1 Medium, 2 Low)
+## 19. Hanging notes (1 Medium, 1 Low)
 
 **Shared fix:** Track sounding notes per output and send note-offs whenever a route, chain, effect or the engine changes or stops.
 
 - #587 (Medium): A muted rack chain's Multi Sampler can drop note-offs once pedal messages fill its queue (from #578's fix)
-- #578 (Low - fixed, not yet verified): Lifting the sustain pedal while a rack chain is muted doesn't reach its instrument (#569's fix doesn't cover it)
 - #174 (Low - fixed, not yet verified): The Drum Synth's pads can leave a note held
 
 ## 40. Tests' side effects on the machine (2 Low)
@@ -258,12 +256,6 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** One check when a Set, preset or Live Set is loaded (`Song::sanitize`): clamp pitches, gains, tunings, times and signatures, and drop non-finite values; plus NaN guards in feedback paths.
 
 - #244 (Medium - fixed, not yet verified): One NaN sample in an impulse response makes the Convolution Reverb output NaN for good
-
-## 7. Effect and instrument sound bugs (1 Low)
-
-**Shared fix:** Per-device fixes, each checked with the golden and every-control tests.
-
-- #579 (Low - fixed, not yet verified): An effect in a rack chain gets its sidechain key without Delay Compensation (#573's fix doesn't cover it)
 
 ## 30. Browser (2 Low)
 
