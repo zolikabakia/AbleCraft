@@ -747,3 +747,42 @@ mod partition_limit_tests {
         assert!(at48 < MAX_PARTS && at48 > 300, "{at48} partitions at 48 kHz: the whole decay");
     }
 }
+
+/// A response whose build panics (its sample can't be read) loses that build only: the builder
+/// thread goes on and builds the next one (#389).
+#[cfg(test)]
+mod builder_panic_tests {
+    use super::*;
+
+    struct Unreadable;
+    impl SampleSource for Unreadable {
+        fn sample_rate(&self) -> f32 {
+            panic!("an unreadable sample");
+        }
+        fn num_channels(&self) -> usize {
+            panic!("an unreadable sample");
+        }
+        fn channel(&self, _ch: usize) -> Option<&[f32]> {
+            panic!("an unreadable sample");
+        }
+    }
+
+    #[test]
+    fn a_build_that_panics_leaves_the_builder_running() {
+        let tx = builder();
+        let fwd = crate::fft::forward(BLOCK * 2);
+        let job = |key: Key, src: Option<Arc<dyn SampleSource>>| {
+            let done = Arc::new(std::sync::Mutex::new(None));
+            (Job { generation: 1, key, src, fwd: fwd.clone(), done: done.clone() }, done)
+        };
+        let (bad, _) = job((1.0, 0.0, 20.0, 20_000.0, 48_000.0, true), Some(Arc::new(Unreadable)));
+        let (good, done) = job((0.5, 0.0, 20.0, 20_000.0, 48_000.0, false), None);
+        tx.send(ToBuilder::Build(bad)).unwrap();
+        tx.send(ToBuilder::Build(good)).unwrap();
+        let t0 = std::time::Instant::now();
+        while done.lock().unwrap().is_none() && t0.elapsed().as_secs() < 20 {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(done.lock().unwrap().is_some(), "the build after the one that panicked was made");
+    }
+}

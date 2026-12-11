@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(116).md`](../ISSUES(116).md).
+progress and the Work list of every finding are in [`ISSUES(112).md`](../ISSUES(112).md).
 
 ### - [x] 66. The note editor copies the whole Set every frame when folded to the scale (Medium)
 
@@ -301,16 +301,6 @@ note; with 100,000 notes that is stutter and memory churn.
 `src/mpe.rs:34`: `clip_bar_len` returns `bar_len()`, which is 0 when `sig_num` is 0, so `b += bar` never moves and `while b <= len` never ends. `Song::fix` does not repair a 0 signature (#58). Open a hand-edited or foreign Set with `sig_num: 0`, select a MIDI clip and open Clip View > MPE: the window stops answering and unsaved work is lost. A different trigger from #28's huge length.
 
 **Fix:** `let bar = self.song.clip_bar_len(nc).max(1.0/16.0)`, cap the number of lines, and clamp the signature in `Song::fix` (#58).
-
-### - [x] 509. A second, different file dialog asked for in the same frame is silently dropped (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-09 07:16 UTC, commit `0aa8013` (medium review of part 3, files)
-- **Fixed:** 2026-12-09 14:20 UTC, on top of commit `289c039`. The file dialog guard is per place in the code (and per device for Load buttons) and per frame, so a second, different dialog asked for in one frame is queued. Test different_dialogs_in_one_frame_are_both_asked.
-
-`src/filedlg.rs:213`: `ask_files` keeps one `LAST_ASK` frame number per thread and returns early for any request in the same frame. It was meant to stop a dialog body laid out twice from asking twice, but it also drops a different dialog: a keyboard shortcut and a button click in one frame, or two device panels' Load buttons handled in one pass, show only the first dialog, and the second action does nothing without a word.
-
-**Fix:** Key the guard on the request (the dialog's title, filter or kind with the call site), or remove duplicates in the queue instead of by frame.
 
 ### - [x] 528. The Tuner names octaves one higher than the rest of AbleCraft (Low)
 

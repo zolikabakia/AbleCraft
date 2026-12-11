@@ -1,7 +1,7 @@
 # Code review findings: CI
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(116).md`](../ISSUES(116).md).
+progress and the Work list of every finding are in [`ISSUES(112).md`](../ISSUES(112).md).
 
 ### - [x] 14. The review report points to a full list that does not exist (Low)
 

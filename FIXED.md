@@ -1,7 +1,7 @@
 # AbleCraft: fixed and verified
 
 Every review finding whose fix is in and has been shown to work, with how it was shown. The
-findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(116).md`](ISSUES(116).md);
+findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(112).md`](ISSUES(112).md);
 the rules for both lists are there, under "How findings are tracked".
 
 A finding moves here only once a test, a CI run or a try-out shows its fix works (or, for a
@@ -9,7 +9,7 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES(N).md` under a new number that names the old one.
 
-On 2026-12-11 this list holds 474 findings: 30 High, 222 Medium and 222 Low.
+On 2026-12-11 this list holds 478 findings: 30 High, 224 Medium and 224 Low.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
@@ -130,7 +130,7 @@ of the commit that took the finding off the open list (named after it).
 | 470 | Medium | After the output changes sample rate, MIDI clock out stops |  | 2026-12-07 01:41, `b0988b6` | Test `a_new_output_rate_keeps_midi_out_and_the_groove` |
 | 492 | Medium | All Notes Off from a keyboard leaves channel 1's notes and earlier notes on a channel held, and cuts other channels' notes | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `all_notes_off_ends_every_note_of_its_channel`, checked to fail with the fix taken out |
 
-## Interface (107)
+## Interface (108)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -241,6 +241,7 @@ of the commit that took the finding off the open list (named after it).
 | 423 | Low | Dragging a rack from the browser into a chain nests a rack inside a rack | 2026-12-06 13:44 | 2026-12-11 14:06 | Test `devices_dropped_into_a_chain`: a Rack dragged from the browser into a chain is refused; checked to fail with the refusal taken out (the rack went in) |
 | 548 | Low | With the computer MIDI keyboard on a non-QWERTY layout, some key mappings never fire and some note keys stop playing | 2026-12-09 16:40 | 2026-12-11 14:15 | Test `key_mappings_skip_note_keys_by_where_they_sit` (AZERTY: Q typed from the A position): a mapping on Q doesn't fire and neither the metronome nor the draw key toggles, a free key works; checked to fail with the mapping check, then the metronome/draw check, going by the typed letter again |
 | 534 | Low | The browser's Back and Forward keep Show Similar Files and the old folder lists | 2026-12-09 16:40 | 2026-12-11 14:15 | Test `going_back_in_the_browser_ends_show_similar`, checked to fail with the clear taken out of `browser_back` |
+| 509 | Low | A second, different file dialog asked for in the same frame is silently dropped | 2026-12-09 14:20 | 2026-12-11 14:22 | Test `filedlg::same_frame_tests::different_dialogs_in_one_frame_are_both_asked`, checked to fail with the old one-per-frame guard (1 dialog queued, not 3) |
 
 ## Files (63)
 
@@ -310,7 +311,7 @@ of the commit that took the finding off the open list (named after it).
 | 502 | Low | An empty or damaged `instance.key` breaks single-instance for good | 2026-12-09 13:10 | 2026-12-09 18:40 | Test `a_damaged_key_is_replaced_and_kept`, checked to fail with the fix taken out |
 | 508 | Low | Two SoundFonts of one name can share a sample folder when their 32-bit hashes collide | 2026-12-09 14:20 | 2026-12-09 18:40 | Test `a_folder_shared_by_two_fonts_keeps_both_sounds`, checked to fail with the fix taken out |
 
-## Instruments and effects (66)
+## Instruments and effects (69)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -380,6 +381,9 @@ of the commit that took the finding off the open list (named after it).
 | 514 | Low | Cycle Blend and the granular instruments start notes queued before a Stop, which then hang | 2026-12-09 15:30 | 2026-12-11 | Tests `a_note_queued_before_a_stop_never_starts` (new, Cycle Blend and the three granular instruments), each checked to fail with its fix taken out |
 | 515 | Low | A stolen granular voice's grains keep playing at the old pitch with the new note's envelope | 2026-12-09 15:30 | 2026-12-11 | Test `a_stolen_voice_drops_its_old_grains` (new), checked to fail with the fix taken out |
 | 516 | Low | Stutter Repeat with Grid 1 Bar cuts its slice short below about 28 BPM | 2026-12-09 15:30 | 2026-12-11 | Test `a_one_bar_slice_fits_at_20_bpm` (new), checked to fail with the fix taken out (an 8.5 s buffer) |
+| 390 | Medium | The Convolution Reverb with a long Decay is likely to overload the audio thread at high sample rates | 2026-12-08 16:38 | 2026-12-11 14:22 | Test `convo::partition_limit_tests::a_long_decay_is_bounded_at_high_rates`, checked to fail with the cap taken out (1501 partitions at 192 kHz) |
+| 389 | Low | If the Convolution Reverb's builder thread dies, the reverb stops updating and frees partitions on the audio thread | 2026-12-08 00:13 | 2026-12-11 14:22 | Test `convo::builder_panic_tests::a_build_that_panics_leaves_the_builder_running` (a response from a sample that panics when read, then an ordinary one), checked to fail without the catch_unwind (the builder thread died and the next build never came) |
+| 49 | Medium | Loading a sample into Cycle Blend stalls the audio | 2026-12-08 14:07 | 2026-12-11 14:22 | Test `cycleblend::background_analysis_tests::a_live_source_is_analysed_off_the_engine`, checked to fail with the live path analysing the sample in place again ('not analysed under the engine's lock') |
 
 ## Song model and editing (59)
 

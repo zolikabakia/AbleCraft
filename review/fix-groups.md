@@ -1,13 +1,13 @@
 # Fix groups
 
-The open findings of [`ISSUES(116).md`](../ISSUES(116).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(112).md`](../ISSUES(112).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-11 14:15 UTC: 7 groups with open work (14 open or partly fixed findings), and 15
-groups whose findings are all fixed and wait to be verified. 93 grouped findings are fixed and not
+As of 2026-12-11 14:22 UTC: 7 groups with open work (14 open or partly fixed findings), and 15
+groups whose findings are all fixed and wait to be verified. 89 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -62,7 +62,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #299 (Low - fixed, not yet verified): The stress report's "Wait now" column times a sync with nothing to do
 - #452 (Low - fixed, not yet verified): The capacity test and benchmark start mid-song without chasing the notes already sounding
 
-## 5. Audio thread: allocations, locks and thread starts (3 Medium, 6 Low)
+## 5. Audio thread: allocations, locks and thread starts (2 Medium, 5 Low)
 
 **Shared fix:** Give each device and the engine its buffers in `prepare`, use fixed-size lock-free queues, move frees and thread starts off the audio thread.
 
@@ -72,11 +72,9 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #586 (Low): A latency that rises between syncs still grows the delay lines on the audio thread
 - #574 (Low - fixed, not yet verified): After a device panics on a worker thread, its track's controller list is lost and grown again on the audio thread
 - #21 (Medium - fixed, not yet verified): The output waits on a lock shared with the input callback
-- #49 (Medium - fixed, not yet verified): Loading a sample into Cycle Blend stalls the audio
 - #394 (Medium - fixed, not yet verified): The granular instruments look up controls by name inside per-sample and per-grain loops
-- #389 (Low - fixed, not yet verified): If the Convolution Reverb's builder thread dies, the reverb stops updating and frees partitions on the audio thread
 
-## 6. Interface details (14 Low)
+## 6. Interface details (13 Low)
 
 **Shared fix:** Small per-widget fixes.
 
@@ -85,7 +83,6 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #532 (Low - fixed, not yet verified): The Generate picker marks no entry when a clip stores an index past the end
 - #531 (Low - fixed, not yet verified): Velocity Ramp uses the old values on the frame they are dragged or reset
 - #528 (Low - fixed, not yet verified): The Tuner names octaves one higher than the rest of AbleCraft
-- #509 (Low - fixed, not yet verified): A second, different file dialog asked for in the same frame is silently dropped
 - #197 (Low - fixed, not yet verified): The MPE tab freezes the window on a Set with a time signature of 0
 - #80 (Low - fixed, not yet verified): A very short fader jumps to +6 dB when pressed
 - #175 (Low - fixed, not yet verified): Cycle Blend's view caches analyses by memory address
@@ -160,11 +157,10 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #192 (Medium - fixed, not yet verified): A copy joining Network Sync can switch the session to its own tempo
 - #368 (Low - fixed, not yet verified): Network Sync shows as on with no error when its thread cannot start
 
-## 32. Audio thread: too much work in one block (1 Medium, 1 Low)
+## 32. Audio thread: too much work in one block (1 Low)
 
 **Shared fix:** Bound the work per block (partitioned convolution, spreading fills, moving windows in blocks).
 
-- #390 (Medium - fixed, not yet verified): The Convolution Reverb with a long Decay is likely to overload the audio thread at high sample rates
 - #253 (Low - fixed, not yet verified): The spectral effects move their whole input window every sample
 
 ## 20. Playback, launching and the loop (1 Medium)
