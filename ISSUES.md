@@ -13,11 +13,11 @@ Every finding is in one of two lists:
 
 |  | Count | Verified? |
 |---|---|---|
-| Fixed and verified (in `FIXED.md`) | 359 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 201 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed and verified (in `FIXED.md`) | 366 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
+| Fixed, not yet verified (here) | 202 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 5 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 11 | Nothing to verify yet |
-| Numbered findings | 576 | 359 fully verified (62 %) |
+| Open, not fixed (here) | 3 | Nothing to verify yet |
+| Numbered findings | 576 | 366 fully verified (64 %) |
 
 Separately:
 
@@ -249,8 +249,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-09 the list holds 12 High, 68 Medium and 135 Low findings
-and 2 Info: 11 open, 5 fixed in part and 201 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-11 the list holds 12 High, 65 Medium and 131 Low findings
+and 2 Info: 3 open, 5 fixed in part and 202 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -263,15 +263,8 @@ one leaves its group.
 | 21 | Audio engine | Medium | The output waits on a lock shared with the input callback | Fixed, not yet verified | 2026-12-03 13:10 | 2026-12-08 15:20 |  |
 | 205 | Audio engine | Medium | Reopening the output at another sample rate drops MIDI out, chase and plug-in state | Fixed, not yet verified | 2026-12-04 05:05 | 2026-12-06 02:27 |  |
 | 220 | Audio engine | Medium | After the output device changes rate, recording runs at the wrong speed again | Fixed, not yet verified | 2026-12-04 06:00 | 2026-12-04 07:33 |  |
-| 569 | Audio engine | Medium | A muted or soloed-out chain in an instrument rack leaves notes hanging (#213 again) | Open | 2026-12-09 17:38 | | |
-| 571 | Audio engine | Medium | Routing between tracks asks for memory on the audio thread every block (#20's fix doesn't cover it) | Open | 2026-12-09 17:38 | | |
-| 573 | Audio engine | Medium | A sidechain on an effect inside a rack chain is ignored | Open | 2026-12-09 17:38 | | |
 | 338 | Audio engine | Low | Syncing the engine searches the old track list once per track, under the lock | Fixed, not yet verified | 2026-12-04 12:39 | 2026-12-04 15:43 |  |
-| 570 | Audio engine | Low | A Hi-Quality effect hands its inner effect stale or zero sidechain channels | Open | 2026-12-09 17:38 | | |
-| 572 | Audio engine | Low | Moving Track Delay, or a device's latency changing, reallocates delay lines on the audio thread | Open | 2026-12-09 17:38 | | |
-| 574 | Audio engine | Low | After a device panics on a worker thread, its track's controller list is lost and grown again on the audio thread | Open | 2026-12-09 17:38 | | |
-| 575 | Audio engine | Low | A panic in `all_notes_off` when an instrument is switched off isn't counted | Open | 2026-12-09 17:38 | | |
-| 576 | Audio engine | Low | `Rng` seeded with 0 stays at 0 for good | Open | 2026-12-09 17:38 | | |
+| 574 | Audio engine | Low | After a device panics on a worker thread, its track's controller list is lost and grown again on the audio thread | Fixed, not yet verified | 2026-12-09 17:38 | 2026-12-11 09:30 |  |
 | 364 | Security and network | Medium | `map_modulator` maps to the wrong control on a plug-in with more than 256 parameters | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 16:46 |  |
 | 6 | Security and network | Low | Access tokens come from a hasher, not the system's random source | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-05 22:43 |  |
 | 368 | Security and network | Low | Network Sync shows as on with no error when its thread cannot start | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 16:46 |  |
@@ -479,7 +472,7 @@ one leaves its group.
 
 ## Findings in full, by category
 
-- [Audio engine](review/audio-engine.md) (13)
+- [Audio engine](review/audio-engine.md) (6)
 - [Security and network](review/security-and-network.md) (8)
 - [MIDI](review/midi.md) (4)
 - [Interface](review/interface.md) (67)

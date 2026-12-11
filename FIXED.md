@@ -9,12 +9,12 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES.md` under a new number that names the old one.
 
-On 2026-12-09 this list holds 359 findings: 22 High, 183 Medium and 154 Low.
+On 2026-12-11 this list holds 366 findings: 22 High, 186 Medium and 158 Low.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
 
-## Audio engine (50)
+## Audio engine (57)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -68,6 +68,13 @@ of the commit that took the finding off the open list (named after it).
 | 473 | Low | A Repeat clip with '1 Bar' quantization retriggers every 4 beats, not every bar |  | 2026-12-07 01:41, `b0988b6` | Test `a_repeat_clip_retriggers_on_the_bars` |
 | 474 | Low | Note-offs from a timed MIDI effect being switched off can come after a later note-on |  | 2026-12-07 01:41, `b0988b6` | Test `let_go_note_offs_come_first` |
 | 488 | Low | `keep_pool` can start and then tear down a second worker pool for nothing | 2026-12-09 08:32 | 2026-12-09 17:49 | Test `engine::pool_twice_tests::a_pool_asked_for_twice_is_made_once`, corrected to tell pools apart by their workers' channels (it compared the slot holding the pool, so it could not fail), then checked to fail without the skip |
+| 569 | Medium | A muted or soloed-out chain in an instrument rack leaves notes hanging (#213 again) | 2026-12-11 09:30 | 2026-12-11 09:30 | Test `a_muted_rack_chain_lets_go_of_its_notes`, checked to fail with the fix taken out |
+| 570 | Low | A Hi-Quality effect hands its inner effect stale or zero sidechain channels | 2026-12-11 09:30 | 2026-12-11 09:30 | Test `a_mono_key_reaches_the_inner_effect_as_one_channel`, checked to fail with the fix taken out |
+| 571 | Medium | Routing between tracks asks for memory on the audio thread every block (#20's fix doesn't cover it) | 2026-12-11 09:30 | 2026-12-11 09:30 | Test `playing_asks_for_no_memory` (now with a routed Set: Audio To, Audio From and a sidechain in a rack); a memory request put back on either routing path is caught |
+| 572 | Low | Moving Track Delay, or a device's latency changing, reallocates delay lines on the audio thread | 2026-12-11 09:30 | 2026-12-11 09:30 | Test `moving_track_delay_asks_for_no_memory`, checked to fail with the fix taken out |
+| 573 | Medium | A sidechain on an effect inside a rack chain is ignored | 2026-12-11 09:30 | 2026-12-11 09:30 | Test `a_rack_chain_effect_gets_its_sidechain`, checked to fail with the fix taken out |
+| 575 | Low | A panic in `all_notes_off` when an instrument is switched off isn't counted | 2026-12-11 09:30 | 2026-12-11 | Test `a_panic_switching_off_an_instrument_is_counted`, checked to fail with the fix taken out |
+| 576 | Low | `Rng` seeded with 0 stays at 0 for good | 2026-12-11 09:30 | 2026-12-11 09:30 | Test `a_zero_seed_still_varies`, checked to fail with the fix taken out |
 
 ## Security and network (31)
 

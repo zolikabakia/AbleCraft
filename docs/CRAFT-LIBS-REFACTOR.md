@@ -1409,3 +1409,9 @@ Worked from REVIEW.md and review/ (each fix ticked there with its Fixed date; Ve
 - Fix: the flag is set outside any `get_or_init` (`configure_in` / `set_folders_in`). Test `setting_up_the_folders_never_waits_on_itself`, checked to fail (hang) with the old code. The scan now logs each step with its time.
 - Tried again with the same steps: the Plug-Ins list shows (CLAP 0.1 s; Kontakt 8 0.6 s, the slowest VST3), Surge XT (VST3) loads onto the MIDI track and its window opens, and AbleCraft answers throughout.
 - 655 tests pass (one diagnostic test ignored: `plugin_bundle_probe`, run by hand); clippy clean.
+
+## Round 163 - the audio engine's new findings (#569-576)
+
+- Fixed: #569 (muted rack chains let go of notes), #570 (a mono key stays mono through Hi-Quality), #571 (routing between tracks asks for no memory), #572 (Track Delay lines keep their room), #573 (sidechains inside rack chains), #574 (the controller list survives a worker panic), #575 (a switch-off panic is counted), #576 (a zero seed still gives noise).
+- The tests for #569, #570, #571, #572, #573 and #576 fail with the fix taken out (for #571, a memory request put back on either routing path is caught); those six move to FIXED.md. #574 and #575 are left as fixed, not yet verified.
+- 664 tests pass; clippy clean.

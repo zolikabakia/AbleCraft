@@ -8,6 +8,11 @@ pub(crate) struct Rng(pub(crate) u32);
 impl Rng {
     /// The next number, 0..1.
     pub(crate) fn next(&mut self) -> f32 {
+        // (xorshift keeps 0 at 0 for good: a zero seed - `noise_burst(.., 0)` - would give a
+        // flat line instead of noise, so it starts from a fixed other value - #576)
+        if self.0 == 0 {
+            self.0 = 0x9E37_79B9;
+        }
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 17;
         self.0 ^= self.0 << 5;

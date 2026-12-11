@@ -204,8 +204,9 @@ pub fn track_waves(song: &Song, plan: &crate::model::RoutePlan, order: &[usize])
     }
     let uid_ix: HashMap<u64, usize> = song.tracks.iter().enumerate().map(|(i, t)| (t.uid, i)).collect();
     for (c, t) in song.tracks.iter().enumerate() {
-        for d in &t.devices {
-            if let Some(s) = d.sidechain.and_then(|u| uid_ix.get(&u)) {
+        // (a sidechain source runs first, for a device in a rack chain as well - #573)
+        for u in sidechains_deep(&t.devices) {
+            if let Some(s) = uid_ix.get(&u) {
                 sound[c].push(*s);
             }
         }
@@ -301,8 +302,17 @@ impl DevJob {
     /// the audio goes on (a panic on a worker would otherwise leave the audio thread waiting
     /// for good, holding the engine lock).
     fn run_guarded(self) {
+        // (the track's controller list is taken out around the devices' run and put back after
+        // it whether or not a device panicked: lost in a panic, the next block grew it again on
+        // the audio thread - #574)
         // SAFETY: see `DevJob`
-        let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe { self.run() })).is_ok();
+        let ctl = unsafe { std::mem::take(&mut (*self.tr).ctl) };
+        // SAFETY: see `DevJob`
+        let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe { self.run(&ctl) })).is_ok();
+        // SAFETY: as `run` - this job's track is still this job's alone
+        unsafe {
+            (*self.tr).ctl = ctl;
+        }
         if !ok {
             count_panic();
             // SAFETY: as `run` - this job's track is still this job's alone
@@ -317,13 +327,11 @@ impl DevJob {
 
     /// SAFETY: see `DevJob`: the pointers are alive and this track's state is used by this
     /// job alone until `Pool::run` returns.
-    unsafe fn run(self) {
+    unsafe fn run(self, ctl: &[Ctl]) {
         unsafe {
             let tr = &mut *self.tr;
             let c = &*self.ctx;
-            let ctl = std::mem::take(&mut tr.ctl);
-            run_devices(tr, &*self.t, &ctl, &*c.transport, &*c.song, c.frame0, c.sr, c.n, c.playing, c.c0, &*c.sc_bus, None);
-            tr.ctl = ctl;
+            run_devices(tr, &*self.t, ctl, &*c.transport, &*c.song, c.frame0, c.sr, c.n, c.playing, c.c0, &*c.sc_bus, None);
         }
     }
 }
@@ -863,7 +871,8 @@ impl BlockPlan {
         let plain = plan.is_plain();
         let order: Vec<usize> = if plain { (0..song.tracks.len()).collect() } else { plan.order.clone() };
         let waves = if threads > 1 { track_waves(song, &plan, &order) } else { vec![order.clone()] };
-        let sc_wanted = song.all_tracks().flat_map(|t| t.devices.iter().filter_map(|d| d.sidechain)).collect();
+        // (inside racks too: an effect in a rack chain keyed by another track - #573)
+        let sc_wanted = song.all_tracks().flat_map(|t| sidechains_deep(&t.devices)).collect();
         static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
         let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Self { id, threads, tracks: song.tracks.len(), plan, plain, order, waves, sc_wanted }
@@ -885,15 +894,26 @@ pub(crate) fn delay_samples(song: &Song, t: &Track, sr: f32) -> usize {
 /// moved in the original); 0 lets the line go.
 fn lag_block(line: &mut Vec<Vec<f32>>, pos: &mut usize, samples: usize, buf: &mut [Vec<f32>], n: usize) {
     if samples == 0 {
-        if !line.is_empty() {
-            line.clear();
+        // (the line keeps its room for when a wait comes back: emptied, not let go)
+        if line.first().is_some_and(|l| !l.is_empty()) {
+            for l in line.iter_mut() {
+                l.clear();
+            }
             *pos = 0;
         }
         return;
     }
     let ch = buf.len().min(2);
-    if line.len() != ch || line.first().is_some_and(|l| l.len() != samples) {
-        *line = vec![vec![0.0; samples]; ch];
+    if line.len() != ch {
+        line.resize_with(ch, Vec::new);
+    }
+    // a new length: the line starts silent again, within the room it has (kept from before or
+    // reserved when the Set synced) - asking for memory only when it must grow (#572)
+    if line.first().is_some_and(|l| l.len() != samples) {
+        for l in line.iter_mut() {
+            l.clear();
+            l.resize(samples, 0.0);
+        }
         *pos = 0;
     }
     let mut p = *pos;
@@ -1318,6 +1338,19 @@ pub struct Rt {
     /// Sidechain sources: each listened-to track's sound after its devices (this block's for
     /// tracks already done, the last block's for the rest - a few milliseconds)
     sc_bus: HashMap<u64, Vec<Vec<f32>>>,
+    /// Routing between tracks, kept from block to block and sized when the Set syncs, so the
+    /// audio thread asks for no memory for it (#571): each track's sound kept for Audio From
+    /// (and whether it was kept this block), the sound each track gets by Audio To (and
+    /// whether any came), a work copy and the incoming sum.
+    route_taps: Vec<Vec<Vec<f32>>>,
+    route_taps_on: Vec<bool>,
+    route_in: Vec<Vec<Vec<f32>>>,
+    route_in_on: Vec<bool>,
+    route_tmp: Vec<Vec<f32>>,
+    route_inc: Vec<Vec<f32>>,
+    /// The worker pool's jobs and the tracks kept on the audio thread, per wave (room kept).
+    wave_jobs: Vec<DevJob>,
+    wave_here: Vec<usize>,
     /// The routing worked out for the current Set (who feeds whom, the order, the waves shared
     /// over threads, the tracks listened to): kept from block to block and let go (on the
     /// calling thread) whenever the Set is replaced, instead of worked out 750 times a second
@@ -1554,6 +1587,46 @@ fn let_go_timed(st: &mut MidiFxState, evs: &mut Vec<Ev>) {
 /// A rack switched off (or one inside it): every timed MIDI effect in its chains, at any depth,
 /// lets go of what it holds - a Latch's notes, an Arpeggiator's, a Note Length's waiting
 /// note-offs - so nothing drones after the rack goes off.
+/// A rack chain that makes no sound this block (muted, or soloed out): its devices still get the
+/// block's note-offs - its timed MIDI effects let go of the notes they hold, its instruments of
+/// theirs, a rack inside it the same way - without running its audio.
+fn chain_note_offs(ch: &mut ChainRt, events: &[Ev], ctl: &[Ctl], notes: NoteCtx, n: usize) {
+    let mut evs = std::mem::take(&mut ch.evs);
+    evs.clear();
+    evs.extend(events.iter().copied().filter(|e| !e.on));
+    for dv in ch.devs.iter_mut() {
+        if dv.faulted {
+            continue;
+        }
+        if midi_fx_timed(&dv.kind) {
+            let_go_timed(&mut dv.mfx, &mut evs);
+        } else if !dv.chains.is_empty() {
+            for c in dv.chains.iter_mut() {
+                chain_note_offs(c, &evs, ctl, notes, n);
+            }
+        } else if dv.instrument && !evs.is_empty() {
+            let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| deliver(&mut *dv.plugin, &mut dv.sounding, &evs, ctl, notes.held, n))).is_ok();
+            if !ok {
+                count_panic();
+                dv.faulted = true;
+            }
+        }
+    }
+    ch.evs = evs;
+}
+
+/// The tracks the devices in `devs` take their sidechain from, inside racks too.
+fn sidechains_deep(devs: &[crate::model::Device]) -> Vec<u64> {
+    let mut out = vec![];
+    for d in devs {
+        out.extend(d.sidechain);
+        for c in &d.chains {
+            out.extend(sidechains_deep(&c.devices));
+        }
+    }
+    out
+}
+
 fn let_go_rack(d: &mut DevRt, evs: &mut Vec<Ev>) {
     for c in d.chains.iter_mut() {
         for dv in c.devs.iter_mut() {
@@ -2387,6 +2460,14 @@ impl Rt {
             slot_rec_from: HashMap::new(),
             prev_ret: vec![],
             sc_bus: HashMap::new(),
+            route_taps: vec![],
+            route_taps_on: vec![],
+            route_in: vec![],
+            route_in_on: vec![],
+            route_tmp: vec![vec![0.0; CHUNK]; 2],
+            route_inc: vec![vec![0.0; CHUNK]; 2],
+            wave_jobs: vec![],
+            wave_here: vec![],
             block_plan: None,
             threads_here: 0,
             blocks_shared: 0,
@@ -2567,6 +2648,29 @@ impl Rt {
         }
         self.ret_bus.resize_with(song.returns.len(), || vec![vec![0.0; CHUNK]; 2]);
         self.ret_hold.resize_with(song.returns.len(), Vec::new);
+        // a track with Track Delay gets its line's whole room now, so moving the delay while
+        // playing asks the audio thread for no memory (#572)
+        let full = ((2.0 * MAX_TRACK_DELAY_MS) * self.sr / 1000.0).ceil() as usize + CHUNK;
+        for t in &song.tracks {
+            if t.delay_ms != 0.0
+                && let Some(tr) = self.tracks.get_mut(&t.uid) {
+                    tr.dline.resize_with(2, Vec::new);
+                    for l in tr.dline.iter_mut() {
+                        l.reserve(full.saturating_sub(l.len()));
+                    }
+                }
+        }
+        // routing room for every track, and a key buffer for every track listened to (#571)
+        let nt = song.tracks.len();
+        self.route_taps.resize_with(nt, || vec![vec![0.0; CHUNK]; 2]);
+        self.route_in.resize_with(nt, || vec![vec![0.0; CHUNK]; 2]);
+        self.route_taps_on.resize(nt, false);
+        self.route_in_on.resize(nt, false);
+        self.wave_jobs.reserve(nt.saturating_sub(self.wave_jobs.len()));
+        self.wave_here.reserve(nt.saturating_sub(self.wave_here.len()));
+        for u in song.all_tracks().flat_map(|t| sidechains_deep(&t.devices)) {
+            self.sc_bus.entry(u).or_insert_with(|| vec![vec![0.0; CHUNK]; 2]);
+        }
         // clips with a Groove Pool groove play their grooved notes
         let old = std::mem::replace(&mut self.song, grooved);
         self.block_plan = None;
@@ -3268,8 +3372,9 @@ impl Rt {
         };
         let plan = &bp.plan;
         let plain = bp.plain;
-        let mut audio_in: HashMap<usize, Vec<Vec<f32>>> = HashMap::new();
-        let mut taps: HashMap<usize, Vec<Vec<f32>>> = HashMap::new();
+        // (this block's routing starts empty: the kept buffers are only marked unused)
+        self.route_taps_on.iter_mut().for_each(|b| *b = false);
+        self.route_in_on.iter_mut().for_each(|b| *b = false);
         let mut midi_in: HashMap<usize, Vec<Ev>> = HashMap::new();
         // the tracks some device listens to (Sidechain)
         let sc_wanted = &bp.sc_wanted;
@@ -3306,6 +3411,7 @@ impl Rt {
                 let clip_env = $clip_env;
                     // a track some device listens to: keep its sound for them
                     if sc_wanted.contains(&t.uid) {
+                        // (made when the Set synced; `resize` within its room asks for nothing)
                         let e = self.sc_bus.entry(t.uid).or_insert_with(|| vec![vec![0.0; CHUNK]; 2]);
                         for c in 0..2 {
                             e[c].resize(n, 0.0);
@@ -3313,17 +3419,27 @@ impl Rt {
                         }
                     }
                     // a track another one takes its sound from: keep its sound after the devices
-                    if !plain && plan.audio_from.iter().any(|s| *s == Some(crate::model::AudioSrc::Track(ti))) {
-                        taps.insert(ti, tr.buf.iter().map(|c| c[..n].to_vec()).collect());
-                    }
+                    if !plain && plan.audio_from.iter().any(|s| *s == Some(crate::model::AudioSrc::Track(ti)))
+                        && let Some(tap) = self.route_taps.get_mut(ti) {
+                            for c in 0..2 {
+                                tap[c][..n].copy_from_slice(&tr.buf[c][..n]);
+                            }
+                            self.route_taps_on[ti] = true;
+                        }
                     track_delay(tr, delay_samples(&song, t, self.sr) + pdc.wait.get(ti).copied().unwrap_or(0), n);
                     match plan.audio_to.get(ti).copied().flatten() {
                         // Audio To another track: after the fader, into that track instead of Main
-                        Some(d) => {
-                            let mut into = audio_in.remove(&d).unwrap_or_else(|| vec![vec![0.0; n]; 2]);
-                            mix_out(t, tr, n, any_solo, self.xfader, &mut self.ret_bus, &mut into, auto_beat, clip_env, send_pre, pdc.send.get(ti).copied().unwrap_or(0), None, self.sr);
-                            audio_in.insert(d, into);
+                        Some(d) if d < self.route_in.len() => {
+                            // (the first track into `d` this block starts its sum at silence)
+                            if !self.route_in_on[d] {
+                                for c in self.route_in[d].iter_mut() {
+                                    c[..n].fill(0.0);
+                                }
+                                self.route_in_on[d] = true;
+                            }
+                            mix_out(t, tr, n, any_solo, self.xfader, &mut self.ret_bus, &mut self.route_in[d], auto_beat, clip_env, send_pre, pdc.send.get(ti).copied().unwrap_or(0), None, self.sr);
                         }
+                        Some(_) => {}
                         // Audio To Ext. Out: after the fader, out of the sound card pair its
                         // Output Channel names, not into Main
                         None if t.output == EXT_OUT => {
@@ -3502,12 +3618,20 @@ impl Rt {
                 }
             // sound passed on by another track (its Audio To, or this track's Audio From): kept
             // aside while the track's own sound waits for it (Delay Compensation), then added
-            let mut incoming: Option<Vec<Vec<f32>>> = None;
+            let mut incoming = false;
             if !plain && t.kind == TrackKind::Audio {
-                let routed = audio_in.remove(&ti);
+                let routed = self.route_in_on.get(ti).copied().unwrap_or(false);
                 if hears {
-                    let mut inc = routed.unwrap_or_else(|| vec![vec![0.0; n]; 2]);
-                    let mut add = |src: &[Vec<f32>]| {
+                    // (the kept buffers, refilled in place: nothing asked for here - #571)
+                    let inc = &mut self.route_inc;
+                    for (c, ch) in inc.iter_mut().enumerate() {
+                        if routed {
+                            ch[..n].copy_from_slice(&self.route_in[ti][c][..n]);
+                        } else {
+                            ch[..n].fill(0.0);
+                        }
+                    }
+                    let add = |inc: &mut Vec<Vec<f32>>, src: &[Vec<f32>]| {
                         for c in 0..2 {
                             for i in 0..n.min(src[c].len()).min(inc[c].len()) {
                                 inc[c][i] += src[c][i];
@@ -3516,22 +3640,24 @@ impl Rt {
                     };
                     match plan.audio_from[ti] {
                         Some(crate::model::AudioSrc::Track(s)) => {
-                            if let Some(b) = taps.get(&s) {
+                            if self.route_taps_on.get(s).copied().unwrap_or(false) {
                                 // the source's sound waits until this track's input is ready
-                                let mut b = b.clone();
-                                lag_block(&mut tr.tline, &mut tr.tpos, pdc.tap.get(ti).copied().unwrap_or(0), &mut b, n);
-                                add(&b);
+                                for c in 0..2 {
+                                    self.route_tmp[c][..n].copy_from_slice(&self.route_taps[s][c][..n]);
+                                }
+                                lag_block(&mut tr.tline, &mut tr.tpos, pdc.tap.get(ti).copied().unwrap_or(0), &mut self.route_tmp, n);
+                                add(&mut self.route_inc, &self.route_tmp);
                             }
                         }
-                        Some(crate::model::AudioSrc::Main) => add(&self.prev_master),
+                        Some(crate::model::AudioSrc::Main) => add(&mut self.route_inc, &self.prev_master),
                         Some(crate::model::AudioSrc::Return(k)) => {
                             if let Some(b) = self.prev_ret.get(k) {
-                                add(b);
+                                add(&mut self.route_inc, b);
                             }
                         }
                         None => {}
                     }
-                    incoming = Some(inc);
+                    incoming = true;
                 }
             }
             // Ext. In: the sound card's input (channels 1/2, or 1 or 2 alone), heard while the
@@ -3561,10 +3687,10 @@ impl Rt {
             }
             // Delay Compensation: the track's own sound waits for the tracks feeding it
             lag_block(&mut tr.pline, &mut tr.ppos, pdc.pre.get(ti).copied().unwrap_or(0), &mut tr.buf, n);
-            if let Some(inc) = incoming {
+            if incoming {
                 for c in 0..2 {
-                    for i in 0..n.min(inc[c].len()) {
-                        tr.buf[c][i] += inc[c][i];
+                    for i in 0..n.min(self.route_inc[c].len()) {
+                        tr.buf[c][i] += self.route_inc[c][i];
                     }
                 }
             }
@@ -3737,8 +3863,11 @@ impl Rt {
             // this wave's tracks' devices at once over the workers (the audio thread takes a
             // share); a track with the External Audio Effect runs on the audio thread itself
             let ctx = DevCtx { transport: &transport as *const Transport, song: &*song as *const Song, frame0, sr: self.sr, n, playing, c0, sc_bus: &self.sc_bus as *const _ };
-            let mut jobs: Vec<DevJob> = Vec::with_capacity(wave.len());
-            let mut here: Vec<usize> = vec![];
+            // (the kept lists, emptied: their room stays - #571)
+            let mut jobs = std::mem::take(&mut self.wave_jobs);
+            let mut here = std::mem::take(&mut self.wave_here);
+            jobs.clear();
+            here.clear();
             for &ti in wave.iter() {
                 let t = &song.tracks[ti];
                 if t.devices.iter().any(|d| d.kind == "ext_fx" || d.kind == "ext_inst") {
@@ -3750,7 +3879,7 @@ impl Rt {
             if let Some(pool) = self.pool.as_ref() {
                 pool.run(&jobs);
             }
-            for ti in here {
+            for &ti in here.iter() {
                 let t = &song.tracks[ti];
                 if let Some(tr) = self.tracks.get_mut(&t.uid) {
                     let ctl = std::mem::take(&mut tr.ctl);
@@ -3762,6 +3891,11 @@ impl Rt {
                 perf::PARALLEL_BLOCKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 self.blocks_shared += 1;
             }
+            // (the lists go back, emptied, for the next wave: no pointer is kept past it)
+            jobs.clear();
+            here.clear();
+            self.wave_jobs = jobs;
+            self.wave_here = here;
             // then, in order, what follows the devices
             for &ti in wave.iter() {
                 let t = &song.tracks[ti];
@@ -4672,6 +4806,8 @@ fn sync_devices_from(old: &mut Vec<DevRt>, devices: &[Device], sr: f32, offline:
                 if dr.on && !d.on && dr.instrument && !dr.faulted {
                     let p = &mut dr.plugin;
                     if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| p.all_notes_off())).is_err() {
+                        // (counted like every other caught panic, so the interface shows it - #575)
+                        count_panic();
                         dr.faulted = true;
                     }
                 }
@@ -4960,7 +5096,7 @@ fn run_devices_tuned(tr: &mut TrackRt, t: &Track, ctl: &[Ctl], transport: &Trans
             // and mixes them; a MIDI effect rack has done its work already
             // (a rack that failed passes its sound through, as its latency - 0 - says)
             if d.on && !d.faulted && !midi_only_rack(d) {
-                process_rack(d, &tr.events, ctl, NoteCtx { held: &tr.live_held, expr: &tr.note_expr }, &mut tr.buf, n, transport, song, frame0, sr);
+                process_rack(d, &tr.events, ctl, NoteCtx { held: &tr.live_held, expr: &tr.note_expr, sc_bus }, &mut tr.buf, n, transport, song, frame0, sr);
                 probe_update(d, &tr.buf, n);
             }
             continue;
@@ -5344,6 +5480,8 @@ fn apply_midi_rack(d: &mut DevRt, events: &mut Vec<Ev>, song: &Song, sr: f32, fr
 struct NoteCtx<'a> {
     held: &'a [(u8, u32)],
     expr: &'a [(u8, u32, f32, f32, f32)],
+    /// The sidechain keys of this block (by source track), for effects in the rack's chains.
+    sc_bus: &'a HashMap<u64, Vec<Vec<f32>>>,
 }
 
 /// An instrument that takes each note's own expression - itself, or one inside a rack's chain.
@@ -5379,6 +5517,16 @@ fn process_rack(d: &mut DevRt, events: &[Ev], ctl: &[Ctl], notes: NoteCtx, buf: 
     let slowest = d.chains.iter().map(|c| chain_devs_latency(&c.devs, sr, 0)).max().unwrap_or(0);
     for (ci, ch) in d.chains.iter_mut().enumerate() {
         if ch.mute || (any_solo && !ch.solo) {
+            // a chain muted or soloed out still lets go of its notes (else a note held as it
+            // went quiet hung on when it came back), and its delay line moves on with silence
+            // (else it played what it held from before) - #569
+            chain_note_offs(ch, events, ctl, notes, n);
+            for c in ch.buf.iter_mut() {
+                let m = n.min(c.len());
+                c[..m].fill(0.0);
+            }
+            let mine = chain_devs_latency(&ch.devs, sr, 0);
+            lag_block(&mut ch.lag, &mut ch.lag_pos, slowest.saturating_sub(mine), &mut ch.buf, n);
             continue;
         }
         // the chain's zones: the Chain Selector sets how loud it is; the key and velocity
@@ -5396,7 +5544,9 @@ fn process_rack(d: &mut DevRt, events: &[Ev], ctl: &[Ctl], notes: NoteCtx, buf: 
         // (the chain's own list, kept and filled again: a new one every block before - #20)
         let mut evs = std::mem::take(&mut ch.evs);
         evs.clear();
-        evs.extend(events.iter().copied().filter(|e| e.pitch >= klo && e.pitch <= khi && (!e.on || (e.vel >= vlo && e.vel <= vhi && sel_gain > 0.0))));
+        // (a note-off always gets through: the zone edited while a note is held would else
+        // leave it hanging - #569)
+        evs.extend(events.iter().copied().filter(|e| !e.on || (e.pitch >= klo && e.pitch <= khi && e.vel >= vlo && e.vel <= vhi && sel_gain > 0.0)));
         if evs.iter().any(|e| e.on) {
             hit = Some(ci);
         }
@@ -5446,6 +5596,10 @@ fn process_rack(d: &mut DevRt, events: &[Ev], ctl: &[Ctl], notes: NoteCtx, buf: 
                     // a rack inside a rack
                     process_rack(dv, &evs, ctl, notes, &mut b, n, transport, song, frame0, sr);
                 } else {
+                    // (an effect in a chain keyed by another track gets that track's sound - #573)
+                    if let Some(k) = dv.sc_src.and_then(|s| notes.sc_bus.get(&s)) {
+                        dv.plugin.sidechain(k, n);
+                    }
                     dv.plugin.process(&mut b, n);
                     ring_out(dv, &mut b, n);
                 }
@@ -6819,6 +6973,30 @@ mod routing_engine_tests {
         assert!(rt.sc_bus.contains_key(&ua), "the lead's sound is kept for Main's compressor");
     }
 
+    /// A compressor in a rack chain keyed by another track gets that track's sound and reacts
+    /// to it (#573).
+    #[test]
+    fn a_rack_chain_effect_gets_its_sidechain() {
+        let (mut s, ua, ub, _) = set();
+        let bi = s.tracks.iter().position(|t| t.uid == ub).unwrap();
+        let mut comp = s.device("compressor").expect("a compressor");
+        comp.set("threshold", -40.0);
+        comp.sidechain = Some(ua);
+        let mut rack = s.device("rack").unwrap();
+        rack.chains = vec![crate::model::Chain { name: "Duck".into(), devices: vec![comp], ..Default::default() }];
+        s.tracks[bi].devices = vec![rack];
+        let mut rt = Rt::new(&s, 48_000.0);
+        rt.playing = true;
+        rt.live.push(LiveEv { track: ua, on: true, pitch: 60, vel: 110, id: 0 });
+        let mut gr = 0.0f32;
+        for _ in 0..40 {
+            rt.render(480);
+            gr = gr.max(rt.tracks[&ub].devs[0].chains[0].devs[0].plugin.gain_reduction_db().abs());
+        }
+        assert!(rt.sc_bus.contains_key(&ua), "the lead's sound is kept for the chain's compressor");
+        assert!(gr > 1.0, "the compressor ducks to the lead: {gr} dB");
+    }
+
     /// A return's send to a later return is heard; sends back (to itself or an earlier one)
     /// can't feed back.
     #[test]
@@ -7383,6 +7561,35 @@ mod routing_engine_tests {
         rt.tracks.get_mut(&u).unwrap().peak = [0.0; 2];
         rt.render(4_800);
         assert!(rt.tracks[&u].peak[0] > 1e-3, "the second note still sounds");
+    }
+
+    /// An instrument rack: a note held in a chain that is then muted, let go while muted, is
+    /// over when the chain is unmuted - it didn't hang on (#569).
+    #[test]
+    fn a_muted_rack_chain_lets_go_of_its_notes() {
+        let (mut s, _, _, uc) = set();
+        let ci = s.tracks.iter().position(|t| t.uid == uc).unwrap();
+        let mut synth = s.device("subtractive_synth").unwrap();
+        synth.set("release", 20.0);
+        let mut rack = s.device("rack").unwrap();
+        rack.chains = vec![crate::model::Chain { name: "Pad".into(), devices: vec![synth], ..Default::default() }];
+        s.tracks[ci].devices.push(rack);
+        s.tracks[ci].monitor = 0;
+        let mut rt = Rt::new(&s, 48_000.0);
+        rt.play();
+        rt.live.push(LiveEv { track: uc, on: true, pitch: 60, vel: 100, id: 1 });
+        rt.render(4_800);
+        s.tracks[ci].devices[0].chains[0].mute = true;
+        rt.sync(&s);
+        rt.render(480);
+        rt.live.push(LiveEv { track: uc, on: false, pitch: 60, vel: 0, id: 1 });
+        rt.render(4_800);
+        s.tracks[ci].devices[0].chains[0].mute = false;
+        rt.sync(&s);
+        rt.render(24_000);
+        rt.tracks.get_mut(&uc).unwrap().peak = [0.0; 2];
+        rt.render(4_800);
+        assert!(rt.tracks[&uc].peak[0] < 1e-4, "the note let go while muted is over: {}", rt.tracks[&uc].peak[0]);
     }
 
     /// A whole MIDI Effect Rack switched off lets go of the notes a Latch inside it holds.
@@ -9749,6 +9956,52 @@ mod panic_tests {
         }
     }
 
+    /// An instrument that panics when it lets go of its notes.
+    struct BreaksOnNotesOff;
+    impl Plugin for BreaksOnNotesOff {
+        fn info(&self) -> &'static soundcraft_dsp::PluginInfo {
+            crate::fx::info("gain").unwrap()
+        }
+        fn prepare(&mut self, _: f32, _: usize, _: usize) {}
+        fn reset(&mut self) {}
+        fn set_param(&mut self, _: &str, _: f32) -> bool {
+            false
+        }
+        fn param(&self, _: &str) -> Option<f32> {
+            None
+        }
+        fn all_notes_off(&mut self) {
+            panic!("a synth broke letting go of its notes (on purpose, in a test)");
+        }
+        fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+            for c in io.iter_mut() {
+                c[..frames].fill(0.0);
+            }
+        }
+    }
+
+    /// Switching off an instrument whose `all_notes_off` panics marks it faulted and counts the
+    /// panic, as every other caught panic is, so the interface shows it (#575).
+    #[test]
+    fn a_panic_switching_off_an_instrument_is_counted() {
+        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        let mut s = Song::empty();
+        let m = s.add_track(TrackKind::Midi, 0);
+        let synth = s.device("subtractive_synth").unwrap();
+        s.tracks[m].devices.push(synth);
+        s.tracks[m].monitor = 0;
+        let mut rt = Rt::new(&s, 48_000.0);
+        let u = s.tracks[m].uid;
+        rt.tracks.get_mut(&u).unwrap().devs[0].plugin = Box::new(BreaksOnNotesOff);
+        rt.render(1_024);
+        assert!(!rt.tracks[&u].devs[0].faulted);
+        let before = panics_here();
+        s.tracks[m].devices[0].on = false;
+        rt.sync(&s);
+        assert!(rt.tracks[&u].devs[0].faulted);
+        assert_eq!(panics_here() - before, 1, "the panic is counted");
+    }
+
     /// Switching off a crashed device whose reset fails too never takes the interface down; the
     /// failed retry is counted once and not tried again on every later edit (#344, #357).
     #[test]
@@ -10235,7 +10488,36 @@ mod playing_alloc_tests {
             s.tracks[ti].monitor = 0;
             s
         };
-        for (name, s) in [("demo", crate::model::demo_song()), ("demo3", crate::demo_song3::song()), ("busy", busy), ("recording", recording)] {
+        // routing between tracks: the lead plays into 2-Bus (Audio To), 3-Print takes 2-Bus's
+        // sound (Audio From), and a compressor in a rack on 2-Bus is keyed by the lead (#571)
+        let routed = {
+            let mut s = Song::empty();
+            let a = s.add_track(TrackKind::Midi, 0);
+            let b = s.add_track(TrackKind::Audio, 1);
+            let c = s.add_track(TrackKind::Audio, 2);
+            s.tracks[a].name = "Lead".into();
+            s.tracks[b].name = "Bus".into();
+            s.tracks[c].name = "Print".into();
+            let synth = s.device("subtractive_synth").unwrap();
+            s.tracks[a].devices.push(synth);
+            let mut clip = Clip::midi("c", [0, 0, 0], 4.0);
+            for k in 0..8 {
+                clip.notes.push(Note { pitch: 60 + k as u8, start: k as f64 * 0.5, len: 0.4, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() });
+            }
+            clip.looping = true;
+            s.tracks[a].arrangement.push(ArrClip::new(0.0, 64.0, clip));
+            s.tracks[a].output = "2-Bus".into();
+            s.tracks[c].input = "2-Bus".into();
+            let lead = s.tracks[a].uid;
+            let mut comp = s.device("compressor").unwrap();
+            comp.sidechain = Some(lead);
+            let mut rack = s.device("rack").unwrap();
+            rack.chains = vec![crate::model::Chain { name: "Duck".into(), devices: vec![comp], ..Default::default() }];
+            s.tracks[b].devices.push(rack);
+            s.fix();
+            s
+        };
+        for (name, s) in [("demo", crate::model::demo_song()), ("demo3", crate::demo_song3::song()), ("busy", busy), ("recording", recording), ("routed", routed)] {
             let mut rt = Rt::new_offline(&s, 48_000.0);
             if name == "recording" {
                 rt.sync(&s);
@@ -10257,6 +10539,30 @@ mod playing_alloc_tests {
             });
             assert_eq!((allocs, frees), (0, 0), "{name}: 400 blocks");
         }
+    }
+
+    /// Moving Track Delay while playing asks the audio thread for no memory: the line got its
+    /// whole room when the Set synced (#572).
+    #[test]
+    fn moving_track_delay_asks_for_no_memory() {
+        let mut s = crate::model::demo_song();
+        s.tracks[0].delay_ms = 5.0;
+        let rt = Rt::new_offline(&s, 48_000.0);
+        let full = ((2.0 * MAX_TRACK_DELAY_MS) * 48_000.0 / 1000.0) as usize;
+        let tr = &rt.tracks[&s.tracks[0].uid];
+        assert!(tr.dline.len() == 2 && tr.dline.iter().all(|l| l.capacity() >= full), "the whole room, made when the Set synced");
+        // the line taking new lengths within that room - as Track Delay moves - asks for nothing
+        let mut line: Vec<Vec<f32>> = (0..2).map(|_| Vec::with_capacity(full)).collect();
+        let mut pos = 0;
+        let mut buf = vec![vec![0.5f32; 512]; 2];
+        let (allocs, frees, ()) = crate::alloc_count::count(|| {
+            for samples in [240usize, 1_920, 14_400, 0, 5_760, 21_600] {
+                for _ in 0..4 {
+                    lag_block(&mut line, &mut pos, samples, &mut buf, 512);
+                }
+            }
+        });
+        assert_eq!((allocs, frees), (0, 0));
     }
 }
 

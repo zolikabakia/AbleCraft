@@ -67,6 +67,9 @@ pub struct Oversampled {
     /// doubled piece handed on with each part of the block
     key: Vec<Vec<f32>>,
     key_n: usize,
+    /// How many channels the last key had (the inner effect gets only those, not the
+    /// wrapper's held zeros for a wider bus - #570).
+    key_ch: usize,
     key2: Vec<Vec<f32>>,
     /// Each channel's last doubled-rate sample, for the one-sample wait an effect with an odd
     /// latency (at the doubled rate) gets (`process`)
@@ -78,7 +81,7 @@ const WIDEST_BUS: usize = crate::engine::EXT_CH;
 
 impl Oversampled {
     pub fn new(inner: Box<dyn Plugin>) -> Self {
-        Self { inner, side: side_taps(), lanes: vec![], big: vec![], ext: vec![], key: vec![], key_n: 0, key2: vec![], pad: vec![] }
+        Self { inner, side: side_taps(), lanes: vec![], big: vec![], ext: vec![], key: vec![], key_n: 0, key_ch: 0, key2: vec![], pad: vec![] }
     }
 
     /// The working buffers for blocks of `max_block` and up to `channels` channels (at least
@@ -121,7 +124,7 @@ impl Oversampled {
         // this part's piece of the sidechain key, each sample held for two (in step with the
         // part, however the block was cut, and `KEY_WAIT` late like the sound)
         if self.key_n > 0 {
-            let kch = self.key.len().min(self.key2.len());
+            let kch = self.key.len().min(self.key2.len()).min(self.key_ch.max(1));
             for c in 0..kch {
                 let (src, dst) = (&self.key[c], &mut self.key2[c]);
                 dst.clear();
@@ -273,6 +276,7 @@ impl Plugin for Oversampled {
             k.extend_from_slice(&src[..frames.min(src.len()).min(room)]);
         }
         self.key_n = frames;
+        self.key_ch = key.len().min(self.key.len());
     }
     fn latency(&self) -> usize {
         // (an odd inner latency gets its one-sample wait in `process`, so this is exact)
@@ -531,5 +535,58 @@ mod wide_bus_tests {
         let mut io = vec![vec![0.1f32; 512]; WIDEST_BUS];
         let (allocs, frees, ()) = crate::alloc_count::count(|| p.process(&mut io, 512));
         assert_eq!((allocs, frees), (0, 0));
+    }
+}
+
+/// A mono sidechain key reaches the effect inside a Hi-Quality wrapper as one channel, not with
+/// the wrapper's held zeros as a second one (#570).
+#[cfg(test)]
+mod key_channel_tests {
+    use super::*;
+    use soundcraft_dsp::PluginInfo;
+
+    /// An inner effect that remembers how many key channels it was handed.
+    struct Counts(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+    impl Plugin for Counts {
+        fn info(&self) -> &'static PluginInfo {
+            crate::fx::info("gain").unwrap()
+        }
+        fn prepare(&mut self, _: f32, _: usize, _: usize) {}
+        fn reset(&mut self) {}
+        fn set_param(&mut self, _: &str, _: f32) -> bool {
+            false
+        }
+        fn param(&self, _: &str) -> Option<f32> {
+            None
+        }
+        fn sidechain(&mut self, key: &[Vec<f32>], _frames: usize) {
+            self.0.store(key.len(), std::sync::atomic::Ordering::Relaxed);
+        }
+        fn process(&mut self, _io: &mut [Vec<f32>], _frames: usize) {}
+    }
+
+    #[test]
+    fn a_mono_key_reaches_the_inner_effect_as_one_channel() {
+        let seen = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let mut o = Oversampled::new(Box::new(Counts(seen.clone())));
+        o.prepare(48_000.0, 128, 2);
+        o.sidechain(&[vec![0.5f32; 128]], 128);
+        let mut io = vec![vec![0.0f32; 128]; 2];
+        o.process(&mut io, 128);
+        assert_eq!(seen.load(std::sync::atomic::Ordering::Relaxed), 1);
+        o.sidechain(&[vec![0.5f32; 128], vec![0.5f32; 128]], 128);
+        o.process(&mut io, 128);
+        assert_eq!(seen.load(std::sync::atomic::Ordering::Relaxed), 2, "a stereo key, both");
+    }
+}
+
+/// A zero seed still gives noise, not a flat line (#576).
+#[cfg(test)]
+mod rng_seed_tests {
+    #[test]
+    fn a_zero_seed_still_varies() {
+        let mut r = crate::dsp_common::Rng(0);
+        let a: Vec<f32> = (0..8).map(|_| r.bi()).collect();
+        assert!(a.windows(2).any(|w| w[0] != w[1]), "{a:?}");
     }
 }
