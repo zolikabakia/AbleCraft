@@ -745,6 +745,30 @@ mod tests {
         assert!(wait(&|| a.state().peers == 0), "a copy leaving says so");
     }
 
+    /// A copy that has played alone past the join window is the session: one that starts
+    /// later with a tempo of its own takes the session's, it doesn't switch the session to its
+    /// own (the rule runs in the network thread) (#192).
+    #[test]
+    fn a_copy_joining_later_takes_the_sessions_tempo() {
+        let port = 40000 + (std::process::id() % 9000) as u16;
+        let wait = |f: &dyn Fn() -> bool, secs: u64| {
+            let t = Instant::now();
+            while !f() && t.elapsed() < Duration::from_secs(secs) {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            f()
+        };
+        let a = NetSync::start(Arc::new(Readout::default()), port, true);
+        std::thread::sleep(JOIN_WINDOW + Duration::from_millis(500));
+        a.state().set_tempo(128.0);
+        let b = NetSync::start(Arc::new(Readout::default()), port, true);
+        b.state().set_tempo(100.0);
+        assert!(wait(&|| a.state().peers == 1 && b.state().peers == 1, 5), "they find each other");
+        assert!(wait(&|| (b.state().tempo - 128.0).abs() < 1e-9, 5), "the newcomer takes the session's tempo: {}", b.state().tempo);
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(a.state().tempo, 128.0, "the session keeps its tempo");
+    }
+
     /// A copy flooded with packets still sends: at most `MAX_READS` are read a round, then it
     /// sends and tidies (a stream of them kept it reading for good) (#29).
     #[test]

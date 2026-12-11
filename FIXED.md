@@ -1,7 +1,7 @@
 # AbleCraft: fixed and verified
 
 Every review finding whose fix is in and has been shown to work, with how it was shown. The
-findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(76).md`](ISSUES(76).md);
+findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(74).md`](ISSUES(74).md);
 the rules for both lists are there, under "How findings are tracked".
 
 A finding moves here only once a test, a CI run or a try-out shows its fix works (or, for a
@@ -9,7 +9,7 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES(N).md` under a new number that names the old one.
 
-On 2026-12-11 this list holds 515 findings: 31 High, 232 Medium and 251 Low.
+On 2026-12-11 this list holds 517 findings: 31 High, 233 Medium and 252 Low.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
@@ -82,7 +82,7 @@ of the commit that took the finding off the open list (named after it).
 | 578 | Low | Lifting the sustain pedal while a rack chain is muted doesn't reach its instrument (#569's fix doesn't cover it) | 2026-12-11 08:40 | 2026-12-11 13:12 | Test `engine::routing_engine_tests::a_muted_chain_hears_the_pedal_lifted`, checked to fail with the fix taken out (a note held only by the pedal still sounds after unmuting) |
 | 579 | Low | An effect in a rack chain gets its sidechain key without Delay Compensation (#573's fix doesn't cover it) | 2026-12-11 08:40 | 2026-12-11 13:12 | Test `engine::routing_engine_tests::a_chain_compressor_ducks_on_time`, checked to fail with the fix taken out (the chain's compressor, given the raw key, ducked 10 blocks of 8 samples early) |
 
-## Security and network (34)
+## Security and network (35)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -120,6 +120,7 @@ of the commit that took the finding off the open list (named after it).
 | 8 | Info | Anyone on the network can change tempo and start/stop | 2026-12-08 16:38 | 2026-12-11 14:24 | A text change: reading the code on 2026-12-11 shows NET_SYNC_OPEN ('There is no pairing or password: ... any device on the same network can change the tempo, and with Start/Stop Sync start and stop playback') shown under the Network Sync setting |
 | 196 | Medium | An assistant's `export_audio` starts hosted plug-ins off the UI thread, with stale state | 2026-12-05 16:46 | 2026-12-11 14:45 | Test `mcp_live::wait_tests::an_export_with_hosted_plugins_is_refused` (export_audio through mcp_handle with a hosted CLAP device in the Set): refused with the File > Export Audio advice, no export started; checked to fail with the refusal taken out |
 | 29 | Medium | A stream of UDP packets stops Network Sync from sending | 2026-12-05 16:46 | 2026-12-11 14:45 | Test `netsync::tests::a_flooded_copy_still_sends` (six threads flooding the copy on the shared port): its tempo change still reaches the other copy; checked to fail with the read limit taken out (reading for as long as packets come), passed three runs in a row with it |
+| 192 | Medium | A copy joining Network Sync can switch the session to its own tempo | 2026-12-07 15:42 | 2026-12-11 16:51 | Test `netsync::tests::a_copy_joining_later_takes_the_sessions_tempo` (two real copies: one alone past the join window at 128 BPM, one starting later at 100): the newcomer takes 128 and the session keeps it; checked to fail with the network thread's join-window rule taken out (the session went to 100); passed four runs in a row |
 
 ## MIDI (7)
 
@@ -558,7 +559,7 @@ of the commit that took the finding off the open list (named after it).
 | 101 | Medium | If clippy cannot run, the fix list says "0 findings" | 2026-12-08 18:18 | 2026-12-11 14:24 | A try-out (2026-12-11): CLIPPY_STATUS=101 with no compiler messages gives 'clippy did not run (it stopped with status 101 ...)'; the d57bb02 script said '0 lint findings' |
 | 99 | Medium | A branch name with a quote can overwrite or close another branch's fix list | 2026-12-08 18:18 | 2026-12-11 14:24 | A try-out (2026-12-11) of review.yml's lookup against this repository (read only): main's title finds issue 1; titles with quotes and a jq filter in the branch name find nothing |
 
-## Tools and check scripts (8)
+## Tools and check scripts (9)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -570,6 +571,7 @@ of the commit that took the finding off the open list (named after it).
 | 315 | Low | capture-popups passes any extra word in a wheel step as a key flag | 2026-12-06 21:36 | 2026-12-11 13:45 | A try-out (2026-12-11) against the release build: the step wheel:400,300,0,1,bogus stops with 'a wheel step takes ctrl, shift or alt, not 'bogus'' |
 | 111 | Low | `remove-unused-files.ps1`: the soundcraft-dsp part is stale and its module test can misfire | 2026-12-06 21:36 | 2026-12-11 13:45 | A dead-code removal: the stale soundcraft-dsp part is gone (read on 2026-12-11) and the script, run without -Apply, lists vendor/crates correctly ('Nothing to remove') |
 | 112 | Low | The packaging and check scripts leave temporary folders behind | 2026-12-08 18:13 | 2026-12-11 16:41 | Tried on 2026-12-11: the AppImage script and the macOS script (stand-in tools) leave no temporary folder, on failure and on success; mcp-check, mcp-batch-undo-check, single-instance-check and capture-popups left no temporary home |
+| 313 | Low | linux-feature-check finds nothing when run outside the repository root | 2026-12-06 21:36 | 2026-12-11 16:51 | A try-out (2026-12-11) started from outside the repository: with no path it found the program from the repository's root, and with a path given from the starting folder too; both runs (on Windows, Git Bash) passed every check and ended 'all checks passed' |
 
 ## Code quality (13)
 

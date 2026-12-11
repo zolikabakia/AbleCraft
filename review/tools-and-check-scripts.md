@@ -1,7 +1,7 @@
 # Code review findings: Tools and check scripts
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(76).md`](../ISSUES(76).md).
+progress and the Work list of every finding are in [`ISSUES(74).md`](../ISSUES(74).md).
 
 The cleanup script `tools/remove-unused-files.ps1` was checked closely: it reads each crate's
 name and version from its own `Cargo.toml`, matches them against `Cargo.lock`, and stops if the
@@ -17,16 +17,6 @@ one weak spot).
 `tools/capture-popups.py:48`: `call` raises `JSONDecodeError` (not caught as OSError) when the server closes a connection, and when `app.state` answers without `ok` the loop doesn't sleep, using up its 60 tries at once. `tools/single-instance-check.py:31` has the same pattern.
 
 **Fix:** catch `(OSError, ValueError)`, sleep on every failed pass, and exit with an error if the loop ends without `ok`.
-
-### - [x] 313. linux-feature-check finds nothing when run outside the repository root (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 8, third pass)
-- **Fixed:** 2026-12-06 21:36 UTC, on top of commit `d1496dd`. linux-feature-check runs from the repository's root wherever it is started (a path given taken from the starting folder), says when there is no AbleCraft, and fails when a check fails.
-
-`tools/linux-feature-check.sh:8` resolves the binary from the current folder while build-linux.sh `cd`s to the root, so from `tools/` every step prints "not found" and the script still exits 0. build-linux.sh:22 prints the path relative to the root.
-
-**Fix:** `cd "$(dirname "$0")/.."` first, as the packaging scripts do.
 
 ### - [x] 436. remove-unused-files.ps1 cuts the first letter off every path when the repository is at a drive root (Low)
 

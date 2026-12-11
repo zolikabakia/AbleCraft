@@ -5,7 +5,7 @@ The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
 Every finding is in one of two lists:
 
-- **This file (`ISSUES(76).md`) and `review/`:** every finding not yet shown to be solved: open,
+- **This file (`ISSUES(74).md`) and `review/`:** every finding not yet shown to be solved: open,
   fixed in part, or fixed and not yet verified. This file has the rules and the Work list, one
   row per finding; each finding's full write-up is in its category's file under `review/`.
 - **[`FIXED.md`](FIXED.md):** every finding that is fixed and verified, with how it was verified.
@@ -17,11 +17,11 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 
 |  | Count | Verified? |
 |---|---|---|
-| Fixed and verified (in `FIXED.md`) | 515 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 61 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed and verified (in `FIXED.md`) | 517 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
+| Fixed, not yet verified (here) | 59 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
 | Open, not fixed (here) | 12 | Nothing to verify yet |
-| Numbered findings | 591 | 515 fully verified (87 %) |
+| Numbered findings | 591 | 517 fully verified (87 %) |
 
 Separately:
 
@@ -253,8 +253,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-11 the list holds 3 High, 22 Medium and 50 Low findings
-and 1 Info: 12 open, 3 fixed in part and 61 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-11 the list holds 3 High, 21 Medium and 49 Low findings
+and 1 Info: 12 open, 3 fixed in part and 59 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -276,7 +276,6 @@ one leaves its group.
 | 364 | Security and network | Medium | `map_modulator` maps to the wrong control on a plug-in with more than 256 parameters | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 16:46 |  |
 | 6 | Security and network | Low | Access tokens come from a hasher, not the system's random source | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-05 22:43 |  |
 | 368 | Security and network | Low | Network Sync shows as on with no error when its thread cannot start | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 16:46 |  |
-| 192 | Security and network | Medium | A copy joining Network Sync can switch the session to its own tempo | Fixed, not yet verified | 2026-12-04 05:02 | 2026-12-07 15:42 |  |
 | 195 | Security and network | Medium | In live mode, an assistant's `save_set` saves hosted plug-ins at their last-saved patch | Fixed, not yet verified | 2026-12-04 05:02 | 2026-12-05 16:46 |  |
 | 416 | MIDI | Medium | On Windows, Rescan MIDI Inputs drops every keyboard that was already connected | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-05 22:28 |  |
 | 369 | MIDI | Low | A MIDI port plugged in while the inputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 22:28 |  |
@@ -334,7 +333,6 @@ one leaves its group.
 | 560 | Tools and check scripts | Medium | mcp-check.py can hang for good, and reports PASS when `wait_for_change` never answers (#102 again) | Fixed in part, see #590 | 2026-12-09 08:07 | 2026-12-09 13:10 |  |
 | 590 | Tools and check scripts | Low | mcp-check.py passes when `wait_for_change` sees no change (#560's fix doesn't cover it) | Open | 2026-12-11 13:45 | | |
 | 310 | Tools and check scripts | Low | capture-popups' startup wait can crash or not wait at all | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-06 21:36 |  |
-| 313 | Tools and check scripts | Low | linux-feature-check finds nothing when run outside the repository root | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-06 21:36 |  |
 | 436 | Tools and check scripts | Low | remove-unused-files.ps1 cuts the first letter off every path when the repository is at a drive root | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-06 21:36 |  |
 | 568 | Tools and check scripts | Low | single-instance-check.py can end with a traceback instead of FAIL | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 18:05 |  |
 | 329 | Code quality | Info | The fix commits reached `main` without a pull request | Open | 2026-12-04 11:50 | | |
@@ -343,7 +341,7 @@ one leaves its group.
 ## Findings in full, by category
 
 - [Audio engine](review/audio-engine.md) (10)
-- [Security and network](review/security-and-network.md) (5)
+- [Security and network](review/security-and-network.md) (4)
 - [MIDI](review/midi.md) (4)
 - [Interface](review/interface.md) (17)
 - [Files](review/files.md) (1)
@@ -352,6 +350,6 @@ one leaves its group.
 - [Tests and startup](review/tests-and-startup.md) (9)
 - [Build and release](review/build-and-release.md) (12)
 - [CI](review/ci.md) (6)
-- [Tools and check scripts](review/tools-and-check-scripts.md) (6)
+- [Tools and check scripts](review/tools-and-check-scripts.md) (5)
 - [Code quality](review/code-quality.md) (1)
 - [Dependencies](review/dependencies.md) (1)

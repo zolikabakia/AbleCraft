@@ -49,6 +49,7 @@ mod plugkeys;
 mod drumbusview;
 mod editops;
 mod midifile;
+mod missing;
 mod selkeep;
 mod sfz;
 mod sf2;

@@ -243,7 +243,11 @@ impl App {
         let mut d = self.song.track(tr)?.devices.get(di)?.clone();
         d.fill_params();
         let d = d;
-        let info = d.info()?;
+        // a plug-in that isn't here (not installed, or it didn't load) keeps its place as a
+        // placeholder that says what it was
+        let Some(info) = d.info() else {
+            return if crate::plugins::is_hosted(&d.kind) { self.missing_plugin_panel(ui, tr, di, h, &d) } else { None };
+        };
         // a hosted plug-in shows only the controls picked with Configure (its own window has
         // them all), under a row with its window and Configure buttons - like the original
         let hosted_dev = crate::plugins::is_hosted(&d.kind);
@@ -904,6 +908,9 @@ impl App {
                     }
                     let secs = data.seconds() as f32;
                     self.hint(&wr, "Sample", &format!("Plays {:.2} s to {:.2} s of {:.2} s. Drag across the waveform to pick the part that plays; double-click for all of it. Turn Loop on to loop between the yellow brackets.", st * secs, en * secs, secs));
+                } else if let Some(a) = d.sample.as_ref().filter(|a| !a.path.is_empty()) {
+                    // a sample whose file wasn't found: named, so it can be found again
+                    crate::missing::draw_missing_audio(&p, sr.shrink(2.0), &a.path);
                 } else {
                     p.text(sr.center() - vec2(0.0, 12.0), Align2::CENTER_CENTER, "Drop a sample", tiny(), DIM());
                 }

@@ -1,7 +1,7 @@
 # Code review findings: Security and network
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(76).md`](../ISSUES(76).md).
+progress and the Work list of every finding are in [`ISSUES(74).md`](../ISSUES(74).md).
 
 ### - [x] 6. Access tokens do not come from the system's random source (Low)
 
@@ -16,20 +16,6 @@ hashes of the time and the process id. `RandomState`'s keys are random, so this 
 practice, but it is not a cryptographic generator.
 
 **Fix:** `getrandom::fill(&mut [0u8; 32])` and hex-encode it.
-
-### - [x] 192. A copy joining Network Sync can switch the session to its own tempo (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 05:02 UTC, commit `3c2e5d3` (part 2, second pass with no finding limit)
-- **Re-checked:** 2026-12-05 12:33 UTC, still present (targeted review of the outside-input code)
-- **Fixed:** 2026-12-05 16:46 UTC, on top of commit `07a31e6`. A copy that has heard nobody for 1.5 s is no longer a newcomer, so one joining later takes its tempo.
-- **Note:** 2026-12-07 01:31 UTC. A copy that played alone is no longer a newcomer, but a newcomer's first message can still win on its id: see #480.
-- **Fixed:** 2026-12-07 15:42 UTC, on top of commit `4c07b09`. With #480: a copy still joining sends its tempo with stamp 0 until it has heard the session or the join window has passed, so it can't switch the session to its tempo.
-- **Note:** 2026-12-09 18:03 UTC. With #480 (verified), but the 1.5 s rule - a copy alone that long is no longer a newcomer - runs in the network thread, and `a_joining_copy_cant_switch_the_session` sets `fresh` by hand. Needs a try-out with two running copies.
-
-`src/netsync.rs:207` (`State::take`): `fresh` is cleared only when a packet is heard, so a copy that has played alone is still fresh when a second copy appears. Both then take each other's tempo and stamp, and the higher id decides. Copy A plays alone at 128 BPM; copy B starts at 100 BPM. If A's id is lower, A keeps 100 and B moves to 100: the running session jumps to the newcomer's tempo, about half the time. Even when it settles back, A's tempo flickers for about 200 ms during playback.
-
-**Fix:** clear `fresh` once a copy has sent for a while without hearing anyone, or carry a "joined" flag or start time in the packet so only the newer copy takes the other's tempo.
 
 ### - [x] 195. In live mode, an assistant's `save_set` saves hosted plug-ins at their last-saved patch (Medium)
 

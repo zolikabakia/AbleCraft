@@ -119,6 +119,11 @@ pub fn draw_clip_body_at(p: &egui::Painter, body: Rect, clip: &Clip, len: f64, o
         }
         return;
     }
+    // an audio clip whose file wasn't found: marked, with the file's name
+    if let Some(a) = clip.audio.as_ref() {
+        crate::missing::draw_missing_audio(p, body, &a.path);
+        return;
+    }
     if clip.notes.is_empty() {
         return;
     }

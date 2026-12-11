@@ -1,13 +1,13 @@
 # Fix groups
 
-The open findings of [`ISSUES(76).md`](../ISSUES(76).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(74).md`](../ISSUES(74).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-11 16:41 UTC: 7 groups with open work (15 open or partly fixed findings), and 13
-groups whose findings are all fixed and wait to be verified. 54 grouped findings are fixed and not
+As of 2026-12-11 16:51 UTC: 7 groups with open work (15 open or partly fixed findings), and 13
+groups whose findings are all fixed and wait to be verified. 52 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -90,7 +90,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #506 (Low - fixed, not yet verified): A launch whose hand-over write fails takes the single-instance socket from the copy still running
 
-## 13. Check and tool scripts (1 Medium, 5 Low)
+## 13. Check and tool scripts (1 Medium, 4 Low)
 
 **Shared fix:** Make the scripts fail clearly and run from anywhere.
 
@@ -98,7 +98,6 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #560 (Medium - fixed in part, see #590): mcp-check.py can hang for good, and reports PASS when `wait_for_change` never answers (#102 again)
 - #590 (Low): mcp-check.py passes when `wait_for_change` sees no change (#560's fix doesn't cover it)
 - #310 (Low - fixed, not yet verified): capture-popups' startup wait can crash or not wait at all
-- #313 (Low - fixed, not yet verified): linux-feature-check finds nothing when run outside the repository root
 - #436 (Low - fixed, not yet verified): remove-unused-files.ps1 cuts the first letter off every path when the repository is at a drive root
 
 ## 19. Hanging notes (1 Medium)
@@ -114,11 +113,10 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #588 (Low): `only_one_rewrites_the_golden_data` changes ABLECRAFT_WRITE_GOLDEN while the golden tests run, breaking a re-record (from #91's fix)
 - #589 (Low): The test build scans one fixed, guessable temp folder for plug-ins (from #582's fix)
 
-## 22. Network Sync (1 Medium, 1 Low)
+## 22. Network Sync (1 Low)
 
 **Shared fix:** Check and limit packets and peers, agree on tempo and signature, report a failed start.
 
-- #192 (Medium - fixed, not yet verified): A copy joining Network Sync can switch the session to its own tempo
 - #368 (Low - fixed, not yet verified): Network Sync shows as on with no error when its thread cannot start
 
 ## 32. Audio thread: too much work in one block (1 Low)
