@@ -5,7 +5,7 @@ The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
 Every finding is in one of two lists:
 
-- **This file (`ISSUES(99).md`) and `review/`:** every finding not yet shown to be solved: open,
+- **This file (`ISSUES(97).md`) and `review/`:** every finding not yet shown to be solved: open,
   fixed in part, or fixed and not yet verified. This file has the rules and the Work list, one
   row per finding; each finding's full write-up is in its category's file under `review/`.
 - **[`FIXED.md`](FIXED.md):** every finding that is fixed and verified, with how it was verified.
@@ -17,11 +17,11 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 
 |  | Count | Verified? |
 |---|---|---|
-| Fixed and verified (in `FIXED.md`) | 492 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 84 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed and verified (in `FIXED.md`) | 494 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
+| Fixed, not yet verified (here) | 82 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
 | Open, not fixed (here) | 12 | Nothing to verify yet |
-| Numbered findings | 591 | 492 fully verified (83 %) |
+| Numbered findings | 591 | 494 fully verified (84 %) |
 
 Separately:
 
@@ -253,8 +253,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-11 the list holds 4 High, 25 Medium and 69 Low findings
-and 1 Info: 12 open, 3 fixed in part and 84 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-11 the list holds 4 High, 23 Medium and 69 Low findings
+and 1 Info: 12 open, 3 fixed in part and 82 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -276,10 +276,8 @@ one leaves its group.
 | 364 | Security and network | Medium | `map_modulator` maps to the wrong control on a plug-in with more than 256 parameters | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 16:46 |  |
 | 6 | Security and network | Low | Access tokens come from a hasher, not the system's random source | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-05 22:43 |  |
 | 368 | Security and network | Low | Network Sync shows as on with no error when its thread cannot start | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 16:46 |  |
-| 29 | Security and network | Medium | A stream of UDP packets stops Network Sync from sending | Fixed, not yet verified | 2026-12-03 13:18 | 2026-12-05 16:46 |  |
 | 192 | Security and network | Medium | A copy joining Network Sync can switch the session to its own tempo | Fixed, not yet verified | 2026-12-04 05:02 | 2026-12-07 15:42 |  |
 | 195 | Security and network | Medium | In live mode, an assistant's `save_set` saves hosted plug-ins at their last-saved patch | Fixed, not yet verified | 2026-12-04 05:02 | 2026-12-05 16:46 |  |
-| 196 | Security and network | Medium | An assistant's `export_audio` starts hosted plug-ins off the UI thread, with stale state | Fixed, not yet verified | 2026-12-04 05:02 | 2026-12-05 16:46 |  |
 | 416 | MIDI | Medium | On Windows, Rescan MIDI Inputs drops every keyboard that was already connected | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-05 22:28 |  |
 | 369 | MIDI | Low | A MIDI port plugged in while the inputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 22:28 |  |
 | 444 | MIDI | Low | If opening the MIDI outputs takes more than 3 s, AbleCraft starts with none | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 22:28 |  |
@@ -366,7 +364,7 @@ one leaves its group.
 ## Findings in full, by category
 
 - [Audio engine](review/audio-engine.md) (10)
-- [Security and network](review/security-and-network.md) (7)
+- [Security and network](review/security-and-network.md) (5)
 - [MIDI](review/midi.md) (4)
 - [Interface](review/interface.md) (28)
 - [Files](review/files.md) (1)

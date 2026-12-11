@@ -1,7 +1,7 @@
 # AbleCraft: fixed and verified
 
 Every review finding whose fix is in and has been shown to work, with how it was shown. The
-findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(99).md`](ISSUES(99).md);
+findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(97).md`](ISSUES(97).md);
 the rules for both lists are there, under "How findings are tracked".
 
 A finding moves here only once a test, a CI run or a try-out shows its fix works (or, for a
@@ -9,7 +9,7 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES(N).md` under a new number that names the old one.
 
-On 2026-12-11 this list holds 492 findings: 30 High, 229 Medium and 232 Low.
+On 2026-12-11 this list holds 494 findings: 30 High, 231 Medium and 232 Low.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
@@ -82,7 +82,7 @@ of the commit that took the finding off the open list (named after it).
 | 578 | Low | Lifting the sustain pedal while a rack chain is muted doesn't reach its instrument (#569's fix doesn't cover it) | 2026-12-11 08:40 | 2026-12-11 13:12 | Test `engine::routing_engine_tests::a_muted_chain_hears_the_pedal_lifted`, checked to fail with the fix taken out (a note held only by the pedal still sounds after unmuting) |
 | 579 | Low | An effect in a rack chain gets its sidechain key without Delay Compensation (#573's fix doesn't cover it) | 2026-12-11 08:40 | 2026-12-11 13:12 | Test `engine::routing_engine_tests::a_chain_compressor_ducks_on_time`, checked to fail with the fix taken out (the chain's compressor, given the raw key, ducked 10 blocks of 8 samples early) |
 
-## Security and network (32)
+## Security and network (34)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -118,6 +118,8 @@ of the commit that took the finding off the open list (named after it).
 | 498 | Low | The MCP server refuses a valid token when the client writes 'bearer' in another case | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `view_commands_that_edit_or_save_need_more`, checked to fail with the fix taken out |
 | 500 | Low | Requests queued when the MCP server restarts get a 504 timeout instead of a clear refusal | 2026-12-09 14:20 | 2026-12-09 18:03 | Test `mcp_live::restart_tests::queued_requests_are_refused_when_the_server_restarts` (new: a request queued over HTTP, then a new token), checked to fail with the server dropped with its queue |
 | 8 | Info | Anyone on the network can change tempo and start/stop | 2026-12-08 16:38 | 2026-12-11 14:24 | A text change: reading the code on 2026-12-11 shows NET_SYNC_OPEN ('There is no pairing or password: ... any device on the same network can change the tempo, and with Start/Stop Sync start and stop playback') shown under the Network Sync setting |
+| 196 | Medium | An assistant's `export_audio` starts hosted plug-ins off the UI thread, with stale state | 2026-12-05 16:46 | 2026-12-11 14:45 | Test `mcp_live::wait_tests::an_export_with_hosted_plugins_is_refused` (export_audio through mcp_handle with a hosted CLAP device in the Set): refused with the File > Export Audio advice, no export started; checked to fail with the refusal taken out |
+| 29 | Medium | A stream of UDP packets stops Network Sync from sending | 2026-12-05 16:46 | 2026-12-11 14:45 | Test `netsync::tests::a_flooded_copy_still_sends` (six threads flooding the copy on the shared port): its tempo change still reaches the other copy; checked to fail with the read limit taken out (reading for as long as packets come), passed three runs in a row with it |
 
 ## MIDI (7)
 

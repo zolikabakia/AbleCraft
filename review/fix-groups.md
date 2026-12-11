@@ -1,13 +1,13 @@
 # Fix groups
 
-The open findings of [`ISSUES(99).md`](../ISSUES(99).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(97).md`](../ISSUES(97).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-11 14:37 UTC: 7 groups with open work (15 open or partly fixed findings), and 14
-groups whose findings are all fixed and wait to be verified. 75 grouped findings are fixed and not
+As of 2026-12-11 14:45 UTC: 7 groups with open work (15 open or partly fixed findings), and 14
+groups whose findings are all fixed and wait to be verified. 73 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -138,11 +138,10 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #588 (Low): `only_one_rewrites_the_golden_data` changes ABLECRAFT_WRITE_GOLDEN while the golden tests run, breaking a re-record (from #91's fix)
 - #589 (Low): The test build scans one fixed, guessable temp folder for plug-ins (from #582's fix)
 
-## 22. Network Sync (2 Medium, 1 Low)
+## 22. Network Sync (1 Medium, 1 Low)
 
 **Shared fix:** Check and limit packets and peers, agree on tempo and signature, report a failed start.
 
-- #29 (Medium - fixed, not yet verified): A stream of UDP packets stops Network Sync from sending
 - #192 (Medium - fixed, not yet verified): A copy joining Network Sync can switch the session to its own tempo
 - #368 (Low - fixed, not yet verified): Network Sync shows as on with no error when its thread cannot start
 
@@ -170,12 +169,11 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #329 (Info): The fix commits reached `main` without a pull request
 
-## 21. MCP: tool behaviour (3 Medium)
+## 21. MCP: tool behaviour (2 Medium)
 
 **Shared fix:** Per-tool fixes in `mcp.rs`/`mcp_live.rs`.
 
 - #195 (Medium - fixed, not yet verified): In live mode, an assistant's `save_set` saves hosted plug-ins at their last-saved patch
-- #196 (Medium - fixed, not yet verified): An assistant's `export_audio` starts hosted plug-ins off the UI thread, with stale state
 - #364 (Medium - fixed, not yet verified): `map_modulator` maps to the wrong control on a plug-in with more than 256 parameters
 
 ## 31. MIDI devices (1 Medium, 3 Low)

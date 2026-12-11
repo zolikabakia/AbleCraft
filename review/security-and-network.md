@@ -1,7 +1,7 @@
 # Code review findings: Security and network
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(99).md`](../ISSUES(99).md).
+progress and the Work list of every finding are in [`ISSUES(97).md`](../ISSUES(97).md).
 
 ### - [x] 6. Access tokens do not come from the system's random source (Low)
 
@@ -16,21 +16,6 @@ hashes of the time and the process id. `RandomState`'s keys are random, so this 
 practice, but it is not a cryptographic generator.
 
 **Fix:** `getrandom::fill(&mut [0u8; 32])` and hex-encode it.
-
-### - [x] 29. A stream of UDP packets stops Network Sync from sending (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 13:18 UTC, commit `98281ca`
-- **Re-checked:** 2026-12-05 12:33 UTC, still present (targeted review of the outside-input code)
-- **Fixed:** 2026-12-05 16:46 UTC, on top of commit `07a31e6`. At most 64 messages are read a round, then sending, expiry and the trim go on.
-
-`src/netsync.rs:319`: the receive loop only ends when `recv_from` returns an error. While packets
-keep arriving (even ones that fail `decode`), the sending, peer expiry and trim update below it
-never run. Junk sent to port 20809 faster than it is read makes the other copies drop this one,
-and its own peer list and trim go stale.
-
-**Fix:** handle at most a fixed number of datagrams per round (say 64) or a time budget, then go on
-to sending and expiry.
 
 ### - [x] 192. A copy joining Network Sync can switch the session to its own tempo (Medium)
 
@@ -56,17 +41,6 @@ to sending and expiry.
 `src/mcp.rs:450` writes `serde_json::to_string(&self.song)`, skipping `App::set_json_of`, which asks the engine for each CLAP/VST3 plug-in's state first. The person tweaks a VST3 synth without saving, an assistant calls `save_set {file:'mix'}`, and MCP/mix.ablecraft reopens with the old patch (or the defaults if the Set was never saved). The same gap as #148.
 
 **Fix:** in live mode, save through `set_json_of`, for example by handling `save_set` in `mcp_live.rs` the way `export_audio` is handled.
-
-### - [x] 196. An assistant's `export_audio` starts hosted plug-ins off the UI thread, with stale state (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 05:02 UTC, commit `3c2e5d3` (part 2, second pass with no finding limit)
-- **Re-checked:** 2026-12-05 12:33 UTC, still present (targeted review of the outside-input code)
-- **Fixed:** 2026-12-05 16:46 UTC, on top of commit `07a31e6`. An assistant's export is refused while the Set holds hosted plug-ins, with the way that works (File > Export Audio): their instances must be made on the interface's thread.
-
-`src/mcp_live.rs:1496`: `export_with` runs `Rt::new_offline` and `sync` on the `mcp-export` worker thread, which call `plugins::create` there, though `src/plugins.rs` says instances must be created on the UI thread (VST3 and CLAP expect activation there). The cloned Set's `d.state` is also not refreshed from the engine. With a VST3 instrument in the Set, some plug-ins crash or deadlock, taking AbleCraft and unsaved work with them; those that survive render the patch from the last save, not the one playing.
-
-**Fix:** before handing the copy to the worker, fill each hosted device's `state` the way `set_json_of` does; create the hosted instances on the UI thread, or refuse an MCP export while the Set has hosted plug-ins.
 
 ### - [x] 364. `map_modulator` maps to the wrong control on a plug-in with more than 256 parameters (Medium)
 

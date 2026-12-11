@@ -744,4 +744,44 @@ mod tests {
         drop(b);
         assert!(wait(&|| a.state().peers == 0), "a copy leaving says so");
     }
+
+    /// A copy flooded with packets still sends: at most `MAX_READS` are read a round, then it
+    /// sends and tidies (a stream of them kept it reading for good) (#29).
+    #[test]
+    fn a_flooded_copy_still_sends() {
+        let port = 30000 + (std::process::id() % 9000) as u16;
+        let (ra, rb) = (Arc::new(Readout::default()), Arc::new(Readout::default()));
+        let a = NetSync::start(ra, port, true);
+        let b = NetSync::start(rb, port, true);
+        let wait = |f: &dyn Fn() -> bool, secs: u64| {
+            let t = Instant::now();
+            while !f() && t.elapsed() < Duration::from_secs(secs) {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            f()
+        };
+        assert!(wait(&|| a.state().peers == 1 && b.state().peers == 1, 5), "they find each other");
+        // the copy on the shared port is flooded with packets that aren't messages
+        let (flooded, other) = if a.state().port == port { (&a, &b) } else { (&b, &a) };
+        let stop = Arc::new(AtomicBool::new(false));
+        let flood: Vec<_> = (0..6)
+            .map(|_| {
+                let stop = stop.clone();
+                std::thread::spawn(move || {
+                    let s = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+                    while !stop.load(Ordering::Relaxed) {
+                        let _ = s.send_to(b"flood", (Ipv4Addr::LOCALHOST, port));
+                    }
+                })
+            })
+            .collect();
+        std::thread::sleep(Duration::from_millis(200));
+        flooded.state().set_tempo(111.0);
+        let reached = wait(&|| (other.state().tempo - 111.0).abs() < 1e-9, 5);
+        stop.store(true, Ordering::Relaxed);
+        for f in flood {
+            let _ = f.join();
+        }
+        assert!(reached, "the flooded copy's tempo still reaches the other");
+    }
 }

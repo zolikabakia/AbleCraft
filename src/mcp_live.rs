@@ -1995,4 +1995,20 @@ mod wait_tests {
         app.finish_edit();
         assert!(app.live_snapshot().edits != before.edits, "the person's edit ends the wait");
     }
+
+    /// An assistant's export of a Set with a hosted plug-in is refused, with the way that works
+    /// (the render would make the plug-in off the interface's thread, from stale state) (#196).
+    #[test]
+    fn an_export_with_hosted_plugins_is_refused() {
+        let mut app = App::for_tests();
+        app.prefs.mcp_level = 3;
+        let mut d = app.song.device("compressor").unwrap();
+        d.kind = "clap:com.example.fx".into();
+        app.song.tracks[0].devices.push(d);
+        app.finish_edit();
+        let r = app.mcp_handle(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "export_audio", "arguments": {"file": "mix.wav"}}}));
+        let text = r.as_ref().map(|v| v.to_string()).unwrap_or_default();
+        assert!(text.contains("File > Export Audio") && text.contains("hosted plug-ins"), "refused, with the way that works: {text}");
+        assert!(app.mcp.exports.is_empty(), "no export started");
+    }
 }
