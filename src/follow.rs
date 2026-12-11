@@ -240,6 +240,18 @@ mod tests {
         assert_eq!(f.settle(90.6), Some(90.8), "two in a row move it");
     }
 
+    /// Silence - no estimate - forgets a far estimate waiting for its second (#525).
+    #[test]
+    fn silence_forgets_a_waiting_estimate() {
+        let mut f = TempoFollower::new(48_000.0);
+        f.pending = Some(90.0);
+        // over a second of silence: at least one estimate is tried, and comes back empty
+        for _ in 0..200 {
+            f.feed(&[0.0; 512]);
+        }
+        assert_eq!(f.pending, None);
+    }
+
     #[test]
     fn silence_moves_nothing() {
         let mut f = TempoFollower::new(48_000.0);

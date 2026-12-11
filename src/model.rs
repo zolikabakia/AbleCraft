@@ -6061,3 +6061,35 @@ mod curve_tests {
         assert_eq!(old.curve, 0.0);
     }
 }
+
+#[cfg(test)]
+mod nan_audio_tests {
+    /// A float WAV holding a NaN and an infinity loads as silence there, so a reverb's response,
+    /// Cycle Blend or a granular voice never plays a sample that isn't a number (#244).
+    #[test]
+    fn a_float_wav_with_nan_loads_as_numbers() {
+        let samples = [0.5f32, f32::NAN, -0.25, f32::INFINITY, 0.1, 0.0, 0.0, 0.0];
+        let data: Vec<u8> = samples.iter().flat_map(|v| v.to_le_bytes()).collect();
+        let mut wav = Vec::new();
+        wav.extend_from_slice(b"RIFF");
+        wav.extend_from_slice(&(36 + data.len() as u32).to_le_bytes());
+        wav.extend_from_slice(b"WAVEfmt ");
+        wav.extend_from_slice(&16u32.to_le_bytes());
+        wav.extend_from_slice(&3u16.to_le_bytes()); // IEEE float
+        wav.extend_from_slice(&1u16.to_le_bytes()); // mono
+        wav.extend_from_slice(&48_000u32.to_le_bytes());
+        wav.extend_from_slice(&(48_000u32 * 4).to_le_bytes());
+        wav.extend_from_slice(&4u16.to_le_bytes());
+        wav.extend_from_slice(&32u16.to_le_bytes());
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        wav.extend_from_slice(&data);
+        let path = std::env::temp_dir().join(format!("ablecraft-nan-{}.wav", std::process::id()));
+        std::fs::write(&path, &wav).unwrap();
+        let d = super::load_audio(&path.to_string_lossy());
+        let _ = std::fs::remove_file(&path);
+        let d = d.unwrap();
+        assert!(d.sample.channels.iter().flatten().all(|v| v.is_finite()), "every sample a number");
+        assert!((d.sample.channels[0][0] - 0.5).abs() < 1e-6, "the numbers kept");
+    }
+}

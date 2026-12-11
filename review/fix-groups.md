@@ -6,8 +6,8 @@ the record of each finding's status. A group keeps its number for good, so the r
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-11 09:30 UTC: 6 groups with open work (8 open or partly fixed findings), and 20
-groups whose findings are all fixed and wait to be verified. 181 grouped findings are fixed and not
+As of 2026-12-11 04:59 UTC: 8 groups with open work (13 open or partly fixed findings), and 18
+groups whose findings are all fixed and wait to be verified. 171 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -64,18 +64,14 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #435 (Low - fixed, not yet verified): A pre-release version gives the macOS app an invalid bundle version
 - #451 (Low - fixed, not yet verified): Windows GNU builds get no icon, with no warning
 
-## 4. Tests that can pass without testing (8 Medium, 21 Low)
+## 4. Tests that can pass without testing (5 Medium, 20 Low)
 
 **Shared fix:** Make each test able to fail: compare every channel, count NaN, fail on skipped devices, play what is generated.
 
 - #554 (Low - fixed, not yet verified): `play_test_no_note_hangs` passes in its Latch and Echo cases even if no note ever sounds
-- #553 (Low - fixed, not yet verified): The rule that puts the Graphics setting back to OpenGL has no test, though it has broken three times
 - #549 (Low - fixed, not yet verified): `--stress` exits 0 when the giant Set doesn't reopen whole (#186 again)
-- #483 (Medium - fixed, not yet verified): The two new FFT misuse tests fail in CI, which tests the release build
-- #83 (Medium - fixed, not yet verified): The "sounds the same with threads" tests can pass without testing anything
 - #89 (Medium - fixed, not yet verified): The device golden test checks nothing for 19 of its runs
 - #90 (Medium - fixed, not yet verified): The worst findings (#1, #17, #34, #55) have no test
-- #180 (Medium - fixed, not yet verified): The sound comparisons in tests miss NaN
 - #181 (Medium - fixed, not yet verified): 68 device golden runs are just the input passed through
 - #182 (Medium - fixed, not yet verified): The device golden test skips devices missing from the recording
 - #298 (Medium - fixed, not yet verified): The edit fuzz never plays most of the Sets it makes
@@ -102,19 +98,19 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Give each device and the engine its buffers in `prepare`, use fixed-size lock-free queues, move frees and thread starts off the audio thread.
 
+- #581 (Medium): A delay line going from one channel to two can panic on the audio thread (from #572's fix)
+- #580 (Low): Changing Track Delay can still ask for memory on the audio thread (#572's fix doesn't cover it)
 - #574 (Low - fixed, not yet verified): After a device panics on a worker thread, its track's controller list is lost and grown again on the audio thread
 - #20 (Medium - fixed in part, see #571): Many more allocations on the audio thread every block
 - #21 (Medium - fixed, not yet verified): The output waits on a lock shared with the input callback
 - #45 (Medium - fixed, not yet verified): Grain Studio allocates hundreds of strings on the audio thread every block
 - #49 (Medium - fixed, not yet verified): Loading a sample into Cycle Blend stalls the audio
-- #60 (Medium - fixed, not yet verified): The tempo follower does heavy work on the audio thread once a second
 - #391 (Medium - fixed, not yet verified): A drum kit with many macro mappings does quadratic work on every engine sync
 - #394 (Medium - fixed, not yet verified): The granular instruments look up controls by name inside per-sample and per-grain loops
 - #140 (Low - fixed, not yet verified): Grain Stream and Studio can allocate on the audio thread while a key is held
-- #294 (Low - fixed, not yet verified): The test tone's audio is freed on the audio thread
 - #389 (Low - fixed, not yet verified): If the Convolution Reverb's builder thread dies, the reverb stops updating and frees partitions on the audio thread
 
-## 6. Interface details (3 Medium, 25 Low)
+## 6. Interface details (3 Medium, 24 Low)
 
 **Shared fix:** Small per-widget fixes.
 
@@ -131,7 +127,6 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #509 (Low - fixed, not yet verified): A second, different file dialog asked for in the same frame is silently dropped
 - #161 (Medium - fixed in part, see #540): Moving an arrangement clip sweeps up automation it passes over
 - #197 (Low - fixed, not yet verified): The MPE tab freezes the window on a Set with a time signature of 0
-- #420 (Low - fixed, not yet verified): Options > Edit Key Map opens Settings every time, even when turning Key Map off
 - #423 (Low - fixed, not yet verified): Dragging a rack from the browser into a chain nests a rack inside a rack
 - #415 (Medium - fixed, not yet verified): View > Zoom In makes the interface smaller on a display scaled above 100 %
 - #80 (Low - fixed, not yet verified): A very short fader jumps to +6 dB when pressed
@@ -147,14 +142,12 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #426 (Low - fixed, not yet verified): The metronome popup's Volume goes to 200 %, Settings' slider only to 150 %
 - #443 (Low - fixed, not yet verified): A quick drag on an MPE point can add a new point instead of moving it
 
-## 8. Clip positions, loops, offsets and warp (3 Medium, 1 Low)
+## 8. Clip positions, loops, offsets and warp (2 Medium)
 
 **Shared fix:** Shared helpers for a clip's played region (offset, loop, start marker, warp) used by recording, export, consolidate, convert and slice.
 
 - #171 (Medium - fixed, not yet verified): Stretch ×2 or /2 leaves the loop and markers behind
 - #153 (Medium - fixed in part, see #518): Consolidated audio drifts out of time when the tempo changes
-- #266 (Medium - fixed, not yet verified): Audio Quantize throws away hand-placed warp markers
-- #272 (Low - fixed, not yet verified): Slice to New MIDI Track slices audio the clip never plays
 
 ## 9. Interface work done every frame (3 Medium, 9 Low)
 
@@ -212,10 +205,12 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #510 (Low - fixed, not yet verified): A Multi Sampler voice can keep playing a replaced sample at the old position and pitch
 
-## 19. Hanging notes (2 Low)
+## 19. Hanging notes (1 Medium, 3 Low)
 
 **Shared fix:** Track sounding notes per output and send note-offs whenever a route, chain, effect or the engine changes or stops.
 
+- #578 (Low): Lifting the sustain pedal while a rack chain is muted doesn't reach its instrument (#569's fix doesn't cover it)
+- #577 (Medium): A muted rack chain leaves a Chord effect's added notes hanging (#569's fix doesn't cover it)
 - #514 (Low - fixed, not yet verified): Cycle Blend and the granular instruments start notes queued before a Stop, which then hang
 - #174 (Low - fixed, not yet verified): The Drum Synth's pads can leave a note held
 
@@ -236,11 +231,10 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #253 (Low - fixed, not yet verified): The spectral effects move their whole input window every sample
 - #397 (Low - fixed, not yet verified): A burst of notes on a Plucked Duo Synth can overload one audio block
 
-## 20. Playback, launching and the loop (2 Medium, 1 Low)
+## 20. Playback, launching and the loop (2 Medium)
 
 **Shared fix:** Engine fixes around clip launch, the loop wrap, reopening the output and chasing.
 
-- #525 (Low - fixed, not yet verified): The Tempo Follower can jump on one fresh estimate after a silence
 - #205 (Medium - fixed, not yet verified): Reopening the output at another sample rate drops MIDI out, chase and plug-in state
 - #283 (Medium - fixed, not yet verified): Clicking the beat ruler while playing skips note chasing
 
@@ -302,10 +296,11 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #244 (Medium - fixed, not yet verified): One NaN sample in an impulse response makes the Convolution Reverb output NaN for good
 
-## 7. Effect and instrument sound bugs (2 Low)
+## 7. Effect and instrument sound bugs (3 Low)
 
 **Shared fix:** Per-device fixes, each checked with the golden and every-control tests.
 
+- #579 (Low): An effect in a rack chain gets its sidechain key without Delay Compensation (#573's fix doesn't cover it)
 - #515 (Low - fixed, not yet verified): A stolen granular voice's grains keep playing at the old pitch with the new note's envelope
 - #516 (Low - fixed, not yet verified): Stutter Repeat with Grid 1 Bar cuts its slice short below about 28 BPM
 

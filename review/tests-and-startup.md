@@ -3,23 +3,6 @@
 Each finding in this category, in full. The rules for recording findings, the review's
 progress and the Work list of every finding are in [`ISSUES.md`](../ISSUES.md).
 
-### - [x] 83. The "sounds the same with threads" tests can pass without testing anything (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 13:47 UTC, commit `98281ca` (part 7 of the full `src/` review)
-- **Fixed:** 2026-12-07 23:05 UTC, on top of commit `394002a`. The two thread tests set the engine's own thread count (`Rt::threads_here`) and count its own shared blocks (`Rt::blocks_shared`), so tests running alongside can't change them; each checks one thread shares nothing and more threads share something.
-
-`src/engine.rs:7753` (`sharing_tracks_out_sounds_the_same`) and `:7816`
-(`groups_sidechains_and_routing_share_out_and_sound_the_same`) write the global `perf::THREADS` and
-read the global `perf::PARALLEL_BLOCKS` while cargo runs tests in parallel; `perf::threads()` is
-read on every render (`:2616`), and `Prefs::load()` (reached from `als.rs` and `library.rs` code)
-also writes THREADS, REST and FLUSH_DENORMALS from the machine's real settings, because no test
-sets ABLECRAFT_HOME. One test's "1 thread" render can run with 8 threads, so a parallel render is
-compared with another parallel render and a threading bug goes unseen; or it fails for no reason.
-
-**Fix:** pass the thread count into the `Rt` (or hold a test-wide lock around these globals), count
-parallel blocks on the `Rt`, and set ABLECRAFT_HOME to a temporary folder for the test run.
-
 ### - [x] 84. `new_devices_are_made_outside_the_lock` fails at random (Low)
 
 - **Status:** Fixed, not yet verified
@@ -135,19 +118,6 @@ what it does depends on the machine it runs on.
 warning is printed. The rest of `build.rs` (paths, platform checks) is fine.
 
 **Fix:** print `cargo:warning=` when the file is missing, or fail the release build.
-
-### - [x] 180. The sound comparisons in tests miss NaN (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93` (second pass of part 7)
-- **Re-checked:** 2026-12-05 14:26 UTC, still present (targeted review of part 7)
-- **Fixed:** 2026-12-07 23:05 UTC, on top of commit `394002a`. `golden::difference` and `level_change_db`, the codec tests' `worst` and the thread tests' `worst_difference` count a value that isn't a number as an infinite difference.
-
-`src/golden.rs:134` (`difference`), the codec tests' `worst` (`src/codec_tests.rs:53`, `:73`) and the
-two "sounds the same with threads" tests (`src/engine.rs:7769`, `:7834`) fold with `f32::max`,
-which drops NaN, so an export or render that turns NaN still passes.
-
-**Fix:** fail first if any value is not finite, or count NaN as an infinite difference.
 
 ### - [x] 181. 68 device golden runs are just the input passed through (Medium)
 
@@ -373,16 +343,6 @@ value is always 0.0 and every caller ignores it.
 
 **Fix:** count the setting as the chooser whenever `graphics_choice` fell back to it: `wgpu && (env.is_none() || !known)`.
 
-### - [x] 483. The two new FFT misuse tests fail in CI, which tests the release build (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-09 06:57 UTC, commit `390eb8a` (medium review of part 1, the audio engine)
-- **Fixed:** 2026-12-09 08:32 UTC, on top of commit `289c039`. The two FFT misuse tests are cfg(debug_assertions): the check is a debug assertion, off in the release build CI tests.
-
-`src/fft.rs:141` (`misuse_tests`): `a_small_scratch_is_caught` and `a_short_buffer_is_caught` are `#[should_panic]`, but the panics come only from `debug_assert!`, which is off in the release build CI tests (`cargo test --release` in `build.yml:157` and `review.yml:126`; `[profile.release]` doesn't turn debug assertions on). In CI the small scratch is used without a panic and the short buffer is zeroed, so both fail with 'test did not panic as expected' and the build goes red (see #25).
-
-**Fix:** Mark both tests `#[cfg(debug_assertions)]`, or make the checks run in every build profile.
-
 ### - [x] 549. `--stress` exits 0 when the giant Set doesn't reopen whole (#186 again) (Low)
 
 - **Status:** Fixed, not yet verified
@@ -402,16 +362,6 @@ value is always 0.0 and every caller ignores it.
 `src/main.rs:262`: an error from `mcp::serve` (stdin or stdout broken, an I/O error) is only logged, then `plugins::finish(0)` runs and `Ok(())` is returned, while every other mode uses `fail` and exits 1. A client or wrapper script sees a normal exit, not a failure.
 
 **Fix:** On Err, `fail(format!("the MCP server stopped: {e}"))` (or `plugins::finish(1)` and exit 1).
-
-### - [x] 553. The rule that puts the Graphics setting back to OpenGL has no test, though it has broken three times (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-09 07:52 UTC, commit `4581c79` (medium review of part 7, tests and the rest)
-- **Fixed:** 2026-12-09 17:45 UTC, on top of commit `289c039`. The rule that puts Graphics back to OpenGL is the pure function reset_graphics, tested for the variable set and unset, an unknown value, OpenGL in use, a screenshot run and an error that isn't the renderer's (only_a_failed_directx_start_by_the_setting_resets_it).
-
-`src/main.rs:423`: the rule is spread through `main()` (`wgpu_by_setting`, the `!shots` check, `matches!(e, eframe::Error::Wgpu(_))`), and only `graphics_choice` is tested, though it has gone wrong in #86, #229 and #482. A later change to how `wgpu_by_setting` is worked out could leave the setting on after a failed DirectX start, so AbleCraft never opens again, with no test to catch it.
-
-**Fix:** Move the decision into a pure function (for example `fn reset_graphics(env, known, wgpu, shots, err_is_wgpu) -> bool`) and test its cases: the variable set or unset, an unknown value, a screenshot run, an error that isn't wgpu's.
 
 ### - [x] 554. `play_test_no_note_hangs` passes in its Latch and Echo cases even if no note ever sounds (Low)
 

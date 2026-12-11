@@ -9,7 +9,7 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES.md` under a new number that names the old one.
 
-On 2026-12-11 this list holds 366 findings: 22 High, 186 Medium and 158 Low.
+On 2026-12-11 this list holds 376 findings: 22 High, 191 Medium and 163 Low.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
@@ -124,7 +124,7 @@ of the commit that took the finding off the open list (named after it).
 | 470 | Medium | After the output changes sample rate, MIDI clock out stops |  | 2026-12-07 01:41, `b0988b6` | Test `a_new_output_rate_keeps_midi_out_and_the_groove` |
 | 492 | Medium | All Notes Off from a keyboard leaves channel 1's notes and earlier notes on a channel held, and cuts other channels' notes | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `all_notes_off_ends_every_note_of_its_channel`, checked to fail with the fix taken out |
 
-## Interface (74)
+## Interface (76)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -202,6 +202,8 @@ of the commit that took the finding off the open list (named after it).
 | 542 | Low | After inserting, duplicating or deleting a scene, the scenes below show a stray number beside their row number | 2026-12-09 16:40 | 2026-12-09 18:40 | Test `numbered_scenes_follow_their_rows`, checked to fail with the fix taken out |
 | 545 | Low | Insert Track with a group selected puts the new track between the group's header and its members | 2026-12-09 16:40 | 2026-12-09 18:40 | Test `a_new_track_never_splits_a_group`, checked to fail with the fix taken out |
 | 546 | Low | Deleting an arrangement clip leaves the multi-clip selection naming other clips | 2026-12-09 16:40 | 2026-12-09 18:40 | Test `the_picked_clips_stay_the_same_clips`, checked to fail with the fix taken out |
+| 294 | Low | The test tone's audio is freed on the audio thread | 2026-12-08 01:46 | 2026-12-11 | Test `the_test_tone_is_not_freed_by_the_engine`, checked to fail with `test_tone_keep` taken out |
+| 420 | Low | Options > Edit Key Map opens Settings every time, even when turning Key Map off | 2026-12-05 18:47 | 2026-12-11 | Test `map_modes_toggle_one_at_a_time`, checked to fail with Settings opened again by the toggle (the menu item calls the same `toggle_map_mode`) |
 
 ## Files (63)
 
@@ -334,7 +336,7 @@ of the commit that took the finding off the open list (named after it).
 | 517 | Low | The Saturating Limiter reports less latency than it adds when 3 ms isn't a whole number of samples | 2026-12-09 13:10 | 2026-12-09 18:40 | Test `the_delay_is_the_latency_reported_at_44_1`, checked to fail with the fix taken out |
 | 513 | Low | The six drum synths ignore All Sound Off and All Notes Off (#396 again) | 2026-12-09 15:30 | 2026-12-09 18:40 | Test `drum_synths_obey_the_all_offs`, checked to fail with the fix taken out |
 
-## Song model and editing (51)
+## Song model and editing (55)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -389,8 +391,12 @@ of the commit that took the finding off the open list (named after it).
 | 521 | Low | Audio Quantize turns warping on and sets the clip's tempo even when it pins no hits | 2026-12-09 13:10 | 2026-12-09 18:40 | Test `audio_quantize_with_no_hits_leaves_the_clip_alone`, checked to fail with the fix taken out |
 | 523 | Low | Slice to New MIDI Track's '1 Bar' uses the Set's base time signature | 2026-12-09 15:30 | 2026-12-09 18:40 | Test `slicing_takes_only_the_audio_played`, checked to fail with the fix taken out |
 | 524 | Low | Slice to New MIDI Track doesn't keep the source clip's loop | 2026-12-09 15:30 | 2026-12-09 18:40 | Test `slicing_takes_only_the_audio_played` (its loop cases), checked to fail with the fix taken out |
+| 60 | Medium | The tempo follower does heavy work on the audio thread once a second | 2026-12-08 01:46 | 2026-12-11 | Tests `listening_asks_for_no_memory_at_any_rate` and `the_tempo_follows_the_beat_on_the_input`, each checked to fail with its part of the fix taken out (the reused estimate buffers; the follower made in `set_follow`); the `lag_lo` floor is a backstop now that the hop scales with the rate (500 Hz runs fine without it) |
+| 266 | Medium | Audio Quantize throws away hand-placed warp markers | 2026-12-08 02:33 | 2026-12-11 | Test `audio_quantize_keeps_hand_placed_markers`, checked to fail with the fix taken out |
+| 272 | Low | Slice to New MIDI Track slices audio the clip never plays | 2026-12-08 02:33 | 2026-12-11 | Test `slicing_takes_only_the_audio_played`, checked to fail with either half of the fix taken out (slot clip End, arrangement loop end) |
+| 525 | Low | The Tempo Follower can jump on one fresh estimate after a silence | 2026-12-09 15:30 | 2026-12-11 | Tests `silence_forgets_a_waiting_estimate` (new) and `a_jump_needs_two_estimates_that_agree`, each checked to fail with its half of the fix taken out |
 
-## Tests and startup (16)
+## Tests and startup (20)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -410,6 +416,10 @@ of the commit that took the finding off the open list (named after it).
 | 550 | Medium | The edit fuzz can't see a device that crashes during its renders | 2026-12-09 11:35 | 2026-12-09 18:40 | Tests `random_edits_keep_the_set_whole` and `a_panicking_device_never_stops_the_audio` (both read `engine::faults`), checked to fail with the fix taken out |
 | 551 | Low | The panic tests can fail at random on the shared panic counter | 2026-12-09 11:35 | 2026-12-09 18:40 | Tests `a_device_failing_on_reset_is_retried_once`, `an_instrument_failing_on_a_note_is_switched_off` and `a_panicking_device_never_stops_the_audio`, counting on their own engine and thread, checked to fail with the fix taken out |
 | 555 | Low | Command-line options that don't apply to the chosen mode are ignored without a word | 2026-12-09 17:45 | 2026-12-09 18:40 | Test `options_that_dont_apply_are_refused`, checked to fail with the fix taken out |
+| 83 | Medium | The "sounds the same with threads" tests can pass without testing anything | 2026-12-07 23:05 | 2026-12-11 | Test `sharing_tracks_out_sounds_the_same`, checked to fail with the engine's own thread count ignored |
+| 180 | Medium | The sound comparisons in tests miss NaN | 2026-12-07 23:05 | 2026-12-11 | Test `golden::nan_is_an_infinite_difference` (new), checked to fail with the NaN check taken out of each of `difference`, `level_change_db`, `codec_tests::worst` and `worst_difference` |
+| 483 | Medium | The two new FFT misuse tests fail in CI, which tests the release build | 2026-12-09 08:32 | 2026-12-11 | CI run 48602639352 (`205bd84`): the release-build tests pass, `a_release_build_answers_misuse_safely` included |
+| 553 | Low | The rule that puts the Graphics setting back to OpenGL has no test, though it has broken three times | 2026-12-09 17:45 | 2026-12-11 | Test `only_a_failed_directx_start_by_the_setting_resets_it`, checked to fail with the screenshot-run condition taken out of `reset_graphics` |
 
 ## CI (1)
 

@@ -377,3 +377,17 @@ fn a_changed_sound_is_caught() {
     assert!(level_change_db(&q, &gone, device_rms(q.len())) > 1.0, "but caught by its level");
     assert_eq!(level_change_db(&q, &q, device_rms(q.len())), 0.0);
 }
+
+/// A value that isn't a number counts as an infinite difference in every sound comparison the
+/// tests use: `max` drops NaN, so a device turning out NaN passed (#180).
+#[test]
+fn nan_is_an_infinite_difference() {
+    let old = [0.5f32, 0.25, 0.1];
+    let bad = [0.5f32, f32::NAN, 0.1];
+    assert_eq!(difference(&old, &bad), f32::INFINITY);
+    assert_eq!(difference(&bad, &old), f32::INFINITY);
+    assert_eq!(level_change_db(&old, &bad, 0..3), f32::INFINITY);
+    assert_eq!(crate::codec_tests::worst(&old, &bad), f32::INFINITY);
+    assert_eq!(crate::engine::worst_difference(&old, &bad), f32::INFINITY);
+    assert!(difference(&old, &old) == 0.0, "equal sounds don't differ");
+}

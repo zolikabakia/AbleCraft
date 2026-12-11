@@ -353,16 +353,6 @@ note; with 100,000 notes that is stutter and memory churn.
 
 **Fix:** read `self.rv.sr`, keep the latency in the read-only view, and call `apply_clock_ports` only when a Sync toggle changes.
 
-### - [x] 294. The test tone's audio is freed on the audio thread (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6b, third pass)
-- **Fixed:** 2026-12-08 01:46 UTC, on top of commit `394002a`. The app keeps a handle to the test tone's audio (`App::test_tone_keep`), so the engine letting go of it frees nothing in the audio callback.
-
-`src/dialogs.rs:878`: `test_tone` hands the engine the only `Arc` to its audio, and the engine drops it (`src/engine.rs:3354`), freeing about 270 KB in the callback. Browser previews avoid this because `browser_wave` keeps a reference.
-
-**Fix:** keep a clone of the Arc in the App, or have the engine hand finished previews back.
-
 ### - [x] 295. Dragging the time signature denominator from 32 or 64 jumps elsewhere (Low)
 
 - **Status:** Fixed, not yet verified
@@ -553,17 +543,6 @@ start, start and end markers or envelopes. A clip looping 4–8 stretched /2 loo
 `src/mpe.rs:34`: `clip_bar_len` returns `bar_len()`, which is 0 when `sig_num` is 0, so `b += bar` never moves and `while b <= len` never ends. `Song::fix` does not repair a 0 signature (#58). Open a hand-edited or foreign Set with `sig_num: 0`, select a MIDI clip and open Clip View > MPE: the window stops answering and unsaved work is lost. A different trigger from #28's huge length.
 
 **Fix:** `let bar = self.song.clip_bar_len(nc).max(1.0/16.0)`, cap the number of lines, and clamp the signature in `Song::fix` (#58).
-
-### - [x] 420. Options > Edit Key Map opens Settings every time, even when turning Key Map off (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-05 13:27 UTC, commit `db0b913` (targeted review of the interface panels and dialogs)
-- **Fixed:** 2026-12-05 18:47 UTC, on top of commit `20a6dd8`. Edit Key Map from the menu toggles the mode only (`toggle_map_mode`), no Settings jump.
-- **Note:** 2026-12-07 UTC. Put back from the verified list: it was covered only by tests that would also pass without the fix, or by reading; it needs a test that fails without it.
-
-`src/menus.rs:840`: it also leaves `map_sel` set, while Ctrl+K (`src/command_run.rs:309`) and the control bar's Key button only toggle the mode; turning it on puts Settings over the controls about to be clicked. Edit MIDI Map just above (`:837`) still leaves Key Map on (#179).
-
-**Fix:** call the same `toggle_map_mode(true/false)` from both menu entries and drop the Settings jump.
 
 ### - [x] 170. Rack macro mappings move to the wrong chain or device (Medium)
 

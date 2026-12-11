@@ -22,7 +22,7 @@ fn done(p: &std::path::Path) {
 
 /// The largest difference between two signals; infinite if a value isn't a number (`max`
 /// drops NaN, so a writer turning out NaN passed - #180).
-fn worst(a: &[f32], b: &[f32]) -> f32 {
+pub(crate) fn worst(a: &[f32], b: &[f32]) -> f32 {
     if a.iter().chain(b).any(|x| !x.is_finite()) {
         return f32::INFINITY;
     }

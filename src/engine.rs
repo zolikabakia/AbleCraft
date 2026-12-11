@@ -10296,7 +10296,7 @@ mod wave_tests {
 /// The largest difference between two renders; infinite if either has a value that isn't a
 /// number (`max` drops NaN - #180).
 #[cfg(test)]
-fn worst_difference(a: &[f32], b: &[f32]) -> f32 {
+pub(crate) fn worst_difference(a: &[f32], b: &[f32]) -> f32 {
     if a.len() != b.len() || a.iter().chain(b).any(|x| !x.is_finite()) {
         return f32::INFINITY;
     }

@@ -13,11 +13,11 @@ Every finding is in one of two lists:
 
 |  | Count | Verified? |
 |---|---|---|
-| Fixed and verified (in `FIXED.md`) | 366 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 202 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed and verified (in `FIXED.md`) | 376 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
+| Fixed, not yet verified (here) | 192 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 5 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 3 | Nothing to verify yet |
-| Numbered findings | 576 | 366 fully verified (64 %) |
+| Open, not fixed (here) | 8 | Nothing to verify yet |
+| Numbered findings | 581 | 376 fully verified (65 %) |
 
 Separately:
 
@@ -136,7 +136,7 @@ files and the checklist for its area.
 
 | Part | Area | Files | Lines | Done | Findings |
 |---|---|---|---|---|---|
-| 1 | Audio engine | `engine`, `par`, `oversample`, `dsp_common`, `fft` | ~8,600 | 2026-12-03 13:10 UTC, `98281ca` | #17–25; #1, #5 still present. Second pass 2026-12-04 05:05 UTC, `3c2e5d3`: #203–217; #1, #5, #17–25 still present. Medium review of the changes since `b0988b6`, 2026-12-09 06:57 UTC, `390eb8a`: #483–490; #18 fixed only in part. Second medium review of the files as they stand, 2026-12-09, `4b9411e`: #569–576; #20 fixed only in part, #213 back as #569 |
+| 1 | Audio engine | `engine`, `par`, `oversample`, `dsp_common`, `fft` | ~8,600 | 2026-12-03 13:10 UTC, `98281ca` | #17–25; #1, #5 still present. Second pass 2026-12-04 05:05 UTC, `3c2e5d3`: #203–217; #1, #5, #17–25 still present. Medium review of the changes since `b0988b6`, 2026-12-09 06:57 UTC, `390eb8a`: #483–490; #18 fixed only in part. Second medium review of the files as they stand, 2026-12-09, `4b9411e`: #569–576; #20 fixed only in part, #213 back as #569. Medium review of the #569–576 fixes, 2026-12-11 04:59 UTC, `b66a0fa`: #577–581 (#569, #572 and #573's fixes incomplete) |
 | 2 | Network, MCP, MIDI | `netsync`, `mcp`, `mcp_live`, `midi_in`, `midi_out`, `midifile`, `mpe`, `surface`, `control`, `plugins`, `command_run`, `commands` | ~5,700 | 2026-12-03 13:18 UTC, `98281ca` | #26–33; #2, #6, #7, #8 still present. Second pass 2026-12-04 05:02 UTC, `3c2e5d3`: #192–202; #2, #6–8, #26–33 still present. Medium review of the files as they stand, 2026-12-09, `fa46c86`: #491–500 |
 | 3 | Files: open, import, export | `als`, `library`, `sf2`, `sfz`, `multisamp`, `drumsamp`, `convert`, `stems`, `mp3enc`, `files`, `filedlg`, `places`, `prefs`, `single` | ~7,100 | 2026-12-03 13:23 UTC, `98281ca` | #34–43; #3 still present. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #113–126; #36 wider. Third pass 2026-12-04 06:23 UTC, `53c9200`: #232–243. Medium review of the files as they stand, 2026-12-09, `0aa8013`: #501–510 (#43 and #458 back as #501 and #505) |
 | 4 | Instruments and effects | `inst`, `inst/duo`, `grain`, `fx`–`fx5`, `fx_sweep`, `cycleblend`, `convo`, `transform` | ~11,200 | 2026-12-03 13:28 UTC, `98281ca` | #44–53. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #127–145. Third pass 2026-12-04 06:23 UTC, `53c9200`: #244–257. Medium review of the files as they stand, 2026-12-09, `be90d6c`: #511–517 (#131, #138 and #396 back as #512, #511 and #513) |
@@ -249,8 +249,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-11 the list holds 12 High, 65 Medium and 131 Low findings
-and 2 Info: 3 open, 5 fixed in part and 202 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-11 the list holds 12 High, 62 Medium and 129 Low findings
+and 2 Info: 8 open, 5 fixed in part and 192 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -265,6 +265,11 @@ one leaves its group.
 | 220 | Audio engine | Medium | After the output device changes rate, recording runs at the wrong speed again | Fixed, not yet verified | 2026-12-04 06:00 | 2026-12-04 07:33 |  |
 | 338 | Audio engine | Low | Syncing the engine searches the old track list once per track, under the lock | Fixed, not yet verified | 2026-12-04 12:39 | 2026-12-04 15:43 |  |
 | 574 | Audio engine | Low | After a device panics on a worker thread, its track's controller list is lost and grown again on the audio thread | Fixed, not yet verified | 2026-12-09 17:38 | 2026-12-11 09:30 |  |
+| 577 | Audio engine | Medium | A muted rack chain leaves a Chord effect's added notes hanging (#569's fix doesn't cover it) | Open | 2026-12-11 04:59 | | |
+| 578 | Audio engine | Low | Lifting the sustain pedal while a rack chain is muted doesn't reach its instrument (#569's fix doesn't cover it) | Open | 2026-12-11 04:59 | | |
+| 579 | Audio engine | Low | An effect in a rack chain gets its sidechain key without Delay Compensation (#573's fix doesn't cover it) | Open | 2026-12-11 04:59 | | |
+| 580 | Audio engine | Low | Changing Track Delay can still ask for memory on the audio thread (#572's fix doesn't cover it) | Open | 2026-12-11 04:59 | | |
+| 581 | Audio engine | Medium | A delay line going from one channel to two can panic on the audio thread (from #572's fix) | Open | 2026-12-11 04:59 | | |
 | 364 | Security and network | Medium | `map_modulator` maps to the wrong control on a plug-in with more than 256 parameters | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 16:46 |  |
 | 6 | Security and network | Low | Access tokens come from a hasher, not the system's random source | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-05 22:43 |  |
 | 368 | Security and network | Low | Network Sync shows as on with no error when its thread cannot start | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 16:46 |  |
@@ -310,7 +315,6 @@ one leaves its group.
 | 198 | Interface | Low | The Plug-Ins browser reads and parses the plug-in list from disk every frame | Fixed, not yet verified | 2026-12-04 05:02 | 2026-12-07 15:42 |  |
 | 289 | Interface | Low | Settings > Plug-Ins reads the plug-in list from disk every frame | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-07 15:42 |  |
 | 290 | Interface | Low | With Settings open, the interface takes the engine lock several times a frame | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-07 16:11 |  |
-| 294 | Interface | Low | The test tone's audio is freed on the audio thread | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-08 01:46 |  |
 | 295 | Interface | Low | Dragging the time signature denominator from 32 or 64 jumps elsewhere | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-07 16:33 |  |
 | 327 | Interface | Low | `Song::fix` now checks every note and lane on every frame with a pending edit | Fixed, not yet verified | 2026-12-04 11:50 | 2026-12-04 15:43 |  |
 | 406 | Interface | Low | A clip drag moves whichever clip now sits at the dragged clip's old index | Fixed, not yet verified | 2026-12-05 13:19 | 2026-12-06 15:28 |  |
@@ -325,7 +329,6 @@ one leaves its group.
 | 423 | Interface | Low | Dragging a rack from the browser into a chain nests a rack inside a rack | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-06 13:44 |  |
 | 171 | Interface | Medium | Stretch ×2 or /2 leaves the loop and markers behind | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-07 01:41 |  |
 | 197 | Interface | Low | The MPE tab freezes the window on a Set with a time signature of 0 | Fixed, not yet verified | 2026-12-04 05:02 | 2026-12-05 15:30 |  |
-| 420 | Interface | Low | Options > Edit Key Map opens Settings every time, even when turning Key Map off | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-05 18:47 |  |
 | 170 | Interface | Medium | Rack macro mappings move to the wrong chain or device | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-07 01:41 |  |
 | 526 | Interface | Medium | Dragging a Multi Sampler zone's End to 0 s makes it play the whole sample | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 08:54 |  |
 | 540 | Interface | Medium | A clip dragged onto another track and then sideways moves the wrong automation (#161's fix doesn't cover it) | Fixed, not yet verified | 2026-12-09 07:46 | 2026-12-09 08:54 |  |
@@ -345,7 +348,6 @@ one leaves its group.
 | 547 | Interface | Low | After Narrow or Widen Grid, the status line names the wrong grid | Fixed, not yet verified | 2026-12-09 07:46 | 2026-12-09 16:40 |  |
 | 548 | Interface | Low | With the computer MIDI keyboard on a non-QWERTY layout, some key mappings never fire and some note keys stop playing | Fixed, not yet verified | 2026-12-09 07:46 | 2026-12-09 16:40 |  |
 | 86 | Tests and startup | High | If the DirectX/Vulkan/Metal renderer can't start, AbleCraft never opens again | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-04 05:42 |  |
-| 83 | Tests and startup | Medium | The "sounds the same with threads" tests can pass without testing anything | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-07 23:05 |  |
 | 89 | Tests and startup | Medium | The device golden test checks nothing for 19 of its runs | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-07 23:05 |  |
 | 90 | Tests and startup | Medium | The worst findings (#1, #17, #34, #55) have no test | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-08 16:11 |  |
 | 439 | Tests and startup | Medium | The command-line modes can hang on exit after loading a hosted plug-in | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 21:13 |  |
@@ -356,11 +358,9 @@ one leaves its group.
 | 93 | Tests and startup | Low | The codec and export tests only check the left channel | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-07 23:05 |  |
 | 94 | Tests and startup | Low | A test opens the machine's real audio devices | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-07 23:05 |  |
 | 96 | Tests and startup | Low | A missing icon file builds the Windows exe without its icon, silently | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-07 23:05 |  |
-| 180 | Tests and startup | Medium | The sound comparisons in tests miss NaN | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-07 23:05 |  |
 | 181 | Tests and startup | Medium | 68 device golden runs are just the input passed through | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-07 23:05 |  |
 | 182 | Tests and startup | Medium | The device golden test skips devices missing from the recording | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-07 23:05 |  |
 | 298 | Tests and startup | Medium | The edit fuzz never plays most of the Sets it makes | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-08 16:11 |  |
-| 483 | Tests and startup | Medium | The two new FFT misuse tests fail in CI, which tests the release build | Fixed, not yet verified | 2026-12-09 06:57 | 2026-12-09 08:32 |  |
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
 | 184 | Tests and startup | Low | The edit fuzz copies #56's bug and cannot see that kind of damage | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-08 16:11 |  |
 | 189 | Tests and startup | Low | The benchmark report says "best of three" but runs five | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-07 23:05 |  |
@@ -378,7 +378,6 @@ one leaves its group.
 | 454 | Tests and startup | Low | The giant-Set report says it reopened whole after comparing only the track count | Fixed, not yet verified | 2026-12-05 14:26 | 2026-12-06 13:32 |  |
 | 549 | Tests and startup | Low | `--stress` exits 0 when the giant Set doesn't reopen whole (#186 again) | Fixed, not yet verified | 2026-12-09 07:52 | 2026-12-09 13:10 |  |
 | 552 | Tests and startup | Low | `--mcp` exits 0 when the MCP server stops on an error | Fixed, not yet verified | 2026-12-09 07:52 | 2026-12-09 13:10 |  |
-| 553 | Tests and startup | Low | The rule that puts the Graphics setting back to OpenGL has no test, though it has broken three times | Fixed, not yet verified | 2026-12-09 07:52 | 2026-12-09 17:45 |  |
 | 554 | Tests and startup | Low | `play_test_no_note_hangs` passes in its Latch and Echo cases even if no note ever sounds | Fixed, not yet verified | 2026-12-09 07:52 | 2026-12-09 17:45 |  |
 | 556 | Tests and startup | Low | The error for two modes at once names only 7 of the 12 modes | Fixed, not yet verified | 2026-12-09 07:52 | 2026-12-09 13:10 |  |
 | 506 | Files | Low | A launch whose hand-over write fails takes the single-instance socket from the copy still running | Fixed, not yet verified | 2026-12-09 07:16 | 2026-12-09 14:20 |  |
@@ -396,15 +395,11 @@ one leaves its group.
 | 514 | Instruments and effects | Low | Cycle Blend and the granular instruments start notes queued before a Stop, which then hang | Fixed, not yet verified | 2026-12-09 07:29 | 2026-12-09 15:30 |  |
 | 515 | Instruments and effects | Low | A stolen granular voice's grains keep playing at the old pitch with the new note's envelope | Fixed, not yet verified | 2026-12-09 07:29 | 2026-12-09 15:30 |  |
 | 516 | Instruments and effects | Low | Stutter Repeat with Grid 1 Bar cuts its slice short below about 28 BPM | Fixed, not yet verified | 2026-12-09 07:29 | 2026-12-09 15:30 |  |
-| 60 | Song model and editing | Medium | The tempo follower does heavy work on the audio thread once a second | Fixed, not yet verified | 2026-12-03 13:32 | 2026-12-08 01:46 |  |
 | 153 | Song model and editing | Medium | Consolidated audio drifts out of time when the tempo changes | Fixed in part, see #518 | 2026-12-03 14:25 | 2026-12-08 02:33 |  |
-| 266 | Song model and editing | Medium | Audio Quantize throws away hand-placed warp markers | Fixed, not yet verified | 2026-12-04 06:30 | 2026-12-08 02:33 |  |
-| 272 | Song model and editing | Low | Slice to New MIDI Track slices audio the clip never plays | Fixed, not yet verified | 2026-12-04 06:30 | 2026-12-08 02:33 |  |
 | 155 | Song model and editing | Low | The Showcase's Info text gets the Fill's follow action backwards | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
 | 148 | Song model and editing | Medium | Save as Default Set drops hosted plug-ins' settings | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-04 07:33 |  |
 | 265 | Song model and editing | Medium | Slice to New MIDI Track can make a track with two instruments | Fixed, not yet verified | 2026-12-04 06:30 | 2026-12-07 01:41 |  |
 | 522 | Song model and editing | Low | Separate Stems on a deactivated clip makes silent, deactivated stems | Fixed, not yet verified | 2026-12-09 07:40 | 2026-12-09 15:30 |  |
-| 525 | Song model and editing | Low | The Tempo Follower can jump on one fresh estimate after a silence | Fixed, not yet verified | 2026-12-09 07:40 | 2026-12-09 15:30 |  |
 | 12 | Build and release | High | Recording is silent in the macOS builds | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 13 | Build and release | Medium | A release mixes builds from different commits | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 11 | Build and release | Medium | A second macOS workflow builds every push twice | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
@@ -472,14 +467,14 @@ one leaves its group.
 
 ## Findings in full, by category
 
-- [Audio engine](review/audio-engine.md) (6)
+- [Audio engine](review/audio-engine.md) (11)
 - [Security and network](review/security-and-network.md) (8)
 - [MIDI](review/midi.md) (4)
-- [Interface](review/interface.md) (67)
+- [Interface](review/interface.md) (65)
 - [Files](review/files.md) (1)
 - [Instruments and effects](review/instruments-and-effects.md) (14)
-- [Song model and editing](review/song-model-and-editing.md) (9)
-- [Tests and startup](review/tests-and-startup.md) (37)
+- [Song model and editing](review/song-model-and-editing.md) (5)
+- [Tests and startup](review/tests-and-startup.md) (33)
 - [Build and release](review/build-and-release.md) (29)
 - [CI](review/ci.md) (15)
 - [Tools and check scripts](review/tools-and-check-scripts.md) (8)
