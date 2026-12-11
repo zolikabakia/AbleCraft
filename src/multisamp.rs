@@ -544,6 +544,31 @@ mod tests {
         out
     }
 
+    /// A note held while its zone gets another sample stops when the sample is set, and the
+    /// zones sent before keep their samples alive until the next re-send, so a new sample can't
+    /// take a freed one's address and pass for it (#510).
+    #[test]
+    fn a_replaced_sample_stops_its_notes() {
+        let mut m = MultiSampler::new();
+        m.prepare(48_000.0, 512, 2);
+        let old: Arc<dyn SampleSource> = Arc::new(Buf(vec![0.5; 48_000]));
+        m.set_param("zone_clear", 1.0);
+        m.set_param("target_zone", 0.0);
+        m.set_sample(Some(old.clone()));
+        m.set_param("z_lo", 0.0);
+        m.set_param("z_hi", 127.0);
+        m.note_on(0, 60, 100);
+        block(&mut m);
+        assert!(m.v.iter().any(|v| v.on && v.note == 60), "the note plays");
+        // the zones sent again: the old sample is still held by the kept zones
+        m.set_param("zone_clear", 1.0);
+        m.set_param("target_zone", 0.0);
+        assert!(Arc::strong_count(&old) > 1, "the zones before keep their sample");
+        let new: Arc<dyn SampleSource> = Arc::new(Buf(vec![0.25; 48_000]));
+        m.set_sample(Some(new));
+        assert!(!m.v.iter().any(|v| v.on && v.note == 60), "the note stops when its sample is replaced");
+    }
+
     #[test]
     fn a_note_plays_its_zone_at_its_pitch() {
         let mut m = two_zones();

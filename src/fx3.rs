@@ -900,6 +900,30 @@ mod tests {
     }
 }
 
+/// Stutter Repeat with Grid 1 Bar at 20 BPM, the slowest tempo, catches a whole bar (12 s),
+/// not a slice cut short by its buffer (#516).
+#[cfg(test)]
+mod stutter_bar_tests {
+    use super::*;
+
+    #[test]
+    fn a_one_bar_slice_fits_at_20_bpm() {
+        let sr = 1_000.0f32;
+        let mut s = StutterRepeat::new();
+        s.prepare(sr, 512, 2);
+        s.set_param("interval", 0.0); // every 1/32
+        s.set_param("grid", 5.0); // 1 Bar
+        s.set_transport(&Transport { playing: true, tempo: 20.0, quarters: 0.0, ..Default::default() });
+        let mut io = vec![vec![0.1f32; 512]; 2];
+        // past the second 1/32 (a beat is 3 s at 20 BPM): a slice is caught
+        for _ in 0..4 {
+            s.process(&mut io, 512);
+        }
+        let bar = (4.0 * 60.0 / 20.0 * sr as f64) as usize;
+        assert_eq!(s.slice, bar, "a whole bar at 20 BPM");
+    }
+}
+
 /// Granular Delay and Triple Filter Delay hold their longest synced times (#133); a fast
 /// Granular Delay grain never starts further back than its line holds (#252).
 #[cfg(test)]

@@ -6,8 +6,8 @@ the record of each finding's status. A group keeps its number for good, so the r
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-11 05:18 UTC: 8 groups with open work (13 open or partly fixed findings), and 18
-groups whose findings are all fixed and wait to be verified. 161 grouped findings are fixed and not
+As of 2026-12-11 05:39 UTC: 8 groups with open work (13 open or partly fixed findings), and 16
+groups whose findings are all fixed and wait to be verified. 148 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -94,7 +94,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #452 (Low - fixed, not yet verified): The capacity test and benchmark start mid-song without chasing the notes already sounding
 - #454 (Low - fixed, not yet verified): The giant-Set report says it reopened whole after comparing only the track count
 
-## 5. Audio thread: allocations, locks and thread starts (7 Medium, 4 Low)
+## 5. Audio thread: allocations, locks and thread starts (5 Medium, 3 Low)
 
 **Shared fix:** Give each device and the engine its buffers in `prepare`, use fixed-size lock-free queues, move frees and thread starts off the audio thread.
 
@@ -103,19 +103,15 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #574 (Low - fixed, not yet verified): After a device panics on a worker thread, its track's controller list is lost and grown again on the audio thread
 - #20 (Medium - fixed in part, see #571): Many more allocations on the audio thread every block
 - #21 (Medium - fixed, not yet verified): The output waits on a lock shared with the input callback
-- #45 (Medium - fixed, not yet verified): Grain Studio allocates hundreds of strings on the audio thread every block
 - #49 (Medium - fixed, not yet verified): Loading a sample into Cycle Blend stalls the audio
-- #391 (Medium - fixed, not yet verified): A drum kit with many macro mappings does quadratic work on every engine sync
 - #394 (Medium - fixed, not yet verified): The granular instruments look up controls by name inside per-sample and per-grain loops
-- #140 (Low - fixed, not yet verified): Grain Stream and Studio can allocate on the audio thread while a key is held
 - #389 (Low - fixed, not yet verified): If the Convolution Reverb's builder thread dies, the reverb stops updating and frees partitions on the audio thread
 
-## 6. Interface details (3 Medium, 24 Low)
+## 6. Interface details (3 Medium, 21 Low)
 
 **Shared fix:** Small per-widget fixes.
 
 - #548 (Low - fixed, not yet verified): With the computer MIDI keyboard on a non-QWERTY layout, some key mappings never fire and some note keys stop playing
-- #547 (Low - fixed, not yet verified): After Narrow or Widen Grid, the status line names the wrong grid
 - #535 (Low - fixed, not yet verified): A saved thread count above this computer's cores shows no choice in Settings but stays in use
 - #533 (Low - fixed, not yet verified): After slicing or deleting a zone, the zone count under the editor is out of date for a frame
 - #532 (Low - fixed, not yet verified): The Generate picker marks no entry when a clip stores an index past the end
@@ -123,7 +119,6 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #528 (Low - fixed, not yet verified): The Tuner names octaves one higher than the rest of AbleCraft
 - #527 (Low - fixed, not yet verified): A zone's Start and End fields can cross, leaving a zone that plays one frame
 - #526 (Medium - fixed, not yet verified): Dragging a Multi Sampler zone's End to 0 s makes it play the whole sample
-- #522 (Low - fixed, not yet verified): Separate Stems on a deactivated clip makes silent, deactivated stems
 - #509 (Low - fixed, not yet verified): A second, different file dialog asked for in the same frame is silently dropped
 - #161 (Medium - fixed in part, see #540): Moving an arrangement clip sweeps up automation it passes over
 - #197 (Low - fixed, not yet verified): The MPE tab freezes the window on a Set with a time signature of 0
@@ -135,7 +130,6 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #176 (Low - fixed, not yet verified): Loading Cycle Blend's source B also fills an empty A
 - #295 (Low - fixed, not yet verified): Dragging the time signature denominator from 32 or 64 jumps elsewhere
 - #410 (Low - fixed, not yet verified): A Ctrl+drag on notes that ends where it started leaves a duplicate on top of each note
-- #414 (Low - fixed, not yet verified): With tap-to-start on and a 1/x time signature, the first tap starts playback at the old tempo
 - #421 (Low - fixed, not yet verified): The Clip panel's Start, End, Position and Length can show an impossible sixteenth
 - #424 (Low - fixed, not yet verified): An effect added to an empty drum pad names its chain after the wrong note
 - #425 (Low - fixed, not yet verified): The drum pad panel's Volume knob jumps a quiet pad up and can store a macro's value
@@ -199,19 +193,12 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #170 (Medium - fixed, not yet verified): Rack macro mappings move to the wrong chain or device
 - #406 (Low - fixed, not yet verified): A clip drag moves whichever clip now sits at the dragged clip's old index
 
-## 14. Multi Sampler, SoundFont and SFZ playback (1 Low)
-
-**Shared fix:** Rework the Multi Sampler's loop, release and event order, and read the SFZ/SF2 settings it already supports.
-
-- #510 (Low - fixed, not yet verified): A Multi Sampler voice can keep playing a replaced sample at the old position and pitch
-
-## 19. Hanging notes (1 Medium, 3 Low)
+## 19. Hanging notes (1 Medium, 2 Low)
 
 **Shared fix:** Track sounding notes per output and send note-offs whenever a route, chain, effect or the engine changes or stops.
 
 - #578 (Low): Lifting the sustain pedal while a rack chain is muted doesn't reach its instrument (#569's fix doesn't cover it)
 - #577 (Medium): A muted rack chain leaves a Chord effect's added notes hanging (#569's fix doesn't cover it)
-- #514 (Low - fixed, not yet verified): Cycle Blend and the granular instruments start notes queued before a Stop, which then hang
 - #174 (Low - fixed, not yet verified): The Drum Synth's pads can leave a note held
 
 ## 22. Network Sync (2 Medium, 1 Low, 1 Info)
@@ -223,13 +210,12 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #192 (Medium - fixed, not yet verified): A copy joining Network Sync can switch the session to its own tempo
 - #368 (Low - fixed, not yet verified): Network Sync shows as on with no error when its thread cannot start
 
-## 32. Audio thread: too much work in one block (1 Medium, 2 Low)
+## 32. Audio thread: too much work in one block (1 Medium, 1 Low)
 
 **Shared fix:** Bound the work per block (partitioned convolution, spreading fills, moving windows in blocks).
 
 - #390 (Medium - fixed, not yet verified): The Convolution Reverb with a long Decay is likely to overload the audio thread at high sample rates
 - #253 (Low - fixed, not yet verified): The spectral effects move their whole input window every sample
-- #397 (Low - fixed, not yet verified): A burst of notes on a Plucked Duo Synth can overload one audio block
 
 ## 20. Playback, launching and the loop (2 Medium)
 
@@ -244,12 +230,11 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #6 (Low - fixed, not yet verified): Access tokens come from a hasher, not the system's random source
 
-## 38. Comments and process (1 Low, 1 Info)
+## 38. Comments and process (1 Info)
 
 **Shared fix:** Move or update the comments; keep fixes going through pull requests.
 
 - #329 (Info): The fix commits reached `main` without a pull request
-- #155 (Low - fixed, not yet verified): The Showcase's Info text gets the Fill's follow action backwards
 
 ## 21. MCP: tool behaviour (3 Medium)
 
@@ -286,13 +271,11 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #244 (Medium - fixed, not yet verified): One NaN sample in an impulse response makes the Convolution Reverb output NaN for good
 
-## 7. Effect and instrument sound bugs (3 Low)
+## 7. Effect and instrument sound bugs (1 Low)
 
 **Shared fix:** Per-device fixes, each checked with the golden and every-control tests.
 
 - #579 (Low): An effect in a rack chain gets its sidechain key without Delay Compensation (#573's fix doesn't cover it)
-- #515 (Low - fixed, not yet verified): A stolen granular voice's grains keep playing at the old pitch with the new note's envelope
-- #516 (Low - fixed, not yet verified): Stutter Repeat with Grid 1 Bar cuts its slice short below about 28 BPM
 
 ## 30. Browser (2 Low)
 
@@ -300,12 +283,6 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #534 (Low - fixed, not yet verified): The browser's Back and Forward keep Show Similar Files and the old folder lists
 - #76 (Low - fixed, not yet verified): Show Similar Files freezes the window while it analyses every sample
-
-## 15. Devices placed where the interface would refuse them (1 Medium)
-
-**Shared fix:** One `place_device` rule (one instrument per MIDI track, MIDI effects only on MIDI tracks, no rack in a rack) used by MCP, paste, hot-swap, convert, slice, extract and ungroup.
-
-- #265 (Medium - fixed, not yet verified): Slice to New MIDI Track can make a track with two instruments
 
 ## Fixed, waiting to be verified
 

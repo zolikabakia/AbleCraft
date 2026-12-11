@@ -13,11 +13,11 @@ Every finding is in one of two lists:
 
 |  | Count | Verified? |
 |---|---|---|
-| Fixed and verified (in `FIXED.md`) | 386 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 182 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed and verified (in `FIXED.md`) | 399 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
+| Fixed, not yet verified (here) | 169 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 5 | The fixed half isn't verified on its own; the rest isn't fixed yet |
 | Open, not fixed (here) | 8 | Nothing to verify yet |
-| Numbered findings | 581 | 386 fully verified (66 %) |
+| Numbered findings | 581 | 399 fully verified (69 %) |
 
 Separately:
 
@@ -249,8 +249,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-11 the list holds 12 High, 62 Medium and 119 Low findings
-and 2 Info: 8 open, 5 fixed in part and 182 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-11 the list holds 12 High, 59 Medium and 109 Low findings
+and 2 Info: 8 open, 5 fixed in part and 169 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -319,7 +319,6 @@ one leaves its group.
 | 327 | Interface | Low | `Song::fix` now checks every note and lane on every frame with a pending edit | Fixed, not yet verified | 2026-12-04 11:50 | 2026-12-04 15:43 |  |
 | 406 | Interface | Low | A clip drag moves whichever clip now sits at the dragged clip's old index | Fixed, not yet verified | 2026-12-05 13:19 | 2026-12-06 15:28 |  |
 | 410 | Interface | Low | A Ctrl+drag on notes that ends where it started leaves a duplicate on top of each note | Fixed, not yet verified | 2026-12-05 13:19 | 2026-12-07 17:16 |  |
-| 414 | Interface | Low | With tap-to-start on and a 1/x time signature, the first tap starts playback at the old tempo | Fixed, not yet verified | 2026-12-05 13:19 | 2026-12-07 17:16 |  |
 | 421 | Interface | Low | The Clip panel's Start, End, Position and Length can show an impossible sixteenth | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 16:33 |  |
 | 424 | Interface | Low | An effect added to an empty drum pad names its chain after the wrong note | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 17:16 |  |
 | 425 | Interface | Low | The drum pad panel's Volume knob jumps a quiet pad up and can store a macro's value | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 17:16 |  |
@@ -345,7 +344,6 @@ one leaves its group.
 | 536 | Interface | Low | Settings re-applies the performance settings every frame it is shown | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
 | 537 | Interface | Low | The craft theme's JSON is rebuilt before every frame | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
 | 539 | Interface | Low | After New or Open, tracks can show the old Set's lane heights and automation lanes | Fixed, not yet verified | 2026-12-09 07:46 | 2026-12-09 16:40 |  |
-| 547 | Interface | Low | After Narrow or Widen Grid, the status line names the wrong grid | Fixed, not yet verified | 2026-12-09 07:46 | 2026-12-09 16:40 |  |
 | 548 | Interface | Low | With the computer MIDI keyboard on a non-QWERTY layout, some key mappings never fire and some note keys stop playing | Fixed, not yet verified | 2026-12-09 07:46 | 2026-12-09 16:40 |  |
 | 86 | Tests and startup | High | If the DirectX/Vulkan/Metal renderer can't start, AbleCraft never opens again | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-04 05:42 |  |
 | 89 | Tests and startup | Medium | The device golden test checks nothing for 19 of its runs | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-07 23:05 |  |
@@ -381,25 +379,14 @@ one leaves its group.
 | 554 | Tests and startup | Low | `play_test_no_note_hangs` passes in its Latch and Echo cases even if no note ever sounds | Fixed, not yet verified | 2026-12-09 07:52 | 2026-12-09 17:45 |  |
 | 556 | Tests and startup | Low | The error for two modes at once names only 7 of the 12 modes | Fixed, not yet verified | 2026-12-09 07:52 | 2026-12-09 13:10 |  |
 | 506 | Files | Low | A launch whose hand-over write fails takes the single-instance socket from the copy still running | Fixed, not yet verified | 2026-12-09 07:16 | 2026-12-09 14:20 |  |
-| 45 | Instruments and effects | Medium | Grain Studio allocates hundreds of strings on the audio thread every block | Fixed, not yet verified | 2026-12-03 13:28 | 2026-12-08 00:13 |  |
 | 49 | Instruments and effects | Medium | Loading a sample into Cycle Blend stalls the audio | Fixed, not yet verified | 2026-12-03 13:28 | 2026-12-08 14:07 |  |
 | 390 | Instruments and effects | Medium | The Convolution Reverb with a long Decay is likely to overload the audio thread at high sample rates | Fixed, not yet verified | 2026-12-05 13:13 | 2026-12-08 16:38 |  |
-| 391 | Instruments and effects | Medium | A drum kit with many macro mappings does quadratic work on every engine sync | Fixed, not yet verified | 2026-12-05 13:13 | 2026-12-08 00:13 |  |
 | 394 | Instruments and effects | Medium | The granular instruments look up controls by name inside per-sample and per-grain loops | Fixed, not yet verified | 2026-12-05 13:13 | 2026-12-08 00:13 |  |
-| 140 | Instruments and effects | Low | Grain Stream and Studio can allocate on the audio thread while a key is held | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-08 00:13 |  |
 | 253 | Instruments and effects | Low | The spectral effects move their whole input window every sample | Fixed, not yet verified | 2026-12-04 06:23 | 2026-12-08 00:13 |  |
 | 389 | Instruments and effects | Low | If the Convolution Reverb's builder thread dies, the reverb stops updating and frees partitions on the audio thread | Fixed, not yet verified | 2026-12-05 13:13 | 2026-12-08 00:13 |  |
-| 397 | Instruments and effects | Low | A burst of notes on a Plucked Duo Synth can overload one audio block | Fixed, not yet verified | 2026-12-05 13:13 | 2026-12-08 00:13 |  |
 | 244 | Instruments and effects | Medium | One NaN sample in an impulse response makes the Convolution Reverb output NaN for good | Fixed, not yet verified | 2026-12-04 06:23 | 2026-12-05 15:30 |  |
-| 510 | Instruments and effects | Low | A Multi Sampler voice can keep playing a replaced sample at the old position and pitch | Fixed, not yet verified | 2026-12-09 07:16 | 2026-12-09 14:20 |  |
-| 514 | Instruments and effects | Low | Cycle Blend and the granular instruments start notes queued before a Stop, which then hang | Fixed, not yet verified | 2026-12-09 07:29 | 2026-12-09 15:30 |  |
-| 515 | Instruments and effects | Low | A stolen granular voice's grains keep playing at the old pitch with the new note's envelope | Fixed, not yet verified | 2026-12-09 07:29 | 2026-12-09 15:30 |  |
-| 516 | Instruments and effects | Low | Stutter Repeat with Grid 1 Bar cuts its slice short below about 28 BPM | Fixed, not yet verified | 2026-12-09 07:29 | 2026-12-09 15:30 |  |
 | 153 | Song model and editing | Medium | Consolidated audio drifts out of time when the tempo changes | Fixed in part, see #518 | 2026-12-03 14:25 | 2026-12-08 02:33 |  |
-| 155 | Song model and editing | Low | The Showcase's Info text gets the Fill's follow action backwards | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
 | 148 | Song model and editing | Medium | Save as Default Set drops hosted plug-ins' settings | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-04 07:33 |  |
-| 265 | Song model and editing | Medium | Slice to New MIDI Track can make a track with two instruments | Fixed, not yet verified | 2026-12-04 06:30 | 2026-12-07 01:41 |  |
-| 522 | Song model and editing | Low | Separate Stems on a deactivated clip makes silent, deactivated stems | Fixed, not yet verified | 2026-12-09 07:40 | 2026-12-09 15:30 |  |
 | 12 | Build and release | High | Recording is silent in the macOS builds | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 13 | Build and release | Medium | A release mixes builds from different commits | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 11 | Build and release | Medium | A second macOS workflow builds every push twice | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
@@ -460,10 +447,10 @@ one leaves its group.
 - [Audio engine](review/audio-engine.md) (11)
 - [Security and network](review/security-and-network.md) (8)
 - [MIDI](review/midi.md) (4)
-- [Interface](review/interface.md) (65)
+- [Interface](review/interface.md) (63)
 - [Files](review/files.md) (1)
-- [Instruments and effects](review/instruments-and-effects.md) (14)
-- [Song model and editing](review/song-model-and-editing.md) (5)
+- [Instruments and effects](review/instruments-and-effects.md) (6)
+- [Song model and editing](review/song-model-and-editing.md) (2)
 - [Tests and startup](review/tests-and-startup.md) (33)
 - [Build and release](review/build-and-release.md) (29)
 - [CI](review/ci.md) (15)

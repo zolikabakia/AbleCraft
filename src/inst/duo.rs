@@ -514,6 +514,17 @@ mod tests {
         x.windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count()
     }
 
+    /// A pluck writes nothing up front: its noise goes into the string as the read head first
+    /// reaches it, so a burst of note-ons can't fill 9,728 samples each in one block (#397).
+    #[test]
+    fn a_pluck_fills_the_string_as_it_is_read() {
+        let mut e = Eng::new();
+        let mut rng = 1u32;
+        pluck(&mut e, &mut rng);
+        assert!(e.ks.iter().all(|&v| v == 0.0), "nothing written at the pluck");
+        assert_eq!(e.ks_lo, KS_MAX, "all of it still to fill");
+    }
+
     /// Notes told apart by id: two of one pitch are two voices, and one's note-off leaves the
     /// other sounding; a note moved by a MIDI effect (sounding A4, sent as A3) still gets its
     /// own expression by its id.

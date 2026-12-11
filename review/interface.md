@@ -428,16 +428,6 @@ note; with 100,000 notes that is stutter and memory churn.
 
 **Fix:** on release of a copying note drag with no movement, remove the copies the same way.
 
-### - [x] 414. With tap-to-start on and a 1/x time signature, the first tap starts playback at the old tempo (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-05 13:19 UTC, commit `db0b913` (targeted review of the main interface views: `app`, `arrange`, `session`, `detail`, by risk)
-- **Fixed:** 2026-12-07 17:16 UTC, on top of commit `4c07b09`. Tap to start waits for two taps at least, so a 1/x signature doesn't start at the old tempo on the first tap.
-
-`src/app.rs:2281`: the check `tap_times.len() >= sig_num.max(1)` is true on the first tap when the signature is 1/4, before any tempo is measured.
-
-**Fix:** require at least two taps (or sig_num + 1) before starting.
-
 ### - [x] 415. View > Zoom In makes the interface smaller on a display scaled above 100 % (Medium)
 
 - **Status:** Fixed, not yet verified
@@ -708,16 +698,6 @@ or after the insert point.
 `src/arrange.rs:829`: after a lane change the drag goes on with `arr_move_auto`, recorded from the source track's lanes (lane index, beat, value), and later moves call `move_clip_automation(dst, ...)`, which looks those records up in the destination's lanes, while the source track's points stay where the earlier moves left them. A clip on track 1 over a volume point (beat 4, 0.5), with track 2's lane 0 also having a point at beat 4 of 0.5, dragged onto track 2 and 2 beats sideways moves track 2's own point to beat 6 and leaves track 1's half-moved.
 
 **Fix:** On a lane change, clear `arr_move_auto` (or record the destination's points again) so the records never apply to another track.
-
-### - [x] 547. After Narrow or Widen Grid, the status line names the wrong grid (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-09 07:46 UTC, commit `af9fea6` (medium review of part 6a, interface main views)
-- **Fixed:** 2026-12-09 16:40 UTC, on top of commit `289c039`. Narrow and Widen Grid name the grid as the lanes' corner does (1/8, 1/2, 2/1...).
-
-`src/arrange.rs:1696`: `arr_grid_step` reports `grid_name(self.arr_grid())`, which knows only 1/16, 1/4, 1 Bar and 4 Bars, so 1/8 reads '1/4', 1/2 reads '1 Bar' and 2 or 8 bars read '4 Bars', while the lanes' corner label uses `grid_fraction` and is right. Narrow Grid from 1/4 says 'Grid: 1/4'.
-
-**Fix:** Use `grid_fraction(self.arr_grid())` for the status text.
 
 ### - [x] 548. With the computer MIDI keyboard on a non-QWERTY layout, some key mappings never fire and some note keys stop playing (Low)
 

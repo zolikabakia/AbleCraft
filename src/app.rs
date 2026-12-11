@@ -7942,6 +7942,33 @@ mod app_tests {
         assert_eq!(kinds, ["drum_synth", "chorus"], "the effect after the instrument");
     }
 
+    /// Slice to New MIDI Track on a Set whose default MIDI track has an instrument and an
+    /// effect: the slicer's kit takes the instrument's place, the effect stays after it - one
+    /// instrument, never two (#265).
+    #[test]
+    fn slicing_puts_one_instrument_on_a_default_track() {
+        let dir = std::env::temp_dir().join(format!("ablecraft-slice-default-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let mut app = App::for_tests();
+        app.path = Some(dir.join("Set.ablecraft"));
+        let mut d = crate::model::Track::new(1, "1 MIDI", TrackKind::Midi, [0, 0, 0]);
+        d.devices = vec![app.song.device("subtractive_synth").unwrap(), app.song.device("chorus").unwrap()];
+        app.prefs.default_midi_track = Some(serde_json::to_string(&d).unwrap());
+        let t = app.song.add_track(TrackKind::Audio, 0);
+        let data = Arc::new(AudioData::new(48_000.0, vec![(0..96_000).map(|i| (i as f32 * 0.01).sin() * 0.5).collect()]));
+        let mut c = Clip::midi("loop", [0, 0, 0], 4.0);
+        c.audio = Some(AudioRef { path: "loop.wav".into(), data: Some(data) });
+        app.song.tracks[t].slots = vec![Some(c)];
+        app.finish_edit();
+        app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
+        app.slice_to_new_midi_track(3);
+        let _ = std::fs::remove_dir_all(&dir);
+        let nt = app.song.tracks.iter().find(|tr| tr.kind == TrackKind::Midi && tr.name == "loop").expect("the sliced track");
+        let kinds: Vec<&str> = nt.devices.iter().map(|d| d.kind.as_str()).collect();
+        assert_eq!(nt.devices.iter().filter(|d| d.is_instrument()).count(), 1, "{kinds:?}");
+        assert_eq!(kinds.last(), Some(&"chorus"), "the effect after the kit: {kinds:?}");
+    }
+
     /// A looped arrangement clip is converted one pass at a time: each hit at its beat in the
     /// loop, not spread over the whole length the clip plays for (#118).
     #[test]
@@ -8218,6 +8245,56 @@ mod app_tests {
         app.song.locators.remove(2);
         app.keep_locator_pick();
         assert_eq!(app.sel_locator, None);
+    }
+
+    /// Separate Stems on a clip that was switched off makes stems that play: each stem's clip
+    /// is switched on, standing in for the original (#522).
+    #[test]
+    fn stems_of_a_switched_off_clip_play() {
+        let dir = std::env::temp_dir().join(format!("ablecraft-stems-off-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let mut app = App::for_tests();
+        app.path = Some(dir.join("Set.ablecraft"));
+        let t = app.song.add_track(TrackKind::Audio, 0);
+        let data = Arc::new(crate::model::AudioData::new(8_000.0, vec![(0..16_000).map(|i| (i as f32 * 0.05).sin() * 0.5).collect()]));
+        let mut c = crate::model::Clip::midi("mix", [0, 0, 0], 4.0);
+        c.audio = Some(crate::model::AudioRef { path: "mix.wav".into(), data: Some(data) });
+        c.active = false;
+        app.song.tracks[t].slots[0] = Some(c);
+        app.finish_edit();
+        app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
+        app.separate_stems();
+        let _ = std::fs::remove_dir_all(&dir);
+        let stems: Vec<_> = app.song.tracks.iter().filter_map(|tr| tr.slots.first().cloned().flatten()).filter(|c| c.name.starts_with("mix ")).collect();
+        assert!(!stems.is_empty(), "stems made: {}", app.status);
+        assert!(stems.iter().all(|c| c.active), "every stem switched on");
+    }
+
+    /// With Start Playback with Tap Tempo on and a 1/x time signature, one tap doesn't start
+    /// playback at the old tempo: two taps start it at the tapped one (#414).
+    #[test]
+    fn tap_to_start_waits_for_a_tempo() {
+        let mut app = App::for_tests();
+        app.prefs.tap_starts = true;
+        app.song.sig_num = 1;
+        app.song.tempo = 90.0;
+        app.tap_tempo(10.0);
+        assert!(!app.engine.lock().playing, "one tap gives no tempo: not started");
+        app.tap_tempo(10.5);
+        assert!(app.engine.lock().playing, "started on the second tap");
+        assert_eq!(app.song.tempo, 120.0, "at the tapped tempo");
+    }
+
+    /// Narrow Grid names the grid it lands on as the lanes' corner does: a beat narrowed is
+    /// 1/8, not "1/4" (#547).
+    #[test]
+    fn narrow_grid_names_the_grid_it_lands_on() {
+        let mut app = App::for_tests();
+        app.arr_fixed = Some(1.0);
+        app.arr_grid_step(true);
+        assert_eq!(app.arr_fixed, Some(0.5));
+        assert_eq!(app.status, format!("Grid: {}", crate::arrange::grid_fraction(0.5)));
+        assert_eq!(app.status, "Grid: 1/8");
     }
 
     /// A recording too long to analyse in one go is refused with a note, not worked on until the

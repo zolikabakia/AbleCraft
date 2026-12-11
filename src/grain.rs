@@ -1304,6 +1304,44 @@ mod tests {
 
     /// The sustain pedal holds a granular note until it comes up; All Notes Off and Reset All
     /// Controllers work as on every instrument (#132, #251).
+    /// A Stop's all-notes-off drops a note-on queued for the block: it doesn't start after it,
+    /// held, with nothing to end it (#514).
+    #[test]
+    fn a_note_queued_before_a_stop_never_starts() {
+        for mut g in [Granular::player(), Granular::stream(), Granular::studio()] {
+            g.prepare(48_000.0, 512, 2);
+            g.set_sample(Some(tone()));
+            g.note_on(300, 60, 100);
+            g.all_notes_off();
+            let mut io = vec![vec![0.0f32; 512]; 2];
+            g.process(&mut io, 512);
+            assert!(g.voices.iter().all(|v| !v.held), "no note held after the Stop");
+        }
+    }
+
+    /// A voice taken for a new note while all are busy lets go of the grains of the note it
+    /// played: none of them goes on at the old pitch with the new note's level (#515).
+    #[test]
+    fn a_stolen_voice_drops_its_old_grains() {
+        let mut g = Granular::player();
+        g.prepare(48_000.0, 512, 2);
+        g.set_sample(Some(tone()));
+        let n = g.max_voices() as u8;
+        for k in 0..n {
+            g.note_on(0, 40 + k, 100);
+        }
+        let mut io = vec![vec![0.0f32; 512]; 2];
+        for _ in 0..4 {
+            g.process(&mut io, 512);
+        }
+        assert!(g.voices[..n as usize].iter().all(|v| v.on), "every voice busy");
+        assert!(g.grains.iter().any(|x| x.on && x.age > 64), "grains playing");
+        g.note_on(0, 100, 100);
+        g.process(&mut io, 64);
+        let k = g.voices.iter().position(|v| v.on && v.note == 100).expect("the new note took a voice");
+        assert!(g.grains.iter().filter(|x| x.on && x.voice == k).all(|x| x.age <= 64), "only the new note's grains on its voice");
+    }
+
     #[test]
     fn granular_takes_the_pedal_and_the_panic_messages() {
         let mut g = Granular::player();

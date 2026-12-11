@@ -724,6 +724,21 @@ mod tests {
     }
 
     /// Cycle Blend takes the pitch bend, the sustain pedal and the panic messages (#132, #249).
+    /// A Stop's all-notes-off drops a note-on queued for the block: it doesn't start after it,
+    /// held, with nothing to end it (#514).
+    #[test]
+    fn a_note_queued_before_a_stop_never_starts() {
+        let mut c = CycleBlend::new();
+        c.prepare(SR, 512, 2);
+        let b: Arc<dyn SampleSource> = Arc::new(soundcraft_dsp::SampleBuffer { sample_rate: SR, channels: vec![tone(220.0, 0.0, 1.0)] });
+        c.set_sample(Some(b));
+        c.note_on(300, 57, 100);
+        c.all_notes_off();
+        let mut io = vec![vec![0.0f32; 512]; 2];
+        c.process(&mut io, 512);
+        assert!(c.v.iter().all(|v| !v.held), "no note held after the Stop");
+    }
+
     #[test]
     fn cycle_blend_takes_bend_pedal_and_panic() {
         let mut c = CycleBlend::new();

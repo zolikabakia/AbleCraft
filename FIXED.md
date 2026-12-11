@@ -9,7 +9,7 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES.md` under a new number that names the old one.
 
-On 2026-12-11 this list holds 386 findings: 22 High, 191 Medium and 173 Low.
+On 2026-12-11 this list holds 399 findings: 22 High, 194 Medium and 183 Low.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
@@ -124,7 +124,7 @@ of the commit that took the finding off the open list (named after it).
 | 470 | Medium | After the output changes sample rate, MIDI clock out stops |  | 2026-12-07 01:41, `b0988b6` | Test `a_new_output_rate_keeps_midi_out_and_the_groove` |
 | 492 | Medium | All Notes Off from a keyboard leaves channel 1's notes and earlier notes on a channel held, and cuts other channels' notes | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `all_notes_off_ends_every_note_of_its_channel`, checked to fail with the fix taken out |
 
-## Interface (76)
+## Interface (78)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -204,6 +204,8 @@ of the commit that took the finding off the open list (named after it).
 | 546 | Low | Deleting an arrangement clip leaves the multi-clip selection naming other clips | 2026-12-09 16:40 | 2026-12-09 18:40 | Test `the_picked_clips_stay_the_same_clips`, checked to fail with the fix taken out |
 | 294 | Low | The test tone's audio is freed on the audio thread | 2026-12-08 01:46 | 2026-12-11 | Test `the_test_tone_is_not_freed_by_the_engine`, checked to fail with `test_tone_keep` taken out |
 | 420 | Low | Options > Edit Key Map opens Settings every time, even when turning Key Map off | 2026-12-05 18:47 | 2026-12-11 | Test `map_modes_toggle_one_at_a_time`, checked to fail with Settings opened again by the toggle (the menu item calls the same `toggle_map_mode`) |
+| 414 | Low | With tap-to-start on and a 1/x time signature, the first tap starts playback at the old tempo | 2026-12-07 17:16 | 2026-12-11 | Test `tap_to_start_waits_for_a_tempo` (new), checked to fail with the fix taken out |
+| 547 | Low | After Narrow or Widen Grid, the status line names the wrong grid | 2026-12-09 16:40 | 2026-12-11 | Test `narrow_grid_names_the_grid_it_lands_on` (new), checked to fail with the fix taken out (named by `grid_name`) |
 
 ## Files (63)
 
@@ -273,7 +275,7 @@ of the commit that took the finding off the open list (named after it).
 | 502 | Low | An empty or damaged `instance.key` breaks single-instance for good | 2026-12-09 13:10 | 2026-12-09 18:40 | Test `a_damaged_key_is_replaced_and_kept`, checked to fail with the fix taken out |
 | 508 | Low | Two SoundFonts of one name can share a sample folder when their 32-bit hashes collide | 2026-12-09 14:20 | 2026-12-09 18:40 | Test `a_folder_shared_by_two_fonts_keeps_both_sounds`, checked to fail with the fix taken out |
 
-## Instruments and effects (58)
+## Instruments and effects (66)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -335,8 +337,16 @@ of the commit that took the finding off the open list (named after it).
 | 512 | Medium | Duo Synth: with the pedal down, a key struck again is cut off at pedal-up (#131 again) | 2026-12-09 11:14 | 2026-12-09 18:40 | Test `a_key_struck_again_under_the_pedal_stays`, checked to fail with the fix taken out |
 | 517 | Low | The Saturating Limiter reports less latency than it adds when 3 ms isn't a whole number of samples | 2026-12-09 13:10 | 2026-12-09 18:40 | Test `the_delay_is_the_latency_reported_at_44_1`, checked to fail with the fix taken out |
 | 513 | Low | The six drum synths ignore All Sound Off and All Notes Off (#396 again) | 2026-12-09 15:30 | 2026-12-09 18:40 | Test `drum_synths_obey_the_all_offs`, checked to fail with the fix taken out |
+| 45 | Medium | Grain Studio allocates hundreds of strings on the audio thread every block | 2026-12-08 00:13 | 2026-12-11 | Test `held_chords_play_without_asking_for_memory`, checked to fail with Grain Studio's modulation amounts looked up by a built name again |
+| 140 | Low | Grain Stream and Studio can allocate on the audio thread while a key is held | 2026-12-08 00:13 | 2026-12-11 | Test `held_chords_play_without_asking_for_memory`, checked to fail with `nexpr` made without room |
+| 391 | Medium | A drum kit with many macro mappings does quadratic work on every engine sync | 2026-12-08 00:13 | 2026-12-11 | Test `many_mappings_apply_once_and_are_capped`, checked to fail with the cap taken out and, separately, with the macros applied on every push |
+| 397 | Low | A burst of notes on a Plucked Duo Synth can overload one audio block | 2026-12-08 00:13 | 2026-12-11 | Test `a_pluck_fills_the_string_as_it_is_read` (new), checked to fail with the fix taken out (the whole string filled at the pluck) |
+| 510 | Low | A Multi Sampler voice can keep playing a replaced sample at the old position and pitch | 2026-12-09 14:20 | 2026-12-11 | Test `a_replaced_sample_stops_its_notes` (new), checked to fail with either half of the fix taken out (the zones before kept with their samples; the voice stopped when its sample is set) |
+| 514 | Low | Cycle Blend and the granular instruments start notes queued before a Stop, which then hang | 2026-12-09 15:30 | 2026-12-11 | Tests `a_note_queued_before_a_stop_never_starts` (new, Cycle Blend and the three granular instruments), each checked to fail with its fix taken out |
+| 515 | Low | A stolen granular voice's grains keep playing at the old pitch with the new note's envelope | 2026-12-09 15:30 | 2026-12-11 | Test `a_stolen_voice_drops_its_old_grains` (new), checked to fail with the fix taken out |
+| 516 | Low | Stutter Repeat with Grid 1 Bar cuts its slice short below about 28 BPM | 2026-12-09 15:30 | 2026-12-11 | Test `a_one_bar_slice_fits_at_20_bpm` (new), checked to fail with the fix taken out (an 8.5 s buffer) |
 
-## Song model and editing (55)
+## Song model and editing (58)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -395,6 +405,9 @@ of the commit that took the finding off the open list (named after it).
 | 266 | Medium | Audio Quantize throws away hand-placed warp markers | 2026-12-08 02:33 | 2026-12-11 | Test `audio_quantize_keeps_hand_placed_markers`, checked to fail with the fix taken out |
 | 272 | Low | Slice to New MIDI Track slices audio the clip never plays | 2026-12-08 02:33 | 2026-12-11 | Test `slicing_takes_only_the_audio_played`, checked to fail with either half of the fix taken out (slot clip End, arrangement loop end) |
 | 525 | Low | The Tempo Follower can jump on one fresh estimate after a silence | 2026-12-09 15:30 | 2026-12-11 | Tests `silence_forgets_a_waiting_estimate` (new) and `a_jump_needs_two_estimates_that_agree`, each checked to fail with its half of the fix taken out |
+| 155 | Low | The Showcase's Info text gets the Fill's follow action backwards | 2026-12-05 21:13 | 2026-12-11 | A text change: reading the code on 2026-12-11 shows the Info text saying the Fill is followed by the clip above it, and `demo.rs` giving it `FollowAction::Previous` |
+| 265 | Medium | Slice to New MIDI Track can make a track with two instruments | 2026-12-07 01:41 | 2026-12-11 | Test `slicing_puts_one_instrument_on_a_default_track` (new), checked to fail with the fix taken out (the kit pushed after the default track's synth) |
+| 522 | Low | Separate Stems on a deactivated clip makes silent, deactivated stems | 2026-12-09 15:30 | 2026-12-11 | Test `stems_of_a_switched_off_clip_play` (new), checked to fail with the fix taken out |
 
 ## Tests and startup (20)
 
