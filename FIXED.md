@@ -9,7 +9,7 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES.md` under a new number that names the old one.
 
-On 2026-12-11 this list holds 376 findings: 22 High, 191 Medium and 163 Low.
+On 2026-12-11 this list holds 386 findings: 22 High, 191 Medium and 173 Low.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
@@ -437,11 +437,21 @@ of the commit that took the finding off the open list (named after it).
 | 307 | Low | On Windows the single-instance check hands over to the person's own AbleCraft |  | 2026-12-07 01:41, `b0988b6` | Check scripts run against the release build: PASS, exit 0; the failure path seen with exit 1 (round 114 of the refactor log) |
 | 311 | Low | mcp-check crashes with a traceback instead of saying what failed |  | 2026-12-07 01:41, `b0988b6` | Check scripts run against the release build: PASS, exit 0; the failure path seen with exit 1 (round 114 of the refactor log) |
 
-## Code quality (3)
+## Code quality (13)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
 | 9 | Low | About 290 clippy findings, all style | 2026-12-04 16:20 | 2026-12-04 16:20 | `cargo clippy --all-targets` runs with no warnings (on Windows) |
 | 489 | Low | `keep_take_room` carries `keep_pool`'s doc comment | 2026-12-09 08:32 | 2026-12-09 18:40 | A comment change: reading the diff shows keep_pool's doc comment back on keep_pool and keep_take_room with its own |
 | 490 | Low | `Fft::process`'s doc says a short buffer is left as it is, but it is now zeroed | 2026-12-09 08:32 | 2026-12-09 18:40 | A comment change: reading the diff shows Fft::process's doc saying a short buffer is filled with silence |
+| 481 | Low | `stems::separate`'s doc comment sits on `MAX_SECS` | 2026-12-07 15:42 | 2026-12-11 | A comment change: reading the code on 2026-12-11 shows `stems::separate` with its own doc comment and `MAX_SECS` with its own |
+| 145 | Low | The `TUNE` table is written but never read | 2026-12-05 20:24 | 2026-12-11 | Dead code and a comment: the code on 2026-12-11 has `TUNE` and `inst::set_tuning_table` gone, and the build and full test suite pass without them (the tuning table is `soundcraft_dsp`'s, which `mtof` reads) and `mtof`'s doc on `mtof` |
+| 243 | Low | A settings doc comment sits on the wrong field | 2026-12-05 20:24 | 2026-12-11 | A comment change: reading the code on 2026-12-11 shows the Appearance trims comment on `brightness`, `default_midi_track` with its own |
+| 339 | Low | `remap_track`'s doc comment starts with another function's text | 2026-12-04 15:43 | 2026-12-11 | A comment change: reading the code on 2026-12-11 shows `delete_time_in`'s two lines on `delete_time_in` and `remap_track` with only its own doc |
+| 351 | Low | `run_effect`'s doc comment sits on `fault` | 2026-12-04 15:43 | 2026-12-11 | A comment change: reading the code on 2026-12-11 shows `run_effect`'s doc on `run_effect` and `fault` with its own |
+| 359 | Low | `run_devices`' doc comment starts with a stray line about rack chains | 2026-12-05 20:24 | 2026-12-11 | A comment change: reading the code on 2026-12-11 shows `run_devices`' doc starting with its own description, no line about rack chains |
+| 399 | Low | Four doc comments sit on the wrong item | 2026-12-05 20:24 | 2026-12-11 | A comment change: reading the code on 2026-12-11 shows `mtof`, `fexp`, `lfo_shape`, `hash_unit`, `effects()` and `instruments()` each with its own doc, and the MIDI Monitor's on `MMON_PARAMS` |
+| 449 | Low | Three doc comments about the command catalog are out of date | 2026-12-05 20:24 | 2026-12-11 | A comment change: reading the code on 2026-12-11 shows `command_run.rs` naming five keys, `commands.rs` saying the keys are dispatched in `command_run.rs`, and no "not commands here" comment |
+| 450 | Low | The plug-in shutdown comment in `main.rs` sits above the graphics fallback | 2026-12-05 20:24 | 2026-12-11 | A comment change: reading the code on 2026-12-11 shows the plug-in shutdown comment above `plugins::finish`, after the graphics fallback |
+| 467 | Low | Four more doc comments sit on the wrong item | 2026-12-07 01:41 | 2026-12-11 | A comment change: reading the code on 2026-12-11 shows `read_saved`, `CLICK_RHYTHMS`, `descendants`, `track_block`, `set_json_of`, `take_hosted_states` and `every_sample_the_set_uses_is_listed` each with its own doc |
 

@@ -13,11 +13,11 @@ Every finding is in one of two lists:
 
 |  | Count | Verified? |
 |---|---|---|
-| Fixed and verified (in `FIXED.md`) | 376 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 192 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed and verified (in `FIXED.md`) | 386 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
+| Fixed, not yet verified (here) | 182 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 5 | The fixed half isn't verified on its own; the rest isn't fixed yet |
 | Open, not fixed (here) | 8 | Nothing to verify yet |
-| Numbered findings | 581 | 376 fully verified (65 %) |
+| Numbered findings | 581 | 386 fully verified (66 %) |
 
 Separately:
 
@@ -249,8 +249,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-11 the list holds 12 High, 62 Medium and 129 Low findings
-and 2 Info: 8 open, 5 fixed in part and 192 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-11 the list holds 12 High, 62 Medium and 119 Low findings
+and 2 Info: 8 open, 5 fixed in part and 182 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -453,16 +453,6 @@ one leaves its group.
 | 436 | Tools and check scripts | Low | remove-unused-files.ps1 cuts the first letter off every path when the repository is at a drive root | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-06 21:36 |  |
 | 568 | Tools and check scripts | Low | single-instance-check.py can end with a traceback instead of FAIL | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 18:05 |  |
 | 329 | Code quality | Info | The fix commits reached `main` without a pull request | Open | 2026-12-04 11:50 | | |
-| 481 | Code quality | Low | `stems::separate`'s doc comment sits on `MAX_SECS` | Fixed, not yet verified | 2026-12-07 01:31 | 2026-12-07 15:42 |  |
-| 145 | Code quality | Low | The `TUNE` table is written but never read | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-05 20:24 |  |
-| 243 | Code quality | Low | A settings doc comment sits on the wrong field | Fixed, not yet verified | 2026-12-04 06:23 | 2026-12-05 20:24 |  |
-| 339 | Code quality | Low | `remap_track`'s doc comment starts with another function's text | Fixed, not yet verified | 2026-12-04 12:39 | 2026-12-04 15:43 |  |
-| 351 | Code quality | Low | `run_effect`'s doc comment sits on `fault` | Fixed, not yet verified | 2026-12-04 14:34 | 2026-12-04 15:43 |  |
-| 359 | Code quality | Low | `run_devices`' doc comment starts with a stray line about rack chains | Fixed, not yet verified | 2026-12-04 18:59 | 2026-12-05 20:24 |  |
-| 399 | Code quality | Low | Four doc comments sit on the wrong item | Fixed, not yet verified | 2026-12-05 13:13 | 2026-12-05 20:24 |  |
-| 449 | Code quality | Low | Three doc comments about the command catalog are out of date | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 20:24 |  |
-| 450 | Code quality | Low | The plug-in shutdown comment in `main.rs` sits above the graphics fallback | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 20:24 |  |
-| 467 | Code quality | Low | Four more doc comments sit on the wrong item | Fixed, not yet verified | 2026-12-06 00:48 | 2026-12-07 01:41 |  |
 | 10 | Dependencies | Low | `url` 2.5.8 has a known hole; one crate is yanked | Fixed, not yet verified | 2026-12-03 02:51 | 2026-12-04 21:10 |  |
 
 ## Findings in full, by category
@@ -478,5 +468,5 @@ one leaves its group.
 - [Build and release](review/build-and-release.md) (29)
 - [CI](review/ci.md) (15)
 - [Tools and check scripts](review/tools-and-check-scripts.md) (8)
-- [Code quality](review/code-quality.md) (11)
+- [Code quality](review/code-quality.md) (1)
 - [Dependencies](review/dependencies.md) (1)

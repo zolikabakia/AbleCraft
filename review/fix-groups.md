@@ -6,8 +6,8 @@ the record of each finding's status. A group keeps its number for good, so the r
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-11 04:59 UTC: 8 groups with open work (13 open or partly fixed findings), and 18
-groups whose findings are all fixed and wait to be verified. 171 grouped findings are fixed and not
+As of 2026-12-11 05:18 UTC: 8 groups with open work (13 open or partly fixed findings), and 18
+groups whose findings are all fixed and wait to be verified. 161 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -244,22 +244,12 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #6 (Low - fixed, not yet verified): Access tokens come from a hasher, not the system's random source
 
-## 38. Comments and process (11 Low, 1 Info)
+## 38. Comments and process (1 Low, 1 Info)
 
 **Shared fix:** Move or update the comments; keep fixes going through pull requests.
 
 - #329 (Info): The fix commits reached `main` without a pull request
-- #481 (Low - fixed, not yet verified): `stems::separate`'s doc comment sits on `MAX_SECS`
-- #145 (Low - fixed, not yet verified): The `TUNE` table is written but never read
 - #155 (Low - fixed, not yet verified): The Showcase's Info text gets the Fill's follow action backwards
-- #243 (Low - fixed, not yet verified): A settings doc comment sits on the wrong field
-- #339 (Low - fixed, not yet verified): `remap_track`'s doc comment starts with another function's text
-- #351 (Low - fixed, not yet verified): `run_effect`'s doc comment sits on `fault`
-- #359 (Low - fixed, not yet verified): `run_devices`' doc comment starts with a stray line about rack chains
-- #399 (Low - fixed, not yet verified): Four doc comments sit on the wrong item
-- #449 (Low - fixed, not yet verified): Three doc comments about the command catalog are out of date
-- #450 (Low - fixed, not yet verified): The plug-in shutdown comment in `main.rs` sits above the graphics fallback
-- #467 (Low - fixed, not yet verified): Four more doc comments sit on the wrong item
 
 ## 21. MCP: tool behaviour (3 Medium)
 
