@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(71).md`](../ISSUES(71).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(75).md`](../ISSUES(75).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-12 UTC: 11 groups with open work (28 open or partly fixed findings), and 10
+As of 2026-12-12 UTC: 12 groups with open work (32 open or partly fixed findings), and 10
 groups whose findings are all fixed and wait to be verified. 37 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
@@ -89,6 +89,15 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #610 (Medium): At any rate but 48 kHz, the Drum Bus's Crunch and Boom filters sit at the wrong frequencies
 - #612 (Medium): In Gate mode, Stutter's Repeat is silent for the first slice of every repeat
 - #611 (Low): After one failed background build, the Convolution Reverb stops following Decay, Predelay and its cuts (#389's fix doesn't cover it)
+
+## 42. Editing commands (3 Medium, 1 Low)
+
+**Shared fix:** Per-command fixes in `editops`, `model` and `actions`: carry envelopes and warping through, warn when a rack's mix changes, follow the arm rules.
+
+- #613 (Medium): Consolidating MIDI clips loses or changes their clip envelopes where no breakpoint falls in the part heard
+- #614 (Medium): Slice to New MIDI Track 'At Hits' cuts warped audio clips away from their hits
+- #615 (Medium): Ungrouping a rack puts its parallel chains in series without a word
+- #616 (Low): The Arm shortcut can arm a group track, and doesn't disarm the others
 
 ## 4. Tests that can pass without testing (3 Low)
 
