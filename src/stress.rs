@@ -112,6 +112,11 @@ pub fn check(s: &Song) -> Result<(), String> {
         if t.slots.len() != n || t.sends.len() != s.returns.len() {
             return Err(format!("{}: {} slots for {n} scenes, {} sends for {} returns", t.name, t.slots.len(), t.sends.len(), s.returns.len()));
         }
+        // (a frozen track's kept copy has a slot for every scene too - #629)
+        if let Some(fz) = t.frozen.as_deref()
+            && fz.slots.len() != n {
+                return Err(format!("{}: its frozen copy has {} slots for {n} scenes", t.name, fz.slots.len()));
+            }
         if let Some(g) = t.group
             && !s.tracks.iter().any(|o| o.uid == g && o.is_group) {
                 return Err(format!("{} is in a group that is gone", t.name));
@@ -254,16 +259,8 @@ fn edit(s: &mut Song, d: &mut Dice, kinds: &[&'static str]) -> &'static str {
             if d.below(2) == 0 && s.scenes.len() < 64 {
                 s.scenes.push(Scene::new(format!("{}", s.scenes.len() + 1)));
             } else if s.scenes.len() > 1 {
-                let k = d.below(s.scenes.len());
-                s.scenes.remove(k);
-                for t in &mut s.tracks {
-                    if k < t.slots.len() {
-                        t.slots.remove(k);
-                    }
-                    if k < t.no_stop.len() {
-                        t.no_stop.remove(k);
-                    }
-                }
+                // (the app's own routine, not a copy of its steps - #629)
+                s.delete_scene(d.below(s.scenes.len()));
             }
             "add or remove a scene"
         }
@@ -566,6 +563,21 @@ mod tests {
         }
         b.tracks[0].auto.push(crate::model::AutoLane { target: AutoTarget::Send(1), points: vec![], unlinked: 0.0 });
         b.remove_return(1);
+        check(&b).unwrap();
+        // (#629) a frozen track's kept copy out of step with the scenes is caught, and deleting
+        // a scene the app's way keeps it in step
+        let mut b = s.clone();
+        while b.scenes.len() < 3 {
+            b.scenes.push(crate::model::Scene::new(format!("{}", b.scenes.len() + 1)));
+        }
+        b.fix();
+        let f = b.tracks[0].clone();
+        b.tracks[0].frozen = Some(Box::new(f));
+        check(&b).unwrap();
+        let mut bad = b.clone();
+        bad.tracks[0].frozen.as_deref_mut().unwrap().slots.pop();
+        assert!(check(&bad).is_err(), "a frozen copy a slot short");
+        assert!(b.delete_scene(1));
         check(&b).unwrap();
     }
 

@@ -200,7 +200,11 @@ pub fn parse(text: &str) -> Vec<Region> {
         let release_trigger = get("trigger").is_some_and(|t| matches!(t.trim(), "release" | "release_key"));
         let later_round = get("seq_position").and_then(|v| v.trim().parse::<f32>().ok()).is_some_and(|p| p > 1.0);
         let later_layer = get("lorand").and_then(|v| v.trim().parse::<f32>().ok()).is_some_and(|r| r > 1e-6);
-        if release_trigger || later_round || later_layer {
+        // a region for a controller only - key -1 (lokey/hikey -1 too) or started by a
+        // controller (on_locc/on_hicc) - isn't played by notes at all (#605)
+        let no_key = ["key", "lokey", "hikey"].iter().any(|k| get(k).is_some_and(|v| v.trim() == "-1"));
+        let cc_trigger = [cur, group, master, global].iter().any(|m| m.keys().any(|k| k.starts_with("on_locc") || k.starts_with("on_hicc")));
+        if release_trigger || later_round || later_layer || no_key || cc_trigger {
             skipped.set(skipped.get() + 1);
             return;
         }
@@ -278,7 +282,7 @@ pub fn parse(text: &str) -> Vec<Region> {
     }
     finish(&header, &cur, &global, &master, &group, &control, &mut regions);
     if skipped.get() > 0 {
-        log::info!("SFZ: {} release-trigger, round-robin or random-layer region(s) left out (one zone plays per key)", skipped.get());
+        log::info!("SFZ: {} release-trigger, round-robin, random-layer or controller-only region(s) left out (one zone plays per key)", skipped.get());
     }
     regions
 }
@@ -576,5 +580,17 @@ mod layer_tests {
         let text = "<region> sample=a1.wav seq_length=2 seq_position=1\n<region> sample=a2.wav seq_length=2 seq_position=2\n<region> sample=rel.wav trigger=release\n<region> sample=r1.wav lorand=0 hirand=0.5\n<region> sample=r2.wav lorand=0.5 hirand=1\n<region> sample=plain.wav";
         let names: Vec<String> = super::parse(text).into_iter().map(|r| r.sample).collect();
         assert_eq!(names, vec!["a1.wav", "r1.wav", "plain.wav"]);
+    }
+}
+
+/// A region for a controller only (key -1, or started by on_locc/on_hicc) is left out: as a zone
+/// it would sound on every key (#605).
+#[cfg(test)]
+mod controller_region_tests {
+    #[test]
+    fn controller_only_regions_are_left_out() {
+        let text = "<region> sample=piano.wav lokey=0 hikey=127\n<region> sample=pedal.wav lokey=-1 hikey=-1\n<region> sample=key.wav key=-1\n<group> on_locc64=64 on_hicc64=127\n<region> sample=down.wav\n<group>\n<region> sample=up.wav on_hicc64=63\n<region> sample=last.wav key=60";
+        let names: Vec<String> = super::parse(text).into_iter().map(|r| r.sample).collect();
+        assert_eq!(names, vec!["piano.wav", "last.wav"]);
     }
 }

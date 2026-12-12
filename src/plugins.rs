@@ -62,6 +62,7 @@ fn configure_in(done: &OnceLock<()>, over: Option<Vec<PathBuf>>, saved: impl FnO
     if let Some(dirs) = over {
         let _ = done.set(());
         soundcraft_clap_host::set_search_paths(Some(dirs.clone()));
+        keep_vst3_dirs(Some(dirs.clone()));
         soundcraft_vst3_host::set_search_paths(Some(dirs));
     } else {
         let (std, extra) = saved();
@@ -85,6 +86,7 @@ fn set_folders_in(done: &OnceLock<()>, over: Option<Vec<PathBuf>>, std: bool, ex
     let _ = done.set(());
     if std && extra.is_empty() {
         soundcraft_clap_host::set_search_paths(None);
+        keep_vst3_dirs(None);
         soundcraft_vst3_host::set_search_paths(None);
         return;
     }
@@ -94,7 +96,24 @@ fn set_folders_in(done: &OnceLock<()>, over: Option<Vec<PathBuf>>, std: bool, ex
     clap.extend(extra.iter().cloned());
     vst3.extend(extra);
     soundcraft_clap_host::set_search_paths(Some(clap));
+    keep_vst3_dirs(Some(vst3.clone()));
     soundcraft_vst3_host::set_search_paths(Some(vst3));
+}
+
+/// The VST3 folders the host was given (None: the standard ones), kept for the scan's own
+/// one-by-one loading: it went through the standard folders whatever was set, and so loaded a
+/// plug-in the person had kept out (#602).
+static VST3_DIRS: std::sync::Mutex<Option<Vec<PathBuf>>> = std::sync::Mutex::new(None);
+
+fn keep_vst3_dirs(dirs: Option<Vec<PathBuf>>) {
+    if let Ok(mut g) = VST3_DIRS.lock() {
+        *g = dirs;
+    }
+}
+
+/// The folders the VST3 host scans now.
+fn vst3_scan_dirs() -> Vec<PathBuf> {
+    VST3_DIRS.lock().ok().and_then(|g| g.clone()).unwrap_or_else(soundcraft_vst3_host::scan::default_search_paths)
 }
 
 /// True once a hosted plug-in binary was loaded into this process.
@@ -234,7 +253,7 @@ pub fn scan_hosted(rescan: bool) -> Vec<PluginEntry> {
     let clap = if rescan { soundcraft_clap_host::rescan() } else { soundcraft_clap_host::scan() };
     log::info!("plug-in scan: {} CLAP plug-ins in {:.1} s", clap.len(), t0.elapsed().as_secs_f64());
     {
-        for b in soundcraft_vst3_host::scan::find_bundles(&soundcraft_vst3_host::scan::default_search_paths()) {
+        for b in soundcraft_vst3_host::scan::find_bundles(&vst3_scan_dirs()) {
             let t = std::time::Instant::now();
             log::info!("plug-in scan: loading {}", b.display());
             let r = soundcraft_vst3_host::load_bundle(&b);
@@ -558,8 +577,31 @@ mod configure_tests {
 
     /// The first folder change of a session (Settings > Plug-Ins) counts as set up: a later
     /// `configure` doesn't put the saved, old folders back over it before it is saved (#363).
+    /// The folder tests set the hosts' folders, which every test shares: one at a time.
+    static FOLDERS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// The scan loads bundles one by one only from the folders set: with the standard ones
+    /// turned off, none of those (#602).
+    #[test]
+    fn the_scan_reads_only_the_folders_set() {
+        let _one = FOLDERS.lock().unwrap_or_else(|p| p.into_inner());
+        let done: &'static OnceLock<()> = Box::leak(Box::new(OnceLock::new()));
+        let dir = std::env::temp_dir().join(format!("ablecraft-cfg-only-{}", std::process::id()));
+        set_folders_in(done, None, false, &[dir.to_string_lossy().to_string()]);
+        let got = vst3_scan_dirs();
+        set_folders_in(Box::leak(Box::new(OnceLock::new())), None, true, &[]);
+        let back = vst3_scan_dirs();
+        let none = search_override().unwrap_or_default();
+        soundcraft_clap_host::set_search_paths(Some(none.clone()));
+        keep_vst3_dirs(Some(none.clone()));
+        soundcraft_vst3_host::set_search_paths(Some(none));
+        assert_eq!(got, vec![dir], "only the person's folder");
+        assert_eq!(back, soundcraft_vst3_host::scan::default_search_paths(), "the standard ones when they are on");
+    }
+
     #[test]
     fn a_folder_change_is_not_undone_by_the_saved_folders() {
+        let _one = FOLDERS.lock().unwrap_or_else(|p| p.into_inner());
         let done: &'static OnceLock<()> = Box::leak(Box::new(OnceLock::new()));
         let dir = std::env::temp_dir().join(format!("ablecraft-cfg-new-{}", std::process::id()));
         set_folders_in(done, None, false, &[dir.to_string_lossy().to_string()]);

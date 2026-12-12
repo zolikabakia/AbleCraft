@@ -1,7 +1,7 @@
 # Code review findings: Tools and check scripts
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(50).md`](../ISSUES(50).md).
+progress and the Work list of every finding are in [`ISSUES(55).md`](../ISSUES(55).md).
 
 The cleanup script `tools/remove-unused-files.ps1` was checked closely: it reads each crate's
 name and version from its own `Cargo.toml`, matches them against `Cargo.lock`, and stops if the
@@ -18,3 +18,4 @@ one weak spot).
 `tools/mcp-check.py:107`: the waiter thread's readline (line 100) blocks with no time limit and the thread isn't a daemon, and after `th.join(30)` a missing answer is only printed (lines 108-109), never added to `failures`. A bug that stops `wait_for_change` from noticing the tempo change prints `wait_for_change answered after 0.0 s: None` and then PASS, and the interpreter never exits because the thread is still in readline, so CI or the person running it waits forever.
 
 **Fix:** Make the thread a daemon (or kill `other` after the join), add `wait_for_change` to `failures` when it gave no answer, an error or no `what`, and end the `other` process.
+

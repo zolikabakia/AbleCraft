@@ -1,7 +1,7 @@
 # Code review findings: Song model and editing
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(50).md`](../ISSUES(50).md).
+progress and the Work list of every finding are in [`ISSUES(55).md`](../ISSUES(55).md).
 
 The undo history is capped (`prefs.undo_limit`, 10–2000), so it cannot grow without limit.
 
@@ -17,4 +17,5 @@ The undo history is capped (`prefs.undo_limit`, 10–2000), so it cannot grow wi
 those plug-ins at their initial patch.
 
 **Fix:** use `self.set_json()` (or `write_set`), as `save_template` does.
+
 

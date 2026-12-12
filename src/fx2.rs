@@ -442,6 +442,9 @@ impl Plugin for DrumBus {
     }
     fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
         self.sr = sr;
+        // (the fixed filters too: designed at 48 kHz they sat off pitch at other rates - #610)
+        set2(&mut self.crunch_hp, HP, 2000.0, 0.707, 0.0, sr);
+        set2(&mut self.boom_in, LP, 120.0, 0.707, 0.0, sr);
     }
     fn reset(&mut self) {
         self.fast = 0.0;
@@ -765,6 +768,20 @@ impl Plugin for Vinyl {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #610: the Drum Bus's fixed Crunch and Boom filters follow the sample rate.
+    #[test]
+    fn drum_bus_fixed_filters_follow_the_sample_rate() {
+        for sr in [44100.0f32, 96000.0] {
+            let mut d = DrumBus::new();
+            d.prepare(sr, 512, 2);
+            let (mut hp, mut lp) = (bq(HP, 2000.0, 0.707, 0.0, 48000.0), bq(LP, 120.0, 0.707, 0.0, 48000.0));
+            set2(&mut hp, HP, 2000.0, 0.707, 0.0, sr);
+            set2(&mut lp, LP, 120.0, 0.707, 0.0, sr);
+            assert_eq!(format!("{:?}", d.crunch_hp), format!("{hp:?}"), "Crunch high-pass at {sr}");
+            assert_eq!(format!("{:?}", d.boom_in), format!("{lp:?}"), "Boom low-pass at {sr}");
+        }
+    }
 
     fn run(p: &mut dyn Plugin, input: f32) -> Vec<Vec<f32>> {
         p.prepare(48000.0, 512, 2);

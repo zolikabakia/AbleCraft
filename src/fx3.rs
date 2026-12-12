@@ -793,9 +793,11 @@ impl Plugin for StutterRepeat {
             }
             let mut rep = [0.0f32; 2];
             let mut repeating = false;
+            let mut catching = false;
             if self.left > 0 {
                 self.left -= 1;
                 if self.rec < self.slice {
+                    catching = true;
                     // the first pass is the live sound itself, kept for the repeats
                     for c in 0..nc {
                         self.buf[c][self.rec] = io[c][i];
@@ -822,7 +824,9 @@ impl Plugin for StutterRepeat {
                 io[c][i] = match mode {
                     0 => x + rep[c],
                     1 => if repeating { rep[c] } else { x },
-                    _ => rep[c],
+                    // Gate: only the stutter - the slice live while it is caught, then its
+                    // repeats (the caught pass was silent - #612)
+                    _ => if catching { x } else { rep[c] },
                 };
             }
         }
@@ -897,6 +901,29 @@ mod tests {
         let a = io[0][start + 6000 + 10];
         let b = io[0][start + 10];
         assert!((a - b).abs() < 1e-3, "repeat {a} vs original {b}");
+    }
+
+    /// #612: in Gate mode the slice is heard live while it is caught, then repeated; outside a
+    /// stutter it stays silent.
+    #[test]
+    fn gate_mode_plays_the_caught_slice_then_its_repeats() {
+        let mut s = StutterRepeat::new();
+        s.prepare(48000.0, 48000, 2);
+        s.set_param("interval", 3.0); // every beat
+        s.set_param("grid", 1.0); // a sixteenth slice
+        s.set_param("gate", 2.0); // for two sixteenths
+        s.set_param("mode", 2.0); // Gate
+        s.set_transport(&Transport { playing: true, tempo: 120.0, quarters: 0.999, ..Default::default() });
+        let ramp: Vec<f32> = (0..24000).map(|i| 0.1 + i as f32 / 24000.0).collect();
+        let mut io = vec![ramp.clone(), ramp.clone()];
+        s.process(&mut io, 24000);
+        let start = 24;
+        assert!(io[0][start - 10].abs() < 1e-6, "silent before the stutter");
+        let b = io[0][start + 10];
+        assert!((b - ramp[start + 10]).abs() < 1e-6, "the slice live while caught: {b}");
+        let a = io[0][start + 6000 + 10];
+        assert!((a - b).abs() < 1e-3, "then repeated: {a} vs {b}");
+        assert!(io[0][start + 12000 + 10].abs() < 1e-6, "silent after the gate");
     }
 }
 

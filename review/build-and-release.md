@@ -1,7 +1,7 @@
 # Code review findings: Build and release
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(50).md`](../ISSUES(50).md).
+progress and the Work list of every finding are in [`ISSUES(55).md`](../ISSUES(55).md).
 
 ### - [x] 12. Recording is silent in the macOS builds (High)
 
@@ -140,4 +140,5 @@ header and the release notes to use System Settings > Privacy & Security > Open 
 `tools/package-macos.sh:77`: without SIGN_IDENTITY only the linker's signature on the binary remains, none on the bundle as a whole. On Apple silicon, Gatekeeper usually calls such a downloaded app 'damaged' instead of offering Open Anyway as the header comment describes: a .dmg made with `sh tools/package-macos.sh` on an M-series Mac and shared gives 'AbleCraft is damaged and can't be opened' with no Open Anyway (see #314).
 
 **Fix:** When SIGN_IDENTITY is empty, ad-hoc sign the bundle (`codesign --force --deep -s - "$APP"`), as CI already does with SIGN_IDENTITY="-".
+
 

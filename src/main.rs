@@ -375,7 +375,7 @@ fn main() -> eframe::Result<()> {
         }
         // every device's own cost (see src/bench.rs)
         Mode::Profile(out) => {
-            let report = bench::device_profile();
+            let report = bench::device_profile(std::env::var("ABLECRAFT_PROFILE_ONLY").ok().as_deref());
             println!("{report}");
             let code = if write_report(out, &report) { 0 } else { 1 };
             plugins::finish(code);

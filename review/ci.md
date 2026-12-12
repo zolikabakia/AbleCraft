@@ -1,7 +1,7 @@
 # Code review findings: CI
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(50).md`](../ISSUES(50).md).
+progress and the Work list of every finding are in [`ISSUES(55).md`](../ISSUES(55).md).
 
 ### - [x] 15. A failure before the build shows "No such file" instead of the real error (Low)
 
@@ -59,3 +59,39 @@ the Rust install or the cache step fails, the annotation reads
 `.github/workflows/review.yml:18`: a delete event's concurrency group is `review-<ref_type>-<ref>` and a push's is `review-<branch name>`, so the two can be the same string: with `branch-x` being reviewed (group `review-branch-x`), deleting a branch named `x` also gives `review-branch-x`, and `cancel-in-progress: true` cancels `branch-x`'s review, so its fix-list issue isn't updated.
 
 **Fix:** Give the push and dispatch groups a prefix too (for example `format('push-{0}', github.ref_name)`), so the two kinds can never match.
+
+### - [x] 634. Re-running an older main run can publish an older commit as the Latest release (Medium)
+
+- **Status:** Fixed, not yet verified
+- **Found:** 2026-12-12 13:46 UTC, commit `715c493` (medium review of part 8)
+- **Fixed:** 2026-12-12 23:30 UTC, on top of commit `ea2e252`. The release is marked Latest only while its commit is still the branch's newest (gh api commits/<branch>); otherwise --latest=false. Needs a CI run to verify.
+- **Fixed:** 2026-12-13 00:30 UTC, on top of commit `ea2e252`. The release is marked Latest only while its commit is still the branch's newest (gh api commits/<branch>); otherwise --latest=false. Needs a CI run to verify.
+- **Fixed:** 2026-12-13 01:30 UTC, on top of commit `ea2e252`. The release is marked Latest only while its commit is still the branch's newest (gh api commits/<branch>); otherwise --latest=false. Needs a CI run to verify.
+
+`.github/workflows/build.yml:199`: when the tag doesn't exist yet, `gh release create ... --latest` runs unconditionally. A push of commit B cancels A's build (cancel-in-progress), so A has no release; a later 'Re-run jobs' on A creates v<V>-A marked Latest over B's. Example: push A, then B quickly; B is released as Latest; re-running A's workflow marks the older A as Latest and the download page offers outdated builds.
+
+**Fix:** drop `--latest` (GitHub then picks by date and version), or mark it Latest only when `GITHUB_SHA` is still the head of main.
+
+### - [x] 635. The Review run fails on every Dependabot branch (Low)
+
+- **Status:** Fixed, not yet verified
+- **Found:** 2026-12-12 13:46 UTC, commit `715c493` (medium review of part 8)
+- **Fixed:** 2026-12-12 23:30 UTC, on top of commit `ea2e252`. The fix-list step is skipped on Dependabot's runs (if: github.actor != 'dependabot[bot]'). Needs a CI run to verify.
+- **Fixed:** 2026-12-13 00:30 UTC, on top of commit `ea2e252`. The fix-list step is skipped on Dependabot's runs (if: github.actor != 'dependabot[bot]'). Needs a CI run to verify.
+- **Fixed:** 2026-12-13 01:30 UTC, on top of commit `ea2e252`. The fix-list step is skipped on Dependabot's runs (if: github.actor != 'dependabot[bot]'). Needs a CI run to verify.
+
+`.github/workflows/review.yml:72`: `push: branches: ['**']` runs the workflow on Dependabot's branches (its bumps are in the history: `ce31127`, `587be41`, `f19e997`), and runs started by Dependabot get a read-only `GITHUB_TOKEN` whatever `permissions: issues: write` says, so `gh issue create`/`edit` is refused. Example: Dependabot pushes `dependabot/github_actions/actions/checkout-7.x`; clippy and audit pass, then 'Update this branch's fix-list issue' gets HTTP 403 and the run and the PR's check show red for a fine change.
+
+**Fix:** skip the fix-list step when `github.actor == 'dependabot[bot]'`, or add `branches-ignore: ['dependabot/**']` for push.
+
+### - [x] 637. The release job's checkout leaves its write token on disk (#429 again) (Low)
+
+- **Status:** Fixed, not yet verified
+- **Found:** 2026-12-12 13:46 UTC, commit `715c493` (medium review of part 8)
+- **Fixed:** 2026-12-12 23:30 UTC, on top of commit `ea2e252`. The release job's checkout has persist-credentials: false. Needs a CI run to verify.
+- **Fixed:** 2026-12-13 00:30 UTC, on top of commit `ea2e252`. The release job's checkout has persist-credentials: false. Needs a CI run to verify.
+- **Fixed:** 2026-12-13 01:30 UTC, on top of commit `ea2e252`. The release job's checkout has persist-credentials: false. Needs a CI run to verify.
+
+`.github/workflows/build.yml:179`: this checkout omits `persist-credentials: false`, so the `contents: write` token is saved in `.git/config`, while every other checkout in both workflows turns it off (#429). Nothing reads it today, but any later step (a tool or script) could read the token and push tags or commits.
+
+**Fix:** add `persist-credentials: false` to this checkout; `gh` already gets `GH_TOKEN` from env.

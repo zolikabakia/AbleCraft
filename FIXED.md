@@ -1,7 +1,7 @@
 # AbleCraft: fixed and verified
 
 Every review finding whose fix is in and has been shown to work, with how it was shown. The
-findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(50).md`](ISSUES(50).md);
+findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(55).md`](ISSUES(55).md);
 the rules for both lists are there, under "How findings are tracked".
 
 A finding moves here only once a test, a CI run or a try-out shows its fix works (or, for a
@@ -9,12 +9,12 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES(N).md` under a new number that names the old one.
 
-On 2026-12-12 this list holds 541 findings: 31 High, 235 Medium and 274 Low.
+On 2026-12-13 this list holds 582 findings: 31 High, 256 Medium and 294 Low.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
 
-## Audio engine (68)
+## Audio engine (76)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -86,8 +86,16 @@ of the commit that took the finding off the open list (named after it).
 | 585 | Low | A Drum Kit's own delay lines are never reserved, so its Delay Compensation still asks for memory on the audio thread | 2026-12-11 20:30 | 2026-12-11 20:35 | The same test: a drum kit with pad effects has room in its own lines; leaving the kit's lines out fails it |
 | 586 | Low | A latency that rises between syncs still grows the delay lines on the audio thread | 2026-12-11 20:30 | 2026-12-11 20:35 | Test engine::lag_room_tests::a_latency_rising_while_playing_waits_for_room: a device's latency rising to 30,000 samples with no sync asks the screen for room, no line grows and the old waits go on until it is reserved, then the new ones start; adopting at once fails it |
 | 587 | Medium | A muted rack chain's Multi Sampler can drop note-offs once pedal messages fill its queue (from #578's fix) | 2026-12-11 20:30 | 2026-12-11 20:35 | Test engine::routing_engine_tests::a_muted_chains_sampler_keeps_its_note_offs_under_a_streaming_pedal: 400 blocks of half-pedal controllers to a muted chain's Multi Sampler, then the key let go - silent after unmuting; without draining the queue the note hangs |
+| 600 | Medium | A follow action can jump to a deactivated clip, which then plays silence | 2026-12-12 17:30 | 2026-12-12 17:30 | Test engine::launch_tests::follow_actions_skip_deactivated_clips: Next, Previous, First, Last, Any and Other never land on a deactivated clip and Any reaches every live one; dropping the active filter fails it |
+| 595 | Medium | Turning a send back up plays old audio into the return first | 2026-12-12 18:30 | 2026-12-12 18:30 | Test engine::launch_tests::a_send_raised_again_sends_no_old_audio runs mix_out loud with the send up, silent with it down, then raises it on silence and checks nothing reaches the return; running the lag line only while sends are up fails it |
+| 594 | Medium | MIDI sent between tracks asks for memory on the audio thread every block (#571's fix doesn't cover it) | 2026-12-12 19:40 | 2026-12-12 19:40 | Test engine::playing_alloc_tests::playing_asks_for_no_memory now plays an arpeggiator track into another by MIDI To in its routed Set and counts no allocations over 400 blocks; making the route lists fresh each block fails it |
+| 597 | Low | Resetting a Hi-Quality effect asks for memory on the audio thread | 2026-12-12 19:40 | 2026-12-12 19:40 | Test oversample::reset_tests::reset_asks_for_no_memory counts no allocations in Oversampled::reset and checks the lanes are cleared; building new lanes fails it |
+| 592 | Low | Some delay lines are still made or grown on the audio thread when a latency changes (#572 and #586 again) | 2026-12-12 21:00 | 2026-12-12 21:00 | Test engine::lag_room_tests::every_line_takes_a_new_latency_within_its_room raises a group's and Main's latency while playing, reserves the room, and checks the click, cue, surround and send lines take the new waits without being made anew (same buffers); undoing any of the five parts fails it |
+| 598 | Medium | A panic in the engine's own code in the output callback ends the whole program | 2026-12-12 21:00 | 2026-12-12 21:00 | Test engine::engine_panic_tests::an_engine_panic_gives_silence_and_playing_goes_on makes render panic once: render_safely catches it, that callback is silent and the next one plays on; calling render unguarded fails it |
+| 599 | Medium | A looping session clip rendered in a Set with a tempo lane comes out the wrong length (#208's fix doesn't reach it) | 2026-12-12 21:00 | 2026-12-12 21:00 | Test engine::tempo_lane_render_tests::renders_follow_the_tempo_lane now renders a looping 4-beat session clip under a 60 BPM tempo lane: 4 s long with its note at beat 3 sounding at 3 s; sizing it at the Set's tempo fails it |
+| 596 | Medium | An External Audio Effect or External Instrument in a rack chain does nothing, but Delay Compensation still counts its round trip | 2026-12-13 01:30 | 2026-12-13 01:30 | Tests engine::lag_room_tests::an_external_effect_in_a_rack_holds_nothing_up (verified 2026-12-12 21:00) and rackview::external_in_rack_tests::external_devices_stay_out_of_racks: the rack's Add Device menu offers no external device and Group leaves an External Audio Effect as it is; dropping either guard fails it |
 
-## Security and network (35)
+## Security and network (38)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -126,6 +134,9 @@ of the commit that took the finding off the open list (named after it).
 | 196 | Medium | An assistant's `export_audio` starts hosted plug-ins off the UI thread, with stale state | 2026-12-05 16:46 | 2026-12-11 14:45 | Test `mcp_live::wait_tests::an_export_with_hosted_plugins_is_refused` (export_audio through mcp_handle with a hosted CLAP device in the Set): refused with the File > Export Audio advice, no export started; checked to fail with the refusal taken out |
 | 29 | Medium | A stream of UDP packets stops Network Sync from sending | 2026-12-05 16:46 | 2026-12-11 14:45 | Test `netsync::tests::a_flooded_copy_still_sends` (six threads flooding the copy on the shared port): its tempo change still reaches the other copy; checked to fail with the read limit taken out (reading for as long as packets come), passed three runs in a row with it |
 | 192 | Medium | A copy joining Network Sync can switch the session to its own tempo | 2026-12-07 15:42 | 2026-12-11 16:51 | Test `netsync::tests::a_copy_joining_later_takes_the_sessions_tempo` (two real copies: one alone past the join window at 128 BPM, one starting later at 100): the newcomer takes 128 and the session keeps it; checked to fail with the network thread's join-window rule taken out (the session went to 100); passed four runs in a row |
+| 604 | Medium | At the 'Play & navigate' level an assistant can still change saved settings through View > Console, header side and Follow (#494 again) | 2026-12-12 15:30 | 2026-12-12 15:35 | Test mcp_live::level_tests::view_commands_that_edit_or_save_need_more: view.console, view.headers_left and options.follow need more than Play & navigate; taking them off the held-back list fails it |
+| 601 | Medium | A copy that joins a session whose tempo never changed can still switch it to its own tempo (#480 again) | 2026-12-12 21:00 | 2026-12-12 21:00 | Test netsync::tests::a_joining_copy_cant_switch_a_session_whose_tempo_never_changed: with either id larger, the session copy keeps 128 BPM and the newcomer takes it; leaving the stamp at 0 fails it |
+| 602 | Medium | Rescanning plug-ins loads every VST3 in the standard folders, even when they are turned off or replaced | 2026-12-12 22:30 | 2026-12-12 22:30 | Test plugins::configure_tests::the_scan_reads_only_the_folders_set: with the standard folders off the scan's folders are only the person's, and the standard ones when on; reading the standard folders always fails it |
 
 ## MIDI (7)
 
@@ -139,7 +150,7 @@ of the commit that took the finding off the open list (named after it).
 | 470 | Medium | After the output changes sample rate, MIDI clock out stops |  | 2026-12-07 01:41, `b0988b6` | Test `a_new_output_rate_keeps_midi_out_and_the_groove` |
 | 492 | Medium | All Notes Off from a keyboard leaves channel 1's notes and earlier notes on a channel held, and cuts other channels' notes | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `all_notes_off_ends_every_note_of_its_channel`, checked to fail with the fix taken out |
 
-## Interface (132)
+## Interface (143)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -275,8 +286,19 @@ of the commit that took the finding off the open list (named after it).
 | 82 | Low | The interface takes the engine lock every frame to read the sample rate | 2026-12-07 16:11 | 2026-12-11 22:10 | Test dialogs::lock_free_tests::settings_and_the_control_bar_wait_for_no_lock: the control bar and the browser's playing preview are drawn while another thread holds the engine's lock without waiting; reading the sample rate or the preview through the lock fails it |
 | 290 | Low | With Settings open, the interface takes the engine lock several times a frame | 2026-12-07 16:11 | 2026-12-11 22:10 | The same test: Settings' Audio and Link, Tempo & MIDI pages are drawn while the lock is held without waiting; reading the sample rate or the recording latency through the lock, or handing the clock ports over every frame, fails it |
 | 177 | Low | A theme test races the other theme tests | 2026-12-07 23:05 | 2026-12-12 | Test `craftui::tests::the_craft_theme_test_waits_its_turn` (another test holds the theme turn: the craft-theme test must still be waiting 500 ms later), checked to fail without the `turn()` in `every_theme_makes_a_craft_theme` |
+| 624 | Low | Drum pad and rack chain pan readouts show values 50 times too large | 2026-12-12 15:30 | 2026-12-12 15:35 | Test rackview::pan_readout_tests::a_chains_pan_reads_50r_at_full_right draws the Device view and finds 50R for a chain panned fully right; scaling the pan by 50 again fails it |
+| 617 | Medium | Resizing the right half of a split Arrangement MIDI clip makes it partly or wholly silent | 2026-12-12 17:30 | 2026-12-12 17:30 | Test arrange::arr_edit_tests::resizing_a_split_pieces_end_keeps_its_notes_playing drags the end of a split's right piece in the drawn Arrangement and checks the clip runs to the piece's end; setting the length without the offset fails it |
+| 618 | Medium | A new empty MIDI clip in the Arrangement lands on top of the clips already there | 2026-12-12 17:30 | 2026-12-12 17:30 | Test arrange::arr_edit_tests::a_new_midi_clip_replaces_what_lay_there: a new MIDI clip over an existing one leaves no overlap and is the selected clip; inserting with push fails it |
+| 620 | Medium | A frozen track's clips can still be faded, deleted, split and duplicated | 2026-12-12 17:30 | 2026-12-12 17:30 | Test arrange::arr_edit_tests::a_frozen_tracks_clips_cant_be_faded_deleted_split_or_duplicated: no fade handles are drawn on a frozen track, and split, duplicate and delete leave its clip alone; taking out any of the four checks fails it |
+| 622 | Medium | Deleting several Ctrl+clicked Arrangement clips deletes only the focused one | 2026-12-12 17:30 | 2026-12-12 17:30 | Test arrange::arr_edit_tests::deleting_several_picked_clips_deletes_them_all: three Ctrl+clicked clips on two tracks all go with Del; deleting only the focused one fails it |
+| 626 | Medium | A drum kit's return-chain effects are toggled and removed by positions found in the old copy, which can crash (#530 again) | 2026-12-12 18:30 | 2026-12-12 18:30 | Test kitview::kit_return_fx_tests::return_chain_effects_are_found_by_id draws the kit with one return effect already gone this pass and clicks the other's switch and Remove; looking it up by position fails it (wrong effect or an out-of-bounds panic) |
+| 621 | Low | A fade or resize drag can jump to another clip partway through | 2026-12-12 19:40 | 2026-12-12 19:40 | Test arrange::arr_edit_tests::a_resize_drag_never_jumps_to_another_clip deletes the clip whose end is being dragged and checks the clip that slid into its place is untouched; following by position only fails it |
+| 625 | Low | With file extensions hidden, tags added to a sample never show | 2026-12-12 19:40 | 2026-12-12 19:40 | Test browser::tag_and_key_tests::my_tags_show_with_extensions_hidden_or_shown: tags kept under kick and kick.wav both show, with Show File Extensions off and on; looking up only one name fails it |
+| 627 | Low | Arrow keys in the User Library get stuck on empty-folder placeholder rows | 2026-12-12 19:40 | 2026-12-12 19:40 | Test browser::tag_and_key_tests::arrow_keys_pass_over_empty_folder_placeholders: Down from a sample goes past two empty-folder rows to the next sample; keeping the placeholders fails it |
+| 623 | Low | Dragging a Session track's name sideways can drop it in the wrong place when columns differ in width | 2026-12-12 22:30 | 2026-12-12 22:30 | Test session::header_drag_tests::a_dragged_track_lands_where_it_is_let_go drags a narrow track's name onto the middle of the second wide column in the drawn Session View: it lands there; counting steps of its own width, or moving twice in one pass, fails it |
+| 619 | Low | Create Follow Action Chain loops back to the track's first clip, not the clip the chain started from | 2026-12-13 00:30 | 2026-12-13 00:30 | Tests session::follow_chain_tests::the_chain_loops_back_to_its_own_start (the chain from row 2 jumps back to row 2, the jump follows its clip when a scene is deleted, survives saving, and goes when its row goes) and engine::launch_tests::a_jump_goes_to_its_rows_clip; giving First again, or not remapping, fails them |
 
-## Files (63)
+## Files (67)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -343,8 +365,12 @@ of the commit that took the finding off the open list (named after it).
 | 479 | Low | Every sample file below 8 kHz is still read as 8 kHz, so it plays too high and too fast (#121 again) | 2026-12-08 01:46 | 2026-12-09 18:15 | Test `codec_tests::a_low_rate_file_keeps_its_rate`, checked to fail with rates below 8 kHz raised to it |
 | 502 | Low | An empty or damaged `instance.key` breaks single-instance for good | 2026-12-09 13:10 | 2026-12-09 18:40 | Test `a_damaged_key_is_replaced_and_kept`, checked to fail with the fix taken out |
 | 508 | Low | Two SoundFonts of one name can share a sample folder when their 32-bit hashes collide | 2026-12-09 14:20 | 2026-12-09 18:40 | Test `a_folder_shared_by_two_fonts_keeps_both_sounds`, checked to fail with the fix taken out |
+| 607 | Low | The Linux desktop entry breaks when AbleCraft's path holds %, $, a quote, a backtick or a backslash | 2026-12-12 15:30 | 2026-12-12 15:35 | Test desktop::tests::the_file_type_is_registered_once_and_kept_up_to_date: paths with %, $, a quote, backticks and a backslash are escaped in Exec= and read back as themselves; writing the path unescaped fails it |
+| 605 | Medium | An SFZ region meant only for a controller (key -1 or an on_locc trigger) sounds on every key (#503's fix doesn't cover it) | 2026-12-12 18:30 | 2026-12-12 18:30 | Test sfz::controller_region_tests::controller_only_regions_are_left_out: regions with lokey/hikey -1, key -1, or on_locc/on_hicc (in the region or its group) are left out; dropping either check fails it |
+| 606 | Low | On a file system without hard links, double-clicking a Set starts a second AbleCraft instead of handing it over | 2026-12-12 22:30 | 2026-12-12 22:30 | Test single::no_link_tests::the_key_is_kept_without_hard_links stands in a file system with no hard links: two launches read the same key; the old logic (nothing written when the link fails) fails it |
+| 608 | Medium | A warped clip that starts before its audio's first beat plays out of time up to its first kept warp marker | 2026-12-13 00:30 | 2026-12-13 00:30 | Test als::tests::the_start_pin_lies_between_the_markers_around_it: with markers before the clip start the start pin lands at -1.75 s, between the markers around it; the old average-tempo line fails it |
 
-## Instruments and effects (69)
+## Instruments and effects (72)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -417,8 +443,11 @@ of the commit that took the finding off the open list (named after it).
 | 390 | Medium | The Convolution Reverb with a long Decay is likely to overload the audio thread at high sample rates | 2026-12-08 16:38 | 2026-12-11 14:22 | Test `convo::partition_limit_tests::a_long_decay_is_bounded_at_high_rates`, checked to fail with the cap taken out (1501 partitions at 192 kHz) |
 | 389 | Low | If the Convolution Reverb's builder thread dies, the reverb stops updating and frees partitions on the audio thread | 2026-12-08 00:13 | 2026-12-11 14:22 | Test `convo::builder_panic_tests::a_build_that_panics_leaves_the_builder_running` (a response from a sample that panics when read, then an ordinary one), checked to fail without the catch_unwind (the builder thread died and the next build never came) |
 | 49 | Medium | Loading a sample into Cycle Blend stalls the audio | 2026-12-08 14:07 | 2026-12-11 14:22 | Test `cycleblend::background_analysis_tests::a_live_source_is_analysed_off_the_engine`, checked to fail with the live path analysing the sample in place again ('not analysed under the engine's lock') |
+| 610 | Medium | At any rate but 48 kHz, the Drum Bus's Crunch and Boom filters sit at the wrong frequencies | 2026-12-12 17:30 | 2026-12-12 17:30 | Test fx2::tests::drum_bus_fixed_filters_follow_the_sample_rate: at 44.1 and 96 kHz the Crunch high-pass and Boom low-pass match filters designed at that rate; leaving them at 48 kHz fails it |
+| 612 | Medium | In Gate mode, Stutter's Repeat is silent for the first slice of every repeat | 2026-12-12 18:30 | 2026-12-12 18:30 | Test fx3::tests::gate_mode_plays_the_caught_slice_then_its_repeats: in Gate mode the slice is heard live while caught, then repeated, and it is silent before and after; outputting only the repeats fails it |
+| 611 | Low | After one failed background build, the Convolution Reverb stops following Decay, Predelay and its cuts (#389's fix doesn't cover it) | 2026-12-12 19:40 | 2026-12-12 19:40 | Test convo::builder_panic_tests::the_reverb_follows_its_controls_after_a_failed_build: after a build that panics the reverb stops waiting, and Low Cut moved afterwards is built and used; not reporting the failed build fails it |
 
-## Song model and editing (59)
+## Song model and editing (63)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -481,8 +510,12 @@ of the commit that took the finding off the open list (named after it).
 | 265 | Medium | Slice to New MIDI Track can make a track with two instruments | 2026-12-07 01:41 | 2026-12-11 | Test `slicing_puts_one_instrument_on_a_default_track` (new), checked to fail with the fix taken out (the kit pushed after the default track's synth) |
 | 522 | Low | Separate Stems on a deactivated clip makes silent, deactivated stems | 2026-12-09 15:30 | 2026-12-11 | Test `stems_of_a_switched_off_clip_play` (new), checked to fail with the fix taken out |
 | 153 | Medium | Consolidated audio drifts out of time when the tempo changes | 2026-12-11 08:40 | 2026-12-11 08:40 | Test `consolidated_warped_audio_stays_warped`, checked to fail with the fix taken out; the tempo-lane half by #518's `consolidate_follows_the_tempo_lane` |
+| 616 | Low | The Arm shortcut can arm a group track, and doesn't disarm the others | 2026-12-12 15:30 | 2026-12-12 15:35 | Test actions::arm_shortcut_tests::the_arm_shortcut_follows_the_buttons_rules: the shortcut leaves a group unarmed and arming a track disarms the other; taking out either rule fails it |
+| 615 | Medium | Ungrouping a rack puts its parallel chains in series without a word | 2026-12-12 18:30 | 2026-12-12 18:30 | Test app::app_tests::rack_edits_keep_the_chain_rules: two parallel effect chains ungrouped give a note saying they now play one after another, a key zone gives a note about zones, and a plain chain gives none; dropping either check fails it |
+| 614 | Medium | Slice to New MIDI Track 'At Hits' cuts warped audio clips away from their hits | 2026-12-12 22:30 | 2026-12-12 22:30 | Test app::app_tests::slicing_a_warped_clip_at_hits_follows_its_markers slices a warped clip with four hits: the notes land at 0, 4, 5.33 and 6.67 beats where the hits play; before the fix they came out at 0, 2, 4 and 6 (the test failed) |
+| 613 | Medium | Consolidating MIDI clips loses or changes their clip envelopes where no breakpoint falls in the part heard | 2026-12-13 00:30 | 2026-12-13 00:30 | Tests editops::tests::consolidated_envelopes_keep_their_level_between_points (a ramp with no point in the part heard, and a clip without the envelope at the track's level) and consolidated_envelopes_are_where_the_clips_play (values as played, loop wraps included); both fail with the old point-copying code |
 
-## Tests and startup (50)
+## Tests and startup (54)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -536,8 +569,12 @@ of the commit that took the finding off the open list (named after it).
 | 588 | Low | `only_one_rewrites_the_golden_data` changes ABLECRAFT_WRITE_GOLDEN while the golden tests run, breaking a re-record (from #91's fix) | 2026-12-11 19:40 | 2026-12-11 19:45 | Test golden::only_one_rewrites_the_golden_data now checks write_flag without touching the environment (fails if any value but 1 re-records); the documented re-record, ABLECRAFT_WRITE_GOLDEN=1 cargo test golden, then ran with every recording test writing and all 7 passing |
 | 589 | Low | The test build scans one fixed, guessable temp folder for plug-ins (from #582's fix) | 2026-12-11 19:40 | 2026-12-11 19:45 | Test plugins::tests::tests_have_hosting_off_and_no_plugins asserts tests scan no folder at all; putting the shared temp folder back fails it |
 | 84 | Low | `new_devices_are_made_outside_the_lock` fails at random | 2026-12-07 23:05 | 2026-12-12 | Test `engine::track_delay_tests::new_devices_are_made_outside_the_lock`, now with another thread syncing its own Set with a new device between the two counts; checked to fail with the counter made process-wide again |
+| 628 | Low | A benchmark test changes the environment while other tests read it, which can crash the test run at random | 2026-12-12 21:00 | 2026-12-12 21:00 | Test bench::tests::the_profile_leaves_out_the_external_stand_ins passes the filter as a parameter and no source file sets environment variables any more (searched); reading the variable again in device_profile fails the test |
+| 629 | Low | The edit fuzz deletes scenes with its own copy of the steps, not the app's (#184 again) | 2026-12-12 22:30 | 2026-12-12 22:30 | Test stress::tests::the_check_catches_damage_the_fuzz_used_to_miss: a frozen copy a slot short is caught, and Song::delete_scene keeps a frozen track's copy in step; dropping either fails it. The fuzz (random_edits_keep_the_set_whole) runs the same routine |
+| 630 | Low | A manual table cell with bold or italic text can be measured one line short and overlap the next row | 2026-12-12 22:30 | 2026-12-12 22:30 | Test manual_pdf::measure_tests::a_cell_is_measured_as_it_is_drawn: count_lines equals the lines flow draws at every width from 30 to 500 for text mixing bold, italic and code; leaving out the spaces between runs fails it |
+| 85 | Low | The Network Sync test depends on timing | 2026-12-13 01:30 | 2026-12-13 01:30 | Test engine::track_delay_tests::network_sync_check_allows_for_a_paused_test now pauses 200 ms after both stamps and passes; reading the clock instead of the stamp time fails it (the earlier half was verified 2026-12-12) |
 
-## Build and release (20)
+## Build and release (23)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -561,6 +598,9 @@ of the commit that took the finding off the open list (named after it).
 | 432 | Low | The macOS release fails at random when hdiutil reports "Resource busy" | 2026-12-08 18:13 | 2026-12-11 16:41 | The same try-out with an hdiutil that says 'Resource busy' twice: the script tried again after 5 s each time and made the disk image on the third try |
 | 591 | Low | After building with `ablecraft.res` missing, putting it back still builds the Windows program without its icon (from #451's fix) | 2026-12-11 19:40 | 2026-12-11 19:45 | A try-out (2026-12-11): ablecraft.res moved away, cargo build warned; put back, the next build re-ran build.rs with no warning, and a further build stayed quiet |
 | 433 | Low | On Linux, .ablecraft files are not associated with AbleCraft | 2026-12-08 19:03 | 2026-12-11 21:20 | A try-out on Fedora Linux (WSL, 2026-12-11): before, gio called a Set text/plain; AbleCraft started once (with a throwaway home) registered the type, after which gio named it application/x-ablecraft with ablecraft.desktop as its default program (AbleCraft now also writes the desktop's mimeinfo.cache line, which that system had no tool to write); test desktop::tests checks the files and the merge |
+| 631 | Low | The Linux install script writes a broken menu entry when the install folder's path holds % | 2026-12-12 23:30 | 2026-12-12 23:30 | Try-out in WSL Fedora (target/install_try.sh): installing into a folder named 50%off writes Exec="<path with %%>/ablecraft" %f |
+| 632 | Low | The Linux install script can't find a build made with CARGO_TARGET_DIR | 2026-12-12 23:30 | 2026-12-12 23:30 | Try-out in WSL Fedora (target/install_try.sh): the program is found through an absolute and a relative CARGO_TARGET_DIR; the old script stopped with 'No AbleCraft program' |
+| 633 | Low | The Linux install script ignores an option it doesn't know and installs anyway | 2026-12-12 23:30 | 2026-12-12 23:30 | Try-out in WSL Fedora (target/install_try.sh): --uninstall, -h, --dir=FOLDER and --bogus each exit 1 with a usage line and install nothing; the old script took them for an install |
 
 ## CI (11)
 
@@ -578,7 +618,7 @@ of the commit that took the finding off the open list (named after it).
 | 99 | Medium | A branch name with a quote can overwrite or close another branch's fix list | 2026-12-08 18:18 | 2026-12-11 14:24 | A try-out (2026-12-11) of review.yml's lookup against this repository (read only): main's title finds issue 1; titles with quotes and a jq filter in the branch name find nothing |
 | 106 | Low | Two quick pushes to a new branch can make two fix-list issues | 2026-12-08 18:18 | 2026-12-12 | CI runs: the seven branches made since the fix (fix/linux-ci-tests to update/2026-12-12, several pushed minutes apart) each have exactly one fix-list issue, all labelled fix-list, and main's runs keep updating issue #1 (checked with gh on 2026-12-12) |
 
-## Tools and check scripts (13)
+## Tools and check scripts (14)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -595,6 +635,7 @@ of the commit that took the finding off the open list (named after it).
 | 436 | Low | remove-unused-files.ps1 cuts the first letter off every path when the repository is at a drive root | 2026-12-06 21:36 | 2026-12-12 | A try-out (2026-12-12): a stand-in repository mapped as a drive root (subst) with one unused crate lists `.\vendor\crates\foo-1.0.0`; the old line on the same drive lists `endor\crates\foo-1.0.0` |
 | 568 | Low | single-instance-check.py can end with a traceback instead of FAIL | 2026-12-09 18:05 | 2026-12-12 | A try-out (2026-12-12) against a stand-in AbleCraft answering `result: null`, then a Set path that isn't there: FAIL, exit 1; the old lines end in AttributeError and, with the null case mended, FileNotFoundError |
 | 310 | Low | capture-popups' startup wait can crash or not wait at all | 2026-12-06 21:36 | 2026-12-12 | A try-out (2026-12-12) against a stand-in that closes the first five connections unanswered, then never says ok: no traceback, a wait on every pass (61 tries over 41 s), then 'FAIL: AbleCraft did not start', exit 1 |
+| 636 | Low | single-instance-check.py still ends with a traceback instead of FAIL when the hand-over fails (#568 again) | 2026-12-12 23:30 | 2026-12-12 23:30 | Try-out in WSL Fedora (target/single_try.sh) with a stand-in AbleCraft: a second launch that never hands over, and a first copy that dies, each end with FAIL and no traceback; the old checker gave tracebacks for both |
 
 ## Code quality (13)
 

@@ -161,7 +161,7 @@ jobs:
 
   release:
     # puts the builds on the Releases page, one release per commit: v<version>-<commit>, marked
-    # Latest. Only when every platform built and the tests passed, so a release never mixes files
+    # Latest while its commit is main's newest. Only when every platform built and the tests passed, so a release never mixes files
     # from different commits or ships a commit that fails its tests (#98), its tag always points at
     # the commit its files were built from - and only from main: Build run by hand on another
     # branch builds it but releases nothing (#97).
@@ -180,6 +180,8 @@ jobs:
         with:
           sparse-checkout: Cargo.toml
           sparse-checkout-cone-mode: false
+          # (the write token isn't left in .git/config: gh gets it from GH_TOKEN - #637, #429)
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: out
@@ -192,10 +194,14 @@ jobs:
           V=$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' Cargo.toml | head -1)
           S=${GITHUB_SHA::7}
           T="v$V-$S"
+          # (Latest only while this commit is still the branch's newest: re-running an older run
+          # made its older builds the Latest release - #634)
+          HEAD_SHA=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha 2>/dev/null || true)
+          if [ "$HEAD_SHA" = "$GITHUB_SHA" ]; then LATEST=--latest; else LATEST=--latest=false; fi
           if gh release view "$T" >/dev/null 2>&1; then
             # the same commit built again (run by hand): its files replace the earlier ones
             gh release upload "$T" out/* --clobber
           else
-            gh release create "$T" out/* --target "$GITHUB_SHA" --latest --title "AbleCraft $V ($S)" \
+            gh release create "$T" out/* --target "$GITHUB_SHA" "$LATEST" --title "AbleCraft $V ($S)" \
               --notes "Windows: the setup installs or updates an earlier install in place (the install folder can be chosen); the plain .exe runs on its own. macOS (Apple silicon and Intel): open the .dmg and drag AbleCraft onto Applications (Replace updates the earlier one). Linux: unpack the .tar.gz and run sh install.sh (updates an earlier install; --dir chooses the folder), or run the AppImage. The manual is the PDF. Builds of commit $S."
           fi

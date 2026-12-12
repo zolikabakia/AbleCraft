@@ -975,15 +975,22 @@ impl App {
             _ => {}
         }
         // tags the person added themselves form their own filter group
+        // (under the file's full name or its name without the extension: Add... keeps them under
+        // the name shown, which Show File Extensions changes - #625)
         for r in rows.iter_mut() {
-            if let Some(ts) = self.prefs.user_tags.get(&r.name) {
-                for t in ts {
-                    r.tags.push(("My Tags", t.clone()));
+            let stem = matches!(r.item, Some(BrowserItem::Sample(_))).then(|| r.name.rsplit_once('.').map(|(s, _)| s.to_string())).flatten();
+            for key in std::iter::once(&r.name).chain(stem.as_ref()) {
+                if let Some(ts) = self.prefs.user_tags.get(key) {
+                    for t in ts {
+                        if !r.tags.iter().any(|(g, x)| *g == "My Tags" && x == t) {
+                            r.tags.push(("My Tags", t.clone()));
+                        }
+                    }
                 }
             }
             // Content Options > Show File Extensions
-            if !self.prefs.show_ext && matches!(r.item, Some(BrowserItem::Sample(_)))
-                && let Some(stem) = r.name.rsplit_once('.').map(|(s, _)| s.to_string()) {
+            if !self.prefs.show_ext
+                && let Some(stem) = stem {
                     r.name = stem;
                 }
         }
@@ -2005,6 +2012,11 @@ impl App {
             } else {
                 open_dev = (kids && self.browser_open.contains(&format!("{cat}/dev/{}", r.name))).then_some(r.name.as_str());
             }
+            // (not an empty folder's placeholder: nothing to pick there, and Up/Down got stuck
+            // on them - #627)
+            if r.item.is_none() && r.name.is_empty() {
+                continue;
+            }
             visible.push((ri, nested, kids));
         }
         if visible.is_empty() {
@@ -2383,5 +2395,60 @@ mod tag_filter_tests {
         assert_eq!(live, vec![20_000, 6_667]);
         assert_eq!(rows.iter().filter(|r| row_passes(r, &sections, &picked, None)).count(), 6_667);
         assert!(took < std::time::Duration::from_millis(500), "ten frames' checks took {took:?}");
+    }
+}
+
+/// Tags a person added show with Show File Extensions off as well as on (#625), and the arrow
+/// keys pass over empty-folder placeholders (#627).
+#[cfg(test)]
+mod tag_and_key_tests {
+    use super::*;
+
+    #[test]
+    fn my_tags_show_with_extensions_hidden_or_shown() {
+        let mut app = App::for_tests();
+        let dir = std::env::temp_dir().join(format!("ablecraft-tags-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let wav = dir.join("kick.wav");
+        std::fs::write(&wav, b"RIFF").unwrap();
+        let loc = format!("folder:{}", dir.display());
+        let mine = |app: &App, shown: &str| -> Vec<String> {
+            let (rows, _) = app.rows_for(&loc);
+            let r = rows.iter().find(|r| r.name == shown).unwrap_or_else(|| panic!("a row {shown}: {:?}", rows.iter().map(|r| r.name.clone()).collect::<Vec<_>>()));
+            r.tags.iter().filter(|(g, _)| *g == "My Tags").map(|(_, t)| t.clone()).collect()
+        };
+        // added while extensions were hidden (kept under "kick"), and while shown ("kick.wav")
+        app.prefs.user_tags.insert("kick".into(), vec!["Punchy".into()]);
+        app.prefs.user_tags.insert("kick.wav".into(), vec!["Dry".into()]);
+        app.prefs.show_ext = false;
+        assert_eq!(mine(&app, "kick"), vec!["Dry", "Punchy"], "extensions hidden");
+        app.prefs.show_ext = true;
+        assert_eq!(mine(&app, "kick.wav"), vec!["Dry", "Punchy"], "extensions shown");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn arrow_keys_pass_over_empty_folder_placeholders() {
+        let mut app = App::for_tests();
+        let row = |group: Option<&str>, name: &str, item: Option<BrowserItem>| Row { group: group.map(str::to_string), parent: None, name: name.into(), item, tags: vec![], icon: RowIcon::Set, size: None, about: None, file: None };
+        let rows = vec![
+            row(None, "a.wav", Some(BrowserItem::Sample("a.wav".into()))),
+            row(Some("Empty 1"), "", None),
+            row(Some("Empty 2"), "", None),
+            row(None, "b.wav", Some(BrowserItem::Sample("b.wav".into()))),
+        ];
+        let display: Vec<(usize, bool, bool)> = (0..rows.len()).map(|i| (i, false, false)).collect();
+        let cat = app.browser_cat.clone();
+        app.browser_open.insert(format!("{cat}/Empty 1"));
+        app.browser_open.insert(format!("{cat}/Empty 2"));
+        app.browser_sel = Some("a.wav".into());
+        let mut h = crate::testui::Harness::new(400.0, 400.0);
+        let full = h.area;
+        let down = || egui::Event::Key { key: egui::Key::ArrowDown, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+        let mut view = |ui: &mut egui::Ui| app.browser_keys(ui, full, &rows, &display);
+        h.frame(vec![egui::Event::PointerMoved(full.center())], &mut view);
+        h.frame(vec![down()], &mut view);
+        drop(view);
+        assert_eq!(app.browser_sel.as_deref(), Some("b.wav"), "Down goes past the placeholders");
     }
 }

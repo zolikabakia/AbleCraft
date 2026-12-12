@@ -70,6 +70,9 @@ jobs:
             review-report.md
             review-report-full.md
       - name: Update this branch's fix-list issue
+        # (not on Dependabot's runs: GitHub gives them a read-only token whatever the permissions
+        # say, so the issue couldn't be written and a fine bump showed red - #635)
+        if: github.actor != 'dependabot[bot]'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

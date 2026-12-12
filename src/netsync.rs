@@ -227,6 +227,17 @@ impl State {
         }
     }
 
+    /// The join window passed with no other copy heard: this copy is the session. Its tempo's
+    /// stamp goes to at least 1, so a copy joining later (whose stamp stays at 0) can't win a
+    /// tie on its id and switch the session to its own tempo (#601).
+    fn now_the_session(&mut self) {
+        self.fresh = false;
+        if self.tempo_st.0 == 0 {
+            self.tempo_st = Stamp(1, self.id);
+            self.dirty = true;
+        }
+    }
+
     /// The person changed the tempo here: it goes to the session.
     pub fn set_tempo(&mut self, t: f64) {
         if (t - self.tempo).abs() > 1e-9 {
@@ -441,7 +452,10 @@ fn run(state: Arc<Mutex<State>>, stop: Arc<AtomicBool>, readout: Arc<Readout>, p
         // (a copy that has played on its own a while is the session, not a newcomer: one that
         // joins later takes its tempo - not the other way round)
         if peers.is_empty() && now.duration_since(started) > JOIN_WINDOW {
-            lock().fresh = false;
+            let mut st = lock();
+            if st.fresh {
+                st.now_the_session();
+            }
         }
         readout.set_trim(trim);
         // what goes out
@@ -602,6 +616,24 @@ mod tests {
         b.set_tempo(90.0);
         a.take(&Packet { id: b.id, tempo: b.tempo, tempo_st: b.tempo_st, run: b.run, run_st: b.run_st, ..packet() });
         assert_eq!(a.tempo, 90.0, "a joined copy's change goes through");
+    }
+
+    /// A session copy that never changed its tempo keeps it when a copy joins, whatever the two
+    /// ids are (#601).
+    #[test]
+    fn a_joining_copy_cant_switch_a_session_whose_tempo_never_changed() {
+        for (ida, idb) in [(1, u64::MAX - 1), (u64::MAX - 1, 1)] {
+            let mut a = State::new(ida);
+            a.tempo = 128.0;
+            // played alone past the join window, never touching its tempo
+            a.now_the_session();
+            let mut b = State::new(idb);
+            b.set_tempo(100.0);
+            a.take(&Packet { id: b.id, tempo: b.tempo, tempo_st: b.tempo_st, run: b.run, run_st: b.run_st, ..packet() });
+            assert_eq!(a.tempo, 128.0, "ids {ida}, {idb}: the session keeps its tempo");
+            b.take(&Packet { id: a.id, tempo: a.tempo, tempo_st: a.tempo_st, run: a.run, run_st: a.run_st, ..packet() });
+            assert_eq!(b.tempo, 128.0, "ids {ida}, {idb}: the newcomer takes it");
+        }
     }
 
     /// A forged stamp far ahead is not taken (once joined), and a copy's own stamps never pass

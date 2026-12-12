@@ -147,6 +147,11 @@ impl App {
                                 crate::model::forget_devices(t, &gone);
                             }
                             // Group: the device goes into a new rack, in its one chain
+                            2 if !crate::fx::chain_ok(&t.devices[di].kind) => {
+                                // (an External Audio Effect or Instrument works only on the track
+                                // itself: in a rack it would do nothing - #596)
+                                said = Some(format!("{} works only on the track itself: it stays out of racks.", t.devices[di].display_name()));
+                            }
                             2 => {
                                 if let Some(mut rk) = rack {
                                     let dv = t.devices.remove(di);
@@ -187,7 +192,7 @@ impl App {
                         }
                     }
                     // (a refused Ungroup or move changed nothing: no undo step)
-                    let refused = said.as_deref().is_some_and(|s| s.ends_with("the rack stays.") || s.starts_with(MOVE_REFUSED));
+                    let refused = said.as_deref().is_some_and(|s| s.ends_with("the rack stays.") || s.ends_with("it stays out of racks.") || s.starts_with(MOVE_REFUSED));
                     if let Some(s) = said {
                         self.notify(&s);
                     }
@@ -3195,7 +3200,8 @@ fn device_menu(ui: &mut egui::Ui, d: &Device, moves: (bool, bool)) -> DevAct {
     if item(ui, "Delete", "Del", true) {
         act = DevAct::Delete;
     }
-    if item(ui, "Group", &crate::commands::keys("edit.group"), !d.is_rack()) {
+    // (not an External Audio Effect or Instrument: in a rack it would do nothing - #596)
+    if item(ui, "Group", &crate::commands::keys("edit.group"), !d.is_rack() && crate::fx::chain_ok(&d.kind)) {
         act = DevAct::Group;
     }
     // a device playing a sample becomes a drum kit with that sample on its first pad (C1);

@@ -68,6 +68,9 @@ pub fn command_level(id: &str) -> Option<u8> {
         // (they change the person's saved settings - the interface zoom, the Clip View's height
         // - which no level offers: #494)
         | "view.zoom_in" | "view.zoom_out" | "view.expand_clip_view"
+        // (the Console's place, the Arrangement's header side and Follow are saved settings
+        // too: #604)
+        | "view.console" | "view.headers_left" | "options.follow"
     ) {
         return None;
     }
@@ -79,8 +82,8 @@ pub fn command_level(id: &str) -> Option<u8> {
         (_, "view.take_lanes") => 2,
         (_, id) if id.starts_with("options.quantization") || matches!(id, "options.smaller_quantization" | "options.larger_quantization") => 2,
         ("playback" | "view" | "navigate", _) => 1,
-        (_, "arrange.zoom_back" | "arrange.zoom_in_time" | "arrange.zoom_out_time" | "arrange.triplet_grid" | "session.launch_selected" | "options.follow" | "options.draw_mode" | "options.highlight_scales") => 1,
-        ("edit" | "create" | "clip" | "arrange" | "options", _) => 2,
+        (_, "arrange.zoom_back" | "arrange.zoom_in_time" | "arrange.zoom_out_time" | "arrange.triplet_grid" | "session.launch_selected" | "options.draw_mode" | "options.highlight_scales") => 1,
+        ("edit" | "create" | "clip" | "arrange" | "options" | "notes", _) => 2,
         _ => return None,
     })
 }
@@ -1881,7 +1884,9 @@ mod tests {
         let lv = |id| command_level(id).unwrap_or(9);
         assert!(lv("view.toggle_main_view") < lv("edit.duplicate") && lv("edit.duplicate") < lv("file.new"));
         let offered = crate::commands::COMMANDS.iter().filter(|c| command_level(c.id).is_some()).count();
-        assert!(offered * 10 >= crate::commands::COMMANDS.len() * 8, "most actions are offered ({offered})");
+        // (three quarters or more: the floor was four fifths until #604 held back three more
+        // commands that change saved settings - each held back on purpose, as listed above)
+        assert!(offered * 4 >= crate::commands::COMMANDS.len() * 3, "most actions are offered ({offered})");
         for c in crate::commands::COMMANDS {
             if c.label.ends_with("...") {
                 assert_eq!(command_level(c.id), None, "{} opens a dialog", c.id);
@@ -1930,7 +1935,7 @@ mod level_tests {
     #[test]
     fn view_commands_that_edit_or_save_need_more() {
         assert_eq!(command_level("view.take_lanes"), Some(2), "an undoable edit");
-        for id in ["view.zoom_in", "view.zoom_out", "view.expand_clip_view"] {
+        for id in ["view.zoom_in", "view.zoom_out", "view.expand_clip_view", "view.console", "view.headers_left", "options.follow"] {
             assert_eq!(command_level(id), None, "{id} saves the person's settings");
         }
         assert_eq!(command_level("view.mixer"), Some(1));
@@ -2012,3 +2017,4 @@ mod wait_tests {
         assert!(app.mcp.exports.is_empty(), "no export started");
     }
 }
+

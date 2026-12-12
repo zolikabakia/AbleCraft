@@ -1,21 +1,24 @@
 # Fix groups
 
-The open findings of [`ISSUES(50).md`](../ISSUES(50).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(55).md`](../ISSUES(55).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-12 UTC: 5 groups with open work (7 open or partly fixed findings), and 13
-groups whose findings are all fixed and wait to be verified. 37 grouped findings are fixed and not
+As of 2026-12-13 01:30 UTC: 5 groups with open work (7 open or partly fixed findings), and 14
+groups whose findings are all fixed and wait to be verified. 42 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
-## 1. CI workflows (5 Low)
+## 1. CI workflows (1 Medium, 7 Low)
 
 **Shared fix:** Tidy `build.yml`/`review.yml`: permissions, concurrency, pinned versions, honest reports.
 
+- #634 (Medium - fixed, not yet verified): Re-running an older main run can publish an older commit as the Latest release
+- #635 (Low - fixed, not yet verified): The Review run fails on every Dependabot branch
+- #637 (Low - fixed, not yet verified): The release job's checkout leaves its write token on disk (#429 again)
 - #565 (Low - fixed, not yet verified): Deleting a branch can cancel another branch's review run (#434's fix covers only tags)
 - #15 (Low - fixed, not yet verified): A failure before the build shows "No such file" instead of the real error
 - #308 (Low - fixed, not yet verified): The review workflow can miss its fix-list issue and open a duplicate
@@ -35,26 +38,47 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #342 (Medium - fixed in part, see #559): Installing a newer version gives no update prompt, and the install location is not remembered
 - #428 (Medium - fixed, not yet verified): On macOS, double-clicking a .ablecraft or .als file does not open it
 
-## 4. Tests that can pass without testing (3 Low)
-
-**Shared fix:** Make each test able to fail: compare every channel, count NaN, fail on skipped devices, play what is generated.
-
-- #85 (Low - fixed in part): The Network Sync test depends on timing
-- #299 (Low - fixed, not yet verified): The stress report's "Wait now" column times a sync with nothing to do
-- #452 (Low - fixed, not yet verified): The capacity test and benchmark start mid-song without chasing the notes already sounding
-
-## 5. Audio thread: allocations, locks and thread starts (2 Medium, 1 Low)
+## 5. Audio thread: allocations, locks, thread starts and panics (3 Medium, 1 Low)
 
 **Shared fix:** Give each device and the engine its buffers in `prepare`, use fixed-size lock-free queues, move frees and thread starts off the audio thread.
 
+- #593 (Medium): Every Set hand-over rebuilds the routing plan and Delay Compensation on the audio thread (#20's fix doesn't cover it)
 - #574 (Low - fixed, not yet verified): After a device panics on a worker thread, its track's controller list is lost and grown again on the audio thread
 - #21 (Medium - fixed, not yet verified): The output waits on a lock shared with the input callback
 - #394 (Medium - fixed, not yet verified): The granular instruments look up controls by name inside per-sample and per-grain loops
 
-## 6. Interface details (3 Low)
+## 20. Playback, launching, the loop and Delay Compensation (1 Medium)
+
+**Shared fix:** Engine fixes around clip launch, the loop wrap, reopening the output and chasing.
+
+- #205 (Medium - fixed, not yet verified): Reopening the output at another sample rate drops MIDI out, chase and plug-in state
+
+## 33. Plug-in hosting (2 Medium, 1 Low)
+
+**Shared fix:** Run the plug-in shutdown on every exit path and keep folder settings set on purpose.
+
+- #148 (Medium - fixed, not yet verified): Save as Default Set drops hosted plug-ins' settings
+- #439 (Medium - fixed, not yet verified): The command-line modes can hang on exit after loading a hosted plug-in
+- #183 (Low - fixed, not yet verified): After a plug-in was loaded, a window error is lost and the exit code is 0
+
+## 40. Desktop registration and single instance (1 Medium)
+
+**Shared fix:** Write the shared desktop files atomically and escaped, and fall back when the file system has no hard links.
+
+- #609 (Medium - fixed, not yet verified): The shared mimeinfo.cache and the other Linux registration files are rewritten in place, so a crash can leave them half-written
+
+## 4. Tests that can pass without testing, or fail at random (2 Low)
+
+**Shared fix:** Make each test able to fail: compare every channel, count NaN, fail on skipped devices, play what is generated.
+
+- #299 (Low - fixed, not yet verified): The stress report's "Wait now" column times a sync with nothing to do
+- #452 (Low - fixed, not yet verified): The capacity test and benchmark start mid-song without chasing the notes already sounding
+
+## 6. Interface details (4 Low)
 
 **Shared fix:** Small per-widget fixes.
 
+- #603 (Low - fixed, not yet verified): Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open
 - #531 (Low - fixed, not yet verified): Velocity Ramp uses the old values on the frame they are dragged or reset
 - #175 (Low - fixed, not yet verified): Cycle Blend's view caches analyses by memory address
 - #424 (Low - fixed, not yet verified): An effect added to an empty drum pad names its chain after the wrong note
@@ -92,19 +116,13 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #253 (Low - fixed, not yet verified): The spectral effects move their whole input window every sample
 
-## 20. Playback, launching and the loop (1 Medium)
-
-**Shared fix:** Engine fixes around clip launch, the loop wrap, reopening the output and chasing.
-
-- #205 (Medium - fixed, not yet verified): Reopening the output at another sample rate drops MIDI out, chase and plug-in state
-
 ## 37. MCP and scripting: permissions and paths (1 Low)
 
 **Shared fix:** Tighten what an assistant or script may reach (links, Origin/Host, levels and their wording).
 
 - #6 (Low - fixed, not yet verified): Access tokens come from a hasher, not the system's random source
 
-## 38. Comments and process (1 Info)
+## 38. Comments, docs and process (1 Info)
 
 **Shared fix:** Move or update the comments; keep fixes going through pull requests.
 
@@ -143,10 +161,3 @@ Groups with open work are listed by their highest open priority, then by how muc
 Every finding in these groups is fixed. Each needs a test that fails without its fix, or a
 try-out in the app, before it moves to FIXED.md.
 
-### 33. Plug-in hosting (2 Medium, 1 Low)
-
-**Shared fix:** Run the plug-in shutdown on every exit path and keep folder settings set on purpose.
-
-- #148 (Medium - fixed, not yet verified): Save as Default Set drops hosted plug-ins' settings
-- #439 (Medium - fixed, not yet verified): The command-line modes can hang on exit after loading a hosted plug-in
-- #183 (Low - fixed, not yet verified): After a plug-in was loaded, a window error is lost and the exit code is 0
