@@ -1,7 +1,7 @@
 # Code review findings: Tests and startup
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(86).md`](../ISSUES(86).md).
+progress and the Work list of every finding are in [`ISSUES(89).md`](../ISSUES(89).md).
 
 ### - [x] 85. The Network Sync test depends on timing (Low)
 
@@ -69,3 +69,30 @@ result is returned or logged, and buffered log lines can be lost.
 `src/stress.rs:63`: `realtime_factor` sets `rt.beat` and `rt.playing = true` directly instead of `Rt::locate()`/`Rt::play()`, so `chase_pending` is never set and `clock` stays at 0; `bench::render_secs` (`src/bench.rs:87`–88) and `edit_fuzz` (`src/stress.rs:284`) start the same way. Rendering from beat 256 of demo_song3 skips the pad and keys chords begun earlier, so "the drop, every track busy" runs fewer voices and the times-real-time figure is too optimistic.
 
 **Fix:** call `rt.locate(from_beat)` and then `rt.play()` instead of writing the fields.
+
+### - [ ] 628. A benchmark test changes the environment while other tests read it, which can crash the test run at random (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-12 13:41 UTC, commit `5e537e9` (medium review of part 7)
+
+`src/bench.rs:376`: `the_profile_leaves_out_the_external_stand_ins` calls `std::env::set_var` and `remove_var` while other tests run on parallel threads; its SAFETY note (only `device_profile` reads this variable) isn't enough, because setenv racing any getenv in the process is undefined on POSIX, and other tests read the environment all the time (`std::env::temp_dir()` reads TMPDIR; `golden.rs` reads `ABLECRAFT_WRITE_GOLDEN` and `ABLECRAFT_GOLDEN_REPORT`). Example: on a Linux CI run glibc's setenv reallocates `environ` while another test's getenv walks it, and the test binary segfaults or reads garbage.
+
+**Fix:** pass the filter to `device_profile` as a parameter (e.g. `device_profile_for(only: Option<&str>)`), read the variable in `main`, and drop the `set_var`/`remove_var` from the test.
+
+### - [ ] 629. The edit fuzz deletes scenes with its own copy of the steps, not the app's (#184 again) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-12 13:41 UTC, commit `5e537e9` (medium review of part 7)
+
+`src/stress.rs:256`: the fuzz skips `renumber_scenes`, never shortens a frozen track's kept `fz.slots`, and skips `remap_scene_rows`, so it never runs the real path and can build Sets the app never makes (the copied-routine gap #184 fixed for returns). Example: a bug in `remap_scene_rows` or in frozen-slot handling never shows in `--stress` or in `random_edits_keep_the_set_whole`.
+
+**Fix:** move `delete_scene`'s body into a `Song` method called from `App::delete_scene` and from the fuzz, and have `check()` compare frozen slot counts with the scenes.
+
+### - [ ] 630. A manual table cell with bold or italic text can be measured one line short and overlap the next row (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-12 13:41 UTC, commit `5e537e9` (medium review of part 7)
+
+`src/manual_pdf.rs:354`: `count_lines` adds the space between words only when `k > 0` within one run, while `flow` also adds it where the previous run ended with a space, so a cell like `text **bold**` is measured one space narrower than it is drawn. Example: a cell whose text plus the missing spaces just passes the column width: `count_lines` says 1 line, `flow` draws 2, the row is one line tall, and the second line overlaps the next row in the PDF.
+
+**Fix:** track `space_next` in `count_lines` exactly as `flow` does, or share one word-splitting helper between them.

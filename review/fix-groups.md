@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(86).md`](../ISSUES(86).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(89).md`](../ISSUES(89).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-12 UTC: 13 groups with open work (43 open or partly fixed findings), and 10
+As of 2026-12-12 UTC: 13 groups with open work (46 open or partly fixed findings), and 10
 groups whose findings are all fixed and wait to be verified. 37 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
@@ -111,10 +111,12 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #621 (Low): A fade or resize drag can jump to another clip partway through
 - #623 (Low): Dragging a Session track's name sideways can drop it in the wrong place when columns differ in width
 
-## 4. Tests that can pass without testing (3 Low)
+## 4. Tests that can pass without testing, or fail at random (5 Low)
 
 **Shared fix:** Make each test able to fail: compare every channel, count NaN, fail on skipped devices, play what is generated.
 
+- #628 (Low): A benchmark test changes the environment while other tests read it, which can crash the test run at random
+- #629 (Low): The edit fuzz deletes scenes with its own copy of the steps, not the app's (#184 again)
 - #85 (Low - fixed in part): The Network Sync test depends on timing
 - #299 (Low - fixed, not yet verified): The stress report's "Wait now" column times a sync with nothing to do
 - #452 (Low - fixed, not yet verified): The capacity test and benchmark start mid-song without chasing the notes already sounding
@@ -173,10 +175,11 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #604 (Medium): At the 'Play & navigate' level an assistant can still change saved settings through View > Console, header side and Follow (#494 again)
 - #6 (Low - fixed, not yet verified): Access tokens come from a hasher, not the system's random source
 
-## 38. Comments and process (1 Info)
+## 38. Comments, docs and process (1 Low, 1 Info)
 
 **Shared fix:** Move or update the comments; keep fixes going through pull requests.
 
+- #630 (Low): A manual table cell with bold or italic text can be measured one line short and overlap the next row
 - #329 (Info): The fix commits reached `main` without a pull request
 
 ## 21. MCP: tool behaviour (2 Medium)
