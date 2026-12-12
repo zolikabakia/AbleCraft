@@ -694,6 +694,44 @@ mod tests {
         serde_json::from_str(&server.handle_line(&line).unwrap_or_default()).unwrap_or(Value::Null)
     }
 
+    /// A modulator can't be mapped past a plug-in's 256th control: the number is kept in one
+    /// byte, and control 300 wrapped round onto control 44 (#364).
+    #[test]
+    fn a_modulator_maps_only_the_first_256_controls() {
+        // a stand-in hosted plug-in with 300 controls (tests load no real plug-in)
+        let base = crate::fx::info("stereo_utility").unwrap();
+        let params: Vec<soundcraft_dsp::ParamInfo> = (1..=300)
+            .map(|i| soundcraft_dsp::ParamInfo { id: Box::leak(format!("p{i}").into_boxed_str()), name: "Control", ..base.params[0].clone() })
+            .collect();
+        let id = "clap:test.three-hundred-controls";
+        let info: &'static soundcraft_dsp::PluginInfo = Box::leak(Box::new(soundcraft_dsp::PluginInfo { id, params: Box::leak(params.into_boxed_slice()), ..base.clone() }));
+        crate::plugins::STAND_IN.lock().unwrap().push(info);
+        let dir = std::env::temp_dir().join(format!("ablecraft-mcp-364-{}", std::process::id()));
+        let sinfo = Info { name: "ablecraft", title: "AbleCraft", version: "test", max_line: 1 << 20 };
+        let mut sv = Server::new(sinfo, Studio::new(dir.clone())).with_options(Options { tool_errors_as_results: true, ..Default::default() });
+        rpc(&mut sv, 1, "initialize", json!({"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}}));
+        let call = |sv: &mut Server<Studio>, id: u64, name: &str, args: Value| {
+            let r = rpc(sv, id, "tools/call", json!({"name": name, "arguments": args}));
+            (r["result"]["isError"].as_bool().unwrap_or(false), r["result"]["content"][0]["text"].as_str().unwrap_or("").to_string())
+        };
+        assert!(!call(&mut sv, 2, "new_set", json!({})).0);
+        assert!(!call(&mut sv, 3, "add_track", json!({"name": "Keys", "effects": ["Wide Chorus"]})).0);
+        assert!(!call(&mut sv, 4, "add_device", json!({"track": 0, "device": "mod_lfo"})).0);
+        // the chorus stands in for the hosted plug-in
+        let n = sv.tools().song.tracks[0].devices.len();
+        let fx = (0..n).find(|&i| !crate::fx::is_modulator(&sv.tools().song.tracks[0].devices[i].kind) && sv.tools().song.tracks[0].devices[i].info().is_some_and(|i| !i.is_instrument)).unwrap();
+        sv.tools().song.tracks[0].devices[fx].kind = id.into();
+        let uid = sv.tools().song.tracks[0].devices[fx].uid;
+        let (err, msg) = call(&mut sv, 5, "map_modulator", json!({"track": 0, "modulator": n - 1, "device": fx, "control": "p300"}));
+        assert!(err && msg.contains("first 256"), "{msg}");
+        assert_eq!(sv.tools().song.tracks[0].devices[n - 1].mod_target, None, "nothing mapped");
+        let (err, msg) = call(&mut sv, 6, "map_modulator", json!({"track": 0, "modulator": n - 1, "device": fx, "control": "p256"}));
+        assert!(!err, "{msg}");
+        assert_eq!(sv.tools().song.tracks[0].devices[n - 1].mod_target, Some((uid, 255)));
+        crate::plugins::STAND_IN.lock().unwrap().retain(|i| i.id != id);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// A client starts a session, lists the tools, builds a short song from nothing and exports
     /// it; files stay inside the folder.
     #[test]

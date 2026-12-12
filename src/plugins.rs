@@ -340,6 +340,10 @@ static LIST: std::sync::Mutex<Option<Vec<PluginEntry>>> = std::sync::Mutex::new(
 
 /// A hosted plug-in's parameter table (loads the plug-in binary the first time).
 pub fn info(id: &str) -> Option<&'static PluginInfo> {
+    #[cfg(test)]
+    if let Some(i) = STAND_IN.lock().unwrap_or_else(|p| p.into_inner()).iter().find(|i| i.id == id) {
+        return Some(*i);
+    }
     if !is_hosted(id) || allow_hosting().is_err() {
         return None;
     }
@@ -348,6 +352,10 @@ pub fn info(id: &str) -> Option<&'static PluginInfo> {
     }
     soundcraft_vst3_host::plugin_info(id)
 }
+
+/// Stand-in hosted plug-ins' parameter tables for the tests, which load no real plug-in.
+#[cfg(test)]
+pub(crate) static STAND_IN: std::sync::Mutex<Vec<&'static PluginInfo>> = std::sync::Mutex::new(Vec::new());
 
 /// Why a hosted plug-in in the Set isn't playing here.
 #[derive(Clone, Copy, Debug, PartialEq)]

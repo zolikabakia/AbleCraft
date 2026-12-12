@@ -9490,6 +9490,18 @@ mod track_delay_tests {
 
     #[test]
     fn network_sync_starts_in_step_and_trims_the_speed() {
+        network_sync_check(std::time::Duration::ZERO);
+    }
+
+    /// The same check with the test paused 200 ms after the first stamp, as a busy machine does
+    /// (#85). (Not after the second: there a pause past 75 ms moves the others beyond the "just
+    /// ahead" skip, so this copy waits a bar - #85 is fixed only for the first check.)
+    #[test]
+    fn network_sync_check_allows_for_a_paused_test() {
+        network_sync_check(std::time::Duration::from_millis(200));
+    }
+
+    fn network_sync_check(pause: std::time::Duration) {
         let s = Song::empty();
         let mut rt = Rt::new(&s, 48_000.0);
         // (the beats the session moved on while this test ran, at 2 a second, allowed for: a
@@ -9499,6 +9511,7 @@ mod track_delay_tests {
         let t0 = now_ns();
         rt.readout.set_session(Some((1.5, t0, 2.0, 4.0)));
         rt.beat = 0.0;
+        std::thread::sleep(pause);
         rt.play();
         let sl = slack(t0);
         // starting from the bar line, this copy waits 2.5 beats so its bar starts with theirs
@@ -9596,6 +9609,17 @@ mod track_delay_tests {
         // a second sync with nothing new makes nothing; the device ids cover the chain too
         assert!(device_ids(&rt.lock().unwrap()).len() >= 3);
         let again = prepared_used();
+        // another test's thread syncing its own Set with new devices meanwhile doesn't count (#84)
+        std::thread::spawn(|| {
+            let mut o = Song::empty();
+            let t = o.add_track(TrackKind::Midi, 0);
+            let ort = std::sync::Mutex::new(Rt::new_offline(&o, 48_000.0));
+            let synth = o.device("duo_synth").unwrap();
+            o.tracks[t].devices.push(synth);
+            sync_song(&ort, &o);
+        })
+        .join()
+        .unwrap();
         sync_song(&rt, &s);
         assert_eq!(prepared_used(), again);
         // Hi-Quality switched on for the reverb in the rack's chain: the oversampled one is made
