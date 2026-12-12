@@ -1,7 +1,7 @@
 # Code review findings: Security and network
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(59).md`](../ISSUES(59).md).
+progress and the Work list of every finding are in [`ISSUES(63).md`](../ISSUES(63).md).
 
 ### - [x] 6. Access tokens do not come from the system's random source (Low)
 
@@ -49,3 +49,30 @@ practice, but it is not a cryptographic generator.
 `src/netsync.rs:259`: `NetSync::start` turns a spawn failure into `thread: None` with `.ok()`, leaving `state.error` empty and `port` at 0, so Settings shows it on and the person sees no reason the other copies never sync.
 
 **Fix:** on `Err`, set `state.error` to the spawn error so the setting reports it.
+
+### - [ ] 601. A copy that joins a session whose tempo never changed can still switch it to its own tempo (#480 again) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-12 13:06 UTC, commit `74057b7` (medium review of part 2)
+
+`src/netsync.rs:237`: the join guard keeps a joining copy's tempo stamp at counter 0, but a session copy that never changed its tempo (or set it during its own join window) also has counter 0, so `take` breaks the tie on `Stamp(0, id)` by comparing random ids and the newcomer wins half the time. Example: copy A starts at 128 BPM and plays alone past `JOIN_WINDOW` with stamp (0, idA); copy B starts at 100 BPM and its first packet carries (0, idB); with idB > idA, A switches the running session to 100 BPM, which #480 was meant to prevent.
+
+**Fix:** give a joining copy a stamp that loses every tie (for example `Stamp(0, 0)` while `fresh`), or raise a copy's counter to at least 1 when `fresh` turns false; extend `a_joining_copy_cant_switch...` to a session copy whose stamp is still at 0.
+
+### - [ ] 602. Rescanning plug-ins loads every VST3 in the standard folders, even when they are turned off or replaced (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-12 13:06 UTC, commit `74057b7` (medium review of part 2)
+
+`src/plugins.rs:237`: the timing and logging loop in `scan_hosted` calls `find_bundles(&default_search_paths())` and `load_bundle` on each bundle, ignoring the folders set by `set_folders`/`configure` (and skipping the person's extra folders). Example: someone sets `ABLECRAFT_PLUGIN_PATH`, or unticks the standard folders in Settings, to keep out a VST3 that hangs or crashes on load; Rescan Plug-Ins still loads it from `C:/Program Files/Common Files/VST3` into the process, and AbleCraft hangs or crashes anyway.
+
+**Fix:** loop over the folders the host was configured with (keep that list and use it here), or drop the pre-load and rely on `soundcraft_vst3_host::scan()`.
+
+### - [ ] 604. At the 'Play & navigate' level an assistant can still change saved settings through View > Console, header side and Follow (#494 again) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-12 13:06 UTC, commit `74057b7` (medium review of part 2)
+
+`src/mcp_live.rs:81`: `command_level` gives level 1 to every `view.*` command not held back by name, which includes `view.console` and `view.headers_left` (they flip `prefs.show_console` / `prefs.arr_headers_left` and set `prefs_dirty`), and `options.follow` changes `prefs.follow`. Example: with permission at Play & navigate, an assistant calls `run_command {id: "view.headers_left"}`; it runs without asking and the person's saved layout changes and is written to their preferences.
+
+**Fix:** hold back `view.console`, `view.headers_left` and `options.follow` by name like the zoom commands (or give them a level that allows changing settings), and add them to `view_commands_that_edit_or_save...`; better, derive the level from whether a command sets `prefs_dirty`.

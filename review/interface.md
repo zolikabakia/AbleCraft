@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(59).md`](../ISSUES(59).md).
+progress and the Work list of every finding are in [`ISSUES(63).md`](../ISSUES(63).md).
 
 ### - [x] 67. A very long note or clip freezes the editors (Medium)
 
@@ -117,3 +117,12 @@ interface thread (with #49).
 `src/dialogs.rs:417`: `self.prefs.apply_performance()` runs every frame the Settings page is open, not only when threads, effect resting or denormal flushing changed, so with the Audio page open the thread and denormal settings are applied 60 times a second.
 
 **Fix:** Call it only when `pick`/`toggle` returned true for one of those settings.
+
+### - [ ] 603. Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-12 13:06 UTC, commit `74057b7` (medium review of part 2)
+
+`src/plugkeys.rs:22`: `own_other_window_in_front` returns true for any window of this process, so `plugin_keys_on` only sees that the main viewport isn't focused and reads the note keys from the system. Example: with a plug-in editor open, the person pops out the Console (View > Console > Pop Out) and types "saw" into its Find box; each letter is also read through `GetAsyncKeyState` and plays a note on the selected track.
+
+**Fix:** check that the foreground window is one of the open plug-in editors (compare with the `plug_editors` handles), or exclude every egui viewport's window.

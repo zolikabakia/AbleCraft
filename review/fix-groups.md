@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(59).md`](../ISSUES(59).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(63).md`](../ISSUES(63).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-12 UTC: 7 groups with open work (16 open or partly fixed findings), and 11
+As of 2026-12-12 UTC: 8 groups with open work (20 open or partly fixed findings), and 10
 groups whose findings are all fixed and wait to be verified. 37 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
@@ -58,6 +58,15 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #600 (Medium): A follow action can jump to a deactivated clip, which then plays silence
 - #205 (Medium - fixed, not yet verified): Reopening the output at another sample rate drops MIDI out, chase and plug-in state
 
+## 33. Plug-in hosting (3 Medium, 1 Low)
+
+**Shared fix:** Run the plug-in shutdown on every exit path and keep folder settings set on purpose.
+
+- #602 (Medium): Rescanning plug-ins loads every VST3 in the standard folders, even when they are turned off or replaced
+- #148 (Medium - fixed, not yet verified): Save as Default Set drops hosted plug-ins' settings
+- #439 (Medium - fixed, not yet verified): The command-line modes can hang on exit after loading a hosted plug-in
+- #183 (Low - fixed, not yet verified): After a plug-in was loaded, a window error is lost and the exit code is 0
+
 ## 4. Tests that can pass without testing (3 Low)
 
 **Shared fix:** Make each test able to fail: compare every channel, count NaN, fail on skipped devices, play what is generated.
@@ -66,10 +75,11 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #299 (Low - fixed, not yet verified): The stress report's "Wait now" column times a sync with nothing to do
 - #452 (Low - fixed, not yet verified): The capacity test and benchmark start mid-song without chasing the notes already sounding
 
-## 6. Interface details (3 Low)
+## 6. Interface details (4 Low)
 
 **Shared fix:** Small per-widget fixes.
 
+- #603 (Low): Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open
 - #531 (Low - fixed, not yet verified): Velocity Ramp uses the old values on the frame they are dragged or reset
 - #175 (Low - fixed, not yet verified): Cycle Blend's view caches analyses by memory address
 - #424 (Low - fixed, not yet verified): An effect added to an empty drum pad names its chain after the wrong note
@@ -95,10 +105,11 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #560 (Medium - fixed in part, see #590): mcp-check.py can hang for good, and reports PASS when `wait_for_change` never answers (#102 again)
 
-## 22. Network Sync (1 Low)
+## 22. Network Sync (1 Medium, 1 Low)
 
 **Shared fix:** Check and limit packets and peers, agree on tempo and signature, report a failed start.
 
+- #601 (Medium): A copy that joins a session whose tempo never changed can still switch it to its own tempo (#480 again)
 - #368 (Low - fixed, not yet verified): Network Sync shows as on with no error when its thread cannot start
 
 ## 32. Audio thread: too much work in one block (1 Low)
@@ -107,10 +118,11 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #253 (Low - fixed, not yet verified): The spectral effects move their whole input window every sample
 
-## 37. MCP and scripting: permissions and paths (1 Low)
+## 37. MCP and scripting: permissions and paths (1 Medium, 1 Low)
 
 **Shared fix:** Tighten what an assistant or script may reach (links, Origin/Host, levels and their wording).
 
+- #604 (Medium): At the 'Play & navigate' level an assistant can still change saved settings through View > Console, header side and Follow (#494 again)
 - #6 (Low - fixed, not yet verified): Access tokens come from a hasher, not the system's random source
 
 ## 38. Comments and process (1 Info)
@@ -152,10 +164,3 @@ Groups with open work are listed by their highest open priority, then by how muc
 Every finding in these groups is fixed. Each needs a test that fails without its fix, or a
 try-out in the app, before it moves to FIXED.md.
 
-### 33. Plug-in hosting (2 Medium, 1 Low)
-
-**Shared fix:** Run the plug-in shutdown on every exit path and keep folder settings set on purpose.
-
-- #148 (Medium - fixed, not yet verified): Save as Default Set drops hosted plug-ins' settings
-- #439 (Medium - fixed, not yet verified): The command-line modes can hang on exit after loading a hosted plug-in
-- #183 (Low - fixed, not yet verified): After a plug-in was loaded, a window error is lost and the exit code is 0
