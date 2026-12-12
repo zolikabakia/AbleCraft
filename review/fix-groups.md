@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(68).md`](../ISSUES(68).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(71).md`](../ISSUES(71).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-12 UTC: 10 groups with open work (25 open or partly fixed findings), and 10
+As of 2026-12-12 UTC: 11 groups with open work (28 open or partly fixed findings), and 10
 groups whose findings are all fixed and wait to be verified. 37 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
@@ -81,6 +81,14 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #609 (Medium): The shared mimeinfo.cache and the other Linux registration files are rewritten in place, so a crash can leave them half-written
 - #606 (Low): On a file system without hard links, double-clicking a Set starts a second AbleCraft instead of handing it over
 - #607 (Low): The Linux desktop entry breaks when AbleCraft's path holds %, $, a quote, a backtick or a backslash
+
+## 41. Effects: settings and states (2 Medium, 1 Low)
+
+**Shared fix:** Per-effect fixes: design filters at the running rate, pass the live sound where the mode says so, recover from a failed background build.
+
+- #610 (Medium): At any rate but 48 kHz, the Drum Bus's Crunch and Boom filters sit at the wrong frequencies
+- #612 (Medium): In Gate mode, Stutter's Repeat is silent for the first slice of every repeat
+- #611 (Low): After one failed background build, the Convolution Reverb stops following Decay, Predelay and its cuts (#389's fix doesn't cover it)
 
 ## 4. Tests that can pass without testing (3 Low)
 

@@ -1,7 +1,7 @@
 # Code review findings: Instruments and effects
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(68).md`](../ISSUES(68).md).
+progress and the Work list of every finding are in [`ISSUES(71).md`](../ISSUES(71).md).
 
 The engine calls a device's `set_param` on the audio thread for automation and modulators, so
 anything `set_param` does counts as audio-thread work.
@@ -40,3 +40,30 @@ anything `set_param` does counts as audio-thread work.
 
 **Fix:** replace non-finite samples with 0 once in `load_audio`, and make sure `g` is finite.
 
+
+### - [ ] 610. At any rate but 48 kHz, the Drum Bus's Crunch and Boom filters sit at the wrong frequencies (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-12 13:18 UTC, commit `6a0c96f` (medium review of part 4)
+
+`src/fx2.rs:429`: `crunch_hp` (2 kHz high-pass) and `boom_in` (120 Hz low-pass) are designed once at 48000 in `new()`, and neither `prepare` nor `process` sets them again (`process` only re-sets `damp` and `boom`). Example: in a Set at 96 kHz the crunch high-pass acts at about 4 kHz and the boom's input low-pass at about 240 Hz, so Crunch and Boom sound different than at 48 kHz; at 44.1 kHz both are a little low.
+
+**Fix:** set both filters with `self.sr` in `prepare` (or `process`), e.g. `set2(&mut self.crunch_hp, HP, 2000.0, 0.707, 0.0, self.sr)` and `set2(&mut self.boom_in, LP, 120.0, 0.707, 0.0, self.sr)`.
+
+### - [ ] 612. In Gate mode, Stutter's Repeat is silent for the first slice of every repeat (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-12 13:18 UTC, commit `6a0c96f` (medium review of part 4)
+
+`src/fx3.rs:825`: while the slice is captured (`rec < slice`), `rep` stays 0 and `repeating` is false, and mode 2 outputs `rep[c]`; Insert mode passes the live sound during the capture pass, but Gate drops it, though the comment says the first pass is the live sound. Example: Gate mode, Grid 1/4, Gate 8 sixteenths: each triggered beat gives a quarter note of silence and then one repeat; with Gate equal to Grid nothing is heard at all.
+
+**Fix:** in Gate mode output the live input during the capture pass (e.g. `_ => if repeating { rep[c] } else if self.left > 0 { x } else { 0.0 }`).
+
+### - [ ] 611. After one failed background build, the Convolution Reverb stops following Decay, Predelay and its cuts (#389's fix doesn't cover it) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-12 13:18 UTC, commit `6a0c96f` (medium review of part 4)
+
+`src/convo.rs:120`: when the builder's job panics, the `catch_unwind` branch only logs and never fills `done`, so `self.building` stays `Some` for good; `take_built` then returns early on every block and `response_changed` never asks again, until `set_sample` or `set_offline` calls `rebuild`. Example: a response build panics while playing (as in the #389 test); from then on moving Low Cut or Decay, by hand or by automation, changes nothing until a file is loaded again or the Set is rendered offline.
+
+**Fix:** on the panic path, store a marker in `done` (the generation with no lanes) so `take_built` clears `building` and asks again; extend the #389 test to move a control after the panic.
