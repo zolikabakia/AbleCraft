@@ -1,7 +1,7 @@
 # AbleCraft: fixed and verified
 
 Every review finding whose fix is in and has been shown to work, with how it was shown. The
-findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(57).md`](ISSUES(57).md);
+findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(50).md`](ISSUES(50).md);
 the rules for both lists are there, under "How findings are tracked".
 
 A finding moves here only once a test, a CI run or a try-out shows its fix works (or, for a
@@ -9,7 +9,7 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES(N).md` under a new number that names the old one.
 
-On 2026-12-11 this list holds 534 findings: 31 High, 235 Medium and 267 Low.
+On 2026-12-12 this list holds 541 findings: 31 High, 235 Medium and 274 Low.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
@@ -139,7 +139,7 @@ of the commit that took the finding off the open list (named after it).
 | 470 | Medium | After the output changes sample rate, MIDI clock out stops |  | 2026-12-07 01:41, `b0988b6` | Test `a_new_output_rate_keeps_midi_out_and_the_groove` |
 | 492 | Medium | All Notes Off from a keyboard leaves channel 1's notes and earlier notes on a channel held, and cuts other channels' notes | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `all_notes_off_ends_every_note_of_its_channel`, checked to fail with the fix taken out |
 
-## Interface (131)
+## Interface (132)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -274,6 +274,7 @@ of the commit that took the finding off the open list (named after it).
 | 537 | Low | The craft theme's JSON is rebuilt before every frame | 2026-12-09 16:40 | 2026-12-11 22:10 | Test craftui::theme_cache_tests::the_craft_theme_is_not_rebuilt_every_frame: asking for the theme again with nothing changed allocates nothing; building the JSON before the cache check fails it |
 | 82 | Low | The interface takes the engine lock every frame to read the sample rate | 2026-12-07 16:11 | 2026-12-11 22:10 | Test dialogs::lock_free_tests::settings_and_the_control_bar_wait_for_no_lock: the control bar and the browser's playing preview are drawn while another thread holds the engine's lock without waiting; reading the sample rate or the preview through the lock fails it |
 | 290 | Low | With Settings open, the interface takes the engine lock several times a frame | 2026-12-07 16:11 | 2026-12-11 22:10 | The same test: Settings' Audio and Link, Tempo & MIDI pages are drawn while the lock is held without waiting; reading the sample rate or the recording latency through the lock, or handing the clock ports over every frame, fails it |
+| 177 | Low | A theme test races the other theme tests | 2026-12-07 23:05 | 2026-12-12 | Test `craftui::tests::the_craft_theme_test_waits_its_turn` (another test holds the theme turn: the craft-theme test must still be waiting 500 ms later), checked to fail without the `turn()` in `every_theme_makes_a_craft_theme` |
 
 ## Files (63)
 
@@ -481,7 +482,7 @@ of the commit that took the finding off the open list (named after it).
 | 522 | Low | Separate Stems on a deactivated clip makes silent, deactivated stems | 2026-12-09 15:30 | 2026-12-11 | Test `stems_of_a_switched_off_clip_play` (new), checked to fail with the fix taken out |
 | 153 | Medium | Consolidated audio drifts out of time when the tempo changes | 2026-12-11 08:40 | 2026-12-11 08:40 | Test `consolidated_warped_audio_stays_warped`, checked to fail with the fix taken out; the tempo-lane half by #518's `consolidate_follows_the_tempo_lane` |
 
-## Tests and startup (49)
+## Tests and startup (50)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -534,6 +535,7 @@ of the commit that took the finding off the open list (named after it).
 | 552 | Low | `--mcp` exits 0 when the MCP server stops on an error | 2026-12-09 13:10 | 2026-12-11 16:41 | A try-out (2026-12-11) of `--mcp` with the release build: input ended normally exits 0; with the reader of its output gone it exits 1 with 'the MCP server stopped: The pipe is being closed. (os error 232)' |
 | 588 | Low | `only_one_rewrites_the_golden_data` changes ABLECRAFT_WRITE_GOLDEN while the golden tests run, breaking a re-record (from #91's fix) | 2026-12-11 19:40 | 2026-12-11 19:45 | Test golden::only_one_rewrites_the_golden_data now checks write_flag without touching the environment (fails if any value but 1 re-records); the documented re-record, ABLECRAFT_WRITE_GOLDEN=1 cargo test golden, then ran with every recording test writing and all 7 passing |
 | 589 | Low | The test build scans one fixed, guessable temp folder for plug-ins (from #582's fix) | 2026-12-11 19:40 | 2026-12-11 19:45 | Test plugins::tests::tests_have_hosting_off_and_no_plugins asserts tests scan no folder at all; putting the shared temp folder back fails it |
+| 84 | Low | `new_devices_are_made_outside_the_lock` fails at random | 2026-12-07 23:05 | 2026-12-12 | Test `engine::track_delay_tests::new_devices_are_made_outside_the_lock`, now with another thread syncing its own Set with a new device between the two counts; checked to fail with the counter made process-wide again |
 
 ## Build and release (20)
 
@@ -560,7 +562,7 @@ of the commit that took the finding off the open list (named after it).
 | 591 | Low | After building with `ablecraft.res` missing, putting it back still builds the Windows program without its icon (from #451's fix) | 2026-12-11 19:40 | 2026-12-11 19:45 | A try-out (2026-12-11): ablecraft.res moved away, cargo build warned; put back, the next build re-ran build.rs with no warning, and a further build stayed quiet |
 | 433 | Low | On Linux, .ablecraft files are not associated with AbleCraft | 2026-12-08 19:03 | 2026-12-11 21:20 | A try-out on Fedora Linux (WSL, 2026-12-11): before, gio called a Set text/plain; AbleCraft started once (with a throwaway home) registered the type, after which gio named it application/x-ablecraft with ablecraft.desktop as its default program (AbleCraft now also writes the desktop's mimeinfo.cache line, which that system had no tool to write); test desktop::tests checks the files and the merge |
 
-## CI (10)
+## CI (11)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -574,8 +576,9 @@ of the commit that took the finding off the open list (named after it).
 | 108 | Low | A cut-off report keeps empty lint headings | 2026-12-08 18:18 | 2026-12-11 14:24 | The same try-out: no heading without items in the cut report; the d57bb02 script left two (redundant_clone, and a kind whose one item didn't fit) |
 | 101 | Medium | If clippy cannot run, the fix list says "0 findings" | 2026-12-08 18:18 | 2026-12-11 14:24 | A try-out (2026-12-11): CLIPPY_STATUS=101 with no compiler messages gives 'clippy did not run (it stopped with status 101 ...)'; the d57bb02 script said '0 lint findings' |
 | 99 | Medium | A branch name with a quote can overwrite or close another branch's fix list | 2026-12-08 18:18 | 2026-12-11 14:24 | A try-out (2026-12-11) of review.yml's lookup against this repository (read only): main's title finds issue 1; titles with quotes and a jq filter in the branch name find nothing |
+| 106 | Low | Two quick pushes to a new branch can make two fix-list issues | 2026-12-08 18:18 | 2026-12-12 | CI runs: the seven branches made since the fix (fix/linux-ci-tests to update/2026-12-12, several pushed minutes apart) each have exactly one fix-list issue, all labelled fix-list, and main's runs keep updating issue #1 (checked with gh on 2026-12-12) |
 
-## Tools and check scripts (10)
+## Tools and check scripts (13)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -589,6 +592,9 @@ of the commit that took the finding off the open list (named after it).
 | 112 | Low | The packaging and check scripts leave temporary folders behind | 2026-12-08 18:13 | 2026-12-11 16:41 | Tried on 2026-12-11: the AppImage script and the macOS script (stand-in tools) leave no temporary folder, on failure and on success; mcp-check, mcp-batch-undo-check, single-instance-check and capture-popups left no temporary home |
 | 313 | Low | linux-feature-check finds nothing when run outside the repository root | 2026-12-06 21:36 | 2026-12-11 16:51 | A try-out (2026-12-11) started from outside the repository: with no path it found the program from the repository's root, and with a path given from the starting folder too; both runs (on Windows, Git Bash) passed every check and ended 'all checks passed' |
 | 590 | Low | mcp-check.py passes when `wait_for_change` sees no change (#560's fix doesn't cover it) | 2026-12-11 19:40 | 2026-12-11 19:45 | A run of tools/mcp-check.py (2026-12-11): with a wait that saw nothing it now prints FAIL; with the change made after the second assistant asked, the wait answered in 1.1 s (Playback started) and the check printed PASS |
+| 436 | Low | remove-unused-files.ps1 cuts the first letter off every path when the repository is at a drive root | 2026-12-06 21:36 | 2026-12-12 | A try-out (2026-12-12): a stand-in repository mapped as a drive root (subst) with one unused crate lists `.\vendor\crates\foo-1.0.0`; the old line on the same drive lists `endor\crates\foo-1.0.0` |
+| 568 | Low | single-instance-check.py can end with a traceback instead of FAIL | 2026-12-09 18:05 | 2026-12-12 | A try-out (2026-12-12) against a stand-in AbleCraft answering `result: null`, then a Set path that isn't there: FAIL, exit 1; the old lines end in AttributeError and, with the null case mended, FileNotFoundError |
+| 310 | Low | capture-popups' startup wait can crash or not wait at all | 2026-12-06 21:36 | 2026-12-12 | A try-out (2026-12-12) against a stand-in that closes the first five connections unanswered, then never says ok: no traceback, a wait on every pass (61 tries over 41 s), then 'FAIL: AbleCraft did not start', exit 1 |
 
 ## Code quality (13)
 
@@ -607,4 +613,10 @@ of the commit that took the finding off the open list (named after it).
 | 449 | Low | Three doc comments about the command catalog are out of date | 2026-12-05 20:24 | 2026-12-11 | A comment change: reading the code on 2026-12-11 shows `command_run.rs` naming five keys, `commands.rs` saying the keys are dispatched in `command_run.rs`, and no "not commands here" comment |
 | 450 | Low | The plug-in shutdown comment in `main.rs` sits above the graphics fallback | 2026-12-05 20:24 | 2026-12-11 | A comment change: reading the code on 2026-12-11 shows the plug-in shutdown comment above `plugins::finish`, after the graphics fallback |
 | 467 | Low | Four more doc comments sit on the wrong item | 2026-12-07 01:41 | 2026-12-11 | A comment change: reading the code on 2026-12-11 shows `read_saved`, `CLICK_RHYTHMS`, `descendants`, `track_block`, `set_json_of`, `take_hosted_states` and `every_sample_the_set_uses_is_listed` each with its own doc |
+
+## Dependencies (1)
+
+| # | Priority | Finding | Fixed | Verified | How verified |
+|---|---|---|---|---|---|
+| 10 | Low | `url` 2.5.8 has a known hole; one crate is yanked | 2026-12-04 21:10 | 2026-12-12 | The CI cargo audit of the Review run 48913477588 (2026-12-12, `b85872f`, on main): `url` and `pin-project-lite` are no longer reported, nor the five unmaintained notices accepted in `.cargo/audit.toml` |
 
