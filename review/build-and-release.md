@@ -1,7 +1,7 @@
 # Code review findings: Build and release
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(89).md`](../ISSUES(89).md).
+progress and the Work list of every finding are in [`ISSUES(96).md`](../ISSUES(96).md).
 
 ### - [x] 12. Recording is silent in the macOS builds (High)
 
@@ -141,3 +141,30 @@ header and the release notes to use System Settings > Privacy & Security > Open 
 
 **Fix:** When SIGN_IDENTITY is empty, ad-hoc sign the bundle (`codesign --force --deep -s - "$APP"`), as CI already does with SIGN_IDENTITY="-".
 
+
+### - [ ] 631. The Linux install script writes a broken menu entry when the install folder's path holds % (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-12 13:46 UTC, commit `715c493` (medium review of part 8)
+
+`assets/linux/install.sh:165`: the guard at `:118` refuses `"`, backtick, `$` and `\`, but lets `%` through, and the Desktop Entry spec needs a literal `%` in `Exec` written as `%%`. Example: `sh install.sh --dir '/home/u/50%off'` writes `Exec="/home/u/50%off/ablecraft" %f`; `%o` is not a valid field code, so desktops reject the entry or mangle the command, and the menu item and double-clicking a Set fail. (`src/desktop.rs` has the same gap for an AppImage path: #607.)
+
+**Fix:** double every `%` in `$bin_dir` before the printf, or refuse `%` in the guard.
+
+### - [ ] 632. The Linux install script can't find a build made with CARGO_TARGET_DIR (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-12 13:46 UTC, commit `715c493` (medium review of part 8)
+
+`assets/linux/install.sh:126`: it only looks in `$here/target/release/ablecraft`, while `build-linux.sh`, `package-appimage.sh` and `linux-feature-check.sh` honour `CARGO_TARGET_DIR` (and their usage lines suggest setting it). Example on WSL: `CARGO_TARGET_DIR=~/ac-target sh build-linux.sh`, then `CARGO_TARGET_DIR=~/ac-target sh assets/linux/install.sh` stops with 'No AbleCraft program next to this script, nor a build at .../target/release'.
+
+**Fix:** try `${CARGO_TARGET_DIR:-$here/target}/release/ablecraft`, resolving a relative `CARGO_TARGET_DIR` against `$here`.
+
+### - [ ] 633. The Linux install script ignores an option it doesn't know and installs anyway (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-12 13:46 UTC, commit `715c493` (medium review of part 8)
+
+`assets/linux/install.sh:98`: only `$1 = --remove` and `$1 = --dir` are checked, so `--uninstall`, `-h`, `--dir=FOLDER` or a typo all fall through to a normal install or update. Example: `sh install.sh --uninstall`, or `sh install.sh --dir=~/Apps` from a script with no terminal, silently installs or updates into the old or default folder.
+
+**Fix:** add a `case` on `$1` that rejects unknown options with a usage message and exit 1.

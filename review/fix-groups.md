@@ -1,31 +1,37 @@
 # Fix groups
 
-The open findings of [`ISSUES(89).md`](../ISSUES(89).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(96).md`](../ISSUES(96).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-12 UTC: 13 groups with open work (46 open or partly fixed findings), and 10
+As of 2026-12-12 UTC: 13 groups with open work (53 open or partly fixed findings), and 10
 groups whose findings are all fixed and wait to be verified. 37 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
-## 1. CI workflows (5 Low)
+## 1. CI workflows (1 Medium, 7 Low)
 
 **Shared fix:** Tidy `build.yml`/`review.yml`: permissions, concurrency, pinned versions, honest reports.
 
+- #634 (Medium): Re-running an older main run can publish an older commit as the Latest release
+- #635 (Low): The Review run fails on every Dependabot branch
+- #637 (Low): The release job's checkout leaves its write token on disk (#429 again)
 - #565 (Low - fixed, not yet verified): Deleting a branch can cancel another branch's review run (#434's fix covers only tags)
 - #15 (Low - fixed, not yet verified): A failure before the build shows "No such file" instead of the real error
 - #308 (Low - fixed, not yet verified): The review workflow can miss its fix-list issue and open a duplicate
 - #430 (Low - fixed, not yet verified): A push to main can cancel main's own release halfway through its upload
 - #434 (Low - fixed in part, see #565): Deleting a tag can cancel the review run of a branch with the same name
 
-## 2. Release packaging (1 High, 5 Medium, 2 Low)
+## 2. Release packaging (1 High, 5 Medium, 5 Low)
 
 **Shared fix:** Signing, notarization, runtime and file associations per platform.
 
+- #631 (Low): The Linux install script writes a broken menu entry when the install folder's path holds %
+- #632 (Low): The Linux install script can't find a build made with CARGO_TARGET_DIR
+- #633 (Low): The Linux install script ignores an option it doesn't know and installs anyway
 - #567 (Low - fixed, not yet verified): A macOS build made without SIGN_IDENTITY isn't signed as a bundle, so a shared copy shows as 'damaged'
 - #563 (Low - fixed, not yet verified): The installers call a move between a release and its pre-release an update the wrong way round
 - #559 (Medium - fixed, not yet verified): Updating a Windows install made for all users can install a second copy instead (#342's fix doesn't cover it)
@@ -149,10 +155,11 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #506 (Low - fixed, not yet verified): A launch whose hand-over write fails takes the single-instance socket from the copy still running
 
-## 13. Check and tool scripts (1 Medium)
+## 13. Check and tool scripts (1 Medium, 1 Low)
 
 **Shared fix:** Make the scripts fail clearly and run from anywhere.
 
+- #636 (Low): single-instance-check.py still ends with a traceback instead of FAIL when the hand-over fails (#568 again)
 - #560 (Medium - fixed in part, see #590): mcp-check.py can hang for good, and reports PASS when `wait_for_change` never answers (#102 again)
 
 ## 22. Network Sync (1 Medium, 1 Low)
