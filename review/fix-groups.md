@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(63).md`](../ISSUES(63).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(68).md`](../ISSUES(68).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-12 UTC: 8 groups with open work (20 open or partly fixed findings), and 10
+As of 2026-12-12 UTC: 10 groups with open work (25 open or partly fixed findings), and 10
 groups whose findings are all fixed and wait to be verified. 37 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
@@ -66,6 +66,21 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #148 (Medium - fixed, not yet verified): Save as Default Set drops hosted plug-ins' settings
 - #439 (Medium - fixed, not yet verified): The command-line modes can hang on exit after loading a hosted plug-in
 - #183 (Low - fixed, not yet verified): After a plug-in was loaded, a window error is lost and the exit code is 0
+
+## 39. Importing SFZ and Live Sets (2 Medium)
+
+**Shared fix:** Read what the formats mean: controller-only SFZ regions, warp markers before the clip start.
+
+- #605 (Medium): An SFZ region meant only for a controller (key -1 or an on_locc trigger) sounds on every key (#503's fix doesn't cover it)
+- #608 (Medium): A warped clip that starts before its audio's first beat plays out of time up to its first kept warp marker
+
+## 40. Desktop registration and single instance (1 Medium, 2 Low)
+
+**Shared fix:** Write the shared desktop files atomically and escaped, and fall back when the file system has no hard links.
+
+- #609 (Medium): The shared mimeinfo.cache and the other Linux registration files are rewritten in place, so a crash can leave them half-written
+- #606 (Low): On a file system without hard links, double-clicking a Set starts a second AbleCraft instead of handing it over
+- #607 (Low): The Linux desktop entry breaks when AbleCraft's path holds %, $, a quote, a backtick or a backslash
 
 ## 4. Tests that can pass without testing (3 Low)
 
