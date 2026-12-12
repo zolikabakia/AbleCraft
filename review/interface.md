@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(50).md`](../ISSUES(50).md).
+progress and the Work list of every finding are in [`ISSUES(59).md`](../ISSUES(59).md).
 
 ### - [x] 67. A very long note or clip freezes the editors (Medium)
 

@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(50).md`](../ISSUES(50).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(59).md`](../ISSUES(59).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-12 UTC: 5 groups with open work (7 open or partly fixed findings), and 13
+As of 2026-12-12 UTC: 7 groups with open work (16 open or partly fixed findings), and 11
 groups whose findings are all fixed and wait to be verified. 37 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
@@ -35,6 +35,29 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #342 (Medium - fixed in part, see #559): Installing a newer version gives no update prompt, and the install location is not remembered
 - #428 (Medium - fixed, not yet verified): On macOS, double-clicking a .ablecraft or .als file does not open it
 
+## 5. Audio thread: allocations, locks, thread starts and panics (5 Medium, 3 Low)
+
+**Shared fix:** Give each device and the engine its buffers in `prepare`, use fixed-size lock-free queues, move frees and thread starts off the audio thread.
+
+- #593 (Medium): Every Set hand-over rebuilds the routing plan and Delay Compensation on the audio thread (#20's fix doesn't cover it)
+- #594 (Medium): MIDI sent between tracks asks for memory on the audio thread every block (#571's fix doesn't cover it)
+- #598 (Medium): A panic in the engine's own code in the output callback ends the whole program
+- #592 (Low): Some delay lines are still made or grown on the audio thread when a latency changes (#572 and #586 again)
+- #597 (Low): Resetting a Hi-Quality effect asks for memory on the audio thread
+- #574 (Low - fixed, not yet verified): After a device panics on a worker thread, its track's controller list is lost and grown again on the audio thread
+- #21 (Medium - fixed, not yet verified): The output waits on a lock shared with the input callback
+- #394 (Medium - fixed, not yet verified): The granular instruments look up controls by name inside per-sample and per-grain loops
+
+## 20. Playback, launching, the loop and Delay Compensation (5 Medium)
+
+**Shared fix:** Engine fixes around clip launch, the loop wrap, reopening the output and chasing.
+
+- #595 (Medium): Turning a send back up plays old audio into the return first
+- #596 (Medium): An External Audio Effect or External Instrument in a rack chain does nothing, but Delay Compensation still counts its round trip
+- #599 (Medium): A looping session clip rendered in a Set with a tempo lane comes out the wrong length (#208's fix doesn't reach it)
+- #600 (Medium): A follow action can jump to a deactivated clip, which then plays silence
+- #205 (Medium - fixed, not yet verified): Reopening the output at another sample rate drops MIDI out, chase and plug-in state
+
 ## 4. Tests that can pass without testing (3 Low)
 
 **Shared fix:** Make each test able to fail: compare every channel, count NaN, fail on skipped devices, play what is generated.
@@ -42,14 +65,6 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #85 (Low - fixed in part): The Network Sync test depends on timing
 - #299 (Low - fixed, not yet verified): The stress report's "Wait now" column times a sync with nothing to do
 - #452 (Low - fixed, not yet verified): The capacity test and benchmark start mid-song without chasing the notes already sounding
-
-## 5. Audio thread: allocations, locks and thread starts (2 Medium, 1 Low)
-
-**Shared fix:** Give each device and the engine its buffers in `prepare`, use fixed-size lock-free queues, move frees and thread starts off the audio thread.
-
-- #574 (Low - fixed, not yet verified): After a device panics on a worker thread, its track's controller list is lost and grown again on the audio thread
-- #21 (Medium - fixed, not yet verified): The output waits on a lock shared with the input callback
-- #394 (Medium - fixed, not yet verified): The granular instruments look up controls by name inside per-sample and per-grain loops
 
 ## 6. Interface details (3 Low)
 
@@ -91,12 +106,6 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Bound the work per block (partitioned convolution, spreading fills, moving windows in blocks).
 
 - #253 (Low - fixed, not yet verified): The spectral effects move their whole input window every sample
-
-## 20. Playback, launching and the loop (1 Medium)
-
-**Shared fix:** Engine fixes around clip launch, the loop wrap, reopening the output and chasing.
-
-- #205 (Medium - fixed, not yet verified): Reopening the output at another sample rate drops MIDI out, chase and plug-in state
 
 ## 37. MCP and scripting: permissions and paths (1 Low)
 

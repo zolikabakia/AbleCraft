@@ -1,7 +1,7 @@
 # Code review findings: Audio engine
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(50).md`](../ISSUES(50).md).
+progress and the Work list of every finding are in [`ISSUES(59).md`](../ISSUES(59).md).
 
 ### - [x] 21. The output waits on a lock shared with the input callback (Medium)
 
@@ -69,3 +69,84 @@ count a busy lock as an input underrun.
 
 **To verify:** 2026-12-11: not reachable by a test as the code stands: `run_devices` catches every device panic itself, so `run_guarded`'s panic branch (the path this fix covers) is only a backstop. Verify by reading in a review, or with a test hook that panics outside `run_devices`.
 
+
+### - [ ] 592. Some delay lines are still made or grown on the audio thread when a latency changes (#572 and #586 again) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-12 13:00 UTC, commit `3abf28f` (medium review of part 1)
+
+`src/engine.rs:4234`: when the click's lag changes, `self.cline = vec![0.0; click_lag]` drops the room `reserve_lag_room` set aside and allocates a new line on the audio thread; `mix_out` does the same for each track's send line (`tr.sline = vec![[0.0; 4]; send_lag]`, `:4390`). `reserve_lag_room` (`:2766`) never reserves the cue line `qline`, the six `sur_lag` lines or `sline`, so `lag_block` grows them inside the callback. Example: while playing, switching on a look-ahead limiter or a hosted plug-in with latency changes `pdc.total` and `pdc.send`; the next callback reallocates and frees the click, send, cue and surround lines, which can drop out on a heavy Set.
+
+**Fix:** resize `cline` and `sline` within their reserved room (`clear()` then `resize`), and reserve `qline`, the `sur_lag` lines and every track's `sline` in `reserve_lag_room`; extend `moving_track_delay_asks_for_no_memory` to a latency change with sends, the cue and surround on.
+
+### - [ ] 593. Every Set hand-over rebuilds the routing plan and Delay Compensation on the audio thread (#20's fix doesn't cover it) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-12 13:00 UTC, commit `3abf28f` (medium review of part 1)
+
+`src/engine.rs:2742`: `sync_with` sets `self.block_plan = None`, so the next `render_chunk` calls `BlockPlan::new` (`:3515`: `routing_plan`, `track_waves` with its Vecs, a HashSet). The new plan's id changes the PDC key, so `pdc_for` runs `pdc_compute` (about 10 Vecs), builds its `index` HashMap, collects the starts and makes a new Arc (`:3313`-`:3353`), all inside the callback. Dragging a knob hands the Set over every frame (about 60 times a second), so a big Set gets dozens of allocations per callback while knobs move. `playing_asks_for_no_memory` plays without syncing, so it doesn't see this.
+
+**Fix:** build the BlockPlan (and the Pdc where possible) in `sync_with`, on the screen's thread, and hand the audio thread the finished value; add a sync to the no-memory test.
+
+### - [ ] 594. MIDI sent between tracks asks for memory on the audio thread every block (#571's fix doesn't cover it) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-12 13:00 UTC, commit `3abf28f` (medium review of part 1)
+
+`src/engine.rs:3525` and `:3938`: `render_chunk` makes a new `HashMap<usize, Vec<Ev>>` each block, and `midi_in.entry(j).or_default().extend(...)` allocates the map and a fresh Vec for each target track in every block that carries notes; both are freed at the end of the block. Example: track A uses MIDI To track B and plays an arpeggio; every block with notes allocates and frees on the realtime thread.
+
+**Fix:** keep a per-track `Vec<Ev>` with room in `Rt`, like `route_in`/`route_in_on`, and clear it each block; add MIDI To to the routed Set in `playing_asks_for_no_memory`.
+
+### - [ ] 595. Turning a send back up plays old audio into the return first (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-12 13:00 UTC, commit `3abf28f` (medium review of part 1)
+
+`src/engine.rs:4468`: the send delay line `tr.sline` only advances inside `if sends_on`. While every send is at 0 it keeps the last `send_lag` frames from when the sends were last on, and raising a send later lets those frames into the return first. Example: Delay Compensation gives a track a send lag of 2000 samples; the reverb send sits at 0 for a minute and is raised; the first 2000 samples sent are audio from a minute ago, heard as a ghost fragment in the reverb.
+
+**Fix:** advance (or clear) the line while the sends are off, or zero `sline` when the sends go from off to on.
+
+### - [ ] 596. An External Audio Effect or External Instrument in a rack chain does nothing, but Delay Compensation still counts its round trip (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-12 13:00 UTC, commit `3abf28f` (medium review of part 1)
+
+`src/engine.rs:969`: `dev_latency` for a rack passes `round_trip` into its chains, so the rack reports the round trip plus Hardware Latency. But `process_rack` only calls the stub's `process` (the device is a `Modulator` stub, `src/fx.rs:1442`); only top-level devices get the hardware send and return (`:5319`, and `:3918` for notes), and `process_rack` lines up its own chains with a round trip of 0 (`:5701`). Example: an External Audio Effect in an Audio Effect Rack chain with a measured round trip of 600 samples sends nothing to the hardware, yet every other track is delayed by 600+ samples, so the rack's track plays early against the mix.
+
+**Fix:** support the external devices inside rack chains, or have them report 0 latency there (pass 0 into chains) and refuse them in racks.
+
+### - [ ] 597. Resetting a Hi-Quality effect asks for memory on the audio thread (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-12 13:00 UTC, commit `3abf28f` (medium review of part 1)
+
+`src/oversample.rs:221`: `Oversampled::reset` replaces every lane with `*l = Lane::new()`, allocating two Vecs per channel (6 or more channels) and freeing the old ones. The engine calls `reset()` on the audio thread from `not_a_number_out` (`src/engine.rs:5504`) whenever an output sample is NaN or infinite. Example: a Hi-Quality distortion fed a NaN gives a non-finite sample, and the reset inside the callback makes about a dozen allocations and frees.
+
+**Fix:** zero the existing `up`/`down` buffers in place (`fill(0.0)`) instead of building new lanes.
+
+### - [ ] 598. A panic in the engine's own code in the output callback ends the whole program (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-12 13:00 UTC, commit `3abf28f` (medium review of part 1)
+
+`src/engine.rs:6354`: only device code is wrapped in `catch_unwind` (`run_devices`, `run_effect`, ...). `s.render(frames)` and the rest of `render_chunk` (indexing such as `self.sur_buf[c][i]` or `plan.audio_from[ti]`, and `lag_block`) run unguarded in the cpal callback, where a panic unwinding into the native audio callback aborts the program. Example: a routing plan out of step with the Set (`audio_from` shorter than the track list after an edit) panics on an index, and the app aborts with unsaved work lost instead of losing one block.
+
+**Fix:** wrap `render` and `publish` in `catch_unwind` and write silence for that callback when it fails (and report it, as device panics are).
+
+### - [ ] 599. A looping session clip rendered in a Set with a tempo lane comes out the wrong length (#208's fix doesn't reach it) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-12 13:00 UTC, commit `3abf28f` (medium review of part 1)
+
+`src/engine.rs:6707`: `render_track` keeps the Set's tempo lane (`:6670`), so the clip, placed at beat 0, renders at the lane's tempo, but `render_session_clip` cuts and folds the loop at `frames = len * 60 / s.tempo * sr`, using the Set's fixed tempo. Example: Set tempo 120 with a tempo lane of 90 at the start; freezing or bouncing a 4-beat looping session clip renders about 2.67 s but cuts and folds at 2.0 s, so the loop is short, its tail folds onto the wrong place, and it clicks or drifts when looped.
+
+**Fix:** size it with `crate::model::secs_between(&s, 0.0, len) * sr`, or remove the tempo lane for session-clip renders (session clips don't follow the arrangement); add a case to `renders_follow_the_tempo_lane`.
+
+### - [ ] 600. A follow action can jump to a deactivated clip, which then plays silence (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-12 13:00 UTC, commit `3abf28f` (medium review of part 1)
+
+`src/engine.rs:2444`: `follow_slot` counts every filled slot (`c.as_ref().map(|_| i)`) without checking `active`, while `launch`, scene launches and `launch_row` all skip deactivated clips. It also collects two Vecs on the audio thread each time a follow action fires. Example: a track has clips in slots 0-2 with slot 1 deactivated, and slot 0's follow action is Next; when slot 0 ends, slot 1 launches and the track is silent for its length instead of moving on to slot 2.
+
+**Fix:** filter the slots on `c.active`, and pick the target without collecting (count first, then `nth`).
