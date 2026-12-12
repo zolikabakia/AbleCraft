@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(82).md`](../ISSUES(82).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(86).md`](../ISSUES(86).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-12 UTC: 13 groups with open work (39 open or partly fixed findings), and 10
+As of 2026-12-12 UTC: 13 groups with open work (43 open or partly fixed findings), and 10
 groups whose findings are all fixed and wait to be verified. 37 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
@@ -119,10 +119,14 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #299 (Low - fixed, not yet verified): The stress report's "Wait now" column times a sync with nothing to do
 - #452 (Low - fixed, not yet verified): The capacity test and benchmark start mid-song without chasing the notes already sounding
 
-## 6. Interface details (4 Low)
+## 6. Interface details (1 Medium, 7 Low)
 
 **Shared fix:** Small per-widget fixes.
 
+- #626 (Medium): A drum kit's return-chain effects are toggled and removed by positions found in the old copy, which can crash (#530 again)
+- #624 (Low): Drum pad and rack chain pan readouts show values 50 times too large
+- #625 (Low): With file extensions hidden, tags added to a sample never show
+- #627 (Low): Arrow keys in the User Library get stuck on empty-folder placeholder rows
 - #603 (Low): Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open
 - #531 (Low - fixed, not yet verified): Velocity Ramp uses the old values on the frame they are dragged or reset
 - #175 (Low - fixed, not yet verified): Cycle Blend's view caches analyses by memory address

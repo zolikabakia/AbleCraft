@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(82).md`](../ISSUES(82).md).
+progress and the Work list of every finding are in [`ISSUES(86).md`](../ISSUES(86).md).
 
 ### - [x] 67. A very long note or clip freezes the editors (Medium)
 
@@ -189,3 +189,39 @@ interface thread (with #49).
 `src/session.rs:919`: the number of columns moved is the pointer distance divided by the dragged column's own width (`r.width()`), but columns have their own widths (`col_w_of`) and an open Chain Mixer adds chain columns. Example: a narrow track at `MIN_COL_W` next to tracks widened to 400 px, dragged onto the middle of the second wide column to its right, jumps several tracks past where it was let go.
 
 **Fix:** find the column under the pointer with `col_at(&widths, ...)` over the shown columns, as the drop code at `:459` does, and map it back to its track.
+
+### - [ ] 624. Drum pad and rack chain pan readouts show values 50 times too large (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-12 13:35 UTC, commit `035bfb4` (medium review of part 6b)
+
+`src/kitview.rs:324`: `fmt_pan` takes -1..1 and multiplies by 50 itself (its test: `fmt_pan(-0.5) == "25L"`), but this caller passes `pan * 50.0`; the same at `src/kitview.rs:636` (pad panel knob) and `src/rackview.rs:170` (rack chain pan field). Example: a pad's Pan dragged full right (1.0) shows "2500R", and 0.02 shows "50R".
+
+**Fix:** pass `mix.pan` / `ch.pan` without the `* 50.0`.
+
+### - [ ] 625. With file extensions hidden, tags added to a sample never show (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-12 13:35 UTC, commit `035bfb4` (medium review of part 6b)
+
+`src/browser.rs:979`: the My Tags lookup uses `r.name` before the extension is stripped (`:985`), but Add... stores the tag under `browser_sel`, the stripped name. Example: untick Show File Extensions, select kick.wav (shown as "kick"), Add... "punchy"; the tag goes to `prefs.user_tags["kick"]` but `rows_for` looks up `user_tags["kick.wav"]`, so it's neither in the Tags row nor in the My Tags filter.
+
+**Fix:** key tags (and favourites) on the file path or the full name everywhere, or strip before the lookup.
+
+### - [ ] 626. A drum kit's return-chain effects are toggled and removed by positions found in the old copy, which can crash (#530 again) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-12 13:35 UTC, commit `035bfb4` (medium review of part 6b)
+
+`src/kitview.rs:398`: the on-dot does `nd.kit_returns[k].devices[j].on = !dv.on` and Remove does `nd.kit_returns[k].devices.remove(j)` (`:438`), with `j` counted over the snapshot `d`, the problem #530 fixed for pad effects by looking them up by uid. Example: when `nd.kit_returns[k]` has fewer devices than `d.kit_returns[k]` this pass (an earlier edit this frame, as in the #530 test), removing the last chip panics out of bounds; if the order differs, another effect is toggled or removed.
+
+**Fix:** find the device in `nd.kit_returns[k]` by `dv.uid` for both the toggle and the removal; extend the #530 test to the return chains.
+
+### - [ ] 627. Arrow keys in the User Library get stuck on empty-folder placeholder rows (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-12 13:35 UTC, commit `035bfb4` (medium review of part 6b)
+
+`src/browser.rs:2008`: `browser_keys` puts rows with `item: None` and an empty name into `visible`, so Up/Down can select "", and the next press finds the current row by name, always the first "" row. Example: Places > User Library with several empty folders open; pressing Down lands on the first placeholder (nothing highlighted) and you can never move past the placeholders.
+
+**Fix:** skip rows with `r.item.is_none()` when building `visible`, as the drawing does.
