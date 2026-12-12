@@ -1,24 +1,23 @@
 # Fix groups
 
-The open findings of [`ISSUES(57).md`](../ISSUES(57).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(50).md`](../ISSUES(50).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-11 22:10 UTC: 4 groups with open work (6 open or partly fixed findings), and 14
-groups whose findings are all fixed and wait to be verified. 44 grouped findings are fixed and not
+As of 2026-12-12 UTC: 5 groups with open work (7 open or partly fixed findings), and 13
+groups whose findings are all fixed and wait to be verified. 37 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
-## 1. CI workflows (6 Low)
+## 1. CI workflows (5 Low)
 
 **Shared fix:** Tidy `build.yml`/`review.yml`: permissions, concurrency, pinned versions, honest reports.
 
 - #565 (Low - fixed, not yet verified): Deleting a branch can cancel another branch's review run (#434's fix covers only tags)
 - #15 (Low - fixed, not yet verified): A failure before the build shows "No such file" instead of the real error
-- #106 (Low - fixed, not yet verified): Two quick pushes to a new branch can make two fix-list issues
 - #308 (Low - fixed, not yet verified): The review workflow can miss its fix-list issue and open a duplicate
 - #430 (Low - fixed, not yet verified): A push to main can cancel main's own release halfway through its upload
 - #434 (Low - fixed in part, see #565): Deleting a tag can cancel the review run of a branch with the same name
@@ -36,13 +35,11 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #342 (Medium - fixed in part, see #559): Installing a newer version gives no update prompt, and the install location is not remembered
 - #428 (Medium - fixed, not yet verified): On macOS, double-clicking a .ablecraft or .als file does not open it
 
-## 4. Tests that can pass without testing (5 Low)
+## 4. Tests that can pass without testing (3 Low)
 
 **Shared fix:** Make each test able to fail: compare every channel, count NaN, fail on skipped devices, play what is generated.
 
-- #84 (Low - fixed, not yet verified): `new_devices_are_made_outside_the_lock` fails at random
-- #85 (Low - fixed, not yet verified): The Network Sync test depends on timing
-- #177 (Low - fixed, not yet verified): A theme test races the other theme tests
+- #85 (Low - fixed in part): The Network Sync test depends on timing
 - #299 (Low - fixed, not yet verified): The stress report's "Wait now" column times a sync with nothing to do
 - #452 (Low - fixed, not yet verified): The capacity test and benchmark start mid-song without chasing the notes already sounding
 
@@ -77,14 +74,11 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #506 (Low - fixed, not yet verified): A launch whose hand-over write fails takes the single-instance socket from the copy still running
 
-## 13. Check and tool scripts (1 Medium, 3 Low)
+## 13. Check and tool scripts (1 Medium)
 
 **Shared fix:** Make the scripts fail clearly and run from anywhere.
 
-- #568 (Low - fixed, not yet verified): single-instance-check.py can end with a traceback instead of FAIL
 - #560 (Medium - fixed in part, see #590): mcp-check.py can hang for good, and reports PASS when `wait_for_change` never answers (#102 again)
-- #310 (Low - fixed, not yet verified): capture-popups' startup wait can crash or not wait at all
-- #436 (Low - fixed, not yet verified): remove-unused-files.ps1 cuts the first letter off every path when the repository is at a drive root
 
 ## 22. Network Sync (1 Low)
 

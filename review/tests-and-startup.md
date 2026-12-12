@@ -1,25 +1,14 @@
 # Code review findings: Tests and startup
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(57).md`](../ISSUES(57).md).
-
-### - [x] 84. `new_devices_are_made_outside_the_lock` fails at random (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 13:47 UTC, commit `98281ca`
-- **Fixed:** 2026-12-07 23:05 UTC, on top of commit `394002a`. The count of ready-made devices is per thread (`prepared_used()`), so another test's sync can't add to it.
-
-`src/engine.rs:7160`: it compares the process-wide `PREPARED_USED` counter before and after its own
-`sync_song` calls, but any other test syncing a Set with new devices at the same time adds to it
-(`:3795`), and `assert_eq!` fails although nothing is wrong.
-
-**Fix:** count on the `Rt`, or have `sync_song` return how many ready-made devices it used.
+progress and the Work list of every finding are in [`ISSUES(50).md`](../ISSUES(50).md).
 
 ### - [x] 85. The Network Sync test depends on timing (Low)
 
-- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:47 UTC, commit `98281ca`
+- **Status:** Fixed in part
 - **Fixed:** 2026-12-07 23:05 UTC, on top of commit `394002a`. The Network Sync test allows for the beats the session moved on while the test ran, measured.
+- **Note:** 2026-12-12 UTC. The first check is verified: the new `network_sync_check_allows_for_a_paused_test` pauses 200 ms after the first stamp and passes, and fails with the fixed 0.05-beat tolerance put back. The second check ("a little ahead of them") is still timing-dependent: a pause of more than about 75 ms between its stamp and `play()` moves the others from beat 0.1 past the skip window, so the copy waits a bar and `rt.beat < 0.25 + sl` fails (seen with a 200 ms pause: beat -3.5). Still to fix: pass the clock in, or stamp that session relative to the time `play()` reads.
 
 `src/engine.rs:7066` (`network_sync_starts_in_step_and_trims_the_speed`) stamps the session with
 `now_ns()` and checks within 0.05 beats at 2 beats a second, about 25 ms. A busy CI runner that
@@ -80,4 +69,3 @@ result is returned or logged, and buffered log lines can be lost.
 `src/stress.rs:63`: `realtime_factor` sets `rt.beat` and `rt.playing = true` directly instead of `Rt::locate()`/`Rt::play()`, so `chase_pending` is never set and `clock` stays at 0; `bench::render_secs` (`src/bench.rs:87`–88) and `edit_fuzz` (`src/stress.rs:284`) start the same way. Rendering from beat 256 of demo_song3 skips the pad and keys chords begun earlier, so "the drop, every track busy" runs fewer voices and the times-real-time figure is too optimistic.
 
 **Fix:** call `rt.locate(from_beat)` and then `rt.play()` instead of writing the fields.
-

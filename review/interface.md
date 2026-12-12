@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(57).md`](../ISSUES(57).md).
+progress and the Work list of every finding are in [`ISSUES(50).md`](../ISSUES(50).md).
 
 ### - [x] 67. A very long note or clip freezes the editors (Medium)
 
@@ -77,17 +77,6 @@ address shows the old sample's analysis.
 **Fix:** keep the analysis with the audio data, drop it with the sample, and analyse off the
 interface thread (with #49).
 
-### - [x] 177. A theme test races the other theme tests (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Fixed:** 2026-12-07 23:05 UTC, on top of commit `394002a`. `every_theme_makes_a_craft_theme` takes `theme::tests::turn()` (now `pub(crate)`).
-
-`src/craftui.rs:153` (`every_theme_makes_a_craft_theme`) changes the global theme and Look trims
-without taking `theme::tests::turn()`, which the other theme tests take, so they fail at random.
-
-**Fix:** take `crate::theme::tests::turn()` (made `pub(crate)`) at the start of the test.
-
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 
 - **Status:** Fixed, not yet verified
@@ -128,4 +117,3 @@ without taking `theme::tests::turn()`, which the other theme tests take, so they
 `src/dialogs.rs:417`: `self.prefs.apply_performance()` runs every frame the Settings page is open, not only when threads, effect resting or denormal flushing changed, so with the Audio page open the thread and denormal settings are applied 60 times a second.
 
 **Fix:** Call it only when `pick`/`toggle` returned true for one of those settings.
-

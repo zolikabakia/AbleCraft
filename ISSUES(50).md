@@ -5,7 +5,7 @@ The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
 Every finding is in one of two lists:
 
-- **This file (`ISSUES(57).md`) and `review/`:** every finding not yet shown to be solved: open,
+- **This file (`ISSUES(50).md`) and `review/`:** every finding not yet shown to be solved: open,
   fixed in part, or fixed and not yet verified. This file has the rules and the Work list, one
   row per finding; each finding's full write-up is in its category's file under `review/`.
 - **[`FIXED.md`](FIXED.md):** every finding that is fixed and verified, with how it was verified.
@@ -17,11 +17,11 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 
 |  | Count | Verified? |
 |---|---|---|
-| Fixed and verified (in `FIXED.md`) | 534 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 51 | Not yet: each needs a test, a CI run or a try-out |
-| Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
+| Fixed and verified (in `FIXED.md`) | 541 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
+| Fixed, not yet verified (here) | 43 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed in part (here) | 4 | The fixed half isn't verified on its own; the rest isn't fixed yet |
 | Open, not fixed (here) | 3 | Nothing to verify yet |
-| Numbered findings | 591 | 534 fully verified (90 %) |
+| Numbered findings | 591 | 541 fully verified (92 %) |
 
 Separately:
 
@@ -281,14 +281,12 @@ one leaves its group.
 | 167 | Interface | Medium | Settings > Audio lists the system's inputs every frame | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-07 16:11 |  |
 | 168 | Interface | Medium | The browser does work that grows with the square of the list, every frame | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-08 13:49 |  |
 | 175 | Interface | Low | Cycle Blend's view caches analyses by memory address | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-08 17:22 |  |
-| 177 | Interface | Low | A theme test races the other theme tests | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-07 23:05 |  |
 | 424 | Interface | Low | An effect added to an empty drum pad names its chain after the wrong note | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 17:16 |  |
 | 448 | Interface | Low | The MPE tab builds a curve for every note with expression each frame, visible or not | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-07 16:11 |  |
 | 531 | Interface | Low | Velocity Ramp uses the old values on the frame they are dragged or reset | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
 | 536 | Interface | Low | Settings re-applies the performance settings every frame it is shown | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
 | 439 | Tests and startup | Medium | The command-line modes can hang on exit after loading a hosted plug-in | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 21:13 |  |
-| 84 | Tests and startup | Low | `new_devices_are_made_outside_the_lock` fails at random | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-07 23:05 |  |
-| 85 | Tests and startup | Low | The Network Sync test depends on timing | Fixed, not yet verified | 2026-12-03 13:47 | 2026-12-07 23:05 |  |
+| 85 | Tests and startup | Low | The Network Sync test depends on timing | Fixed in part | 2026-12-03 13:47 | 2026-12-07 23:05 |  |
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
 | 299 | Tests and startup | Low | The stress report's "Wait now" column times a sync with nothing to do | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-07 23:05 |  |
 | 340 | Tests and startup | Low | The edit fuzz still uses `fix()` where the app now uses `sanitize()` | Fixed, not yet verified | 2026-12-04 12:39 | 2026-12-04 15:43 |  |
@@ -309,30 +307,24 @@ one leaves its group.
 | 563 | Build and release | Low | The installers call a move between a release and its pre-release an update the wrong way round | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 17:45 |  |
 | 567 | Build and release | Low | A macOS build made without SIGN_IDENTITY isn't signed as a bundle, so a shared copy shows as 'damaged' | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 17:45 |  |
 | 15 | CI | Low | A failure before the build shows "No such file" instead of the real error | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-08 18:18 |  |
-| 106 | CI | Low | Two quick pushes to a new branch can make two fix-list issues | Fixed, not yet verified | 2026-12-03 14:03 | 2026-12-08 18:18 |  |
 | 308 | CI | Low | The review workflow can miss its fix-list issue and open a duplicate | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-08 18:18 |  |
 | 430 | CI | Low | A push to main can cancel main's own release halfway through its upload | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 18:18 |  |
 | 434 | CI | Low | Deleting a tag can cancel the review run of a branch with the same name | Fixed in part, see #565 | 2026-12-05 14:19 | 2026-12-08 18:18 |  |
 | 565 | CI | Low | Deleting a branch can cancel another branch's review run (#434's fix covers only tags) | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 17:45 |  |
 | 560 | Tools and check scripts | Medium | mcp-check.py can hang for good, and reports PASS when `wait_for_change` never answers (#102 again) | Fixed in part, see #590 | 2026-12-09 08:07 | 2026-12-09 13:10 |  |
-| 310 | Tools and check scripts | Low | capture-popups' startup wait can crash or not wait at all | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-06 21:36 |  |
-| 436 | Tools and check scripts | Low | remove-unused-files.ps1 cuts the first letter off every path when the repository is at a drive root | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-06 21:36 |  |
-| 568 | Tools and check scripts | Low | single-instance-check.py can end with a traceback instead of FAIL | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 18:05 |  |
 | 329 | Code quality | Info | The fix commits reached `main` without a pull request | Open | 2026-12-04 11:50 | | |
-| 10 | Dependencies | Low | `url` 2.5.8 has a known hole; one crate is yanked | Fixed, not yet verified | 2026-12-03 02:51 | 2026-12-04 21:10 |  |
 
 ## Findings in full, by category
 
 - [Audio engine](review/audio-engine.md) (5)
 - [Security and network](review/security-and-network.md) (4)
 - [MIDI](review/midi.md) (4)
-- [Interface](review/interface.md) (10)
+- [Interface](review/interface.md) (9)
 - [Files](review/files.md) (1)
 - [Instruments and effects](review/instruments-and-effects.md) (3)
 - [Song model and editing](review/song-model-and-editing.md) (1)
-- [Tests and startup](review/tests-and-startup.md) (7)
+- [Tests and startup](review/tests-and-startup.md) (6)
 - [Build and release](review/build-and-release.md) (10)
-- [CI](review/ci.md) (6)
-- [Tools and check scripts](review/tools-and-check-scripts.md) (4)
+- [CI](review/ci.md) (5)
+- [Tools and check scripts](review/tools-and-check-scripts.md) (1)
 - [Code quality](review/code-quality.md) (1)
-- [Dependencies](review/dependencies.md) (1)

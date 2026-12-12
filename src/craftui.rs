@@ -167,6 +167,24 @@ mod tests {
         crate::theme::set_adjust(b0, s0);
         assert!(bad.is_empty(), "{}", bad.join("\n"));
     }
+
+    /// While another theme test has the turn, the craft-theme test waits for it instead of
+    /// switching the theme under it (#177).
+    #[test]
+    fn the_craft_theme_test_waits_its_turn() {
+        let turn = crate::theme::tests::turn();
+        let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let d = done.clone();
+        let t = std::thread::spawn(move || {
+            every_theme_makes_a_craft_theme();
+            d.store(true, std::sync::atomic::Ordering::SeqCst);
+        });
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        let waited = !done.load(std::sync::atomic::Ordering::SeqCst);
+        drop(turn);
+        t.join().unwrap();
+        assert!(waited, "it switched the theme while another test had the turn");
+    }
 }
 
 /// The craft theme is built once per theme and Look: asking for it again before the next frame
