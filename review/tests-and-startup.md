@@ -1,7 +1,7 @@
 # Code review findings: Tests and startup
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(75).md`](../ISSUES(75).md).
+progress and the Work list of every finding are in [`ISSUES(82).md`](../ISSUES(82).md).
 
 ### - [x] 85. The Network Sync test depends on timing (Low)
 

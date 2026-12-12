@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(75).md`](../ISSUES(75).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(82).md`](../ISSUES(82).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-12 UTC: 12 groups with open work (32 open or partly fixed findings), and 10
+As of 2026-12-12 UTC: 13 groups with open work (39 open or partly fixed findings), and 10
 groups whose findings are all fixed and wait to be verified. 37 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
@@ -98,6 +98,18 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #614 (Medium): Slice to New MIDI Track 'At Hits' cuts warped audio clips away from their hits
 - #615 (Medium): Ungrouping a rack puts its parallel chains in series without a word
 - #616 (Low): The Arm shortcut can arm a group track, and doesn't disarm the others
+
+## 43. Arrangement and Session clip editing (4 Medium, 3 Low)
+
+**Shared fix:** Follow clips by id, act on the whole selection, respect frozen tracks and lane overlaps, and keep clip offsets in step.
+
+- #617 (Medium): Resizing the right half of a split Arrangement MIDI clip makes it partly or wholly silent
+- #618 (Medium): A new empty MIDI clip in the Arrangement lands on top of the clips already there
+- #620 (Medium): A frozen track's clips can still be faded, deleted, split and duplicated
+- #622 (Medium): Deleting several Ctrl+clicked Arrangement clips deletes only the focused one
+- #619 (Low): Create Follow Action Chain loops back to the track's first clip, not the clip the chain started from
+- #621 (Low): A fade or resize drag can jump to another clip partway through
+- #623 (Low): Dragging a Session track's name sideways can drop it in the wrong place when columns differ in width
 
 ## 4. Tests that can pass without testing (3 Low)
 
