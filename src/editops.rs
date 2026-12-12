@@ -8,7 +8,7 @@ mod consolidate_tests {
     use super::*;
 
     fn n(p: u8, s: f64, l: f64) -> Note {
-        Note { pitch: p, start: s, len: l, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() }
+        Note { pitch: p, start: s, len: l, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }
     }
 
     /// Consolidate takes only what is heard: not a deactivated clip's notes (#382), not notes
@@ -450,7 +450,7 @@ impl App {
             let Ok(audio) = load_audio(&path) else { continue };
             let pad = crate::fx::KIT_FIRST_SHOWN as usize + k;
             kit.pads[pad] = Some(AudioRef { path, data: Some(audio) });
-            midi.notes.push(Note { pitch: pad as u8, start: sb, len: (eb - sb).max(1.0 / 64.0), vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() });
+            midi.notes.push(Note { pitch: pad as u8, start: sb, len: (eb - sb).max(1.0 / 64.0), vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
         }
         if midi.notes.is_empty() {
             self.notify("No slices could be made");
@@ -772,7 +772,7 @@ mod tests {
     use super::*;
 
     fn n(pitch: u8, start: f64) -> Note {
-        Note { pitch, start, len: 0.5, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() }
+        Note { pitch, start, len: 0.5, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }
     }
 
     #[test]

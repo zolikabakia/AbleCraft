@@ -116,8 +116,13 @@ mod window;
 #[path = "ffi/window/windows.rs"]
 mod window;
 
+/// Linux: an X11 window of ours holds the view (added by AbleCraft).
+#[cfg(target_os = "linux")]
+#[path = "ffi/window/x11.rs"]
+mod window;
+
 /// Other platforms: no editor windows yet (opening reports "unsupported").
-#[cfg(not(any(target_os = "macos", windows)))]
+#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
 #[path = "ffi/window/other.rs"]
 mod window;
 

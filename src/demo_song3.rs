@@ -14,7 +14,7 @@ pub const BARS: f64 = 96.0;
 pub const TEMPO: f64 = 128.0;
 
 fn n(pitch: u8, start: f64, len: f64, vel: u8) -> Note {
-    Note { pitch, start, len, vel, prob: 1.0, vel_dev: 0, expr: Default::default() }
+    Note { pitch, start, len, vel, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }
 }
 
 fn place(c: &Clip, bar: f64, bars: f64) -> ArrClip {

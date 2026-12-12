@@ -193,11 +193,16 @@ fn record() -> BTreeMap<String, Vec<f32>> {
 /// Re-record the golden data instead of checking it: only with `ABLECRAFT_WRITE_GOLDEN=1`
 /// exactly (any value did, `0` or empty too, and a changed sound was recorded as right - #91).
 fn writing_golden() -> bool {
-    let on = std::env::var("ABLECRAFT_WRITE_GOLDEN").is_ok_and(|v| v == "1");
+    let on = write_flag(std::env::var("ABLECRAFT_WRITE_GOLDEN").ok().as_deref());
     if on {
         eprintln!("ABLECRAFT_WRITE_GOLDEN=1: recording the golden data from this build, not checking it");
     }
     on
+}
+
+/// Whether a value of ABLECRAFT_WRITE_GOLDEN asks to re-record: only "1" does (#91).
+fn write_flag(v: Option<&str>) -> bool {
+    v == Some("1")
 }
 
 /// The largest difference between two summaries, relative to the recorded one's largest value;
@@ -392,15 +397,14 @@ fn nan_is_an_infinite_difference() {
     assert!(difference(&old, &old) == 0.0, "equal sounds don't differ");
 }
 
-/// Only ABLECRAFT_WRITE_GOLDEN=1 re-records the golden data: 0 or an empty value checks it
-/// (#91). (1 is never set here: tests running alongside would re-record.)
+/// Only ABLECRAFT_WRITE_GOLDEN=1 re-records the golden data: 0, an empty value or anything else
+/// checks it (#91). (The rule alone, not the process's variable: changing that here took a
+/// re-record's 1 away from the golden tests running alongside - #588.)
 #[test]
 fn only_one_rewrites_the_golden_data() {
-    for v in ["0", "", "yes"] {
-        // SAFETY: the golden tests read this variable; a value other than 1 checks, as unset does
-        unsafe { std::env::set_var("ABLECRAFT_WRITE_GOLDEN", v) };
-        assert!(!writing_golden(), "{v:?} checks");
+    for v in ["0", "", "yes", "true", " 1"] {
+        assert!(!write_flag(Some(v)), "{v:?} checks");
     }
-    unsafe { std::env::remove_var("ABLECRAFT_WRITE_GOLDEN") };
-    assert!(!writing_golden());
+    assert!(!write_flag(None), "unset checks");
+    assert!(write_flag(Some("1")));
 }

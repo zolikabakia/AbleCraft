@@ -1200,3 +1200,57 @@ impl App {
         lp.text(r.left_center() + vec2(10.0, 0.0), Align2::LEFT_CENTER, msg, small(), Color32::from_rgba_unmultiplied(235, 235, 235, (255.0 * alpha) as u8));
     }
 }
+
+/// Settings (its Audio and Link, Tempo & MIDI pages) and the control bar read the sample rate,
+/// the recording latency and the clock ports, and the browser the preview's place, without the
+/// engine's lock: drawn while another
+/// thread holds the lock, a frame doesn't wait for it (#82, #290).
+#[cfg(test)]
+mod lock_free_tests {
+    use crate::app::App;
+
+    /// How long one frame of `draw` takes while another thread holds the engine's lock.
+    fn frame_while_locked(app: &mut App, draw: &mut dyn FnMut(&mut App, &mut egui::Ui)) -> std::time::Duration {
+        let ctx = egui::Context::default();
+        let area = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1600.0, 1000.0));
+        // (one frame first, unlocked: what is made once is made then)
+        ctx.run_ui(egui::RawInput { screen_rect: Some(area), ..Default::default() }, |ui| draw(app, ui)).textures_delta.clear();
+        let rt = app.engine.rt.clone();
+        let (held, release) = (std::sync::mpsc::channel(), std::sync::mpsc::channel::<()>());
+        let holder = std::thread::spawn(move || {
+            let _g = rt.lock();
+            let _ = held.0.send(());
+            let _ = release.1.recv_timeout(std::time::Duration::from_millis(1500));
+        });
+        let _ = held.1.recv();
+        let t0 = std::time::Instant::now();
+        ctx.run_ui(egui::RawInput { screen_rect: Some(area), ..Default::default() }, |ui| draw(app, ui)).textures_delta.clear();
+        let took = t0.elapsed();
+        let _ = release.0.send(());
+        let _ = holder.join();
+        took
+    }
+
+    #[test]
+    fn settings_and_the_control_bar_wait_for_no_lock() {
+        let mut app = App::for_tests();
+        app.show_prefs = true;
+        for tab in [1u8, 6] {
+            app.prefs_tab = tab as _;
+            let took = frame_while_locked(&mut app, &mut |a, ui| a.prefs_window(ui.ctx()));
+            assert!(took < std::time::Duration::from_millis(700), "Settings page {tab} waited for the engine: {took:?}");
+        }
+        let took = frame_while_locked(&mut app, &mut |a, ui| {
+            let ctx = ui.ctx().clone();
+            a.control_bar(ui, &ctx)
+        });
+        assert!(took < std::time::Duration::from_millis(700), "the control bar waited for the engine: {took:?}");
+        // the browser's preview waveform, with its playhead, while the preview plays
+        let data = std::sync::Arc::new(crate::model::AudioData::new(48_000.0, vec![vec![0.25f32; 48_000]]));
+        app.browser_wave = Some(("kick.wav".into(), data.clone()));
+        app.browser_sel = Some("kick.wav".into());
+        app.rv.preview = (std::sync::Arc::as_ptr(&data) as usize, 12_000.0);
+        let took = frame_while_locked(&mut app, &mut |a, ui| a.browser(ui));
+        assert!(took < std::time::Duration::from_millis(700), "the browser's preview waited for the engine: {took:?}");
+    }
+}

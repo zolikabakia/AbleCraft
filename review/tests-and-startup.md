@@ -1,7 +1,7 @@
 # Code review findings: Tests and startup
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(74).md`](../ISSUES(74).md).
+progress and the Work list of every finding are in [`ISSUES(57).md`](../ISSUES(57).md).
 
 ### - [x] 84. `new_devices_are_made_outside_the_lock` fails at random (Low)
 
@@ -81,20 +81,3 @@ result is returned or logged, and buffered log lines can be lost.
 
 **Fix:** call `rt.locate(from_beat)` and then `rt.play()` instead of writing the fields.
 
-### - [ ] 588. `only_one_rewrites_the_golden_data` changes ABLECRAFT_WRITE_GOLDEN while the golden tests run, breaking a re-record (from #91's fix) (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-11 13:05 UTC, commit `5315132` (medium review of the changes merged to `main` since `b66a0fa`: the #577–581 fixes, the new interface tests and #582)
-
-`src/golden.rs:401`: the test sets `ABLECRAFT_WRITE_GOLDEN` to "0", "" and "yes", then removes it, in the same process as the golden tests. The documented re-record command `ABLECRAFT_WRITE_GOLDEN=1 cargo test golden` selects this test too; it runs beside the recording tests and takes away the `1` they read through `writing_golden()`. After an intended sound change, while the variable is "0" or gone, the recording tests check against the old data instead of writing it, fail, and part of the golden data isn't re-recorded.
-
-**Fix:** Test a pure helper (`fn write_flag(v: Option<&str>) -> bool`) instead of changing the process environment, or skip the test when the variable is already set.
-
-### - [ ] 589. The test build scans one fixed, guessable temp folder for plug-ins (from #582's fix) (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-11 13:05 UTC, commit `5315132` (medium review of the changes merged to `main` since `b66a0fa`: the #577–581 fixes, the new interface tests and #582)
-
-`src/plugins.rs:37`: since #582 every test run scans one fixed folder for plug-ins, `temp_dir()/ablecraft-no-plugins`. On a shared temp folder (Linux `/tmp`) another user can make that folder first and put a plug-in in it; `create_dir_all` accepts the folder that is there, and the test process scans, and may load, it. On a shared CI or development machine, `/tmp/ablecraft-no-plugins/evil.clap` made by someone else is the only plug-in folder `cargo test` scans.
-
-**Fix:** A folder per run again, removed at exit (a `TestDir` kept in a `OnceLock`), or check that the folder is empty and the current user's.

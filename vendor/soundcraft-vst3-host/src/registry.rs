@@ -232,14 +232,18 @@ fn build_info(d: &Vst3Descriptor, inst: &Instance) -> &'static PluginInfo {
 
 /// Finds the descriptor, loads its binary and creates an instance plus its (cached) info.
 fn instantiate_raw(id: &str) -> Result<(Instance, &'static PluginInfo), Vst3Error> {
-    let cid = parse_id(id).ok_or_else(|| Vst3Error::NotFound(id.to_string()))?;
+    parse_id(id).ok_or_else(|| Vst3Error::NotFound(id.to_string()))?;
     let desc = {
         let mut r = registry().lock().unwrap_or_else(PoisonError::into_inner);
         if r.failed.contains(id) {
             return Err(Vst3Error::Instantiate(id.to_string(), "failed before".into()));
         }
-        ensure_scanned(&mut r).iter().find(|d| d.id == id).cloned().ok_or_else(|| Vst3Error::NotFound(id.to_string()))?
+        // (an id saved on another system may name the class in the other byte order: the
+        // plugin found here under its own id - see `other_byte_order`)
+        let found = ensure_scanned(&mut r);
+        found.iter().find(|d| d.id == id).or_else(|| found.iter().find(|d| crate::same_class(id, &d.id))).cloned().ok_or_else(|| Vst3Error::NotFound(id.to_string()))?
     };
+    let cid = parse_id(&desc.id).ok_or_else(|| Vst3Error::NotFound(id.to_string()))?;
     let made = Bundle::load(&desc.path).and_then(|b| b.instantiate(&cid));
     let mut r = registry().lock().unwrap_or_else(PoisonError::into_inner);
     match made {

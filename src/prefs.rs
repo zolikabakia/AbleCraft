@@ -13,6 +13,11 @@ pub struct Prefs {
     /// effects resting, and tiny numbers treated as zero.
     pub threads: u8,
     pub rest_effects: bool,
+    /// Log files on disk (the Console, View > Console, shows the latest lines either way).
+    pub keep_log_files: bool,
+    /// View > Console is shown, and in a window of its own (popped out) rather than docked.
+    pub show_console: bool,
+    pub console_popped: bool,
     pub flush_denormals: bool,
     /// MIDI input ports switched off in Settings > Link, Tempo & MIDI (by name).
     pub midi_off: Vec<String>,
@@ -148,6 +153,9 @@ pub struct Prefs {
     /// Browser reaches all the way down beside the Clip/Device View.
     #[serde(default)]
     pub full_height_browser: bool,
+    /// View > Track Headers on the Left: the Arrangement's track headers and their mixer
+    /// controls on the left of the timeline instead of the right.
+    pub arr_headers_left: bool,
     /// Width of the browser's sidebar (Collections / Library / Places).
     #[serde(default = "def_side_w")]
     pub browser_side_w: f32,
@@ -237,6 +245,9 @@ impl Default for Prefs {
             graphics: 0,
             threads: 0,
             rest_effects: true,
+            keep_log_files: true,
+            show_console: false,
+            console_popped: false,
             flush_denormals: true,
             core_library_dir: None,
             user_library_dir: None,
@@ -318,6 +329,7 @@ impl Default for Prefs {
             cpu_current: false,
             cpu_warn: true,
             full_height_browser: false,
+            arr_headers_left: false,
             browser_side_w: 126.0,
             arr_mixer_h: 320.0,
         }

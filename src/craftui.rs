@@ -168,3 +168,25 @@ mod tests {
         assert!(bad.is_empty(), "{}", bad.join("\n"));
     }
 }
+
+/// The craft theme is built once per theme and Look: asking for it again before the next frame
+/// writes no JSON - it allocates nothing (#537).
+#[cfg(test)]
+mod theme_cache_tests {
+    #[test]
+    fn the_craft_theme_is_not_rebuilt_every_frame() {
+        // (other tests switch themes at the same time: a round where the theme changed under it
+        // is tried again)
+        for _ in 0..20 {
+            let before = (crate::theme::current(), crate::theme::adjust_now());
+            let _ = super::craft_theme();
+            let (allocs, _, _) = crate::alloc_count::count(super::craft_theme);
+            if (crate::theme::current(), crate::theme::adjust_now()) != before {
+                continue;
+            }
+            assert_eq!(allocs, 0, "the cached theme is handed back without building its JSON again");
+            return;
+        }
+        panic!("the theme never stayed put for a round");
+    }
+}

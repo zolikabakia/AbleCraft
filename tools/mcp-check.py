@@ -88,6 +88,7 @@ try:
     tool("set_clip_notes", {"track": 0, "scene": 0, "notes": [{"pitch": 36, "start": 0}, {"pitch": 38, "start": 1}], "mode": "add"})
     import threading
     waited = {}
+    asked = threading.Event()
 
     def waiter():
         # a second assistant, through plain --mcp, waits for the next change
@@ -98,15 +99,26 @@ try:
             other.stdin.write(json.dumps({"jsonrpc": "2.0", "id": i + 1, "method": m, "params": p}) + "\n")
             other.stdin.flush()
             t0 = time.time()
+            if m == "tools/call":
+                # (the change is made only now that the wait has been asked for - #590)
+                asked.set()
             waited[m] = (json.loads(other.stdout.readline()), time.time() - t0)
         other.stdin.close()
 
     # (a daemon thread, and the second process ended after the wait: a wait_for_change that
     # never answers can't keep the check from finishing - and counts as a failure - #560)
+    # (stopped first: the change the wait is to see is playback starting, made through the first
+    # assistant - edits by assistants don't end a wait, which waits for the person's or the
+    # Set's playing changes (#497), so a tempo set by an assistant was never seen - #590)
+    tool("transport", {"action": "stop"})
+    time.sleep(0.5)
     th = threading.Thread(target=waiter, daemon=True)
     th.start()
-    time.sleep(3.0)
-    tool("set_tempo_key", {"tempo": 99})
+    if not asked.wait(20):
+        failures.append("wait_for_change (the second assistant never asked)")
+    # (a moment for the request to reach AbleCraft through the second bridge)
+    time.sleep(1.0)
+    tool("transport", {"action": "play", "bar": 0})
     th.join(30)
     if waited.get("other"):
         try:
@@ -116,7 +128,9 @@ try:
     r, secs = waited.get("tools/call", ({}, 0))
     what = ((r.get("result") or {}).get("structuredContent") or {}).get("what")
     print(f"wait_for_change answered after {secs:.1f} s:", what)
-    if not what or (r.get("result") or {}).get("isError") or r.get("error"):
+    # (an answer that nothing changed is a wait that missed the change - #590)
+    changed = ((r.get("result") or {}).get("structuredContent") or {}).get("changed")
+    if not what or changed is not True or (r.get("result") or {}).get("isError") or r.get("error"):
         failures.append("wait_for_change (no answer or no change seen)")
     tool("launch", {"action": "stop_all"})
     # every action: list them, pick a clip, run one, and one that needs the person is refused

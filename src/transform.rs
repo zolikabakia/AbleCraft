@@ -226,7 +226,7 @@ fn ornament(c: &mut Clip, tgt: &[usize], v: &[i32], _: &Ctx) -> String {
         if n.start < gap {
             continue;
         }
-        added.push(Note { pitch: (n.pitch as i32 + interval).clamp(0, 127) as u8, start: n.start - gap, len: gap.min(n.len), vel: ((n.vel as f32) * vel).round().clamp(1.0, 127.0) as u8, prob: n.prob, vel_dev: 0, expr: Default::default() });
+        added.push(Note { pitch: (n.pitch as i32 + interval).clamp(0, 127) as u8, start: n.start - gap, len: gap.min(n.len), vel: ((n.vel as f32) * vel).round().clamp(1.0, 127.0) as u8, prob: n.prob, vel_dev: 0, expr: Default::default(), off: false });
     }
     let k = added.len();
     c.notes.extend(added);
@@ -333,7 +333,7 @@ fn connect(c: &mut Clip, tgt: &[usize], v: &[i32], ctx: &Ctx) -> String {
                     p += dir;
                 }
             }
-            added.push(Note { pitch: p.clamp(0, 127) as u8, start: t, len: (step * 0.9).min(b.start - t), vel: ((a.vel as f32) * vel).round().clamp(1.0, 127.0) as u8, prob: a.prob, vel_dev: 0, expr: Default::default() });
+            added.push(Note { pitch: p.clamp(0, 127) as u8, start: t, len: (step * 0.9).min(b.start - t), vel: ((a.vel as f32) * vel).round().clamp(1.0, 127.0) as u8, prob: a.prob, vel_dev: 0, expr: Default::default(), off: false });
             t += step;
         }
     }
@@ -372,7 +372,7 @@ fn shape(c: &mut Clip, tgt: &[usize], v: &[i32], ctx: &Ctx) -> String {
         };
         let deg = (y * (range - 1.0)).round() as usize;
         let pitch = pool[deg.min(pool.len() - 1)];
-        c.notes.push(Note { pitch, start: k as f64 * step, len: (step * gate).max(0.03), vel: (80.0 + 30.0 * y) as u8, prob: 1.0, vel_dev: 0, expr: Default::default() });
+        c.notes.push(Note { pitch, start: k as f64 * step, len: (step * gate).max(0.03), vel: (80.0 + 30.0 * y) as u8, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
     }
     format!("Shaped {n} notes")
 }
@@ -418,7 +418,7 @@ fn rhythm(c: &mut Clip, tgt: &[usize], v: &[i32], _: &Ctx) -> String {
     while t < gen_end(c, step) - 1e-9 && c.notes.len() < MAX_GEN_NOTES {
         let on_beat = (t - t.round()).abs() < 1e-9;
         if on_beat || r.next() < density {
-            c.notes.push(Note { pitch, start: t, len: step * 0.9, vel: if on_beat { 112 } else { 84 }, prob: 1.0, vel_dev: 0, expr: Default::default() });
+            c.notes.push(Note { pitch, start: t, len: step * 0.9, vel: if on_beat { 112 } else { 84 }, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
             n += 1;
         }
         t += step;
@@ -450,7 +450,7 @@ fn euclidean(c: &mut Clip, tgt: &[usize], v: &[i32], _: &Ctx) -> String {
     let mut k = 0;
     while t < gen_end(c, step) - 1e-9 && c.notes.len() < MAX_GEN_NOTES {
         if pat[k % steps] {
-            c.notes.push(Note { pitch, start: t, len: step * 0.9, vel: if k % steps == 0 { 115 } else { 96 }, prob: 1.0, vel_dev: 0, expr: Default::default() });
+            c.notes.push(Note { pitch, start: t, len: step * 0.9, vel: if k % steps == 0 { 115 } else { 96 }, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
             n += 1;
         }
         t += step;
@@ -478,7 +478,7 @@ fn seed(c: &mut Clip, tgt: &[usize], v: &[i32], ctx: &Ctx) -> String {
         if r.next() < density {
             let pitch = pool[((r.next() * pool.len() as f64) as usize).min(pool.len() - 1)];
             let len = step * (1.0 + (r.next() * 2.0).floor());
-            c.notes.push(Note { pitch, start: t, len: len.min(c.length - t).max(0.03), vel: (70.0 + r.next() * 50.0) as u8, prob: 1.0, vel_dev: 0, expr: Default::default() });
+            c.notes.push(Note { pitch, start: t, len: len.min(c.length - t).max(0.03), vel: (70.0 + r.next() * 50.0) as u8, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
             n += 1;
         }
         t += step;
@@ -508,7 +508,7 @@ fn stacks(c: &mut Clip, tgt: &[usize], v: &[i32], ctx: &Ctx) -> String {
         let deg = pattern[k % pattern.len()];
         for vo in 0..voices {
             if let Some(&pitch) = ladder.get(deg + vo * 2).filter(|_| c.notes.len() < MAX_GEN_NOTES) {
-                c.notes.push(Note { pitch, start: t, len: step.min(c.length - t) * 0.95, vel: 92, prob: 1.0, vel_dev: 0, expr: Default::default() });
+                c.notes.push(Note { pitch, start: t, len: step.min(c.length - t) * 0.95, vel: 92, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
                 n += 1;
             }
         }
@@ -565,7 +565,7 @@ mod tests {
     fn clip(notes: &[(u8, f64, f64)]) -> Clip {
         let mut c = Clip::midi("t", [0, 0, 0], 4.0);
         for &(pitch, start, len) in notes {
-            c.notes.push(Note { pitch, start, len, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() });
+            c.notes.push(Note { pitch, start, len, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
         }
         c
     }

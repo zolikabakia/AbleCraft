@@ -1,20 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(74).md`](../ISSUES(74).md).
-
-### - [x] 66. The note editor copies the whole Set every frame when folded to the scale (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 13:38 UTC, commit `98281ca`
-- **Fixed:** 2026-12-07 15:42 UTC, on top of commit `4c07b09`. The note editor's scale fold reads the key and scale only (`Song::key_scale`, `KeyScale::has`, tested in `key_scale_answers_as_the_set`), not a copy of the whole Set each frame.
-
-`src/detail.rs:1475`: with Fold set to the scale, the note editor calls `self.song.clone()` every
-frame to ask `in_scale`, which needs only the key and scale. On a big Set that copies everything 60
-times a second: stutter, CPU and memory taken from the audio. The same clone is at `:899` and in
-`snap_notes_to_scale` (`src/app.rs:2205`).
-
-**Fix:** borrow `self.song`, or copy just the key and scale.
+progress and the Work list of every finding are in [`ISSUES(57).md`](../ISSUES(57).md).
 
 ### - [x] 67. A very long note or clip freezes the editors (Medium)
 
@@ -47,22 +34,6 @@ of samples the window stops responding until it is done.
 
 **Fix:** run it on a worker thread with a progress note, and cap the candidates (or reuse cached
 features).
-
-### - [x] 82. The interface takes the engine lock every frame to read the sample rate (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 13:43 UTC, commit `98281ca`
-- **Re-checked:** 2026-12-03 14:25 UTC, still present, and in more places: every device display reads `engine.lock().sr` (`src/detail.rs:578`), Session View locks once per visible empty slot of armed audio tracks (`src/session.rs:318`), and `audio_input_tick`, `grid_feedback` and the repaint check lock every frame (`src/app.rs:5559`, `:5590`, `:5342`, `:6994`) (second pass of part 6a)
-- **Fixed:** 2026-12-07 16:11 UTC, on top of commit `4c07b09`. The control bar reads the sample rate, and the browser the preview's position, from the frame's read-only view (`rv.sr`, `rv.preview`, published by the engine with its other readouts): no engine lock every frame.
-
-`src/controlbar.rs:899` reads `self.engine.lock().sr` on every frame, and `src/browser.rs:1779`
-locks the engine every frame while a preview waveform shows. The interface then waits on audio
-blocks, and the audio thread can wait on the interface.
-
-**Fix:** read `self.rv.sr`, as `:866` already does, and report the preview position through `rv`.
-
-The browser has no rename, delete or move actions on files (it only adds and removes Places
-folders), so it cannot lose files.
 
 ### - [x] 167. Settings > Audio lists the system's inputs every frame (Medium)
 
@@ -117,28 +88,6 @@ without taking `theme::tests::turn()`, which the other theme tests take, so they
 
 **Fix:** take `crate::theme::tests::turn()` (made `pub(crate)`) at the start of the test.
 
-### - [x] 178. The status bar's clip overview copies the whole clip every frame (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Fixed:** 2026-12-07 15:42 UTC, on top of commit `4c07b09`. The status bar's clip overview draws the selected clip in place, no copy, and only a few notes a pixel.
-
-`src/controlbar.rs:1055` clones the selected clip with all its notes each frame and draws every
-note; with 100,000 notes that is stutter and memory churn.
-
-**Fix:** borrow the clip, and draw only as many notes as the overview's width can show.
-
-### - [x] 290. With Settings open, the interface takes the engine lock several times a frame (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 6b, third pass)
-- **Re-checked:** 2026-12-05 13:27 UTC, still present (targeted review of the interface panels and dialogs)
-- **Fixed:** 2026-12-07 16:11 UTC, on top of commit `4c07b09`. Settings reads the sample rate and the recording latency from the read-only view (`rv.sr`, `rv.rec_latency`), and hands the clock ports to the engine only when a Sync toggle changes.
-
-`src/dialogs.rs:361` (sample rate), `:377` (`rec_latency`) and `apply_clock_ports()` at `:515` (`src/app.rs:5435`) lock every frame. The same pattern as #82, in places #82 doesn't list.
-
-**Fix:** read `self.rv.sr`, keep the latency in the read-only view, and call `apply_clock_ports` only when a Sync toggle changes.
-
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 
 - **Status:** Fixed, not yet verified
@@ -149,16 +98,6 @@ note; with 100,000 notes that is stutter and memory churn.
 `src/kitview.rs:535`: the fallback name is `note_name(i as u8)` with i the pad index, not the pad's note `KIT_BASE_NOTE + i`, so '+ Add Pad Effect' on pad C1 titles the effect 'C-2 · Reverb'.
 
 **Fix:** `note_name(crate::fx::KIT_BASE_NOTE + i as u8)`.
-
-### - [x] 426. The metronome popup's Volume goes to 200 %, Settings' slider only to 150 % (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-05 13:27 UTC, commit `db0b913` (targeted review of the interface panels and dialogs)
-- **Fixed:** 2026-12-07 16:33 UTC, on top of commit `4c07b09`. Settings' metronome volume slider goes to 200 %, as the metronome popup does.
-
-`src/controlbar.rs:531`: a level above 150 % set in the popup shows in Settings > Record, Warp & Launch as the slider pinned at its end, and can't be set from there.
-
-**Fix:** use one range in both places.
 
 ### - [x] 448. The MPE tab builds a curve for every note with expression each frame, visible or not (Low)
 
@@ -180,16 +119,6 @@ note; with 100,000 notes that is stutter and memory churn.
 
 **Fix:** Use `na` and `nb` in the ramp calculation.
 
-### - [x] 535. A saved thread count above this computer's cores shows no choice in Settings but stays in use (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-09 07:44 UTC, commit `48cc10c` (medium review of part 6b, interface panels and dialogs)
-- **Fixed:** 2026-12-09 16:40 UTC, on top of commit `289c039`. The Processing threads picker always offers the count in use, even one above this computer's cores.
-
-`src/dialogs.rs:406`: the Processing threads picker offers values up to `cores.max(2)` only, so settings saved with 32 threads opened on a 4-core laptop show nothing picked while 32 threads are still asked for.
-
-**Fix:** Always offer the current `prefs.threads`, or clamp it to the largest entry offered.
-
 ### - [x] 536. Settings re-applies the performance settings every frame it is shown (Low)
 
 - **Status:** Fixed, not yet verified
@@ -199,14 +128,4 @@ note; with 100,000 notes that is stutter and memory churn.
 `src/dialogs.rs:417`: `self.prefs.apply_performance()` runs every frame the Settings page is open, not only when threads, effect resting or denormal flushing changed, so with the Audio page open the thread and denormal settings are applied 60 times a second.
 
 **Fix:** Call it only when `pick`/`toggle` returned true for one of those settings.
-
-### - [x] 537. The craft theme's JSON is rebuilt before every frame (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-09 07:44 UTC, commit `48cc10c` (medium review of part 6b, interface panels and dialogs)
-- **Fixed:** 2026-12-09 16:40 UTC, on top of commit `289c039`. The craft theme is keyed on the theme and the Look trims, and its JSON is written only when one of them changed.
-
-`src/craftui.rs:128`: `craft_theme()` is called from `root_input` before every pass and always formats the whole theme JSON (23 colour lookups, about 1.5 KB) before checking its cache, which only skips the parse.
-
-**Fix:** Key the cache on `theme::current()` with the brightness and saturation, and build the JSON only when that key changes.
 

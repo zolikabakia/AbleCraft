@@ -92,6 +92,12 @@ pub fn lane_h(kind: TrackKind) -> f32 {
     }
 }
 
+/// The time selection's colour (and a picked clip's body tint): the light blue of a picked
+/// track's name plate in AbleCraft's own look, the theme's selection colour otherwise.
+fn arr_sel_col() -> Color32 {
+    crate::theme::sel_or(Color32::from_rgb(176, 221, 235))
+}
+
 /// Draws a clip's notes or waveform into `body` (`len` beats starting at clip-local 0).
 pub fn draw_clip_body(p: &egui::Painter, body: Rect, clip: &Clip, len: f64, tempo: f64, ink: Color32) {
     draw_clip_body_at(p, body, clip, len, 0.0, tempo, ink)
@@ -287,11 +293,14 @@ impl App {
         // a time ruler (minutes and seconds) runs along the bottom, under the lanes
         let time_strip = Rect::from_min_max(pos2(area.left(), area.bottom() - TIME_H), area.max);
         let area = Rect::from_min_max(area.min, pos2(area.right(), area.bottom() - TIME_H));
-        // the timeline fills the left; the track headers sit in a column on the right, like the original
-        let head_r = area.right();
-        let head_l = head_r - HEAD_W;
-        let lanes_left = area.left();
-        let lanes_right = head_l;
+        // the timeline fills the left and the track headers (with their mixer controls) sit in a
+        // column on the right, like the original - or, with View > Track Headers on the Left, the
+        // other way round
+        let (head_l, head_r, lanes_left, lanes_right) = if self.prefs.arr_headers_left {
+            (area.left(), area.left() + HEAD_W, area.left() + HEAD_W, area.right())
+        } else {
+            (area.right() - HEAD_W, area.right(), area.left(), area.right() - HEAD_W)
+        };
         let timeline = Rect::from_min_max(pos2(lanes_left, area.top()), pos2(lanes_right, area.bottom()));
         let lanes_top = area.top() + OVERVIEW_H + RULER_H + LOOP_H + LOC_H;
         let lanes_rect = Rect::from_min_max(pos2(lanes_left, lanes_top), pos2(lanes_right, area.bottom()));
@@ -506,12 +515,14 @@ impl App {
             let cy = ((tracks_end + returns_top) * 0.5).clamp(empty.top() + 10.0, empty.bottom() - 10.0);
             lp.text(pos2(lanes_rect.center().x, cy), Align2::CENTER_CENTER, "Drop Files and Devices Here", small(), crate::theme::g(176));
         }
-        // the time selection: a blue-grey band over the tracks it covers, like the original
+        // the time selection: a light blue band over the tracks it covers - the colour of a
+        // picked track's name plate, as in the original (seen there: the band is that light blue
+        // on empty lanes, and the clips under it are tinted with it - below)
         if let Some((a, b, t0, t1)) = self.arr_sel {
             for (tr, kind, ly, h) in &lanes {
                 if let TrackRef::Track(i) = tr
                     && *i >= t0 && *i <= t1 && *kind == LaneKind::Clips {
-                        lp.rect_filled(Rect::from_min_max(pos2(b2x(a), *ly), pos2(b2x(b), ly + h - 1.0)), 0.0, crate::theme::sel_row_or(Color32::from_rgb(62, 76, 84)));
+                        lp.rect_filled(Rect::from_min_max(pos2(b2x(a), *ly), pos2(b2x(b), ly + h - 1.0)), 0.0, arr_sel_col());
                     }
             }
         }
@@ -619,8 +630,10 @@ impl App {
                 let col = rgb(ac.clip.color);
                 // greyed while the track plays the session, or when the clip is deactivated
                 let dim = tv.arr_off || !ac.clip.active;
-                let head_c = if dim { crate::theme::g(90) } else if selected { mix(col, Color32::WHITE, 0.25) } else { col };
-                let body_c = if dim { crate::theme::g(62) } else { crate::theme::clip_body(col) };
+                // picked: its body takes the selection's light blue and its title keeps the clip's
+                // colour, as in the original (no white outline)
+                let head_c = if dim { crate::theme::g(90) } else { col };
+                let body_c = if dim { crate::theme::g(62) } else if selected { mix(crate::theme::clip_body(col), arr_sel_col(), 0.8) } else { crate::theme::clip_body(col) };
                 let ink = if dim { crate::theme::readable(crate::theme::g(110), body_c, 3.0) } else { crate::theme::clip_ink(col, body_c) };
                 let rad = crate::theme::rr(3.0);
                 lp.rect_filled(r, rad, body_c);
@@ -655,13 +668,18 @@ impl App {
                 if self.song.tracks[ti].frozen.is_some() {
                     lp.rect_filled(r, rad, Color32::from_rgba_unmultiplied(170, 215, 255, 60));
                 }
-                // a hairline edge in the clip's colour; white and thicker when selected
-                if selected {
-                    lp.rect_stroke(r, rad, Stroke::new(1.5, Color32::WHITE), egui::StrokeKind::Inside);
-                } else {
-                    let edge = if crate::theme::is_dark() { shade(head_c, 0.8) } else { shade(head_c, 0.62) };
-                    lp.rect_stroke(r, rad, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
-                }
+                // the part of the clip inside the time selection is tinted with the band's colour
+                if let Some((a, b, t0, t1)) = self.arr_sel
+                    && ti >= t0 && ti <= t1 {
+                        let part = Rect::from_min_max(pos2(b2x(a).max(r.left()), r.top()), pos2(b2x(b).min(r.right()), r.bottom()));
+                        if part.width() > 0.0 {
+                            let c = arr_sel_col();
+                            lp.rect_filled(part, 0.0, Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 110));
+                        }
+                    }
+                // a hairline edge in the clip's colour
+                let edge = if crate::theme::is_dark() { shade(head_c, 0.8) } else { shade(head_c, 0.62) };
+                lp.rect_stroke(r, rad, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
                 let vis = r.intersect(lanes_rect).intersect(timeline);
                 if vis.width() <= 0.0 || vis.height() <= 0.0 {
                     continue;
@@ -670,6 +688,14 @@ impl App {
                 let resp = ui.interact(vis, Id::new(("arrclip", uid, ci)), Sense::CLICK | Sense::DRAG);
                 let edge = Rect::from_min_max(pos2(r.right() - 5.0, r.top()), r.max).intersect(vis);
                 let eresp = ui.interact(edge, Id::new(("arredge", uid, ci)), Sense::DRAG);
+                // over the clip's title strip an open hand (it moves the clip), a closed one while
+                // it is dragged - as in the original; over its body the arrow (the edge, below,
+                // shows the resize arrows)
+                if resp.dragged() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                } else if resp.hovered() && ui.input(|i| i.pointer.hover_pos()).is_some_and(|pp| hr.contains(pp)) {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+                }
                 if eresp.hovered() || eresp.dragged() {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
                 }
@@ -1097,7 +1123,7 @@ impl App {
         }
 
         // arrangement overview: a miniature of the whole song above the ruler, like the original
-        let ov = Rect::from_min_max(pos2(area.left(), area.top()), pos2(lanes_right, area.top() + OVERVIEW_H));
+        let ov = Rect::from_min_max(pos2(lanes_left, area.top()), pos2(lanes_right, area.top() + OVERVIEW_H));
         painter.rect_filled(ov, 0.0, crate::theme::g(56));
         let ov_end = self.song.arrangement_end().max(bar * 4.0);
         let ov_k = (ov.width() - 8.0) / ov_end as f32;
@@ -2299,6 +2325,35 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
             }
         }
         egui::Popup::context_menu(&resp).style(crate::menus::dark_menu).show(|ui| self.track_menu(ui, tr, true));
+        // the grey part beside the name plate, where no control sits: an up-down cursor, and a
+        // drag makes the track taller or shorter, as in the original (the controls drawn after
+        // this sit on top and keep their clicks; a click here still picks the track)
+        {
+            let grey = Rect::from_min_max(pos2(plate.right() + 1.0, r.top()), r.max).intersect(vis);
+            let gresp = ui.interact(grey, Id::new(("arrhead_h", t.uid)), Sense::CLICK | Sense::DRAG);
+            if gresp.hovered() || gresp.dragged() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
+            }
+            if gresp.dragged() {
+                let nh = (r.height() + 1.0 + gresp.drag_delta().y).clamp(20.0, 300.0);
+                self.lane_h.insert(t.uid, nh);
+            }
+            if gresp.double_clicked() {
+                self.lane_h.remove(&t.uid);
+            } else if gresp.clicked() {
+                let mods = ui.input(|i| i.modifiers);
+                self.pick_track_header(tr, mods);
+            }
+            if gresp.secondary_clicked() {
+                let keep = matches!(tr, TrackRef::Track(ti) if self.selected_tracks().contains(&ti));
+                if !keep {
+                    self.sel.set_track(tr);
+                    self.sel_more.clear();
+                }
+            }
+            egui::Popup::context_menu(&gresp).style(crate::menus::dark_menu).show(|ui| self.track_menu(ui, tr, true));
+            self.hint(&gresp, &t.name, "Drag up or down to make the track shorter or taller (double-click: back to its usual height). Click to select the track; right-click for its menu.");
+        }
         let info = t.info.clone();
         self.hint(&resp, &t.name, if info.is_empty() { "Click to select the track (Ctrl or Shift to pick more); right-click for its menu. Drag the lower edge to make the track taller." } else { &info });
         // the fold button: a ring with a triangle, down while the track is open (tall), right
@@ -2620,11 +2675,38 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
                     }
                 }
             }
-            // the automation lane switch under the name (AbleCraft's own): shown while the
-            // pointer is over the header or the lane is open, so the plate reads like the original
+            // the bottom-left corner of the name plate, as in the original: the take lanes switch
+            // (a ring with three lines - shown when the track has take lanes, lit while they show)
+            // and beside it the automation lane switch (AbleCraft's own, shown while the pointer
+            // is over the header or the lane is open)
+            let corner_y = plate.bottom() - 18.0;
+            let mut corner_x = plate.left() + 4.0;
+            if !folded && fits(1) && let TrackRef::Track(ti) = tr
+                && (!t.takes.is_empty() || t.show_takes) {
+                    let tk = Rect::from_min_size(pos2(corner_x, corner_y), vec2(16.0, 16.0));
+                    if tk.intersects(clip) {
+                        let tresp = ui.interact(tk, Id::new(("atakes", uid)), Sense::CLICK);
+                        let c = tk.center();
+                        let ink = text_on(fill);
+                        if tresp.hovered() || t.show_takes {
+                            p.circle_stroke(c, 7.0, Stroke::new(1.2, ink));
+                        }
+                        for k in -1..=1 {
+                            let y = c.y + k as f32 * 3.0;
+                            p.line_segment([pos2(c.x - 3.5, y), pos2(c.x + 3.5, y)], Stroke::new(1.2, ink));
+                        }
+                        if tresp.clicked() {
+                            nt.show_takes = !nt.show_takes;
+                            changed = true;
+                            let _ = ti;
+                        }
+                        self.hint(&tresp, "Show/Hide Take Lanes", &format!("Shows or hides this track's take lanes ({}).", crate::commands::keys("view.take_lanes")));
+                    }
+                    corner_x += 20.0;
+                }
             let auto_on = self.auto_show.contains(&uid);
             if !folded && fits(1) && (auto_on || ui.input(|i| i.pointer.hover_pos()).is_some_and(|pp| vis.contains(pp))) {
-                let au = Rect::from_min_size(pos2(plate.left() + 4.0, row_y(1)), vec2(18.0, 15.0));
+                let au = Rect::from_min_size(pos2(corner_x, corner_y + 0.5), vec2(18.0, 15.0));
                 if au.intersects(clip)
                     && toggle_box(ui, Id::new(("aauto", uid)), au, auto_on, "A", SEL()).on_hover_text("Show or hide this track's automation lane").clicked() {
                         if auto_on {
@@ -3153,7 +3235,7 @@ mod ruler_click_tests {
         let synth = app.song.device("subtractive_synth").unwrap();
         app.song.tracks[a].devices = vec![synth];
         let mut clip = Clip::midi("long", [0, 0, 0], 16.0);
-        clip.notes.push(Note { pitch: 60, start: 6.0, len: 10.0, vel: 110, prob: 1.0, vel_dev: 0, expr: Default::default() });
+        clip.notes.push(Note { pitch: 60, start: 6.0, len: 10.0, vel: 110, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
         app.song.tracks[a].arrangement.push(ArrClip::new(0.0, 16.0, clip));
         app.arr_scroll = 0.0;
         app.finish_edit();
@@ -3327,5 +3409,37 @@ mod menu_delete_tests {
         drop(view);
         assert!(app.song.loop_start >= 0.0 && app.song.loop_len > 0.0, "the loop stays a loop: {} + {}", app.song.loop_start, app.song.loop_len);
         assert!((app.song.loop_start + app.song.loop_len - 6.0).abs() < 1e-9, "its end stays put");
+    }
+}
+
+/// View > Track Headers on the Left moves the Arrangement's header column (and its mixer
+/// controls) to the left of the timeline; the lanes then start right of it.
+#[cfg(test)]
+mod header_side_tests {
+    use super::*;
+
+    #[test]
+    fn the_track_headers_go_to_either_side() {
+        let mut app = App::for_tests();
+        app.view = crate::app::View::Arrange;
+        let a = app.song.add_track(TrackKind::Midi, 0);
+        let uid = app.song.tracks[a].uid;
+        let mut h = crate::testui::Harness::new(1400.0, 700.0);
+        let mut place = |app: &mut App, left: bool| {
+            app.prefs.arr_headers_left = left;
+            // (the window clears these each frame; drawn alone, the view's are cleared here)
+            app.drop_zones.clear();
+            let mut view = |ui: &mut egui::Ui| app.arrange_view(ui);
+            h.frame(vec![], &mut view);
+            h.frame(vec![], &mut view);
+            drop(view);
+            let lane = app.drop_zones.iter().find(|(_, t)| matches!(t, crate::app::DropTarget::ArrLane(i, _) if *i == a)).map(|(r, _)| *r).expect("the lane");
+            let plate = h.rect_of(Id::new(("arrhead", uid))).expect("the name plate");
+            (lane, plate)
+        };
+        let (lane, plate) = place(&mut app, false);
+        assert!(plate.left() >= lane.right() - 1.0, "headers on the right: plate {plate:?}, lane {lane:?}");
+        let (lane, plate) = place(&mut app, true);
+        assert!(plate.right() <= lane.left() + 1.0, "headers on the left: plate {plate:?}, lane {lane:?}");
     }
 }

@@ -1,7 +1,7 @@
 # Code review findings: Build and release
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(74).md`](../ISSUES(74).md).
+progress and the Work list of every finding are in [`ISSUES(57).md`](../ISSUES(57).md).
 
 ### - [x] 12. Recording is silent in the macOS builds (High)
 
@@ -100,16 +100,6 @@ header and the release notes to use System Settings > Privacy & Security > Open 
 
 **Fix:** handle `application:openURLs:` (a winit-fork hook or an objc2 NSApplicationDelegate method) and pass the paths into the open/single-instance path, or drop CFBundleDocumentTypes until then.
 
-### - [x] 433. On Linux, .ablecraft files are not associated with AbleCraft (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-05 14:19 UTC, commit `db0b913` (targeted review of part 8: workflows, build and packaging scripts)
-- **Fixed:** 2026-12-08 19:03 UTC, on top of commit `d57bb02`. The desktop entry names the type (MimeType=application/x-ablecraft), assets/linux/ablecraft-mime.xml describes it (*.ablecraft), and both install.sh (into ~/.local/share/mime, with update-mime-database) and the AppImage (usr/share/mime/packages) carry it.
-
-`tools/package-appimage.sh:19`: the packed `assets/linux/ablecraft.desktop` has `Exec=ablecraft %f` but no `MimeType=` line, and no shared-mime-info XML is shipped for .ablecraft, so double-clicking a Set in Nautilus says no app is installed for it (or opens a text editor).
-
-**Fix:** add a MimeType (for example `application/x-ablecraft`) to the desktop entry, and ship a mime package XML under usr/share/mime/packages in the AppDir and in install.sh.
-
 ### - [x] 558. The Windows installer won't build for a pre-release version (Medium)
 
 - **Status:** Fixed, not yet verified
@@ -151,11 +141,3 @@ header and the release notes to use System Settings > Privacy & Security > Open 
 
 **Fix:** When SIGN_IDENTITY is empty, ad-hoc sign the bundle (`codesign --force --deep -s - "$APP"`), as CI already does with SIGN_IDENTITY="-".
 
-### - [ ] 591. After building with `ablecraft.res` missing, putting it back still builds the Windows program without its icon (from #451's fix) (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-11 14:37 UTC, commit `558d2f5` (by hand, trying out #96: a release build with the file moved away, then put back)
-
-`build.rs:16`: when `assets/icon/ablecraft.res` is missing, the script watches only `build.rs` (`rerun-if-changed=build.rs`), so Cargo never runs it again when the file comes back: the next builds replay the old warning ('assets/icon/ablecraft.res is missing: this build has no icon') and link no icon, until `build.rs` itself changes or the build folder is cleaned. Tried on 2026-12-11: with the file back, two further `cargo build --release` runs still printed the warning; touching `build.rs` brought the icon back.
-
-**Fix:** When the file is missing, watch its folder (`cargo:rerun-if-changed=assets/icon`), so the file coming back runs the script again; watching the missing file itself would run it on every build.

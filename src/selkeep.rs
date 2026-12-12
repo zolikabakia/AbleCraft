@@ -376,7 +376,7 @@ mod tests {
         let c = song.tracks[1].arrangement[1].clip.notes.len();
         assert_eq!(c, 0);
         for k in 0..20_000 {
-            song.tracks[1].arrangement[1].clip.notes.push(crate::model::Note { pitch: 60, start: k as f64 * 0.01, len: 0.01, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() });
+            song.tracks[1].arrangement[1].clip.notes.push(crate::model::Note { pitch: 60, start: k as f64 * 0.01, len: 0.01, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
         }
         let mut s = sel(&song, 1, Some(ClipSel::Arr(1, 1)));
         s.set_notes(vec![0, 1]);
@@ -540,7 +540,7 @@ mod tests {
     fn picked_notes_go_when_the_notes_are_reordered() {
         let mut song = set();
         for k in 0..4u8 {
-            song.tracks[0].arrangement[0].clip.notes.push(crate::model::Note { pitch: 60 + k, start: k as f64, len: 0.5, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() });
+            song.tracks[0].arrangement[0].clip.notes.push(crate::model::Note { pitch: 60 + k, start: k as f64, len: 0.5, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
         }
         let mut s = sel(&song, 0, Some(ClipSel::Arr(0, 0)));
         s.set_notes(vec![1]);

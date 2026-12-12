@@ -25,6 +25,21 @@ pub(crate) struct HostState {
     /// Parameter changes the plugin reported (output events: typically edits in its GUI),
     /// waiting for the UI. Bounded by `EDIT_CAP`; the audio thread only `try_lock`s it.
     pub edits: Mutex<Vec<(u32, f64)>>,
+    /// `clap.timer-support` (Linux): the plugin's timers, fired by the editor's `idle` on the
+    /// main thread when due. Added by AbleCraft (Linux editors run on the host's timers).
+    pub timers: Mutex<Vec<Timer>>,
+    pub next_timer: std::sync::atomic::AtomicU32,
+    /// `clap.posix-fd-support` (Linux): the plugin's file descriptors and what to watch for,
+    /// polled by the editor's `idle` (an editor's window events arrive on one).
+    pub fds: Mutex<Vec<(i32, u32)>>,
+}
+
+/// One plugin timer: its id, period and when it next fires.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Timer {
+    pub id: clap_id,
+    pub period: std::time::Duration,
+    pub due: std::time::Instant,
 }
 
 impl Default for HostState {
@@ -42,6 +57,9 @@ impl Default for HostState {
             gui_hide: AtomicBool::new(false),
             gui_resize: AtomicU64::new(0),
             edits: Mutex::new(Vec::with_capacity(EDIT_CAP)),
+            timers: Mutex::new(Vec::new()),
+            next_timer: std::sync::atomic::AtomicU32::new(0),
+            fds: Mutex::new(Vec::new()),
         }
     }
 }
@@ -183,6 +201,71 @@ static HOST_PARAMS: clap_host_params =
 
 static HOST_LATENCY: clap_host_latency = clap_host_latency { changed: Some(host_latency_changed) };
 
+unsafe extern "C" fn host_register_timer(host: *const clap_host, period_ms: u32, timer_id: *mut clap_id) -> bool {
+    // SAFETY: the plugin passes back the host pointer we gave it.
+    let Some(s) = (unsafe { state(host) }) else { return false };
+    if timer_id.is_null() {
+        return false;
+    }
+    let id = s.next_timer.fetch_add(1, Ordering::Relaxed) + 1;
+    let period = std::time::Duration::from_millis(u64::from(period_ms.max(1)));
+    s.timers.lock().unwrap_or_else(super::PoisonError::into_inner).push(Timer { id, period, due: std::time::Instant::now() + period });
+    // SAFETY: non-null out-pointer given by the plugin for this call.
+    unsafe { *timer_id = id };
+    true
+}
+
+unsafe extern "C" fn host_unregister_timer(host: *const clap_host, timer_id: clap_id) -> bool {
+    // SAFETY: the plugin passes back the host pointer we gave it.
+    let Some(s) = (unsafe { state(host) }) else { return false };
+    let mut t = s.timers.lock().unwrap_or_else(super::PoisonError::into_inner);
+    let n = t.len();
+    t.retain(|x| x.id != timer_id);
+    t.len() != n
+}
+
+unsafe extern "C" fn host_register_fd(host: *const clap_host, fd: i32, flags: u32) -> bool {
+    // SAFETY: the plugin passes back the host pointer we gave it.
+    let Some(s) = (unsafe { state(host) }) else { return false };
+    let mut f = s.fds.lock().unwrap_or_else(super::PoisonError::into_inner);
+    match f.iter_mut().find(|x| x.0 == fd) {
+        Some(x) => x.1 = flags,
+        None => f.push((fd, flags)),
+    }
+    true
+}
+
+unsafe extern "C" fn host_modify_fd(host: *const clap_host, fd: i32, flags: u32) -> bool {
+    // SAFETY: the plugin passes back the host pointer we gave it.
+    let Some(s) = (unsafe { state(host) }) else { return false };
+    let mut f = s.fds.lock().unwrap_or_else(super::PoisonError::into_inner);
+    match f.iter_mut().find(|x| x.0 == fd) {
+        Some(x) => {
+            x.1 = flags;
+            true
+        }
+        None => false,
+    }
+}
+
+unsafe extern "C" fn host_unregister_fd(host: *const clap_host, fd: i32) -> bool {
+    // SAFETY: the plugin passes back the host pointer we gave it.
+    let Some(s) = (unsafe { state(host) }) else { return false };
+    let mut f = s.fds.lock().unwrap_or_else(super::PoisonError::into_inner);
+    let n = f.len();
+    f.retain(|x| x.0 != fd);
+    f.len() != n
+}
+
+static HOST_TIMER: clap_sys::ext::timer_support::clap_host_timer_support =
+    clap_sys::ext::timer_support::clap_host_timer_support { register_timer: Some(host_register_timer), unregister_timer: Some(host_unregister_timer) };
+
+static HOST_FD: clap_sys::ext::posix_fd_support::clap_host_posix_fd_support = clap_sys::ext::posix_fd_support::clap_host_posix_fd_support {
+    register_fd: Some(host_register_fd),
+    modify_fd: Some(host_modify_fd),
+    unregister_fd: Some(host_unregister_fd),
+};
+
 pub(super) unsafe extern "C" fn host_get_extension(_host: *const clap_host, id: *const c_char) -> *const c_void {
     if id.is_null() {
         return std::ptr::null();
@@ -199,6 +282,12 @@ pub(super) unsafe extern "C" fn host_get_extension(_host: *const clap_host, id: 
         (&HOST_STATE as *const clap_host_state).cast()
     } else if id == CLAP_EXT_GUI {
         (&HOST_GUI as *const clap_host_gui).cast()
+    } else if id == clap_sys::ext::timer_support::CLAP_EXT_TIMER_SUPPORT {
+        // (plugin timers fired by the editor's `idle`; Linux editors also watch their window
+        // events through descriptors the host polls there)
+        (&HOST_TIMER as *const clap_sys::ext::timer_support::clap_host_timer_support).cast()
+    } else if cfg!(target_os = "linux") && id == clap_sys::ext::posix_fd_support::CLAP_EXT_POSIX_FD_SUPPORT {
+        (&HOST_FD as *const clap_sys::ext::posix_fd_support::clap_host_posix_fd_support).cast()
     } else {
         // Everything else (thread-check, timers, fd support, …) is unsupported: CLAP allows null.
         std::ptr::null()

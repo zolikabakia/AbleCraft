@@ -1,7 +1,7 @@
 # Code review findings: Tools and check scripts
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(74).md`](../ISSUES(74).md).
+progress and the Work list of every finding are in [`ISSUES(57).md`](../ISSUES(57).md).
 
 The cleanup script `tools/remove-unused-files.ps1` was checked closely: it reads each crate's
 name and version from its own `Cargo.toml`, matches them against `Cargo.lock`, and stops if the
@@ -49,11 +49,3 @@ one weak spot).
 
 **Fix:** Use `(call(...).get("result") or {}).get("set")`, and catch OSError around `samefile`, treating it as a mismatch.
 
-### - [ ] 590. mcp-check.py passes when `wait_for_change` sees no change (#560's fix doesn't cover it) (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-11 13:45 UTC, commit `ad874d0` (by hand, running the check against the release build while verifying #560)
-
-`tools/mcp-check.py:119`: the wait counts as failed only when its answer is empty or an error, but an answer of 'Nothing changed while waiting.' is a text, so a wait that saw no change passes. In the run it did: the tempo was set to 99 through the first bridge while the second assistant waited, and the wait answered after its full 20 s that nothing changed, then the check printed PASS. The tempo is changed at a fixed 3 s after the waiter starts, which can be before the second `ablecraft --mcp` process has started and sent its `wait_for_change`, so the check itself can miss the change; or the wait doesn't see a change made through another assistant's connection.
-
-**Fix:** Count 'Nothing changed' as a failure, and change the tempo only once the waiter has sent its `wait_for_change` (signal it from the thread after the initialize answer); if the wait still misses it, look at whether `wait_for_change` wakes on another connection's edit.

@@ -167,7 +167,7 @@ fn parse_notes(a: &Value) -> Result<Vec<Note>, String> {
             if !(0.0..=127.0).contains(&pitch) || !(start.is_finite() && start >= 0.0 && len.is_finite() && len > 0.0 && start + len <= reach) {
                 return Err(format!("a note out of range: {n}"));
             }
-            Ok(Note { pitch: pitch as u8, start, len, vel: g("velocity").unwrap_or(100.0).clamp(1.0, 127.0) as u8, prob: 1.0, vel_dev: 0, expr: Default::default() })
+            Ok(Note { pitch: pitch as u8, start, len, vel: g("velocity").unwrap_or(100.0).clamp(1.0, 127.0) as u8, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false })
         })
         .collect()
 }

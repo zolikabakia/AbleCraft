@@ -27,7 +27,7 @@ pub struct MidiFile {
 }
 
 fn note(pitch: u8, start: f64, len: f64, vel: u8) -> Note {
-    Note { pitch, start, len: len.max(1.0 / 64.0), vel: vel.max(1), prob: 1.0, vel_dev: 0, expr: Default::default() }
+    Note { pitch, start, len: len.max(1.0 / 64.0), vel: vel.max(1), prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }
 }
 
 fn beats(ticks: i64) -> f64 {

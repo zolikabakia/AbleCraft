@@ -369,6 +369,9 @@ impl App {
         if item(ui, "Collect All and Save", "", true) {
             self.collect_all_and_save();
         }
+        if item(ui, "Export Portable Set...", "", true) {
+            self.export_portable();
+        }
         if item(ui, "Locate Missing Samples...", "", true) {
             self.locate_missing_samples();
         }
@@ -671,6 +674,15 @@ impl App {
         }
         if check(ui, self.second_window, "Second Window", &crate::commands::keys("view.second_window")) {
             self.second_window = !self.second_window;
+        }
+        // (everything AbleCraft logs, live: what a plug-in, the audio device or a file did)
+        if check(ui, self.prefs.show_console, "Console", &crate::commands::keys("view.console")) {
+            self.toggle_console();
+        }
+        // (layout: the Arrangement's track headers and mixer controls on either side)
+        if check(ui, self.prefs.arr_headers_left, "Track Headers on the Left", &crate::commands::keys("view.headers_left")) {
+            self.prefs.arr_headers_left = !self.prefs.arr_headers_left;
+            self.prefs_dirty = true;
         }
         sub(ui, "Zoom", |ui| {
             // (from the setting, as Ctrl+= does: the window's zoom factor already holds the

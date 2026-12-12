@@ -625,7 +625,7 @@ pub fn notes_from_audio(data: &crate::model::AudioData, tempo: f64, length: f64)
         // a hit: a clear jump to a fair share of the loudest point, not right after another
         if rise > 0.18 * loudest && env[i] > 0.25 * loudest && beat - last_hit > 0.1 {
             let vel = ((env[i] / loudest) * 127.0).round().clamp(1.0, 127.0) as u8;
-            out.push(crate::model::Note { pitch: 60, start: beat, len: 0.25, vel, prob: 1.0, vel_dev: 0, expr: Default::default() });
+            out.push(crate::model::Note { pitch: 60, start: beat, len: 0.25, vel, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
             last_hit = beat;
         }
     }
@@ -757,7 +757,7 @@ mod groove_tests {
     use crate::model::Note;
 
     fn n(start: f64, vel: u8) -> Note {
-        Note { pitch: 36, start, len: 0.2, vel, prob: 1.0, vel_dev: 0, expr: Default::default() }
+        Note { pitch: 36, start, len: 0.2, vel, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }
     }
 
     #[test]
@@ -1084,7 +1084,7 @@ mod tag_guess_tests {
 
     #[test]
     fn a_clip_in_a_minor_reads_as_a_minor() {
-        let n = |pitch: u8, len: f64| Note { pitch, start: 0.0, len, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() };
+        let n = |pitch: u8, len: f64| Note { pitch, start: 0.0, len, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false };
         let am = [n(57, 2.0), n(60, 1.0), n(64, 1.0), n(62, 0.5), n(65, 0.5), n(67, 0.5), n(69, 1.5)];
         assert_eq!(key_of_notes(&am).as_deref(), Some("A Minor"));
         let c = [n(60, 2.0), n(64, 1.0), n(67, 1.0), n(65, 0.5), n(62, 0.5), n(71, 0.5)];

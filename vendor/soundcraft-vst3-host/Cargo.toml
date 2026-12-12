@@ -23,5 +23,10 @@ objc2-app-kit = { version = "0.3", default-features = false, features = ["std", 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
 
+# (Linux editors: an X11 window, loaded at run time, and the view's descriptors polled - added by AbleCraft)
+[target.'cfg(target_os = "linux")'.dependencies]
+x11-dl = "2.21"
+libc = "0.2"
+
 [lints.rust]
 unsafe_code = "deny"

@@ -39,7 +39,7 @@ pub fn plugins_not_installed(song: &Song) -> Vec<String> {
 fn not_installed_in(song: &Song, known: &[String]) -> Vec<String> {
     fn walk(ds: &[Device], out: &mut Vec<String>, known: &[String]) {
         for d in ds {
-            if crate::plugins::is_hosted(&d.kind) && !known.contains(&d.kind) {
+            if crate::plugins::is_hosted(&d.kind) && !known.iter().any(|k| crate::plugins::same_plugin(&d.kind, k)) {
                 let l = plugin_label(d);
                 if !out.contains(&l) {
                     out.push(l);
@@ -290,5 +290,142 @@ mod tests {
         assert!(crate::plugins::same_in(&list, SURGE, "Surge XT", "Someone Else").is_none(), "another maker's plug-in of that name isn't it");
         assert!(crate::plugins::same_in(&list, SURGE, "", "").is_none(), "no saved name: nothing to match");
         assert!(crate::plugins::same_in(&list, "clap:org.surge-synth-team.surge-xt", "Surge XT", "").is_none(), "not itself");
+    }
+}
+
+/// Whether any device in `ds` (inside racks and kit returns too) is a hosted plug-in.
+pub fn uses_plugins(ds: &[Device]) -> bool {
+    ds.iter().any(|d| crate::plugins::is_hosted(&d.kind) || d.chains.iter().chain(d.kit_returns.iter()).any(|c| uses_plugins(&c.devices)))
+}
+
+/// The tracks a portable export freezes: those with a plug-in (and clips to render) that aren't
+/// frozen yet.
+pub fn tracks_to_freeze(song: &Song) -> Vec<usize> {
+    song.tracks
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| t.frozen.is_none() && !t.is_group && uses_plugins(&t.devices) && (!t.arrangement.is_empty() || t.slots.iter().any(Option::is_some)))
+        .map(|(i, _)| i)
+        .collect()
+}
+
+impl App {
+    /// File > Export Portable Set...: a copy of the Set that plays anywhere - on a computer
+    /// without its plug-ins too. It is saved under the chosen name, every track with a plug-in
+    /// is frozen (its sound rendered to audio in the Set's folder; the plug-ins stay in the
+    /// frozen track, shown in its device view, and Unfreeze brings them back where they are
+    /// installed), and every sample is copied into the folder. The open Set becomes the copy.
+    pub fn export_portable(&mut self) {
+        let stem = self.path.as_ref().and_then(|p| p.file_stem()).map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "Untitled".into());
+        let dialog = craft_dialogs::FileDialog::save().filter("AbleCraft Set", &["ablecraft"]).file_name(format!("{stem} (portable).ablecraft"));
+        self.ask_file(dialog, |app, _, p| app.export_portable_to(p));
+    }
+
+    /// The export itself, to the Set file `p`.
+    pub fn export_portable_to(&mut self, p: std::path::PathBuf) {
+        // (saved there first: the renders and the collected samples go beside it)
+        if !self.save_to(p.clone()) {
+            return;
+        }
+        let todo = tracks_to_freeze(&self.song);
+        let mut frozen = vec![];
+        for ti in todo {
+            let name = self.song.tracks[ti].name.clone();
+            self.freeze_track(ti, true);
+            if self.song.tracks.get(ti).is_some_and(|t| t.frozen.is_some()) {
+                frozen.push(name);
+            }
+        }
+        self.collect_all_and_save();
+        let what = if frozen.is_empty() { "no track uses a plug-in".to_string() } else { format!("froze {} (their plug-ins stay in them: Unfreeze to edit)", frozen.join(", ")) };
+        self.notify(&format!("Exported a portable Set to {}: {what}; every sample is in its folder.", p.display()));
+    }
+
+    /// A frozen track's device view: the devices it had, each named, with plug-ins marked
+    /// installed here or not - read-only; the track plays its rendered sound.
+    pub(crate) fn frozen_chain_view(&mut self, ui: &mut egui::Ui, tr: TrackRef, h: f32) {
+        let Some(orig) = self.song.track(tr).and_then(|t| t.frozen.as_deref()).map(|f| f.devices.clone()) else { return };
+        let w = 260.0 + orig.len() as f32 * 0.0;
+        let (r, _) = ui.allocate_exact_size(vec2(w.max(260.0), h), Sense::hover());
+        let p = ui.painter().clone();
+        p.rect_filled(r, crate::theme::rr(3.0), PANEL2());
+        p.rect_stroke(r, crate::theme::rr(3.0), Stroke::new(1.0, crate::theme::g(90)), StrokeKind::Inside);
+        let title = Rect::from_min_size(r.min, vec2(r.width(), 20.0));
+        p.rect_filled(title, crate::theme::rr(3.0), crate::theme::g(56));
+        p.text(pos2(title.left() + 8.0, title.center().y), Align2::LEFT_CENTER, "Frozen", small(), TEXT());
+        let mut y = title.bottom() + 6.0;
+        let x = r.left() + 8.0;
+        let width = r.width() - 16.0;
+        let mut line = |text: String, col: Color32| {
+            let g = ui.painter().layout(text, tiny(), col, width);
+            let hgt = g.size().y;
+            if y + hgt <= r.bottom() - 4.0 {
+                p.galley(pos2(x, y), g, col);
+            }
+            y += hgt + 3.0;
+        };
+        line("This track plays its rendered sound: its devices can't be changed until it is unfrozen (track menu > Unfreeze Track).".into(), DIM());
+        line("Its devices:".into(), TEXT());
+        fn list(ds: &[Device], depth: usize, out: &mut Vec<(String, bool)>) {
+            for d in ds {
+                let hosted = crate::plugins::is_hosted(&d.kind);
+                let name = if hosted { plugin_label(d) } else { d.display_name() };
+                let here = !hosted || crate::plugins::listed(&d.kind);
+                out.push((format!("{}{name}{}", "    ".repeat(depth), if hosted { if here { "  - plug-in, installed here" } else { "  - plug-in, not installed here" } } else { "" }), here));
+                for c in d.chains.iter().chain(d.kit_returns.iter()) {
+                    list(&c.devices, depth + 1, out);
+                }
+            }
+        }
+        let mut rows = vec![];
+        list(&orig, 0, &mut rows);
+        if rows.is_empty() {
+            line("(none)".into(), DIM());
+        }
+        for (text, here) in rows {
+            line(format!("\u{2022} {text}"), if here { TEXT() } else { MISSING_COL });
+        }
+    }
+}
+
+/// Export Portable Set: saved under the new name, every track with a plug-in frozen to audio in
+/// the Set's folder (its plug-in kept inside the frozen track, which the device view lists), the
+/// others left as they are.
+#[cfg(test)]
+mod portable_tests {
+    use super::*;
+    use crate::model::{Clip, Note};
+
+    #[test]
+    fn a_portable_export_freezes_the_tracks_with_plugins() {
+        let mut app = App::for_tests();
+        let tdir = crate::test_dir::TestDir::new("portable");
+        let with_plugin = app.song.add_track(TrackKind::Midi, 0);
+        let plain = app.song.add_track(TrackKind::Midi, 1);
+        let mut surge = app.song.device("auto_filter").unwrap();
+        surge.kind = "vst3:01EFCDAB8291EBFA566D624153675854".into();
+        surge.params = vec![];
+        surge.plugin = Some(PluginTag { name: "Surge XT".into(), vendor: "Surge Synth Team".into(), format: "VST3".into() });
+        let synth = app.song.device("subtractive_synth").unwrap();
+        app.song.tracks[with_plugin].devices = vec![synth.clone(), surge];
+        app.song.tracks[plain].devices = vec![synth];
+        for t in [with_plugin, plain] {
+            let mut c = Clip::midi("c", [1, 2, 3], 4.0);
+            c.notes.push(Note { pitch: 60, start: 0.0, len: 2.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
+            app.song.tracks[t].arrangement.push(ArrClip::new(0.0, 4.0, c));
+        }
+        app.finish_edit();
+        assert_eq!(tracks_to_freeze(&app.song), vec![with_plugin]);
+        let set = tdir.join("Song (portable).ablecraft");
+        app.export_portable_to(set.clone());
+        assert!(set.is_file(), "saved under the new name");
+        assert_eq!(app.path.as_deref(), Some(set.as_path()));
+        let t = &app.song.tracks[with_plugin];
+        let kept = t.frozen.as_deref().expect("the track with the plug-in is frozen");
+        assert!(kept.devices.iter().any(|d| d.plugin.as_ref().is_some_and(|p| p.name == "Surge XT")), "its plug-in stays in it");
+        let audio = t.arrangement[0].clip.audio.as_ref().expect("it plays audio");
+        assert!(std::path::Path::new(&audio.path).starts_with(tdir.path()), "rendered into the Set's folder: {}", audio.path);
+        assert!(app.song.tracks[plain].frozen.is_none(), "a track without plug-ins is left as it is");
+        assert!(tracks_to_freeze(&app.song).is_empty());
     }
 }

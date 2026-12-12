@@ -1518,12 +1518,14 @@ impl App {
         let fx = (x0 + 44.0).min(r.right() - 26.0);
         let fr = Rect::from_min_max(pos2(fx, ly + 6.0), pos2(fx + 22.0, r.bottom() - 10.0));
         if fr.height() > 20.0 && fr.intersects(clip) {
-            let resp = fader(ui, Id::new(("vol", t.uid)), fr.intersect(clip), &mut nt.volume_db, meter);
+            // (the meter shows the peak and, solid under it, the RMS level - as the original's)
+            let rms = if t.kind == TrackKind::Master { None } else { self.meters_rms.get(&t.uid).copied() };
+            let resp = crate::widgets::fader_levels(ui, Id::new(("vol", t.uid)), fr.intersect(clip), &mut nt.volume_db, meter, rms);
             self.map_spot(fr.intersect(clip), MapTarget::Volume(t.uid));
             if resp.changed() {
                 changed = true;
             }
-            self.hint(&resp, &format!("Track Volume: {} dB", fmt_db(nt.volume_db)), "Drag the triangle to set the level; the meter beside it shows the track's output. Double-click sets 0 dB.");
+            self.hint(&resp, &format!("Track Volume: {} dB", fmt_db(nt.volume_db)), "Drag the triangle to set the level. The meter beside it shows the track's output: the dimmer bar its peak level (the loudest moments), the solid bar its RMS level (how loud it sounds on average). Double-click sets 0 dB.");
             if r.width() >= 80.0 {
                 let to_t = meter_t;
                 let tr_top = fr.top() + 4.0;
@@ -2532,9 +2534,9 @@ mod clip_menu_tests {
     #[test]
     fn crop_drops_notes_past_the_end_and_cuts_long_ones() {
         let mut c = Clip::midi("t", [0, 0, 0], 4.0);
-        c.notes.push(Note { pitch: 60, start: 0.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() });
-        c.notes.push(Note { pitch: 62, start: 3.0, len: 2.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() });
-        c.notes.push(Note { pitch: 64, start: 5.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() });
+        c.notes.push(Note { pitch: 60, start: 0.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
+        c.notes.push(Note { pitch: 62, start: 3.0, len: 2.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
+        c.notes.push(Note { pitch: 64, start: 5.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
         crop_notes(&mut c);
         assert_eq!(c.notes.len(), 2);
         assert!((c.notes[1].len - 1.0).abs() < 1e-9);

@@ -181,7 +181,7 @@ fn edit(s: &mut Song, d: &mut Dice, kinds: &[&'static str]) -> &'static str {
             let len = [1.0, 2.0, 4.0, 8.0, 16.0][d.below(5)];
             let mut c = Clip::midi("Fuzz", CLIP_COLORS[d.below(CLIP_COLORS.len())], len);
             for _ in 0..d.below(40) {
-                c.notes.push(Note { pitch: d.below(128) as u8, start: d.unit() * len, len: 0.05 + d.unit() * 2.0, vel: 1 + d.below(127) as u8, prob: d.unit() as f32, vel_dev: (d.below(41) as i8) - 20, expr: Default::default() });
+                c.notes.push(Note { pitch: d.below(128) as u8, start: d.unit() * len, len: 0.05 + d.unit() * 2.0, vel: 1 + d.below(127) as u8, prob: d.unit() as f32, vel_dev: (d.below(41) as i8) - 20, expr: Default::default(), off: false });
             }
             if let Some(slot) = s.tracks[i].slots.get_mut(sc) {
                 *slot = Some(c);
@@ -191,7 +191,7 @@ fn edit(s: &mut Song, d: &mut Dice, kinds: &[&'static str]) -> &'static str {
         3 if nt > 0 => {
             let i = d.below(nt);
             let mut c = Clip::midi("Fuzz", CLIP_COLORS[0], 4.0);
-            c.notes.push(Note { pitch: 60, start: 0.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() });
+            c.notes.push(Note { pitch: 60, start: 0.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
             let start = (d.below(64) as f64) * 1.0;
             s.tracks[i].arrangement.push(ArrClip { start, len: 1.0 + d.below(32) as f64, clip: c, offset: d.unit() * 4.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0 });
             "place a clip in the arrangement"
@@ -423,7 +423,7 @@ pub fn giant_song() -> Song {
         for (sc, slot) in t.slots.iter_mut().enumerate() {
             let mut c = Clip::midi("Clip", CLIP_COLORS[(k + sc) % CLIP_COLORS.len()], 16.0);
             for i in 0..64 {
-                c.notes.push(Note { pitch: 36 + ((i * 7 + k) % 48) as u8, start: i as f64 * 0.25, len: 0.2, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() });
+                c.notes.push(Note { pitch: 36 + ((i * 7 + k) % 48) as u8, start: i as f64 * 0.25, len: 0.2, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
             }
             *slot = Some(c);
         }

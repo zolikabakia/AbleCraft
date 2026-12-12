@@ -219,8 +219,22 @@ impl Bundle {
         inst.state_ext = inst.extension::<clap_plugin_state>(CLAP_EXT_STATE);
         inst.render = inst.extension::<clap_plugin_render>(CLAP_EXT_RENDER);
         let gui = inst.extension::<clap_plugin_gui>(CLAP_EXT_GUI);
+        let timer = inst.extension::<clap_sys::ext::timer_support::clap_plugin_timer_support>(clap_sys::ext::timer_support::CLAP_EXT_TIMER_SUPPORT);
+        #[cfg(target_os = "linux")]
+        let fd = inst.extension::<clap_sys::ext::posix_fd_support::clap_plugin_posix_fd_support>(clap_sys::ext::posix_fd_support::CLAP_EXT_POSIX_FD_SUPPORT);
         inst.gui = Arc::new(GuiLink {
-            inner: Mutex::new(GuiInner { plugin, gui, state: inst.state_ext, alive: true, created: false, visible: false, window: None }),
+            inner: Mutex::new(GuiInner {
+                plugin,
+                gui,
+                state: inst.state_ext,
+                alive: true,
+                created: false,
+                visible: false,
+                window: None,
+                timer,
+                #[cfg(target_os = "linux")]
+                fd,
+            }),
             host: Arc::clone(&inst.state),
         });
         Ok(inst)
