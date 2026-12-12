@@ -1,32 +1,12 @@
 # Code review findings: Tools and check scripts
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(57).md`](../ISSUES(57).md).
+progress and the Work list of every finding are in [`ISSUES(96).md`](../ISSUES(96).md).
 
 The cleanup script `tools/remove-unused-files.ps1` was checked closely: it reads each crate's
 name and version from its own `Cargo.toml`, matches them against `Cargo.lock`, and stops if the
 lock lists fewer than 300 packages, so it cannot delete the wrong vendored crate (see #111 for its
 one weak spot).
-
-### - [x] 310. capture-popups' startup wait can crash or not wait at all (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 8, third pass)
-- **Fixed:** 2026-12-06 21:36 UTC, on top of commit `d1496dd`. capture-popups waits for AbleCraft catching a closed connection too, sleeps on every failed pass, and stops with an error when it never answers.
-
-`tools/capture-popups.py:48`: `call` raises `JSONDecodeError` (not caught as OSError) when the server closes a connection, and when `app.state` answers without `ok` the loop doesn't sleep, using up its 60 tries at once. `tools/single-instance-check.py:31` has the same pattern.
-
-**Fix:** catch `(OSError, ValueError)`, sleep on every failed pass, and exit with an error if the loop ends without `ok`.
-
-### - [x] 436. remove-unused-files.ps1 cuts the first letter off every path when the repository is at a drive root (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-05 14:19 UTC, commit `db0b913` (targeted review of part 8: workflows, build and packaging scripts)
-- **Fixed:** 2026-12-06 21:36 UTC, on top of commit `d1496dd`. `remove-unused-files.ps1` shows paths with `Resolve-Path -Relative`, right at a drive root or on a share.
-
-`tools/remove-unused-files.ps1:44`: `$_.Substring($app.Length + 1)` assumes `$app` has no trailing separator, but `Split-Path -Parent` of `F:\tools` returns `F:\`, so the list shows `endor\crates\foo-1.0.0` and the person is asked to approve deleting paths that look wrong.
-
-**Fix:** use `Resolve-Path -Relative` (the script already changes to the repository folder), or trim a trailing `\` from `$app`.
 
 ### - [x] 560. mcp-check.py can hang for good, and reports PASS when `wait_for_change` never answers (#102 again) (Medium)
 
@@ -39,13 +19,11 @@ one weak spot).
 
 **Fix:** Make the thread a daemon (or kill `other` after the join), add `wait_for_change` to `failures` when it gave no answer, an error or no `what`, and end the `other` process.
 
-### - [x] 568. single-instance-check.py can end with a traceback instead of FAIL (Low)
+### - [ ] 636. single-instance-check.py still ends with a traceback instead of FAIL when the hand-over fails (#568 again) (Low)
 
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-09 08:07 UTC, commit `cdd0794` (medium review of part 8, tools, build scripts and workflows)
-- **Fixed:** 2026-12-09 18:05 UTC, on top of commit `289c039`. single-instance-check.py reads a null result as 'not yet' and treats a reported path that isn't there as a mismatch (FAIL), not a traceback. The check was run against the release build and passed (the hand-over reached the running copy).
+- **Status:** Open
+- **Found:** 2026-12-12 13:46 UTC, commit `715c493` (medium review of part 8)
 
-`tools/single-instance-check.py:60`: `call("app.state").get("result", {})` (line 54) gives None when the answer has `"result": null` or is an auth error, so the next `.get("set")` fails, and `os.path.samefile(opened, song)` raises when the reported path doesn't exist, so a moved Set or a null result ends the run with an AttributeError or FileNotFoundError, not FAIL.
+`tools/single-instance-check.py:50`: `subprocess.run(..., timeout=30)` raises `TimeoutExpired` if the second copy doesn't hand over and stays open, and the `call()`s at `:55` and `:60` raise `OSError` if the first copy died after the hand-over; neither is caught, against the comment's #568 promise of never a traceback. Example: a regression where the second launch opens its own window ends after 30 s in a `TimeoutExpired` traceback with no FAIL line.
 
-**Fix:** Use `(call(...).get("result") or {}).get("set")`, and catch OSError around `samefile`, treating it as a mismatch.
-
+**Fix:** catch `subprocess.TimeoutExpired` and `OSError` around these calls and print FAIL.

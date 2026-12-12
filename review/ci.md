@@ -1,7 +1,7 @@
 # Code review findings: CI
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(57).md`](../ISSUES(57).md).
+progress and the Work list of every finding are in [`ISSUES(96).md`](../ISSUES(96).md).
 
 ### - [x] 15. A failure before the build shows "No such file" instead of the real error (Low)
 
@@ -18,24 +18,12 @@ the Rust install or the cache step fails, the annotation reads
 **Fix:** give the build steps an `id: build` and run the error step only with
 `if: failure() && steps.build.outcome == 'failure'`, or start it with `[ -f build.log ] || exit 0`.
 
-### - [x] 106. Two quick pushes to a new branch can make two fix-list issues (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 14:03 UTC, commit `cf199d9`
-- **Fixed:** 2026-12-08 18:18 UTC, on top of commit `d57bb02`. Fix-list issues carry a fix-list label and are found by it among up to 1000 issues (gh label create, --label, --limit 1000), not by the search that lagged behind a new issue.
-
-`.github/workflows/review.yml:61`: the lookup uses GitHub's issue search, which can lag behind a
-new issue and returns 30 results at most, so a second run soon after the first creates a second
-issue with the same title.
-
-**Fix:** label the issues and list them by label (`gh issue list --label ... --state all
---limit 1000`), then match the exact title.
-
 ### - [x] 308. The review workflow can miss its fix-list issue and open a duplicate (Low)
 
 - **Status:** Fixed, not yet verified
 - **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 8, third pass)
 - **Fixed:** 2026-12-08 18:18 UTC, on top of commit `d57bb02`. Every lookup lists up to 1000 issues and matches the whole title; the legacy and close-branch-list lookups too.
+- **Note:** 2026-12-12 UTC. Half verified by a try-out: the workflow's `find_issue`, run against the repository, finds `review-fixes` as #3 alone where the old phrase search gives #3 and #9 (`review-fixes-pass`), and every other branch's list by its whole title. The other half, a list found past the 30th issue, can't be shown yet: the repository has 22 fix-list issues.
 
 `.github/workflows/review.yml:61`: `gh issue list --search` returns 30 results by default, and the phrase search for one branch also matches branches whose names start with it; the legacy lookup (`:67`) and close-branch-list (`:106`) are the same. Past 30 such issues, a second "fix list (main)" is created.
 
@@ -71,3 +59,30 @@ issue with the same title.
 `.github/workflows/review.yml:18`: a delete event's concurrency group is `review-<ref_type>-<ref>` and a push's is `review-<branch name>`, so the two can be the same string: with `branch-x` being reviewed (group `review-branch-x`), deleting a branch named `x` also gives `review-branch-x`, and `cancel-in-progress: true` cancels `branch-x`'s review, so its fix-list issue isn't updated.
 
 **Fix:** Give the push and dispatch groups a prefix too (for example `format('push-{0}', github.ref_name)`), so the two kinds can never match.
+
+### - [ ] 634. Re-running an older main run can publish an older commit as the Latest release (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-12 13:46 UTC, commit `715c493` (medium review of part 8)
+
+`.github/workflows/build.yml:199`: when the tag doesn't exist yet, `gh release create ... --latest` runs unconditionally. A push of commit B cancels A's build (cancel-in-progress), so A has no release; a later 'Re-run jobs' on A creates v<V>-A marked Latest over B's. Example: push A, then B quickly; B is released as Latest; re-running A's workflow marks the older A as Latest and the download page offers outdated builds.
+
+**Fix:** drop `--latest` (GitHub then picks by date and version), or mark it Latest only when `GITHUB_SHA` is still the head of main.
+
+### - [ ] 635. The Review run fails on every Dependabot branch (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-12 13:46 UTC, commit `715c493` (medium review of part 8)
+
+`.github/workflows/review.yml:72`: `push: branches: ['**']` runs the workflow on Dependabot's branches (its bumps are in the history: `ce31127`, `587be41`, `f19e997`), and runs started by Dependabot get a read-only `GITHUB_TOKEN` whatever `permissions: issues: write` says, so `gh issue create`/`edit` is refused. Example: Dependabot pushes `dependabot/github_actions/actions/checkout-7.x`; clippy and audit pass, then 'Update this branch's fix-list issue' gets HTTP 403 and the run and the PR's check show red for a fine change.
+
+**Fix:** skip the fix-list step when `github.actor == 'dependabot[bot]'`, or add `branches-ignore: ['dependabot/**']` for push.
+
+### - [ ] 637. The release job's checkout leaves its write token on disk (#429 again) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-12 13:46 UTC, commit `715c493` (medium review of part 8)
+
+`.github/workflows/build.yml:179`: this checkout omits `persist-credentials: false`, so the `contents: write` token is saved in `.git/config`, while every other checkout in both workflows turns it off (#429). Nothing reads it today, but any later step (a tool or script) could read the token and push tags or commits.
+
+**Fix:** add `persist-credentials: false` to this checkout; `gh` already gets `GH_TOKEN` from env.

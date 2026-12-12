@@ -1,25 +1,14 @@
 # Code review findings: Tests and startup
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(57).md`](../ISSUES(57).md).
-
-### - [x] 84. `new_devices_are_made_outside_the_lock` fails at random (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 13:47 UTC, commit `98281ca`
-- **Fixed:** 2026-12-07 23:05 UTC, on top of commit `394002a`. The count of ready-made devices is per thread (`prepared_used()`), so another test's sync can't add to it.
-
-`src/engine.rs:7160`: it compares the process-wide `PREPARED_USED` counter before and after its own
-`sync_song` calls, but any other test syncing a Set with new devices at the same time adds to it
-(`:3795`), and `assert_eq!` fails although nothing is wrong.
-
-**Fix:** count on the `Rt`, or have `sync_song` return how many ready-made devices it used.
+progress and the Work list of every finding are in [`ISSUES(96).md`](../ISSUES(96).md).
 
 ### - [x] 85. The Network Sync test depends on timing (Low)
 
-- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 13:47 UTC, commit `98281ca`
+- **Status:** Fixed in part
 - **Fixed:** 2026-12-07 23:05 UTC, on top of commit `394002a`. The Network Sync test allows for the beats the session moved on while the test ran, measured.
+- **Note:** 2026-12-12 UTC. The first check is verified: the new `network_sync_check_allows_for_a_paused_test` pauses 200 ms after the first stamp and passes, and fails with the fixed 0.05-beat tolerance put back. The second check ("a little ahead of them") is still timing-dependent: a pause of more than about 75 ms between its stamp and `play()` moves the others from beat 0.1 past the skip window, so the copy waits a bar and `rt.beat < 0.25 + sl` fails (seen with a 200 ms pause: beat -3.5). Still to fix: pass the clock in, or stamp that session relative to the time `play()` reads.
 
 `src/engine.rs:7066` (`network_sync_starts_in_step_and_trims_the_speed`) stamps the session with
 `now_ns()` and checks within 0.05 beats at 2 beats a second, about 25 ms. A busy CI runner that
@@ -81,3 +70,29 @@ result is returned or logged, and buffered log lines can be lost.
 
 **Fix:** call `rt.locate(from_beat)` and then `rt.play()` instead of writing the fields.
 
+### - [ ] 628. A benchmark test changes the environment while other tests read it, which can crash the test run at random (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-12 13:41 UTC, commit `5e537e9` (medium review of part 7)
+
+`src/bench.rs:376`: `the_profile_leaves_out_the_external_stand_ins` calls `std::env::set_var` and `remove_var` while other tests run on parallel threads; its SAFETY note (only `device_profile` reads this variable) isn't enough, because setenv racing any getenv in the process is undefined on POSIX, and other tests read the environment all the time (`std::env::temp_dir()` reads TMPDIR; `golden.rs` reads `ABLECRAFT_WRITE_GOLDEN` and `ABLECRAFT_GOLDEN_REPORT`). Example: on a Linux CI run glibc's setenv reallocates `environ` while another test's getenv walks it, and the test binary segfaults or reads garbage.
+
+**Fix:** pass the filter to `device_profile` as a parameter (e.g. `device_profile_for(only: Option<&str>)`), read the variable in `main`, and drop the `set_var`/`remove_var` from the test.
+
+### - [ ] 629. The edit fuzz deletes scenes with its own copy of the steps, not the app's (#184 again) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-12 13:41 UTC, commit `5e537e9` (medium review of part 7)
+
+`src/stress.rs:256`: the fuzz skips `renumber_scenes`, never shortens a frozen track's kept `fz.slots`, and skips `remap_scene_rows`, so it never runs the real path and can build Sets the app never makes (the copied-routine gap #184 fixed for returns). Example: a bug in `remap_scene_rows` or in frozen-slot handling never shows in `--stress` or in `random_edits_keep_the_set_whole`.
+
+**Fix:** move `delete_scene`'s body into a `Song` method called from `App::delete_scene` and from the fuzz, and have `check()` compare frozen slot counts with the scenes.
+
+### - [ ] 630. A manual table cell with bold or italic text can be measured one line short and overlap the next row (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-12 13:41 UTC, commit `5e537e9` (medium review of part 7)
+
+`src/manual_pdf.rs:354`: `count_lines` adds the space between words only when `k > 0` within one run, while `flow` also adds it where the previous run ended with a space, so a cell like `text **bold**` is measured one space narrower than it is drawn. Example: a cell whose text plus the missing spaces just passes the column width: `count_lines` says 1 line, `flow` draws 2, the row is one line tall, and the second line overlaps the next row in the PDF.
+
+**Fix:** track `space_next` in `count_lines` exactly as `flow` does, or share one word-splitting helper between them.
