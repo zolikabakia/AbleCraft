@@ -44,18 +44,68 @@ fn cache_with_ablecraft(old: &str) -> Option<String> {
 /// The desktop entry, starting `exe` with the file it is given.
 fn desktop_entry(exe: &Path) -> String {
     let mut s: String = DESKTOP.lines().filter(|l| !l.starts_with("Exec=")).map(|l| format!("{l}\n")).collect();
-    s.push_str(&format!("Exec=\"{}\" %f\n", exe.display()));
+    s.push_str(&format!("Exec=\"{}\" %f\n", exec_quoted(&exe.display().to_string())));
     s
 }
 
-/// The program a desktop entry starts (its `Exec=` line's first word, quotes taken off).
+/// A path as the inside of a quoted `Exec=` argument, escaped as the Desktop Entry spec asks:
+/// `"`, `` ` ``, `$` and `\` take a backslash, then every backslash is doubled (the string-value
+/// escape, applied before the quoting rule), and `%` is doubled (field codes) - else a path
+/// holding them broke the entry (#607).
+fn exec_quoted(path: &str) -> String {
+    let mut quoted = String::new();
+    for c in path.chars() {
+        if matches!(c, '"' | '`' | '$' | '\\') {
+            quoted.push('\\');
+        }
+        quoted.push(c);
+    }
+    quoted.replace('\\', "\\\\").replace('%', "%%")
+}
+
+/// The program a desktop entry starts (its `Exec=` line's first argument, unescaped).
 fn entry_program(entry: &str) -> Option<PathBuf> {
-    let line = entry.lines().find_map(|l| l.strip_prefix("Exec="))?.trim();
+    let raw = entry.lines().find_map(|l| l.strip_prefix("Exec="))?.trim();
+    // the string-value escape first (`\\` is one backslash)
+    let mut line = String::new();
+    let mut it = raw.chars();
+    while let Some(c) = it.next() {
+        if c == '\\' {
+            match it.next() {
+                Some('s') => line.push(' '),
+                Some('n') => line.push('\n'),
+                Some('t') => line.push('\t'),
+                Some('r') => line.push('\r'),
+                Some(o) => line.push(o),
+                None => {}
+            }
+        } else {
+            line.push(c);
+        }
+    }
     let prog = match line.strip_prefix('"') {
-        Some(rest) => rest.split('"').next()?,
-        None => line.split_whitespace().next()?,
+        // a quoted argument: up to the closing quote, a backslash taking the next character
+        Some(rest) => {
+            let mut out = String::new();
+            let mut it = rest.chars();
+            loop {
+                match it.next()? {
+                    '"' => break,
+                    '\\' => out.push(it.next()?),
+                    c => out.push(c),
+                }
+            }
+            out
+        }
+        None => line.split_whitespace().next()?.to_string(),
     };
-    Some(PathBuf::from(prog))
+    Some(PathBuf::from(prog.replace("%%", "%")))
+}
+
+/// Writes one registration file whole or not at all (the shared `mimeinfo.cache` holds every
+/// program's file types: half-written, the desktop lost them all - #609).
+fn put(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    crate::files::write_atomic(path, bytes).map_err(std::io::Error::other)
 }
 
 /// Puts the file type, the menu entry and the icon under `data` (the user's
@@ -65,26 +115,26 @@ pub fn register(data: &Path, exe: &Path) -> std::io::Result<Changed> {
     let mime = data.join("mime").join("packages").join("ablecraft-mime.xml");
     if std::fs::read_to_string(&mime).ok().as_deref() != Some(MIME_XML) {
         std::fs::create_dir_all(mime.parent().unwrap_or(data))?;
-        std::fs::write(&mime, MIME_XML)?;
+        put(&mime, MIME_XML.as_bytes())?;
         ch.mime = true;
     }
     let entry = data.join("applications").join("ablecraft.desktop");
     let keep = std::fs::read_to_string(&entry).ok().and_then(|e| entry_program(&e)).is_some_and(|p| p.exists());
     if !keep {
         std::fs::create_dir_all(entry.parent().unwrap_or(data))?;
-        std::fs::write(&entry, desktop_entry(exe))?;
+        put(&entry, desktop_entry(exe).as_bytes())?;
         ch.desktop = true;
     }
     let icon = data.join("icons").join("hicolor").join("256x256").join("apps").join("ablecraft.png");
     if !icon.exists() {
         std::fs::create_dir_all(icon.parent().unwrap_or(data))?;
-        std::fs::write(&icon, ICON_256)?;
+        put(&icon, ICON_256)?;
         ch.icon = true;
     }
     let cache = data.join("applications").join("mimeinfo.cache");
     if let Some(new) = cache_with_ablecraft(&std::fs::read_to_string(&cache).unwrap_or_default()) {
         std::fs::create_dir_all(cache.parent().unwrap_or(data))?;
-        std::fs::write(&cache, new)?;
+        put(&cache, new.as_bytes())?;
         ch.cache = true;
     }
     Ok(ch)
@@ -145,6 +195,13 @@ mod tests {
         // the desktop's index names AbleCraft for the file type, and keeps what else it held
         let cache = std::fs::read_to_string(dir.join("applications/mimeinfo.cache")).unwrap();
         assert!(cache.contains("application/x-ablecraft=ablecraft.desktop;"));
+        // a path with the characters the Desktop Entry spec escapes reads back as itself (#607)
+        for odd in ["/home/u/Apps/AbleCraft 100%.AppImage", "/home/u/$apps/Able\"Craft`x`.AppImage", "/opt/a\\b/ablecraft"] {
+            let e = desktop_entry(Path::new(odd));
+            assert_eq!(entry_program(&e).as_deref(), Some(Path::new(odd)), "{e}");
+            let exec = e.lines().find(|l| l.starts_with("Exec=")).unwrap();
+            assert!(exec.match_indices('$').all(|(i, _)| exec[..i].ends_with('\\')) && exec.matches('%').count() % 2 == 1, "escaped: {exec}");
+        }
         let merged = cache_with_ablecraft("[MIME Cache]\ntext/plain=gedit.desktop;\napplication/x-ablecraft=other.desktop;\n").unwrap();
         assert!(merged.contains("text/plain=gedit.desktop;") && merged.contains("application/x-ablecraft=ablecraft.desktop;") && !merged.contains("other.desktop"));
         let mime = std::fs::read_to_string(dir.join("mime/packages/ablecraft-mime.xml")).unwrap();

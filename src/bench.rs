@@ -347,14 +347,16 @@ pub fn device_ns(info: &soundcraft_dsp::PluginInfo) -> Option<f64> {
 }
 
 /// `ablecraft --profile [report.md]`: every device's own cost, heaviest first, as a share of
-/// one core in real time.
-pub fn device_profile() -> String {
+/// one core in real time. `only`: just these device ids, comma-separated (the
+/// ABLECRAFT_PROFILE_ONLY setting, read by `main` - a test setting the variable raced other
+/// tests reading the environment - #628).
+pub fn device_profile(only: Option<&str>) -> String {
     let mut list: Vec<(&'static soundcraft_dsp::PluginInfo, f64)> = crate::fx::all_devices()
         .into_iter()
         // (no `ext_` stand-in: they pass sound to other gear and cost nothing here - #303)
         .filter(|i| !crate::fx::is_midi_fx(i.id) && !crate::fx::is_modulator(i.id) && i.id != "rack" && !i.id.starts_with("ext_"))
         // ABLECRAFT_PROFILE_ONLY=id,id measures just those (for comparing one change quickly)
-        .filter(|i| std::env::var("ABLECRAFT_PROFILE_ONLY").map_or(true, |o| o.split(',').any(|w| w.trim() == i.id)))
+        .filter(|i| only.is_none_or(|o| o.split(',').any(|w| w.trim() == i.id)))
         .filter_map(|i| (0..3).filter_map(|_| device_ns(i)).reduce(f64::min).map(|ns| (i, ns)))
         .collect();
     list.sort_by(|a, b| b.1.total_cmp(&a.1));
@@ -372,10 +374,7 @@ mod tests {
     /// sound to other gear and cost nothing here (#303).
     #[test]
     fn the_profile_leaves_out_the_external_stand_ins() {
-        // SAFETY: only `device_profile` reads this variable
-        unsafe { std::env::set_var("ABLECRAFT_PROFILE_ONLY", "ext_fx,ext_inst,chorus") };
-        let report = super::device_profile();
-        unsafe { std::env::remove_var("ABLECRAFT_PROFILE_ONLY") };
+        let report = super::device_profile(Some("ext_fx,ext_inst,chorus"));
         assert_eq!(report.lines().filter(|l| l.starts_with("| ") && !l.starts_with("| Device")).count(), 1, "the Chorus measured, nothing else: {report}");
         assert!(!report.contains("External"), "no stand-in listed: {report}");
     }

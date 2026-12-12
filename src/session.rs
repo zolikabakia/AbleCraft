@@ -912,17 +912,31 @@ impl App {
             if resp.dragged() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
             }
+            // (one move per pass: the moved track's header is drawn again further along this
+            // same pass and saw the same release - it moved a second time, from its new place)
+            let pass = ui.ctx().cumulative_pass_nr();
+            let moved_id = Id::new("thead_moved_pass");
+            let moved_now = ui.ctx().data(|d| d.get_temp::<u64>(moved_id)) == Some(pass);
             if resp.drag_stopped()
+                && !moved_now
                 && let Some(pp) = ui.input(|i| i.pointer.interact_pos()) {
-                    // (steps of the columns shown - a folded group's tracks take none - turned
-                    // into the track that column shows)
-                    let steps = ((pp.x - r.center().x) / r.width()).round() as i64;
+                    // (the column under the pointer - each its own width, an open Chain
+                    // Mixer's chain columns too, a folded group's tracks none - and the track it
+                    // shows; counting steps of this column's width landed tracks away - #623)
                     let shown = self.visible_tracks();
-                    if let Some(col) = shown.iter().position(|&i| i == ti) {
-                        let to_col = (col as i64 + steps).clamp(0, shown.len() as i64 - 1) as usize;
-                        let onto = shown[to_col];
-                        if onto != ti {
-                            self.move_track(ti, onto);
+                    let cols = self.session_cols(&shown);
+                    let widths: Vec<f32> = cols.iter().map(|&(i, ch)| if ch.is_some() { CHAIN_W } else { col_w_of(&self.song.tracks[i]) }).collect();
+                    let (lefts, _) = col_lefts(&widths);
+                    if let Some(here) = cols.iter().position(|&c| c == (ti, None)) {
+                        let x = lefts[here] + (pp.x - r.left());
+                        let to = match col_at(&widths, x) {
+                            Some(vi) => cols[vi].0,
+                            None if x < 0.0 => cols[0].0,
+                            None => cols[cols.len() - 1].0,
+                        };
+                        if to != ti {
+                            ui.ctx().data_mut(|d| d.insert_temp(moved_id, pass));
+                            self.move_track(ti, to);
                             return;
                         }
                     }
@@ -1284,7 +1298,9 @@ impl App {
     }
 
     /// Create Follow Action Chain: this clip and the clips right under it (up to the first empty
-    /// slot) each play once and hand over to the next; the last one goes back to the first.
+    /// slot) each play once and hand over to the next; the last one goes back to the first of
+    /// the chain - a Jump to its row, not First, which went to the track's first clip, outside
+    /// the chain when it started lower down (#619).
     pub fn follow_action_chain(&mut self, ti: usize, s: usize) {
         let Some(t) = self.song.tracks.get_mut(ti) else { return };
         let mut end = s;
@@ -1293,7 +1309,7 @@ impl App {
         }
         for k in s..=end {
             if let Some(c) = t.slots[k].as_mut() {
-                c.follow_action = if k == end && end > s { FollowAction::First } else { FollowAction::Next };
+                c.follow_action = if k == end && end > s { FollowAction::Jump(s) } else { FollowAction::Next };
                 c.follow_after = 1;
             }
         }
@@ -2708,5 +2724,90 @@ mod menu_delete_tests {
         drop(view);
         let left: Vec<u64> = app.song.tracks.iter().map(|t| t.uid).collect();
         assert_eq!(left, uids, "the four tracks are back as they were");
+    }
+}
+
+/// A Session track dragged by its name lands on the column let go over, whatever the columns'
+/// widths (#623).
+#[cfg(test)]
+mod header_drag_tests {
+    use super::*;
+    use egui::{Event, PointerButton};
+
+    #[test]
+    fn a_dragged_track_lands_where_it_is_let_go() {
+        let mut app = App::for_tests();
+        app.song = crate::model::Song::empty();
+        // a narrow track, two wide ones, then narrow ones again
+        let names = ["A", "B", "C", "D", "E", "F"];
+        for (k, n) in names.iter().enumerate() {
+            let i = app.song.add_track(TrackKind::Midi, k);
+            app.song.tracks[i].name = n.to_string();
+            app.song.tracks[i].col_w = if k == 1 || k == 2 { 400.0 } else { MIN_COL_W };
+        }
+        app.song.fix();
+        app.finish_edit();
+        app.view = crate::app::View::Session;
+        let a = app.song.tracks.iter().find(|t| t.name == "A").unwrap().uid;
+        let c = app.song.tracks.iter().find(|t| t.name == "C").unwrap().uid;
+        let mut h = crate::testui::Harness::new(2400.0, 800.0);
+        let start: Vec<String> = app.song.tracks.iter().map(|t| t.name.clone()).collect();
+        assert_eq!(start, names, "the tracks in order to begin with");
+        let mut view = |ui: &mut egui::Ui| app.session_view(ui);
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        let wa = h.rect_of(Id::new(("thead", a))).expect("A's name").width();
+        assert!(wa < 80.0, "A is narrow: {wa}");
+        let from = h.rect_of(Id::new(("thead", a))).expect("A's name").center();
+        let to = h.rect_of(Id::new(("thead", c))).expect("C's name").center();
+        let ev = |at, pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Default::default() };
+        h.frame(vec![Event::PointerMoved(from)], &mut view);
+        h.frame(vec![ev(from, true)], &mut view);
+        for k in 1..=8 {
+            h.frame(vec![Event::PointerMoved(from + (to - from) * (k as f32 / 8.0))], &mut view);
+        }
+        h.frame(vec![ev(to, false)], &mut view);
+        h.frame(vec![], &mut view);
+        drop(view);
+        let order: Vec<String> = app.song.tracks.iter().map(|t| t.name.clone()).collect();
+        assert_eq!(order.iter().position(|n| n == "A"), Some(2), "A lands in C's place: {order:?}");
+    }
+}
+
+/// Create Follow Action Chain started below the track's first clip loops back to where the
+/// chain starts, and that jump keeps its clip as scenes come and go (#619).
+#[cfg(test)]
+mod follow_chain_tests {
+    use super::*;
+    use crate::model::{Clip, FollowAction};
+
+    #[test]
+    fn the_chain_loops_back_to_its_own_start() {
+        let mut app = App::for_tests();
+        let t = app.song.add_track(TrackKind::Midi, 0);
+        while app.song.scenes.len() < 6 {
+            app.song.scenes.push(crate::model::Scene::new(format!("{}", app.song.scenes.len() + 1)));
+        }
+        app.song.fix();
+        for k in [0, 2, 3, 4] {
+            app.song.tracks[t].slots[k] = Some(Clip::midi(&format!("c{k}"), [0, 0, 0], 4.0));
+        }
+        app.finish_edit();
+        app.follow_action_chain(t, 2);
+        let act = |app: &App, k: usize| app.song.tracks[t].slots[k].as_ref().unwrap().follow_action;
+        assert_eq!((act(&app, 2), act(&app, 3)), (FollowAction::Next, FollowAction::Next));
+        assert_eq!(act(&app, 4), FollowAction::Jump(2), "the last one goes back to the chain's start");
+        assert_eq!(act(&app, 0), FollowAction::None, "the clip above the chain is left alone");
+        // a scene deleted above it: the jump follows its clip up a row
+        app.delete_scene(1);
+        assert_eq!(act(&app, 3), FollowAction::Jump(1));
+        assert_eq!(app.song.tracks[t].slots[1].as_ref().unwrap().name, "c2");
+        // kept in a saved Set
+        let c = app.song.tracks[t].slots[3].clone().unwrap();
+        let back: Clip = serde_json::from_str(&serde_json::to_string(&c).unwrap()).unwrap();
+        assert_eq!(back.follow_action, FollowAction::Jump(1));
+        // its clip's row deleted: no jump left pointing at another clip
+        app.delete_scene(1);
+        assert_eq!(act(&app, 2), FollowAction::None);
     }
 }

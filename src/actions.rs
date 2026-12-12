@@ -156,12 +156,23 @@ impl App {
     }
 
     pub fn arm_selected(&mut self) {
-        // (an undo step only when a track was armed or disarmed: a return or Main can't be)
-        if let Some(t) = self.song.track_mut(self.sel.track())
-            && matches!(t.kind, TrackKind::Midi | TrackKind::Audio) {
-                t.arm = !t.arm;
-                self.changed();
+        // (an undo step only when a track was armed or disarmed: a return, Main, a group or a
+        // frozen track can't be - the arm buttons aren't shown on them either - #616)
+        let TrackRef::Track(ti) = self.sel.track() else { return };
+        let Some(t) = self.song.tracks.get_mut(ti) else { return };
+        if !matches!(t.kind, TrackKind::Midi | TrackKind::Audio) || t.is_group || t.frozen.is_some() {
+            return;
+        }
+        t.arm = !t.arm;
+        // like the arm buttons: arming is exclusive - the others let go
+        if t.arm {
+            for (k, o) in self.song.tracks.iter_mut().enumerate() {
+                if k != ti {
+                    o.arm = false;
+                }
             }
+        }
+        self.changed();
     }
 
     pub fn insert_empty_midi_clip(&mut self) {
@@ -481,5 +492,31 @@ impl App {
         if let Some((back, k)) = go {
             self.history_go(back, k);
         }
+    }
+}
+
+/// The Arm shortcut arms only what the arm buttons can (not a group or a frozen track), and
+/// alone, as the buttons do (#616).
+#[cfg(test)]
+mod arm_shortcut_tests {
+    use crate::app::App;
+    use crate::model::{TrackKind, TrackRef};
+
+    #[test]
+    fn the_arm_shortcut_follows_the_buttons_rules() {
+        let mut app = App::for_tests();
+        let a = app.song.add_track(TrackKind::Midi, 0);
+        let b = app.song.add_track(TrackKind::Midi, 1);
+        let g = app.song.group_tracks(&[b]).expect("a group");
+        app.finish_edit();
+        app.song.tracks[a].arm = true;
+        app.sel.set_track(TrackRef::Track(g));
+        app.arm_selected();
+        assert!(!app.song.tracks[g].arm, "a group isn't armed");
+        let b = app.song.tracks.iter().position(|t| !t.is_group && t.uid != app.song.tracks[a].uid).unwrap();
+        app.sel.set_track(TrackRef::Track(b));
+        app.arm_selected();
+        assert!(app.song.tracks[b].arm, "the picked track is armed");
+        assert!(!app.song.tracks[a].arm, "and the other lets go");
     }
 }

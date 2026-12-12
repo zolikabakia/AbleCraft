@@ -1,7 +1,7 @@
 # Code review findings: Tools and check scripts
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(96).md`](../ISSUES(96).md).
+progress and the Work list of every finding are in [`ISSUES(55).md`](../ISSUES(55).md).
 
 The cleanup script `tools/remove-unused-files.ps1` was checked closely: it reads each crate's
 name and version from its own `Cargo.toml`, matches them against `Cargo.lock`, and stops if the
@@ -19,11 +19,3 @@ one weak spot).
 
 **Fix:** Make the thread a daemon (or kill `other` after the join), add `wait_for_change` to `failures` when it gave no answer, an error or no `what`, and end the `other` process.
 
-### - [ ] 636. single-instance-check.py still ends with a traceback instead of FAIL when the hand-over fails (#568 again) (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-12 13:46 UTC, commit `715c493` (medium review of part 8)
-
-`tools/single-instance-check.py:50`: `subprocess.run(..., timeout=30)` raises `TimeoutExpired` if the second copy doesn't hand over and stays open, and the `call()`s at `:55` and `:60` raise `OSError` if the first copy died after the hand-over; neither is caught, against the comment's #568 promise of never a traceback. Example: a regression where the second launch opens its own window ends after 30 s in a `TimeoutExpired` traceback with no FAIL line.
-
-**Fix:** catch `subprocess.TimeoutExpired` and `OSError` around these calls and print FAIL.

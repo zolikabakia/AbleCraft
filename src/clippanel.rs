@@ -759,10 +759,20 @@ impl App {
                 (FollowAction::Last, "Last"), (FollowAction::Any, "Any"),
                 (FollowAction::Other, "Other"),
             ];
-            let follow_name = follows.iter().find(|(a, _)| *a == nc.follow_action).map(|(_, n)| *n).unwrap_or("None");
-            let fr = chooser(ui, Rect::from_min_size(pos2(lx, y), vec2(w - 20.0, 16.0)), Id::new("cp_follow"), follow_name, true);
+            // (a Jump - made by Create Follow Action Chain - names its row, and stays on offer
+            // while it is the clip's)
+            let jump = match nc.follow_action {
+                FollowAction::Jump(k) => Some((FollowAction::Jump(k), format!("Jump to {}", k + 1))),
+                _ => None,
+            };
+            let follow_name = match &jump {
+                Some((_, n)) => n.clone(),
+                None => follows.iter().find(|(a, _)| *a == nc.follow_action).map(|(_, n)| *n).unwrap_or("None").to_string(),
+            };
+            let fr = chooser(ui, Rect::from_min_size(pos2(lx, y), vec2(w - 20.0, 16.0)), Id::new("cp_follow"), &follow_name, true);
             egui::Popup::menu(&fr).style(crate::menus::themed_popup).show(|ui| {
-                for (action, name) in follows {
+                let offered = follows.iter().map(|(a, n)| (*a, n.to_string())).chain(jump.clone());
+                for (action, name) in offered {
                     if ui.selectable_label(nc.follow_action == action, name).clicked() {
                         nc.follow_action = action;
                         *changed = true;

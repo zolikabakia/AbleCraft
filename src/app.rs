@@ -2624,24 +2624,10 @@ impl App {
     }
 
     pub fn delete_scene(&mut self, s: usize) {
-        if self.song.scenes.len() <= 1 || s >= self.song.scenes.len() {
+        // (the Set's own routine, which the edit fuzz runs too - #629)
+        if !self.song.delete_scene(s) {
             return;
         }
-        self.song.scenes.remove(s);
-        self.song.renumber_scenes(s, -1);
-        for t in &mut self.song.tracks {
-            if s < t.slots.len() {
-                t.slots.remove(s);
-            }
-            if let Some(fz) = t.frozen.as_deref_mut().filter(|fz| s < fz.slots.len()) {
-                fz.slots.remove(s);
-            }
-            if s < t.no_stop.len() {
-                t.no_stop.remove(s);
-            }
-        }
-        let gone = s;
-        self.song.remap_scene_rows(move |k| if k == gone { None } else if k > gone { Some(k - 1) } else { Some(k) });
         self.sel.set_clip(None);
         self.changed();
     }
@@ -2907,13 +2893,34 @@ impl App {
                 }
             }
             Some(ClipSel::Arr(t, i)) => {
-                if let Some(tr) = self.song.tracks.get_mut(t)
-                    && i < tr.arrangement.len() {
-                        tr.arrangement.remove(i);
-                        self.sel.set_clip(None);
-                        self.sel.arr_clip_removed(t, i);
-                        self.changed();
+                // every Ctrl+clicked clip with the focused one (#622), highest first on each
+                // track so the numbers still to go stay right; none on a frozen track (#620)
+                let mut picked: Vec<(usize, usize)> = self.sel.multi().clone();
+                picked.push((t, i));
+                picked.sort_unstable_by(|a, b| b.cmp(a));
+                picked.dedup();
+                let mut skipped_frozen = false;
+                let mut gone = false;
+                for (pt, pi) in picked {
+                    let Some(tr) = self.song.tracks.get_mut(pt) else { continue };
+                    if tr.frozen.is_some() {
+                        skipped_frozen = true;
+                        continue;
                     }
+                    if pi < tr.arrangement.len() {
+                        tr.arrangement.remove(pi);
+                        self.sel.arr_clip_removed(pt, pi);
+                        gone = true;
+                    }
+                }
+                if gone {
+                    self.sel.set_clip(None);
+                    self.sel.set_multi(Vec::new());
+                    self.changed();
+                }
+                if skipped_frozen {
+                    self.notify("Frozen clips can't be deleted: unfreeze the track first");
+                }
             }
             None => {
                 if let Some(d) = self.sel.device() {
@@ -2975,6 +2982,10 @@ impl App {
                 self.changed();
             }
             Some(ClipSel::Arr(t, i)) => {
+                if self.song.tracks.get(t).is_some_and(|tr| tr.frozen.is_some()) {
+                    self.notify("Frozen clips can't be duplicated: unfreeze the track first");
+                    return;
+                }
                 let Some(ac) = self.song.tracks.get(t).and_then(|tr| tr.arrangement.get(i)).cloned() else { return };
                 let mut n = ac.clone();
                 let id = crate::model::new_clip_id();
@@ -4764,6 +4775,10 @@ impl App {
             self.notify("Select a clip in the arrangement to split");
             return;
         };
+        if self.song.tracks.get(t).is_some_and(|tr| tr.frozen.is_some()) {
+            self.notify("Frozen clips can't be split: unfreeze the track first");
+            return;
+        }
         let at = self.start_marker;
         let Some(a) = self.song.tracks.get(t).and_then(|tr| tr.arrangement.get(i)).cloned() else { return };
         if at <= a.start + 1e-6 || at >= a.start + a.len - 1e-6 {
@@ -8065,6 +8080,48 @@ mod app_tests {
         assert_eq!(kinds.last(), Some(&"chorus"), "the effect after the kit: {kinds:?}");
     }
 
+    /// Slice to New MIDI Track at hits on a warped clip: each slice and note starts where the
+    /// hit plays, following the warp markers (#614).
+    #[test]
+    fn slicing_a_warped_clip_at_hits_follows_its_markers() {
+        let dir = std::env::temp_dir().join(format!("ablecraft-slice-warp-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let mut app = App::for_tests();
+        app.path = Some(dir.join("Set.ablecraft"));
+        let sr = 48_000usize;
+        let mut x = vec![0.0f32; 4 * sr];
+        let mut seed = 11u32;
+        for hit in 0..4 {
+            for i in 0..2_400 {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let n = (seed >> 9) as f32 / (1u32 << 23) as f32 - 0.5;
+                x[hit * sr + i] = n * (1.0 - i as f32 / 2_400.0);
+            }
+        }
+        let t = app.song.add_track(TrackKind::Audio, 0);
+        let data = Arc::new(AudioData::new(sr as f32, vec![x]));
+        let mut c = Clip::midi("warped", [0, 0, 0], 8.0);
+        c.audio = Some(AudioRef { path: "warped.wav".into(), data: Some(data) });
+        c.looping = false;
+        c.warp = true;
+        c.warp_bpm = 120.0;
+        // beat 4 plays the audio's 1 s, beat 8 its 4 s: the hits at 1, 2 and 3 s fall on beats
+        // 4, 5.33 and 6.67 (a straight line from 0 to 8 beats would put them at 2, 4 and 6)
+        c.warp_markers = vec![[0.0, 0.0], [4.0, 1.0], [8.0, 4.0]];
+        app.song.tracks[t].slots = vec![Some(c)];
+        app.finish_edit();
+        app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
+        app.slice_to_new_midi_track(0);
+        let _ = std::fs::remove_dir_all(&dir);
+        let nt = app.song.tracks.iter().find(|tr| tr.kind == TrackKind::Midi && tr.name == "warped").expect("the sliced track");
+        let notes = &nt.slots[0].as_ref().expect("the sliced clip").notes;
+        let starts: Vec<f64> = notes.iter().map(|n| n.start).collect();
+        assert_eq!(starts.len(), 4, "a slice per hit: {starts:?}");
+        for (got, want) in starts.iter().zip([0.0, 4.0, 16.0 / 3.0, 20.0 / 3.0]) {
+            assert!((got - want).abs() < 0.08, "a note at {got}, the hit plays at {want}: {starts:?}");
+        }
+    }
+
     /// A looped arrangement clip is converted one pass at a time: each hit at its beat in the
     /// loop, not spread over the whole length the clip plays for (#118).
     #[test]
@@ -8611,6 +8668,21 @@ mod app_tests {
         app.song.tracks[m].devices = vec![rack.clone()];
         assert!(app.song.tracks[m].ungroup_rack(0).unwrap().is_some_and(|n| n.contains("volume")));
         assert!(app.song.tracks[m].devices[0].is_instrument());
+        // ...two effect chains side by side at default levels come out in series, with a word
+        // about it (#615); one plain chain comes out without one
+        let (sat, verb) = (dev(&mut app, "saturator"), dev(&mut app, "room_reverb"));
+        let mut par = dev(&mut app, "rack");
+        par.chains = vec![chain("1", vec![sat.clone()]), chain("2", vec![verb])];
+        app.song.tracks[a].devices = vec![par.clone()];
+        assert!(app.song.tracks[a].ungroup_rack(0).unwrap().is_some_and(|n| n.contains("one after another")));
+        assert_eq!(app.song.tracks[a].devices.len(), 2);
+        par.chains = vec![chain("1", vec![sat.clone()])];
+        par.chains[0].key_lo = 36;
+        app.song.tracks[a].devices = vec![par.clone()];
+        assert!(app.song.tracks[a].ungroup_rack(0).unwrap().is_some_and(|n| n.contains("zones")), "a key zone is said to go");
+        par.chains = vec![chain("1", vec![sat])];
+        app.song.tracks[a].devices = vec![par];
+        assert_eq!(app.song.tracks[a].ungroup_rack(0), Ok(None), "nothing lost, nothing said");
         // Extract Chain from a return: nothing made, the chain stays
         app.song.add_return();
         app.finish_edit();
@@ -10091,9 +10163,11 @@ mod multi_after_delete_tests {
             app.song.tracks[t].arrangement.push(crate::model::ArrClip::new(k as f64 * 4.0, 4.0, crate::model::Clip::midi(&format!("c{k}"), [0, 0, 0], 4.0)));
         }
         app.finish_edit();
-        app.sel.set_clip(Some(ClipSel::Arr(t, 0)));
         app.sel.set_multi(vec![(t, 0), (t, 1), (t, 2)]);
-        app.delete_selected();
+        // (Del now takes every picked clip - #622; a single clip taken out some other way still
+        // leaves the rest picked as the same clips)
+        app.song.tracks[t].arrangement.remove(0);
+        app.sel.arr_clip_removed(t, 0);
         let names: Vec<String> = app.sel.multi().iter().map(|&(mt, mi)| app.song.tracks[mt].arrangement[mi].clip.name.clone()).collect();
         assert_eq!(names, ["c1", "c2"]);
     }

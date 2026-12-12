@@ -321,7 +321,7 @@ impl App {
                     let fr = field(cx, w);
                     let resp = ui.interact(fr, Id::new(("kitmix", d.uid, i, k)), Sense::click_and_drag());
                     p.rect_filled(fr, crate::theme::rr(1.0), if k == 0 { LEVEL_FIELD() } else { crate::theme::g(28) });
-                    let text = if k == 0 { format!("{} dB", fmt_db(mix.vol)) } else { fmt_pan(mix.pan * 50.0) };
+                    let text = if k == 0 { format!("{} dB", fmt_db(mix.vol)) } else { fmt_pan(mix.pan) };
                     p.text(fr.center(), Align2::CENTER_CENTER, text, tiny(), TEXT());
                     if resp.dragged() {
                         let dv = -resp.drag_delta().y;
@@ -381,7 +381,7 @@ impl App {
                 p.text(pos2(row.left() + 2.0, row.center().y), Align2::LEFT_CENTER, ["Return A", "Return B"][k], tiny(), DIM());
                 let mut fx_x = row.left() + 58.0;
                 let devs = d.kit_returns.get(k).map(|c| c.devices.clone()).unwrap_or_default();
-                let mut remove: Option<usize> = None;
+                let mut remove: Option<u64> = None;
                 for (j, dv) in devs.iter().enumerate() {
                     let name = dv.display_name();
                     let w = (name.len() as f32 * 6.0 + 22.0).clamp(46.0, 110.0);
@@ -394,10 +394,13 @@ impl App {
                     let dot = pos2(chip.left() + 7.0, chip.center().y);
                     p.circle_filled(dot, 3.5, if dv.on { ACCENT() } else { crate::theme::g(90) });
                     let onr = ui.interact(Rect::from_center_size(dot, vec2(12.0, 14.0)), Id::new(("kitret_on", d.uid, k, j)), Sense::CLICK);
-                    if onr.clicked() {
-                        nd.kit_returns[k].devices[j].on = !dv.on;
-                        *changed = true;
-                    }
+                    // (by the effect's id: the edited kit's chains may have moved this pass -
+                    // #626, as #530 for the pads)
+                    if onr.clicked()
+                        && let Some(x) = nd.kit_returns.get_mut(k).and_then(|r| r.devices.iter_mut().find(|x| x.uid == dv.uid)) {
+                            x.on = !dv.on;
+                            *changed = true;
+                        }
                     p.with_clip_rect(chip.shrink(1.0)).text(pos2(chip.left() + 13.0, chip.center().y), Align2::LEFT_CENTER, &name, tiny(), if dv.on { TEXT() } else { DIM() });
                     let r = ui.interact(Rect::from_min_max(pos2(chip.left() + 12.0, chip.top()), chip.max), Id::new(("kitret", d.uid, k, j)), Sense::CLICK);
                     if r.clicked() {
@@ -405,7 +408,7 @@ impl App {
                     }
                     egui::Popup::context_menu(&r).style(crate::menus::dark_menu).show(|ui| {
                         if ui.button("Remove").clicked() {
-                            remove = Some(j);
+                            remove = Some(dv.uid);
                             ui.close();
                         }
                     });
@@ -420,7 +423,7 @@ impl App {
                 let mut add: Option<&'static str> = None;
                 egui::Popup::menu(&ar).style(crate::menus::themed_popup).show(|ui| {
                     egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
-                        for info in crate::fx::effects() {
+                        for info in crate::fx::effects().into_iter().filter(|i| crate::fx::chain_ok(i.id)) {
                             if ui.button(info.name).clicked() {
                                 add = Some(info.id);
                                 ui.close();
@@ -434,10 +437,12 @@ impl App {
                         nd.kit_returns[k].devices.push(dv);
                         *changed = true;
                     }
-                if let Some(j) = remove {
-                    nd.kit_returns[k].devices.remove(j);
-                    *changed = true;
-                }
+                if let Some(u) = remove
+                    && let Some(r) = nd.kit_returns.get_mut(k)
+                    && let Some(j) = r.devices.iter().position(|x| x.uid == u) {
+                        r.devices.remove(j);
+                        *changed = true;
+                    }
             }
             x += CHAIN_W;
         }
@@ -521,7 +526,7 @@ impl App {
             let mut add_fx: Option<&'static str> = None;
             egui::Popup::menu(&ar).style(crate::menus::themed_popup).show(|ui| {
                 egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
-                    for info in crate::fx::effects() {
+                    for info in crate::fx::effects().into_iter().filter(|i| crate::fx::chain_ok(i.id)) {
                         if ui.button(info.name).clicked() {
                             add_fx = Some(info.id);
                             ui.close();
@@ -633,7 +638,7 @@ impl App {
                 } else {
                     match k {
                         0 => format!("{} dB", fmt_db(mix.vol)),
-                        1 => fmt_pan(mix.pan * 50.0),
+                        1 => fmt_pan(mix.pan),
                         _ => format!("{:+.0} st", mix.tune),
                     }
                 };
@@ -770,5 +775,50 @@ mod pad_fx_remove_tests {
         let pad = |n: u8| nd.chains.iter().find(|c| c.key_lo == n).unwrap();
         assert_eq!(kinds(pad(0)), vec!["compressor"], "the reverb went");
         assert_eq!(kinds(pad(7)), vec!["overdrive", "color_limiter"], "the other pad's chain is untouched");
+    }
+}
+
+/// A kit return chain's effect switched or removed while the edited kit's return chain has
+/// changed this pass: the effect clicked is the one changed, found by its id (#626).
+#[cfg(test)]
+mod kit_return_fx_tests {
+    use super::*;
+    use crate::model::Chain;
+
+    #[test]
+    fn return_chain_effects_are_found_by_id() {
+        let mut app = App::for_tests();
+        let t = app.song.tracks[0].uid;
+        let dev = |app: &mut App, k: &str| app.song.device(k).unwrap();
+        let mut kit = dev(&mut app, "drum_kit");
+        kit.chains = vec![Chain { name: "Pad 1".into(), key_lo: 0, key_hi: 0, ..Default::default() }];
+        kit.kit_returns = vec![Chain { name: "A".into(), devices: vec![dev(&mut app, "compressor"), dev(&mut app, "room_reverb")], ..Default::default() }];
+        kit.show_chains = true;
+        kit.sel_pad = 0;
+        let d = kit.clone();
+        let kinds = |c: &Chain| c.devices.iter().map(|x| (x.kind.clone(), x.on)).collect::<Vec<_>>();
+        // the compressor already went this pass: the reverb's switch and Remove still reach it
+        for remove in [false, true] {
+            let mut nd = kit.clone();
+            nd.kit_returns[0].devices.remove(0);
+            let mut h = crate::testui::Harness::new(1200.0, 400.0);
+            let body = h.area;
+            let mut changed = false;
+            let mut view = |ui: &mut egui::Ui| app.kit_rack(ui, body, &d, &mut nd, &mut changed, t);
+            h.frame(vec![], &mut view);
+            h.frame(vec![], &mut view);
+            if remove {
+                let chip = h.rect_of(Id::new(("kitret", d.uid, 0usize, 1usize))).expect("the reverb's chip");
+                h.click(chip.center(), true, &mut view);
+                assert!(h.click_label("Remove", &mut view), "the chip's menu: {:?}", h.labels());
+                drop(view);
+                assert_eq!(kinds(&nd.kit_returns[0]), vec![], "the reverb went");
+            } else {
+                let dot = h.rect_of(Id::new(("kitret_on", d.uid, 0usize, 1usize))).expect("the reverb's switch");
+                h.click(dot.center(), false, &mut view);
+                drop(view);
+                assert_eq!(kinds(&nd.kit_returns[0]), vec![("room_reverb".to_string(), false)], "the reverb switched off");
+            }
+        }
     }
 }

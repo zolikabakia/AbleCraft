@@ -218,8 +218,11 @@ impl Plugin for Oversampled {
         self.inner.reset();
         self.pad.iter_mut().for_each(|p| *p = 0.0);
         self.key.iter_mut().for_each(|k| k.iter_mut().for_each(|v| *v = 0.0));
+        // (cleared in place: the engine resets on the audio thread, where nothing may be
+        // asked for - #597)
         for l in self.lanes.iter_mut() {
-            *l = Lane::new();
+            l.up.fill(0.0);
+            l.down.fill(0.0);
         }
     }
     fn set_param(&mut self, id: &str, value: f32) -> bool {
@@ -588,5 +591,24 @@ mod rng_seed_tests {
         let mut r = crate::dsp_common::Rng(0);
         let a: Vec<f32> = (0..8).map(|_| r.bi()).collect();
         assert!(a.windows(2).any(|w| w[0] != w[1]), "{a:?}");
+    }
+}
+
+/// Resetting a Hi-Quality effect (as the engine does on the audio thread after a bad sample)
+/// asks for no memory, and clears what the wrapper remembers (#597).
+#[cfg(test)]
+mod reset_tests {
+    use super::*;
+
+    #[test]
+    fn reset_asks_for_no_memory() {
+        let mut o = Oversampled::new(crate::fx::create("gain").unwrap());
+        o.prepare(48000.0, 256, 2);
+        let mut io = vec![vec![0.5f32; 256]; 2];
+        o.process(&mut io, 256);
+        assert!(o.lanes.iter().any(|l| l.up.iter().any(|v| *v != 0.0)), "something remembered");
+        let (allocs, _frees, ()) = crate::alloc_count::count(|| o.reset());
+        assert_eq!(allocs, 0, "reset asked for memory");
+        assert!(o.lanes.iter().all(|l| l.up.iter().chain(&l.down).all(|v| *v == 0.0)), "cleared");
     }
 }

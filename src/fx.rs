@@ -932,6 +932,13 @@ pub static EXT_INST_INFO: PluginInfo = PluginInfo { id: "ext_inst", name: "Exter
 
 /// External Audio Effect: sends the track's sound out of a pair of the sound card's outputs to
 /// an outboard effect and brings it back in through its inputs.
+/// Whether a device can sit in a rack's or drum kit's chain: not the External Audio Effect or
+/// External Instrument, which reach the sound card only as a track's own devices - in a chain
+/// they did nothing (#596).
+pub fn chain_ok(kind: &str) -> bool {
+    !matches!(kind, "ext_fx" | "ext_inst")
+}
+
 pub static EXT_FX_INFO: PluginInfo = PluginInfo { id: "ext_fx", name: "External Audio Effect", short_name: "Ext. Effect", category: Category::Other, params: &EXTFX_PARAMS, is_instrument: false, audiosuite: false };
 
 pub static MIDI_MONITOR_INFO: PluginInfo = PluginInfo { id: "midi_monitor", name: "MIDI Monitor", short_name: "Monitor", category: Category::Other, params: &MMON_PARAMS, is_instrument: false, audiosuite: false };

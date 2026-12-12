@@ -100,6 +100,13 @@ pub(crate) fn pipe_secret() -> String {
 /// The secret kept in `dir` (see pipe_secret).
 #[cfg_attr(not(windows), allow(dead_code))]
 fn secret_in(dir: &std::path::Path) -> String {
+    secret_linked_with(dir, |a, b| std::fs::hard_link(a, b))
+}
+
+/// As `secret_in`, with the way the new key is linked in given (a test stands in a file system
+/// that can't make hard links).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn secret_linked_with(dir: &std::path::Path, link: impl Fn(&std::path::Path, &std::path::Path) -> std::io::Result<()>) -> String {
     let dir = dir.to_path_buf();
     let path = dir.join("instance.key");
     let read = |p: &std::path::Path| std::fs::read_to_string(p).ok().map(|s| s.trim().to_string()).filter(|s| s.len() == 32 && s.chars().all(|c| c.is_ascii_hexdigit()));
@@ -116,9 +123,19 @@ fn secret_in(dir: &std::path::Path) -> String {
     // there is no key yet - two first launches at once both read back the one linked first)
     let tmp = dir.join(format!("instance.key.{}.tmp", std::process::id()));
     if std::fs::write(&tmp, k.as_bytes()).is_ok() {
-        if std::fs::hard_link(&tmp, &path).is_err() && path.exists() && read(&path).is_none() {
-            // an empty or damaged key (left by a crash) is replaced, not kept for good
-            let _ = crate::files::write_atomic(&path, k.as_bytes());
+        if link(&tmp, &path).is_err() {
+            if !path.exists() {
+                // a file system that makes no hard links (FAT, exFAT, many network shares): the
+                // key is written in place, the first launch's kept - without this every launch
+                // had a key of its own and a pipe of its own, and none handed over (#606)
+                use std::io::Write;
+                if let Ok(mut f) = std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+                    let _ = f.write_all(k.as_bytes());
+                }
+            } else if read(&path).is_none() {
+                // an empty or damaged key (left by a crash) is replaced, not kept for good
+                let _ = crate::files::write_atomic(&path, k.as_bytes());
+            }
         }
         let _ = std::fs::remove_file(&tmp);
     }
@@ -457,5 +474,23 @@ mod ack_tests {
         let set = std::env::temp_dir().join("Song.ablecraft");
         assert!(matches!(claim_at(name(), std::slice::from_ref(&set), true), Start::Beside), "not handed: opened by this launch");
         let _ = silent.join();
+    }
+}
+
+/// Without hard links the key is still made once and kept: every launch finds the same pipe
+/// (#606).
+#[cfg(test)]
+mod no_link_tests {
+    #[test]
+    fn the_key_is_kept_without_hard_links() {
+        let dir = std::env::temp_dir().join(format!("ablecraft-nolink-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let no_links = |_: &std::path::Path, _: &std::path::Path| Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "no hard links here"));
+        let first = super::secret_linked_with(&dir, no_links);
+        let second = super::secret_linked_with(&dir, no_links);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(first.len(), 32);
+        assert_eq!(first, second, "the same key on the next launch");
     }
 }

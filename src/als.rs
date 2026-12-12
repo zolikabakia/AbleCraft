@@ -1202,10 +1202,20 @@ pub fn warp_pins(marks: &[(f64, f64)], shift: f64, bpm: f64) -> Vec<[f64; 2]> {
     if steady && shift.abs() < 1e-9 && b0.abs() < 1e-9 && s0.abs() < 1e-6 {
         return vec![];
     }
-    let mut pins: Vec<[f64; 2]> = marks.iter().map(|&(s, b)| [b + shift, s]).filter(|p| p[0] >= 0.0).collect();
+    let all: Vec<[f64; 2]> = marks.iter().map(|&(s, b)| [b + shift, s]).collect();
+    let mut pins: Vec<[f64; 2]> = all.iter().copied().filter(|p| p[0] >= 0.0).collect();
     if pins.first().is_none_or(|p| p[0] > 1e-9) {
-        // the clip's start, on the line through the first marker at the clip's tempo
-        pins.insert(0, [0.0, s0 - (b0 + shift) * spb]);
+        // the clip's start: between the markers either side of it when some fell before it
+        // (the line through the file's first marker at the average tempo put the audio up to
+        // the first kept marker out of time - #608), else on the line through the first marker
+        // at the clip's tempo
+        let before = all.iter().copied().filter(|p| p[0] < 0.0).max_by(|a, b| a[0].total_cmp(&b[0]));
+        let at0 = match (before, pins.first()) {
+            (Some(a), Some(b)) if b[0] - a[0] > 1e-9 => a[1] + (0.0 - a[0]) / (b[0] - a[0]) * (b[1] - a[1]),
+            (Some(a), _) => a[1] - a[0] * spb,
+            (None, _) => s0 - (b0 + shift) * spb,
+        };
+        pins.insert(0, [0.0, at0]);
     }
     if steady && pins.len() > 2 {
         // a steady stretch needs only its start and its end
@@ -1336,6 +1346,21 @@ fn note_expr(lanes: &[(usize, Vec<(f32, f32)>)], len: f32) -> Expr {
 
 #[cfg(test)]
 mod tests {
+
+    /// A warped clip starting before its audio's first beat: the pin at its start lies between
+    /// the dropped marker before it and the kept one after, not on the average-tempo line (#608).
+    #[test]
+    fn the_start_pin_lies_between_the_markers_around_it() {
+        let marks = [(-2.0, -4.0), (-1.5, -2.0), (0.0, 0.0), (3.0, 4.0)];
+        let bpm = clip_bpm(&marks).unwrap();
+        let pins = warp_pins(&marks, 3.0, bpm);
+        assert_eq!(pins[0][0], 0.0);
+        assert!((pins[0][1] - -1.75).abs() < 1e-9, "beat -3 of the file plays its -1.75 s: {pins:?}");
+        assert_eq!(&pins[1..], &[[1.0, -1.5], [3.0, 0.0], [7.0, 3.0]]);
+        // nothing dropped: the line through the first marker, as before
+        let pins = warp_pins(&[(0.5, 0.0), (2.5, 4.0)], 1.0, 120.0);
+        assert!((pins[0][1] - 0.0).abs() < 1e-9 && pins[0][0] == 0.0, "{pins:?}");
+    }
     use super::*;
 
     /// Only a rack or device preset is read to tell an audio effect: a SoundFont, SFZ or kit is

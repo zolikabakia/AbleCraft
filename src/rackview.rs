@@ -167,7 +167,7 @@ impl App {
                 let pb = Rect::from_min_max(pos2(vb.right() + 3.0, mb.top()), pos2(row.right() - 2.0, mb.bottom()));
                 let pr = ui.interact(pb, Id::new(("rk_pan", d.uid, ci)), Sense::click_and_drag());
                 p.rect_filled(pb, crate::theme::rr(2.0), crate::theme::g(28));
-                p.text(pb.center(), Align2::CENTER_CENTER, fmt_pan(ch.pan * 50.0), tiny(), TEXT());
+                p.text(pb.center(), Align2::CENTER_CENTER, fmt_pan(ch.pan), tiny(), TEXT());
                 if pr.dragged() {
                     nd.chains[ci].pan = (ch.pan + (pr.drag_delta().x - pr.drag_delta().y) / 100.0).clamp(-1.0, 1.0);
                     *changed = true;
@@ -397,7 +397,7 @@ impl App {
         egui::Popup::menu(&adr).style(crate::menus::themed_popup).show(|ui| {
             egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
                 ui.label(egui::RichText::new("Instruments").small());
-                for info in crate::fx::instruments() {
+                for info in crate::fx::instruments().into_iter().filter(|i| crate::fx::chain_ok(i.id)) {
                     if ui.button(info.name).clicked() {
                         new_kind = Some(info.id.to_string());
                         ui.close();
@@ -405,7 +405,7 @@ impl App {
                 }
                 ui.separator();
                 ui.label(egui::RichText::new("Audio Effects").small());
-                for info in crate::fx::effects().into_iter().filter(|i| i.id != "rack") {
+                for info in crate::fx::effects().into_iter().filter(|i| i.id != "rack" && crate::fx::chain_ok(i.id)) {
                     if ui.button(info.name).clicked() {
                         new_kind = Some(info.id.to_string());
                         ui.close();
@@ -443,7 +443,8 @@ impl App {
                 if ui.input(|i| i.pointer.any_released()) {
                     // (a rack or kit doesn't go inside a rack's chain - the Add Device menu leaves
                     // them out too)
-                    if let Some(dv) = self.device_from_item(&item).filter(|dv| !matches!(dv.kind.as_str(), "rack" | "drum_kit"))
+                    // (nor an External Audio Effect or Instrument: they work only on a track - #596)
+                    if let Some(dv) = self.device_from_item(&item).filter(|dv| !matches!(dv.kind.as_str(), "rack" | "drum_kit") && crate::fx::chain_ok(&dv.kind))
                         && let Some(c) = nd.chains.get_mut(ci) {
                             let at = if crate::fx::is_midi_fx(&dv.kind) { c.devices.iter().take_while(|x| crate::fx::is_midi_fx(&x.kind)).count() } else { c.devices.len() };
                             c.devices.insert(at, dv);
@@ -638,5 +639,82 @@ impl App {
         t.pan = c.pan;
         self.notify(&format!("Chain \"{}\" is on a track of its own now.", c.name));
         true
+    }
+}
+
+/// A rack chain's pan field reads in the mixer's own steps: fully right is "50R", not "2500R"
+/// (#624).
+#[cfg(test)]
+mod pan_readout_tests {
+    use crate::app::{App, DetailMode};
+    use crate::model::{Chain, TrackKind, TrackRef};
+
+    #[test]
+    fn a_chains_pan_reads_50r_at_full_right() {
+        let mut app = App::for_tests();
+        let t = app.song.add_track(TrackKind::Midi, 0);
+        let mut rack = app.song.device("rack").unwrap();
+        rack.chains = vec![Chain { name: "Right".into(), pan: 1.0, devices: vec![app.song.device("subtractive_synth").unwrap()], ..Default::default() }];
+        app.song.tracks[t].devices = vec![rack];
+        app.finish_edit();
+        app.sel.set_track(TrackRef::Track(t));
+        app.detail = DetailMode::Devices;
+        app.show_detail = true;
+        let mut h = crate::testui::Harness::new(1600.0, 360.0);
+        let mut view = |ui: &mut egui::Ui| app.detail_view(ui);
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        assert!(h.painted.iter().any(|s| s == "50R"), "the chain's pan reads 50R: {:?}", h.painted.iter().filter(|s| s.ends_with('R') || s.ends_with('L')).collect::<Vec<_>>());
+        assert!(!h.painted.iter().any(|s| s == "2500R"));
+    }
+}
+
+/// An External Audio Effect or Instrument reaches the sound card only as a track's own device:
+/// a rack's Add Device menu doesn't offer it, and Group doesn't put it in a rack (#596).
+#[cfg(test)]
+mod external_in_rack_tests {
+    use crate::app::{App, DetailMode};
+    use crate::model::{Chain, TrackKind, TrackRef};
+
+    #[test]
+    fn external_devices_stay_out_of_racks() {
+        let mut app = App::for_tests();
+        let t = app.song.add_track(TrackKind::Midi, 0);
+        let mut rack = app.song.device("rack").unwrap();
+        rack.chains = vec![Chain { name: "One".into(), devices: vec![app.song.device("chorus").unwrap()], ..Default::default() }];
+        let ru = rack.uid;
+        app.song.tracks[t].devices = vec![rack];
+        app.finish_edit();
+        app.sel.set_track(TrackRef::Track(t));
+        app.detail = DetailMode::Devices;
+        app.show_detail = true;
+        let mut h = crate::testui::Harness::new(1600.0, 420.0);
+        {
+            let mut view = |ui: &mut egui::Ui| app.detail_view(ui);
+            h.frame(vec![], &mut view);
+            h.frame(vec![], &mut view);
+            let add = h.rect_of(egui::Id::new(("rk_adddev", ru))).expect("the chain's Add Device");
+            h.click(add.center(), false, &mut view);
+            let labels = h.labels();
+            assert!(labels.contains(&"Chorus") || labels.contains(&"Reverb"), "the menu is open: {labels:?}");
+            assert!(!labels.iter().any(|l| l.starts_with("External")), "no external device offered: {labels:?}");
+        }
+        // Group on an External Audio Effect: it stays as it is
+        let a = app.song.add_track(TrackKind::Audio, 0);
+        app.song.tracks[a].devices = vec![app.song.device("ext_fx").unwrap()];
+        let uid = app.song.tracks[a].devices[0].uid;
+        app.finish_edit();
+        app.sel.set_track(TrackRef::Track(a));
+        let mut h = crate::testui::Harness::new(1600.0, 420.0);
+        let mut view = |ui: &mut egui::Ui| app.detail_view(ui);
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        let title = h.rect_of(egui::Id::new(("dtitle", uid))).expect("the device's title");
+        h.click(title.center(), true, &mut view);
+        let group = format!("Group {}", crate::commands::keys("edit.group"));
+        assert!(h.click_label(&group, &mut view), "the device's menu: {:?}", h.labels());
+        h.frame(vec![], &mut view);
+        drop(view);
+        assert_eq!(app.song.tracks[a].devices[0].kind, "ext_fx", "not put in a rack");
     }
 }

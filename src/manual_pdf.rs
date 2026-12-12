@@ -243,6 +243,29 @@ fn esc(text: &[u8]) -> Vec<u8> {
     out
 }
 
+/// The words of `runs`, each with its font and whether a space comes before it (shared by
+/// `flow` and `count_lines`, so a cell is measured as it is drawn).
+fn words_of(runs: &[Run]) -> Vec<(Vec<u8>, u8, bool)> {
+    let mut words = vec![];
+    let mut space_next = false;
+    for (text, font) in runs {
+        for (k, part) in text.split(' ').enumerate() {
+            if k > 0 {
+                space_next = true;
+            }
+            if part.is_empty() {
+                continue;
+            }
+            words.push((encode(part), *font, space_next));
+            space_next = false;
+        }
+        if text.ends_with(' ') {
+            space_next = true;
+        }
+    }
+    words
+}
+
 impl Layout {
     fn new() -> Self {
         Layout { widths: [Widths::truetype(INTER_REGULAR), Widths::truetype(INTER_SEMIBOLD), Widths::courier()], pages: vec![], y: TOP, pictures: vec![], picture_at: vec![], chapters: vec![] }
@@ -285,24 +308,7 @@ impl Layout {
     /// Runs set in lines `width` wide from `x0`: words wrapped, each line `lead` below the
     /// last. Returns how many lines.
     fn flow(&mut self, runs: &[Run], x0: f32, width: f32, size: f32, lead: f32, gray: f32) -> usize {
-        // the words, each with its font and whether a space comes before it
-        let mut words: Vec<(Vec<u8>, u8, bool)> = vec![];
-        let mut space_next = false;
-        for (text, font) in runs {
-            for (k, part) in text.split(' ').enumerate() {
-                if k > 0 {
-                    space_next = true;
-                }
-                if part.is_empty() {
-                    continue;
-                }
-                words.push((encode(part), *font, space_next));
-                space_next = false;
-            }
-            if text.ends_with(' ') {
-                space_next = true;
-            }
-        }
+        let words = words_of(runs);
         if words.is_empty() {
             return 0;
         }
@@ -340,26 +346,23 @@ impl Layout {
     }
 
     /// The lines `runs` take in `width` (without setting them).
+    /// How many lines `flow` takes for `runs`: the same words, spaces and wrapping (a space
+    /// between runs - `text **bold**` - was left out here, so a row could be measured a line
+    /// short and overlap the next - #630).
     fn count_lines(&self, runs: &[Run], width: f32, size: f32) -> usize {
         let mut lines = 1;
         let mut x = 0.0;
         let mut first = true;
-        for (text, font) in runs {
-            for (k, part) in text.split(' ').enumerate() {
-                if part.is_empty() {
-                    continue;
-                }
-                let w = encode(part);
-                let ww = self.widths[*font as usize].of(&w, size);
-                let gap = if !first && (k > 0) { self.widths[*font as usize].of(b" ", size) } else { 0.0 };
-                if !first && x + gap + ww > width {
-                    lines += 1;
-                    x = ww;
-                } else {
-                    x += gap + ww;
-                }
-                first = false;
+        for (w, f, sp) in words_of(runs) {
+            let ww = self.widths[f as usize].of(&w, size);
+            let gap = if sp && !first { self.widths[f as usize].of(b" ", size) } else { 0.0 };
+            if !first && x + gap + ww > width {
+                lines += 1;
+                x = ww;
+            } else {
+                x += gap + ww;
             }
+            first = false;
         }
         lines
     }
@@ -796,5 +799,24 @@ mod tests {
         let all: String = r.iter().map(|(t, _)| t.as_str()).collect();
         assert_eq!(all, "Press Ctrl+K or x in the menu, now");
         assert!(r.iter().any(|(t, f)| t == "Ctrl+K" && *f == BOLD) && r.iter().any(|(t, f)| t == "x" && *f == CODE));
+    }
+}
+
+/// A table cell is measured with the lines it is drawn with, spaces between bold, italic and
+/// plain runs included (#630).
+#[cfg(test)]
+mod measure_tests {
+    use super::*;
+
+    #[test]
+    fn a_cell_is_measured_as_it_is_drawn() {
+        let runs = inline("Set the **Gain** knob and *then* the `Out` level, then **press** play *again*", REGULAR);
+        let mut l = Layout::new();
+        for w in (30..500).step_by(2) {
+            let w = w as f32;
+            let measured = l.count_lines(&runs, w, 10.0);
+            let drawn = l.flow(&runs, 0.0, w, 10.0, 12.0, 0.1);
+            assert_eq!(measured, drawn, "at width {w}");
+        }
     }
 }

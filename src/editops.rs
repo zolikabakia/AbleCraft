@@ -32,7 +32,11 @@ mod consolidate_tests {
         assert_eq!(pitches, vec![60], "not the deactivated clip's, not past the End marker");
         assert_eq!(c.groove, Some(1));
         assert_eq!(c.envelopes.len(), 1);
-        assert_eq!(c.envelopes[0].points[0].beat, 2.0);
+        // (the one point holds its level all through, as the clip played it)
+        assert!(c.envelopes[0].points.iter().any(|p| p.beat == 2.0));
+        for t in [0.0, 1.0, 3.0, 7.9] {
+            assert!((c.envelopes[0].value_at(t) - 0.3).abs() < 1e-6, "at {t}");
+        }
     }
 }
 
@@ -134,28 +138,70 @@ impl Track {
         if over.iter().all(|c| c.clip.groove == first.clip.groove) {
             clip.groove = first.clip.groove;
         }
+        // the clips' linked envelopes as they are heard: each one's value where each clip's part
+        // starts and ends, either side of every loop wrap, and its own points in between; over
+        // a clip without that envelope, the level it plays at without one. (Only the points
+        // inside the part heard were copied: a ramp with no point there came out flat, and a
+        // clip without the envelope took the one before's last value - #613.)
+        let mut targets: Vec<AutoTarget> = vec![];
         for c in &over {
-            for lane in c.clip.envelopes.iter().filter(|l| l.unlinked <= 0.0) {
-                // (each point where the clip plays it: on every loop pass, not past the clip's
-                // own end on the arrangement - a trimmed-off point landed over the next clip's
-                // time - #519)
-                let pts: Vec<AutoPoint> = lane
-                    .points
-                    .iter()
-                    .flat_map(|p| arr_point_times(c, p.beat).into_iter().map(move |t| AutoPoint { beat: c.start + t - at, value: p.value, curve: 0.0 }))
-                    .filter(|p| p.beat >= -1e-9 && p.beat < len)
-                    .collect();
-                if pts.is_empty() {
-                    continue;
-                }
-                match clip.envelopes.iter_mut().find(|l| l.target == lane.target) {
-                    Some(l) => l.points.extend(pts),
-                    None => clip.envelopes.push(AutoLane { target: lane.target, points: pts, unlinked: 0.0 }),
+            for lane in c.clip.envelopes.iter().filter(|l| l.unlinked <= 0.0 && !l.points.is_empty()) {
+                if !targets.contains(&lane.target) {
+                    targets.push(lane.target);
                 }
             }
         }
-        for l in clip.envelopes.iter_mut() {
-            l.points.sort_by(|x, y| x.beat.total_cmp(&y.beat));
+        const EPS: f64 = 1e-6;
+        for target in targets {
+            let neutral = if target == AutoTarget::Volume { 1.0 } else { target.current_norm(self).unwrap_or(0.5) };
+            let mut pts: Vec<AutoPoint> = vec![];
+            for c in &over {
+                let (p0, p1) = ((c.start.max(at) - at).max(0.0), (c.start + c.len).min(end) - at);
+                if p1 <= p0 + EPS {
+                    continue;
+                }
+                let lane = c.clip.envelopes.iter().find(|l| l.target == target && l.unlinked <= 0.0 && !l.points.is_empty());
+                let value = |t: f64| lane.map_or(neutral, |l| l.value_at(crate::model::clip_pos(&c.clip, t + at - c.start + c.offset)));
+                let mut put = |t: f64| pts.push(AutoPoint { beat: t, value: value(t), curve: 0.0 });
+                put(p0);
+                put(p1 - EPS);
+                let Some(lane) = lane else { continue };
+                // its own points where the clip plays them
+                for p in &lane.points {
+                    for t in arr_point_times(c, p.beat) {
+                        let t = c.start + t - at;
+                        if t > p0 && t < p1 - EPS {
+                            put(t);
+                        }
+                    }
+                }
+                // either side of each loop wrap
+                if c.clip.looping {
+                    let le = c.clip.length.max(0.0625);
+                    let st = c.clip.start_marker.clamp(0.0, le - 0.0625);
+                    let ls = c.clip.loop_start.clamp(0.0, le - 0.0625);
+                    let span = (le - ls).max(0.0625);
+                    let mut el = le - st;
+                    let mut passes = 0;
+                    while passes < crate::transform::MAX_GEN_NOTES {
+                        let t = c.start + el - c.offset - at;
+                        if t >= p1 - EPS {
+                            break;
+                        }
+                        if t > p0 + EPS {
+                            put(t - EPS);
+                            put(t);
+                        }
+                        el += span;
+                        passes += 1;
+                    }
+                }
+            }
+            pts.sort_by(|x, y| x.beat.total_cmp(&y.beat));
+            pts.dedup_by(|b, a| (a.beat - b.beat).abs() < EPS * 0.01 && a.value == b.value);
+            if !pts.is_empty() {
+                clip.envelopes.push(AutoLane { target, points: pts, unlinked: 0.0 });
+            }
         }
         for c in &over {
             for n in arr_clip_notes(c) {
@@ -405,8 +451,10 @@ impl App {
             }
             v
         } else {
-            let per_frame = (b1 - b0) / (f1 - f0) as f64;
-            onset_frames(data.ch(), sr, f0, f1).into_iter().map(|f| (f - f0) as f64 * per_frame).collect()
+            // (each hit's frame back to the beat where it plays: through the warp markers, as
+            // the slice edges go to frames - a straight line cut warped clips off their hits -
+            // #614)
+            onset_frames(data.ch(), sr, f0, f1).into_iter().map(|f| (beat_of_secs(&clip, f as f64 / sr as f64, tempo) - b0).max(0.0)).collect()
         };
         let room = crate::fx::KIT_PADS - crate::fx::KIT_FIRST_SHOWN as usize;
         starts.truncate(room);
@@ -865,18 +913,44 @@ mod tests {
     #[test]
     fn consolidated_envelopes_are_where_the_clips_play() {
         let mut t = Track::new(1, "t", TrackKind::Midi, [0, 0, 0]);
-        let env = |beat: f64| AutoLane { target: AutoTarget::Volume, points: vec![AutoPoint { beat, value: 0.3, curve: 0.0 }], unlinked: 0.0 };
-        // A: 8 beats long with a point at 3, trimmed to 0..2
+        let env = |pts: &[(f64, f32)]| AutoLane { target: AutoTarget::Volume, points: pts.iter().map(|&(beat, value)| AutoPoint { beat, value, curve: 0.0 }).collect(), unlinked: 0.0 };
+        // A: 8 beats long, ramping 0 to 1 over its first 3 beats, trimmed to 0..2
         let mut a = Clip::midi("A", [0, 0, 0], 8.0);
-        a.envelopes = vec![env(3.0)];
-        // B: a 1-beat loop with a point at 0.5, placed for 2 beats at 2..4
+        a.envelopes = vec![env(&[(0.0, 0.0), (3.0, 1.0)])];
+        // B: a 1-beat loop ramping 0.2 to 0.8 over its first half, placed for 2 beats at 2..4
         let mut b = Clip::midi("B", [0, 0, 0], 1.0);
         b.looping = true;
-        b.envelopes = vec![env(0.5)];
+        b.envelopes = vec![env(&[(0.0, 0.2), (0.5, 0.8)])];
         t.arrangement = vec![ArrClip::new(0.0, 2.0, a), ArrClip::new(2.0, 2.0, b)];
         let c = t.midi_range_clip(0.0, 4.0).expect("a clip");
-        let beats: Vec<f64> = c.envelopes.iter().flat_map(|l| l.points.iter().map(|p| p.beat)).collect();
-        assert_eq!(beats, vec![2.5, 3.5], "A's trimmed-off point out, B's on both passes");
+        assert_eq!(c.envelopes.len(), 1);
+        let l = &c.envelopes[0];
+        // what each clip played, where it played it: A's trimmed-off rise to 1 isn't heard over
+        // B's time, and B's ramp comes round on both passes
+        for (at, want) in [(1.0, 1.0 / 3.0), (1.99, 1.99 / 3.0), (2.25, 0.5), (2.75, 0.8), (3.0, 0.2), (3.25, 0.5), (3.9, 0.8)] {
+            assert!((l.value_at(at) - want as f32).abs() < 0.01, "at {at}: {} (want {want})", l.value_at(at));
+        }
+    }
+
+    /// Consolidating keeps a clip envelope's level where no point of it falls in the part
+    /// heard, and gives a clip without that envelope the level it plays at without one (#613).
+    #[test]
+    fn consolidated_envelopes_keep_their_level_between_points() {
+        let mut t = Track::new(1, "t", TrackKind::Midi, [0, 0, 0]);
+        // A: a Pan envelope from 0 at beat 0 to 1 at beat 8, played from beat 4 for 4 beats
+        let mut a = Clip::midi("A", [0, 0, 0], 8.0);
+        a.looping = false;
+        a.envelopes = vec![AutoLane { target: AutoTarget::Pan, points: vec![AutoPoint { beat: 0.0, value: 0.0, curve: 0.0 }, AutoPoint { beat: 8.0, value: 1.0, curve: 0.0 }], unlinked: 0.0 }];
+        let mut arr = ArrClip::new(0.0, 4.0, a);
+        arr.offset = 4.0;
+        // B: no Pan envelope, at 4..8 (the track's pan is centre)
+        let b = Clip::midi("B", [0, 0, 0], 4.0);
+        t.arrangement = vec![arr, ArrClip::new(4.0, 4.0, b)];
+        let c = t.midi_range_clip(0.0, 8.0).expect("a clip");
+        let l = c.envelopes.iter().find(|l| l.target == AutoTarget::Pan).expect("the Pan envelope");
+        for (at, want) in [(0.0, 0.5), (2.0, 0.75), (3.99, 1.0), (4.5, 0.5), (7.9, 0.5)] {
+            assert!((l.value_at(at) - want).abs() < 0.01, "at {at}: {} (want {want})", l.value_at(at));
+        }
     }
 
     /// Consolidating under a tempo lane renders at the tempos of the range, and as long as the

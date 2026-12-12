@@ -724,6 +724,10 @@ pub struct Readout {
     /// a transport starting while others play starts in step with them
     rate_trim: AtomicU64,
     net_on: AtomicBool,
+    /// (tests: the time the session's phase is read at, in `now_ns`; 0 reads the clock - a test
+    /// paused by a busy machine moved the session on under it - #85)
+    #[cfg(test)]
+    pub test_now: AtomicU64,
     net_phase: AtomicU64,
     net_t: AtomicU64,
     net_bps: AtomicU64,
@@ -785,7 +789,14 @@ impl Readout {
             return None;
         }
         let q = f64::from_bits(self.net_q.load(Relaxed));
-        let dt = now_ns().saturating_sub(self.net_t.load(Relaxed)) as f64 * 1e-9;
+        #[cfg(test)]
+        let now = match self.test_now.load(Relaxed) {
+            0 => now_ns(),
+            t => t,
+        };
+        #[cfg(not(test))]
+        let now = now_ns();
+        let dt = now.saturating_sub(self.net_t.load(Relaxed)) as f64 * 1e-9;
         let p = f64::from_bits(self.net_phase.load(Relaxed)) + dt * f64::from_bits(self.net_bps.load(Relaxed));
         (q > 0.0 && p.is_finite()).then(|| (p.rem_euclid(q), q))
     }
@@ -966,7 +977,7 @@ fn dev_latency(d: &DevRt, sr: f32, round_trip: usize) -> usize {
         return 0;
     }
     if d.kind == "rack" {
-        return d.chains.iter().map(|c| chain_devs_latency(&c.devs, sr, round_trip)).max().unwrap_or(0);
+        return d.chains.iter().map(|c| chain_inner_latency(&c.devs, sr)).max().unwrap_or(0);
     }
     if d.kind == "drum_kit" && !d.kit_sep.is_empty() {
         let (pads, rets) = kit_latency(d, sr);
@@ -989,7 +1000,19 @@ fn kit_latency(d: &DevRt, sr: f32) -> (usize, usize) {
 
 /// The hold-up of a kit chain's effects (its instruments are not played there).
 fn chain_effects_latency(devs: &[DevRt], sr: f32) -> usize {
-    devs.iter().filter(|d| !d.instrument).map(|d| dev_latency(d, sr, 0)).sum()
+    devs.iter().filter(|d| !d.instrument).map(|d| inner_latency(d, sr)).sum()
+}
+
+/// A device's hold-up inside a rack or kit chain: an External Audio Effect or External
+/// Instrument there reaches no hardware (only a track's own devices do), so it holds nothing up
+/// - counting its round trip made every other track wait for nothing (#596).
+fn inner_latency(d: &DevRt, sr: f32) -> usize {
+    if d.kind == "ext_fx" || d.kind == "ext_inst" { 0 } else { dev_latency(d, sr, 0) }
+}
+
+/// A rack or kit chain's hold-up: its devices' one after another (see `inner_latency`).
+fn chain_inner_latency(devs: &[DevRt], sr: f32) -> usize {
+    devs.iter().map(|d| inner_latency(d, sr)).sum()
 }
 
 /// A chain's hold-up: its devices' one after another.
@@ -1271,6 +1294,9 @@ impl Take {
 }
 
 pub struct Rt {
+    /// (tests: the next `render` panics, as a bug in the engine's own code would)
+    #[cfg(test)]
+    pub fail_next: bool,
     /// What the screen reads without the lock (written by `publish`)
     pub readout: Arc<Readout>,
     /// Worker threads for the tracks' devices (made when first needed)
@@ -1374,6 +1400,9 @@ pub struct Rt {
     route_taps_on: Vec<bool>,
     route_in: Vec<Vec<Vec<f32>>>,
     route_in_on: Vec<bool>,
+    /// the notes each track gets from another (its MIDI From, or the other's MIDI To), kept
+    /// with their room so passing them on asks for no memory (#594)
+    midi_route: Vec<Vec<Ev>>,
     route_tmp: Vec<Vec<f32>>,
     route_inc: Vec<Vec<f32>>,
     /// The worker pool's jobs and the tracks kept on the audio thread, per wave (room kept).
@@ -2441,17 +2470,21 @@ fn sample_lerp(ch: &[f32], pos: f64) -> f32 {
 }
 
 fn follow_slot(track: &Track, current: usize, action: FollowAction, seed: u64) -> Option<usize> {
-    let slots: Vec<usize> = track.slots.iter().enumerate().filter_map(|(i, c)| c.as_ref().map(|_| i)).collect();
-    let alternatives: Vec<usize> = slots.iter().copied().filter(|i| *i != current).collect();
+    // the clips a follow action can go to: deactivated ones are skipped, as they'd play
+    // silence (#600); counted in place, no lists made on the audio thread
+    let slots = || track.slots.iter().enumerate().filter_map(|(i, c)| c.as_ref().filter(|c| c.active).map(|_| i));
+    let pick = |n: usize, it: &mut dyn Iterator<Item = usize>| it.nth(seed as usize % n.max(1));
     match action {
         FollowAction::None | FollowAction::Stop => None,
         FollowAction::PlayAgain => Some(current),
-        FollowAction::First => slots.first().copied(),
-        FollowAction::Last => slots.last().copied(),
-        FollowAction::Next => slots.iter().copied().find(|i| *i > current).or_else(|| slots.first().copied()),
-        FollowAction::Previous => slots.iter().copied().rev().find(|i| *i < current).or_else(|| slots.last().copied()),
-        FollowAction::Any => slots.get(seed as usize % slots.len().max(1)).copied(),
-        FollowAction::Other => alternatives.get(seed as usize % alternatives.len().max(1)).copied(),
+        FollowAction::First => slots().next(),
+        FollowAction::Last => slots().next_back(),
+        FollowAction::Next => slots().find(|i| *i > current).or_else(|| slots().next()),
+        FollowAction::Previous => slots().rev().find(|i| *i < current).or_else(|| slots().next_back()),
+        FollowAction::Any => pick(slots().count(), &mut slots()),
+        FollowAction::Other => pick(slots().filter(|i| *i != current).count(), &mut slots().filter(|i| *i != current)),
+        // (that row's clip, when it is there and switched on)
+        FollowAction::Jump(k) => track.slots.get(k).and_then(|c| c.as_ref()).filter(|c| c.active).map(|_| k),
     }
 }
 
@@ -2467,6 +2500,8 @@ impl Rt {
 
     fn build(song: &Song, sr: f32, offline: bool) -> Self {
         let mut rt = Self {
+            #[cfg(test)]
+            fail_next: false,
             readout: Arc::new(Readout::default()),
             song: Arc::new(crate::model::grooved(song)),
             sr,
@@ -2523,6 +2558,7 @@ impl Rt {
             route_taps_on: vec![],
             route_in: vec![],
             route_in_on: vec![],
+            midi_route: vec![],
             route_tmp: vec![vec![0.0; CHUNK]; 2],
             route_inc: vec![vec![0.0; CHUNK]; 2],
             wave_jobs: vec![],
@@ -2732,6 +2768,7 @@ impl Rt {
         self.route_in.resize_with(nt, || vec![vec![0.0; CHUNK]; 2]);
         self.route_taps_on.resize(nt, false);
         self.route_in_on.resize(nt, false);
+        self.midi_route.resize_with(nt, || Vec::with_capacity(512));
         self.wave_jobs.reserve(nt.saturating_sub(self.wave_jobs.len()));
         self.wave_here.reserve(nt.saturating_sub(self.wave_here.len()));
         for u in song.all_tracks().flat_map(|t| sidechains_deep(&t.devices)) {
@@ -2794,8 +2831,14 @@ impl Rt {
             reserve_line(&mut tr.pline, room);
             reserve_line(&mut tr.tline, room);
             reserve_devs(&mut tr.devs, room);
+            // (the sends' wait, the cue's and Main Out 5.1's too - #592)
+            tr.sline.reserve(room.saturating_sub(tr.sline.len()));
         }
         reserve_line(&mut self.mline, room);
+        reserve_line(&mut self.qline, room);
+        for (line, _) in self.sur_lag.iter_mut() {
+            reserve_line(line, room);
+        }
         self.cline.reserve(room.saturating_sub(self.cline.len()));
         self.lag_room = self.lag_room.max(room);
     }
@@ -3165,6 +3208,23 @@ impl Rt {
     /// Writes what the screen reads (meters, position, the tracks' playing state) into the
     /// readout, which the screen reads without the lock; the meters start again. The sound
     /// card's callback calls it after each block (no allocation: atomic stores only).
+    /// `render` and `publish` for the output callback: a panic in the engine's own code costs
+    /// that callback (silence), not the program - unwinding into the system's audio callback
+    /// would abort it with unsaved work lost (#598). False when it panicked.
+    pub fn render_safely(&mut self, frames: usize) -> bool {
+        let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.render(frames))).is_ok()
+            && std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.publish())).is_ok();
+        if !ok {
+            // (silence, sized for this callback whatever state the panic left them in)
+            for (b, ch) in [(&mut self.out, 2), (&mut self.cue_out, 2), (&mut self.ext_out, EXT_CH)] {
+                b.clear();
+                b.resize(frames * ch, 0.0);
+            }
+            self.out6.clear();
+        }
+        ok
+    }
+
     pub fn publish(&mut self) {
         use std::sync::atomic::Ordering::{Relaxed, Release};
         let r = &*self.readout;
@@ -3213,6 +3273,10 @@ impl Rt {
 
     /// Renders `frames` stereo frames into `self.out` (interleaved).
     pub fn render(&mut self, frames: usize) {
+        #[cfg(test)]
+        if std::mem::take(&mut self.fail_next) {
+            panic!("a test's engine panic");
+        }
         self.out_frames = frames;
         self.out.resize(frames * 2, 0.0);
         self.cue_out.resize(frames * 2, 0.0);
@@ -3522,7 +3586,7 @@ impl Rt {
         // (this block's routing starts empty: the kept buffers are only marked unused)
         self.route_taps_on.iter_mut().for_each(|b| *b = false);
         self.route_in_on.iter_mut().for_each(|b| *b = false);
-        let mut midi_in: HashMap<usize, Vec<Ev>> = HashMap::new();
+        self.midi_route.iter_mut().for_each(Vec::clear);
         // the tracks some device listens to (Sidechain)
         let sc_wanted = &bp.sc_wanted;
         self.sc_bus.retain(|k, _| sc_wanted.contains(k));
@@ -3769,10 +3833,14 @@ impl Rt {
                 }
             }
             // notes passed on by another track (its MIDI To, or this track's MIDI From)
-            if let Some(evs) = midi_in.remove(&ti)
-                && hears {
-                    tr.events.extend(evs);
+            if let Some(evs) = self.midi_route.get_mut(ti) {
+                if hears {
+                    // (append keeps the route's room for the next block)
+                    tr.events.append(evs);
+                } else {
+                    evs.clear();
                 }
+            }
             // sound passed on by another track (its Audio To, or this track's Audio From): kept
             // aside while the track's own sound waits for it (Delay Compensation), then added
             let mut incoming = false;
@@ -3934,9 +4002,10 @@ impl Rt {
             // pass the notes on (after this track's MIDI effects) to the tracks fed by it
             if !plain && !tr.events.is_empty() {
                 for (j, _) in song.tracks.iter().enumerate() {
-                    if plan.midi_to[ti] == Some(j) || plan.midi_from[j] == Some(ti) {
-                        midi_in.entry(j).or_default().extend(tr.events.iter().copied());
-                    }
+                    if (plan.midi_to[ti] == Some(j) || plan.midi_from[j] == Some(ti))
+                        && let Some(to) = self.midi_route.get_mut(j) {
+                            to.extend(tr.events.iter().copied());
+                        }
                 }
             }
 
@@ -4231,7 +4300,9 @@ impl Rt {
                 self.cpos = 0;
             }
         } else if self.cline.len() != click_lag {
-            self.cline = vec![0.0; click_lag];
+            // (within the room reserved for it: nothing asked for here - #592)
+            self.cline.clear();
+            self.cline.resize(click_lag, 0.0);
             self.cpos = 0;
         }
         for i in 0..n {
@@ -4387,7 +4458,9 @@ fn mix_out(t: &Track, tr: &mut TrackRt, n: usize, any_solo: bool, xf: f32, ret: 
             tr.spos = 0;
         }
     } else if tr.sline.len() != send_lag {
-        tr.sline = vec![[0.0; 4]; send_lag];
+        // (within the room reserved for it - #592)
+        tr.sline.clear();
+        tr.sline.resize(send_lag, [0.0; 4]);
         tr.spos = 0;
     }
     let sends_on = (0..t.sends.len()).any(|si| send_val(si) > 0.0);
@@ -4465,7 +4538,9 @@ fn mix_out(t: &Track, tr: &mut TrackRt, n: usize, any_solo: bool, xf: f32, ret: 
                 *d += v;
             }
         }
-        if sends_on {
+        // (the lag line runs on while every send is down, so a send raised later takes the
+        // sound of `send_lag` samples ago, not what was left from when it was last up - #595)
+        if sends_on || send_lag > 0 {
             // what the sends take: now, or as it was `send_lag` samples ago
             let mut pre_l = [0.0f32; CHUNK];
             let mut pre_r = [0.0f32; CHUNK];
@@ -4480,7 +4555,7 @@ fn mix_out(t: &Track, tr: &mut TrackRt, n: usize, any_solo: bool, xf: f32, ret: 
                     [pre_l[i], pre_r[i], post_l[i], post_r[i]] = old;
                 }
             }
-            for si in 0..t.sends.len() {
+            for si in (0..t.sends.len()).filter(|_| sends_on) {
                 let s = &send_val(si);
                 if *s <= 0.0 {
                     continue;
@@ -5698,7 +5773,7 @@ fn process_rack(d: &mut DevRt, events: &[Ev], ctl: &[Ctl], notes: NoteCtx, buf: 
     let mut sum = [[0.0f32; CHUNK]; 2];
     let mut hit = None;
     // Delay Compensation inside the rack: every chain lines up with its slowest
-    let slowest = d.chains.iter().map(|c| chain_devs_latency(&c.devs, sr, 0)).max().unwrap_or(0);
+    let slowest = d.chains.iter().map(|c| chain_inner_latency(&c.devs, sr)).max().unwrap_or(0);
     for (ci, ch) in d.chains.iter_mut().enumerate() {
         if ch.mute || (any_solo && !ch.solo) {
             // a chain muted or soloed out still lets go of its notes (else a note held as it
@@ -5709,7 +5784,7 @@ fn process_rack(d: &mut DevRt, events: &[Ev], ctl: &[Ctl], notes: NoteCtx, buf: 
                 let m = n.min(c.len());
                 c[..m].fill(0.0);
             }
-            let mine = chain_devs_latency(&ch.devs, sr, 0);
+            let mine = chain_inner_latency(&ch.devs, sr);
             lag_block(&mut ch.lag, &mut ch.lag_pos, slowest.saturating_sub(mine), &mut ch.buf, n);
             continue;
         }
@@ -5798,7 +5873,7 @@ fn process_rack(d: &mut DevRt, events: &[Ev], ctl: &[Ctl], notes: NoteCtx, buf: 
             probe_update(dv, &ch.buf, n);
         }
         ch.evs = evs;
-        let mine = chain_devs_latency(&ch.devs, sr, 0);
+        let mine = chain_inner_latency(&ch.devs, sr);
         lag_block(&mut ch.lag, &mut ch.lag_pos, slowest.saturating_sub(mine), &mut ch.buf, n);
         let (gl, gr) = pan_gains(ch.pan);
         let g = ch.gain * sel_gain;
@@ -6339,6 +6414,8 @@ impl Engine {
         let rt = self.rt.clone();
         let chans = (config.channels as usize).max(1);
         let (problems, lost) = (self.problems.clone(), self.output_lost.clone());
+        let problems_cb = self.problems.clone();
+        let mut reported = false;
         let name = self.device_name.clone();
         device
             .build_output_stream(
@@ -6351,14 +6428,20 @@ impl Engine {
                         Ok(g) => g,
                         Err(p) => p.into_inner(),
                     };
-                    s.render(frames);
+                    // (and the screen's meters and state, without it taking the lock)
+                    if !s.render_safely(frames) && !reported {
+                        // (said once: the next callbacks go on as usual)
+                        reported = true;
+                        if let Ok(mut g) = problems_cb.lock()
+                            && g.len() < 16 {
+                                g.push("The audio engine hit an internal error; that moment was silenced. Please save your work.".to_string());
+                            }
+                    }
                     let budget = frames as f64 / s.sr.max(1.0) as f64;
                     if budget > 0.0 {
                         let load = (started.elapsed().as_secs_f64() / budget * 100.0) as f32;
                         s.load = if load > s.load { load } else { s.load * 0.97 + load * 0.03 };
                     }
-                    // the screen's meters and state, without it taking the lock
-                    s.publish();
                     // Main Out and Cue Out pick output pairs; one the card doesn't have falls back
                     // to 1/2 (a cue without a pair of its own then plays with the main mix)
                     let pairs = (chans / 2).max(1);
@@ -6704,7 +6787,8 @@ pub fn render_session_clip(song: &Song, ti: usize, slot: usize, sr: u32) -> Resu
         return Ok((data, beats));
     }
     let sr = sr.max(8000) as f64;
-    let frames = ((len * 60.0 / s.tempo * sr).round() as usize).max(1);
+    // (as long as the render plays it: at the tempo lane's tempo where there is one - #599)
+    let frames = ((crate::model::secs_between(&s, 0.0, len) * sr).round() as usize).max(1);
     let total = data.len() / 2;
     if total > frames {
         let tail: Vec<f32> = data[frames * 2..].to_vec();
@@ -6879,6 +6963,88 @@ mod launch_tests {
         assert_eq!(follow_slot(track, 3, FollowAction::Previous, 0), Some(0));
         assert_eq!(follow_slot(track, 0, FollowAction::Other, 0), Some(3));
         assert_eq!(follow_slot(track, 3, FollowAction::Stop, 0), None);
+    }
+
+    /// #595: a send raised again takes the sound of `send_lag` samples ago, not the tail left in
+    /// the lag line from when it was last up.
+    #[test]
+    fn a_send_raised_again_sends_no_old_audio() {
+        let song = Song::default_set();
+        let mut t = song.tracks[0].clone();
+        t.sends = vec![1.0];
+        t.mute = false;
+        let mut tr = TrackRt::new();
+        let n = CHUNK;
+        let lag = 3 * CHUNK;
+        let mut ret = vec![vec![vec![0.0f32; n]; 2]];
+        let mut master = vec![vec![0.0f32; n]; 2];
+        let mut block = |t: &Track, tr: &mut TrackRt, level: f32| -> f32 {
+            for ch in tr.buf.iter_mut() {
+                ch[..n].fill(level);
+            }
+            for ch in ret[0].iter_mut().chain(master.iter_mut()) {
+                ch.fill(0.0);
+            }
+            mix_out(t, tr, n, false, 0.5, &mut ret, &mut master, None, None, &[], lag, None, 48000.0);
+            ret[0][0].iter().chain(ret[0][1].iter()).fold(0.0f32, |a, v| a.max(v.abs()))
+        };
+        // loud with the send up, long enough to fill the lag line
+        for _ in 0..8 {
+            block(&t, &mut tr, 1.0);
+        }
+        // then silent with the send down, for longer than the lag
+        t.sends[0] = 0.0;
+        for _ in 0..8 {
+            block(&t, &mut tr, 0.0);
+        }
+        // the send comes back up on silence: nothing reaches the return
+        t.sends[0] = 1.0;
+        for k in 0..6 {
+            let got = block(&t, &mut tr, 0.0);
+            assert!(got < 1e-6, "block {k} after raising the send let old audio through: {got}");
+        }
+    }
+
+    /// #619: a Jump goes to its row's clip, and to none when that row is empty or switched off.
+    #[test]
+    fn a_jump_goes_to_its_rows_clip() {
+        let (mut song, _) = song_with_clips();
+        let track = &song.tracks[0];
+        assert_eq!(follow_slot(track, 3, FollowAction::Jump(0), 0), Some(0));
+        assert_eq!(follow_slot(track, 3, FollowAction::Jump(1), 0), None, "an empty row");
+        song.tracks[0].slots[0].as_mut().unwrap().active = false;
+        assert_eq!(follow_slot(&song.tracks[0], 3, FollowAction::Jump(0), 0), None, "a switched-off clip");
+    }
+
+    /// #600: a follow action never goes to a deactivated clip (it'd play silence).
+    #[test]
+    fn follow_actions_skip_deactivated_clips() {
+        let (mut song, _) = song_with_clips();
+        let track = &mut song.tracks[0];
+        let mut off = Clip::midi("Off", track.color, 1.0);
+        off.active = false;
+        track.slots[2] = Some(off);
+        track.slots[5] = Some(Clip::midi("C", track.color, 1.0));
+        let track = &song.tracks[0];
+        assert_eq!(follow_slot(track, 0, FollowAction::Next, 0), Some(3));
+        assert_eq!(follow_slot(track, 3, FollowAction::Previous, 0), Some(0));
+        assert_eq!(follow_slot(track, 5, FollowAction::Last, 0), Some(5));
+        let mut song2 = song.clone();
+        song2.tracks[0].slots[0].as_mut().unwrap().active = false;
+        assert_eq!(follow_slot(&song2.tracks[0], 5, FollowAction::First, 0), Some(3));
+        assert_eq!(follow_slot(&song2.tracks[0], 3, FollowAction::Previous, 0), Some(5), "wraps past the deactivated ones");
+        for seed in 0..40 {
+            for a in [FollowAction::Any, FollowAction::Other] {
+                let got = follow_slot(track, 0, a, seed);
+                assert!(matches!(got, Some(0 | 3 | 5)), "{a:?} seed {seed}: {got:?}");
+                if a == FollowAction::Other {
+                    assert_ne!(got, Some(0));
+                }
+            }
+        }
+        // every live clip can come up
+        let any: std::collections::BTreeSet<_> = (0..40).filter_map(|s| follow_slot(track, 0, FollowAction::Any, s)).collect();
+        assert_eq!(any.into_iter().collect::<Vec<_>>(), vec![0, 3, 5]);
     }
 
     #[test]
@@ -9493,9 +9659,7 @@ mod track_delay_tests {
         network_sync_check(std::time::Duration::ZERO);
     }
 
-    /// The same check with the test paused 200 ms after the first stamp, as a busy machine does
-    /// (#85). (Not after the second: there a pause past 75 ms moves the others beyond the "just
-    /// ahead" skip, so this copy waits a bar - #85 is fixed only for the first check.)
+    /// The same check with the test paused 200 ms after each stamp, as a busy machine does (#85).
     #[test]
     fn network_sync_check_allows_for_a_paused_test() {
         network_sync_check(std::time::Duration::from_millis(200));
@@ -9517,14 +9681,18 @@ mod track_delay_tests {
         // starting from the bar line, this copy waits 2.5 beats so its bar starts with theirs
         assert!((rt.beat + 2.5).abs() < sl, "{}", rt.beat);
         assert!((rt.clock.rem_euclid(4.0) - 1.5).abs() < sl);
-        // a little ahead of them: it skips forward instead of waiting a whole bar
+        // a little ahead of them: it skips forward instead of waiting a whole bar (the session
+        // read at the time it was stamped: a pause here moved the others past the skip, and the
+        // copy waited a bar - #85)
         rt.stop();
         let t0 = now_ns();
         rt.readout.set_session(Some((0.1, t0, 2.0, 4.0)));
+        rt.readout.test_now.store(t0, std::sync::atomic::Ordering::Relaxed);
         rt.beat = 0.0;
+        std::thread::sleep(pause);
         rt.play();
-        let sl = slack(t0);
-        assert!(rt.beat > 0.0 && rt.beat < 0.25 + sl, "{}", rt.beat);
+        rt.readout.test_now.store(0, std::sync::atomic::Ordering::Relaxed);
+        assert!(rt.beat > 0.0 && rt.beat < 0.25 + 0.02, "{}", rt.beat);
         // the trim makes the beat move faster
         rt.readout.set_session(None);
         let before = rt.beat;
@@ -10819,6 +10987,21 @@ mod tempo_lane_render_tests {
         let (data, beats) = render_track(&s, 0, 48_000).expect("renders");
         assert!((data.len() as f64 / 2.0 / 48_000.0 - 10.0).abs() < 0.05, "8 s and the 2 s tail: {}", data.len() / 2);
         assert!((beats - 10.0).abs() < 1e-6, "its length in beats at the lane's tempo: {beats}");
+        // a looping session clip is cut and folded where the render ends it: 4 beats at the
+        // lane's 60 BPM are 4 s, not the 2 s the Set's 120 BPM would give (#599)
+        let mut s = slowing_song();
+        let mut c = Clip::midi("loop", [0, 0, 0], 4.0);
+        c.looping = true;
+        c.notes.push(Note { pitch: 60, start: 3.0, len: 0.5, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
+        s.tracks[0].slots[0] = Some(c);
+        let synth = s.device("subtractive_synth").unwrap();
+        s.tracks[0].devices.push(synth);
+        let (data, beats) = render_session_clip(&s, 0, 0, 48_000).expect("renders");
+        assert!((beats - 4.0).abs() < 1e-9);
+        assert_eq!(data.len() / 2, 4 * 48_000, "4 s of loop");
+        // the note at beat 3 (3 s in) is there, not folded away
+        let at3 = data[3 * 48_000 * 2..(3 * 48_000 + 12_000) * 2].iter().fold(0.0f32, |a, v| a.max(v.abs()));
+        assert!(at3 > 1e-3, "the note at beat 3 sounds at 3 s: {at3}");
     }
 }
 
@@ -10931,7 +11114,26 @@ mod playing_alloc_tests {
             let mut rack = s.device("rack").unwrap();
             rack.chains = vec![crate::model::Chain { name: "Duck".into(), devices: vec![comp], ..Default::default() }];
             s.tracks[b].devices.push(rack);
+            // ...and notes passed on: an arpeggiator track with no instrument plays into Keys
+            // (MIDI To), which hears it (#594)
+            let d = s.add_track(TrackKind::Midi, 3);
+            let e = s.add_track(TrackKind::Midi, 4);
+            s.tracks[d].name = "Arp".into();
+            s.tracks[e].name = "Keys".into();
+            let mut arp_clip = Clip::midi("a", [0, 0, 0], 4.0);
+            for k in 0..16 {
+                arp_clip.notes.push(Note { pitch: 48 + k as u8, start: k as f64 * 0.25, len: 0.2, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
+            }
+            arp_clip.looping = true;
+            s.tracks[d].arrangement.push(ArrClip::new(0.0, 64.0, arp_clip));
+            let arp = s.device("midi_arp").unwrap();
+            s.tracks[d].devices.push(arp);
+            s.tracks[d].output = format!("{}-Keys", e + 1);
+            let keys_synth = s.device("subtractive_synth").unwrap();
+            s.tracks[e].devices.push(keys_synth);
+            s.tracks[e].monitor = 0;
             s.fix();
+            assert_eq!(crate::model::routing_plan(&s).midi_to[d], Some(e), "Arp plays into Keys");
             s
         };
         for (name, s) in [("demo", crate::model::demo_song()), ("demo3", crate::demo_song3::song()), ("busy", busy), ("recording", recording), ("routed", routed)] {
@@ -11231,6 +11433,26 @@ mod lag_room_tests {
         assert!(room(&rt.tracks[&top].dline) >= 3 * one, "room {} for a wait of {}", room(&rt.tracks[&top].dline), 3 * one);
     }
 
+    /// An External Audio Effect inside a rack reaches no hardware, so it holds nothing up; on
+    /// the track itself it counts its round trip and Hardware Latency (#596).
+    #[test]
+    fn an_external_effect_in_a_rack_holds_nothing_up() {
+        let mut s = Song::empty();
+        let a = s.add_track(TrackKind::Audio, 0);
+        let b = s.add_track(TrackKind::Audio, 1);
+        let mut ext = s.device("ext_fx").unwrap();
+        ext.set("latency", 5.0);
+        let mut rack = s.device("rack").unwrap();
+        rack.chains = vec![crate::model::Chain { name: "Out".into(), devices: vec![ext.clone()], ..Default::default() }];
+        s.tracks[a].devices = vec![rack];
+        s.tracks[b].devices = vec![ext];
+        s.fix();
+        let rt = Rt::new_offline(&s, 48_000.0);
+        let lat = |t: usize| chain_devs_latency(&rt.tracks[&s.tracks[t].uid].devs, 48_000.0, 600);
+        assert_eq!(lat(a), 0, "in a rack: nothing");
+        assert_eq!(lat(b), 600 + 240, "on the track: round trip and 5 ms");
+    }
+
     #[test]
     fn the_room_counts_the_sound_card_round_trip_and_drum_kits() {
         let mut s = Song::empty();
@@ -11293,5 +11515,65 @@ mod lag_room_tests {
         rt.reserve_lag_room(want);
         rt.render(1_024);
         assert!(rt.pdc_total >= 30_000, "the new waits once there is room: {}", rt.pdc_total);
+    }
+
+    /// Once the room is reserved, the click's, the cue's, Main Out 5.1's and the sends' lines
+    /// take a new latency within it: none is made anew on the audio thread (#592).
+    #[test]
+    fn every_line_takes_a_new_latency_within_its_room() {
+        let (mut s, _) = nested_groups();
+        s.surround = true;
+        s.master.devices = vec![s.device("gain").unwrap()];
+        s.fix();
+        let mut rt = Rt::new(&s, 48_000.0);
+        for _ in 0..3 {
+            rt.render(1_024);
+        }
+        // the deepest group and Main start holding the sound back longer
+        let deepest = s.tracks.iter().rfind(|t| t.is_group).unwrap().uid;
+        rt.tracks.get_mut(&deepest).unwrap().devs[0].plugin = Box::new(Rises(9_000));
+        rt.tracks.get_mut(&s.master.uid).unwrap().devs[0].plugin = Box::new(Rises(5_000));
+        rt.render(1_024);
+        let want = rt.readout.lag_want.load(std::sync::atomic::Ordering::Relaxed);
+        rt.reserve_lag_room(want);
+        let ptrs = |rt: &Rt| -> Vec<usize> {
+            let mut v = vec![rt.cline.as_ptr() as usize];
+            v.extend(rt.qline.iter().map(|l| l.as_ptr() as usize));
+            v.extend(rt.sur_lag.iter().flat_map(|(l, _)| l.iter().map(|c| c.as_ptr() as usize)));
+            v.extend(s.tracks.iter().map(|t| rt.tracks[&t.uid].sline.as_ptr() as usize));
+            v
+        };
+        let before = ptrs(&rt);
+        for _ in 0..3 {
+            rt.render(1_024);
+        }
+        assert!(rt.pdc_total >= 14_000, "the new waits: {}", rt.pdc_total);
+        assert_eq!(rt.cline.len(), rt.pdc_total, "the click waits as long");
+        assert!(rt.qline.iter().all(|l| l.len() >= 5_000), "the cue waits for Main's devices");
+        assert!(rt.sur_lag[3..].iter().all(|(l, _)| l.iter().all(|c| c.len() >= 5_000)), "Main Out 5.1 waits for them too");
+        assert!(s.tracks.iter().any(|t| rt.tracks[&t.uid].sline.len() >= 9_000), "a member's sends wait for its group");
+        assert_eq!(ptrs(&rt), before, "every line kept the room reserved for it");
+    }
+}
+
+/// A panic in the engine's own code costs one callback of silence, not the program (#598).
+#[cfg(test)]
+mod engine_panic_tests {
+    use super::*;
+
+    #[test]
+    fn an_engine_panic_gives_silence_and_playing_goes_on() {
+        let s = crate::model::demo_song();
+        let mut rt = Rt::new_offline(&s, 48_000.0);
+        rt.back_to_arrangement();
+        rt.playing = true;
+        assert!(rt.render_safely(512));
+        rt.fail_next = true;
+        assert!(!rt.render_safely(512), "the panic is caught");
+        assert_eq!(rt.out.len(), 1024);
+        assert!(rt.out.iter().chain(&rt.cue_out).chain(&rt.ext_out).all(|v| *v == 0.0), "that callback is silent");
+        let beat = rt.beat;
+        assert!(rt.render_safely(512), "the next one plays");
+        assert!(rt.beat > beat, "time goes on");
     }
 }

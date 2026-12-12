@@ -539,6 +539,10 @@ pub enum FollowAction {
     Stop,
     /// Start the same clip again from its beginning.
     PlayAgain,
+    /// Launch the clip in this scene row (counted from 0; shown as "Jump to N" from 1): Create
+    /// Follow Action Chain's way back to where the chain starts (#619). Kept on its clip when
+    /// scenes are added or deleted (`Song::remap_scene_rows`).
+    Jump(usize),
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -2218,10 +2222,23 @@ impl Track {
         }
         let rk = self.devices.remove(di);
         let mixed = rk.chains.iter().any(|c| c.vol_db != 0.0 || c.pan != 0.0 || c.mute) || !rk.macro_maps.is_empty();
+        // (said too: chains side by side become one after another, and their zones go - #615)
+        let parallel = rk.chains.iter().filter(|c| !c.devices.is_empty()).count() > 1;
+        let zoned = rk.chains.iter().any(|c| c.solo || c.key_lo != 0 || c.key_hi != 127 || c.vel_lo > 1 || c.vel_hi != 127 || c.sel_lo != 0 || c.sel_hi != 127);
         for (k, dv) in rk.chains.into_iter().flat_map(|c| c.devices).enumerate() {
             self.devices.insert(di + k, dv);
         }
-        Ok(mixed.then(|| "Ungrouped: the chains' volume, pan and mute and the rack's macros are gone (Undo brings the rack back).".to_string()))
+        let mut lost: Vec<&str> = Vec::new();
+        if parallel {
+            lost.push("the chains played side by side and now play one after another, which changes the sound");
+        }
+        if mixed {
+            lost.push("the chains' volume, pan and mute and the rack's macros are gone");
+        }
+        if zoned {
+            lost.push("the chains' solo and their key, velocity and Chain Select zones are gone");
+        }
+        Ok((!lost.is_empty()).then(|| format!("Ungrouped: {} (Undo brings the rack back).", lost.join("; "))))
     }
 
     /// on a MIDI track, after the other MIDI effects (before the instrument); anything else at
@@ -3108,6 +3125,32 @@ impl Song {
     /// Scenes from row `from` on moved by `shift` rows (1 inserted above: 1; one deleted: -1):
     /// those still named by their old row number take the new one, as tracks named by their
     /// number do, so no stray number shows beside the row's own (#542).
+    /// Deletes scene `s` (never the last one left): its row of slots on every track, a frozen
+    /// track's kept copy included, the scene numbers after it, and everything that points at a
+    /// scene row. False when nothing was deleted. (`App::delete_scene` and the edit fuzz both
+    /// run this one routine - #629.)
+    pub fn delete_scene(&mut self, s: usize) -> bool {
+        if self.scenes.len() <= 1 || s >= self.scenes.len() {
+            return false;
+        }
+        self.scenes.remove(s);
+        self.renumber_scenes(s, -1);
+        for t in &mut self.tracks {
+            if s < t.slots.len() {
+                t.slots.remove(s);
+            }
+            if let Some(fz) = t.frozen.as_deref_mut().filter(|fz| s < fz.slots.len()) {
+                fz.slots.remove(s);
+            }
+            if s < t.no_stop.len() {
+                t.no_stop.remove(s);
+            }
+        }
+        let gone = s;
+        self.remap_scene_rows(move |k| if k == gone { None } else if k > gone { Some(k - 1) } else { Some(k) });
+        true
+    }
+
     pub fn renumber_scenes(&mut self, from: usize, shift: i64) {
         for (i, sc) in self.scenes.iter_mut().enumerate().skip(from) {
             let old = i as i64 + 1 - shift;
@@ -3131,6 +3174,15 @@ impl Song {
                 && let Some(n) = f(*s) {
                     *s = n;
                 }
+        }
+        // a Jump follow action keeps its clip: to its new row, or none when that row went
+        for t in self.tracks.iter_mut() {
+            let kept = t.frozen.as_deref_mut().map(|fz| &mut fz.slots);
+            for c in t.slots.iter_mut().chain(kept.into_iter().flat_map(|s| s.iter_mut())).flatten() {
+                if let FollowAction::Jump(k) = c.follow_action {
+                    c.follow_action = f(k).map_or(FollowAction::None, FollowAction::Jump);
+                }
+            }
         }
     }
 

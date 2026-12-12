@@ -117,7 +117,14 @@ fn builder() -> std::sync::mpsc::SyncSender<ToBuilder> {
                                 *g = Some((j.generation, j.key, lanes));
                             }
                         }
-                        Err(_) => log::error!("a Convolution Reverb response could not be built"),
+                        Err(_) => {
+                            log::error!("a Convolution Reverb response could not be built");
+                            // (said back as a build with no partitions, so the reverb stops
+                            // waiting for it and follows its controls again - #611)
+                            if let Ok(mut g) = j.done.lock() {
+                                *g = Some((j.generation, j.key, Vec::new()));
+                            }
+                        }
                     }
                 }
             }
@@ -247,6 +254,12 @@ impl Convolver {
         if generation != self.generation {
             // (asked for before a file was loaded or the rate changed: thrown away)
             self.let_go(lanes);
+            return;
+        }
+        if lanes.is_empty() {
+            // (that build failed: the old response stays, and it isn't asked for again until a
+            // control moves on - #611)
+            self.built = key;
             return;
         }
         for (new, old) in lanes.iter_mut().zip(self.lanes.iter_mut()) {
@@ -784,5 +797,31 @@ mod builder_panic_tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         assert!(done.lock().unwrap().is_some(), "the build after the one that panicked was made");
+    }
+
+    /// After a build that panicked, the reverb goes on following its controls (#611).
+    #[test]
+    fn the_reverb_follows_its_controls_after_a_failed_build() {
+        let mut c = Convolver::new();
+        c.prepare(48_000.0, 256, 2);
+        let mut io = vec![vec![0.0f32; 256]; 2];
+        c.process(&mut io, 256);
+        // a response that can't be built, asked for while sound plays
+        c.src = Some(Arc::new(Unreadable));
+        c.set_param("decay", 3.0);
+        let wait = |c: &mut Convolver, io: &mut Vec<Vec<f32>>, what: &str, until: &dyn Fn(&Convolver) -> bool| {
+            let t0 = std::time::Instant::now();
+            while !until(c) && t0.elapsed().as_secs() < 10 {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                c.process(io, 256);
+            }
+            assert!(until(c), "{what}");
+        };
+        wait(&mut c, &mut io, "the failed build stops being waited for", &|c| c.building.is_none());
+        // a control moved afterwards is built and used
+        c.src = None;
+        c.set_param("lowcut", 300.0);
+        wait(&mut c, &mut io, "Low Cut moved after the failure is built", &|c| c.building.is_none() && c.built == c.key());
+        assert!(!c.lanes.is_empty(), "a response in use");
     }
 }

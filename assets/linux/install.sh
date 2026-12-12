@@ -73,6 +73,16 @@ ask() {
     case "$a" in y|Y|yes|Yes) return 0 ;; *) return 1 ;; esac
 }
 
+# (an option it doesn't know - a typo, --uninstall, -h, --dir=FOLDER - is refused, not taken
+# for a plain install - #633)
+case "$1" in
+    "" | --remove | --dir) ;;
+    *)
+        echo "Unknown option: $1" >&2
+        echo "Usage: sh install.sh [--dir FOLDER | --remove]" >&2
+        exit 1 ;;
+esac
+
 if [ "$1" = "--remove" ]; then
     rm -f "${old_dir:-$HOME/.local/bin}/ablecraft" "$apps_dir/ablecraft.desktop" "$mime_dir/packages/ablecraft-mime.xml"
     for d in "$icons_dir"/*/apps; do
@@ -99,11 +109,17 @@ case "$bin_dir" in
         exit 1 ;;
 esac
 
-# the program: the download's, or the source folder's build
+# the program: the download's, or the source folder's build (in CARGO_TARGET_DIR when that is
+# set, as the build scripts use it; a relative one from the source folder - #632)
+target_dir="${CARGO_TARGET_DIR:-$here/target}"
+case "$target_dir" in
+    /*) ;;
+    *) target_dir="$here/$target_dir" ;;
+esac
 binary="$here/ablecraft"
-[ -x "$binary" ] || binary="$here/target/release/ablecraft"
+[ -x "$binary" ] || binary="$target_dir/release/ablecraft"
 if [ ! -x "$binary" ]; then
-    echo "No AbleCraft program next to this script, nor a build at $here/target/release - build it first: cargo build --release --offline" >&2
+    echo "No AbleCraft program next to this script, nor a build at $target_dir/release - build it first: cargo build --release --offline" >&2
     exit 1
 fi
 version=""
@@ -140,7 +156,9 @@ done
 mkdir -p "$apps_dir"
 {
     grep -v '^Exec=' "$here/assets/linux/ablecraft.desktop"
-    printf 'Exec="%s/ablecraft" %%f\n' "$bin_dir"
+    # (a % in the path written %%, as the desktop-entry rules ask: one alone starts a field
+    # code, and the entry broke - #631)
+    printf 'Exec="%s/ablecraft" %%f\n' "$(printf '%s' "$bin_dir" | sed 's/%/%%/g')"
 } > "$apps_dir/ablecraft.desktop"
 chmod 644 "$apps_dir/ablecraft.desktop"
 

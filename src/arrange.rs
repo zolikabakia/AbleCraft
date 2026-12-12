@@ -15,7 +15,8 @@ pub enum Drag {
     /// copy stays where the clip was (and its automation stays with that copy).
     /// `clip`: its id, so the drag follows it (and ends when it is gone).
     ArrMove { track: usize, idx: usize, grab: f64, copy: bool, clip: u64 },
-    ArrResize { track: usize, idx: usize },
+    /// `clip`: its id, so the drag follows it (and ends when it is gone - #621).
+    ArrResize { track: usize, idx: usize, clip: u64 },
     LoopMove { grab: f64 },
     LoopStart,
     LoopEnd,
@@ -24,7 +25,7 @@ pub enum Drag {
     /// Dragging an audio clip's fade-in or fade-out handle (`out` for the fade-out).
     /// `press`: where (screen x) it was grabbed, until the pointer has moved from there -
     /// nothing changes before that, so grabbing a cut piece's fade leaves its sound alone.
-    Fade { track: usize, idx: usize, out: bool, press: Option<f32> },
+    Fade { track: usize, idx: usize, out: bool, press: Option<f32>, clip: u64 },
     /// `copies`: a Ctrl+drag's copies were added (the last `copies` notes; the picks before them
     /// in `from`) - a release where it began takes them away again.
     Note { grab_beat: f64, grab_pitch: i32, orig: Vec<(usize, f64, u8)>, copies: usize, from: Vec<usize> },
@@ -751,7 +752,7 @@ impl App {
                 if eresp.drag_started() {
                     self.sel.set_clip(Some(ClipSel::Arr(ti, ci)));
                     if self.song.tracks[ti].frozen.is_none() {
-                        self.drag = Some(Drag::ArrResize { track: ti, idx: ci });
+                        self.drag = Some(Drag::ArrResize { track: ti, idx: ci, clip: self.song.tracks[ti].arrangement[ci].clip.id });
                     }
                 }
                 // audio clips: fades, drawn as lines from the bottom corners up to where the
@@ -783,7 +784,9 @@ impl App {
                         fp.line_segment([pos2(xo, yo_end), pos2(r.right(), y_out)], Stroke::new(1.2, line_col));
                     }
                     let show = resp.hovered() || selected || fi > 1e-9 || fo > 1e-9 || matches!(self.drag, Some(Drag::Fade { track, idx, .. }) if track == ti && idx == ci);
-                    for (out, hx) in [(false, xi.max(r.left() + 3.0).min(r.right() - 3.0)), (true, xo.min(r.right() - 3.0).max(r.left() + 3.0))] {
+                    // (none on a frozen track: its render can't be edited - #620)
+                    let fades_editable = self.song.tracks[ti].frozen.is_none();
+                    for (out, hx) in [(false, xi.max(r.left() + 3.0).min(r.right() - 3.0)), (true, xo.min(r.right() - 3.0).max(r.left() + 3.0))].into_iter().filter(|_| fades_editable) {
                         let hrr = Rect::from_center_size(pos2(hx, body_top + 3.0), vec2(9.0, 9.0));
                         let hresp = ui.interact(hrr.intersect(vis), Id::new(("fade", uid, ci, out)), Sense::DRAG);
                         if show || hresp.hovered() {
@@ -795,7 +798,7 @@ impl App {
                         }
                         if hresp.drag_started() {
                             self.sel.set_clip(Some(ClipSel::Arr(ti, ci)));
-                            self.drag = Some(Drag::Fade { track: ti, idx: ci, out, press: Some(hresp.interact_pointer_pos().map_or(hx, |p| p.x)) });
+                            self.drag = Some(Drag::Fade { track: ti, idx: ci, out, press: Some(hresp.interact_pointer_pos().map_or(hx, |p| p.x)), clip: self.song.tracks[ti].arrangement[ci].clip.id });
                         }
                         self.hint(&hresp, if out { "Fade Out" } else { "Fade In" }, "Drag sideways to set how long the clip fades in or out. Create Fades in the clip's menu adds short fades at both ends.");
                     }
@@ -870,7 +873,8 @@ impl App {
         // clip dragging
         // (a dragged clip is followed by its id: deleted, cut or moved by something else during
         // the drag, the drag ends - it never takes over the clip now in its old place)
-        if let Some(Drag::ArrMove { track, idx, clip, .. }) = self.drag.as_mut() {
+        // (a fade or resize drag too - #621)
+        if let Some(Drag::ArrMove { track, idx, clip, .. } | Drag::ArrResize { track, idx, clip } | Drag::Fade { track, idx, clip, .. }) = self.drag.as_mut() {
             let here = self.song.tracks.get(*track).and_then(|t| t.arrangement.get(*idx)).is_some_and(|a| a.clip.id == *clip);
             if !here {
                 match self.song.tracks.iter().enumerate().find_map(|(ti, t)| t.arrangement.iter().position(|a| a.clip.id == *clip).map(|ci| (ti, ci))) {
@@ -941,7 +945,7 @@ impl App {
                         }
                     }
                 }
-                Drag::Fade { track, idx, out, press } if down => {
+                Drag::Fade { track, idx, out, press, clip } if down => {
                     // (until the handle really moves nothing changes: a cut piece's fade keeps
                     // the level it carries from the cut)
                     let moved = match press {
@@ -949,7 +953,7 @@ impl App {
                         Some(px) => hover.is_some_and(|p| (p.x - px).abs() >= 2.0),
                     };
                     if moved && press.is_some() {
-                        self.drag = Some(Drag::Fade { track, idx, out, press: None });
+                        self.drag = Some(Drag::Fade { track, idx, out, press: None, clip });
                     }
                     if let Some(ac) = self.song.tracks.get_mut(track).and_then(|t| t.arrangement.get_mut(idx)).filter(|_| moved) {
                         // (each fade stays within the clip. A fade still longer than its piece - cut
@@ -978,14 +982,16 @@ impl App {
                     }
                 }
                 Drag::Fade { .. } => self.drag = None,
-                Drag::ArrResize { track, idx } if down => {
+                Drag::ArrResize { track, idx, .. } if down => {
                     if let Some(ac) = self.song.tracks.get_mut(track).and_then(|t| t.arrangement.get_mut(idx)) {
                         let ne = snap(pointer_beat).max(ac.start + grid.min(1.0));
                         let nl = ne - ac.start;
                         if (ac.len - nl).abs() > 1e-9 {
                             ac.len = nl;
                             if !ac.clip.looping && ac.clip.audio.is_none() {
-                                ac.clip.length = nl;
+                                // (a split's right piece starts part-way in: its clip runs on
+                                // from there - #617)
+                                ac.clip.length = ac.offset + nl;
                             }
                             self.changed();
                         }
@@ -1776,8 +1782,12 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
             return;
         }
         let color = t.color;
-        t.arrangement.push(ArrClip::new(start, len, Clip::midi("MIDI Clip", color, len)));
-        self.sel.set_clip(Some(ClipSel::Arr(ti, self.song.tracks[ti].arrangement.len() - 1)));
+        // (in place of what lay there, as a paste: not on top of it - #618)
+        let ac = ArrClip::new(start, len, Clip::midi("MIDI Clip", color, len));
+        let id = ac.clip.id;
+        t.replace_range(start, len, ac);
+        let ni = t.arrangement.iter().position(|a| a.clip.id == id).unwrap_or(0);
+        self.sel.set_clip(Some(ClipSel::Arr(ti, ni)));
         self.sel.set_track(TrackRef::Track(ti));
         self.arr_sel = None;
         self.sel.notes_mut().clear();
@@ -3441,5 +3451,165 @@ mod header_side_tests {
         assert!(plate.left() >= lane.right() - 1.0, "headers on the right: plate {plate:?}, lane {lane:?}");
         let (lane, plate) = place(&mut app, true);
         assert!(plate.right() <= lane.left() + 1.0, "headers on the left: plate {plate:?}, lane {lane:?}");
+    }
+}
+
+#[cfg(test)]
+mod arr_edit_tests {
+    use super::*;
+    use crate::model::{ArrClip, AudioRef, Clip};
+    use egui::{Event, PointerButton};
+
+    fn lane_clips_overlap(t: &crate::model::Track) -> bool {
+        let mut v: Vec<(f64, f64)> = t.arrangement.iter().map(|a| (a.start, a.start + a.len)).collect();
+        v.sort_by(|a, b| a.0.total_cmp(&b.0));
+        v.windows(2).any(|w| w[1].0 < w[0].1 - 1e-9)
+    }
+
+    fn draw(app: &mut App, h: &mut crate::testui::Harness, events: Vec<Event>) {
+        app.drop_zones.clear();
+        let mut view = |ui: &mut egui::Ui| app.arrange_view(ui);
+        h.frame(events, &mut view);
+    }
+
+    /// #617: the right piece of a split, resized, keeps playing from where it starts.
+    #[test]
+    fn resizing_a_split_pieces_end_keeps_its_notes_playing() {
+        let mut app = App::for_tests();
+        app.view = crate::app::View::Arrange;
+        let a = app.song.add_track(TrackKind::Midi, 0);
+        let uid = app.song.tracks[a].uid;
+        let mut c = Clip::midi("M", app.song.tracks[a].color, 8.0);
+        c.looping = false;
+        let (_, right) = ArrClip::new(0.0, 8.0, c).split(4.0);
+        assert!((right.offset - 4.0).abs() < 1e-9);
+        app.song.tracks[a].arrangement = vec![right];
+        let mut h = crate::testui::Harness::new(1400.0, 700.0);
+        draw(&mut app, &mut h, vec![]);
+        draw(&mut app, &mut h, vec![]);
+        let clip = h.rect_of(Id::new(("arrclip", uid, 0usize))).expect("the clip");
+        let edge = h.rect_of(Id::new(("arredge", uid, 0usize))).expect("its end");
+        let ppb = clip.width() / 4.0;
+        let from = edge.center();
+        let to = pos2(clip.left() + ppb * 7.0, from.y);
+        let ev = |at, pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Default::default() };
+        draw(&mut app, &mut h, vec![Event::PointerMoved(from)]);
+        draw(&mut app, &mut h, vec![ev(from, true)]);
+        for k in 1..=6 {
+            let p = from + (to - from) * (k as f32 / 6.0);
+            draw(&mut app, &mut h, vec![Event::PointerMoved(p)]);
+        }
+        draw(&mut app, &mut h, vec![ev(to, false)]);
+        let ac = &app.song.tracks[a].arrangement[0];
+        assert!(ac.len > 4.0 + 1e-9, "the piece got longer: {}", ac.len);
+        assert!((ac.clip.length - (ac.offset + ac.len)).abs() < 1e-9, "the clip runs to the piece's end: length {}, offset {}, len {}", ac.clip.length, ac.offset, ac.len);
+    }
+
+    /// #621: a resize drag whose clip is deleted partway through ends; it never takes over the
+    /// clip that slid into its place.
+    #[test]
+    fn a_resize_drag_never_jumps_to_another_clip() {
+        let mut app = App::for_tests();
+        app.view = crate::app::View::Arrange;
+        let a = app.song.add_track(TrackKind::Midi, 0);
+        let uid = app.song.tracks[a].uid;
+        let col = app.song.tracks[a].color;
+        app.song.tracks[a].arrangement = vec![ArrClip::new(0.0, 4.0, Clip::midi("A", col, 4.0)), ArrClip::new(8.0, 4.0, Clip::midi("B", col, 4.0))];
+        let mut h = crate::testui::Harness::new(1400.0, 700.0);
+        draw(&mut app, &mut h, vec![]);
+        draw(&mut app, &mut h, vec![]);
+        let clip = h.rect_of(Id::new(("arrclip", uid, 0usize))).expect("clip A");
+        let edge = h.rect_of(Id::new(("arredge", uid, 0usize))).expect("its end");
+        let ppb = clip.width() / 4.0;
+        let from = edge.center();
+        let ev = |at, pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Default::default() };
+        draw(&mut app, &mut h, vec![Event::PointerMoved(from)]);
+        draw(&mut app, &mut h, vec![ev(from, true)]);
+        for k in 1..=3 {
+            draw(&mut app, &mut h, vec![Event::PointerMoved(from + vec2(ppb * k as f32 * 0.5, 0.0))]);
+        }
+        // A goes while its end is held: B slides into its place in the list
+        app.song.tracks[a].arrangement.remove(0);
+        let to = pos2(clip.left() + ppb * 10.0, from.y);
+        for k in 1..=4 {
+            let p = from + (to - from) * (k as f32 / 4.0);
+            draw(&mut app, &mut h, vec![Event::PointerMoved(p)]);
+        }
+        draw(&mut app, &mut h, vec![ev(to, false)]);
+        let b = &app.song.tracks[a].arrangement[0];
+        assert_eq!(b.clip.name, "B");
+        assert!((b.len - 4.0).abs() < 1e-9 && (b.start - 8.0).abs() < 1e-9, "B untouched: start {}, len {}", b.start, b.len);
+    }
+
+    /// #618: a new empty MIDI clip takes the place of what lay there.
+    #[test]
+    fn a_new_midi_clip_replaces_what_lay_there() {
+        let mut app = App::for_tests();
+        let a = app.song.add_track(TrackKind::Midi, 0);
+        let color = app.song.tracks[a].color;
+        app.song.tracks[a].arrangement = vec![ArrClip::new(0.0, 8.0, Clip::midi("Old", color, 8.0))];
+        app.arr_new_midi_clip(a, 2.0, 2.0);
+        let t = &app.song.tracks[a];
+        assert!(!lane_clips_overlap(t), "no two clips on top of each other: {:?}", t.arrangement.iter().map(|c| (c.start, c.len)).collect::<Vec<_>>());
+        let Some(ClipSel::Arr(st, si)) = app.sel.clip() else { panic!("the new clip selected") };
+        assert_eq!(st, a);
+        assert_eq!(t.arrangement[si].clip.name, "MIDI Clip", "the selected one is the new clip");
+        assert!((t.arrangement[si].start - 2.0).abs() < 1e-9);
+    }
+
+    /// #620: a frozen track's clips stay as they are.
+    #[test]
+    fn a_frozen_tracks_clips_cant_be_faded_deleted_split_or_duplicated() {
+        let mut app = App::for_tests();
+        app.view = crate::app::View::Arrange;
+        let a = app.song.add_track(TrackKind::Audio, 0);
+        let uid = app.song.tracks[a].uid;
+        let mut c = Clip::midi("Render", app.song.tracks[a].color, 4.0);
+        let ch = vec![0.0f32; 48000];
+        c.audio = Some(AudioRef { path: "r.wav".into(), data: Some(std::sync::Arc::new(crate::model::AudioData::new(48000.0, vec![ch.clone(), ch]))) });
+        app.song.tracks[a].arrangement = vec![ArrClip::new(0.0, 4.0, c)];
+        let mut h = crate::testui::Harness::new(1400.0, 700.0);
+        // not frozen: the fade handles are there
+        draw(&mut app, &mut h, vec![]);
+        draw(&mut app, &mut h, vec![]);
+        assert!(h.rect_of(Id::new(("fade", uid, 0usize, false))).is_some(), "fade handles on a plain track");
+        app.song.tracks[a].frozen = Some(Box::new(app.song.tracks[a].clone()));
+        draw(&mut app, &mut h, vec![]);
+        draw(&mut app, &mut h, vec![]);
+        assert!(h.rect_of(Id::new(("fade", uid, 0usize, false))).is_none(), "no fade-in handle when frozen");
+        assert!(h.rect_of(Id::new(("fade", uid, 0usize, true))).is_none(), "no fade-out handle when frozen");
+        let before: Vec<(f64, f64)> = app.song.tracks[a].arrangement.iter().map(|c| (c.start, c.len)).collect();
+        app.sel.set_clip(Some(ClipSel::Arr(a, 0)));
+        app.start_marker = 2.0;
+        app.split_at_marker();
+        app.sel.set_clip(Some(ClipSel::Arr(a, 0)));
+        app.duplicate_selected();
+        app.sel.set_clip(Some(ClipSel::Arr(a, 0)));
+        app.pr_focus = false;
+        app.delete_selected();
+        let after: Vec<(f64, f64)> = app.song.tracks[a].arrangement.iter().map(|c| (c.start, c.len)).collect();
+        assert_eq!(after, before, "split, duplicate and delete left the frozen clip alone");
+    }
+
+    /// #622: Del removes every Ctrl+clicked clip, on every track, with the focused one.
+    #[test]
+    fn deleting_several_picked_clips_deletes_them_all() {
+        let mut app = App::for_tests();
+        app.view = crate::app::View::Arrange;
+        let ua = { let i = app.song.add_track(TrackKind::Midi, 0); app.song.tracks[i].uid };
+        let ub = { let i = app.song.add_track(TrackKind::Midi, 0); app.song.tracks[i].uid };
+        let at = |app: &App, u: u64| app.song.tracks.iter().position(|t| t.uid == u).unwrap();
+        let (a, b) = (at(&app, ua), at(&app, ub));
+        let col = app.song.tracks[a].color;
+        app.song.tracks[a].arrangement = (0..3).map(|k| ArrClip::new(k as f64 * 4.0, 4.0, Clip::midi(&format!("A{k}"), col, 4.0))).collect();
+        app.song.tracks[b].arrangement = (0..2).map(|k| ArrClip::new(k as f64 * 4.0, 4.0, Clip::midi(&format!("B{k}"), col, 4.0))).collect();
+        app.sel.set_multi(vec![(a, 0), (a, 2), (b, 1)]);
+        app.sel.set_clip(Some(ClipSel::Arr(a, 2)));
+        app.pr_focus = false;
+        app.delete_selected();
+        let names = |t: usize| app.song.tracks[t].arrangement.iter().map(|c| c.clip.name.clone()).collect::<Vec<_>>();
+        assert_eq!(names(a), vec!["A1".to_string()]);
+        assert_eq!(names(b), vec!["B0".to_string()]);
+        assert!(app.sel.multi().is_empty() && app.sel.clip().is_none());
     }
 }
