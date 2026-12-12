@@ -1,13 +1,13 @@
 # Fix groups
 
-The open findings of [`ISSUES(74).md`](../ISSUES(74).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(57).md`](../ISSUES(57).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-11 16:51 UTC: 7 groups with open work (15 open or partly fixed findings), and 13
-groups whose findings are all fixed and wait to be verified. 52 grouped findings are fixed and not
+As of 2026-12-11 22:10 UTC: 4 groups with open work (6 open or partly fixed findings), and 14
+groups whose findings are all fixed and wait to be verified. 44 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -23,11 +23,10 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #430 (Low - fixed, not yet verified): A push to main can cancel main's own release halfway through its upload
 - #434 (Low - fixed in part, see #565): Deleting a tag can cancel the review run of a branch with the same name
 
-## 2. Release packaging (1 High, 5 Medium, 4 Low)
+## 2. Release packaging (1 High, 5 Medium, 2 Low)
 
 **Shared fix:** Signing, notarization, runtime and file associations per platform.
 
-- #591 (Low): After building with `ablecraft.res` missing, putting it back still builds the Windows program without its icon (from #451's fix)
 - #567 (Low - fixed, not yet verified): A macOS build made without SIGN_IDENTITY isn't signed as a bundle, so a shared copy shows as 'damaged'
 - #563 (Low - fixed, not yet verified): The installers call a move between a release and its pre-release an update the wrong way round
 - #559 (Medium - fixed, not yet verified): Updating a Windows install made for all users can install a second copy instead (#342's fix doesn't cover it)
@@ -36,7 +35,6 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #16 (Medium): The Windows program is not signed, so SmartScreen warns about it
 - #342 (Medium - fixed in part, see #559): Installing a newer version gives no update prompt, and the install location is not remembered
 - #428 (Medium - fixed, not yet verified): On macOS, double-clicking a .ablecraft or .als file does not open it
-- #433 (Low - fixed, not yet verified): On Linux, .ablecraft files are not associated with AbleCraft
 
 ## 4. Tests that can pass without testing (5 Low)
 
@@ -48,40 +46,29 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #299 (Low - fixed, not yet verified): The stress report's "Wait now" column times a sync with nothing to do
 - #452 (Low - fixed, not yet verified): The capacity test and benchmark start mid-song without chasing the notes already sounding
 
-## 5. Audio thread: allocations, locks and thread starts (2 Medium, 5 Low)
+## 5. Audio thread: allocations, locks and thread starts (2 Medium, 1 Low)
 
 **Shared fix:** Give each device and the engine its buffers in `prepare`, use fixed-size lock-free queues, move frees and thread starts off the audio thread.
 
-- #583 (Low): Delay Compensation's reserved room is too small when tracks chain through groups or Audio From (#580's fix doesn't cover it)
-- #584 (Low): The room reserved for Delay Compensation leaves out External Audio Effect and External Instrument round trips
-- #585 (Low): A Drum Kit's own delay lines are never reserved, so its Delay Compensation still asks for memory on the audio thread
-- #586 (Low): A latency that rises between syncs still grows the delay lines on the audio thread
 - #574 (Low - fixed, not yet verified): After a device panics on a worker thread, its track's controller list is lost and grown again on the audio thread
 - #21 (Medium - fixed, not yet verified): The output waits on a lock shared with the input callback
 - #394 (Medium - fixed, not yet verified): The granular instruments look up controls by name inside per-sample and per-grain loops
 
-## 6. Interface details (5 Low)
+## 6. Interface details (3 Low)
 
 **Shared fix:** Small per-widget fixes.
 
-- #535 (Low - fixed, not yet verified): A saved thread count above this computer's cores shows no choice in Settings but stays in use
 - #531 (Low - fixed, not yet verified): Velocity Ramp uses the old values on the frame they are dragged or reset
 - #175 (Low - fixed, not yet verified): Cycle Blend's view caches analyses by memory address
 - #424 (Low - fixed, not yet verified): An effect added to an empty drum pad names its chain after the wrong note
-- #426 (Low - fixed, not yet verified): The metronome popup's Volume goes to 200 %, Settings' slider only to 150 %
 
-## 9. Interface work done every frame (3 Medium, 6 Low)
+## 9. Interface work done every frame (2 Medium, 2 Low)
 
 **Shared fix:** Cache what is read from disk or the engine, recompute only on change, and draw only what is visible.
 
-- #537 (Low - fixed, not yet verified): The craft theme's JSON is rebuilt before every frame
 - #536 (Low - fixed, not yet verified): Settings re-applies the performance settings every frame it is shown
-- #66 (Medium - fixed, not yet verified): The note editor copies the whole Set every frame when folded to the scale
 - #167 (Medium - fixed, not yet verified): Settings > Audio lists the system's inputs every frame
 - #168 (Medium - fixed, not yet verified): The browser does work that grows with the square of the list, every frame
-- #82 (Low - fixed, not yet verified): The interface takes the engine lock every frame to read the sample rate
-- #178 (Low - fixed, not yet verified): The status bar's clip overview copies the whole clip every frame
-- #290 (Low - fixed, not yet verified): With Settings open, the interface takes the engine lock several times a frame
 - #448 (Low - fixed, not yet verified): The MPE tab builds a curve for every note with expression each frame, visible or not
 
 ## 12. Command line and startup (1 Low)
@@ -90,28 +77,14 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #506 (Low - fixed, not yet verified): A launch whose hand-over write fails takes the single-instance socket from the copy still running
 
-## 13. Check and tool scripts (1 Medium, 4 Low)
+## 13. Check and tool scripts (1 Medium, 3 Low)
 
 **Shared fix:** Make the scripts fail clearly and run from anywhere.
 
 - #568 (Low - fixed, not yet verified): single-instance-check.py can end with a traceback instead of FAIL
 - #560 (Medium - fixed in part, see #590): mcp-check.py can hang for good, and reports PASS when `wait_for_change` never answers (#102 again)
-- #590 (Low): mcp-check.py passes when `wait_for_change` sees no change (#560's fix doesn't cover it)
 - #310 (Low - fixed, not yet verified): capture-popups' startup wait can crash or not wait at all
 - #436 (Low - fixed, not yet verified): remove-unused-files.ps1 cuts the first letter off every path when the repository is at a drive root
-
-## 19. Hanging notes (1 Medium)
-
-**Shared fix:** Track sounding notes per output and send note-offs whenever a route, chain, effect or the engine changes or stops.
-
-- #587 (Medium): A muted rack chain's Multi Sampler can drop note-offs once pedal messages fill its queue (from #578's fix)
-
-## 40. Tests' side effects on the machine (2 Low)
-
-**Shared fix:** Tests touch only what is theirs: no process-wide environment changes, folders of their own removed when done.
-
-- #588 (Low): `only_one_rewrites_the_golden_data` changes ABLECRAFT_WRITE_GOLDEN while the golden tests run, breaking a re-record (from #91's fix)
-- #589 (Low): The test build scans one fixed, guessable temp folder for plug-ins (from #582's fix)
 
 ## 22. Network Sync (1 Low)
 

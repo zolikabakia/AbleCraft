@@ -112,6 +112,10 @@ pub struct Note {
     /// The note's own expression (the MPE tab): pitch bend, slide and pressure curves.
     #[serde(default, skip_serializing_if = "Expr::is_empty")]
     pub expr: Expr,
+    /// Switched off (Deactivate Note, the 0 key): kept in the clip and drawn grey, but not
+    /// played.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub off: bool,
 }
 
 /// A track's Chain Mixer, if it has one (as on the person's running copy of the original: the
@@ -1135,7 +1139,7 @@ pub struct PluginTag {
 impl PluginTag {
     /// The tag for plug-in `id` from the last scan's list, when it is in it.
     pub fn of(id: &str) -> Option<PluginTag> {
-        crate::plugins::list().into_iter().find(|e| e.id == id).map(|e| PluginTag { name: e.name, vendor: e.vendor, format: e.format.to_string() })
+        crate::plugins::list().into_iter().find(|e| crate::plugins::same_plugin(id, &e.id)).map(|e| PluginTag { name: e.name, vendor: e.vendor, format: e.format.to_string() })
     }
 }
 
@@ -1996,6 +2000,26 @@ pub struct KeyScale {
 }
 
 impl KeyScale {
+    /// The nearest pitch in this key and scale (the lower one on a tie).
+    pub fn snap(&self, pitch: i32) -> u8 {
+        let p = pitch.clamp(0, 127);
+        if self.has(p as u8) {
+            return p as u8;
+        }
+        for d in 1..12 {
+            if p + d <= 127 && self.has((p + d) as u8) {
+                if p - d >= 0 && self.has((p - d) as u8) {
+                    return (p - d) as u8;
+                }
+                return (p + d) as u8;
+            }
+            if p - d >= 0 && self.has((p - d) as u8) {
+                return (p - d) as u8;
+            }
+        }
+        p as u8
+    }
+
     /// Whether `pitch` belongs to this key and scale.
     pub fn has(&self, pitch: u8) -> bool {
         let steps = SCALES.get(self.scale as usize).map(|s| s.1).unwrap_or(&[]);
@@ -2835,22 +2859,7 @@ impl Song {
 
     /// The nearest pitch in the song's scale (searching upward first on a tie).
     pub fn snap_pitch(&self, pitch: i32) -> u8 {
-        let p = pitch.clamp(0, 127);
-        if self.in_scale(p as u8) {
-            return p as u8;
-        }
-        for d in 1..12 {
-            if p + d <= 127 && self.in_scale((p + d) as u8) {
-                if p - d >= 0 && self.in_scale((p - d) as u8) {
-                    return (p - d) as u8;
-                }
-                return (p + d) as u8;
-            }
-            if p - d >= 0 && self.in_scale((p - d) as u8) {
-                return (p - d) as u8;
-            }
-        }
-        p as u8
+        self.key_scale().snap(pitch)
     }
 
     /// Every clip in the Set has an id of its own (`Clip::id`): a copy made anywhere (duplicate,
@@ -4030,7 +4039,7 @@ mod time_tests {
     #[test]
     fn a_note_carries_its_own_expression() {
         let mut c = Clip::midi("e", [1, 2, 3], 4.0);
-        c.notes.push(Note { pitch: 60, start: 1.0, len: 2.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() });
+        c.notes.push(Note { pitch: 60, start: 1.0, len: 2.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
         assert_eq!(expression_at(&c, 1.5), None, "no expression drawn yet");
         let e = &mut c.notes[0].expr;
         e.add(0, 0.0, 0.0);
@@ -4045,7 +4054,7 @@ mod time_tests {
         assert_eq!(c.notes[0].expr.lane(0).iter().map(|p| p[0]).collect::<Vec<_>>(), vec![0.0, 0.5, 1.0]);
         let back: Clip = serde_json::from_str(&serde_json::to_string(&c).unwrap()).unwrap();
         assert_eq!(back.notes[0].expr, c.notes[0].expr);
-        let plain = Note { pitch: 60, start: 0.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() };
+        let plain = Note { pitch: 60, start: 0.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false };
         assert!(!serde_json::to_string(&plain).unwrap().contains("expr"));
     }
 
@@ -4480,26 +4489,26 @@ pub fn demo_song() -> Song {
     let mut groove = Clip::midi("Groove", CLIP_COLORS[0], bar * 2.0);
     for b in 0..8 {
         let st = b as f64;
-        groove.notes.push(Note { pitch: 36, start: st, len: 0.25, vel: if b % 4 == 0 { 120 } else { 105 }, prob: 1.0, vel_dev: 0, expr: Default::default() });
-        groove.notes.push(Note { pitch: 42, start: st + 0.5, len: 0.25, vel: 80, prob: 1.0, vel_dev: 0, expr: Default::default() });
+        groove.notes.push(Note { pitch: 36, start: st, len: 0.25, vel: if b % 4 == 0 { 120 } else { 105 }, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
+        groove.notes.push(Note { pitch: 42, start: st + 0.5, len: 0.25, vel: 80, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
         if b % 2 == 1 {
-            groove.notes.push(Note { pitch: 38, start: st, len: 0.25, vel: 110, prob: 1.0, vel_dev: 0, expr: Default::default() });
+            groove.notes.push(Note { pitch: 38, start: st, len: 0.25, vel: 110, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
         }
     }
-    groove.notes.push(Note { pitch: 46, start: 7.5, len: 0.5, vel: 90, prob: 1.0, vel_dev: 0, expr: Default::default() });
-    groove.notes.push(Note { pitch: 39, start: 7.75, len: 0.25, vel: 70, prob: 1.0, vel_dev: 0, expr: Default::default() });
+    groove.notes.push(Note { pitch: 46, start: 7.5, len: 0.5, vel: 90, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
+    groove.notes.push(Note { pitch: 39, start: 7.75, len: 0.25, vel: 70, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
     let mut basic = Clip::midi("Four Floor", CLIP_COLORS[0], bar);
     for b in 0..4 {
-        basic.notes.push(Note { pitch: 36, start: b as f64, len: 0.25, vel: 115, prob: 1.0, vel_dev: 0, expr: Default::default() });
-        basic.notes.push(Note { pitch: 42, start: b as f64 + 0.5, len: 0.25, vel: 70, prob: 1.0, vel_dev: 0, expr: Default::default() });
+        basic.notes.push(Note { pitch: 36, start: b as f64, len: 0.25, vel: 115, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
+        basic.notes.push(Note { pitch: 42, start: b as f64 + 0.5, len: 0.25, vel: 70, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
     }
     let mut fill = groove.clone();
     fill.name = "Fill".into();
     fill.color = CLIP_COLORS[0];
     for k in 0..8 {
-        fill.notes.push(Note { pitch: [50, 48, 45, 43][k / 2], start: 6.0 + k as f64 * 0.25, len: 0.25, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() });
+        fill.notes.push(Note { pitch: [50, 48, 45, 43][k / 2], start: 6.0 + k as f64 * 0.25, len: 0.25, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
     }
-    fill.notes.push(Note { pitch: 49, start: 0.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() });
+    fill.notes.push(Note { pitch: 49, start: 0.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
 
     // bass
     let bi = s.add_track(TrackKind::Midi, 1);
@@ -4527,11 +4536,11 @@ pub fn demo_song() -> Song {
     let mut line = Clip::midi("Bassline", CLIP_COLORS[2], bar * 2.0);
     let seq: [(f64, u8); 10] = [(0.0, 33), (0.75, 33), (1.5, 45), (2.0, 33), (3.0, 36), (4.0, 29), (4.75, 29), (5.5, 41), (6.0, 31), (7.0, 31)];
     for (st, p) in seq {
-        line.notes.push(Note { pitch: p, start: st, len: 0.5, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() });
+        line.notes.push(Note { pitch: p, start: st, len: 0.5, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
     }
     let mut root = Clip::midi("Root Pulse", CLIP_COLORS[2], bar);
     for k in 0..8 {
-        root.notes.push(Note { pitch: 33, start: k as f64 * 0.5 + 0.5, len: 0.25, vel: 95, prob: 1.0, vel_dev: 0, expr: Default::default() });
+        root.notes.push(Note { pitch: 33, start: k as f64 * 0.5 + 0.5, len: 0.25, vel: 95, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
     }
 
     // keys
@@ -4551,13 +4560,13 @@ pub fn demo_song() -> Song {
     let mut chords = Clip::midi("Chords", CLIP_COLORS[3], bar * 2.0);
     for (i, chord) in [[57u8, 60, 64, 67], [53, 57, 60, 64], [55, 59, 62, 65], [55, 58, 62, 67]].iter().enumerate() {
         for &p in chord {
-            chords.notes.push(Note { pitch: p, start: i as f64 * 2.0, len: 1.9, vel: 85, prob: 1.0, vel_dev: 0, expr: Default::default() });
+            chords.notes.push(Note { pitch: p, start: i as f64 * 2.0, len: 1.9, vel: 85, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
         }
     }
     let mut stabs = Clip::midi("Stabs", CLIP_COLORS[3], bar);
     for st in [0.5, 1.5, 2.5, 3.25] {
         for p in [69u8, 72, 76] {
-            stabs.notes.push(Note { pitch: p, start: st, len: 0.25, vel: 90, prob: 1.0, vel_dev: 0, expr: Default::default() });
+            stabs.notes.push(Note { pitch: p, start: st, len: 0.25, vel: 90, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
         }
     }
 
@@ -4582,7 +4591,7 @@ pub fn demo_song() -> Song {
     let mut arp = Clip::midi("Arp", CLIP_COLORS[1], bar * 2.0);
     let pat = [69u8, 72, 76, 79, 76, 72];
     for k in 0..16 {
-        arp.notes.push(Note { pitch: pat[k % pat.len()], start: k as f64 * 0.5, len: 0.4, vel: 80 + (k % 3) as u8 * 10, prob: 1.0, vel_dev: 0, expr: Default::default() });
+        arp.notes.push(Note { pitch: pat[k % pat.len()], start: k as f64 * 0.5, len: 0.4, vel: 80 + (k % 3) as u8 * 10, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
     }
 
     // audio track (empty, for samples dropped from the browser)
@@ -5082,7 +5091,7 @@ mod routing_tests {
     fn huge_lengths_are_held_in_reach() {
         let mut s = Song::empty();
         let t = s.add_track(TrackKind::Midi, 0);
-        let note = |start: f64, len: f64| Note { pitch: 60, start, len, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() };
+        let note = |start: f64, len: f64| Note { pitch: 60, start, len, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false };
         let mut c = Clip::midi("huge", [0, 0, 0], 1e300);
         c.loop_start = 1e17;
         c.notes = vec![note(0.0, 1e12), note(1e300, 1.0)];
@@ -5101,7 +5110,7 @@ mod routing_tests {
     /// start isn't played again inside it (#172).
     #[test]
     fn duplicate_loop_copies_only_the_loop() {
-        let note = |start: f64| Note { pitch: 60, start, len: 0.5, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() };
+        let note = |start: f64| Note { pitch: 60, start, len: 0.5, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false };
         let mut c = Clip::midi("c", [0, 0, 0], 8.0);
         c.looping = true;
         c.loop_start = 4.0;
@@ -5118,7 +5127,7 @@ mod routing_tests {
         let ti = s.tracks.iter().position(|t| t.kind == TrackKind::Midi).unwrap();
         let mut c = Clip::midi("Straight", [200, 200, 200], 4.0);
         for k in 0..16 {
-            c.notes.push(Note { pitch: 60, start: k as f64 * 0.25, len: 0.2, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() });
+            c.notes.push(Note { pitch: 60, start: k as f64 * 0.25, len: 0.2, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
         }
         c.groove = Some(0);
         s.tracks[ti].slots[0] = Some(c.clone());
@@ -5134,7 +5143,7 @@ mod routing_tests {
         assert!((grooved(&s).tracks[ti].slots[0].as_ref().unwrap().notes[1].start - 0.25).abs() < 1e-12);
         let mut pg = PoolGroove::new(swing_groove("x", 0.25, 50.0));
         pg.quantize = 1.0;
-        let loose = [Note { pitch: 60, start: 0.27, len: 0.1, vel: 90, prob: 1.0, vel_dev: 0, expr: Default::default() }];
+        let loose = [Note { pitch: 60, start: 0.27, len: 0.1, vel: 90, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }];
         assert!((groove_notes(&loose, &pg, 1.0)[0].start - 0.25).abs() < 1e-9);
         // Random nudges the same way on every pass
         pg.random = 1.0;
@@ -5391,7 +5400,7 @@ mod step_note_tests {
 
     #[test]
     fn ctrl_arrows_walk_notes_like_the_original() {
-        let n = |pitch: u8, start: f64| Note { pitch, start, len: 0.25, vel: 100, prob: 1.0, vel_dev: 0, expr: Expr::default() };
+        let n = |pitch: u8, start: f64| Note { pitch, start, len: 0.25, vel: 100, prob: 1.0, vel_dev: 0, expr: Expr::default(), off: false };
         // C4 and G3 at 1.1, E3 at 1.2, C4 at 1.3 (stored in the order they were drawn)
         let notes = [n(72, 0.0), n(64, 0.25), n(72, 0.5), n(67, 0.0)];
         // Up from G3: the C4 above it, then on in time to E3, then C4 at 1.3, then nowhere
@@ -5422,7 +5431,7 @@ mod sanitize_tests {
         let mut s = Song::empty();
         let a = s.add_track(TrackKind::Midi, 0);
         let mut c = Clip::midi("c", [0, 0, 0], 4.0);
-        c.notes = vec![Note { pitch: 200, start: 0.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() }];
+        c.notes = vec![Note { pitch: 200, start: 0.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }];
         s.tracks[a].slots[0] = Some(c);
         let mut ms = s.device("multi_sampler").unwrap();
         ms.zones = vec![Zone::whole(AudioRef { path: "x.wav".into(), data: None }, 60)];

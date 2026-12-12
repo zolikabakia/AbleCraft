@@ -6,14 +6,98 @@ use super::{
 
 // ---- editor (IPlugView) --------------------------------------------------------------------
 
-/// The `IPlugFrame` handed to a plugin view: `resizeView` resizes our host window.
+/// The `IPlugFrame` handed to a plugin view: `resizeView` resizes our host window. On Linux it
+/// is also the view's run loop (`IRunLoop`): the plugin's timers and the descriptors it watches
+/// (its window events come in on one), serviced by the editor link's `idle` on the main thread.
 pub(crate) struct PlugFrame {
     /// The host window (an `NSWindow*` on macOS), not owned; null when there is none.
     window: std::sync::atomic::AtomicPtr<c_void>,
+    #[cfg(target_os = "linux")]
+    handlers: Mutex<Vec<(ComPtr<sb::Linux::IEventHandler>, std::ffi::c_int)>>,
+    #[cfg(target_os = "linux")]
+    timers: Mutex<Vec<(ComPtr<sb::Linux::ITimerHandler>, std::time::Duration, std::time::Instant)>>,
 }
 
+#[cfg(not(target_os = "linux"))]
 impl Class for PlugFrame {
     type Interfaces = (sb::IPlugFrame,);
+}
+
+#[cfg(target_os = "linux")]
+impl Class for PlugFrame {
+    type Interfaces = (sb::IPlugFrame, sb::Linux::IRunLoop);
+}
+
+#[cfg(target_os = "linux")]
+impl sb::Linux::IRunLoopTrait for PlugFrame {
+    unsafe fn registerEventHandler(&self, handler: *mut sb::Linux::IEventHandler, fd: sb::Linux::FileDescriptor) -> sb::tresult {
+        // SAFETY: the plugin's own live handler (or null, refused); the reference taken here is
+        // let go when it unregisters or the frame goes.
+        let Some(h) = (unsafe { vst3::ComRef::from_raw(handler) }).map(|r| r.to_com_ptr()) else { return sb::kInvalidArgument };
+        self.handlers.lock().unwrap_or_else(PoisonError::into_inner).push((h, fd));
+        sb::kResultOk
+    }
+
+    unsafe fn unregisterEventHandler(&self, handler: *mut sb::Linux::IEventHandler) -> sb::tresult {
+        let mut v = self.handlers.lock().unwrap_or_else(PoisonError::into_inner);
+        let n = v.len();
+        v.retain(|(h, _)| h.as_ptr() != handler);
+        if v.len() != n { sb::kResultOk } else { sb::kInvalidArgument }
+    }
+
+    unsafe fn registerTimer(&self, handler: *mut sb::Linux::ITimerHandler, milliseconds: sb::Linux::TimerInterval) -> sb::tresult {
+        // SAFETY: as in `registerEventHandler`.
+        let Some(h) = (unsafe { vst3::ComRef::from_raw(handler) }).map(|r| r.to_com_ptr()) else { return sb::kInvalidArgument };
+        let period = std::time::Duration::from_millis(milliseconds.max(1));
+        self.timers.lock().unwrap_or_else(PoisonError::into_inner).push((h, period, std::time::Instant::now() + period));
+        sb::kResultOk
+    }
+
+    unsafe fn unregisterTimer(&self, handler: *mut sb::Linux::ITimerHandler) -> sb::tresult {
+        let mut v = self.timers.lock().unwrap_or_else(PoisonError::into_inner);
+        let n = v.len();
+        v.retain(|(h, _, _)| h.as_ptr() != handler);
+        if v.len() != n { sb::kResultOk } else { sb::kInvalidArgument }
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl PlugFrame {
+    /// Fires the due timers and tells the handlers whose descriptors are ready (main thread).
+    /// The lists are copied out first: a handler may register or unregister while it runs.
+    fn service(&self) {
+        use sb::Linux::{IEventHandlerTrait, ITimerHandlerTrait};
+        let now = std::time::Instant::now();
+        let due: Vec<ComPtr<sb::Linux::ITimerHandler>> = {
+            let mut v = self.timers.lock().unwrap_or_else(PoisonError::into_inner);
+            v.iter_mut()
+                .filter(|t| t.2 <= now)
+                .map(|t| {
+                    t.2 = now + t.1;
+                    t.0.clone()
+                })
+                .collect()
+        };
+        for t in due {
+            // SAFETY: a live handler the plugin registered (we hold a reference); main thread.
+            unsafe { t.onTimer() };
+        }
+        let handlers: Vec<(ComPtr<sb::Linux::IEventHandler>, std::ffi::c_int)> = self.handlers.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        if handlers.is_empty() {
+            return;
+        }
+        let mut polls: Vec<libc::pollfd> = handlers.iter().map(|(_, fd)| libc::pollfd { fd: *fd, events: libc::POLLIN, revents: 0 }).collect();
+        // SAFETY: `polls` is a live array of `len` entries; a zero timeout never blocks.
+        if unsafe { libc::poll(polls.as_mut_ptr(), polls.len() as libc::nfds_t, 0) } <= 0 {
+            return;
+        }
+        for ((h, fd), p) in handlers.iter().zip(polls.iter()) {
+            if p.revents != 0 {
+                // SAFETY: a live handler the plugin registered for `fd`; main thread.
+                unsafe { h.onFDIsSet(*fd) };
+            }
+        }
+    }
 }
 
 impl IPlugFrameTrait for PlugFrame {
@@ -121,7 +205,13 @@ impl EditorLink {
         unsafe { view.getSize(&mut r) };
         let (w, h) = rect_size(&r);
         let win = window::HostWindow::new(title, w, h)?;
-        let frame = ComWrapper::new(PlugFrame { window: std::sync::atomic::AtomicPtr::new(win.raw()) });
+        let frame = ComWrapper::new(PlugFrame {
+            window: std::sync::atomic::AtomicPtr::new(win.raw()),
+            #[cfg(target_os = "linux")]
+            handlers: Mutex::new(Vec::new()),
+            #[cfg(target_os = "linux")]
+            timers: Mutex::new(Vec::new()),
+        });
         if let Some(f) = frame.as_com_ref::<sb::IPlugFrame>() {
             // SAFETY: valid view; the frame outlives the view's attachment (kept in `g.frame`
             // and detached in `teardown`).
@@ -207,7 +297,8 @@ impl EditorLink {
         }
     }
 
-    /// Main-thread housekeeping: tears the view down when the user closed its window.
+    /// Main-thread housekeeping: tears the view down when the user closed its window; on Linux,
+    /// runs the view's timers and window events (its run loop is ours).
     pub fn idle(&self) {
         if !window::on_main_thread() {
             return;
@@ -215,6 +306,11 @@ impl EditorLink {
         let mut g = self.lock();
         if g.window.as_ref().is_some_and(|w| !w.is_visible()) {
             EditorLink::teardown(&mut g);
+            return;
+        }
+        #[cfg(target_os = "linux")]
+        if let Some(f) = g.frame.as_ref() {
+            f.service();
         }
     }
 

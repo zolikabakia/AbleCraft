@@ -230,6 +230,17 @@ fn icon_kind(i: RowIcon) -> &'static str {
 
 /// The open/closed triangle in front of a folder or device, in `col` (grey; on a selected row
 /// the same colour as its text, so it reads on the highlight).
+/// An open/close arrow in the list at `c`, lit with a round backing while the pointer is on it
+/// (the person's ask: the arrows had no hover look of their own, only the row did).
+fn disclosure_hover(ui: &egui::Ui, p: &egui::Painter, c: egui::Pos2, open: bool, col: Color32) {
+    let spot = Rect::from_center_size(c, vec2(16.0, 16.0));
+    let hot = ui.input(|i| i.pointer.hover_pos()).is_some_and(|pp| spot.contains(pp));
+    if hot {
+        p.circle_filled(c, 7.5, crate::theme::g(86));
+    }
+    disclosure(p, c, open, if hot { crate::theme::g(240) } else { col });
+}
+
 fn disclosure(p: &egui::Painter, c: egui::Pos2, open: bool, col: Color32) {
     let tri = if open {
         vec![pos2(c.x - 4.0, c.y - 2.5), pos2(c.x + 4.0, c.y - 2.5), pos2(c.x, c.y + 3.0)]
@@ -1632,7 +1643,7 @@ impl App {
                             if gresp.hovered() {
                                 ui.painter().rect_filled(gr, 0.0, crate::theme::g(64));
                             }
-                            disclosure(ui.painter(), pos2(gr.left() + gi + 12.0, gr.center().y), open, crate::theme::g(130));
+                            disclosure_hover(ui, ui.painter(), pos2(gr.left() + gi + 12.0, gr.center().y), open, crate::theme::g(130));
                             row_icon(ui.painter(), RowIcon::Set, Rect::from_min_size(pos2(gr.left() + gi + 22.0, gr.center().y - 7.0), vec2(18.0, 14.0)), crate::theme::g(170));
                             ui.painter().text(pos2(gr.left() + gi + 46.0, gr.center().y), Align2::LEFT_CENTER, parts[d], FontId::proportional(12.0), ITEM_TXT());
                             if gresp.clicked() && !searching {
@@ -1676,7 +1687,7 @@ impl App {
                 let arrow = Rect::from_center_size(pos2(rr.left() + indent + 12.0, rr.center().y), vec2(16.0, ROW_H));
                 if has_kids {
                     let acol = if sel { crate::theme::btn_text(SEL_FILL()) } else { crate::theme::g(130) };
-                    disclosure(&rp, arrow.center(), dev_open, acol);
+                    disclosure_hover(ui, &rp, arrow.center(), dev_open, acol);
                 }
                 let fg = if sel { crate::theme::btn_text(SEL_FILL()) } else { ITEM_TXT() };
                 let icol = if sel { crate::theme::btn_text(SEL_FILL()) } else { crate::theme::ink_dim(crate::theme::g(170), crate::theme::g(54)) };

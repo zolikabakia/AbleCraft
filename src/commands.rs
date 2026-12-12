@@ -108,6 +108,8 @@ pub const COMMANDS: &[Cmd] = &[
     c("view.expand_clip_view", "View", "Expand Clip View", "Ctrl+Alt+E"),
     c("view.show_clip_view", "View", "Show Clip View", "Ctrl+Alt+L"),
     c("view.browser", "View", "Browser", "Ctrl+Alt+5"),
+    c("view.console", "View", "Console", "Ctrl+Alt+K"),
+    c("view.headers_left", "View", "Track Headers on the Left", "Ctrl+Alt+J"),
     c("view.groove_pool", "View", "Groove Pool", "Ctrl+Alt+6"),
     c("view.search_browser", "View", "Search in Browser", "Ctrl+F"),
     c("view.filter_view", "View", "Show Filter View", "Ctrl+Alt+G"),
@@ -145,6 +147,7 @@ pub const COMMANDS: &[Cmd] = &[
     p("arrange.zoom_back", RIGHT_CLICK, "Zoom Back from Time Selection", "X", "Arrangement"),
     c("view.take_lanes", RIGHT_CLICK, "Show Take Lanes", "Ctrl+Alt+U"),
     p("clip.crop", RIGHT_CLICK, "Crop Clip", "Ctrl+Shift+J", "Session"),
+    c("notes.toggle_active", RIGHT_CLICK, "Deactivate Note(s)", "0"),
     p("clip.follow_chain", RIGHT_CLICK, "Create Follow Action Chain", "Ctrl+Shift+Enter", "Session"),
     // Keys only (they used to be handled outside the catalog: round 26, R6)
     c("playback.go_home", KEYS_ONLY, "Insert Marker to the Start", "Home"),

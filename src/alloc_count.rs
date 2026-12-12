@@ -11,6 +11,14 @@ thread_local! {
     static ON: Cell<bool> = const { Cell::new(false) };
     static ALLOCS: Cell<usize> = const { Cell::new(0) };
     static FREES: Cell<usize> = const { Cell::new(0) };
+    /// the largest single allocation (bytes) while counting
+    static LARGEST: Cell<usize> = const { Cell::new(0) };
+}
+
+fn note_size(bytes: usize) {
+    if ON.try_with(|o| o.get()).unwrap_or(false) {
+        let _ = LARGEST.try_with(|n| n.set(n.get().max(bytes)));
+    }
 }
 
 fn note(which: &'static std::thread::LocalKey<Cell<usize>>) {
@@ -25,11 +33,13 @@ fn note(which: &'static std::thread::LocalKey<Cell<usize>>) {
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         note(&ALLOCS);
+        note_size(layout.size());
         // SAFETY: the caller's layout, as `GlobalAlloc::alloc` requires
         unsafe { System.alloc(layout) }
     }
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
         note(&ALLOCS);
+        note_size(layout.size());
         // SAFETY: as above
         unsafe { System.alloc_zeroed(layout) }
     }
@@ -40,6 +50,7 @@ unsafe impl GlobalAlloc for Counting {
     }
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
         note(&ALLOCS);
+        note_size(new_size);
         // SAFETY: as above
         unsafe { System.realloc(ptr, layout, new_size) }
     }
@@ -58,6 +69,16 @@ pub fn count<R>(f: impl FnOnce() -> R) -> (usize, usize, R) {
     (ALLOCS.with(|n| n.get()), FREES.with(|n| n.get()), r)
 }
 
+/// Runs `f`, and the largest single allocation (bytes) it made on this thread: a test can show
+/// that something big - a clip's notes, the whole Set - isn't copied.
+pub fn largest<R>(f: impl FnOnce() -> R) -> (usize, R) {
+    LARGEST.with(|n| n.set(0));
+    ON.with(|o| o.set(true));
+    let r = f();
+    ON.with(|o| o.set(false));
+    (LARGEST.with(|n| n.get()), r)
+}
+
 #[cfg(test)]
 mod tests {
     /// The counter sees what this thread asks for and gives back, and nothing when not asked.
@@ -67,5 +88,7 @@ mod tests {
         assert_eq!((a, f), (1, 1));
         let (a, f, ()) = super::count(|| {});
         assert_eq!((a, f), (0, 0));
+        let (big, ()) = super::largest(|| drop(std::hint::black_box(vec![1u8; 100_000])));
+        assert!(big >= 100_000);
     }
 }

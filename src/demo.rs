@@ -7,7 +7,7 @@ use crate::model::*;
 use std::path::Path;
 
 fn n(pitch: u8, start: f64, len: f64, vel: u8) -> Note {
-    Note { pitch, start, len, vel, prob: 1.0, vel_dev: 0, expr: Default::default() }
+    Note { pitch, start, len, vel, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }
 }
 
 fn place(c: &Clip, start: f64, len: f64) -> ArrClip {

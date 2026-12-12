@@ -225,7 +225,7 @@ fn record_into(clips: &mut Vec<ArrClip>, color: [u8; 3], bar: f64, beat0: f64, p
         // (grown no further than the next clip on the lane - #538)
         a.len = a.len.max(a.clip.length - st - a.offset).min((next - a.start).max(a.len));
     }
-    a.clip.notes.push(Note { pitch, start, len, vel, prob: 1.0, vel_dev: 0, expr: Default::default() });
+    a.clip.notes.push(Note { pitch, start, len, vel, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
 }
 
 /// A copying note drag let go where it began: its `copies` (the last notes added) go again.
@@ -431,6 +431,10 @@ pub struct App {
     /// Each MIDI input port's MPE state, by the port's name (src/midi_in.rs `MpeIn`).
     pub mpe_ports: HashMap<String, crate::midi_in::MpeIn>,
     pub midi_out_at: f64,
+    /// When a mapped key or MIDI control last moved a control, and when feedback last went
+    /// out to a control surface: the control bar's two remote lights, between Key and MIDI.
+    pub remote_in_at: f64,
+    pub remote_out_at: f64,
     pub midi_out_seen: u64,
     /// The engine's readout as last seen written (count, when): when it stops moving (no sound
     /// card asking) the screen writes it itself
@@ -594,6 +598,9 @@ pub struct App {
     tap_times: Vec<f64>,
     pub renaming: Option<(Rename, String)>,
     pub meters: HashMap<u64, [f32; 2]>,
+    /// Each track's RMS level (left, right), falling back as `meters` does: the solid part of its
+    /// meter, under the peak.
+    pub meters_rms: HashMap<u64, [f32; 2]>,
     pub master_meter: [f32; 2],
     pub drop_zones: Vec<(Rect, DropTarget)>,
     /// The sample being dragged from the browser and its length in seconds (read once a drag).
@@ -711,6 +718,8 @@ pub struct App {
     /// browser replaces.
     pub hot_swap: Option<(TrackRef, u64)>,
     pub prefs_dirty: bool,
+    /// View > Console's own state (filter, search, its copy of the lines).
+    pub console: crate::console::ConsoleState,
     pub zoom_to_song: bool,
     screenshot: Option<PathBuf>,
     pub(crate) frame_count: u64,
@@ -881,6 +890,8 @@ impl App {
             next_note_id: 0,
             mpe_ports: HashMap::new(),
             midi_out_at: f64::NEG_INFINITY,
+            remote_in_at: f64::NEG_INFINITY,
+            remote_out_at: f64::NEG_INFINITY,
             midi_out_seen: 0,
             engine_renders: (0, 0.0),
             sent_settings: [f64::NAN; 7],
@@ -975,6 +986,7 @@ impl App {
             tap_times: vec![],
             renaming: None,
             meters: HashMap::new(),
+            meters_rms: HashMap::new(),
             master_meter: [0.0; 2],
             drop_zones: vec![],
             drag_len_cache: None,
@@ -1037,6 +1049,7 @@ impl App {
             pointer_up_frames: 0,
             hot_swap: None,
             prefs_dirty: false,
+            console: crate::console::ConsoleState { follow: true, ..Default::default() },
             zoom_to_song: false,
             screenshot,
             frame_count: 0,
@@ -2240,7 +2253,7 @@ impl App {
             if *on {
                 open.insert(*p, (*t, *v));
             } else if let Some((t0, v0)) = open.remove(p) {
-                notes.push(Note { pitch: *p, start: t0, len: (t - t0).max(0.05), vel: v0, prob: 1.0, vel_dev: 0, expr: Default::default() });
+                notes.push(Note { pitch: *p, start: t0, len: (t - t0).max(0.05), vel: v0, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
             }
         }
         notes.sort_by(|a, b| a.start.total_cmp(&b.start));
@@ -2365,7 +2378,8 @@ impl App {
     pub fn snap_notes_to_scale(&mut self) {
         let sel = self.sel.notes().clone();
         let Some(c) = self.sel.clip() else { return };
-        let song = self.song.clone();
+        // (the key and scale only: not a copy of the whole Set - #66)
+        let ks = self.song.key_scale();
         let Some(clip) = self.clip_mut(c) else { return };
         if clip.is_audio() {
             self.notify("That is an audio clip");
@@ -2374,7 +2388,7 @@ impl App {
         let mut n = 0;
         for (i, note) in clip.notes.iter_mut().enumerate() {
             if sel.is_empty() || sel.contains(&i) {
-                let p = song.snap_pitch(note.pitch as i32);
+                let p = ks.snap(note.pitch as i32);
                 if p != note.pitch {
                     note.pitch = p;
                     n += 1;
@@ -2385,7 +2399,7 @@ impl App {
         if n > 0 {
             self.changed();
         }
-        self.notify(&format!("Moved {n} notes onto {} (scale: {})", self.song_key_label(), song.scale_name()));
+        self.notify(&format!("Moved {n} notes onto {} (scale: {})", self.song_key_label(), self.song.scale_name()));
     }
 
     /// A new scene holding the clips that are playing now.
@@ -2808,6 +2822,28 @@ impl App {
     }
 
     /// Deletes the selected notes from their clip (false: no notes or no clip selected).
+    /// Deactivate / Activate Note(s) (the 0 key, the notes' right-click menu): the selected
+    /// notes are switched off - kept, drawn grey, not played - or, when all of them already are,
+    /// back on. False when no note is selected.
+    pub(crate) fn toggle_notes_active(&mut self) -> bool {
+        let sel = self.sel.notes().clone();
+        let Some(c) = self.sel.clip() else { return false };
+        if sel.is_empty() {
+            return false;
+        }
+        let Some(clip) = self.clip_mut(c) else { return false };
+        let picked: Vec<usize> = sel.into_iter().filter(|&i| i < clip.notes.len()).collect();
+        if picked.is_empty() {
+            return false;
+        }
+        let all_off = picked.iter().all(|&i| clip.notes[i].off);
+        for i in picked {
+            clip.notes[i].off = !all_off;
+        }
+        self.changed();
+        true
+    }
+
     pub(crate) fn delete_selected_notes(&mut self) -> bool {
         let Some(c) = self.sel.clip() else { return false };
         if self.sel.notes().is_empty() {
@@ -3732,7 +3768,7 @@ impl App {
                         // overdub off: the new take replaces whatever it plays over
                         clip.notes.retain(|n| n.start + n.len <= start || n.start >= start + len);
                     }
-                    clip.notes.push(Note { pitch, start, len, vel, prob: 1.0, vel_dev: 0, expr: Default::default() });
+                    clip.notes.push(Note { pitch, start, len, vel, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
                 }
             } else if !tv.arr_off {
                 let tr = &mut self.song.tracks[ti];
@@ -4123,7 +4159,7 @@ impl App {
         }
     }
 
-    fn save_to(&mut self, mut p: PathBuf) -> bool {
+    pub(crate) fn save_to(&mut self, mut p: PathBuf) -> bool {
         if p.extension().is_none() {
             p.set_extension("ablecraft");
         }
@@ -4258,6 +4294,7 @@ impl App {
         }
         // (worker threads the engine asked for, started here rather than in the audio callback)
         self.engine.keep_pool();
+        self.engine.keep_lag_room();
         let (problems, lost) = self.engine.take_problems();
         for p in &problems {
             self.notify(p);
@@ -4377,6 +4414,15 @@ impl App {
         self.ask_file(dialog, move |app, _, p| match crate::engine::export_midi(&c, app.song.tempo, &p.to_string_lossy()) {
             Ok(()) => app.notify(&format!("Exported {}", p.display())),
             Err(e) => app.notify(&format!("MIDI export failed: {e}")),
+        });
+    }
+
+    /// The Console's Save...: the lines it shows, to a text file.
+    pub(crate) fn save_console_text(&mut self, text: String) {
+        let dialog = craft_dialogs::FileDialog::save().filter("Text file", &["txt", "log"]).file_name("AbleCraft console.txt");
+        self.ask_file(dialog, move |app, _, p| match crate::files::write_atomic(&p, text) {
+            Ok(()) => app.notify(&format!("Saved {}", p.display())),
+            Err(e) => app.notify(&format!("Couldn't save the Console: {e}")),
         });
     }
 
@@ -5412,6 +5458,7 @@ impl App {
         // or simply takes long - froze AbleCraft, the sound card waiting on the engine)
         if let Some(k) = self.plug_editors.iter().position(|(u, _)| *u == uid) {
             if let Err(e) = self.plug_editors[k].1.open() {
+                log::warn!("{name}: its window didn't open: {e}");
                 self.notify(&format!("{name}: {e}"));
             }
             return;
@@ -5419,10 +5466,19 @@ impl App {
         let handle = self.engine.lock().editor_handle(uid);
         match handle {
             Some(mut h) => match h.open() {
-                Ok(()) => self.plug_editors.push((uid, h)),
-                Err(e) => self.notify(&format!("{name}: {e}")),
+                Ok(()) => {
+                    log::info!("{name}: its window opened");
+                    self.plug_editors.push((uid, h));
+                }
+                Err(e) => {
+                    log::warn!("{name}: its window didn't open: {e}");
+                    self.notify(&format!("{name}: {e}"));
+                }
             },
-            None => self.notify(&format!("{name}: this plug-in has no editor, or it isn't running")),
+            None => {
+                log::warn!("{name}: no window to open (it has no editor, or it isn't running)");
+                self.notify(&format!("{name}: this plug-in has no editor, or it isn't running"));
+            }
         }
     }
 
@@ -5584,6 +5640,7 @@ impl App {
 
     /// A mapped key with its Min..Max range (0..1 of a knob's travel).
     pub fn run_mapping_in(&mut self, t: MapTarget, (lo, hi): (f32, f32)) {
+        self.remote_in_at = self.ui_now;
         let ti_of = |app: &App, u: u64| app.song.tracks.iter().position(|x| x.uid == u);
         if let MapTarget::Volume(u) | MapTarget::Pan(u) | MapTarget::Send(u, _) = t {
             // the mixer's knobs flip between the mapping's Min and Max
@@ -5924,6 +5981,10 @@ impl App {
                 }
             }
         }
+        drop(rt);
+        if !outs.is_empty() && !msgs.is_empty() {
+            self.remote_out_at = self.ui_now;
+        }
     }
 
     /// Brings every control surface up to date: its strips (the bank's tracks), the master
@@ -5958,6 +6019,10 @@ impl App {
                     let _ = tx.send((port, *m));
                 }
             }
+        }
+        drop(rt);
+        if !outs.is_empty() && !msgs.is_empty() {
+            self.remote_out_at = self.ui_now;
         }
     }
 
@@ -6813,6 +6878,11 @@ impl App {
             let (playing, queued, arr_off, resume) = cell.state();
             self.rv.tracks.insert(*uid, TrackView { playing, queued, arr_off, resume });
             m.push((*uid, cell.take_peak()));
+            let rms = cell.take_rms();
+            let e = self.meters_rms.entry(*uid).or_insert([0.0; 2]);
+            for c in 0..2 {
+                e[c] = (e[c] * 0.86).max(rms[c]);
+            }
         }
         let mp = g.master;
         // hosted plug-in editors: service the plug-ins' GUI requests, notice windows the user
@@ -7364,6 +7434,7 @@ impl eframe::App for App {
         self.drop_zones.clear();
         self.info_last = self.info.take();
         self.second_window_ui(&ctx);
+        self.console_window(&ctx);
 
         self.edge_resize(&ctx);
         egui::Panel::top("titlebar")
@@ -7383,6 +7454,8 @@ impl eframe::App for App {
             .exact_size(34.0)
             .frame(egui::Frame::new().fill(PANEL()).inner_margin(Margin { left: 10, right: 8, top: 5, bottom: 5 }))
             .show(ui, |ui| self.status_bar(ui));
+        // View > Console, docked above the status bar (it covers nothing)
+        self.console_panel(ui);
         let full = ui.max_rect();
         // what is left between the control bar and the status bar
         let free = ui.available_rect_before_wrap();
@@ -7674,10 +7747,18 @@ impl eframe::App for App {
             self.commit_now();
         }
         let title = format!("AbleCraft - {}{}", self.path.as_ref().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "Untitled".into()), if self.modified { "*" } else { "" });
-        if self.frame_count % 30 == 1 {
+        // (sent when it changes - and now and then, should the window have missed one - not
+        // every 30th frame whatever happened: each send is a round trip to the window system)
+        let title_id = egui::Id::new("window_title");
+        let last: Option<String> = ctx.data(|d| d.get_temp(title_id));
+        if last.as_deref() != Some(title.as_str()) || self.frame_count % 600 == 1 {
+            ctx.data_mut(|d| d.insert_temp(title_id, title.clone()));
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
         }
-        if self.rv.playing || self.engine.lock().preview.is_some() || self.master_meter[0] > 0.001 || self.toast.is_some() || self.record {
+        // (on Linux an open plug-in editor runs on AbleCraft's frames: its timers and window events
+        // are serviced each frame, so it gets them often)
+        let editors_here = cfg!(target_os = "linux") && !self.plug_editors.is_empty();
+        if self.rv.playing || self.engine.lock().preview.is_some() || self.master_meter[0] > 0.001 || self.toast.is_some() || self.record || editors_here {
             ctx.request_repaint_after(std::time::Duration::from_millis(16));
         } else {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
@@ -8227,7 +8308,7 @@ mod app_tests {
         let t = app.song.add_track(TrackKind::Midi, app.song.tracks.len());
         let col = app.song.tracks[t].color;
         let mut c = crate::model::Clip::midi("c", col, 4.0);
-        c.notes.push(crate::model::Note { pitch: 60, start: 0.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() });
+        c.notes.push(crate::model::Note { pitch: 60, start: 0.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
         app.song.tracks[t].slots[0] = Some(c);
         app.finish_edit();
         t
@@ -8408,7 +8489,7 @@ mod app_tests {
         let synth = app.song.device("subtractive_synth").unwrap();
         app.song.tracks[t].devices = vec![synth];
         let mut c = crate::model::Clip::midi("c", [0, 0, 0], 4.0);
-        c.notes.push(crate::model::Note { pitch: 60, start: 0.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() });
+        c.notes.push(crate::model::Note { pitch: 60, start: 0.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
         app.song.tracks[t].arrangement.push(crate::model::ArrClip::new(0.0, 4.0, c));
         app.finish_edit();
         let render = |app: &App| app.song.tracks[t].arrangement.first().and_then(|a| a.clip.audio.as_ref()).map(|a| a.path.clone());
@@ -8440,7 +8521,7 @@ mod app_tests {
         let mut app = App::for_tests();
         let mut c = crate::model::Clip::midi("c", [0, 0, 0], 4.0);
         for k in 0..2 {
-            c.notes.push(crate::model::Note { pitch: 60, start: k as f64, len: 0.5, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() });
+            c.notes.push(crate::model::Note { pitch: 60, start: k as f64, len: 0.5, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
         }
         app.sel.set_notes(vec![5, 1, 1]);
         assert_eq!(app.target_notes(&c), vec![1]);
@@ -8462,7 +8543,7 @@ mod app_tests {
         }
         std::fs::write(dir.join("many.mid"), &many).unwrap();
         let mut c = crate::model::Clip::midi("one", [0, 0, 0], 4.0);
-        c.notes.push(crate::model::Note { pitch: 60, start: 0.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() });
+        c.notes.push(crate::model::Note { pitch: 60, start: 0.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
         std::fs::write(dir.join("one.mid"), crate::midifile::write(&c, 120.0).unwrap()).unwrap();
         let mut app = App::for_tests();
         let tracks = app.song.tracks.len();
@@ -8824,7 +8905,7 @@ mod app_tests {
         let uid = app.song.tracks[t].uid;
         let second = app.song.tracks[t].slots[0].clone();
         app.song.tracks[t].slots[1] = second;
-        app.song.tracks[t].slots[0].as_mut().unwrap().notes.push(crate::model::Note { pitch: 64, start: 1.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() });
+        app.song.tracks[t].slots[0].as_mut().unwrap().notes.push(crate::model::Note { pitch: 64, start: 1.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
         app.finish_edit();
         let mut h = Harness::new(1600.0, 1000.0);
         let mut frame = eframe::Frame::_new_kittest();
@@ -9192,6 +9273,32 @@ mod app_tests {
         assert!(ctx.zoom_factor() > before, "the interface grew: {before} -> {}", ctx.zoom_factor());
     }
 
+    /// Settings saved with more processing threads than this computer has cores show that
+    /// count picked, not nothing, while it is in use (#535).
+    #[test]
+    fn a_thread_count_above_the_cores_shows_in_settings() {
+        use crate::testui::Harness;
+        let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2);
+        // a count this computer wouldn't offer
+        let Some(&many) = [4u8, 8, 16, 32, 64].iter().find(|&&v| v as usize > cores.max(2)) else { return };
+        let mut app = App::for_tests();
+        app.prefs.threads = many;
+        app.show_prefs = true;
+        app.prefs_tab = 1;
+        let mut h = Harness::new(1600.0, 1000.0);
+        let mut frame = eframe::Frame::_new_kittest();
+        let mut view = |ui: &mut egui::Ui| eframe::App::ui(&mut app, ui, &mut frame);
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        drop(view);
+        // (the picker's current choice is painted right after its label)
+        let at = h.painted.iter().position(|t| t == "Processing threads").expect("the picker is drawn");
+        let shown = h.painted.get(at + 1).cloned().unwrap_or_default();
+        assert_eq!(shown, many.to_string(), "{many} threads shown as picked (painted after it: {:?})", &h.painted[at..(at + 4).min(h.painted.len())]);
+        assert_eq!(app.prefs.threads, many, "and still in use");
+    }
+
     /// Cut with notes selected cuts the notes, not the clip, whatever has the focus (#157);
     /// Snap to Scale that moves no note makes no undo step (#413).
     #[test]
@@ -9457,7 +9564,7 @@ mod app_tests {
         ac.audio = Some(crate::model::AudioRef { path: "x.wav".into(), data: None });
         app.song.tracks[a].slots[0] = Some(ac);
         app.finish_edit();
-        app.clipboard = Some(Clipboard::Notes(vec![Note { pitch: 60, start: 0.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() }]));
+        app.clipboard = Some(Clipboard::Notes(vec![Note { pitch: 60, start: 0.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }]));
         app.sel.set_clip(Some(ClipSel::Slot(a, 0)));
         app.paste();
         assert!(app.song.tracks[a].slots[0].as_ref().unwrap().notes.is_empty());

@@ -1429,7 +1429,7 @@ mod arp_tests {
     #[test]
     fn arpeggiate_keeps_a_notes_settings() {
         let mut c = Clip::midi("a", [0, 0, 0], 4.0);
-        let mut src = Note { pitch: 60, start: 0.0, len: 1.0, vel: 100, prob: 0.5, vel_dev: 20, expr: Default::default() };
+        let mut src = Note { pitch: 60, start: 0.0, len: 1.0, vel: 100, prob: 0.5, vel_dev: 20, expr: Default::default(), off: false };
         src.expr.n[1] = 1;
         src.expr.pts[1][0] = [0.0, 0.7];
         c.notes.push(src);
@@ -1443,12 +1443,12 @@ mod arp_tests {
     #[test]
     fn arpeggiate_is_bounded() {
         let mut c = Clip::midi("a", [0, 0, 0], 4.0);
-        c.notes.push(Note { pitch: 60, start: 0.0, len: 1e9, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() });
+        c.notes.push(Note { pitch: 60, start: 0.0, len: 1e9, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
         let made = arpeggiate(&mut c, &[0], 0, 1, 12, 1.0 / 32.0, 0.5);
         assert!(made <= crate::transform::MAX_GEN_NOTES && c.notes.len() <= crate::transform::MAX_GEN_NOTES, "{made}");
         let mut c = Clip::midi("b", [0, 0, 0], 4.0);
         for k in 0..100_000 {
-            c.notes.push(Note { pitch: 60 + (k % 3) as u8, start: (k / 3) as f64 * 0.25, len: 0.25, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() });
+            c.notes.push(Note { pitch: 60 + (k % 3) as u8, start: (k / 3) as f64 * 0.25, len: 0.25, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
         }
         let tgt: Vec<usize> = (0..c.notes.len()).collect();
         let t0 = std::time::Instant::now();

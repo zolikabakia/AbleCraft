@@ -201,7 +201,7 @@ impl App {
         // a straight line from the first frame to the last put a stretched or warped clip's
         // notes at the wrong times - #118)
         let beat = |f: usize| (crate::editops::beat_of_secs(&src.clip, (f0 + f) as f64 / sr as f64, tempo) - src.b0).max(0.0);
-        let note = |pitch: u8, start: f64, len: f64, vel: u8| Note { pitch, start, len: len.max(1.0 / 64.0), vel, prob: 1.0, vel_dev: 0, expr: Default::default() };
+        let note = |pitch: u8, start: f64, len: f64, vel: u8| Note { pitch, start, len: len.max(1.0 / 64.0), vel, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false };
         let (notes, instrument, label): (Vec<Note>, &str, &str) = match what {
             "drums" => (drum_hits(&x, sr).into_iter().map(|(f, p, v)| note(p, beat(f), 0.25, v)).collect(), "drum_synth", "Drums"),
             "melody" => (melody_notes(&x, sr).into_iter().map(|(a, b, p, v)| note(p, beat(a), beat(b) - beat(a), v)).collect(), "subtractive_synth", "Melody"),

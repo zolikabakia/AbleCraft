@@ -123,6 +123,8 @@ impl App {
             ui.horizontal_top(|ui| {
                 let mut action: Option<(usize, i32)> = None;
                 self.dev_rects.clear();
+                // a frozen track: what it had, read-only (it plays its rendered sound)
+                self.frozen_chain_view(ui, tr, h - 14.0);
                 for di in 0..n {
                     if let Some(a) = self.device_panel(ui, tr, di, h - 14.0) {
                         action = Some((di, a));
@@ -1510,6 +1512,30 @@ impl App {
     }
 
     /// The note editor. Returns true when notes changed.
+    /// The note editor's right-click menu on its empty grid (`grid`: with Paste and Select All)
+    /// or on its keys: the fold views.
+    fn pr_view_menu(&mut self, ui: &mut egui::Ui, grid: bool) {
+        use crate::menus::{ctx_check as check, ctx_item as item};
+        let keys = crate::commands::keys;
+        if grid {
+            if item(ui, "Paste", &keys("edit.paste"), self.clipboard.is_some()) {
+                self.after_frame(|a| a.paste());
+            }
+            if item(ui, "Select All", &keys("edit.select_all"), true) {
+                self.after_frame(|a| a.select_all());
+            }
+            ui.separator();
+        }
+        if check(ui, self.pr_fold == 1, "Fold", &keys("view.fold_notes")) {
+            self.pr_fold = if self.pr_fold == 1 { 0 } else { 1 };
+            self.pr_fold_h = None;
+        }
+        if check(ui, self.pr_fold == 2, "Fold to Scale", &keys("view.fold_scale")) {
+            self.pr_fold = if self.pr_fold == 2 { 0 } else { 2 };
+            self.pr_fold_h = None;
+        }
+    }
+
     fn piano_roll(&mut self, ui: &mut egui::Ui, r: Rect, clip: &mut Clip, sel: ClipSel) -> bool {
         let mut changed = false;
         let row_h = self.pr_row_h.clamp(5.0, 240.0);
@@ -1947,6 +1973,11 @@ impl App {
         let uid = self.song.tracks.get(sel_track(sel)).map(|t| t.uid);
         let now_t = ui.input(|i| i.time);
         let bresp = ui.interact(grid_r, Id::new("pr_bg"), Sense::click_and_drag());
+        // right-click on the empty grid: paste, select all, and the fold views
+        if bresp.secondary_clicked() {
+            self.pr_focus = true;
+        }
+        egui::Popup::context_menu(&bresp).style(crate::menus::dark_menu).show(|ui| self.pr_view_menu(ui, true));
         // a row position that survives scrolling: rows counted down from the top row
         let y2row = |y: f32| top - (y - grid_r.top()) / row_h;
         let row2y = |rw: f32| grid_r.top() + (top - rw) * row_h;
@@ -2000,7 +2031,7 @@ impl App {
                 let pitch = y2p(pp.y).clamp(0.0, 127.0) as u8;
                 let start = (x2b(pp.x) / g).floor() * g;
                 if start >= 0.0 {
-                    clip.notes.push(Note { pitch, start, len: g, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() });
+                    clip.notes.push(Note { pitch, start, len: g, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
                     self.sel.set_notes(vec![clip.notes.len() - 1]);
                     changed = true;
                     if let Some(u) = uid {
@@ -2014,7 +2045,7 @@ impl App {
                 let col = (x2b(pp.x) / g).floor() as i64;
                 let pitch = y2p(pp.y).clamp(0.0, 127.0) as u8;
                 if col >= 0 {
-                    clip.notes.push(Note { pitch, start: col as f64 * g, len: g, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() });
+                    clip.notes.push(Note { pitch, start: col as f64 * g, len: g, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
                     let idx = clip.notes.len() - 1;
                     self.sel.set_notes(vec![idx]);
                     self.drag = Some(Drag::NoteDraw { cols: vec![(col, idx)] });
@@ -2085,6 +2116,8 @@ impl App {
         // keyboard: click to hear
         let keys_play = Rect::from_min_max(pos2(keys.right() - 30.0, keys.top()), keys.max);
         let kresp = ui.interact(keys_play, Id::new("pr_keys"), Sense::CLICK | Sense::DRAG);
+        // right-click on the keys: the fold views
+        egui::Popup::context_menu(&kresp).style(crate::menus::dark_menu).show(|ui| self.pr_view_menu(ui, false));
         // the key under the pointer lights up (and the one being played lights more), so it is
         // clear the keys can be played: with the listen button in, a click plays that pitch on
         // the track's instrument without putting a note down
@@ -2237,7 +2270,8 @@ impl App {
                 continue;
             }
             let selected = self.sel.notes().contains(&i);
-            let fill = shade(cc, 0.52 + 0.33 * n.vel as f32 / 127.0);
+            // (a switched-off note is grey: kept, not played)
+            let fill = if n.off { crate::theme::g(105) } else { shade(cc, 0.52 + 0.33 * n.vel as f32 / 127.0) };
             gp.rect_filled(nr, crate::theme::rr(1.0), fill);
             if selected && !editing {
                 gp.rect_stroke(nr, crate::theme::rr(1.0), Stroke::new(1.0, NOTE_SEL()), StrokeKind::Inside);
@@ -2258,6 +2292,49 @@ impl App {
             }
             let vis = nr.intersect(grid_r);
             let resp = ui.interact(vis, Id::new(("note", i)), Sense::CLICK | Sense::DRAG);
+            // right-click: the note is picked (with the others when it already was), then its
+            // menu - what the edit commands do to the picked notes, and switching them off or on
+            if resp.secondary_clicked() {
+                if !self.sel.notes().contains(&i) {
+                    self.sel.set_notes(vec![i]);
+                }
+                self.pr_focus = true;
+            }
+            egui::Popup::context_menu(&resp).style(crate::menus::dark_menu).show(|ui| {
+                use crate::menus::ctx_item as item;
+                let keys = crate::commands::keys;
+                if item(ui, "Cut", &keys("edit.cut"), true) {
+                    self.after_frame(|a| a.copy(true));
+                }
+                if item(ui, "Copy", &keys("edit.copy"), true) {
+                    self.after_frame(|a| a.copy(false));
+                }
+                if item(ui, "Paste", &keys("edit.paste"), self.clipboard.is_some()) {
+                    self.after_frame(|a| a.paste());
+                }
+                if item(ui, "Duplicate", &keys("edit.duplicate"), true) {
+                    self.after_frame(|a| a.duplicate_selected());
+                }
+                if item(ui, "Delete", &keys("edit.delete"), true) {
+                    self.after_frame(|a| {
+                        a.delete_selected_notes();
+                    });
+                }
+                ui.separator();
+                let all_off = self.sel.notes().iter().all(|&k| clip.notes.get(k).is_some_and(|x| x.off));
+                if item(ui, if all_off { "Activate Note(s)" } else { "Deactivate Note(s)" }, &keys("notes.toggle_active"), true) {
+                    self.after_frame(|a| {
+                        a.toggle_notes_active();
+                    });
+                }
+                ui.separator();
+                if item(ui, "Quantize", &keys("edit.quantize"), true) {
+                    self.after_frame(|a| a.quantize_selected());
+                }
+                if item(ui, "Select All", &keys("edit.select_all"), true) {
+                    self.after_frame(|a| a.select_all());
+                }
+            });
             // the edges: a few pixels at each end change the note's length
             let wide = nr.width() > 12.0;
             let er = Rect::from_min_max(pos2(nr.right() - if wide { 4.0 } else { 2.0 }, nr.top()), pos2(nr.right() + 3.0, nr.bottom())).intersect(grid_r);
@@ -2449,7 +2526,7 @@ impl App {
                                 if c < 0 || cols.iter().any(|(x, _)| *x == c) {
                                     continue;
                                 }
-                                clip.notes.push(Note { pitch, start: c as f64 * g, len: g, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() });
+                                clip.notes.push(Note { pitch, start: c as f64 * g, len: g, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
                                 let idx = clip.notes.len() - 1;
                                 cols.push((c, idx));
                                 self.sel.notes_mut().push(idx);
@@ -3203,7 +3280,7 @@ mod note_press_tests {
         let mut clip = Clip::midi("c", [0, 0, 0], 16.0);
         // (a note on every row, the clip's whole length: the press lands on one)
         for p in 0..128u8 {
-            clip.notes.push(Note { pitch: p, start: 0.0, len: 16.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() });
+            clip.notes.push(Note { pitch: p, start: 0.0, len: 16.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
         }
         app.song.tracks[t].slots = vec![Some(clip.clone())];
         app.pr_preview = true;
@@ -3323,7 +3400,7 @@ mod note_copy_drag_tests {
         let t = app.song.add_track(crate::model::TrackKind::Midi, 0);
         let mut clip = Clip::midi("c", [0, 0, 0], 16.0);
         for p in 0..128u8 {
-            clip.notes.push(Note { pitch: p, start: 0.0, len: 16.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() });
+            clip.notes.push(Note { pitch: p, start: 0.0, len: 16.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
         }
         app.song.tracks[t].slots = vec![Some(clip.clone())];
         let ctx = egui::Context::default();
@@ -3415,5 +3492,107 @@ mod envelope_drag_tests {
         let last = ps.last().unwrap();
         assert!(last.value < 0.8, "the last point was dragged down: {ps:?}");
         assert!(ps.windows(2).all(|w| w[0].beat <= w[1].beat), "the points stay in order: {ps:?}");
+    }
+}
+
+/// The note editor folded to the scale asks the Set its key and scale only: no copy of the whole
+/// Set - here one with a huge clip on another track - every frame (#66).
+#[cfg(test)]
+mod scale_fold_tests {
+    use super::*;
+    use crate::model::{Clip, Note};
+
+    #[test]
+    fn folding_to_the_scale_copies_no_set() {
+        let mut app = App::for_tests();
+        let small = app.song.add_track(TrackKind::Midi, 0);
+        let big = app.song.add_track(TrackKind::Midi, 1);
+        let note = |pitch: u8, start: f64| Note { pitch, start, len: 0.25, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false };
+        let mut c = Clip::midi("small", [1, 2, 3], 4.0);
+        c.notes = vec![note(60, 0.0), note(64, 1.0)];
+        app.song.tracks[small].slots[0] = Some(c);
+        let mut huge = Clip::midi("huge", [1, 2, 3], 4096.0);
+        huge.notes = (0..100_000).map(|i| note(40 + (i % 40) as u8, i as f64 * 0.04)).collect();
+        app.song.tracks[big].slots[0] = Some(huge);
+        app.finish_edit();
+        app.sel.set_clip(Some(ClipSel::Slot(small, 0)));
+        app.detail = DetailMode::Clip;
+        app.show_detail = true;
+        app.pr_fold = 2;
+        let ctx = egui::Context::default();
+        let area = Rect::from_min_size(pos2(0.0, 0.0), vec2(1400.0, 400.0));
+        let frame = |app: &mut App| {
+            let mut out = ctx.run_ui(egui::RawInput { screen_rect: Some(area), ..Default::default() }, |ui| app.detail_view(ui));
+            out.textures_delta.clear();
+        };
+        frame(&mut app);
+        frame(&mut app);
+        let (largest, ()) = crate::alloc_count::largest(|| frame(&mut app));
+        let huge_bytes = 100_000 * std::mem::size_of::<Note>();
+        assert!(largest < huge_bytes / 4, "no copy of the Set: largest allocation {largest} bytes (the other clip's notes take {huge_bytes})");
+        // Snap Notes to Scale neither (and it still snaps: E flat to E in C major)
+        app.song.tracks[small].slots[0].as_mut().unwrap().notes[1].pitch = 63;
+        let (largest, ()) = crate::alloc_count::largest(|| app.snap_notes_to_scale());
+        assert!(largest < huge_bytes / 4, "Snap Notes to Scale copies no Set: {largest} bytes");
+        assert!(app.song.key_scale().has(app.song.tracks[small].slots[0].as_ref().unwrap().notes[1].pitch), "the note is in the scale now");
+    }
+}
+
+/// A note's right-click menu in the note editor: Deactivate Note(s) switches the note off (kept,
+/// not played), and again on; the engine doesn't play a switched-off note.
+#[cfg(test)]
+mod note_menu_tests {
+    use super::*;
+    use crate::model::{Clip, Note};
+
+    #[test]
+    fn a_notes_menu_switches_it_off_and_on() {
+        let mut app = App::for_tests();
+        let t = app.song.add_track(TrackKind::Midi, 0);
+        let mut c = Clip::midi("c", [90, 160, 220], 4.0);
+        c.notes.push(Note { pitch: 60, start: 0.0, len: 2.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
+        app.song.tracks[t].slots[0] = Some(c);
+        app.finish_edit();
+        app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
+        app.sel.set_editor(Some(ClipSel::Slot(t, 0)));
+        app.detail = DetailMode::Clip;
+        app.show_detail = true;
+        let mut h = crate::testui::Harness::new(1400.0, 420.0);
+        let mut view = |ui: &mut egui::Ui| {
+            app.detail_view(ui);
+            app.run_later();
+        };
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        let note = h.rect_of(Id::new(("note", 0usize))).expect("the note is drawn");
+        h.click(note.center(), true, &mut view);
+        assert!(h.click_label("Deactivate Note(s)", &mut view), "the note's menu offers it: {:?}", h.labels());
+        h.frame(vec![], &mut view);
+        drop(view);
+        assert!(app.song.tracks[t].slots[0].as_ref().unwrap().notes[0].off, "switched off");
+        // the 0 key switches it back on while the note editor has the focus
+        app.pr_focus = true;
+        let ctx = egui::Context::default();
+        assert!(app.run_command(&ctx, "notes.toggle_active"));
+        assert!(!app.song.tracks[t].slots[0].as_ref().unwrap().notes[0].off, "and back on");
+    }
+
+    #[test]
+    fn a_switched_off_note_is_not_played() {
+        let peak = |off: bool| -> f32 {
+            let mut s = Song::empty();
+            let m = s.add_track(TrackKind::Midi, 0);
+            s.tracks[m].devices = vec![s.device("subtractive_synth").unwrap()];
+            let mut c = Clip::midi("c", [1, 2, 3], 4.0);
+            c.notes.push(Note { pitch: 60, start: 0.0, len: 4.0, vel: 120, prob: 1.0, vel_dev: 0, expr: Default::default(), off });
+            s.tracks[m].arrangement.push(ArrClip::new(0.0, 4.0, c));
+            let u = s.tracks[m].uid;
+            let mut rt = crate::engine::Rt::new_offline(&s, 48_000.0);
+            rt.play();
+            rt.render(9_600);
+            rt.tracks[&u].peak[0]
+        };
+        assert!(peak(false) > 1e-3, "an active note sounds");
+        assert!(peak(true) < 1e-6, "a switched-off one doesn't");
     }
 }

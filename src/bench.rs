@@ -34,7 +34,7 @@ pub fn heavy_song() -> Song {
         let mut c = Clip::midi(&format!("Layer {}", k + 1), CLIP_COLORS[(k * 3) % CLIP_COLORS.len()], 8.0);
         for (i, chord) in [[57u8, 60, 64], [53, 57, 60], [55, 59, 62], [52, 55, 59]].iter().enumerate() {
             for &p in chord {
-                c.notes.push(Note { pitch: p + (k as u8 % 3) * 12 - 12, start: i as f64 * 2.0, len: 1.8, vel: 90, prob: 1.0, vel_dev: 0, expr: Default::default() });
+                c.notes.push(Note { pitch: p + (k as u8 % 3) * 12 - 12, start: i as f64 * 2.0, len: 1.8, vel: 90, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
             }
         }
         let t = &mut s.tracks[ti];
@@ -253,7 +253,65 @@ pub fn run() -> String {
     r
 }
 
-/// One device alone for 10 s at 48 kHz: an effect on noise, an instrument playing a held
+/// The interface: how long drawing one frame takes with the demo song, the whole window and
+/// each main view alone, in both views (headless: the drawing work without the graphics card).
+pub fn ui_frames() -> String {
+    use crate::app::{App, DetailMode, View};
+    let ctx = egui::Context::default();
+    let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+    let shot = std::env::temp_dir().join(format!("ablecraft-bench-{}.png", std::process::id()));
+    let mut app = App::new(&cc, Some(shot), None, false);
+    app.load_demo();
+    app.show_detail = true;
+    let mut frame = eframe::Frame::_new_kittest();
+    let area = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1800.0, 1100.0));
+    let mut k = 0usize;
+    // the median of `n` frames of `draw`, in ms (after a few to warm up)
+    let mut time = |app: &mut App, draw: &mut dyn FnMut(&mut App, &mut egui::Ui, &mut eframe::Frame)| -> f64 {
+        let mut v = vec![];
+        for i in 0..60 {
+            k += 1;
+            // (the pointer moves a little each frame, as a person's would)
+            let at = egui::pos2(600.0 + (k % 40) as f32 * 7.0, 400.0 + (k % 13) as f32 * 9.0);
+            let input = egui::RawInput { time: Some(k as f64 / 60.0), screen_rect: Some(area), events: vec![egui::Event::PointerMoved(at)], focused: true, ..Default::default() };
+            let t0 = std::time::Instant::now();
+            let mut out = ctx.run_ui(input, |ui| draw(app, ui, &mut frame));
+            let _ = ctx.tessellate(std::mem::take(&mut out.shapes), out.pixels_per_point);
+            out.textures_delta.clear();
+            if i >= 10 {
+                v.push(t0.elapsed().as_secs_f64() * 1000.0);
+            }
+        }
+        v.sort_by(f64::total_cmp);
+        v[v.len() / 2]
+    };
+    let mut rows = vec![];
+    for (name, view) in [("Session View", View::Session), ("Arrangement View", View::Arrange)] {
+        app.view = view;
+        app.detail = DetailMode::Clip;
+        let whole = time(&mut app, &mut |a, ui, f| eframe::App::ui(a, ui, f));
+        app.detail = DetailMode::Devices;
+        let whole_dev = time(&mut app, &mut |a, ui, f| eframe::App::ui(a, ui, f));
+        let main = time(&mut app, &mut |a, ui, _| if a.view == View::Session { a.session_view(ui) } else { a.arrange_view(ui) });
+        app.detail = DetailMode::Clip;
+        let clip = time(&mut app, &mut |a, ui, _| a.detail_view(ui));
+        app.detail = DetailMode::Devices;
+        let devs = time(&mut app, &mut |a, ui, _| a.detail_view(ui));
+        rows.push(format!("| {name} | {whole:.2} | {whole_dev:.2} | {main:.2} | {clip:.2} | {devs:.2} |"));
+    }
+    let mut r = String::from(
+        "\n## Interface: ms to draw one frame\n\nThe demo song in a 1800 x 1100 window, the pointer moving; the median of 50 frames, drawing and \
+         tessellation without the graphics card. Under 16.7 ms keeps 60 frames a second.\n\n\
+         | View | Whole window, Clip View | Whole window, Device View | The view alone | Clip View alone | Device View alone |\n|---|---|---|---|---|---|\n",
+    );
+    for row in rows {
+        r.push_str(&row);
+        r.push('\n');
+    }
+    r
+}
+
+// One device alone for 10 s at 48 kHz: an effect on noise, an instrument playing a held
 /// three-note chord (retriggered every second); nanoseconds per stereo sample frame.
 /// `None` when the device can't be made: left out of the profile, not ranked as free.
 pub fn device_ns(info: &soundcraft_dsp::PluginInfo) -> Option<f64> {

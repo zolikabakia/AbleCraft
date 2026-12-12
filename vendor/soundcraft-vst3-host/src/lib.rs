@@ -77,6 +77,21 @@ pub fn parse_id(id: &str) -> Option<[u8; 16]> {
     Some(out)
 }
 
+/// The same class id in the other byte order: Windows lays a VST3 class id out in COM order (the
+/// first four bytes reversed, the next two pairs swapped), macOS and Linux in plain order, so one
+/// plugin's id read on Windows differs from the same plugin's on Linux. A Set made on one finds
+/// the plugin on the other through this (added by AbleCraft). Applying it twice gives the id back.
+pub fn other_byte_order(id: &str) -> Option<String> {
+    let b = parse_id(id)?;
+    let o = [b[3], b[2], b[1], b[0], b[5], b[4], b[7], b[6], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]];
+    Some(format!("{ID_PREFIX}{}", o.iter().map(|x| format!("{x:02X}")).collect::<String>()))
+}
+
+/// Whether two SoundCraft VST3 ids name the same plugin (the same class id in either byte order).
+pub fn same_class(a: &str, b: &str) -> bool {
+    a == b || other_byte_order(a).is_some_and(|o| o.eq_ignore_ascii_case(b))
+}
+
 /// One plugin found by a scan.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct Vst3Descriptor {

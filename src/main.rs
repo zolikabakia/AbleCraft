@@ -79,6 +79,7 @@ mod fft;
 mod files;
 mod craftui;
 mod commands;
+mod console;
 mod command_run;
 mod menubar;
 mod filedlg;
@@ -106,16 +107,9 @@ use std::path::PathBuf;
 /// there too (craft-libs' `craft_platform::logs`). A run started from the desktop menu has no
 /// terminal, so without the file its warnings were lost.
 fn start_logging() {
-    const NAMES: craft_platform::logs::LogNames = craft_platform::logs::LogNames::new("ablecraft");
-    let logger = craft_platform::logs::install(NAMES);
-    let dir = prefs::app_dir().join("logs");
-    if let Some(logger) = logger {
-        match logger.attach_dir(&dir) {
-            Ok(path) => log::info!("AbleCraft {}, log file {}", env!("CARGO_PKG_VERSION"), path.display()),
-            Err(e) => log::warn!("no log file: {e}"),
-        }
-    }
-    craft_platform::logs::crash::install("AbleCraft", env!("CARGO_PKG_VERSION"), Some(dir));
+    // (every line also goes to View > Console; log files only when Settings keep them)
+    console::install(prefs::Prefs::load().keep_log_files);
+    craft_platform::logs::crash::install("AbleCraft", env!("CARGO_PKG_VERSION"), Some(console::log_dir()));
 }
 
 /// What one launch asks for (`parse_args`): a mode, and the options the window uses.
@@ -389,7 +383,8 @@ fn main() -> eframe::Result<()> {
         }
         // the engine's before / after numbers (see src/bench.rs)
         Mode::Bench(out) => {
-            let report = bench::run();
+            // (ABLECRAFT_BENCH_UI: the interface part alone, for quick rounds of measuring)
+            let report = if std::env::var_os("ABLECRAFT_BENCH_UI").is_some() { bench::ui_frames() } else { bench::run() + &bench::ui_frames() };
             println!("{report}");
             let code = if write_report(out, &report) { 0 } else { 1 };
             plugins::finish(code);

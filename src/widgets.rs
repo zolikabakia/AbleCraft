@@ -442,6 +442,12 @@ pub fn meter_fill(p: &egui::Painter, col: Rect, db: f32, to_t: impl Fn(f32) -> f
 
 /// Vertical volume fader in dB (-70..+6) with a stereo meter beside it.
 pub fn fader(ui: &mut Ui, id: egui::Id, rect: Rect, db: &mut f32, meter: [f32; 2]) -> Response {
+    fader_levels(ui, id, rect, db, meter, None)
+}
+
+/// `fader` with the meter showing both levels, as the original's does: the peak (the loudest
+/// sample) as a dimmer bar and the RMS (the average loudness, `rms`) as the solid bar under it.
+pub fn fader_levels(ui: &mut Ui, id: egui::Id, rect: Rect, db: &mut f32, meter: [f32; 2], rms: Option<[f32; 2]>) -> Response {
     let mut resp = ui.interact(rect, id, Sense::CLICK | Sense::DRAG);
     let to_t = meter_t;
     let from_t = meter_db;
@@ -466,8 +472,15 @@ pub fn fader(ui: &mut Ui, id: egui::Id, rect: Rect, db: &mut f32, meter: [f32; 2
     // meter: two bars of the same whole-pixel width (2.5 points each landed as 3 and 2 pixels)
     let mrect = Rect::from_min_max(pos2(rect.left() + METER_LEFT, track.top()), pos2(rect.right() - 2.0, track.bottom()));
     p.rect_filled(mrect, 0.0, crate::theme::g(20));
-    for (col, m) in stereo_columns(ui.ctx().pixels_per_point(), mrect).into_iter().zip(meter) {
-        meter_fill(p, col, soundcraft_dsp::gain_to_db(m).max(-70.0), to_t);
+    for (k, (col, m)) in stereo_columns(ui.ctx().pixels_per_point(), mrect).into_iter().zip(meter).enumerate() {
+        let pk_db = soundcraft_dsp::gain_to_db(m).max(-70.0);
+        meter_fill(p, col, pk_db, to_t);
+        if let Some(r) = rms {
+            // the peak part dimmed, the RMS part solid in front of it
+            let top = col.bottom() - to_t(pk_db).clamp(0.0, 1.0) * col.height();
+            p.rect_filled(Rect::from_min_max(pos2(col.left(), top), col.max), 0.0, Color32::from_rgba_unmultiplied(0, 0, 0, 120));
+            meter_fill(p, col, soundcraft_dsp::gain_to_db(r[k].min(m)).max(-70.0), to_t);
+        }
     }
     // 0 dB mark
     let y0 = track.bottom() - to_t(0.0) * track.height();

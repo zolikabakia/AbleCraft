@@ -78,6 +78,27 @@ fn drag_steps(ui: &mut egui::Ui, id: Id, r: Rect, px_per_step: f32) -> (egui::Re
     (resp, steps)
 }
 
+/// Two small lights stacked in the middle of `r` (the MIDI and remote In / Out indicators):
+/// low, wide pills (the person's ask), `top` and `bottom` their colours.
+fn tiny_lights(p: &egui::Painter, r: Rect, top: Color32, bottom: Color32) {
+    let (h, gap) = (5.0, 3.0);
+    let y0 = r.center().y - h - gap / 2.0;
+    let round = egui::CornerRadius::same((h / 2.0) as u8);
+    p.rect_filled(Rect::from_min_size(pos2(r.left(), y0), vec2(r.width(), h)), round, top);
+    p.rect_filled(Rect::from_min_size(pos2(r.left(), y0 + h + gap), vec2(r.width(), h)), round, bottom);
+}
+
+/// The Info View and History buttons' disc and glyph colours: on, a disc in the theme's colour
+/// with a dark glyph; off, a dark disc (lighter under the pointer) with the glyph in the theme's
+/// colour.
+fn sb_toggle_colors(on: bool, hovered: bool) -> (Color32, Color32) {
+    if on {
+        (crate::theme::hot(), crate::theme::btn_text(crate::theme::hot()))
+    } else {
+        (crate::theme::g(if hovered { 60 } else { 40 }), crate::theme::hot())
+    }
+}
+
 fn chooser_arrow(p: &egui::Painter, c: egui::Pos2, col: Color32) {
     p.add(Shape::line(vec![pos2(c.x - 3.5, c.y - 1.8), pos2(c.x, c.y + 1.8), pos2(c.x + 3.5, c.y - 1.8)], Stroke::new(1.4, col)));
 }
@@ -799,10 +820,10 @@ impl App {
         self.hint(&avresp, "Arrangement View", "Shows the timeline, where the song is laid out left to right.\n\nTab: switch between the two views");
         self.hint(&svresp, "Session View", "Shows the clip grid, for launching and jamming with clips and scenes.\n\nTab: switch between the two views");
         if !hide_meters {
-        // overload indicator: two small lights, D (disk) and C (CPU); C stays red for a
-        // moment after the engine needed more time than it had
-        let io = rx(36.0, 74.0);
-        field(&p, io, false);
+        // right to left before the view switches, each its own tile with the same 4-point gap:
+        // the overload field, the CPU meter, the sample rate, the MIDI Track In / Out lights (two
+        // small stacked squares, beside the MIDI button - the person's note), MIDI Map Mode, the
+        // remote In / Out lights, Key Map Mode, the computer keyboard and Draw Mode
         let load = self.rv.load.min(999.0);
         let ov_id = Id::new("cb_overload_at");
         if load >= 95.0 {
@@ -810,24 +831,35 @@ impl App {
         }
         let last_ov: f64 = ui.ctx().data(|d| d.get_temp(ov_id)).unwrap_or(f64::NEG_INFINITY);
         let cpu_ov = self.prefs.cpu_warn && now - last_ov < 1.5;
-        // the MIDI In / Out indicators (the person's note: these two little lights): the top
-        // one flashes when MIDI comes in (a keyboard or controller, the computer keyboard), the
-        // bottom one when the tracks play notes; a CPU overload turns both red for a moment
-        let dim_l = crate::theme::g(70);
+        let dim_l = crate::theme::g(58);
         let lit = |at: f64| now - at < 0.12;
         let flash = Color32::from_rgb(255, 214, 92);
-        // (it stays lit while keys are held down, not only for a moment as each one goes down)
+        // the MIDI Track In / Out lights: the top one flashes when MIDI comes in (a keyboard or
+        // controller, the computer keyboard; lit while keys are held), the bottom one when the
+        // tracks play notes
+        let io = rx(16.0, 239.0);
         let held = !self.played_pitches().is_empty();
-        let in_c = if cpu_ov { RED } else if lit(self.midi_in_at) || held { flash } else { dim_l };
-        let out_c = if cpu_ov { RED } else if lit(self.midi_out_at) { flash } else { dim_l };
-        p.rect_filled(Rect::from_min_size(pos2(io.left() + 5.0, cy - 5.0), vec2(10.0, 4.0)), crate::theme::rr(1.0), in_c);
-        p.rect_filled(Rect::from_min_size(pos2(io.left() + 5.0, cy + 1.0), vec2(10.0, 4.0)), crate::theme::rr(1.0), out_c);
-        if lit(self.midi_in_at) || lit(self.midi_out_at) {
+        let in_c = if lit(self.midi_in_at) || held { flash } else { dim_l };
+        let out_c = if lit(self.midi_out_at) { flash } else { dim_l };
+        tiny_lights(&p, io, in_c, out_c);
+        let ioresp = ui.interact(io, Id::new("cb_midi_io"), Sense::HOVER);
+        self.hint(&ioresp, "MIDI Track In / Out Indicators", "The top light flashes when MIDI comes in (from a keyboard or controller, or the computer keyboard); the bottom one when the tracks play notes.");
+        // the overload field: empty while all is well; red, saying so, for a moment after the
+        // computer couldn't keep up and the sound may have clicked
+        let ovr = rx(36.0, 62.0);
+        field(&p, ovr, false);
+        if cpu_ov {
+            p.rect_filled(ovr.shrink(2.0), crate::theme::rr(1.5), RED);
+            p.text(ovr.center(), Align2::CENTER_CENTER, "CPU", FontId::proportional(10.0), crate::theme::btn_text(RED));
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
+        }
+        let ovresp = ui.interact(ovr, Id::new("cb_overload"), Sense::HOVER);
+        self.hint(&ovresp, "Overload Indicator", "Lights red when the computer couldn't keep up with the audio and the sound may have clicked or dropped out (turn it off in the CPU meter's menu). A larger audio buffer, freezing busy tracks or fewer effects help.");
+        if lit(self.midi_in_at) || lit(self.midi_out_at) || lit(self.remote_in_at) || lit(self.remote_out_at) {
             ui.ctx().request_repaint();
         }
-        let ioresp = ui.interact(io, Id::new("cb_overload"), Sense::HOVER);
-        self.hint(&ioresp, "MIDI Track In / Out Indicators", "The top light flashes when MIDI comes in (from a keyboard or controller, or the computer keyboard); the bottom one when the tracks play notes. Both turn red for a moment when the computer couldn't keep up and the sound may have clicked.");
-        let cpu = rx(54.0, 122.0);
+        let cpu = rx(70.0, 102.0);
+        field(&p, cpu, false);
         // the average is a slow-moving copy of the current load
         let avg_id = Id::new("cb_cpu_avg");
         let avg: f32 = ui.ctx().data(|d| d.get_temp(avg_id)).unwrap_or(load);
@@ -856,10 +888,10 @@ impl App {
         let meter_r = Rect::from_min_max(cpu.min, pos2(cpu.right() - 12.0, cpu.bottom()));
         let cresp = ui.interact(meter_r, Id::new("cb_cpu"), Sense::HOVER);
         if self.prefs.cpu_meter {
-            p.rect_filled(Rect::from_min_size(pos2(cpu.left(), cy - 8.0), vec2(4.0, 16.0)), crate::theme::rr(1.0), crate::theme::g(70));
-            let fillh = (shown / 100.0).clamp(0.05, 1.0) * 16.0;
-            p.rect_filled(Rect::from_min_size(pos2(cpu.left(), cy + 8.0 - fillh), vec2(4.0, fillh)), crate::theme::rr(1.0), if shown > 80.0 { RED } else { ACCENT() });
-            p.text(pos2(cpu.left() + 12.0, cy), Align2::LEFT_CENTER, format!("{shown:.0} %"), font.clone(), FIELD_TXT());
+            p.rect_filled(Rect::from_min_size(pos2(cpu.left() + 3.0, cy - 7.0), vec2(3.0, 14.0)), crate::theme::rr(1.0), crate::theme::g(70));
+            let fillh = (shown / 100.0).clamp(0.05, 1.0) * 14.0;
+            p.rect_filled(Rect::from_min_size(pos2(cpu.left() + 3.0, cy + 7.0 - fillh), vec2(3.0, fillh)), crate::theme::rr(1.0), if shown > 80.0 { RED } else { ACCENT() });
+            p.text(pos2(cpu.center().x - 4.0, cy), Align2::CENTER_CENTER, format!("{shown:.0} %"), font.clone(), FIELD_TXT());
         }
         self.hint(&cresp, "CPU Meter", "How much of the available audio time the engine uses; near or over 100% the sound can drop out. The arrow beside it has the meter's options.");
         let ca = Rect::from_center_size(pos2(cpu.right() - 6.0, cy), vec2(12.0, 18.0));
@@ -903,7 +935,8 @@ impl App {
             }
         });
         self.hint(&caresp, "CPU Meter Options", "Show or hide the meter, choose average or current load, the overload warning, and the audio settings.");
-        let srr = rx(56.0, 182.0);
+        let srr = rx(59.0, 176.0);
+        field(&p, srr, false);
         let srresp = ui.interact(srr, Id::new("cb_sr"), Sense::CLICK);
         // (from the read-only view: no lock on the engine every frame)
         let sr_khz = self.rv.sr / 1000.0;
@@ -913,7 +946,7 @@ impl App {
             self.prefs_tab = 1;
         }
         self.hint(&srresp, "Sample Rate", "The audio output's sample rate. Click for the audio settings.");
-        let mm = rx(34.0, 244.0);
+        let mm = rx(35.0, 259.0);
         let mmresp = ui.interact(mm, Id::new("cb_midimap"), Sense::CLICK);
         if self.midi_map_mode {
             p.rect_filled(mm, crate::theme::rr(3.0), Color32::from_rgb(54, 73, 125));
@@ -927,7 +960,13 @@ impl App {
             self.map_sel = None;
         }
         self.hint(&mmresp, "MIDI Map Mode", "Switches MIDI Map mode on or off (Ctrl+M): click a control tinted blue, then move a knob or hit a pad on your MIDI controller to tie them together.");
-        let km = rx(32.0, 290.0);
+        // the remote In / Out lights: a mapped key or MIDI control moving a control, and
+        // feedback going out to a control surface
+        let rio = rx(16.0, 298.0);
+        tiny_lights(&p, rio, if lit(self.remote_in_at) { flash } else { dim_l }, if lit(self.remote_out_at) { flash } else { dim_l });
+        let rioresp = ui.interact(rio, Id::new("cb_remote_io"), Sense::HOVER);
+        self.hint(&rioresp, "Remote In / Out Indicators", "The top light flashes when a mapped key or MIDI control moves a control (Key and MIDI Map Mode tie them); the bottom one when AbleCraft sends lights and fader positions back to a control surface.");
+        let km = rx(32.0, 318.0);
         let kmresp = ui.interact(km, Id::new("cb_keymap"), Sense::CLICK);
         if self.key_map_mode {
             p.rect_filled(km, crate::theme::rr(3.0), Color32::from_rgb(160, 100, 40));
@@ -942,7 +981,7 @@ impl App {
         }
         self.hint(&kmresp, "Key Map Mode", "Switches Key Map mode on or off (Ctrl+K): click a control tinted orange, then press a computer key to tie them together.");
         }
-        let kb = rx(24.0, if hide_meters { 66.0 } else { 325.0 });
+        let kb = rx(22.0, if hide_meters { 66.0 } else { 354.0 });
         let kbresp = icon_toggle(ui, &p, "cb_keys", kb, self.keys_on, &crate::icons::PIANO);
         if kbresp.clicked() {
             self.keys_on = !self.keys_on;
@@ -950,7 +989,7 @@ impl App {
             self.prefs.save();
         }
         self.hint(&kbresp, "Computer MIDI Keyboard", "A W S E D F T G Y H U J K play notes on the selected or armed track. Z/X change octave, C/V velocity (M).");
-        let dm = rx(24.0, if hide_meters { 94.0 } else { 352.0 });
+        let dm = rx(22.0, if hide_meters { 94.0 } else { 380.0 });
         let dmresp = icon_toggle(ui, &p, "cb_draw", dm, self.draw_mode, &crate::icons::PENCIL);
         if dmresp.clicked() {
             self.draw_mode = !self.draw_mode;
@@ -964,13 +1003,16 @@ impl App {
         let cy = full.center().y;
         let ic = pos2(full.left() + 12.0, cy);
         let iresp = ui.interact(Rect::from_center_size(ic, vec2(18.0, 18.0)), Id::new("sb_info"), Sense::CLICK);
-        // lit orange while the Info View is open, like the original
-        // (lit while it shows; switched on but without room on a narrow window: a ring)
-        p.circle_filled(ic, 8.5, if self.info_shown { crate::theme::hot() } else { crate::theme::g(70) });
+        // filled with the theme's colour while the Info View is open; off, the "i" itself is in
+        // the theme's colour on a dark disc, so the button is easy to find either way (the
+        // person's ask: inverted on and off). Switched on but without room on a narrow window:
+        // a ring.
+        let (disc, glyph) = sb_toggle_colors(self.info_shown, iresp.hovered());
+        p.circle_filled(ic, 8.5, disc);
         if self.info_on() && !self.info_shown {
             p.circle_stroke(ic, 8.5, Stroke::new(1.5, crate::theme::hot()));
         }
-        p.text(ic, Align2::CENTER_CENTER, "i", FontId::proportional(12.0), crate::theme::g(30));
+        p.text(ic, Align2::CENTER_CENTER, "i", FontId::proportional(12.0), glyph);
         if iresp.clicked() {
             self.toggle_info_view();
         }
@@ -978,11 +1020,12 @@ impl App {
         // beside it, the History panel's button: every step of the Set's undo history
         let hc = pos2(full.left() + 33.0, cy);
         let hresp = ui.interact(Rect::from_center_size(hc, vec2(18.0, 18.0)), Id::new("sb_history"), Sense::CLICK);
-        p.circle_filled(hc, 8.5, if self.history_shown { crate::theme::hot() } else { crate::theme::g(70) });
+        let (disc, glyph) = sb_toggle_colors(self.history_shown, hresp.hovered());
+        p.circle_filled(hc, 8.5, disc);
         if self.history_on() && !self.history_shown {
             p.circle_stroke(hc, 8.5, Stroke::new(1.5, crate::theme::hot()));
         }
-        crate::icons::draw(&p, Rect::from_center_size(hc, vec2(11.0, 11.0)), &crate::icons::HISTORY, crate::theme::g(30));
+        crate::icons::draw(&p, Rect::from_center_size(hc, vec2(11.0, 11.0)), &crate::icons::HISTORY, glyph);
         if hresp.clicked() {
             self.toggle_history_panel();
         }
@@ -1245,5 +1288,36 @@ mod typed_value_tests {
         for bad in ["nan", "inf.1.1", "1e300", "99999999999999999999.1.1", "1.1.1e9"] {
             assert_eq!(parse_bbs(bad, 4.0, 1.0, false), None, "{bad}");
         }
+    }
+}
+
+/// The status bar's clip overview draws a huge clip in place: no copy of its notes each frame,
+/// and only a few notes a pixel (#178).
+#[cfg(test)]
+mod status_overview_tests {
+    use crate::app::{App, ClipSel};
+    use crate::model::{Clip, Note, TrackKind};
+
+    #[test]
+    fn a_huge_clip_is_drawn_without_a_copy() {
+        let mut app = App::for_tests();
+        let t = app.song.add_track(TrackKind::Midi, 0);
+        let mut c = Clip::midi("huge", [1, 2, 3], 4096.0);
+        c.notes = (0..100_000).map(|i| Note { pitch: 36 + (i % 48) as u8, start: i as f64 * 0.04, len: 0.03, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }).collect();
+        app.song.tracks[t].slots[0] = Some(c);
+        app.finish_edit();
+        app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
+        let ctx = egui::Context::default();
+        let area = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1600.0, 26.0));
+        let frame = |app: &mut App| {
+            let mut out = ctx.run_ui(egui::RawInput { screen_rect: Some(area), ..Default::default() }, |ui| app.status_bar(ui));
+            out.textures_delta.clear();
+            out.shapes.len()
+        };
+        frame(&mut app);
+        let (big, shapes) = crate::alloc_count::largest(|| frame(&mut app));
+        let notes_bytes = 100_000 * std::mem::size_of::<Note>();
+        assert!(big < notes_bytes / 4, "no copy of the clip's notes: largest allocation {big} bytes (the notes take {notes_bytes})");
+        assert!(shapes < 20_000, "a few notes a pixel, not all 100,000: {shapes} shapes");
     }
 }

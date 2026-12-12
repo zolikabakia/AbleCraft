@@ -1,7 +1,7 @@
 # AbleCraft: fixed and verified
 
 Every review finding whose fix is in and has been shown to work, with how it was shown. The
-findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(74).md`](ISSUES(74).md);
+findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(57).md`](ISSUES(57).md);
 the rules for both lists are there, under "How findings are tracked".
 
 A finding moves here only once a test, a CI run or a try-out shows its fix works (or, for a
@@ -9,12 +9,12 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES(N).md` under a new number that names the old one.
 
-On 2026-12-11 this list holds 517 findings: 31 High, 233 Medium and 252 Low.
+On 2026-12-11 this list holds 534 findings: 31 High, 235 Medium and 267 Low.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
 
-## Audio engine (63)
+## Audio engine (68)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -81,6 +81,11 @@ of the commit that took the finding off the open list (named after it).
 | 20 | Medium | Many more allocations on the audio thread every block | 2026-12-11 08:40 | 2026-12-11 08:40 | Test `playing_asks_for_no_memory` (a memory request put back makes it fail), with its routed Set for #571, and `moving_track_delay_asks_for_no_memory` for the delay lines (#572, #580) |
 | 578 | Low | Lifting the sustain pedal while a rack chain is muted doesn't reach its instrument (#569's fix doesn't cover it) | 2026-12-11 08:40 | 2026-12-11 13:12 | Test `engine::routing_engine_tests::a_muted_chain_hears_the_pedal_lifted`, checked to fail with the fix taken out (a note held only by the pedal still sounds after unmuting) |
 | 579 | Low | An effect in a rack chain gets its sidechain key without Delay Compensation (#573's fix doesn't cover it) | 2026-12-11 08:40 | 2026-12-11 13:12 | Test `engine::routing_engine_tests::a_chain_compressor_ducks_on_time`, checked to fail with the fix taken out (the chain's compressor, given the raw key, ducked 10 blocks of 8 samples early) |
+| 583 | Low | Delay Compensation's reserved room is too small when tracks chain through groups or Audio From (#580's fix doesn't cover it) | 2026-12-11 20:30 | 2026-12-11 20:35 | Test engine::lag_room_tests::the_room_covers_waits_along_nested_groups: three nested groups each holding the sound back, the plain top track's line has room for all three; reserving twice the slowest chain fails it |
+| 584 | Low | The room reserved for Delay Compensation leaves out External Audio Effect and External Instrument round trips | 2026-12-11 20:30 | 2026-12-11 20:35 | Test engine::lag_room_tests::the_room_counts_the_sound_card_round_trip_and_drum_kits: a 20,000-sample round trip gets room; leaving the round trip out fails it |
+| 585 | Low | A Drum Kit's own delay lines are never reserved, so its Delay Compensation still asks for memory on the audio thread | 2026-12-11 20:30 | 2026-12-11 20:35 | The same test: a drum kit with pad effects has room in its own lines; leaving the kit's lines out fails it |
+| 586 | Low | A latency that rises between syncs still grows the delay lines on the audio thread | 2026-12-11 20:30 | 2026-12-11 20:35 | Test engine::lag_room_tests::a_latency_rising_while_playing_waits_for_room: a device's latency rising to 30,000 samples with no sync asks the screen for room, no line grows and the old waits go on until it is reserved, then the new ones start; adopting at once fails it |
+| 587 | Medium | A muted rack chain's Multi Sampler can drop note-offs once pedal messages fill its queue (from #578's fix) | 2026-12-11 20:30 | 2026-12-11 20:35 | Test engine::routing_engine_tests::a_muted_chains_sampler_keeps_its_note_offs_under_a_streaming_pedal: 400 blocks of half-pedal controllers to a muted chain's Multi Sampler, then the key let go - silent after unmuting; without draining the queue the note hangs |
 
 ## Security and network (35)
 
@@ -134,7 +139,7 @@ of the commit that took the finding off the open list (named after it).
 | 470 | Medium | After the output changes sample rate, MIDI clock out stops |  | 2026-12-07 01:41, `b0988b6` | Test `a_new_output_rate_keeps_midi_out_and_the_groove` |
 | 492 | Medium | All Notes Off from a keyboard leaves channel 1's notes and earlier notes on a channel held, and cuts other channels' notes | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `all_notes_off_ends_every_note_of_its_channel`, checked to fail with the fix taken out |
 
-## Interface (124)
+## Interface (131)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -262,6 +267,13 @@ of the commit that took the finding off the open list (named after it).
 | 176 | Low | Loading Cycle Blend's source B also fills an empty A | 2026-12-07 16:33 | 2026-12-11 16:11 | Test `zoneview::blend_load_tests::loading_b_first_leaves_a_empty` (source B's Load... pressed, the file dialog answered with a WAV through the dialogs' test override): A stays empty, B has the sample; checked to fail with the old line put back (A got B's file) |
 | 530 | Low | Removing a drum pad's effect indexes the edited kit with positions found in the old one | 2026-12-09 16:40 | 2026-12-11 16:17 | Test `kitview::pad_fx_remove_tests::removing_a_pad_effect_finds_it_by_id` (the edited kit with another pad's chain put in front, a pad effect removed from its menu): the effect clicked goes, the other chain is untouched; checked to fail with the removal by the old kit's positions put back (another chain's effect went instead) |
 | 327 | Low | `Song::fix` now checks every note and lane on every frame with a pending edit | 2026-12-04 15:43 | 2026-12-11 16:41 | Its fix is #335's (completed by it), which this file verifies by a test checked to fail without it |
+| 535 | Low | A saved thread count above this computer's cores shows no choice in Settings but stays in use | 2026-12-09 16:40 | 2026-12-11 21:20 | Test app_tests::a_thread_count_above_the_cores_shows_in_settings draws the real Settings window with 64 threads saved on a 32-core computer and finds 64 shown as picked; offering only counts up to the cores fails it |
+| 178 | Low | The status bar's clip overview copies the whole clip every frame | 2026-12-07 15:42 | 2026-12-11 21:20 | Test controlbar::status_overview_tests::a_huge_clip_is_drawn_without_a_copy: a 100,000-note clip in the status bar's overview makes no allocation near the notes' size and draws a bounded number of shapes; copying the clip, or drawing every note, fails it |
+| 66 | Medium | The note editor copies the whole Set every frame when folded to the scale | 2026-12-07 15:42 | 2026-12-11 21:20 | Test detail::scale_fold_tests::folding_to_the_scale_copies_no_set: with a 100,000-note clip on another track, a note editor frame folded to the scale and Snap Notes to Scale (now through KeyScale::snap) make no allocation near its size; cloning the Set in either fails it |
+| 426 | Low | The metronome popup's Volume goes to 200 %, Settings' slider only to 150 % | 2026-12-07 16:33 | 2026-12-11 22:10 | A try-out (2026-12-11): Settings > Record, Warp & Launch showed the metronome volume's knob in the middle at 100, and dragging it all the way right reached 200 %, the metronome popup's top |
+| 537 | Low | The craft theme's JSON is rebuilt before every frame | 2026-12-09 16:40 | 2026-12-11 22:10 | Test craftui::theme_cache_tests::the_craft_theme_is_not_rebuilt_every_frame: asking for the theme again with nothing changed allocates nothing; building the JSON before the cache check fails it |
+| 82 | Low | The interface takes the engine lock every frame to read the sample rate | 2026-12-07 16:11 | 2026-12-11 22:10 | Test dialogs::lock_free_tests::settings_and_the_control_bar_wait_for_no_lock: the control bar and the browser's playing preview are drawn while another thread holds the engine's lock without waiting; reading the sample rate or the preview through the lock fails it |
+| 290 | Low | With Settings open, the interface takes the engine lock several times a frame | 2026-12-07 16:11 | 2026-12-11 22:10 | The same test: Settings' Audio and Link, Tempo & MIDI pages are drawn while the lock is held without waiting; reading the sample rate or the recording latency through the lock, or handing the clock ports over every frame, fails it |
 
 ## Files (63)
 
@@ -469,7 +481,7 @@ of the commit that took the finding off the open list (named after it).
 | 522 | Low | Separate Stems on a deactivated clip makes silent, deactivated stems | 2026-12-09 15:30 | 2026-12-11 | Test `stems_of_a_switched_off_clip_play` (new), checked to fail with the fix taken out |
 | 153 | Medium | Consolidated audio drifts out of time when the tempo changes | 2026-12-11 08:40 | 2026-12-11 08:40 | Test `consolidated_warped_audio_stays_warped`, checked to fail with the fix taken out; the tempo-lane half by #518's `consolidate_follows_the_tempo_lane` |
 
-## Tests and startup (47)
+## Tests and startup (49)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -520,8 +532,10 @@ of the commit that took the finding off the open list (named after it).
 | 86 | High | If the DirectX/Vulkan/Metal renderer can't start, AbleCraft never opens again | 2026-12-04 05:42 | 2026-12-11 16:41 | A try-out (2026-12-11) of the release build with a separate home whose Graphics setting is DirectX/Vulkan, and WGPU_BACKEND=metal so the renderer can't start: it printed 'AbleCraft couldn't open its window' and 'Graphics set back to OpenGL', exit 1, and the setting went from 1 to 0; the next start in the same environment opened and ran until stopped |
 | 229 | Low | Any window error switches the Graphics setting back to OpenGL | 2026-12-06 18:24 | 2026-12-11 16:41 | Test `report_tests::only_a_failed_directx_start_by_the_setting_resets_it`, checked to fail with the renderer-error condition taken out ('another window error') and with the setting check taken out ('ABLECRAFT_GRAPHICS=wgpu chose it, not the setting') |
 | 552 | Low | `--mcp` exits 0 when the MCP server stops on an error | 2026-12-09 13:10 | 2026-12-11 16:41 | A try-out (2026-12-11) of `--mcp` with the release build: input ended normally exits 0; with the reader of its output gone it exits 1 with 'the MCP server stopped: The pipe is being closed. (os error 232)' |
+| 588 | Low | `only_one_rewrites_the_golden_data` changes ABLECRAFT_WRITE_GOLDEN while the golden tests run, breaking a re-record (from #91's fix) | 2026-12-11 19:40 | 2026-12-11 19:45 | Test golden::only_one_rewrites_the_golden_data now checks write_flag without touching the environment (fails if any value but 1 re-records); the documented re-record, ABLECRAFT_WRITE_GOLDEN=1 cargo test golden, then ran with every recording test writing and all 7 passing |
+| 589 | Low | The test build scans one fixed, guessable temp folder for plug-ins (from #582's fix) | 2026-12-11 19:40 | 2026-12-11 19:45 | Test plugins::tests::tests_have_hosting_off_and_no_plugins asserts tests scan no folder at all; putting the shared temp folder back fails it |
 
-## Build and release (18)
+## Build and release (20)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -543,6 +557,8 @@ of the commit that took the finding off the open list (named after it).
 | 107 | Low | The release job and the packaging scripts read the version differently | 2026-12-08 18:18 | 2026-12-11 16:41 | Reading on 2026-12-11 shows build.yml's macOS step, the release job and the three packaging scripts use the very same sed command; a try-out of it on version lines with a comment, no spaces, a build part and more after the quote gives the version alone each time; the CI release v0.3.0-5315132 names all its files 0.3.0 |
 | 435 | Low | A pre-release version gives the macOS app an invalid bundle version | 2026-12-08 18:13 | 2026-12-11 16:41 | A try-out (2026-12-11) of package-macos.sh with stand-in tools and version 1.2.0-beta.1+build.5: Info.plist's CFBundleVersion and CFBundleShortVersionString are 1.2.0 |
 | 432 | Low | The macOS release fails at random when hdiutil reports "Resource busy" | 2026-12-08 18:13 | 2026-12-11 16:41 | The same try-out with an hdiutil that says 'Resource busy' twice: the script tried again after 5 s each time and made the disk image on the third try |
+| 591 | Low | After building with `ablecraft.res` missing, putting it back still builds the Windows program without its icon (from #451's fix) | 2026-12-11 19:40 | 2026-12-11 19:45 | A try-out (2026-12-11): ablecraft.res moved away, cargo build warned; put back, the next build re-ran build.rs with no warning, and a further build stayed quiet |
+| 433 | Low | On Linux, .ablecraft files are not associated with AbleCraft | 2026-12-08 19:03 | 2026-12-11 21:20 | A try-out on Fedora Linux (WSL, 2026-12-11): before, gio called a Set text/plain; AbleCraft started once (with a throwaway home) registered the type, after which gio named it application/x-ablecraft with ablecraft.desktop as its default program (AbleCraft now also writes the desktop's mimeinfo.cache line, which that system had no tool to write); test desktop::tests checks the files and the merge |
 
 ## CI (10)
 
@@ -559,7 +575,7 @@ of the commit that took the finding off the open list (named after it).
 | 101 | Medium | If clippy cannot run, the fix list says "0 findings" | 2026-12-08 18:18 | 2026-12-11 14:24 | A try-out (2026-12-11): CLIPPY_STATUS=101 with no compiler messages gives 'clippy did not run (it stopped with status 101 ...)'; the d57bb02 script said '0 lint findings' |
 | 99 | Medium | A branch name with a quote can overwrite or close another branch's fix list | 2026-12-08 18:18 | 2026-12-11 14:24 | A try-out (2026-12-11) of review.yml's lookup against this repository (read only): main's title finds issue 1; titles with quotes and a jq filter in the branch name find nothing |
 
-## Tools and check scripts (9)
+## Tools and check scripts (10)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -572,6 +588,7 @@ of the commit that took the finding off the open list (named after it).
 | 111 | Low | `remove-unused-files.ps1`: the soundcraft-dsp part is stale and its module test can misfire | 2026-12-06 21:36 | 2026-12-11 13:45 | A dead-code removal: the stale soundcraft-dsp part is gone (read on 2026-12-11) and the script, run without -Apply, lists vendor/crates correctly ('Nothing to remove') |
 | 112 | Low | The packaging and check scripts leave temporary folders behind | 2026-12-08 18:13 | 2026-12-11 16:41 | Tried on 2026-12-11: the AppImage script and the macOS script (stand-in tools) leave no temporary folder, on failure and on success; mcp-check, mcp-batch-undo-check, single-instance-check and capture-popups left no temporary home |
 | 313 | Low | linux-feature-check finds nothing when run outside the repository root | 2026-12-06 21:36 | 2026-12-11 16:51 | A try-out (2026-12-11) started from outside the repository: with no path it found the program from the repository's root, and with a path given from the starting folder too; both runs (on Windows, Git Bash) passed every check and ended 'all checks passed' |
+| 590 | Low | mcp-check.py passes when `wait_for_change` sees no change (#560's fix doesn't cover it) | 2026-12-11 19:40 | 2026-12-11 19:45 | A run of tools/mcp-check.py (2026-12-11): with a wait that saw nothing it now prints FAIL; with the change made after the second assistant asked, the wait answered in 1.1 s (Playback started) and the check printed PASS |
 
 ## Code quality (13)
 

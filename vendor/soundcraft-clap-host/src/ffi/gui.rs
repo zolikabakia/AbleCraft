@@ -47,6 +47,11 @@ pub(super) struct GuiInner {
     pub(super) visible: bool,
     /// The host window of an embedded editor (`None` for floating editors).
     pub(super) window: Option<hostwin::HostWindow>,
+    /// The plugin's `clap.timer-support` and (Linux) `clap.posix-fd-support`, null without
+    /// them: its timers and descriptors are serviced by `idle`.
+    pub(super) timer: *const clap_sys::ext::timer_support::clap_plugin_timer_support,
+    #[cfg(target_os = "linux")]
+    pub(super) fd: *const clap_sys::ext::posix_fd_support::clap_plugin_posix_fd_support,
 }
 
 /// The link between an instance and its editor and state handles. The instance may process on
@@ -71,6 +76,9 @@ impl Default for GuiLink {
                 created: false,
                 visible: false,
                 window: None,
+                timer: std::ptr::null(),
+                #[cfg(target_os = "linux")]
+                fd: std::ptr::null(),
             }),
             host: Arc::new(HostState::default()),
         }
@@ -126,7 +134,7 @@ impl GuiLink {
             if hostwin::SUPPORTED && unsafe { supported(g.plugin, api.as_ptr(), false) } {
                 return self.open_embedded(&mut g, vt, api, title);
             }
-            return Err("this plugin offers only an embedded editor, which SoundCraft hosts on Windows only".into());
+            return Err("this plugin offers only an embedded editor, which isn't hosted on this platform".into());
         }
         self.host.gui_closed.store(false, Ordering::Relaxed);
         self.host.gui_destroyed.store(false, Ordering::Relaxed);
@@ -188,6 +196,9 @@ impl GuiLink {
                 return Err(e);
             }
         };
+        #[cfg(target_os = "linux")]
+        let parent = clap_window { api: api.as_ptr(), specific: clap_window_handle { x11: win.xid() } };
+        #[cfg(not(target_os = "linux"))]
         let parent = clap_window { api: api.as_ptr(), specific: clap_window_handle { win32: win.parent() } };
         // SAFETY: live plugin with a created embedded GUI; `parent` names our live window and
         // outlives the call.
@@ -274,6 +285,9 @@ impl GuiLink {
                 unsafe { f(g.plugin) };
             }
         }
+        self.service_timers(&g);
+        #[cfg(target_os = "linux")]
+        self.service_fds(&g);
         if g.created {
             let resize = self.host.gui_resize.swap(0, Ordering::Relaxed);
             if resize != 0
@@ -314,6 +328,70 @@ impl GuiLink {
         let out = e.clone();
         e.clear();
         out
+    }
+
+    /// Fires the plugin's due timers. Main thread, plugin alive (under the lock).
+    fn service_timers(&self, g: &GuiInner) {
+        let now = std::time::Instant::now();
+        // (the lists are copied out: the plugin may add or remove timers and descriptors while
+        // it is called)
+        let due: Vec<u32> = {
+            let mut t = self.host.timers.lock().unwrap_or_else(PoisonError::into_inner);
+            t.iter_mut()
+                .filter(|x| x.due <= now)
+                .map(|x| {
+                    x.due = now + x.period;
+                    x.id
+                })
+                .collect()
+        };
+        // SAFETY: null or the plugin's static extension vtable, valid while `alive`.
+        if let Some(on_timer) = unsafe { g.timer.as_ref() }.and_then(|t| t.on_timer) {
+            for id in due {
+                // SAFETY: live plugin, main thread, a timer it registered.
+                unsafe { on_timer(g.plugin, id) };
+            }
+        }
+    }
+
+    /// Linux: tells the plugin which of its descriptors are ready (its editor's window events
+    /// come in on one). Main thread, plugin alive (under the lock).
+    #[cfg(target_os = "linux")]
+    fn service_fds(&self, g: &GuiInner) {
+        use clap_sys::ext::posix_fd_support::{CLAP_POSIX_FD_ERROR, CLAP_POSIX_FD_READ, CLAP_POSIX_FD_WRITE};
+        let fds: Vec<(i32, u32)> = self.host.fds.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        // SAFETY: as above.
+        let Some(on_fd) = (unsafe { g.fd.as_ref() }).and_then(|f| f.on_fd) else { return };
+        if fds.is_empty() {
+            return;
+        }
+        let mut polls: Vec<libc::pollfd> = fds
+            .iter()
+            .map(|&(fd, fl)| libc::pollfd {
+                fd,
+                events: (if fl & CLAP_POSIX_FD_READ != 0 { libc::POLLIN } else { 0 }) | (if fl & CLAP_POSIX_FD_WRITE != 0 { libc::POLLOUT } else { 0 }),
+                revents: 0,
+            })
+            .collect();
+        // SAFETY: `polls` is a live array of `len` entries; a zero timeout never blocks.
+        let n = unsafe { libc::poll(polls.as_mut_ptr(), polls.len() as libc::nfds_t, 0) };
+        if n <= 0 {
+            return;
+        }
+        for p in polls.iter().filter(|p| p.revents != 0) {
+            let mut flags = 0;
+            if p.revents & libc::POLLIN != 0 {
+                flags |= CLAP_POSIX_FD_READ;
+            }
+            if p.revents & libc::POLLOUT != 0 {
+                flags |= CLAP_POSIX_FD_WRITE;
+            }
+            if p.revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0 {
+                flags |= CLAP_POSIX_FD_ERROR;
+            }
+            // SAFETY: live plugin, main thread, a descriptor it registered.
+            unsafe { on_fd(g.plugin, p.fd, flags) };
+        }
     }
 
     /// Called by the instance before it destroys the plugin.

@@ -210,7 +210,7 @@ mod point_drag_tests {
     fn clip_with(points: &[(f32, f32)]) -> Clip {
         let mut c = Clip::midi("mpe", [0, 0, 0], 4.0);
         for pitch in [60u8, 64] {
-            let mut n = Note { pitch, start: 0.0, len: 4.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default() };
+            let mut n = Note { pitch, start: 0.0, len: 4.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false };
             for &(t, v) in points {
                 n.expr.add(1, t, v);
             }

@@ -13,11 +13,14 @@ fn main() {
     let target = std::env::var("TARGET").unwrap_or_default();
     let dir = std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default();
     let res = Path::new(&dir).join("assets").join("icon").join("ablecraft.res");
-    // (watched only when it is there: a missing file would run this script on every build)
+    // (the file watched when it is there; when it is missing, its folder - the file coming back
+    // runs this script again (#591), where watching the missing file itself would run it on
+    // every build)
+    println!("cargo:rerun-if-changed=build.rs");
     if res.is_file() {
         println!("cargo:rerun-if-changed=assets/icon/ablecraft.res");
     } else {
-        println!("cargo:rerun-if-changed=build.rs");
+        println!("cargo:rerun-if-changed=assets/icon");
     }
     if !target.contains("windows") {
         return;

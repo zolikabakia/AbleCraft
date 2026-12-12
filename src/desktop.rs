@@ -16,6 +16,29 @@ pub struct Changed {
     pub mime: bool,
     pub desktop: bool,
     pub icon: bool,
+    pub cache: bool,
+}
+
+/// The applications folder's `mimeinfo.cache` with AbleCraft named for `.ablecraft` Sets, its
+/// other lines kept (`None`: it already says so). Without this line - on a system with no
+/// `update-desktop-database` to write it, such as a plain Fedora - the desktop knew the file
+/// type but no program for it.
+fn cache_with_ablecraft(old: &str) -> Option<String> {
+    const KEY: &str = "application/x-ablecraft=";
+    let mut lines: Vec<String> = old.lines().map(str::to_string).collect();
+    if lines.iter().any(|l| l.strip_prefix(KEY).is_some_and(|v| v.split(';').any(|e| e == "ablecraft.desktop"))) {
+        return None;
+    }
+    lines.retain(|l| !l.starts_with(KEY));
+    let at = match lines.iter().position(|l| l.trim() == "[MIME Cache]") {
+        Some(i) => i + 1,
+        None => {
+            lines.insert(0, "[MIME Cache]".to_string());
+            1
+        }
+    };
+    lines.insert(at, format!("{KEY}ablecraft.desktop;"));
+    Some(lines.iter().map(|l| format!("{l}\n")).collect())
 }
 
 /// The desktop entry, starting `exe` with the file it is given.
@@ -57,6 +80,12 @@ pub fn register(data: &Path, exe: &Path) -> std::io::Result<Changed> {
         std::fs::create_dir_all(icon.parent().unwrap_or(data))?;
         std::fs::write(&icon, ICON_256)?;
         ch.icon = true;
+    }
+    let cache = data.join("applications").join("mimeinfo.cache");
+    if let Some(new) = cache_with_ablecraft(&std::fs::read_to_string(&cache).unwrap_or_default()) {
+        std::fs::create_dir_all(cache.parent().unwrap_or(data))?;
+        std::fs::write(&cache, new)?;
+        ch.cache = true;
     }
     Ok(ch)
 }
@@ -112,7 +141,12 @@ mod tests {
         let exe = dir.join("AbleCraft.AppImage");
         std::fs::write(&exe, b"x").unwrap();
         let first = register(&dir, &exe).unwrap();
-        assert_eq!(first, Changed { mime: true, desktop: true, icon: true });
+        assert_eq!(first, Changed { mime: true, desktop: true, icon: true, cache: true });
+        // the desktop's index names AbleCraft for the file type, and keeps what else it held
+        let cache = std::fs::read_to_string(dir.join("applications/mimeinfo.cache")).unwrap();
+        assert!(cache.contains("application/x-ablecraft=ablecraft.desktop;"));
+        let merged = cache_with_ablecraft("[MIME Cache]\ntext/plain=gedit.desktop;\napplication/x-ablecraft=other.desktop;\n").unwrap();
+        assert!(merged.contains("text/plain=gedit.desktop;") && merged.contains("application/x-ablecraft=ablecraft.desktop;") && !merged.contains("other.desktop"));
         let mime = std::fs::read_to_string(dir.join("mime/packages/ablecraft-mime.xml")).unwrap();
         assert!(mime.contains("*.ablecraft") && mime.contains("application/x-ablecraft"));
         let entry = std::fs::read_to_string(dir.join("applications/ablecraft.desktop")).unwrap();

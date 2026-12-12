@@ -1308,7 +1308,7 @@ fn read_notes(cn: roxmltree::Node, shift: f64) -> Vec<Note> {
                 vel: f("Velocity").unwrap_or(100.0).round().clamp(1.0, 127.0) as u8,
                 prob: f("Probability").unwrap_or(1.0).clamp(0.0, 1.0) as f32,
                 vel_dev: f("VelocityDeviation").unwrap_or(0.0).round().clamp(-127.0, 127.0) as i8,
-                expr: ev.attribute("NoteId").and_then(|id| exprs.get(id)).map(|lanes| note_expr(lanes, len as f32)).unwrap_or_default(),
+                expr: ev.attribute("NoteId").and_then(|id| exprs.get(id)).map(|lanes| note_expr(lanes, len as f32)).unwrap_or_default(), off: false
             });
         }
     }

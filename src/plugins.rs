@@ -31,13 +31,12 @@ pub fn hosting_disabled() -> bool {
 }
 
 /// The folders to scan instead of the standard CLAP/VST3 folders: `ABLECRAFT_PLUGIN_PATH`
-/// (a PATH-style list), or an empty private folder in tests. `None` means the standard folders.
+/// (a PATH-style list), or none at all in tests. `None` means the standard folders.
 pub fn search_override() -> Option<Vec<PathBuf>> {
     if cfg!(test) {
-        // (one empty folder for every run, not one per run left behind each time - #582)
-        let d = std::env::temp_dir().join("ablecraft-no-plugins");
-        let _ = std::fs::create_dir_all(&d);
-        return Some(vec![d]);
+        // (no folder: nothing is left behind each run - #582 - and there is no shared folder
+        // someone else could make first and put a plug-in in - #589)
+        return Some(Vec::new());
     }
     let v = std::env::var_os("ABLECRAFT_PLUGIN_PATH")?;
     Some(std::env::split_paths(&v).filter(|p| !p.as_os_str().is_empty()).collect())
@@ -116,6 +115,18 @@ fn allow_hosting() -> Result<(), String> {
 /// Whether `id` names a hosted plug-in rather than a built-in device.
 pub fn is_hosted(id: &str) -> bool {
     id.starts_with(soundcraft_clap_host::ID_PREFIX) || id.starts_with(soundcraft_vst3_host::ID_PREFIX)
+}
+
+/// Whether ids `a` and `b` name the same plug-in: the same id, or a VST3 class id in the other
+/// byte order (Windows writes them differently from Linux and macOS, so a Set made on one names
+/// the plug-in the other way round).
+pub fn same_plugin(a: &str, b: &str) -> bool {
+    a == b || (a.starts_with(soundcraft_vst3_host::ID_PREFIX) && soundcraft_vst3_host::same_class(a, b))
+}
+
+/// Whether plug-in `id` is in this computer's plug-in list (by `same_plugin`).
+pub fn listed(id: &str) -> bool {
+    list().iter().any(|e| same_plugin(id, &e.id))
 }
 
 /// One plug-in found by a scan.
@@ -362,7 +373,7 @@ pub fn missing(id: &str) -> Option<Missing> {
 pub fn missing_without_loading(id: &str) -> Missing {
     if hosting_disabled() {
         Missing::HostingOff
-    } else if list().iter().any(|e| e.id == id) {
+    } else if listed(id) {
         Missing::WontLoad
     } else {
         Missing::NotInstalled
@@ -382,7 +393,7 @@ pub(crate) fn same_in(list: &[PluginEntry], id: &str, name: &str, vendor: &str) 
     }
     let vendor = vendor.trim().to_lowercase();
     list.iter()
-        .filter(|e| e.id != id && e.name.trim().to_lowercase() == name)
+        .filter(|e| !same_plugin(id, &e.id) && e.name.trim().to_lowercase() == name)
         .find(|e| vendor.is_empty() || e.vendor.is_empty() || e.vendor.trim().to_lowercase() == vendor)
         .cloned()
 }
@@ -480,7 +491,7 @@ mod tests {
     #[test]
     fn tests_have_hosting_off_and_no_plugins() {
         assert!(hosting_disabled(), "tests must never scan the machine's real plug-ins");
-        assert!(search_override().is_some(), "tests scan an empty private folder");
+        assert_eq!(search_override(), Some(Vec::new()), "tests scan no folder at all");
         assert!(list().is_empty());
         assert!(scan_hosted(false).is_empty());
         assert!(info("clap:com.vendor.thing").is_none());
@@ -600,5 +611,23 @@ mod bundle_probe {
             }
         }
         out
+    }
+}
+
+/// A VST3 plug-in's id from a Set saved on Windows names the same plug-in on Linux and macOS,
+/// where the class id is written in the other byte order (Surge XT's, as each system lists it).
+#[cfg(test)]
+mod vst3_id_tests {
+    use super::*;
+
+    #[test]
+    fn a_windows_vst3_id_names_the_same_plugin_elsewhere() {
+        let windows = "vst3:01EFCDAB8291EBFA566D624153675854";
+        let linux = "vst3:ABCDEF019182FAEB566D624153675854";
+        assert_eq!(soundcraft_vst3_host::other_byte_order(windows).as_deref(), Some(linux));
+        assert_eq!(soundcraft_vst3_host::other_byte_order(linux).as_deref(), Some(windows), "and back");
+        assert!(same_plugin(windows, linux) && same_plugin(linux, windows));
+        assert!(!same_plugin(windows, "vst3:01EFCDAB8291EBFA566D624153465854"), "another plug-in (Surge XT Effects) is not it");
+        assert!(!same_plugin("clap:org.surge-synth-team.surge-xt", "clap:org.surge-synth-team.surge-xt-fx"));
     }
 }

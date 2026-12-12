@@ -106,8 +106,13 @@ fn read_name(buf: &[c_char]) -> String {
 #[path = "ffi/hostwin/windows.rs"]
 mod hostwin;
 
+/// Linux: an X11 window of ours holds the editor (added by AbleCraft).
+#[cfg(target_os = "linux")]
+#[path = "ffi/hostwin/x11.rs"]
+mod hostwin;
+
 /// Other platforms: embedded editors are not hosted (floating ones still are).
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 #[path = "ffi/hostwin/other.rs"]
 mod hostwin;
 

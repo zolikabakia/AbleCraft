@@ -154,6 +154,11 @@ impl App {
             "view.expand_clip_view" => self.expand_detail(),
             "view.show_clip_view" => self.show_detail = !self.show_detail,
             "view.browser" => self.show_browser = !self.show_browser,
+            "view.console" => self.toggle_console(),
+            "view.headers_left" => {
+                self.prefs.arr_headers_left = !self.prefs.arr_headers_left;
+                self.prefs_dirty = true;
+            }
             "view.groove_pool" | "navigate.groove_pool" => self.show_groove_pool_in_browser(),
             "view.search_browser" | "navigate.browser" => self.focus_search(ctx),
             "view.filter_view" => self.browser_tags_on = !self.browser_tags_on,
@@ -269,6 +274,13 @@ impl App {
                 }
             }
             "view.take_lanes" => self.toggle_take_lanes(),
+            // (only while working in the note editor with notes picked: else the key is left to
+            // the others)
+            "notes.toggle_active" => {
+                if !(self.detail == DetailMode::Clip && self.show_detail && self.pr_focus && self.toggle_notes_active()) {
+                    return None;
+                }
+            }
             // the selected Session clip's own commands (its right-click menu shows their keys)
             "clip.crop" | "clip.follow_chain" => {
                 // (with no Session clip picked the key is left to the key handler, as before)
