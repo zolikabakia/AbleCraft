@@ -105,8 +105,9 @@ forks it pins; the plan is in [docs/CRAFT-LIBS-REFACTOR.md](docs/CRAFT-LIBS-REFA
 (FFT, filter designs), audio, MIDI and SoundFont files, MIDI input and clock, crash-safe saving,
 settings, file dialogs, dialogs and tool windows, the browser's search field, the menu and
 shortcut commands and the macOS menu bar. The mixer (faders, pan knobs and its level meters, with peak-hold lines and clip
-lights) stays AbleCraft's own drawing; the window frame, side panels, browser and control bar are
-next to move onto CraftLibs' look. The sound stays the same; what changed in the audio maths, and why, is in
+lights) is AbleCraft's own drawing for now; the browser, side panels, control bar and window
+frame are moving onto CraftLibs' look one small piece at a time, and the mixer follows once
+CraftLibs can keep its look. The sound stays the same; what changed in the audio maths, and why, is in
 [docs/AUDIO-MATHS.md](docs/AUDIO-MATHS.md). The plug-in hosts and DSP come from the SoundCraft
 crates of [AudioCraft](https://github.com/zolikabakia/AudioCraft). About 800 automated tests
 check the engine, files and interface. Credits are in [ATTRIBUTION.md](ATTRIBUTION.md).

@@ -1515,8 +1515,9 @@ same width on both sides", and "make the sound visualizations more pristine, mor
 So:
 
 - Steps 2 and 3 are undone (`git revert`): the mixer's fader and pan knobs are AbleCraft's own
-  again, as before them. **The mixer stays AbleCraft's drawing** (the person's decision); the
-  mixer item of the task list below is closed that way.
+  again, as before them, **for now**: the CraftLibs versions changed the mixer too much. This is
+  not a decision to keep the mixer off CraftLibs (corrected 2026-12-13: the person had ticked the
+  meters item only because the work seemed stuck); the mixer items of the task list stay open.
 - The meters are AbleCraft's own drawing again (`widgets::stereo_meter`), redone to be cleaner
   and fuller: the two bars always exactly the same whole-pixel width, centred as a pair (CraftLibs'
   meter drew an edge round each bar, so one side looked wider); a smooth level gradient (green,
@@ -1540,12 +1541,16 @@ from craft-libs. Work top down; tick each item and add a dated note under it. Th
 change (golden tests prove it, or a note says what changed and why); the look may become
 craft-libs'.
 
-- [x] Level meters (craft-audio's LevelMeter), 2026-12-13. Taken back the same day: the person
-  wanted fuller meters with both sides the same width, which CraftLibs' meter can't draw (no peak
-  hold, no clip light, an edge round each bar); they are AbleCraft's own again (see "Revision").
-- [x] Mixer: fader, pan knob, channel strip - **stays AbleCraft's drawing** (the person,
-  2026-12-13: "the mixer got changed too much"). CraftLibs' fader and pan knob were tried and
-  undone (see "Revision").
+- [ ] Level meters. Not done: tried with craft-audio's LevelMeter on 2026-12-13 and taken back
+  the same day (the person had ticked this only because the work seemed stuck, not as accepted).
+  CraftLibs' meter can't yet draw what the person asked for (both sides the same width, peak-hold
+  lines, clip lights, a gradient), so the meters are AbleCraft's own for now (see "Revision").
+  To finish: add those to craft-audio's meter upstream, or draw them on CraftLibs' primitives,
+  and match today's look.
+- [ ] Mixer: fader, pan knob, channel strip. Not done: CraftLibs' fader and pan knob were tried
+  on 2026-12-13 and undone because they changed the mixer too much ("please revise that"). To
+  finish: bring them back only in a form that keeps the mixer's look (AbleCraft's cap, knob and
+  layout), and show it to the person before going further.
 - [ ] Window frame, side panels, browser, control bar.
   - 2026-12-13: the browser's search field is craft-ui's `TextField::search` (a search glyph, a
     clear button while there is text, Escape clears it), same place and size, in AbleCraft's
