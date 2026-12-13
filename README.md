@@ -31,9 +31,20 @@ Sets and samples stay on your computer.
 - **Scripting and AI:** a local control channel for scripts and tests, and an MCP server so AI
   assistants can build and export Sets.
 
-| Arrangement | Devices | Browser |
+### Screenshots
+
+Taken from AbleCraft itself (`--screenshot`), as it opens (empty) and with the Feature Showcase
+Set loaded (written by `ablecraft --make-demo`).
+
+| | Empty | With the Feature Showcase |
 |---|---|---|
-| ![Arrangement view](docs/images/arrangement-view.png) | ![Device chain](docs/images/device-chain.png) | ![Browser](docs/images/browser.png) |
+| Session | ![Session view, empty](docs/images/session-view-empty.png) | ![Session view with the Feature Showcase](docs/images/session-view.png) |
+| Arrangement | ![Arrangement view, empty](docs/images/arrangement-view-empty.png) | ![Arrangement view with the Feature Showcase](docs/images/arrangement-view.png) |
+| Devices | ![Device area, empty](docs/images/device-chain-empty.png) | ![Device chain: a drum kit and a compressor](docs/images/device-chain.png) |
+
+The browser lists the library, so it looks the same with or without a Set:
+
+![Browser](docs/images/browser.png)
 
 ## Download
 
@@ -88,9 +99,9 @@ More in [BUILDING.md](BUILDING.md), including the Linux and macOS packages.
 
 ## How it's built
 
-AbleCraft is built on **[CraftLibs](https://github.com/storytold/craft-libs)** (vendored in
-`vendor/craft-libs`; the plan and the pinned commit are in
-[docs/CRAFT-LIBS-REFACTOR.md](docs/CRAFT-LIBS-REFACTOR.md)). CraftLibs gives it its audio maths
+AbleCraft is built on **[CraftLibs](https://github.com/storytold/craft-libs)** (vendored whole in
+`vendor/craft-libs`, pinned at commit `d362586` of 13 December 2026, with the egui and winit
+forks it pins; the plan is in [docs/CRAFT-LIBS-REFACTOR.md](docs/CRAFT-LIBS-REFACTOR.md)). CraftLibs gives it its audio maths
 (FFT, filter designs), audio, MIDI and SoundFont files, MIDI input and clock, crash-safe saving,
 settings, file dialogs, dialogs and tool windows, the menu and shortcut commands and the macOS
 menu bar. AbleCraft keeps its own look and sound; what changed in the audio maths, and why, is in
