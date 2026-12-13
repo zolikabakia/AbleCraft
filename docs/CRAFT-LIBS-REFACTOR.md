@@ -1524,3 +1524,21 @@ What CraftLibs has and does not have (checked at `d362586`):
   itself (`a_fader_with_no_travel_stays_put`, now run with the CraftLibs runtime installed, passes
   with or without the guard). New test `the_craft_fader_follows_a_drag_on_the_meter_scale`.
 - Build, clippy and 795 tests pass; the Session screenshots retaken.
+
+## Task list: completely onto craft-libs (the person's decision, 2026-12-13)
+
+This replaces "keep AbleCraft's own drawing" in section 2: everything craft-libs can do now comes
+from craft-libs. Work top down; tick each item and add a dated note under it. The sound must not
+change (golden tests prove it, or a note says what changed and why); the look may become
+craft-libs'.
+
+- [x] Level meters (craft-audio's LevelMeter), 2026-12-13.
+- [ ] Mixer: fader, pan knob, channel strip.
+- [ ] Window frame, side panels, browser, control bar.
+- [ ] Session grid, Arrangement lanes, device panels, knobs, piano roll: craft-ui widgets where
+  craft-libs has them; list what it lacks.
+- [ ] Use `vendor/craft-libs/crates/audio-dsp` itself, not the modified copy in
+  `vendor/craft-audio-dsp` (needs the FFT public upstream; until then keep the copy and say so).
+- [ ] The filter designs and DSP in `vendor/soundcraft-dsp` onto `craft-audio-dsp`.
+- **Stays (craft-libs has no equivalent):** CLAP and VST3 hosting (`vendor/soundcraft-clap-host`,
+  `vendor/soundcraft-vst3-host`).

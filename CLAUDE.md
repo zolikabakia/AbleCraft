@@ -8,6 +8,12 @@
 - The builder conversation is cleared now and then to keep jobs starting fast. Keep the state in
   files (`ISSUES(N).md`, `FIXED.md`, `review/`, the handoff), not in the chat: read them first each turn.
 
+## Goal: completely onto CraftLibs
+
+- Work through "Task list: completely onto craft-libs" at the end of
+  `docs/CRAFT-LIBS-REFACTOR.md`, top down, when no other task is given. The look may become
+  CraftLibs'; the sound may not change. Why: one library for everything, shared with the other Craft apps.
+
 ## CraftLibs progress
 
 - End each job's summary with one CraftLibs line: the pinned commit, what moved onto it this job,
