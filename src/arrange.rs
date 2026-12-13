@@ -2547,10 +2547,12 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
                     }
                     if fits(io_k) {
                         // the output's channel: a MIDI port's channel, Ext. Out's pair, Track
-                        // In; empty (with its hover text) for Main
+                        // In; no box at all for Main, No Output or Sends Only (an empty grey box
+                        // read as drawn wrong)
                         let fr = io_row(io_k);
                         let (items, cur, dim) = self.out_channels(tr);
-                        if let Some(v) = self.io_drop(ui, p, fr, clip, ("arr_outch", uid), &cur, &items, dim)
+                        if !items.is_empty()
+                            && let Some(v) = self.io_drop(ui, p, fr, clip, ("arr_outch", uid), &cur, &items, dim)
                             && crate::session::set_out_channel(&mut nt, &v)
                         {
                             changed = true;

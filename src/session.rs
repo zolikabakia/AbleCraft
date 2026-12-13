@@ -2252,6 +2252,11 @@ impl App {
     pub(crate) fn out_channel_drop(&mut self, ui: &mut egui::Ui, pc: &egui::Painter, r: Rect, clip: Rect, tr: TrackRef, kind: &str) {
         let Some(uid) = self.song.track(tr).map(|t| t.uid) else { return };
         let (items, cur, dim) = self.out_channels(tr);
+        // (nothing to choose - Main, No Output, Sends Only: no box at all; an empty grey box read
+        // as drawn wrong)
+        if items.is_empty() {
+            return;
+        }
         if let Some(v) = self.io_drop(ui, pc, r, clip, (kind, uid), &cur, &items, dim)
             && let Some(tt) = self.song.track_mut(tr)
             && set_out_channel(tt, &v)

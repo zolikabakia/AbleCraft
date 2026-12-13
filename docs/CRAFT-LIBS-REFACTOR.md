@@ -1550,6 +1550,17 @@ So:
   headers' send row stopped at the Solo column, short of the volume and pan row above it (now
   the same width); the control bar's key chooser was bare text, boxed only on hover, beside the
   boxed scale chooser (now the same field box).
+- Then (the person: "the top part's numbers aren't draggable anymore", "some boxes aren't drawn
+  correctly, the channel ones in output"): the control bar's number drag (`widgets::endless_drag_dy`)
+  latched onto raw mouse movement for the whole drag once any arrived; when it stopped coming
+  (the window layer updated with the craft-libs repin delivers it differently), every later
+  frame counted nothing while the pointer was still put back. It now decides each frame: raw
+  movement when there is some, else the pointer's own. Test
+  `app::app_tests::the_control_bar_tempo_drags` (whole window; raw movement only for the first
+  moves, then none: the tempo keeps rising; checked to fail with the old code, 141 -> 141). Not
+  yet tried with a real mouse. The output-channel chooser is left out when there is nothing to
+  choose (Main, No Output, Sends Only) in the mixer and the Arrangement headers, instead of an
+  empty grey box.
 
 ## Task list: completely onto craft-libs (the person's decision, 2026-12-13)
 

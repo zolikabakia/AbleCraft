@@ -7828,6 +7828,56 @@ impl App {
 mod app_tests {
     use super::*;
 
+    /// The control bar's numbers drag: a press on the tempo field and a drag upwards (the pointer
+    /// moving, and the raw mouse movement a real mouse also sends) raises the tempo.
+    #[test]
+    fn the_control_bar_tempo_drags() {
+        use crate::testui::Harness;
+        let mut app = App::for_tests();
+        app.view = View::Session;
+        let mut h = Harness::new(1600.0, 1000.0);
+        crate::craftui::install(&h.ctx);
+        let mut frame = eframe::Frame::_new_kittest();
+        let before = app.song.tempo;
+        let mut run = |app: &mut App, h: &mut Harness, events: Vec<egui::Event>| {
+            crate::craftui::root_input(&h.ctx);
+            let mut view = |ui: &mut egui::Ui| eframe::App::ui(app, ui, &mut frame);
+            h.frame(events, &mut view);
+        };
+        run(&mut app, &mut h, vec![]);
+        run(&mut app, &mut h, vec![]);
+        // (the tempo's whole-number part: its two decimals drag on their own)
+        let r = h.rect_of(egui::Id::new("cb_tempo").with("int")).expect("the tempo field");
+        let at = r.center();
+        let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        run(&mut app, &mut h, vec![egui::Event::PointerMoved(at)]);
+        run(&mut app, &mut h, vec![button(at, true)]);
+        for k in 1..=10 {
+            run(&mut app, &mut h, vec![egui::Event::PointerMoved(at - egui::vec2(0.0, k as f32 * 3.0)), egui::Event::MouseMoved(egui::vec2(0.0, -3.0))]);
+        }
+        run(&mut app, &mut h, vec![button(at - egui::vec2(0.0, 30.0), false)]);
+        run(&mut app, &mut h, vec![]);
+        assert!(app.song.tempo > before, "dragged up: {before} -> {}", app.song.tempo);
+        // a drag whose raw mouse movement stops after its first move goes on with the pointer's
+        // own movement (it counted nothing more: the numbers stopped dragging)
+        let before = app.song.tempo;
+        run(&mut app, &mut h, vec![egui::Event::PointerMoved(at)]);
+        run(&mut app, &mut h, vec![button(at, true)]);
+        // (raw movement for the first moves - past the few points a press must move to count as
+        // a drag - then none)
+        for k in 1..=4 {
+            run(&mut app, &mut h, vec![egui::Event::PointerMoved(at - egui::vec2(0.0, k as f32 * 3.0)), egui::Event::MouseMoved(egui::vec2(0.0, -3.0))]);
+        }
+        let after_raw = app.song.tempo;
+        assert!(after_raw > before, "the drag started with raw movement: {before} -> {after_raw}");
+        for k in 5..=15 {
+            run(&mut app, &mut h, vec![egui::Event::PointerMoved(at - egui::vec2(0.0, k as f32 * 3.0))]);
+        }
+        run(&mut app, &mut h, vec![button(at - egui::vec2(0.0, 45.0), false)]);
+        run(&mut app, &mut h, vec![]);
+        assert!(app.song.tempo > after_raw + 4.0, "kept going without raw movement: {before} -> {after_raw} -> {}", app.song.tempo);
+    }
+
     /// The browser's search field is CraftLibs' (`TextField::search`): Ctrl+F's action puts the
     /// keys there, and what is typed fills the search without setting off AbleCraft's letter
     /// shortcuts (M switches the computer keyboard, I the Info View).

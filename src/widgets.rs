@@ -690,17 +690,22 @@ pub fn endless_drag_dy(ui: &egui::Ui, resp: &Response, id: egui::Id) -> f32 {
         if !raw.is_empty() {
             ui.ctx().data_mut(|d| d.insert_temp(raw_key, true));
         }
-        let raw_on: bool = ui.ctx().data(|d| d.get_temp(raw_key).unwrap_or(false));
-        if raw_on {
+        // decided every frame, not once per drag: this frame's raw movement when there is some
+        // (then the pointer is held where the drag began), else the pointer's own movement. A
+        // drag that had raw movement once and then got none counted nothing more and kept
+        // putting the pointer back - the control bar's numbers stopped moving.
+        if !raw.is_empty() {
             dy = raw.iter().sum();
-            ui.ctx().set_cursor_icon(egui::CursorIcon::None);
             if let Some(g) = ui.ctx().data(|d| d.get_temp::<egui::Pos2>(grab_key)) {
                 ui.ctx().send_viewport_cmd(egui::ViewportCommand::CursorPosition(g));
             }
         } else {
             dy = resp.drag_delta().y;
-            ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
         }
+        // (the pointer stays hidden through a drag that has had raw movement, so it doesn't
+        // flicker between frames with and without)
+        let raw_seen: bool = ui.ctx().data(|d| d.get_temp(raw_key).unwrap_or(false));
+        ui.ctx().set_cursor_icon(if raw_seen { egui::CursorIcon::None } else { egui::CursorIcon::ResizeVertical });
     }
     if resp.drag_stopped() {
         ui.ctx().data_mut(|d| {
