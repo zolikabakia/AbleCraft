@@ -376,6 +376,73 @@ pub fn info(id: &str) -> Option<&'static PluginInfo> {
 #[cfg(test)]
 pub(crate) static STAND_IN: std::sync::Mutex<Vec<&'static PluginInfo>> = std::sync::Mutex::new(Vec::new());
 
+/// Stand-in hosted plug-ins' running instances for the tests (`create` makes them): by id.
+#[cfg(test)]
+pub(crate) static STAND_IN_MAKE: std::sync::Mutex<Vec<(&'static str, fn() -> Box<dyn Plugin>)>> = std::sync::Mutex::new(Vec::new());
+
+/// A stand-in hosted plug-in for the tests: plays as Utility, and has a state of its own (what
+/// a real plug-in keeps beyond its controls - a patch): each instance starts with a patch named
+/// by its number, so a new instance can be told from one given an old one's patch.
+#[cfg(test)]
+pub(crate) mod stand_in {
+    use soundcraft_dsp::{Plugin, PluginInfo};
+
+    /// The stand-in's id (a CLAP id, so it counts as hosted).
+    pub const ID: &str = "clap:test.stand-in-with-a-patch";
+
+    struct StandIn(Box<dyn Plugin>, Vec<u8>);
+    impl Plugin for StandIn {
+        fn info(&self) -> &'static PluginInfo {
+            info()
+        }
+        fn prepare(&mut self, sr: f32, max_block: usize, channels: usize) {
+            self.0.prepare(sr, max_block, channels)
+        }
+        fn reset(&mut self) {
+            self.0.reset()
+        }
+        fn set_param(&mut self, id: &str, value: f32) -> bool {
+            self.0.set_param(id, value)
+        }
+        fn param(&self, id: &str) -> Option<f32> {
+            self.0.param(id)
+        }
+        fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+            self.0.process(io, frames)
+        }
+        fn save_state(&mut self) -> Option<Vec<u8>> {
+            Some(self.1.clone())
+        }
+        fn load_state(&mut self, data: &[u8]) -> bool {
+            self.1 = data.to_vec();
+            true
+        }
+    }
+
+    fn info() -> &'static PluginInfo {
+        static INFO: std::sync::OnceLock<&'static PluginInfo> = std::sync::OnceLock::new();
+        INFO.get_or_init(|| Box::leak(Box::new(PluginInfo { id: ID, ..crate::fx::info("stereo_utility").expect("Utility").clone() })))
+    }
+
+    fn make() -> Box<dyn Plugin> {
+        static MADE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
+        let n = MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Box::new(StandIn(crate::fx::create("stereo_utility").expect("Utility"), format!("patch {n}").into_bytes()))
+    }
+
+    /// Makes the stand-in known (its controls and its running instance); idempotent.
+    pub fn register() {
+        let mut infos = super::STAND_IN.lock().unwrap_or_else(|p| p.into_inner());
+        if !infos.iter().any(|i| i.id == ID) {
+            infos.push(info());
+        }
+        let mut makers = super::STAND_IN_MAKE.lock().unwrap_or_else(|p| p.into_inner());
+        if !makers.iter().any(|(i, _)| *i == ID) {
+            makers.push((ID, make));
+        }
+    }
+}
+
 /// Why a hosted plug-in in the Set isn't playing here.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Missing {
@@ -430,6 +497,10 @@ pub(crate) fn same_in(list: &[PluginEntry], id: &str, name: &str, vendor: &str) 
 pub fn create(id: &str) -> Result<Box<dyn Plugin>, String> {
     if !is_hosted(id) {
         return Err(format!("not a hosted plug-in: {id}"));
+    }
+    #[cfg(test)]
+    if let Some(make) = STAND_IN_MAKE.lock().unwrap_or_else(|p| p.into_inner()).iter().find(|(i, _)| *i == id).map(|(_, m)| *m) {
+        return Ok(make());
     }
     allow_hosting()?;
     if id.starts_with(soundcraft_clap_host::ID_PREFIX) {

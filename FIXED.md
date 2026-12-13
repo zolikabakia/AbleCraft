@@ -1,7 +1,7 @@
 # AbleCraft: fixed and verified
 
 Every review finding whose fix is in and has been shown to work, with how it was shown. The
-findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(55).md`](ISSUES(55).md);
+findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(49).md`](ISSUES(49).md);
 the rules for both lists are there, under "How findings are tracked".
 
 A finding moves here only once a test, a CI run or a try-out shows its fix works (or, for a
@@ -9,12 +9,12 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES(N).md` under a new number that names the old one.
 
-On 2026-12-13 this list holds 582 findings: 31 High, 256 Medium and 294 Low.
+On 2026-12-13 this list holds 588 findings: 31 High, 260 Medium and 296 Low.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
 
-## Audio engine (76)
+## Audio engine (78)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -94,8 +94,10 @@ of the commit that took the finding off the open list (named after it).
 | 598 | Medium | A panic in the engine's own code in the output callback ends the whole program | 2026-12-12 21:00 | 2026-12-12 21:00 | Test engine::engine_panic_tests::an_engine_panic_gives_silence_and_playing_goes_on makes render panic once: render_safely catches it, that callback is silent and the next one plays on; calling render unguarded fails it |
 | 599 | Medium | A looping session clip rendered in a Set with a tempo lane comes out the wrong length (#208's fix doesn't reach it) | 2026-12-12 21:00 | 2026-12-12 21:00 | Test engine::tempo_lane_render_tests::renders_follow_the_tempo_lane now renders a looping 4-beat session clip under a 60 BPM tempo lane: 4 s long with its note at beat 3 sounding at 3 s; sizing it at the Set's tempo fails it |
 | 596 | Medium | An External Audio Effect or External Instrument in a rack chain does nothing, but Delay Compensation still counts its round trip | 2026-12-13 01:30 | 2026-12-13 01:30 | Tests engine::lag_room_tests::an_external_effect_in_a_rack_holds_nothing_up (verified 2026-12-12 21:00) and rackview::external_in_rack_tests::external_devices_stay_out_of_racks: the rack's Add Device menu offers no external device and Group leaves an External Audio Effect as it is; dropping either guard fails it |
+| 593 | Medium | Every Set hand-over rebuilds the routing plan and Delay Compensation on the audio thread (#20's fix doesn't cover it) | 2026-12-13 | 2026-12-13 | Test engine::playing_alloc_tests::a_knob_drag_asks_for_no_memory hands each of the five no-memory Sets over 60 times (a track's volume and pan moved, as a knob drag does) and counts no allocations in the two blocks after each; throwing the plan away at each hand-over fails it (1,680 allocations on the demo Set) |
+| 205 | Medium | Reopening the output at another sample rate drops MIDI out, chase and plug-in state | 2026-12-06 02:27 | 2026-12-13 | MIDI out, its port names, Chase and MIDI clock out: test `a_new_output_rate_keeps_midi_out_and_the_groove`. Plug-in state: test engine::routing_engine_tests::a_new_output_rate_keeps_a_hosted_plugins_patch (a stand-in hosted plug-in, on the track and in a rack chain, whose instances each start with a patch of their own): after rebuild_at at a new rate both new instances have the old patches; taking out the hand-back fails it |
 
-## Security and network (38)
+## Security and network (39)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -137,6 +139,7 @@ of the commit that took the finding off the open list (named after it).
 | 604 | Medium | At the 'Play & navigate' level an assistant can still change saved settings through View > Console, header side and Follow (#494 again) | 2026-12-12 15:30 | 2026-12-12 15:35 | Test mcp_live::level_tests::view_commands_that_edit_or_save_need_more: view.console, view.headers_left and options.follow need more than Play & navigate; taking them off the held-back list fails it |
 | 601 | Medium | A copy that joins a session whose tempo never changed can still switch it to its own tempo (#480 again) | 2026-12-12 21:00 | 2026-12-12 21:00 | Test netsync::tests::a_joining_copy_cant_switch_a_session_whose_tempo_never_changed: with either id larger, the session copy keeps 128 BPM and the newcomer takes it; leaving the stamp at 0 fails it |
 | 602 | Medium | Rescanning plug-ins loads every VST3 in the standard folders, even when they are turned off or replaced | 2026-12-12 22:30 | 2026-12-12 22:30 | Test plugins::configure_tests::the_scan_reads_only_the_folders_set: with the standard folders off the scan's folders are only the person's, and the standard ones when on; reading the standard folders always fails it |
+| 195 | Medium | In live mode, an assistant's `save_set` saves hosted plug-ins at their last-saved patch | 2026-12-05 16:46 | 2026-12-13 | Test mcp_live::wait_tests::an_assistants_save_keeps_the_plugins_patch_as_it_is_now: save_set through mcp_handle (into a test folder of its own) with a running stand-in hosted plug-in writes the patch the instance has now; taking out take_hosted_states fails it (no state saved) |
 
 ## MIDI (7)
 
@@ -150,7 +153,7 @@ of the commit that took the finding off the open list (named after it).
 | 470 | Medium | After the output changes sample rate, MIDI clock out stops |  | 2026-12-07 01:41, `b0988b6` | Test `a_new_output_rate_keeps_midi_out_and_the_groove` |
 | 492 | Medium | All Notes Off from a keyboard leaves channel 1's notes and earlier notes on a channel held, and cuts other channels' notes | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `all_notes_off_ends_every_note_of_its_channel`, checked to fail with the fix taken out |
 
-## Interface (143)
+## Interface (144)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -297,6 +300,7 @@ of the commit that took the finding off the open list (named after it).
 | 627 | Low | Arrow keys in the User Library get stuck on empty-folder placeholder rows | 2026-12-12 19:40 | 2026-12-12 19:40 | Test browser::tag_and_key_tests::arrow_keys_pass_over_empty_folder_placeholders: Down from a sample goes past two empty-folder rows to the next sample; keeping the placeholders fails it |
 | 623 | Low | Dragging a Session track's name sideways can drop it in the wrong place when columns differ in width | 2026-12-12 22:30 | 2026-12-12 22:30 | Test session::header_drag_tests::a_dragged_track_lands_where_it_is_let_go drags a narrow track's name onto the middle of the second wide column in the drawn Session View: it lands there; counting steps of its own width, or moving twice in one pass, fails it |
 | 619 | Low | Create Follow Action Chain loops back to the track's first clip, not the clip the chain started from | 2026-12-13 00:30 | 2026-12-13 00:30 | Tests session::follow_chain_tests::the_chain_loops_back_to_its_own_start (the chain from row 2 jumps back to row 2, the jump follows its clip when a scene is deleted, survives saving, and goes when its row goes) and engine::launch_tests::a_jump_goes_to_its_rows_clip; giving First again, or not remapping, fails them |
+| 536 | Low | Settings re-applies the performance settings every frame it is shown | 2026-12-09 16:40 | 2026-12-13 | Test dialogs::lock_free_tests::the_audio_page_applies_performance_only_on_a_change draws the Audio page for 10 frames and counts (per thread) the times the performance settings are applied: none; applying them every frame fails it (21 times) |
 
 ## Files (67)
 
@@ -447,7 +451,7 @@ of the commit that took the finding off the open list (named after it).
 | 612 | Medium | In Gate mode, Stutter's Repeat is silent for the first slice of every repeat | 2026-12-12 18:30 | 2026-12-12 18:30 | Test fx3::tests::gate_mode_plays_the_caught_slice_then_its_repeats: in Gate mode the slice is heard live while caught, then repeated, and it is silent before and after; outputting only the repeats fails it |
 | 611 | Low | After one failed background build, the Convolution Reverb stops following Decay, Predelay and its cuts (#389's fix doesn't cover it) | 2026-12-12 19:40 | 2026-12-12 19:40 | Test convo::builder_panic_tests::the_reverb_follows_its_controls_after_a_failed_build: after a build that panics the reverb stops waiting, and Low Cut moved afterwards is built and used; not reporting the failed build fails it |
 
-## Song model and editing (63)
+## Song model and editing (64)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -514,8 +518,9 @@ of the commit that took the finding off the open list (named after it).
 | 615 | Medium | Ungrouping a rack puts its parallel chains in series without a word | 2026-12-12 18:30 | 2026-12-12 18:30 | Test app::app_tests::rack_edits_keep_the_chain_rules: two parallel effect chains ungrouped give a note saying they now play one after another, a key zone gives a note about zones, and a plain chain gives none; dropping either check fails it |
 | 614 | Medium | Slice to New MIDI Track 'At Hits' cuts warped audio clips away from their hits | 2026-12-12 22:30 | 2026-12-12 22:30 | Test app::app_tests::slicing_a_warped_clip_at_hits_follows_its_markers slices a warped clip with four hits: the notes land at 0, 4, 5.33 and 6.67 beats where the hits play; before the fix they came out at 0, 2, 4 and 6 (the test failed) |
 | 613 | Medium | Consolidating MIDI clips loses or changes their clip envelopes where no breakpoint falls in the part heard | 2026-12-13 00:30 | 2026-12-13 00:30 | Tests editops::tests::consolidated_envelopes_keep_their_level_between_points (a ramp with no point in the part heard, and a clip without the envelope at the track's level) and consolidated_envelopes_are_where_the_clips_play (values as played, loop wraps included); both fail with the old point-copying code |
+| 148 | Medium | Save as Default Set drops hosted plug-ins' settings | 2026-12-04 07:33 | 2026-12-13 | Test app::app_tests::the_default_set_keeps_the_plugins_patch: Save as Default Set (to a test folder of its own) with a running stand-in hosted plug-in writes the patch the instance has now; writing the Set without asking the plug-ins fails it (no state saved) |
 
-## Tests and startup (54)
+## Tests and startup (55)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -573,6 +578,7 @@ of the commit that took the finding off the open list (named after it).
 | 629 | Low | The edit fuzz deletes scenes with its own copy of the steps, not the app's (#184 again) | 2026-12-12 22:30 | 2026-12-12 22:30 | Test stress::tests::the_check_catches_damage_the_fuzz_used_to_miss: a frozen copy a slot short is caught, and Song::delete_scene keeps a frozen track's copy in step; dropping either fails it. The fuzz (random_edits_keep_the_set_whole) runs the same routine |
 | 630 | Low | A manual table cell with bold or italic text can be measured one line short and overlap the next row | 2026-12-12 22:30 | 2026-12-12 22:30 | Test manual_pdf::measure_tests::a_cell_is_measured_as_it_is_drawn: count_lines equals the lines flow draws at every width from 30 to 500 for text mixing bold, italic and code; leaving out the spaces between runs fails it |
 | 85 | Low | The Network Sync test depends on timing | 2026-12-13 01:30 | 2026-12-13 01:30 | Test engine::track_delay_tests::network_sync_check_allows_for_a_paused_test now pauses 200 ms after both stamps and passes; reading the clock instead of the stamp time fails it (the earlier half was verified 2026-12-12) |
+| 452 | Low | The capacity test and benchmark start mid-song without chasing the notes already sounding | 2026-12-06 13:32 | 2026-12-13 | Test stress::tests::the_capacity_test_hears_notes_begun_before_its_start: started at beat 8 over a note held from beat 0, the first 20 blocks sound it; setting the beat and playing flag directly fails it (no note, silence). The capacity test and the benchmark now share that start (stress::playing_from); the edit fuzz starts at 0 with locate's chase |
 
 ## Build and release (23)
 

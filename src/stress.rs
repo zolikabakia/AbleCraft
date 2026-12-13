@@ -60,16 +60,22 @@ pub fn stacked_song(copies: usize) -> Song {
     s
 }
 
+/// An offline engine for `song` playing the arrangement from `from_beat`, started as Play from
+/// there: the notes begun before it are chased, so every voice of a busy part is measured, and
+/// the session clock starts with the song (#452). The capacity test and the benchmark use it.
+pub(crate) fn playing_from(song: &Song, sr: f32, from_beat: f64) -> Rt {
+    let mut rt = Rt::new_offline(song, sr);
+    rt.back_to_arrangement();
+    rt.locate(from_beat);
+    rt.play();
+    rt
+}
+
 /// Renders `secs` of `song` from `from_beat` offline; returns times real time.
 fn realtime_factor(song: &Song, from_beat: f64, secs: f64) -> f64 {
     flush_denormals();
     let sr = 48_000.0;
-    let mut rt = Rt::new_offline(song, sr);
-    rt.back_to_arrangement();
-    // (as Play from there: the notes begun before `from_beat` are chased, so every voice of
-    // the busy part is measured)
-    rt.locate(from_beat);
-    rt.play();
+    let mut rt = playing_from(song, sr, from_beat);
     let total = (secs * sr as f64) as usize;
     let t0 = Instant::now();
     let mut done = 0;
@@ -527,6 +533,28 @@ mod tests {
             assert!((t.volume_db - want).abs() < 1e-4, "{}: {} dB, not {want}", t.name, t.volume_db);
             assert!(t.auto.iter().all(|l| l.target != AutoTarget::Volume), "{}: no volume lane", t.name);
         }
+    }
+
+    /// The capacity test starts mid-song as Play from there does: a note begun before the
+    /// start sounds from the first blocks, so the busy part's voices are all measured (#452).
+    #[test]
+    fn the_capacity_test_hears_notes_begun_before_its_start() {
+        let mut s = Song::empty();
+        let ti = s.add_track(TrackKind::Midi, 0);
+        s.fix();
+        let synth = s.device("subtractive_synth").unwrap();
+        s.tracks[ti].devices.push(synth);
+        let mut c = Clip::midi("held", [0, 0, 0], 16.0);
+        c.notes.push(Note { pitch: 60, start: 0.0, len: 16.0, vel: 110, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
+        s.tracks[ti].arrangement.push(ArrClip::new(0.0, 16.0, c));
+        s.fix();
+        let mut rt = playing_from(&s, 48_000.0, 8.0);
+        let mut peak = 0.0f32;
+        for _ in 0..20 {
+            rt.render(256);
+            peak = rt.out.iter().fold(peak, |m, v| m.max(v.abs()));
+        }
+        assert!(rt.notes_sent > 0 && peak > 1e-3, "the held note sounds from the start: {} notes, peak {peak}", rt.notes_sent);
     }
 
     /// A shorter run of the random edits: every check holds at every step.

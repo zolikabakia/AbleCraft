@@ -1,7 +1,7 @@
 # Code review findings: Tools and check scripts
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(55).md`](../ISSUES(55).md).
+progress and the Work list of every finding are in [`ISSUES(49).md`](../ISSUES(49).md).
 
 The cleanup script `tools/remove-unused-files.ps1` was checked closely: it reads each crate's
 name and version from its own `Cargo.toml`, matches them against `Cargo.lock`, and stops if the

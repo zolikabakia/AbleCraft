@@ -1,5 +1,24 @@
 # AbleCraft: instructions for Claude
 
+## Say what is happening and why (briefly)
+
+- Before each step, one line: what you are doing and why.
+- When waiting (a build, tests, a check), say what is running and roughly how long it takes.
+- End each turn with at most 10 lines: what changed, how it was verified, what is next or blocked.
+- The builder conversation is cleared now and then to keep jobs starting fast. Keep the state in
+  files (`ISSUES(N).md`, `FIXED.md`, `review/`, the handoff), not in the chat: read them first each turn.
+
+## Keep the project folder small (clear up what is no longer needed)
+
+Why: Craft Anything reads the project folder before every job, so extra build output and leftovers
+slow every start (AudioCraft's ~50 GB of `target-*` folders made it take 7-14 minutes).
+
+- Only `target/` may hold build output inside this folder. Any other build dir goes to
+  `../AbleCraft-build/`; never create a `target-*` folder here.
+- Scratch scripts (`target/e*.py`, `m*.json`, `how*.json`, `*.bak`), test outputs and screenshots are
+  deleted at the end of the turn once nothing needs them.
+- When `target/` passes 30 GB, run `cargo clean` at the end of a turn and say so (the next build is a full one).
+
 ## Code reviews
 
 - Every code review ends with its findings in `ISSUES(N).md` (N: how many findings it holds;
@@ -22,4 +41,7 @@
 
 ## Git
 
-- Put work on a branch and open a pull request. Push to `main` only when asked for by name.
+- Commit every finished change and push it to `main` straight away, so GitHub always matches this
+  folder (the person's decision, 2026-12-13). No branches or pull requests.
+- Commit only when the build and tests pass. Never commit secrets, `craft.json.bak`, `attachments/`
+  or `questions.json`.

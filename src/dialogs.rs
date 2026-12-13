@@ -1253,4 +1253,21 @@ mod lock_free_tests {
         let took = frame_while_locked(&mut app, &mut |a, ui| a.browser(ui));
         assert!(took < std::time::Duration::from_millis(700), "the browser's preview waited for the engine: {took:?}");
     }
+
+    /// The Audio page applies the performance settings only when one of them changes, not on
+    /// every frame it shows (#536).
+    #[test]
+    fn the_audio_page_applies_performance_only_on_a_change() {
+        let mut app = App::for_tests();
+        app.show_prefs = true;
+        app.prefs_tab = 1;
+        let ctx = egui::Context::default();
+        let area = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1400.0, 900.0));
+        let before = crate::prefs::PERF_APPLIED.with(|n| n.get());
+        for _ in 0..10 {
+            ctx.run_ui(egui::RawInput { screen_rect: Some(area), ..Default::default() }, |ui| app.prefs_window(ui.ctx())).textures_delta.clear();
+        }
+        assert!(app.show_prefs && app.prefs_tab == 1, "the Audio page stayed open");
+        assert_eq!(crate::prefs::PERF_APPLIED.with(|n| n.get()) - before, 0, "applied while nothing changed");
+    }
 }

@@ -142,6 +142,13 @@ Install Rust with the MSVC toolchain (the Visual Studio Build Tools); nothing el
 
 ## Packages to hand out
 
+**The version** (`<version>` below, and what About and the installers show) changes by itself:
+major.minor from `Cargo.toml` (`0.3`), then the number of commits in the history, so every new
+commit on `main` is a higher version (`0.3.144`, `0.3.145`, ...) and the installers see it as an
+update. `sh tools/version.sh` prints it; `build.rs` works out the same for the program. Raise
+major.minor in `Cargo.toml` for a bigger step. Setting `ABLECRAFT_VERSION` overrides it, and a copy
+without its git history (or a shallow clone) gets the plain `Cargo.toml` version.
+
 Each script writes into `dist/`:
 
 | System | Command | Result |

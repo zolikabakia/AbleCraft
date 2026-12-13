@@ -180,10 +180,10 @@ pub struct TrackView {
     pub resume: Option<usize>,
 }
 
-/// AbleCraft's version as shown (About, --version): Cargo.toml's, marked as a pre-release
-/// while it is below 1.0.
+/// AbleCraft's version as shown (About, --version): `crate::VERSION` (rising with every
+/// commit), marked as a pre-release while it is below 1.0.
 pub fn version_text() -> String {
-    let v = env!("CARGO_PKG_VERSION");
+    let v = crate::VERSION;
     if v.starts_with("0.") { format!("{v} (alpha)") } else { v.to_string() }
 }
 
@@ -7827,6 +7827,28 @@ impl App {
 #[cfg(test)]
 mod app_tests {
     use super::*;
+
+    /// Save as Default Set keeps each hosted plug-in's patch as it is now, taken from its
+    /// running instance, so File > New brings it back as it was (#148).
+    #[test]
+    fn the_default_set_keeps_the_plugins_patch() {
+        use crate::plugins::stand_in;
+        stand_in::register();
+        let td = crate::test_dir::TestDir::new("default-set");
+        let mut app = App::for_tests();
+        let mut d = app.song.device("stereo_utility").unwrap();
+        d.kind = stand_in::ID.into();
+        let uid = d.uid;
+        app.song.tracks[0].devices.push(d);
+        app.finish_edit();
+        app.sync_engine_now();
+        let now = app.engine.lock().hosted_state(uid).expect("the stand-in runs");
+        let p = td.join("Default.ablecraft");
+        app.save_default_set_to(&p);
+        let saved: Song = serde_json::from_str(&std::fs::read_to_string(&p).expect("the default Set")).unwrap();
+        let state = saved.all_tracks().flat_map(|t| t.devices.iter()).find(|d| d.uid == uid).and_then(|d| d.state.clone());
+        assert_eq!(state, Some(now), "the patch as it is now");
+    }
 
     /// Turning the audio engine off and quitting both end every note sent to outside gear: All
     /// Notes Off goes to every port (#438).
