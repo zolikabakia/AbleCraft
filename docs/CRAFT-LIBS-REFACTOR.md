@@ -1547,6 +1547,14 @@ craft-libs'.
   2026-12-13: "the mixer got changed too much"). CraftLibs' fader and pan knob were tried and
   undone (see "Revision").
 - [ ] Window frame, side panels, browser, control bar.
+  - 2026-12-13: the browser's search field is craft-ui's `TextField::search` (a search glyph, a
+    clear button while there is text, Escape clears it), same place and size, in AbleCraft's
+    colours through the craft theme. Ctrl+F moves focus with CraftLibs' `focus::request` (egui's
+    own request reached the field's frame, not its text: the first try failed the new test). Test
+    `app::app_tests::the_craft_search_field_takes_typing_not_shortcuts` (whole window: Ctrl+F's
+    action, then "mi" typed fills the search and switches neither the computer keyboard nor the
+    Info View; checked to fail on the first try). Small steps on purpose after the mixer was
+    found changed too much. Next: the browser's tag chips and list rows.
 - [ ] Session grid, Arrangement lanes, device panels, knobs, piano roll: craft-ui widgets where
   craft-libs has them; list what it lacks.
 - [ ] Use `vendor/craft-libs/crates/audio-dsp` itself, not the modified copy in

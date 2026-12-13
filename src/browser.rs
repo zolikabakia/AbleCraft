@@ -1021,15 +1021,17 @@ impl App {
         nav(self, ui, Rect::from_min_size(pos2(full.left() + 4.0, top.top() + 3.0), vec2(20.0, 20.0)), -1);
         nav(self, ui, Rect::from_min_size(pos2(full.left() + 26.0, top.top() + 3.0), vec2(20.0, 20.0)), 1);
         let sr = Rect::from_min_max(pos2(full.left() + 50.0, top.top() + 3.0), pos2(full.right() - 48.0, top.top() + 23.0));
-        p.rect_filled(sr, crate::theme::rr(2.0), WIN());
-        let mut sui = ui.new_child(egui::UiBuilder::new().max_rect(sr.shrink2(vec2(6.0, 2.0))));
-        let te = egui::TextEdit::singleline(&mut self.browser_filter).hint_text(egui::RichText::new("Search (Ctrl + F)").color(crate::theme::g(110))).frame(egui::Frame::NONE).desired_width(sr.width() - 12.0).font(FontId::proportional(12.0))
-            // Tab stays inside the app (switches workviews once the field is left with Esc/Enter);
-            // it must never start egui's focus walk over the menu bar
-            .event_filter(egui::EventFilter { tab: true, ..egui::EventFilter::default() });
-        let tr = sui.add(te);
+        // CraftLibs' search field (craft-ui `TextField::search`: a search glyph, a clear button
+        // while there is text, Escape clears it), in AbleCraft's colours through the craft theme
+        let tr = {
+            use craft_ui::contract::{Bind, Show as _};
+            let mut sui = ui.new_child(egui::UiBuilder::new().max_rect(sr).id_salt("browser_search"));
+            craft_ui::text::TextField::search("Search", Bind::bound(&mut self.browser_filter)).placeholder("Search (Ctrl + F)").show(&mut sui).response
+        };
+        // (Ctrl+F: through CraftLibs' focus, which owns its field's keys - egui's own request
+        // reached the field's frame, not its text)
         if ui.ctx().data_mut(|d| d.remove_temp::<bool>(Id::new("focus_search")).unwrap_or(false)) {
-            tr.request_focus();
+            craft_ui_contract::runtime::focus::request(ui.ctx(), craft_ui_contract::runtime::focus::FocusTarget::Id(tr.id));
         }
         self.hint(&tr, "Search", "Type to search the open section. Ctrl+F jumps here.");
         let fr = Rect::from_min_size(pos2(full.right() - 44.0, top.top() + 3.0), vec2(20.0, 20.0));

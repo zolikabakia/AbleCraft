@@ -7828,6 +7828,39 @@ impl App {
 mod app_tests {
     use super::*;
 
+    /// The browser's search field is CraftLibs' (`TextField::search`): Ctrl+F's action puts the
+    /// keys there, and what is typed fills the search without setting off AbleCraft's letter
+    /// shortcuts (M switches the computer keyboard, I the Info View).
+    #[test]
+    fn the_craft_search_field_takes_typing_not_shortcuts() {
+        use crate::testui::Harness;
+        let mut app = App::for_tests();
+        app.view = View::Session;
+        let mut h = Harness::new(1600.0, 1000.0);
+        crate::craftui::install(&h.ctx);
+        let mut frame = eframe::Frame::_new_kittest();
+        let (keys_before, info_before) = (app.keys_on, app.info_on());
+        let key = |k: egui::Key, pressed: bool| egui::Event::Key { key: k, physical_key: Some(k), pressed, repeat: false, modifiers: Default::default() };
+        let mut frames: Vec<Vec<egui::Event>> = vec![vec![], vec![]];
+        frames.push(vec![]);
+        frames.push(vec![]);
+        for (k, c) in [(egui::Key::M, "m"), (egui::Key::I, "i")] {
+            frames.push(vec![key(k, true), egui::Event::Text(c.into())]);
+            frames.push(vec![key(k, false)]);
+        }
+        frames.push(vec![]);
+        for (n, events) in frames.into_iter().enumerate() {
+            if n == 2 {
+                app.focus_search(&h.ctx);
+            }
+            crate::craftui::root_input(&h.ctx);
+            let mut view = |ui: &mut egui::Ui| eframe::App::ui(&mut app, ui, &mut frame);
+            h.frame(events, &mut view);
+        }
+        assert_eq!(app.browser_filter, "mi", "the typing went into the search");
+        assert_eq!((app.keys_on, app.info_on()), (keys_before, info_before), "no letter shortcut fired");
+    }
+
     /// Save as Default Set keeps each hosted plug-in's patch as it is now, taken from its
     /// running instance, so File > New brings it back as it was (#148).
     #[test]
