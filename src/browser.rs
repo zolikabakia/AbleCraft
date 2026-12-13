@@ -1024,9 +1024,11 @@ impl App {
         // CraftLibs' search field (craft-ui `TextField::search`: a search glyph, a clear button
         // while there is text, Escape clears it), in AbleCraft's colours through the craft theme
         let tr = {
-            use craft_ui::contract::{Bind, Show as _};
+            use craft_ui::contract::{Bind, Props as _, Show as _, Sizing};
             let mut sui = ui.new_child(egui::UiBuilder::new().max_rect(sr).id_salt("browser_search"));
-            craft_ui::text::TextField::search("Search", Bind::bound(&mut self.browser_filter)).placeholder("Search (Ctrl + F)").show(&mut sui).response
+            // (across the whole slot, up to the filter button, as the box before it: sized to its
+            // content it stopped half way)
+            craft_ui::text::TextField::search("Search", Bind::bound(&mut self.browser_filter)).placeholder("Search (Ctrl + F)").sizing(Sizing::FillWidth).show(&mut sui).response
         };
         // (Ctrl+F: through CraftLibs' focus, which owns its field's keys - egui's own request
         // reached the field's frame, not its text)

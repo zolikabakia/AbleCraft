@@ -73,12 +73,13 @@ enum LaneKind {
 /// How tall a take lane is.
 const TAKE_H: f32 = 40.0;
 
-/// A level in a track header, as the original writes it: "0" at 0 dB, "-6.0", "-∞" at the bottom.
+/// A level in a track header, as the mixer writes it: "0.0" at 0 dB, "-6.0", "-∞" at the bottom
+/// (it wrote "0" at 0 dB, so a header at 0 dB read differently from the mixer and the others).
 pub fn header_db(db: f32) -> String {
     if db <= -69.9 {
         "-\u{221e}".into()
     } else if db.abs() < 0.05 {
-        "0".into()
+        "0.0".into()
     } else {
         format!("{db:.1}")
     }
@@ -2670,7 +2671,9 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
                     changed = true;
                 }
                 if !matches!(tr, TrackRef::Return(_)) {
-                    let half = (col_s.right() - col_act.left() - 2.0) * 0.5;
+                    // (the row as wide as the volume and pan above it: it stopped at the Solo
+                    // column, short of the arm column the rows above reach)
+                    let half = (wide.right() - col_act.left() - 2.0) * 0.5;
                     for k in 0..self.song.returns.len().min(nt.sends.len()) {
                         let rk = 2 + k / 2;
                         if !fits(rk) {
@@ -3022,7 +3025,7 @@ mod header_value_tests {
 
     #[test]
     fn header_levels_read_like_the_original() {
-        assert_eq!(header_db(0.0), "0");
+        assert_eq!(header_db(0.0), "0.0", "as the mixer writes it");
         assert_eq!(header_db(-6.0), "-6.0");
         assert_eq!(header_db(-70.0), "-\u{221e}");
         assert_eq!(header_db(3.24), "3.2");

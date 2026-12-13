@@ -620,11 +620,10 @@ impl App {
         self.hint(&sresp, "Scale Mode", "When on (purple), clips are scale aware: the note editor highlights the Set's scale and pitches snap to it.");
         let kr = at(408.0, 54.0);
         let kresp = ui.interact(kr, Id::new("cb_root"), Sense::CLICK);
-        if kresp.hovered() {
-            p.rect_filled(kr, crate::theme::rr(2.0), HOVER());
-        }
-        p.text(pos2(kr.left() + 7.0, cy), Align2::LEFT_CENTER, self.song_key_label(), font.clone(), FIELD_TXT());
-        chooser_arrow(&p, pos2(kr.right() - 6.0, cy), GLYPH());
+        // (in a field box like the scale chooser beside it: it was bare text, boxed only on hover)
+        field(&p, kr, kresp.hovered());
+        p.with_clip_rect(kr).text(pos2(kr.left() + 6.0, cy), Align2::LEFT_CENTER, self.song_key_label(), font.clone(), FIELD_TXT());
+        chooser_arrow(&p, pos2(kr.right() - 8.0, cy), GLYPH());
         egui::Popup::menu(&kresp).style(crate::menus::themed_popup).show(|ui| {
             for (k, name) in NOTE_NAMES_DUAL.iter().enumerate() {
                 if ui.selectable_label(self.song.key as usize % 12 == k, *name).clicked() {

@@ -1543,6 +1543,13 @@ So:
   fill is rounded at the bottom like the well (a cap two corner radii tall under the gradient),
   idle or playing; the clip lights are rounded too. The Drum Bus's Bass meter fill is rounded
   like its well. Checked on zoomed screenshots, idle and with test levels.
+- Then ("continue to look for inconsistencies"), found on zoomed screenshots and fixed: the
+  browser's CraftLibs search field sized itself to its text and stopped half way along its slot
+  (now `Sizing::FillWidth`, up to the filter button as before); an Arrangement header at 0 dB
+  read "0" where the mixer and every other header read "0.0" (`arrange::header_db`); the
+  headers' send row stopped at the Solo column, short of the volume and pan row above it (now
+  the same width); the control bar's key chooser was bare text, boxed only on hover, beside the
+  boxed scale chooser (now the same field box).
 
 ## Task list: completely onto craft-libs (the person's decision, 2026-12-13)
 
