@@ -1533,6 +1533,16 @@ So:
 - Tests `widgets::meter_tests`: the halves the same width and centred at any screen scale and
   width, the gradient green to red without jumps, the peak-hold line's wait and fall. Build,
   clippy and 796 tests pass; the Session and Arrangement screenshots retaken.
+- Same day, after a picture from the person ("the lines are still different width; idle the
+  bottom is rounded and merged, playing it's squared and separated"): the devices' output meters
+  had a meter of their own (`App::device_meter`: one rounded box behind both bars when idle,
+  square bars of a fractional width when playing). They now draw with the same `stereo_meter`
+  as the mixer and the Arrangement headers (keeping their falling level and the held peaks their
+  hint reports; a click still puts the clip lights out, `stereo_meter_clear_clips`), so every
+  meter has two bars of exactly the same width. Every bar now has its own rounded well, and its
+  fill is rounded at the bottom like the well (a cap two corner radii tall under the gradient),
+  idle or playing; the clip lights are rounded too. The Drum Bus's Bass meter fill is rounded
+  like its well. Checked on zoomed screenshots, idle and with test levels.
 
 ## Task list: completely onto craft-libs (the person's decision, 2026-12-13)
 

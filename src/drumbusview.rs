@@ -81,7 +81,9 @@ impl App {
         p.rect_filled(bass_r, crate::theme::rr(1.0), crate::theme::g(18));
         let bh = bass_r.height() * bass.clamp(0.0, 1.0).sqrt();
         if bh > 0.5 && d.on {
-            p.rect_filled(Rect::from_min_max(pos2(bass_r.left() + 2.0, bass_r.bottom() - bh), pos2(bass_r.right() - 2.0, bass_r.bottom())), 0.0, Color32::from_rgb(240, 150, 40));
+            // (rounded like its well and like the other meters' bars)
+            let fill = Rect::from_min_max(pos2(bass_r.left() + 2.0, bass_r.bottom() - bh), pos2(bass_r.right() - 2.0, bass_r.bottom()));
+            p.rect_filled(fill, crate::theme::rr(crate::widgets::meter_round(fill.width()).min(bh * 0.5)), Color32::from_rgb(240, 150, 40));
         }
         let boom = idx(d, "boom").and_then(|i| nd.params.get(i).copied()).unwrap_or(0.0);
         p.text(pos2(bass_r.center().x, meters.bottom() + 8.0), Align2::CENTER_CENTER, format!("{boom:.1} %"), tiny(), DIM());

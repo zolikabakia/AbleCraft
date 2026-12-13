@@ -406,22 +406,44 @@ pub fn meter_colour(db: f32) -> Color32 {
     Color32::from_rgb(c[0], c[1], c[2])
 }
 
-/// Fills `col` between levels `lo` and `hi` (dB, on the meter scale), each height in its own
-/// colour (a gradient through `METER_COLOURS`), at `alpha` (255: solid).
-fn meter_span(p: &egui::Painter, col: Rect, lo: f32, hi: f32, alpha: u8) {
-    let (t0, t1) = (meter_t(lo).clamp(0.0, 1.0), meter_t(hi).clamp(0.0, 1.0));
-    if t1 <= t0 {
+/// The corner radius of a meter bar `w` points wide: round at the ends, as far as the bar allows.
+pub fn meter_round(w: f32) -> f32 {
+    (w * 0.5).clamp(0.0, 2.0)
+}
+
+/// Fills `col` from the floor up to level `hi` (dB, on the meter scale), each height in its own
+/// colour (a gradient through `METER_COLOURS`), at `alpha` (255: solid). The bottom corners are
+/// rounded by `round` points, as the bar's well is: the gradient stops two radii above the floor
+/// and a cap with rounded bottom corners fills the rest - two radii tall, as a shape keeps a
+/// corner radius only up to half its height - (they don't overlap, so a see-through bar has no
+/// darker band).
+fn meter_span(p: &egui::Painter, col: Rect, hi: f32, alpha: u8, round: f32) {
+    let t1 = meter_t(hi).clamp(0.0, 1.0);
+    if t1 <= 0.0 {
         return;
     }
     let y_of = |t: f32| col.bottom() - t * col.height();
     let tint = |db: f32| meter_colour(db).gamma_multiply(alpha as f32 / 255.0);
+    let top = y_of(t1);
+    let cap_top = (col.bottom() - 2.0 * round).max(top);
+    // the rounded cap at the floor
+    if col.bottom() > cap_top {
+        let r = round.round().clamp(0.0, 255.0) as u8;
+        let corners = egui::CornerRadius { nw: 0, ne: 0, sw: r, se: r };
+        p.rect_filled(Rect::from_min_max(pos2(col.left(), cap_top), col.max), corners, tint(-70.0));
+    }
+    if cap_top <= top {
+        return;
+    }
+    // the gradient above it
     let mut mesh = egui::Mesh::default();
-    let mut stops: Vec<f32> = vec![lo.max(-70.0)];
-    stops.extend(METER_COLOURS.iter().map(|s| s.0).filter(|&d| d > lo && d < hi));
+    let floor_db = meter_db((col.bottom() - cap_top) / col.height().max(1e-3));
+    let mut stops: Vec<f32> = vec![floor_db];
+    stops.extend(METER_COLOURS.iter().map(|s| s.0).filter(|&d| d > floor_db && d < hi));
     stops.push(hi);
     for w in stops.windows(2) {
         let (a, b) = (w[0], w[1]);
-        let (ya, yb) = (y_of(meter_t(a)), y_of(meter_t(b)));
+        let (ya, yb) = (y_of(meter_t(a)).min(cap_top), y_of(meter_t(b)));
         let i = mesh.vertices.len() as u32;
         mesh.colored_vertex(pos2(col.left(), ya), tint(a));
         mesh.colored_vertex(pos2(col.right(), ya), tint(a));
@@ -493,15 +515,17 @@ pub fn stereo_meter(ctx: &egui::Context, p: &egui::Painter, id: egui::Id, r: Rec
     let mut busy = false;
     for (k, col) in stereo_columns(ppp, r).into_iter().enumerate() {
         let pk = db(peak[k]);
-        // the well, and the level
-        p.rect_filled(col, 0.0, crate::theme::g(14));
+        // the well (each side its own, rounded, with the gap between them - idle or playing),
+        // and the level, rounded at the bottom like the well
+        let round = meter_round(col.width());
+        p.rect_filled(col, egui::CornerRadius::same(round.round() as u8), crate::theme::g(14));
         match rms {
             Some(rm) => {
                 let body = db(rm[k].min(peak[k]));
-                meter_span(p, col, -70.0, pk, 110);
-                meter_span(p, col, -70.0, body, 255);
+                meter_span(p, col, pk, 110, round);
+                meter_span(p, col, body, 255, round);
             }
-            None => meter_span(p, col, -70.0, pk, 255),
+            None => meter_span(p, col, pk, 255, round),
         }
         // segment lines every 6 dB (whole pixels), over the bar: the meter reads as steps
         let line = Color32::from_rgba_unmultiplied(0, 0, 0, 90);
@@ -525,7 +549,7 @@ pub fn stereo_meter(ctx: &egui::Context, p: &egui::Painter, id: egui::Id, r: Rec
         if clip_lights {
             let lit = st.clip_until[k] > now;
             let cell = Rect::from_min_max(pos2(col.left(), r.top() - 4.0), pos2(col.right(), r.top() - 1.0));
-            p.rect_filled(cell, 0.0, if lit { Color32::from_rgb(255, 56, 48) } else { crate::theme::g(30) });
+            p.rect_filled(cell, egui::CornerRadius::same(meter_round(col.width().min(cell.height())).round() as u8), if lit { Color32::from_rgb(255, 56, 48) } else { crate::theme::g(30) });
             busy |= lit;
         }
     }
@@ -534,6 +558,16 @@ pub fn stereo_meter(ctx: &egui::Context, p: &egui::Painter, id: egui::Id, r: Rec
     if busy {
         ctx.request_repaint_after(std::time::Duration::from_millis(33));
     }
+}
+
+/// Puts out the clip lights of the `stereo_meter` with this id (a click on a device's meter).
+pub fn stereo_meter_clear_clips(ctx: &egui::Context, id: egui::Id) {
+    ctx.data_mut(|d| {
+        if let Some(mut st) = d.get_temp::<MeterHold>(id) {
+            st.clip_until = [0.0; 2];
+            d.insert_temp(id, st);
+        }
+    });
 }
 
 /// Vertical volume fader in dB (-70..+6) with a stereo meter beside it.

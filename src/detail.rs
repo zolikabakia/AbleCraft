@@ -2846,19 +2846,13 @@ fn row_group(kind: &str) -> Option<usize> {
 /// How wide the stereo meter strip at a device's right edge is.
 pub const METER_STRIP_W: f32 = 16.0;
 
-/// A device meter's state between frames: the levels shown (falling back slowly), the peak
-/// held at the top for a moment, and when each side last went over full scale.
+/// A device meter's state between frames: the levels shown (falling back slowly) and the peak
+/// held a moment, for its hint (the drawn hold lines and clip lights are `stereo_meter`'s).
 #[derive(Clone, Copy, Default)]
 pub struct MeterState {
     level: [f32; 2],
     hold: [f32; 2],
     hold_at: [f64; 2],
-    clip_at: [f64; 2],
-}
-
-/// Where `db` (dBFS, -60 to +6) sits up a meter of height `h`, from its bottom.
-fn meter_y(db: f32, h: f32) -> f32 {
-    ((db.clamp(-60.0, 6.0) + 60.0) / 66.0) * h
 }
 
 impl App {
@@ -2934,49 +2928,22 @@ impl App {
                 st.hold[k] = v;
                 st.hold_at[k] = now;
             }
-            if v > 1.0 {
-                st.clip_at[k] = now;
-            }
         }
         let st = *st;
-        p.rect_filled(r, crate::theme::rr(1.5), crate::theme::g(26));
-        let lamp_h = 4.0;
-        let bars = Rect::from_min_max(pos2(r.left() + 1.0, r.top() + lamp_h + 2.0), pos2(r.right() - 1.0, r.bottom() - 1.0));
-        let bw = (bars.width() - 1.0) * 0.5;
-        let h = bars.height();
+        // drawn by the same meter as the mixer and the Arrangement headers (`stereo_meter`): two
+        // bars of exactly the same width, each in its own rounded well, idle or playing, the
+        // gradient, peak-hold lines and the clip lights above them (in the top 4 points of `r`)
         let db = |x: f32| soundcraft_dsp::gain_to_db(x.max(1e-6));
-        for k in 0..2 {
-            let x0 = bars.left() + k as f32 * (bw + 1.0);
-            let col = Rect::from_min_max(pos2(x0, bars.top()), pos2(x0 + bw, bars.bottom()));
-            let lv = db(st.level[k]);
-            if lv > -60.0 {
-                // segments: green up to -12 dB, yellow to 0 dB, red above full scale
-                for (lo, hi, c) in [(-60.0f32, -12.0f32, GREEN), (-12.0, 0.0, Color32::from_rgb(230, 200, 60)), (0.0, 6.0, Color32::from_rgb(235, 60, 50))] {
-                    if lv <= lo {
-                        break;
-                    }
-                    let y0 = col.bottom() - meter_y(lo, h);
-                    let y1 = col.bottom() - meter_y(lv.min(hi), h);
-                    p.rect_filled(Rect::from_min_max(pos2(col.left(), y1), pos2(col.right(), y0)), 0.0, c);
-                }
-            }
-            let hv = db(st.hold[k]);
-            if hv > -60.0 {
-                let y = col.bottom() - meter_y(hv, h);
-                p.line_segment([pos2(col.left(), y), pos2(col.right(), y)], Stroke::new(1.0, if hv > 0.0 { Color32::from_rgb(235, 60, 50) } else { crate::theme::g(220) }));
-            }
-            let lit = st.clip_at[k] > 0.0 && now - st.clip_at[k] < 3.0;
-            let lamp = Rect::from_min_size(pos2(x0, r.top() + 1.0), vec2(bw, lamp_h));
-            p.rect_filled(lamp, 0.0, if lit { Color32::from_rgb(235, 60, 50) } else { crate::theme::g(52) });
-        }
-        // the 0 dB line
-        let y0 = bars.bottom() - meter_y(0.0, h);
+        let bars = Rect::from_min_max(pos2(r.left(), r.top() + 5.0), r.max);
+        let mid = Id::new(("devmeter", uid)).with("bars");
+        crate::widgets::stereo_meter(ui.ctx(), p, mid, bars, st.level, None, true);
+        // the 0 dB line, across both bars
+        let y0 = (bars.bottom() - crate::widgets::meter_t(0.0) * bars.height()).round();
         p.line_segment([pos2(bars.left(), y0), pos2(bars.right(), y0)], Stroke::new(1.0, crate::theme::g(120)));
         let resp = ui.interact(r, Id::new(("devmeter", uid)), Sense::CLICK);
-        if resp.clicked()
-            && let Some(m) = self.dev_meters.get_mut(&uid) {
-                m.clip_at = [0.0; 2];
-            }
+        if resp.clicked() {
+            crate::widgets::stereo_meter_clear_clips(ui.ctx(), mid);
+        }
         let peak_txt = |x: f32| if x > 1e-6 { format!("{:.1} dB", db(x)) } else { "-inf dB".into() };
         self.hint(&resp, "Output Meter", &format!("What the device puts out, left and right (red above 0 dB, where it clips). Held peaks: L {}, R {}. The lights at the top stay red a while after a side went over; click to put them out.", peak_txt(st.hold[0]), peak_txt(st.hold[1])));
         if on && (st.level[0] > 1e-4 || st.level[1] > 1e-4) {
