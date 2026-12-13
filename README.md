@@ -103,10 +103,10 @@ AbleCraft is built on **[CraftLibs](https://github.com/storytold/craft-libs)** (
 `vendor/craft-libs`, pinned at commit `d362586` of 13 December 2026, with the egui and winit
 forks it pins; the plan is in [docs/CRAFT-LIBS-REFACTOR.md](docs/CRAFT-LIBS-REFACTOR.md)). CraftLibs gives it its audio maths
 (FFT, filter designs), audio, MIDI and SoundFont files, MIDI input and clock, crash-safe saving,
-settings, file dialogs, dialogs and tool windows, the level meters and the mixer's volume
-faders and pan knobs, the menu and shortcut commands and the macOS menu bar. AbleCraft is moving
-onto CraftLibs' look one part at a time (the mixer channel strip next); its sound stays the
-same; what changed in the audio maths, and why, is in
+settings, file dialogs, dialogs and tool windows, the menu and shortcut commands and the macOS
+menu bar. The mixer (faders, pan knobs and its level meters, with peak-hold lines and clip
+lights) stays AbleCraft's own drawing; the window frame, side panels, browser and control bar are
+next to move onto CraftLibs' look. The sound stays the same; what changed in the audio maths, and why, is in
 [docs/AUDIO-MATHS.md](docs/AUDIO-MATHS.md). The plug-in hosts and DSP come from the SoundCraft
 crates of [AudioCraft](https://github.com/zolikabakia/AudioCraft). About 800 automated tests
 check the engine, files and interface. Credits are in [ATTRIBUTION.md](ATTRIBUTION.md).

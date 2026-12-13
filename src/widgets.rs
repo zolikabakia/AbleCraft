@@ -337,61 +337,20 @@ pub fn knob_at(ui: &mut Ui, id: egui::Id, rect: Rect, norm: &mut f32, default: f
     resp
 }
 
-/// A mixer pan control drawn by CraftLibs (craft-audio's `ui::controls::PanKnob`: its small dial,
-/// relative drag, double-click back to the centre and screen-reader value) in
-/// `rect`. `pan` is -1..1; the knob shows it on the 50L..50R scale `fmt_pan` writes. Returns the
-/// dial's response, marked changed when `pan` moved; a value within 1 of the centre snaps to it.
-pub fn craft_pan(ui: &mut Ui, id: egui::Id, rect: Rect, label: &str, pan: &mut f32) -> Response {
-    use craft_audio::ui::controls::PanKnob;
-    use craft_ui::contract::Bind;
-    let before = *pan;
-    let mut value = f64::from((before * 50.0).clamp(-50.0, 50.0));
-    let mut resp = ui
-        .scope_builder(egui::UiBuilder::new().max_rect(rect).id_salt(id), |ui| {
-            ui.set_min_size(rect.size());
-            // (CraftLibs' small dial - the one made for a mixer's pan knobs, 28 points at the compact
-            // sizes - and its small control size for the captions: a mixer strip's column is
-            // narrow, and the standard dial ran into the buttons under it)
-            craft_ui_contract::runtime::env::with_env(
-                ui,
-                |o| {
-                    o.size = Some(craft_theme::ControlSize::Sm);
-                    o.values.set(craft_ui::value_drag::DialSize::Small);
-                },
-                // (no L and R captions: with them the row needs about 48 points and a strip's
-                // column has 40 before the fader - the dial's arc, the centre mark and the hint tell
-                // the side)
-                |ui| PanKnob::new(label.to_owned(), Bind::bound(&mut value)).range(-50.0..=50.0).captions((String::new().into(), String::new().into())).value_field(false).show(ui).edit.response,
-            )
-        })
-        .inner;
-    let mut nv = (value as f32 / 50.0).clamp(-1.0, 1.0);
-    if nv.is_finite() && (nv - before).abs() > 1e-6 {
-        if (nv * 50.0).abs() < 1.0 {
-            nv = 0.0;
-        }
-        *pan = nv;
-        resp.mark_changed();
-    }
-    resp
-}
-
 /// The meter scale: (dB, height 0..1). Spread like the original's mixer scale, where 0, 12, 24,
 /// 36, 48 and 60 sit almost evenly apart (measured from the person's picture of its mixer),
-/// with +6 dB at the top and silence (-70) at the bottom. The one table for the meters, their
-/// marks and the fader (CraftLibs' slider takes it as its `SliderScale::Table`).
-static METER_SCALE: [(f64, f64); 8] = [(-70.0, 0.0), (-60.0, 0.03), (-48.0, 0.152), (-36.0, 0.305), (-24.0, 0.509), (-12.0, 0.711), (0.0, 0.93), (6.0, 1.0)];
+/// with +6 dB at the top and silence (-70) at the bottom.
+const METER_SCALE: [(f32, f32); 8] = [(-70.0, 0.0), (-60.0, 0.03), (-48.0, 0.152), (-36.0, 0.305), (-24.0, 0.509), (-12.0, 0.711), (0.0, 0.93), (6.0, 1.0)];
 
 /// Height (0..1) of a level in dB on the mixer's meter and fader.
 pub fn meter_t(db: f32) -> f32 {
-    let db = db as f64;
-    if db.is_nan() || db <= -70.0 {
+    if db <= -70.0 {
         return 0.0;
     }
     for w in METER_SCALE.windows(2) {
         let ((d0, t0), (d1, t1)) = (w[0], w[1]);
         if db <= d1 {
-            return (t0 + (db - d0) / (d1 - d0) * (t1 - t0)) as f32;
+            return t0 + (db - d0) / (d1 - d0) * (t1 - t0);
         }
     }
     1.0
@@ -399,14 +358,13 @@ pub fn meter_t(db: f32) -> f32 {
 
 /// The level in dB at height `t` (0..1) on the meter and fader.
 pub fn meter_db(t: f32) -> f32 {
-    let t = t as f64;
-    if t.is_nan() || t <= 0.0005 {
+    if t <= 0.0005 {
         return -70.0;
     }
     for w in METER_SCALE.windows(2) {
         let ((d0, t0), (d1, t1)) = (w[0], w[1]);
         if t <= t1 {
-            return (d0 + (t - t0) / (t1 - t0) * (d1 - d0)) as f32;
+            return d0 + (t - t0) / (t1 - t0) * (d1 - d0);
         }
     }
     6.0
@@ -415,45 +373,167 @@ pub fn meter_db(t: f32) -> f32 {
 /// Where a fader's meter starts, from the fader's left edge (points).
 pub const METER_LEFT: f32 = 13.0;
 
-/// Two meter columns of the same whole-pixel width with a one-pixel gap, inside `r`.
+/// Two meter columns of exactly the same whole-pixel width with a one-pixel gap, the pair
+/// centred in `r` (a pixel left over is shared out on both sides, not left on one).
 pub fn stereo_columns(ppp: f32, r: Rect) -> [Rect; 2] {
     let snap = |x: f32| (x * ppp).round() / ppp;
-    let left = snap(r.left());
-    let total = ((r.right() - left) * ppp).round().max(3.0);
-    let bar = ((total - 1.0) / 2.0).floor().max(1.0) / ppp;
-    let gap = 1.0 / ppp;
+    let total = (r.width() * ppp).round().max(3.0);
+    let bar_px = ((total - 1.0) / 2.0).floor().max(1.0);
+    // (the pair centred on the area's middle, then put on whole pixels once)
+    let pair = (2.0 * bar_px + 1.0) / ppp;
+    let left = snap(r.center().x - pair / 2.0);
+    let (bar, gap) = (bar_px / ppp, 1.0 / ppp);
     [Rect::from_min_max(pos2(left, r.top()), pos2(left + bar, r.bottom())), Rect::from_min_max(pos2(left + bar + gap, r.top()), pos2(left + bar * 2.0 + gap, r.bottom()))]
 }
 
-/// The range the CraftLibs meter bars are given (see `craft_meter_value`).
-const CRAFT_METER_LO: f32 = -70.0;
-const CRAFT_METER_HI: f32 = 6.0;
+/// The meter's colours by level, bottom up: a deep green in the quiet part, bright green to
+/// -18 dB, yellow around -9 dB, orange near 0 dB, red above - so a healthy level shows a yellow
+/// top and anything at full scale reads red at a glance.
+const METER_COLOURS: [(f32, [u8; 3]); 7] = [(-70.0, [36, 150, 78]), (-30.0, [64, 200, 96]), (-18.0, [118, 226, 92]), (-9.0, [236, 222, 66]), (-3.0, [248, 170, 50]), (0.0, [242, 72, 56]), (6.0, [255, 48, 44])];
 
-/// A level as the value a CraftLibs meter bar is given: its place on AbleCraft's bent meter
-/// scale (`meter_t`), stretched straight over `CRAFT_METER_LO..=CRAFT_METER_HI`.
-pub fn craft_meter_value(db: f32) -> f32 {
-    CRAFT_METER_LO + meter_t(db) * (CRAFT_METER_HI - CRAFT_METER_LO)
+/// The meter's colour at `db` (between the stops of `METER_COLOURS`).
+pub fn meter_colour(db: f32) -> Color32 {
+    let mut prev = METER_COLOURS[0];
+    for &(d, c) in &METER_COLOURS {
+        if db <= d {
+            let k = if d > prev.0 { ((db - prev.0) / (d - prev.0)).clamp(0.0, 1.0) } else { 1.0 };
+            let mix = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * k).round() as u8;
+            return Color32::from_rgb(mix(prev.1[0], c[0]), mix(prev.1[1], c[1]), mix(prev.1[2], c[2]));
+        }
+        prev = (d, c);
+    }
+    let c = METER_COLOURS[METER_COLOURS.len() - 1].1;
+    Color32::from_rgb(c[0], c[1], c[2])
 }
 
-/// One meter column drawn by CraftLibs (craft-audio's `LevelMeter`) in `col`: filled to
-/// `level_db` in CraftLibs' good, warning and bad tones (warning from -12 dB, bad from 0 dB), with
-/// CraftLibs' peak line at `peak_db`. CraftLibs' bar is straight in dB, AbleCraft's meter scale
-/// is bent (`meter_t`, shared with the fader and the dB marks), so every level goes in as its
-/// place on AbleCraft's scale, stretched over -70..+6: the bar, the fader and the marks still line
-/// up.
-pub fn craft_meter(ui: &mut Ui, id: egui::Id, col: Rect, label: &str, level_db: f32, peak_db: Option<f32>) {
-    use craft_audio::ui::meter::{LevelMeter, MeterZones};
-    use craft_ui::contract::Show as _;
-    let on_scale = craft_meter_value;
-    let mut m = LevelMeter::new(label.to_owned(), on_scale(level_db)).range(CRAFT_METER_LO..=CRAFT_METER_HI).zones(MeterZones::new(on_scale(-12.0), on_scale(0.0))).peak_danger(on_scale(-0.5));
-    // (no peak line in silence: CraftLibs draws one at the floor, a stray mark under every meter)
-    if let Some(p) = peak_db.filter(|p| *p > CRAFT_METER_LO) {
-        m = m.peak(on_scale(p));
+/// Fills `col` between levels `lo` and `hi` (dB, on the meter scale), each height in its own
+/// colour (a gradient through `METER_COLOURS`), at `alpha` (255: solid).
+fn meter_span(p: &egui::Painter, col: Rect, lo: f32, hi: f32, alpha: u8) {
+    let (t0, t1) = (meter_t(lo).clamp(0.0, 1.0), meter_t(hi).clamp(0.0, 1.0));
+    if t1 <= t0 {
+        return;
     }
-    ui.scope_builder(egui::UiBuilder::new().max_rect(col).id_salt(id), |ui| {
-        ui.set_min_size(col.size());
-        m.show(ui);
-    });
+    let y_of = |t: f32| col.bottom() - t * col.height();
+    let tint = |db: f32| meter_colour(db).gamma_multiply(alpha as f32 / 255.0);
+    let mut mesh = egui::Mesh::default();
+    let mut stops: Vec<f32> = vec![lo.max(-70.0)];
+    stops.extend(METER_COLOURS.iter().map(|s| s.0).filter(|&d| d > lo && d < hi));
+    stops.push(hi);
+    for w in stops.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        let (ya, yb) = (y_of(meter_t(a)), y_of(meter_t(b)));
+        let i = mesh.vertices.len() as u32;
+        mesh.colored_vertex(pos2(col.left(), ya), tint(a));
+        mesh.colored_vertex(pos2(col.right(), ya), tint(a));
+        mesh.colored_vertex(pos2(col.right(), yb), tint(b));
+        mesh.colored_vertex(pos2(col.left(), yb), tint(b));
+        mesh.add_triangle(i, i + 1, i + 2);
+        mesh.add_triangle(i, i + 2, i + 3);
+    }
+    p.add(Shape::mesh(mesh));
+}
+
+/// How long a peak-hold line stays before it falls (seconds), how fast it then falls (dB a
+/// second), and how long a clip light stays lit (seconds).
+pub const PEAK_HOLD_SECS: f64 = 1.5;
+pub const PEAK_FALL_DB_PER_SEC: f32 = 24.0;
+pub const CLIP_LIGHT_SECS: f64 = 3.0;
+
+/// One side's peak-hold line, one frame on: a louder peak takes it (and restarts the wait); after
+/// `PEAK_HOLD_SECS` it falls at `PEAK_FALL_DB_PER_SEC`, never below the current peak.
+/// `(hold, since)` is the line's level (dB) and when it was set; `dt` is the time since the last
+/// frame.
+pub fn peak_hold_step(hold: f32, since: f64, peak: f32, now: f64, dt: f32) -> (f32, f64) {
+    if !hold.is_finite() || peak >= hold {
+        return (peak, now);
+    }
+    if now - since < PEAK_HOLD_SECS {
+        return (hold, since);
+    }
+    ((hold - PEAK_FALL_DB_PER_SEC * dt.max(0.0)).max(peak), since)
+}
+
+/// What a stereo meter keeps from frame to frame (in egui's memory, by the meter's id).
+#[derive(Clone, Copy)]
+struct MeterHold {
+    hold: [f32; 2],
+    since: [f64; 2],
+    clip_until: [f64; 2],
+    last: f64,
+}
+
+/// A stereo level meter in `r`, drawn with `p`: two bars of exactly the same whole-pixel width
+/// (`stereo_columns`), each a dark well with faint segment lines every 6 dB; the average level
+/// (`rms`, when known) as the solid bar over a dimmer bar up to the peak, each in the meter's
+/// gradient (`meter_colour`); a peak-hold line per side (`peak_hold_step`); and, with
+/// `clip_lights`, a light above each bar that turns red when that side reaches 0 dB and stays lit
+/// for `CLIP_LIGHT_SECS` (it sits in the 4 points above `r`). `peak` and `rms` are gains (1.0 is
+/// full scale). On the mixer's meter scale (`meter_t`), so it lines up with the fader and its marks.
+pub fn stereo_meter(ctx: &egui::Context, p: &egui::Painter, id: egui::Id, r: Rect, peak: [f32; 2], rms: Option<[f32; 2]>, clip_lights: bool) {
+    let now = ctx.input(|i| i.time);
+    let ppp = ctx.pixels_per_point();
+    let db = |g: f32| soundcraft_dsp::gain_to_db(g).max(-70.0);
+    // (for pictures of the meters: ABLECRAFT_METER_PICTURE=1 feeds every meter moving levels, each
+    // its own, so a screenshot shows the bars, the hold lines and a clip light)
+    static PICTURE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let (peak, rms) = if *PICTURE.get_or_init(|| std::env::var_os("ABLECRAFT_METER_PICTURE").is_some()) {
+        let seed = (id.value() % 997) as f32;
+        let level = |k: f32| {
+            let d = -16.0 + 13.0 * (seed * 0.37 + k).sin() + 5.0 * (now as f32 * 2.3 + seed + k).sin();
+            soundcraft_dsp::db_to_gain(d.min(1.0))
+        };
+        let pk = [level(0.0), level(0.6)];
+        (pk, Some([pk[0] * 0.4, pk[1] * 0.4]))
+    } else {
+        (peak, rms)
+    };
+    let mut st = ctx.data(|d| d.get_temp::<MeterHold>(id)).unwrap_or(MeterHold { hold: [-70.0; 2], since: [now; 2], clip_until: [0.0; 2], last: now });
+    let dt = (now - st.last).clamp(0.0, 0.5) as f32;
+    st.last = now;
+    let mut busy = false;
+    for (k, col) in stereo_columns(ppp, r).into_iter().enumerate() {
+        let pk = db(peak[k]);
+        // the well, and the level
+        p.rect_filled(col, 0.0, crate::theme::g(14));
+        match rms {
+            Some(rm) => {
+                let body = db(rm[k].min(peak[k]));
+                meter_span(p, col, -70.0, pk, 110);
+                meter_span(p, col, -70.0, body, 255);
+            }
+            None => meter_span(p, col, -70.0, pk, 255),
+        }
+        // segment lines every 6 dB (whole pixels), over the bar: the meter reads as steps
+        let line = Color32::from_rgba_unmultiplied(0, 0, 0, 90);
+        for d in (-60..=0).step_by(6) {
+            let y = ((col.bottom() - meter_t(d as f32) * col.height()) * ppp).round() / ppp;
+            p.line_segment([pos2(col.left(), y), pos2(col.right(), y)], Stroke::new(1.0 / ppp, line));
+        }
+        // the peak-hold line
+        let (h, s) = peak_hold_step(st.hold[k], st.since[k], pk, now, dt);
+        (st.hold[k], st.since[k]) = (h, s);
+        if h > -60.0 {
+            let y = ((col.bottom() - meter_t(h) * col.height()) * ppp).round() / ppp;
+            let c = meter_colour(h);
+            p.rect_filled(Rect::from_min_max(pos2(col.left(), y - 1.0), pos2(col.right(), y + 1.0 / ppp)), 0.0, c);
+            busy = true;
+        }
+        // the clip light
+        if pk >= 0.0 {
+            st.clip_until[k] = now + CLIP_LIGHT_SECS;
+        }
+        if clip_lights {
+            let lit = st.clip_until[k] > now;
+            let cell = Rect::from_min_max(pos2(col.left(), r.top() - 4.0), pos2(col.right(), r.top() - 1.0));
+            p.rect_filled(cell, 0.0, if lit { Color32::from_rgb(255, 56, 48) } else { crate::theme::g(30) });
+            busy |= lit;
+        }
+    }
+    ctx.data_mut(|d| d.insert_temp(id, st));
+    // (a hold line falling or a clip light waiting to go out needs the next frames drawn)
+    if busy {
+        ctx.request_repaint_after(std::time::Duration::from_millis(33));
+    }
 }
 
 /// Vertical volume fader in dB (-70..+6) with a stereo meter beside it.
@@ -461,52 +541,48 @@ pub fn fader(ui: &mut Ui, id: egui::Id, rect: Rect, db: &mut f32, meter: [f32; 2
     fader_levels(ui, id, rect, db, meter, None)
 }
 
-/// `fader` with the meter showing both levels: the RMS (the average loudness, `rms`) as the bar
-/// and the peak (the loudest sample) as CraftLibs' peak line.
-///
-/// The fader is CraftLibs' (craft-audio's `ui::controls::Fader`: its track, cap, keyboard steps,
-/// double-click back to 0 dB and screen-reader value) on AbleCraft's meter scale
-/// (`METER_SCALE` as its `SliderScale::Table`), so the cap, the meter bars and the dB marks line up.
+/// `fader` with the meter showing both levels: the peak (the loudest sample) as a dimmer bar and
+/// the RMS (the average loudness, `rms`) as the solid bar under it, with peak-hold lines and clip
+/// lights (`stereo_meter`).
 pub fn fader_levels(ui: &mut Ui, id: egui::Id, rect: Rect, db: &mut f32, meter: [f32; 2], rms: Option<[f32; 2]>) -> Response {
-    use craft_audio::ui::controls::Fader;
-    use craft_ui::contract::Bind;
-    use craft_ui::value_drag::SliderScale;
+    let mut resp = ui.interact(rect, id, Sense::CLICK | Sense::DRAG);
     let to_t = meter_t;
+    let from_t = meter_db;
     let track = Rect::from_min_max(pos2(rect.left() + 2.0, rect.top() + 4.0), pos2(rect.left() + 10.0, rect.bottom() - 4.0));
-    // (CraftLibs' slider keeps its cap's centre half a cap from each end - the cap is a control's
-    // height long - so the fader stands that much past the meter at both ends: its travel is then
-    // exactly the meter's height, and the cap lines up with the bars and the dB marks)
-    let half_cap = craft_ui_contract::style::StyleCx::with_root(ui.ctx(), |cx| cx.control().height) / 2.0;
-    let frect = Rect::from_min_max(pos2(rect.left(), track.top() - half_cap), pos2(rect.left() + METER_LEFT - 1.0, track.bottom() + half_cap));
-    let before = *db;
-    let mut value = f64::from(before.clamp(-70.0, 6.0));
-    let mut resp = ui
-        .scope_builder(egui::UiBuilder::new().max_rect(frect).id_salt(id), |ui| {
-            ui.set_min_size(frect.size());
-            Fader::new("Volume", Bind::bound(&mut value), -70.0..=6.0).scale(SliderScale::Table(&METER_SCALE)).floor_text("-∞".into()).reset(0.0).show(ui).response
-        })
-        .inner;
-    // (a fader squeezed to nothing has no travel: CraftLibs' slider moves nothing then - AbleCraft's
-    // own divided by zero and jumped to +6 dB, #80; `a_fader_with_no_travel_stays_put`)
-    let nv = value as f32;
-    if nv.is_finite() && (nv - before.clamp(-70.0, 6.0)).abs() > 1e-6 {
-        *db = nv.clamp(-70.0, 6.0);
-        resp.mark_changed();
-    }
-    // meter: two CraftLibs meter bars of the same whole-pixel width (2.5 points each landed as 3
-    // and 2 pixels); with the RMS known, the bar is the RMS and the peak is CraftLibs' peak line
-    let mrect = Rect::from_min_max(pos2(rect.left() + METER_LEFT, track.top()), pos2(rect.right() - 2.0, track.bottom()));
-    for (k, (col, m)) in stereo_columns(ui.ctx().pixels_per_point(), mrect).into_iter().zip(meter).enumerate() {
-        let pk_db = soundcraft_dsp::gain_to_db(m).max(-70.0);
-        let (mid, label) = (id.with(("meter", k)), if k == 0 { "Level, left" } else { "Level, right" });
-        match rms {
-            Some(r) => craft_meter(ui, mid, col, label, soundcraft_dsp::gain_to_db(r[k].min(m)).max(-70.0), Some(pk_db)),
-            None => craft_meter(ui, mid, col, label, pk_db, None),
+    // (a fader squeezed to nothing has no travel: pressing it moves nothing - it divided by zero
+    // and jumped to +6 dB)
+    if resp.dragged() && track.height() > 1.0 {
+        let mut t = to_t(*db);
+        let fine = ui.input(|i| i.modifiers.shift);
+        t = (t - resp.drag_delta().y / track.height() * if fine { 0.2 } else { 1.0 }).clamp(0.0, 1.0);
+        let nv = from_t(t).min(6.0);
+        if nv.is_finite() {
+            *db = nv;
+            resp.mark_changed();
         }
     }
-    // 0 dB mark across the meter
+    if resp.double_clicked() {
+        *db = 0.0;
+        resp.mark_changed();
+    }
+    // meter: two bars of exactly the same whole-pixel width (2.5 points each landed as 3 and 2
+    // pixels), with peak-hold lines and clip lights above them
+    let mrect = Rect::from_min_max(pos2(rect.left() + METER_LEFT, track.top()), pos2(rect.right() - 2.0, track.bottom()));
+    let p = ui.painter();
+    stereo_meter(ui.ctx(), p, id.with("meter"), mrect, meter, rms, true);
+    // 0 dB mark
     let y0 = track.bottom() - to_t(0.0) * track.height();
-    ui.painter().line_segment([pos2(mrect.left(), y0), pos2(mrect.right(), y0)], Stroke::new(1.0, crate::theme::g(90)));
+    p.line_segment([pos2(mrect.left(), y0), pos2(mrect.right(), y0)], Stroke::new(1.0, crate::theme::g(90)));
+    // fader track + cap
+    p.rect_filled(track.shrink2(vec2(2.5, 0.0)), crate::theme::rr(1.0), crate::theme::g(18));
+    // (no coloured fill under the cap: the original shows only the triangle beside the meter)
+    let y = track.bottom() - to_t(*db) * track.height();
+    if resp.hovered() || resp.dragged() {
+        focus_brackets(p, Rect::from_min_max(pos2(rect.left() - 2.0, rect.top()), pos2(rect.right() + 2.0, rect.bottom())));
+    }
+    let cap = Rect::from_center_size(pos2(track.center().x, y), vec2(12.0, 7.0));
+    let tri = vec![pos2(cap.left(), cap.top()), pos2(cap.right(), y), pos2(cap.left(), cap.bottom())];
+    p.add(Shape::convex_polygon(tri, if resp.hovered() || resp.dragged() { crate::theme::g(255) } else { TEXT() }, Stroke::NONE));
     resp
 }
 
@@ -697,26 +773,55 @@ mod middle_tests {
 mod meter_tests {
     use super::*;
 
-    /// The two halves of a meter are the same whole-pixel width at any screen scale (2.5-point
-    /// halves showed as 3 and 2 pixels), and the CraftLibs bars fill to where AbleCraft's meter
-    /// scale puts each level - so they line up with the fader and its dB marks - with the warning
-    /// zone below the bad one and both inside the bar.
+    /// The two halves of a meter are the same whole-pixel width at any screen scale and any
+    /// width (2.5-point halves showed as 3 and 2 pixels), on whole pixels, with a gap, and the
+    /// pair centred: the room left over on its two sides differs by at most a pixel.
     #[test]
-    fn meter_halves_match_and_the_craft_bars_follow_the_fader_scale() {
+    fn meter_halves_match_and_sit_centred() {
         for ppp in [1.0f32, 1.25, 1.5, 2.0] {
             for left in [100.0f32, 100.3, 100.5, 100.8] {
-                let [a, b] = stereo_columns(ppp, Rect::from_min_max(pos2(left, 0.0), pos2(left + 7.0, 50.0)));
-                assert!((a.width() * ppp - b.width() * ppp).abs() < 1e-3, "{ppp} {left}");
-                assert!(b.left() > a.right(), "a gap between them");
-                assert!(((a.left() * ppp).fract()).abs() < 1e-3 || ((a.left() * ppp).fract() - 1.0).abs() < 1e-3);
+                for w in [7.0f32, 8.0, 9.0, 12.0] {
+                    let r = Rect::from_min_max(pos2(left, 0.0), pos2(left + w, 50.0));
+                    let [a, b] = stereo_columns(ppp, r);
+                    assert!((a.width() * ppp - b.width() * ppp).abs() < 1e-3, "{ppp} {left} {w}: same width");
+                    assert!(b.left() > a.right(), "a gap between them");
+                    assert!(((a.left() * ppp).fract()).abs() < 1e-3 || ((a.left() * ppp).fract() - 1.0).abs() < 1e-3, "on whole pixels");
+                    let (room_l, room_r) = ((a.left() - r.left()) * ppp, (r.right() - b.right()) * ppp);
+                    assert!((room_l - room_r).abs() <= 1.5, "{ppp} {left} {w}: centred ({room_l} and {room_r} pixels each side)");
+                }
             }
         }
-        let share = |db: f32| (craft_meter_value(db) - CRAFT_METER_LO) / (CRAFT_METER_HI - CRAFT_METER_LO);
-        for db in [-70.0f32, -48.0, -24.0, -12.0, -6.0, -1.0, 0.0, 3.0, 6.0] {
-            assert!((share(db) - meter_t(db)).abs() < 1e-4, "{db} dB lands where the fader scale puts it");
+    }
+
+    /// The meter's colours run green when quiet, yellow at a healthy level and red at full
+    /// scale, without a jump between the stops.
+    #[test]
+    fn the_meter_gradient_runs_green_to_red() {
+        let greenish = |c: Color32| c.g() > c.r() + 40;
+        let yellowish = |c: Color32| c.r() > 200 && c.g() > 180 && c.b() < 100;
+        assert!(greenish(meter_colour(-40.0)) && greenish(meter_colour(-24.0)), "quiet is green");
+        assert!(yellowish(meter_colour(-9.0)), "a healthy level is yellow");
+        assert!(meter_colour(0.5).r() > 230 && meter_colour(0.5).g() < 90, "over 0 dB is red");
+        for k in 0..760 {
+            let d = -70.0 + k as f32 * 0.1;
+            let (a, b) = (meter_colour(d), meter_colour(d + 0.1));
+            let step = [a.r().abs_diff(b.r()), a.g().abs_diff(b.g()), a.b().abs_diff(b.b())].into_iter().max().unwrap_or(0);
+            assert!(step <= 6, "no jump at {d} dB");
         }
-        assert!(craft_meter_value(-12.0) < craft_meter_value(0.0), "warning below bad");
-        assert!(craft_meter_value(-12.0) > CRAFT_METER_LO && craft_meter_value(0.0) < CRAFT_METER_HI, "both zones inside the bar");
+    }
+
+    /// A peak-hold line takes a louder peak at once, waits `PEAK_HOLD_SECS`, then falls at
+    /// `PEAK_FALL_DB_PER_SEC`, never below the current peak.
+    #[test]
+    fn a_peak_hold_line_waits_then_falls() {
+        let (h, s) = peak_hold_step(-70.0, 0.0, -6.0, 1.0, 0.016);
+        assert_eq!((h, s), (-6.0, 1.0), "a louder peak is taken at once");
+        let (h2, _) = peak_hold_step(h, s, -30.0, 1.0 + PEAK_HOLD_SECS - 0.1, 0.1);
+        assert_eq!(h2, -6.0, "held while it waits");
+        let (h3, _) = peak_hold_step(h, s, -30.0, 1.0 + PEAK_HOLD_SECS + 0.5, 0.5);
+        assert!((h3 - (-6.0 - PEAK_FALL_DB_PER_SEC * 0.5)).abs() < 1e-4, "then falls: {h3}");
+        let (h4, _) = peak_hold_step(h, s, -10.0, 1.0 + PEAK_HOLD_SECS + 1.0, 1.0);
+        assert_eq!(h4, -10.0, "never below the current peak");
     }
 }
 
@@ -729,8 +834,6 @@ mod short_fader_tests {
     #[test]
     fn a_fader_with_no_travel_stays_put() {
         let mut h = crate::testui::Harness::new(200.0, 200.0);
-        // (the CraftLibs runtime the fader runs on, as the window has it)
-        crate::craftui::install(&h.ctx);
         let rect = Rect::from_min_size(pos2(20.0, 20.0), vec2(30.0, 8.0));
         let mut db = -10.0f32;
         let mut view = |ui: &mut egui::Ui| {
@@ -738,79 +841,13 @@ mod short_fader_tests {
         };
         let at = rect.center();
         let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
-        let mut events = vec![vec![egui::Event::PointerMoved(at)], vec![button(at, true)]];
-        events.extend((1..=6).map(|k| vec![egui::Event::PointerMoved(at - vec2(0.0, k as f32 * 3.0))]));
-        events.push(vec![button(at - vec2(0.0, 18.0), false)]);
-        for e in events {
-            crate::craftui::root_input(&h.ctx);
-            h.frame(e, &mut view);
+        h.frame(vec![egui::Event::PointerMoved(at)], &mut view);
+        h.frame(vec![button(at, true)], &mut view);
+        for k in 1..=6 {
+            h.frame(vec![egui::Event::PointerMoved(at - vec2(0.0, k as f32 * 3.0))], &mut view);
         }
+        h.frame(vec![button(at - vec2(0.0, 18.0), false)], &mut view);
         drop(view);
         assert_eq!(db, -10.0, "the level stays");
-    }
-
-    /// The mixer's fader is CraftLibs' (craft-audio's `Fader`): grabbing its cap where the level
-    /// sits on the meter scale and dragging up raises the level, dragging down lowers it, and it
-    /// stays inside -70..+6 dB.
-    #[test]
-    fn the_craft_fader_follows_a_drag_on_the_meter_scale() {
-        let mut h = crate::testui::Harness::new(200.0, 320.0);
-        // (the CraftLibs runtime, as the window has it: installed once, its root values set
-        // before every pass)
-        crate::craftui::install(&h.ctx);
-        let rect = Rect::from_min_size(pos2(20.0, 40.0), vec2(30.0, 220.0));
-        let track = Rect::from_min_max(pos2(rect.left() + 2.0, rect.top() + 4.0), pos2(rect.left() + 10.0, rect.bottom() - 4.0));
-        let mut db = -10.0f32;
-        let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
-        let mut drag = |db: &mut f32, dy: f32| {
-            // (the cap, where the level sits on the meter scale)
-            let at = pos2(rect.left() + (METER_LEFT - 1.0) / 2.0, track.bottom() - meter_t(*db) * track.height());
-            let mut view = |ui: &mut egui::Ui| {
-                let _ = fader(ui, egui::Id::new("full"), rect, db, [0.0, 0.0]);
-            };
-            let mut events = vec![vec![egui::Event::PointerMoved(at)], vec![button(at, true)]];
-            events.extend((1..=8).map(|k| vec![egui::Event::PointerMoved(at + vec2(0.0, dy * k as f32 / 8.0))]));
-            events.push(vec![button(at + vec2(0.0, dy), false)]);
-            events.push(vec![]);
-            for e in events {
-                crate::craftui::root_input(&h.ctx);
-                h.frame(e, &mut view);
-            }
-        };
-        drag(&mut db, -40.0);
-        let up = db;
-        assert!(up > -10.0 && up <= 6.0, "dragged up: {up} dB");
-        drag(&mut db, 80.0);
-        assert!(db < up && db >= -70.0, "dragged down: {db} dB");
-    }
-
-    /// The mixer's pan knob is CraftLibs' (craft-audio's `PanKnob`): a drag on it moves the pan
-    /// one way and back the other, and it stays inside -1..1.
-    #[test]
-    fn the_craft_pan_knob_follows_a_drag() {
-        let mut h = crate::testui::Harness::new(200.0, 200.0);
-        crate::craftui::install(&h.ctx);
-        let rect = Rect::from_center_size(pos2(100.0, 100.0), vec2(30.0, 30.0));
-        let mut pan = 0.0f32;
-        let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
-        let mut drag = |pan: &mut f32, dy: f32| {
-            let at = rect.center();
-            let mut view = |ui: &mut egui::Ui| {
-                let _ = craft_pan(ui, egui::Id::new("pan"), rect, "Track Pan", pan);
-            };
-            let mut events = vec![vec![egui::Event::PointerMoved(at)], vec![button(at, true)]];
-            events.extend((1..=8).map(|k| vec![egui::Event::PointerMoved(at + vec2(0.0, dy * k as f32 / 8.0))]));
-            events.push(vec![button(at + vec2(0.0, dy), false)]);
-            events.push(vec![]);
-            for e in events {
-                crate::craftui::root_input(&h.ctx);
-                h.frame(e, &mut view);
-            }
-        };
-        drag(&mut pan, -40.0);
-        let first = pan;
-        assert!(first != 0.0 && first.abs() <= 1.0, "dragged one way: {first}");
-        drag(&mut pan, 80.0);
-        assert!((pan - first).signum() == -first.signum() && pan.abs() <= 1.0, "dragged back the other way: {first} then {pan}");
     }
 }

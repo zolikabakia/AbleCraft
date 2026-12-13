@@ -1477,10 +1477,10 @@ What CraftLibs has and does not have (checked at `d362586`):
 | AbleCraft part | CraftLibs component | Step |
 |---|---|---|
 | Dialogs and tool windows | craft-ui `DialogFrame`, fields, choices, pickers | done before this phase (`craftdlg.rs`) |
-| Mixer and Arrangement header level meters | craft-audio `ui::meter::LevelMeter` | **done 2026-12-13** (below) |
-| Mixer volume fader | craft-audio `ui::controls::Fader` | **done 2026-12-13** (step 2) |
-| Mixer pan knob | craft-audio `ui::controls::PanKnob` | **done 2026-12-13** (step 3) |
-| Mixer channel strip and row | craft-audio `ui::mixer::ChannelStrip`, `StripRow`, `MeterBridge` | after the fader and pan |
+| Mixer and Arrangement header level meters | craft-audio `ui::meter::LevelMeter` | tried 2026-12-13, taken back: AbleCraft's own, redone (see "Revision") |
+| Mixer volume fader | craft-audio `ui::controls::Fader` | tried 2026-12-13, taken back: stays AbleCraft's (the person) |
+| Mixer pan knob | craft-audio `ui::controls::PanKnob` | tried 2026-12-13, taken back: stays AbleCraft's (the person) |
+| Mixer channel strip and row | craft-audio `ui::mixer::ChannelStrip`, `StripRow`, `MeterBridge` | stays AbleCraft's (the person) |
 | Surround Panner | craft-audio `ui::panner::SurroundPanner` | after the strip |
 | Window shell and title bar | craft-ui-shell | later (the macOS menu bar is already craft-menu) |
 | Side panels, docking, rails | craft-ui-panels | later |
@@ -1507,41 +1507,31 @@ What CraftLibs has and does not have (checked at `d362586`):
   four lines, no download). Test `widgets::meter_tests::meter_halves_match_and_the_craft_bars_follow_the_fader_scale`.
 - Changes on purpose: the meters' look (above). Screenshots retaken. Build, clippy and 794 tests pass.
 
-### Step 2 (2026-12-13): the mixer's volume fader
+### Revision (2026-12-13): the mixer back to AbleCraft's own, with new meters
 
-- The mixer fader (`widgets::fader_levels`, used by every track, return, Main and rack chain) is
-  craft-audio's `ui::controls::Fader`: CraftLibs' track and cap, its drag, keyboard steps,
-  double-click back to 0 dB, "-∞" at the bottom and its screen-reader value. AbleCraft's own
-  triangle cap, track and hover brackets are gone.
-- It runs on AbleCraft's meter scale: `METER_SCALE` is now one static `(dB, height)` table read by
-  the meters, the marks and the fader (CraftLibs' `SliderScale::Table`).
-- CraftLibs' slider keeps its cap's centre half a cap (half a control's height, read from the
-  root theme with `StyleCx::with_root`) in from each end, so the fader stands that much past the
-  meter at both ends: its travel is the meter's height, and the cap sits on the dB marks (checked
-  on a zoomed screenshot at 0, -3, -4 and -6 dB).
-- Shift for a fine drag (AbleCraft's own) is now whatever CraftLibs' slider does.
-- The guard for a fader with no travel (#80) is gone: CraftLibs' slider moves nothing there by
-  itself (`a_fader_with_no_travel_stays_put`, now run with the CraftLibs runtime installed, passes
-  with or without the guard). New test `the_craft_fader_follows_a_drag_on_the_meter_scale`.
-- Build, clippy and 795 tests pass; the Session screenshots retaken.
+The person, after steps 2 and 3 (CraftLibs' fader and pan knob, commits `c38f71f7` and
+`81609a9f`): "the mixer got changed too much, please revise that", "monitor peak output isn't
+same width on both sides", and "make the sound visualizations more pristine, more fleshed out".
+So:
 
-### Step 3 (2026-12-13): the mixer's pan knobs
-
-- The track pan knob in the mixer strip and the Chain Mixer's chain pan are craft-audio's
-  `ui::controls::PanKnob` (`widgets::craft_pan`): CraftLibs' dial, relative drag, double-click
-  back to the centre and screen-reader value, on the 50L..50R scale the hints write (`fmt_pan`).
-  A value within 1 of the centre snaps to it, as before. AbleCraft's own drawn knob and hover
-  brackets are gone from the mixer (its `knob_at` stays for the device panels, which CraftLibs
-  has no general knob for).
-- Drawn with CraftLibs' small dial (`DialSize::Small`, made for a mixer's pan knobs: 28 points
-  at the compact sizes) and its small control size, through `with_env`: the standard dial ran
-  into the track-number button under it.
-- **Without its L and R captions**, on purpose: with them the row needs about 48 points, and a
-  strip's column has about 40 before the fader (the R was cut off). The dial's arc, AbleCraft's
-  centre mark above it and the hint ("Track Pan: 25L") tell the side.
-- Split Stereo Pan (two small sliders) stays AbleCraft's: CraftLibs' pan knob has no split mode.
-- New test `widgets::short_fader_tests::the_craft_pan_knob_follows_a_drag`. Build, clippy and
-  796 tests pass; the Session screenshots retaken.
+- Steps 2 and 3 are undone (`git revert`): the mixer's fader and pan knobs are AbleCraft's own
+  again, as before them. **The mixer stays AbleCraft's drawing** (the person's decision); the
+  mixer item of the task list below is closed that way.
+- The meters are AbleCraft's own drawing again (`widgets::stereo_meter`), redone to be cleaner
+  and fuller: the two bars always exactly the same whole-pixel width, centred as a pair (CraftLibs'
+  meter drew an edge round each bar, so one side looked wider); a smooth level gradient (green,
+  yellow from -18 dB, orange near 0, red above); the average level (RMS) as the solid bar over a
+  dimmer peak bar; a peak-hold line per side that holds 1.5 s and then falls; a clip light per
+  side that turns red at 0 dB and stays lit for 3 s; faint ticks every 6 dB inside the well. Used
+  by the mixer (tracks, returns, Main, rack chains) and the Arrangement track headers.
+- Designed from common mixer conventions; no other program's code was read or copied.
+- craft-audio's `ui` feature is off again (nothing uses its meter, fader or pan knob); the lock
+  file lost the four lines it had gained.
+- For pictures, `ABLECRAFT_METER_PICTURE=1` feeds every meter moving test levels (the meters are
+  silent in a screenshot otherwise); checked that way on a zoomed screenshot.
+- Tests `widgets::meter_tests`: the halves the same width and centred at any screen scale and
+  width, the gradient green to red without jumps, the peak-hold line's wait and fall. Build,
+  clippy and 796 tests pass; the Session and Arrangement screenshots retaken.
 
 ## Task list: completely onto craft-libs (the person's decision, 2026-12-13)
 
@@ -1550,8 +1540,12 @@ from craft-libs. Work top down; tick each item and add a dated note under it. Th
 change (golden tests prove it, or a note says what changed and why); the look may become
 craft-libs'.
 
-- [x] Level meters (craft-audio's LevelMeter), 2026-12-13.
-- [ ] Mixer: fader, pan knob, channel strip.
+- [x] Level meters (craft-audio's LevelMeter), 2026-12-13. Taken back the same day: the person
+  wanted fuller meters with both sides the same width, which CraftLibs' meter can't draw (no peak
+  hold, no clip light, an edge round each bar); they are AbleCraft's own again (see "Revision").
+- [x] Mixer: fader, pan knob, channel strip - **stays AbleCraft's drawing** (the person,
+  2026-12-13: "the mixer got changed too much"). CraftLibs' fader and pan knob were tried and
+  undone (see "Revision").
 - [ ] Window frame, side panels, browser, control bar.
 - [ ] Session grid, Arrangement lanes, device panels, knobs, piano roll: craft-ui widgets where
   craft-libs has them; list what it lacks.

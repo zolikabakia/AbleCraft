@@ -2743,17 +2743,9 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
                     mp.circle_filled(pos2(meter.center().x, cy), 3.4, if lit { GREEN } else { crate::theme::g(26) });
                 }
             } else {
-                // two CraftLibs meter bars of the same width, as the mixer's (inside the header's
-                // clip: the lanes scroll under the ruler)
-                let cols = crate::widgets::stereo_columns(ui.ctx().pixels_per_point(), Rect::from_min_size(meter.min, vec2(7.0, meter.height())));
-                let clip = mp.clip_rect();
-                ui.scope(|ui| {
-                    ui.set_clip_rect(clip);
-                    for (k, (br, v)) in cols.into_iter().zip(m).enumerate() {
-                        let label = if k == 0 { "Level, left" } else { "Level, right" };
-                        crate::widgets::craft_meter(ui, egui::Id::new(("arr meter", t.uid, k)), br, label, soundcraft_dsp::gain_to_db(v).max(-70.0), None);
-                    }
-                });
+                // the mixer's meter: two bars of exactly the same width, peak-hold lines (drawn
+                // with the header's clipped painter: the lanes scroll under the ruler)
+                crate::widgets::stereo_meter(ui.ctx(), &mp, egui::Id::new(("arr meter", t.uid)), Rect::from_min_size(meter.min, vec2(7.0, meter.height())), m, None, false);
             }
         }
         if changed {
