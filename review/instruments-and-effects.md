@@ -1,7 +1,7 @@
 # Code review findings: Instruments and effects
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(51).md`](../ISSUES(51).md).
+progress and the Work list of every finding are in [`ISSUES(49).md`](../ISSUES(49).md).
 
 The engine calls a device's `set_param` on the audio thread for automation and modulators, so
 anything `set_param` does counts as audio-thread work.

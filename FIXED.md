@@ -1,7 +1,7 @@
 # AbleCraft: fixed and verified
 
 Every review finding whose fix is in and has been shown to work, with how it was shown. The
-findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(51).md`](ISSUES(51).md);
+findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(49).md`](ISSUES(49).md);
 the rules for both lists are there, under "How findings are tracked".
 
 A finding moves here only once a test, a CI run or a try-out shows its fix works (or, for a
@@ -9,7 +9,7 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES(N).md` under a new number that names the old one.
 
-On 2026-12-13 this list holds 586 findings: 31 High, 260 Medium and 294 Low.
+On 2026-12-13 this list holds 588 findings: 31 High, 260 Medium and 296 Low.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
@@ -153,7 +153,7 @@ of the commit that took the finding off the open list (named after it).
 | 470 | Medium | After the output changes sample rate, MIDI clock out stops |  | 2026-12-07 01:41, `b0988b6` | Test `a_new_output_rate_keeps_midi_out_and_the_groove` |
 | 492 | Medium | All Notes Off from a keyboard leaves channel 1's notes and earlier notes on a channel held, and cuts other channels' notes | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `all_notes_off_ends_every_note_of_its_channel`, checked to fail with the fix taken out |
 
-## Interface (143)
+## Interface (144)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -300,6 +300,7 @@ of the commit that took the finding off the open list (named after it).
 | 627 | Low | Arrow keys in the User Library get stuck on empty-folder placeholder rows | 2026-12-12 19:40 | 2026-12-12 19:40 | Test browser::tag_and_key_tests::arrow_keys_pass_over_empty_folder_placeholders: Down from a sample goes past two empty-folder rows to the next sample; keeping the placeholders fails it |
 | 623 | Low | Dragging a Session track's name sideways can drop it in the wrong place when columns differ in width | 2026-12-12 22:30 | 2026-12-12 22:30 | Test session::header_drag_tests::a_dragged_track_lands_where_it_is_let_go drags a narrow track's name onto the middle of the second wide column in the drawn Session View: it lands there; counting steps of its own width, or moving twice in one pass, fails it |
 | 619 | Low | Create Follow Action Chain loops back to the track's first clip, not the clip the chain started from | 2026-12-13 00:30 | 2026-12-13 00:30 | Tests session::follow_chain_tests::the_chain_loops_back_to_its_own_start (the chain from row 2 jumps back to row 2, the jump follows its clip when a scene is deleted, survives saving, and goes when its row goes) and engine::launch_tests::a_jump_goes_to_its_rows_clip; giving First again, or not remapping, fails them |
+| 536 | Low | Settings re-applies the performance settings every frame it is shown | 2026-12-09 16:40 | 2026-12-13 | Test dialogs::lock_free_tests::the_audio_page_applies_performance_only_on_a_change draws the Audio page for 10 frames and counts (per thread) the times the performance settings are applied: none; applying them every frame fails it (21 times) |
 
 ## Files (67)
 
@@ -519,7 +520,7 @@ of the commit that took the finding off the open list (named after it).
 | 613 | Medium | Consolidating MIDI clips loses or changes their clip envelopes where no breakpoint falls in the part heard | 2026-12-13 00:30 | 2026-12-13 00:30 | Tests editops::tests::consolidated_envelopes_keep_their_level_between_points (a ramp with no point in the part heard, and a clip without the envelope at the track's level) and consolidated_envelopes_are_where_the_clips_play (values as played, loop wraps included); both fail with the old point-copying code |
 | 148 | Medium | Save as Default Set drops hosted plug-ins' settings | 2026-12-04 07:33 | 2026-12-13 | Test app::app_tests::the_default_set_keeps_the_plugins_patch: Save as Default Set (to a test folder of its own) with a running stand-in hosted plug-in writes the patch the instance has now; writing the Set without asking the plug-ins fails it (no state saved) |
 
-## Tests and startup (54)
+## Tests and startup (55)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -577,6 +578,7 @@ of the commit that took the finding off the open list (named after it).
 | 629 | Low | The edit fuzz deletes scenes with its own copy of the steps, not the app's (#184 again) | 2026-12-12 22:30 | 2026-12-12 22:30 | Test stress::tests::the_check_catches_damage_the_fuzz_used_to_miss: a frozen copy a slot short is caught, and Song::delete_scene keeps a frozen track's copy in step; dropping either fails it. The fuzz (random_edits_keep_the_set_whole) runs the same routine |
 | 630 | Low | A manual table cell with bold or italic text can be measured one line short and overlap the next row | 2026-12-12 22:30 | 2026-12-12 22:30 | Test manual_pdf::measure_tests::a_cell_is_measured_as_it_is_drawn: count_lines equals the lines flow draws at every width from 30 to 500 for text mixing bold, italic and code; leaving out the spaces between runs fails it |
 | 85 | Low | The Network Sync test depends on timing | 2026-12-13 01:30 | 2026-12-13 01:30 | Test engine::track_delay_tests::network_sync_check_allows_for_a_paused_test now pauses 200 ms after both stamps and passes; reading the clock instead of the stamp time fails it (the earlier half was verified 2026-12-12) |
+| 452 | Low | The capacity test and benchmark start mid-song without chasing the notes already sounding | 2026-12-06 13:32 | 2026-12-13 | Test stress::tests::the_capacity_test_hears_notes_begun_before_its_start: started at beat 8 over a note held from beat 0, the first 20 blocks sound it; setting the beat and playing flag directly fails it (no note, silence). The capacity test and the benchmark now share that start (stress::playing_from); the edit fuzz starts at 0 with locate's chase |
 
 ## Build and release (23)
 

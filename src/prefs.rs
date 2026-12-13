@@ -336,6 +336,12 @@ impl Default for Prefs {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many times `apply_performance` ran on this thread (tests count it).
+    pub(crate) static PERF_APPLIED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 pub fn app_dir() -> PathBuf {
     // a separate home (for test runs), so they never touch the real settings or autosaves
     if let Some(home) = std::env::var_os("ABLECRAFT_HOME") {
@@ -447,6 +453,8 @@ impl Prefs {
 
     /// Hands the Performance settings to the audio engine.
     pub fn apply_performance(&self) {
+        #[cfg(test)]
+        PERF_APPLIED.with(|n| n.set(n.get() + 1));
         use std::sync::atomic::Ordering::Relaxed;
         crate::engine::perf::THREADS.store(self.threads as usize, Relaxed);
         crate::engine::perf::REST.store(self.rest_effects, Relaxed);

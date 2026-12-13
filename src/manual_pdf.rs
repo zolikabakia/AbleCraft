@@ -658,7 +658,7 @@ pub fn manual_pdf() -> Vec<u8> {
     front_lay.y = PAGE_H * 0.62;
     front_lay.flow(&[("AbleCraft".into(), BOLD)], MARGIN, TEXT_W, 34.0, 42.0, 0.1);
     front_lay.flow(&[("The Manual".into(), REGULAR)], MARGIN, TEXT_W, 18.0, 26.0, 0.3);
-    front_lay.flow(&[(format!("For AbleCraft {}", env!("CARGO_PKG_VERSION")), REGULAR)], MARGIN, TEXT_W, 10.0, 14.0, 0.45);
+    front_lay.flow(&[(format!("For AbleCraft {}", crate::VERSION), REGULAR)], MARGIN, TEXT_W, 10.0, 14.0, 0.45);
     front_lay.new_page();
     front_lay.heading("Contents", 20.0, 0.0);
     front_lay.y -= 6.0;
@@ -748,7 +748,7 @@ pub fn manual_pdf() -> Vec<u8> {
     }
     objs.set(catalog, format!("<< /Type /Catalog /Pages {pages_id} 0 R /Outlines {outlines} 0 R /PageMode /UseOutlines >>").into_bytes());
     let mut info = b"<< /Title (AbleCraft Manual) /Creator (AbleCraft ".to_vec();
-    info.extend_from_slice(env!("CARGO_PKG_VERSION").as_bytes());
+    info.extend_from_slice(crate::VERSION.as_bytes());
     info.extend_from_slice(b") >>");
     let info_id = objs.add(info);
     objs.bytes(catalog, info_id)

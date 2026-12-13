@@ -105,12 +105,12 @@ pub fn set_files(on: bool) {
     let Some(tee) = LOGGER.get() else { return };
     if on {
         match tee.inner.attach_dir(&log_dir()) {
-            Ok(path) => log::info!("AbleCraft {}, log file {}", env!("CARGO_PKG_VERSION"), path.display()),
+            Ok(path) => log::info!("AbleCraft {}, log file {}", crate::VERSION, path.display()),
             Err(e) => log::warn!("no log file: {e}"),
         }
     } else {
         tee.inner.stderr_only();
-        log::info!("AbleCraft {}: log files are off (the Console keeps the latest lines)", env!("CARGO_PKG_VERSION"));
+        log::info!("AbleCraft {}: log files are off (the Console keeps the latest lines)", crate::VERSION);
     }
 }
 

@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(51).md`](../ISSUES(51).md).
+progress and the Work list of every finding are in [`ISSUES(49).md`](../ISSUES(49).md).
 
 ### - [x] 67. A very long note or clip freezes the editors (Medium)
 
@@ -103,20 +103,11 @@ interface thread (with #49).
 - **Status:** Fixed, not yet verified
 - **Found:** 2026-12-09 07:44 UTC, commit `48cc10c` (medium review of part 6b, interface panels and dialogs)
 - **Fixed:** 2026-12-09 16:40 UTC, on top of commit `289c039`. Velocity Ramp uses the values as set this frame (a reset or drag included).
+- **Note:** 2026-12-13 UTC. No test can tell the fix apart: the Ramp button is drawn before the two value fields, and one pointer can't click Ramp and drag or double-click a field in the same frame, so the old and new values are always equal when Ramp is clicked. Verify by reading in a review, or leave it as read.
 
 `src/clippanel.rs:1305`: the ramp loop uses `ra`/`rbv`, read before the drag, instead of `na`/`nb`, so double-clicking the first value to reset it and clicking Ramp in the same frame gives the notes the old range.
 
 **Fix:** Use `na` and `nb` in the ramp calculation.
-
-### - [x] 536. Settings re-applies the performance settings every frame it is shown (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-09 07:44 UTC, commit `48cc10c` (medium review of part 6b, interface panels and dialogs)
-- **Fixed:** 2026-12-09 16:40 UTC, on top of commit `289c039`. The performance settings are applied only when one of them changed, not every frame Settings shows.
-
-`src/dialogs.rs:417`: `self.prefs.apply_performance()` runs every frame the Settings page is open, not only when threads, effect resting or denormal flushing changed, so with the Audio page open the thread and denormal settings are applied 60 times a second.
-
-**Fix:** Call it only when `pick`/`toggle` returned true for one of those settings.
 
 ### - [x] 603. Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open (Low)
 

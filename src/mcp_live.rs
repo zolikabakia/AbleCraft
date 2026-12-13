@@ -1584,7 +1584,7 @@ impl App {
         // the selection by fixed identity, to find it again after the call moved clips about
         let sel_before = self.selection_keys();
         let sv = self.mcp.studio.get_or_insert_with(|| {
-            let info = Info { name: "ablecraft", title: "AbleCraft", version: env!("CARGO_PKG_VERSION"), max_line: 8 << 20 };
+            let info = Info { name: "ablecraft", title: "AbleCraft", version: crate::VERSION, max_line: 8 << 20 };
             Server::new(info, crate::mcp::Studio::live(dir)).with_options(Options { tool_errors_as_results: true, ..Default::default() })
         });
         // the open Set goes in for the call and comes back out (edited or not)

@@ -12,8 +12,8 @@
 set -e
 cd "$(dirname "$0")/.."
 # (the version alone, whatever follows its closing quote, and none at all is an error - #107)
-VERSION=$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' Cargo.toml | head -1)
-[ -n "$VERSION" ] || { echo "no version found in Cargo.toml" >&2; exit 1; }
+VERSION=$(sh tools/version.sh)
+[ -n "$VERSION" ] || { echo "no version (sh tools/version.sh)" >&2; exit 1; }
 # (Apple allows up to three numbers: a pre-release's "-beta.1" or build's "+..." is left out of
 # the bundle's version - #435)
 BUNDLE_VERSION=${VERSION%%[-+]*}

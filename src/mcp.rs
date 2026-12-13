@@ -55,7 +55,7 @@ pub fn tool_level(name: &str) -> Option<u8> {
 
 /// Runs the server on standard input and output until the client closes it.
 pub fn serve(dir: PathBuf) -> std::io::Result<()> {
-    let info = Info { name: "ablecraft", title: "AbleCraft", version: env!("CARGO_PKG_VERSION"), max_line: 8 << 20 };
+    let info = Info { name: "ablecraft", title: "AbleCraft", version: crate::VERSION, max_line: 8 << 20 };
     let options = Options { tool_errors_as_results: true, ..Default::default() };
     let mut server = Server::new(info, Studio::new(dir)).with_options(options);
     let stdin = std::io::stdin();

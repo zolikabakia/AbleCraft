@@ -180,10 +180,10 @@ pub struct TrackView {
     pub resume: Option<usize>,
 }
 
-/// AbleCraft's version as shown (About, --version): Cargo.toml's, marked as a pre-release
-/// while it is below 1.0.
+/// AbleCraft's version as shown (About, --version): `crate::VERSION` (rising with every
+/// commit), marked as a pre-release while it is below 1.0.
 pub fn version_text() -> String {
-    let v = env!("CARGO_PKG_VERSION");
+    let v = crate::VERSION;
     if v.starts_with("0.") { format!("{v} (alpha)") } else { v.to_string() }
 }
 

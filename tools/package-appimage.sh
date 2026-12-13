@@ -12,8 +12,8 @@
 set -e
 cd "$(dirname "$0")/.."
 # (the version alone, whatever follows its closing quote, and none at all is an error - #107)
-VERSION=$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' Cargo.toml | head -1)
-[ -n "$VERSION" ] || { echo "no version found in Cargo.toml" >&2; exit 1; }
+VERSION=$(sh tools/version.sh)
+[ -n "$VERSION" ] || { echo "no version (sh tools/version.sh)" >&2; exit 1; }
 BIN="${CARGO_TARGET_DIR:-target}/release/ablecraft"
 [ -x "$BIN" ] || { echo "build first: sh build-linux.sh ($BIN is missing)" >&2; exit 1; }
 # (the machine's own architecture: x86_64 was assumed, and on aarch64 the tool wouldn't run or

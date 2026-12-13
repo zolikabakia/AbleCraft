@@ -3,7 +3,7 @@
 //! worked out every sample and then every 16 - the before / after numbers of the optimizations.
 //! Everything renders offline (as fast as the computer can), so the numbers are comparable.
 
-use crate::engine::{Rt, flush_denormals, perf};
+use crate::engine::{flush_denormals, perf};
 use crate::model::*;
 use std::sync::atomic::Ordering;
 use std::time::Instant;
@@ -86,10 +86,7 @@ struct Setting {
 fn render_secs(song: &Song, secs: f64) -> f64 {
     flush_denormals();
     let sr = 48_000.0;
-    let mut rt = Rt::new_offline(song, sr);
-    rt.back_to_arrangement();
-    rt.locate(0.0);
-    rt.play();
+    let mut rt = crate::stress::playing_from(song, sr, 0.0);
     let total = (secs * sr as f64) as usize;
     let t0 = Instant::now();
     let mut done = 0;

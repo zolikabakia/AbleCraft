@@ -1,13 +1,13 @@
 # Fix groups
 
-The open findings of [`ISSUES(51).md`](../ISSUES(51).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(49).md`](../ISSUES(49).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
 As of 2026-12-13 UTC: 4 groups with open work (6 open or partly fixed findings), and 14
-groups whose findings are all fixed and wait to be verified. 39 grouped findings are fixed and not
+groups whose findings are all fixed and wait to be verified. 37 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -59,12 +59,11 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #609 (Medium - fixed, not yet verified): The shared mimeinfo.cache and the other Linux registration files are rewritten in place, so a crash can leave them half-written
 
-## 4. Tests that can pass without testing, or fail at random (2 Low)
+## 4. Tests that can pass without testing, or fail at random (1 Low)
 
 **Shared fix:** Make each test able to fail: compare every channel, count NaN, fail on skipped devices, play what is generated.
 
 - #299 (Low - fixed, not yet verified): The stress report's "Wait now" column times a sync with nothing to do
-- #452 (Low - fixed, not yet verified): The capacity test and benchmark start mid-song without chasing the notes already sounding
 
 ## 6. Interface details (4 Low)
 
@@ -75,11 +74,10 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #175 (Low - fixed, not yet verified): Cycle Blend's view caches analyses by memory address
 - #424 (Low - fixed, not yet verified): An effect added to an empty drum pad names its chain after the wrong note
 
-## 9. Interface work done every frame (2 Medium, 2 Low)
+## 9. Interface work done every frame (2 Medium, 1 Low)
 
 **Shared fix:** Cache what is read from disk or the engine, recompute only on change, and draw only what is visible.
 
-- #536 (Low - fixed, not yet verified): Settings re-applies the performance settings every frame it is shown
 - #167 (Medium - fixed, not yet verified): Settings > Audio lists the system's inputs every frame
 - #168 (Medium - fixed, not yet verified): The browser does work that grows with the square of the list, every frame
 - #448 (Low - fixed, not yet verified): The MPE tab builds a curve for every note with expression each frame, visible or not

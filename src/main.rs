@@ -6,6 +6,11 @@
 // gain. Every other clippy lint stays on.)
 #![allow(clippy::needless_range_loop)]
 
+/// AbleCraft's version: major.minor from Cargo.toml, then the number of commits, so every new
+/// commit on main is a higher version (worked out by build.rs; `tools/version.sh` gives the
+/// packaging scripts the same).
+pub const VERSION: &str = env!("ABLECRAFT_VERSION");
+
 mod actions;
 mod als;
 mod app;
@@ -109,7 +114,7 @@ use std::path::PathBuf;
 fn start_logging() {
     // (every line also goes to View > Console; log files only when Settings keep them)
     console::install(prefs::Prefs::load().keep_log_files);
-    craft_platform::logs::crash::install("AbleCraft", env!("CARGO_PKG_VERSION"), Some(console::log_dir()));
+    craft_platform::logs::crash::install("AbleCraft", crate::VERSION, Some(console::log_dir()));
 }
 
 /// What one launch asks for (`parse_args`): a mode, and the options the window uses.
