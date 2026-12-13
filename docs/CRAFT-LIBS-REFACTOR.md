@@ -1573,6 +1573,13 @@ So:
   input's padded with spaces) and didn't start in line; they now share a grid. Each still takes
   the width its entries need: CraftLibs' picker measures itself by them and ignored a fixed
   width or a fill (tried, and taken back). Checked on zoomed screenshots.
+- Then: the dynamics devices' display (Compressor and the others sharing it) drew an "Out" meter
+  of its own when it had room, a second output meter beside the strip every device has at its
+  right edge (very likely the person's "the effects top part shows output too now, remove
+  that"); it is gone. Its gain-reduction reading wrote "-0.0 dB" with no reduction; it now reads
+  "0.0 dB". The Drum Bus keeps its Out meter (it is its only output meter). Settings' "Turn
+  audio on" and "Test tone" buttons are CraftLibs buttons in the normal style beside the
+  highlighted Close: kept, on purpose.
 
 ## Task list: completely onto craft-libs (the person's decision, 2026-12-13)
 

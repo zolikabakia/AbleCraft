@@ -435,15 +435,11 @@ pub fn device_display(ui: &mut egui::Ui, r: Rect, d: &Device, probe: Option<&cra
             // the reading beside the meter, inside the display (to its right it ran past the edge)
             let room_right = inner.right() - gm.right() > 40.0;
             let (at, align) = if room_right { (pos2(gm.right() + 6.0, inner.top() + 6.0), Align2::LEFT_CENTER) } else { (pos2(gm.left() - 4.0, inner.top() + 6.0), Align2::RIGHT_CENTER) };
-            p.text(at, align, format!("-{gr:.1} dB"), tiny(), TEXT());
-            let out = probe.map(|p| p.peak).unwrap_or(0.0);
-            let om = Rect::from_min_max(pos2(gm.right() + 50.0, inner.top()), pos2(gm.right() + 58.0, inner.bottom()));
-            if om.right() < inner.right() {
-                p.rect_filled(om, 0.0, crate::theme::g(30));
-                let od = (soundcraft_dsp::gain_to_db(out).max(-60.0) + 60.0) / 60.0;
-                p.rect_filled(Rect::from_min_max(pos2(om.left(), om.bottom() - od * om.height()), om.max), 0.0, GREEN);
-                p.text(pos2(om.center().x, om.bottom()), Align2::CENTER_BOTTOM, "Out", egui::FontId::proportional(8.0), DIM());
-            }
+            // (no reduction reads "0.0 dB", not "-0.0 dB")
+            let gr_txt = if gr < 0.05 { "0.0 dB".to_string() } else { format!("-{gr:.1} dB") };
+            p.text(at, align, gr_txt, tiny(), TEXT());
+            // (no Out meter of its own in the display any more: every device shows its output in
+            // the meter strip at its right edge, so the display showed it twice)
         }
         "room_reverb" | "plate_reverb" => {
             let pre = pval(d, "pre_delay");
