@@ -1567,6 +1567,12 @@ So:
   can't leave the band either), the same rule the drum pads already had. Test
   `app::app_tests::a_tall_note_editor_has_no_empty_band_under_its_lowest_note` (fails with the
   old code: top pitch 8 with 57 rows showing).
+- Then: a rack's chain rows drew their off "On" and Solo boxes in the rows' own grey, so they
+  vanished on every row but the selected one; they now use the volume and pan fields' grey.
+  Settings > Audio: the Output and Input device choosers each had their own label width (the
+  input's padded with spaces) and didn't start in line; they now share a grid. Each still takes
+  the width its entries need: CraftLibs' picker measures itself by them and ignored a fixed
+  width or a fill (tried, and taken back). Checked on zoomed screenshots.
 
 ## Task list: completely onto craft-libs (the person's decision, 2026-12-13)
 

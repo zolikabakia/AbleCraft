@@ -334,23 +334,29 @@ impl App {
                         1 => {
                             ui.heading("Audio");
                             ui.add_space(6.0);
-                            ui.horizontal(|ui| {
-                                ui.label("Output device");
-                                // (craft picker: the system default, then every device found)
-                                let mut outs = vec![craft_ui::contract::Entry::new(None::<String>, "System default")];
-                                outs.extend(self.outputs.iter().map(|d| craft_ui::contract::Entry::new(Some(d.clone()), d.clone())));
-                                if crate::craftdlg::pick(ui, "Output device", &mut self.prefs.output_device, &outs) {
-                                    restart = Some(self.prefs.output_device.clone());
-                                }
-                                if crate::craftdlg::button_hint(ui, "\u{21BB}", "Look for devices again") {
-                                    self.outputs = crate::engine::list_outputs();
-                                    self.inputs = None;
-                                }
-                            });
-                            // the sound card input audio tracks record from (Ext. In)
+                            // the output and input devices in one grid, so their choosers start at
+                            // the same place (each row had its own label width - the input's
+                            // padded with spaces - so they didn't line up). Each chooser keeps
+                            // the width its entries need: CraftLibs' picker sizes itself by them.
                             let mut new_in: Option<Option<String>> = None;
-                            ui.horizontal(|ui| {
-                                ui.label("Input device  ");
+                            egui::Grid::new("audio_devices").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
+                                ui.label("Output device");
+                                // (the rescan button right beside the output chooser)
+                                ui.horizontal(|ui| {
+                                    // (craft picker: the system default, then every device found)
+                                    let mut outs = vec![craft_ui::contract::Entry::new(None::<String>, "System default")];
+                                    outs.extend(self.outputs.iter().map(|d| craft_ui::contract::Entry::new(Some(d.clone()), d.clone())));
+                                    if crate::craftdlg::pick(ui, "Output device", &mut self.prefs.output_device, &outs) {
+                                        restart = Some(self.prefs.output_device.clone());
+                                    }
+                                    if crate::craftdlg::button_hint(ui, "\u{21BB}", "Look for devices again") {
+                                        self.outputs = crate::engine::list_outputs();
+                                        self.inputs = None;
+                                    }
+                                });
+                                ui.end_row();
+                                // the sound card input audio tracks record from (Ext. In)
+                                ui.label("Input device");
                                 let mut ins = vec![craft_ui::contract::Entry::new(None::<String>, "System default")];
                                 // (listed once, and again with the rescan button: not every frame)
                                 if self.inputs.is_none() {
@@ -361,6 +367,7 @@ impl App {
                                 if crate::craftdlg::pick(ui, "Input device", &mut chosen, &ins) {
                                     new_in = Some(chosen);
                                 }
+                                ui.end_row();
                             });
                             if let Some(choice) = new_in {
                                 self.prefs.input_device = choice.clone();

@@ -137,7 +137,9 @@ impl App {
                 // On (the chain's switch), Solo, volume and pan
                 let mb = Rect::from_min_size(pos2(nr.right() + 2.0, row.top() + 2.0), vec2(18.0, 16.0));
                 let mr = ui.interact(mb, Id::new(("rk_mute", d.uid, ci)), Sense::click());
-                p.rect_filled(mb, crate::theme::rr(2.0), if !ch.mute { ACCENT() } else { crate::theme::g(36) });
+                // (off, in the volume and pan fields' grey: in the rows' own grey the box vanished
+                // on every row but the selected one)
+                p.rect_filled(mb, crate::theme::rr(2.0), if !ch.mute { ACCENT() } else { crate::theme::g(28) });
                 p.text(mb.center(), Align2::CENTER_CENTER, "On", FontId::proportional(9.5), if !ch.mute { crate::theme::btn_text(ACCENT()) } else { DIM() });
                 if mr.clicked() {
                     nd.chains[ci].mute = !ch.mute;
@@ -145,7 +147,7 @@ impl App {
                 }
                 let sb = Rect::from_min_size(pos2(mb.right() + 3.0, mb.top()), vec2(18.0, 16.0));
                 let sr = ui.interact(sb, Id::new(("rk_solo", d.uid, ci)), Sense::click());
-                p.rect_filled(sb, crate::theme::rr(2.0), if ch.solo { SOLO() } else { crate::theme::g(36) });
+                p.rect_filled(sb, crate::theme::rr(2.0), if ch.solo { SOLO() } else { crate::theme::g(28) });
                 p.text(sb.center(), Align2::CENTER_CENTER, "S", FontId::proportional(9.5), if ch.solo { crate::theme::btn_text(SOLO()) } else { DIM() });
                 if sr.clicked() {
                     nd.chains[ci].solo = !ch.solo;
