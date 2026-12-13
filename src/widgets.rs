@@ -373,25 +373,6 @@ pub fn meter_db(t: f32) -> f32 {
 /// Where a fader's meter starts, from the fader's left edge (points).
 pub const METER_LEFT: f32 = 13.0;
 
-/// The meter's colours by level, bottom up: green, turning yellow from -24 dB to -12 dB, yellow
-/// to -6 dB, orange towards 0 dB, red above it - so a track at a healthy level shows its
-/// yellow top, as hardware meters do.
-const METER_COLOURS: [(f32, [u8; 3]); 7] = [(-70.0, [96, 222, 92]), (-24.0, [96, 222, 92]), (-12.0, [240, 220, 60]), (-6.0, [246, 200, 50]), (-1.0, [250, 150, 44]), (0.0, [255, 80, 60]), (6.0, [255, 60, 50])];
-
-fn meter_colour(db: f32) -> Color32 {
-    let mut prev = METER_COLOURS[0];
-    for &(d, c) in &METER_COLOURS {
-        if db <= d {
-            let k = if d > prev.0 { ((db - prev.0) / (d - prev.0)).clamp(0.0, 1.0) } else { 1.0 };
-            let mix = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * k).round() as u8;
-            return Color32::from_rgb(mix(prev.1[0], c[0]), mix(prev.1[1], c[1]), mix(prev.1[2], c[2]));
-        }
-        prev = (d, c);
-    }
-    let c = METER_COLOURS[METER_COLOURS.len() - 1].1;
-    Color32::from_rgb(c[0], c[1], c[2])
-}
-
 /// Two meter columns of the same whole-pixel width with a one-pixel gap, inside `r`.
 pub fn stereo_columns(ppp: f32, r: Rect) -> [Rect; 2] {
     let snap = |x: f32| (x * ppp).round() / ppp;
@@ -402,42 +383,35 @@ pub fn stereo_columns(ppp: f32, r: Rect) -> [Rect; 2] {
     [Rect::from_min_max(pos2(left, r.top()), pos2(left + bar, r.bottom())), Rect::from_min_max(pos2(left + bar + gap, r.top()), pos2(left + bar * 2.0 + gap, r.bottom()))]
 }
 
-/// Fills a meter column from the bottom up to level `db`, coloured by height (green, then
-/// yellow, orange and red near the top); `to_t` places a level on the column (0..1).
-pub fn meter_fill(p: &egui::Painter, col: Rect, db: f32, to_t: impl Fn(f32) -> f32) {
-    let top_t = to_t(db).clamp(0.0, 1.0);
-    if top_t <= 0.0 {
-        return;
+/// The range the CraftLibs meter bars are given (see `craft_meter_value`).
+const CRAFT_METER_LO: f32 = -70.0;
+const CRAFT_METER_HI: f32 = 6.0;
+
+/// A level as the value a CraftLibs meter bar is given: its place on AbleCraft's bent meter
+/// scale (`meter_t`), stretched straight over `CRAFT_METER_LO..=CRAFT_METER_HI`.
+pub fn craft_meter_value(db: f32) -> f32 {
+    CRAFT_METER_LO + meter_t(db) * (CRAFT_METER_HI - CRAFT_METER_LO)
+}
+
+/// One meter column drawn by CraftLibs (craft-audio's `LevelMeter`) in `col`: filled to
+/// `level_db` in CraftLibs' good, warning and bad tones (warning from -12 dB, bad from 0 dB), with
+/// CraftLibs' peak line at `peak_db`. CraftLibs' bar is straight in dB, AbleCraft's meter scale
+/// is bent (`meter_t`, shared with the fader and the dB marks), so every level goes in as its
+/// place on AbleCraft's scale, stretched over -70..+6: the bar, the fader and the marks still line
+/// up.
+pub fn craft_meter(ui: &mut Ui, id: egui::Id, col: Rect, label: &str, level_db: f32, peak_db: Option<f32>) {
+    use craft_audio::ui::meter::{LevelMeter, MeterZones};
+    use craft_ui::contract::Show as _;
+    let on_scale = craft_meter_value;
+    let mut m = LevelMeter::new(label.to_owned(), on_scale(level_db)).range(CRAFT_METER_LO..=CRAFT_METER_HI).zones(MeterZones::new(on_scale(-12.0), on_scale(0.0))).peak_danger(on_scale(-0.5));
+    // (no peak line in silence: CraftLibs draws one at the floor, a stray mark under every meter)
+    if let Some(p) = peak_db.filter(|p| *p > CRAFT_METER_LO) {
+        m = m.peak(on_scale(p));
     }
-    let y_of = |t: f32| col.bottom() - t * col.height();
-    let mut mesh = egui::Mesh::default();
-    let mut quad = |t0: f32, c0: Color32, t1: f32, c1: Color32| {
-        let (ya, yb) = (y_of(t0), y_of(t1));
-        let i = mesh.vertices.len() as u32;
-        mesh.colored_vertex(pos2(col.left(), ya), c0);
-        mesh.colored_vertex(pos2(col.right(), ya), c0);
-        mesh.colored_vertex(pos2(col.right(), yb), c1);
-        mesh.colored_vertex(pos2(col.left(), yb), c1);
-        mesh.add_triangle(i, i + 1, i + 2);
-        mesh.add_triangle(i, i + 2, i + 3);
-    };
-    let mut from = (0.0f32, meter_colour(-70.0));
-    for &(d, _) in &METER_COLOURS[1..] {
-        let t = to_t(d).clamp(0.0, 1.0);
-        let end = t.min(top_t);
-        if end > from.0 {
-            let c = meter_colour(if t <= top_t { d } else { db });
-            quad(from.0, from.1, end, c);
-            from = (end, c);
-        }
-        if t >= top_t {
-            break;
-        }
-    }
-    if top_t > from.0 {
-        quad(from.0, from.1, top_t, meter_colour(db));
-    }
-    p.add(Shape::mesh(mesh));
+    ui.scope_builder(egui::UiBuilder::new().max_rect(col).id_salt(id), |ui| {
+        ui.set_min_size(col.size());
+        m.show(ui);
+    });
 }
 
 /// Vertical volume fader in dB (-70..+6) with a stereo meter beside it.
@@ -468,20 +442,18 @@ pub fn fader_levels(ui: &mut Ui, id: egui::Id, rect: Rect, db: &mut f32, meter: 
         *db = 0.0;
         resp.mark_changed();
     }
-    let p = ui.painter();
-    // meter: two bars of the same whole-pixel width (2.5 points each landed as 3 and 2 pixels)
+    // meter: two CraftLibs meter bars of the same whole-pixel width (2.5 points each landed as 3
+    // and 2 pixels); with the RMS known, the bar is the RMS and the peak is CraftLibs' peak line
     let mrect = Rect::from_min_max(pos2(rect.left() + METER_LEFT, track.top()), pos2(rect.right() - 2.0, track.bottom()));
-    p.rect_filled(mrect, 0.0, crate::theme::g(20));
     for (k, (col, m)) in stereo_columns(ui.ctx().pixels_per_point(), mrect).into_iter().zip(meter).enumerate() {
         let pk_db = soundcraft_dsp::gain_to_db(m).max(-70.0);
-        meter_fill(p, col, pk_db, to_t);
-        if let Some(r) = rms {
-            // the peak part dimmed, the RMS part solid in front of it
-            let top = col.bottom() - to_t(pk_db).clamp(0.0, 1.0) * col.height();
-            p.rect_filled(Rect::from_min_max(pos2(col.left(), top), col.max), 0.0, Color32::from_rgba_unmultiplied(0, 0, 0, 120));
-            meter_fill(p, col, soundcraft_dsp::gain_to_db(r[k].min(m)).max(-70.0), to_t);
+        let (mid, label) = (id.with(("meter", k)), if k == 0 { "Level, left" } else { "Level, right" });
+        match rms {
+            Some(r) => craft_meter(ui, mid, col, label, soundcraft_dsp::gain_to_db(r[k].min(m)).max(-70.0), Some(pk_db)),
+            None => craft_meter(ui, mid, col, label, pk_db, None),
         }
     }
+    let p = ui.painter();
     // 0 dB mark
     let y0 = track.bottom() - to_t(0.0) * track.height();
     p.line_segment([pos2(mrect.left(), y0), pos2(mrect.right(), y0)], Stroke::new(1.0, crate::theme::g(90)));
@@ -686,9 +658,11 @@ mod meter_tests {
     use super::*;
 
     /// The two halves of a meter are the same whole-pixel width at any screen scale (2.5-point
-    /// halves showed as 3 and 2 pixels), and a healthy level reaches the yellow part.
+    /// halves showed as 3 and 2 pixels), and the CraftLibs bars fill to where AbleCraft's meter
+    /// scale puts each level - so they line up with the fader and its dB marks - with the warning
+    /// zone below the bad one and both inside the bar.
     #[test]
-    fn meter_halves_match_and_loud_levels_turn_yellow() {
+    fn meter_halves_match_and_the_craft_bars_follow_the_fader_scale() {
         for ppp in [1.0f32, 1.25, 1.5, 2.0] {
             for left in [100.0f32, 100.3, 100.5, 100.8] {
                 let [a, b] = stereo_columns(ppp, Rect::from_min_max(pos2(left, 0.0), pos2(left + 7.0, 50.0)));
@@ -697,10 +671,12 @@ mod meter_tests {
                 assert!(((a.left() * ppp).fract()).abs() < 1e-3 || ((a.left() * ppp).fract() - 1.0).abs() < 1e-3);
             }
         }
-        let yellowish = |c: Color32| c.r() > 200 && c.g() > 180 && c.b() < 90;
-        assert!(!yellowish(meter_colour(-40.0)), "quiet is green");
-        assert!(yellowish(meter_colour(-12.0)) && yellowish(meter_colour(-8.0)), "loud is yellow");
-        assert!(meter_colour(0.5).r() > 240 && meter_colour(0.5).g() < 100, "over 0 dB is red");
+        let share = |db: f32| (craft_meter_value(db) - CRAFT_METER_LO) / (CRAFT_METER_HI - CRAFT_METER_LO);
+        for db in [-70.0f32, -48.0, -24.0, -12.0, -6.0, -1.0, 0.0, 3.0, 6.0] {
+            assert!((share(db) - meter_t(db)).abs() < 1e-4, "{db} dB lands where the fader scale puts it");
+        }
+        assert!(craft_meter_value(-12.0) < craft_meter_value(0.0), "warning below bad");
+        assert!(craft_meter_value(-12.0) > CRAFT_METER_LO && craft_meter_value(0.0) < CRAFT_METER_HI, "both zones inside the bar");
     }
 }
 

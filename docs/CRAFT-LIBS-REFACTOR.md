@@ -1462,3 +1462,47 @@ Worked from REVIEW.md and review/ (each fix ticked there with its Fixed date; Ve
 - `app_tests::edit_delete_from_the_menu_bar_deletes_what_was_picked_last` draws the whole window (`eframe::App::ui` with a test Frame) and uses the real menu bar; verifies #261 and #318. Picking another clip already drops the old notes in three places (Session click, selection keeper, Clip view), so the test sets a left-over pick by hand to reach Edit > Delete's own check.
 - `testui::Harness::find` trims labels (the menu bar indents them) and prefers an exact label.
 - The findings list is now `ISSUES(N).md`; `target/issues_name.py` renames it after each move (now `ISSUES(148).md`). FIXED.md 433; 143 fixed but not yet verified, 2 partly fixed, 3 open.
+
+## Phase 8 - the CraftLibs look (asked 2026-12-13: "go 100 percent craftlib")
+
+After seeing the Settings, Export and About windows (already CraftLibs' dialog frame and widgets),
+the person asked for AbleCraft to go all the way onto CraftLibs. This replaces the 2026-11-29
+decision to keep AbleCraft's own drawing. Asked how far (everything CraftLibs has; the shell and
+panels first; or a restyle only), with no answer in 30 minutes, so the assumption is: **move every
+part CraftLibs has a component for, one step per job, in AbleCraft's colours; the parts CraftLibs
+has nothing for stay AbleCraft's drawing.** The sound does not change (golden tests).
+
+What CraftLibs has and does not have (checked at `d362586`):
+
+| AbleCraft part | CraftLibs component | Step |
+|---|---|---|
+| Dialogs and tool windows | craft-ui `DialogFrame`, fields, choices, pickers | done before this phase (`craftdlg.rs`) |
+| Mixer and Arrangement header level meters | craft-audio `ui::meter::LevelMeter` | **done 2026-12-13** (below) |
+| Mixer volume fader | craft-audio `ui::controls::Fader` | next |
+| Mixer pan knob | craft-audio `ui::controls::PanKnob` | next |
+| Mixer channel strip and row | craft-audio `ui::mixer::ChannelStrip`, `StripRow`, `MeterBridge` | after the fader and pan |
+| Surround Panner | craft-audio `ui::panner::SurroundPanner` | after the strip |
+| Window shell and title bar | craft-ui-shell | later (the macOS menu bar is already craft-menu) |
+| Side panels, docking, rails | craft-ui-panels | later |
+| Browser list, tags, search field | craft-ui-widgets lists, tables, fields, tabs | later |
+| Control bar buttons and number fields | craft-ui-widgets buttons, `value_drag` | later |
+| Device knobs (other than pan) | none (CraftLibs has a slider and the pan knob only) | stays AbleCraft's drawing |
+| Session clip grid, Arrangement lanes, piano roll, clip and envelope editors, drum pads | none | stays AbleCraft's drawing |
+| Instruments, effects, plug-in hosting | none (the SoundCraft crates) | stays |
+
+### Step 1 (2026-12-13): level meters
+
+- The mixer's meters (`widgets::fader_levels`) and the Arrangement track headers' meters are
+  craft-audio's `LevelMeter` (`widgets::craft_meter`): CraftLibs' well and edge, its good,
+  warning and bad tones (warning from -12 dB, bad from 0 dB) and its peak line. Where the RMS is
+  known the bar shows the RMS and the peak is the peak line (before: a dimmed peak bar behind a
+  solid RMS bar). AbleCraft's own height gradient (`meter_fill` and its colour table) is gone.
+- CraftLibs' bar is straight in dB and AbleCraft's meter scale is bent (more room near 0 dB,
+  shared with the fader and its marks), so each level goes in as its place on AbleCraft's scale
+  over -70..+6 dB (`widgets::craft_meter_value`): the bar, the fader and the marks still line up.
+  Side effect: a screen reader speaks that stretched value, not the level in dB.
+- The Arrangement header meter now uses the mixer's scale (it was straight -60..0 dB).
+- No peak line in silence (CraftLibs would draw one at the floor).
+- craft-audio's `ui` feature is on (its parts are all in `vendor/craft-libs`; the lock file gained
+  four lines, no download). Test `widgets::meter_tests::meter_halves_match_and_the_craft_bars_follow_the_fader_scale`.
+- Changes on purpose: the meters' look (above). Screenshots retaken. Build, clippy and 794 tests pass.

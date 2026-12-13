@@ -82,7 +82,7 @@ craft-browse = { path = "vendor/craft-libs/crates/browse" }
 # in src/engine.rs): reads WAV, AIFF, FLAC, MP3, AAC/ALAC (M4A), Opus and Ogg Vorbis; exports WAV,
 # AIFF, FLAC, Apple Lossless and AAC (M4A), Ogg Vorbis and MP3. Its symphonia fallback is left
 # out, so nothing here needs a download.
-craft-audio = { path = "vendor/craft-libs/crates/audio", default-features = false, features = ["decode-native", "flac-decode", "vorbis-decode", "lossless-encode", "mp3-encode", "aac-encode", "alac-encode", "vorbis-encode"] }
+craft-audio = { path = "vendor/craft-libs/crates/audio", default-features = false, features = ["ui", "decode-native", "flac-decode", "vorbis-decode", "lossless-encode", "mp3-encode", "aac-encode", "alac-encode", "vorbis-encode"] }
 # MIDI input from keyboards and controllers (playing, and MIDI Map mode).
 midir = "0.11"
 # Reading other programs' rack and kit preset files (.adg / .adv: gzip-compressed XML).
