@@ -8,6 +8,19 @@
 - The builder conversation is cleared now and then to keep jobs starting fast. Keep the state in
   files (`ISSUES(N).md`, `FIXED.md`, `review/`, the handoff), not in the chat: read them first each turn.
 
+## CraftLibs progress
+
+- End each job's summary with one CraftLibs line: the pinned commit, what moved onto it this job,
+  and what is left (from `docs/CRAFT-LIBS-REFACTOR.md`). Keep that file and the README's
+  "How it's built" section current. Why: the person follows the move onto CraftLibs.
+
+## Screenshots on GitHub
+
+- `README.md` shows the main views (Session, Arrangement, devices, browser) in `docs/images/`,
+  each both empty (no Set loaded) and with a Set loaded (the Feature Showcase demo). Take them
+  from AbleCraft itself (`--screenshot`) and retake them when what they show changes.
+  Why: GitHub visitors judge the project by them.
+
 ## Keep the project folder small (clear up what is no longer needed)
 
 Why: Craft Anything reads the project folder before every job, so extra build output and leftovers
