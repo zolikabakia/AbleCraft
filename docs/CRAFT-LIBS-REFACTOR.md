@@ -1561,6 +1561,12 @@ So:
   yet tried with a real mouse. The output-channel chooser is left out when there is nothing to
   choose (Main, No Output, Sends Only) in the mixer and the Arrangement headers, instead of an
   empty grey box.
+- Then ("continue"): the note editor, made tall and scrolled down, showed an empty black band
+  under its lowest note (C-2): its lowest scroll limit was a fixed pitch 10 at the top edge. The
+  top pitch now goes no lower than the rows that fit, checked every frame (a resize or zoom
+  can't leave the band either), the same rule the drum pads already had. Test
+  `app::app_tests::a_tall_note_editor_has_no_empty_band_under_its_lowest_note` (fails with the
+  old code: top pitch 8 with 57 rows showing).
 
 ## Task list: completely onto craft-libs (the person's decision, 2026-12-13)
 

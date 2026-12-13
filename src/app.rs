@@ -7828,6 +7828,38 @@ impl App {
 mod app_tests {
     use super::*;
 
+    /// A tall note editor scrolled far down never shows space under its lowest note: the top
+    /// pitch goes no lower than the rows that fit (it showed an empty black band under C-2).
+    #[test]
+    fn a_tall_note_editor_has_no_empty_band_under_its_lowest_note() {
+        use crate::testui::Harness;
+        let mut app = App::for_tests();
+        app.view = View::Session;
+        let t = midi_with_clip(&mut app);
+        app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
+        app.sel.set_editor(Some(ClipSel::Slot(t, 0)));
+        app.show_detail = true;
+        app.detail = DetailMode::Clip;
+        app.prefs.detail_h = 700.0;
+        app.pr_fold = 0;
+        app.finish_edit();
+        let mut h = Harness::new(1600.0, 1000.0);
+        crate::craftui::install(&h.ctx);
+        let mut frame = eframe::Frame::_new_kittest();
+        for k in 0..4 {
+            if k == 2 {
+                app.pr_top = 8.0;
+            }
+            crate::craftui::root_input(&h.ctx);
+            let mut view = |ui: &mut egui::Ui| eframe::App::ui(&mut app, ui, &mut frame);
+            h.frame(vec![], &mut view);
+        }
+        let (grid, _, max_top) = app.pr_view.expect("the note editor was drawn");
+        let rows = grid.height() / app.pr_eff_h;
+        assert!(rows > 9.0, "a tall editor: {rows} rows");
+        assert!(app.pr_top >= (rows - 1.0).floor().min(max_top), "the lowest note at the bottom edge: top pitch {} with {rows} rows", app.pr_top);
+    }
+
     /// The control bar's numbers drag: a press on the tempo field and a drag upwards (the pointer
     /// moving, and the raw mouse movement a real mouse also sends) raises the tempo.
     #[test]

@@ -1652,6 +1652,13 @@ impl App {
             row_h
         };
         self.pr_eff_h = row_h;
+        // the lowest row never rises above the grid's bottom edge: the top pitch goes no lower
+        // than the rows that fit (a tall editor scrolled down showed an empty black band under
+        // C-2, the lowest note)
+        let rows_lo = (grid_r.height() / row_h - 1.0).floor().clamp(0.0, max_top);
+        if !folded && self.pr_top < rows_lo {
+            self.pr_top = rows_lo;
+        }
         self.pr_eff_folded = folded;
         // remember the grid so keyboard zoom (+/-) can anchor like the wheel
         self.pr_view = Some((grid_r, len.max(1.0), max_top));
@@ -1734,15 +1741,13 @@ impl App {
                 } else {
                     let d = ui.input(|i| i.smooth_scroll_delta);
                     self.pr_scroll = (self.pr_scroll - d.x / ppb as f32).max(0.0);
-                    let lo = if drum { (grid_r.height() / row_h - 1.0).floor().clamp(0.0, max_top) } else { 10.0_f32.min(max_top) };
-                    self.pr_top = (self.pr_top + d.y / row_h).clamp(lo, max_top);
+                    self.pr_top = (self.pr_top + d.y / row_h).clamp(rows_lo, max_top);
                 }
             }
         // a middle-button drag pans the notes: sideways in time, up and down in pitch
         if let Some(d) = crate::widgets::middle_drag(ui, r) {
             self.pr_scroll = (self.pr_scroll - d.x / ppb as f32).max(0.0);
-            let lo = if drum { (grid_r.height() / row_h - 1.0).floor().clamp(0.0, max_top) } else { 10.0_f32.min(max_top) };
-            self.pr_top = (self.pr_top + d.y / row_h).clamp(lo, max_top);
+            self.pr_top = (self.pr_top + d.y / row_h).clamp(rows_lo, max_top);
         }
         let scroll = self.pr_scroll as f64;
         let top = self.pr_top;
