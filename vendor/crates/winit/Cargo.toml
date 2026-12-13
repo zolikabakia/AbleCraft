@@ -100,7 +100,6 @@ wayland = [
     "wayland-client",
     "wayland-backend",
     "wayland-protocols",
-    "wayland-protocols-plasma",
     "sctk",
     "ahash",
     "memmap2",
@@ -116,6 +115,10 @@ wayland-csd-adwaita-crossfont = [
 ]
 wayland-csd-adwaita-notitle = ["sctk-adwaita"]
 wayland-dlopen = ["wayland-backend/dlopen"]
+wayland-kde-blur = [
+    "wayland",
+    "dep:wayland-protocols-plasma",
+]
 x11 = [
     "x11-dl",
     "bytemuck",
@@ -158,6 +161,10 @@ name = "x11_embed"
 path = "examples/x11_embed.rs"
 
 [[test]]
+name = "frame_callback_patches"
+path = "tests/frame_callback_patches.rs"
+
+[[test]]
 name = "ime_patches"
 path = "tests/ime_patches.rs"
 
@@ -169,6 +176,10 @@ harness = false
 [[test]]
 name = "macos_keyboard"
 path = "tests/macos_keyboard.rs"
+
+[[test]]
+name = "macos_live_resize_patches"
+path = "tests/macos_live_resize_patches.rs"
 
 [[test]]
 name = "macos_termination"
@@ -190,6 +201,10 @@ path = "tests/serde_objects.rs"
 [[test]]
 name = "sync_object"
 path = "tests/sync_object.rs"
+
+[[test]]
+name = "wayland_pinch"
+path = "tests/wayland_pinch.rs"
 
 [dependencies]
 bitflags = "2"

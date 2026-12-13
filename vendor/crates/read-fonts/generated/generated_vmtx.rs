@@ -24,9 +24,9 @@ impl ReadArgs for Vmtx<'_> {
     type Args = u16;
 }
 
-impl<'a> FontReadWithArgs<'a> for Vmtx<'a> {
-    fn read_with_args(data: FontData<'a>, args: &u16) -> Result<Self, ReadError> {
-        let number_of_long_ver_metrics = *args;
+impl<'a> FontRead<'a> for Vmtx<'a> {
+    fn read_with_args(data: FontData<'a>, args: u16) -> Result<Self, ReadError> {
+        let number_of_long_ver_metrics = args;
 
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
@@ -46,7 +46,7 @@ impl<'a> Vmtx<'a> {
     /// parsed.
     pub fn read(data: FontData<'a>, number_of_long_ver_metrics: u16) -> Result<Self, ReadError> {
         let args = number_of_long_ver_metrics;
-        Self::read_with_args(data, &args)
+        Self::read_with_args(data, args)
     }
 }
 
@@ -105,34 +105,5 @@ impl Default for Vmtx<'_> {
             data: FontData::default_table_data(),
             number_of_long_ver_metrics: Default::default(),
         }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for Vmtx<'a> {
-    fn type_name(&self) -> &str {
-        "Vmtx"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new(
-                "v_metrics",
-                traversal::FieldType::array_of_records(
-                    stringify!(LongMetric),
-                    self.v_metrics(),
-                    self.offset_data(),
-                ),
-            )),
-            1usize => Some(Field::new("top_side_bearings", self.top_side_bearings())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for Vmtx<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
     }
 }

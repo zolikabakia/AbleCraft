@@ -13,7 +13,7 @@
 edition = "2021"
 rust-version = "1.85"
 name = "harfrust"
-version = "0.12.0"
+version = "0.13.3"
 build = false
 exclude = [
     "benches/",
@@ -35,10 +35,15 @@ keywords = [
 categories = ["text-processing"]
 license = "MIT"
 repository = "https://github.com/harfbuzz/harfrust"
+resolver = "3"
 
 [features]
 default = ["std"]
 experimental_font_api = []
+icu = [
+    "dep:icu_properties",
+    "dep:icu_normalizer",
+]
 libm = [
     "dep:core_maths",
     "read-fonts/libm",
@@ -61,8 +66,24 @@ features = ["extern_crate_alloc"]
 version = "0.1"
 optional = true
 
+[dependencies.icu_normalizer]
+version = "2.2.0"
+optional = true
+
+[dependencies.icu_properties]
+version = "=2.2.0"
+optional = true
+
+[dependencies.once_cell]
+version = "1.21.4"
+features = [
+    "alloc",
+    "race",
+]
+default-features = false
+
 [dependencies.read-fonts]
-version = "0.41.0"
+version = "0.43.3"
 features = ["experimental_font_api"]
 default-features = false
 

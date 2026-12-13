@@ -1,21 +1,21 @@
 [package]
 name = "tiny-skia-path"
-version = "0.11.4"
+version = "0.12.0"
 authors = ["Yevhenii Reizner <razrfalcon@gmail.com>"]
-edition = "2018"
+edition = "2021"
 description = "A tiny-skia Bezier path implementation"
 documentation = "https://docs.rs/tiny-skia-path/"
 readme = "README.md"
-repository = "https://github.com/RazrFalcon/tiny-skia/tree/master/path"
+repository = "https://github.com/linebender/tiny-skia/tree/master/path"
 license = "BSD-3-Clause"
 keywords = ["graphics", "bezier", "path", "dash", "stroke"]
 categories = ["graphics"]
 workspace = ".."
 
 [dependencies]
-arrayref = "0.3.6"
-bytemuck = "1.4"
-libm = { version = "0.2.1", optional = true } # float support on no_std
+arrayref = "0.3.9"
+bytemuck = "1.24"
+libm = { version = "0.2.16", optional = true } # float support on no_std
 strict-num = { version = "0.1", default-features = false }
 
 [features]

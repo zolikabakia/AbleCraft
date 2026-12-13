@@ -389,15 +389,21 @@ impl craft_settings::Settings for Prefs {
     const SCHEMA_VERSION: u32 = 1;
 }
 
-/// The settings file AbleCraft wrote before craft-settings, read once.
-fn legacy_json(bytes: &[u8]) -> Result<(Prefs, Vec<craft_settings::SectionError>), String> {
-    serde_json::from_slice::<Prefs>(bytes).map(|p| (p, vec![])).map_err(|e| e.to_string())
+/// The settings file AbleCraft wrote before craft-settings, read once. craft-settings hands one
+/// slot per path in `LegacyFile::paths` (here only Preferences.json): its bytes, missing, or the
+/// error reading it.
+fn legacy_json(slots: &[Result<Option<&[u8]>, &std::io::Error>]) -> Result<(Prefs, Vec<craft_settings::SectionError>), String> {
+    match slots.first() {
+        Some(Ok(Some(bytes))) => serde_json::from_slice::<Prefs>(bytes).map(|p| (p, vec![])).map_err(|e| e.to_string()),
+        Some(Err(e)) => Err(e.to_string()),
+        Some(Ok(None)) | None => Err("no Preferences.json".into()),
+    }
 }
 
 /// Opens the settings kept in `dir` (importing an old Preferences.json there on first use).
 fn open_store(dir: PathBuf) -> craft_settings::SettingsStore<Prefs> {
     use craft_settings::{LegacyFile, Location, OpenOptions, SettingsStore};
-    let legacy = vec![LegacyFile { path: dir.join("Preferences.json"), parse: legacy_json }];
+    let legacy = vec![LegacyFile { paths: vec![dir.join("Preferences.json")], parse: legacy_json }];
     let (store, report) = SettingsStore::open_with(OpenOptions::new(Location::Dir(dir)).legacy(legacy));
     if report.has_problems() {
         log::warn!("settings: {report:?}");

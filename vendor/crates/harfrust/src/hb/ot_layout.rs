@@ -7,10 +7,9 @@ use super::font_funcs::FontFuncsDispatch;
 use super::ot::lookup::LookupInfo;
 use super::ot_layout_gsubgpos::OT;
 use super::ot_shape_plan::hb_ot_shape_plan_t;
-use super::unicode::hb_unicode_funcs_t;
 use super::{hb_font_t, GlyphInfo};
 use crate::hb::ot_layout_gsubgpos::OT::check_glyph_property;
-use crate::hb::unicode::GeneralCategory;
+use crate::unicode::{hb_unicode_funcs_t, GeneralCategory};
 
 impl GlyphInfo {
     declare_buffer_var!(u16, 1, 0, GLYPH_PROPS_VAR, glyph_props, set_glyph_props);
@@ -53,6 +52,7 @@ impl hb_buffer_t {
 
 pub const MAX_NESTING_LEVEL: usize = 64;
 pub const MAX_CONTEXT_LENGTH: usize = 64;
+pub const MAX_SYLLABLE_LENGTH: usize = 64;
 
 pub fn hb_ot_layout_has_kerning(face: &hb_font_t) -> bool {
     face.aat_tables.kern.is_some()
@@ -210,25 +210,47 @@ fn apply_string<T: LayoutTable>(ctx: &mut OT::hb_ot_apply_context_t, lookup: &Lo
 }
 
 fn apply_forward(ctx: &mut OT::hb_ot_apply_context_t, lookup: &LookupInfo) -> bool {
-    let mut ret = false;
     let Some(table_data) = ctx.face.ot_tables.table_data(ctx.table_index) else {
         return false;
     };
 
+    apply_forward_with_data(ctx, lookup, table_data)
+}
+
+fn apply_forward_with_data(
+    ctx: &mut OT::hb_ot_apply_context_t,
+    lookup: &LookupInfo,
+    table_data: &[u8],
+) -> bool {
+    let mut ret = false;
+
     let use_hot_subtable_cache = lookup.cache_enter(ctx);
 
+    // Loop-invariant: nested lookups save and restore lookup_props and the
+    // lookup mask (see hb_ot_apply_context_t::recurse), so these can be
+    // hoisted, letting the candidate scan below run over a slice without
+    // per-glyph bounds checks.
+    let face = ctx.face;
+    let lookup_mask = ctx.lookup_mask();
+    let lookup_props = ctx.lookup_props;
+
     while ctx.buffer.successful {
-        let mut j = ctx.buffer.idx;
-        while j < ctx.buffer.len && {
-            let info = &ctx.buffer.info[j];
-            !(lookup.digest.may_have(info.glyph_id)
-                && (info.mask & ctx.lookup_mask()) != 0
-                && check_glyph_property(ctx.face, info, ctx.lookup_props))
-        } {
+        let idx = ctx.buffer.idx;
+        let infos = &ctx.buffer.info[..ctx.buffer.len];
+        let mut j = idx;
+        while j < infos.len() {
+            let info = &infos[j];
+            if lookup.digest.may_have(info.glyph_id)
+                && (info.mask & lookup_mask) != 0
+                && check_glyph_property(face, info, lookup_props)
+            {
+                break;
+            }
             j += 1;
         }
-        if j > ctx.buffer.idx {
-            ctx.buffer.next_glyphs(j - ctx.buffer.idx);
+
+        if j > idx {
+            ctx.buffer.next_glyphs(j - idx);
         }
         if ctx.buffer.idx >= ctx.buffer.len {
             break;
@@ -251,23 +273,55 @@ fn apply_forward(ctx: &mut OT::hb_ot_apply_context_t, lookup: &LookupInfo) -> bo
     ret
 }
 
+pub(crate) fn apply_synthesized_subst_lookup(
+    ctx: &mut OT::hb_ot_apply_context_t,
+    lookup: &LookupInfo,
+    table_data: &[u8],
+) {
+    if ctx.buffer.is_empty() || ctx.lookup_mask() == 0 {
+        return;
+    }
+
+    debug_assert!(lookup.is_subst);
+    debug_assert!(!lookup.is_reverse());
+    ctx.lookup_props = lookup.props();
+    ctx.update_matchers();
+    ctx.buffer.clear_output();
+    ctx.buffer.idx = 0;
+    apply_forward_with_data(ctx, lookup, table_data);
+    ctx.buffer.sync();
+}
+
 fn apply_backward(ctx: &mut OT::hb_ot_apply_context_t, lookup: &LookupInfo) -> bool {
     let mut ret = false;
     let Some(table_data) = ctx.face.ot_tables.table_data(ctx.table_index) else {
         return false;
     };
-    loop {
-        let cur = ctx.buffer.cur(0);
-        ret |= lookup.digest.may_have(cur.glyph_id)
-            && (cur.mask & ctx.lookup_mask()) != 0
-            && check_glyph_property(ctx.face, cur, ctx.lookup_props)
-            && lookup.apply(ctx, table_data, false).is_some();
+    // Loop-invariant hoisting as in apply_forward; reverse lookups don't
+    // recurse, and in-place application cannot change the buffer length.
+    let face = ctx.face;
+    let lookup_mask = ctx.lookup_mask();
+    let lookup_props = ctx.lookup_props;
 
-        if ctx.buffer.idx == 0 {
+    loop {
+        let candidate = ctx.buffer.info[..=ctx.buffer.idx].iter().rposition(|info| {
+            lookup.digest.may_have(info.glyph_id)
+                && (info.mask & lookup_mask) != 0
+                && check_glyph_property(face, info, lookup_props)
+        });
+
+        let Some(idx) = candidate else {
+            ctx.buffer.idx = 0;
+            break;
+        };
+
+        ctx.buffer.idx = idx;
+        ret |= lookup.apply(ctx, table_data, false).is_some();
+
+        if idx == 0 {
             break;
         }
-
-        ctx.buffer.idx -= 1;
+        ctx.buffer.idx = idx - 1;
     }
     ret
 }
@@ -791,6 +845,21 @@ impl GlyphInfo {
     #[inline]
     pub(crate) fn multiplied(&self) -> bool {
         self.glyph_props() & GlyphPropsFlags::MULTIPLIED.bits() != 0
+    }
+
+    /// Returns the number of components this glyph contributes when forming a ligature.
+    #[inline]
+    pub(crate) fn lig_num_comps_in_ligation(&self) -> u8 {
+        // When a glyph is decomposed by a MultipleSubst and its pieces later become
+        // components of a ligature, the pieces belong to the same ligature component
+        // as the first piece, matching how MarkBasePos attaches marks only to the
+        // first piece. So the non-first pieces contribute no extra component.
+        // https://github.com/harfbuzz/harfbuzz/issues/4969
+        if self.multiplied() && self.lig_comp() != 0 {
+            0
+        } else {
+            self.lig_num_comps()
+        }
     }
 
     /// HB: _hb_glyph_info_ligated_and_didnt_multiply

@@ -20,7 +20,6 @@
 #![allow(clippy::match_like_matches_macro)]
 #![allow(clippy::manual_range_contains)]
 
-mod algs;
 #[macro_use]
 pub mod buffer;
 mod aat;
@@ -46,6 +45,8 @@ mod ot_shape_normalize;
 pub mod ot_shape_plan;
 mod ot_shaper;
 mod ot_shaper_arabic;
+mod ot_shaper_arabic_fallback;
+mod ot_shaper_arabic_pua;
 #[rustfmt::skip]
 mod ot_shaper_arabic_table;
 mod ot_shaper_hangul;
@@ -72,11 +73,6 @@ mod tag;
 #[allow(clippy::collapsible_match)]
 mod tag_table;
 mod text_parser;
-#[rustfmt::skip]
-mod unicode_emoji_table;
-#[rustfmt::skip]
-mod ucd_table;
-mod unicode;
 
 use read_fonts::types::Tag as hb_tag_t;
 
@@ -84,5 +80,10 @@ use self::buffer::GlyphInfo;
 use self::face::hb_font_t;
 
 type hb_mask_t = u32;
+
+#[inline(always)]
+fn clamp_i64_to_i32(value: i64) -> i32 {
+    value.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
+}
 
 use self::common::{script, Direction, Feature, Language, Script};

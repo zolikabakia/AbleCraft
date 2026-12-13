@@ -3,9 +3,13 @@
 
 include!("../../generated/generated_gvar.rs");
 
+mod deltas;
+
+pub use deltas::DeltaBuffers;
+
 use super::{
     glyf::{CompositeGlyphFlags, Glyf, Glyph, PointCoord},
-    loca::Loca,
+    loca::{Loca, LocaGlyph},
     variations::{
         PackedPointNumbers, Tuple, TupleDelta, TupleVariationCount, TupleVariationData,
         TupleVariationHeader,
@@ -18,12 +22,14 @@ pub type GlyphVariationData<'a> = TupleVariationData<'a, GlyphDelta>;
 #[derive(Clone, Copy, Debug)]
 pub struct U16Or32(u32);
 
+crate::impl_font_read_at!(U16Or32);
+
 impl ReadArgs for U16Or32 {
     type Args = GvarFlags;
 }
 
 impl ComputeSize for U16Or32 {
-    fn compute_size(args: &GvarFlags) -> Result<usize, ReadError> {
+    fn compute_size(args: GvarFlags) -> Result<usize, ReadError> {
         Ok(if args.contains(GvarFlags::LONG_OFFSETS) {
             4
         } else {
@@ -32,8 +38,8 @@ impl ComputeSize for U16Or32 {
     }
 }
 
-impl FontReadWithArgs<'_> for U16Or32 {
-    fn read_with_args(data: FontData<'_>, args: &Self::Args) -> Result<Self, ReadError> {
+impl FontRead<'_> for U16Or32 {
+    fn read_with_args(data: FontData<'_>, args: Self::Args) -> Result<Self, ReadError> {
         if args.contains(GvarFlags::LONG_OFFSETS) {
             data.read_at::<u32>(0).map(Self)
         } else {
@@ -247,11 +253,12 @@ fn find_glyph_and_point_count(
             "nesting too deep in composite glyph",
         ));
     }
-    let glyph = loca.get_glyf(glyph_id, glyf)?;
-    let Some(glyph) = glyph else {
+    let glyph = match loca.get(glyph_id, glyf) {
         // Empty glyphs might still contain gvar data that
         // only affects phantom points
-        return Ok((glyph_id, 0));
+        Some(LocaGlyph::Empty) => return Ok((glyph_id, 0)),
+        Some(LocaGlyph::Glyph(glyph)) => glyph,
+        None => return Err(ReadError::OutOfBounds),
     };
     match glyph {
         Glyph::Simple(simple) => {

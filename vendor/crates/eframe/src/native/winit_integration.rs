@@ -17,6 +17,16 @@ pub fn is_invisible_or_minimized(window: &Window) -> bool {
     window.is_visible() == Some(false) || window.is_minimized() == Some(true)
 }
 
+/// Whether an immediate viewport's window is painted after its pass.
+///
+/// The pass runs whenever the parent's does, also while the window is minimized or occluded.
+/// Nothing painted then would be shown, and some graphics drivers may not survive a present to
+/// a minimized window (storytold/wordcraft#10587). A window waiting for its first paint to be
+/// shown is always painted.
+pub fn paints_immediate_viewport(info: &egui::ViewportInfo, show_after_first_paint: bool) -> bool {
+    show_after_first_paint || info.visible() != Some(false)
+}
+
 /// On Mac, a minimized window uses up all CPU:
 /// <https://github.com/emilk/egui/issues/325>
 ///
@@ -106,6 +116,12 @@ pub trait WinitApp {
 
     fn window_id_from_viewport_id(&self, id: ViewportId) -> Option<WindowId>;
 
+    /// Windows replaced since the last call, each with its replacement: the earlier windows of
+    /// viewports whose window was recreated. Repaints pending for them move to the replacement.
+    fn take_replaced_windows(&mut self) -> Vec<(WindowId, WindowId)> {
+        Vec::new()
+    }
+
     fn save(&mut self);
 
     fn save_and_destroy(&mut self);
@@ -116,6 +132,19 @@ pub trait WinitApp {
         window_id: WindowId,
         mode: PassMode,
     ) -> crate::Result<EventResult>;
+
+    /// Only opted-in renderers have a logical root. It has no native redraw event.
+    fn has_logical_root(&self) -> bool {
+        false
+    }
+
+    fn run_logical_root(
+        &mut self,
+        _event_loop: &ActiveEventLoop,
+        _mode: PassMode,
+    ) -> crate::Result<EventResult> {
+        Ok(EventResult::Wait)
+    }
 
     fn suspended(&mut self, event_loop: &ActiveEventLoop) -> crate::Result<EventResult>;
 
@@ -157,6 +186,12 @@ pub enum EventResult {
     RepaintNext(WindowId),
 
     RepaintAt(WindowId, Instant),
+
+    /// Run the controller on its own deadline without manufacturing a native `WindowId`.
+    RepaintLogicalRootAt(Instant, PassMode),
+
+    /// Save, drop child surfaces, and exit even when there is no native Destroyed event.
+    CloseLogicalRoot,
 
     /// Causes a save of the client state when the persistence feature is enabled.
     Save,

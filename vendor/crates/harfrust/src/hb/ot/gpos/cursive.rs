@@ -52,27 +52,27 @@ impl Apply for CursivePosFormat1<'_> {
         let pos = &mut ctx.buffer.pos;
         match direction {
             Direction::LeftToRight => {
-                pos[i].x_advance = exit_x + pos[i].x_offset;
-                let d = entry_x + pos[j].x_offset;
-                pos[j].x_advance -= d;
-                pos[j].x_offset -= d;
+                pos[i].x_advance = exit_x.saturating_add(pos[i].x_offset);
+                let d = entry_x.saturating_add(pos[j].x_offset);
+                pos[j].x_advance = pos[j].x_advance.saturating_sub(d);
+                pos[j].x_offset = pos[j].x_offset.saturating_sub(d);
             }
             Direction::RightToLeft => {
-                let d = exit_x + pos[i].x_offset;
-                pos[i].x_advance -= d;
-                pos[i].x_offset -= d;
-                pos[j].x_advance = entry_x + pos[j].x_offset;
+                let d = exit_x.saturating_add(pos[i].x_offset);
+                pos[i].x_advance = pos[i].x_advance.saturating_sub(d);
+                pos[i].x_offset = pos[i].x_offset.saturating_sub(d);
+                pos[j].x_advance = entry_x.saturating_add(pos[j].x_offset);
             }
             Direction::TopToBottom => {
-                pos[i].y_advance = exit_y + pos[i].y_offset;
-                let d = entry_y + pos[j].y_offset;
-                pos[j].y_advance -= d;
-                pos[j].y_offset -= d;
+                pos[i].y_advance = exit_y.saturating_add(pos[i].y_offset);
+                let d = entry_y.saturating_add(pos[j].y_offset);
+                pos[j].y_advance = pos[j].y_advance.saturating_sub(d);
+                pos[j].y_offset = pos[j].y_offset.saturating_sub(d);
             }
             Direction::BottomToTop => {
-                let d = exit_y + pos[i].y_offset;
-                pos[i].y_advance -= d;
-                pos[i].y_offset -= d;
+                let d = exit_y.saturating_add(pos[i].y_offset);
+                pos[i].y_advance = pos[i].y_advance.saturating_sub(d);
+                pos[i].y_offset = pos[i].y_offset.saturating_sub(d);
                 pos[j].y_advance = entry_y;
             }
             Direction::Invalid => {}
@@ -88,14 +88,14 @@ impl Apply for CursivePosFormat1<'_> {
         // Arabic.
         let mut child = i;
         let mut parent = j;
-        let mut x_offset = entry_x - exit_x;
-        let mut y_offset = entry_y - exit_y;
+        let mut x_offset = entry_x.saturating_sub(exit_x);
+        let mut y_offset = entry_y.saturating_sub(exit_y);
 
         // Low bits are lookup flags, so we want to truncate.
         if ctx.lookup_props as u16 & lookup_flags::RIGHT_TO_LEFT == 0 {
             core::mem::swap(&mut child, &mut parent);
-            x_offset = -x_offset;
-            y_offset = -y_offset;
+            x_offset = x_offset.saturating_neg();
+            y_offset = y_offset.saturating_neg();
         }
 
         // If child was already connected to someone else, walk through its old
@@ -105,7 +105,14 @@ impl Apply for CursivePosFormat1<'_> {
         reverse_cursive_minor_offset(pos, child, direction, parent);
 
         pos[child].set_attach_type(attach_type::CURSIVE);
-        pos[child].set_attach_chain((parent as isize - child as isize) as i16);
+        let chain = parent as isize - child as isize;
+        pos[child].set_attach_chain(chain as i16);
+        // If the distance between the two glyphs does not fit in the i16 chain
+        // field it would be truncated to a bogus value; leave the glyph
+        // unattached instead of storing a poisoned chain. Matches HarfBuzz.
+        if isize::from(pos[child].attach_chain()) != chain {
+            pos[child].set_attach_chain(0);
+        }
 
         ctx.buffer.scratch_flags |= HB_BUFFER_SCRATCH_FLAG_HAS_GPOS_ATTACHMENT;
         if direction.is_horizontal() {
@@ -145,8 +152,16 @@ fn reverse_cursive_minor_offset(
 
     pos[i].set_attach_chain(0);
 
+    let j = (i as isize + isize::from(chain)) as usize;
+
+    // The chain is an i16 distance that can be truncated for very long buffers,
+    // so `i + chain` may fall outside the buffer; stop instead of indexing out
+    // of bounds. Matches HarfBuzz's `if (j >= len) return;`.
+    if j >= pos.len() {
+        return;
+    }
+
     // Stop if we see new parent in the chain.
-    let j = (i as isize + isize::from(chain)) as _;
     if j == new_parent {
         return;
     }
@@ -154,11 +169,43 @@ fn reverse_cursive_minor_offset(
     reverse_cursive_minor_offset(pos, j, direction, new_parent);
 
     if direction.is_horizontal() {
-        pos[j].y_offset = -pos[i].y_offset;
+        pos[j].y_offset = pos[i].y_offset.saturating_neg();
     } else {
-        pos[j].x_offset = -pos[i].x_offset;
+        pos[j].x_offset = pos[i].x_offset.saturating_neg();
     }
 
     pos[j].set_attach_chain(-chain);
     pos[j].set_attach_type(attach_type);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reverse_cursive_minor_offset_ignores_out_of_range_chain() {
+        // A truncated attach_chain can make `i + chain` point past the end of
+        // the buffer; reverse_cursive_minor_offset must not index out of
+        // bounds. See https://github.com/harfbuzz/harfrust/issues/410.
+        let mut pos = vec![GlyphPosition::default(); 4];
+        pos[0].set_attach_type(attach_type::CURSIVE);
+        pos[0].set_attach_chain(30000); // 0 + 30000 is far past the buffer end
+
+        reverse_cursive_minor_offset(&mut pos, 0, Direction::LeftToRight, 3);
+
+        // The out-of-range link is cleared and no other glyph is touched.
+        assert_eq!(pos[0].attach_chain(), 0);
+    }
+
+    #[test]
+    fn reverse_cursive_minor_offset_saturates_negation() {
+        let mut pos = vec![GlyphPosition::default(); 2];
+        pos[0].set_attach_type(attach_type::CURSIVE);
+        pos[0].set_attach_chain(1);
+        pos[0].y_offset = i32::MIN;
+
+        reverse_cursive_minor_offset(&mut pos, 0, Direction::LeftToRight, usize::MAX);
+
+        assert_eq!(pos[1].y_offset, i32::MAX);
+    }
 }

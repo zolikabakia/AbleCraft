@@ -10,7 +10,9 @@ A complete [harfbuzz](https://github.com/harfbuzz/harfbuzz) shaping algorithm po
 
 extern crate alloc;
 
+mod algs;
 mod hb;
+mod unicode;
 
 #[cfg(feature = "std")]
 pub(crate) type U32Set = read_fonts::collections::int_set::U32Set;
@@ -30,7 +32,8 @@ pub use hb::face::shape;
 /// Font related types.
 pub mod font {
     pub use crate::hb::face::{
-        AdvanceWidthBatch, BuiltinFontFuncs, FontFuncs, RawAdvanceWidthBatch,
+        AdvanceWidthBatch, BuiltinFontFuncs, FontFuncs, NominalGlyphBatch, RawAdvanceWidthBatch,
+        RawNominalGlyphBatch,
     };
 
     // Import the whole read-fonts "model" module as our font representation.

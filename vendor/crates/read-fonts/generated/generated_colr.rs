@@ -20,8 +20,12 @@ impl TopLevelTable for Colr<'_> {
     const TAG: Tag = Tag::new(b"COLR");
 }
 
+impl ReadArgs for Colr<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for Colr<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -68,7 +72,7 @@ impl<'a> Colr<'a> {
         let data = self.data;
         let args = self.num_base_glyph_records();
         self.base_glyph_records_offset()
-            .resolve_with_args(data, &args)
+            .resolve_with_args(data, args)
     }
 
     /// Offset to layerRecords array (may be NULL).
@@ -81,7 +85,7 @@ impl<'a> Colr<'a> {
     pub fn layer_records(&self) -> Option<Result<&'a [Layer], ReadError>> {
         let data = self.data;
         let args = self.num_layer_records();
-        self.layer_records_offset().resolve_with_args(data, &args)
+        self.layer_records_offset().resolve_with_args(data, args)
     }
 
     /// Number of Layer records; may be 0 in a version 1 table.
@@ -252,76 +256,6 @@ impl Default for Colr<'_> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for Colr<'a> {
-    fn type_name(&self) -> &str {
-        "Colr"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("version", self.version())),
-            1usize => Some(Field::new(
-                "num_base_glyph_records",
-                self.num_base_glyph_records(),
-            )),
-            2usize => Some(Field::new(
-                "base_glyph_records_offset",
-                traversal::FieldType::offset_to_array_of_records(
-                    self.base_glyph_records_offset(),
-                    self.base_glyph_records(),
-                    stringify!(BaseGlyph),
-                    self.offset_data(),
-                ),
-            )),
-            3usize => Some(Field::new(
-                "layer_records_offset",
-                traversal::FieldType::offset_to_array_of_records(
-                    self.layer_records_offset(),
-                    self.layer_records(),
-                    stringify!(Layer),
-                    self.offset_data(),
-                ),
-            )),
-            4usize => Some(Field::new("num_layer_records", self.num_layer_records())),
-            5usize if self.version().compatible(1u16) => Some(Field::new(
-                "base_glyph_list_offset",
-                FieldType::offset(
-                    self.base_glyph_list_offset().unwrap(),
-                    self.base_glyph_list(),
-                ),
-            )),
-            6usize if self.version().compatible(1u16) => Some(Field::new(
-                "layer_list_offset",
-                FieldType::offset(self.layer_list_offset().unwrap(), self.layer_list()),
-            )),
-            7usize if self.version().compatible(1u16) => Some(Field::new(
-                "clip_list_offset",
-                FieldType::offset(self.clip_list_offset().unwrap(), self.clip_list()),
-            )),
-            8usize if self.version().compatible(1u16) => Some(Field::new(
-                "var_index_map_offset",
-                FieldType::offset(self.var_index_map_offset().unwrap(), self.var_index_map()),
-            )),
-            9usize if self.version().compatible(1u16) => Some(Field::new(
-                "item_variation_store_offset",
-                FieldType::offset(
-                    self.item_variation_store_offset().unwrap(),
-                    self.item_variation_store(),
-                ),
-            )),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for Colr<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 /// [BaseGlyph](https://learn.microsoft.com/en-us/typography/opentype/spec/colr#baseglyph-and-layer-records) record
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Copy, bytemuck :: AnyBitPattern)]
 #[repr(C)]
@@ -356,22 +290,6 @@ impl FixedSize for BaseGlyph {
     const RAW_BYTE_LEN: usize = GlyphId16::RAW_BYTE_LEN + u16::RAW_BYTE_LEN + u16::RAW_BYTE_LEN;
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeRecord<'a> for BaseGlyph {
-    fn traverse(self, data: FontData<'a>) -> RecordResolver<'a> {
-        RecordResolver {
-            name: "BaseGlyph",
-            get_field: Box::new(move |idx, _data| match idx {
-                0usize => Some(Field::new("glyph_id", self.glyph_id())),
-                1usize => Some(Field::new("first_layer_index", self.first_layer_index())),
-                2usize => Some(Field::new("num_layers", self.num_layers())),
-                _ => None,
-            }),
-            data,
-        }
-    }
-}
-
 /// [Layer](https://learn.microsoft.com/en-us/typography/opentype/spec/colr#baseglyph-and-layer-records) record
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Copy, bytemuck :: AnyBitPattern)]
 #[repr(C)]
@@ -399,21 +317,6 @@ impl FixedSize for Layer {
     const RAW_BYTE_LEN: usize = GlyphId16::RAW_BYTE_LEN + u16::RAW_BYTE_LEN;
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeRecord<'a> for Layer {
-    fn traverse(self, data: FontData<'a>) -> RecordResolver<'a> {
-        RecordResolver {
-            name: "Layer",
-            get_field: Box::new(move |idx, _data| match idx {
-                0usize => Some(Field::new("glyph_id", self.glyph_id())),
-                1usize => Some(Field::new("palette_index", self.palette_index())),
-                _ => None,
-            }),
-            data,
-        }
-    }
-}
-
 impl<'a> MinByteRange<'a> for BaseGlyphList<'a> {
     fn min_byte_range(&self) -> Range<usize> {
         0..self.base_glyph_paint_records_byte_range().end
@@ -424,8 +327,12 @@ impl<'a> MinByteRange<'a> for BaseGlyphList<'a> {
     }
 }
 
+impl ReadArgs for BaseGlyphList<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for BaseGlyphList<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -481,38 +388,6 @@ impl Default for BaseGlyphList<'_> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for BaseGlyphList<'a> {
-    fn type_name(&self) -> &str {
-        "BaseGlyphList"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new(
-                "num_base_glyph_paint_records",
-                self.num_base_glyph_paint_records(),
-            )),
-            1usize => Some(Field::new(
-                "base_glyph_paint_records",
-                traversal::FieldType::array_of_records(
-                    stringify!(BaseGlyphPaint),
-                    self.base_glyph_paint_records(),
-                    self.offset_data(),
-                ),
-            )),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for BaseGlyphList<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 /// [BaseGlyphPaint](https://learn.microsoft.com/en-us/typography/opentype/spec/colr#baseglyphlist-layerlist-and-cliplist) record
 #[derive(Clone, Debug, Copy, bytemuck :: AnyBitPattern)]
 #[repr(C)]
@@ -548,24 +423,6 @@ impl FixedSize for BaseGlyphPaint {
     const RAW_BYTE_LEN: usize = GlyphId16::RAW_BYTE_LEN + Offset32::RAW_BYTE_LEN;
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeRecord<'a> for BaseGlyphPaint {
-    fn traverse(self, data: FontData<'a>) -> RecordResolver<'a> {
-        RecordResolver {
-            name: "BaseGlyphPaint",
-            get_field: Box::new(move |idx, _data| match idx {
-                0usize => Some(Field::new("glyph_id", self.glyph_id())),
-                1usize => Some(Field::new(
-                    "paint_offset",
-                    FieldType::offset(self.paint_offset(), self.paint(_data)),
-                )),
-                _ => None,
-            }),
-            data,
-        }
-    }
-}
-
 impl<'a> MinByteRange<'a> for LayerList<'a> {
     fn min_byte_range(&self) -> Range<usize> {
         0..self.paint_offsets_byte_range().end
@@ -576,8 +433,12 @@ impl<'a> MinByteRange<'a> for LayerList<'a> {
     }
 }
 
+impl ReadArgs for LayerList<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for LayerList<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -639,28 +500,6 @@ impl Default for LayerList<'_> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for LayerList<'a> {
-    fn type_name(&self) -> &str {
-        "LayerList"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("num_layers", self.num_layers())),
-            1usize => Some(Field::new("paint_offsets", FieldType::from(self.paints()))),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for LayerList<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl<'a> MinByteRange<'a> for ClipList<'a> {
     fn min_byte_range(&self) -> Range<usize> {
         0..self.clips_byte_range().end
@@ -671,8 +510,12 @@ impl<'a> MinByteRange<'a> for ClipList<'a> {
     }
 }
 
+impl ReadArgs for ClipList<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for ClipList<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -740,36 +583,6 @@ impl Default for ClipList<'_> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for ClipList<'a> {
-    fn type_name(&self) -> &str {
-        "ClipList"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("format", self.format())),
-            1usize => Some(Field::new("num_clips", self.num_clips())),
-            2usize => Some(Field::new(
-                "clips",
-                traversal::FieldType::array_of_records(
-                    stringify!(Clip),
-                    self.clips(),
-                    self.offset_data(),
-                ),
-            )),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for ClipList<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 /// [Clip](https://learn.microsoft.com/en-us/typography/opentype/spec/colr#baseglyphlist-layerlist-and-cliplist) record
 #[derive(Clone, Debug, Copy, bytemuck :: AnyBitPattern)]
 #[repr(C)]
@@ -811,25 +624,6 @@ impl Clip {
 impl FixedSize for Clip {
     const RAW_BYTE_LEN: usize =
         GlyphId16::RAW_BYTE_LEN + GlyphId16::RAW_BYTE_LEN + Offset24::RAW_BYTE_LEN;
-}
-
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeRecord<'a> for Clip {
-    fn traverse(self, data: FontData<'a>) -> RecordResolver<'a> {
-        RecordResolver {
-            name: "Clip",
-            get_field: Box::new(move |idx, _data| match idx {
-                0usize => Some(Field::new("start_glyph_id", self.start_glyph_id())),
-                1usize => Some(Field::new("end_glyph_id", self.end_glyph_id())),
-                2usize => Some(Field::new(
-                    "clip_box_offset",
-                    FieldType::offset(self.clip_box_offset(), self.clip_box(_data)),
-                )),
-                _ => None,
-            }),
-            data,
-        }
-    }
 }
 
 /// [ClipBox](https://learn.microsoft.com/en-us/typography/opentype/spec/colr#baseglyphlist-layerlist-and-cliplist) table
@@ -895,8 +689,12 @@ impl<'a> ClipBox<'a> {
     }
 }
 
+impl ReadArgs for ClipBox<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for ClipBox<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         let format: u8 = data.read_at(0usize)?;
         match format {
             ClipBoxFormat1::FORMAT => Ok(Self::Format1(FontRead::read(data)?)),
@@ -921,33 +719,6 @@ impl<'a> MinByteRange<'a> for ClipBox<'a> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> ClipBox<'a> {
-    fn dyn_inner<'b>(&'b self) -> &'b dyn SomeTable<'a> {
-        match self {
-            Self::Format1(table) => table,
-            Self::Format2(table) => table,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-impl std::fmt::Debug for ClipBox<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.dyn_inner().fmt(f)
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for ClipBox<'a> {
-    fn type_name(&self) -> &str {
-        self.dyn_inner().type_name()
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        self.dyn_inner().get_field(idx)
-    }
-}
-
 impl Format<u8> for ClipBoxFormat1<'_> {
     const FORMAT: u8 = 1;
 }
@@ -962,8 +733,12 @@ impl<'a> MinByteRange<'a> for ClipBoxFormat1<'a> {
     }
 }
 
+impl ReadArgs for ClipBoxFormat1<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for ClipBoxFormat1<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -1058,31 +833,6 @@ impl Default for ClipBoxFormat1<'_> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for ClipBoxFormat1<'a> {
-    fn type_name(&self) -> &str {
-        "ClipBoxFormat1"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("format", self.format())),
-            1usize => Some(Field::new("x_min", self.x_min())),
-            2usize => Some(Field::new("y_min", self.y_min())),
-            3usize => Some(Field::new("x_max", self.x_max())),
-            4usize => Some(Field::new("y_max", self.y_max())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for ClipBoxFormat1<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl Format<u8> for ClipBoxFormat2<'_> {
     const FORMAT: u8 = 2;
 }
@@ -1097,8 +847,12 @@ impl<'a> MinByteRange<'a> for ClipBoxFormat2<'a> {
     }
 }
 
+impl ReadArgs for ClipBoxFormat2<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for ClipBoxFormat2<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -1196,32 +950,6 @@ impl<'a> ClipBoxFormat2<'a> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for ClipBoxFormat2<'a> {
-    fn type_name(&self) -> &str {
-        "ClipBoxFormat2"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("format", self.format())),
-            1usize => Some(Field::new("x_min", self.x_min())),
-            2usize => Some(Field::new("y_min", self.y_min())),
-            3usize => Some(Field::new("x_max", self.x_max())),
-            4usize => Some(Field::new("y_max", self.y_max())),
-            5usize => Some(Field::new("var_index_base", self.var_index_base())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for ClipBoxFormat2<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 /// [ColorIndex](https://learn.microsoft.com/en-us/typography/opentype/spec/colr#color-references-colorstop-and-colorline) record
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Copy, bytemuck :: AnyBitPattern)]
 #[repr(C)]
@@ -1247,21 +975,6 @@ impl ColorIndex {
 
 impl FixedSize for ColorIndex {
     const RAW_BYTE_LEN: usize = u16::RAW_BYTE_LEN + F2Dot14::RAW_BYTE_LEN;
-}
-
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeRecord<'a> for ColorIndex {
-    fn traverse(self, data: FontData<'a>) -> RecordResolver<'a> {
-        RecordResolver {
-            name: "ColorIndex",
-            get_field: Box::new(move |idx, _data| match idx {
-                0usize => Some(Field::new("palette_index", self.palette_index())),
-                1usize => Some(Field::new("alpha", self.alpha())),
-                _ => None,
-            }),
-            data,
-        }
-    }
 }
 
 /// [VarColorIndex](https://learn.microsoft.com/en-us/typography/opentype/spec/colr#color-references-colorstop-and-colorline) record
@@ -1298,22 +1011,6 @@ impl FixedSize for VarColorIndex {
     const RAW_BYTE_LEN: usize = u16::RAW_BYTE_LEN + F2Dot14::RAW_BYTE_LEN + u32::RAW_BYTE_LEN;
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeRecord<'a> for VarColorIndex {
-    fn traverse(self, data: FontData<'a>) -> RecordResolver<'a> {
-        RecordResolver {
-            name: "VarColorIndex",
-            get_field: Box::new(move |idx, _data| match idx {
-                0usize => Some(Field::new("palette_index", self.palette_index())),
-                1usize => Some(Field::new("alpha", self.alpha())),
-                2usize => Some(Field::new("var_index_base", self.var_index_base())),
-                _ => None,
-            }),
-            data,
-        }
-    }
-}
-
 /// [ColorStop](https://learn.microsoft.com/en-us/typography/opentype/spec/colr#color-references-colorstop-and-colorline) record
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Copy, bytemuck :: AnyBitPattern)]
 #[repr(C)]
@@ -1346,22 +1043,6 @@ impl ColorStop {
 
 impl FixedSize for ColorStop {
     const RAW_BYTE_LEN: usize = F2Dot14::RAW_BYTE_LEN + u16::RAW_BYTE_LEN + F2Dot14::RAW_BYTE_LEN;
-}
-
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeRecord<'a> for ColorStop {
-    fn traverse(self, data: FontData<'a>) -> RecordResolver<'a> {
-        RecordResolver {
-            name: "ColorStop",
-            get_field: Box::new(move |idx, _data| match idx {
-                0usize => Some(Field::new("stop_offset", self.stop_offset())),
-                1usize => Some(Field::new("palette_index", self.palette_index())),
-                2usize => Some(Field::new("alpha", self.alpha())),
-                _ => None,
-            }),
-            data,
-        }
-    }
 }
 
 /// [VarColorStop](https://learn.microsoft.com/en-us/typography/opentype/spec/colr#color-references-colorstop-and-colorline) record
@@ -1406,23 +1087,6 @@ impl FixedSize for VarColorStop {
         F2Dot14::RAW_BYTE_LEN + u16::RAW_BYTE_LEN + F2Dot14::RAW_BYTE_LEN + u32::RAW_BYTE_LEN;
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeRecord<'a> for VarColorStop {
-    fn traverse(self, data: FontData<'a>) -> RecordResolver<'a> {
-        RecordResolver {
-            name: "VarColorStop",
-            get_field: Box::new(move |idx, _data| match idx {
-                0usize => Some(Field::new("stop_offset", self.stop_offset())),
-                1usize => Some(Field::new("palette_index", self.palette_index())),
-                2usize => Some(Field::new("alpha", self.alpha())),
-                3usize => Some(Field::new("var_index_base", self.var_index_base())),
-                _ => None,
-            }),
-            data,
-        }
-    }
-}
-
 impl<'a> MinByteRange<'a> for ColorLine<'a> {
     fn min_byte_range(&self) -> Range<usize> {
         0..self.color_stops_byte_range().end
@@ -1433,8 +1097,12 @@ impl<'a> MinByteRange<'a> for ColorLine<'a> {
     }
 }
 
+impl ReadArgs for ColorLine<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for ColorLine<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -1501,36 +1169,6 @@ impl Default for ColorLine<'_> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for ColorLine<'a> {
-    fn type_name(&self) -> &str {
-        "ColorLine"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("extend", self.extend())),
-            1usize => Some(Field::new("num_stops", self.num_stops())),
-            2usize => Some(Field::new(
-                "color_stops",
-                traversal::FieldType::array_of_records(
-                    stringify!(ColorStop),
-                    self.color_stops(),
-                    self.offset_data(),
-                ),
-            )),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for ColorLine<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl<'a> MinByteRange<'a> for VarColorLine<'a> {
     fn min_byte_range(&self) -> Range<usize> {
         0..self.color_stops_byte_range().end
@@ -1541,8 +1179,12 @@ impl<'a> MinByteRange<'a> for VarColorLine<'a> {
     }
 }
 
+impl ReadArgs for VarColorLine<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for VarColorLine<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -1611,36 +1253,6 @@ impl Default for VarColorLine<'_> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for VarColorLine<'a> {
-    fn type_name(&self) -> &str {
-        "VarColorLine"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("extend", self.extend())),
-            1usize => Some(Field::new("num_stops", self.num_stops())),
-            2usize => Some(Field::new(
-                "color_stops",
-                traversal::FieldType::array_of_records(
-                    stringify!(VarColorStop),
-                    self.color_stops(),
-                    self.offset_data(),
-                ),
-            )),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for VarColorLine<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 /// [Extend](https://learn.microsoft.com/en-us/typography/opentype/spec/colr#color-references-colorstop-and-colorline) enumeration
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -1678,13 +1290,6 @@ impl font_types::Scalar for Extend {
     fn from_raw(raw: Self::Raw) -> Self {
         let t = <u8>::from_raw(raw);
         Self::new(t)
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-impl<'a> From<Extend> for FieldType<'a> {
-    fn from(src: Extend) -> FieldType<'a> {
-        (src as u8).into()
     }
 }
 
@@ -1809,8 +1414,12 @@ impl<'a> Paint<'a> {
     }
 }
 
+impl ReadArgs for Paint<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for Paint<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         let format: u8 = data.read_at(0usize)?;
         match format {
             PaintColrLayers::FORMAT => Ok(Self::ColrLayers(FontRead::read(data)?)),
@@ -1935,63 +1544,6 @@ impl<'a> MinByteRange<'a> for Paint<'a> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> Paint<'a> {
-    fn dyn_inner<'b>(&'b self) -> &'b dyn SomeTable<'a> {
-        match self {
-            Self::ColrLayers(table) => table,
-            Self::Solid(table) => table,
-            Self::VarSolid(table) => table,
-            Self::LinearGradient(table) => table,
-            Self::VarLinearGradient(table) => table,
-            Self::RadialGradient(table) => table,
-            Self::VarRadialGradient(table) => table,
-            Self::SweepGradient(table) => table,
-            Self::VarSweepGradient(table) => table,
-            Self::Glyph(table) => table,
-            Self::ColrGlyph(table) => table,
-            Self::Transform(table) => table,
-            Self::VarTransform(table) => table,
-            Self::Translate(table) => table,
-            Self::VarTranslate(table) => table,
-            Self::Scale(table) => table,
-            Self::VarScale(table) => table,
-            Self::ScaleAroundCenter(table) => table,
-            Self::VarScaleAroundCenter(table) => table,
-            Self::ScaleUniform(table) => table,
-            Self::VarScaleUniform(table) => table,
-            Self::ScaleUniformAroundCenter(table) => table,
-            Self::VarScaleUniformAroundCenter(table) => table,
-            Self::Rotate(table) => table,
-            Self::VarRotate(table) => table,
-            Self::RotateAroundCenter(table) => table,
-            Self::VarRotateAroundCenter(table) => table,
-            Self::Skew(table) => table,
-            Self::VarSkew(table) => table,
-            Self::SkewAroundCenter(table) => table,
-            Self::VarSkewAroundCenter(table) => table,
-            Self::Composite(table) => table,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-impl std::fmt::Debug for Paint<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.dyn_inner().fmt(f)
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for Paint<'a> {
-    fn type_name(&self) -> &str {
-        self.dyn_inner().type_name()
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        self.dyn_inner().get_field(idx)
-    }
-}
-
 impl Format<u8> for PaintColrLayers<'_> {
     const FORMAT: u8 = 1;
 }
@@ -2006,8 +1558,12 @@ impl<'a> MinByteRange<'a> for PaintColrLayers<'a> {
     }
 }
 
+impl ReadArgs for PaintColrLayers<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for PaintColrLayers<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -2076,29 +1632,6 @@ impl Default for PaintColrLayers<'_> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for PaintColrLayers<'a> {
-    fn type_name(&self) -> &str {
-        "PaintColrLayers"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("format", self.format())),
-            1usize => Some(Field::new("num_layers", self.num_layers())),
-            2usize => Some(Field::new("first_layer_index", self.first_layer_index())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for PaintColrLayers<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl Format<u8> for PaintSolid<'_> {
     const FORMAT: u8 = 2;
 }
@@ -2113,8 +1646,12 @@ impl<'a> MinByteRange<'a> for PaintSolid<'a> {
     }
 }
 
+impl ReadArgs for PaintSolid<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for PaintSolid<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -2171,29 +1708,6 @@ impl<'a> PaintSolid<'a> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for PaintSolid<'a> {
-    fn type_name(&self) -> &str {
-        "PaintSolid"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("format", self.format())),
-            1usize => Some(Field::new("palette_index", self.palette_index())),
-            2usize => Some(Field::new("alpha", self.alpha())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for PaintSolid<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl Format<u8> for PaintVarSolid<'_> {
     const FORMAT: u8 = 3;
 }
@@ -2208,8 +1722,12 @@ impl<'a> MinByteRange<'a> for PaintVarSolid<'a> {
     }
 }
 
+impl ReadArgs for PaintVarSolid<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for PaintVarSolid<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -2279,30 +1797,6 @@ impl<'a> PaintVarSolid<'a> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for PaintVarSolid<'a> {
-    fn type_name(&self) -> &str {
-        "PaintVarSolid"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("format", self.format())),
-            1usize => Some(Field::new("palette_index", self.palette_index())),
-            2usize => Some(Field::new("alpha", self.alpha())),
-            3usize => Some(Field::new("var_index_base", self.var_index_base())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for PaintVarSolid<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl Format<u8> for PaintLinearGradient<'_> {
     const FORMAT: u8 = 4;
 }
@@ -2317,8 +1811,12 @@ impl<'a> MinByteRange<'a> for PaintLinearGradient<'a> {
     }
 }
 
+impl ReadArgs for PaintLinearGradient<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for PaintLinearGradient<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -2448,37 +1946,6 @@ impl<'a> PaintLinearGradient<'a> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for PaintLinearGradient<'a> {
-    fn type_name(&self) -> &str {
-        "PaintLinearGradient"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("format", self.format())),
-            1usize => Some(Field::new(
-                "color_line_offset",
-                FieldType::offset(self.color_line_offset(), self.color_line()),
-            )),
-            2usize => Some(Field::new("x0", self.x0())),
-            3usize => Some(Field::new("y0", self.y0())),
-            4usize => Some(Field::new("x1", self.x1())),
-            5usize => Some(Field::new("y1", self.y1())),
-            6usize => Some(Field::new("x2", self.x2())),
-            7usize => Some(Field::new("y2", self.y2())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for PaintLinearGradient<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl Format<u8> for PaintVarLinearGradient<'_> {
     const FORMAT: u8 = 5;
 }
@@ -2493,8 +1960,12 @@ impl<'a> MinByteRange<'a> for PaintVarLinearGradient<'a> {
     }
 }
 
+impl ReadArgs for PaintVarLinearGradient<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for PaintVarLinearGradient<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -2643,38 +2114,6 @@ impl<'a> PaintVarLinearGradient<'a> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for PaintVarLinearGradient<'a> {
-    fn type_name(&self) -> &str {
-        "PaintVarLinearGradient"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("format", self.format())),
-            1usize => Some(Field::new(
-                "color_line_offset",
-                FieldType::offset(self.color_line_offset(), self.color_line()),
-            )),
-            2usize => Some(Field::new("x0", self.x0())),
-            3usize => Some(Field::new("y0", self.y0())),
-            4usize => Some(Field::new("x1", self.x1())),
-            5usize => Some(Field::new("y1", self.y1())),
-            6usize => Some(Field::new("x2", self.x2())),
-            7usize => Some(Field::new("y2", self.y2())),
-            8usize => Some(Field::new("var_index_base", self.var_index_base())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for PaintVarLinearGradient<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl Format<u8> for PaintRadialGradient<'_> {
     const FORMAT: u8 = 6;
 }
@@ -2689,8 +2128,12 @@ impl<'a> MinByteRange<'a> for PaintRadialGradient<'a> {
     }
 }
 
+impl ReadArgs for PaintRadialGradient<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for PaintRadialGradient<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -2820,37 +2263,6 @@ impl<'a> PaintRadialGradient<'a> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for PaintRadialGradient<'a> {
-    fn type_name(&self) -> &str {
-        "PaintRadialGradient"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("format", self.format())),
-            1usize => Some(Field::new(
-                "color_line_offset",
-                FieldType::offset(self.color_line_offset(), self.color_line()),
-            )),
-            2usize => Some(Field::new("x0", self.x0())),
-            3usize => Some(Field::new("y0", self.y0())),
-            4usize => Some(Field::new("radius0", self.radius0())),
-            5usize => Some(Field::new("x1", self.x1())),
-            6usize => Some(Field::new("y1", self.y1())),
-            7usize => Some(Field::new("radius1", self.radius1())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for PaintRadialGradient<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl Format<u8> for PaintVarRadialGradient<'_> {
     const FORMAT: u8 = 7;
 }
@@ -2865,8 +2277,12 @@ impl<'a> MinByteRange<'a> for PaintVarRadialGradient<'a> {
     }
 }
 
+impl ReadArgs for PaintVarRadialGradient<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for PaintVarRadialGradient<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -3013,38 +2429,6 @@ impl<'a> PaintVarRadialGradient<'a> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for PaintVarRadialGradient<'a> {
-    fn type_name(&self) -> &str {
-        "PaintVarRadialGradient"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("format", self.format())),
-            1usize => Some(Field::new(
-                "color_line_offset",
-                FieldType::offset(self.color_line_offset(), self.color_line()),
-            )),
-            2usize => Some(Field::new("x0", self.x0())),
-            3usize => Some(Field::new("y0", self.y0())),
-            4usize => Some(Field::new("radius0", self.radius0())),
-            5usize => Some(Field::new("x1", self.x1())),
-            6usize => Some(Field::new("y1", self.y1())),
-            7usize => Some(Field::new("radius1", self.radius1())),
-            8usize => Some(Field::new("var_index_base", self.var_index_base())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for PaintVarRadialGradient<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl Format<u8> for PaintSweepGradient<'_> {
     const FORMAT: u8 = 8;
 }
@@ -3059,8 +2443,12 @@ impl<'a> MinByteRange<'a> for PaintSweepGradient<'a> {
     }
 }
 
+impl ReadArgs for PaintSweepGradient<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for PaintSweepGradient<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -3166,35 +2554,6 @@ impl<'a> PaintSweepGradient<'a> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for PaintSweepGradient<'a> {
-    fn type_name(&self) -> &str {
-        "PaintSweepGradient"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("format", self.format())),
-            1usize => Some(Field::new(
-                "color_line_offset",
-                FieldType::offset(self.color_line_offset(), self.color_line()),
-            )),
-            2usize => Some(Field::new("center_x", self.center_x())),
-            3usize => Some(Field::new("center_y", self.center_y())),
-            4usize => Some(Field::new("start_angle", self.start_angle())),
-            5usize => Some(Field::new("end_angle", self.end_angle())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for PaintSweepGradient<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl Format<u8> for PaintVarSweepGradient<'_> {
     const FORMAT: u8 = 9;
 }
@@ -3209,8 +2568,12 @@ impl<'a> MinByteRange<'a> for PaintVarSweepGradient<'a> {
     }
 }
 
+impl ReadArgs for PaintVarSweepGradient<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for PaintVarSweepGradient<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -3331,36 +2694,6 @@ impl<'a> PaintVarSweepGradient<'a> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for PaintVarSweepGradient<'a> {
-    fn type_name(&self) -> &str {
-        "PaintVarSweepGradient"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("format", self.format())),
-            1usize => Some(Field::new(
-                "color_line_offset",
-                FieldType::offset(self.color_line_offset(), self.color_line()),
-            )),
-            2usize => Some(Field::new("center_x", self.center_x())),
-            3usize => Some(Field::new("center_y", self.center_y())),
-            4usize => Some(Field::new("start_angle", self.start_angle())),
-            5usize => Some(Field::new("end_angle", self.end_angle())),
-            6usize => Some(Field::new("var_index_base", self.var_index_base())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for PaintVarSweepGradient<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl Format<u8> for PaintGlyph<'_> {
     const FORMAT: u8 = 10;
 }
@@ -3375,8 +2708,12 @@ impl<'a> MinByteRange<'a> for PaintGlyph<'a> {
     }
 }
 
+impl ReadArgs for PaintGlyph<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for PaintGlyph<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -3440,32 +2777,6 @@ impl<'a> PaintGlyph<'a> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for PaintGlyph<'a> {
-    fn type_name(&self) -> &str {
-        "PaintGlyph"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("format", self.format())),
-            1usize => Some(Field::new(
-                "paint_offset",
-                FieldType::offset(self.paint_offset(), self.paint()),
-            )),
-            2usize => Some(Field::new("glyph_id", self.glyph_id())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for PaintGlyph<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl Format<u8> for PaintColrGlyph<'_> {
     const FORMAT: u8 = 11;
 }
@@ -3480,8 +2791,12 @@ impl<'a> MinByteRange<'a> for PaintColrGlyph<'a> {
     }
 }
 
+impl ReadArgs for PaintColrGlyph<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for PaintColrGlyph<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -3526,28 +2841,6 @@ impl<'a> PaintColrGlyph<'a> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for PaintColrGlyph<'a> {
-    fn type_name(&self) -> &str {
-        "PaintColrGlyph"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("format", self.format())),
-            1usize => Some(Field::new("glyph_id", self.glyph_id())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for PaintColrGlyph<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl Format<u8> for PaintTransform<'_> {
     const FORMAT: u8 = 12;
 }
@@ -3562,8 +2855,12 @@ impl<'a> MinByteRange<'a> for PaintTransform<'a> {
     }
 }
 
+impl ReadArgs for PaintTransform<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for PaintTransform<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -3633,35 +2930,6 @@ impl<'a> PaintTransform<'a> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for PaintTransform<'a> {
-    fn type_name(&self) -> &str {
-        "PaintTransform"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("format", self.format())),
-            1usize => Some(Field::new(
-                "paint_offset",
-                FieldType::offset(self.paint_offset(), self.paint()),
-            )),
-            2usize => Some(Field::new(
-                "transform_offset",
-                FieldType::offset(self.transform_offset(), self.transform()),
-            )),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for PaintTransform<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl Format<u8> for PaintVarTransform<'_> {
     const FORMAT: u8 = 13;
 }
@@ -3676,8 +2944,12 @@ impl<'a> MinByteRange<'a> for PaintVarTransform<'a> {
     }
 }
 
+impl ReadArgs for PaintVarTransform<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for PaintVarTransform<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -3747,35 +3019,6 @@ impl<'a> PaintVarTransform<'a> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for PaintVarTransform<'a> {
-    fn type_name(&self) -> &str {
-        "PaintVarTransform"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("format", self.format())),
-            1usize => Some(Field::new(
-                "paint_offset",
-                FieldType::offset(self.paint_offset(), self.paint()),
-            )),
-            2usize => Some(Field::new(
-                "transform_offset",
-                FieldType::offset(self.transform_offset(), self.transform()),
-            )),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for PaintVarTransform<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl<'a> MinByteRange<'a> for Affine2x3<'a> {
     fn min_byte_range(&self) -> Range<usize> {
         0..self.dy_byte_range().end
@@ -3786,8 +3029,12 @@ impl<'a> MinByteRange<'a> for Affine2x3<'a> {
     }
 }
 
+impl ReadArgs for Affine2x3<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for Affine2x3<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -3895,32 +3142,6 @@ impl Default for Affine2x3<'_> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for Affine2x3<'a> {
-    fn type_name(&self) -> &str {
-        "Affine2x3"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("xx", self.xx())),
-            1usize => Some(Field::new("yx", self.yx())),
-            2usize => Some(Field::new("xy", self.xy())),
-            3usize => Some(Field::new("yy", self.yy())),
-            4usize => Some(Field::new("dx", self.dx())),
-            5usize => Some(Field::new("dy", self.dy())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for Affine2x3<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl<'a> MinByteRange<'a> for VarAffine2x3<'a> {
     fn min_byte_range(&self) -> Range<usize> {
         0..self.var_index_base_byte_range().end
@@ -3931,8 +3152,12 @@ impl<'a> MinByteRange<'a> for VarAffine2x3<'a> {
     }
 }
 
+impl ReadArgs for VarAffine2x3<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for VarAffine2x3<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -4057,33 +3282,6 @@ impl Default for VarAffine2x3<'_> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for VarAffine2x3<'a> {
-    fn type_name(&self) -> &str {
-        "VarAffine2x3"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("xx", self.xx())),
-            1usize => Some(Field::new("yx", self.yx())),
-            2usize => Some(Field::new("xy", self.xy())),
-            3usize => Some(Field::new("yy", self.yy())),
-            4usize => Some(Field::new("dx", self.dx())),
-            5usize => Some(Field::new("dy", self.dy())),
-            6usize => Some(Field::new("var_index_base", self.var_index_base())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for VarAffine2x3<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl Format<u8> for PaintTranslate<'_> {
     const FORMAT: u8 = 14;
 }
@@ -4098,8 +3296,12 @@ impl<'a> MinByteRange<'a> for PaintTranslate<'a> {
     }
 }
 
+impl ReadArgs for PaintTranslate<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for PaintTranslate<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -4175,33 +3377,6 @@ impl<'a> PaintTranslate<'a> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for PaintTranslate<'a> {
-    fn type_name(&self) -> &str {
-        "PaintTranslate"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("format", self.format())),
-            1usize => Some(Field::new(
-                "paint_offset",
-                FieldType::offset(self.paint_offset(), self.paint()),
-            )),
-            2usize => Some(Field::new("dx", self.dx())),
-            3usize => Some(Field::new("dy", self.dy())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for PaintTranslate<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl Format<u8> for PaintVarTranslate<'_> {
     const FORMAT: u8 = 15;
 }
@@ -4216,8 +3391,12 @@ impl<'a> MinByteRange<'a> for PaintVarTranslate<'a> {
     }
 }
 
+impl ReadArgs for PaintVarTranslate<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for PaintVarTranslate<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -4308,34 +3487,6 @@ impl<'a> PaintVarTranslate<'a> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for PaintVarTranslate<'a> {
-    fn type_name(&self) -> &str {
-        "PaintVarTranslate"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("format", self.format())),
-            1usize => Some(Field::new(
-                "paint_offset",
-                FieldType::offset(self.paint_offset(), self.paint()),
-            )),
-            2usize => Some(Field::new("dx", self.dx())),
-            3usize => Some(Field::new("dy", self.dy())),
-            4usize => Some(Field::new("var_index_base", self.var_index_base())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for PaintVarTranslate<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl Format<u8> for PaintScale<'_> {
     const FORMAT: u8 = 16;
 }
@@ -4350,8 +3501,12 @@ impl<'a> MinByteRange<'a> for PaintScale<'a> {
     }
 }
 
+impl ReadArgs for PaintScale<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for PaintScale<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -4427,33 +3582,6 @@ impl<'a> PaintScale<'a> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for PaintScale<'a> {
-    fn type_name(&self) -> &str {
-        "PaintScale"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("format", self.format())),
-            1usize => Some(Field::new(
-                "paint_offset",
-                FieldType::offset(self.paint_offset(), self.paint()),
-            )),
-            2usize => Some(Field::new("scale_x", self.scale_x())),
-            3usize => Some(Field::new("scale_y", self.scale_y())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for PaintScale<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl Format<u8> for PaintVarScale<'_> {
     const FORMAT: u8 = 17;
 }
@@ -4468,8 +3596,12 @@ impl<'a> MinByteRange<'a> for PaintVarScale<'a> {
     }
 }
 
+impl ReadArgs for PaintVarScale<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for PaintVarScale<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -4562,34 +3694,6 @@ impl<'a> PaintVarScale<'a> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for PaintVarScale<'a> {
-    fn type_name(&self) -> &str {
-        "PaintVarScale"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("format", self.format())),
-            1usize => Some(Field::new(
-                "paint_offset",
-                FieldType::offset(self.paint_offset(), self.paint()),
-            )),
-            2usize => Some(Field::new("scale_x", self.scale_x())),
-            3usize => Some(Field::new("scale_y", self.scale_y())),
-            4usize => Some(Field::new("var_index_base", self.var_index_base())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for PaintVarScale<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl Format<u8> for PaintScaleAroundCenter<'_> {
     const FORMAT: u8 = 18;
 }
@@ -4604,8 +3708,12 @@ impl<'a> MinByteRange<'a> for PaintScaleAroundCenter<'a> {
     }
 }
 
+impl ReadArgs for PaintScaleAroundCenter<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for PaintScaleAroundCenter<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -4709,35 +3817,6 @@ impl<'a> PaintScaleAroundCenter<'a> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for PaintScaleAroundCenter<'a> {
-    fn type_name(&self) -> &str {
-        "PaintScaleAroundCenter"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("format", self.format())),
-            1usize => Some(Field::new(
-                "paint_offset",
-                FieldType::offset(self.paint_offset(), self.paint()),
-            )),
-            2usize => Some(Field::new("scale_x", self.scale_x())),
-            3usize => Some(Field::new("scale_y", self.scale_y())),
-            4usize => Some(Field::new("center_x", self.center_x())),
-            5usize => Some(Field::new("center_y", self.center_y())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for PaintScaleAroundCenter<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl Format<u8> for PaintVarScaleAroundCenter<'_> {
     const FORMAT: u8 = 19;
 }
@@ -4752,8 +3831,12 @@ impl<'a> MinByteRange<'a> for PaintVarScaleAroundCenter<'a> {
     }
 }
 
+impl ReadArgs for PaintVarScaleAroundCenter<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for PaintVarScaleAroundCenter<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -4874,36 +3957,6 @@ impl<'a> PaintVarScaleAroundCenter<'a> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for PaintVarScaleAroundCenter<'a> {
-    fn type_name(&self) -> &str {
-        "PaintVarScaleAroundCenter"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("format", self.format())),
-            1usize => Some(Field::new(
-                "paint_offset",
-                FieldType::offset(self.paint_offset(), self.paint()),
-            )),
-            2usize => Some(Field::new("scale_x", self.scale_x())),
-            3usize => Some(Field::new("scale_y", self.scale_y())),
-            4usize => Some(Field::new("center_x", self.center_x())),
-            5usize => Some(Field::new("center_y", self.center_y())),
-            6usize => Some(Field::new("var_index_base", self.var_index_base())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for PaintVarScaleAroundCenter<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl Format<u8> for PaintScaleUniform<'_> {
     const FORMAT: u8 = 20;
 }
@@ -4918,8 +3971,12 @@ impl<'a> MinByteRange<'a> for PaintScaleUniform<'a> {
     }
 }
 
+impl ReadArgs for PaintScaleUniform<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for PaintScaleUniform<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -4982,32 +4039,6 @@ impl<'a> PaintScaleUniform<'a> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for PaintScaleUniform<'a> {
-    fn type_name(&self) -> &str {
-        "PaintScaleUniform"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("format", self.format())),
-            1usize => Some(Field::new(
-                "paint_offset",
-                FieldType::offset(self.paint_offset(), self.paint()),
-            )),
-            2usize => Some(Field::new("scale", self.scale())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for PaintScaleUniform<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl Format<u8> for PaintVarScaleUniform<'_> {
     const FORMAT: u8 = 21;
 }
@@ -5022,8 +4053,12 @@ impl<'a> MinByteRange<'a> for PaintVarScaleUniform<'a> {
     }
 }
 
+impl ReadArgs for PaintVarScaleUniform<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for PaintVarScaleUniform<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -5100,33 +4135,6 @@ impl<'a> PaintVarScaleUniform<'a> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for PaintVarScaleUniform<'a> {
-    fn type_name(&self) -> &str {
-        "PaintVarScaleUniform"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("format", self.format())),
-            1usize => Some(Field::new(
-                "paint_offset",
-                FieldType::offset(self.paint_offset(), self.paint()),
-            )),
-            2usize => Some(Field::new("scale", self.scale())),
-            3usize => Some(Field::new("var_index_base", self.var_index_base())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for PaintVarScaleUniform<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl Format<u8> for PaintScaleUniformAroundCenter<'_> {
     const FORMAT: u8 = 22;
 }
@@ -5141,8 +4149,12 @@ impl<'a> MinByteRange<'a> for PaintScaleUniformAroundCenter<'a> {
     }
 }
 
+impl ReadArgs for PaintScaleUniformAroundCenter<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for PaintScaleUniformAroundCenter<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -5233,34 +4245,6 @@ impl<'a> PaintScaleUniformAroundCenter<'a> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for PaintScaleUniformAroundCenter<'a> {
-    fn type_name(&self) -> &str {
-        "PaintScaleUniformAroundCenter"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("format", self.format())),
-            1usize => Some(Field::new(
-                "paint_offset",
-                FieldType::offset(self.paint_offset(), self.paint()),
-            )),
-            2usize => Some(Field::new("scale", self.scale())),
-            3usize => Some(Field::new("center_x", self.center_x())),
-            4usize => Some(Field::new("center_y", self.center_y())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for PaintScaleUniformAroundCenter<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl Format<u8> for PaintVarScaleUniformAroundCenter<'_> {
     const FORMAT: u8 = 23;
 }
@@ -5275,8 +4259,12 @@ impl<'a> MinByteRange<'a> for PaintVarScaleUniformAroundCenter<'a> {
     }
 }
 
+impl ReadArgs for PaintVarScaleUniformAroundCenter<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for PaintVarScaleUniformAroundCenter<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -5383,35 +4371,6 @@ impl<'a> PaintVarScaleUniformAroundCenter<'a> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for PaintVarScaleUniformAroundCenter<'a> {
-    fn type_name(&self) -> &str {
-        "PaintVarScaleUniformAroundCenter"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("format", self.format())),
-            1usize => Some(Field::new(
-                "paint_offset",
-                FieldType::offset(self.paint_offset(), self.paint()),
-            )),
-            2usize => Some(Field::new("scale", self.scale())),
-            3usize => Some(Field::new("center_x", self.center_x())),
-            4usize => Some(Field::new("center_y", self.center_y())),
-            5usize => Some(Field::new("var_index_base", self.var_index_base())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for PaintVarScaleUniformAroundCenter<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl Format<u8> for PaintRotate<'_> {
     const FORMAT: u8 = 24;
 }
@@ -5426,8 +4385,12 @@ impl<'a> MinByteRange<'a> for PaintRotate<'a> {
     }
 }
 
+impl ReadArgs for PaintRotate<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for PaintRotate<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -5491,32 +4454,6 @@ impl<'a> PaintRotate<'a> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for PaintRotate<'a> {
-    fn type_name(&self) -> &str {
-        "PaintRotate"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("format", self.format())),
-            1usize => Some(Field::new(
-                "paint_offset",
-                FieldType::offset(self.paint_offset(), self.paint()),
-            )),
-            2usize => Some(Field::new("angle", self.angle())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for PaintRotate<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl Format<u8> for PaintVarRotate<'_> {
     const FORMAT: u8 = 25;
 }
@@ -5531,8 +4468,12 @@ impl<'a> MinByteRange<'a> for PaintVarRotate<'a> {
     }
 }
 
+impl ReadArgs for PaintVarRotate<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for PaintVarRotate<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -5609,33 +4550,6 @@ impl<'a> PaintVarRotate<'a> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for PaintVarRotate<'a> {
-    fn type_name(&self) -> &str {
-        "PaintVarRotate"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("format", self.format())),
-            1usize => Some(Field::new(
-                "paint_offset",
-                FieldType::offset(self.paint_offset(), self.paint()),
-            )),
-            2usize => Some(Field::new("angle", self.angle())),
-            3usize => Some(Field::new("var_index_base", self.var_index_base())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for PaintVarRotate<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl Format<u8> for PaintRotateAroundCenter<'_> {
     const FORMAT: u8 = 26;
 }
@@ -5650,8 +4564,12 @@ impl<'a> MinByteRange<'a> for PaintRotateAroundCenter<'a> {
     }
 }
 
+impl ReadArgs for PaintRotateAroundCenter<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for PaintRotateAroundCenter<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -5743,34 +4661,6 @@ impl<'a> PaintRotateAroundCenter<'a> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for PaintRotateAroundCenter<'a> {
-    fn type_name(&self) -> &str {
-        "PaintRotateAroundCenter"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("format", self.format())),
-            1usize => Some(Field::new(
-                "paint_offset",
-                FieldType::offset(self.paint_offset(), self.paint()),
-            )),
-            2usize => Some(Field::new("angle", self.angle())),
-            3usize => Some(Field::new("center_x", self.center_x())),
-            4usize => Some(Field::new("center_y", self.center_y())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for PaintRotateAroundCenter<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl Format<u8> for PaintVarRotateAroundCenter<'_> {
     const FORMAT: u8 = 27;
 }
@@ -5785,8 +4675,12 @@ impl<'a> MinByteRange<'a> for PaintVarRotateAroundCenter<'a> {
     }
 }
 
+impl ReadArgs for PaintVarRotateAroundCenter<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for PaintVarRotateAroundCenter<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -5893,35 +4787,6 @@ impl<'a> PaintVarRotateAroundCenter<'a> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for PaintVarRotateAroundCenter<'a> {
-    fn type_name(&self) -> &str {
-        "PaintVarRotateAroundCenter"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("format", self.format())),
-            1usize => Some(Field::new(
-                "paint_offset",
-                FieldType::offset(self.paint_offset(), self.paint()),
-            )),
-            2usize => Some(Field::new("angle", self.angle())),
-            3usize => Some(Field::new("center_x", self.center_x())),
-            4usize => Some(Field::new("center_y", self.center_y())),
-            5usize => Some(Field::new("var_index_base", self.var_index_base())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for PaintVarRotateAroundCenter<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl Format<u8> for PaintSkew<'_> {
     const FORMAT: u8 = 28;
 }
@@ -5936,8 +4801,12 @@ impl<'a> MinByteRange<'a> for PaintSkew<'a> {
     }
 }
 
+impl ReadArgs for PaintSkew<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for PaintSkew<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -6015,33 +4884,6 @@ impl<'a> PaintSkew<'a> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for PaintSkew<'a> {
-    fn type_name(&self) -> &str {
-        "PaintSkew"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("format", self.format())),
-            1usize => Some(Field::new(
-                "paint_offset",
-                FieldType::offset(self.paint_offset(), self.paint()),
-            )),
-            2usize => Some(Field::new("x_skew_angle", self.x_skew_angle())),
-            3usize => Some(Field::new("y_skew_angle", self.y_skew_angle())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for PaintSkew<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl Format<u8> for PaintVarSkew<'_> {
     const FORMAT: u8 = 29;
 }
@@ -6056,8 +4898,12 @@ impl<'a> MinByteRange<'a> for PaintVarSkew<'a> {
     }
 }
 
+impl ReadArgs for PaintVarSkew<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for PaintVarSkew<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -6152,34 +4998,6 @@ impl<'a> PaintVarSkew<'a> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for PaintVarSkew<'a> {
-    fn type_name(&self) -> &str {
-        "PaintVarSkew"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("format", self.format())),
-            1usize => Some(Field::new(
-                "paint_offset",
-                FieldType::offset(self.paint_offset(), self.paint()),
-            )),
-            2usize => Some(Field::new("x_skew_angle", self.x_skew_angle())),
-            3usize => Some(Field::new("y_skew_angle", self.y_skew_angle())),
-            4usize => Some(Field::new("var_index_base", self.var_index_base())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for PaintVarSkew<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl Format<u8> for PaintSkewAroundCenter<'_> {
     const FORMAT: u8 = 30;
 }
@@ -6194,8 +5012,12 @@ impl<'a> MinByteRange<'a> for PaintSkewAroundCenter<'a> {
     }
 }
 
+impl ReadArgs for PaintSkewAroundCenter<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for PaintSkewAroundCenter<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -6301,35 +5123,6 @@ impl<'a> PaintSkewAroundCenter<'a> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for PaintSkewAroundCenter<'a> {
-    fn type_name(&self) -> &str {
-        "PaintSkewAroundCenter"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("format", self.format())),
-            1usize => Some(Field::new(
-                "paint_offset",
-                FieldType::offset(self.paint_offset(), self.paint()),
-            )),
-            2usize => Some(Field::new("x_skew_angle", self.x_skew_angle())),
-            3usize => Some(Field::new("y_skew_angle", self.y_skew_angle())),
-            4usize => Some(Field::new("center_x", self.center_x())),
-            5usize => Some(Field::new("center_y", self.center_y())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for PaintSkewAroundCenter<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl Format<u8> for PaintVarSkewAroundCenter<'_> {
     const FORMAT: u8 = 31;
 }
@@ -6344,8 +5137,12 @@ impl<'a> MinByteRange<'a> for PaintVarSkewAroundCenter<'a> {
     }
 }
 
+impl ReadArgs for PaintVarSkewAroundCenter<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for PaintVarSkewAroundCenter<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -6468,36 +5265,6 @@ impl<'a> PaintVarSkewAroundCenter<'a> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for PaintVarSkewAroundCenter<'a> {
-    fn type_name(&self) -> &str {
-        "PaintVarSkewAroundCenter"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("format", self.format())),
-            1usize => Some(Field::new(
-                "paint_offset",
-                FieldType::offset(self.paint_offset(), self.paint()),
-            )),
-            2usize => Some(Field::new("x_skew_angle", self.x_skew_angle())),
-            3usize => Some(Field::new("y_skew_angle", self.y_skew_angle())),
-            4usize => Some(Field::new("center_x", self.center_x())),
-            5usize => Some(Field::new("center_y", self.center_y())),
-            6usize => Some(Field::new("var_index_base", self.var_index_base())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for PaintVarSkewAroundCenter<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl Format<u8> for PaintComposite<'_> {
     const FORMAT: u8 = 32;
 }
@@ -6512,8 +5279,12 @@ impl<'a> MinByteRange<'a> for PaintComposite<'a> {
     }
 }
 
+impl ReadArgs for PaintComposite<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for PaintComposite<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -6594,36 +5365,6 @@ impl<'a> PaintComposite<'a> {
         let start = self.composite_mode_byte_range().end;
         let end = start + Offset24::RAW_BYTE_LEN;
         start..end
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for PaintComposite<'a> {
-    fn type_name(&self) -> &str {
-        "PaintComposite"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("format", self.format())),
-            1usize => Some(Field::new(
-                "source_paint_offset",
-                FieldType::offset(self.source_paint_offset(), self.source_paint()),
-            )),
-            2usize => Some(Field::new("composite_mode", self.composite_mode())),
-            3usize => Some(Field::new(
-                "backdrop_paint_offset",
-                FieldType::offset(self.backdrop_paint_offset(), self.backdrop_paint()),
-            )),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for PaintComposite<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
     }
 }
 
@@ -6714,12 +5455,5 @@ impl font_types::Scalar for CompositeMode {
     fn from_raw(raw: Self::Raw) -> Self {
         let t = <u8>::from_raw(raw);
         Self::new(t)
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-impl<'a> From<CompositeMode> for FieldType<'a> {
-    fn from(src: CompositeMode) -> FieldType<'a> {
-        (src as u8).into()
     }
 }

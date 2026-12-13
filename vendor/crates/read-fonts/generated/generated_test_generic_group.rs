@@ -21,8 +21,12 @@ impl<'a, T> MinByteRange<'a> for MyLookup<'a, T> {
     }
 }
 
+impl<T> ReadArgs for MyLookup<'_, T> {
+    type Args = ();
+}
+
 impl<'a, T> FontRead<'a> for MyLookup<'a, T> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -78,7 +82,7 @@ impl<'a, T> MyLookup<'a, T> {
     /// A dynamically resolving wrapper for [`subtable_offsets`][Self::subtable_offsets].
     pub fn subtables(&self) -> ArrayOfOffsets<'a, T, Offset16>
     where
-        T: FontRead<'a>,
+        T: FontRead<'a, Args = ()>,
     {
         let data = self.data;
         let offsets = self.subtable_offsets();
@@ -117,32 +121,6 @@ impl<T> Default for MyLookup<'_, T> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a, T: FontRead<'a> + SomeTable<'a> + 'a> SomeTable<'a> for MyLookup<'a, T> {
-    fn type_name(&self) -> &str {
-        "MyLookup"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("lookup_type", self.lookup_type())),
-            1usize => Some(Field::new("sub_table_count", self.sub_table_count())),
-            2usize => Some(Field::new(
-                "subtable_offsets",
-                FieldType::from(self.subtables()),
-            )),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a, T: FontRead<'a> + SomeTable<'a> + 'a> std::fmt::Debug for MyLookup<'a, T> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 /// A concrete subtable with a format field (format group)
 #[derive(Clone)]
 pub enum MySubtable<'a> {
@@ -173,8 +151,12 @@ impl<'a> MySubtable<'a> {
     }
 }
 
+impl ReadArgs for MySubtable<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for MySubtable<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         let format: u16 = data.read_at(0usize)?;
         match format {
             MySubtableFormat1::FORMAT => Ok(Self::Format1(FontRead::read(data)?)),
@@ -199,33 +181,6 @@ impl<'a> MinByteRange<'a> for MySubtable<'a> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> MySubtable<'a> {
-    fn dyn_inner<'b>(&'b self) -> &'b dyn SomeTable<'a> {
-        match self {
-            Self::Format1(table) => table,
-            Self::Format2(table) => table,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-impl std::fmt::Debug for MySubtable<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.dyn_inner().fmt(f)
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for MySubtable<'a> {
-    fn type_name(&self) -> &str {
-        self.dyn_inner().type_name()
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        self.dyn_inner().get_field(idx)
-    }
-}
-
 impl Format<u16> for MySubtableFormat1<'_> {
     const FORMAT: u16 = 1;
 }
@@ -240,8 +195,12 @@ impl<'a> MinByteRange<'a> for MySubtableFormat1<'a> {
     }
 }
 
+impl ReadArgs for MySubtableFormat1<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for MySubtableFormat1<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -295,28 +254,6 @@ impl Default for MySubtableFormat1<'_> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for MySubtableFormat1<'a> {
-    fn type_name(&self) -> &str {
-        "MySubtableFormat1"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("format", self.format())),
-            1usize => Some(Field::new("value", self.value())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for MySubtableFormat1<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl Format<u16> for MySubtableFormat2<'_> {
     const FORMAT: u16 = 2;
 }
@@ -331,8 +268,12 @@ impl<'a> MinByteRange<'a> for MySubtableFormat2<'a> {
     }
 }
 
+impl ReadArgs for MySubtableFormat2<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for MySubtableFormat2<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -386,29 +327,6 @@ impl<'a> MySubtableFormat2<'a> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for MySubtableFormat2<'a> {
-    fn type_name(&self) -> &str {
-        "MySubtableFormat2"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("format", self.format())),
-            1usize => Some(Field::new("count", self.count())),
-            2usize => Some(Field::new("values", self.values())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for MySubtableFormat2<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 /// The group enum dispatching on lookup_type.
 pub enum MyLookupGroup<'a> {
     TypeOne(MyLookup<'a, MySubtable<'a>>),
@@ -421,8 +339,12 @@ impl Default for MyLookupGroup<'_> {
     }
 }
 
+impl ReadArgs for MyLookupGroup<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for MyLookupGroup<'a> {
-    fn read(bytes: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(bytes: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         let discriminant = MyLookup::read_discriminant(bytes)?;
         match discriminant {
             1 => Ok(MyLookupGroup::TypeOne(FontRead::read(bytes)?)),
@@ -445,33 +367,6 @@ impl<'a> MyLookupGroup<'a> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> MyLookupGroup<'a> {
-    fn dyn_inner(&self) -> &(dyn SomeTable<'a> + 'a) {
-        match self {
-            MyLookupGroup::TypeOne(table) => table,
-            MyLookupGroup::TypeTwo(table) => table,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for MyLookupGroup<'a> {
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        self.dyn_inner().get_field(idx)
-    }
-    fn type_name(&self) -> &str {
-        self.dyn_inner().type_name()
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-impl std::fmt::Debug for MyLookupGroup<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.dyn_inner().fmt(f)
-    }
-}
-
 impl<'a> MinByteRange<'a> for ContainsLookupGroup<'a> {
     fn min_byte_range(&self) -> Range<usize> {
         0..self.lookup_offset_byte_range().end
@@ -482,8 +377,12 @@ impl<'a> MinByteRange<'a> for ContainsLookupGroup<'a> {
     }
 }
 
+impl ReadArgs for ContainsLookupGroup<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for ContainsLookupGroup<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -540,30 +439,5 @@ impl Default for ContainsLookupGroup<'_> {
         Self {
             data: FontData::default_table_data(),
         }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for ContainsLookupGroup<'a> {
-    fn type_name(&self) -> &str {
-        "ContainsLookupGroup"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("version", self.version())),
-            1usize => Some(Field::new(
-                "lookup_offset",
-                FieldType::offset(self.lookup_offset(), self.lookup()),
-            )),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for ContainsLookupGroup<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
     }
 }

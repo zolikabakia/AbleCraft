@@ -126,6 +126,10 @@ x11 = [
 name = "eframe"
 path = "src/lib.rs"
 
+[[example]]
+name = "windowless_documents_probe"
+path = "examples/windowless_documents_probe.rs"
+
 [dependencies.ahash]
 version = "0.8.12"
 features = [

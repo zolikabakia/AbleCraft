@@ -401,6 +401,9 @@ impl ViewportRepaintInfo {
 pub type PointerMoveGate =
     Arc<dyn Fn(&Context, ViewportId, Option<Pos2>, Pos2) -> bool + Send + Sync>;
 
+/// Publishes text selected for Cut from the given viewport. Returns whether publication succeeded.
+pub type TextCutPublisher = Arc<dyn Fn(ViewportId, &str) -> bool + Send + Sync>;
+
 // ----------------------------------------------------------------------------
 
 #[derive(Default)]
@@ -450,6 +453,10 @@ struct ContextImpl {
 
     /// Asked by an integration whether a pointer move needs a pass ([`Context::set_pointer_move_gate`]).
     pointer_move_gate: Option<PointerMoveGate>,
+    text_cut_publisher: Option<TextCutPublisher>,
+
+    /// A move of a window runs no pass by itself ([`Context::set_window_move_needs_pass`]).
+    window_move_skips_pass: bool,
 
     /// A pass whose only input was pointer moves leaves its follow-up repaint to the gate: the viewport and the
     /// pointer's place before and after the moves. [`Context::begin_pass`] asks the gate once the context is unlocked.
@@ -2137,6 +2144,22 @@ impl Context {
         self.send_cmd(crate::OutputCommand::CopyText(text));
     }
 
+    /// Sets the publisher that [`crate::TextEdit`] uses to publish a nonempty selection from a regular text field on Cut.
+    /// A failed publication keeps the selection. With `None`, [`crate::TextEdit`] sends a clipboard output command.
+    pub fn set_text_cut_publisher(&self, publisher: Option<TextCutPublisher>) {
+        self.write(|ctx| ctx.text_cut_publisher = publisher);
+    }
+
+    pub(crate) fn publish_text_cut(&self, text: &str) -> bool {
+        let publisher = self.read(|ctx| ctx.text_cut_publisher.clone());
+        if let Some(publisher) = publisher {
+            publisher(self.viewport_id(), text)
+        } else {
+            self.copy_text(text.to_owned());
+            true
+        }
+    }
+
     /// Copy the given image to the system clipboard.
     ///
     /// Note that in web applications, the clipboard is only accessible in secure contexts (e.g.,
@@ -2424,6 +2447,23 @@ impl Context {
     /// With no gate (the default) every move needs a pass, as before. `None` removes the gate.
     pub fn set_pointer_move_gate(&self, gate: Option<PointerMoveGate>) {
         self.write(|ctx| ctx.pointer_move_gate = gate);
+    }
+
+    /// For integrations and apps: whether a move of a window, with its size unchanged, needs a pass.
+    ///
+    /// An integration that supports it (egui-winit) requests no repaint for a window move when this is `false`. The
+    /// window's new place is still part of the input ([`crate::ViewportInfo::outer_rect`]), so the next pass sees it.
+    /// Turn it off when nothing the app shows depends on where its windows are between passes: a pass per move is
+    /// then wasted work, and on Windows it slows the system's move loop, so a dragged window trails the pointer.
+    ///
+    /// `true` by default, as before.
+    pub fn set_window_move_needs_pass(&self, needs_pass: bool) {
+        self.write(|ctx| ctx.window_move_skips_pass = !needs_pass);
+    }
+
+    /// Whether a move of a window needs a pass, as set with [`Self::set_window_move_needs_pass`].
+    pub fn window_move_needs_pass(&self) -> bool {
+        self.read(|ctx| !ctx.window_move_skips_pass)
     }
 
     /// Whether a pointer move from `from` to `to` in `viewport`, with no button held, needs a pass: the answer of the
@@ -5112,23 +5152,36 @@ impl Context {
         &self,
         new_viewport_id: ViewportId,
         builder: ViewportBuilder,
-        mut viewport_ui_cb: impl FnMut(&mut Ui, ViewportClass) -> T,
+        viewport_ui_cb: impl FnMut(&mut Ui, ViewportClass) -> T,
     ) -> T {
+        self.try_show_viewport_immediate(new_viewport_id, builder, viewport_ui_cb)
+            .expect("egui backend is implemented incorrectly - the user callback was never called")
+    }
+
+    /// Like [`Self::show_viewport_immediate`], but returns `None` when the backend cannot
+    /// run the viewport callback, for example if native window or surface creation fails.
+    /// A native app that can recover from a failed document open should use this entry point.
+    pub fn try_show_viewport_immediate<T>(
+        &self,
+        new_viewport_id: ViewportId,
+        builder: ViewportBuilder,
+        mut viewport_ui_cb: impl FnMut(&mut Ui, ViewportClass) -> T,
+    ) -> Option<T> {
         profiling::function_scope!();
 
         if self.embed_viewports() {
-            return self.show_embedded_viewport(new_viewport_id, builder, |ui| {
+            return Some(self.show_embedded_viewport(new_viewport_id, builder, |ui| {
                 viewport_ui_cb(ui, ViewportClass::EmbeddedWindow)
-            });
+            }));
         }
 
         IMMEDIATE_VIEWPORT_RENDERER.with(|immediate_viewport_renderer| {
             let immediate_viewport_renderer = immediate_viewport_renderer.borrow();
             let Some(immediate_viewport_renderer) = immediate_viewport_renderer.as_ref() else {
                 // This egui backend does not support multiple viewports.
-                return self.show_embedded_viewport(new_viewport_id, builder, |ui| {
+                return Some(self.show_embedded_viewport(new_viewport_id, builder, |ui| {
                     viewport_ui_cb(ui, ViewportClass::EmbeddedWindow)
-                });
+                }));
             };
 
             let ids = self.write(|ctx| {
@@ -5160,9 +5213,7 @@ impl Context {
                 immediate_viewport_renderer(self, viewport);
             }
 
-            out.expect(
-                "egui backend is implemented incorrectly - the user callback was never called",
-            )
+            out
         })
     }
 

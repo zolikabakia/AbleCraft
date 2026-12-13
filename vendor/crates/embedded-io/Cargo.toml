@@ -12,7 +12,7 @@
 [package]
 edition = "2021"
 name = "embedded-io"
-version = "0.4.0"
+version = "0.6.1"
 description = "Embedded IO traits"
 readme = "README.md"
 categories = [
@@ -20,54 +20,21 @@ categories = [
     "no-std",
 ]
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/embassy-rs/embedded-io"
+repository = "https://github.com/rust-embedded/embedded-hal"
 
 [package.metadata.docs.rs]
-features = [
-    "std",
-    "async",
-    "defmt",
-    "futures",
-    "tokio",
-]
+features = ["std"]
 rustdoc-args = [
     "--cfg",
     "docsrs",
 ]
 
-[dependencies.defmt]
+[dependencies.defmt-03]
 version = "0.3"
 optional = true
-
-[dependencies.futures]
-version = "0.3.21"
-optional = true
-default-features = false
-
-[dependencies.log]
-version = "0.4.14"
-optional = true
-
-[dependencies.tokio]
-version = "1"
-features = ["net"]
-optional = true
-default-features = false
+package = "defmt"
 
 [features]
 alloc = []
-async = []
-futures = [
-    "std",
-    "async",
-    "dep:futures",
-]
-std = [
-    "alloc",
-    "futures?/std",
-]
-tokio = [
-    "std",
-    "async",
-    "dep:tokio",
-]
+defmt-03 = ["dep:defmt-03"]
+std = ["alloc"]

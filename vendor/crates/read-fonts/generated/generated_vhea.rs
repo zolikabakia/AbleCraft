@@ -20,8 +20,12 @@ impl TopLevelTable for Vhea<'_> {
     const TAG: Tag = Tag::new(b"vhea");
 }
 
+impl ReadArgs for Vhea<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for Vhea<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -57,7 +61,7 @@ impl<'a> Vhea<'a> {
         + u16::RAW_BYTE_LEN);
     basic_table_impls!(impl_the_methods);
 
-    /// The major/minor version (1, 1)
+    /// The major/minor version (1, 0 or 1, 1)
     pub fn version(&self) -> Version16Dot16 {
         let range = self.version_byte_range();
         self.data.read_at(range.start).ok().unwrap()
@@ -250,47 +254,5 @@ impl Default for Vhea<'_> {
         Self {
             data: FontData::default_table_data(),
         }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for Vhea<'a> {
-    fn type_name(&self) -> &str {
-        "Vhea"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("version", self.version())),
-            1usize => Some(Field::new("ascender", self.ascender())),
-            2usize => Some(Field::new("descender", self.descender())),
-            3usize => Some(Field::new("line_gap", self.line_gap())),
-            4usize => Some(Field::new("advance_height_max", self.advance_height_max())),
-            5usize => Some(Field::new(
-                "min_top_side_bearing",
-                self.min_top_side_bearing(),
-            )),
-            6usize => Some(Field::new(
-                "min_bottom_side_bearing",
-                self.min_bottom_side_bearing(),
-            )),
-            7usize => Some(Field::new("y_max_extent", self.y_max_extent())),
-            8usize => Some(Field::new("caret_slope_rise", self.caret_slope_rise())),
-            9usize => Some(Field::new("caret_slope_run", self.caret_slope_run())),
-            10usize => Some(Field::new("caret_offset", self.caret_offset())),
-            11usize => Some(Field::new("metric_data_format", self.metric_data_format())),
-            12usize => Some(Field::new(
-                "number_of_long_ver_metrics",
-                self.number_of_long_ver_metrics(),
-            )),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for Vhea<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
     }
 }

@@ -20,8 +20,12 @@ impl TopLevelTable for Gvar<'_> {
     const TAG: Tag = Tag::new(b"gvar");
 }
 
+impl ReadArgs for Gvar<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for Gvar<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -79,7 +83,7 @@ impl<'a> Gvar<'a> {
     pub fn shared_tuples(&self) -> Result<SharedTuples<'a>, ReadError> {
         let data = self.data;
         let args = (self.shared_tuple_count(), self.axis_count());
-        self.shared_tuples_offset().resolve_with_args(data, &args)
+        self.shared_tuples_offset().resolve_with_args(data, args)
     }
 
     /// The number of glyphs in this font. This must match the number
@@ -108,9 +112,7 @@ impl<'a> Gvar<'a> {
     /// GlyphVariationData table.
     pub fn glyph_variation_data_offsets(&self) -> ComputedArray<'a, U16Or32> {
         let range = self.glyph_variation_data_offsets_byte_range();
-        self.data
-            .read_with_args(range, &self.flags())
-            .unwrap_or_default()
+        ComputedArray::new(self.data, range, self.flags()).unwrap_or_default()
     }
 
     pub fn version_byte_range(&self) -> Range<usize> {
@@ -160,7 +162,7 @@ impl<'a> Gvar<'a> {
         let start = self.glyph_variation_data_array_offset_byte_range().end;
         let end = start
             + (transforms::add(glyph_count, 1_usize))
-                .saturating_mul(<U16Or32 as ComputeSize>::compute_size(&self.flags()).unwrap_or(0));
+                .saturating_mul(<U16Or32 as ComputeSize>::compute_size(self.flags()).unwrap_or(0));
         start..end
     }
 }
@@ -172,43 +174,6 @@ impl Default for Gvar<'_> {
         Self {
             data: FontData::default_table_data(),
         }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for Gvar<'a> {
-    fn type_name(&self) -> &str {
-        "Gvar"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("version", self.version())),
-            1usize => Some(Field::new("axis_count", self.axis_count())),
-            2usize => Some(Field::new("shared_tuple_count", self.shared_tuple_count())),
-            3usize => Some(Field::new(
-                "shared_tuples_offset",
-                FieldType::offset(self.shared_tuples_offset(), self.shared_tuples()),
-            )),
-            4usize => Some(Field::new("glyph_count", self.glyph_count())),
-            5usize => Some(Field::new("flags", self.flags())),
-            6usize => Some(Field::new(
-                "glyph_variation_data_array_offset",
-                self.glyph_variation_data_array_offset(),
-            )),
-            7usize => Some(Field::new(
-                "glyph_variation_data_offsets",
-                traversal::FieldType::Unknown,
-            )),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for Gvar<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
     }
 }
 
@@ -506,13 +471,6 @@ impl font_types::Scalar for GvarFlags {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> From<GvarFlags> for FieldType<'a> {
-    fn from(src: GvarFlags) -> FieldType<'a> {
-        src.bits().into()
-    }
-}
-
 impl<'a> MinByteRange<'a> for SharedTuples<'a> {
     fn min_byte_range(&self) -> Range<usize> {
         0..self.tuples_byte_range().end
@@ -527,9 +485,9 @@ impl ReadArgs for SharedTuples<'_> {
     type Args = (u16, u16);
 }
 
-impl<'a> FontReadWithArgs<'a> for SharedTuples<'a> {
-    fn read_with_args(data: FontData<'a>, args: &(u16, u16)) -> Result<Self, ReadError> {
-        let (shared_tuple_count, axis_count) = *args;
+impl<'a> FontRead<'a> for SharedTuples<'a> {
+    fn read_with_args(data: FontData<'a>, args: (u16, u16)) -> Result<Self, ReadError> {
+        let (shared_tuple_count, axis_count) = args;
 
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
@@ -554,7 +512,7 @@ impl<'a> SharedTuples<'a> {
         axis_count: u16,
     ) -> Result<Self, ReadError> {
         let args = (shared_tuple_count, axis_count);
-        Self::read_with_args(data, &args)
+        Self::read_with_args(data, args)
     }
 }
 
@@ -573,9 +531,7 @@ impl<'a> SharedTuples<'a> {
 
     pub fn tuples(&self) -> ComputedArray<'a, Tuple<'a>> {
         let range = self.tuples_byte_range();
-        self.data
-            .read_with_args(range, &self.axis_count())
-            .unwrap_or_default()
+        ComputedArray::new(self.data, range, self.axis_count()).unwrap_or_default()
     }
 
     pub(crate) fn shared_tuple_count(&self) -> u16 {
@@ -591,7 +547,7 @@ impl<'a> SharedTuples<'a> {
         let start = 0;
         let end = start
             + (transforms::to_usize(shared_tuple_count)).saturating_mul(
-                <Tuple as ComputeSize>::compute_size(&self.axis_count()).unwrap_or(0),
+                <Tuple as ComputeSize>::compute_size(self.axis_count()).unwrap_or(0),
             );
         start..end
     }
@@ -610,30 +566,6 @@ impl Default for SharedTuples<'_> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for SharedTuples<'a> {
-    fn type_name(&self) -> &str {
-        "SharedTuples"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new(
-                "tuples",
-                traversal::FieldType::computed_array("Tuple", self.tuples(), self.offset_data()),
-            )),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for SharedTuples<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl<'a> MinByteRange<'a> for GlyphVariationDataHeader<'a> {
     fn min_byte_range(&self) -> Range<usize> {
         0..self.tuple_variation_headers_byte_range().end
@@ -644,8 +576,12 @@ impl<'a> MinByteRange<'a> for GlyphVariationDataHeader<'a> {
     }
 }
 
+impl ReadArgs for GlyphVariationDataHeader<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for GlyphVariationDataHeader<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -724,37 +660,5 @@ impl Default for GlyphVariationDataHeader<'_> {
         Self {
             data: FontData::default_table_data(),
         }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for GlyphVariationDataHeader<'a> {
-    fn type_name(&self) -> &str {
-        "GlyphVariationDataHeader"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new(
-                "tuple_variation_count",
-                traversal::FieldType::Unknown,
-            )),
-            1usize => Some(Field::new(
-                "serialized_data_offset",
-                traversal::FieldType::Unknown,
-            )),
-            2usize => Some(Field::new(
-                "tuple_variation_headers",
-                traversal::FieldType::Unknown,
-            )),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for GlyphVariationDataHeader<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
     }
 }

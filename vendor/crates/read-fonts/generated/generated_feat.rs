@@ -20,8 +20,12 @@ impl TopLevelTable for Feat<'_> {
     const TAG: Tag = Tag::new(b"feat");
 }
 
+impl ReadArgs for Feat<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for Feat<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -104,36 +108,6 @@ impl Default for Feat<'_> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for Feat<'a> {
-    fn type_name(&self) -> &str {
-        "Feat"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("version", self.version())),
-            1usize => Some(Field::new("feature_name_count", self.feature_name_count())),
-            2usize => Some(Field::new(
-                "names",
-                traversal::FieldType::array_of_records(
-                    stringify!(FeatureName),
-                    self.names(),
-                    self.offset_data(),
-                ),
-            )),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for Feat<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 /// Type, flags and names for a feature.
 #[derive(Clone, Debug, Copy, bytemuck :: AnyBitPattern)]
 #[repr(C)]
@@ -179,7 +153,7 @@ impl FeatureName {
     /// By calling its `offset_data` method.
     pub fn setting_table<'a>(&self, data: FontData<'a>) -> Result<SettingNameArray<'a>, ReadError> {
         let args = self.n_settings();
-        self.setting_table_offset().resolve_with_args(data, &args)
+        self.setting_table_offset().resolve_with_args(data, args)
     }
 
     /// Flags associated with the feature type.
@@ -201,27 +175,6 @@ impl FixedSize for FeatureName {
         + NameId::RAW_BYTE_LEN;
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeRecord<'a> for FeatureName {
-    fn traverse(self, data: FontData<'a>) -> RecordResolver<'a> {
-        RecordResolver {
-            name: "FeatureName",
-            get_field: Box::new(move |idx, _data| match idx {
-                0usize => Some(Field::new("feature", self.feature())),
-                1usize => Some(Field::new("n_settings", self.n_settings())),
-                2usize => Some(Field::new(
-                    "setting_table_offset",
-                    FieldType::offset(self.setting_table_offset(), self.setting_table(_data)),
-                )),
-                3usize => Some(Field::new("feature_flags", self.feature_flags())),
-                4usize => Some(Field::new("name_index", self.name_index())),
-                _ => None,
-            }),
-            data,
-        }
-    }
-}
-
 impl<'a> MinByteRange<'a> for SettingNameArray<'a> {
     fn min_byte_range(&self) -> Range<usize> {
         0..self.settings_byte_range().end
@@ -236,9 +189,9 @@ impl ReadArgs for SettingNameArray<'_> {
     type Args = u16;
 }
 
-impl<'a> FontReadWithArgs<'a> for SettingNameArray<'a> {
-    fn read_with_args(data: FontData<'a>, args: &u16) -> Result<Self, ReadError> {
-        let n_settings = *args;
+impl<'a> FontRead<'a> for SettingNameArray<'a> {
+    fn read_with_args(data: FontData<'a>, args: u16) -> Result<Self, ReadError> {
+        let n_settings = args;
 
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
@@ -255,7 +208,7 @@ impl<'a> SettingNameArray<'a> {
     /// parsed.
     pub fn read(data: FontData<'a>, n_settings: u16) -> Result<Self, ReadError> {
         let args = n_settings;
-        Self::read_with_args(data, &args)
+        Self::read_with_args(data, args)
     }
 }
 
@@ -303,34 +256,6 @@ impl Default for SettingNameArray<'_> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for SettingNameArray<'a> {
-    fn type_name(&self) -> &str {
-        "SettingNameArray"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new(
-                "settings",
-                traversal::FieldType::array_of_records(
-                    stringify!(SettingName),
-                    self.settings(),
-                    self.offset_data(),
-                ),
-            )),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for SettingNameArray<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 /// Associates a setting with a name identifier.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Copy, bytemuck :: AnyBitPattern)]
 #[repr(C)]
@@ -356,19 +281,4 @@ impl SettingName {
 
 impl FixedSize for SettingName {
     const RAW_BYTE_LEN: usize = u16::RAW_BYTE_LEN + NameId::RAW_BYTE_LEN;
-}
-
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeRecord<'a> for SettingName {
-    fn traverse(self, data: FontData<'a>) -> RecordResolver<'a> {
-        RecordResolver {
-            name: "SettingName",
-            get_field: Box::new(move |idx, _data| match idx {
-                0usize => Some(Field::new("setting", self.setting())),
-                1usize => Some(Field::new("name_index", self.name_index())),
-                _ => None,
-            }),
-            data,
-        }
-    }
 }

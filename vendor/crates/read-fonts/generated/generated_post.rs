@@ -20,8 +20,12 @@ impl TopLevelTable for Post<'_> {
     const TAG: Tag = Tag::new(b"post");
 }
 
+impl ReadArgs for Post<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for Post<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -241,47 +245,5 @@ impl Default for Post<'_> {
         Self {
             data: FontData::default_table_data(),
         }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for Post<'a> {
-    fn type_name(&self) -> &str {
-        "Post"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("version", self.version())),
-            1usize => Some(Field::new("italic_angle", self.italic_angle())),
-            2usize => Some(Field::new("underline_position", self.underline_position())),
-            3usize => Some(Field::new(
-                "underline_thickness",
-                self.underline_thickness(),
-            )),
-            4usize => Some(Field::new("is_fixed_pitch", self.is_fixed_pitch())),
-            5usize => Some(Field::new("min_mem_type42", self.min_mem_type42())),
-            6usize => Some(Field::new("max_mem_type42", self.max_mem_type42())),
-            7usize => Some(Field::new("min_mem_type1", self.min_mem_type1())),
-            8usize => Some(Field::new("max_mem_type1", self.max_mem_type1())),
-            9usize if self.version().compatible((2u16, 0u16)) => {
-                Some(Field::new("num_glyphs", self.num_glyphs().unwrap()))
-            }
-            10usize if self.version().compatible((2u16, 0u16)) => Some(Field::new(
-                "glyph_name_index",
-                self.glyph_name_index().unwrap(),
-            )),
-            11usize if self.version().compatible((2u16, 0u16)) => {
-                Some(Field::new("string_data", self.traverse_string_data()))
-            }
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for Post<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
     }
 }

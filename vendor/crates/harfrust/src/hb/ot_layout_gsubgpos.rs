@@ -11,7 +11,7 @@ use super::ot_layout_common::*;
 use super::set_digest::hb_set_digest_t;
 use crate::hb::ot::{ClassDefInfo, CoverageInfo};
 use crate::hb::ot_layout_gsubgpos::OT::check_glyph_property;
-use crate::hb::unicode::GeneralCategory;
+use crate::unicode::GeneralCategory;
 use alloc::boxed::Box;
 use read_fonts::tables::layout::SequenceLookupRecord;
 use read_fonts::types::GlyphId;
@@ -143,7 +143,7 @@ pub fn match_input(
             }
         }
 
-        total_component_count += this.lig_num_comps();
+        total_component_count += this.lig_num_comps_in_ligation();
     }
 
     *end_position = iter.index() + 1;
@@ -952,8 +952,13 @@ pub mod OT {
             let saved_props = self.lookup_props;
             let saved_index = self.lookup_index;
 
-            self.match_positions.resize(self.match_positions_len, 0);
-            let saved_match_positions = self.match_positions.clone();
+            // The nested lookup never reads our match positions, so save by
+            // moving them out rather than cloning. The replacement must keep
+            // the len >= 1 invariant (match_input's count == 1 fast path
+            // writes match_positions[0] without resizing); it stays inline in
+            // the SmallVec, so no allocation happens here.
+            let saved_match_positions =
+                core::mem::replace(&mut self.match_positions, MatchPositions::from_elem(0, 1));
             let saved_match_positions_len = self.match_positions_len;
 
             self.lookup_index = sub_lookup_index;
@@ -1148,7 +1153,7 @@ pub fn ligate_input(
 
         let cur = ctx.buffer.cur(0);
         last_lig_id = cur.lig_id();
-        last_num_comps = cur.lig_num_comps();
+        last_num_comps = cur.lig_num_comps_in_ligation();
         comps_so_far += last_num_comps;
 
         // Skip the base glyph.

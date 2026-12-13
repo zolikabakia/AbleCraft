@@ -1,12 +1,12 @@
 [package]
 name = "tiny-skia"
-version = "0.11.4"
+version = "0.12.0"
 authors = ["Yevhenii Reizner <razrfalcon@gmail.com>"]
-edition = "2018"
+edition = "2021"
 description = "A tiny Skia subset ported to Rust."
 documentation = "https://docs.rs/tiny-skia/"
 readme = "README.md"
-repository = "https://github.com/RazrFalcon/tiny-skia"
+repository = "https://github.com/linebender/tiny-skia"
 license = "BSD-3-Clause"
 keywords = ["2d", "rendering", "skia"]
 categories = ["rendering"]
@@ -15,13 +15,13 @@ categories = ["rendering"]
 members = ["path"]
 
 [dependencies]
-arrayref = "0.3.6"
+arrayref = "0.3.9"
 arrayvec = { version = "0.7", default-features = false }
-bytemuck = { version = "1.12", features = ["aarch64_simd"] }
+bytemuck = { version = "1.24", features = ["aarch64_simd"] }
 cfg-if = "1"
 log = "0.4"
-png = { version = "0.17", optional = true }
-tiny-skia-path = { version = "0.11.4", path = "path", default-features = false }
+png = { version = "0.18", optional = true }
+tiny-skia-path = { version = "0.12.0", path = "path", default-features = false }
 
 [features]
 default = ["std", "simd", "png-format"]
@@ -31,10 +31,10 @@ default = ["std", "simd", "png-format"]
 std = ["tiny-skia-path/std"]
 no-std-float = ["tiny-skia-path/no-std-float"]
 
-# Enables SIMD instructions on x86 (from SSE up to AVX2), WebAssembly (SIMD128)
-# and AArch64 (Neon).
+# Enables SIMD instructions on x86 (from SSE up to AVX2), WebAssembly (SIMD128,
+# Relaxed SIMD) and AArch64 (Neon).
 # Has no effect on other targets. Present mainly for testing.
 simd = []
 
 # Allows loading and saving `Pixmap` as PNG.
-png-format = ["std", "png"]
+png-format = ["std", "dep:png"]

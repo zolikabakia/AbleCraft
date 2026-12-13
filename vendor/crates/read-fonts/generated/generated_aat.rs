@@ -49,8 +49,12 @@ impl<'a> Lookup<'a> {
     }
 }
 
+impl ReadArgs for Lookup<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for Lookup<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         let format: u16 = data.read_at(0usize)?;
         match format {
             Lookup0::FORMAT => Ok(Self::Format0(FontRead::read(data)?)),
@@ -87,37 +91,6 @@ impl<'a> MinByteRange<'a> for Lookup<'a> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> Lookup<'a> {
-    fn dyn_inner<'b>(&'b self) -> &'b dyn SomeTable<'a> {
-        match self {
-            Self::Format0(table) => table,
-            Self::Format2(table) => table,
-            Self::Format4(table) => table,
-            Self::Format6(table) => table,
-            Self::Format8(table) => table,
-            Self::Format10(table) => table,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-impl std::fmt::Debug for Lookup<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.dyn_inner().fmt(f)
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for Lookup<'a> {
-    fn type_name(&self) -> &str {
-        self.dyn_inner().type_name()
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        self.dyn_inner().get_field(idx)
-    }
-}
-
 impl Format<u16> for Lookup0<'_> {
     const FORMAT: u16 = 0;
 }
@@ -132,8 +105,12 @@ impl<'a> MinByteRange<'a> for Lookup0<'a> {
     }
 }
 
+impl ReadArgs for Lookup0<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for Lookup0<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -190,28 +167,6 @@ impl Default for Lookup0<'_> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for Lookup0<'a> {
-    fn type_name(&self) -> &str {
-        "Lookup0"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("format", self.format())),
-            1usize => Some(Field::new("values_data", self.values_data())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for Lookup0<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl Format<u16> for Lookup2<'_> {
     const FORMAT: u16 = 2;
 }
@@ -226,8 +181,12 @@ impl<'a> MinByteRange<'a> for Lookup2<'a> {
     }
 }
 
+impl ReadArgs for Lookup2<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for Lookup2<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -343,33 +302,6 @@ impl<'a> Lookup2<'a> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for Lookup2<'a> {
-    fn type_name(&self) -> &str {
-        "Lookup2"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("format", self.format())),
-            1usize => Some(Field::new("unit_size", self.unit_size())),
-            2usize => Some(Field::new("n_units", self.n_units())),
-            3usize => Some(Field::new("search_range", self.search_range())),
-            4usize => Some(Field::new("entry_selector", self.entry_selector())),
-            5usize => Some(Field::new("range_shift", self.range_shift())),
-            6usize => Some(Field::new("segments_data", self.segments_data())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for Lookup2<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl Format<u16> for Lookup4<'_> {
     const FORMAT: u16 = 4;
 }
@@ -384,8 +316,12 @@ impl<'a> MinByteRange<'a> for Lookup4<'a> {
     }
 }
 
+impl ReadArgs for Lookup4<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for Lookup4<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -499,40 +435,6 @@ impl<'a> Lookup4<'a> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for Lookup4<'a> {
-    fn type_name(&self) -> &str {
-        "Lookup4"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("format", self.format())),
-            1usize => Some(Field::new("unit_size", self.unit_size())),
-            2usize => Some(Field::new("n_units", self.n_units())),
-            3usize => Some(Field::new("search_range", self.search_range())),
-            4usize => Some(Field::new("entry_selector", self.entry_selector())),
-            5usize => Some(Field::new("range_shift", self.range_shift())),
-            6usize => Some(Field::new(
-                "segments",
-                traversal::FieldType::array_of_records(
-                    stringify!(LookupSegment4),
-                    self.segments(),
-                    self.offset_data(),
-                ),
-            )),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for Lookup4<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 /// Lookup segment for format 4.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Copy, bytemuck :: AnyBitPattern)]
 #[repr(C)]
@@ -567,22 +469,6 @@ impl FixedSize for LookupSegment4 {
     const RAW_BYTE_LEN: usize = u16::RAW_BYTE_LEN + u16::RAW_BYTE_LEN + u16::RAW_BYTE_LEN;
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeRecord<'a> for LookupSegment4 {
-    fn traverse(self, data: FontData<'a>) -> RecordResolver<'a> {
-        RecordResolver {
-            name: "LookupSegment4",
-            get_field: Box::new(move |idx, _data| match idx {
-                0usize => Some(Field::new("last_glyph", self.last_glyph())),
-                1usize => Some(Field::new("first_glyph", self.first_glyph())),
-                2usize => Some(Field::new("value_offset", self.value_offset())),
-                _ => None,
-            }),
-            data,
-        }
-    }
-}
-
 impl Format<u16> for Lookup6<'_> {
     const FORMAT: u16 = 6;
 }
@@ -597,8 +483,12 @@ impl<'a> MinByteRange<'a> for Lookup6<'a> {
     }
 }
 
+impl ReadArgs for Lookup6<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for Lookup6<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -713,33 +603,6 @@ impl<'a> Lookup6<'a> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for Lookup6<'a> {
-    fn type_name(&self) -> &str {
-        "Lookup6"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("format", self.format())),
-            1usize => Some(Field::new("unit_size", self.unit_size())),
-            2usize => Some(Field::new("n_units", self.n_units())),
-            3usize => Some(Field::new("search_range", self.search_range())),
-            4usize => Some(Field::new("entry_selector", self.entry_selector())),
-            5usize => Some(Field::new("range_shift", self.range_shift())),
-            6usize => Some(Field::new("entries_data", self.entries_data())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for Lookup6<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl Format<u16> for Lookup8<'_> {
     const FORMAT: u16 = 8;
 }
@@ -754,8 +617,12 @@ impl<'a> MinByteRange<'a> for Lookup8<'a> {
     }
 }
 
+impl ReadArgs for Lookup8<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for Lookup8<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -828,30 +695,6 @@ impl<'a> Lookup8<'a> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for Lookup8<'a> {
-    fn type_name(&self) -> &str {
-        "Lookup8"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("format", self.format())),
-            1usize => Some(Field::new("first_glyph", self.first_glyph())),
-            2usize => Some(Field::new("glyph_count", self.glyph_count())),
-            3usize => Some(Field::new("value_array", self.value_array())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for Lookup8<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl Format<u16> for Lookup10<'_> {
     const FORMAT: u16 = 10;
 }
@@ -866,8 +709,12 @@ impl<'a> MinByteRange<'a> for Lookup10<'a> {
     }
 }
 
+impl ReadArgs for Lookup10<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for Lookup10<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -957,31 +804,6 @@ impl<'a> Lookup10<'a> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for Lookup10<'a> {
-    fn type_name(&self) -> &str {
-        "Lookup10"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("format", self.format())),
-            1usize => Some(Field::new("unit_size", self.unit_size())),
-            2usize => Some(Field::new("first_glyph", self.first_glyph())),
-            3usize => Some(Field::new("glyph_count", self.glyph_count())),
-            4usize => Some(Field::new("values_data", self.values_data())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for Lookup10<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl<'a> MinByteRange<'a> for StateHeader<'a> {
     fn min_byte_range(&self) -> Range<usize> {
         0..self.entry_table_offset_byte_range().end
@@ -992,8 +814,12 @@ impl<'a> MinByteRange<'a> for StateHeader<'a> {
     }
 }
 
+impl ReadArgs for StateHeader<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for StateHeader<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -1094,39 +920,6 @@ impl Default for StateHeader<'_> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for StateHeader<'a> {
-    fn type_name(&self) -> &str {
-        "StateHeader"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("state_size", self.state_size())),
-            1usize => Some(Field::new(
-                "class_table_offset",
-                FieldType::offset(self.class_table_offset(), self.class_table()),
-            )),
-            2usize => Some(Field::new(
-                "state_array_offset",
-                FieldType::offset(self.state_array_offset(), self.state_array()),
-            )),
-            3usize => Some(Field::new(
-                "entry_table_offset",
-                FieldType::offset(self.entry_table_offset(), self.entry_table()),
-            )),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for StateHeader<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl<'a> MinByteRange<'a> for ClassSubtable<'a> {
     fn min_byte_range(&self) -> Range<usize> {
         0..self.class_array_byte_range().end
@@ -1137,8 +930,12 @@ impl<'a> MinByteRange<'a> for ClassSubtable<'a> {
     }
 }
 
+impl ReadArgs for ClassSubtable<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for ClassSubtable<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -1207,29 +1004,6 @@ impl Default for ClassSubtable<'_> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for ClassSubtable<'a> {
-    fn type_name(&self) -> &str {
-        "ClassSubtable"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("first_glyph", self.first_glyph())),
-            1usize => Some(Field::new("n_glyphs", self.n_glyphs())),
-            2usize => Some(Field::new("class_array", self.class_array())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for ClassSubtable<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl<'a> MinByteRange<'a> for RawBytes<'a> {
     fn min_byte_range(&self) -> Range<usize> {
         0..self.data_byte_range().end
@@ -1240,8 +1014,12 @@ impl<'a> MinByteRange<'a> for RawBytes<'a> {
     }
 }
 
+impl ReadArgs for RawBytes<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for RawBytes<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -1285,27 +1063,6 @@ impl Default for RawBytes<'_> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for RawBytes<'a> {
-    fn type_name(&self) -> &str {
-        "RawBytes"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("data", self.data())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for RawBytes<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl<'a> MinByteRange<'a> for StxHeader<'a> {
     fn min_byte_range(&self) -> Range<usize> {
         0..self.entry_table_offset_byte_range().end
@@ -1316,8 +1073,12 @@ impl<'a> MinByteRange<'a> for StxHeader<'a> {
     }
 }
 
+impl ReadArgs for StxHeader<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for StxHeader<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -1417,39 +1178,6 @@ impl Default for StxHeader<'_> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for StxHeader<'a> {
-    fn type_name(&self) -> &str {
-        "StxHeader"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("n_classes", self.n_classes())),
-            1usize => Some(Field::new(
-                "class_table_offset",
-                FieldType::offset(self.class_table_offset(), self.class_table()),
-            )),
-            2usize => Some(Field::new(
-                "state_array_offset",
-                FieldType::offset(self.state_array_offset(), self.state_array()),
-            )),
-            3usize => Some(Field::new(
-                "entry_table_offset",
-                FieldType::offset(self.entry_table_offset(), self.entry_table()),
-            )),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for StxHeader<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl<'a> MinByteRange<'a> for RawWords<'a> {
     fn min_byte_range(&self) -> Range<usize> {
         0..self.data_byte_range().end
@@ -1460,8 +1188,12 @@ impl<'a> MinByteRange<'a> for RawWords<'a> {
     }
 }
 
+impl ReadArgs for RawWords<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for RawWords<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -1502,26 +1234,5 @@ impl Default for RawWords<'_> {
         Self {
             data: FontData::default_table_data(),
         }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for RawWords<'a> {
-    fn type_name(&self) -> &str {
-        "RawWords"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("data", self.data())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for RawWords<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
     }
 }

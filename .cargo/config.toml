@@ -2,20 +2,14 @@
 replace-with = "vendored-sources"
 
 # craft-libs' egui and winit forks (Cargo.toml [patch.crates-io]) come from git: vendored too
-[source."git+https://github.com/storytold/egui.git?rev=14c39fed181756be6f357c284354e0ab55b64443"]
+[source."git+https://github.com/storytold/egui.git?rev=dab3e05b3ee4636814834c5d846e12ebcf133dc6"]
 git = "https://github.com/storytold/egui.git"
-rev = "14c39fed181756be6f357c284354e0ab55b64443"
+rev = "dab3e05b3ee4636814834c5d846e12ebcf133dc6"
 replace-with = "vendored-sources"
 
-[source."git+https://github.com/storytold/winit.git?rev=a517b3846ee8457d84ee4975110bfda6797c44dc"]
+[source."git+https://github.com/storytold/winit.git?rev=60d49bec0ab21a0f085dd0f89587771d42fdeda4"]
 git = "https://github.com/storytold/winit.git"
-rev = "a517b3846ee8457d84ee4975110bfda6797c44dc"
-replace-with = "vendored-sources"
-
-# craft-svg's path geometry (VectorCraft, storytold) comes from git too
-[source."git+https://github.com/storytold/vectorcraft.git?rev=6b3a6b8788ebcb420d69449199cbdf323888d27e"]
-git = "https://github.com/storytold/vectorcraft.git"
-rev = "6b3a6b8788ebcb420d69449199cbdf323888d27e"
+rev = "60d49bec0ab21a0f085dd0f89587771d42fdeda4"
 replace-with = "vendored-sources"
 
 [source.vendored-sources]

@@ -15,8 +15,12 @@ impl<'a> MinByteRange<'a> for CffHeader<'a> {
     }
 }
 
+impl ReadArgs for CffHeader<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for CffHeader<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -123,32 +127,6 @@ impl Default for CffHeader<'_> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for CffHeader<'a> {
-    fn type_name(&self) -> &str {
-        "CffHeader"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("major", self.major())),
-            1usize => Some(Field::new("minor", self.minor())),
-            2usize => Some(Field::new("hdr_size", self.hdr_size())),
-            3usize => Some(Field::new("off_size", self.off_size())),
-            4usize => Some(Field::new("_padding", self._padding())),
-            5usize => Some(Field::new("trailing_data", self.trailing_data())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for CffHeader<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl<'a> MinByteRange<'a> for Index<'a> {
     fn min_byte_range(&self) -> Range<usize> {
         0..self.data_byte_range().end
@@ -159,8 +137,12 @@ impl<'a> MinByteRange<'a> for Index<'a> {
     }
 }
 
+impl ReadArgs for Index<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for Index<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -243,30 +225,6 @@ impl Default for Index<'_> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for Index<'a> {
-    fn type_name(&self) -> &str {
-        "Index"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("count", self.count())),
-            1usize => Some(Field::new("off_size", self.off_size())),
-            2usize => Some(Field::new("offsets", self.offsets())),
-            3usize => Some(Field::new("data", self.data())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for Index<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 /// Associates a glyph identifier with a Font DICT.
 #[derive(Clone)]
 pub enum FdSelect<'a> {
@@ -301,8 +259,12 @@ impl<'a> FdSelect<'a> {
     }
 }
 
+impl ReadArgs for FdSelect<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for FdSelect<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         let format: u8 = data.read_at(0usize)?;
         match format {
             FdSelectFormat0::FORMAT => Ok(Self::Format0(FontRead::read(data)?)),
@@ -330,34 +292,6 @@ impl<'a> MinByteRange<'a> for FdSelect<'a> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> FdSelect<'a> {
-    fn dyn_inner<'b>(&'b self) -> &'b dyn SomeTable<'a> {
-        match self {
-            Self::Format0(table) => table,
-            Self::Format3(table) => table,
-            Self::Format4(table) => table,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-impl std::fmt::Debug for FdSelect<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.dyn_inner().fmt(f)
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for FdSelect<'a> {
-    fn type_name(&self) -> &str {
-        self.dyn_inner().type_name()
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        self.dyn_inner().get_field(idx)
-    }
-}
-
 impl Format<u8> for FdSelectFormat0<'_> {
     const FORMAT: u8 = 0;
 }
@@ -372,8 +306,12 @@ impl<'a> MinByteRange<'a> for FdSelectFormat0<'a> {
     }
 }
 
+impl ReadArgs for FdSelectFormat0<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for FdSelectFormat0<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -431,28 +369,6 @@ impl Default for FdSelectFormat0<'_> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for FdSelectFormat0<'a> {
-    fn type_name(&self) -> &str {
-        "FdSelectFormat0"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("format", self.format())),
-            1usize => Some(Field::new("fds", self.fds())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for FdSelectFormat0<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl Format<u8> for FdSelectFormat3<'_> {
     const FORMAT: u8 = 3;
 }
@@ -467,8 +383,12 @@ impl<'a> MinByteRange<'a> for FdSelectFormat3<'a> {
     }
 }
 
+impl ReadArgs for FdSelectFormat3<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for FdSelectFormat3<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -539,37 +459,6 @@ impl<'a> FdSelectFormat3<'a> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for FdSelectFormat3<'a> {
-    fn type_name(&self) -> &str {
-        "FdSelectFormat3"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("format", self.format())),
-            1usize => Some(Field::new("n_ranges", self.n_ranges())),
-            2usize => Some(Field::new(
-                "ranges",
-                traversal::FieldType::array_of_records(
-                    stringify!(FdSelectRange3),
-                    self.ranges(),
-                    self.offset_data(),
-                ),
-            )),
-            3usize => Some(Field::new("sentinel", self.sentinel())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for FdSelectFormat3<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 /// Range struct for FdSelect format 3.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Copy, bytemuck :: AnyBitPattern)]
 #[repr(C)]
@@ -597,21 +486,6 @@ impl FixedSize for FdSelectRange3 {
     const RAW_BYTE_LEN: usize = u16::RAW_BYTE_LEN + u8::RAW_BYTE_LEN;
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeRecord<'a> for FdSelectRange3 {
-    fn traverse(self, data: FontData<'a>) -> RecordResolver<'a> {
-        RecordResolver {
-            name: "FdSelectRange3",
-            get_field: Box::new(move |idx, _data| match idx {
-                0usize => Some(Field::new("first", self.first())),
-                1usize => Some(Field::new("fd", self.fd())),
-                _ => None,
-            }),
-            data,
-        }
-    }
-}
-
 impl Format<u8> for FdSelectFormat4<'_> {
     const FORMAT: u8 = 4;
 }
@@ -626,8 +500,12 @@ impl<'a> MinByteRange<'a> for FdSelectFormat4<'a> {
     }
 }
 
+impl ReadArgs for FdSelectFormat4<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for FdSelectFormat4<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -698,37 +576,6 @@ impl<'a> FdSelectFormat4<'a> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for FdSelectFormat4<'a> {
-    fn type_name(&self) -> &str {
-        "FdSelectFormat4"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("format", self.format())),
-            1usize => Some(Field::new("n_ranges", self.n_ranges())),
-            2usize => Some(Field::new(
-                "ranges",
-                traversal::FieldType::array_of_records(
-                    stringify!(FdSelectRange4),
-                    self.ranges(),
-                    self.offset_data(),
-                ),
-            )),
-            3usize => Some(Field::new("sentinel", self.sentinel())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for FdSelectFormat4<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 /// Range struct for FdSelect format 4.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Copy, bytemuck :: AnyBitPattern)]
 #[repr(C)]
@@ -754,21 +601,6 @@ impl FdSelectRange4 {
 
 impl FixedSize for FdSelectRange4 {
     const RAW_BYTE_LEN: usize = u32::RAW_BYTE_LEN + u16::RAW_BYTE_LEN;
-}
-
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeRecord<'a> for FdSelectRange4 {
-    fn traverse(self, data: FontData<'a>) -> RecordResolver<'a> {
-        RecordResolver {
-            name: "FdSelectRange4",
-            get_field: Box::new(move |idx, _data| match idx {
-                0usize => Some(Field::new("first", self.first())),
-                1usize => Some(Field::new("fd", self.fd())),
-                _ => None,
-            }),
-            data,
-        }
-    }
 }
 
 /// Charset with custom glyph id to string id mappings.
@@ -805,8 +637,12 @@ impl<'a> CustomCharset<'a> {
     }
 }
 
+impl ReadArgs for CustomCharset<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for CustomCharset<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         let format: u8 = data.read_at(0usize)?;
         match format {
             CharsetFormat0::FORMAT => Ok(Self::Format0(FontRead::read(data)?)),
@@ -834,34 +670,6 @@ impl<'a> MinByteRange<'a> for CustomCharset<'a> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> CustomCharset<'a> {
-    fn dyn_inner<'b>(&'b self) -> &'b dyn SomeTable<'a> {
-        match self {
-            Self::Format0(table) => table,
-            Self::Format1(table) => table,
-            Self::Format2(table) => table,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-impl std::fmt::Debug for CustomCharset<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.dyn_inner().fmt(f)
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for CustomCharset<'a> {
-    fn type_name(&self) -> &str {
-        self.dyn_inner().type_name()
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        self.dyn_inner().get_field(idx)
-    }
-}
-
 impl Format<u8> for CharsetFormat0<'_> {
     const FORMAT: u8 = 0;
 }
@@ -876,8 +684,12 @@ impl<'a> MinByteRange<'a> for CharsetFormat0<'a> {
     }
 }
 
+impl ReadArgs for CharsetFormat0<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for CharsetFormat0<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -933,28 +745,6 @@ impl Default for CharsetFormat0<'_> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for CharsetFormat0<'a> {
-    fn type_name(&self) -> &str {
-        "CharsetFormat0"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("format", self.format())),
-            1usize => Some(Field::new("glyph", self.glyph())),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for CharsetFormat0<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 impl Format<u8> for CharsetFormat1<'_> {
     const FORMAT: u8 = 1;
 }
@@ -969,8 +759,12 @@ impl<'a> MinByteRange<'a> for CharsetFormat1<'a> {
     }
 }
 
+impl ReadArgs for CharsetFormat1<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for CharsetFormat1<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -1027,35 +821,6 @@ impl Default for CharsetFormat1<'_> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for CharsetFormat1<'a> {
-    fn type_name(&self) -> &str {
-        "CharsetFormat1"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("format", self.format())),
-            1usize => Some(Field::new(
-                "ranges",
-                traversal::FieldType::array_of_records(
-                    stringify!(CharsetRange1),
-                    self.ranges(),
-                    self.offset_data(),
-                ),
-            )),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for CharsetFormat1<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 /// Range struct for Charset format 1.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Copy, bytemuck :: AnyBitPattern)]
 #[repr(C)]
@@ -1083,21 +848,6 @@ impl FixedSize for CharsetRange1 {
     const RAW_BYTE_LEN: usize = u16::RAW_BYTE_LEN + u8::RAW_BYTE_LEN;
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeRecord<'a> for CharsetRange1 {
-    fn traverse(self, data: FontData<'a>) -> RecordResolver<'a> {
-        RecordResolver {
-            name: "CharsetRange1",
-            get_field: Box::new(move |idx, _data| match idx {
-                0usize => Some(Field::new("first", self.first())),
-                1usize => Some(Field::new("n_left", self.n_left())),
-                _ => None,
-            }),
-            data,
-        }
-    }
-}
-
 impl Format<u8> for CharsetFormat2<'_> {
     const FORMAT: u8 = 2;
 }
@@ -1112,8 +862,12 @@ impl<'a> MinByteRange<'a> for CharsetFormat2<'a> {
     }
 }
 
+impl ReadArgs for CharsetFormat2<'_> {
+    type Args = ();
+}
+
 impl<'a> FontRead<'a> for CharsetFormat2<'a> {
-    fn read(data: FontData<'a>) -> Result<Self, ReadError> {
+    fn read_with_args(data: FontData<'a>, _: ()) -> Result<Self, ReadError> {
         #[allow(clippy::absurd_extreme_comparisons)]
         if data.len() < Self::MIN_SIZE {
             return Err(ReadError::OutOfBounds);
@@ -1160,35 +914,6 @@ impl<'a> CharsetFormat2<'a> {
     }
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeTable<'a> for CharsetFormat2<'a> {
-    fn type_name(&self) -> &str {
-        "CharsetFormat2"
-    }
-    fn get_field(&self, idx: usize) -> Option<Field<'a>> {
-        match idx {
-            0usize => Some(Field::new("format", self.format())),
-            1usize => Some(Field::new(
-                "ranges",
-                traversal::FieldType::array_of_records(
-                    stringify!(CharsetRange2),
-                    self.ranges(),
-                    self.offset_data(),
-                ),
-            )),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "experimental_traverse")]
-#[allow(clippy::needless_lifetimes)]
-impl<'a> std::fmt::Debug for CharsetFormat2<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (self as &dyn SomeTable<'a>).fmt(f)
-    }
-}
-
 /// Range struct for Charset format 2.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Copy, bytemuck :: AnyBitPattern)]
 #[repr(C)]
@@ -1214,21 +939,6 @@ impl CharsetRange2 {
 
 impl FixedSize for CharsetRange2 {
     const RAW_BYTE_LEN: usize = u16::RAW_BYTE_LEN + u16::RAW_BYTE_LEN;
-}
-
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeRecord<'a> for CharsetRange2 {
-    fn traverse(self, data: FontData<'a>) -> RecordResolver<'a> {
-        RecordResolver {
-            name: "CharsetRange2",
-            get_field: Box::new(move |idx, _data| match idx {
-                0usize => Some(Field::new("first", self.first())),
-                1usize => Some(Field::new("n_left", self.n_left())),
-                _ => None,
-            }),
-            data,
-        }
-    }
 }
 
 /// Range struct for Encoding format 1.
@@ -1258,21 +968,6 @@ impl FixedSize for EncodingRange1 {
     const RAW_BYTE_LEN: usize = u8::RAW_BYTE_LEN + u8::RAW_BYTE_LEN;
 }
 
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeRecord<'a> for EncodingRange1 {
-    fn traverse(self, data: FontData<'a>) -> RecordResolver<'a> {
-        RecordResolver {
-            name: "EncodingRange1",
-            get_field: Box::new(move |idx, _data| match idx {
-                0usize => Some(Field::new("first", self.first())),
-                1usize => Some(Field::new("n_left", self.n_left())),
-                _ => None,
-            }),
-            data,
-        }
-    }
-}
-
 /// Supplemental encoding record.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Copy, bytemuck :: AnyBitPattern)]
 #[repr(C)]
@@ -1298,19 +993,4 @@ impl EncodingSupplement {
 
 impl FixedSize for EncodingSupplement {
     const RAW_BYTE_LEN: usize = u8::RAW_BYTE_LEN + u16::RAW_BYTE_LEN;
-}
-
-#[cfg(feature = "experimental_traverse")]
-impl<'a> SomeRecord<'a> for EncodingSupplement {
-    fn traverse(self, data: FontData<'a>) -> RecordResolver<'a> {
-        RecordResolver {
-            name: "EncodingSupplement",
-            get_field: Box::new(move |idx, _data| match idx {
-                0usize => Some(Field::new("code", self.code())),
-                1usize => Some(Field::new("glyph", self.glyph())),
-                _ => None,
-            }),
-            data,
-        }
-    }
 }

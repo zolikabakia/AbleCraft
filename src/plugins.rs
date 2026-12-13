@@ -378,7 +378,11 @@ pub(crate) static STAND_IN: std::sync::Mutex<Vec<&'static PluginInfo>> = std::sy
 
 /// Stand-in hosted plug-ins' running instances for the tests (`create` makes them): by id.
 #[cfg(test)]
-pub(crate) static STAND_IN_MAKE: std::sync::Mutex<Vec<(&'static str, fn() -> Box<dyn Plugin>)>> = std::sync::Mutex::new(Vec::new());
+pub(crate) static STAND_IN_MAKE: std::sync::Mutex<Vec<(&'static str, MakeStandIn)>> = std::sync::Mutex::new(Vec::new());
+
+/// Makes one running instance of a stand-in plug-in (tests).
+#[cfg(test)]
+pub(crate) type MakeStandIn = fn() -> Box<dyn Plugin>;
 
 /// A stand-in hosted plug-in for the tests: plays as Utility, and has a state of its own (what
 /// a real plug-in keeps beyond its controls - a patch): each instance starts with a patch named

@@ -6,18 +6,11 @@ use super::ot_layout_gpos_table::GPOS;
 use super::ot_map::*;
 use super::ot_shape_plan::hb_ot_shape_plan_t;
 use super::ot_shaper::*;
-use super::unicode::CharExt;
 use super::*;
 use super::{hb_font_t, hb_tag_t};
 use crate::hb::aat;
-use crate::hb::algs::{rb_flag, rb_flag_unsafe};
 use crate::hb::buffer::GlyphFlags;
-use crate::hb::unicode::hb_gc::{
-    HB_UNICODE_GENERAL_CATEGORY_LOWERCASE_LETTER, HB_UNICODE_GENERAL_CATEGORY_OTHER_LETTER,
-    HB_UNICODE_GENERAL_CATEGORY_SPACE_SEPARATOR, HB_UNICODE_GENERAL_CATEGORY_TITLECASE_LETTER,
-    HB_UNICODE_GENERAL_CATEGORY_UPPERCASE_LETTER,
-};
-use crate::hb::unicode::GeneralCategory;
+use crate::unicode::{CharExt, GeneralCategory};
 use crate::BufferFlags;
 use crate::{Direction, Feature, Language, Script};
 use core::ptr;
@@ -43,7 +36,7 @@ impl<'a> hb_ot_shape_planner_t<'a> {
         language: Option<&Language>,
     ) -> Self {
         let ot_map = hb_ot_map_builder_t::new(face, script, language);
-        let aat_map = AatMapBuilder::default();
+        let aat_map = AatMapBuilder::new(language);
 
         let mut shaper = match script {
             Some(script) => hb_ot_shape_complex_categorize(
@@ -58,7 +51,7 @@ impl<'a> hb_ot_shape_planner_t<'a> {
         let script_fallback_position = shaper.fallback_position;
 
         // https://github.com/harfbuzz/harfbuzz/issues/2124
-        let apply_morx = face.aat_tables.morx.is_some()
+        let apply_morx = (face.aat_tables.morx.is_some() || face.aat_tables.mort.is_some())
             && (direction.is_horizontal() || face.ot_tables.gsub.is_none());
 
         // https://github.com/harfbuzz/harfbuzz/issues/1528
@@ -420,7 +413,11 @@ impl OtShapeContext<'_, '_> {
 
         if self.plan.apply_morx {
             aat::layout::substitute(self.plan, self.face, self.buffer, self.features);
-            self.buffer.update_digest();
+            // The digest is only read by the OT lookup-apply loop; without
+            // GPOS ahead, nothing consumes it.
+            if self.plan.apply_gpos {
+                self.buffer.update_digest();
+            }
         } else {
             self.buffer.update_digest();
             ot_layout_gsub_table::substitute(self.plan, self.face, self.font_funcs, self.buffer);
@@ -455,8 +452,8 @@ impl OtShapeContext<'_, '_> {
                 let glyph = info.as_glyph();
                 pos.y_advance = self.font_funcs.advance_height(glyph);
                 let (x, y) = self.font_funcs.vertical_origin(glyph);
-                pos.x_offset -= x;
-                pos.y_offset -= y;
+                pos.x_offset = pos.x_offset.saturating_sub(x);
+                pos.y_offset = pos.y_offset.saturating_sub(y);
             }
         }
 
@@ -664,12 +661,12 @@ impl OtShapeContext<'_, '_> {
 
             let gen_cat = info.general_category();
 
-            if (rb_flag_unsafe(gen_cat.to_u8() as u32)
-                & (rb_flag(HB_UNICODE_GENERAL_CATEGORY_LOWERCASE_LETTER)
-                    | rb_flag(HB_UNICODE_GENERAL_CATEGORY_UPPERCASE_LETTER)
-                    | rb_flag(HB_UNICODE_GENERAL_CATEGORY_TITLECASE_LETTER)
-                    | rb_flag(HB_UNICODE_GENERAL_CATEGORY_OTHER_LETTER)
-                    | rb_flag(HB_UNICODE_GENERAL_CATEGORY_SPACE_SEPARATOR)))
+            if gen_cat.flag_unsafe()
+                & (GeneralCategory::LOWERCASE_LETTER.flag()
+                    | GeneralCategory::UPPERCASE_LETTER.flag()
+                    | GeneralCategory::TITLECASE_LETTER.flag()
+                    | GeneralCategory::OTHER_LETTER.flag()
+                    | GeneralCategory::SPACE_SEPARATOR.flag())
                 != 0
             {
                 i += 1;
@@ -767,7 +764,7 @@ impl OtShapeContext<'_, '_> {
             let rtlm_mask = self.plan.rtlm_mask;
 
             for info in &mut self.buffer.info[..len] {
-                if let Some(c) = info.as_codepoint().mirrored() {
+                if let Some(c) = info.as_codepoint().mirroring() {
                     if self.font_funcs.nominal_glyph(c).is_some() {
                         info.glyph_id = c;
                         continue;
@@ -944,8 +941,8 @@ fn zero_mark_widths_by_gdef(buffer: &mut hb_buffer_t, adjust_offsets: bool) {
     for (info, pos) in buffer.info[..len].iter().zip(&mut buffer.pos[..len]) {
         if info.is_mark() {
             if adjust_offsets {
-                pos.x_offset -= pos.x_advance;
-                pos.y_offset -= pos.y_advance;
+                pos.x_offset = pos.x_offset.saturating_sub(pos.x_advance);
+                pos.y_offset = pos.y_offset.saturating_sub(pos.y_advance);
             }
 
             pos.x_advance = 0;
