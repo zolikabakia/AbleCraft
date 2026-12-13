@@ -339,18 +339,20 @@ pub fn knob_at(ui: &mut Ui, id: egui::Id, rect: Rect, norm: &mut f32, default: f
 
 /// The meter scale: (dB, height 0..1). Spread like the original's mixer scale, where 0, 12, 24,
 /// 36, 48 and 60 sit almost evenly apart (measured from the person's picture of its mixer),
-/// with +6 dB at the top and silence (-70) at the bottom.
-const METER_SCALE: [(f32, f32); 8] = [(-70.0, 0.0), (-60.0, 0.03), (-48.0, 0.152), (-36.0, 0.305), (-24.0, 0.509), (-12.0, 0.711), (0.0, 0.93), (6.0, 1.0)];
+/// with +6 dB at the top and silence (-70) at the bottom. The one table for the meters, their
+/// marks and the fader (CraftLibs' slider takes it as its `SliderScale::Table`).
+static METER_SCALE: [(f64, f64); 8] = [(-70.0, 0.0), (-60.0, 0.03), (-48.0, 0.152), (-36.0, 0.305), (-24.0, 0.509), (-12.0, 0.711), (0.0, 0.93), (6.0, 1.0)];
 
 /// Height (0..1) of a level in dB on the mixer's meter and fader.
 pub fn meter_t(db: f32) -> f32 {
-    if db <= -70.0 {
+    let db = db as f64;
+    if db.is_nan() || db <= -70.0 {
         return 0.0;
     }
     for w in METER_SCALE.windows(2) {
         let ((d0, t0), (d1, t1)) = (w[0], w[1]);
         if db <= d1 {
-            return t0 + (db - d0) / (d1 - d0) * (t1 - t0);
+            return (t0 + (db - d0) / (d1 - d0) * (t1 - t0)) as f32;
         }
     }
     1.0
@@ -358,13 +360,14 @@ pub fn meter_t(db: f32) -> f32 {
 
 /// The level in dB at height `t` (0..1) on the meter and fader.
 pub fn meter_db(t: f32) -> f32 {
-    if t <= 0.0005 {
+    let t = t as f64;
+    if t.is_nan() || t <= 0.0005 {
         return -70.0;
     }
     for w in METER_SCALE.windows(2) {
         let ((d0, t0), (d1, t1)) = (w[0], w[1]);
         if t <= t1 {
-            return d0 + (t - t0) / (t1 - t0) * (d1 - d0);
+            return (d0 + (t - t0) / (t1 - t0) * (d1 - d0)) as f32;
         }
     }
     6.0
@@ -419,27 +422,36 @@ pub fn fader(ui: &mut Ui, id: egui::Id, rect: Rect, db: &mut f32, meter: [f32; 2
     fader_levels(ui, id, rect, db, meter, None)
 }
 
-/// `fader` with the meter showing both levels, as the original's does: the peak (the loudest
-/// sample) as a dimmer bar and the RMS (the average loudness, `rms`) as the solid bar under it.
+/// `fader` with the meter showing both levels: the RMS (the average loudness, `rms`) as the bar
+/// and the peak (the loudest sample) as CraftLibs' peak line.
+///
+/// The fader is CraftLibs' (craft-audio's `ui::controls::Fader`: its track, cap, keyboard steps,
+/// double-click back to 0 dB and screen-reader value) on AbleCraft's meter scale
+/// (`METER_SCALE` as its `SliderScale::Table`), so the cap, the meter bars and the dB marks line up.
 pub fn fader_levels(ui: &mut Ui, id: egui::Id, rect: Rect, db: &mut f32, meter: [f32; 2], rms: Option<[f32; 2]>) -> Response {
-    let mut resp = ui.interact(rect, id, Sense::CLICK | Sense::DRAG);
+    use craft_audio::ui::controls::Fader;
+    use craft_ui::contract::Bind;
+    use craft_ui::value_drag::SliderScale;
     let to_t = meter_t;
-    let from_t = meter_db;
     let track = Rect::from_min_max(pos2(rect.left() + 2.0, rect.top() + 4.0), pos2(rect.left() + 10.0, rect.bottom() - 4.0));
-    // (a fader squeezed to nothing has no travel: pressing it moves nothing - it divided by zero
-    // and jumped to +6 dB)
-    if resp.dragged() && track.height() > 1.0 {
-        let mut t = to_t(*db);
-        let fine = ui.input(|i| i.modifiers.shift);
-        t = (t - resp.drag_delta().y / track.height() * if fine { 0.2 } else { 1.0 }).clamp(0.0, 1.0);
-        let nv = from_t(t).min(6.0);
-        if nv.is_finite() {
-            *db = nv;
-            resp.mark_changed();
-        }
-    }
-    if resp.double_clicked() {
-        *db = 0.0;
+    // (CraftLibs' slider keeps its cap's centre half a cap from each end - the cap is a control's
+    // height long - so the fader stands that much past the meter at both ends: its travel is then
+    // exactly the meter's height, and the cap lines up with the bars and the dB marks)
+    let half_cap = craft_ui_contract::style::StyleCx::with_root(ui.ctx(), |cx| cx.control().height) / 2.0;
+    let frect = Rect::from_min_max(pos2(rect.left(), track.top() - half_cap), pos2(rect.left() + METER_LEFT - 1.0, track.bottom() + half_cap));
+    let before = *db;
+    let mut value = f64::from(before.clamp(-70.0, 6.0));
+    let mut resp = ui
+        .scope_builder(egui::UiBuilder::new().max_rect(frect).id_salt(id), |ui| {
+            ui.set_min_size(frect.size());
+            Fader::new("Volume", Bind::bound(&mut value), -70.0..=6.0).scale(SliderScale::Table(&METER_SCALE)).floor_text("-∞".into()).reset(0.0).show(ui).response
+        })
+        .inner;
+    // (a fader squeezed to nothing has no travel: CraftLibs' slider moves nothing then - AbleCraft's
+    // own divided by zero and jumped to +6 dB, #80; `a_fader_with_no_travel_stays_put`)
+    let nv = value as f32;
+    if nv.is_finite() && (nv - before.clamp(-70.0, 6.0)).abs() > 1e-6 {
+        *db = nv.clamp(-70.0, 6.0);
         resp.mark_changed();
     }
     // meter: two CraftLibs meter bars of the same whole-pixel width (2.5 points each landed as 3
@@ -453,20 +465,9 @@ pub fn fader_levels(ui: &mut Ui, id: egui::Id, rect: Rect, db: &mut f32, meter: 
             None => craft_meter(ui, mid, col, label, pk_db, None),
         }
     }
-    let p = ui.painter();
-    // 0 dB mark
+    // 0 dB mark across the meter
     let y0 = track.bottom() - to_t(0.0) * track.height();
-    p.line_segment([pos2(mrect.left(), y0), pos2(mrect.right(), y0)], Stroke::new(1.0, crate::theme::g(90)));
-    // fader track + cap
-    p.rect_filled(track.shrink2(vec2(2.5, 0.0)), crate::theme::rr(1.0), crate::theme::g(18));
-    // (no coloured fill under the cap: the original shows only the triangle beside the meter)
-    let y = track.bottom() - to_t(*db) * track.height();
-    if resp.hovered() || resp.dragged() {
-        focus_brackets(p, Rect::from_min_max(pos2(rect.left() - 2.0, rect.top()), pos2(rect.right() + 2.0, rect.bottom())));
-    }
-    let cap = Rect::from_center_size(pos2(track.center().x, y), vec2(12.0, 7.0));
-    let tri = vec![pos2(cap.left(), cap.top()), pos2(cap.right(), y), pos2(cap.left(), cap.bottom())];
-    p.add(Shape::convex_polygon(tri, if resp.hovered() || resp.dragged() { crate::theme::g(255) } else { TEXT() }, Stroke::NONE));
+    ui.painter().line_segment([pos2(mrect.left(), y0), pos2(mrect.right(), y0)], Stroke::new(1.0, crate::theme::g(90)));
     resp
 }
 
@@ -689,6 +690,8 @@ mod short_fader_tests {
     #[test]
     fn a_fader_with_no_travel_stays_put() {
         let mut h = crate::testui::Harness::new(200.0, 200.0);
+        // (the CraftLibs runtime the fader runs on, as the window has it)
+        crate::craftui::install(&h.ctx);
         let rect = Rect::from_min_size(pos2(20.0, 20.0), vec2(30.0, 8.0));
         let mut db = -10.0f32;
         let mut view = |ui: &mut egui::Ui| {
@@ -696,13 +699,49 @@ mod short_fader_tests {
         };
         let at = rect.center();
         let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
-        h.frame(vec![egui::Event::PointerMoved(at)], &mut view);
-        h.frame(vec![button(at, true)], &mut view);
-        for k in 1..=6 {
-            h.frame(vec![egui::Event::PointerMoved(at - vec2(0.0, k as f32 * 3.0))], &mut view);
+        let mut events = vec![vec![egui::Event::PointerMoved(at)], vec![button(at, true)]];
+        events.extend((1..=6).map(|k| vec![egui::Event::PointerMoved(at - vec2(0.0, k as f32 * 3.0))]));
+        events.push(vec![button(at - vec2(0.0, 18.0), false)]);
+        for e in events {
+            crate::craftui::root_input(&h.ctx);
+            h.frame(e, &mut view);
         }
-        h.frame(vec![button(at - vec2(0.0, 18.0), false)], &mut view);
         drop(view);
         assert_eq!(db, -10.0, "the level stays");
+    }
+
+    /// The mixer's fader is CraftLibs' (craft-audio's `Fader`): grabbing its cap where the level
+    /// sits on the meter scale and dragging up raises the level, dragging down lowers it, and it
+    /// stays inside -70..+6 dB.
+    #[test]
+    fn the_craft_fader_follows_a_drag_on_the_meter_scale() {
+        let mut h = crate::testui::Harness::new(200.0, 320.0);
+        // (the CraftLibs runtime, as the window has it: installed once, its root values set
+        // before every pass)
+        crate::craftui::install(&h.ctx);
+        let rect = Rect::from_min_size(pos2(20.0, 40.0), vec2(30.0, 220.0));
+        let track = Rect::from_min_max(pos2(rect.left() + 2.0, rect.top() + 4.0), pos2(rect.left() + 10.0, rect.bottom() - 4.0));
+        let mut db = -10.0f32;
+        let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        let mut drag = |db: &mut f32, dy: f32| {
+            // (the cap, where the level sits on the meter scale)
+            let at = pos2(rect.left() + (METER_LEFT - 1.0) / 2.0, track.bottom() - meter_t(*db) * track.height());
+            let mut view = |ui: &mut egui::Ui| {
+                let _ = fader(ui, egui::Id::new("full"), rect, db, [0.0, 0.0]);
+            };
+            let mut events = vec![vec![egui::Event::PointerMoved(at)], vec![button(at, true)]];
+            events.extend((1..=8).map(|k| vec![egui::Event::PointerMoved(at + vec2(0.0, dy * k as f32 / 8.0))]));
+            events.push(vec![button(at + vec2(0.0, dy), false)]);
+            events.push(vec![]);
+            for e in events {
+                crate::craftui::root_input(&h.ctx);
+                h.frame(e, &mut view);
+            }
+        };
+        drag(&mut db, -40.0);
+        let up = db;
+        assert!(up > -10.0 && up <= 6.0, "dragged up: {up} dB");
+        drag(&mut db, 80.0);
+        assert!(db < up && db >= -70.0, "dragged down: {db} dB");
     }
 }

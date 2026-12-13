@@ -1478,7 +1478,7 @@ What CraftLibs has and does not have (checked at `d362586`):
 |---|---|---|
 | Dialogs and tool windows | craft-ui `DialogFrame`, fields, choices, pickers | done before this phase (`craftdlg.rs`) |
 | Mixer and Arrangement header level meters | craft-audio `ui::meter::LevelMeter` | **done 2026-12-13** (below) |
-| Mixer volume fader | craft-audio `ui::controls::Fader` | next |
+| Mixer volume fader | craft-audio `ui::controls::Fader` | **done 2026-12-13** (step 2) |
 | Mixer pan knob | craft-audio `ui::controls::PanKnob` | next |
 | Mixer channel strip and row | craft-audio `ui::mixer::ChannelStrip`, `StripRow`, `MeterBridge` | after the fader and pan |
 | Surround Panner | craft-audio `ui::panner::SurroundPanner` | after the strip |
@@ -1506,3 +1506,21 @@ What CraftLibs has and does not have (checked at `d362586`):
 - craft-audio's `ui` feature is on (its parts are all in `vendor/craft-libs`; the lock file gained
   four lines, no download). Test `widgets::meter_tests::meter_halves_match_and_the_craft_bars_follow_the_fader_scale`.
 - Changes on purpose: the meters' look (above). Screenshots retaken. Build, clippy and 794 tests pass.
+
+### Step 2 (2026-12-13): the mixer's volume fader
+
+- The mixer fader (`widgets::fader_levels`, used by every track, return, Main and rack chain) is
+  craft-audio's `ui::controls::Fader`: CraftLibs' track and cap, its drag, keyboard steps,
+  double-click back to 0 dB, "-∞" at the bottom and its screen-reader value. AbleCraft's own
+  triangle cap, track and hover brackets are gone.
+- It runs on AbleCraft's meter scale: `METER_SCALE` is now one static `(dB, height)` table read by
+  the meters, the marks and the fader (CraftLibs' `SliderScale::Table`).
+- CraftLibs' slider keeps its cap's centre half a cap (half a control's height, read from the
+  root theme with `StyleCx::with_root`) in from each end, so the fader stands that much past the
+  meter at both ends: its travel is the meter's height, and the cap sits on the dB marks (checked
+  on a zoomed screenshot at 0, -3, -4 and -6 dB).
+- Shift for a fine drag (AbleCraft's own) is now whatever CraftLibs' slider does.
+- The guard for a fader with no travel (#80) is gone: CraftLibs' slider moves nothing there by
+  itself (`a_fader_with_no_travel_stays_put`, now run with the CraftLibs runtime installed, passes
+  with or without the guard). New test `the_craft_fader_follows_a_drag_on_the_meter_scale`.
+- Build, clippy and 795 tests pass; the Session screenshots retaken.
