@@ -1479,7 +1479,7 @@ What CraftLibs has and does not have (checked at `d362586`):
 | Dialogs and tool windows | craft-ui `DialogFrame`, fields, choices, pickers | done before this phase (`craftdlg.rs`) |
 | Mixer and Arrangement header level meters | craft-audio `ui::meter::LevelMeter` | **done 2026-12-13** (below) |
 | Mixer volume fader | craft-audio `ui::controls::Fader` | **done 2026-12-13** (step 2) |
-| Mixer pan knob | craft-audio `ui::controls::PanKnob` | next |
+| Mixer pan knob | craft-audio `ui::controls::PanKnob` | **done 2026-12-13** (step 3) |
 | Mixer channel strip and row | craft-audio `ui::mixer::ChannelStrip`, `StripRow`, `MeterBridge` | after the fader and pan |
 | Surround Panner | craft-audio `ui::panner::SurroundPanner` | after the strip |
 | Window shell and title bar | craft-ui-shell | later (the macOS menu bar is already craft-menu) |
@@ -1524,6 +1524,24 @@ What CraftLibs has and does not have (checked at `d362586`):
   itself (`a_fader_with_no_travel_stays_put`, now run with the CraftLibs runtime installed, passes
   with or without the guard). New test `the_craft_fader_follows_a_drag_on_the_meter_scale`.
 - Build, clippy and 795 tests pass; the Session screenshots retaken.
+
+### Step 3 (2026-12-13): the mixer's pan knobs
+
+- The track pan knob in the mixer strip and the Chain Mixer's chain pan are craft-audio's
+  `ui::controls::PanKnob` (`widgets::craft_pan`): CraftLibs' dial, relative drag, double-click
+  back to the centre and screen-reader value, on the 50L..50R scale the hints write (`fmt_pan`).
+  A value within 1 of the centre snaps to it, as before. AbleCraft's own drawn knob and hover
+  brackets are gone from the mixer (its `knob_at` stays for the device panels, which CraftLibs
+  has no general knob for).
+- Drawn with CraftLibs' small dial (`DialSize::Small`, made for a mixer's pan knobs: 28 points
+  at the compact sizes) and its small control size, through `with_env`: the standard dial ran
+  into the track-number button under it.
+- **Without its L and R captions**, on purpose: with them the row needs about 48 points, and a
+  strip's column has about 40 before the fader (the R was cut off). The dial's arc, AbleCraft's
+  centre mark above it and the hint ("Track Pan: 25L") tell the side.
+- Split Stereo Pan (two small sliders) stays AbleCraft's: CraftLibs' pan knob has no split mode.
+- New test `widgets::short_fader_tests::the_craft_pan_knob_follows_a_drag`. Build, clippy and
+  796 tests pass; the Session screenshots retaken.
 
 ## Task list: completely onto craft-libs (the person's decision, 2026-12-13)
 

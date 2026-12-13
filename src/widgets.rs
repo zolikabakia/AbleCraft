@@ -337,6 +337,45 @@ pub fn knob_at(ui: &mut Ui, id: egui::Id, rect: Rect, norm: &mut f32, default: f
     resp
 }
 
+/// A mixer pan control drawn by CraftLibs (craft-audio's `ui::controls::PanKnob`: its small dial,
+/// relative drag, double-click back to the centre and screen-reader value) in
+/// `rect`. `pan` is -1..1; the knob shows it on the 50L..50R scale `fmt_pan` writes. Returns the
+/// dial's response, marked changed when `pan` moved; a value within 1 of the centre snaps to it.
+pub fn craft_pan(ui: &mut Ui, id: egui::Id, rect: Rect, label: &str, pan: &mut f32) -> Response {
+    use craft_audio::ui::controls::PanKnob;
+    use craft_ui::contract::Bind;
+    let before = *pan;
+    let mut value = f64::from((before * 50.0).clamp(-50.0, 50.0));
+    let mut resp = ui
+        .scope_builder(egui::UiBuilder::new().max_rect(rect).id_salt(id), |ui| {
+            ui.set_min_size(rect.size());
+            // (CraftLibs' small dial - the one made for a mixer's pan knobs, 28 points at the compact
+            // sizes - and its small control size for the captions: a mixer strip's column is
+            // narrow, and the standard dial ran into the buttons under it)
+            craft_ui_contract::runtime::env::with_env(
+                ui,
+                |o| {
+                    o.size = Some(craft_theme::ControlSize::Sm);
+                    o.values.set(craft_ui::value_drag::DialSize::Small);
+                },
+                // (no L and R captions: with them the row needs about 48 points and a strip's
+                // column has 40 before the fader - the dial's arc, the centre mark and the hint tell
+                // the side)
+                |ui| PanKnob::new(label.to_owned(), Bind::bound(&mut value)).range(-50.0..=50.0).captions((String::new().into(), String::new().into())).value_field(false).show(ui).edit.response,
+            )
+        })
+        .inner;
+    let mut nv = (value as f32 / 50.0).clamp(-1.0, 1.0);
+    if nv.is_finite() && (nv - before).abs() > 1e-6 {
+        if (nv * 50.0).abs() < 1.0 {
+            nv = 0.0;
+        }
+        *pan = nv;
+        resp.mark_changed();
+    }
+    resp
+}
+
 /// The meter scale: (dB, height 0..1). Spread like the original's mixer scale, where 0, 12, 24,
 /// 36, 48 and 60 sit almost evenly apart (measured from the person's picture of its mixer),
 /// with +6 dB at the top and silence (-70) at the bottom. The one table for the meters, their
@@ -743,5 +782,35 @@ mod short_fader_tests {
         assert!(up > -10.0 && up <= 6.0, "dragged up: {up} dB");
         drag(&mut db, 80.0);
         assert!(db < up && db >= -70.0, "dragged down: {db} dB");
+    }
+
+    /// The mixer's pan knob is CraftLibs' (craft-audio's `PanKnob`): a drag on it moves the pan
+    /// one way and back the other, and it stays inside -1..1.
+    #[test]
+    fn the_craft_pan_knob_follows_a_drag() {
+        let mut h = crate::testui::Harness::new(200.0, 200.0);
+        crate::craftui::install(&h.ctx);
+        let rect = Rect::from_center_size(pos2(100.0, 100.0), vec2(30.0, 30.0));
+        let mut pan = 0.0f32;
+        let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        let mut drag = |pan: &mut f32, dy: f32| {
+            let at = rect.center();
+            let mut view = |ui: &mut egui::Ui| {
+                let _ = craft_pan(ui, egui::Id::new("pan"), rect, "Track Pan", pan);
+            };
+            let mut events = vec![vec![egui::Event::PointerMoved(at)], vec![button(at, true)]];
+            events.extend((1..=8).map(|k| vec![egui::Event::PointerMoved(at + vec2(0.0, dy * k as f32 / 8.0))]));
+            events.push(vec![button(at + vec2(0.0, dy), false)]);
+            events.push(vec![]);
+            for e in events {
+                crate::craftui::root_input(&h.ctx);
+                h.frame(e, &mut view);
+            }
+        };
+        drag(&mut pan, -40.0);
+        let first = pan;
+        assert!(first != 0.0 && first.abs() <= 1.0, "dragged one way: {first}");
+        drag(&mut pan, 80.0);
+        assert!((pan - first).signum() == -first.signum() && pan.abs() <= 1.0, "dragged back the other way: {first} then {pan}");
     }
 }

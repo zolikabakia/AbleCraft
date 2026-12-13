@@ -744,12 +744,14 @@ impl App {
         let mr = Rect::from_min_max(pos2(g.x, g.bottom - g.mixer_h + g.io_h), pos2(g.x + g.w, g.bottom));
         let mut changed = false;
         // pan
+        // (CraftLibs' pan knob)
         let kr = Rect::from_center_size(pos2(mr.center().x, mr.top() + 24.0), vec2(28.0, 28.0));
         if kr.intersects(clip) {
-            let mut norm = (pan * 0.5 + 0.5).clamp(0.0, 1.0);
-            let kresp = knob_at(ui, Id::new(("chainpan", uid, k)), kr, &mut norm, 0.5, crate::theme::knob_or(Color32::from_rgb(70, 120, 220)), true);
+            let kresp = ui.scope(|ui| {
+                ui.set_clip_rect(ui.clip_rect().intersect(clip));
+                crate::widgets::craft_pan(ui, Id::new(("chainpan", uid, k)), kr, "Chain Pan", &mut pan)
+            }).inner;
             if kresp.changed() {
-                pan = (norm * 2.0 - 1.0).clamp(-1.0, 1.0);
                 changed = true;
             }
             self.hint(&kresp, &format!("Chain Pan: {}", fmt_pan(pan)), "Where this chain sits left to right. Double-click to centre it.");
@@ -1635,8 +1637,12 @@ impl App {
                 self.hint(&resp, &format!("{} Channel Pan: {}", if k == 0 { "Left" } else { "Right" }, fmt_pan(nv)), "Split Stereo Pan Mode: where this channel of the track goes between the speakers. Drag sideways (or up and down); double-click puts it back to its own side. Right-click for Stereo Pan Mode.");
             }
         } else if kr.intersects(clip) {
-            let mut v = (nt.pan + 1.0) * 0.5;
-            let resp = knob_at(ui, Id::new(("pan", t.uid)), kr.intersect(clip), &mut v, 0.5, MIX_ARC(), true);
+            // CraftLibs' pan knob
+            let kw = kr;
+            let resp = ui.scope(|ui| {
+                ui.set_clip_rect(ui.clip_rect().intersect(clip));
+                crate::widgets::craft_pan(ui, Id::new(("pan", t.uid)), kw, "Track Pan", &mut nt.pan)
+            }).inner;
             self.map_spot(kr.intersect(clip), MapTarget::Pan(t.uid));
             // a small triangle over the knob marks the centre, like the original
             let tc = pos2(kr.center().x, kr.top() - 2.0);
@@ -1647,14 +1653,7 @@ impl App {
                 changed = true;
             }
             self.hint(&tresp, "Pan Centre", "Click to put the track back in the middle of the stereo field.");
-            if resp.hovered() || resp.dragged() {
-                focus_brackets(p, kr.expand(2.0));
-            }
             if resp.changed() {
-                nt.pan = (v * 2.0 - 1.0).clamp(-1.0, 1.0);
-                if nt.pan.abs() < 0.02 {
-                    nt.pan = 0.0;
-                }
                 changed = true;
             }
             resp.context_menu(|ui| {
