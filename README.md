@@ -1,43 +1,102 @@
 # AbleCraft
 
-A clip and timeline based music workstation written in pure Rust (eframe/egui, no web views).
-It has Session and Arrangement views, built-in instruments and audio effects, MIDI input and
-MIDI mapping, CLAP and VST3 plug-in hosting, and audio import and export (WAV, AIFF, FLAC,
-Apple Lossless and AAC in M4A, Ogg Vorbis, MP3).
+**A clip-based music workstation for Windows, macOS and Linux, written in pure Rust.**
 
-> **Status:** work in progress.
+Sketch ideas as clips in the Session view, arrange them into a song on the timeline, play them
+with built-in instruments, shape them with audio and MIDI effects, and mix and export the result.
+AbleCraft is a native program (eframe/egui, no web views, no account, no internet needed): your
+Sets and samples stay on your computer.
 
-> **Notice:** AbleCraft is built on the CraftLibs library (storytold/craft-libs, commit `6c74844`,
-> in `vendor/craft-libs`), as planned in [docs/CRAFT-LIBS-REFACTOR.md](docs/CRAFT-LIBS-REFACTOR.md).
-> Moved onto it so far:
->
-> - **Sound:** the FFT and filter designs, audio files (read and written), MIDI files, MIDI input and clock, SoundFonts.
-> - **Files:** crash-safe saving, settings (`config.toml`), folder listings.
-> - **Interface:** the command list behind the menus and shortcuts, file dialogs, every dialog and tool window, quitting, and the macOS menu bar.
-> - **Scripting:** a control channel for scripts and tests (`--control`).
->
-> AbleCraft keeps its own look and sound; what changed in the audio maths, and why, is in
-> [docs/AUDIO-MATHS.md](docs/AUDIO-MATHS.md). AbleCraft borrows the SoundCraft crates
-> (`vendor/soundcraft-dsp`, `vendor/soundcraft-clap-host`, `vendor/soundcraft-vst3-host`) from
-> [AudioCraft](https://github.com/zolikabakia/AudioCraft). See [ATTRIBUTION.md](ATTRIBUTION.md).
+![AbleCraft's Session view with the Feature Showcase Set open](docs/images/session-view.png)
+
+> **Status: alpha (0.3).** Much works, but it is young: keep copies of Sets you care about.
+
+## Features
+
+- **Two ways to work:** the **Session view**, a grid of clips you launch live, scene by scene, and
+  the **Arrangement view**, a timeline for whole songs, with automation lanes.
+- **Instruments:** a synthesizer, sampler, drum kits with racks of pads, SoundFont (SF2) playback,
+  and MPE for expressive controllers.
+- **Effects:** EQ, compressor and limiter, reverbs and delays, chorus, flanger, phaser, distortion,
+  filters and more, chained into racks with macros.
+- **MIDI:** a piano roll, MIDI input and clock, MIDI mapping of any control, and MIDI file import.
+- **Plug-ins:** hosts CLAP and VST3 instruments and effects.
+- **Audio files:** imports and exports WAV, AIFF, FLAC, Apple Lossless and AAC (M4A), Ogg Vorbis
+  and MP3; records audio and MIDI; warps clips to the tempo.
+- **Mixing:** sends and return tracks, group tracks, metering, and rendering to a file.
+- **Built-in manual:** **Help > Read the AbleCraft Manual**, with search. Also in
+  [docs/](docs/README.md) and as a PDF with each release.
+- **Demo songs:** **Help > Load 3-Minute Demo Song** plays an original track made only from
+  AbleCraft's own instruments (also in [demo/](demo/)).
+- **Scripting and AI:** a local control channel for scripts and tests, and an MCP server so AI
+  assistants can build and export Sets.
+
+| Arrangement | Devices | Browser |
+|---|---|---|
+| ![Arrangement view](docs/images/arrangement-view.png) | ![Device chain](docs/images/device-chain.png) | ![Browser](docs/images/browser.png) |
+
+## Download
+
+Get the latest build from [Releases](https://github.com/zolikabakia/AbleCraft/releases/latest):
+
+| System | File | How to install |
+|---|---|---|
+| Windows 10/11 (64-bit) | `…-windows-x64-setup.exe` | Run it. It installs, or updates an earlier install in place. |
+| Windows, no install | `…-windows-x64.exe` | Run it from any folder. |
+| macOS (Apple silicon / Intel) | `…-macos-arm64.dmg` / `…-macos-x86_64.dmg` | Open it and drag AbleCraft onto Applications. |
+| Linux (x86-64) | `…-x86_64.AppImage` or `…-linux-x86_64.tar.gz` | Make the AppImage executable and run it, or unpack the archive and run `sh install.sh`. |
+
+### ⚠️ Windows and macOS will warn you the first time
+
+The downloads are **not code-signed**. Signing needs a paid certificate (a Windows code-signing
+certificate, and Apple's $99-a-year Developer Program for macOS), which this project does not
+have yet. The program is the same either way: every release is built by GitHub Actions from the
+code in this repository, and its notes name the commit it was built from. But without a
+signature, Windows and macOS can't tell who made it, so they warn you:
+
+- **Windows** shows a blue box: *"Windows protected your PC. Microsoft Defender SmartScreen
+  prevented an unrecognized app from starting"*, with *Publisher: Unknown publisher*.
+  Click **More info**, then **Run anyway**.
+- **macOS** says *"AbleCraft" Not Opened: Apple could not verify "AbleCraft" is free of malware*
+  (older macOS: *can't be opened because Apple cannot check it for malicious software*).
+  Click **Done**, open **System Settings > Privacy & Security**, scroll down and click
+  **Open Anyway** next to AbleCraft, then confirm. You only do this once.
+  If macOS says the app *"is damaged and can't be opened"*, run this in Terminal, then open it again:
+  `xattr -dr com.apple.quarantine /Applications/AbleCraft.app`
+- **Linux** shows no warning.
 
 ## Starting it
 
 - `ablecraft [Set.ablecraft]` opens AbleCraft, with a Set if one is given.
 - `--screenshot picture.png` draws about 120 frames behind your other windows, saves a picture and quits.
-- **Help > Load 3-Minute Demo Song**: an original 3:00 track (A minor, 128 BPM, eight sections, also playable scene by scene) made only from AbleCraft's own instruments. A ready-made render is `demo/AbleCraft 3-Minute Demo.m4a`; `--make-demo3 DIR` writes the Set and a fresh render, and `--demo3 --export song.wav` renders it to any format.
 - `--stress [report.md]` pushes AbleCraft hard: how big a Set plays in real time, thousands of random edits checked one by one, and a giant Set saved and opened.
 - `--mcp [FOLDER]` makes AbleCraft an MCP server (Model Context Protocol, JSON-RPC 2.0 over standard input and output, MCP 2025-06-18) for AI assistants. They can build a Set with AbleCraft's own sounds (tracks, clips and notes, mixing, tempo and key, undo) and save or export it; files are written only inside FOLDER (default: AbleCraft's folder, `MCP`). For Claude Desktop, add to its config: `"ablecraft": {"command": "C:/path/to/ablecraft.exe", "args": ["--mcp"]}`.
-- A log is kept in AbleCraft's folder, `logs/ablecraft.log` (the two runs before as `.1` and `.2`), with a crash log beside it.
 - `--control PORT` (or `ABLECRAFT_CONTROL_PORT`; 0 picks a free port) opens a local, token-protected control channel. Scripts and tests can send it clicks, keys and any menu command (`app.command`), read the state, and take pictures. It prints its address, and how to get the token, at start.
+- A log is kept in AbleCraft's folder, `logs/ablecraft.log` (the two runs before as `.1` and `.2`), with a crash log beside it.
 
-## Build
+## Building from source
 
-Needs a recent stable Rust toolchain (edition 2024).
+Needs a recent stable Rust toolchain (edition 2024). Every dependency is in `vendor/`, so it
+builds without the internet:
 
 ```sh
+cargo build --release --offline --locked
 cargo run --release
 ```
+
+More in [BUILDING.md](BUILDING.md), including the Linux and macOS packages.
+
+## How it's built
+
+AbleCraft is built on **[CraftLibs](https://github.com/storytold/craft-libs)** (vendored in
+`vendor/craft-libs`; the plan and the pinned commit are in
+[docs/CRAFT-LIBS-REFACTOR.md](docs/CRAFT-LIBS-REFACTOR.md)). CraftLibs gives it its audio maths
+(FFT, filter designs), audio, MIDI and SoundFont files, MIDI input and clock, crash-safe saving,
+settings, file dialogs, dialogs and tool windows, the menu and shortcut commands and the macOS
+menu bar. AbleCraft keeps its own look and sound; what changed in the audio maths, and why, is in
+[docs/AUDIO-MATHS.md](docs/AUDIO-MATHS.md). The plug-in hosts and DSP come from the SoundCraft
+crates of [AudioCraft](https://github.com/zolikabakia/AudioCraft). About 800 automated tests
+check the engine, files and interface. Credits are in [ATTRIBUTION.md](ATTRIBUTION.md).
 
 ## Licence
 
