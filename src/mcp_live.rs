@@ -754,6 +754,21 @@ fn calls_in(msg: &Value) -> Vec<(String, Value)> {
 }
 
 /// A tools/call answer with an error the assistant can read.
+/// The folder an assistant's files go in (AbleCraft's MCP folder; a test's own folder in tests).
+fn mcp_dir() -> std::path::PathBuf {
+    #[cfg(test)]
+    if let Some(d) = TEST_MCP_DIR.with(|d| d.borrow().clone()) {
+        return d;
+    }
+    crate::prefs::app_dir().join("MCP")
+}
+
+#[cfg(test)]
+thread_local! {
+    /// A test's own folder for the assistant's files, so no test writes in the real one.
+    static TEST_MCP_DIR: std::cell::RefCell<Option<std::path::PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
 fn tool_error(m: &Value, why: &str) -> Value {
     json!({"jsonrpc": "2.0", "id": m.get("id").cloned().unwrap_or(Value::Null), "result": text_result(why, true)})
 }
@@ -1483,7 +1498,7 @@ impl App {
     }
 
     fn mcp_one_call(&mut self, m: &Value) -> Option<Value> {
-        let dir = crate::prefs::app_dir().join("MCP");
+        let dir = mcp_dir();
         if m.get("method").and_then(Value::as_str) == Some("initialize") {
             self.mcp_log("an assistant connected".into());
         }
@@ -2015,6 +2030,32 @@ mod wait_tests {
         let text = r.as_ref().map(|v| v.to_string()).unwrap_or_default();
         assert!(text.contains("File > Export Audio") && text.contains("hosted plug-ins"), "refused, with the way that works: {text}");
         assert!(app.mcp.exports.is_empty(), "no export started");
+    }
+
+    /// In live mode an assistant's `save_set` saves each hosted plug-in's patch as it is now,
+    /// taken from its running instance - not the one from the last save (#195).
+    #[test]
+    fn an_assistants_save_keeps_the_plugins_patch_as_it_is_now() {
+        use crate::plugins::stand_in;
+        stand_in::register();
+        let td = crate::test_dir::TestDir::new("mcp-live-save");
+        TEST_MCP_DIR.with(|d| *d.borrow_mut() = Some(td.path().to_path_buf()));
+        let mut app = App::for_tests();
+        app.prefs.mcp_level = 3;
+        let mut d = app.song.device("stereo_utility").unwrap();
+        d.kind = stand_in::ID.into();
+        let uid = d.uid;
+        app.song.tracks[0].devices.push(d);
+        app.finish_edit();
+        app.sync_engine_now();
+        let now = app.engine.lock().hosted_state(uid).expect("the stand-in runs");
+        let r = app.mcp_handle(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "save_set", "arguments": {"file": "mix"}}}));
+        let text = r.as_ref().map(|v| v.to_string()).unwrap_or_default();
+        TEST_MCP_DIR.with(|d| *d.borrow_mut() = None);
+        assert!(!text.contains("\"isError\":true"), "saved: {text}");
+        let saved: crate::model::Song = serde_json::from_str(&std::fs::read_to_string(td.join("mix.ablecraft")).expect("the saved Set")).unwrap();
+        let state = saved.all_tracks().flat_map(|t| t.devices.iter()).find(|d| d.uid == uid).and_then(|d| d.state.clone());
+        assert_eq!(state, Some(now), "the patch as it is now");
     }
 }
 

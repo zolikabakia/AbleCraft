@@ -908,6 +908,11 @@ impl BlockPlan {
         let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Self { id, threads, tracks: song.tracks.len(), plan, plain, order, waves, sc_wanted }
     }
+
+    /// The same routing as `o` (every field but the id): the plan in use can be kept.
+    fn same_routing(&self, o: &Self) -> bool {
+        self.threads == o.threads && self.tracks == o.tracks && self.plain == o.plain && self.order == o.order && self.waves == o.waves && self.sc_wanted == o.sc_wanted && self.plan == o.plan
+    }
 }
 
 /// The longest Track Delay either way (ms).
@@ -2776,7 +2781,26 @@ impl Rt {
         }
         // clips with a Groove Pool groove play their grooved notes
         let old = std::mem::replace(&mut self.song, grooved);
-        self.block_plan = None;
+        // the routing plan is worked out here, on the caller's thread, not in the audio
+        // callback; the one in use is kept when the routing is the same (a knob drag hands the
+        // Set over every frame), so Delay Compensation isn't worked out again either. A new
+        // routing has its Delay Compensation worked out here too, ready for `pdc_for` (#593)
+        let threads = if self.threads_here > 0 { self.threads_here.min(64) } else { perf::threads() };
+        let fresh = BlockPlan::new(song, threads);
+        let bp = match self.block_plan.take() {
+            Some(b) if b.same_routing(&fresh) => b,
+            _ => Arc::new(fresh),
+        };
+        self.block_plan = Some(bp.clone());
+        let mut key = std::mem::take(&mut self.pdc_key);
+        self.pdc_key_into(song, &bp, &mut key);
+        if key != self.pdc.key && self.pdc_pending.as_ref().is_none_or(|p| p.key != key) {
+            let (n, m) = (song.tracks.len(), song.returns.len());
+            let mut p = pdc_compute(song, &bp.plan, bp.plain, &key[1..1 + n], &key[1 + n..1 + n + m], key[1 + n + m]);
+            p.key = key.clone();
+            self.pdc_pending = Some(p);
+        }
+        self.pdc_key = key;
         // the Set's tuning, for AbleCraft's own instruments and the borrowed Poly Synth and
         // sampler (all read it through `soundcraft_dsp::tune_cents`)
         let table = crate::model::song_tuning_table(song);
@@ -2968,8 +2992,8 @@ impl Rt {
             && song.tempo != tempo {
             let mut s = (*song).clone();
             s.tempo = tempo;
+            // (the routing plan stays: a tempo doesn't change it)
             self.song = Arc::new(s);
-            self.block_plan = None;
         }
         let at = if self.start_if_stopped() { self.clock } else { self.quantized(song.quant) };
         for t in &song.tracks {
@@ -3349,6 +3373,19 @@ impl Rt {
         }
     }
 
+    /// Delay Compensation's key for `song` (into `key`, a list kept from block to block): the
+    /// routing's number, then every track's, return's and Main's hold-up (0 with it off).
+    fn pdc_key_into(&self, song: &Song, bp: &BlockPlan, key: &mut Vec<usize>) {
+        let on = song.delay_comp;
+        let (sr, trip) = (self.sr, self.round_trip);
+        let lat = |uid: u64| if on { self.tracks.get(&uid).map_or(0, |tr| chain_devs_latency(&tr.devs, sr, trip)) } else { 0 };
+        key.clear();
+        key.push(bp.id);
+        key.extend(song.tracks.iter().map(|t| lat(t.uid)));
+        key.extend(song.returns.iter().map(|t| lat(t.uid)));
+        key.push(lat(song.master.uid));
+    }
+
     /// Delay Compensation's waits for this block: the key (the routing's number, then every
     /// track's, return's and Main's hold-up) is built in a list kept from block to block, and
     /// the waits are worked out again only when it differs from last time.
@@ -3361,13 +3398,8 @@ impl Rt {
         }
         let on = song.delay_comp;
         let (sr, trip) = (self.sr, self.round_trip);
-        let lat = |rts: &HashMap<u64, TrackRt>, uid: u64| if on { rts.get(&uid).map_or(0, |tr| chain_devs_latency(&tr.devs, sr, trip)) } else { 0 };
         let mut key = std::mem::take(&mut self.pdc_key);
-        key.clear();
-        key.push(bp.id);
-        key.extend(song.tracks.iter().map(|t| lat(&self.tracks, t.uid)));
-        key.extend(song.returns.iter().map(|t| lat(&self.tracks, t.uid)));
-        key.push(lat(&self.tracks, song.master.uid));
+        self.pdc_key_into(song, bp, &mut key);
         if key != self.pdc.key {
             let (n, m) = (song.tracks.len(), song.returns.len());
             // (the waits for this key worked out once, kept while they wait for room)
@@ -7783,6 +7815,32 @@ mod routing_engine_tests {
         assert!(rx.try_iter().any(|(p, _)| p == usize::MAX), "All Notes Off on every port");
     }
 
+    /// The engine rebuilt for an output at another rate: each hosted plug-in's new instance is
+    /// given the patch its old one had - in a rack chain too - not the one from the last save
+    /// (#205).
+    #[test]
+    fn a_new_output_rate_keeps_a_hosted_plugins_patch() {
+        use crate::plugins::stand_in;
+        stand_in::register();
+        let mut s = crate::model::demo_song();
+        let mut d = s.device("stereo_utility").unwrap();
+        d.kind = stand_in::ID.into();
+        let top = d.uid;
+        s.tracks[0].devices.push(d);
+        let mut inner = s.device("stereo_utility").unwrap();
+        inner.kind = stand_in::ID.into();
+        let deep = inner.uid;
+        let mut rack = s.device("rack").unwrap();
+        rack.chains = vec![crate::model::Chain { name: "A".into(), devices: vec![inner], ..Default::default() }];
+        s.tracks[0].devices.push(rack);
+        s.fix();
+        let mut rt = Rt::new(&s, 44_100.0);
+        let before = [rt.hosted_state(top).expect("the stand-in runs"), rt.hosted_state(deep).expect("the stand-in in the rack runs")];
+        rt.rebuild_at(48_000.0);
+        assert_eq!(rt.sr, 48_000.0);
+        assert_eq!([rt.hosted_state(top), rt.hosted_state(deep)], before.map(Some), "the new instances have the old patches");
+    }
+
     /// The engine rebuilt for an output at another rate: the notes sent out end first (#460),
     /// MIDI out, its port names, Chase and MIDI clock out stay (#205, #470), and the Groove Pool
     /// isn't applied a second time (#346).
@@ -11049,8 +11107,9 @@ mod take_chunk_tests {
 /// sends to the returns (#20).
 mod playing_alloc_tests {
     use super::*;
-    #[test]
-    fn playing_asks_for_no_memory() {
+
+    /// The Sets the no-memory tests play: the demos, a busy track, one recording, one routed.
+    fn test_sets() -> Vec<(&'static str, Song)> {
         let busy = {
             let mut s = crate::model::demo_song();
             let mut t = Track::new(s.uid(), "busy", TrackKind::Midi, [0, 0, 0]);
@@ -11136,17 +11195,28 @@ mod playing_alloc_tests {
             assert_eq!(crate::model::routing_plan(&s).midi_to[d], Some(e), "Arp plays into Keys");
             s
         };
-        for (name, s) in [("demo", crate::model::demo_song()), ("demo3", crate::demo_song3::song()), ("busy", busy), ("recording", recording), ("routed", routed)] {
-            let mut rt = Rt::new_offline(&s, 48_000.0);
-            if name == "recording" {
-                rt.sync(&s);
-                rt.input_fifo = Some(Arc::new(InputRing::from_frames(&vec![[0.25f32, -0.25]; 700 * 512])));
-                rt.rec_on = true;
-                rt.spare_chunks.extend((0..16).map(|_| Vec::with_capacity(TAKE_CHUNK)));
-            }
-            rt.threads_here = 1;
-            rt.back_to_arrangement();
-            rt.playing = true;
+        vec![("demo", crate::model::demo_song()), ("demo3", crate::demo_song3::song()), ("busy", busy), ("recording", recording), ("routed", routed)]
+    }
+
+    /// An engine for `s` as the no-memory tests play it (the recording one fed input).
+    fn test_rt(name: &str, s: &Song) -> Rt {
+        let mut rt = Rt::new_offline(s, 48_000.0);
+        if name == "recording" {
+            rt.sync(s);
+            rt.input_fifo = Some(Arc::new(InputRing::from_frames(&vec![[0.25f32, -0.25]; 700 * 512])));
+            rt.rec_on = true;
+            rt.spare_chunks.extend((0..16).map(|_| Vec::with_capacity(TAKE_CHUNK)));
+        }
+        rt.threads_here = 1;
+        rt.back_to_arrangement();
+        rt.playing = true;
+        rt
+    }
+
+    #[test]
+    fn playing_asks_for_no_memory() {
+        for (name, s) in test_sets() {
+            let mut rt = test_rt(name, &s);
             // (the lists that grow to their working size do so first)
             for _ in 0..200 {
                 rt.render(512);
@@ -11157,6 +11227,34 @@ mod playing_alloc_tests {
                 }
             });
             assert_eq!((allocs, frees), (0, 0), "{name}: 400 blocks");
+        }
+    }
+
+    /// A knob dragged while playing hands the Set over every frame: the blocks between the
+    /// hand-overs ask for no memory - the routing plan and Delay Compensation are worked out
+    /// in the hand-over, not in the audio callback (#593).
+    #[test]
+    fn a_knob_drag_asks_for_no_memory() {
+        for (name, mut s) in test_sets() {
+            let mut rt = test_rt(name, &s);
+            for _ in 0..200 {
+                rt.render(512);
+            }
+            let mut total = (0, 0);
+            for step in 0..60 {
+                // (the screen's side: the edit and the hand-over, not counted)
+                s.tracks[0].volume_db = -(step as f32) * 0.1;
+                s.tracks[0].pan = (step as f32 * 0.01).min(1.0);
+                rt.sync(&s);
+                let (allocs, frees, ()) = crate::alloc_count::count(|| {
+                    for _ in 0..2 {
+                        rt.render(512);
+                    }
+                });
+                total.0 += allocs;
+                total.1 += frees;
+            }
+            assert_eq!(total, (0, 0), "{name}: 60 hand-overs, 2 blocks after each");
         }
     }
 

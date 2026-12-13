@@ -1,13 +1,13 @@
 # Fix groups
 
-The open findings of [`ISSUES(55).md`](../ISSUES(55).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(51).md`](../ISSUES(51).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-13 01:30 UTC: 5 groups with open work (7 open or partly fixed findings), and 14
-groups whose findings are all fixed and wait to be verified. 42 grouped findings are fixed and not
+As of 2026-12-13 UTC: 4 groups with open work (6 open or partly fixed findings), and 14
+groups whose findings are all fixed and wait to be verified. 39 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -38,26 +38,18 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #342 (Medium - fixed in part, see #559): Installing a newer version gives no update prompt, and the install location is not remembered
 - #428 (Medium - fixed, not yet verified): On macOS, double-clicking a .ablecraft or .als file does not open it
 
-## 5. Audio thread: allocations, locks, thread starts and panics (3 Medium, 1 Low)
+## 5. Audio thread: allocations, locks, thread starts and panics (2 Medium, 1 Low)
 
 **Shared fix:** Give each device and the engine its buffers in `prepare`, use fixed-size lock-free queues, move frees and thread starts off the audio thread.
 
-- #593 (Medium): Every Set hand-over rebuilds the routing plan and Delay Compensation on the audio thread (#20's fix doesn't cover it)
 - #574 (Low - fixed, not yet verified): After a device panics on a worker thread, its track's controller list is lost and grown again on the audio thread
 - #21 (Medium - fixed, not yet verified): The output waits on a lock shared with the input callback
 - #394 (Medium - fixed, not yet verified): The granular instruments look up controls by name inside per-sample and per-grain loops
 
-## 20. Playback, launching, the loop and Delay Compensation (1 Medium)
-
-**Shared fix:** Engine fixes around clip launch, the loop wrap, reopening the output and chasing.
-
-- #205 (Medium - fixed, not yet verified): Reopening the output at another sample rate drops MIDI out, chase and plug-in state
-
-## 33. Plug-in hosting (2 Medium, 1 Low)
+## 33. Plug-in hosting (1 Medium, 1 Low)
 
 **Shared fix:** Run the plug-in shutdown on every exit path and keep folder settings set on purpose.
 
-- #148 (Medium - fixed, not yet verified): Save as Default Set drops hosted plug-ins' settings
 - #439 (Medium - fixed, not yet verified): The command-line modes can hang on exit after loading a hosted plug-in
 - #183 (Low - fixed, not yet verified): After a plug-in was loaded, a window error is lost and the exit code is 0
 
@@ -102,7 +94,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Make the scripts fail clearly and run from anywhere.
 
-- #560 (Medium - fixed in part, see #590): mcp-check.py can hang for good, and reports PASS when `wait_for_change` never answers (#102 again)
+- #560 (Medium - fixed in part, see #590): mcp-check.py can hang for good, and reports PASS when `wait_for_change` never answers (#102 again)
 
 ## 22. Network Sync (1 Low)
 
@@ -128,11 +120,10 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #329 (Info): The fix commits reached `main` without a pull request
 
-## 21. MCP: tool behaviour (2 Medium)
+## 21. MCP: tool behaviour (1 Medium)
 
 **Shared fix:** Per-tool fixes in `mcp.rs`/`mcp_live.rs`.
 
-- #195 (Medium - fixed, not yet verified): In live mode, an assistant's `save_set` saves hosted plug-ins at their last-saved patch
 - #364 (Medium - fixed, not yet verified): `map_modulator` maps to the wrong control on a plug-in with more than 256 parameters
 
 ## 31. MIDI devices (1 Medium, 3 Low)

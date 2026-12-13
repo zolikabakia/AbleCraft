@@ -1,7 +1,7 @@
 # Code review findings: Audio engine
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(55).md`](../ISSUES(55).md).
+progress and the Work list of every finding are in [`ISSUES(51).md`](../ISSUES(51).md).
 
 ### - [x] 21. The output waits on a lock shared with the input callback (Medium)
 
@@ -19,20 +19,6 @@ can miss its deadline (priority inversion).
 
 **Fix:** a lock-free single-producer, single-consumer ring for the input; at least `try_lock`, and
 count a busy lock as an input underrun.
-
-### - [x] 205. Reopening the output at another sample rate drops MIDI out, chase and plug-in state (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 05:05 UTC, commit `3c2e5d3` (part 1, second pass with no finding limit)
-- **Re-checked:** 2026-12-04 14:34 UTC, still present (targeted review of `engine.rs`)
-- **Fixed:** 2026-12-05 16:05 UTC, on top of commit `07a31e6`. The rebuild keeps the MIDI outputs and their names and Chase MIDI Notes, and hands each hosted plug-in's state to its new instance. Not tried on a device that changes rate.
-- **Fixed:** 2026-12-06 02:27 UTC, on top of commit `d1496dd`. With #460 and #470, the rebuild keeps MIDI out, chase, plug-in state and MIDI clock out, and ends the notes sent out.
-- **Note:** 2026-12-07 00:59 UTC. The rebuild moved into `Rt::rebuild_at`; `a_new_output_rate_keeps_midi_out_and_the_groove` verifies MIDI out, its port names, Chase and MIDI clock out (and #346, #460, #470). Handing hosted plug-ins their state is still to be tried with a real plug-in.
-- **Note:** 2026-12-09 17:49 UTC. Still to try with a real hosted plug-in at a rate change; MIDI out, Chase and MIDI clock out are covered by `a_new_output_rate_keeps_midi_out_and_the_groove`.
-
-`src/engine.rs:4926`: `*rt = Rt::new(&song, sr)` keeps only the metronome, readout and input queue; `midi_out`, `out_ports`, `clock_ports` and `chase` are lost (the app sets the MIDI ones only at startup). `rt.song` is already the grooved copy, so the groove is applied twice, and hosted plug-ins go back to their last-saved state. Switching from a 44.1 kHz interface to 48 kHz headphones stops external synths and MIDI clock for the rest of the session.
-
-**Fix:** rebuild from the UI's own Set (or `sync_song`) and carry over `midi_out`, `out_ports`, `clock_ports`, `chase` and the device instances, or have the UI apply them again after a reopen.
 
 ### - [x] 220. After the output device changes rate, recording runs at the wrong speed again (Medium)
 
@@ -68,14 +54,3 @@ count a busy lock as an input underrun.
 **Fix:** Restore `ctl` in a guard, or take and restore it in `run_guarded` around the `catch_unwind`.
 
 **To verify:** 2026-12-11: not reachable by a test as the code stands: `run_devices` catches every device panic itself, so `run_guarded`'s panic branch (the path this fix covers) is only a backstop. Verify by reading in a review, or with a test hook that panics outside `run_devices`.
-
-
-### - [ ] 593. Every Set hand-over rebuilds the routing plan and Delay Compensation on the audio thread (#20's fix doesn't cover it) (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-12 13:00 UTC, commit `3abf28f` (medium review of part 1)
-
-`src/engine.rs:2742`: `sync_with` sets `self.block_plan = None`, so the next `render_chunk` calls `BlockPlan::new` (`:3515`: `routing_plan`, `track_waves` with its Vecs, a HashSet). The new plan's id changes the PDC key, so `pdc_for` runs `pdc_compute` (about 10 Vecs), builds its `index` HashMap, collects the starts and makes a new Arc (`:3313`-`:3353`), all inside the callback. Dragging a knob hands the Set over every frame (about 60 times a second), so a big Set gets dozens of allocations per callback while knobs move. `playing_asks_for_no_memory` plays without syncing, so it doesn't see this.
-
-**Fix:** build the BlockPlan (and the Pdc where possible) in `sync_with`, on the screen's thread, and hand the audio thread the finished value; add a sync to the no-memory test.
-
