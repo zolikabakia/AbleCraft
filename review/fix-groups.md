@@ -1,6 +1,6 @@
 # Fix groups
 
-The open findings of [`ISSUES(47).md`](../ISSUES(47).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(46).md`](../ISSUES(46).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the

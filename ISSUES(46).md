@@ -5,7 +5,7 @@ The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
 Every finding is in one of two lists:
 
-- **This file (`ISSUES(47).md`) and `review/`:** every finding not yet shown to be solved: open,
+- **This file (`ISSUES(46).md`) and `review/`:** every finding not yet shown to be solved: open,
   fixed in part, or fixed and not yet verified. This file has the rules and the Work list, one
   row per finding; each finding's full write-up is in its category's file under `review/`.
 - **[`FIXED.md`](FIXED.md):** every finding that is fixed and verified, with how it was verified.
@@ -17,11 +17,11 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 
 |  | Count | Verified? |
 |---|---|---|
-| Fixed and verified (in `FIXED.md`) | 590 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 41 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed and verified (in `FIXED.md`) | 591 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
+| Fixed, not yet verified (here) | 40 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
 | Open, not fixed (here) | 3 | Nothing to verify yet |
-| Numbered findings | 637 | 590 fully verified (93 %) |
+| Numbered findings | 637 | 591 fully verified (93 %) |
 
 Separately:
 
@@ -253,8 +253,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-15 the list holds 3 High, 17 Medium and 26 Low findings
-and 1 Info: 3 open, 3 fixed in part and 41 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-15 the list holds 3 High, 17 Medium and 25 Low findings
+and 1 Info: 3 open, 3 fixed in part and 40 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -285,7 +285,6 @@ one leaves its group.
 | 439 | Tests and startup | Medium | The command-line modes can hang on exit after loading a hosted plug-in | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 21:13 |  |
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
 | 299 | Tests and startup | Low | The stress report's "Wait now" column times a sync with nothing to do | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-07 23:05 |  |
-| 340 | Tests and startup | Low | The edit fuzz still uses `fix()` where the app now uses `sanitize()` | Fixed, not yet verified | 2026-12-04 12:39 | 2026-12-04 15:43 |  |
 | 609 | Files | Medium | The shared mimeinfo.cache and the other Linux registration files are rewritten in place, so a crash can leave them half-written | Fixed, not yet verified | 2026-12-12 13:10 | 2026-12-13 01:30 |  |
 | 506 | Files | Low | A launch whose hand-over write fails takes the single-instance socket from the copy still running | Fixed, not yet verified | 2026-12-09 07:16 | 2026-12-09 14:20 |  |
 | 394 | Instruments and effects | Medium | The granular instruments look up controls by name inside per-sample and per-grain loops | Fixed, not yet verified | 2026-12-05 13:13 | 2026-12-08 00:13 |  |
@@ -320,7 +319,7 @@ one leaves its group.
 - [Files](review/files.md) (2)
 - [Instruments and effects](review/instruments-and-effects.md) (3)
 - [Song model and editing](review/song-model-and-editing.md) (0)
-- [Tests and startup](review/tests-and-startup.md) (4)
+- [Tests and startup](review/tests-and-startup.md) (3)
 - [Build and release](review/build-and-release.md) (10)
 - [CI](review/ci.md) (7)
 - [Tools and check scripts](review/tools-and-check-scripts.md) (1)

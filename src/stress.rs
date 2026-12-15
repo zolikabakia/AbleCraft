@@ -308,6 +308,13 @@ pub struct FuzzResult {
     pub notes: u64,
 }
 
+/// The cleanup the fuzz gives a Set after each edit and after reading a saved one back: the
+/// app's (`Song::sanitize`, which the app runs after an edit is done and `load_set` on opening),
+/// not the lighter `fix` the app runs every frame of a drag (#340).
+fn settle(s: &mut Song) {
+    s.sanitize();
+}
+
 /// `steps` random edits from `seed`, with undo/redo, checks, renders and save round trips.
 pub fn edit_fuzz(steps: usize, seed: u64) -> Result<FuzzResult, String> {
     let mut d = Dice(seed | 1);
@@ -343,7 +350,7 @@ pub fn edit_fuzz(steps: usize, seed: u64) -> Result<FuzzResult, String> {
                 redo.clear();
                 let what = edit(&mut s, &mut d, &kinds);
                 *out.kinds.entry(what).or_default() += 1;
-                s.sanitize();
+                settle(&mut s);
             }
         }
         out.max_tracks = out.max_tracks.max(s.tracks.len());
@@ -378,7 +385,7 @@ pub fn edit_fuzz(steps: usize, seed: u64) -> Result<FuzzResult, String> {
         if step % 50 == 0 {
             let text = serde_json::to_string(&s).map_err(|e| format!("step {step}: save: {e}"))?;
             let mut back: Song = serde_json::from_str(&text).map_err(|e| format!("step {step}: open: {e}"))?;
-            back.sanitize();
+            settle(&mut back);
             let notes = |s: &Song| s.tracks.iter().map(|t| t.slots.iter().flatten().map(|c| c.notes.len()).sum::<usize>() + t.arrangement.iter().map(|a| a.clip.notes.len()).sum::<usize>()).sum::<usize>();
             let again = serde_json::to_string(&back).unwrap_or_default();
             if back.tracks.len() != s.tracks.len() || notes(&back) != notes(&s) || again != text {
@@ -533,6 +540,23 @@ mod tests {
             assert!((t.volume_db - want).abs() < 1e-4, "{}: {} dB, not {want}", t.name, t.volume_db);
             assert!(t.auto.iter().all(|l| l.target != AutoTarget::Volume), "{}: no volume lane", t.name);
         }
+    }
+
+    /// The fuzz cleans a Set as the app does after an edit and on opening (`sanitize`): an
+    /// automation lane out of order is put in order and a clip of a huge length is cut back -
+    /// what the lighter `fix` leaves as it is, so the fuzz checked Sets the app would have
+    /// cleaned (#340).
+    #[test]
+    fn the_fuzz_cleans_a_set_as_the_app_does() {
+        let mut s = crate::demo_song3::song();
+        let pts = |beats: &[f64]| beats.iter().map(|&beat| crate::model::AutoPoint { beat, value: 0.5, curve: 0.0 }).collect();
+        s.tracks[0].auto.push(crate::model::AutoLane { target: AutoTarget::Volume, points: pts(&[8.0, 2.0, 4.0]), unlinked: 0.0 });
+        let a = s.tracks.iter().position(|t| !t.arrangement.is_empty()).expect("a track with a placed clip");
+        s.tracks[a].arrangement[0].len = 1e300;
+        settle(&mut s);
+        let lane = s.tracks[0].auto.last().expect("the lane");
+        assert!(lane.points.is_sorted_by(|x, y| x.beat <= y.beat), "points in order");
+        assert!(s.tracks[a].arrangement[0].len <= crate::model::MAX_BEATS, "the clip length held: {}", s.tracks[a].arrangement[0].len);
     }
 
     /// The capacity test starts mid-song as Play from there does: a note begun before the
