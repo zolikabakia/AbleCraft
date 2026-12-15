@@ -1,24 +1,23 @@
 # Fix groups
 
-The open findings of [`ISSUES(49).md`](../ISSUES(49).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(47).md`](../ISSUES(47).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
 As of 2026-12-13 UTC: 4 groups with open work (6 open or partly fixed findings), and 14
-groups whose findings are all fixed and wait to be verified. 37 grouped findings are fixed and not
+groups whose findings are all fixed and wait to be verified. 35 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
-## 1. CI workflows (1 Medium, 7 Low)
+## 1. CI workflows (1 Medium, 6 Low)
 
 **Shared fix:** Tidy `build.yml`/`review.yml`: permissions, concurrency, pinned versions, honest reports.
 
 - #634 (Medium - fixed, not yet verified): Re-running an older main run can publish an older commit as the Latest release
 - #635 (Low - fixed, not yet verified): The Review run fails on every Dependabot branch
-- #637 (Low - fixed, not yet verified): The release job's checkout leaves its write token on disk (#429 again)
 - #565 (Low - fixed, not yet verified): Deleting a branch can cancel another branch's review run (#434's fix covers only tags)
 - #15 (Low - fixed, not yet verified): A failure before the build shows "No such file" instead of the real error
 - #308 (Low - fixed, not yet verified): The review workflow can miss its fix-list issue and open a duplicate
@@ -74,11 +73,10 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #175 (Low - fixed, not yet verified): Cycle Blend's view caches analyses by memory address
 - #424 (Low - fixed, not yet verified): An effect added to an empty drum pad names its chain after the wrong note
 
-## 9. Interface work done every frame (2 Medium, 1 Low)
+## 9. Interface work done every frame (1 Medium, 1 Low)
 
 **Shared fix:** Cache what is read from disk or the engine, recompute only on change, and draw only what is visible.
 
-- #167 (Medium - fixed, not yet verified): Settings > Audio lists the system's inputs every frame
 - #168 (Medium - fixed, not yet verified): The browser does work that grows with the square of the list, every frame
 - #448 (Low - fixed, not yet verified): The MPE tab builds a curve for every note with expression each frame, visible or not
 

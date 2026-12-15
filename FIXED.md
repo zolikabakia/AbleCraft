@@ -1,7 +1,7 @@
 # AbleCraft: fixed and verified
 
 Every review finding whose fix is in and has been shown to work, with how it was shown. The
-findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(49).md`](ISSUES(49).md);
+findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(47).md`](ISSUES(47).md);
 the rules for both lists are there, under "How findings are tracked".
 
 A finding moves here only once a test, a CI run or a try-out shows its fix works (or, for a
@@ -9,7 +9,7 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES(N).md` under a new number that names the old one.
 
-On 2026-12-13 this list holds 588 findings: 31 High, 260 Medium and 296 Low.
+On 2026-12-15 this list holds 590 findings: 31 High, 261 Medium and 297 Low.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
@@ -153,7 +153,7 @@ of the commit that took the finding off the open list (named after it).
 | 470 | Medium | After the output changes sample rate, MIDI clock out stops |  | 2026-12-07 01:41, `b0988b6` | Test `a_new_output_rate_keeps_midi_out_and_the_groove` |
 | 492 | Medium | All Notes Off from a keyboard leaves channel 1's notes and earlier notes on a channel held, and cuts other channels' notes | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `all_notes_off_ends_every_note_of_its_channel`, checked to fail with the fix taken out |
 
-## Interface (144)
+## Interface (145)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -301,6 +301,7 @@ of the commit that took the finding off the open list (named after it).
 | 623 | Low | Dragging a Session track's name sideways can drop it in the wrong place when columns differ in width | 2026-12-12 22:30 | 2026-12-12 22:30 | Test session::header_drag_tests::a_dragged_track_lands_where_it_is_let_go drags a narrow track's name onto the middle of the second wide column in the drawn Session View: it lands there; counting steps of its own width, or moving twice in one pass, fails it |
 | 619 | Low | Create Follow Action Chain loops back to the track's first clip, not the clip the chain started from | 2026-12-13 00:30 | 2026-12-13 00:30 | Tests session::follow_chain_tests::the_chain_loops_back_to_its_own_start (the chain from row 2 jumps back to row 2, the jump follows its clip when a scene is deleted, survives saving, and goes when its row goes) and engine::launch_tests::a_jump_goes_to_its_rows_clip; giving First again, or not remapping, fails them |
 | 536 | Low | Settings re-applies the performance settings every frame it is shown | 2026-12-09 16:40 | 2026-12-13 | Test dialogs::lock_free_tests::the_audio_page_applies_performance_only_on_a_change draws the Audio page for 10 frames and counts (per thread) the times the performance settings are applied: none; applying them every frame fails it (21 times) |
+| 167 | Medium | Settings > Audio lists the system's inputs every frame | 2026-12-07 16:11 | 2026-12-15 | Test dialogs::lock_free_tests::the_audio_page_lists_the_inputs_once draws the Audio page for 10 frames and counts (per thread) the times the system's inputs are listed: once; listing them every frame fails it (30 times). The engine locks it also named are #290's (in this list) |
 
 ## Files (67)
 
@@ -608,7 +609,7 @@ of the commit that took the finding off the open list (named after it).
 | 632 | Low | The Linux install script can't find a build made with CARGO_TARGET_DIR | 2026-12-12 23:30 | 2026-12-12 23:30 | Try-out in WSL Fedora (target/install_try.sh): the program is found through an absolute and a relative CARGO_TARGET_DIR; the old script stopped with 'No AbleCraft program' |
 | 633 | Low | The Linux install script ignores an option it doesn't know and installs anyway | 2026-12-12 23:30 | 2026-12-12 23:30 | Try-out in WSL Fedora (target/install_try.sh): --uninstall, -h, --dir=FOLDER and --bogus each exit 1 with a usage line and install nothing; the old script took them for an install |
 
-## CI (11)
+## CI (12)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -623,6 +624,7 @@ of the commit that took the finding off the open list (named after it).
 | 101 | Medium | If clippy cannot run, the fix list says "0 findings" | 2026-12-08 18:18 | 2026-12-11 14:24 | A try-out (2026-12-11): CLIPPY_STATUS=101 with no compiler messages gives 'clippy did not run (it stopped with status 101 ...)'; the d57bb02 script said '0 lint findings' |
 | 99 | Medium | A branch name with a quote can overwrite or close another branch's fix list | 2026-12-08 18:18 | 2026-12-11 14:24 | A try-out (2026-12-11) of review.yml's lookup against this repository (read only): main's title finds issue 1; titles with quotes and a jq filter in the branch name find nothing |
 | 106 | Low | Two quick pushes to a new branch can make two fix-list issues | 2026-12-08 18:18 | 2026-12-12 | CI runs: the seven branches made since the fix (fix/linux-ci-tests to update/2026-12-12, several pushed minutes apart) each have exactly one fix-list issue, all labelled fix-list, and main's runs keep updating issue #1 (checked with gh on 2026-12-12) |
+| 637 | Low | The release job's checkout leaves its write token on disk (#429 again) | 2026-12-13 01:30 | 2026-12-15 | CI run 49138280942 (Build, commit `75ed0b4`): the release job's checkout ran with persist-credentials: false, the token was only in a temporary credentials file the checkout removed afterwards ("Removing credentials config"), and the release was still published with GH_TOKEN (v0.3.166) |
 
 ## Tools and check scripts (14)
 

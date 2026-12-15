@@ -6080,10 +6080,18 @@ pub struct Engine {
 
 /// Names of the input devices (microphones, line ins) the system offers.
 pub fn list_inputs() -> Vec<String> {
+    #[cfg(test)]
+    INPUTS_LISTED.with(|n| n.set(n.get() + 1));
     let host = cpal::default_host();
     host.input_devices()
         .map(|it| it.filter_map(|d| d.description().ok().map(|x| x.name().to_string())).collect())
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many times `list_inputs` asked the system on this thread (tests count it).
+    pub(crate) static INPUTS_LISTED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// Names of the output devices the system offers.

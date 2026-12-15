@@ -5,7 +5,7 @@ The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
 Every finding is in one of two lists:
 
-- **This file (`ISSUES(49).md`) and `review/`:** every finding not yet shown to be solved: open,
+- **This file (`ISSUES(47).md`) and `review/`:** every finding not yet shown to be solved: open,
   fixed in part, or fixed and not yet verified. This file has the rules and the Work list, one
   row per finding; each finding's full write-up is in its category's file under `review/`.
 - **[`FIXED.md`](FIXED.md):** every finding that is fixed and verified, with how it was verified.
@@ -17,11 +17,11 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 
 |  | Count | Verified? |
 |---|---|---|
-| Fixed and verified (in `FIXED.md`) | 588 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 43 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed and verified (in `FIXED.md`) | 590 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
+| Fixed, not yet verified (here) | 41 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
 | Open, not fixed (here) | 3 | Nothing to verify yet |
-| Numbered findings | 637 | 588 fully verified (92 %) |
+| Numbered findings | 637 | 590 fully verified (93 %) |
 
 Separately:
 
@@ -253,8 +253,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-13 the list holds 3 High, 18 Medium and 27 Low findings
-and 1 Info: 3 open, 3 fixed in part and 43 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-15 the list holds 3 High, 17 Medium and 26 Low findings
+and 1 Info: 3 open, 3 fixed in part and 41 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -276,7 +276,6 @@ one leaves its group.
 | 491 | MIDI | Low | A MIDI output plugged in or out while the outputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-09 07:05 | 2026-12-09 14:20 |  |
 | 67 | Interface | Medium | A very long note or clip freezes the editors | Fixed, not yet verified | 2026-12-03 13:38 | 2026-12-04 07:33 |  |
 | 76 | Interface | Low | Show Similar Files freezes the window while it analyses every sample | Fixed, not yet verified | 2026-12-03 13:43 | 2026-12-05 21:59 |  |
-| 167 | Interface | Medium | Settings > Audio lists the system's inputs every frame | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-07 16:11 |  |
 | 168 | Interface | Medium | The browser does work that grows with the square of the list, every frame | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-08 13:49 |  |
 | 175 | Interface | Low | Cycle Blend's view caches analyses by memory address | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-08 17:22 |  |
 | 424 | Interface | Low | An effect added to an empty drum pad names its chain after the wrong note | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 17:16 |  |
@@ -309,7 +308,6 @@ one leaves its group.
 | 434 | CI | Low | Deleting a tag can cancel the review run of a branch with the same name | Fixed in part, see #565 | 2026-12-05 14:19 | 2026-12-08 18:18 |  |
 | 565 | CI | Low | Deleting a branch can cancel another branch's review run (#434's fix covers only tags) | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 17:45 |  |
 | 635 | CI | Low | The Review run fails on every Dependabot branch | Fixed, not yet verified | 2026-12-12 13:46 | 2026-12-13 01:30 |  |
-| 637 | CI | Low | The release job's checkout leaves its write token on disk (#429 again) | Fixed, not yet verified | 2026-12-12 13:46 | 2026-12-13 01:30 |  |
 | 560 | Tools and check scripts | Medium | mcp-check.py can hang for good, and reports PASS when `wait_for_change` never answers (#102 again) | Fixed in part, see #590 | 2026-12-09 08:07 | 2026-12-09 13:10 |  |
 | 329 | Code quality | Info | The fix commits reached `main` without a pull request | Open | 2026-12-04 11:50 | | |
 
@@ -318,12 +316,12 @@ one leaves its group.
 - [Audio engine](review/audio-engine.md) (4)
 - [Security and network](review/security-and-network.md) (3)
 - [MIDI](review/midi.md) (4)
-- [Interface](review/interface.md) (9)
+- [Interface](review/interface.md) (8)
 - [Files](review/files.md) (2)
 - [Instruments and effects](review/instruments-and-effects.md) (3)
 - [Song model and editing](review/song-model-and-editing.md) (0)
 - [Tests and startup](review/tests-and-startup.md) (4)
 - [Build and release](review/build-and-release.md) (10)
-- [CI](review/ci.md) (8)
+- [CI](review/ci.md) (7)
 - [Tools and check scripts](review/tools-and-check-scripts.md) (1)
 - [Code quality](review/code-quality.md) (1)

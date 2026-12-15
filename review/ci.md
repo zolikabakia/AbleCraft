@@ -1,7 +1,7 @@
 # Code review findings: CI
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(49).md`](../ISSUES(49).md).
+progress and the Work list of every finding are in [`ISSUES(47).md`](../ISSUES(47).md).
 
 ### - [x] 15. A failure before the build shows "No such file" instead of the real error (Low)
 
@@ -24,6 +24,7 @@ the Rust install or the cache step fails, the annotation reads
 - **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 8, third pass)
 - **Fixed:** 2026-12-08 18:18 UTC, on top of commit `d57bb02`. Every lookup lists up to 1000 issues and matches the whole title; the legacy and close-branch-list lookups too.
 - **Note:** 2026-12-12 UTC. Half verified by a try-out: the workflow's `find_issue`, run against the repository, finds `review-fixes` as #3 alone where the old phrase search gives #3 and #9 (`review-fixes-pass`), and every other branch's list by its whole title. The other half, a list found past the 30th issue, can't be shown yet: the repository has 22 fix-list issues.
+- **Note:** 2026-12-15 UTC. Since then, about 40 Review runs on main updated the same issue #1 and opened no duplicate; still 22 fix-list issues, so the past-30 half still can't be shown.
 
 `.github/workflows/review.yml:61`: `gh issue list --search` returns 30 results by default, and the phrase search for one branch also matches branches whose names start with it; the legacy lookup (`:67`) and close-branch-list (`:106`) are the same. Past 30 such issues, a second "fix list (main)" is created.
 
@@ -64,9 +65,8 @@ the Rust install or the cache step fails, the annotation reads
 
 - **Status:** Fixed, not yet verified
 - **Found:** 2026-12-12 13:46 UTC, commit `715c493` (medium review of part 8)
-- **Fixed:** 2026-12-12 23:30 UTC, on top of commit `ea2e252`. The release is marked Latest only while its commit is still the branch's newest (gh api commits/<branch>); otherwise --latest=false. Needs a CI run to verify.
-- **Fixed:** 2026-12-13 00:30 UTC, on top of commit `ea2e252`. The release is marked Latest only while its commit is still the branch's newest (gh api commits/<branch>); otherwise --latest=false. Needs a CI run to verify.
 - **Fixed:** 2026-12-13 01:30 UTC, on top of commit `ea2e252`. The release is marked Latest only while its commit is still the branch's newest (gh api commits/<branch>); otherwise --latest=false. Needs a CI run to verify.
+- **Note:** 2026-12-15 UTC. Every release since the fix was published while its commit was main's newest, and is (or was) Latest in turn: the case the fix is for - an older run re-run - hasn't happened. Verifying it means re-running an old main run, which publishes a release for an old commit: to do only with the person's go-ahead.
 
 `.github/workflows/build.yml:199`: when the tag doesn't exist yet, `gh release create ... --latest` runs unconditionally. A push of commit B cancels A's build (cancel-in-progress), so A has no release; a later 'Re-run jobs' on A creates v<V>-A marked Latest over B's. Example: push A, then B quickly; B is released as Latest; re-running A's workflow marks the older A as Latest and the download page offers outdated builds.
 
@@ -76,22 +76,9 @@ the Rust install or the cache step fails, the annotation reads
 
 - **Status:** Fixed, not yet verified
 - **Found:** 2026-12-12 13:46 UTC, commit `715c493` (medium review of part 8)
-- **Fixed:** 2026-12-12 23:30 UTC, on top of commit `ea2e252`. The fix-list step is skipped on Dependabot's runs (if: github.actor != 'dependabot[bot]'). Needs a CI run to verify.
-- **Fixed:** 2026-12-13 00:30 UTC, on top of commit `ea2e252`. The fix-list step is skipped on Dependabot's runs (if: github.actor != 'dependabot[bot]'). Needs a CI run to verify.
 - **Fixed:** 2026-12-13 01:30 UTC, on top of commit `ea2e252`. The fix-list step is skipped on Dependabot's runs (if: github.actor != 'dependabot[bot]'). Needs a CI run to verify.
+- **Note:** 2026-12-15 UTC. No Dependabot branch has run since the fix; waits for one.
 
 `.github/workflows/review.yml:72`: `push: branches: ['**']` runs the workflow on Dependabot's branches (its bumps are in the history: `ce31127`, `587be41`, `f19e997`), and runs started by Dependabot get a read-only `GITHUB_TOKEN` whatever `permissions: issues: write` says, so `gh issue create`/`edit` is refused. Example: Dependabot pushes `dependabot/github_actions/actions/checkout-7.x`; clippy and audit pass, then 'Update this branch's fix-list issue' gets HTTP 403 and the run and the PR's check show red for a fine change.
 
 **Fix:** skip the fix-list step when `github.actor == 'dependabot[bot]'`, or add `branches-ignore: ['dependabot/**']` for push.
-
-### - [x] 637. The release job's checkout leaves its write token on disk (#429 again) (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-12 13:46 UTC, commit `715c493` (medium review of part 8)
-- **Fixed:** 2026-12-12 23:30 UTC, on top of commit `ea2e252`. The release job's checkout has persist-credentials: false. Needs a CI run to verify.
-- **Fixed:** 2026-12-13 00:30 UTC, on top of commit `ea2e252`. The release job's checkout has persist-credentials: false. Needs a CI run to verify.
-- **Fixed:** 2026-12-13 01:30 UTC, on top of commit `ea2e252`. The release job's checkout has persist-credentials: false. Needs a CI run to verify.
-
-`.github/workflows/build.yml:179`: this checkout omits `persist-credentials: false`, so the `contents: write` token is saved in `.git/config`, while every other checkout in both workflows turns it off (#429). Nothing reads it today, but any later step (a tool or script) could read the token and push tags or commits.
-
-**Fix:** add `persist-credentials: false` to this checkout; `gh` already gets `GH_TOKEN` from env.

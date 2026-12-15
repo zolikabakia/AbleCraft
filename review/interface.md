@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(49).md`](../ISSUES(49).md).
+progress and the Work list of every finding are in [`ISSUES(47).md`](../ISSUES(47).md).
 
 ### - [x] 67. A very long note or clip freezes the editors (Medium)
 
@@ -34,20 +34,6 @@ of samples the window stops responding until it is done.
 
 **Fix:** run it on a worker thread with a progress note, and cap the candidates (or reuse cached
 features).
-
-### - [x] 167. Settings > Audio lists the system's inputs every frame (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Re-checked:** 2026-12-05 13:27 UTC, still present (targeted review of the interface panels and dialogs)
-- **Fixed:** 2026-12-07 16:11 UTC, on top of commit `4c07b09`. Settings > Audio lists the inputs once (`App::inputs`) and again with the rescan button, not every frame; see #290 for the engine locks.
-
-`src/dialogs.rs:347` calls `list_inputs()`, which makes an audio host and lists every input device,
-on each frame; the page also locks the engine twice a frame (`:361`, `:377`), and the MIDI page
-calls `apply_clock_ports()` every frame (`:515`). The window stutters while the page is open.
-
-**Fix:** list the inputs when the page opens (and on rescan), and read the sample rate and latency
-from `self.rv`.
 
 ### - [x] 168. The browser does work that grows with the square of the list, every frame (Medium)
 

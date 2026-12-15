@@ -1277,4 +1277,22 @@ mod lock_free_tests {
         assert!(app.show_prefs && app.prefs_tab == 1, "the Audio page stayed open");
         assert_eq!(crate::prefs::PERF_APPLIED.with(|n| n.get()) - before, 0, "applied while nothing changed");
     }
+
+    /// The Audio page asks the system for its audio inputs once while it shows, not every frame
+    /// (#167): the list is kept until the rescan button.
+    #[test]
+    fn the_audio_page_lists_the_inputs_once() {
+        let mut app = App::for_tests();
+        app.show_prefs = true;
+        app.prefs_tab = 1;
+        app.inputs = None;
+        let ctx = egui::Context::default();
+        let area = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1400.0, 900.0));
+        let before = crate::engine::INPUTS_LISTED.with(|n| n.get());
+        for _ in 0..10 {
+            ctx.run_ui(egui::RawInput { screen_rect: Some(area), ..Default::default() }, |ui| app.prefs_window(ui.ctx())).textures_delta.clear();
+        }
+        assert!(app.show_prefs && app.prefs_tab == 1, "the Audio page stayed open");
+        assert_eq!(crate::engine::INPUTS_LISTED.with(|n| n.get()) - before, 1, "listed once over 10 frames");
+    }
 }
