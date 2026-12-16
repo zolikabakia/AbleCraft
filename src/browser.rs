@@ -1325,20 +1325,10 @@ impl App {
             // groups' picks has - a chip looks itself up, instead of scanning every row and
             // building strings for each chip, which froze the window on a big folder - #168)
             let picked = picked_by_group(&self.browser_tags);
-            let live: HashMap<&str, HashSet<&str>> = sections.iter().map(|&sec| {
-                let tags = rows.iter().filter(|r| row_passes(r, &sections, &picked, Some(sec))).flat_map(|r| r.tags.iter().filter(|(s, _)| *s == sec).map(|(_, t)| t.as_str())).collect();
-                (sec, tags)
-            }).collect();
+            let live = live_tags(&rows, &sections, &picked);
             let would_show = |sec: &str, tag: &str| live.get(sec).is_some_and(|t| t.contains(tag));
             for &sec in &sections {
-                let mut tags: Vec<String> = vec![];
-                for r in &rows {
-                    for (s, t) in &r.tags {
-                        if *s == sec && !tags.contains(t) {
-                            tags.push(t.clone());
-                        }
-                    }
-                }
+                let tags = group_tags(&rows, sec);
                 if tags.is_empty() {
                     continue;
                 }
@@ -2111,6 +2101,33 @@ fn picked_by_group(picked: &HashSet<String>) -> HashMap<String, HashSet<String>>
     m
 }
 
+/// Each group's tags that some row passing the other groups' picks has: worked out once a frame,
+/// so a filter chip looks itself up instead of scanning every row (#168).
+fn live_tags<'a>(rows: &'a [Row], sections: &[&'a str], picked: &HashMap<String, HashSet<String>>) -> HashMap<&'a str, HashSet<&'a str>> {
+    sections
+        .iter()
+        .map(|&sec| {
+            let tags = rows.iter().filter(|r| row_passes(r, sections, picked, Some(sec))).flat_map(|r| r.tags.iter().filter(|(s, _)| *s == sec).map(|(_, t)| t.as_str())).collect();
+            (sec, tags)
+        })
+        .collect()
+}
+
+/// Group `sec`'s tags, each once, in the order the rows first have them (a set of those seen:
+/// a search of the list for every row grew with rows times tags - #168).
+fn group_tags(rows: &[Row], sec: &str) -> Vec<String> {
+    let mut seen: HashSet<&str> = HashSet::new();
+    let mut tags = vec![];
+    for r in rows {
+        for (s, t) in &r.tags {
+            if *s == sec && seen.insert(t.as_str()) {
+                tags.push(t.clone());
+            }
+        }
+    }
+    tags
+}
+
 /// Whether a row has a picked tag in every group with picks (but `except`), building no strings.
 fn row_passes(r: &Row, sections: &[&str], picked: &HashMap<String, HashSet<String>>, except: Option<&str>) -> bool {
     sections.iter().filter(|s| Some(**s) != except).all(|sec| match picked.get(*sec) {
@@ -2399,6 +2416,28 @@ mod tag_filter_tests {
         assert_eq!(live, vec![20_000, 6_667]);
         assert_eq!(rows.iter().filter(|r| row_passes(r, &sections, &picked, None)).count(), 6_667);
         assert!(took < std::time::Duration::from_millis(500), "ten frames' checks took {took:?}");
+    }
+
+    /// A folder of 30,000 samples, each with a tag of its own (30,000 chips): a frame's filter
+    /// work - the groups' tag lists and which chips would leave rows - stays in step with the
+    /// rows, not rows times chips (#168: it froze the window).
+    #[test]
+    fn many_tags_on_many_rows_stay_quick() {
+        let rows: Vec<Row> = (0..30_000).map(|k| {
+            let own = format!("Tag {k}");
+            row(None, format!("Item {k}"), BrowserItem::Sample(format!("{k}.wav").into()), &[("Sounds", own.as_str()), ("Character", ["Warm", "Bright"][k % 2])])
+        }).collect();
+        let sections = ["Sounds", "Character"];
+        let picked = picked_by_group(&["Character:Warm".to_string()].into_iter().collect());
+        let t0 = std::time::Instant::now();
+        let live = live_tags(&rows, &sections, &picked);
+        let sounds = group_tags(&rows, "Sounds");
+        let character = group_tags(&rows, "Character");
+        let lit = sounds.iter().filter(|t| live["Sounds"].contains(t.as_str())).count();
+        let took = t0.elapsed();
+        assert_eq!((sounds.len(), character), (30_000, vec!["Warm".to_string(), "Bright".to_string()]), "each tag once, in the rows' order");
+        assert_eq!(lit, 15_000, "only the warm items' own tags would leave rows");
+        assert!(took < std::time::Duration::from_millis(300), "a frame's filter work took {took:?}");
     }
 }
 

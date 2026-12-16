@@ -1,7 +1,7 @@
 # AbleCraft: fixed and verified
 
 Every review finding whose fix is in and has been shown to work, with how it was shown. The
-findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(44).md`](ISSUES(44).md);
+findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(43).md`](ISSUES(43).md);
 the rules for both lists are there, under "How findings are tracked".
 
 A finding moves here only once a test, a CI run or a try-out shows its fix works (or, for a
@@ -9,7 +9,7 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES(N).md` under a new number that names the old one.
 
-On 2026-12-16 this list holds 593 findings: 31 High, 261 Medium and 300 Low.
+On 2026-12-16 this list holds 594 findings: 31 High, 262 Medium and 300 Low.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
@@ -154,7 +154,7 @@ of the commit that took the finding off the open list (named after it).
 | 470 | Medium | After the output changes sample rate, MIDI clock out stops |  | 2026-12-07 01:41, `b0988b6` | Test `a_new_output_rate_keeps_midi_out_and_the_groove` |
 | 492 | Medium | All Notes Off from a keyboard leaves channel 1's notes and earlier notes on a channel held, and cuts other channels' notes | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `all_notes_off_ends_every_note_of_its_channel`, checked to fail with the fix taken out |
 
-## Interface (145)
+## Interface (146)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -303,6 +303,7 @@ of the commit that took the finding off the open list (named after it).
 | 619 | Low | Create Follow Action Chain loops back to the track's first clip, not the clip the chain started from | 2026-12-13 00:30 | 2026-12-13 00:30 | Tests session::follow_chain_tests::the_chain_loops_back_to_its_own_start (the chain from row 2 jumps back to row 2, the jump follows its clip when a scene is deleted, survives saving, and goes when its row goes) and engine::launch_tests::a_jump_goes_to_its_rows_clip; giving First again, or not remapping, fails them |
 | 536 | Low | Settings re-applies the performance settings every frame it is shown | 2026-12-09 16:40 | 2026-12-13 | Test dialogs::lock_free_tests::the_audio_page_applies_performance_only_on_a_change draws the Audio page for 10 frames and counts (per thread) the times the performance settings are applied: none; applying them every frame fails it (21 times) |
 | 167 | Medium | Settings > Audio lists the system's inputs every frame | 2026-12-07 16:11 | 2026-12-15 | Test dialogs::lock_free_tests::the_audio_page_lists_the_inputs_once draws the Audio page for 10 frames and counts (per thread) the times the system's inputs are listed: once; listing them every frame fails it (30 times). The engine locks it also named are #290's (in this list) |
+| 168 | Medium | The browser does work that grows with the square of the list, every frame | 2026-12-16 | 2026-12-16 | The list's order: test `a_long_list_is_ordered_quickly` (2026-12-07, fails without its fix). The filter chips: test browser::tag_filter_tests::many_tags_on_many_rows_stay_quick - 30,000 samples each with a tag of its own: the groups' tag lists and which chips would leave rows (browser::live_tags, worked out once a frame; browser::group_tags) take about 20 ms. The test also found the groups' tag lists still searched the list for every row (rows times tags): fixed with a set of tags seen; putting the search back fails it (370 ms against a 300 ms limit) |
 
 ## Files (67)
 

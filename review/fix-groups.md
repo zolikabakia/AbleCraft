@@ -1,13 +1,13 @@
 # Fix groups
 
-The open findings of [`ISSUES(44).md`](../ISSUES(44).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(43).md`](../ISSUES(43).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
 As of 2026-12-16 UTC: 4 groups with open work (6 open or partly fixed findings), and 13
-groups whose findings are all fixed and wait to be verified. 33 grouped findings are fixed and not
+groups whose findings are all fixed and wait to be verified. 32 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -66,11 +66,10 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #175 (Low - fixed, not yet verified): Cycle Blend's view caches analyses by memory address
 - #424 (Low - fixed, not yet verified): An effect added to an empty drum pad names its chain after the wrong note
 
-## 9. Interface work done every frame (1 Medium, 1 Low)
+## 9. Interface work done every frame (1 Low)
 
 **Shared fix:** Cache what is read from disk or the engine, recompute only on change, and draw only what is visible.
 
-- #168 (Medium - fixed, not yet verified): The browser does work that grows with the square of the list, every frame
 - #448 (Low - fixed, not yet verified): The MPE tab builds a curve for every note with expression each frame, visible or not
 
 ## 12. Command line and startup (1 Low)

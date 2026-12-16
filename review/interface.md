@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(44).md`](../ISSUES(44).md).
+progress and the Work list of every finding are in [`ISSUES(43).md`](../ISSUES(43).md).
 
 ### - [x] 67. A very long note or clip freezes the editors (Medium)
 
@@ -34,20 +34,6 @@ of samples the window stops responding until it is done.
 
 **Fix:** run it on a worker thread with a progress note, and cap the candidates (or reuse cached
 features).
-
-### - [x] 168. The browser does work that grows with the square of the list, every frame (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Re-checked:** 2026-12-05 13:27 UTC, still present (targeted review of the interface panels and dialogs)
-- **Note:** 2026-12-07 16:11 UTC. Fixed in part: `display_order` now finds each parent's children in one pass with its sort keys made once (tested in `a_long_list_is_ordered_quickly`, fails without it); the tag chips' `would_show` and `pass` still scan the list per chip.
-- **Fixed:** 2026-12-08 13:49 UTC, on top of commit `394002a`. The rest of it: the filter chips' checks use the picks split by group once (`picked_by_group`, `row_passes`), and each group's live tags are worked out once a frame; a chip looks itself up instead of scanning every row and building strings.
-
-`src/browser.rs:197` (`display_order`) scans every row for each top-level row, and with filters
-shown `would_show` (`:1248`) and `pass` (`:1383`) scan every row per tag chip, building strings. A
-folder of 20,000 WAVs is about 4e8 steps a frame: the window freezes.
-
-**Fix:** group children by parent in one pass, and work out the tag sets once per list.
 
 ### - [x] 175. Cycle Blend's view caches analyses by memory address (Low)
 
