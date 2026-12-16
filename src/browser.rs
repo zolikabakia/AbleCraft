@@ -1769,29 +1769,11 @@ impl App {
                     if let BrowserItem::Sample(path) = &item {
                         // the samples that sound most like this one, closest first
                         if ui.button("Show Similar Files").clicked() {
-                            // (on a thread of its own: reading and comparing thousands of samples
-                            // would stop the window; at most SIMILAR_MAX of them are compared)
-                            let places = self.prefs.places.clone();
-                            let target = path.clone();
-                            let (tx, rx) = std::sync::mpsc::channel();
-                            let started = std::thread::Builder::new().name("similar-samples".into()).spawn(move || {
-                                let mut cands: Vec<std::path::PathBuf> = crate::library::core_index().iter().filter(|i| !i.is_kit).map(|i| i.path.clone()).collect();
-                                for pl in places {
-                                    cands.extend(crate::library::scan_dir(std::path::Path::new(&pl)).into_iter().filter(|i| !i.is_kit).map(|i| i.path));
-                                }
-                                cands.sort();
-                                cands.dedup();
-                                cands.truncate(SIMILAR_MAX);
-                                let _ = tx.send(crate::library::similar_samples(&target, &cands, 40));
-                            });
-                            if started.is_err() {
+                            if !self.start_similar(path.clone()) {
                                 self.notify("Couldn't start looking for similar samples.");
                                 ui.close();
                                 return;
                             }
-                            self.browser_similar_found.clear();
-                            self.browser_similar_job = Some(rx);
-                            self.browser_similar = Some(path.clone());
                             self.notify(&format!("Samples like {} (closest first). Pick another section to leave.", name));
                             ui.close();
                         }
@@ -2099,6 +2081,35 @@ fn picked_by_group(picked: &HashSet<String>) -> HashMap<String, HashSet<String>>
         }
     }
     m
+}
+
+impl App {
+    /// Show Similar Files for `target`: the samples are gathered and compared on a thread of
+    /// their own - reading and comparing thousands of samples stopped the window (#76) - at most
+    /// `SIMILAR_MAX` of them; the browser shows "Looking for similar samples..." until the answer
+    /// comes. False when the thread couldn't start.
+    pub(crate) fn start_similar(&mut self, target: std::path::PathBuf) -> bool {
+        let places = self.prefs.places.clone();
+        let target_job = target.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let started = std::thread::Builder::new().name("similar-samples".into()).spawn(move || {
+            let mut cands: Vec<std::path::PathBuf> = crate::library::core_index().iter().filter(|i| !i.is_kit).map(|i| i.path.clone()).collect();
+            for pl in places {
+                cands.extend(crate::library::scan_dir(std::path::Path::new(&pl)).into_iter().filter(|i| !i.is_kit).map(|i| i.path));
+            }
+            cands.sort();
+            cands.dedup();
+            cands.truncate(SIMILAR_MAX);
+            let _ = tx.send(crate::library::similar_samples(&target_job, &cands, 40));
+        });
+        if started.is_err() {
+            return false;
+        }
+        self.browser_similar_found.clear();
+        self.browser_similar_job = Some(rx);
+        self.browser_similar = Some(target);
+        true
+    }
 }
 
 /// Each group's tags that some row passing the other groups' picks has: worked out once a frame,
@@ -2416,6 +2427,32 @@ mod tag_filter_tests {
         assert_eq!(live, vec![20_000, 6_667]);
         assert_eq!(rows.iter().filter(|r| row_passes(r, &sections, &picked, None)).count(), 6_667);
         assert!(took < std::time::Duration::from_millis(500), "ten frames' checks took {took:?}");
+    }
+
+    /// Show Similar Files gathers and compares the samples on a thread of its own: the call
+    /// returns at once with the work under way (the window keeps drawing; it compared every
+    /// sample before returning - #76), and the answer that comes back lists the folder's other
+    /// samples.
+    #[test]
+    fn show_similar_files_looks_on_a_thread_of_its_own() {
+        let dir = crate::test_dir::TestDir::new("similar");
+        let spec = hound::WavSpec { channels: 1, sample_rate: 22_050, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+        for (name, hz) in [("a.wav", 220.0f32), ("b.wav", 230.0), ("c.wav", 880.0)] {
+            let mut w = hound::WavWriter::create(dir.join(name), spec).unwrap();
+            for k in 0..11_025 {
+                w.write_sample(((k as f32 * hz * std::f32::consts::TAU / 22_050.0).sin() * 12_000.0) as i16).unwrap();
+            }
+            w.finalize().unwrap();
+        }
+        let mut app = App::for_tests();
+        app.prefs.places = vec![dir.path().to_string_lossy().into_owned()];
+        let t0 = std::time::Instant::now();
+        assert!(app.start_similar(dir.join("a.wav")), "the search started");
+        let took = t0.elapsed();
+        assert!(app.browser_similar_job.is_some() && app.browser_similar_found.is_empty(), "the answer comes later, from the job");
+        assert!(took < std::time::Duration::from_millis(500), "the call returned at once: {took:?}");
+        let found = app.browser_similar_job.take().unwrap().recv_timeout(std::time::Duration::from_secs(120)).expect("the answer");
+        assert!(found.contains(&dir.join("b.wav")) && found.contains(&dir.join("c.wav")), "the folder's other samples: {found:?}");
     }
 
     /// A folder of 30,000 samples, each with a tag of its own (30,000 chips): a frame's filter

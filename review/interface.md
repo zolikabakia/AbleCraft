@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(43).md`](../ISSUES(43).md).
+progress and the Work list of every finding are in [`ISSUES(42).md`](../ISSUES(42).md).
 
 ### - [x] 67. A very long note or clip freezes the editors (Medium)
 
@@ -21,19 +21,6 @@ the clip length (`:1119`, `while b <= len`); and arrangement loop seams draw one
 **Fix:** search for the split only near the click, draw only visible grid lines with a cap, and
 start the seam loop at the first visible pass with a cap (as `draw_clip_body_at` does with 256).
 With #28's limits on note and clip lengths, these become safe too.
-
-### - [x] 76. Show Similar Files freezes the window while it analyses every sample (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 13:43 UTC, commit `98281ca`
-- **Fixed:** 2026-12-05 21:59 UTC, on top of commit `20a6dd8`. Show Similar Files gathers and compares on a thread of its own (`browser_similar_job`), with a 'Looking for similar samples...' note, and compares at most 5,000 samples (`SIMILAR_MAX`).
-
-`src/browser.rs:1705`: Show Similar Files scans every Places folder and opens and analyses every
-candidate before it returns, on the interface thread and with no cap. With a library of thousands
-of samples the window stops responding until it is done.
-
-**Fix:** run it on a worker thread with a progress note, and cap the candidates (or reuse cached
-features).
 
 ### - [x] 175. Cycle Blend's view caches analyses by memory address (Low)
 
