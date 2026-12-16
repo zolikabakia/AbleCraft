@@ -1,7 +1,7 @@
 # Code review findings: Tests and startup
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(44).md`](../ISSUES(44).md).
+progress and the Work list of every finding are in [`ISSUES(40).md`](../ISSUES(40).md).
 
 ### - [x] 183. After a plug-in was loaded, a window error is lost and the exit code is 0 (Low)
 
@@ -25,11 +25,3 @@ result is returned or logged, and buffered log lines can be lost.
 
 **Fix:** run the same shutdown, and `finish_without_teardown` when `hosted_loaded()`, before every early return.
 
-### - [ ] 638. The stress report's "Wait before" no longer times freeing the old Set (#299's test) (Low)
-
-- **Status:** Open
-- **Found:** 2026-12-16 19:31 UTC, commit `1b8de96` (medium review asked for of all parts)
-
-`src/stress.rs:418`: `sync_wait_seen` takes `let prev = rt.song.clone()` before each timed sync, which keeps a second `Arc` to the engine's Set. The `drop(old)` inside `rt.sync` then only lowers a reference count and the real free happens outside the timing, even when `sync_wait` passes its do-nothing observer. Example: on the giant Set the "before" sync took about 27 ms because it copied and freed the Set inside the engine lock; now the free leaves the timed region, so "before" reads much lower and the before/now comparison understates the gain.
-
-**Fix:** take the snapshot only when an observer needs it, or copy just the value being checked (such as `rt.song.tracks[0].volume_db`) instead of cloning the `Arc`.

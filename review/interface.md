@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(44).md`](../ISSUES(44).md).
+progress and the Work list of every finding are in [`ISSUES(40).md`](../ISSUES(40).md).
 
 ### - [x] 67. A very long note or clip freezes the editors (Medium)
 
@@ -21,20 +21,6 @@ the clip length (`:1119`, `while b <= len`); and arrangement loop seams draw one
 **Fix:** search for the split only near the click, draw only visible grid lines with a cap, and
 start the seam loop at the first visible pass with a cap (as `draw_clip_body_at` does with 256).
 With #28's limits on note and clip lengths, these become safe too.
-
-### - [x] 175. Cycle Blend's view caches analyses by memory address (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Note:** 2026-12-08 14:07 UTC. 2026-12-08: the view now shares the engine's analysis (`cycleblend::analysis_of`), kept with its sample by a `Weak` - freed with it, and never taken for a new sample at an old address. Still open: a new sample's analysis runs once on the interface thread.
-- **Fixed:** 2026-12-08 17:22 UTC, on top of commit `d57bb02`. The rest of it: a new Cycle Blend sample is analysed on a thread of its own (`cycleblend::request_analysis`); the view shows 'Analysing the sample...' meanwhile instead of freezing, and a live Cycle Blend takes the analysis up in `process` when it is ready (`analysis_ready`, which never waits). Offline renders still analyse at once, so an export has it from its first sample.
-
-`src/zoneview.rs:271` keys the analysis by the sample's pointer address: entries are never removed,
-the analysis runs on the interface thread (a freeze per new sample), and a new sample at a freed
-address shows the old sample's analysis.
-
-**Fix:** keep the analysis with the audio data, drop it with the sample, and analyse off the
-interface thread (with #49).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 
@@ -78,20 +64,3 @@ interface thread (with #49).
 
 **Fix:** check that the foreground window is one of the open plug-in editors (compare with the `plug_editors` handles), or exclude every egui viewport's window.
 
-### - [ ] 639. Show Similar Files can leave out the samples in the Places, even the chosen sample's own folder (#76's fix) (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-16 19:31 UTC, commit `1b8de96` (medium review asked for of all parts)
-
-`src/browser.rs:2102`: `start_similar` collects the core library's and every Place's samples, sorts them by path and cuts them to `SIMILAR_MAX` (5,000) with `truncate`, so every path that sorts late is dropped whatever its sound, even those in the chosen sample's own folder. Example: the core library is in C:\Users\X\AppData\Roaming\AbleCraft (about 4,000 items) and the Places are D:\Samples and E:\Loops (about 4,000 each). The cut keeps the C:\ and D:\ paths and drops all of E:\, so Show Similar Files on a sample in E:\Loops never lists its neighbours in the same folder.
-
-**Fix:** put the target's own folder and the Places first, or take a fair share from each source, instead of an alphabetical `truncate`.
-
-### - [ ] 640. Every Show Similar Files click starts a scan of up to 5,000 samples that can't be stopped (#76's fix) (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-16 19:31 UTC, commit `1b8de96` (medium review asked for of all parts)
-
-`src/browser.rs:2091`: `start_similar` spawns a thread that scans every Place and runs `similar_samples` over up to 5,000 files. Leaving the section, going back or clicking again only drops the receiver (`browser_similar_job`); the thread still does all its work. Example: a person clicks Show Similar Files on five samples in a row, or opens it and leaves at once. Five threads each read and analyse about 5,000 WAVs at the same time, taking CPU and disk from audio and preview until all finish, and every result is thrown away.
-
-**Fix:** give the job a cancel flag (an `Arc<AtomicBool>`), set when `browser_similar_job` is replaced or cleared and checked between files; or don't start a new job while one is running.

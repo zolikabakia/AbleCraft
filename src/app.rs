@@ -479,7 +479,7 @@ pub struct App {
     /// The samples found for it (worked out once, when asked).
     pub browser_similar_found: Vec<PathBuf>,
     /// Show Similar Files still comparing: its answer comes here.
-    pub browser_similar_job: Option<std::sync::mpsc::Receiver<Vec<PathBuf>>>,
+    pub browser_similar_job: Option<crate::browser::SimilarJob>,
     pub sample_dir: Option<PathBuf>,
     pub sample_files: Vec<PathBuf>,
     pub keys_on: bool,

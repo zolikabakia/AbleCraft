@@ -1197,8 +1197,8 @@ impl App {
         let (mut rows, mut note) = self.rows_for(&self.browser_cat.clone());
         // Show Similar Files: the library's and the Places' samples most like the chosen one
         // (worked out on a thread of its own: the window goes on while it compares)
-        if let Some(rx) = &self.browser_similar_job {
-            match rx.try_recv() {
+        if let Some(job) = &self.browser_similar_job {
+            match job.rx.try_recv() {
                 Ok(found) => {
                     self.browser_similar_found = found;
                     self.browser_similar_job = None;
@@ -2083,30 +2083,73 @@ fn picked_by_group(picked: &HashSet<String>) -> HashMap<String, HashSet<String>>
     m
 }
 
+/// A Show Similar Files search running on its thread: its answer comes on `rx`. Let go (another
+/// search started, the section left), it tells its thread to stop, so searches nobody waits for
+/// don't go on reading thousands of samples (#640).
+pub struct SimilarJob {
+    pub rx: std::sync::mpsc::Receiver<Vec<std::path::PathBuf>>,
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Drop for SimilarJob {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// The samples Show Similar Files compares, in the order they are kept up to `max`: the chosen
+/// sample's own folder first, then each Place, then the core library, each once (an alphabetical
+/// cut dropped every path that sorted late - a whole Place, even the sample's own folder - #639).
+fn similar_candidates(own: Vec<std::path::PathBuf>, places: Vec<Vec<std::path::PathBuf>>, core: Vec<std::path::PathBuf>, max: usize) -> Vec<std::path::PathBuf> {
+    let mut seen = HashSet::new();
+    let mut out = vec![];
+    for p in own.into_iter().chain(places.into_iter().flatten()).chain(core) {
+        if out.len() >= max {
+            break;
+        }
+        if seen.insert(p.clone()) {
+            out.push(p);
+        }
+    }
+    out
+}
+
 impl App {
     /// Show Similar Files for `target`: the samples are gathered and compared on a thread of
     /// their own - reading and comparing thousands of samples stopped the window (#76) - at most
-    /// `SIMILAR_MAX` of them; the browser shows "Looking for similar samples..." until the answer
-    /// comes. False when the thread couldn't start.
+    /// `SIMILAR_MAX` of them (`similar_candidates`); the browser shows "Looking for similar
+    /// samples..." until the answer comes. Starting another, or leaving, stops this one
+    /// (`SimilarJob`). False when the thread couldn't start.
     pub(crate) fn start_similar(&mut self, target: std::path::PathBuf) -> bool {
+        use std::sync::atomic::Ordering::Relaxed;
         let places = self.prefs.places.clone();
         let target_job = target.clone();
         let (tx, rx) = std::sync::mpsc::channel();
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stop_job = stop.clone();
         let started = std::thread::Builder::new().name("similar-samples".into()).spawn(move || {
-            let mut cands: Vec<std::path::PathBuf> = crate::library::core_index().iter().filter(|i| !i.is_kit).map(|i| i.path.clone()).collect();
+            let samples = |dir: &std::path::Path| crate::library::scan_dir(dir).into_iter().filter(|i| !i.is_kit).map(|i| i.path).collect::<Vec<_>>();
+            let own = target_job.parent().map(samples).unwrap_or_default();
+            let mut in_places = vec![];
             for pl in places {
-                cands.extend(crate::library::scan_dir(std::path::Path::new(&pl)).into_iter().filter(|i| !i.is_kit).map(|i| i.path));
+                if stop_job.load(Relaxed) {
+                    return;
+                }
+                in_places.push(samples(std::path::Path::new(&pl)));
             }
-            cands.sort();
-            cands.dedup();
-            cands.truncate(SIMILAR_MAX);
-            let _ = tx.send(crate::library::similar_samples(&target_job, &cands, 40));
+            let core = crate::library::core_index().iter().filter(|i| !i.is_kit).map(|i| i.path.clone()).collect();
+            let cands = similar_candidates(own, in_places, core, SIMILAR_MAX);
+            if stop_job.load(Relaxed) {
+                return;
+            }
+            let _ = tx.send(crate::library::similar_samples(&target_job, &cands, 40, &stop_job));
         });
         if started.is_err() {
             return false;
         }
         self.browser_similar_found.clear();
-        self.browser_similar_job = Some(rx);
+        // (the search it replaces, if any, is told to stop as it is let go)
+        self.browser_similar_job = Some(SimilarJob { rx, stop });
         self.browser_similar = Some(target);
         true
     }
@@ -2451,8 +2494,34 @@ mod tag_filter_tests {
         let took = t0.elapsed();
         assert!(app.browser_similar_job.is_some() && app.browser_similar_found.is_empty(), "the answer comes later, from the job");
         assert!(took < std::time::Duration::from_millis(500), "the call returned at once: {took:?}");
-        let found = app.browser_similar_job.take().unwrap().recv_timeout(std::time::Duration::from_secs(120)).expect("the answer");
+        let found = app.browser_similar_job.take().unwrap().rx.recv_timeout(std::time::Duration::from_secs(120)).expect("the answer");
         assert!(found.contains(&dir.join("b.wav")) && found.contains(&dir.join("c.wav")), "the folder's other samples: {found:?}");
+        // a search let go is told to stop, and a stopped search reads no more files (#640)
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (_tx, rx) = std::sync::mpsc::channel();
+        drop(SimilarJob { rx, stop: stop.clone() });
+        assert!(stop.load(std::sync::atomic::Ordering::Relaxed), "letting the job go stops its search");
+        let cands = vec![dir.join("b.wav"), dir.join("c.wav")];
+        assert!(crate::library::similar_samples(&dir.join("a.wav"), &cands, 40, &stop).is_empty(), "a stopped search compares nothing");
+        assert_eq!(crate::library::similar_samples(&dir.join("a.wav"), &cands, 40, &std::sync::atomic::AtomicBool::new(false)).len(), 2);
+    }
+
+    /// The samples kept for Show Similar Files, past the cap: the chosen sample's own folder
+    /// first, then the Places in turn, then the core library - not the first ones alphabetically,
+    /// which dropped a whole Place, the sample's own folder too (#639).
+    #[test]
+    fn similar_files_keep_the_samples_own_folder_and_places() {
+        let p = |s: &str| std::path::PathBuf::from(s);
+        let core: Vec<_> = (0..4).map(|k| p(&format!("C:/core/{k}.wav"))).collect();
+        let d: Vec<_> = (0..4).map(|k| p(&format!("D:/samples/{k}.wav"))).collect();
+        let e: Vec<_> = (0..4).map(|k| p(&format!("E:/loops/{k}.wav"))).collect();
+        let own = e.clone();
+        let kept = similar_candidates(own, vec![d.clone(), e.clone()], core, 6);
+        assert_eq!(kept.len(), 6);
+        assert!(e.iter().all(|x| kept.contains(x)), "the sample's own folder is kept: {kept:?}");
+        assert!(kept[4..].iter().all(|x| d.contains(x)), "then the first Place: {kept:?}");
+        let unique: HashSet<_> = kept.iter().collect();
+        assert_eq!(unique.len(), kept.len(), "each once");
     }
 
     /// A folder of 30,000 samples, each with a tag of its own (30,000 chips): a frame's filter

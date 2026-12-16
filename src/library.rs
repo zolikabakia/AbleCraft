@@ -1777,10 +1777,13 @@ pub fn file_features(path: &Path) -> Option<SoundFeatures> {
 
 /// The samples most like `target` among `candidates`, closest first (at most `max`; the target
 /// itself left out).
-pub fn similar_samples(target: &Path, candidates: &[PathBuf], max: usize) -> Vec<PathBuf> {
+/// Once `stop` is set, no more files are read: what is left is skipped (a search nobody waits
+/// for any more ends early - #640).
+pub fn similar_samples(target: &Path, candidates: &[PathBuf], max: usize, stop: &std::sync::atomic::AtomicBool) -> Vec<PathBuf> {
+    use std::sync::atomic::Ordering::Relaxed;
     let Some(tf) = file_features(target) else { return vec![] };
     let others: Vec<&PathBuf> = candidates.iter().filter(|p| p.as_path() != target).collect();
-    let feats = crate::par::map(&others, |p| file_features(p));
+    let feats = crate::par::map(&others, |p| if stop.load(Relaxed) { None } else { file_features(p) });
     let mut scored: Vec<(f32, &PathBuf)> = others.iter().zip(feats).filter_map(|(p, f)| f.map(|f| (feature_distance(&tf, &f), *p))).collect();
     scored.sort_by(|a, b| a.0.total_cmp(&b.0));
     scored.into_iter().take(max).map(|(_, p)| p.clone()).collect()

@@ -1,7 +1,7 @@
 # AbleCraft: fixed and verified
 
 Every review finding whose fix is in and has been shown to work, with how it was shown. The
-findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(44).md`](ISSUES(44).md);
+findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(40).md`](ISSUES(40).md);
 the rules for both lists are there, under "How findings are tracked".
 
 A finding moves here only once a test, a CI run or a try-out shows its fix works (or, for a
@@ -9,7 +9,7 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES(N).md` under a new number that names the old one.
 
-On 2026-12-16 this list holds 596 findings: 31 High, 262 Medium and 302 Low.
+On 2026-12-16 this list holds 600 findings: 31 High, 264 Medium and 304 Low.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
@@ -155,7 +155,7 @@ of the commit that took the finding off the open list (named after it).
 | 470 | Medium | After the output changes sample rate, MIDI clock out stops |  | 2026-12-07 01:41, `b0988b6` | Test `a_new_output_rate_keeps_midi_out_and_the_groove` |
 | 492 | Medium | All Notes Off from a keyboard leaves channel 1's notes and earlier notes on a channel held, and cuts other channels' notes | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `all_notes_off_ends_every_note_of_its_channel`, checked to fail with the fix taken out |
 
-## Interface (147)
+## Interface (150)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -306,6 +306,9 @@ of the commit that took the finding off the open list (named after it).
 | 167 | Medium | Settings > Audio lists the system's inputs every frame | 2026-12-07 16:11 | 2026-12-15 | Test dialogs::lock_free_tests::the_audio_page_lists_the_inputs_once draws the Audio page for 10 frames and counts (per thread) the times the system's inputs are listed: once; listing them every frame fails it (30 times). The engine locks it also named are #290's (in this list) |
 | 168 | Medium | The browser does work that grows with the square of the list, every frame | 2026-12-16 | 2026-12-16 | The list's order: test `a_long_list_is_ordered_quickly` (2026-12-07, fails without its fix). The filter chips: test browser::tag_filter_tests::many_tags_on_many_rows_stay_quick - 30,000 samples each with a tag of its own: the groups' tag lists and which chips would leave rows (browser::live_tags, worked out once a frame; browser::group_tags) take about 20 ms. The test also found the groups' tag lists still searched the list for every row (rows times tags): fixed with a set of tags seen; putting the search back fails it (370 ms against a 300 ms limit) |
 | 76 | Low | Show Similar Files freezes the window while it analyses every sample | 2026-12-05 21:59 | 2026-12-16 | Test browser::tag_filter_tests::show_similar_files_looks_on_a_thread_of_its_own: App::start_similar (the menu's action, now a method) returns at once with the work in a job, and the job's answer lists the folder's other samples; done in the call itself, as before the fix, it fails (no job) |
+| 175 | Low | Cycle Blend's view caches analyses by memory address | 2026-12-08 17:22 | 2026-12-16 | Test cycleblend::tests::a_new_sample_is_analysed_off_the_window_thread: asking for a 60-second sample's analysis returns in a fraction of the time the analysis takes, the analysis is ready later, and a new sample made after the first is let go isn't given its analysis (kept by a Weak, not an address). Analysing in the call, as before the fix, fails it (11 ms against 11 ms) |
+| 639 | Medium | Show Similar Files can leave out the samples in the Places, even the chosen sample's own folder (#76's fix) | 2026-12-16 | 2026-12-16 | Test browser::tag_filter_tests::similar_files_keep_the_samples_own_folder_and_places: past the cap, browser::similar_candidates keeps the chosen sample's own folder, then the Places in turn, then the core library, each once; the old alphabetical cut fails it (the own folder dropped for C:\ and D:\ paths) |
+| 640 | Medium | Every Show Similar Files click starts a scan of up to 5,000 samples that can't be stopped (#76's fix) | 2026-12-16 | 2026-12-16 | The job is a browser::SimilarJob that tells its thread to stop when it is let go (replaced or cleared), and library::similar_samples reads no more files once told. Test show_similar_files_looks_on_a_thread_of_its_own: letting a job go sets its stop, and a stopped search compares nothing (an unstopped one finds both samples); a job that doesn't stop on being let go fails it |
 
 ## Files (67)
 
@@ -525,7 +528,7 @@ of the commit that took the finding off the open list (named after it).
 | 613 | Medium | Consolidating MIDI clips loses or changes their clip envelopes where no breakpoint falls in the part heard | 2026-12-13 00:30 | 2026-12-13 00:30 | Tests editops::tests::consolidated_envelopes_keep_their_level_between_points (a ramp with no point in the part heard, and a clip without the envelope at the track's level) and consolidated_envelopes_are_where_the_clips_play (values as played, loop wraps included); both fail with the old point-copying code |
 | 148 | Medium | Save as Default Set drops hosted plug-ins' settings | 2026-12-04 07:33 | 2026-12-13 | Test app::app_tests::the_default_set_keeps_the_plugins_patch: Save as Default Set (to a test folder of its own) with a running stand-in hosted plug-in writes the patch the instance has now; writing the Set without asking the plug-ins fails it (no state saved) |
 
-## Tests and startup (57)
+## Tests and startup (58)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -586,6 +589,7 @@ of the commit that took the finding off the open list (named after it).
 | 452 | Low | The capacity test and benchmark start mid-song without chasing the notes already sounding | 2026-12-06 13:32 | 2026-12-13 | Test stress::tests::the_capacity_test_hears_notes_begun_before_its_start: started at beat 8 over a note held from beat 0, the first 20 blocks sound it; setting the beat and playing flag directly fails it (no note, silence). The capacity test and the benchmark now share that start (stress::playing_from); the edit fuzz starts at 0 with locate's chase |
 | 340 | Low | The edit fuzz still uses `fix()` where the app now uses `sanitize()` | 2026-12-04 15:43 | 2026-12-15 | Test stress::tests::the_fuzz_cleans_a_set_as_the_app_does: the fuzz's cleanup (stress::settle, used after each edit and after reading a saved Set back) puts an out-of-order automation lane in order and cuts a huge clip length back; with fix() in its place it fails (points left out of order) |
 | 299 | Low | The stress report's "Wait now" column times a sync with nothing to do | 2026-12-16 | 2026-12-16 | Test stress::tests::every_timed_sync_is_a_real_edit (stress::sync_wait_seen shows the Set the engine held before and after each timed sync): all 40 timed syncs change the fader; without the change before the "Wait now" sync, 20 of them had nothing to do. The test also found round 0's first sync setting the fader where it already was (0 dB): the values now start at -1 dB |
+| 638 | Low | The stress report's "Wait before" no longer times freeing the old Set (#299's test) | 2026-12-16 | 2026-12-16 | The test's observer now gets only the fader values, not a copy of the Set. Test stress::tests::the_before_column_times_freeing_the_old_set (a Weak taken before each "before" sync, which keeps nothing alive): the old Set is gone right after all 20 timed syncs; keeping a copy across the timing, as #299's version did, fails it (0 of 20) |
 
 ## Build and release (23)
 

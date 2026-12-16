@@ -704,6 +704,35 @@ mod tests {
 
     const SR: f32 = 48_000.0;
 
+    /// A new Cycle Blend sample is analysed on a thread of its own: asking for it returns at
+    /// once - far quicker than the analysis takes - and the analysis is ready later. A sample
+    /// let go takes its analysis with it: a new one (even at the freed address) isn't given it
+    /// (#175: the view analysed on the window's thread and kept analyses by address).
+    #[test]
+    fn a_new_sample_is_analysed_off_the_window_thread() {
+        let long = |hz: f32| -> Arc<dyn SampleSource> { Arc::new(soundcraft_dsp::SampleBuffer { sample_rate: SR, channels: vec![tone(hz, 0.0, 60.0)] }) };
+        // how long the analysis itself takes, on a sample of its own (once first, untimed: the
+        // first run pays its one-time setup)
+        let _ = analyse_sample(&*long(220.0));
+        let other = long(220.0);
+        let t0 = std::time::Instant::now();
+        let _ = analyse_sample(&*other);
+        let analysis = t0.elapsed();
+        let s = long(220.0);
+        let t0 = std::time::Instant::now();
+        request_analysis(&s);
+        let asked = t0.elapsed();
+        assert!(asked * 4 < analysis, "asking returned at once: {asked:?} against {analysis:?} for the analysis");
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(120);
+        while analysis_ready(&s).is_none() && std::time::Instant::now() < until {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(analysis_ready(&s).is_some(), "the analysis came");
+        drop(s);
+        let fresh = long(220.0);
+        assert!(analysis_ready(&fresh).is_none(), "a new sample isn't given a let-go one's analysis");
+    }
+
     /// Blend mode with only sample B plays B (#143).
     #[test]
     fn blend_with_only_sample_b_plays() {

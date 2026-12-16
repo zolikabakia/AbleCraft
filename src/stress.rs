@@ -405,9 +405,17 @@ pub fn sync_wait(s: &Song) -> (f64, f64) {
     sync_wait_seen(s, |_, _| {})
 }
 
-/// `sync_wait`, with `seen` shown the Set the engine held just before and just after each timed
-/// sync (a test checks every timed sync is a real edit; the Sets are taken outside the timing).
-fn sync_wait_seen(s: &Song, mut seen: impl FnMut(&Song, &Song)) -> (f64, f64) {
+#[cfg(test)]
+thread_local! {
+    /// How many "before" syncs freed the old Set inside their timing (tests count it).
+    static FREED_IN_TIMING: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// `sync_wait`, with `seen` shown the first track's fader in the Set the engine held just before
+/// and just after each timed sync (a test checks every timed sync is a real edit). Only the
+/// numbers are copied: holding on to the Set itself kept it alive, so freeing it left the timed
+/// sync and "Wait before" read low (#638).
+fn sync_wait_seen(s: &Song, mut seen: impl FnMut(f32, f32)) -> (f64, f64) {
     let mut s = s.clone();
     let mut rt = Rt::new_offline(&s, 48_000.0);
     let (mut before, mut now) = (f64::MAX, f64::MAX);
@@ -415,19 +423,26 @@ fn sync_wait_seen(s: &Song, mut seen: impl FnMut(&Song, &Song)) -> (f64, f64) {
         // (from -1 dB: round 0 set 0 dB, where a track usually is already, and timed a sync with
         // nothing to do too)
         s.tracks[0].volume_db = -(k as f32) - 1.0;
-        let prev = rt.song.clone();
+        let prev = rt.song.tracks[0].volume_db;
+        #[cfg(test)]
+        let old_set = std::sync::Arc::downgrade(&rt.song);
         let t0 = Instant::now();
         rt.sync(&s);
         before = before.min(t0.elapsed().as_secs_f64());
-        seen(&prev, &rt.song);
+        // (a test checks the old Set was freed inside that timing: "before" includes the free)
+        #[cfg(test)]
+        if old_set.strong_count() == 0 {
+            FREED_IN_TIMING.with(|n| n.set(n.get() + 1));
+        }
+        seen(prev, rt.song.tracks[0].volume_db);
         // (a change of its own for this one too: it timed a sync with nothing left to do - #299)
         s.tracks[0].volume_db = -(k as f32) - 1.5;
         let copy = std::sync::Arc::new(crate::model::grooved(&s));
-        let prev = rt.song.clone();
+        let prev = rt.song.tracks[0].volume_db;
         let t0 = Instant::now();
         let old = rt.sync_with(&s, copy);
         now = now.min(t0.elapsed().as_secs_f64());
-        seen(&prev, &rt.song);
+        seen(prev, rt.song.tracks[0].volume_db);
         drop(old);
     }
     (before, now)
@@ -563,12 +578,21 @@ mod tests {
         let mut same = 0;
         sync_wait_seen(&crate::model::demo_song(), |prev, next| {
             timed += 1;
-            if prev.tracks[0].volume_db == next.tracks[0].volume_db {
+            if prev == next {
                 same += 1;
             }
         });
         assert_eq!(timed, 40, "two timed syncs a round, 20 rounds");
         assert_eq!(same, 0, "no timed sync without a change");
+    }
+
+    /// The "Wait before" column times the old way whole: the old Set is freed inside each timed
+    /// sync, not kept alive by the test's observer and freed after (#638).
+    #[test]
+    fn the_before_column_times_freeing_the_old_set() {
+        FREED_IN_TIMING.with(|n| n.set(0));
+        let _ = sync_wait_seen(&crate::model::demo_song(), |_, _| {});
+        assert_eq!(FREED_IN_TIMING.with(|n| n.get()), 20, "freed inside all 20 timed syncs");
     }
 
     /// The fuzz cleans a Set as the app does after an edit and on opening (`sanitize`): an
