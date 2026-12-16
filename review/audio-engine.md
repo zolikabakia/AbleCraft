@@ -1,7 +1,7 @@
 # Code review findings: Audio engine
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(42).md`](../ISSUES(42).md).
+progress and the Work list of every finding are in [`ISSUES(41).md`](../ISSUES(41).md).
 
 ### - [x] 21. The output waits on a lock shared with the input callback (Medium)
 

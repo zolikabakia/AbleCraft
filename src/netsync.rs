@@ -306,6 +306,13 @@ pub struct NetSync {
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// For a test: `NetSync::start` on this thread finds its thread refused, as a system short
+    /// of threads or memory would.
+    static FAIL_START: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 impl NetSync {
     /// Starts sharing tempo and beats through the engine's readout: on the network (`port`,
     /// broadcast) or, with `local_only`, among copies on this computer only.
@@ -320,7 +327,13 @@ impl NetSync {
         let state = Arc::new(Mutex::new(State::new(id)));
         let stop = Arc::new(AtomicBool::new(false));
         let (st, sp) = (state.clone(), stop.clone());
-        let thread = match std::thread::Builder::new().name("ablecraft-netsync".into()).spawn(move || run(st, sp, readout, port, local_only)) {
+        // (a test stands in for a system that won't start the thread)
+        #[cfg(test)]
+        let refused = FAIL_START.with(|f| f.get());
+        #[cfg(not(test))]
+        let refused = false;
+        let spawned = if refused { Err(std::io::Error::other("the system refused the thread")) } else { std::thread::Builder::new().name("ablecraft-netsync".into()).spawn(move || run(st, sp, readout, port, local_only)) };
+        let thread = match spawned {
             Ok(t) => Some(t),
             Err(e) => {
                 // (said in Settings, not shown as on and silent)
@@ -799,6 +812,17 @@ mod tests {
         assert!(wait(&|| (b.state().tempo - 128.0).abs() < 1e-9, 5), "the newcomer takes the session's tempo: {}", b.state().tempo);
         std::thread::sleep(Duration::from_millis(300));
         assert_eq!(a.state().tempo, 128.0, "the session keeps its tempo");
+    }
+
+    /// Network Sync whose thread can't start says so in Settings (its state's error), instead
+    /// of showing as on with no error while it never syncs (#368).
+    #[test]
+    fn a_network_sync_that_cannot_start_says_why() {
+        FAIL_START.with(|f| f.set(true));
+        let ns = NetSync::start(Arc::new(Readout::default()), 0, true);
+        FAIL_START.with(|f| f.set(false));
+        let err = ns.state().error.clone();
+        assert!(err.as_deref().is_some_and(|e| e.contains("couldn't start")), "the reason is shown: {err:?}");
     }
 
     /// A copy flooded with packets still sends: at most `MAX_READS` are read a round, then it

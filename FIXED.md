@@ -1,7 +1,7 @@
 # AbleCraft: fixed and verified
 
 Every review finding whose fix is in and has been shown to work, with how it was shown. The
-findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(42).md`](ISSUES(42).md);
+findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(41).md`](ISSUES(41).md);
 the rules for both lists are there, under "How findings are tracked".
 
 A finding moves here only once a test, a CI run or a try-out shows its fix works (or, for a
@@ -9,7 +9,7 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES(N).md` under a new number that names the old one.
 
-On 2026-12-16 this list holds 595 findings: 31 High, 262 Medium and 301 Low.
+On 2026-12-16 this list holds 596 findings: 31 High, 262 Medium and 302 Low.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
@@ -98,7 +98,7 @@ of the commit that took the finding off the open list (named after it).
 | 205 | Medium | Reopening the output at another sample rate drops MIDI out, chase and plug-in state | 2026-12-06 02:27 | 2026-12-13 | MIDI out, its port names, Chase and MIDI clock out: test `a_new_output_rate_keeps_midi_out_and_the_groove`. Plug-in state: test engine::routing_engine_tests::a_new_output_rate_keeps_a_hosted_plugins_patch (a stand-in hosted plug-in, on the track and in a rack chain, whose instances each start with a patch of their own): after rebuild_at at a new rate both new instances have the old patches; taking out the hand-back fails it |
 | 574 | Low | After a device panics on a worker thread, its track's controller list is lost and grown again on the audio thread | 2026-12-11 09:30 | 2026-12-16 | Test engine::parallel_tests::a_panicking_job_keeps_its_tracks_controller_room: a test-only hook (engine::PANIC_JOB_TR, by the track state's address) makes one worker job panic outside the devices' own guard; the track's controller list keeps its 64 entries of room. Putting the list back inside the guarded part, as before the fix, fails it (0 of 64) |
 
-## Security and network (39)
+## Security and network (40)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -141,6 +141,7 @@ of the commit that took the finding off the open list (named after it).
 | 601 | Medium | A copy that joins a session whose tempo never changed can still switch it to its own tempo (#480 again) | 2026-12-12 21:00 | 2026-12-12 21:00 | Test netsync::tests::a_joining_copy_cant_switch_a_session_whose_tempo_never_changed: with either id larger, the session copy keeps 128 BPM and the newcomer takes it; leaving the stamp at 0 fails it |
 | 602 | Medium | Rescanning plug-ins loads every VST3 in the standard folders, even when they are turned off or replaced | 2026-12-12 22:30 | 2026-12-12 22:30 | Test plugins::configure_tests::the_scan_reads_only_the_folders_set: with the standard folders off the scan's folders are only the person's, and the standard ones when on; reading the standard folders always fails it |
 | 195 | Medium | In live mode, an assistant's `save_set` saves hosted plug-ins at their last-saved patch | 2026-12-05 16:46 | 2026-12-13 | Test mcp_live::wait_tests::an_assistants_save_keeps_the_plugins_patch_as_it_is_now: save_set through mcp_handle (into a test folder of its own) with a running stand-in hosted plug-in writes the patch the instance has now; taking out take_hosted_states fails it (no state saved) |
+| 368 | Low | Network Sync shows as on with no error when its thread cannot start | 2026-12-05 16:46 | 2026-12-16 | Test netsync::tests::a_network_sync_that_cannot_start_says_why: a test-only switch (netsync::FAIL_START, on the test's own thread) refuses the thread as a system short of threads or memory would; the state's error then reads "Network Sync couldn't start: ..."; without recording it, as before the fix, it fails (no error) |
 
 ## MIDI (7)
 

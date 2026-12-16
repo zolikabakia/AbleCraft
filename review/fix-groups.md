@@ -1,13 +1,13 @@
 # Fix groups
 
-The open findings of [`ISSUES(42).md`](../ISSUES(42).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(41).md`](../ISSUES(41).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-16 UTC: 4 groups with open work (6 open or partly fixed findings), and 12
-groups whose findings are all fixed and wait to be verified. 31 grouped findings are fixed and not
+As of 2026-12-16 UTC: 4 groups with open work (6 open or partly fixed findings), and 11
+groups whose findings are all fixed and wait to be verified. 30 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -83,12 +83,6 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Make the scripts fail clearly and run from anywhere.
 
 - #560 (Medium - fixed in part, see #590): mcp-check.py can hang for good, and reports PASS when `wait_for_change` never answers (#102 again)
-
-## 22. Network Sync (1 Low)
-
-**Shared fix:** Check and limit packets and peers, agree on tempo and signature, report a failed start.
-
-- #368 (Low - fixed, not yet verified): Network Sync shows as on with no error when its thread cannot start
 
 ## 32. Audio thread: too much work in one block (1 Low)
 

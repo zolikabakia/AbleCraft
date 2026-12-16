@@ -1,7 +1,7 @@
 # Code review findings: Security and network
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(42).md`](../ISSUES(42).md).
+progress and the Work list of every finding are in [`ISSUES(41).md`](../ISSUES(41).md).
 
 ### - [x] 6. Access tokens do not come from the system's random source (Low)
 
@@ -29,13 +29,4 @@ practice, but it is not a cryptographic generator.
 
 **Fix:** refuse `k > u8::MAX` with an error, or widen the model's target index.
 
-### - [x] 368. Network Sync shows as on with no error when its thread cannot start (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-05 12:33 UTC, commit `db0b913` (targeted review of `mcp`, `mcp_live`, `netsync`, `midi_in`, `plugins`)
-- **Fixed:** 2026-12-05 16:46 UTC, on top of commit `07a31e6`. A failed thread start is reported in `state.error`.
-
-`src/netsync.rs:259`: `NetSync::start` turns a spawn failure into `thread: None` with `.ok()`, leaving `state.error` empty and `port` at 0, so Settings shows it on and the person sees no reason the other copies never sync.
-
-**Fix:** on `Err`, set `state.error` to the spawn error so the setting reports it.
 
