@@ -1,13 +1,13 @@
 # Fix groups
 
-The open findings of [`ISSUES(46).md`](../ISSUES(46).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(45).md`](../ISSUES(45).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
 As of 2026-12-13 UTC: 4 groups with open work (6 open or partly fixed findings), and 14
-groups whose findings are all fixed and wait to be verified. 35 grouped findings are fixed and not
+groups whose findings are all fixed and wait to be verified. 34 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -37,11 +37,10 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #342 (Medium - fixed in part, see #559): Installing a newer version gives no update prompt, and the install location is not remembered
 - #428 (Medium - fixed, not yet verified): On macOS, double-clicking a .ablecraft or .als file does not open it
 
-## 5. Audio thread: allocations, locks, thread starts and panics (2 Medium, 1 Low)
+## 5. Audio thread: allocations, locks, thread starts and panics (2 Medium)
 
 **Shared fix:** Give each device and the engine its buffers in `prepare`, use fixed-size lock-free queues, move frees and thread starts off the audio thread.
 
-- #574 (Low - fixed, not yet verified): After a device panics on a worker thread, its track's controller list is lost and grown again on the audio thread
 - #21 (Medium - fixed, not yet verified): The output waits on a lock shared with the input callback
 - #394 (Medium - fixed, not yet verified): The granular instruments look up controls by name inside per-sample and per-grain loops
 

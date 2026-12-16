@@ -1,7 +1,7 @@
 # Code review findings: Audio engine
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(46).md`](../ISSUES(46).md).
+progress and the Work list of every finding are in [`ISSUES(45).md`](../ISSUES(45).md).
 
 ### - [x] 21. The output waits on a lock shared with the input callback (Medium)
 
@@ -43,14 +43,3 @@ count a busy lock as an input underrun.
 
 **Fix:** try the same index first, or build a uid-to-index map once outside the per-track loop, ideally before the lock is taken, in `sync_song`.
 
-### - [x] 574. After a device panics on a worker thread, its track's controller list is lost and grown again on the audio thread (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-09 17:38 UTC, commit `4b9411e` (second medium review of part 1, the audio engine)
-- **Fixed:** 2026-12-11 09:30 UTC, on top of commit `205bd84`. The worker job takes the track's controller list out around the devices' run and always puts it back, after a panic too.
-
-`src/engine.rs:306`: `DevJob::run` takes `tr.ctl` with `mem::take` and puts it back only when `run_devices` returns normally; in `run_guarded`'s panic branch `tr.ctl` stays empty, its room gone, so the next block's `ctl.extend(...)` (line 3694) allocates in the audio callback.
-
-**Fix:** Restore `ctl` in a guard, or take and restore it in `run_guarded` around the `catch_unwind`.
-
-**To verify:** 2026-12-11: not reachable by a test as the code stands: `run_devices` catches every device panic itself, so `run_guarded`'s panic branch (the path this fix covers) is only a backstop. Verify by reading in a review, or with a test hook that panics outside `run_devices`.

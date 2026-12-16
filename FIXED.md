@@ -1,7 +1,7 @@
 # AbleCraft: fixed and verified
 
 Every review finding whose fix is in and has been shown to work, with how it was shown. The
-findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(46).md`](ISSUES(46).md);
+findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(45).md`](ISSUES(45).md);
 the rules for both lists are there, under "How findings are tracked".
 
 A finding moves here only once a test, a CI run or a try-out shows its fix works (or, for a
@@ -9,12 +9,12 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES(N).md` under a new number that names the old one.
 
-On 2026-12-15 this list holds 591 findings: 31 High, 261 Medium and 298 Low.
+On 2026-12-16 this list holds 592 findings: 31 High, 261 Medium and 299 Low.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
 
-## Audio engine (78)
+## Audio engine (79)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -96,6 +96,7 @@ of the commit that took the finding off the open list (named after it).
 | 596 | Medium | An External Audio Effect or External Instrument in a rack chain does nothing, but Delay Compensation still counts its round trip | 2026-12-13 01:30 | 2026-12-13 01:30 | Tests engine::lag_room_tests::an_external_effect_in_a_rack_holds_nothing_up (verified 2026-12-12 21:00) and rackview::external_in_rack_tests::external_devices_stay_out_of_racks: the rack's Add Device menu offers no external device and Group leaves an External Audio Effect as it is; dropping either guard fails it |
 | 593 | Medium | Every Set hand-over rebuilds the routing plan and Delay Compensation on the audio thread (#20's fix doesn't cover it) | 2026-12-13 | 2026-12-13 | Test engine::playing_alloc_tests::a_knob_drag_asks_for_no_memory hands each of the five no-memory Sets over 60 times (a track's volume and pan moved, as a knob drag does) and counts no allocations in the two blocks after each; throwing the plan away at each hand-over fails it (1,680 allocations on the demo Set) |
 | 205 | Medium | Reopening the output at another sample rate drops MIDI out, chase and plug-in state | 2026-12-06 02:27 | 2026-12-13 | MIDI out, its port names, Chase and MIDI clock out: test `a_new_output_rate_keeps_midi_out_and_the_groove`. Plug-in state: test engine::routing_engine_tests::a_new_output_rate_keeps_a_hosted_plugins_patch (a stand-in hosted plug-in, on the track and in a rack chain, whose instances each start with a patch of their own): after rebuild_at at a new rate both new instances have the old patches; taking out the hand-back fails it |
+| 574 | Low | After a device panics on a worker thread, its track's controller list is lost and grown again on the audio thread | 2026-12-11 09:30 | 2026-12-16 | Test engine::parallel_tests::a_panicking_job_keeps_its_tracks_controller_room: a test-only hook (engine::PANIC_JOB_TR, by the track state's address) makes one worker job panic outside the devices' own guard; the track's controller list keeps its 64 entries of room. Putting the list back inside the guarded part, as before the fix, fails it (0 of 64) |
 
 ## Security and network (39)
 

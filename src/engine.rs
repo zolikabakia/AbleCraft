@@ -291,6 +291,11 @@ fn count_panic() {
     let _ = PANICS_HERE.try_with(|c| c.set(c.get() + 1));
 }
 
+/// For a test: the address of the track state whose worker job panics before its devices run
+/// (0: none). By address, so tests running alongside are never hit.
+#[cfg(test)]
+static PANIC_JOB_TR: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 /// The panics caught on this thread so far.
 #[cfg(test)]
 pub(crate) fn panics_here() -> usize {
@@ -328,6 +333,12 @@ impl DevJob {
     /// SAFETY: see `DevJob`: the pointers are alive and this track's state is used by this
     /// job alone until `Pool::run` returns.
     unsafe fn run(self, ctl: &[Ctl]) {
+        // (a test makes this job panic outside the devices' own guard: the backstop that
+        // `run_guarded` is for - #574)
+        #[cfg(test)]
+        if PANIC_JOB_TR.load(std::sync::atomic::Ordering::Relaxed) == self.tr as usize {
+            panic!("a test's panic outside the devices' guard");
+        }
         unsafe {
             let tr = &mut *self.tr;
             let c = &*self.ctx;
@@ -10852,6 +10863,36 @@ mod parallel_tests {
         assert!(shared > 0, "four threads share the demo out");
         let worst = super::worst_difference(&one, &four);
         assert!(worst < 1e-6, "differs by {worst}");
+    }
+
+    /// A worker job that panics outside the devices' own guard leaves its track's controller
+    /// list as it was, room and all: lost in the panic, the next block grew it again on the
+    /// audio thread (#574).
+    #[test]
+    fn a_panicking_job_keeps_its_tracks_controller_room() {
+        let mut s = Song::empty();
+        for k in 0..3 {
+            let a = s.add_track(TrackKind::Audio, k);
+            let g = s.device("gain").unwrap();
+            s.tracks[a].devices.push(g);
+        }
+        s.fix();
+        let mut rt = Rt::new(&s, 48_000.0);
+        let pool = Pool::new(2);
+        let transport = Transport { playing: true, recording: false, tempo: 120.0, numerator: 4, denominator: 4, samples: 0, seconds: 0.0, quarters: 0.0, bar_start: 0.0, bar: 0 };
+        let sc_bus: HashMap<u64, Vec<Vec<f32>>> = HashMap::new();
+        let ctx = DevCtx { transport: &transport, song: &s, frame0: 0, sr: 48_000.0, n: CHUNK, playing: true, c0: 0.0, sc_bus: &sc_bus };
+        let uid = s.tracks[1].uid;
+        rt.tracks.get_mut(&uid).unwrap().ctl.reserve(64);
+        let room = rt.tracks[&uid].ctl.capacity();
+        let panics0 = rt.tracks[&uid].panics;
+        let target = rt.tracks.get_mut(&uid).unwrap() as *mut TrackRt as usize;
+        let jobs: Vec<DevJob> = s.tracks.iter().map(|t| DevJob { tr: rt.tracks.get_mut(&t.uid).unwrap() as *mut TrackRt, t, ctx: &ctx }).collect();
+        PANIC_JOB_TR.store(target, std::sync::atomic::Ordering::Relaxed);
+        pool.run(&jobs);
+        PANIC_JOB_TR.store(0, std::sync::atomic::Ordering::Relaxed);
+        assert!(rt.tracks[&uid].panics > panics0, "the job panicked");
+        assert!(rt.tracks[&uid].ctl.capacity() >= room, "the list kept its room: {} of {room}", rt.tracks[&uid].ctl.capacity());
     }
 
     /// The pool shares a block's tracks out and runs the calling thread's share without asking
