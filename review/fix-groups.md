@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(41).md`](../ISSUES(41).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(44).md`](../ISSUES(44).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-16 UTC: 4 groups with open work (6 open or partly fixed findings), and 11
+As of 2026-12-16 UTC: 6 groups with open work (9 open or partly fixed findings), and 11
 groups whose findings are all fixed and wait to be verified. 30 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
@@ -50,6 +50,13 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #439 (Medium - fixed, not yet verified): The command-line modes can hang on exit after loading a hosted plug-in
 - #183 (Low - fixed, not yet verified): After a plug-in was loaded, a window error is lost and the exit code is 0
+
+## 44. Show Similar Files background job (2 Medium)
+
+**Shared fix:** Make the job in `start_similar` fair to every source (the target's folder and the Places first) and cancellable (a flag set when the job is replaced or cleared).
+
+- #639 (Medium): Show Similar Files can leave out the samples in the Places, even the chosen sample's own folder (#76's fix)
+- #640 (Medium): Every Show Similar Files click starts a scan of up to 5,000 samples that can't be stopped (#76's fix)
 
 ## 40. Desktop registration and single instance (1 Medium)
 
@@ -116,6 +123,12 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #416 (Medium - fixed, not yet verified): On Windows, Rescan MIDI Inputs drops every keyboard that was already connected
 - #369 (Low - fixed, not yet verified): A MIDI port plugged in while the inputs open can be opened twice or skipped
 - #444 (Low - fixed, not yet verified): If opening the MIDI outputs takes more than 3 s, AbleCraft starts with none
+
+## 45. Stress report timings (1 Low)
+
+**Shared fix:** Keep observer snapshots out of the timed region in `src/stress.rs`.
+
+- #638 (Low): The stress report's "Wait before" no longer times freeing the old Set (#299's test)
 
 ## 3. Bad values from files reaching the engine (1 Medium)
 

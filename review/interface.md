@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(41).md`](../ISSUES(41).md).
+progress and the Work list of every finding are in [`ISSUES(44).md`](../ISSUES(44).md).
 
 ### - [x] 67. A very long note or clip freezes the editors (Medium)
 
@@ -78,3 +78,20 @@ interface thread (with #49).
 
 **Fix:** check that the foreground window is one of the open plug-in editors (compare with the `plug_editors` handles), or exclude every egui viewport's window.
 
+### - [ ] 639. Show Similar Files can leave out the samples in the Places, even the chosen sample's own folder (#76's fix) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-16 19:31 UTC, commit `1b8de96` (medium review asked for of all parts)
+
+`src/browser.rs:2102`: `start_similar` collects the core library's and every Place's samples, sorts them by path and cuts them to `SIMILAR_MAX` (5,000) with `truncate`, so every path that sorts late is dropped whatever its sound, even those in the chosen sample's own folder. Example: the core library is in C:\Users\X\AppData\Roaming\AbleCraft (about 4,000 items) and the Places are D:\Samples and E:\Loops (about 4,000 each). The cut keeps the C:\ and D:\ paths and drops all of E:\, so Show Similar Files on a sample in E:\Loops never lists its neighbours in the same folder.
+
+**Fix:** put the target's own folder and the Places first, or take a fair share from each source, instead of an alphabetical `truncate`.
+
+### - [ ] 640. Every Show Similar Files click starts a scan of up to 5,000 samples that can't be stopped (#76's fix) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-16 19:31 UTC, commit `1b8de96` (medium review asked for of all parts)
+
+`src/browser.rs:2091`: `start_similar` spawns a thread that scans every Place and runs `similar_samples` over up to 5,000 files. Leaving the section, going back or clicking again only drops the receiver (`browser_similar_job`); the thread still does all its work. Example: a person clicks Show Similar Files on five samples in a row, or opens it and leaves at once. Five threads each read and analyse about 5,000 WAVs at the same time, taking CPU and disk from audio and preview until all finish, and every result is thrown away.
+
+**Fix:** give the job a cancel flag (an `Arc<AtomicBool>`), set when `browser_similar_job` is replaced or cleared and checked between files; or don't start a new job while one is running.
