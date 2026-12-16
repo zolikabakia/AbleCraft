@@ -1,7 +1,7 @@
 # Code review findings: Tests and startup
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(45).md`](../ISSUES(45).md).
+progress and the Work list of every finding are in [`ISSUES(44).md`](../ISSUES(44).md).
 
 ### - [x] 183. After a plug-in was loaded, a window error is lost and the exit code is 0 (Low)
 
@@ -14,17 +14,6 @@ progress and the Work list of every finding are in [`ISSUES(45).md`](../ISSUES(4
 result is returned or logged, and buffered log lines can be lost.
 
 **Fix:** log the error and flush the logger first, and use a non-zero code on error.
-
-### - [x] 299. The stress report's "Wait now" column times a sync with nothing to do (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 7, third pass)
-- **Re-checked:** 2026-12-05 14:26 UTC, still present (targeted review of part 7)
-- **Fixed:** 2026-12-07 23:05 UTC, on top of commit `394002a`. `sync_wait` changes the Set before each of the two timed syncs.
-
-`src/stress.rs:352`: each round applies the change with `rt.sync(&s)`, then times `rt.sync_with(&s, copy)` on the same, already-synced Set, so the report compares a real edit with a no-op.
-
-**Fix:** change the Set before each timed call so both columns measure a real edit.
 
 ### - [x] 439. The command-line modes can hang on exit after loading a hosted plug-in (Medium)
 

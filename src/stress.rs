@@ -402,20 +402,32 @@ pub fn edit_fuzz(steps: usize, seed: u64) -> Result<FuzzResult, String> {
 /// How long the engine is held for one edit of `s` (a fader moved), the old way (copying and
 /// freeing the Set inside) and now (both outside): (before, now) in seconds, best of 20.
 pub fn sync_wait(s: &Song) -> (f64, f64) {
+    sync_wait_seen(s, |_, _| {})
+}
+
+/// `sync_wait`, with `seen` shown the Set the engine held just before and just after each timed
+/// sync (a test checks every timed sync is a real edit; the Sets are taken outside the timing).
+fn sync_wait_seen(s: &Song, mut seen: impl FnMut(&Song, &Song)) -> (f64, f64) {
     let mut s = s.clone();
     let mut rt = Rt::new_offline(&s, 48_000.0);
     let (mut before, mut now) = (f64::MAX, f64::MAX);
     for k in 0..20 {
-        s.tracks[0].volume_db = -(k as f32);
+        // (from -1 dB: round 0 set 0 dB, where a track usually is already, and timed a sync with
+        // nothing to do too)
+        s.tracks[0].volume_db = -(k as f32) - 1.0;
+        let prev = rt.song.clone();
         let t0 = Instant::now();
         rt.sync(&s);
         before = before.min(t0.elapsed().as_secs_f64());
+        seen(&prev, &rt.song);
         // (a change of its own for this one too: it timed a sync with nothing left to do - #299)
-        s.tracks[0].volume_db = -(k as f32) - 0.5;
+        s.tracks[0].volume_db = -(k as f32) - 1.5;
         let copy = std::sync::Arc::new(crate::model::grooved(&s));
+        let prev = rt.song.clone();
         let t0 = Instant::now();
         let old = rt.sync_with(&s, copy);
         now = now.min(t0.elapsed().as_secs_f64());
+        seen(&prev, &rt.song);
         drop(old);
     }
     (before, now)
@@ -540,6 +552,23 @@ mod tests {
             assert!((t.volume_db - want).abs() < 1e-4, "{}: {} dB, not {want}", t.name, t.volume_db);
             assert!(t.auto.iter().all(|l| l.target != AutoTarget::Volume), "{}: no volume lane", t.name);
         }
+    }
+
+    /// Both columns of the stress report's sync timing time a real edit: every timed sync hands
+    /// the engine a Set whose fader differs from the one it held (the "Wait now" one timed a
+    /// sync of the Set already synced, with nothing to do - #299).
+    #[test]
+    fn every_timed_sync_is_a_real_edit() {
+        let mut timed = 0;
+        let mut same = 0;
+        sync_wait_seen(&crate::model::demo_song(), |prev, next| {
+            timed += 1;
+            if prev.tracks[0].volume_db == next.tracks[0].volume_db {
+                same += 1;
+            }
+        });
+        assert_eq!(timed, 40, "two timed syncs a round, 20 rounds");
+        assert_eq!(same, 0, "no timed sync without a change");
     }
 
     /// The fuzz cleans a Set as the app does after an edit and on opening (`sanitize`): an

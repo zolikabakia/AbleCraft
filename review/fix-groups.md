@@ -1,13 +1,13 @@
 # Fix groups
 
-The open findings of [`ISSUES(45).md`](../ISSUES(45).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(44).md`](../ISSUES(44).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-13 UTC: 4 groups with open work (6 open or partly fixed findings), and 14
-groups whose findings are all fixed and wait to be verified. 34 grouped findings are fixed and not
+As of 2026-12-16 UTC: 4 groups with open work (6 open or partly fixed findings), and 13
+groups whose findings are all fixed and wait to be verified. 33 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -56,12 +56,6 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Write the shared desktop files atomically and escaped, and fall back when the file system has no hard links.
 
 - #609 (Medium - fixed, not yet verified): The shared mimeinfo.cache and the other Linux registration files are rewritten in place, so a crash can leave them half-written
-
-## 4. Tests that can pass without testing, or fail at random (1 Low)
-
-**Shared fix:** Make each test able to fail: compare every channel, count NaN, fail on skipped devices, play what is generated.
-
-- #299 (Low - fixed, not yet verified): The stress report's "Wait now" column times a sync with nothing to do
 
 ## 6. Interface details (4 Low)
 

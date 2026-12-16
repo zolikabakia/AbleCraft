@@ -1,7 +1,7 @@
 # AbleCraft: fixed and verified
 
 Every review finding whose fix is in and has been shown to work, with how it was shown. The
-findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(45).md`](ISSUES(45).md);
+findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(44).md`](ISSUES(44).md);
 the rules for both lists are there, under "How findings are tracked".
 
 A finding moves here only once a test, a CI run or a try-out shows its fix works (or, for a
@@ -9,7 +9,7 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES(N).md` under a new number that names the old one.
 
-On 2026-12-16 this list holds 592 findings: 31 High, 261 Medium and 299 Low.
+On 2026-12-16 this list holds 593 findings: 31 High, 261 Medium and 300 Low.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
@@ -522,7 +522,7 @@ of the commit that took the finding off the open list (named after it).
 | 613 | Medium | Consolidating MIDI clips loses or changes their clip envelopes where no breakpoint falls in the part heard | 2026-12-13 00:30 | 2026-12-13 00:30 | Tests editops::tests::consolidated_envelopes_keep_their_level_between_points (a ramp with no point in the part heard, and a clip without the envelope at the track's level) and consolidated_envelopes_are_where_the_clips_play (values as played, loop wraps included); both fail with the old point-copying code |
 | 148 | Medium | Save as Default Set drops hosted plug-ins' settings | 2026-12-04 07:33 | 2026-12-13 | Test app::app_tests::the_default_set_keeps_the_plugins_patch: Save as Default Set (to a test folder of its own) with a running stand-in hosted plug-in writes the patch the instance has now; writing the Set without asking the plug-ins fails it (no state saved) |
 
-## Tests and startup (56)
+## Tests and startup (57)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -582,6 +582,7 @@ of the commit that took the finding off the open list (named after it).
 | 85 | Low | The Network Sync test depends on timing | 2026-12-13 01:30 | 2026-12-13 01:30 | Test engine::track_delay_tests::network_sync_check_allows_for_a_paused_test now pauses 200 ms after both stamps and passes; reading the clock instead of the stamp time fails it (the earlier half was verified 2026-12-12) |
 | 452 | Low | The capacity test and benchmark start mid-song without chasing the notes already sounding | 2026-12-06 13:32 | 2026-12-13 | Test stress::tests::the_capacity_test_hears_notes_begun_before_its_start: started at beat 8 over a note held from beat 0, the first 20 blocks sound it; setting the beat and playing flag directly fails it (no note, silence). The capacity test and the benchmark now share that start (stress::playing_from); the edit fuzz starts at 0 with locate's chase |
 | 340 | Low | The edit fuzz still uses `fix()` where the app now uses `sanitize()` | 2026-12-04 15:43 | 2026-12-15 | Test stress::tests::the_fuzz_cleans_a_set_as_the_app_does: the fuzz's cleanup (stress::settle, used after each edit and after reading a saved Set back) puts an out-of-order automation lane in order and cuts a huge clip length back; with fix() in its place it fails (points left out of order) |
+| 299 | Low | The stress report's "Wait now" column times a sync with nothing to do | 2026-12-16 | 2026-12-16 | Test stress::tests::every_timed_sync_is_a_real_edit (stress::sync_wait_seen shows the Set the engine held before and after each timed sync): all 40 timed syncs change the fader; without the change before the "Wait now" sync, 20 of them had nothing to do. The test also found round 0's first sync setting the fader where it already was (0 dB): the values now start at -1 dB |
 
 ## Build and release (23)
 
