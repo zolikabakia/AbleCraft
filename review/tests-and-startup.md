@@ -1,7 +1,7 @@
 # Code review findings: Tests and startup
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(90).md`](../ISSUES(90).md).
+progress and the Work list of every finding are in [`ISSUES(95).md`](../ISSUES(95).md).
 
 ### - [x] 183. After a plug-in was loaded, a window error is lost and the exit code is 0 (Low)
 
@@ -42,3 +42,12 @@ result is returned or logged, and buffered log lines can be lost.
 `src/main.rs:270`: `start_logging()` (console::install -> set_files -> attach_dir) runs for every Window-mode launch before `single::claim`, so a launch that only hands its Sets over (returning at line 432) rotates the logs; `--mcp` does the same when it only bridges (lines 300-302). The comment at 268-269 rules this out for --version and --export only. Example: logs on, AbleCraft running, double-click two .ablecraft files: ablecraft.log moves to .1 and .2, and a crashed run's log can be dropped.
 
 **Fix:** Start logging only after `single::claim` returns First or Beside, and for Mode::Mcp only when it serves on its own.
+
+### - [ ] 697. #168's timing test can pass with the slow tag search put back (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-17 23:00 UTC, commit `77b511c` (checkup of the builder's proofs since 2026-12-13)
+
+`src/browser.rs:2213`: `many_tags_on_many_rows_stay_quick` allows 300 ms; the fixed code takes about 20 ms and the old per-row search 370 ms (FIXED.md's row for #168), only about 20 % over the limit. On a machine about a quarter faster, or with a better optimiser, the test passes with the bug back, so it no longer proves #168's second half.
+
+**Fix:** Lower the limit to about 100 ms, or compare the time for 10,000 rows with 30,000 rows (linear against quadratic) instead of an absolute limit.

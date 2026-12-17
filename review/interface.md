@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(90).md`](../ISSUES(90).md).
+progress and the Work list of every finding are in [`ISSUES(95).md`](../ISSUES(95).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 
@@ -205,3 +205,39 @@ progress and the Work list of every finding are in [`ISSUES(90).md`](../ISSUES(9
 `src/browser.rs:1238`: Rows show tags kept under both the full name and the stem (#625), but the Tags row looks up only `user_tags[sel_name]` for your own chips, and Remove Tag edits only that key. Example: add 'Punchy' to kick.wav with extensions shown, then hide extensions: 'kick' still shows Punchy, drawn as a built-in tag with no menu, so it can't be removed.
 
 **Fix:** Gather `mine` from both keys and remove the tag from both.
+
+### - [ ] 694. The Arrangement automation chooser and MIDI mapping reach the wrong control on a plug-in with more than 256 controls (#364's fix doesn't cover them) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-17 23:00 UTC, commit `77b511c` (checkup of the builder's proofs since 2026-12-13)
+
+`src/arrange.rs:2001`: `add_dev` lists every control of a device as `AutoTarget::Device { dev: d.uid, param: pi as u8 }` with no cap at 256, and `param_cell` (src/grainview.rs:72, the control cell of every device) maps with `MapTarget::DeviceParam(d.uid, i as u8)`; the modulation display there (lines 118, 120) casts the same way. `Device::info` holds a hosted plug-in's full parameter list. #364 put `detail::mappable_controls` into the Device View's modulator and envelope menus and a check into MCP, but not here. Example: on a plug-in with 300 controls, choosing control 300 in an Arrangement automation lane's chooser automates control 44; MIDI-mapping control 300 maps control 44.
+
+**Fix:** List controls through `detail::mappable_controls` in `add_dev`, and skip the map spot (and the modulation lookup) in `param_cell` for `i > 255`.
+
+### - [ ] 695. Show Similar Files still leaves out the second and later Places (#639's fix keeps only the own folder and the first Place) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-17 23:00 UTC, commit `77b511c` (checkup of the builder's proofs since 2026-12-13)
+
+`src/browser.rs:2103`: `similar_candidates` keeps the sample's own folder, then fills from each Place in turn, then the core library, up to `SIMILAR_MAX` (5,000). `scan_dir` returns up to about 4,000 items (src/library.rs:920), so the own folder and the first Place usually fill the cap, and the second and later Places, often the core library too, are never compared. The test `similar_files_keep_the_samples_own_folder_and_places` checks only the own folder and the first Place. Example: Places D:\Drums and E:\Loops, each over 2,500 samples, and the chosen sample in D:\Drums: no sample from E:\Loops is ever offered.
+
+**Fix:** Give each Place (and the core library) a fair share of the cap after the own folder, e.g. round-robin, and extend the test to two Places past the cap.
+
+### - [ ] 696. The browser's sub-tag chips search every sub-tag for each main tag, every frame (#168's fix doesn't cover them) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-17 23:00 UTC, commit `77b511c` (checkup of the builder's proofs since 2026-12-13)
+
+`src/browser.rs:1370`: For each main tag the chip row filters all sub-tags with `s.starts_with(&format!("{t}{sub_sep}"))`, building a string per sub-tag check: tags x sub-tags per group, every frame. Example: a library with 2,000 main tags and 5,000 'A › B' sub-tags does about 10 million compares and string builds a frame in the tag panel.
+
+**Fix:** Group the sub-tags by their main tag once (a map from main tag to kids) before the loop.
+
+### - [ ] 698. A sound card input plugged in later shows in Settings only after Rescan, not when Settings is reopened (#167's fix) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-17 23:00 UTC, commit `77b511c` (checkup of the builder's proofs since 2026-12-13)
+
+`src/dialogs.rs:362`: Since #167 the inputs are listed once into `self.inputs` and listed again only by the rescan button (line 354); closing Settings never empties the list, though #167's fix said to list them when the page opens. Example: open Settings > Audio, close it, plug in a USB microphone and reopen Settings: the microphone isn't offered until Rescan is pressed.
+
+**Fix:** Empty `self.inputs` when Settings closes (or when the Audio page is opened).

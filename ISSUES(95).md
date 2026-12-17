@@ -5,7 +5,7 @@ The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
 Every finding is in one of two lists:
 
-- **This file (`ISSUES(90).md`) and `review/`:** every finding not yet shown to be solved: open,
+- **This file (`ISSUES(95).md`) and `review/`:** every finding not yet shown to be solved: open,
   fixed in part, or fixed and not yet verified. This file has the rules and the Work list, one
   row per finding; each finding's full write-up is in its category's file under `review/`.
 - **[`FIXED.md`](FIXED.md):** every finding that is fixed and verified, with how it was verified.
@@ -20,8 +20,8 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 | Fixed and verified (in `FIXED.md`) | 603 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
 | Fixed, not yet verified (here) | 31 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 56 | Nothing to verify yet |
-| Numbered findings | 693 | 603 fully verified (87 %) |
+| Open, not fixed (here) | 61 | Nothing to verify yet |
+| Numbered findings | 698 | 603 fully verified (86 %) |
 
 Separately:
 
@@ -253,8 +253,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-17 the list holds 10 High, 48 Medium and 31 Low findings
-and 1 Info: 56 open, 3 fixed in part and 31 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-17 the list holds 10 High, 50 Medium and 34 Low findings
+and 1 Info: 61 open, 3 fixed in part and 31 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -299,6 +299,8 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 680 | Interface | Medium | Collect All and Save takes two different samples with the same name and size as one | Open | 2026-12-17 21:50 |  |  |
 | 683 | Interface | Medium | Favorites lists only items that are also in 'All', and matches them by name alone | Open | 2026-12-17 21:50 |  |  |
 | 685 | Interface | Medium | Middle-button panning barely works while the Console or Second Window is open | Open | 2026-12-17 21:50 |  |  |
+| 694 | Interface | Medium | The Arrangement automation chooser and MIDI mapping reach the wrong control on a plug-in with more than 256 controls (#364's fix doesn't cover them) | Open | 2026-12-17 23:00 |  |  |
+| 695 | Interface | Medium | Show Similar Files still leaves out the second and later Places (#639's fix keeps only the own folder and the first Place) | Open | 2026-12-17 23:00 |  |  |
 | 424 | Interface | Low | An effect added to an empty drum pad names its chain after the wrong note | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 17:16 |  |
 | 531 | Interface | Low | Velocity Ramp uses the old values on the frame they are dragged or reset | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
 | 603 | Interface | Low | Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open | Fixed, not yet verified | 2026-12-12 13:06 | 2026-12-13 01:30 |  |
@@ -308,6 +310,8 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 682 | Interface | Low | The mixer's exclusive Solo leaves return tracks soloed (#275 again) | Open | 2026-12-17 21:50 |  |  |
 | 684 | Interface | Low | With file extensions hidden, Favorites cuts sample names that contain dots | Open | 2026-12-17 21:50 |  |  |
 | 686 | Interface | Low | A tag you added can't be removed after Show File Extensions is switched (#625's fix covers only showing it) | Open | 2026-12-17 21:50 |  |  |
+| 696 | Interface | Low | The browser's sub-tag chips search every sub-tag for each main tag, every frame (#168's fix doesn't cover them) | Open | 2026-12-17 23:00 |  |  |
+| 698 | Interface | Low | A sound card input plugged in later shows in Settings only after Rescan, not when Settings is reopened (#167's fix) | Open | 2026-12-17 23:00 |  |  |
 | 654 | Files | High | Drum-rack samples missing when a Live Set or .adg opens lose their paths, and saving drops them for good | Open | 2026-12-17 21:50 |  |  |
 | 609 | Files | Medium | The shared mimeinfo.cache and the other Linux registration files are rewritten in place, so a crash can leave them half-written | Fixed, not yet verified | 2026-12-12 13:10 | 2026-12-13 01:30 |  |
 | 653 | Files | Medium | Live Set arrangement clips with a start marker play from the wrong place (the marker is counted twice) | Open | 2026-12-17 21:50 |  |  |
@@ -332,6 +336,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 439 | Tests and startup | Medium | The command-line modes can hang on exit after loading a hosted plug-in | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 21:13 |  |
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
 | 688 | Tests and startup | Low | Opening a Set while AbleCraft runs turns over the log files, pushing out the running window's log | Open | 2026-12-17 21:50 |  |  |
+| 697 | Tests and startup | Low | #168's timing test can pass with the slow tag search put back | Open | 2026-12-17 23:00 |  |  |
 | 12 | Build and release | High | Recording is silent in the macOS builds | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 103 | Build and release | High | The macOS builds are not notarized, so macOS blocks them | Open | 2026-12-03 14:03 | | |
 | 305 | Build and release | High | The macOS build is likely to refuse third-party plug-ins | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-04 07:33 |  |
@@ -362,11 +367,11 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 - [Audio engine](review/audio-engine.md) (9)
 - [Security and network](review/security-and-network.md) (5)
 - [MIDI](review/midi.md) (6)
-- [Interface](review/interface.md) (22)
+- [Interface](review/interface.md) (26)
 - [Files](review/files.md) (4)
 - [Instruments and effects](review/instruments-and-effects.md) (8)
 - [Song model and editing](review/song-model-and-editing.md) (8)
-- [Tests and startup](review/tests-and-startup.md) (4)
+- [Tests and startup](review/tests-and-startup.md) (5)
 - [Build and release](review/build-and-release.md) (13)
 - [CI](review/ci.md) (9)
 - [Tools and check scripts](review/tools-and-check-scripts.md) (1)

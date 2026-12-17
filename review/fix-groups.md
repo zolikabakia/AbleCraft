@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(90).md`](../ISSUES(90).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(95).md`](../ISSUES(95).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-17 UTC: 21 groups with open work (59 open or partly fixed findings), and 9
+As of 2026-12-17 UTC: 22 groups with open work (64 open or partly fixed findings), and 9
 groups whose findings are all fixed and wait to be verified. 27 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
@@ -94,19 +94,31 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #673 (Medium): A drop into the empty space for a new track puts the new track inside the last group
 - #674 (Medium): Pasting a copied track can land between a group's header and its members, still in its old group (#545's fix doesn't cover paste)
 
-## 6. Interface details (2 Medium, 7 Low)
+## 6. Interface details (3 Medium, 8 Low)
 
 **Shared fix:** Small per-widget fixes.
 
 - #670 (Medium): Delete or Cut from an Arrangement clip's right-click menu also removes the Ctrl-picked clips
 - #685 (Medium): Middle-button panning barely works while the Console or Second Window is open
+- #694 (Medium): The Arrangement automation chooser and MIDI mapping reach the wrong control on a plug-in with more than 256 controls (#364's fix doesn't cover them)
 - #668 (Low): The take-lanes button in an Arrangement track header does nothing
 - #679 (Low): The Clip View's envelope target carries over to a clip on another track
 - #681 (Low): The Solo button in an Arrangement track header isn't exclusive like the mixer's
 - #682 (Low): The mixer's exclusive Solo leaves return tracks soloed (#275 again)
+- #698 (Low): A sound card input plugged in later shows in Settings only after Rescan, not when Settings is reopened (#167's fix)
 - #603 (Low - fixed, not yet verified): Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open
 - #531 (Low - fixed, not yet verified): Velocity Ramp uses the old values on the frame they are dragged or reset
 - #424 (Low - fixed, not yet verified): An effect added to an empty drum pad names its chain after the wrong note
+
+## 48. Browser: favorites, tags and Show Similar Files (2 Medium, 3 Low)
+
+**Shared fix:** Key favorites and tags by the item, not its display name; share Show Similar Files' cap fairly; group sub-tags once a frame.
+
+- #683 (Medium): Favorites lists only items that are also in 'All', and matches them by name alone
+- #695 (Medium): Show Similar Files still leaves out the second and later Places (#639's fix keeps only the own folder and the first Place)
+- #684 (Low): With file extensions hidden, Favorites cuts sample names that contain dots
+- #686 (Low): A tag you added can't be removed after Show File Extensions is switched (#625's fix covers only showing it)
+- #696 (Low): The browser's sub-tag chips search every sub-tag for each main tag, every frame (#168's fix doesn't cover them)
 
 ## 42. Timing edges in playback and renders (3 Medium, 1 Low)
 
@@ -130,14 +142,6 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #15 (Low - fixed, not yet verified): A failure before the build shows "No such file" instead of the real error
 - #308 (Low - fixed, not yet verified): The review workflow can miss its fix-list issue and open a duplicate
 - #430 (Low - fixed, not yet verified): A push to main can cancel main's own release halfway through its upload
-
-## 48. Browser favorites and tags (1 Medium, 2 Low)
-
-**Shared fix:** Key favorites and tags by the item, not its display name.
-
-- #683 (Medium): Favorites lists only items that are also in 'All', and matches them by name alone
-- #684 (Low): With file extensions hidden, Favorites cuts sample names that contain dots
-- #686 (Low): A tag you added can't be removed after Show File Extensions is switched (#625's fix covers only showing it)
 
 ## 5. Audio thread: allocations, locks, thread starts and panics (4 Medium)
 
@@ -184,6 +188,12 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #658 (Low): A burst of note-ons can overload one String Physics block (#397 again, in another instrument)
 - #253 (Low - fixed, not yet verified): The spectral effects move their whole input window every sample
+
+## 49. Proofs that can pass with the bug back (1 Low)
+
+**Shared fix:** Make each proof test fail clearly without its fix: relative timings or counts, not tight absolute limits.
+
+- #697 (Low): #168's timing test can pass with the slow tag search put back
 
 ## 38. Comments, docs and process (1 Info)
 
