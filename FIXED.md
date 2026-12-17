@@ -1,7 +1,7 @@
 # AbleCraft: fixed and verified
 
 Every review finding whose fix is in and has been shown to work, with how it was shown. The
-findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(39).md`](ISSUES(39).md);
+findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(37).md`](ISSUES(37).md);
 the rules for both lists are there, under "How findings are tracked".
 
 A finding moves here only once a test, a CI run or a try-out shows its fix works (or, for a
@@ -9,7 +9,7 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES(N).md` under a new number that names the old one.
 
-On 2026-12-17 this list holds 601 findings: 31 High, 265 Medium and 304 Low.
+On 2026-12-17 this list holds 603 findings: 31 High, 266 Medium and 305 Low.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
@@ -98,7 +98,7 @@ of the commit that took the finding off the open list (named after it).
 | 205 | Medium | Reopening the output at another sample rate drops MIDI out, chase and plug-in state | 2026-12-06 02:27 | 2026-12-13 | MIDI out, its port names, Chase and MIDI clock out: test `a_new_output_rate_keeps_midi_out_and_the_groove`. Plug-in state: test engine::routing_engine_tests::a_new_output_rate_keeps_a_hosted_plugins_patch (a stand-in hosted plug-in, on the track and in a rack chain, whose instances each start with a patch of their own): after rebuild_at at a new rate both new instances have the old patches; taking out the hand-back fails it |
 | 574 | Low | After a device panics on a worker thread, its track's controller list is lost and grown again on the audio thread | 2026-12-11 09:30 | 2026-12-16 | Test engine::parallel_tests::a_panicking_job_keeps_its_tracks_controller_room: a test-only hook (engine::PANIC_JOB_TR, by the track state's address) makes one worker job panic outside the devices' own guard; the track's controller list keeps its 64 entries of room. Putting the list back inside the guarded part, as before the fix, fails it (0 of 64) |
 
-## Security and network (40)
+## Security and network (41)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -141,6 +141,7 @@ of the commit that took the finding off the open list (named after it).
 | 601 | Medium | A copy that joins a session whose tempo never changed can still switch it to its own tempo (#480 again) | 2026-12-12 21:00 | 2026-12-12 21:00 | Test netsync::tests::a_joining_copy_cant_switch_a_session_whose_tempo_never_changed: with either id larger, the session copy keeps 128 BPM and the newcomer takes it; leaving the stamp at 0 fails it |
 | 602 | Medium | Rescanning plug-ins loads every VST3 in the standard folders, even when they are turned off or replaced | 2026-12-12 22:30 | 2026-12-12 22:30 | Test plugins::configure_tests::the_scan_reads_only_the_folders_set: with the standard folders off the scan's folders are only the person's, and the standard ones when on; reading the standard folders always fails it |
 | 195 | Medium | In live mode, an assistant's `save_set` saves hosted plug-ins at their last-saved patch | 2026-12-05 16:46 | 2026-12-13 | Test mcp_live::wait_tests::an_assistants_save_keeps_the_plugins_patch_as_it_is_now: save_set through mcp_handle (into a test folder of its own) with a running stand-in hosted plug-in writes the patch the instance has now; taking out take_hosted_states fails it (no state saved) |
+| 364 | Medium | `map_modulator` maps to the wrong control on a plug-in with more than 256 parameters | 2026-12-05 16:46 | 2026-12-17 | The MCP half: test `mcp::tests::a_modulator_maps_only_the_first_256_controls` (2026-12-12, fails with its check taken out). The Device View half: the modulator and envelope menus list controls through detail::mappable_controls; test detail::zoom_tests::the_menus_list_only_controls_a_byte_can_name - on 300 controls, 256 listed, each pointing back to itself; without the limit 300 are listed and 44 point at the wrong control |
 | 368 | Low | Network Sync shows as on with no error when its thread cannot start | 2026-12-05 16:46 | 2026-12-16 | Test netsync::tests::a_network_sync_that_cannot_start_says_why: a test-only switch (netsync::FAIL_START, on the test's own thread) refuses the thread as a system short of threads or memory would; the state's error then reads "Network Sync couldn't start: ..."; without recording it, as before the fix, it fails (no error) |
 
 ## MIDI (7)
@@ -155,7 +156,7 @@ of the commit that took the finding off the open list (named after it).
 | 470 | Medium | After the output changes sample rate, MIDI clock out stops |  | 2026-12-07 01:41, `b0988b6` | Test `a_new_output_rate_keeps_midi_out_and_the_groove` |
 | 492 | Medium | All Notes Off from a keyboard leaves channel 1's notes and earlier notes on a channel held, and cuts other channels' notes | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `all_notes_off_ends_every_note_of_its_channel`, checked to fail with the fix taken out |
 
-## Interface (151)
+## Interface (152)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -308,6 +309,7 @@ of the commit that took the finding off the open list (named after it).
 | 76 | Low | Show Similar Files freezes the window while it analyses every sample | 2026-12-05 21:59 | 2026-12-16 | Test browser::tag_filter_tests::show_similar_files_looks_on_a_thread_of_its_own: App::start_similar (the menu's action, now a method) returns at once with the work in a job, and the job's answer lists the folder's other samples; done in the call itself, as before the fix, it fails (no job) |
 | 175 | Low | Cycle Blend's view caches analyses by memory address | 2026-12-08 17:22 | 2026-12-16 | Test cycleblend::tests::a_new_sample_is_analysed_off_the_window_thread: asking for a 60-second sample's analysis returns in a fraction of the time the analysis takes, the analysis is ready later, and a new sample made after the first is let go isn't given its analysis (kept by a Weak, not an address). Analysing in the call, as before the fix, fails it (11 ms against 11 ms) |
 | 67 | Medium | A very long note or clip freezes the editors | 2026-12-17 | 2026-12-17 | Every part by a test that fails with its bound taken out: the length limits (`huge_lengths_are_held_in_reach`), the envelope grid (`a_huge_clip_draws_a_bounded_envelope_grid`, 500,124 shapes) and the loop seams (`far_into_a_long_looped_clip_the_seams_are_bounded`, 399,833) earlier; E+click (detail::split_point, test `e_click_splits_at_the_nearest_line_even_on_a_huge_note`: a trillion-beat note answers at once; the old full scan gives no answer in 5 s); and the note editor's beat lines, the fourth place the review named, which were still drawn one per bar and are now counted, bars doubled until 4 px apart (detail::beat_lines, test `the_note_editors_beat_lines_are_bounded`: at most 4,096 lines; before, 5,000,002 a frame) |
+| 448 | Low | The MPE tab builds a curve for every note with expression each frame, visible or not | 2026-12-17 | 2026-12-17 | The tab's view always spans the clip, so "only notes in view" skipped nothing; a curve is now drawn only where it can show, at most one point per two points of width (mpe::curve_steps). Test mpe::huge_clip_tests::tiny_mpe_notes_draw_no_curves_and_wide_ones_do: 5,000 notes a fraction of a pixel wide draw no curve points (85,000 before: the test fails), a wide note keeps its 17 |
 | 639 | Medium | Show Similar Files can leave out the samples in the Places, even the chosen sample's own folder (#76's fix) | 2026-12-16 | 2026-12-16 | Test browser::tag_filter_tests::similar_files_keep_the_samples_own_folder_and_places: past the cap, browser::similar_candidates keeps the chosen sample's own folder, then the Places in turn, then the core library, each once; the old alphabetical cut fails it (the own folder dropped for C:\ and D:\ paths) |
 | 640 | Medium | Every Show Similar Files click starts a scan of up to 5,000 samples that can't be stopped (#76's fix) | 2026-12-16 | 2026-12-16 | The job is a browser::SimilarJob that tells its thread to stop when it is let go (replaced or cleared), and library::similar_samples reads no more files once told. Test show_similar_files_looks_on_a_thread_of_its_own: letting a job go sets its stop, and a stopped search compares nothing (an unstopped one finds both samples); a job that doesn't stop on being let go fails it |
 

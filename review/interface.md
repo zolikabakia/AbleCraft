@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(39).md`](../ISSUES(39).md).
+progress and the Work list of every finding are in [`ISSUES(37).md`](../ISSUES(37).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 
@@ -13,16 +13,6 @@ progress and the Work list of every finding are in [`ISSUES(39).md`](../ISSUES(3
 `src/kitview.rs:535`: the fallback name is `note_name(i as u8)` with i the pad index, not the pad's note `KIT_BASE_NOTE + i`, so '+ Add Pad Effect' on pad C1 titles the effect 'C-2 · Reverb'.
 
 **Fix:** `note_name(crate::fx::KIT_BASE_NOTE + i as u8)`.
-
-### - [x] 448. The MPE tab builds a curve for every note with expression each frame, visible or not (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-05 14:21 UTC, commit `db0b913` (targeted review of the rest of part 2, `main.rs` and `build.rs`)
-- **Fixed:** 2026-12-07 16:11 UTC, on top of commit `4c07b09`. The MPE tab draws a note's pitch curve only when the note is in view.
-
-`src/mpe.rs:53`: a 17-point Vec and line shape per note per frame, including notes outside the view, so a clip with thousands of MPE-recorded notes slows the window.
-
-**Fix:** skip notes outside `top`, and reuse one point buffer.
 
 ### - [x] 531. Velocity Ramp uses the old values on the frame they are dragged or reset (Low)
 

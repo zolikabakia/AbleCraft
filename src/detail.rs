@@ -101,6 +101,13 @@ pub(crate) fn beat_lines(scroll: f64, ppb: f64, width: f64, grid: f64, bar: f64)
     BeatLines { first, step, count, label_every }
 }
 
+/// The controls of a device that a modulator or a clip envelope can be aimed at, with the
+/// one-byte number each is kept by: the first 256 only - past them the number wrapped round onto
+/// another control, so an LFO mapped to control 300 moved control 44 (#364).
+pub(crate) fn mappable_controls(params: &[soundcraft_dsp::ParamInfo]) -> impl Iterator<Item = (u8, &soundcraft_dsp::ParamInfo)> {
+    params.iter().enumerate().take(256).map(|(k, p)| (k as u8, p))
+}
+
 /// Where E+click splits a note from `start`, `len` beats long, clicked at beat `click` with grid
 /// lines every `g` beats: the grid line inside the note nearest the click, or the click itself
 /// when none falls inside. Only the lines near the click are looked at: a very long note has
@@ -733,10 +740,9 @@ impl App {
                             let Some(tinfo) = td.info() else { continue };
                             ui.menu_button(td.display_name(), |ui| {
                                 egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
-                                    // (a control's number is kept in one byte: only the first 256)
-                                    for (k, pi) in tinfo.params.iter().enumerate().take(256) {
-                                        if ui.selectable_label(targets.contains(&(td.uid, k as u8)), pi.name).clicked() {
-                                            nd.toggle_mod_target((td.uid, k as u8));
+                                    for (k, pi) in mappable_controls(tinfo.params) {
+                                        if ui.selectable_label(targets.contains(&(td.uid, k)), pi.name).clicked() {
+                                            nd.toggle_mod_target((td.uid, k));
                                             changed = true;
                                             ui.close();
                                         }
@@ -1140,8 +1146,8 @@ impl App {
                 }
                 Some(u) => {
                     if let Some(info) = t.devices.iter().find(|d| d.uid == u).and_then(|d| d.info()) {
-                        for (pi, pinfo) in info.params.iter().enumerate().take(256) {
-                            choices.push((AutoTarget::Device { dev: u, param: pi as u8 }, pinfo.name.to_string()));
+                        for (pi, pinfo) in mappable_controls(info.params) {
+                            choices.push((AutoTarget::Device { dev: u, param: pi }, pinfo.name.to_string()));
                         }
                     }
                 }
@@ -3125,6 +3131,20 @@ mod zoom_tests {
             assert!(l.count == 0 || ppb * l.step >= 4.0, "lines at least 4 px apart");
             assert!(l.count == 0 || l.first + l.step > l.first, "{scroll}: each line moves on");
             assert!(l.count == 0 || l.label_every % (l.step / 4.0).round().max(1.0) as i64 == 0, "numbers fall on lines");
+        }
+    }
+
+    /// The Device View's modulator and envelope menus list a plug-in's controls by the one-byte
+    /// number each is kept by: on a plug-in with 300 controls, every control listed is the one its
+    /// number points back to - none past the 256th, whose number would wrap onto another (#364).
+    #[test]
+    fn the_menus_list_only_controls_a_byte_can_name() {
+        let base = crate::fx::info("stereo_utility").unwrap();
+        let params: Vec<soundcraft_dsp::ParamInfo> = (1..=300).map(|i| soundcraft_dsp::ParamInfo { id: Box::leak(format!("p{i}").into_boxed_str()), ..base.params[0].clone() }).collect();
+        let listed: Vec<(u8, &soundcraft_dsp::ParamInfo)> = mappable_controls(&params).collect();
+        assert_eq!(listed.len(), 256);
+        for (k, p) in &listed {
+            assert_eq!(params[*k as usize].id, p.id, "{} is listed as control {k}", p.id);
         }
     }
 

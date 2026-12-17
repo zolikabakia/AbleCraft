@@ -10,6 +10,12 @@ use crate::model::{Clip, EXPR_LANES, EXPR_PTS};
 use crate::widgets::*;
 use egui::{Align2, Color32, FontId, Id, Rect, Sense, Shape, Stroke, pos2, vec2};
 
+/// How many steps a note's pitch curve is drawn in, for a note `width` points wide: one per two
+/// points, at most 16 - none for a note under 6 points, too narrow to show a curve (#448).
+fn curve_steps(width: f32) -> usize {
+    if width.is_finite() && width >= 6.0 { ((width / 2.0) as usize).min(16) } else { 0 }
+}
+
 impl App {
     /// Draws the MPE tab in `r`; true when the clip changed.
     pub fn mpe_editor(&mut self, ui: &mut egui::Ui, r: Rect, nc: &mut Clip) -> bool {
@@ -47,12 +53,18 @@ impl App {
             if on {
                 p.rect_stroke(nr, crate::theme::rr(1.0), Stroke::new(1.0, Color32::WHITE), egui::StrokeKind::Outside);
             }
-            // (only the notes in view get their curve drawn: one off screen costs nothing)
+            // (only the notes in view, and a curve only where it can show: a note too narrow
+            // for one gets just its mark - thousands of tiny notes built and drew a 17-point line
+            // each, every frame - #448)
             if !n.expr.is_empty() && nr.intersects(top) {
-                // its pitch curve over the bar, and a mark at the start
-                // (within a few pixels of the bar: a full 12-semitone bend reaches 10 px)
-                let pts: Vec<egui::Pos2> = (0..=16).map(|i| i as f32 / 16.0).map(|t| pos2(nr.left() + t * nr.width(), nr.center().y - n.expr.value(0, t).unwrap_or(0.0) / 12.0 * 10.0)).collect();
-                p.add(Shape::line(pts, Stroke::new(1.2, Color32::WHITE)));
+                let steps = curve_steps(nr.width());
+                if steps > 0 {
+                    // its pitch curve over the bar (within a few pixels of the bar: a full
+                    // 12-semitone bend reaches 10 px)
+                    let pts: Vec<egui::Pos2> = (0..=steps).map(|i| i as f32 / steps as f32).map(|t| pos2(nr.left() + t * nr.width(), nr.center().y - n.expr.value(0, t).unwrap_or(0.0) / 12.0 * 10.0)).collect();
+                    p.add(Shape::line(pts, Stroke::new(1.2, Color32::WHITE)));
+                }
+                // and a mark at the start
                 p.circle_filled(pos2(nr.left() + 2.0, nr.top() + 2.0), 2.0, Color32::WHITE);
             }
         }
@@ -185,6 +197,45 @@ mod huge_clip_tests {
         let shapes = out.shapes.len();
         assert!(shapes < 5_000, "a bounded number of shapes: {shapes}");
         assert!(t0.elapsed().as_secs() < 5, "drawn at once");
+    }
+
+    /// The points of every line drawn by the MPE tab for `clip` (the pitch curves among them).
+    fn curve_points(clip: &mut Clip) -> usize {
+        let mut app = App::for_tests();
+        let area = Rect::from_min_max(pos2(0.0, 0.0), pos2(1200.0, 700.0));
+        let ctx = egui::Context::default();
+        let mut out = ctx.run_ui(egui::RawInput { screen_rect: Some(area), ..Default::default() }, |ui| {
+            let _ = app.mpe_editor(ui, area, clip);
+        });
+        out.textures_delta.clear();
+        fn count(s: &Shape) -> usize {
+            match s {
+                Shape::Path(p) if p.points.len() >= 4 => p.points.len(),
+                Shape::Vec(v) => v.iter().map(count).sum(),
+                _ => 0,
+            }
+        }
+        out.shapes.iter().map(|c| count(&c.shape)).sum()
+    }
+
+    /// A clip with thousands of tiny MPE notes draws no curve for notes too narrow to show one
+    /// (every note built and drew a 17-point line each frame, #448); a note wide enough still
+    /// gets its whole curve.
+    #[test]
+    fn tiny_mpe_notes_draw_no_curves_and_wide_ones_do() {
+        use crate::model::Note;
+        let note = |start: f64, len: f64| {
+            let mut n = Note { pitch: 60, start, len, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false };
+            n.expr.add(0, 0.5, -1.0);
+            n
+        };
+        let mut tiny = Clip::midi("tiny", [0, 0, 0], 250.0);
+        tiny.notes = (0..5_000).map(|k| note(k as f64 * 0.05, 0.04)).collect();
+        let points = curve_points(&mut tiny);
+        assert!(points < 2_000, "5,000 notes a fraction of a pixel wide: {points} curve points");
+        let mut wide = Clip::midi("wide", [0, 0, 0], 4.0);
+        wide.notes = vec![note(0.0, 2.0)];
+        assert!(curve_points(&mut wide) >= 17, "a wide note keeps its curve");
     }
 }
 

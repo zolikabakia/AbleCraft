@@ -1,13 +1,13 @@
 # Fix groups
 
-The open findings of [`ISSUES(39).md`](../ISSUES(39).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(37).md`](../ISSUES(37).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-16 UTC: 4 groups with open work (6 open or partly fixed findings), and 11
-groups whose findings are all fixed and wait to be verified. 29 grouped findings are fixed and not
+As of 2026-12-17 UTC: 4 groups with open work (6 open or partly fixed findings), and 9
+groups whose findings are all fixed and wait to be verified. 27 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -66,12 +66,6 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #531 (Low - fixed, not yet verified): Velocity Ramp uses the old values on the frame they are dragged or reset
 - #424 (Low - fixed, not yet verified): An effect added to an empty drum pad names its chain after the wrong note
 
-## 9. Interface work done every frame (1 Low)
-
-**Shared fix:** Cache what is read from disk or the engine, recompute only on change, and draw only what is visible.
-
-- #448 (Low - fixed, not yet verified): The MPE tab builds a curve for every note with expression each frame, visible or not
-
 ## 12. Command line and startup (1 Low)
 
 **Shared fix:** One argument parser with clear errors, used by every mode.
@@ -101,12 +95,6 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Move or update the comments; keep fixes going through pull requests.
 
 - #329 (Info): The fix commits reached `main` without a pull request
-
-## 21. MCP: tool behaviour (1 Medium)
-
-**Shared fix:** Per-tool fixes in `mcp.rs`/`mcp_live.rs`.
-
-- #364 (Medium - fixed, not yet verified): `map_modulator` maps to the wrong control on a plug-in with more than 256 parameters
 
 ## 31. MIDI devices (1 Medium, 3 Low)
 
