@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(37).md`](../ISSUES(37).md).
+progress and the Work list of every finding are in [`ISSUES(90).md`](../ISSUES(90).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 
@@ -35,3 +35,173 @@ progress and the Work list of every finding are in [`ISSUES(37).md`](../ISSUES(3
 
 **Fix:** check that the foreground window is one of the open plug-in editors (compare with the `plug_editors` handles), or exclude every egui viewport's window.
 
+### - [ ] 668. The take-lanes button in an Arrangement track header does nothing (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 6a, interface: main views)
+
+`src/arrange.rs:2714`: The click sets `nt.show_takes` and `changed`, but the write-back at lines 2763-2779 copies mute, solo, arm, volume, pan, sends, routing and monitor and never `show_takes`, so the change is lost and an empty undo step is made. Example: clicking the take-lanes button marks the Set modified but take lanes neither show nor hide; only the track menu or the shortcut works.
+
+**Fix:** Add `d.show_takes = nt.show_takes;` to the write-back block.
+
+### - [ ] 669. A sample or clip dropped on a frozen or group track goes in, and is lost at Unfreeze (#282's fix doesn't cover clips) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 6a, interface: main views)
+
+`src/app.rs:7102`: `handle_drop` calls `add_item` on the drop zone under the pointer without checking `drop_ok`, which only lights the column, and `add_item` doesn't refuse frozen or group tracks for Sample or Clip items, unlike `move_session_clip` and `paste`. The same guard is missing in `clip_to_arrangement` (line 3018, Copy to Arrangement) and the Slot branch of `duplicate_selected` (line 2980). Example: a sample dropped on a frozen track goes into its slot; Unfreeze restores the original slots and the dropped clip is gone without a word; on a group it is never drawn.
+
+**Fix:** Check `drop_ok(item, ti)` before `add_item` for track, slot and lane targets, and refuse frozen or group tracks in `add_item`, `clip_to_arrangement` and `duplicate_selected`'s Slot branch.
+
+### - [ ] 670. Delete or Cut from an Arrangement clip's right-click menu also removes the Ctrl-picked clips (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 6a, interface: main views)
+
+`src/arrange.rs:807`: A left click on an unpicked clip clears `multi` (lines 723-726), but the right-click path doesn't, and `delete_selected` removes `sel.multi()` plus the focused clip. Example: Ctrl+click clips A and B, right-click clip C on another lane, choose Delete: A, B and C are deleted.
+
+**Fix:** In the `secondary_clicked` branch, clear `sel.multi_mut()` when `(ti, ci)` is not already in it.
+
+### - [ ] 671. Group to Drum Kit is offered for a Convolution Reverb and puts an instrument among audio effects (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 6a, interface: main views)
+
+`src/detail.rs:222`: The item is enabled for any device whose `sample` holds data, which includes the reverb's impulse response, and action `a == 4` swaps the device for a `drum_kit` instrument in place without checking chain order or track kind. Example: a Convolution Reverb with an IR on an audio track or a return, Group to Drum Kit: a drum kit now sits among the audio effects; on a MIDI track with a synth it is a second instrument after the effects.
+
+**Fix:** Enable the item and run the action only for instruments (`d.is_instrument()`), or check the result with `can_move`/`put_device`.
+
+### - [ ] 672. The Arm buttons work on frozen tracks, and what is recorded is lost at Unfreeze (#616's fix doesn't cover the buttons) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 6a, interface: main views)
+
+`src/session.rs:2380`: The mixer strip's Arm button and the Arrangement header's (arrange.rs:2641) are guarded only by `!t.is_group`, while `arm_selected` refuses frozen tracks and says their arm buttons aren't shown. Example: freeze a track, click its Arm button and record: takes go into the frozen track's arrangement or a slot, and Unfreeze restores the original clips, losing the recording.
+
+**Fix:** Add `t.frozen.is_none()` to both arm-button conditions.
+
+### - [ ] 673. A drop into the empty space for a new track puts the new track inside the last group (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 6a, interface: main views)
+
+`src/app.rs:2745`: The drop selects the last track and calls `insert_track`, which gives the new track the selected track's `group`. The same pattern is in `place_device` (lines 3199, 3209) and the Sample branch of `add_item` (line 3496). Example: the Set's last tracks are inside group G; dragging a clip, sample or instrument right of the tracks makes a new member of G, routed into G and hidden when G is folded.
+
+**Fix:** For NewTrack, NewTrackRow and NewTrackAt targets, append the track at the top level (`song.add_track(kind, len)`, `group = None`) or pass an explicit top-level parent.
+
+### - [ ] 674. Pasting a copied track can land between a group's header and its members, still in its old group (#545's fix doesn't cover paste) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 6a, interface: main views)
+
+`src/app.rs:4647`: `Clipboard::Track` is inserted at the selected index + 1 and keeps the copied track's `group`; `add_item`'s TemplateTrack branch (line 3350, `ti + 1`) places it the same way. `insert_track` avoids this (#545). Example: copy a track from group G, select another group's header and paste: the copy sits between that header and its members while still belonging to G; folding G hides a track far from G, and `duplicate_track` on the group inserts in the wrong place.
+
+**Fix:** Work out the position as `insert_track` does (after the whole group block) and set `t.group` to the parent at that position.
+
+### - [ ] 675. Stop All Clips, a mapped Stop All and an empty grid pad keep a session slot recording (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 6a, interface: main views)
+
+`src/session.rs:581`: `engine.stop_all_clips()` doesn't touch `slot_rec`; the mapped StopAll (app.rs:5701) and an empty pad on a pad grid (app.rs:5928, `engine.stop_track`) also skip `finish_slot_take`, which `stop_track_or_group` does call. Example: record into an armed audio track's empty slot and press Stop All Clips: playback stops but the input keeps recording into the slot until the transport stops.
+
+**Fix:** Route these through a helper that finishes every key in `slot_rec` (or the track's own) before stopping.
+
+### - [ ] 676. Two held notes of the same pitch on different channels or ports record as one (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 6a, interface: main views)
+
+`src/app.rs:3725`: Notes being recorded are kept in `rec_notes`, keyed by pitch only, while live notes are keyed by (port, channel, pitch). Example: with an MPE controller, hold C4 on channel 2, then C4 on channel 3; the second note-on overwrites the first's start, the first note-off records one note with the wrong start and length, and the second is never recorded.
+
+**Fix:** Key `rec_notes` by the live note's full key (or its id) and pass that from `live_key`.
+
+### - [ ] 677. A note held when MIDI Map mode is switched on keeps sounding (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 6a, interface: main views)
+
+`src/app.rs:6147`: In MIDI Map mode `handle_midi` hits `continue` for every channel message, NoteOff included, so the note-off never reaches `live_key`; `midi_held` is cleared but the engine never gets the off. Example: hold a key, switch MIDI Map mode on, let go: the instrument keeps playing until the mode is off and the key is played again.
+
+**Fix:** In MIDI Map mode still pass NoteOff (and CC 120/123) to `live_key`/`live_midi` before the `continue`, or release every live note when the mode is switched on.
+
+### - [ ] 678. Capture MIDI mixes two clocks, so a note held across Play or Stop gets a wrong length (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 6a, interface: main views)
+
+`src/app.rs:3711`: Each keyboard event is stamped with the engine's beat clock while playing, otherwise with `idle_clock()` (beats since start), and `capture_midi` subtracts across them. Example: press a key while playing (engine clock about 100), stop, release: the off is stamped thousands of beats later, and Capture MIDI makes a note and clip thousands of beats long; the other way round the note gets the 0.05-beat minimum.
+
+**Fix:** Stamp `capture_buf` with one steady clock (e.g. `idle_clock`), or close open notes and start a new phrase when the transport changes.
+
+### - [ ] 679. The Clip View's envelope target carries over to a clip on another track (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 6a, interface: main views)
+
+`src/detail.rs:1098`: `clip_env_target` is one App-wide value that `clip_view` never resets (it resets only the pr_* state). Example: on track 1's clip pick Saturator: Drive, then select a clip on track 2: the chooser reads 'Mixer', but clicking adds an envelope aimed at track 1's Saturator to track 2's clip, which drives nothing; a Transpose or Sample Offset target carries from audio to MIDI clips the same way.
+
+**Fix:** When the editor's clip changes, reset `clip_env_target` to Volume if its device isn't on the new clip's track or the target doesn't apply to the clip's kind.
+
+### - [ ] 680. Collect All and Save takes two different samples with the same name and size as one (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 6a, interface: main views)
+
+`src/app.rs:4508`: An existing file in Samples/Collected with the same name and byte size is taken as the sample to collect, and the Set is pointed at it without copying. Example: two different 1-second 16-bit 44.1 kHz `Kick.wav` files from different packs, the second collected in a later run: its track now plays the first kick, without a word.
+
+**Fix:** Compare contents (a hash, or a byte compare when sizes match) before reusing, and pick a new name otherwise.
+
+### - [ ] 681. The Solo button in an Arrangement track header isn't exclusive like the mixer's (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 6a, interface: main views)
+
+`src/arrange.rs:2626`: It only toggles this track (`nt.solo = on`), while the mixer strip's Solo and the S key (`solo_selected`) clear the other solos unless Ctrl is held. Example: track 1 soloed, click S in track 2's header: both stay soloed.
+
+**Fix:** When soloing without Ctrl, clear the other tracks' and returns' solos, as `solo_selected` does.
+
+### - [ ] 682. The mixer's exclusive Solo leaves return tracks soloed (#275 again) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 6a, interface: main views)
+
+`src/session.rs:2366`: It clears `solo` only on `song.tracks`; `solo_selected` clears the returns too. Example: Return A soloed, click Solo on track 1's strip: Return A stays soloed.
+
+**Fix:** Clear over `tracks.iter_mut().chain(returns.iter_mut())`.
+
+### - [ ] 683. Favorites lists only items that are also in 'All', and matches them by name alone (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 6b, interface: panels and dialogs)
+
+`src/browser.rs:873`: `rows_for("Favorites")` filters `rows_for("All")`, which has no Core Library or Places samples, .ackit kits, plug-ins, User Library presets and Sets, tunings, grooves or template tracks; and matching by display name marks every row of that name. Example: in Drums, Add to Favorites on '808 Kick': the row gets its red dot, but Collections > Favorites still says to right-click something; a CLAP plug-in behaves the same.
+
+**Fix:** Store favorites by identity (file path, plug-in id or preset index) and build the Favorites rows from every source.
+
+### - [ ] 684. With file extensions hidden, Favorites cuts sample names that contain dots (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 6b, interface: panels and dialogs)
+
+`src/browser.rs:874`: Favorites reuses `rows_for("All")`, which has already replaced each name with its stem, then strips again from the last dot (line 980). Example: 'Snare 1.5.wav', stored as 'Snare 1.5', shows as 'Snare 1', loses its red dot, offers Add instead of Remove, and its tags are looked up under 'Snare 1'.
+
+**Fix:** Build Favorites from the rows before the stem and tag pass, or run that pass only once at the top-level call.
+
+### - [ ] 685. Middle-button panning barely works while the Console or Second Window is open (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 6b, interface: panels and dialogs)
+
+`src/widgets.rs:54`: Middle-drag state is one process-wide static reset on every viewport pass; the Console and Second Window are immediate viewports drawn before the main panels (app.rs:7451-7452), so their pass zeroes `delta` before the browser, Arrangement, Session and editors read it, and their pointer positions overwrite `last` and `origin`. Example: open View > Console and middle-drag in the Arrangement: the view barely moves or jumps.
+
+**Fix:** Keep one state per ViewportId, or ignore input that isn't for the root viewport.
+
+### - [ ] 686. A tag you added can't be removed after Show File Extensions is switched (#625's fix covers only showing it) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 6b, interface: panels and dialogs)
+
+`src/browser.rs:1238`: Rows show tags kept under both the full name and the stem (#625), but the Tags row looks up only `user_tags[sel_name]` for your own chips, and Remove Tag edits only that key. Example: add 'Punchy' to kick.wav with extensions shown, then hide extensions: 'kick' still shows Punchy, drawn as a built-in tag with no menu, so it can't be removed.
+
+**Fix:** Gather `mine` from both keys and remove the tag from both.

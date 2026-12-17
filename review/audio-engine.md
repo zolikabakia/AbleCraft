@@ -1,7 +1,7 @@
 # Code review findings: Audio engine
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(37).md`](../ISSUES(37).md).
+progress and the Work list of every finding are in [`ISSUES(90).md`](../ISSUES(90).md).
 
 ### - [x] 21. The output waits on a lock shared with the input callback (Medium)
 
@@ -43,3 +43,56 @@ count a busy lock as an input underrun.
 
 **Fix:** try the same index first, or build a uid-to-index map once outside the per-track loop, ideally before the lock is taken, in `sync_song`.
 
+### - [ ] 641. After Stop, an Arpeggiator or Note Repeat keeps playing the clip's last keys (#472's fix doesn't cover Stop) (High)
+
+- **Status:** Open
+- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 1, audio engine)
+
+`src/engine.rs:3132`: `Rt::stop()` clears `tr.held`, so the clip's note-offs never reach the MIDI effects, and `DevRt::notes_off()` (line 5688) never resets `mfx`, while `midi_fx_timed_apply` runs every block whether or not the transport plays. MIDI Echo, Strum, Humanize and Note Duration still fire their queued notes too. The same happens when a render reaches its end (`render_until`, so frozen and exported tails hold arpeggio notes), in `back_to_arrangement`/`back_to_arrangement_track`, and when `sync_with` stops a deleted clip (lines 2726, 2752). Example: a clip plays a chord into an Arpeggiator and a synth and Stop is pressed mid-chord; the arp still holds the keys and keeps sending note-ons with the transport stopped.
+
+**Fix:** Wherever held notes are dropped, run `let_go_timed` on every timed MIDI effect (in rack chains too), or reset `mfx.held`, `pending`, `next_step` and `sounding` in `notes_off`.
+
+### - [ ] 642. An export of the Loop range also holds up to 1023 frames from after the loop end (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 1, audio engine)
+
+`src/engine.rs:6720`: `render_until` checks `rt.beat >= end` only between its 1024-frame renders, and with `loop_on` cleared nothing cuts the block at `end`. Example: export Loop 0..16 beats at 44.1 kHz, 120 BPM; the block that straddles beat 16 emits the drum hit on beat 16, which rings through the tail, and an audio clip running past the end plays on about 23 ms and stops with a click.
+
+**Fix:** Render at most the frames left until `end` (as `loop_cut` does for the live loop), or check against `end` per CHUNK.
+
+### - [ ] 643. A recording in progress is lost when the output device comes back at another sample rate (High)
+
+- **Status:** Open
+- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 1, audio engine)
+
+`src/engine.rs:3189`: `Engine::open` calls `rebuild_at`, which does `*self = Rt::new(&song, sr)`. It carries over the readout, metronome, MIDI outputs, chase, clock ports and plug-in states, but drops `takes`, `rec_on`, `slot_rec`/`slot_rec_from`, `spare_chunks` and the transport, so app.rs (line 6236) finds no takes when recording stops. Example: while a vocal is recorded, a Bluetooth headset connects and the default output reopens at another rate through `start_output` (app.rs:7359); the minutes already recorded never become a clip.
+
+**Fix:** Carry `takes` and `slot_rec` (and their start beats) across the rebuild, or hand them to the screen first so they are saved as clips.
+
+### - [ ] 644. A clip that doesn't loop and has a start or end marker never fires its follow action (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 1, audio engine)
+
+`src/engine.rs:3748`: `follow_at` is `started_at + clip.length * follow_after`, but a clip that doesn't loop stops at `started_at + clip_end - start_marker` (line 3805); once `tr.playing` is None the follow check never runs again. Follow After above 1 on a clip that doesn't loop fails the same way. Example: a 4-beat one-shot with its start marker at 1 and follow action Next plays 3 beats and stops; the next clip never launches.
+
+**Fix:** For a clip that doesn't loop, take the follow time from its played length (`clip_end - start_marker`), or fire a pending follow action when the clip ends first.
+
+### - [ ] 645. A MIDI Effect Rack, Strum, CC Control and Latch ask for memory on the audio thread (#20 again) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 1, audio engine)
+
+`src/engine.rs:5736`: `apply_midi_rack` builds `out` with `Vec::with_capacity`, collects a new `evs` Vec per chain and swaps `tr.events` for it, so the track's kept 512-slot buffer is freed and grows again later. Strum collects per chord (line 1867), CC Control pushes into a per-track `cc_msgs` Vec (line 3970), and Latch's `mem::take(&mut st.held)` drops its capacity (line 2005). Example: a two-chain MIDI Effect Rack on a busy MIDI track calls malloc and free several times in every 64-frame block with notes, which can drop out under allocator contention.
+
+**Fix:** Keep per-chain event lists and a scratch output in `ChainRt`/`DevRt` and swap buffers as `midi_fx_timed_apply` does; give `cc_msgs` and the chord list fixed arrays or kept Vecs.
+
+### - [ ] 646. A quick key tap can hang a note when 64 or more live events wait in one callback (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 1, audio engine)
+
+`src/engine.rs:527`: `live_offset` clamps every event index at or past `n-1` to `n-1`, `k` counting events across all tracks, and the block's events are then sorted by `(offset, on)`, so a note-off at the same offset as its note-on goes first. Example: a controller flood, or keys played while no output stream ran, leaves 70 events in `rt.live`; a tap at index 70 (on) and 71 (off) both land at offset 63, the off sorts first and the note keeps sounding.
+
+**Fix:** Keep queue order for live events that share an offset (a stable sort with a sequence key), or carry overflow into the next block instead of clamping.

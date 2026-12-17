@@ -5,7 +5,7 @@ can't show it: it needs real hardware, another computer, a GitHub event, or a de
 person. Each try-out below says what to do and what to report back ("it worked", or what
 happened instead). A finding moves to `FIXED.md` once its try-out has passed.
 
-Written 2026-12-17 from `ISSUES(37).md`.
+Written 2026-12-17 from `ISSUES(90).md`.
 
 ## With a MIDI keyboard (Windows)
 

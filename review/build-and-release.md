@@ -1,7 +1,7 @@
 # Code review findings: Build and release
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(37).md`](../ISSUES(37).md).
+progress and the Work list of every finding are in [`ISSUES(90).md`](../ISSUES(90).md).
 
 ### - [x] 12. Recording is silent in the macOS builds (High)
 
@@ -141,4 +141,29 @@ header and the release notes to use System Settings > Privacy & Security > Open 
 
 **Fix:** When SIGN_IDENTITY is empty, ad-hoc sign the bundle (`codesign --force --deep -s - "$APP"`), as CI already does with SIGN_IDENTITY="-".
 
+### - [ ] 689. A Linux update can delete the program it has just installed when two paths name the same folder (Medium)
 
+- **Status:** Open
+- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 8, tools, build scripts and workflows)
+
+`assets/linux/install.sh:145`: After copying the new binary into bin_dir the script runs `rm -f "$old_dir/ablecraft"` whenever the folder strings differ as text, so a symlinked path or /home versus /var/home (Fedora Atomic) counts as different. Example: first install with `--dir ~/Apps` where ~/Apps links to /data/Apps, later `--dir /data/Apps`: the new copy is removed and the menu entry points at nothing.
+
+**Fix:** Skip the removal when `[ "$old_dir/ablecraft" -ef "$bin_dir/ablecraft" ]`, or compare folders resolved with `pwd -P`.
+
+### - [ ] 690. Removing settings at uninstall also deletes recordings and renders that saved Sets still use (High)
+
+- **Status:** Open
+- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 8, tools, build scripts and workflows)
+
+`tools/ablecraft-setup.iss:176`: The DelTree removes all of {userappdata}\AbleCraft, including Recorded, Frozen, Bounced, Sliced, Consolidated, Separated and MCP, where the app writes takes and renders while a Set has no file yet; a normal save doesn't copy them next to the Set, and the prompt says Sets are not touched. Example: record a take in a new Set, save it to Documents, uninstall answering Yes: reopening the Set finds its audio missing.
+
+**Fix:** Delete only settings, logs, Autosave and the User Library, or say in the prompt that recordings and renders made before a Set was saved go too.
+
+### - [ ] 692. Installing on Linux from the source folder records Cargo.toml's base version and calls a newer build older (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 8, tools, build scripts and workflows)
+
+`assets/linux/install.sh:127`: Without a VERSION file the script takes Cargo.toml's version (e.g. 0.3.0), while release packages and the program use major.minor.<commit count> from tools/version.sh. Example: 0.3.1234 is installed from the tarball; installing a newer build from the source tree asks 'Replace it with the older 0.3.0?' and records version=0.3.0.
+
+**Fix:** In the source folder use `sh "$here/tools/version.sh"` (run from $here) before falling back to Cargo.toml.

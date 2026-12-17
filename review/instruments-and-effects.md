@@ -1,7 +1,7 @@
 # Code review findings: Instruments and effects
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(37).md`](../ISSUES(37).md).
+progress and the Work list of every finding are in [`ISSUES(90).md`](../ISSUES(90).md).
 
 The engine calls a device's `set_param` on the audio thread for automation and modulators, so
 anything `set_param` does counts as audio-thread work.
@@ -41,4 +41,47 @@ anything `set_param` does counts as audio-thread work.
 
 **Fix:** replace non-finite samples with 0 once in `load_audio`, and make sure `g` is finite.
 
+### - [ ] 655. All Sound Off doesn't silence the granular instruments; their release keeps spawning grains (#251's fix doesn't go far enough) (Medium)
 
+- **Status:** Open
+- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 4, instruments and effects)
+
+`src/grain.rs:968`: `midi` routes CC 120 to `reset()`, which only calls `all_notes_off()`; the voices stay `on`, so new grains keep spawning while the release (up to 10 s on Player/Cloud, 20 s on Studio) plays out, against the comment at line 1035 ('silent at once'). Example: Grain Cloud with Release 2500 ms plays a chord and the panic button sends CC 120; grains keep coming for about 2.5 s.
+
+**Fix:** In `reset()`, also set every voice's `on = false` and zero its envelopes, as the other instruments do.
+
+### - [ ] 656. Loading an impulse response into an existing Convolution Reverb rebuilds it under the engine lock, so the audio drops out (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 4, instruments and effects)
+
+`src/convo.rs:515`: `set_sample` always calls `rebuild()` (resampling, filtering and FFTs of up to 938 partitions per side, then freeing the old lanes), and `engine::sync_devices_from` calls `set_sample` inside `rt.sync_with`, under the lock. Example: during playback a 10 s IR is dropped on a reverb already on a track; the audio callback waits tens of milliseconds and the output drops out.
+
+**Fix:** In `set_sample`, hand the build to the builder thread when `started && !offline`, as `response_changed` does, or build it in `prepare_devices` outside the lock (as #49 did for Cycle Blend).
+
+### - [ ] 657. The Convolution Reverb and Time Align go to sleep before their delayed sound comes out (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 4, instruments and effects)
+
+`src/convo.rs:485`: The Convolver's wet output is delayed by at least one 1024-sample block plus Predelay (up to 200 ms), and Time Align (src/fx3.rs:59) by up to 100 ms, but neither reports `tail_samples` or `latency`, so `engine::rest_after` rests them after 3 silent blocks (768 samples). Example: Predelay 200 ms and a 5 ms gated snare hit followed by silence; the device is skipped before the wet hit, due 9600 samples later, is played.
+
+**Fix:** Give both a `tail_samples()`: block + predelay + response length for the Convolver, the current delay for Time Align.
+
+### - [ ] 658. A burst of note-ons can overload one String Physics block (#397 again, in another instrument) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 4, instruments and effects)
+
+`src/inst.rs:1018`: Every note-on zeroes the whole 16,384-sample string buffer and then writes up to about 16k noise samples twice with `%` indexing, even when it only steals one of 12 voices; up to 512 note-ons are queued per block. Example: a MIDI flood sends hundreds of low note-ons in one block: 512 x (16,384 + 2 x ~5,800) is about 14 million writes in one 256-frame callback, and the audio drops out.
+
+**Fix:** Clear and fill only the `n + 1` samples the loop reads, or fill lazily as the Duo's `ks_lo` does.
+
+### - [ ] 659. Stutter Repeat skips the boundary playback starts on, so its first repeat comes one Interval late (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 4, instruments and effects)
+
+`src/fx3.rs:785`: `set_transport` sets `cycle = i64::MIN` while stopped; on the first sample `cyc != self.cycle` is true but the `self.cycle != i64::MIN` guard stops the capture. Example: Interval 4 Bars, Chance 100 %, playback from bar 1: nothing repeats until bar 5.
+
+**Fix:** Also trigger when `cycle == MIN` and `q` is on a boundary, e.g. `(q - offset) % interval < beats_per_sample`.

@@ -1,7 +1,7 @@
 # Code review findings: MIDI
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(37).md`](../ISSUES(37).md).
+progress and the Work list of every finding are in [`ISSUES(90).md`](../ISSUES(90).md).
 
 ### - [x] 369. A MIDI port plugged in while the inputs open can be opened twice or skipped (Low)
 
@@ -43,3 +43,20 @@ progress and the Work list of every finding are in [`ISSUES(37).md`](../ISSUES(3
 
 **Fix:** List the ports once, as `MidiIn::open` already does, and connect each one from that list.
 
+### - [ ] 647. Control-surface and pad-grid lights wait on a full MIDI-out queue while holding the engine lock (#30's fix doesn't cover them) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 2, network, MCP, MIDI)
+
+`src/app.rs:5995`: `surface_feedback` (line 6034) and `grid_feedback` (line 5995) send with the blocking `SyncSender::send` on the 4096-message MIDI-out queue from `src/midi_out.rs`, and do it under `self.engine.lock()`. midi_out.rs keeps that queue fixed so a stuck port drops messages instead of waiting (#30), but these two senders still wait. Example: a surface's driver hangs inside `c.send`; the audio thread's clock `try_send`s fill the queue; the next frame's `tx.send` blocks for good with the engine locked, and the window and audio hang.
+
+**Fix:** Use `try_send` and drop the message when the queue is full, and release the engine lock before sending.
+
+### - [ ] 651. Export MIDI Clip writes deactivated notes as ordinary notes (#379's fix doesn't cover them) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 2, network, MCP, MIDI)
+
+`src/midifile.rs:79`: The filter keeps every note between the start marker and the clip's end without checking `n.off`, so notes switched off with Deactivate Note(s), which playback skips, come out active in the .mid file. Example: a clip with 8 notes, 3 deactivated, sounds 5; the exported file plays all 8.
+
+**Fix:** Add `!n.off` to the filter (and decide whether `prob` and `vel_dev` should change what is exported).

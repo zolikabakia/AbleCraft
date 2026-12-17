@@ -1,7 +1,7 @@
 # Code review findings: CI
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(37).md`](../ISSUES(37).md).
+progress and the Work list of every finding are in [`ISSUES(90).md`](../ISSUES(90).md).
 
 ### - [x] 15. A failure before the build shows "No such file" instead of the real error (Low)
 
@@ -82,3 +82,21 @@ the Rust install or the cache step fails, the annotation reads
 `.github/workflows/review.yml:72`: `push: branches: ['**']` runs the workflow on Dependabot's branches (its bumps are in the history: `ce31127`, `587be41`, `f19e997`), and runs started by Dependabot get a read-only `GITHUB_TOKEN` whatever `permissions: issues: write` says, so `gh issue create`/`edit` is refused. Example: Dependabot pushes `dependabot/github_actions/actions/checkout-7.x`; clippy and audit pass, then 'Update this branch's fix-list issue' gets HTTP 403 and the run and the PR's check show red for a fine change.
 
 **Fix:** skip the fix-list step when `github.actor == 'dependabot[bot]'`, or add `branches-ignore: ['dependabot/**']` for push.
+
+### - [ ] 691. The fix list reports '0 lint findings' when clippy failed only in vendored code (#101 again) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 8, tools, build scripts and workflows)
+
+`.github/review-report.py:95`: `ran` is True whenever clippy.json holds any compiler-message line, but errors from vendor/ files, absolute paths or with no primary span are dropped from `items`, so a non-zero CLIPPY_STATUS with only those errors reads as clean. Example: after a toolchain bump a vendored crate stops compiling, clippy exits 101, and the issue says '**0 lint findings** (0 errors)' though the project's own code was never linted.
+
+**Fix:** When the status isn't 0 and no kept item is an error, say clippy failed (with the status) instead of giving a count.
+
+### - [ ] 693. Re-running an older Build run on main cancels the newest commit's build, so that commit gets no release (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 8, tools, build scripts and workflows)
+
+`.github/workflows/build.yml:16`: The build jobs' concurrency groups (lines 16, 62, 108, 147) are keyed only on ref, platform and arch with cancel-in-progress, so any run on main cancels whatever runs in the group, newer or older (#634 covers which release becomes Latest, not this). Example: commit B builds while A's failed jobs are re-run; A's macos job cancels B's, B's release is skipped, and Latest stays on an older release until the next push.
+
+**Fix:** Cancel only for newer pushes, e.g. add github.run_id or sha to the groups for workflow_dispatch and re-runs (github.run_attempt > 1), or don't cancel builds on main.
