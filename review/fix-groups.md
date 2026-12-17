@@ -1,13 +1,13 @@
 # Fix groups
 
-The open findings of [`ISSUES(96).md`](../ISSUES(96).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(103).md`](../ISSUES(103).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-17 UTC: 22 groups with open work (67 open or partly fixed findings), and 9
-groups whose findings are all fixed and wait to be verified. 26 grouped findings are fixed and not
+As of 2026-12-18 UTC: 22 groups with open work (67 open or partly fixed findings), and 9
+groups whose findings are all fixed and wait to be verified. 33 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -94,7 +94,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #673 (Medium): A drop into the empty space for a new track puts the new track inside the last group
 - #674 (Medium): Pasting a copied track can land between a group's header and its members, still in its old group (#545's fix doesn't cover paste)
 
-## 6. Interface details (3 Medium, 8 Low)
+## 6. Interface details (4 Medium, 9 Low)
 
 **Shared fix:** Small per-widget fixes.
 
@@ -109,8 +109,10 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #603 (Low - fixed, not yet verified): Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open
 - #531 (Low - fixed, not yet verified): Velocity Ramp uses the old values on the frame they are dragged or reset
 - #424 (Low - fixed, not yet verified): An effect added to an empty drum pad names its chain after the wrong note
+- #67 (Medium - fixed, not yet verified): A very long note or clip freezes the editors
+- #448 (Low - fixed, not yet verified): The MPE tab builds a curve for every note with expression each frame, visible or not
 
-## 48. Browser: favorites, tags and Show Similar Files (2 Medium, 3 Low)
+## 48. Browser: favorites, tags and Show Similar Files (5 Medium, 3 Low)
 
 **Shared fix:** Key favorites and tags by the item, not its display name; share Show Similar Files' cap fairly; group sub-tags once a frame.
 
@@ -119,6 +121,9 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #684 (Low): With file extensions hidden, Favorites cuts sample names that contain dots
 - #686 (Low): A tag you added can't be removed after Show File Extensions is switched (#625's fix covers only showing it)
 - #696 (Low): The browser's sub-tag chips search every sub-tag for each main tag, every frame (#168's fix doesn't cover them)
+- #168 (Medium - fixed, not yet verified): The browser does work that grows with the square of the list, every frame
+- #639 (Medium - fixed, not yet verified): Show Similar Files can leave out the samples in the Places, even the chosen sample's own folder (#76's fix)
+- #640 (Medium - fixed, not yet verified): Every Show Similar Files click starts a scan of up to 5,000 samples that can't be stopped (#76's fix)
 
 ## 42. Timing edges in playback and renders (3 Medium, 1 Low)
 
@@ -142,7 +147,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #308 (Low - fixed, not yet verified): The review workflow can miss its fix-list issue and open a duplicate
 - #430 (Low - fixed, not yet verified): A push to main can cancel main's own release halfway through its upload
 
-## 5. Audio thread: allocations, locks, thread starts and panics (4 Medium, 2 Low)
+## 5. Audio thread: allocations, locks, thread starts and panics (5 Medium, 2 Low)
 
 **Shared fix:** Give each device and the engine its buffers in `prepare`, use fixed-size lock-free queues, move frees and thread starts off the audio thread.
 
@@ -152,6 +157,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #338 (Low - fixed in part, see #699): Syncing the engine searches the old track list once per track, under the lock
 - #21 (Medium - fixed, not yet verified): The output waits on a lock shared with the input callback
 - #394 (Medium - fixed, not yet verified): The granular instruments look up controls by name inside per-sample and per-grain loops
+- #593 (Medium - fixed, not yet verified): Every Set hand-over rebuilds the routing plan and Delay Compensation on the audio thread (#20's fix doesn't cover it)
 
 ## 37. MCP and scripting: permissions and paths (2 Medium, 1 Low)
 
@@ -190,11 +196,12 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #658 (Low): A burst of note-ons can overload one String Physics block (#397 again, in another instrument)
 - #253 (Low - fixed, not yet verified): The spectral effects move their whole input window every sample
 
-## 49. Proofs that can pass with the bug back (1 Low)
+## 49. Proofs and timings that can mislead (2 Low)
 
-**Shared fix:** Make each proof test fail clearly without its fix: relative timings or counts, not tight absolute limits.
+**Shared fix:** Make each proof test fail clearly without its fix: relative timings or counts, not tight absolute limits; keep the stress report's timings honest.
 
 - #697 (Low): #168's timing test can pass with the slow tag search put back
+- #638 (Low - fixed, not yet verified): The stress report's "Wait before" no longer times freeing the old Set (#299's test)
 
 ## 38. Comments, docs and process (1 Info)
 

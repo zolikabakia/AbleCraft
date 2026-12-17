@@ -57,6 +57,10 @@ slow every start (AudioCraft's ~50 GB of `target-*` folders made it take 7-14 mi
   with how it was verified, update the counts in both files, and name the moved numbers and how
   each was verified in the commit message. Numbers are never reused; a fix not yet verified, or
   only fixed in part, stays in `ISSUES(N).md`.
+- **Whoever fixes a finding never validates it** (the person, 2026-12-18). The builder making a
+  fix only marks it Fixed (date, box ticked) and names the test that should prove it in a
+  "To verify" line; it never moves the finding to `FIXED.md`. Only a separate review, or the
+  person, checks the proof and moves it.
 
 ## Git
 

@@ -1,7 +1,7 @@
 # Code review findings: Tests and startup
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(96).md`](../ISSUES(96).md).
+progress and the Work list of every finding are in [`ISSUES(103).md`](../ISSUES(103).md).
 
 ### - [x] 183. After a plug-in was loaded, a window error is lost and the exit code is 0 (Low)
 
@@ -51,3 +51,14 @@ result is returned or logged, and buffered log lines can be lost.
 `src/browser.rs:2213`: `many_tags_on_many_rows_stay_quick` allows 300 ms; the fixed code takes about 20 ms and the old per-row search 370 ms (FIXED.md's row for #168), only about 20 % over the limit. On a machine about a quarter faster, or with a better optimiser, the test passes with the bug back, so it no longer proves #168's second half.
 
 **Fix:** Lower the limit to about 100 ms, or compare the time for 10,000 rows with 30,000 rows (linear against quadratic) instead of an absolute limit.
+
+### - [x] 638. The stress report's "Wait before" no longer times freeing the old Set (#299's test) (Low)
+
+- **Status:** Fixed, not yet verified
+- **Found:** 2026-12-16 19:31 UTC, commit `1b8de96` (medium review asked for of all parts)
+- **Fixed:** 2026-12-16 UTC, commit `fbbda96`. `sync_wait_seen` hands its observer only the first track's fader values, so no copy of the Set is kept across the timed sync.
+- **To verify:** proposed proof, by the builder who made the fix (not yet checked by anyone else): test `stress::tests::the_before_column_times_freeing_the_old_set` (a Weak taken before each "before" sync): the old Set is gone right after all 20 timed syncs; keeping a copy across the timing failed it (0 of 20). Moved back from FIXED.md on 2026-12-18 (a fix's own author doesn't validate it).
+
+`src/stress.rs:418`: `sync_wait_seen` takes `let prev = rt.song.clone()` before each timed sync, which keeps a second `Arc` to the engine's Set. The `drop(old)` inside `rt.sync` then only lowers a reference count and the real free happens outside the timing, even when `sync_wait` passes its do-nothing observer. Example: on the giant Set the "before" sync took about 27 ms because it copied and freed the Set inside the engine lock; now the free leaves the timed region, so "before" reads much lower and the before/now comparison understates the gain.
+
+**Fix:** take the snapshot only when an observer needs it, or copy just the value being checked (such as `rt.song.tracks[0].volume_db`) instead of cloning the `Arc`.

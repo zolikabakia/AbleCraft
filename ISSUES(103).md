@@ -5,7 +5,7 @@ The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
 Every finding is in one of two lists:
 
-- **This file (`ISSUES(96).md`) and `review/`:** every finding not yet shown to be solved: open,
+- **This file (`ISSUES(103).md`) and `review/`:** every finding not yet shown to be solved: open,
   fixed in part, or fixed and not yet verified. This file has the rules and the Work list, one
   row per finding; each finding's full write-up is in its category's file under `review/`.
 - **[`FIXED.md`](FIXED.md):** every finding that is fixed and verified, with how it was verified.
@@ -17,11 +17,11 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 
 |  | Count | Verified? |
 |---|---|---|
-| Fixed and verified (in `FIXED.md`) | 604 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 29 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed and verified (in `FIXED.md`) | 597 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
+| Fixed, not yet verified (here) | 36 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 4 | The fixed half isn't verified on its own; the rest isn't fixed yet |
 | Open, not fixed (here) | 63 | Nothing to verify yet |
-| Numbered findings | 700 | 604 fully verified (86 %) |
+| Numbered findings | 700 | 597 fully verified (85 %) |
 
 Separately:
 
@@ -116,6 +116,12 @@ all in UTC:
 - **Re-checked:** for open findings, the last time a review saw the problem still in the code.
 
 Status is one of **Open**, **Fixed in part** and **Fixed, not yet verified**.
+
+**Whoever fixes a finding never validates it** (the person, 2026-12-18): the builder making a fix
+sets **Fixed**, ticks the box and names the test that should prove it in a "To verify" line, and
+leaves the finding here. Only a separate review, or the person, checks that proof and moves it.
+On 2026-12-18 #67, #168, #448, #593 and #638-#640, which the builder had fixed and moved itself,
+were put back here for that check.
 
 **A verified finding moves to `FIXED.md`.** As soon as a fix is verified, delete the finding's row
 from the Work list and its section from `review/`, and add a row to its category's table in
@@ -253,8 +259,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-17 the list holds 10 High, 50 Medium and 35 Low findings
-and 1 Info: 63 open, 4 fixed in part and 29 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-18 the list holds 10 High, 55 Medium and 37 Low findings
+and 1 Info: 63 open, 4 fixed in part and 36 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -270,6 +276,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 643 | Audio engine | High | A recording in progress is lost when the output device comes back at another sample rate | Open | 2026-12-17 21:50 |  |  |
 | 21 | Audio engine | Medium | The output waits on a lock shared with the input callback | Fixed, not yet verified | 2026-12-03 13:10 | 2026-12-08 15:20 |  |
 | 220 | Audio engine | Medium | After the output device changes rate, recording runs at the wrong speed again | Fixed, not yet verified | 2026-12-04 06:00 | 2026-12-04 07:33 |  |
+| 593 | Audio engine | Medium | Every Set hand-over rebuilds the routing plan and Delay Compensation on the audio thread (#20's fix doesn't cover it) | Fixed, not yet verified | 2026-12-12 13:00 | 2026-12-13 |  |
 | 642 | Audio engine | Medium | An export of the Loop range also holds up to 1023 frames from after the loop end | Open | 2026-12-17 21:50 |  |  |
 | 644 | Audio engine | Medium | A clip that doesn't loop and has a start or end marker never fires its follow action | Open | 2026-12-17 21:50 |  |  |
 | 645 | Audio engine | Medium | A MIDI Effect Rack, Strum, CC Control and Latch ask for memory on the audio thread (#20 again) | Open | 2026-12-17 21:50 |  |  |
@@ -302,9 +309,14 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 685 | Interface | Medium | Middle-button panning barely works while the Console or Second Window is open | Open | 2026-12-17 21:50 |  |  |
 | 694 | Interface | Medium | The Arrangement automation chooser and MIDI mapping reach the wrong control on a plug-in with more than 256 controls (#364's fix doesn't cover them) | Open | 2026-12-17 23:00 |  |  |
 | 695 | Interface | Medium | Show Similar Files still leaves out the second and later Places (#639's fix keeps only the own folder and the first Place) | Open | 2026-12-17 23:00 |  |  |
+| 67 | Interface | Medium | A very long note or clip freezes the editors | Fixed, not yet verified | 2026-12-03 13:38 | 2026-12-17 |  |
+| 168 | Interface | Medium | The browser does work that grows with the square of the list, every frame | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-16 |  |
+| 639 | Interface | Medium | Show Similar Files can leave out the samples in the Places, even the chosen sample's own folder (#76's fix) | Fixed, not yet verified | 2026-12-16 19:31 | 2026-12-16 |  |
+| 640 | Interface | Medium | Every Show Similar Files click starts a scan of up to 5,000 samples that can't be stopped (#76's fix) | Fixed, not yet verified | 2026-12-16 19:31 | 2026-12-16 |  |
 | 424 | Interface | Low | An effect added to an empty drum pad names its chain after the wrong note | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 17:16 |  |
 | 531 | Interface | Low | Velocity Ramp uses the old values on the frame they are dragged or reset | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
 | 603 | Interface | Low | Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open | Fixed, not yet verified | 2026-12-12 13:06 | 2026-12-13 01:30 |  |
+| 448 | Interface | Low | The MPE tab builds a curve for every note with expression each frame, visible or not | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-17 |  |
 | 668 | Interface | Low | The take-lanes button in an Arrangement track header does nothing | Open | 2026-12-17 21:50 |  |  |
 | 679 | Interface | Low | The Clip View's envelope target carries over to a clip on another track | Open | 2026-12-17 21:50 |  |  |
 | 681 | Interface | Low | The Solo button in an Arrangement track header isn't exclusive like the mixer's | Open | 2026-12-17 21:50 |  |  |
@@ -336,6 +348,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 687 | Tests and startup | High | `--bench`, `--profile` or `--stress` followed by a Set name writes the report over the Set | Open | 2026-12-17 21:50 |  |  |
 | 439 | Tests and startup | Medium | The command-line modes can hang on exit after loading a hosted plug-in | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 21:13 |  |
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
+| 638 | Tests and startup | Low | The stress report's "Wait before" no longer times freeing the old Set (#299's test) | Fixed, not yet verified | 2026-12-16 19:31 | 2026-12-16 |  |
 | 688 | Tests and startup | Low | Opening a Set while AbleCraft runs turns over the log files, pushing out the running window's log | Open | 2026-12-17 21:50 |  |  |
 | 697 | Tests and startup | Low | #168's timing test can pass with the slow tag search put back | Open | 2026-12-17 23:00 |  |  |
 | 12 | Build and release | High | Recording is silent in the macOS builds | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
@@ -365,14 +378,14 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 
 ## Findings in full, by category
 
-- [Audio engine](review/audio-engine.md) (10)
+- [Audio engine](review/audio-engine.md) (11)
 - [Security and network](review/security-and-network.md) (5)
 - [MIDI](review/midi.md) (6)
-- [Interface](review/interface.md) (26)
+- [Interface](review/interface.md) (31)
 - [Files](review/files.md) (4)
 - [Instruments and effects](review/instruments-and-effects.md) (8)
 - [Song model and editing](review/song-model-and-editing.md) (8)
-- [Tests and startup](review/tests-and-startup.md) (5)
+- [Tests and startup](review/tests-and-startup.md) (6)
 - [Build and release](review/build-and-release.md) (14)
 - [CI](review/ci.md) (8)
 - [Tools and check scripts](review/tools-and-check-scripts.md) (1)
