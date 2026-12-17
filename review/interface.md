@@ -1,26 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(40).md`](../ISSUES(40).md).
-
-### - [x] 67. A very long note or clip freezes the editors (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 13:38 UTC, commit `98281ca`
-- **Re-checked:** 2026-12-03 14:25 UTC, still present; a fourth place: the note editor's beat lines (`src/detail.rs:1726`) draw every bar of a zoomed-out long clip (second pass of part 6a)
-- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821` (not yet committed). The envelope grid counts its lines (at most one per two pixels), loop seams start at the first visible pass (at most 512), E+click looks only near the click; lengths are limited as for #28.
-- **Note:** 2026-12-07 00:59 UTC. The length limits are verified by `huge_lengths_are_held_in_reach` (fails without them); the three bounded loops (E+click, the envelope grid, the loop seams) were checked by reading only and are still to be tried.
-- **Note:** 2026-12-11 14:49 UTC. Tests on 2026-12-11: `detail::huge_envelope_tests::a_huge_clip_draws_a_bounded_envelope_grid` and `arrange::loop_seam_tests::far_into_a_long_looped_clip_the_seams_are_bounded` each fail with their bound taken out (500,124 and 399,833 shapes). Still only read: E+click looking at the grid lines near the click.
-
-The same kind of loop as #28, in three more places: E+click to split a note scans every grid step of
-the note's length (`src/detail.rs:2172`); the clip envelope editor draws one grid line per beat over
-the clip length (`:1119`, `while b <= len`); and arrangement loop seams draw one line per loop pass
-(`src/arrange.rs:520`). A note of 1e9 beats (imported, or made by an assistant) hangs E+click; near
-1e16 the envelope loop never ends, because `b += 1.0` stops changing `b`.
-
-**Fix:** search for the split only near the click, draw only visible grid lines with a cap, and
-start the seam loop at the first visible pass with a cap (as `draw_clip_body_at` does with 256).
-With #28's limits on note and clip lengths, these become safe too.
+progress and the Work list of every finding are in [`ISSUES(39).md`](../ISSUES(39).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 

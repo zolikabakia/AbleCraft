@@ -64,6 +64,58 @@ pub(crate) fn h_zoom_at(zoom: f32, scroll: f32, grid_left: f32, grid_w: f64, len
     (new_z, new_scroll)
 }
 
+/// The note editor's beat lines across a view `width` pixels wide from beat `scroll` at `ppb`
+/// pixels a beat: the grid's step when its lines are 8 pixels apart or more, else beats, else
+/// bars - and zoomed further out, bars doubled until lines are 4 pixels apart. Counted, not
+/// summed: zoomed far out on a long clip they were drawn one per bar, fractions of a pixel apart
+/// (hundreds of thousands a frame), and far into a huge clip a bar added to the position stopped
+/// changing it, so the loop never ended (#67). Bar numbers every `label_every` bars, about 30
+/// pixels apart at least.
+pub(crate) struct BeatLines {
+    pub first: f64,
+    pub step: f64,
+    pub count: usize,
+    pub label_every: i64,
+}
+
+pub(crate) fn beat_lines(scroll: f64, ppb: f64, width: f64, grid: f64, bar: f64) -> BeatLines {
+    let none = BeatLines { first: 0.0, step: 1.0, count: 0, label_every: 1 };
+    if !(ppb.is_finite() && ppb > 0.0 && width.is_finite() && width > 0.0 && bar.is_finite() && bar > 0.0) {
+        return none;
+    }
+    let mut step = if ppb * grid >= 8.0 { grid } else if ppb >= 8.0 { 1.0 } else { bar };
+    while ppb * step < 4.0 && step.is_finite() {
+        step *= 2.0;
+    }
+    // (lines more than a thousand million million bars apart: nothing to draw)
+    if !step.is_finite() || step > bar * 1e15 {
+        return none;
+    }
+    let first = (scroll / step).floor() * step;
+    // (the first line can sit left of the view: one more line covers the right edge)
+    let count = ((width / (ppb * step)).ceil() as usize + 2).min(4096);
+    // (a power of two at least the lines' own bars, so every number falls on a line drawn)
+    let need = ((30.0 / (ppb * bar)).ceil().clamp(1.0, 1e15) as u64).next_power_of_two();
+    let line_bars = ((step / bar).round().max(1.0) as u64).next_power_of_two();
+    let label_every = need.max(line_bars).min(1 << 50) as i64;
+    BeatLines { first, step, count, label_every }
+}
+
+/// Where E+click splits a note from `start`, `len` beats long, clicked at beat `click` with grid
+/// lines every `g` beats: the grid line inside the note nearest the click, or the click itself
+/// when none falls inside. Only the lines near the click are looked at: a very long note has
+/// billions, and looking at every one froze the editor (#67).
+pub(crate) fn split_point(start: f64, len: f64, g: f64, click: f64) -> f64 {
+    let near = (click / g).round() as i64;
+    let first = (((start + 1e-6) / g).ceil() as i64).max(near - 2);
+    let last = (((start + len - 1e-6) / g).floor() as i64).min(near + 2);
+    (first..=last)
+        .map(|k| k as f64 * g)
+        .filter(|b| *b > start + 1e-6 && *b < start + len - 1e-6)
+        .min_by(|a, b| (a - click).abs().total_cmp(&(b - click).abs()))
+        .unwrap_or(click)
+}
+
 /// Splits one zoom-gesture wheel step into its two zoom steps: the vertical
 /// component feeds the row height, the horizontal component (or the whole step
 /// when Shift is held) feeds the time width. One scroll direction, one axis.
@@ -1864,9 +1916,9 @@ impl App {
         }
         // beat lines (the clip's own time signature)
         let bar = self.song.clip_bar_len(clip);
-        let step = if ppb * self.pr_grid >= 8.0 { self.pr_grid } else if ppb >= 8.0 { 1.0 } else { bar };
-        let mut b = (scroll / step).floor() * step;
-        while b2x(b) < grid_r.right() {
+        let lines = beat_lines(scroll, ppb, grid_r.width() as f64, self.pr_grid, bar);
+        for k in 0..lines.count {
+            let b = lines.first + k as f64 * lines.step;
             let x = b2x(b);
             let col = if (b / bar).fract().abs() < 1e-9 {
                 crate::theme::g(16)
@@ -1876,10 +1928,9 @@ impl App {
                 crate::theme::g(36)
             };
             gp.line_segment([pos2(x, grid_r.top()), pos2(x, grid_r.bottom())], Stroke::new(1.0, col));
-            if (b / bar).fract().abs() < 1e-9 {
+            if (b / bar).fract().abs() < 1e-9 && ((b / bar).round() as i64).rem_euclid(lines.label_every) == 0 {
                 p.with_clip_rect(ruler).text(pos2(x + 2.0, ruler.top() + 6.0), Align2::LEFT_CENTER, format!("{}", (b / bar) as i64 + 1), tiny(), crate::theme::g(200));
             }
-            b += step;
         }
         // outside the loop (a clip that doesn't loop: past its End marker)
         let le = b2x(len);
@@ -2372,16 +2423,7 @@ impl App {
             if resp.clicked() && ui.input(|i| i.key_down(egui::Key::E)) {
                 if let Some(pp) = pointer {
                     // the grid line inside the note nearest the click
-                    let click = x2b(pp.x);
-                    // (only the lines near the click: a very long note has billions)
-                    let near = (click / g).round() as i64;
-                    let first = (((n.start + 1e-6) / g).ceil() as i64).max(near - 2);
-                    let last = (((n.start + n.len - 1e-6) / g).floor() as i64).min(near + 2);
-                    let at = (first..=last)
-                        .map(|k| k as f64 * g)
-                        .filter(|b| *b > n.start + 1e-6 && *b < n.start + n.len - 1e-6)
-                        .min_by(|a, b| (a - click).abs().total_cmp(&(b - click).abs()))
-                        .unwrap_or(click);
+                    let at = split_point(n.start, n.len, g, x2b(pp.x));
                     if at > n.start + MIN_NOTE_LEN && at < n.start + n.len - MIN_NOTE_LEN {
                         // each half keeps its own part of the note's expression curves
                         let (left, right) = n.expr.split(((at - n.start) / n.len) as f32);
@@ -3066,6 +3108,40 @@ mod zoom_tests {
         // a diagonal swipe feeds each axis of the swipe to its own zoom
         assert_eq!(split_wheel_zoom(egui::vec2(2.0, -3.0), false), (-3.0, 2.0));
         assert_eq!(split_wheel_zoom(egui::vec2(2.0, -3.0), true), (0.0, -1.0));
+    }
+
+    /// The note editor's beat lines stay a bounded few at any zoom and any place in any clip -
+    /// a 4-beat bar zoomed out over 20 million beats drew 5 million lines a frame, and far into
+    /// a huge clip the loop never ended (#67) - and at an ordinary zoom are what they were: the
+    /// grid's step, starting at the line at or left of the view.
+    #[test]
+    fn the_note_editors_beat_lines_are_bounded() {
+        let ordinary = beat_lines(8.1, 40.0, 1200.0, 0.25, 4.0);
+        assert_eq!((ordinary.step, ordinary.first, ordinary.label_every), (0.25, 8.0, 1));
+        assert!(ordinary.count >= 120 && ordinary.count <= 124, "{}", ordinary.count);
+        for (scroll, ppb) in [(0.0, 1200.0 / 2e7), (1e15, 1200.0 / 2e7), (1e17, 1e-9), (0.0, 1e-300)] {
+            let l = beat_lines(scroll, ppb, 1200.0, 0.25, 4.0);
+            assert!(l.count <= 4096, "{scroll} {ppb}: {} lines", l.count);
+            assert!(l.count == 0 || ppb * l.step >= 4.0, "lines at least 4 px apart");
+            assert!(l.count == 0 || l.first + l.step > l.first, "{scroll}: each line moves on");
+            assert!(l.count == 0 || l.label_every % (l.step / 4.0).round().max(1.0) as i64 == 0, "numbers fall on lines");
+        }
+    }
+
+    /// E+click splits at the grid line nearest the click - on a short note, and at once on a
+    /// note a trillion beats long (looking at every grid line inside it froze the editor, #67;
+    /// run on a thread of its own, so a hang fails the test instead of stopping it).
+    #[test]
+    fn e_click_splits_at_the_nearest_line_even_on_a_huge_note() {
+        assert_eq!(split_point(0.0, 4.0, 1.0, 1.4), 1.0);
+        assert_eq!(split_point(0.0, 4.0, 1.0, 2.6), 3.0);
+        assert_eq!(split_point(0.2, 0.5, 1.0, 0.5), 0.5, "no line inside: at the click");
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(split_point(0.0, 1e12, 0.25, 5_000.1));
+        });
+        let at = rx.recv_timeout(std::time::Duration::from_secs(5)).expect("answered at once");
+        assert_eq!(at, 5_000.0);
     }
 
     #[test]

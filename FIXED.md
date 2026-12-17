@@ -1,7 +1,7 @@
 # AbleCraft: fixed and verified
 
 Every review finding whose fix is in and has been shown to work, with how it was shown. The
-findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(40).md`](ISSUES(40).md);
+findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(39).md`](ISSUES(39).md);
 the rules for both lists are there, under "How findings are tracked".
 
 A finding moves here only once a test, a CI run or a try-out shows its fix works (or, for a
@@ -9,7 +9,7 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES(N).md` under a new number that names the old one.
 
-On 2026-12-16 this list holds 600 findings: 31 High, 264 Medium and 304 Low.
+On 2026-12-17 this list holds 601 findings: 31 High, 265 Medium and 304 Low.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
@@ -155,7 +155,7 @@ of the commit that took the finding off the open list (named after it).
 | 470 | Medium | After the output changes sample rate, MIDI clock out stops |  | 2026-12-07 01:41, `b0988b6` | Test `a_new_output_rate_keeps_midi_out_and_the_groove` |
 | 492 | Medium | All Notes Off from a keyboard leaves channel 1's notes and earlier notes on a channel held, and cuts other channels' notes | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `all_notes_off_ends_every_note_of_its_channel`, checked to fail with the fix taken out |
 
-## Interface (150)
+## Interface (151)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -307,6 +307,7 @@ of the commit that took the finding off the open list (named after it).
 | 168 | Medium | The browser does work that grows with the square of the list, every frame | 2026-12-16 | 2026-12-16 | The list's order: test `a_long_list_is_ordered_quickly` (2026-12-07, fails without its fix). The filter chips: test browser::tag_filter_tests::many_tags_on_many_rows_stay_quick - 30,000 samples each with a tag of its own: the groups' tag lists and which chips would leave rows (browser::live_tags, worked out once a frame; browser::group_tags) take about 20 ms. The test also found the groups' tag lists still searched the list for every row (rows times tags): fixed with a set of tags seen; putting the search back fails it (370 ms against a 300 ms limit) |
 | 76 | Low | Show Similar Files freezes the window while it analyses every sample | 2026-12-05 21:59 | 2026-12-16 | Test browser::tag_filter_tests::show_similar_files_looks_on_a_thread_of_its_own: App::start_similar (the menu's action, now a method) returns at once with the work in a job, and the job's answer lists the folder's other samples; done in the call itself, as before the fix, it fails (no job) |
 | 175 | Low | Cycle Blend's view caches analyses by memory address | 2026-12-08 17:22 | 2026-12-16 | Test cycleblend::tests::a_new_sample_is_analysed_off_the_window_thread: asking for a 60-second sample's analysis returns in a fraction of the time the analysis takes, the analysis is ready later, and a new sample made after the first is let go isn't given its analysis (kept by a Weak, not an address). Analysing in the call, as before the fix, fails it (11 ms against 11 ms) |
+| 67 | Medium | A very long note or clip freezes the editors | 2026-12-17 | 2026-12-17 | Every part by a test that fails with its bound taken out: the length limits (`huge_lengths_are_held_in_reach`), the envelope grid (`a_huge_clip_draws_a_bounded_envelope_grid`, 500,124 shapes) and the loop seams (`far_into_a_long_looped_clip_the_seams_are_bounded`, 399,833) earlier; E+click (detail::split_point, test `e_click_splits_at_the_nearest_line_even_on_a_huge_note`: a trillion-beat note answers at once; the old full scan gives no answer in 5 s); and the note editor's beat lines, the fourth place the review named, which were still drawn one per bar and are now counted, bars doubled until 4 px apart (detail::beat_lines, test `the_note_editors_beat_lines_are_bounded`: at most 4,096 lines; before, 5,000,002 a frame) |
 | 639 | Medium | Show Similar Files can leave out the samples in the Places, even the chosen sample's own folder (#76's fix) | 2026-12-16 | 2026-12-16 | Test browser::tag_filter_tests::similar_files_keep_the_samples_own_folder_and_places: past the cap, browser::similar_candidates keeps the chosen sample's own folder, then the Places in turn, then the core library, each once; the old alphabetical cut fails it (the own folder dropped for C:\ and D:\ paths) |
 | 640 | Medium | Every Show Similar Files click starts a scan of up to 5,000 samples that can't be stopped (#76's fix) | 2026-12-16 | 2026-12-16 | The job is a browser::SimilarJob that tells its thread to stop when it is let go (replaced or cleared), and library::similar_samples reads no more files once told. Test show_similar_files_looks_on_a_thread_of_its_own: letting a job go sets its stop, and a stopped search compares nothing (an unstopped one finds both samples); a job that doesn't stop on being let go fails it |
 
