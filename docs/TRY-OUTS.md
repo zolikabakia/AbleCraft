@@ -1,0 +1,80 @@
+# Try-outs that would prove the remaining fixes
+
+Every finding still waiting in `ISSUES(N).md` is fixed in the code, but a test inside AbleCraft
+can't show it: it needs real hardware, another computer, a GitHub event, or a decision from the
+person. Each try-out below says what to do and what to report back ("it worked", or what
+happened instead). A finding moves to `FIXED.md` once its try-out has passed.
+
+Written 2026-12-17 from `ISSUES(37).md`.
+
+## With a MIDI keyboard (Windows)
+
+| # | Do this | It passes when |
+|---|---|---|
+| 416 | Plug in a MIDI keyboard, start AbleCraft, play a note. Then Options > Rescan MIDI Inputs and play again. | The keyboard still plays after the rescan. |
+| 369 | Start AbleCraft and plug the keyboard in while it is starting (in the first second or two). | The keyboard plays, and a note sounds once, not twice. |
+| 491 | With a MIDI output (a synth or a virtual port) plug it in or out while AbleCraft starts. | It shows once in Settings > Link, Tempo & MIDI, and notes reach it. |
+| 444 | (Only if a MIDI output is slow to open, for example a Bluetooth one.) Start AbleCraft. | The outputs are listed and work, even if they took a few seconds. |
+
+## With a sound card
+
+| # | Do this | It passes when |
+|---|---|---|
+| 21 | Arm an audio track with monitoring on, play the Set for a minute while singing or playing into the input. | No crackles or dropouts that weren't there with the input off. |
+| 220 | Record on an audio track, then switch the output device to one at another sample rate (for example 44.1 kHz headphones after a 48 kHz interface) and record again. | The second take plays back at the right speed and pitch. |
+
+## With a hosted plug-in (VST3 or CLAP)
+
+| # | Do this | It passes when |
+|---|---|---|
+| 603 | Load a plug-in and open its own window. Pop out the Console (View > Console > Pop Out) and type in its Find box. | Typing in the Console plays no notes. |
+| 439 | Save a Set with a VST3 plug-in, then run `ablecraft that-set.ablecraft --export out.wav` from a command prompt. | The export finishes and the program exits by itself. |
+| 183 | Same as 439. | The command prompt shows the program ended (no hang), and an error, if any, is in the log. |
+
+## On a Mac (Apple silicon or Intel)
+
+| # | Do this | It passes when |
+|---|---|---|
+| 12 | Record an audio track from the Mac's microphone (allow microphone access when asked). | The take has sound. |
+| 305 | Load a third-party VST3 or CLAP plug-in. | It loads and makes sound. |
+| 428 | Double-click a `.ablecraft` file (and a `.als` file) in Finder. | AbleCraft opens it. |
+| 567 | Copy the downloaded app to another Mac (or another user) and open it. | It opens after "Open Anyway", not "damaged". |
+
+## With the Windows installer
+
+| # | Do this | It passes when |
+|---|---|---|
+| 559 | Install for all users, then run a newer setup. | It offers to update the existing install, and there is one AbleCraft afterwards, not two. |
+| 563 | Install a release, then run the setup of an older one. | It says the installed one is newer, and asks before replacing it. |
+| 558 | (Only when a pre-release, such as 0.3.200-beta, is built.) | The setup is made and installs. |
+| 342 | Run a newer setup over an earlier install. | It asks to update and installs into the same folder as before. |
+
+## On Linux
+
+| # | Do this | It passes when |
+|---|---|---|
+| 609 | Install with `sh install.sh`, then double-click a `.ablecraft` file in the file manager. | AbleCraft opens it. |
+| 506 | Start AbleCraft, then open a Set by double-clicking while it runs, with the disk full or the hand-over folder read-only. | The running copy keeps working; the second launch says it couldn't hand the Set over. |
+
+## On GitHub (needs the person's go-ahead)
+
+| # | Do this | It passes when |
+|---|---|---|
+| 634 | Re-run an older Build run on main from the Actions page. This publishes one extra release of an older version. | That release is not marked Latest; the newest one stays Latest. |
+| 565, 434 | Delete one of the old branches (for example `fix/engine-569-576`) while a Review run of another branch is going. | The other branch's Review run is not cancelled. |
+| 635 | Happens by itself when Dependabot next opens a pull request. | The Review run on its branch passes. |
+| 308 | Happens by itself once there are more than 30 fix-list issues. | No second "fix list (main)" issue appears. |
+| 430 | Two pushes to main a few minutes apart, while the first one's release is uploading. | The first release has all its files. |
+| 15 | Happens by itself if a build ever fails before compiling (for example a download fails). | The error shown is the real one, not "No such file". |
+
+## Can only be read, not shown
+
+These fixes change how fast something runs or where a value comes from, with no difference a
+test or a try-out could see; they stay listed until a review reads them: #6 (tokens from the
+system's random source), #338 and #394 (lookups made faster), #253 (spectral effects' input
+window), #244 (NaN in an impulse response, already caught by the vendored filters), #424 (the
+pad name is the same either way today), #531 (one pointer can't do both in one frame), #560's
+"no answer" path.
+
+Still open, needing certificates (a cost decision for the person): #16 (Windows code signing),
+#103 (macOS notarization). #329 is a note about process, not code.

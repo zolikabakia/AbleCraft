@@ -261,6 +261,9 @@ The open findings are also sorted by shared cause into fix groups, one change ea
 [`review/fix-groups.md`](review/fix-groups.md). Keep it in step: a new finding gets a group, a removed
 one leaves its group.
 
+The fixes no test can show (they need hardware, a Mac, the installer, a GitHub event or the person's
+go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it in step too.
+
 | # | Category | Priority | Finding | Status | Found | Fixed | Verified |
 |---|---|---|---|---|---|---|---|
 | 21 | Audio engine | Medium | The output waits on a lock shared with the input callback | Fixed, not yet verified | 2026-12-03 13:10 | 2026-12-08 15:20 |  |
