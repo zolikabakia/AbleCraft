@@ -1,7 +1,7 @@
 # Code review findings: Files
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(95).md`](../ISSUES(95).md).
+progress and the Work list of every finding are in [`ISSUES(96).md`](../ISSUES(96).md).
 
 ### - [x] 506. A launch whose hand-over write fails takes the single-instance socket from the copy still running (Low)
 
@@ -19,16 +19,6 @@ progress and the Work list of every finding are in [`ISSUES(95).md`](../ISSUES(9
 
 - **Status:** Fixed, not yet verified
 - **Found:** 2026-12-12 13:10 UTC, commit `a57370d` (medium review of part 3)
-- **Fixed:** 2026-12-12 15:30 UTC, on top of commit `ea2e252`. The Linux registration files (the MIME package, the menu entry, the icon and the shared mimeinfo.cache) are written with write_atomic.
-- **Fixed:** 2026-12-12 15:30 UTC, on top of commit `ea2e252`. The Linux registration files (the MIME package, the menu entry, the icon and the shared mimeinfo.cache) are written with write_atomic.
-- **Fixed:** 2026-12-12 15:30 UTC, on top of commit `ea2e252`. The Linux registration files (the MIME package, the menu entry, the icon and the shared mimeinfo.cache) are written with write_atomic.
-- **Fixed:** 2026-12-12 17:30 UTC, on top of commit `ea2e252`. The Linux registration files (the MIME package, the menu entry, the icon and the shared mimeinfo.cache) are written with write_atomic.
-- **Fixed:** 2026-12-12 18:30 UTC, on top of commit `ea2e252`. The Linux registration files (the MIME package, the menu entry, the icon and the shared mimeinfo.cache) are written with write_atomic.
-- **Fixed:** 2026-12-12 19:40 UTC, on top of commit `ea2e252`. The Linux registration files (the MIME package, the menu entry, the icon and the shared mimeinfo.cache) are written with write_atomic.
-- **Fixed:** 2026-12-12 21:00 UTC, on top of commit `ea2e252`. The Linux registration files (the MIME package, the menu entry, the icon and the shared mimeinfo.cache) are written with write_atomic.
-- **Fixed:** 2026-12-12 22:30 UTC, on top of commit `ea2e252`. The Linux registration files (the MIME package, the menu entry, the icon and the shared mimeinfo.cache) are written with write_atomic.
-- **Fixed:** 2026-12-12 23:30 UTC, on top of commit `ea2e252`. The Linux registration files (the MIME package, the menu entry, the icon and the shared mimeinfo.cache) are written with write_atomic.
-- **Fixed:** 2026-12-13 00:30 UTC, on top of commit `ea2e252`. The Linux registration files (the MIME package, the menu entry, the icon and the shared mimeinfo.cache) are written with write_atomic.
 - **Fixed:** 2026-12-13 01:30 UTC, on top of commit `ea2e252`. The Linux registration files (the MIME package, the menu entry, the icon and the shared mimeinfo.cache) are written with write_atomic.
 
 `src/desktop.rs:87`: the user's `mimeinfo.cache` (which holds every application's file associations, not only AbleCraft's) and the other registration files are written with a plain `std::fs::write`, against the project rule that saved files go through `write_atomic`. Example: AbleCraft is killed, or the disk fills, while it rewrites `~/.local/share/applications/mimeinfo.cache` at startup; the file is left truncated and the desktop loses its default apps for other file types.

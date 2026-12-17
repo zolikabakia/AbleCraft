@@ -5,7 +5,7 @@ can't show it: it needs real hardware, another computer, a GitHub event, or a de
 person. Each try-out below says what to do and what to report back ("it worked", or what
 happened instead). A finding moves to `FIXED.md` once its try-out has passed.
 
-Written 2026-12-17 from `ISSUES(95).md`.
+Written 2026-12-17 from `ISSUES(96).md` (#635 verified since, #338 found fixed only in part: #699).
 
 ## With a MIDI keyboard (Windows)
 
@@ -62,7 +62,6 @@ Written 2026-12-17 from `ISSUES(95).md`.
 |---|---|---|
 | 634 | Re-run an older Build run on main from the Actions page. This publishes one extra release of an older version. | That release is not marked Latest; the newest one stays Latest. |
 | 565, 434 | Delete one of the old branches (for example `fix/engine-569-576`) while a Review run of another branch is going. | The other branch's Review run is not cancelled. |
-| 635 | Happens by itself when Dependabot next opens a pull request. | The Review run on its branch passes. |
 | 308 | Happens by itself once there are more than 30 fix-list issues. | No second "fix list (main)" issue appears. |
 | 430 | Two pushes to main a few minutes apart, while the first one's release is uploading. | The first release has all its files. |
 | 15 | Happens by itself if a build ever fails before compiling (for example a download fails). | The error shown is the real one, not "No such file". |
@@ -71,7 +70,7 @@ Written 2026-12-17 from `ISSUES(95).md`.
 
 These fixes change how fast something runs or where a value comes from, with no difference a
 test or a try-out could see; they stay listed until a review reads them: #6 (tokens from the
-system's random source), #338 and #394 (lookups made faster), #253 (spectral effects' input
+system's random source), #394 (lookups made faster; #338 is fixed only in part, see #699), #253 (spectral effects' input
 window), #244 (NaN in an impulse response, already caught by the vendored filters), #424 (the
 pad name is the same either way today), #531 (one pointer can't do both in one frame), #560's
 "no answer" path.

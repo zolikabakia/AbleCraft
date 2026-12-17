@@ -1,7 +1,7 @@
 # AbleCraft: fixed and verified
 
 Every review finding whose fix is in and has been shown to work, with how it was shown. The
-findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(95).md`](ISSUES(95).md);
+findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(96).md`](ISSUES(96).md);
 the rules for both lists are there, under "How findings are tracked".
 
 A finding moves here only once a test, a CI run or a try-out shows its fix works (or, for a
@@ -9,7 +9,7 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES(N).md` under a new number that names the old one.
 
-On 2026-12-17 this list holds 603 findings: 31 High, 266 Medium, 305 Low and 1 Info.
+On 2026-12-17 this list holds 604 findings: 31 High, 266 Medium, 306 Low and 1 Info.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
@@ -622,7 +622,7 @@ of the commit that took the finding off the open list (named after it).
 | 632 | Low | The Linux install script can't find a build made with CARGO_TARGET_DIR | 2026-12-12 23:30 | 2026-12-12 23:30 | Try-out in WSL Fedora (target/install_try.sh): the program is found through an absolute and a relative CARGO_TARGET_DIR; the old script stopped with 'No AbleCraft program' |
 | 633 | Low | The Linux install script ignores an option it doesn't know and installs anyway | 2026-12-12 23:30 | 2026-12-12 23:30 | Try-out in WSL Fedora (target/install_try.sh): --uninstall, -h, --dir=FOLDER and --bogus each exit 1 with a usage line and install nothing; the old script took them for an install |
 
-## CI (12)
+## CI (13)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -638,6 +638,7 @@ of the commit that took the finding off the open list (named after it).
 | 99 | Medium | A branch name with a quote can overwrite or close another branch's fix list | 2026-12-08 18:18 | 2026-12-11 14:24 | A try-out (2026-12-11) of review.yml's lookup against this repository (read only): main's title finds issue 1; titles with quotes and a jq filter in the branch name find nothing |
 | 106 | Low | Two quick pushes to a new branch can make two fix-list issues | 2026-12-08 18:18 | 2026-12-12 | CI runs: the seven branches made since the fix (fix/linux-ci-tests to update/2026-12-12, several pushed minutes apart) each have exactly one fix-list issue, all labelled fix-list, and main's runs keep updating issue #1 (checked with gh on 2026-12-12) |
 | 637 | Low | The release job's checkout leaves its write token on disk (#429 again) | 2026-12-13 01:30 | 2026-12-15 | CI run 49138280942 (Build, commit `75ed0b4`): the release job's checkout ran with persist-credentials: false, the token was only in a temporary credentials file the checkout removed afterwards ("Removing credentials config"), and the release was still published with GH_TOKEN (v0.3.166) |
+| 635 | Low | The Review run fails on every Dependabot branch | 2026-12-13 01:30 | 2026-12-16 16:35 | CI runs 49847905306 and 49847871654 (Review, Dependabot branches `dependabot/github_actions/taiki-e/install-action-2.91.1` and `.../dtolnay/rust-toolchain-...`, PRs #46 and #47): the fix-list step skipped, clippy, audit and tests passed, the runs green |
 
 ## Tools and check scripts (14)
 

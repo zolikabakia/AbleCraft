@@ -5,7 +5,7 @@ The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
 Every finding is in one of two lists:
 
-- **This file (`ISSUES(95).md`) and `review/`:** every finding not yet shown to be solved: open,
+- **This file (`ISSUES(96).md`) and `review/`:** every finding not yet shown to be solved: open,
   fixed in part, or fixed and not yet verified. This file has the rules and the Work list, one
   row per finding; each finding's full write-up is in its category's file under `review/`.
 - **[`FIXED.md`](FIXED.md):** every finding that is fixed and verified, with how it was verified.
@@ -17,11 +17,11 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 
 |  | Count | Verified? |
 |---|---|---|
-| Fixed and verified (in `FIXED.md`) | 603 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 31 | Not yet: each needs a test, a CI run or a try-out |
-| Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 61 | Nothing to verify yet |
-| Numbered findings | 698 | 603 fully verified (86 %) |
+| Fixed and verified (in `FIXED.md`) | 604 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
+| Fixed, not yet verified (here) | 29 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed in part (here) | 4 | The fixed half isn't verified on its own; the rest isn't fixed yet |
+| Open, not fixed (here) | 63 | Nothing to verify yet |
+| Numbered findings | 700 | 604 fully verified (86 %) |
 
 Separately:
 
@@ -253,8 +253,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-17 the list holds 10 High, 50 Medium and 34 Low findings
-and 1 Info: 61 open, 3 fixed in part and 31 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-17 the list holds 10 High, 50 Medium and 35 Low findings
+and 1 Info: 63 open, 4 fixed in part and 29 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -273,7 +273,8 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 642 | Audio engine | Medium | An export of the Loop range also holds up to 1023 frames from after the loop end | Open | 2026-12-17 21:50 |  |  |
 | 644 | Audio engine | Medium | A clip that doesn't loop and has a start or end marker never fires its follow action | Open | 2026-12-17 21:50 |  |  |
 | 645 | Audio engine | Medium | A MIDI Effect Rack, Strum, CC Control and Latch ask for memory on the audio thread (#20 again) | Open | 2026-12-17 21:50 |  |  |
-| 338 | Audio engine | Low | Syncing the engine searches the old track list once per track, under the lock | Fixed, not yet verified | 2026-12-04 12:39 | 2026-12-04 15:43 |  |
+| 338 | Audio engine | Low | Syncing the engine searches the old track list once per track, under the lock | Fixed in part, see #699 | 2026-12-04 12:39 | 2026-12-04 15:43 |  |
+| 699 | Audio engine | Low | Syncing the engine still compares every track with every other when it drops removed tracks (#338's fix doesn't cover it) | Open | 2026-12-17 22:58 |  |  |
 | 646 | Audio engine | Low | A quick key tap can hang a note when 64 or more live events wait in one callback | Open | 2026-12-17 21:50 |  |  |
 | 652 | Security and network | High | With no saved plug-in list, the first listing loads every plug-in binary on the interface thread, and a hanging plug-in hangs every launch | Open | 2026-12-17 21:50 |  |  |
 | 648 | Security and network | Medium | Turning on Network Sync's Start/Stop Sync while the session plays leaves its transport state stale | Open | 2026-12-17 21:50 |  |  |
@@ -344,6 +345,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 16 | Build and release | Medium | The Windows program is not signed, so SmartScreen warns about it | Open | 2026-12-03 12:13 | | |
 | 342 | Build and release | Medium | Installing a newer version gives no update prompt, and the install location is not remembered | Fixed in part, see #559 | 2026-12-04 12:58 | 2026-12-09 06:10 |  |
 | 428 | Build and release | Medium | On macOS, double-clicking a .ablecraft or .als file does not open it | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 20:03 |  |
+| 700 | Build and release | Low | On macOS, a Set opened from Finder is lost when the running copy was started beside another or with ABLECRAFT_MULTI (#428's fix doesn't cover it) | Open | 2026-12-17 22:58 |  |  |
 | 558 | Build and release | Medium | The Windows installer won't build for a pre-release version | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 13:10 |  |
 | 559 | Build and release | Medium | Updating a Windows install made for all users can install a second copy instead (#342's fix doesn't cover it) | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 13:10 |  |
 | 689 | Build and release | Medium | A Linux update can delete the program it has just installed when two paths name the same folder | Open | 2026-12-17 21:50 |  |  |
@@ -358,13 +360,12 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 430 | CI | Low | A push to main can cancel main's own release halfway through its upload | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 18:18 |  |
 | 434 | CI | Low | Deleting a tag can cancel the review run of a branch with the same name | Fixed in part, see #565 | 2026-12-05 14:19 | 2026-12-08 18:18 |  |
 | 565 | CI | Low | Deleting a branch can cancel another branch's review run (#434's fix covers only tags) | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 17:45 |  |
-| 635 | CI | Low | The Review run fails on every Dependabot branch | Fixed, not yet verified | 2026-12-12 13:46 | 2026-12-13 01:30 |  |
 | 560 | Tools and check scripts | Medium | mcp-check.py can hang for good, and reports PASS when `wait_for_change` never answers (#102 again) | Fixed in part, see #590 | 2026-12-09 08:07 | 2026-12-09 13:10 |  |
 | 329 | Code quality | Info | The fix commits reached `main` without a pull request | Open | 2026-12-04 11:50 | | |
 
 ## Findings in full, by category
 
-- [Audio engine](review/audio-engine.md) (9)
+- [Audio engine](review/audio-engine.md) (10)
 - [Security and network](review/security-and-network.md) (5)
 - [MIDI](review/midi.md) (6)
 - [Interface](review/interface.md) (26)
@@ -372,7 +373,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 - [Instruments and effects](review/instruments-and-effects.md) (8)
 - [Song model and editing](review/song-model-and-editing.md) (8)
 - [Tests and startup](review/tests-and-startup.md) (5)
-- [Build and release](review/build-and-release.md) (13)
-- [CI](review/ci.md) (9)
+- [Build and release](review/build-and-release.md) (14)
+- [CI](review/ci.md) (8)
 - [Tools and check scripts](review/tools-and-check-scripts.md) (1)
 - [Code quality](review/code-quality.md) (1)

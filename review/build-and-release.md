@@ -1,7 +1,7 @@
 # Code review findings: Build and release
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(95).md`](../ISSUES(95).md).
+progress and the Work list of every finding are in [`ISSUES(96).md`](../ISSUES(96).md).
 
 ### - [x] 12. Recording is silent in the macOS builds (High)
 
@@ -95,6 +95,7 @@ header and the release notes to use System Settings > Privacy & Security > Open 
 - **Status:** Fixed, not yet verified
 - **Found:** 2026-12-05 14:19 UTC, commit `db0b913` (targeted review of part 8: workflows, build and packaging scripts)
 - **Fixed:** 2026-12-08 20:03 UTC, on top of commit `d57bb02`. macOS: craft-platform's Apple-event handler is on (feature apple-events, through fmv-macos-events 0.1.0, vendored by hand from crates.io with its checksum checked) and installed before the window opens (src/main.rs), so a Set double-clicked in Finder, opened with AbleCraft or dropped on its Dock icon reaches the open path, also when AbleCraft is already running. Compiles for aarch64-apple-darwin here; a try-out on a Mac will verify it.
+- **Note:** 2026-12-17 22:58 UTC. The build side checked in release v0.3.180-81db5c7 (run 50167416336): Info.plist lists the `ablecraft` and `als` document types. Opening from Finder still needs a Mac. The handler is installed only on the first-launch path: #700.
 
 `tools/package-macos.sh:52`: the Info.plist registers both types in CFBundleDocumentTypes, but Finder hands files over through the Apple Event open-documents call, not argv, and AbleCraft only reads `std::env::args()` (`src/main.rs:116`); nothing in `src/` or the winit/eframe forks handles that event. AbleCraft opens without the file, and if it is already running nothing happens.
 
@@ -136,6 +137,7 @@ header and the release notes to use System Settings > Privacy & Security > Open 
 - **Found:** 2026-12-09 08:07 UTC, commit `cdd0794` (medium review of part 8, tools, build scripts and workflows)
 - **Fixed:** 2026-12-09 17:45 UTC, on top of commit `289c039`. package-macos.sh signs the bundle ad hoc when no SIGN_IDENTITY is given. Needs a Mac to try.
 - **Note:** 2026-12-11 16:41 UTC. A try-out on 2026-12-11 of package-macos.sh with stand-in tools and no SIGN_IDENTITY: it runs `codesign --force --deep --sign -` on the bundle. Whether a shared copy then opens on Apple silicon still needs a Mac.
+- **Note:** 2026-12-17 22:58 UTC. CI sets `SIGN_IDENTITY: "-"`, so it never runs the fixed branch (no SIGN_IDENTITY, `tools/package-macos.sh:98`); only a local build without it shows the fix.
 
 `tools/package-macos.sh:77`: without SIGN_IDENTITY only the linker's signature on the binary remains, none on the bundle as a whole. On Apple silicon, Gatekeeper usually calls such a downloaded app 'damaged' instead of offering Open Anyway as the header comment describes: a .dmg made with `sh tools/package-macos.sh` on an M-series Mac and shared gives 'AbleCraft is damaged and can't be opened' with no Open Anyway (see #314).
 
@@ -167,3 +169,12 @@ header and the release notes to use System Settings > Privacy & Security > Open 
 `assets/linux/install.sh:127`: Without a VERSION file the script takes Cargo.toml's version (e.g. 0.3.0), while release packages and the program use major.minor.<commit count> from tools/version.sh. Example: 0.3.1234 is installed from the tarball; installing a newer build from the source tree asks 'Replace it with the older 0.3.0?' and records version=0.3.0.
 
 **Fix:** In the source folder use `sh "$here/tools/version.sh"` (run from $here) before falling back to Cargo.toml.
+
+### - [ ] 700. On macOS, a Set opened from Finder is lost when the running copy was started beside another or with ABLECRAFT_MULTI (#428's fix doesn't cover it) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-17 22:58 UTC, commit `81db5c7` (check by hand of the findings not yet verified)
+
+`src/main.rs:428-440`: the Apple-event handler (#428's fix) is installed only in the `single::Start::First` arm. A copy started with `ABLECRAFT_MULTI=1`, or a scripted launch running beside another copy (`Start::Beside`), never installs it. macOS hands a Set double-clicked in Finder to the app already running as an Apple event, so when only such a copy runs the open is dropped with nothing said.
+
+**Fix:** install the handler on every path that opens a window, opening the Set in this window when there is no intake to send it to.

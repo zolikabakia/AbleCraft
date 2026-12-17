@@ -1,7 +1,7 @@
 # Code review findings: Audio engine
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(95).md`](../ISSUES(95).md).
+progress and the Work list of every finding are in [`ISSUES(96).md`](../ISSUES(96).md).
 
 ### - [x] 21. The output waits on a lock shared with the input callback (Medium)
 
@@ -33,11 +33,12 @@ count a busy lock as an input underrun.
 
 ### - [x] 338. Syncing the engine searches the old track list once per track, under the lock (Low)
 
-- **Status:** Fixed, not yet verified
+- **Status:** Fixed in part, see #699
 - **Found:** 2026-12-04 12:39 UTC, commit `56a9cb3` (review of the fixes in commit `56a9cb3`)
 - **Re-checked:** 2026-12-04 14:34 UTC, still present (targeted review of `engine.rs`)
 - **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). Each old track is looked for at its own place first (one list made per sync).
 - **Note:** 2026-12-09 17:49 UTC. A speed-up no test can observe; needs a timing check or is left as read.
+- **Re-checked:** 2026-12-17 22:58 UTC. The per-track search is fixed (`src/engine.rs:2700`), but dropping removed tracks still searches a list once per track: #699.
 
 `src/engine.rs:2127`: `Rt::sync_with` searches `old_song.all_tracks()` linearly for each track, which grows with the square of the track count, and it runs under the engine lock on every sync, which is every frame of a knob drag. Example: a Set with hundreds of tracks does tracks² uid comparisons per frame while holding the audio lock.
 
@@ -96,3 +97,12 @@ count a busy lock as an input underrun.
 `src/engine.rs:527`: `live_offset` clamps every event index at or past `n-1` to `n-1`, `k` counting events across all tracks, and the block's events are then sorted by `(offset, on)`, so a note-off at the same offset as its note-on goes first. Example: a controller flood, or keys played while no output stream ran, leaves 70 events in `rt.live`; a tap at index 70 (on) and 71 (off) both land at offset 63, the off sorts first and the note keeps sounding.
 
 **Fix:** Keep queue order for live events that share an offset (a stable sort with a sequence key), or carry overflow into the next block instead of clamping.
+
+### - [ ] 699. Syncing the engine still compares every track with every other when it drops removed tracks (#338's fix doesn't cover it) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-17 22:58 UTC, commit `81db5c7` (check by hand of the findings not yet verified)
+
+`src/engine.rs:2759`: `self.tracks.retain(|k, _| alive.contains(k))`, where `alive` (`src/engine.rs:2681`) is a `Vec` of every track's id, so each sync makes tracks × tracks comparisons under the engine lock, on every frame of a knob drag: the growth #338 removed from the per-track search. Example: a Set with 300 tracks makes about 90,000 comparisons per sync.
+
+**Fix:** keep `alive` as a set (or sort it and use `binary_search`), made outside the lock or kept between syncs so the audio side asks for no memory.
