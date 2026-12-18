@@ -6847,6 +6847,9 @@ pub fn render_track(song: &Song, ti: usize, sr: u32) -> Result<(Vec<f32>, f64), 
             o.pan = 0.0;
             o.sends.iter_mut().for_each(|v| *v = 0.0);
             o.output.clear();
+            // (straight to Main: in a group, its sound went into the group - muted here with
+            // every other track - and Consolidate and Freeze made silence - #660)
+            o.group = None;
             o.auto.retain(|l| !matches!(l.target, AutoTarget::Volume | AutoTarget::Pan));
         }
     }
@@ -7807,6 +7810,26 @@ mod routing_engine_tests {
         rt.play();
         rt.render(4_800);
         assert!(rt.tracks[&ua].playing.is_none(), "the deactivated clip stays stopped");
+    }
+
+    /// A track inside a group rendered on its own (Consolidate, Freeze): its sound reaches the
+    /// render, not the group that the render mutes with every other track (#660).
+    #[test]
+    fn a_track_in_a_group_renders_its_own_sound() {
+        let (mut s, ua, ub, _) = set();
+        let ai = s.tracks.iter().position(|t| t.uid == ua).unwrap();
+        let bi = s.tracks.iter().position(|t| t.uid == ub).unwrap();
+        s.tracks[bi].is_group = true;
+        s.tracks[bi].name = "Group".into();
+        s.tracks[ai].group = Some(ub);
+        let mut c = Clip::midi("held", [0, 0, 0], 2.0);
+        c.notes = vec![crate::model::Note { pitch: 60, start: 0.0, len: 2.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }];
+        s.tracks[ai].arrangement = vec![ArrClip::new(0.0, 2.0, c)];
+        s.fix();
+        assert_eq!(s.tracks[ai].group, Some(ub), "still in the group");
+        let (data, _) = render_track(&s, ai, 48_000).expect("a render");
+        let peak = data.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+        assert!(peak > 0.01, "the grouped track's sound is in the render: {peak}");
     }
 
     /// Stop mid-chord: an Arpeggiator before the synth, and one inside a rack's chain, forget the

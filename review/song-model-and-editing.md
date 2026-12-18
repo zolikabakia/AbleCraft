@@ -7,10 +7,12 @@ The undo history is capped (`prefs.undo_limit`, 10–2000), so it cannot grow wi
 
 No finding in this category is open or waiting to be verified (every one is in `FIXED.md`).
 
-### - [ ] 660. Consolidating audio on a track inside a group gives a silent clip, and the sound is lost (High)
+### - [x] 660. Consolidating audio on a track inside a group gives a silent clip, and the sound is lost (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 5, song model and editing)
+- **Fixed:** 2026-12-18 08:40 UTC, on top of commit `b7a26b2f`. `engine::render_track` clears the rendered track's `group` in its copy of the Set (as it already cleared `output`), so the track goes straight to Main and not into its muted group. Consolidate (`render_audio_range`), Freeze and a session clip's render (`render_session_clip`) all go through it.
+- **To verify:** `engine::routing_engine_tests::a_track_in_a_group_renders_its_own_sound`: a synth track inside a group, rendered on its own, isn't silent. The builder saw it fail without the fix (peak 0).
 
 `src/editops.rs:692`: `render_audio_range` keeps the track's `group` in the render copy, and `engine::render_track` mutes every other track, that group included, so the member's sound goes into the muted group and never reaches Main. Freeze also calls `render_track` (app.rs:4896). Example: group two audio tracks, select time over one member's clips and press Ctrl+J: the clips become a WAV of silence.
 

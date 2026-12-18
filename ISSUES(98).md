@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 602 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 33 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 34 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 7 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 58 | Nothing to verify yet |
+| Open, not fixed (here) | 57 | Nothing to verify yet |
 | Numbered findings | 700 | 602 fully verified (86 %) |
 
 Separately:
@@ -333,7 +333,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 253 | Instruments and effects | Low | The spectral effects move their whole input window every sample | Fixed, not yet verified | 2026-12-04 06:23 | 2026-12-08 00:13 |  |
 | 658 | Instruments and effects | Low | A burst of note-ons can overload one String Physics block (#397 again, in another instrument) | Open | 2026-12-17 21:50 |  |  |
 | 659 | Instruments and effects | Low | Stutter Repeat skips the boundary playback starts on, so its first repeat comes one Interval late | Open | 2026-12-17 21:50 |  |  |
-| 660 | Song model and editing | High | Consolidating audio on a track inside a group gives a silent clip, and the sound is lost | Open | 2026-12-17 21:50 |  |  |
+| 660 | Song model and editing | High | Consolidating audio on a track inside a group gives a silent clip, and the sound is lost | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-18 08:40 |  |
 | 661 | Song model and editing | Medium | Consolidated audio gets the track's Track Delay twice | Open | 2026-12-17 21:50 |  |  |
 | 662 | Song model and editing | Medium | A copied track loses any modulator mapped to its own volume or pan | Open | 2026-12-17 21:50 |  |  |
 | 663 | Song model and editing | Medium | Duplicate Loop on a MIDI clip with Loop off and an End marker adds a half that never plays | Open | 2026-12-17 21:50 |  |  |
