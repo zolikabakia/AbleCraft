@@ -54,10 +54,12 @@ progress and the Work list of every finding are in [`ISSUES(98).md`](../ISSUES(9
 
 **Fix:** Use `try_send` and drop the message when the queue is full, and release the engine lock before sending.
 
-### - [ ] 651. Export MIDI Clip writes deactivated notes as ordinary notes (#379's fix doesn't cover them) (Medium)
+### - [x] 651. Export MIDI Clip writes deactivated notes as ordinary notes (#379's fix doesn't cover them) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 2, network, MCP, MIDI)
+- **Fixed:** 2026-12-18 09:45 UTC, on top of commit `44cbf1cf`. `midifile::write` leaves out notes with `off` set. A note's chance (`prob`) and velocity range (`vel_dev`) only vary its playing, so such notes are still written as they are.
+- **To verify:** `midifile::tests::the_export_leaves_out_deactivated_notes`: three notes, the middle one deactivated: the file holds the other two. The builder saw it fail without the fix (all three written).
 
 `src/midifile.rs:79`: The filter keeps every note between the start marker and the clip's end without checking `n.off`, so notes switched off with Deactivate Note(s), which playback skips, come out active in the .mid file. Example: a clip with 8 notes, 3 deactivated, sounds 5; the exported file plays all 8.
 

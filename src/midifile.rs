@@ -72,11 +72,12 @@ pub fn write(clip: &crate::model::Clip, tempo: f64) -> Result<Vec<u8>, String> {
     let tick = |b: f64| (b * PPQ as f64).round().max(0.0) as i64;
     let mut track = SmfTrack { name: clip.name.clone(), ..Default::default() };
     // (what the clip plays: from its start marker to its end - the loop's end for a looping
-    // clip - the file starting where playback does)
+    // clip - the file starting where playback does; a deactivated note doesn't play, so it isn't
+    // written - #651; a note's chance and velocity range vary only its playing, so it is)
     let le = clip.length.max(0.0625);
     let st = clip.start_marker.clamp(0.0, le - 0.0625);
     let end_at = crate::model::clip_end(clip);
-    for n in clip.notes.iter().filter(|n| n.start >= st - 1e-9 && n.start < end_at - 1e-9) {
+    for n in clip.notes.iter().filter(|n| !n.off && n.start >= st - 1e-9 && n.start < end_at - 1e-9) {
         let start = tick(n.start - st);
         let end = tick((n.start + n.len).min(end_at) - st).max(start + 1);
         track.sequence.notes.push(craft_midi::Note { pitch: n.pitch & 0x7f, velocity: n.vel.clamp(1, 127), release_velocity: 0, channel: 0, start, length: end - start });
@@ -99,6 +100,17 @@ mod tests {
         let smf = craft_midi::read_smf(&write(&c, 120.0).unwrap()).unwrap();
         let notes: Vec<(u8, i64)> = smf.tracks.iter().flat_map(|t| t.sequence.notes.iter().map(|n| (n.pitch, n.start))).collect();
         assert_eq!(notes, vec![(64, 0), (67, 2 * PPQ as i64)], "the skipped bar left out, the rest from tick 0");
+    }
+
+    /// A deactivated note, which doesn't play, isn't written either (#651).
+    #[test]
+    fn the_export_leaves_out_deactivated_notes() {
+        let mut c = crate::model::Clip::midi("Riff", [255, 0, 0], 4.0);
+        c.notes = vec![note(60, 0.0, 1.0, 100), note(62, 1.0, 1.0, 100), note(64, 2.0, 1.0, 100)];
+        c.notes[1].off = true;
+        let smf = craft_midi::read_smf(&write(&c, 120.0).unwrap()).unwrap();
+        let pitches: Vec<u8> = smf.tracks.iter().flat_map(|t| t.sequence.notes.iter().map(|n| n.pitch)).collect();
+        assert_eq!(pitches, vec![60, 64], "the switched-off note is left out");
     }
 
     #[test]
