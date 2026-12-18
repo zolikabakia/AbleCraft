@@ -113,6 +113,9 @@ struct MidiFxState {
     /// MIDI Echo: how many copies each sounding note made (id, pitch, copies), so its note-off
     /// is echoed as many times
     echo_copies: Vec<(u32, u8, u8)>,
+    /// Strum: the notes that start together, kept to be filled again (a new list for each
+    /// chord on the audio thread before - #645)
+    chord: Vec<Ev>,
 }
 
 impl MidiFxState {
@@ -860,6 +863,8 @@ pub struct TrackRt {
     pub(crate) panics: usize,
     /// This block's controller messages for the instrument, kept for the shared-out device pass
     ctl: Vec<Ctl>,
+    /// CC Control's messages this block (a list kept from block to block - #645)
+    cc_msgs: Vec<[u8; 3]>,
     devs: Vec<DevRt>,
     pub playing: Option<PlayState>,
     pub queued: Option<(Pending, f64)>,
@@ -1135,6 +1140,7 @@ impl TrackRt {
         Self {
             cell: Arc::new(TrackCell::default()),
             ctl: Vec::with_capacity(64),
+            cc_msgs: Vec::with_capacity(16),
             devs: vec![],
             playing: None,
             queued: None,
@@ -1898,16 +1904,18 @@ fn midi_fx_timed_apply(kind: &str, p: &dyn Plugin, st: &mut MidiFxState, tempo: 
                     continue;
                 }
                 // the notes that start together
-                let mut chord: Vec<Ev> = incoming[i..].iter().take_while(|x| x.on && x.offset == e.offset).copied().collect();
-                i += chord.len();
-                chord.sort_by_key(|x| x.pitch);
+                st.chord.clear();
+                st.chord.extend(incoming[i..].iter().take_while(|x| x.on && x.offset == e.offset).copied());
+                i += st.chord.len();
+                st.chord.sort_by_key(|x| x.pitch);
                 let down = dir == 1 || (dir == 2 && st.step % 2 == 1);
                 if down {
-                    chord.reverse();
+                    st.chord.reverse();
                 }
                 st.step = st.step.wrapping_add(1);
-                let last = (chord.len() - 1).max(1) as f32;
-                for (k, mut x) in chord.into_iter().enumerate() {
+                let last = (st.chord.len() - 1).max(1) as f32;
+                for k in 0..st.chord.len() {
+                    let mut x = st.chord[k];
                     x.vel = ((x.vel as f32) * (1.0 + tilt * k as f32 / last)).round().clamp(1.0, 127.0) as u8;
                     st.held.retain(|h| h.0 != x.pitch);
                     st.held.push((x.pitch, k.min(255) as u8));
@@ -2036,10 +2044,13 @@ fn midi_fx_timed_apply(kind: &str, p: &dyn Plugin, st: &mut MidiFxState, tempo: 
                         continue;
                     }
                     if st.down.is_empty() {
-                        for (p, _) in std::mem::take(&mut st.held) {
+                        // (emptied in place: taking the list gave its memory away each chord - #645)
+                        for k in 0..st.held.len() {
+                            let p = st.held[k].0;
                             let id = latched_id(st, p);
                             out.push(Ev { offset: e.offset, on: false, pitch: p, vel: 0, id });
                         }
+                        st.held.clear();
                     }
                     st.down.push(e.pitch);
                     if !st.held.iter().any(|h| h.0 == e.pitch) {
@@ -4027,7 +4038,9 @@ impl Rt {
             self.notes_sent += tr.events.iter().filter(|e| e.on).count() as u64;
             // MIDI effects reshape the notes before they reach the instrument; CC Control adds
             // controller messages
-            let mut cc_msgs: Vec<[u8; 3]> = Vec::new();
+            // (the track's own list, filled again each block - #645)
+            let mut cc_msgs = std::mem::take(&mut tr.cc_msgs);
+            cc_msgs.clear();
             for d in tr.devs.iter_mut() {
                 // a MIDI effect rack: each chain's MIDI effects reshape the notes, the chains'
                 // results go on together
@@ -4169,6 +4182,7 @@ impl Rt {
             let mut ctl = std::mem::take(&mut tr.ctl);
             ctl.clear();
             ctl.extend(cc_msgs.iter().chain(expr_msgs.iter()).map(|m| (0, *m)));
+            tr.cc_msgs = cc_msgs;
             if keys_in {
                 ctl.extend(self.live_midi.iter().filter(|(u, m, mpe, _)| *u == t.uid && !(per_note && *mpe && per_note_msg(m))).map(|(_, m, _, at)| (live_offset(*at, n), *m)));
             }
@@ -5799,8 +5813,14 @@ fn midi_only_rack(d: &DevRt) -> bool {
 fn apply_midi_rack(d: &mut DevRt, events: &mut Vec<Ev>, song: &Song, sr: f32, frame0: u64, n: usize) {
     let any_solo = d.chains.iter().any(|c| c.solo);
     let selector = d.plugin.param("chain_sel").unwrap_or(0.0);
-    let input = std::mem::take(events);
-    let mut out: Vec<Ev> = Vec::with_capacity(input.len() * d.chains.len().max(1));
+    // (lists kept from block to block: the block's notes copied to the rack's spare list, the
+    // chains' results back on the track's own, each chain's on its own - new lists in every
+    // block with notes before, and the track's kept list swapped out for good - #645)
+    let mut input = std::mem::take(&mut d.mfx.scratch);
+    input.clear();
+    input.extend_from_slice(events);
+    events.clear();
+    let out = events;
     let mut hit = None;
     for (ci, ch) in d.chains.iter_mut().enumerate() {
         // (a muted chain - or one another's solo leaves out - starts no notes, but its note-offs,
@@ -5811,7 +5831,9 @@ fn apply_midi_rack(d: &mut DevRt, events: &mut Vec<Ev>, song: &Song, sr: f32, fr
         let z = &ch.zone;
         let (klo, khi) = (z.key_lo.min(z.key_hi), z.key_lo.max(z.key_hi));
         let (vlo, vhi) = (z.vel_lo.min(z.vel_hi), z.vel_lo.max(z.vel_hi));
-        let mut evs: Vec<Ev> = input.iter().copied().filter(|e| e.pitch >= klo && e.pitch <= khi && (!e.on || (!silent && e.vel >= vlo && e.vel <= vhi && sel_gain > 0.0))).collect();
+        let mut evs = std::mem::take(&mut ch.evs);
+        evs.clear();
+        evs.extend(input.iter().copied().filter(|e| e.pitch >= klo && e.pitch <= khi && (!e.on || (!silent && e.vel >= vlo && e.vel <= vhi && sel_gain > 0.0))));
         if evs.iter().any(|e| e.on) {
             hit = Some(ci);
         }
@@ -5833,10 +5855,11 @@ fn apply_midi_rack(d: &mut DevRt, events: &mut Vec<Ev>, song: &Song, sr: f32, fr
         if silent {
             evs.retain(|e| !e.on);
         }
-        out.extend(evs);
+        out.append(&mut evs);
+        ch.evs = evs;
     }
     out.sort_unstable_by_key(|e| (e.offset, e.on));
-    *events = out;
+    d.mfx.scratch = input;
     if hit.is_some() {
         d.hit_chain = hit;
     }
@@ -11497,6 +11520,58 @@ mod playing_alloc_tests {
             }
             assert_eq!(total, (0, 0), "{name}: 60 hand-overs, 2 blocks after each");
         }
+    }
+
+    /// Busy chords through a two-chain MIDI Effect Rack, Strum, CC Control and Latch ask the
+    /// audio thread for no memory: each keeps its lists from block to block (#645, #20).
+    #[test]
+    fn midi_effects_on_busy_chords_ask_for_no_memory() {
+        let mut s = Song::empty();
+        let t = s.add_track(TrackKind::Midi, 0);
+        let mut rack = s.device("rack").unwrap();
+        let (pitch, chord) = (s.device("midi_pitch").unwrap(), s.device("midi_chord").unwrap());
+        rack.chains = vec![
+            crate::model::Chain { name: "Up".into(), devices: vec![pitch], ..Default::default() },
+            crate::model::Chain { name: "Chord".into(), devices: vec![chord], ..Default::default() },
+        ];
+        let mut strum = s.device("midi_strum").unwrap();
+        strum.set("spread", 5.0);
+        let cc = s.device("midi_cc").unwrap();
+        let latch = s.device("midi_latch").unwrap();
+        let synth = s.device("subtractive_synth").unwrap();
+        s.tracks[t].devices = vec![rack, strum, cc, latch, synth];
+        // a three-note chord on every sixteenth
+        let mut c = Clip::midi("busy", [0, 0, 0], 4.0);
+        for k in 0..16 {
+            for p in [60u8, 64, 67] {
+                c.notes.push(crate::model::Note { pitch: p, start: k as f64 * 0.25, len: 0.2, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
+            }
+        }
+        s.tracks[t].arrangement = vec![ArrClip::new(0.0, 4.0, c)];
+        s.loop_on = true;
+        s.loop_start = 0.0;
+        s.loop_len = 4.0;
+        s.fix();
+        let mut rt = Rt::new(&s, 48_000.0);
+        rt.play();
+        for _ in 0..400 {
+            rt.render(128);
+        }
+        let mut total = (0, 0);
+        for step in 0..40 {
+            // (CC Control moving: it sends its messages each block it changes)
+            let d = s.tracks[t].devices.iter_mut().find(|d| d.kind == "midi_cc").unwrap();
+            d.set("modwheel", (step % 2) as f32 * 64.0);
+            rt.sync(&s);
+            let (allocs, frees, ()) = crate::alloc_count::count(|| {
+                for _ in 0..8 {
+                    rt.render(128);
+                }
+            });
+            total.0 += allocs;
+            total.1 += frees;
+        }
+        assert_eq!(total, (0, 0), "40 times 8 blocks of busy chords");
     }
 
     /// Moving Track Delay while playing asks the audio thread for no memory: the line got its

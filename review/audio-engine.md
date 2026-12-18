@@ -88,10 +88,12 @@ count a busy lock as an input underrun.
 
 **Fix:** For a clip that doesn't loop, take the follow time from its played length (`clip_end - start_marker`), or fire a pending follow action when the clip ends first.
 
-### - [ ] 645. A MIDI Effect Rack, Strum, CC Control and Latch ask for memory on the audio thread (#20 again) (Medium)
+### - [x] 645. A MIDI Effect Rack, Strum, CC Control and Latch ask for memory on the audio thread (#20 again) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 1, audio engine)
+- **Fixed:** 2026-12-18 09:10 UTC, on top of commit `6f591494`. `apply_midi_rack` copies the block's notes to the rack's kept spare list (`mfx.scratch`), fills each chain's kept `ChainRt::evs` and puts the results back on the track's own list (no new `out`, no swap); Strum fills a kept `MidiFxState::chord`; Latch lets go of its held notes in place; CC Control's messages go on a kept `TrackRt::cc_msgs`.
+- **To verify:** `engine::playing_alloc_tests::midi_effects_on_busy_chords_ask_for_no_memory`: a chord on every sixteenth through a two-chain MIDI Effect Rack, Strum, CC Control (moving) and Latch into a synth asks for no memory in 320 blocks. The builder saw it fail without the fix (270 allocations, 206 frees) and with only CC Control's old list (39, 39).
 
 `src/engine.rs:5736`: `apply_midi_rack` builds `out` with `Vec::with_capacity`, collects a new `evs` Vec per chain and swaps `tr.events` for it, so the track's kept 512-slot buffer is freed and grows again later. Strum collects per chord (line 1867), CC Control pushes into a per-track `cc_msgs` Vec (line 3970), and Latch's `mem::take(&mut st.held)` drops its capacity (line 2005). Example: a two-chain MIDI Effect Rack on a busy MIDI track calls malloc and free several times in every 64-frame block with notes, which can drop out under allocator contention.
 

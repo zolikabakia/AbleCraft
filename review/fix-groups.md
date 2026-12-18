@@ -6,8 +6,8 @@ the record of each finding's status. A group keeps its number for good, so the r
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-18 UTC: 22 groups with open work (61 open or partly fixed findings), and 9
-groups whose findings are all fixed and wait to be verified. 41 grouped findings are fixed and not
+As of 2026-12-18 UTC: 22 groups with open work (60 open or partly fixed findings), and 9
+groups whose findings are all fixed and wait to be verified. 42 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -148,7 +148,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Give each device and the engine its buffers in `prepare`, use fixed-size lock-free queues, move frees and thread starts off the audio thread.
 
-- #645 (Medium): A MIDI Effect Rack, Strum, CC Control and Latch ask for memory on the audio thread (#20 again)
+- #645 (Medium - fixed, not yet verified): A MIDI Effect Rack, Strum, CC Control and Latch ask for memory on the audio thread (#20 again)
 - #656 (Medium): Loading an impulse response into an existing Convolution Reverb rebuilds it under the engine lock, so the audio drops out
 - #699 (Low): Syncing the engine still compares every track with every other when it drops removed tracks (#338's fix doesn't cover it)
 - #338 (Low - fixed in part, see #699): Syncing the engine searches the old track list once per track, under the lock

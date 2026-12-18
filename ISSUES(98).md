@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 602 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 37 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 38 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 7 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 54 | Nothing to verify yet |
+| Open, not fixed (here) | 53 | Nothing to verify yet |
 | Numbered findings | 700 | 602 fully verified (86 %) |
 
 Separately:
@@ -278,7 +278,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 220 | Audio engine | Medium | After the output device changes rate, recording runs at the wrong speed again | Fixed, not yet verified | 2026-12-04 06:00 | 2026-12-04 07:33 |  |
 | 642 | Audio engine | Medium | An export of the Loop range also holds up to 1023 frames from after the loop end | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-18 08:52 |  |
 | 644 | Audio engine | Medium | A clip that doesn't loop and has a start or end marker never fires its follow action | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-18 09:00 |  |
-| 645 | Audio engine | Medium | A MIDI Effect Rack, Strum, CC Control and Latch ask for memory on the audio thread (#20 again) | Open | 2026-12-17 21:50 |  |  |
+| 645 | Audio engine | Medium | A MIDI Effect Rack, Strum, CC Control and Latch ask for memory on the audio thread (#20 again) | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-18 09:10 |  |
 | 338 | Audio engine | Low | Syncing the engine searches the old track list once per track, under the lock | Fixed in part, see #699 | 2026-12-04 12:39 | 2026-12-04 15:43 |  |
 | 699 | Audio engine | Low | Syncing the engine still compares every track with every other when it drops removed tracks (#338's fix doesn't cover it) | Open | 2026-12-17 22:58 |  |  |
 | 646 | Audio engine | Low | A quick key tap can hang a note when 64 or more live events wait in one callback | Open | 2026-12-17 21:50 |  |  |
