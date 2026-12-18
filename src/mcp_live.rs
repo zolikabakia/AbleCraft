@@ -71,6 +71,8 @@ pub fn command_level(id: &str) -> Option<u8> {
         // (the Console's place, the Arrangement's header side and Follow are saved settings
         // too: #604)
         | "view.console" | "view.headers_left" | "options.follow"
+        // (and the Info View and History panel switches: #649)
+        | "view.info" | "view.history_panel"
     ) {
         return None;
     }
@@ -1950,7 +1952,7 @@ mod level_tests {
     #[test]
     fn view_commands_that_edit_or_save_need_more() {
         assert_eq!(command_level("view.take_lanes"), Some(2), "an undoable edit");
-        for id in ["view.zoom_in", "view.zoom_out", "view.expand_clip_view", "view.console", "view.headers_left", "options.follow"] {
+        for id in ["view.zoom_in", "view.zoom_out", "view.expand_clip_view", "view.console", "view.headers_left", "options.follow", "view.info", "view.history_panel"] {
             assert_eq!(command_level(id), None, "{id} saves the person's settings");
         }
         assert_eq!(command_level("view.mixer"), Some(1));

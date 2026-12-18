@@ -393,6 +393,29 @@ mod tests {
         }
     }
 
+    /// No command an assistant may run changes the person's saved settings: each is run on a
+    /// fresh window and the settings compared (#494, #604, and the Info View and History
+    /// panel switches - #649).
+    #[test]
+    fn assistant_commands_leave_the_saved_settings_alone() {
+        let ctx = egui::Context::default();
+        let mut changed = vec![];
+        for c in crate::commands::COMMANDS.iter() {
+            // (File's save and new need the person's answers or write files: not run here)
+            if crate::mcp_live::command_level(c.id).is_none() || c.id.starts_with("file.") {
+                continue;
+            }
+            let mut app = crate::app::App::for_tests();
+            app.prefs_dirty = false;
+            let before = app.prefs.clone();
+            app.run_command(&ctx, c.id);
+            if app.prefs != before || app.prefs_dirty {
+                changed.push(c.id);
+            }
+        }
+        assert!(changed.is_empty(), "an assistant could change saved settings with: {changed:?}");
+    }
+
     /// The keys reach the commands their menu entries name, in the panel shown.
     #[test]
     fn keys_reach_their_commands() {

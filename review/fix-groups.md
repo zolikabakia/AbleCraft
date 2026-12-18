@@ -6,8 +6,8 @@ the record of each finding's status. A group keeps its number for good, so the r
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-18 UTC: 21 groups with open work (59 open or partly fixed findings), and 10
-groups whose findings are all fixed and wait to be verified. 43 grouped findings are fixed and not
+As of 2026-12-18 UTC: 21 groups with open work (58 open or partly fixed findings), and 10
+groups whose findings are all fixed and wait to be verified. 44 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -159,7 +159,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Tighten what an assistant or script may reach (links, Origin/Host, levels and their wording).
 
-- #649 (Medium): With Play & navigate permission an assistant can change saved settings through view.info and view.history_panel (#604 again)
+- #649 (Medium - fixed, not yet verified): With Play & navigate permission an assistant can change saved settings through view.info and view.history_panel (#604 again)
 - #650 (Medium): An assistant's export length check ignores tempo automation, so a render can take gigabytes of memory
 - #6 (Low - fixed, not yet verified): Access tokens come from a hasher, not the system's random source
 

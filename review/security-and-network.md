@@ -28,10 +28,12 @@ practice, but it is not a cryptographic generator.
 
 **Fix:** Always keep `self.run = p.run` as the session's transport and gate only `run_events` and the app's reaction on `start_stop`, or resync `run` when Start/Stop Sync is switched on.
 
-### - [ ] 649. With Play & navigate permission an assistant can change saved settings through view.info and view.history_panel (#604 again) (Medium)
+### - [x] 649. With Play & navigate permission an assistant can change saved settings through view.info and view.history_panel (#604 again) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 2, network, MCP, MIDI)
+- **Fixed:** 2026-12-18 09:25 UTC, on top of commit `f635f9b0`. `command_level` refuses `view.info` and `view.history_panel`, next to `view.console`.
+- **To verify:** `command_run::tests::assistant_commands_leave_the_saved_settings_alone` runs every command an assistant may run (all but File's) on a fresh window and checks the saved settings stay as they were, so any other such command is caught too; before the fix it named exactly `view.info` and `view.history_panel`. `mcp_live`'s `view_commands_that_edit_or_save_need_more` lists the two as well.
 
 `src/mcp_live.rs:84`: `toggle_info_view` and `toggle_history_panel` write `prefs.show_info` and `prefs.show_history` and set `prefs_dirty`, the same kind of change #494 and #604 took away from assistants for zoom, Console, header side and Follow, but these two still fall under the `("view", _) => 1` arm of `command_level`. Example: an assistant calls run_command {"id":"view.info"}; the Info View switches off and the change is saved across restarts.
 
