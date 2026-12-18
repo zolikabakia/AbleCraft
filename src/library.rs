@@ -371,15 +371,26 @@ pub(crate) fn rack_pads(root: roxmltree::Node, dir: &Path) -> (Vec<Option<AudioR
     let mut pads: Vec<Option<AudioRef>> = vec![None; crate::fx::KIT_PADS];
     let mut later: Vec<AudioRef> = vec![];
     let mut missing: Vec<String> = vec![];
+    // a sample that isn't found, or doesn't read, keeps its path on its pad with no sound - as
+    // a clip's or a Sampler's does - and is named as missing: Locate Missing Samples finds it
+    // later, and saving keeps it (it was dropped, the pad saved empty for good - #654)
     let mut load = |abs: &Option<String>, rel: &Option<String>| -> Option<AudioRef> {
+        let name = |p: &str| p.rsplit(['/', '\\']).next().unwrap_or("?").to_string();
         match find(abs, rel) {
             Some(f) => {
                 let fs = f.to_string_lossy().to_string();
-                load_audio(&fs).ok().map(|data| AudioRef { path: fs, data: Some(data) })
+                match load_audio(&fs) {
+                    Ok(data) => Some(AudioRef { path: fs, data: Some(data) }),
+                    Err(_) => {
+                        missing.push(name(&fs));
+                        Some(AudioRef { path: fs, data: None })
+                    }
+                }
             }
             None => {
-                missing.push(abs.as_deref().or(rel.as_deref()).unwrap_or("?").rsplit(['/', '\\']).next().unwrap_or("?").to_string());
-                None
+                let p = abs.clone().or_else(|| rel.clone())?;
+                missing.push(name(&p));
+                Some(AudioRef { path: p, data: None })
             }
         }
     };
@@ -719,6 +730,39 @@ mod rack_pad_tests {
         let first = crate::fx::KIT_FIRST_SHOWN as usize;
         assert!(pads[..first].iter().all(|p| p.is_none()), "nothing below the first pad shown");
         assert!(pads[first..first + 3].iter().all(|p| p.is_some()));
+    }
+
+    /// A drum rack whose samples are on a drive that isn't there, or don't read: each pad keeps
+    /// its sample's path (with no sound) and the sample is named as missing, so Locate Missing
+    /// Samples and saving keep it - it came in empty and was lost (#654).
+    #[test]
+    fn missing_pad_samples_keep_their_paths() {
+        let dir = std::env::temp_dir().join(format!("ablecraft-rackpads-missing-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let good = dir.join("kick654.wav");
+        crate::engine::write_render(&[0.0f32; 64], &good.to_string_lossy(), 48_000).unwrap();
+        let bad = dir.join("broken654.wav");
+        std::fs::write(&bad, b"not a sound").unwrap();
+        let gone = dir.join("unplugged").join("snare654.wav");
+        let first = crate::fx::KIT_FIRST_SHOWN as usize;
+        let mut xml = String::from("<DrumGroupDevice>");
+        for (k, p) in [&good, &gone, &bad].into_iter().enumerate() {
+            // (the file counts the notes down from 128)
+            let v = 128 - (crate::fx::KIT_BASE_NOTE as usize + first + k);
+            xml.push_str(&format!(
+                "<DrumBranch><ZoneSettings><ReceivingNote Value=\"{v}\"/></ZoneSettings><SampleRef><FileRef><Path Value=\"{}\"/></FileRef></SampleRef></DrumBranch>",
+                p.to_string_lossy().replace('\\', "/")
+            ));
+        }
+        xml.push_str("</DrumGroupDevice>");
+        let doc = roxmltree::Document::parse(&xml).unwrap();
+        let (pads, missing) = rack_pads(doc.root(), &dir);
+        let _ = std::fs::remove_dir_all(&dir);
+        let pad = |k: usize| pads[first + k].as_ref().unwrap_or_else(|| panic!("pad {k} came in empty"));
+        assert!(pad(0).data.is_some(), "the sample that is there plays");
+        assert!(pad(1).path.ends_with("snare654.wav") && pad(1).data.is_none(), "the unplugged one keeps its path: {}", pad(1).path);
+        assert!(pad(2).path.ends_with("broken654.wav") && pad(2).data.is_none(), "the one that doesn't read keeps its path: {}", pad(2).path);
+        assert_eq!(missing, ["snare654.wav", "broken654.wav"], "both are named as missing");
     }
 }
 

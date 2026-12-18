@@ -34,10 +34,12 @@ progress and the Work list of every finding are in [`ISSUES(98).md`](../ISSUES(9
 
 **Fix:** Import arrangement clips with `offset: 0.0`; the start marker already holds the position read from the file.
 
-### - [ ] 654. Drum-rack samples missing when a Live Set or .adg opens lose their paths, and saving drops them for good (High)
+### - [x] 654. Drum-rack samples missing when a Live Set or .adg opens lose their paths, and saving drops them for good (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 3, files)
+- **Fixed:** 2026-12-18 08:33 UTC, on top of commit `5619a4a1`. `rack_pads`' `load` keeps a pad whose sample isn't found as `AudioRef { path: abs or rel, data: None }` (as `als.rs` does for a Sampler) and one whose file is found but doesn't read as `AudioRef { path: the file, data: None }`; both are named in `missing`. The pads are in `audio_refs`/`relink_missing`, so Locate Missing Samples and saving keep them.
+- **To verify:** `library::rack_pad_tests::missing_pad_samples_keep_their_paths`: a drum rack with a sample that is there, one on a folder that doesn't exist and one that doesn't read: the first plays, the other two keep their paths with no data and are both named as missing. The builder saw it fail with the old `load` ("pad 1 came in empty").
 
 `src/library.rs:374`: In `rack_pads` the `load` closure returns None when `locate_sample` finds nothing, and a file that is found but fails `load_audio` is dropped too, without a 'missing' note; simpler clips and audio clips keep `AudioRef { path, data: None }` (als.rs:922, 1140). Locate Missing Samples and samples_missing never list these pads. Example: open an .als whose drum rack samples are on an unplugged drive; the pads come in empty; save, plug the drive in, and the pads stay empty because the paths were never kept.
 

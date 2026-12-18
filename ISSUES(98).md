@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 602 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 32 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 33 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 7 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 59 | Nothing to verify yet |
+| Open, not fixed (here) | 58 | Nothing to verify yet |
 | Numbered findings | 700 | 602 fully verified (86 %) |
 
 Separately:
@@ -321,7 +321,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 686 | Interface | Low | A tag you added can't be removed after Show File Extensions is switched (#625's fix covers only showing it) | Open | 2026-12-17 21:50 |  |  |
 | 696 | Interface | Low | The browser's sub-tag chips search every sub-tag for each main tag, every frame (#168's fix doesn't cover them) | Open | 2026-12-17 23:00 |  |  |
 | 698 | Interface | Low | A sound card input plugged in later shows in Settings only after Rescan, not when Settings is reopened (#167's fix) | Open | 2026-12-17 23:00 |  |  |
-| 654 | Files | High | Drum-rack samples missing when a Live Set or .adg opens lose their paths, and saving drops them for good | Open | 2026-12-17 21:50 |  |  |
+| 654 | Files | High | Drum-rack samples missing when a Live Set or .adg opens lose their paths, and saving drops them for good | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-18 08:33 |  |
 | 609 | Files | Medium | The shared mimeinfo.cache and the other Linux registration files are rewritten in place, so a crash can leave them half-written | Fixed, not yet verified | 2026-12-12 13:10 | 2026-12-13 01:30 |  |
 | 653 | Files | Medium | Live Set arrangement clips with a start marker play from the wrong place (the marker is counted twice) | Open | 2026-12-17 21:50 |  |  |
 | 506 | Files | Low | A launch whose hand-over write fails takes the single-instance socket from the copy still running | Fixed, not yet verified | 2026-12-09 07:16 | 2026-12-09 14:20 |  |

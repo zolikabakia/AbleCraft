@@ -6,8 +6,8 @@ the record of each finding's status. A group keeps its number for good, so the r
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-18 UTC: 22 groups with open work (66 open or partly fixed findings), and 9
-groups whose findings are all fixed and wait to be verified. 36 grouped findings are fixed and not
+As of 2026-12-18 UTC: 22 groups with open work (65 open or partly fixed findings), and 9
+groups whose findings are all fixed and wait to be verified. 37 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -60,7 +60,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Keep what a file says exactly: paths of missing samples, start markers, deactivated notes, distinct samples.
 
-- #654 (High): Drum-rack samples missing when a Live Set or .adg opens lose their paths, and saving drops them for good
+- #654 (High - fixed, not yet verified): Drum-rack samples missing when a Live Set or .adg opens lose their paths, and saving drops them for good
 - #651 (Medium): Export MIDI Clip writes deactivated notes as ordinary notes (#379's fix doesn't cover them)
 - #653 (Medium): Live Set arrangement clips with a start marker play from the wrong place (the marker is counted twice)
 - #680 (Medium): Collect All and Save takes two different samples with the same name and size as one
