@@ -688,6 +688,8 @@ impl App {
                 if list.is_empty() {
                     note = Some(if crate::plugins::hosting_disabled() {
                         "Plug-in hosting is switched off (ABLECRAFT_NO_PLUGIN_SCAN)."
+                    } else if crate::plugins::first_scan_running() {
+                        "Looking for CLAP and VST3 plug-ins... (the first time takes a while)"
                     } else {
                         "No CLAP or VST3 plug-ins were found. Options > Rescan Plug-Ins searches again."
                     });
@@ -1195,6 +1197,10 @@ impl App {
 
         // ---- content: tag filters, Name header, list
         let (mut rows, mut note) = self.rows_for(&self.browser_cat.clone());
+        // (the first plug-in scan runs on a thread of its own: its list shows once it ends)
+        if crate::plugins::first_scan_running() {
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
+        }
         // Show Similar Files: the library's and the Places' samples most like the chosen one
         // (worked out on a thread of its own: the window goes on while it compares)
         if let Some(job) = &self.browser_similar_job {

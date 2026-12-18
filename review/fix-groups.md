@@ -77,7 +77,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Run the plug-in shutdown on every exit path and keep folder settings set on purpose.
 
-- #652 (High): With no saved plug-in list, the first listing loads every plug-in binary on the interface thread, and a hanging plug-in hangs every launch
+- #652 (High - fixed in part: a hanging plug-in still stops the list): With no saved plug-in list, the first listing loads every plug-in binary on the interface thread, and a hanging plug-in hangs every launch
 - #439 (Medium - fixed, not yet verified): The command-line modes can hang on exit after loading a hosted plug-in
 - #183 (Low - fixed, not yet verified): After a plug-in was loaded, a window error is lost and the exit code is 0
 

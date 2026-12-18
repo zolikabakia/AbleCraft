@@ -46,8 +46,11 @@ practice, but it is not a cryptographic generator.
 
 ### - [ ] 652. With no saved plug-in list, the first listing loads every plug-in binary on the interface thread, and a hanging plug-in hangs every launch (High)
 
-- **Status:** Open
+- **Status:** Fixed in part
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 2, network, MCP, MIDI)
+- **Fixed in part:** 2026-12-18 08:26 UTC, on top of commit `5d50bf8f`. `plugins::list` no longer scans in the frame: with no saved list it starts the first scan once on a thread of its own (`list_in`) and returns an empty list until it ends; the browser and Settings say "Looking for CLAP and VST3 plug-ins..." and repaint until then, and `missing::plugins_not_installed` reports nothing while it runs (rather than every hosted plug-in as missing). A plug-in that hangs while loading no longer freezes the window or a launch.
+- **Still open:** that hanging plug-in still keeps the scan from ending, so no list is saved or shown, and the next start scans (and hangs, on its thread) again. Skipping a bundle that hung last time needs the scan done bundle by bundle with a marker saved before each load; the hosts' own `scan()` (vendored `soundcraft-vst3-host` / `soundcraft-clap-host`) loads every bundle in one call, and `plugin_info`/`instantiate` scan through it too.
+- **To verify (the fixed part):** `plugins::tests::the_first_scan_never_holds_up_the_window`: with a scan that hangs until let go, five calls return an empty list at once, one scan runs, and its list is served once it ends. The builder saw it fail with the scan run in place (held up 4 s).
 
 `src/plugins.rs:349`: `list()` falls back to `scan_hosted(false)`, against its own comment ("never loading a plug-in binary just to list them"), and runs from the browser, `missing.rs` and `model.rs` during a frame. The list is saved only after the whole scan, so a plug-in that hangs while loading means nothing is ever saved. Example: a fresh install (or plugin-list.json deleted) and one VST3 that hangs in its entry point: opening the browser calls `load_bundle`, which never returns; the window freezes, and every later start freezes the same way.
 

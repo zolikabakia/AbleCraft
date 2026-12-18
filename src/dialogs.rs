@@ -754,6 +754,9 @@ impl App {
                             let n = crate::plugins::list().len();
                             ui.label(if crate::plugins::hosting_disabled() {
                                 "Plug-in hosting is switched off (ABLECRAFT_NO_PLUGIN_SCAN).".to_string()
+                            } else if crate::plugins::first_scan_running() {
+                                ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
+                                "Looking for CLAP and VST3 plug-ins in the system's plug-in folders...".to_string()
                             } else {
                                 format!("{n} CLAP and VST3 plug-ins found in the system's plug-in folders.")
                             });

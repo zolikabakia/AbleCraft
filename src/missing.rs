@@ -28,7 +28,8 @@ pub fn plugin_label(d: &Device) -> String {
 /// Every hosted plug-in in the Set that isn't in this computer's plug-in list (by its label,
 /// each once), at any depth of racks and kit returns. Uses the list only: no plug-in is loaded.
 pub fn plugins_not_installed(song: &Song) -> Vec<String> {
-    if crate::plugins::hosting_disabled() {
+    // (nor while the first plug-in scan runs: its list isn't there yet - #652)
+    if crate::plugins::hosting_disabled() || crate::plugins::first_scan_running() {
         return vec![];
     }
     let known: Vec<String> = crate::plugins::list().into_iter().map(|e| e.id).collect();

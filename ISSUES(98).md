@@ -19,8 +19,8 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 602 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
 | Fixed, not yet verified (here) | 32 | Not yet: each needs a test, a CI run or a try-out |
-| Fixed in part (here) | 6 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 60 | Nothing to verify yet |
+| Fixed in part (here) | 7 | The fixed half isn't verified on its own; the rest isn't fixed yet |
+| Open, not fixed (here) | 59 | Nothing to verify yet |
 | Numbered findings | 700 | 602 fully verified (86 %) |
 
 Separately:
@@ -282,7 +282,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 338 | Audio engine | Low | Syncing the engine searches the old track list once per track, under the lock | Fixed in part, see #699 | 2026-12-04 12:39 | 2026-12-04 15:43 |  |
 | 699 | Audio engine | Low | Syncing the engine still compares every track with every other when it drops removed tracks (#338's fix doesn't cover it) | Open | 2026-12-17 22:58 |  |  |
 | 646 | Audio engine | Low | A quick key tap can hang a note when 64 or more live events wait in one callback | Open | 2026-12-17 21:50 |  |  |
-| 652 | Security and network | High | With no saved plug-in list, the first listing loads every plug-in binary on the interface thread, and a hanging plug-in hangs every launch | Open | 2026-12-17 21:50 |  |  |
+| 652 | Security and network | High | With no saved plug-in list, the first listing loads every plug-in binary on the interface thread, and a hanging plug-in hangs every launch | Fixed in part (the scan runs off the window thread; a hanging plug-in still stops the list) | 2026-12-17 21:50 | 2026-12-18 08:26 |  |
 | 648 | Security and network | Medium | Turning on Network Sync's Start/Stop Sync while the session plays leaves its transport state stale | Open | 2026-12-17 21:50 |  |  |
 | 649 | Security and network | Medium | With Play & navigate permission an assistant can change saved settings through view.info and view.history_panel (#604 again) | Open | 2026-12-17 21:50 |  |  |
 | 650 | Security and network | Medium | An assistant's export length check ignores tempo automation, so a render can take gigabytes of memory | Open | 2026-12-17 21:50 |  |  |

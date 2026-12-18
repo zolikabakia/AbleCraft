@@ -269,7 +269,7 @@ pub fn scan_hosted(rescan: bool) -> Vec<PluginEntry> {
     }
     v.sort_by(|a, b| a.format.cmp(b.format).then(a.name.to_lowercase().cmp(&b.name.to_lowercase())));
     save_list(&v);
-    if let Ok(mut g) = LIST.lock() {
+    if let Ok(mut g) = LIST.list.lock() {
         *g = Some(v.clone());
     }
     v
@@ -336,26 +336,61 @@ pub fn saved_list() -> Option<Vec<PluginEntry>> {
     Some(v)
 }
 
-/// The plug-ins to show in the browser: the last scan's saved list, or a fresh scan the first
-/// time (never loading a plug-in binary just to list them).
+/// The plug-ins to show in the browser: the last scan's saved list, read without loading any
+/// plug-in. With none saved (a first start, or the list deleted), the first scan - which loads
+/// every plug-in binary - runs on a thread of its own and the list is empty until it ends: it
+/// ran in a frame, so the window froze for the whole scan, and for good on a plug-in that hangs
+/// while it loads (#652).
 pub fn list() -> Vec<PluginEntry> {
-    // (kept in memory after the first read: the browser and Settings ask every frame, and a
-    // file read and parse each time made the window stutter; a scan replaces it)
-    if let Some(v) = LIST.lock().ok().and_then(|g| g.clone()) {
-        return v;
-    }
-    let v = match saved_list() {
-        Some(v) => v,
-        None => scan_hosted(false),
-    };
-    if let Ok(mut g) = LIST.lock() {
-        *g = Some(v.clone());
-    }
-    v
+    list_in(&LIST, || if hosting_disabled() { Some(vec![]) } else { saved_list() }, || scan_hosted(false))
 }
 
-/// The plug-in list read or scanned last (see `list`).
-static LIST: std::sync::Mutex<Option<Vec<PluginEntry>>> = std::sync::Mutex::new(None);
+/// Whether the first plug-in scan (see `list`) is still running.
+pub fn first_scan_running() -> bool {
+    LIST.scanning.load(Ordering::Acquire)
+}
+
+/// The plug-in list read or scanned last, and whether the first scan runs.
+struct PluginList {
+    list: std::sync::Mutex<Option<Vec<PluginEntry>>>,
+    scanning: std::sync::atomic::AtomicBool,
+}
+
+static LIST: PluginList = PluginList { list: std::sync::Mutex::new(None), scanning: std::sync::atomic::AtomicBool::new(false) };
+
+/// `list` for `st`: `saved` reads the saved list, `scan` makes one (on a thread of its own).
+fn list_in(st: &'static PluginList, saved: impl FnOnce() -> Option<Vec<PluginEntry>>, scan: fn() -> Vec<PluginEntry>) -> Vec<PluginEntry> {
+    // (kept in memory after the first read: the browser and Settings ask every frame, and a
+    // file read and parse each time made the window stutter; a scan replaces it)
+    if let Some(v) = st.list.lock().ok().and_then(|g| g.clone()) {
+        return v;
+    }
+    if st.scanning.load(Ordering::Acquire) {
+        return vec![];
+    }
+    if let Some(v) = saved() {
+        if let Ok(mut g) = st.list.lock() {
+            *g = Some(v.clone());
+        }
+        return v;
+    }
+    if st.scanning.swap(true, Ordering::AcqRel) {
+        return vec![];
+    }
+    let started = std::thread::Builder::new().name("plug-in scan".into()).spawn(move || {
+        // (a scan that panics leaves an empty list, not one that waits for good)
+        let v = std::panic::catch_unwind(scan).unwrap_or_default();
+        if let Ok(mut g) = st.list.lock() {
+            *g = Some(v);
+        }
+        st.scanning.store(false, Ordering::Release);
+    });
+    if let Err(e) = started {
+        log::warn!("couldn't start the plug-in scan: {e}");
+        st.scanning.store(false, Ordering::Release);
+    }
+    vec![]
+}
 
 /// A hosted plug-in's parameter table (loads the plug-in binary the first time).
 pub fn info(id: &str) -> Option<&'static PluginInfo> {
@@ -576,10 +611,45 @@ mod tests {
     fn the_plugin_list_is_kept_in_memory() {
         let _ = list();
         let stand_in = PluginEntry { id: "clap:test.kept".into(), name: "Kept".into(), vendor: String::new(), format: "CLAP", category: "Instrument", path: String::new(), version: String::new() };
-        let before = LIST.lock().unwrap().replace(vec![stand_in.clone()]);
+        let before = LIST.list.lock().unwrap().replace(vec![stand_in.clone()]);
         let got = list();
-        *LIST.lock().unwrap() = before;
+        *LIST.list.lock().unwrap() = before;
         assert_eq!(got, vec![stand_in], "served from memory, not read again");
+    }
+
+    /// With no saved list, the first scan runs on a thread of its own: a scan that hangs (a
+    /// plug-in stuck while it loads) leaves the window going, with an empty list until the scan
+    /// ends, and is started once however often the list is asked for (#652).
+    #[test]
+    fn the_first_scan_never_holds_up_the_window() {
+        use std::sync::atomic::{AtomicBool, AtomicUsize};
+        use std::time::{Duration, Instant};
+        static ST: PluginList = PluginList { list: std::sync::Mutex::new(None), scanning: AtomicBool::new(false) };
+        static GO: AtomicBool = AtomicBool::new(false);
+        static SCANS: AtomicUsize = AtomicUsize::new(0);
+        fn hanging_scan() -> Vec<PluginEntry> {
+            SCANS.fetch_add(1, Ordering::SeqCst);
+            // (stuck until let go - or 4 s, so the test ends even when the scan holds it up)
+            let t = Instant::now();
+            while !GO.load(Ordering::Acquire) && t.elapsed() < Duration::from_secs(4) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            vec![PluginEntry { id: "clap:test.scanned".into(), name: "Scanned".into(), vendor: String::new(), format: "CLAP", category: "Special", path: String::new(), version: String::new() }]
+        }
+        let t = Instant::now();
+        for _ in 0..5 {
+            assert!(list_in(&ST, || None, hanging_scan).is_empty(), "empty while the scan runs");
+        }
+        assert!(t.elapsed() < Duration::from_secs(2), "the caller goes on at once: {:?}", t.elapsed());
+        assert!(ST.scanning.load(Ordering::Acquire), "the scan runs");
+        GO.store(true, Ordering::Release);
+        let t = Instant::now();
+        while ST.scanning.load(Ordering::Acquire) && t.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let got = list_in(&ST, || None, hanging_scan);
+        assert_eq!(got.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), ["clap:test.scanned"], "the scan's list once it ends");
+        assert_eq!(SCANS.load(Ordering::SeqCst), 1, "one scan");
     }
 
     #[test]
