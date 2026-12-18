@@ -118,7 +118,9 @@ pub fn export_job(dir: &Path, song: &Song, a: &Value) -> Result<ExportJob, Strin
     }
     // the whole render is held in memory while it is made (about 23 MB a stereo minute at
     // 48 kHz): an assistant's export is held to a length that fits comfortably
-    let minutes = song.arrangement_end().max(song.bar_len()) / song.tempo.max(1.0);
+    // (as the render plays it: through the Song Tempo lane - from the Set's tempo alone, a lane
+    // slowing it down let a render many times the limit through - #650)
+    let minutes = crate::model::secs_between(song, 0.0, song.arrangement_end().max(song.bar_len())) / 60.0;
     let most = MAX_EXPORT_MINUTES * if song.surround { 2.0 / 6.0 } else { 1.0 };
     if minutes > most {
         return Err(format!("the Arrangement is {minutes:.0} minutes long; an assistant's export may be at most {most:.0} minutes (the person can export longer with File > Export Audio)"));
@@ -692,6 +694,27 @@ mod tests {
     fn rpc(server: &mut Server<Studio>, id: u64, method: &str, params: Value) -> Value {
         let line = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}).to_string();
         serde_json::from_str(&server.handle_line(&line).unwrap_or_default()).unwrap_or(Value::Null)
+    }
+
+    /// An assistant's export is measured as it plays, through the Song Tempo lane: a Set at 999
+    /// BPM to beat 3,996 is 4 minutes, but slowed to 20 BPM by its lane far longer - refused, not
+    /// rendered into gigabytes of memory (#650).
+    #[test]
+    fn an_export_is_measured_through_the_tempo_lane() {
+        use crate::model::{AutoLane, AutoPoint, AutoTarget};
+        let dir = std::env::temp_dir().join(format!("ablecraft-mcp-650-{}", std::process::id()));
+        let mut s = Song::empty();
+        s.tempo = 999.0;
+        let t = s.add_track(crate::model::TrackKind::Midi, 0);
+        s.tracks[t].arrangement.push(crate::model::ArrClip::new(0.0, 3_996.0, crate::model::Clip::midi("long", [0, 0, 0], 3_996.0)));
+        let args = json!({"file": "mix.wav"});
+        assert!(export_job(&dir, &s, &args).is_ok(), "4 minutes at 999 BPM");
+        let n = crate::model::tempo_to_norm;
+        s.master.auto.push(AutoLane { target: AutoTarget::Tempo, points: vec![AutoPoint { beat: 0.0, value: n(999.0), curve: 0.0 }, AutoPoint { beat: 4.0, value: n(20.0), curve: 0.0 }], unlinked: 0.0 });
+        let r = export_job(&dir, &s, &args);
+        let _ = std::fs::remove_dir_all(&dir);
+        let e = r.err().expect("slowed to 20 BPM it is far too long");
+        assert!(e.contains("minutes long"), "{e}");
     }
 
     /// A modulator can't be mapped past a plug-in's 256th control: the number is kept in one

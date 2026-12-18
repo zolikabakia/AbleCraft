@@ -39,10 +39,12 @@ practice, but it is not a cryptographic generator.
 
 **Fix:** Add `view.info` and `view.history_panel` to the never-allowed list in `command_level`, next to `view.console`.
 
-### - [ ] 650. An assistant's export length check ignores tempo automation, so a render can take gigabytes of memory (Medium)
+### - [x] 650. An assistant's export length check ignores tempo automation, so a render can take gigabytes of memory (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 2, network, MCP, MIDI)
+- **Fixed:** 2026-12-18 09:31 UTC, on top of commit `93b366ad`. `export_job` measures the Arrangement with `model::secs_between` (through the Song Tempo lane, as the render plays it) instead of beats over the Set's tempo.
+- **To verify:** `mcp::tests::an_export_is_measured_through_the_tempo_lane`: a Set at 999 BPM to beat 3,996 passes (4 minutes) and, with a Tempo lane down to 20 BPM, is refused as too long. The builder saw it fail without the fix.
 
 `src/mcp.rs:121`: `export_job` works out minutes as `arrangement_end / song.tempo` from the base tempo only, while the render follows the Song Tempo automation lane, so the 20-minute memory bound can be passed many times over. Example: with Full permission an assistant builds a Set at 999 BPM with clips to beat 3,996 (about 4 minutes by the check) and Song Tempo automation down to 20 BPM; export_audio renders about 200 minutes, roughly 4.6 GB held in memory.
 
