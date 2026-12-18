@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 602 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 30 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 31 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 6 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 62 | Nothing to verify yet |
+| Open, not fixed (here) | 61 | Nothing to verify yet |
 | Numbered findings | 700 | 602 fully verified (86 %) |
 
 Separately:
@@ -272,7 +272,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 
 | # | Category | Priority | Finding | Status | Found | Fixed | Verified |
 |---|---|---|---|---|---|---|---|
-| 641 | Audio engine | High | After Stop, an Arpeggiator or Note Repeat keeps playing the clip's last keys (#472's fix doesn't cover Stop) | Open | 2026-12-17 21:50 |  |  |
+| 641 | Audio engine | High | After Stop, an Arpeggiator or Note Repeat keeps playing the clip's last keys (#472's fix doesn't cover Stop) | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-18 08:08 |  |
 | 643 | Audio engine | High | A recording in progress is lost when the output device comes back at another sample rate | Open | 2026-12-17 21:50 |  |  |
 | 21 | Audio engine | Medium | The output waits on a lock shared with the input callback | Fixed, not yet verified | 2026-12-03 13:10 | 2026-12-08 15:20 |  |
 | 220 | Audio engine | Medium | After the output device changes rate, recording runs at the wrong speed again | Fixed, not yet verified | 2026-12-04 06:00 | 2026-12-04 07:33 |  |

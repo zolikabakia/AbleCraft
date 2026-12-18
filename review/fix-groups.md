@@ -6,8 +6,8 @@ the record of each finding's status. A group keeps its number for good, so the r
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-18 UTC: 22 groups with open work (68 open or partly fixed findings), and 9
-groups whose findings are all fixed and wait to be verified. 34 grouped findings are fixed and not
+As of 2026-12-18 UTC: 22 groups with open work (67 open or partly fixed findings), and 9
+groups whose findings are all fixed and wait to be verified. 35 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -42,7 +42,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Every path that drops held notes also clears the MIDI effects' and instruments' own note state, and live events keep their order.
 
-- #641 (High): After Stop, an Arpeggiator or Note Repeat keeps playing the clip's last keys (#472's fix doesn't cover Stop)
+- #641 (High - fixed, not yet verified): After Stop, an Arpeggiator or Note Repeat keeps playing the clip's last keys (#472's fix doesn't cover Stop)
 - #655 (Medium): All Sound Off doesn't silence the granular instruments; their release keeps spawning grains (#251's fix doesn't go far enough)
 - #677 (Medium): A note held when MIDI Map mode is switched on keeps sounding
 - #646 (Low): A quick key tap can hang a note when 64 or more live events wait in one callback

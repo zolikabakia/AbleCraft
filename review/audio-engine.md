@@ -44,10 +44,12 @@ count a busy lock as an input underrun.
 
 **Fix:** try the same index first, or build a uid-to-index map once outside the per-track loop, ideally before the lock is taken, in `sync_song`.
 
-### - [ ] 641. After Stop, an Arpeggiator or Note Repeat keeps playing the clip's last keys (#472's fix doesn't cover Stop) (High)
+### - [x] 641. After Stop, an Arpeggiator or Note Repeat keeps playing the clip's last keys (#472's fix doesn't cover Stop) (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 1, audio engine)
+- **Fixed:** 2026-12-18 08:08 UTC, on top of commit `b11606a8`. `DevRt::notes_off` now calls `MidiFxState::forget_notes` on every timed MIDI effect (in rack chains at any depth too, as `notes_off` recurses): its held keys, waiting notes, latched notes, echo counts, sounding note and next step are cleared. Every place the write-up names (Stop, the end of a render, back to Arrangement, `sync_with` stopping a deleted clip) goes through `notes_off`.
+- **To verify:** `engine::routing_engine_tests::stop_silences_an_arpeggiator_on_a_track_and_in_a_rack`: a chord into an Arpeggiator and a synth (on a track, and in a rack chain) plays, Stop, and after the release the output stays silent. The builder saw it fail without the fix for both the rack and the track case.
 
 `src/engine.rs:3132`: `Rt::stop()` clears `tr.held`, so the clip's note-offs never reach the MIDI effects, and `DevRt::notes_off()` (line 5688) never resets `mfx`, while `midi_fx_timed_apply` runs every block whether or not the transport plays. MIDI Echo, Strum, Humanize and Note Duration still fire their queued notes too. The same happens when a render reaches its end (`render_until`, so frozen and exported tails hold arpeggio notes), in `back_to_arrangement`/`back_to_arrangement_track`, and when `sync_with` stops a deleted clip (lines 2726, 2752). Example: a clip plays a chord into an Arpeggiator and a synth and Stop is pressed mid-chord; the arp still holds the keys and keeps sending note-ons with the transport stopped.
 

@@ -115,6 +115,20 @@ struct MidiFxState {
     echo_copies: Vec<(u32, u8, u8)>,
 }
 
+impl MidiFxState {
+    /// Everything a timed MIDI effect holds or waits to play, gone without sending anything
+    /// (at Stop, where every instrument lets its notes go anyway). Keeps the lists' memory.
+    fn forget_notes(&mut self) {
+        self.pending.clear();
+        self.held.clear();
+        self.latched.clear();
+        self.echo_copies.clear();
+        self.sounding = None;
+        self.next_step = None;
+        self.step = 0;
+    }
+}
+
 /// Very small numbers ("denormals") that a fading reverb or filter tail leaves behind are
 /// treated as zero on this thread: the processor handles them many times slower than normal
 /// numbers, which can make a quiet Set use a lot of CPU. Cheap; called at each render.
@@ -5691,6 +5705,12 @@ impl DevRt {
         }
         // (every note it had is let go: none is left to hold a note-off back)
         self.sounding.clear();
+        // a timed MIDI effect forgets the keys it holds and the notes it was to play: the
+        // instruments after it let every note go here too, so its note-offs aren't needed, but
+        // its steps ran on with the transport stopped (#641)
+        if midi_fx_timed(&self.kind) {
+            self.mfx.forget_notes();
+        }
         for c in &mut self.chains {
             for d in &mut c.devs {
                 d.notes_off();
@@ -7753,6 +7773,55 @@ mod routing_engine_tests {
         rt.play();
         rt.render(4_800);
         assert!(rt.tracks[&ua].playing.is_none(), "the deactivated clip stays stopped");
+    }
+
+    /// Stop mid-chord: an Arpeggiator before the synth, and one inside a rack's chain, forget the
+    /// clip's keys - nothing keeps playing with the transport stopped (#641).
+    #[test]
+    fn stop_silences_an_arpeggiator_on_a_track_and_in_a_rack() {
+        let (mut s, ua, _, uc) = set();
+        let chord = |c: &mut Clip| {
+            c.notes = [60u8, 64, 67]
+                .iter()
+                .map(|&pitch| crate::model::Note { pitch, start: 0.0, len: 4.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false })
+                .collect();
+        };
+        let ai = s.tracks.iter().position(|t| t.uid == ua).unwrap();
+        let arp = s.device("midi_arp").expect("arp");
+        s.tracks[ai].devices.insert(0, arp);
+        let ci = s.tracks.iter().position(|t| t.uid == uc).unwrap();
+        let mut rack = s.device("rack").unwrap();
+        let (arp, synth) = (s.device("midi_arp").unwrap(), s.device("subtractive_synth").unwrap());
+        rack.chains = vec![crate::model::Chain { name: "Arp".into(), devices: vec![arp, synth], ..Default::default() }];
+        s.tracks[ci].devices.push(rack);
+        for i in [ai, ci] {
+            let mut c = Clip::midi("chord", [0, 0, 0], 4.0);
+            chord(&mut c);
+            s.tracks[i].slots[0] = Some(c);
+        }
+        s.fix();
+        for solo in [uc, ua] {
+            let mut rt = Rt::new(&s, 48_000.0);
+            rt.play();
+            rt.launch(solo, 0);
+            let mut peak = 0.0f32;
+            for _ in 0..50 {
+                rt.render(480);
+                peak = rt.out.iter().fold(peak, |m, x| m.max(x.abs()));
+            }
+            assert!(peak > 0.01, "the arpeggio plays before Stop: {peak}");
+            rt.stop();
+            // the synth's release fades, then nothing new may start
+            for _ in 0..100 {
+                rt.render(480);
+            }
+            let mut after = 0.0f32;
+            for _ in 0..200 {
+                rt.render(480);
+                after = rt.out.iter().fold(after, |m, x| m.max(x.abs()));
+            }
+            assert!(after < 1e-4, "the arpeggiator keeps playing after Stop ({}): {after}", if solo == ua { "track" } else { "rack" });
+        }
     }
 
     /// Launching a scene leaves a deactivated clip alone, as launching it by itself does (#215).
