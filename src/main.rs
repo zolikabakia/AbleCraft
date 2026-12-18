@@ -181,9 +181,9 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Cli, String> {
             "--mcp" => mode(Mode::Mcp(value(&mut it)), &mut cli)?,
             "--make-demo3" => mode(Mode::MakeDemo3(value(&mut it).unwrap_or_else(|| "demo".into())), &mut cli)?,
             "--make-demo" => mode(Mode::MakeDemo(value(&mut it).unwrap_or_else(|| "demo".into())), &mut cli)?,
-            "--stress" => mode(Mode::Stress(value(&mut it)), &mut cli)?,
-            "--profile" => mode(Mode::Profile(value(&mut it)), &mut cli)?,
-            "--bench" => mode(Mode::Bench(value(&mut it)), &mut cli)?,
+            "--stress" => mode(Mode::Stress(report_name("--stress", value(&mut it))?), &mut cli)?,
+            "--profile" => mode(Mode::Profile(report_name("--profile", value(&mut it))?), &mut cli)?,
+            "--bench" => mode(Mode::Bench(report_name("--bench", value(&mut it))?), &mut cli)?,
             "--help" | "-h" => mode(Mode::Help, &mut cli)?,
             "--version" | "-V" => mode(Mode::Version, &mut cli)?,
             // (older macOS adds a process serial number to a Finder launch)
@@ -228,6 +228,23 @@ fn options_fit(cli: &Cli) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// A report's file name for `--stress`, `--profile` or `--bench`: it must end in `.md` or `.txt`.
+/// The name is the argument after the option, so `--profile "My Song.ablecraft"` wrote the
+/// report over the Set (#687); anything else is refused before a file is touched.
+fn report_name(option: &str, v: Option<String>) -> Result<Option<String>, String> {
+    match v {
+        None => Ok(None),
+        Some(name) => {
+            let lower = name.to_lowercase();
+            if lower.ends_with(".md") || lower.ends_with(".txt") {
+                Ok(Some(name))
+            } else {
+                Err(format!("{option} writes its report to a .md or .txt file, not {name}"))
+            }
+        }
+    }
 }
 
 /// A report written where asked, saying so - or why not (an exit code of 1 then).
@@ -677,7 +694,13 @@ mod cli_tests {
         assert!(p(&["--stress", "--screenshot", "x.png"]).is_err());
         assert!(p(&["--bench", "--control", "0"]).is_err());
         assert!(p(&["--docs", "d", "--arrangement"]).is_err());
-        assert!(p(&["--profile", "a.ablecraft"]).is_err() || p(&["--profile", "r.md", "a.ablecraft"]).is_err());
+        // a Set named after a report option is never taken for the report's name (#687)
+        for opt in ["--profile", "--bench", "--stress"] {
+            assert!(p(&[opt, "a.ablecraft"]).is_err(), "{opt} a.ablecraft");
+            assert!(p(&[opt, "song.als"]).is_err(), "{opt} song.als");
+            assert!(p(&[opt, "r.md", "a.ablecraft"]).is_err(), "{opt} r.md a.ablecraft");
+            assert!(p(&[opt, "r.md"]).is_ok() && p(&[opt, "R.TXT"]).is_ok() && p(&[opt]).is_ok(), "{opt}'s own report names");
+        }
         // (what does fit)
         assert!(p(&["a.ablecraft", "--arrangement", "--screenshot", "x.png", "--control", "0"]).is_ok());
         assert!(p(&["--export", "o.wav", "--loop", "a.ablecraft"]).is_ok());

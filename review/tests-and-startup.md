@@ -25,10 +25,12 @@ result is returned or logged, and buffered log lines can be lost.
 
 **Fix:** run the same shutdown, and `finish_without_teardown` when `hosted_loaded()`, before every early return.
 
-### - [ ] 687. `--bench`, `--profile` or `--stress` followed by a Set name writes the report over the Set (High)
+### - [x] 687. `--bench`, `--profile` or `--stress` followed by a Set name writes the report over the Set (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 7, tests and the rest)
+- **Fixed:** 2026-12-18 07:46 UTC, on top of commit `dec66370`. `report_name` in `src/main.rs` takes a report name for these three modes only if it ends in `.md` or `.txt`; anything else (`a.ablecraft`, `song.als`, a Set after a report name) is refused with an error before any file is touched.
+- **To verify:** `cli_tests::options_that_dont_apply_are_refused` (`cargo test --bin ablecraft cli_tests`) refuses `a.ablecraft`, `song.als` and `r.md a.ablecraft` for each mode and accepts `r.md`, `R.TXT` and no name; the builder saw it fail with the check turned off.
 
 `src/main.rs:184`: The report path of these modes is optional and takes the next argument that isn't an option, and `write_report` calls `std::fs::write` on it unchecked; the test at line 680 even accepts `p(["--profile", "a.ablecraft"])`. Example: `ablecraft --profile "My Song.ablecraft"` replaces the Set with the device profile and prints 'written to My Song.ablecraft'.
 

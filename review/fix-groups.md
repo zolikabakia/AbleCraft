@@ -6,8 +6,8 @@ the record of each finding's status. A group keeps its number for good, so the r
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-18 UTC: 22 groups with open work (69 open or partly fixed findings), and 9
-groups whose findings are all fixed and wait to be verified. 33 grouped findings are fixed and not
+As of 2026-12-18 UTC: 22 groups with open work (68 open or partly fixed findings), and 9
+groups whose findings are all fixed and wait to be verified. 34 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -69,7 +69,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** One argument parser with clear errors, used by every mode.
 
-- #687 (High): `--bench`, `--profile` or `--stress` followed by a Set name writes the report over the Set
+- #687 (High - fixed, not yet verified): `--bench`, `--profile` or `--stress` followed by a Set name writes the report over the Set
 - #688 (Low): Opening a Set while AbleCraft runs turns over the log files, pushing out the running window's log
 - #506 (Low - fixed, not yet verified): A launch whose hand-over write fails takes the single-instance socket from the copy still running
 

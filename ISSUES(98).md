@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 602 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 29 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 30 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 6 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 63 | Nothing to verify yet |
+| Open, not fixed (here) | 62 | Nothing to verify yet |
 | Numbered findings | 700 | 602 fully verified (86 %) |
 
 Separately:
@@ -341,7 +341,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 665 | Song model and editing | Medium | Copy, Paste and Duplicate Time straighten bent automation | Open | 2026-12-17 21:50 |  |  |
 | 666 | Song model and editing | Medium | Consolidate drops every unlinked clip envelope (#154's fix covers only linked ones) | Open | 2026-12-17 21:50 |  |  |
 | 667 | Song model and editing | Low | Consolidating MIDI clips with different grooves loses the swing (#154's fix covers only matching grooves) | Open | 2026-12-17 21:50 |  |  |
-| 687 | Tests and startup | High | `--bench`, `--profile` or `--stress` followed by a Set name writes the report over the Set | Open | 2026-12-17 21:50 |  |  |
+| 687 | Tests and startup | High | `--bench`, `--profile` or `--stress` followed by a Set name writes the report over the Set | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-18 07:46 |  |
 | 439 | Tests and startup | Medium | The command-line modes can hang on exit after loading a hosted plug-in | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 21:13 |  |
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
 | 688 | Tests and startup | Low | Opening a Set while AbleCraft runs turns over the log files, pushing out the running window's log | Open | 2026-12-17 21:50 |  |  |
