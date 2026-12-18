@@ -49,6 +49,7 @@ Written 2026-12-17 from `ISSUES(98).md` (#635 verified since, #338 found fixed o
 | 563 | Install a release, then run the setup of an older one. | It says the installed one is newer, and asks before replacing it. |
 | 558 | (Only when a pre-release, such as 0.3.200-beta, is built.) | The setup is made and installs. |
 | 342 | Run a newer setup over an earlier install. | It asks to update and installs into the same folder as before. |
+| 690 | In a new, unsaved Set record a short take, then save the Set in Documents. Uninstall and answer Yes to removing the settings. | Reopening the Set (after installing again) plays the take; `%APPDATA%\AbleCraft` keeps Recorded but no longer has the settings, logs, Autosave or User Library. |
 
 ## On Linux
 

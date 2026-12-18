@@ -168,10 +168,55 @@ begin
   Result := MsgBox(msg, mbConfirmation, MB_YESNO) = IDYES;
 end;
 
+// The folders in AbleCraft's own folder that keep recordings, renders and sounds a Set saved
+// elsewhere may still use: a take recorded (or a track frozen, bounced, sliced, consolidated or
+// separated) before its Set had a file goes there, and a save doesn't copy it beside the Set.
+// Removing the settings leaves them (#690).
+function KeptAtUninstall(Name: String): Boolean;
+begin
+  Result := (CompareText(Name, 'Recorded') = 0) or (CompareText(Name, 'Frozen') = 0)
+    or (CompareText(Name, 'Bounced') = 0) or (CompareText(Name, 'Sliced') = 0)
+    or (CompareText(Name, 'Consolidated') = 0) or (CompareText(Name, 'Separated') = 0)
+    or (CompareText(Name, 'SoundFonts') = 0) or (CompareText(Name, 'Showcase') = 0)
+    or (CompareText(Name, 'Core Library') = 0) or (CompareText(Name, 'MCP') = 0);
+end;
+
+// Everything else in the folder goes (settings, logs, autosaves, the User Library, the plug-in
+// list); the folder itself only when nothing is left in it.
+procedure RemoveSettings(Dir: String);
+var
+  F: TFindRec;
+  Names: TStringList;
+  i: Integer;
+begin
+  Names := TStringList.Create;
+  try
+    if FindFirst(Dir + '\*', F) then
+    try
+      repeat
+        if (F.Name <> '.') and (F.Name <> '..') and not KeptAtUninstall(F.Name) then
+          Names.Add(F.Name);
+      until not FindNext(F);
+    finally
+      FindClose(F);
+    end;
+    for i := 0 to Names.Count - 1 do
+      if DirExists(Dir + '\' + Names[i]) then
+        DelTree(Dir + '\' + Names[i], True, True, True)
+      else
+        DeleteFile(Dir + '\' + Names[i]);
+  finally
+    Names.Free;
+  end;
+  RemoveDir(Dir);
+end;
+
 // Uninstalling: the settings, library and autosaves stay unless the person asks to remove them.
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if (CurUninstallStep = usPostUninstall) and not UninstallSilent() then
-    if MsgBox('Also remove AbleCraft''s settings, User Library and autosaves?' + #13#10 + '(Your Sets elsewhere are not touched.)', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
-      DelTree(ExpandConstant('{userappdata}\AbleCraft'), True, True, True);
+    if MsgBox('Also remove AbleCraft''s settings, User Library and autosaves?' + #13#10
+      + '(Your Sets elsewhere are not touched, nor the recordings and renders they may use in '
+      + ExpandConstant('{userappdata}\AbleCraft') + '.)', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
+      RemoveSettings(ExpandConstant('{userappdata}\AbleCraft'));
 end;

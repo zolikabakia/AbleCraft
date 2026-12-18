@@ -622,6 +622,31 @@ mod packaging_tests {
         assert!(checked > 20, "only {checked} built-in files found");
     }
 
+    /// Removing the settings at uninstall (Windows) keeps the folders in AbleCraft's own folder
+    /// that hold recordings, renders and sounds a Set saved elsewhere may use, and doesn't
+    /// delete the whole folder: a take recorded before its Set had a file went with it (#690).
+    #[test]
+    fn uninstall_keeps_the_audio_sets_may_use() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let iss = std::fs::read_to_string(root.join("tools/ablecraft-setup.iss")).expect("the setup script");
+        let mut src = String::new();
+        for f in std::fs::read_dir(root.join("src")).unwrap().flatten() {
+            if f.path().extension().is_some_and(|x| x == "rs") {
+                src.push_str(&std::fs::read_to_string(f.path()).unwrap_or_default());
+            }
+        }
+        let kept = |name: &str| iss.contains(&format!("CompareText(Name, '{name}') = 0"));
+        for name in ["Recorded", "Frozen", "Bounced", "Sliced", "Consolidated", "Separated", "SoundFonts", "Showcase", "Core Library", "MCP"] {
+            assert!(src.contains(&format!("app_dir().join(\"{name}\")")), "{name}: no longer a folder AbleCraft writes - update this list");
+            assert!(kept(name), "the uninstaller deletes {name}, which Sets may use");
+        }
+        // (and the settings themselves still go)
+        for name in ["Autosave", "User Library", "logs"] {
+            assert!(!kept(name), "{name} is kept at uninstall");
+        }
+        assert!(!iss.contains("DelTree(ExpandConstant('{userappdata}\\AbleCraft')"), "the whole folder is deleted");
+    }
+
     /// Every vendored crate still has every file its `.cargo-checksum.json` lists. A copy once
     /// lost `vendor/crates/cc/src/target/` (a folder named like build output): Windows kept
     /// building from its cache, but a fresh Linux build stopped on the missing files.

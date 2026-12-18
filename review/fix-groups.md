@@ -6,8 +6,8 @@ the record of each finding's status. A group keeps its number for good, so the r
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-18 UTC: 22 groups with open work (64 open or partly fixed findings), and 9
-groups whose findings are all fixed and wait to be verified. 38 grouped findings are fixed and not
+As of 2026-12-18 UTC: 22 groups with open work (63 open or partly fixed findings), and 9
+groups whose findings are all fixed and wait to be verified. 39 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -17,7 +17,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Signing, notarization, runtime and file associations per platform.
 
 - #103 (High): The macOS builds are not notarized, so macOS blocks them
-- #690 (High): Removing settings at uninstall also deletes recordings and renders that saved Sets still use
+- #690 (High - fixed, not yet verified): Removing settings at uninstall also deletes recordings and renders that saved Sets still use
 - #16 (Medium): The Windows program is not signed, so SmartScreen warns about it
 - #342 (Medium - fixed in part, see #559): Installing a newer version gives no update prompt, and the install location is not remembered
 - #689 (Medium): A Linux update can delete the program it has just installed when two paths name the same folder
