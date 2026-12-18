@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 602 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 38 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 39 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 7 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 53 | Nothing to verify yet |
+| Open, not fixed (here) | 52 | Nothing to verify yet |
 | Numbered findings | 700 | 602 fully verified (86 %) |
 
 Separately:
@@ -283,7 +283,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 699 | Audio engine | Low | Syncing the engine still compares every track with every other when it drops removed tracks (#338's fix doesn't cover it) | Open | 2026-12-17 22:58 |  |  |
 | 646 | Audio engine | Low | A quick key tap can hang a note when 64 or more live events wait in one callback | Open | 2026-12-17 21:50 |  |  |
 | 652 | Security and network | High | With no saved plug-in list, the first listing loads every plug-in binary on the interface thread, and a hanging plug-in hangs every launch | Fixed in part (the scan runs off the window thread; a hanging plug-in still stops the list) | 2026-12-17 21:50 | 2026-12-18 08:26 |  |
-| 648 | Security and network | Medium | Turning on Network Sync's Start/Stop Sync while the session plays leaves its transport state stale | Open | 2026-12-17 21:50 |  |  |
+| 648 | Security and network | Medium | Turning on Network Sync's Start/Stop Sync while the session plays leaves its transport state stale | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-18 09:17 |  |
 | 649 | Security and network | Medium | With Play & navigate permission an assistant can change saved settings through view.info and view.history_panel (#604 again) | Open | 2026-12-17 21:50 |  |  |
 | 650 | Security and network | Medium | An assistant's export length check ignores tempo automation, so a render can take gigabytes of memory | Open | 2026-12-17 21:50 |  |  |
 | 6 | Security and network | Low | Access tokens come from a hasher, not the system's random source | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-05 22:43 |  |

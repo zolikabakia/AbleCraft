@@ -17,10 +17,12 @@ practice, but it is not a cryptographic generator.
 
 **Fix:** `getrandom::fill(&mut [0u8; 32])` and hex-encode it.
 
-### - [ ] 648. Turning on Network Sync's Start/Stop Sync while the session plays leaves its transport state stale (Medium)
+### - [x] 648. Turning on Network Sync's Start/Stop Sync while the session plays leaves its transport state stale (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 2, network, MCP, MIDI)
+- **Fixed:** 2026-12-18 09:17 UTC, on top of commit `7c4142d6`. `State::take` always keeps the session's transport in `run` (with its stamp); only counting a start or stop to act on (`run_events`) still needs Start/Stop Sync on. `net_frame` already sends a change only when the transport changes here, so switching the option on sends nothing by itself.
+- **To verify:** `netsync::tests::start_stop_sync_switched_on_later_knows_the_session` (a copy without Start/Stop Sync knows the session started and doesn't act; switched on and stopped by hand, its stop stops the other copy), with `the_last_change_wins` now expecting the stop to be known but not acted on. The builder saw the new test fail with the old gate.
 
 `src/netsync.rs:284`: `State::take` updates `self.run` only when `start_stop` is on (or while joining), so with it off `run` goes stale while `run_st` moves on. `net_frame` (app.rs:6974) calls `set_run` only when `st.run != rv.playing`, and `take` counts a run event only when `p.run != self.run`, both against the stale value. Example: copy C joins a stopped session with Start/Stop Sync off; copy A starts; C is started by hand and then turns Start/Stop Sync on. Stop on C sends nothing and A plays on; later A stops and C plays on.
 

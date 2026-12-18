@@ -189,6 +189,7 @@ pub struct State {
     pub id: u64,
     pub tempo: f64,
     pub tempo_st: Stamp,
+    /// whether the session plays (known with Start/Stop Sync off too; acted on only with it on)
     pub run: bool,
     pub run_st: Stamp,
     /// Start/Stop Sync on here
@@ -281,9 +282,10 @@ impl State {
             if !fresh && self.start_stop && p.run != self.run {
                 self.run_events += 1;
             }
-            if self.start_stop || fresh {
-                self.run = p.run;
-            }
+            // (the session's transport is always kept - only acting on it waits for Start/Stop
+            // Sync: kept only with it on, a copy switching it on later compared against a stale
+            // state and sent nothing - #648)
+            self.run = p.run;
             self.run_st = p.run_st;
         }
     }
@@ -755,14 +757,41 @@ mod tests {
         a.take(&msg(&b));
         assert!(!a.run);
         assert_eq!(a.run_events, 1);
-        // without Start/Stop Sync the stop is not taken
+        // without Start/Stop Sync the stop is known but not acted on
         let mut c = State::new(3);
         c.take(&msg(&a));
         c.run = true;
         b.set_run(true);
         b.set_run(false);
         c.take(&msg(&b));
-        assert!(c.run && c.run_events == 0);
+        assert!(!c.run && c.run_events == 0);
+    }
+
+    /// A copy without Start/Stop Sync still knows whether the session plays: switched on later,
+    /// its stop reaches the others (it compared against a start/stop it never took, and sent
+    /// nothing - #648).
+    #[test]
+    fn start_stop_sync_switched_on_later_knows_the_session() {
+        let msg = |s: &State| Packet { id: s.id, tempo: s.tempo, tempo_st: s.tempo_st, run: s.run, run_st: s.run_st, ..packet() };
+        let mut a = State::new(1);
+        a.start_stop = true;
+        let mut c = State::new(3);
+        // c joins the stopped session with Start/Stop Sync off (the two hear each other); a starts
+        a.take(&msg(&c));
+        c.take(&msg(&a));
+        a.set_run(true);
+        c.take(&msg(&a));
+        assert!(c.run, "c knows the session plays");
+        assert_eq!(c.run_events, 0, "without Start/Stop Sync it doesn't act on it");
+        // c, started by hand, switches Start/Stop Sync on and is stopped by hand: the window sends
+        // the stop when the session's state differs from its own (as `net_frame` does)
+        c.start_stop = true;
+        let playing_here = false;
+        if c.run != playing_here {
+            c.set_run(playing_here);
+        }
+        a.take(&msg(&c));
+        assert!(!a.run && a.run_events == 1, "a stops with c");
     }
 
     #[test]
