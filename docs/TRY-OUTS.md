@@ -22,6 +22,7 @@ Written 2026-12-17 from `ISSUES(98).md` (#635 verified since, #338 found fixed o
 |---|---|---|
 | 21 | Arm an audio track with monitoring on, play the Set for a minute while singing or playing into the input. | No crackles or dropouts that weren't there with the input off. |
 | 220 | Record on an audio track, then switch the output device to one at another sample rate (for example 44.1 kHz headphones after a 48 kHz interface) and record again. | The second take plays back at the right speed and pitch. |
+| 643 | Record on an audio track and, while it records, switch the output device (or connect headphones that become the default) to one at another sample rate. | The transport stops, and what was recorded until then is a clip on the track that plays at the right speed and pitch. |
 
 ## With a hosted plug-in (VST3 or CLAP)
 

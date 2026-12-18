@@ -6,8 +6,8 @@ the record of each finding's status. A group keeps its number for good, so the r
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-18 UTC: 22 groups with open work (67 open or partly fixed findings), and 9
-groups whose findings are all fixed and wait to be verified. 35 grouped findings are fixed and not
+As of 2026-12-18 UTC: 22 groups with open work (66 open or partly fixed findings), and 9
+groups whose findings are all fixed and wait to be verified. 36 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -32,7 +32,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Keep takes and recording state through engine rebuilds and stops, refuse frozen tracks, and key and time recorded notes one way.
 
-- #643 (High): A recording in progress is lost when the output device comes back at another sample rate
+- #643 (High - fixed, not yet verified): A recording in progress is lost when the output device comes back at another sample rate
 - #672 (Medium): The Arm buttons work on frozen tracks, and what is recorded is lost at Unfreeze (#616's fix doesn't cover the buttons)
 - #675 (Medium): Stop All Clips, a mapped Stop All and an empty grid pad keep a session slot recording
 - #676 (Medium): Two held notes of the same pitch on different channels or ports record as one

@@ -6197,6 +6197,12 @@ impl App {
     /// In, with In set to Ext. In); armed tracks record while Record is on and the transport
     /// runs; when recording stops their takes become audio clips in the arrangement.
     pub fn audio_input_tick(&mut self) {
+        // takes recorded before the output came back at another rate: saved at their own rate
+        // (#643)
+        let old_rate = std::mem::take(&mut self.engine.lock().old_rate_takes);
+        for old in old_rate {
+            self.place_old_rate_takes(old);
+        }
         let slot_recs: Vec<u64> = self.engine.lock().slot_rec.keys().copied().collect();
         // session slot takes end when the transport halts (or their track is disarmed)
         for uid in &slot_recs {
@@ -6227,9 +6233,10 @@ impl App {
             self.input_failed = false;
         }
         let rec = self.record && self.rv.playing && self.engine.input_open();
-        let takes = {
+        let (takes, sr, lat) = {
             let mut rt = self.engine.lock();
             rt.rec_on = rec;
+            let (sr, lat) = (rt.sr, rt.rec_latency);
             if self.was_rec && !rec {
                 // slot takes stay for their slots
                 let keep: Vec<u64> = rt.slot_rec.keys().copied().collect();
@@ -6241,14 +6248,33 @@ impl App {
                 }
                 drop(rt);
                 // (put together here, outside the lock)
-                all.into_iter().map(|(u, (at, tk))| (u, (at, tk.into_vec()))).collect()
+                (all.into_iter().map(|(u, (at, tk))| (u, (at, tk.into_vec()))).collect(), sr, lat)
             } else {
-                HashMap::new()
+                (HashMap::new(), sr, lat)
             }
         };
         self.was_rec = rec;
         if !takes.is_empty() {
-            self.place_audio_takes(takes);
+            self.place_audio_takes(takes, sr, lat);
+        }
+    }
+
+    /// Takes left by a rebuild of the engine at another output rate (#643): a session slot's
+    /// take goes into its slot, the others into the arrangement where they began, each saved at
+    /// the rate it was recorded at.
+    fn place_old_rate_takes(&mut self, old: crate::engine::OldRateTakes) {
+        let mut arr = HashMap::new();
+        for (uid, (at, tk)) in old.takes {
+            let data = tk.into_vec();
+            match old.slots.get(&uid) {
+                Some(&slot) => self.place_slot_take(uid, slot, data, old.sr, old.rec_latency),
+                None => {
+                    arr.insert(uid, (at, data));
+                }
+            }
+        }
+        if !arr.is_empty() {
+            self.place_audio_takes(arr, old.sr, old.rec_latency);
         }
     }
 
@@ -6287,15 +6313,21 @@ impl App {
             (s, rt.takes.remove(&uid))
         };
         let Some((_, data)) = take.map(|(at, tk)| (at, tk.into_vec())) else { return };
-        let Some(ti) = self.song.tracks.iter().position(|t| t.uid == uid) else { return };
-        // drop the frames the input arrived late by
         let (sr, lat) = {
             let rt = self.engine.lock();
-            (rt.sr as f64, rt.rec_latency)
+            (rt.sr, rt.rec_latency)
         };
-        let lat = (lat as f64 + self.prefs.driver_comp_ms as f64 * sr / 1000.0).max(0.0) as usize;
+        self.place_slot_take(uid, slot, data, sr, lat);
+    }
+
+    /// A finished slot take (interleaved stereo frames recorded at `sr`, arriving `rec_latency`
+    /// frames late) made a looping clip in its slot, playing on if the transport runs.
+    fn place_slot_take(&mut self, uid: u64, slot: usize, data: Vec<f32>, sr: f32, rec_latency: f32) {
+        let Some(ti) = self.song.tracks.iter().position(|t| t.uid == uid) else { return };
+        // drop the frames the input arrived late by
+        let lat = (rec_latency as f64 + self.prefs.driver_comp_ms as f64 * sr as f64 / 1000.0).max(0.0) as usize;
         let (_, data) = crate::model::trim_take(0.0, &data, 1.0, lat, None, None);
-        if let Some(mut clip) = self.take_to_clip(ti, &data) {
+        if let Some(mut clip) = self.take_to_clip(ti, &data, sr) {
             clip.looping = true;
             if let Some(sl) = self.song.tracks[ti].slots.get_mut(slot) {
                 *sl = Some(clip);
@@ -6310,12 +6342,13 @@ impl App {
     }
 
     /// A recorded take (interleaved stereo frames) saved as a WAV in the Set's Samples/Recorded
-    /// folder and read back as an audio clip named after the track.
-    fn take_to_clip(&mut self, ti: usize, data: &[f32]) -> Option<Clip> {
+    /// folder and read back as an audio clip named after the track. `sr`: the rate it was
+    /// recorded at.
+    fn take_to_clip(&mut self, ti: usize, data: &[f32], sr: f32) -> Option<Clip> {
         if data.len() < 2 * 256 {
             return None;
         }
-        let sr = (self.engine.lock().sr as u32).max(8000);
+        let sr = (sr as u32).max(8000);
         let dir = match &self.path {
             Some(p) => p.parent().map(|d| d.join("Samples").join("Recorded")).unwrap_or_else(|| crate::prefs::app_dir().join("Recorded")),
             None => crate::prefs::app_dir().join("Recorded"),
@@ -6344,14 +6377,12 @@ impl App {
     }
 
     /// Recorded takes (track id -> start beat, interleaved stereo frames) written as WAV files
-    /// in the Set's Samples/Recorded folder and placed as audio clips where they began.
-    pub fn place_audio_takes(&mut self, takes: HashMap<u64, (f64, Vec<f32>)>) {
+    /// in the Set's Samples/Recorded folder and placed as audio clips where they began. `rec_sr`
+    /// is the rate they were recorded at, `rec_latency` how late (frames) the input arrived.
+    pub fn place_audio_takes(&mut self, takes: HashMap<u64, (f64, Vec<f32>)>, rec_sr: f32, rec_latency: f32) {
         let mut made = 0;
         // latency (measured, plus Driver Error Compensation) and the punch-in / punch-out points
-        let (sr, lat) = {
-            let rt = self.engine.lock();
-            (rt.sr as f64, rt.rec_latency)
-        };
+        let (sr, lat) = (rec_sr as f64, rec_latency);
         let lat = (lat as f64 + self.prefs.driver_comp_ms as f64 * sr / 1000.0).max(0.0) as usize;
         let fpb = sr * 60.0 / self.song.tempo.max(1.0);
         let (ls, le) = (self.song.loop_start, self.song.loop_start + self.song.loop_len);
@@ -6360,7 +6391,7 @@ impl App {
         for (uid, (start, data)) in takes {
             let (start, data) = crate::model::trim_take(start, &data, fpb, lat, pin, pout);
             let Some(ti) = self.song.tracks.iter().position(|t| t.uid == uid) else { continue };
-            let Some(clip) = self.take_to_clip(ti, &data) else { continue };
+            let Some(clip) = self.take_to_clip(ti, &data, rec_sr) else { continue };
             let len = clip.length;
             let ac = ArrClip::new(start, len, clip);
             let tr = &mut self.song.tracks[ti];
@@ -8060,14 +8091,51 @@ mod app_tests {
         app.song.tracks[a].name = "Vox".into();
         app.song.tracks[b].name = "Vox".into();
         let data = vec![0.1f32; 4_096];
-        let ca = app.take_to_clip(a, &data).expect("a take");
-        let cb = app.take_to_clip(b, &data).expect("a take");
+        let ca = app.take_to_clip(a, &data, 48_000.0).expect("a take");
+        let cb = app.take_to_clip(b, &data, 48_000.0).expect("a take");
         let (pa, pb) = (ca.audio.unwrap().path, cb.audio.unwrap().path);
         let _ = std::fs::remove_dir_all(&dir);
         assert_ne!(pa, pb);
         // (named with the track: the same millisecond can't give one name)
         let (ua, ub) = (app.song.tracks[a].uid, app.song.tracks[b].uid);
         assert!(pa.contains(&format!(" {ua} ")) && pb.contains(&format!(" {ub} ")), "{pa} {pb}");
+    }
+
+    /// The output comes back at another rate mid-recording: the engine is built again, and what
+    /// was recorded becomes clips - one in the arrangement where it began, one in its session
+    /// slot - each as long as it was at the rate it was recorded at (#643).
+    #[test]
+    fn takes_survive_the_output_coming_back_at_another_rate() {
+        let dir = std::env::temp_dir().join(format!("ablecraft-rate-takes-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let mut app = App::for_tests();
+        app.path = Some(dir.join("Set.ablecraft"));
+        app.prefs.driver_comp_ms = 0.0;
+        let a = app.song.add_track(TrackKind::Audio, 0);
+        let b = app.song.add_track(TrackKind::Audio, 1);
+        app.song.tracks[b].slots = vec![None; 4];
+        let (ua, ub) = (app.song.tracks[a].uid, app.song.tracks[b].uid);
+        app.engine.sync_song(&app.song);
+        let old_sr = {
+            let mut rt = app.engine.lock();
+            rt.rebuild_at(44_100.0);
+            rt.rec_latency = 0.0;
+            // one second recorded on each track, at 44.1 kHz
+            rt.takes.insert(ua, (4.0, crate::engine::Take::from_vec(vec![0.1; 2 * 44_100])));
+            rt.takes.insert(ub, (0.0, crate::engine::Take::from_vec(vec![0.1; 2 * 44_100])));
+            rt.slot_rec.insert(ub, 0);
+            rt.rebuild_at(48_000.0);
+            44_100.0
+        };
+        app.audio_input_tick();
+        let _ = std::fs::remove_dir_all(&dir);
+        let second = app.song.tempo / 60.0;
+        let arr = app.song.tracks[a].arrangement.iter().find(|c| c.clip.audio.is_some()).expect("the arrangement take is kept");
+        assert!((arr.start - 4.0).abs() < 1e-9, "where it began: {}", arr.start);
+        assert!((arr.len - second).abs() < 1e-3, "one second at {old_sr} Hz: {} beats, not {second}", arr.len);
+        let slot = app.song.tracks[b].slots[0].as_ref().expect("the slot take is kept");
+        assert!(slot.looping && (slot.length - second).abs() < 1e-3, "one second in its slot: {} beats", slot.length);
+        assert!(app.engine.lock().old_rate_takes.is_empty(), "handed over once");
     }
 
     /// A clip of audio with no frames (a recording stopped at once) is drawn without a crash:

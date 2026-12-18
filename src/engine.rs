@@ -1321,6 +1321,24 @@ impl Take {
         }
         v
     }
+
+    /// (tests: a take already recorded)
+    #[cfg(test)]
+    pub fn from_vec(v: Vec<f32>) -> Take {
+        Take { chunks: vec![v] }
+    }
+}
+
+/// The takes recorded before the output came back at another rate: the engine is built again
+/// at the new rate (and its transport stops), so the screen saves them as clips at the rate
+/// they were recorded at, not lost with the old engine (#643).
+pub struct OldRateTakes {
+    pub sr: f32,
+    pub rec_latency: f32,
+    /// track id -> (start beat, take), as `Rt::takes`
+    pub takes: HashMap<u64, (f64, Take)>,
+    /// the ones recording into a session slot (track id -> slot), as `Rt::slot_rec`
+    pub slots: HashMap<u64, usize>,
 }
 
 pub struct Rt {
@@ -1418,6 +1436,8 @@ pub struct Rt {
     /// When each slot take starts (session clock, beats): the next launch quantization step
     /// after the slot's record button was pressed.
     pub slot_rec_from: HashMap<u64, f64>,
+    /// Takes left by a rebuild at another output rate, for the screen to save (#643).
+    pub old_rate_takes: Vec<OldRateTakes>,
     prev_ret: Vec<Vec<Vec<f32>>>,
     /// Sidechain sources: each listened-to track's sound after its devices (this block's for
     /// tracks already done, the last block's for the rest - a few milliseconds)
@@ -2582,6 +2602,7 @@ impl Rt {
             out_frames: 0,
             slot_rec: HashMap::new(),
             slot_rec_from: HashMap::new(),
+            old_rate_takes: Vec::new(),
             prev_ret: vec![],
             sc_bus: HashMap::new(),
             route_taps: vec![],
@@ -3169,7 +3190,8 @@ impl Rt {
     /// The engine built again at a new output rate, for the same Set: what the rebuild must not
     /// lose is kept - the readout, the metronome, the MIDI outputs and their names, Chase MIDI
     /// Notes, MIDI clock out and each hosted plug-in's state - and the notes out to hardware
-    /// synths end first. The engine's copy of the Set keeps no Groove Pool, so building from
+    /// synths end first. The takes recorded so far wait in `old_rate_takes` for the screen to
+    /// save at their own rate. The engine's copy of the Set keeps no Groove Pool, so building from
     /// it doesn't groove the notes twice.
     pub(crate) fn rebuild_at(&mut self, sr: f32) {
         let song = (*self.song).clone();
@@ -3200,7 +3222,19 @@ impl Rt {
         for tr in self.tracks.values_mut() {
             take_states(&mut tr.devs, &mut states);
         }
+        // (what was recorded goes to the screen with its own rate: the new engine records
+        // nothing at the old one - #643)
+        let mut old_rate_takes = std::mem::take(&mut self.old_rate_takes);
+        if !self.takes.is_empty() {
+            old_rate_takes.push(OldRateTakes {
+                sr: self.sr,
+                rec_latency: self.rec_latency,
+                takes: std::mem::take(&mut self.takes),
+                slots: std::mem::take(&mut self.slot_rec),
+            });
+        }
         *self = Rt::new(&song, sr);
+        self.old_rate_takes = old_rate_takes;
         self.keep_readout(readout);
         self.metronome = metronome;
         // (the same Set: its hand-over count stays)

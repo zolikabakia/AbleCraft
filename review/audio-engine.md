@@ -64,10 +64,12 @@ count a busy lock as an input underrun.
 
 **Fix:** Render at most the frames left until `end` (as `loop_cut` does for the live loop), or check against `end` per CHUNK.
 
-### - [ ] 643. A recording in progress is lost when the output device comes back at another sample rate (High)
+### - [x] 643. A recording in progress is lost when the output device comes back at another sample rate (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 1, audio engine)
+- **Fixed:** 2026-12-18 08:18 UTC, on top of commit `841a8205`. `rebuild_at` hands the takes recorded so far (with their slots, the old rate and the old recording latency) to `Rt::old_rate_takes` instead of dropping them; `App::audio_input_tick` picks them up each frame and saves each as a clip at the rate it was recorded at: a slot take in its slot (`place_slot_take`), the rest in the arrangement where they began (`place_audio_takes`, which now takes the rate and latency). The transport still stops at the rebuild, so recording ends there and goes on as a new take only when Play and Record are pressed again.
+- **To verify:** `app::app_tests::takes_survive_the_output_coming_back_at_another_rate`: a second recorded at 44.1 kHz on two tracks (one into a session slot), the engine rebuilt at 48 kHz, then one screen tick: both become clips two beats long at 120 BPM, the arrangement one at beat 4. The builder saw it fail with the hand-over turned off ("the arrangement take is kept") and with the takes saved at the new rate (1.8375 beats). A try-out with a real device changing rate mid-recording is still worth doing.
 
 `src/engine.rs:3189`: `Engine::open` calls `rebuild_at`, which does `*self = Rt::new(&song, sr)`. It carries over the readout, metronome, MIDI outputs, chase, clock ports and plug-in states, but drops `takes`, `rec_on`, `slot_rec`/`slot_rec_from`, `spare_chunks` and the transport, so app.rs (line 6236) finds no takes when recording stops. Example: while a vocal is recorded, a Bluetooth headset connects and the default output reopens at another rate through `start_output` (app.rs:7359); the minutes already recorded never become a clip.
 
