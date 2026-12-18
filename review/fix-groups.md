@@ -6,8 +6,8 @@ the record of each finding's status. A group keeps its number for good, so the r
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-18 UTC: 21 groups with open work (57 open or partly fixed findings), and 10
-groups whose findings are all fixed and wait to be verified. 45 grouped findings are fixed and not
+As of 2026-12-18 UTC: 20 groups with open work (56 open or partly fixed findings), and 11
+groups whose findings are all fixed and wait to be verified. 46 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -173,7 +173,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Open, rescan and wake on MIDI ports correctly.
 
-- #647 (Medium): Control-surface and pad-grid lights wait on a full MIDI-out queue while holding the engine lock (#30's fix doesn't cover them)
+- #647 (Medium - fixed, not yet verified): Control-surface and pad-grid lights wait on a full MIDI-out queue while holding the engine lock (#30's fix doesn't cover them)
 - #416 (Medium - fixed, not yet verified): On Windows, Rescan MIDI Inputs drops every keyboard that was already connected
 - #491 (Low - fixed, not yet verified): A MIDI output plugged in or out while the outputs open can be opened twice or skipped
 - #369 (Low - fixed, not yet verified): A MIDI port plugged in while the inputs open can be opened twice or skipped

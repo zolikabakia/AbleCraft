@@ -43,10 +43,12 @@ progress and the Work list of every finding are in [`ISSUES(98).md`](../ISSUES(9
 
 **Fix:** List the ports once, as `MidiIn::open` already does, and connect each one from that list.
 
-### - [ ] 647. Control-surface and pad-grid lights wait on a full MIDI-out queue while holding the engine lock (#30's fix doesn't cover them) (Medium)
+### - [x] 647. Control-surface and pad-grid lights wait on a full MIDI-out queue while holding the engine lock (#30's fix doesn't cover them) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 2, network, MCP, MIDI)
+- **Fixed:** 2026-12-18 09:40 UTC, on top of commit `db2c9837`. `grid_feedback` and `surface_feedback` send through a new `App::send_lights`, which takes a copy of the queue's sender under the engine lock, lets the lock go and uses `try_send`; on a full queue it stops and the caller resets its feedback state, so every light is sent again on a later frame instead of staying wrong.
+- **To verify:** `app::app_tests::surface_lights_never_wait_on_a_full_queue`: with a full queue nobody reads, both feedback calls return at once and the grid's lights are due again. The builder saw it fail with the old waiting send (3.0 s, until the test's watchdog emptied the queue).
 
 `src/app.rs:5995`: `surface_feedback` (line 6034) and `grid_feedback` (line 5995) send with the blocking `SyncSender::send` on the 4096-message MIDI-out queue from `src/midi_out.rs`, and do it under `self.engine.lock()`. midi_out.rs keeps that queue fixed so a stuck port drops messages instead of waiting (#30), but these two senders still wait. Example: a surface's driver hangs inside `c.send`; the audio thread's clock `try_send`s fill the queue; the next frame's `tx.send` blocks for good with the engine locked, and the window and audio hang.
 

@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 602 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 41 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 42 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 7 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 50 | Nothing to verify yet |
+| Open, not fixed (here) | 49 | Nothing to verify yet |
 | Numbered findings | 700 | 602 fully verified (86 %) |
 
 Separately:
@@ -288,7 +288,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 650 | Security and network | Medium | An assistant's export length check ignores tempo automation, so a render can take gigabytes of memory | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-18 09:31 |  |
 | 6 | Security and network | Low | Access tokens come from a hasher, not the system's random source | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-05 22:43 |  |
 | 416 | MIDI | Medium | On Windows, Rescan MIDI Inputs drops every keyboard that was already connected | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-05 22:28 |  |
-| 647 | MIDI | Medium | Control-surface and pad-grid lights wait on a full MIDI-out queue while holding the engine lock (#30's fix doesn't cover them) | Open | 2026-12-17 21:50 |  |  |
+| 647 | MIDI | Medium | Control-surface and pad-grid lights wait on a full MIDI-out queue while holding the engine lock (#30's fix doesn't cover them) | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-18 09:40 |  |
 | 651 | MIDI | Medium | Export MIDI Clip writes deactivated notes as ordinary notes (#379's fix doesn't cover them) | Open | 2026-12-17 21:50 |  |  |
 | 369 | MIDI | Low | A MIDI port plugged in while the inputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 22:28 |  |
 | 444 | MIDI | Low | If opening the MIDI outputs takes more than 3 s, AbleCraft starts with none | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 22:28 |  |

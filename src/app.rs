@@ -5988,18 +5988,29 @@ impl App {
             return;
         }
         let outs: Vec<usize> = self.grid_ports.iter().filter_map(|name| crate::surface::matching_output(name, &self.midi_out_ports)).collect();
-        let rt = self.engine.lock();
-        if let Some(tx) = rt.midi_out.as_ref() {
-            for &port in &outs {
-                for m in &msgs {
-                    let _ = tx.send((port, *m));
-                }
-            }
+        if !self.send_lights(&outs, &msgs) {
+            // (all the lights again next time: some of these didn't go out)
+            self.grid_fb.reset();
         }
-        drop(rt);
         if !outs.is_empty() && !msgs.is_empty() {
             self.remote_out_at = self.ui_now;
         }
+    }
+
+    /// A pad grid's or control surface's light messages out of `outs`, without waiting: the
+    /// engine lock is held only to take the queue, and a full queue (a port stuck) drops the
+    /// rest - false then. They waited on it with the engine locked, and a stuck port hung the
+    /// window and the sound (#647).
+    fn send_lights(&self, outs: &[usize], msgs: &[[u8; 3]]) -> bool {
+        let Some(tx) = self.engine.lock().midi_out.clone() else { return true };
+        for &port in outs {
+            for m in msgs {
+                if let Err(std::sync::mpsc::TrySendError::Full(_)) = tx.try_send((port, *m)) {
+                    return false;
+                }
+            }
+        }
+        true
     }
 
     /// Brings every control surface up to date: its strips (the bank's tracks), the master
@@ -6027,15 +6038,10 @@ impl App {
             return;
         }
         let outs: Vec<usize> = self.surface_ports.iter().filter_map(|name| crate::surface::matching_output(name, &self.midi_out_ports)).collect();
-        let rt = self.engine.lock();
-        if let Some(tx) = rt.midi_out.as_ref() {
-            for &port in &outs {
-                for m in &msgs {
-                    let _ = tx.send((port, *m));
-                }
-            }
+        if !self.send_lights(&outs, &msgs) {
+            // (all the lights and faders again next time: some of these didn't go out)
+            self.surface_fb.reset();
         }
-        drop(rt);
         if !outs.is_empty() && !msgs.is_empty() {
             self.remote_out_at = self.ui_now;
         }
@@ -8099,6 +8105,38 @@ mod app_tests {
         // (named with the track: the same millisecond can't give one name)
         let (ua, ub) = (app.song.tracks[a].uid, app.song.tracks[b].uid);
         assert!(pa.contains(&format!(" {ua} ")) && pb.contains(&format!(" {ub} ")), "{pa} {pb}");
+    }
+
+    /// A pad grid's and a control surface's lights never wait on a full MIDI-out queue (a port
+    /// stuck): they waited with the engine locked, hanging the window and the sound; the ones
+    /// that didn't go out are sent again later (#647).
+    #[test]
+    fn surface_lights_never_wait_on_a_full_queue() {
+        use std::time::{Duration, Instant};
+        let mut app = App::for_tests();
+        for _ in 0..2 {
+            let k = app.song.tracks.len();
+            app.song.add_track(TrackKind::Midi, k);
+        }
+        app.midi_out_ports = vec!["Pads".into()];
+        app.prefs.grid_in = vec!["Pads".into()];
+        app.prefs.surface_in = vec!["Pads".into()];
+        // a queue of one, already full, that nobody reads - until the watchdog empties it
+        let (tx, rx) = std::sync::mpsc::sync_channel::<crate::midi_out::OutMsg>(1);
+        tx.send((0, [0x90, 0, 0])).unwrap();
+        app.engine.lock().midi_out = Some(tx);
+        let watchdog = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(3));
+            while rx.recv_timeout(Duration::from_millis(200)).is_ok() {}
+        });
+        let t = Instant::now();
+        app.grid_feedback();
+        app.surface_feedback();
+        let took = t.elapsed();
+        assert!(took < Duration::from_secs(2), "the lights waited on the full queue: {took:?}");
+        // what didn't go out is sent again: nothing is remembered as sent
+        assert!(!app.grid_fb.update(&crate::surface::grid::View::default()).is_empty(), "the grid's lights go again");
+        let _ = watchdog.join();
     }
 
     /// The output comes back at another rate mid-recording: the engine is built again, and what

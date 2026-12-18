@@ -11552,8 +11552,8 @@ mod playing_alloc_tests {
         s.loop_start = 0.0;
         s.loop_len = 4.0;
         s.fix();
-        let mut rt = Rt::new(&s, 48_000.0);
-        rt.play();
+        // (as the other tests here: all the work on this thread, where it is counted)
+        let mut rt = test_rt("midi effects", &s);
         for _ in 0..400 {
             rt.render(128);
         }
