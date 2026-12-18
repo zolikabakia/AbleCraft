@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(103).md`](../ISSUES(103).md).
+progress and the Work list of every finding are in [`ISSUES(98).md`](../ISSUES(98).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 
@@ -243,61 +243,27 @@ progress and the Work list of every finding are in [`ISSUES(103).md`](../ISSUES(
 
 **Fix:** Empty `self.inputs` when Settings closes (or when the Audio page is opened).
 
-### - [x] 67. A very long note or clip freezes the editors (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 13:38 UTC, commit `98281ca`
-- **Re-checked:** 2026-12-03 14:25 UTC, still present; a fourth place: the note editor's beat lines draw every bar of a zoomed-out long clip (second pass of part 6a)
-- **Fixed:** 2026-12-04 07:33 UTC, on top of commit `3f50821`. The envelope grid counts its lines, loop seams start at the first visible pass, E+click looks only near the click; lengths are limited as for #28.
-- **Fixed:** 2026-12-17 UTC, commit `9b3f078`. The fourth place: the note editor's beat lines are counted (`detail::beat_lines`: bars doubled until lines are 4 px apart, at most 4,096); E+click's search moved into `detail::split_point`.
-- **To verify:** proposed proof (the last two parts by the builder who made them; not yet checked by anyone else): the length limits by `huge_lengths_are_held_in_reach`, the envelope grid by `a_huge_clip_draws_a_bounded_envelope_grid` and the loop seams by `far_into_a_long_looped_clip_the_seams_are_bounded` (each failed with its bound taken out); E+click by `e_click_splits_at_the_nearest_line_even_on_a_huge_note` (the old full scan gave no answer in 5 s); the beat lines by `the_note_editors_beat_lines_are_bounded` (5,000,002 lines a frame before). Moved back from FIXED.md on 2026-12-18 (a fix's own author doesn't validate it).
-
-The same kind of loop as #28, in more places: E+click to split a note scans every grid step of the note's length; the clip envelope editor draws one grid line per beat over the clip length; arrangement loop seams draw one line per loop pass; and the note editor's beat lines draw one per bar. A note of 1e9 beats hangs E+click; near 1e16 the envelope loop never ends, because `b += 1.0` stops changing `b`.
-
-**Fix:** search for the split only near the click, draw only visible grid lines with a cap, and start the seam loop at the first visible pass with a cap. With #28's limits on note and clip lengths, these become safe too.
-
 ### - [x] 168. The browser does work that grows with the square of the list, every frame (Medium)
 
-- **Status:** Fixed, not yet verified
+- **Status:** Fixed in part, see #696
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
 - **Fixed:** 2026-12-08 13:49 UTC, on top of commit `394002a`. `display_order` finds each parent's children in one pass; the filter chips' checks use the picks split by group once (`picked_by_group`, `row_passes`).
 - **Fixed:** 2026-12-16 UTC, commit `e696ee6`. The groups' tag lists still searched the list for every row: now a set of tags seen (`browser::group_tags`); the once-a-frame chip lookup is `browser::live_tags`.
 - **To verify:** proposed proof (the 2026-12-16 part by the builder who made it): `a_long_list_is_ordered_quickly`, and `many_tags_on_many_rows_stay_quick` (about 20 ms; 370 ms with the search put back, against a 300 ms limit). The checkup of 2026-12-17 found this proof weak (#697: the limit is too close) and a part not covered (#696: the sub-tag chips). Moved back from FIXED.md on 2026-12-18 (a fix's own author doesn't validate it).
+- **Checked:** 2026-12-18 UTC, the proof checkup (a separate review): the proof test passes, and fails with its fix taken out; the fix is in part only, the rest is #696, and the test's time limit is too close to tell (#697).
 
 `src/browser.rs` (`display_order`) scanned every row for each top-level row, and with filters shown `would_show` and `pass` scanned every row per tag chip, building strings. A folder of 20,000 WAVs is about 4e8 steps a frame: the window freezes.
 
 **Fix:** group children by parent in one pass, and work out the tag sets once per list.
 
-### - [x] 448. The MPE tab builds a curve for every note with expression each frame, visible or not (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-05 14:21 UTC, commit `db0b913` (targeted review of the rest of part 2)
-- **Fixed:** 2026-12-07 16:11 UTC, on top of commit `4c07b09`. The MPE tab draws a note's pitch curve only when the note is in view (which, the tab spanning the whole clip, skipped nothing).
-- **Fixed:** 2026-12-17 UTC, commit `5e4db88`. A curve is drawn only where it can show, at most one point per two points of width (`mpe::curve_steps`).
-- **To verify:** proposed proof, by the builder who made the fix: `mpe::huge_clip_tests::tiny_mpe_notes_draw_no_curves_and_wide_ones_do` (5,000 tiny notes draw no curve points, 85,000 with the old drawing; a wide note keeps its 17). Moved back from FIXED.md on 2026-12-18 (a fix's own author doesn't validate it).
-
-`src/mpe.rs`: a 17-point Vec and line shape per note per frame, including notes outside the view, so a clip with thousands of MPE-recorded notes slows the window.
-
-**Fix:** skip notes outside `top`, and reuse one point buffer.
-
 ### - [x] 639. Show Similar Files can leave out the samples in the Places, even the chosen sample's own folder (#76's fix) (Medium)
 
-- **Status:** Fixed, not yet verified
+- **Status:** Fixed in part, see #695
 - **Found:** 2026-12-16 19:31 UTC, commit `1b8de96` (medium review asked for of all parts)
 - **Fixed:** 2026-12-16 UTC, commit `fbbda96`. `browser::similar_candidates` keeps the chosen sample's own folder first, then the Places, then the core library, each once, up to the cap.
 - **To verify:** proposed proof, by the builder who made the fix: `similar_files_keep_the_samples_own_folder_and_places`. The checkup of 2026-12-17 found the fix incomplete: the Places fill one after another, so the second and later ones are still left out (#695). Moved back from FIXED.md on 2026-12-18 (a fix's own author doesn't validate it).
+- **Checked:** 2026-12-18 UTC, the proof checkup (a separate review): the proof test passes, and fails with its fix taken out; the fix is in part only, the rest is #695.
 
 `src/browser.rs`: `start_similar` collected the core library's and every Place's samples, sorted them by path and cut them to `SIMILAR_MAX` (5,000) with `truncate`, so every path that sorts late was dropped whatever its sound, even those in the chosen sample's own folder.
 
 **Fix:** put the target's own folder and the Places first, or take a fair share from each source, instead of an alphabetical `truncate`.
-
-### - [x] 640. Every Show Similar Files click starts a scan of up to 5,000 samples that can't be stopped (#76's fix) (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-16 19:31 UTC, commit `1b8de96` (medium review asked for of all parts)
-- **Fixed:** 2026-12-16 UTC, commit `fbbda96`. The search is a `browser::SimilarJob` that tells its thread to stop when it is let go (replaced or cleared); `library::similar_samples` reads no more files once told.
-- **To verify:** proposed proof, by the builder who made the fix: `show_similar_files_looks_on_a_thread_of_its_own` (letting a job go sets its stop; a stopped search compares nothing). Moved back from FIXED.md on 2026-12-18 (a fix's own author doesn't validate it).
-
-`src/browser.rs`: `start_similar` spawned a thread that scans every Place and runs `similar_samples` over up to 5,000 files. Leaving the section, going back or clicking again only dropped the receiver; the thread still did all its work.
-
-**Fix:** give the job a cancel flag, set when `browser_similar_job` is replaced or cleared and checked between files; or don't start a new job while one is running.

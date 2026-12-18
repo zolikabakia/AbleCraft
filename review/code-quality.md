@@ -1,7 +1,7 @@
 # Code review findings: Code quality
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(103).md`](../ISSUES(103).md).
+progress and the Work list of every finding are in [`ISSUES(98).md`](../ISSUES(98).md).
 
 ### - [ ] 329. The fix commits reached `main` without a pull request (Info)
 

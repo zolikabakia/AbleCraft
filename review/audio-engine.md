@@ -1,7 +1,7 @@
 # Code review findings: Audio engine
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(103).md`](../ISSUES(103).md).
+progress and the Work list of every finding are in [`ISSUES(98).md`](../ISSUES(98).md).
 
 ### - [x] 21. The output waits on a lock shared with the input callback (Medium)
 
@@ -106,14 +106,3 @@ count a busy lock as an input underrun.
 `src/engine.rs:2759`: `self.tracks.retain(|k, _| alive.contains(k))`, where `alive` (`src/engine.rs:2681`) is a `Vec` of every track's id, so each sync makes tracks × tracks comparisons under the engine lock, on every frame of a knob drag: the growth #338 removed from the per-track search. Example: a Set with 300 tracks makes about 90,000 comparisons per sync.
 
 **Fix:** keep `alive` as a set (or sort it and use `binary_search`), made outside the lock or kept between syncs so the audio side asks for no memory.
-
-### - [x] 593. Every Set hand-over rebuilds the routing plan and Delay Compensation on the audio thread (#20's fix doesn't cover it) (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-12 13:00 UTC, commit `3abf28f` (medium review of part 1)
-- **Fixed:** 2026-12-13 UTC, commit `a7a0cb6`. `sync_with` works out the routing plan on the caller's thread and keeps the one in use when the routing is unchanged; a new routing's Delay Compensation is worked out there too, ready for `pdc_for`. `launch_scene` no longer throws the plan away for a tempo.
-- **To verify:** proposed proof, by the builder who made the fix (not yet checked by anyone else): test `engine::playing_alloc_tests::a_knob_drag_asks_for_no_memory`, which hands each of the five no-memory Sets over 60 times and counts no allocations in the two blocks after each; it failed with the plan thrown away at each hand-over (1,680 allocations on the demo Set). Moved back from FIXED.md on 2026-12-18: the person's rule is that a fix's own author doesn't validate it.
-
-`src/engine.rs:2742`: `sync_with` sets `self.block_plan = None`, so the next `render_chunk` calls `BlockPlan::new` (`routing_plan`, `track_waves` with its Vecs, a HashSet). The new plan's id changes the PDC key, so `pdc_for` runs `pdc_compute` (about 10 Vecs), builds its `index` HashMap, collects the starts and makes a new Arc, all inside the callback. Dragging a knob hands the Set over every frame (about 60 times a second), so a big Set gets dozens of allocations per callback while knobs move. `playing_asks_for_no_memory` plays without syncing, so it doesn't see this.
-
-**Fix:** build the BlockPlan (and the Pdc where possible) in `sync_with`, on the screen's thread, and hand the audio thread the finished value; add a sync to the no-memory test.
