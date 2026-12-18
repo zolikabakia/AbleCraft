@@ -55,10 +55,12 @@ count a busy lock as an input underrun.
 
 **Fix:** Wherever held notes are dropped, run `let_go_timed` on every timed MIDI effect (in rack chains too), or reset `mfx.held`, `pending`, `next_step` and `sounding` in `notes_off`.
 
-### - [ ] 642. An export of the Loop range also holds up to 1023 frames from after the loop end (Medium)
+### - [x] 642. An export of the Loop range also holds up to 1023 frames from after the loop end (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 1, audio engine)
+- **Fixed:** 2026-12-18 08:52 UTC, on top of commit `305248a9`. `render_until` renders, while playing, at most the whole frames left until `end` (by `secs_between`, so a tempo lane counts), and less than a frame left counts as the end: there the notes stop and the tail rings out in 1024-frame blocks as before. Exports, Freeze, Consolidate and clip renders all go through it.
+- **To verify:** `engine::export_tests::a_loop_export_stops_at_the_loop_end`: a Loop export of beats 0-4 at 44.1 kHz whose only note starts on beat 4 stays silent (below -90 dB). The builder saw it fail without the fix (-11.7 dB) and with the frames left rounded up (-58.9 dB); the golden sound tests pass.
 
 `src/engine.rs:6720`: `render_until` checks `rt.beat >= end` only between its 1024-frame renders, and with `loop_on` cleared nothing cuts the block at `end`. Example: export Loop 0..16 beats at 44.1 kHz, 120 BPM; the block that straddles beat 16 emits the drum hit on beat 16, which rings through the tail, and an audio clip running past the end plays on about 23 ms and stops with a click.
 

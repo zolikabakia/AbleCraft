@@ -6770,8 +6770,18 @@ fn render_until(rt: &mut Rt, end: f64, total: usize, nch: usize, deadline: Optio
         if deadline.is_some_and(|d| std::time::Instant::now() >= d) {
             return Err("the render took longer than it may and was stopped".into());
         }
-        let n = 1024;
-        if rt.beat >= end && rt.playing {
+        // (while it plays, a block never runs past `end`: the one that straddled it played up to
+        // 1023 frames after - a note on the end into the tail, a clip on past it - #642)
+        // (less than a frame left counts as there: that frame is the end's own)
+        let mut n = 1024;
+        let mut at_end = rt.beat >= end;
+        if rt.playing && !at_end {
+            let left = (crate::model::secs_between(&rt.song, rt.beat, end) * rt.sr as f64 + 1e-6).floor();
+            at_end = left < 1.0;
+            n = (left.max(1.0) as usize).min(n);
+        }
+        if at_end && rt.playing {
+            n = 1024;
             // let tails ring out without new notes
             rt.playing = false;
             for tr in rt.tracks.values_mut() {
@@ -9102,6 +9112,28 @@ mod routing_engine_tests {
 #[cfg(test)]
 mod export_tests {
     use super::*;
+
+    /// An export of the Loop range stops at the loop end to the frame: a note starting on the
+    /// end isn't played into the tail (the last block ran up to 1023 frames past it - #642).
+    #[test]
+    fn a_loop_export_stops_at_the_loop_end() {
+        let mut song = Song::empty();
+        let t = song.add_track(TrackKind::Midi, 0);
+        let synth = song.device("duo_synth").unwrap();
+        song.tracks[t].devices.push(synth);
+        let mut c = crate::model::Clip::midi("After", [200, 100, 50], 8.0);
+        c.notes.push(crate::model::Note { pitch: 60, start: 4.0, len: 2.0, vel: 110, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
+        song.tracks[t].arrangement.push(crate::model::ArrClip::new(0.0, 8.0, c));
+        song.loop_start = 0.0;
+        song.loop_len = 4.0;
+        let dir = std::env::temp_dir().join(format!("ablecraft-export-loop-end-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("loop.wav");
+        // (4 beats at 120 BPM and 44.1 kHz is 88,200 frames: 86 blocks and a bit)
+        let (_, peak_db) = export_with(&song, &path.to_string_lossy(), &ExportOpts { sr: 44_100, range: ExportRange::Loop, tail_secs: 1.0, ..Default::default() }).expect("export");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(peak_db < -90.0, "the note on the loop end is heard: {peak_db} dB");
+    }
 
     /// FLAC export writes a file the loader (craft-audio) reads back with the same length.
     #[test]
