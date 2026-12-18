@@ -2519,6 +2519,15 @@ fn sample_lerp(ch: &[f32], pos: f64) -> f32 {
     ch[i] * (1.0 - f) + ch[i + 1] * f
 }
 
+/// When a session clip launched at `started_at` (beats) stops by itself: never for a looping
+/// clip; else once its part from the start marker to its end has played.
+fn clip_stops_at(clip: &Clip, started_at: f64) -> f64 {
+    if clip.looping {
+        return f64::INFINITY;
+    }
+    started_at + crate::model::clip_end(clip) - clip.start_marker.clamp(0.0, (clip.length - 0.0625).max(0.0))
+}
+
 fn follow_slot(track: &Track, current: usize, action: FollowAction, seed: u64) -> Option<usize> {
     // the clips a follow action can go to: deactivated ones are skipped, as they'd play
     // silence (#600); counted in place, no lists made on the audio thread
@@ -3793,7 +3802,10 @@ impl Rt {
             if playing && tr.queued.is_none()
                 && let Some(ps) = tr.playing
                     && let Some(Some(clip)) = t.slots.get(ps.slot) {
-                        let follow_at = ps.started_at + clip.length.max(0.0625) * clip.follow_after.max(1) as f64;
+                        // (a clip that doesn't loop acts when it stops at the latest: it stopped
+                        // first - after its start marker, or before Follow After's count - and
+                        // the action never came - #644)
+                        let follow_at = (ps.started_at + clip.length.max(0.0625) * clip.follow_after.max(1) as f64).min(clip_stops_at(clip, ps.started_at));
                         if self.follow_actions && clip.follow_action != FollowAction::None && follow_at < c1 + 1e-12 {
                             let pending = if clip.follow_action == FollowAction::Stop {
                                 Pending::Stop
@@ -3850,7 +3862,7 @@ impl Rt {
             if playing {
                 if let Some(ps) = tr.playing {
                     if let Some(Some(clip)) = t.slots.get(ps.slot) {
-                        let end = if clip.looping { f64::INFINITY } else { ps.started_at + crate::model::clip_end(clip) - clip.start_marker.clamp(0.0, (clip.length - 0.0625).max(0.0)) };
+                        let end = clip_stops_at(clip, ps.started_at);
                         if !clip.looping && c0 >= end {
                             tr.playing = None;
                         } else if !clip.active {
@@ -7318,6 +7330,28 @@ mod launch_tests {
         rt.launch(uid, 0);
         rt.render(24_000);
         assert_eq!(rt.tracks[&uid].playing.map(|p| p.slot), Some(3));
+    }
+
+    /// A clip that doesn't loop acts when it stops at the latest: with its start marker in (it
+    /// plays only part of its length), or with Follow After counting past its end (#644).
+    #[test]
+    fn a_one_shot_clip_follows_when_it_stops() {
+        for (marker, after) in [(0.0, 2), (1.0, 1)] {
+            let (mut song, uid) = song_with_clips();
+            song.quant = 0.0;
+            let mut c = Clip::midi("A", [0, 0, 0], 4.0);
+            c.looping = false;
+            c.start_marker = marker;
+            c.follow_after = after;
+            c.follow_action = FollowAction::Next;
+            song.tracks[0].slots[0] = Some(c);
+            let mut rt = Rt::new(&song, 48_000.0);
+            let fpb = (48_000.0 * 60.0 / song.tempo) as usize;
+            rt.launch(uid, 0);
+            // (just past the part it plays: 3 beats from the marker, or its 4 beats)
+            rt.render(fpb * (4 - marker as usize) + 2_048);
+            assert_eq!(rt.tracks[&uid].playing.map(|p| p.slot), Some(3), "marker {marker}, Follow After {after}: the next clip plays");
+        }
     }
 }
 #[cfg(test)]

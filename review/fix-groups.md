@@ -6,8 +6,8 @@ the record of each finding's status. A group keeps its number for good, so the r
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-18 UTC: 22 groups with open work (62 open or partly fixed findings), and 9
-groups whose findings are all fixed and wait to be verified. 40 grouped findings are fixed and not
+As of 2026-12-18 UTC: 22 groups with open work (61 open or partly fixed findings), and 9
+groups whose findings are all fixed and wait to be verified. 41 grouped findings are fixed and not
 yet verified; the fixes made before the groups existed are listed only in the Work list.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
@@ -127,7 +127,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Cut renders and follow times at the exact beat, and give delayed effects a tail so they don't rest early.
 
 - #642 (Medium - fixed, not yet verified): An export of the Loop range also holds up to 1023 frames from after the loop end
-- #644 (Medium): A clip that doesn't loop and has a start or end marker never fires its follow action
+- #644 (Medium - fixed, not yet verified): A clip that doesn't loop and has a start or end marker never fires its follow action
 - #657 (Medium): The Convolution Reverb and Time Align go to sleep before their delayed sound comes out
 - #659 (Low): Stutter Repeat skips the boundary playback starts on, so its first repeat comes one Interval late
 

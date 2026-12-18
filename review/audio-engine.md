@@ -77,10 +77,12 @@ count a busy lock as an input underrun.
 
 **Fix:** Carry `takes` and `slot_rec` (and their start beats) across the rebuild, or hand them to the screen first so they are saved as clips.
 
-### - [ ] 644. A clip that doesn't loop and has a start or end marker never fires its follow action (Medium)
+### - [x] 644. A clip that doesn't loop and has a start or end marker never fires its follow action (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 1, audio engine)
+- **Fixed:** 2026-12-18 09:00 UTC, on top of commit `ec1fec64`. The follow time is now the earlier of Follow After's count and `clip_stops_at` (a new helper, also used for where the clip stops: never for a looping clip, else after its part from the start marker to its end), so a clip that doesn't loop acts when it stops at the latest.
+- **To verify:** `engine::launch_tests::a_one_shot_clip_follows_when_it_stops`: a 4-beat clip that doesn't loop with follow action Next, once with its start marker at 1 and once with Follow After 2, has the next clip playing just after it stops. The builder saw each case fail without the fix.
 
 `src/engine.rs:3748`: `follow_at` is `started_at + clip.length * follow_after`, but a clip that doesn't loop stops at `started_at + clip_end - start_marker` (line 3805); once `tr.playing` is None the follow check never runs again. Follow After above 1 on a clip that doesn't loop fails the same way. Example: a 4-beat one-shot with its start marker at 1 and follow action Next plays 3 beats and stops; the next clip never launches.
 
