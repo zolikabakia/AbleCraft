@@ -364,7 +364,6 @@ pub(crate) fn locate_sample(abs: &Option<String>, rel: &Option<String>, dir: &Pa
 /// order, read from the part of an XML document under `root`; with the names of the samples
 /// that couldn't be found.
 pub(crate) fn rack_pads(root: roxmltree::Node, dir: &Path) -> (Vec<Option<AudioRef>>, Vec<String>) {
-    let value = |n: roxmltree::Node, tag: &str| n.descendants().find(|d| d.has_tag_name(tag)).and_then(|d| d.attribute("Value")).map(str::to_string);
     let sample_of = sample_paths;
     let places: Vec<PathBuf> = crate::prefs::Prefs::load().places.iter().map(PathBuf::from).collect();
     let find = |abs: &Option<String>, rel: &Option<String>| locate_sample(abs, rel, dir, &places);
@@ -394,12 +393,13 @@ pub(crate) fn rack_pads(root: roxmltree::Node, dir: &Path) -> (Vec<Option<AudioR
             }
         }
     };
-    // a drum rack: each pad's branch has the note it listens to and the sample it plays
-    let branches: Vec<roxmltree::Node> = root.descendants().filter(|n| n.is_element() && n.tag_name().name().contains("DrumBranch") && n.descendants().any(|d| d.has_tag_name("ReceivingNote"))).collect();
+    // a drum rack: each pad's branch has the note it listens to and the sample it plays (its own
+    // pads only: a drum rack inside a pad layers its own sounds there - #716)
+    let branches: Vec<roxmltree::Node> = own_drum_branches(root).into_iter().filter(|b| own_in_branch(*b, "ReceivingNote").is_some()).collect();
     if !branches.is_empty() {
         for b in branches {
             let Some((abs, rel)) = sample_of(b) else { continue };
-            let note = value(b, "ReceivingNote").and_then(|v| v.parse::<i32>().ok()).map(|v| if v > 0 { 128 - v } else { v });
+            let note = own_in_branch(b, "ReceivingNote").and_then(|d| d.attribute("Value")).and_then(|v| v.parse::<i32>().ok()).map(|v| if v > 0 { 128 - v } else { v });
             let Some(a) = load(&abs, &rel) else { continue };
             match note.and_then(|n| n.checked_sub(crate::fx::KIT_BASE_NOTE as i32)).filter(|i| (0..crate::fx::KIT_PADS as i32).contains(i)) {
                 Some(i) if pads[i as usize].is_none() => pads[i as usize] = Some(a),
@@ -427,6 +427,22 @@ pub(crate) fn rack_pads(root: roxmltree::Node, dir: &Path) -> (Vec<Option<AudioR
         }
     }
     (pads, missing)
+}
+
+/// Whether `n` is one of a drum rack's pad branches.
+fn is_drum_branch(n: &roxmltree::Node) -> bool {
+    n.is_element() && n.tag_name().name().contains("DrumBranch")
+}
+
+/// The pad branches of the drum rack at `root`: its own, not those of a drum rack inside one of
+/// its pads, whose notes claimed other pads (#716).
+pub(crate) fn own_drum_branches<'a, 'i>(root: roxmltree::Node<'a, 'i>) -> Vec<roxmltree::Node<'a, 'i>> {
+    root.descendants().filter(|n| is_drum_branch(n) && !n.ancestors().skip(1).take_while(|a| *a != root).any(|a| is_drum_branch(&a))).collect()
+}
+
+/// Pad branch `b`'s own `tag` element (its ReceivingNote): not one of a drum rack inside its pad.
+pub(crate) fn own_in_branch<'a, 'i>(b: roxmltree::Node<'a, 'i>, tag: &str) -> Option<roxmltree::Node<'a, 'i>> {
+    b.descendants().find(|d| d.has_tag_name(tag) && d.ancestors().find(is_drum_branch) == Some(b))
 }
 
 /// Writes a kit file; sample paths inside the kit's folder are stored relative to it.
@@ -730,6 +746,31 @@ mod rack_pad_tests {
         let first = crate::fx::KIT_FIRST_SHOWN as usize;
         assert!(pads[..first].iter().all(|p| p.is_none()), "nothing below the first pad shown");
         assert!(pads[first..first + 3].iter().all(|p| p.is_some()));
+    }
+
+    /// A drum rack with a drum rack inside a pad: the inner rack's notes claim no pads of the
+    /// outer one, and the pad holding it listens on its own note, playing the inner rack's first
+    /// sample (#716).
+    #[test]
+    fn a_drum_rack_inside_a_pad_stays_on_its_pad() {
+        let td = crate::test_dir::TestDir::new("rackpads-nested");
+        let dir = td.path().to_path_buf();
+        let first = crate::fx::KIT_FIRST_SHOWN as usize;
+        // (the file counts the notes down from 128)
+        let v = |pad: usize| 128 - (crate::fx::KIT_BASE_NOTE as usize + first + pad);
+        let sample = |name: &str| format!("<SampleRef><FileRef><Path Value=\"{}\"/></FileRef></SampleRef>", dir.join(name).to_string_lossy().replace('\\', "/"));
+        let branch = |inner: String, note: usize| format!("<DrumBranch><DeviceChain><Devices>{inner}</Devices></DeviceChain><BranchInfo><ReceivingNote Value=\"{note}\"/></BranchInfo></DrumBranch>");
+        // pad 0 holds a drum rack layering two kicks on its own notes (pads 0 and 1); pad 2 a snare
+        let nested = format!("<DrumGroupDevice><Branches>{}{}</Branches></DrumGroupDevice>", branch(sample("kick_a.wav"), v(0)), branch(sample("kick_b.wav"), v(1)));
+        let xml = format!("<DrumGroupDevice><Branches>{}{}</Branches></DrumGroupDevice>", branch(nested, v(0)), branch(sample("snare.wav"), v(2)));
+        let doc = roxmltree::Document::parse(&xml).unwrap();
+        let rack = doc.root().first_element_child().unwrap();
+        let (pads, _) = rack_pads(rack, &dir);
+        let name = |k: usize| pads[first + k].as_ref().map(|a| a.path.rsplit(['/', '\\']).next().unwrap_or("").to_string());
+        assert_eq!(name(0).as_deref(), Some("kick_a.wav"), "the pad holding the inner rack");
+        assert_eq!(name(1), None, "the inner rack's second note claims no pad");
+        assert_eq!(name(2).as_deref(), Some("snare.wav"));
+        assert_eq!(pads.iter().filter(|p| p.is_some()).count(), 2, "two pads: {pads:?}");
     }
 
     /// A drum rack whose samples are on a drive that isn't there, or don't read: each pad keeps

@@ -80,10 +80,12 @@ progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(
 
 **Fix:** Read one_shot (on the region or inherited from group, master or global) and carry it into the zone so a note-off doesn't release it.
 
-### - [ ] 716. A drum rack with a drum rack inside a pad puts the wrong samples on the wrong pads (Low)
+### - [x] 716. A drum rack with a drum rack inside a pad puts the wrong samples on the wrong pads (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-20 10:42 UTC, commit `156ab2cb` (medium review of part 3, files as they stand, asked for one part at a time)
+- **Fixed:** 2026-12-20 18:34 UTC, on top of commit d6baa799. library::rack_pads and the .als drum kit import (pad effects) take only the rack's own pad branches (own_drum_branches) and each branch's own ReceivingNote (own_in_branch), not those of a drum rack inside a pad; the pad holding the inner rack plays its first sample
+- **To verify:** library::rack_pad_tests::a_drum_rack_inside_a_pad_stays_on_its_pad (fails without the fix: the inner rack's second kick lands on the next pad)
 
 `src/library.rs:398`: `rack_pads` collects every `DrumBranch` among all descendants, nested ones included: an outer branch's `sample_paths(b)` takes its first `FileRef`, which can be the inner rack's sample, and the inner branches' notes fill or claim other pads; als.rs:883 does the same when it builds pad effect chains. Example: pad C1 holds a nested rack layering kicks at its own notes 36 and 37: C1 gets the inner rack's first sample and the note-37 sample lands on C#1.
 

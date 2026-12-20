@@ -232,7 +232,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Treat a rack with no chains as a pass-through, read only a rack's own branches, and edit chains and devices by uid.
 
 - #701 (Medium - fixed, not yet verified): An Audio Effect Rack with no chains silences its track
-- #716 (Low): A drum rack with a drum rack inside a pad puts the wrong samples on the wrong pads
+- #716 (Low - fixed, not yet verified): A drum rack with a drum rack inside a pad puts the wrong samples on the wrong pads
 - #726 (Medium): The rack view edits chains and devices by position, so a chain inserted or removed in the same pass edits the wrong device or panics (#530/#626 again, in racks)
 
 ## Fixed, waiting to be verified

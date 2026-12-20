@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 616 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 95 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 96 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 8 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 15 | Nothing to verify yet |
+| Open, not fixed (here) | 14 | Nothing to verify yet |
 | Numbered findings | 734 | 616 fully verified (84 %) |
 
 Separately:
@@ -347,7 +347,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 713 | Files | Medium | Export Portable Set leaves plug-ins on return tracks, Main and group tracks unfrozen, though it promises a Set that plays without them | Fixed, not yet verified | 2026-12-20 10:42 | 2026-12-20 16:03 |  |
 | 715 | Files | Medium | SFZ loop_mode=one_shot is ignored, so drum SFZ instruments are cut off at note-off | Fixed, not yet verified | 2026-12-20 10:42 | 2026-12-20 15:59 |  |
 | 506 | Files | Low | A launch whose hand-over write fails takes the single-instance socket from the copy still running | Fixed, not yet verified | 2026-12-09 07:16 | 2026-12-09 14:20 |  |
-| 716 | Files | Low | A drum rack with a drum rack inside a pad puts the wrong samples on the wrong pads | Open | 2026-12-20 10:42 |  |  |
+| 716 | Files | Low | A drum rack with a drum rack inside a pad puts the wrong samples on the wrong pads | Fixed, not yet verified | 2026-12-20 10:42 | 2026-12-20 18:34 |  |
 | 717 | Instruments and effects | High | Drum kits that were put in stopped making their sound after an update | Open | 2026-12-20 11:00 |  |  |
 | 394 | Instruments and effects | Medium | The granular instruments look up controls by name inside per-sample and per-grain loops | Fixed, not yet verified | 2026-12-05 13:13 | 2026-12-08 00:13 |  |
 | 244 | Instruments and effects | Medium | One NaN sample in an impulse response makes the Convolution Reverb output NaN for good | Fixed, not yet verified | 2026-12-04 06:23 | 2026-12-05 15:30 |  |

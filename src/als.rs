@@ -887,9 +887,10 @@ fn read_device(dn: roxmltree::Node, t: &mut Track, song: &mut Song, cx: &Ctx, no
                 notes.missing_samples.extend(missing);
             }
             // each pad's own effects: whatever its chain holds besides the sample player
-            let branches: Vec<roxmltree::Node> = dn.descendants().filter(|n| n.is_element() && n.tag_name().name().contains("DrumBranch")).collect();
+            // (the rack's own pads, with their own notes: not a drum rack's inside a pad - #716)
+            let branches = crate::library::own_drum_branches(dn);
             for b in branches {
-                let Some(v) = b.descendants().find(|x| x.has_tag_name("ReceivingNote")).and_then(|x| x.attribute("Value")).and_then(|v| v.parse::<i32>().ok()) else { continue };
+                let Some(v) = crate::library::own_in_branch(b, "ReceivingNote").and_then(|x| x.attribute("Value")).and_then(|v| v.parse::<i32>().ok()) else { continue };
                 // (the file counts the notes down from 128)
                 let note = if v > 0 { 128 - v } else { v };
                 if !(0..128).contains(&note) {
