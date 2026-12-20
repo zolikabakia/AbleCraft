@@ -5,7 +5,7 @@ The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
 Every finding is in one of two lists:
 
-- **This file (`ISSUES(58).md`) and `review/`:** every finding not yet shown to be solved: open,
+- **This file (`ISSUES(60).md`) and `review/`:** every finding not yet shown to be solved: open,
   fixed in part, or fixed and not yet verified. This file has the rules and the Work list, one
   row per finding; each finding's full write-up is in its category's file under `review/`.
 - **[`FIXED.md`](FIXED.md):** every finding that is fixed and verified, with how it was verified.
@@ -20,8 +20,8 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 | Fixed and verified (in `FIXED.md`) | 686 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
 | Fixed, not yet verified (here) | 35 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 6 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 17 | Nothing to verify yet |
-| Numbered findings | 744 | 686 fully verified (92 %) |
+| Open, not fixed (here) | 19 | Nothing to verify yet |
+| Numbered findings | 746 | 686 fully verified (92 %) |
 
 Separately:
 
@@ -266,8 +266,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-20 the list holds 5 High, 32 Medium and 20 Low findings
-and 1 Info: 17 open, 6 fixed in part and 35 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-20 the list holds 5 High, 34 Medium and 20 Low findings
+and 1 Info: 19 open, 6 fixed in part and 35 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -312,6 +312,8 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 717 | Instruments and effects | High | Drum kits that were put in stopped making their sound after an update | Open | 2026-12-20 11:00 |  |  |
 | 394 | Instruments and effects | Medium | The granular instruments look up controls by name inside per-sample and per-grain loops | Fixed, not yet verified | 2026-12-05 13:13 | 2026-12-08 00:13 |  |
 | 244 | Instruments and effects | Medium | One NaN sample in an impulse response makes the Convolution Reverb output NaN for good | Fixed, not yet verified | 2026-12-04 06:23 | 2026-12-05 15:30 |  |
+| 745 | Instruments and effects | Medium | A pitched-down Granular Delay grain reads past its delay line and loses its pitch shift partway (#252's guard covers only the grain's start) | Open | 2026-12-20 23:30 |  |  |
+| 746 | Instruments and effects | Medium | Cycle Blend's analysis check upgrades every cached sample on the audio thread, so it can free another device's sample there | Open | 2026-12-20 23:30 |  |  |
 | 253 | Instruments and effects | Low | The spectral effects move their whole input window every sample | Fixed, not yet verified | 2026-12-04 06:23 | 2026-12-08 00:13 |  |
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
 | 688 | Tests and startup | Low | Opening a Set while AbleCraft runs turns over the log files, pushing out the running window's log | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 19:12 |  |
@@ -345,7 +347,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 - [MIDI](review/midi.md) (7)
 - [Interface](review/interface.md) (7)
 - [Files](review/files.md) (5)
-- [Instruments and effects](review/instruments-and-effects.md) (4)
+- [Instruments and effects](review/instruments-and-effects.md) (6)
 - [Song model and editing](review/song-model-and-editing.md) (0)
 - [Tests and startup](review/tests-and-startup.md) (2)
 - [Build and release](review/build-and-release.md) (13)

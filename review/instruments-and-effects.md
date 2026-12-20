@@ -1,7 +1,7 @@
 # Code review findings: Instruments and effects
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(58).md`](../ISSUES(58).md).
+progress and the Work list of every finding are in [`ISSUES(60).md`](../ISSUES(60).md).
 
 The engine calls a device's `set_param` on the audio thread for automation and modulators, so
 anything `set_param` does counts as audio-thread work.
@@ -62,3 +62,21 @@ anything `set_param` does counts as audio-thread work.
 - Leads ruled out: #654's pad change (only for Live Sets and .adg), #644 (the kit clips loop and have no follow action), the Core Library WAV writer and version marker (unchanged since 10 December), `may_open` and `reload_audio`, AbleCraft's folder location, and the kit and pad views.
 - Seen in the person's logs: on 18 December a build calling itself 0.3.0 ran at 08:37 UTC and rewrote the Core Library at 08:38 UTC, between 0.3.179 and 0.3.199. The rewritten files are correct.
 - Needed from the person: which Set and which kit is silent, whether it is silent on Play, on launching a clip or when playing the pads by hand, and the computer it runs on. Or a try-out: open `F:\METU\1.ablecraft`, play bar 5, and see whether track 3 shows a level.
+
+### - [ ] 745. A pitched-down Granular Delay grain reads past its delay line and loses its pitch shift partway (#252's guard covers only the grain's start) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-20 23:30 UTC, commit `3a47826c` (medium review of part 4, cycle 2, files as they stand)
+
+`src/fx3.rs:456`: In `GrainDelay::process` the read distance `d = g.back - g.age * (g.rate - 1.0)` keeps growing while `rate < 1`; the #252 guard caps `back` only when the grain starts, so `d` can pass `Ring::len() - 2`, `Ring::read` clamps it and the read head moves with the write head. Example: Sync on, Sync Rate 2 Bars at about 20-22 BPM (base about 24 s), Spray 500 ms, Frequency 1 Hz (2 s grains), Pitch -36 with Random Pitch 100 %: d reaches about 26.4 s in a 26 s line, so the end of the grain plays at normal speed: the pitch jumps back up mid-grain.
+
+**Fix:** When a grain starts, cap `back` at `room - (1.0 - rate).max(0.0) * glen` (or clamp `d` to the line) so the whole grain stays inside; a test with a long, pitched-down grain.
+
+### - [ ] 746. Cycle Blend's analysis check upgrades every cached sample on the audio thread, so it can free another device's sample there (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-20 23:30 UTC, commit `3a47826c` (medium review of part 4, cycle 2, files as they stand)
+
+`src/cycleblend.rs:42`: `analysis_ready` runs on the audio thread (from `CycleBlend::process` while a source is pending) and calls `Weak::upgrade()` on every entry of `ANALYSES`, making a temporary `Arc<dyn SampleSource>` that is dropped at once; if another thread drops its last strong reference meanwhile, the audio thread frees the whole sample. Example: Cycle Blend A waits for its analysis while the person deletes Cycle Blend B, whose multi-MB sample is also cached: B's sample is freed inside the callback, and the audio can drop out.
+
+**Fix:** Compare `Weak::as_ptr` with `Arc::as_ptr(s)` first and upgrade only the matching entry (the caller's own `s` keeps it alive); a test that the check upgrades no other entry.
