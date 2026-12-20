@@ -1797,6 +1797,13 @@ fn midi_fx_timed(kind: &str) -> bool {
 /// The MIDI effects that act over time. `frame0` is the chunk's first frame and `n` its
 /// length; events for later chunks wait in `st.pending` (as absolute frames).
 #[allow(clippy::too_many_arguments)]
+/// When a copy's note-off (an Echo's echo, a Strum's later note) waiting in `pending` may come:
+/// at `at`, but never before that copy's own note-on still waiting there. A setting made shorter
+/// while the key was held put the note-off first; it ended nothing, and the note hung (#704).
+fn off_after_its_on(pending: &[(u64, Ev)], at: u64, off: &Ev) -> u64 {
+    pending.iter().filter(|(_, e)| e.on && e.pitch == off.pitch && e.id == off.id).map(|(f, _)| *f).max().map_or(at, |on| at.max(on + 1))
+}
+
 /// Note Repeat's and the Arpeggiator's held keys: a key going down is added (and starts the
 /// steps when none run; with `retrig` it starts the pattern over), a key coming up is let go.
 fn hold_keys(st: &mut MidiFxState, incoming: &[Ev], frame0: u64, retrig: bool) {
@@ -1888,7 +1895,10 @@ fn midi_fx_timed_apply(kind: &str, p: &dyn Plugin, st: &mut MidiFxState, tempo: 
                     let vel = if e.on { ((e.vel as f32) * fb.powi(k as i32)).round() as i32 } else { 0 };
                     let pitch = (e.pitch as i32 + shift * k as i32).clamp(0, 127) as u8;
                     // (each echo is a note of its own: the original's note-off doesn't cut it)
-                    st.pending.push((frame0 + e.offset as u64 + step * k, Ev { pitch, vel: vel.clamp(0, 127) as u8, id: derived_id(e.id, k as u32), ..*e }));
+                    let x = Ev { pitch, vel: vel.clamp(0, 127) as u8, id: derived_id(e.id, k as u32), ..*e };
+                    let at = frame0 + e.offset as u64 + step * k;
+                    let at = if x.on { at } else { off_after_its_on(&st.pending, at, &x) };
+                    st.pending.push((at, x));
                 }
             }
         }
@@ -1903,10 +1913,11 @@ fn midi_fx_timed_apply(kind: &str, p: &dyn Plugin, st: &mut MidiFxState, tempo: 
                 let e = incoming[i];
                 if !e.on {
                     let k = st.held.iter().position(|h| h.0 == e.pitch).map(|k| st.held.remove(k).1).unwrap_or(0) as u64;
-                    if k == 0 || spread == 0 {
+                    let at = off_after_its_on(&st.pending, frame0 + e.offset as u64 + k * spread, &e);
+                    if at <= frame0 + e.offset as u64 {
                         out.push(e);
                     } else {
-                        st.pending.push((frame0 + e.offset as u64 + k * spread, e));
+                        st.pending.push((at, e));
                     }
                     i += 1;
                     continue;
@@ -7425,6 +7436,48 @@ mod midi_fx_tests {
         // every arpeggio note is ended
         let offs = out.iter().filter(|e| !e.1).count();
         assert!(offs >= 2);
+    }
+
+    /// Echo's rate, or Strum's spread, made shorter while a key is held: each copy's note-off
+    /// still comes after its own note-on - it came first, ended nothing, and the copy hung (#704).
+    #[test]
+    fn a_shorter_echo_or_strum_leaves_no_copy_hanging() {
+        for (kind, slow, fast) in [("midi_strum", ("spread", 400.0), ("spread", 5.0)), ("midi_echo", ("rate", 8.0), ("rate", 0.0))] {
+            let mut p = crate::fx::create(kind).unwrap();
+            p.set_param("sync", 1.0);
+            p.set_param(slow.0, slow.1);
+            let mut st = MidiFxState::default();
+            let mut out: Vec<(u64, bool, u8, u32)> = vec![];
+            for b in 0..800u64 {
+                let f0 = b * CHUNK as u64;
+                let mut evs = vec![];
+                if b == 0 {
+                    // a chord for Strum (a single key for Echo)
+                    for pitch in [60u8, 64, 67] {
+                        evs.push(Ev { offset: 0, on: true, pitch, vel: 100, id: pitch as u32 });
+                    }
+                }
+                if b == 75 {
+                    // about 100 ms in: the setting made short, then the keys let go
+                    p.set_param(fast.0, fast.1);
+                    for pitch in [60u8, 64, 67] {
+                        evs.push(Ev { offset: 0, on: false, pitch, vel: 0, id: pitch as u32 });
+                    }
+                }
+                midi_fx_timed_apply(kind, &*p, &mut st, 120.0, 48_000.0, f0, CHUNK, &mut evs);
+                out.extend(evs.iter().map(|e| (f0 + e.offset as u64, e.on, e.pitch, e.id)));
+            }
+            out.sort_by_key(|e| (e.0, e.1));
+            let mut sounding: Vec<(u8, u32)> = vec![];
+            for (_, on, pitch, id) in &out {
+                if *on {
+                    sounding.push((*pitch, *id));
+                } else if let Some(k) = sounding.iter().position(|s| *s == (*pitch, *id)) {
+                    sounding.remove(k);
+                }
+            }
+            assert!(sounding.is_empty(), "{kind}: copies left hanging: {sounding:?}");
+        }
     }
 
     /// Pitch's 'drop' range mode drops only note-ons outside the range: a note held while the

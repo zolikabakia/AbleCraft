@@ -95,10 +95,12 @@ count a busy lock as an input underrun.
 
 **Fix:** Always let note-offs through (`!e.on` keeps the event), as the rack zones (#569) and the velocity Gate already do.
 
-### - [ ] 704. MIDI Echo and Strum time a copy's note-off from the setting at release, so it can come before its note-on and the note hangs (Medium)
+### - [x] 704. MIDI Echo and Strum time a copy's note-off from the setting at release, so it can come before its note-on and the note hangs (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-20 10:29 UTC, commit `156ab2cb` (medium review of part 1, files as they stand, asked for one part at a time)
+- **Fixed:** 2026-12-20 11:57 UTC, on top of commit `13b26257`. Echo's echo note-offs and Strum's later note-offs go through a new `off_after_its_on`: scheduled at the current setting's time, but never before that copy's own note-on still waiting in `pending`.
+- **To verify:** `engine::midi_fx_tests::a_shorter_echo_or_strum_leaves_no_copy_hanging`: Echo at 1/4 then 1/32, and Strum's spread from 400 to 5 ms, each shortened 100 ms in and the keys let go: every note that starts ends. The builder saw each fail without its part of the fix.
 
 `src/engine.rs:1883`: Echo schedules echo note-offs at `step * k` from the current time or rate; Strum (lines 1897-1901) at `k * spread` from the current spread. If the setting shrinks while a key is held, a copy's note-off comes before its own delayed note-on, ends nothing, and the note-on that follows never ends. Example: Echo synced at 1/4 (about 24000 frames at 120 BPM), press a key, set the rate to 1/32, release after 100 ms: echo 1's note-off comes about 3000 frames after the release, before its note-on, and echo 1 hangs.
 

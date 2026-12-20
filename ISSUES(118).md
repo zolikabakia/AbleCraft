@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 616 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 31 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 32 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 8 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 79 | Nothing to verify yet |
+| Open, not fixed (here) | 78 | Nothing to verify yet |
 | Numbered findings | 734 | 616 fully verified (84 %) |
 
 Separately:
@@ -284,7 +284,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 701 | Audio engine | Medium | An Audio Effect Rack with no chains silences its track | Fixed, not yet verified | 2026-12-20 10:29 | 2026-12-20 11:44 |  |
 | 702 | Audio engine | Medium | After Stop, or switching Latch off, while a key is down, Latch never lets go of its notes again | Fixed, not yet verified | 2026-12-20 10:29 | 2026-12-20 11:49 |  |
 | 703 | Audio engine | Medium | Pitch in 'drop' range mode throws away note-offs, so a note hangs when the range or transpose changes while it is held | Fixed, not yet verified | 2026-12-20 10:29 | 2026-12-20 11:52 |  |
-| 704 | Audio engine | Medium | MIDI Echo and Strum time a copy's note-off from the setting at release, so it can come before its note-on and the note hangs | Open | 2026-12-20 10:29 |  |  |
+| 704 | Audio engine | Medium | MIDI Echo and Strum time a copy's note-off from the setting at release, so it can come before its note-on and the note hangs | Fixed, not yet verified | 2026-12-20 10:29 | 2026-12-20 11:57 |  |
 | 705 | Audio engine | Medium | A plug-in inside a rack chain or a drum-kit return opens no editor and its devices get no meter or scope | Open | 2026-12-20 10:29 |  |  |
 | 706 | Audio engine | Medium | A Delay Compensation change during playback asks for and frees memory on the audio thread (#571, #586, #593 again) | Open (held back: came back after a fix) | 2026-12-20 10:29 |  |  |
 | 707 | Audio engine | Medium | A track whose Audio To goes to another (non-group) track exports a silent stem | Open | 2026-12-20 10:29 |  |  |
