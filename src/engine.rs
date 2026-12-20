@@ -2294,6 +2294,27 @@ fn clip_env_at(t: &Track, playing: Option<PlayState>, c0: f64, auto_beat: Option
     }
 }
 
+/// Where the track with id `uid`, now at place `k`, was in the old list `old`: at its own place
+/// when it is still there, else from a map of the old ids (`index`, made the first time one is
+/// needed, then reused). A search of the whole list for every track after an insert or a
+/// delete grew with the square of the track count, under the engine's lock (#338).
+fn old_place<K: Eq + std::hash::Hash + Copy>(old: &[K], k: usize, uid: K, index: &mut Option<HashMap<K, usize>>) -> Option<usize> {
+    if old.get(k) == Some(&uid) {
+        return Some(k);
+    }
+    // (the first place of an id, as the search found)
+    index
+        .get_or_insert_with(|| {
+            let mut m = HashMap::with_capacity(old.len());
+            for (i, u) in old.iter().enumerate() {
+                m.entry(*u).or_insert(i);
+            }
+            m
+        })
+        .get(&uid)
+        .copied()
+}
+
 /// The entries of `map` whose key is in `alive` kept, the rest dropped: `alive` sorted once and
 /// searched - a scan of it per entry made tracks x tracks comparisons on every sync, under the
 /// engine's lock (#699).
@@ -2310,7 +2331,7 @@ mod keep_only_tests {
     thread_local!(static COMPARED: Cell<usize> = const { Cell::new(0) });
 
     /// A key that counts how often it is compared.
-    #[derive(Debug)]
+    #[derive(Debug, Clone, Copy)]
     struct Counted(u64);
     impl std::hash::Hash for Counted {
         fn hash<H: std::hash::Hasher>(&self, h: &mut H) {
@@ -2334,6 +2355,28 @@ mod keep_only_tests {
             COMPARED.with(|c| c.set(c.get() + 1));
             self.0.cmp(&o.0)
         }
+    }
+
+    /// A track inserted at the top of a long Set: every track after it is found at its old place
+    /// through one map of the old ids, with comparisons that grow with the track count, not with
+    /// its square (#338); a track still in its place is found there, and a new one isn't found.
+    #[test]
+    fn old_tracks_are_found_after_an_insert() {
+        let n = 2_000u64;
+        let old: Vec<Counted> = (0..n).map(Counted).collect();
+        // the new order: a new track first, then the old ones
+        let now: Vec<u64> = std::iter::once(n + 1).chain(0..n).collect();
+        let mut index = None;
+        COMPARED.with(|c| c.set(0));
+        let found: Vec<Option<usize>> = now.iter().enumerate().map(|(k, u)| old_place(&old, k, Counted(*u), &mut index)).collect();
+        let compared = COMPARED.with(|c| c.get());
+        assert_eq!(found[0], None, "the new track has no old place");
+        assert!(found[1..].iter().enumerate().all(|(i, f)| *f == Some(i)), "every old track at its old place");
+        assert!(compared < 20_000, "{compared} comparisons for {n} tracks");
+        // nothing moved: each at its own place, no map made
+        let mut index = None;
+        assert!((0..n).all(|k| old_place(&old, k as usize, Counted(k), &mut index) == Some(k as usize)));
+        assert!(index.is_none(), "no map needed");
     }
 
     /// Dropping removed tracks after a sync keeps the live ones and grows with n log n, not
@@ -2815,6 +2858,10 @@ impl Rt {
         // (each track looked for at its own place first: a search per track grew with the
         // square of the track count, under the lock)
         let olds: Vec<&Track> = old_song.all_tracks().collect();
+        // (and, once a track isn't at its old place - one inserted, deleted or moved above it -
+        // by a map of the old ids made once: each later track searched the whole list - #338)
+        let old_uids: Vec<u64> = olds.iter().map(|o| o.uid).collect();
+        let mut old_index = None;
         for (k, t) in song.all_tracks().enumerate() {
             alive.push(t.uid);
             let tr = self.tracks.entry(t.uid).or_insert_with(|| {
@@ -2826,7 +2873,7 @@ impl Rt {
             // a playing, waiting or resuming clip is followed to its row in the new Set by its id
             // (scenes inserted or deleted, an undo step): it plays on there - not the clip now in
             // its old row; one that is gone stops, its notes let go
-            let old_t = olds.get(k).copied().filter(|o| o.uid == t.uid).or_else(|| olds.iter().copied().find(|o| o.uid == t.uid));
+            let old_t = old_place(&old_uids, k, t.uid, &mut old_index).map(|i| olds[i]);
             let id_at = |s: usize| old_t.and_then(|o| o.slots.get(s)).and_then(|c| c.as_ref()).map(|c| c.id);
             let row_of = |s: usize| id_at(s).and_then(|id| t.slots.iter().position(|c| c.as_ref().is_some_and(|c| c.id == id)));
             // an empty row followed through a scene insert or delete: by the scene's id

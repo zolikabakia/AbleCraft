@@ -33,7 +33,9 @@ count a busy lock as an input underrun.
 
 ### - [x] 338. Syncing the engine searches the old track list once per track, under the lock (Low)
 
-- **Status:** Fixed in part, see #699
+- **Status:** Fixed, not yet verified
+- **Fixed (the rest):** 2026-12-20 21:20 UTC, on top of commit `5e36a81b`. #699 (verified) took the dropping of removed tracks; what was still left here: after a track is inserted, deleted or moved, every track after it isn't at its old place, and each one still searched the whole old list (tracks² comparisons once per such edit). `Rt::sync_with` now finds each old track through `engine::old_place`: at its own place when it is still there, else in a map of the old ids made once, the first time one is needed, and reused for the rest of the sync.
+- **To verify:** `engine::keep_only_tests::old_tracks_are_found_after_an_insert` (counts comparisons: a track inserted at the top of 2,000: 2,005,000 with the old fallback search put back in `old_place`, under 20,000 now; every old track found at its place, and no map made when nothing moved).
 - **Found:** 2026-12-04 12:39 UTC, commit `56a9cb3` (review of the fixes in commit `56a9cb3`)
 - **Re-checked:** 2026-12-04 14:34 UTC, still present (targeted review of `engine.rs`)
 - **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). Each old track is looked for at its own place first (one list made per sync).

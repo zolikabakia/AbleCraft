@@ -83,7 +83,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Give each device and the engine its buffers in `prepare`, use fixed-size lock-free queues, move frees and thread starts off the audio thread.
 
-- #338 (Low - fixed in part, see #699): Syncing the engine searches the old track list once per track, under the lock
+- #338 (Low - fixed, not yet verified): Syncing the engine searches the old track list once per track, under the lock
 - #21 (Medium - fixed, not yet verified): The output waits on a lock shared with the input callback
 - #394 (Medium - fixed, not yet verified): The granular instruments look up controls by name inside per-sample and per-grain loops
 - #706 (Medium): A Delay Compensation change during playback asks for and frees memory on the audio thread (#571, #586, #593 again)
