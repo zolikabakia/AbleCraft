@@ -25,10 +25,12 @@ progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(
 
 **Fix:** write these files with `crate::files::write_atomic`.
 
-### - [ ] 653. Live Set arrangement clips with a start marker play from the wrong place (the marker is counted twice) (Medium)
+### - [x] 653. Live Set arrangement clips with a start marker play from the wrong place (the marker is counted twice) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 3, files)
+- **Fixed:** 2026-12-20 15:39 UTC, on top of commit `d3ce4171`. The Live Set importer places arrangement clips with `offset` 0: the start marker already holds the position read from the file, and the engine's `clip_pos` adds it, so it was counted twice.
+- **To verify:** `als::tests::an_arrangement_clip_starts_at_its_start_marker`: a looping arrangement clip with its start marker at 4 plays from 4 where it begins. The builder saw it fail before the fix (it played from 0: 4 + 4 wrapped past the loop end).
 
 `src/als.rs:668`: The importer sets `offset: clip.start_marker`, but `ArrClip::offset` means beats played past the start marker: the engine plays `clip_pos(clip, t - (start - offset))` and `clip_pos` already adds `start_marker` (and splitting does `right.offset += at - s`, model.rs:731). Example: a Live audio clip with LoopStart 8, LoopEnd 16, loop on, at beat 0 imports with start_marker 8 and offset 8, plays from 16 (wrapping to the loop start) and is out of time; a non-looping clip with its start marker at 4 starts at 8 and runs past its end marker.
 

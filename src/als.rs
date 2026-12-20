@@ -665,7 +665,10 @@ pub fn parse_als_with(text: &str, dir: &Path, places: &[PathBuf], load: bool) ->
                 // (song positions held to a million beats: past that a clip would freeze the views)
                 let cs = cs.clamp(0.0, 1e6);
                 let len = (ce - cs).clamp(0.0625, 1e6);
-                let offset = clip.start_marker;
+                // (the offset is how far past its start marker the clip is where it begins: none
+                // here - the start marker itself holds the place read from the file, and it was
+                // counted twice - #653)
+                let offset = 0.0f64;
                 let (fi, fo) = if clip.is_audio() { fades(cn, song.tempo, len) } else { (0.0, 0.0) };
                 t.arrangement.push(ArrClip { start: cs.max(0.0), len, clip, offset: offset.max(0.0), fade_in: fi, fade_out: fo, fade_in_from: 0.0, fade_out_to: 0.0 });
             }
@@ -1697,6 +1700,27 @@ mod tests {
         assert_eq!(c.launch_mode, LaunchMode::Gate);
         assert_eq!(c.launch_quant, Some(4.0));
         assert!(c.legato);
+    }
+
+    /// An arrangement clip with its start marker past its loop start plays from the start marker
+    /// where it begins: the marker was counted twice (as the start marker and as the offset), so
+    /// it began that far later (#653).
+    #[test]
+    fn an_arrangement_clip_starts_at_its_start_marker() {
+        let set = r#"<Ableton><LiveSet><Tracks>
+          <MidiTrack Id="1"><Name><EffectiveName Value="Keys"/><UserName Value=""/></Name>
+           <DeviceChain><MainSequencer><ClipTimeable><ArrangerAutomation><Events>
+            <MidiClip Time="0"><CurrentStart Value="0"/><CurrentEnd Value="8"/><Name Value="Riff"/>
+             <Loop><LoopStart Value="0"/><LoopEnd Value="8"/><StartRelative Value="4"/><LoopOn Value="true"/></Loop></MidiClip>
+           </Events></ArrangerAutomation></ClipTimeable></MainSequencer></DeviceChain>
+          </MidiTrack>
+          </Tracks><MainTrack><DeviceChain><Mixer><Tempo><Manual Value="120"/></Tempo></Mixer></DeviceChain></MainTrack></LiveSet></Ableton>"#;
+        let (s, _) = parse_als_with(set, Path::new("."), &[], false).unwrap();
+        let a = &s.tracks[0].arrangement[0];
+        assert!((a.clip.start_marker - 4.0).abs() < 1e-9, "the start marker at 4: {}", a.clip.start_marker);
+        // where the clip is in itself as the arrangement reaches it (as the engine works it out)
+        let at_start = crate::model::clip_pos(&a.clip, a.offset);
+        assert!((at_start - 4.0).abs() < 1e-9, "it plays from its start marker, 4, not {at_start}");
     }
 
     #[test]
