@@ -967,6 +967,13 @@ impl Plugin for Granular {
     }
     fn reset(&mut self) {
         self.all_notes_off();
+        // (silent at once: the voices end too - left on in their release, they kept spawning
+        // grains for as long as it lasted, up to 20 s - #655)
+        for v in self.voices.iter_mut() {
+            v.on = false;
+            v.env = Env::default();
+            v.env2 = Env::default();
+        }
         self.grains.iter_mut().for_each(|g| g.on = false);
         self.filt.iter_mut().for_each(Biquad::reset);
     }
@@ -1340,6 +1347,30 @@ mod tests {
         g.process(&mut io, 64);
         let k = g.voices.iter().position(|v| v.on && v.note == 100).expect("the new note took a voice");
         assert!(g.grains.iter().filter(|x| x.on && x.voice == k).all(|x| x.age <= 64), "only the new note's grains on its voice");
+    }
+
+    /// All Sound Off (CC 120) silences a granular instrument at once: in a long release its
+    /// voices stayed on and kept spawning grains for seconds (#655).
+    #[test]
+    fn all_sound_off_silences_the_grains_at_once() {
+        let mut g = Granular::cloud();
+        g.prepare(48_000.0, 512, 2);
+        g.set_sample(Some(tone()));
+        g.set_param("release", 2_500.0);
+        g.note_on(0, 60, 100);
+        let mut io = vec![vec![0.0f32; 512]; 2];
+        for _ in 0..20 {
+            g.process(&mut io, 512);
+        }
+        g.midi(0, [0xB0, 120, 0]);
+        let mut peak = 0.0f32;
+        for _ in 0..4 {
+            let mut io = vec![vec![0.0f32; 512]; 2];
+            g.process(&mut io, 512);
+            peak = io.iter().flatten().fold(peak, |m, v| m.max(v.abs()));
+        }
+        assert!(peak < 1e-4, "silent at once after All Sound Off: {peak}");
+        assert!(g.voices.iter().all(|v| !v.on), "no voice left to spawn grains");
     }
 
     #[test]

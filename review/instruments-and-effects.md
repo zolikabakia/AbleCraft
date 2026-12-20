@@ -45,10 +45,12 @@ anything `set_param` does counts as audio-thread work.
 
 **Fix:** replace non-finite samples with 0 once in `load_audio`, and make sure `g` is finite.
 
-### - [ ] 655. All Sound Off doesn't silence the granular instruments; their release keeps spawning grains (#251's fix doesn't go far enough) (Medium)
+### - [x] 655. All Sound Off doesn't silence the granular instruments; their release keeps spawning grains (#251's fix doesn't go far enough) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 4, instruments and effects)
+- **Fixed:** 2026-12-20 16:08 UTC, on top of commit `185a23be`. The granular instruments' `reset` (All Sound Off, CC 120) also ends every voice (`on` false, both envelopes back at rest), so no voice is left in its release to spawn grains; All Notes Off (CC 123) still releases as before.
+- **To verify:** `grain::tests::all_sound_off_silences_the_grains_at_once`: a Grain Cloud with a 2.5 s release playing a note, then CC 120: the next blocks are silent and no voice is on. The builder saw it fail with the voices left on (grains kept sounding).
 - **Re-checked:** 2026-12-20 10:55 UTC, still present (`src/grain.rs:968`) (medium review of part 4, commit `156ab2cb`)
 
 `src/grain.rs:968`: `midi` routes CC 120 to `reset()`, which only calls `all_notes_off()`; the voices stay `on`, so new grains keep spawning while the release (up to 10 s on Player/Cloud, 20 s on Studio) plays out, against the comment at line 1035 ('silent at once'). Example: Grain Cloud with Release 2500 ms plays a chord and the panic button sends CC 120; grains keep coming for about 2.5 s.
