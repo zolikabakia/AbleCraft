@@ -127,10 +127,12 @@ count a busy lock as an input underrun.
 
 **Fix:** Keep the uid-to-index map in `BlockPlan`, walk `song.tracks` and `song.returns` without collecting, and hand the old `Arc<Pdc>` back to the screen thread to drop; cover the path with an alloc-count test.
 
-### - [ ] 707. A track whose Audio To goes to another (non-group) track exports a silent stem (Medium)
+### - [x] 707. A track whose Audio To goes to another (non-group) track exports a silent stem (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-20 10:29 UTC, commit `156ab2cb` (medium review of part 1, files as they stand, asked for one part at a time)
+- **Fixed:** 2026-12-20 12:11 UTC, on top of commit `a6746594`. `stem_song` follows the stem track's Audio To path through `routing_plan`'s `audio_to` and keeps each track on it heard, with that track's own clips (arrangement and slots) taken out, so the stem holds the track's sound through it and nothing else. A destination still takes the sound in only as it does when playing (Monitor In, or Auto and armed).
+- **To verify:** `engine::routing_engine_tests::a_stem_follows_audio_to_another_track`: a synth track with Audio To a plain audio bus (Monitor In) that has a clip of its own: the synth's stem holds its sound, and with the synth's notes gone the stem is silent (the bus's clip isn't in it). The builder saw it fail without the fix.
 
 `src/engine.rs:6860`: `stem_song` keeps unmuted only the track, its group ancestors and, for a group, its members; `Song::ancestors` follows `group` links only, so a destination track named by Audio To is muted and `mix_out` gives the routed sound a gain of 0. `render_track` handles this by clearing `output` and `group` (#660); `stem_song` doesn't. Example: track A has Audio To 'B-Bus', an audio track that isn't a group; export 'Main mix and each track': A's stem is silence.
 

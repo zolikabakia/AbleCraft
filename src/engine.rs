@@ -6883,6 +6883,23 @@ pub fn stem_song(song: &Song, ti: usize) -> Song {
         o.solo = false;
         o.arm = false;
     }
+    // the tracks its sound goes through by Audio To (not only groups): heard too, as its sound
+    // passes through them - but not their own clips or input. Muted, they made the stem silence
+    // (#707).
+    let plan = crate::model::routing_plan(song);
+    let mut at = plan.audio_to.get(ti).copied().flatten();
+    for _ in 0..s.tracks.len() {
+        let Some(k) = at else { break };
+        let o = &mut s.tracks[k];
+        if o.mute {
+            o.mute = false;
+            o.arrangement.clear();
+            o.slots.iter_mut().for_each(|c| *c = None);
+            // (its monitoring stays: it takes the routed sound in only when it hears its input,
+            // and an export has no sound card input)
+        }
+        at = plan.audio_to.get(k).copied().flatten();
+    }
     for r in &mut s.returns {
         r.mute = true;
     }
@@ -7990,6 +8007,56 @@ mod routing_engine_tests {
         rt.play();
         rt.render(4_800);
         assert!(rt.tracks[&ua].playing.is_none(), "the deactivated clip stays stopped");
+    }
+
+    /// A track whose Audio To goes to another (not a group) track: its stem holds its sound,
+    /// through that track, and not that track's own clips. The destination was muted, and the
+    /// stem was silence (#707).
+    #[test]
+    fn a_stem_follows_audio_to_another_track() {
+        let (mut s, ua, ub, _) = set();
+        let ai = s.tracks.iter().position(|t| t.uid == ua).unwrap();
+        let bi = s.tracks.iter().position(|t| t.uid == ub).unwrap();
+        s.tracks[ai].output = crate::model::track_tag(bi, &s.tracks[bi]);
+        // (a bus hears what is routed to it with Monitor In)
+        s.tracks[bi].monitor = 0;
+        let mut c = Clip::midi("held", [0, 0, 0], 4.0);
+        c.notes = vec![crate::model::Note { pitch: 60, start: 0.0, len: 4.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }];
+        s.tracks[ai].arrangement = vec![ArrClip::new(0.0, 4.0, c)];
+        // the bus's own clip: a steady tone that A's stem mustn't hold
+        let tone: Vec<f32> = (0..96_000).map(|i| (i as f32 * 0.05).sin() * 0.5).collect();
+        let mut bc = Clip::midi("bus tone", [0, 0, 0], 4.0);
+        bc.notes.clear();
+        bc.audio = Some(crate::model::AudioRef { path: "tone.wav".into(), data: Some(Arc::new(crate::model::AudioData::new(48_000.0, vec![tone.clone(), tone]))) });
+        s.tracks[bi].arrangement = vec![ArrClip::new(0.0, 4.0, bc)];
+        s.fix();
+        assert_eq!(crate::model::routing_plan(&s).audio_to[ai], Some(bi), "A goes to B");
+        let peak_of = |song: &Song| {
+            let mut rt = Rt::new_offline(song, 48_000.0);
+            rt.back_to_arrangement();
+            rt.sync(song);
+            rt.beat = 0.0;
+            rt.playing = true;
+            let mut peak = 0.0f32;
+            for _ in 0..40 {
+                rt.render(1_024);
+                peak = rt.out.iter().fold(peak, |m, x| m.max(x.abs()));
+            }
+            peak
+        };
+        let mut to_main = s.clone();
+        to_main.tracks[ai].output.clear();
+        to_main.tracks[bi].arrangement.clear();
+        assert!(peak_of(&to_main) > 0.01, "A to Main is heard");
+        let mut only_a = s.clone();
+        only_a.tracks[bi].arrangement.clear();
+        assert!(peak_of(&only_a) > 0.01, "A is heard through B in the Set");
+        let stem = stem_song(&s, ai);
+        assert!(peak_of(&stem) > 0.01, "A's stem holds A's sound");
+        // with A's notes gone, its stem is silent: the bus's own clip isn't in it
+        let mut quiet = s.clone();
+        quiet.tracks[ai].arrangement[0].clip.notes.clear();
+        assert!(peak_of(&stem_song(&quiet, ai)) < 1e-4, "the bus's own clip isn't in A's stem");
     }
 
     /// A device inside a rack's chain is found for its editor and its meter, as a track's own

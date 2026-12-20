@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 616 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 33 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 34 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 8 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 77 | Nothing to verify yet |
+| Open, not fixed (here) | 76 | Nothing to verify yet |
 | Numbered findings | 734 | 616 fully verified (84 %) |
 
 Separately:
@@ -287,7 +287,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 704 | Audio engine | Medium | MIDI Echo and Strum time a copy's note-off from the setting at release, so it can come before its note-on and the note hangs | Fixed, not yet verified | 2026-12-20 10:29 | 2026-12-20 11:57 |  |
 | 705 | Audio engine | Medium | A plug-in inside a rack chain or a drum-kit return opens no editor and its devices get no meter or scope | Fixed, not yet verified | 2026-12-20 10:29 | 2026-12-20 12:02 |  |
 | 706 | Audio engine | Medium | A Delay Compensation change during playback asks for and frees memory on the audio thread (#571, #586, #593 again) | Open (held back: came back after a fix) | 2026-12-20 10:29 |  |  |
-| 707 | Audio engine | Medium | A track whose Audio To goes to another (non-group) track exports a silent stem | Open | 2026-12-20 10:29 |  |  |
+| 707 | Audio engine | Medium | A track whose Audio To goes to another (non-group) track exports a silent stem | Fixed, not yet verified | 2026-12-20 10:29 | 2026-12-20 12:11 |  |
 | 338 | Audio engine | Low | Syncing the engine searches the old track list once per track, under the lock | Fixed in part, see #699 | 2026-12-04 12:39 | 2026-12-04 15:43 |  |
 | 699 | Audio engine | Low | Syncing the engine still compares every track with every other when it drops removed tracks (#338's fix doesn't cover it) | Open | 2026-12-17 22:58 |  |  |
 | 646 | Audio engine | Low | A quick key tap can hang a note when 64 or more live events wait in one callback | Open | 2026-12-17 21:50 |  |  |
