@@ -1566,7 +1566,10 @@ fn midi_fx_apply(kind: &str, p: &dyn Plugin, song: &Song, frame0: u64, evs: &mut
                 let mut p = e.pitch as i32 + s;
                 if p < lo || p > hi {
                     match mode {
-                        1 => return false,
+                        // (only note-ons: a note held while the range or transpose moved under
+                        // it lost its note-off, and hung - #703)
+                        1 if e.on => return false,
+                        1 => {}
                         2 if hi - lo >= 11 => {
                             while p < lo {
                                 p += 12;
@@ -7422,6 +7425,26 @@ mod midi_fx_tests {
         // every arpeggio note is ended
         let offs = out.iter().filter(|e| !e.1).count();
         assert!(offs >= 2);
+    }
+
+    /// Pitch's 'drop' range mode drops only note-ons outside the range: a note held while the
+    /// range (or transpose) changes still gets its note-off, and doesn't hang (#703).
+    #[test]
+    fn pitch_drop_mode_lets_every_note_off_through() {
+        let mut p = crate::fx::create("midi_pitch").unwrap();
+        p.set_param("range_mode", 1.0);
+        p.set_param("lowest", 48.0);
+        p.set_param("highest", 72.0);
+        let song = Song::empty();
+        let ev = |on: bool, pitch: u8| Ev { offset: 0, on, pitch, vel: if on { 100 } else { 0 }, id: 7 };
+        let mut evs = vec![ev(true, 60), ev(true, 80)];
+        midi_fx_apply("midi_pitch", &*p, &song, 0, &mut evs);
+        assert_eq!(evs.iter().map(|e| (e.on, e.pitch)).collect::<Vec<_>>(), [(true, 60)], "a note-on outside is dropped");
+        // the range lowered under the held note
+        p.set_param("highest", 55.0);
+        let mut evs = vec![ev(false, 60)];
+        midi_fx_apply("midi_pitch", &*p, &song, 0, &mut evs);
+        assert_eq!(evs.iter().map(|e| (e.on, e.pitch)).collect::<Vec<_>>(), [(false, 60)], "the held note's note-off still comes");
     }
 
     /// Stop (or Latch switched off) while a key is down: that key's note-off never comes, and

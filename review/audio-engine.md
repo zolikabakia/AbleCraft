@@ -84,10 +84,12 @@ count a busy lock as an input underrun.
 
 **Fix:** Clear `st.down` in both `forget_notes` and `let_go_timed`.
 
-### - [ ] 703. Pitch in 'drop' range mode throws away note-offs, so a note hangs when the range or transpose changes while it is held (Medium)
+### - [x] 703. Pitch in 'drop' range mode throws away note-offs, so a note hangs when the range or transpose changes while it is held (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-20 10:29 UTC, commit `156ab2cb` (medium review of part 1, files as they stand, asked for one part at a time)
+- **Fixed:** 2026-12-20 11:52 UTC, on top of commit `d1c1ef72`. Pitch's 'drop' range mode drops only note-ons outside the range; a note-off always goes on (transposed like the rest).
+- **To verify:** `engine::midi_fx_tests::pitch_drop_mode_lets_every_note_off_through`: in Drop mode, range 48-72, a note-on at 80 is dropped; with the range lowered to 55 under a held 60, its note-off still comes. The builder saw it fail without the fix.
 
 `src/engine.rs:1566`: With range mode 'drop', `retain_mut` drops note-offs as well as note-ons outside Lowest..Highest. If the range or transpose changes while a note is held, its note-off falls outside and is dropped; the id lookup in `deliver_notes` can't help as no note-off arrives. Example: Drop mode, range 48..72, hold 60, lower Highest to 55 and release: the synth's note sounds forever.
 
