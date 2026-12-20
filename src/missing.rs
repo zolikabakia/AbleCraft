@@ -310,6 +310,15 @@ pub fn tracks_to_freeze(song: &Song) -> Vec<usize> {
         .collect()
 }
 
+/// The chains a portable export can't freeze but that use plug-ins: return tracks, the Main
+/// track and group tracks (they play what reaches them, so there is nothing of their own to
+/// render), by name. The export names them: it promised a Set that plays without its plug-ins,
+/// and their effects were silently missing elsewhere (#713).
+pub fn chains_not_portable(song: &Song) -> Vec<String> {
+    let groups = song.tracks.iter().filter(|t| t.is_group);
+    groups.chain(song.returns.iter()).chain(std::iter::once(&song.master)).filter(|t| uses_plugins(&t.devices)).map(|t| t.name.clone()).collect()
+}
+
 impl App {
     /// File > Export Portable Set...: a copy of the Set that plays anywhere - on a computer
     /// without its plug-ins too. It is saved under the chosen name, every track with a plug-in
@@ -339,7 +348,13 @@ impl App {
         }
         self.collect_all_and_save();
         let what = if frozen.is_empty() { "no track uses a plug-in".to_string() } else { format!("froze {} (their plug-ins stay in them: Unfreeze to edit)", frozen.join(", ")) };
-        self.notify(&format!("Exported a portable Set to {}: {what}; every sample is in its folder.", p.display()));
+        let left = chains_not_portable(&self.song);
+        let still = if left.is_empty() {
+            String::new()
+        } else {
+            format!(" Still needs its plug-ins: {} - returns, Main and groups can't be frozen, so their plug-in effects are missing on a computer without them.", left.join(", "))
+        };
+        self.notify(&format!("Exported a portable Set to {}: {what}; every sample is in its folder.{still}", p.display()));
     }
 
     /// A frozen track's device view: the devices it had, each named, with plug-ins marked
@@ -428,5 +443,28 @@ mod portable_tests {
         assert!(std::path::Path::new(&audio.path).starts_with(tdir.path()), "rendered into the Set's folder: {}", audio.path);
         assert!(app.song.tracks[plain].frozen.is_none(), "a track without plug-ins is left as it is");
         assert!(tracks_to_freeze(&app.song).is_empty());
+    }
+
+    /// A plug-in on a return track or on Main can't be frozen: the export names them in what it
+    /// says, rather than calling the Set portable while their effects go missing (#713).
+    #[test]
+    fn a_portable_export_names_the_plug_ins_it_cant_freeze() {
+        let mut app = App::for_tests();
+        let tdir = crate::test_dir::TestDir::new("portable-713");
+        let plug = |app: &mut App| {
+            let mut d = app.song.device("auto_filter").unwrap();
+            d.kind = "vst3:01EFCDAB8291EBFA566D624153675854".into();
+            d.params = vec![];
+            d
+        };
+        let d = plug(&mut app);
+        app.song.returns[0].devices.push(d);
+        let d = plug(&mut app);
+        app.song.master.devices.push(d);
+        let (ret, main) = (app.song.returns[0].name.clone(), app.song.master.name.clone());
+        app.finish_edit();
+        assert_eq!(chains_not_portable(&app.song), vec![ret.clone(), main.clone()]);
+        app.export_portable_to(tdir.join("Song (portable).ablecraft"));
+        assert!(app.status.contains("Still needs its plug-ins") && app.status.contains(&ret) && app.status.contains(&main), "{}", app.status);
     }
 }
