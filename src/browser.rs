@@ -152,6 +152,46 @@ struct Row {
     file: Option<String>,
 }
 
+/// A favorite's identity: a file by its path, a plug-in by its id, a built-in device by its kind
+/// or its preset's name, anything else by its type and name. (Favorites were kept by name: every
+/// row of that name was marked, and only rows also in 'All' were listed - #683.)
+fn fav_key(r: &Row) -> String {
+    match &r.item {
+        Some(BrowserItem::Plugin { id, .. }) => format!("plugin:{id}"),
+        Some(BrowserItem::Instrument(i)) => format!("instrument:{}", INSTRUMENT_PRESETS.get(*i).map_or("", |p| p.0)),
+        Some(BrowserItem::Drum(i)) => format!("drum:{}", DRUM_PRESETS.get(*i).map_or("", |p| p.0)),
+        Some(BrowserItem::Effect(k)) => format!("effect:{k}"),
+        Some(it) => match item_file(it) {
+            Some(f) => format!("file:{}", f.display()),
+            None => format!("{}:{}", icon_kind(r.icon), r.name),
+        },
+        None => format!("{}:{}", icon_kind(r.icon), r.name),
+    }
+}
+
+/// A row for a favorite file (a sample, a kit, a Set, a preset, a groove or a tuning, wherever it
+/// lies), by its extension; None for a file AbleCraft doesn't list.
+fn file_row(p: &std::path::Path) -> Option<Row> {
+    let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let name = p.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+    let pb = p.to_path_buf();
+    let item = match ext.as_str() {
+        "ackit" | "adg" | "adv" | "sfz" | "sf2" => BrowserItem::Kit(pb),
+        "ablecraft" | "als" => BrowserItem::SetFile(pb),
+        e if e == crate::library::PRESET_EXT => BrowserItem::DevicePreset(pb),
+        e if e == crate::library::GROOVE_EXT => BrowserItem::UserGroove(pb),
+        e if e == crate::library::SCALA_EXT => BrowserItem::TuningFile(pb),
+        e if crate::model::is_audio_ext(e) => BrowserItem::Sample(pb),
+        _ => return None,
+    };
+    let mut r = row(None, name, item, &[]);
+    if matches!(r.item, Some(BrowserItem::Sample(_))) {
+        r.size = Some(file_size(p));
+    }
+    r.file = Some(p.to_string_lossy().to_string());
+    Some(r)
+}
+
 fn row(group: Option<&str>, name: impl Into<String>, item: BrowserItem, tags: &[(&'static str, &str)]) -> Row {
     let icon = match &item {
         BrowserItem::Instrument(_) | BrowserItem::Drum(_) | BrowserItem::EffectPreset(_) | BrowserItem::DevicePreset(_) => RowIcon::Preset,
@@ -619,6 +659,13 @@ impl App {
         rows
     }
 
+    /// Whether row `r` is a favorite: by its identity (`fav_key`), or - a favorite kept before
+    /// they were kept so - by its name.
+    fn is_fav(&self, r: &Row) -> bool {
+        let f = &self.prefs.favorites;
+        f.contains(&fav_key(r)) || f.contains(&r.name)
+    }
+
     fn rows_for(&self, loc: &str) -> (Vec<Row>, Option<&'static str>) {
         let own = ("Creator", "AbleCraft");
         let mut rows = vec![];
@@ -873,10 +920,26 @@ impl App {
                 rows.retain(|r| seen.insert((r.parent.clone(), r.name.clone(), r.icon as u8)));
             }
             "Favorites" => {
-                for r in self.rows_for("All").0 {
-                    if self.prefs.favorites.contains(&r.name) && !rows.iter().any(|x: &Row| x.name == r.name) {
-                        rows.push(Row { group: None, ..r });
+                // (by identity, from every list: the built-in ones from the lists that hold them,
+                // the files - samples, kits, Sets and presets in any folder - from their paths;
+                // only rows also in 'All' were listed - #683)
+                let mut seen = std::collections::HashSet::new();
+                // (the lists that name an item best first: 'All' shows a drum kit by its device)
+                for loc in ["Drums", "Sounds", "Instruments", "Plug-Ins", "All"] {
+                    for r in self.rows_for(loc).0 {
+                        if self.is_fav(&r) && seen.insert(fav_key(&r)) {
+                            rows.push(Row { group: None, ..r });
+                        }
                     }
+                }
+                for k in &self.prefs.favorites {
+                    if let Some(p) = k.strip_prefix("file:").map(std::path::Path::new)
+                        && !seen.contains(k)
+                        && p.is_file()
+                        && let Some(r) = file_row(p) {
+                            seen.insert(k.clone());
+                            rows.push(r);
+                        }
                 }
                 if rows.is_empty() {
                     note = Some("Right-click anything in the browser and choose Add to Favorites.");
@@ -1699,7 +1762,8 @@ impl App {
                 let fg = if sel { crate::theme::btn_text(SEL_FILL()) } else { ITEM_TXT() };
                 let icol = if sel { crate::theme::btn_text(SEL_FILL()) } else { crate::theme::ink_dim(crate::theme::g(170), crate::theme::g(54)) };
                 row_icon(&rp, r.icon, Rect::from_min_size(pos2(rr.left() + indent + 22.0, rr.center().y - 7.0), vec2(18.0, 14.0)), icol);
-                let fav = self.prefs.favorites.contains(&r.name);
+                let fav = self.is_fav(r);
+                let fkey = fav_key(r);
                 if fav {
                     rp.rect_filled(Rect::from_center_size(pos2(rr.left() + indent + 3.0, rr.center().y), vec2(5.0, 5.0)), 0.0, Color32::from_rgb(255, 5, 5));
                 }
@@ -1797,12 +1861,13 @@ impl App {
                     }
                     if fav {
                         if ui.button("Remove from Favorites").clicked() {
-                            self.prefs.favorites.retain(|f| *f != name);
+                            // (by its identity, and an older entry by its name)
+                            self.prefs.favorites.retain(|f| *f != fkey && *f != name);
                             self.prefs.save();
                             ui.close();
                         }
                     } else if ui.button("Add to Favorites").clicked() {
-                        self.prefs.favorites.push(name.clone());
+                        self.prefs.favorites.push(fkey.clone());
                         self.prefs.save();
                         ui.close();
                     }
@@ -2558,6 +2623,30 @@ mod tag_filter_tests {
 #[cfg(test)]
 mod tag_and_key_tests {
     use super::*;
+
+    /// Favorites are kept by what they are and listed from every list: a drum kit from Drums and
+    /// a sample in a folder of one's own show under Favorites, and another row of the same name
+    /// isn't marked. Kept by name, only rows also in 'All' showed, and every row of the name was
+    /// marked (#683).
+    #[test]
+    fn favorites_are_kept_by_identity_from_every_list() {
+        let dir = crate::test_dir::TestDir::new("fav-683");
+        let wav = dir.join("Snare Fat.wav");
+        crate::engine::write_render(&vec![0.1f32; 4_800], &wav.to_string_lossy(), 48_000).unwrap();
+        let mut app = App::for_tests();
+        app.prefs.favorites.clear();
+        let drums = app.rows_for("Drums").0;
+        let kit = drums.iter().find(|r| matches!(r.item, Some(BrowserItem::Drum(_)))).expect("a drum kit in Drums").clone();
+        app.prefs.favorites.push(fav_key(&kit));
+        let sample = file_row(&wav).expect("a row for the sample");
+        app.prefs.favorites.push(fav_key(&sample));
+        let favs: Vec<String> = app.rows_for("Favorites").0.iter().map(|r| r.name.clone()).collect();
+        assert!(favs.contains(&kit.name), "the kit from Drums is listed: {favs:?}");
+        assert!(favs.contains(&"Snare Fat.wav".to_string()), "the sample from a folder of one's own is listed: {favs:?}");
+        // another row of the same name - a sample elsewhere - isn't a favorite
+        let other = file_row(&dir.join("elsewhere").join("Snare Fat.wav")).expect("a row");
+        assert!(!app.is_fav(&other), "the same name elsewhere isn't marked");
+    }
 
     #[test]
     fn my_tags_show_with_extensions_hidden_or_shown() {

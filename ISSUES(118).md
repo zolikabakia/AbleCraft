@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 616 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 48 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 49 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 8 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 62 | Nothing to verify yet |
+| Open, not fixed (here) | 61 | Nothing to verify yet |
 | Numbered findings | 734 | 616 fully verified (84 %) |
 
 Separately:
@@ -313,7 +313,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 677 | Interface | Medium | A note held when MIDI Map mode is switched on keeps sounding | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 13:16 |  |
 | 678 | Interface | Medium | Capture MIDI mixes two clocks, so a note held across Play or Stop gets a wrong length | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 13:20 |  |
 | 680 | Interface | Medium | Collect All and Save takes two different samples with the same name and size as one | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 13:24 |  |
-| 683 | Interface | Medium | Favorites lists only items that are also in 'All', and matches them by name alone | Open | 2026-12-17 21:50 |  |  |
+| 683 | Interface | Medium | Favorites lists only items that are also in 'All', and matches them by name alone | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 13:31 |  |
 | 685 | Interface | Medium | Middle-button panning barely works while the Console or Second Window is open | Open | 2026-12-17 21:50 |  |  |
 | 694 | Interface | Medium | The Arrangement automation chooser and MIDI mapping reach the wrong control on a plug-in with more than 256 controls (#364's fix doesn't cover them) | Open | 2026-12-17 23:00 |  |  |
 | 695 | Interface | Medium | Show Similar Files still leaves out the second and later Places (#639's fix keeps only the own folder and the first Place) | Open | 2026-12-17 23:00 |  |  |

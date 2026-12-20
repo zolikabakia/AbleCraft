@@ -194,10 +194,12 @@ progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(
 
 **Fix:** Clear over `tracks.iter_mut().chain(returns.iter_mut())`.
 
-### - [ ] 683. Favorites lists only items that are also in 'All', and matches them by name alone (Medium)
+### - [x] 683. Favorites lists only items that are also in 'All', and matches them by name alone (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 6b, interface: panels and dialogs)
+- **Fixed:** 2026-12-20 13:31 UTC, on top of commit `5cb9aad5`. Favorites are kept by identity (`browser::fav_key`: a file by its path, a plug-in by its id, a built-in instrument, drum kit or effect by its preset or kind, anything else by its type and name); a favorite kept by name before still counts. The Favorites list takes them from Drums, Sounds, Instruments, Plug-Ins and All (the specific lists first), and builds the rows of favorite files - samples, kits, Sets, presets, grooves, tunings in any folder - from their paths (`file_row`).
+- **To verify:** `browser::tag_and_key_tests::favorites_are_kept_by_identity_from_every_list`: a drum kit from Drums and a sample in a folder of one's own, both made favorites, are listed under Favorites, and a sample of the same name elsewhere isn't marked. The builder saw it fail with the old by-name keeping and 'All'-only list (the sample missing).
 
 `src/browser.rs:873`: `rows_for("Favorites")` filters `rows_for("All")`, which has no Core Library or Places samples, .ackit kits, plug-ins, User Library presets and Sets, tunings, grooves or template tracks; and matching by display name marks every row of that name. Example: in Drums, Add to Favorites on '808 Kick': the row gets its red dot, but Collections > Favorites still says to right-click something; a CLAP plug-in behaves the same.
 
