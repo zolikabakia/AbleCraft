@@ -59,6 +59,7 @@ progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(
 
 - **Status:** Open
 - **Found:** 2026-12-20 10:58 UTC, commit `156ab2cb` (medium review of part 6a, files as they stand, asked for one part at a time)
+- **Held back:** 2026-12-20 UTC. It came back after a fix (#647's fix brought it), so, as the person asked, it is left out of the next fix run; the person decides when it goes back to the builder.
 
 `src/app.rs:5991`: `send_lights` returns false on Full and the callers then `grid_fb.reset()` / `surface_fb.reset()`, so the next frame resends every light, fills any freed slot and hits Full again; a port that drains slower than about 100-200 messages times the frame rate never recovers. The engine's notes, note-offs and clock to other ports go through the same queue and thread (midi_out.rs:26) and are dropped. Before #647 only the changed lights were sent after a stall. Example: a Launchpad on a slow or briefly stalled port fills the 4096-message queue once; from then on every frame refills it, and a synth on another port loses note-offs, so notes hang.
 

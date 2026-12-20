@@ -286,7 +286,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 703 | Audio engine | Medium | Pitch in 'drop' range mode throws away note-offs, so a note hangs when the range or transpose changes while it is held | Open | 2026-12-20 10:29 |  |  |
 | 704 | Audio engine | Medium | MIDI Echo and Strum time a copy's note-off from the setting at release, so it can come before its note-on and the note hangs | Open | 2026-12-20 10:29 |  |  |
 | 705 | Audio engine | Medium | A plug-in inside a rack chain or a drum-kit return opens no editor and its devices get no meter or scope | Open | 2026-12-20 10:29 |  |  |
-| 706 | Audio engine | Medium | A Delay Compensation change during playback asks for and frees memory on the audio thread (#571, #586, #593 again) | Open | 2026-12-20 10:29 |  |  |
+| 706 | Audio engine | Medium | A Delay Compensation change during playback asks for and frees memory on the audio thread (#571, #586, #593 again) | Open (held back: came back after a fix) | 2026-12-20 10:29 |  |  |
 | 707 | Audio engine | Medium | A track whose Audio To goes to another (non-group) track exports a silent stem | Open | 2026-12-20 10:29 |  |  |
 | 338 | Audio engine | Low | Syncing the engine searches the old track list once per track, under the lock | Fixed in part, see #699 | 2026-12-04 12:39 | 2026-12-04 15:43 |  |
 | 699 | Audio engine | Low | Syncing the engine still compares every track with every other when it drops removed tracks (#338's fix doesn't cover it) | Open | 2026-12-17 22:58 |  |  |
@@ -298,7 +298,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 6 | Security and network | Low | Access tokens come from a hasher, not the system's random source | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-05 22:43 |  |
 | 416 | MIDI | Medium | On Windows, Rescan MIDI Inputs drops every keyboard that was already connected | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-05 22:28 |  |
 | 647 | MIDI | Medium | Control-surface and pad-grid lights wait on a full MIDI-out queue while holding the engine lock (#30's fix doesn't cover them) | Fixed in part, see #720 | 2026-12-17 21:50 | 2026-12-18 09:40 |  |
-| 720 | MIDI | Medium | After the MIDI-out queue fills once, pad-grid and surface lights keep it full for good and crowd out note output (#647's fix brought it) | Open | 2026-12-20 10:58 |  |  |
+| 720 | MIDI | Medium | After the MIDI-out queue fills once, pad-grid and surface lights keep it full for good and crowd out note output (#647's fix brought it) | Open (held back: came back after a fix) | 2026-12-20 10:58 |  |  |
 | 369 | MIDI | Low | A MIDI port plugged in while the inputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 22:28 |  |
 | 444 | MIDI | Low | If opening the MIDI outputs takes more than 3 s, AbleCraft starts with none | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 22:28 |  |
 | 491 | MIDI | Low | A MIDI output plugged in or out while the outputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-09 07:05 | 2026-12-09 14:20 |  |
@@ -324,7 +324,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 723 | Interface | Medium | Dragging several picked Arrangement clips moves only the grabbed clip's automation | Open | 2026-12-20 10:58 |  |  |
 | 724 | Interface | Medium | Capture Scene copies a frozen track's clip into the new row,, and Unfreeze loses it | Open | 2026-12-20 10:58 |  |  |
 | 725 | Interface | Medium | The Groove Pool's '1/8T' Base sets a 1/16-triplet grid | Open | 2026-12-20 11:02 |  |  |
-| 726 | Interface | Medium | The rack view edits chains and devices by position, so a chain inserted or removed in the same pass edits the wrong device or panics (#530/#626 again, in racks) | Open | 2026-12-20 11:02 |  |  |
+| 726 | Interface | Medium | The rack view edits chains and devices by position, so a chain inserted or removed in the same pass edits the wrong device or panics (#530/#626 again, in racks) | Open (held back: came back after a fix) | 2026-12-20 11:02 |  |  |
 | 727 | Interface | Medium | The fix for the window going black after a plug-in editor opens or closes works only on Windows | Open | 2026-12-20 11:02 |  |  |
 | 424 | Interface | Low | An effect added to an empty drum pad names its chain after the wrong note | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 17:16 |  |
 | 531 | Interface | Low | Velocity Ramp uses the old values on the frame they are dragged or reset | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
