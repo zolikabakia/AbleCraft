@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(56).md`](../ISSUES(56).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(58).md`](../ISSUES(58).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-20 21:10 UTC: the open, partly fixed and fixed-but-unverified findings of `ISSUES(56).md` in their groups (fix run 1 marked most of them fixed; 70 of those verified and removed, see `FIXED.md`).
+As of 2026-12-20 21:10 UTC: the open, partly fixed and fixed-but-unverified findings of `ISSUES(58).md` in their groups (fix run 1 marked most of them fixed; 70 of those verified and removed, see `FIXED.md`).
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
@@ -25,17 +25,19 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #567 (Low - fixed, not yet verified): A macOS build made without SIGN_IDENTITY isn't signed as a bundle, so a shared copy shows as 'damaged'
 - #563 (Low - fixed, not yet verified): The installers call a move between a release and its pre-release an update the wrong way round
 
-## 44. Consolidate and Freeze renders (1 Medium)
+## 44. Consolidate and Freeze renders (2 Medium)
 
 **Shared fix:** Render a clean copy of the track (no group, no delay) and carry every envelope and groove into the result.
 
 - #713 (Medium - fixed in part: named, not rendered): Export Portable Set leaves plug-ins on return tracks, Main and group tracks unfrozen, though it promises a Set that plays without them
+- #744 (Medium): Export Portable Set freezes tracks whose plug-in isn't installed here, into silence, and reports them frozen
 
-## 46. Imported and collected files (1 High)
+## 46. Imported and collected files (1 High, 1 Medium)
 
 **Shared fix:** Keep what a file says exactly: paths of missing samples, start markers, deactivated notes, distinct samples.
 
 - #717 (High): Drum kits that were put in stopped making their sound after an update
+- #743 (Medium): A Live Set's Main track always opens at 0 dB and centre pan, whatever level it saved
 
 ## 12. Command line and startup (2 Low)
 

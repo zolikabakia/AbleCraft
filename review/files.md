@@ -1,7 +1,7 @@
 # Code review findings: Files
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(56).md`](../ISSUES(56).md).
+progress and the Work list of every finding are in [`ISSUES(58).md`](../ISSUES(58).md).
 
 ### - [x] 506. A launch whose hand-over write fails takes the single-instance socket from the copy still running (Low)
 
@@ -37,3 +37,21 @@ progress and the Work list of every finding are in [`ISSUES(56).md`](../ISSUES(5
 **Fix:** Also render or flag returns, Main and groups whose chains use plug-ins, and name in the closing notice what couldn't be made portable.
 - **Re-checked 2026-12-20 21:20 UTC (validation of fix run 1, `6800a772`):** the naming half is proven (the test fails with the message left out), but the plug-ins on returns, Main and groups are still not rendered, as the Fixed line says, so an exported Set still isn't portable. Status: fixed in part.
 - **Why the rest isn't done (builder, 2026-12-20 21:10 UTC, on top of commit `61699b1c`):** it can't be done safely without a decision from the person, because rendering these chains changes what the Set is. Freezing works per track: `engine::render_track` renders a track's *own* clips through its chain, and the frozen track plays that audio in its place. A return, a group or Main has no clips of its own: its sound is the mix of every track sending or routed into it, so "rendering" it means printing that whole incoming mix through its plug-ins. That print would then have to play from a new audio track, with the return's or group's plug-ins switched off and the bus muted. From then on (1) changing a send level, a member track's clips, its volume or its automation no longer changes the printed reverb or bus sound, so the exported Set behaves unlike the original and in ways no message can show; (2) a group's print doubles with its members unless the members are muted too, which takes their sound out of every other route (their sends to returns); (3) printing Main bakes the whole song into one file, and the Set is then a bounce, not a Set; (4) the engine has no render pass for a bus's output on its own (render_track mutes every other track, so a return renders silent), so a new pass is needed, with Delay Compensation and tails matching the live mix to sound the same. None of this is a bug fix; it is a choice of what "portable" should mean. Options for the person: (a) keep it as it is now: the plug-ins are named at the end of the export (done, proven); (b) print returns and groups to new audio tracks as described, muting the buses and accepting (1) and (2); (c) refuse Export Portable Set while a return, a group or Main uses a plug-in, saying which. Until one is chosen the status stays Fixed in part.
+
+### - [ ] 743. A Live Set's Main track always opens at 0 dB and centre pan, whatever level it saved (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-20 23:15 UTC, commit `407ed66a` (medium review of part 3, cycle 2, files as they stand)
+
+`src/als.rs:707`: The Main-track block only collects the automation ids for Volume, Pan and Tempo; it never reads `manual(mixer, "Volume")` or `manual(mixer, "Pan")` into `mt.volume_db` / `mt.pan` as the per-track loop does (lines 612-617). Example: a .als whose MainTrack Mixer has Volume Manual 0.5011872 and Pan Manual 0.3 opens with Main at 0 dB and centre, so the whole mix plays about 6 dB louder than in Live.
+
+**Fix:** Apply the same Volume (gain to dB) and Pan conversions to `mt` inside the `if let Some(mixer)` block; a test that a Main volume and pan come in.
+
+### - [ ] 744. Export Portable Set freezes tracks whose plug-in isn't installed here, into silence, and reports them frozen (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-20 23:15 UTC, commit `407ed66a` (medium review of part 3, cycle 2, files as they stand)
+
+`src/missing.rs:304`: `tracks_to_freeze` checks only `uses_plugins`, not whether each plug-in is installed and loads here, so a track with a missing plug-in is rendered through the placeholder (silence for an instrument, no effect for an effect) and the note says 'froze X'. Example: a Set made with Surge XT opened on a computer without it, then Export Portable Set: the Surge track is frozen to silent audio and the 'portable' Set plays nothing for it anywhere.
+
+**Fix:** Leave out tracks with a plug-in that isn't installed (`crate::plugins::listed` / `plugins_not_installed`) and name them in the export note, as `chains_not_portable` does for returns; a test with a missing plug-in.
