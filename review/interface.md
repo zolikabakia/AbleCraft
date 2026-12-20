@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(98).md`](../ISSUES(98).md).
+progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(118).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 
@@ -49,6 +49,7 @@ progress and the Work list of every finding are in [`ISSUES(98).md`](../ISSUES(9
 
 - **Status:** Open
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 6a, interface: main views)
+- **Re-checked:** 2026-12-20 10:58 UTC, still present (`src/app.rs:3481`): the browser's drop and double-click never call `drop_ok` (medium review of part 6a, commit `156ab2cb`)
 
 `src/app.rs:7102`: `handle_drop` calls `add_item` on the drop zone under the pointer without checking `drop_ok`, which only lights the column, and `add_item` doesn't refuse frozen or group tracks for Sample or Clip items, unlike `move_session_clip` and `paste`. The same guard is missing in `clip_to_arrangement` (line 3018, Copy to Arrangement) and the Slot branch of `duplicate_selected` (line 2980). Example: a sample dropped on a frozen track goes into its slot; Unfreeze restores the original slots and the dropped clip is gone without a word; on a group it is never drawn.
 
@@ -267,3 +268,93 @@ progress and the Work list of every finding are in [`ISSUES(98).md`](../ISSUES(9
 `src/browser.rs`: `start_similar` collected the core library's and every Place's samples, sorted them by path and cut them to `SIMILAR_MAX` (5,000) with `truncate`, so every path that sorts late was dropped whatever its sound, even those in the chosen sample's own folder.
 
 **Fix:** put the target's own folder and the Places first, or take a fair share from each source, instead of an alphabetical `truncate`.
+
+### - [ ] 721. Group to Drum Kit, replacing an instrument and hot-swap leave automation, clip envelopes and modulators aimed at the removed device (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-20 10:58 UTC, commit `156ab2cb` (medium review of part 6a, files as they stand, asked for one part at a time)
+
+`src/detail.rs:222`: Delete calls `forget_devices`, but Group to Drum Kit (case 4, `t.devices.remove(di)`), `place_device`'s instrument replacement (`tr.devices.retain(..)`, app.rs:3232) and hot-swap (`t.devices[i] = d` with a new uid, app.rs:3169) don't. Group to Drum Kit also drops the sampler's settings (tuning, envelope, filter) and keeps only the sample. Example: automate a Sampler's filter, then Group to Drum Kit or drop a new instrument over it: the old lane stays, aimed at a missing device, can't be cleared through the device, and is saved in the Set.
+
+**Fix:** Run `device_uids_deep` + `forget_devices` on the removed or replaced devices in all three places, and carry the sampler's settings into the pad (or say they are lost).
+
+### - [ ] 722. A library MIDI clip dropped on a filled slot replaces its clip without a word, and ignores the row it was dropped on (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-20 10:58 UTC, commit `156ab2cb` (medium review of part 6a, files as they stand, asked for one part at a time)
+
+`src/app.rs:3419`: `want` comes from `DropTarget::Slot(_, s)` with no check against the scene count (the sample branch has one), and line 3425 writes `slots[slot] = Some(clip)` whatever is there; the sample path also overwrites (line 3545). `DropTarget::NewTrackRow(s)` is ignored for MIDI clips, which go to the first empty slot. Example: drag a library clip onto a slot holding a recorded MIDI clip: the recording is gone; drop one on empty row 3 of the new-track area: it lands in row 1.
+
+**Fix:** Check `want` against the scenes as the sample branch does, honour `NewTrackRow`, and refuse (or use the next empty slot) when the slot is filled.
+
+### - [ ] 723. Dragging several picked Arrangement clips moves only the grabbed clip's automation (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-20 10:58 UTC, commit `156ab2cb` (medium review of part 6a, files as they stand, asked for one part at a time)
+
+`src/arrange.rs:939`: The group clips' `a.start += d` (line 904) never calls `move_clip_automation` for their tracks, while the grabbed clip's track does (line 943). Example: Ctrl-pick clips on tracks A and B, both with volume automation under them, drag one bar right with Lock Envelopes off: A's automation moves, B's stays behind.
+
+**Fix:** With Lock Envelopes off, call `move_clip_automation` for every track in the group by the same `d`.
+
+### - [ ] 724. Capture Scene copies a frozen track's clip into the new row,, and Unfreeze loses it (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-20 10:58 UTC, commit `156ab2cb` (medium review of part 6a, files as they stand, asked for one part at a time)
+
+`src/app.rs:2423`: `capture_scene` writes `self.song.tracks[t].slots[at] = c` for every track, frozen ones included, while paste and `move_session_clip` refuse frozen tracks; `unfreeze_track` puts back `orig.slots`, whose new row is empty. Example: play a clip on a frozen track, Capture Scene: the new scene shows it; Unfreeze: that row is empty on the track.
+
+**Fix:** Skip frozen and group tracks when filling the captured row, or write the clip into the kept original's row too.
+
+### - [ ] 725. The Groove Pool's '1/8T' Base sets a 1/16-triplet grid (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-20 11:02 UTC, commit `156ab2cb` (medium review of part 6b, files as they stand, asked for one part at a time)
+
+`src/dialogs.rs:1006`: The `bases` table pairs `1.0 / 6.0` with "1/8T", while everywhere else (clippanel GRIDS, controlbar, fx SYNC_BEATS, prefs) 1/8T is 1/3 beat and 1/6 is 1/16T; a groove whose base really is 1/3 matches no entry and shows as "1/16". Example: Base = 1/8T gives pg.base = 0.1667, so the groove is applied on the wrong grid.
+
+**Fix:** Make the entry `(1.0 / 3.0, "1/8T")`, and add `(1.0 / 6.0, "1/16T")` if that base should stay.
+
+### - [ ] 726. The rack view edits chains and devices by position, so a chain inserted or removed in the same pass edits the wrong device or panics (#530/#626 again, in racks) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-20 11:02 UTC, commit `156ab2cb` (medium review of part 6b, files as they stand, asked for one part at a time)
+
+`src/rackview.rs:481`: Calls like `nd.chains[ci].devices[di].on`, `nd.chains[ci].devices.remove(di)`, `nd.chains[ci].devices[di].params` (line 558) and `nd.chains[ci].mute/solo/vol_db/pan` (145-178) use positions read from the drawn device `d`. Duplicate Chain (`nd.chains.insert(ci+1)`) and `drop_chain`/`remove_chain` run in the same pass before the device section indexes `nd.chains[ci]` with `ci = d.sel_chain`. The kit view fixed this for pads and returns by looking up uids (#530, #626). Example: a chain before the selected one is deleted (or an assistant edit moves the chains) in the same pass as a click on a device's on-dot or knob: out of bounds (panic), or a device in another chain changes.
+
+**Fix:** Look up chains and devices in `nd` by uid as kitview does, or stop drawing the device section after a chain was inserted or removed.
+
+### - [ ] 727. The fix for the window going black after a plug-in editor opens or closes works only on Windows (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-20 11:02 UTC, commit `156ab2cb` (medium review of part 6b, files as they stand, asked for one part at a time)
+
+`src/glkeep.rs:32`: On Linux and both macOS builds `GlKeep` saves and restores nothing, though plug-in editors there use GLX/EGL or CGL/NSOpenGLContext on the same thread and can change the current context the same way. Example: on macOS or Linux, open and close a plug-in editor that draws with OpenGL: the thread's current context is the plug-in's or none, and AbleCraft's window draws black.
+
+**Fix:** Add a GLX/EGL save and restore (glXGetCurrentContext/glXMakeCurrent, eglGetCurrentContext/eglMakeCurrent) and a CGL one (CGLGetCurrentContext/CGLSetCurrentContext), or make the eframe context current again after each plug-in editor call there; try it on each platform.
+
+### - [ ] 728. A drum pad's FX chips and + button run under its Send A/B boxes, and clicks go to the wrong control (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-20 11:02 UTC, commit `156ab2cb` (medium review of part 6b, files as they stand, asked for one part at a time)
+
+`src/kitview.rs:503`: The sends sit on the same row (`fx_y`) at pr.right()-96..pr.right()-4, but chips stop only when `cr.right() > pr.right() - 26`, and + follows the last chip. Example: a pad with two long-named effects: the chips run under Send A and + lands on Send B; clicking + starts a send drag.
+
+**Fix:** Stop the chips (leaving room for +) before `pr.right() - 4 - 2*46`, or give the sends their own row.
+
+### - [ ] 729. The kit's Chain List drops the pads that don't fit, with no scrolling (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-20 11:02 UTC, commit `156ab2cb` (medium review of part 6b, files as they stand, asked for one part at a time)
+
+`src/kitview.rs:281`: Rows are at least 14 pt and the loop `break`s once `y + row_h > list_bottom` (cr.bottom()-44), so lower pads can't be reached there and their choke group, volume, pan, mute and solo can't be edited. Example: a 16-pad kit in a device view about 220 pt high shows about 9 rows; pads 10-16 never show.
+
+**Fix:** Put the rows in a ScrollArea, or add a '+N more' row with paging.
+
+### - [ ] 730. The control bar's position and loop fields can read one sixteenth early ('1.4.4' for '2.1.1') (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-20 11:02 UTC, commit `156ab2cb` (medium review of part 6b, files as they stand, asked for one part at a time)
+
+`src/controlbar.rs:148`: `bbs_field` works out bars, beats and sixteenths with its own floating-point floors (only the sixteenth gets a 1e-6 nudge); `widgets::bbs_parts`, which rounds to whole MIDI ticks first to fix exactly this, isn't used here, and typed or dragged edits start from these parts. Example: a position of 3.9999999 beats in 4/4 reads '1.4.4' where other displays read '2.1.1'; typing '2' in its bar part then gives 7.75 beats, not 4.
+
+**Fix:** Take the parts from `crate::widgets::bbs_parts(beat, bl)` (adding 1 for positions).

@@ -1,7 +1,7 @@
 # Code review findings: Security and network
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(98).md`](../ISSUES(98).md).
+progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(118).md).
 
 ### - [x] 6. Access tokens do not come from the system's random source (Low)
 
@@ -10,45 +10,13 @@ progress and the Work list of every finding are in [`ISSUES(98).md`](../ISSUES(9
 - **Re-checked:** 2026-12-05 12:33 UTC, still present (targeted review of the outside-input code); the Network Sync id at `src/netsync.rs:247` is made the same way
 - **Fixed:** 2026-12-05 22:43 UTC, on top of commit `20a6dd8`. `new_token` takes 32 bytes from the system's random source (`getrandom::fill`, already in the build through other crates; now a direct dependency) and keeps the hashed time only as a fallback.
 - **Note:** 2026-12-09 18:03 UTC. No test can tell the fix apart: tokens from the old hasher were also 64 hex digits and different each time. Which source the bytes come from can only be read.
+- **Re-checked:** 2026-12-20 UTC, `new_token` still takes 32 bytes from `getrandom::fill` (`src/mcp_live.rs:498`); the fix is in place at `156ab2cb`, but no test can fail without it, so it stays here (separate validation)
 
 `src/mcp_live.rs:478` (`new_token`, also used for session ids) builds tokens from `RandomState`
 hashes of the time and the process id. `RandomState`'s keys are random, so this is hard to guess in
 practice, but it is not a cryptographic generator.
 
 **Fix:** `getrandom::fill(&mut [0u8; 32])` and hex-encode it.
-
-### - [x] 648. Turning on Network Sync's Start/Stop Sync while the session plays leaves its transport state stale (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 2, network, MCP, MIDI)
-- **Fixed:** 2026-12-18 09:17 UTC, on top of commit `7c4142d6`. `State::take` always keeps the session's transport in `run` (with its stamp); only counting a start or stop to act on (`run_events`) still needs Start/Stop Sync on. `net_frame` already sends a change only when the transport changes here, so switching the option on sends nothing by itself.
-- **To verify:** `netsync::tests::start_stop_sync_switched_on_later_knows_the_session` (a copy without Start/Stop Sync knows the session started and doesn't act; switched on and stopped by hand, its stop stops the other copy), with `the_last_change_wins` now expecting the stop to be known but not acted on. The builder saw the new test fail with the old gate.
-
-`src/netsync.rs:284`: `State::take` updates `self.run` only when `start_stop` is on (or while joining), so with it off `run` goes stale while `run_st` moves on. `net_frame` (app.rs:6974) calls `set_run` only when `st.run != rv.playing`, and `take` counts a run event only when `p.run != self.run`, both against the stale value. Example: copy C joins a stopped session with Start/Stop Sync off; copy A starts; C is started by hand and then turns Start/Stop Sync on. Stop on C sends nothing and A plays on; later A stops and C plays on.
-
-**Fix:** Always keep `self.run = p.run` as the session's transport and gate only `run_events` and the app's reaction on `start_stop`, or resync `run` when Start/Stop Sync is switched on.
-
-### - [x] 649. With Play & navigate permission an assistant can change saved settings through view.info and view.history_panel (#604 again) (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 2, network, MCP, MIDI)
-- **Fixed:** 2026-12-18 09:25 UTC, on top of commit `f635f9b0`. `command_level` refuses `view.info` and `view.history_panel`, next to `view.console`.
-- **To verify:** `command_run::tests::assistant_commands_leave_the_saved_settings_alone` runs every command an assistant may run (all but File's) on a fresh window and checks the saved settings stay as they were, so any other such command is caught too; before the fix it named exactly `view.info` and `view.history_panel`. `mcp_live`'s `view_commands_that_edit_or_save_need_more` lists the two as well.
-
-`src/mcp_live.rs:84`: `toggle_info_view` and `toggle_history_panel` write `prefs.show_info` and `prefs.show_history` and set `prefs_dirty`, the same kind of change #494 and #604 took away from assistants for zoom, Console, header side and Follow, but these two still fall under the `("view", _) => 1` arm of `command_level`. Example: an assistant calls run_command {"id":"view.info"}; the Info View switches off and the change is saved across restarts.
-
-**Fix:** Add `view.info` and `view.history_panel` to the never-allowed list in `command_level`, next to `view.console`.
-
-### - [x] 650. An assistant's export length check ignores tempo automation, so a render can take gigabytes of memory (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 2, network, MCP, MIDI)
-- **Fixed:** 2026-12-18 09:31 UTC, on top of commit `93b366ad`. `export_job` measures the Arrangement with `model::secs_between` (through the Song Tempo lane, as the render plays it) instead of beats over the Set's tempo.
-- **To verify:** `mcp::tests::an_export_is_measured_through_the_tempo_lane`: a Set at 999 BPM to beat 3,996 passes (4 minutes) and, with a Tempo lane down to 20 BPM, is refused as too long. The builder saw it fail without the fix.
-
-`src/mcp.rs:121`: `export_job` works out minutes as `arrangement_end / song.tempo` from the base tempo only, while the render follows the Song Tempo automation lane, so the 20-minute memory bound can be passed many times over. Example: with Full permission an assistant builds a Set at 999 BPM with clips to beat 3,996 (about 4 minutes by the check) and Song Tempo automation down to 20 BPM; export_audio renders about 200 minutes, roughly 4.6 GB held in memory.
-
-**Fix:** Measure the length through the tempo map (seconds integrated over the Tempo automation), or cap the render by its sample count.
 
 ### - [ ] 652. With no saved plug-in list, the first listing loads every plug-in binary on the interface thread, and a hanging plug-in hangs every launch (High)
 
@@ -61,3 +29,30 @@ practice, but it is not a cryptographic generator.
 `src/plugins.rs:349`: `list()` falls back to `scan_hosted(false)`, against its own comment ("never loading a plug-in binary just to list them"), and runs from the browser, `missing.rs` and `model.rs` during a frame. The list is saved only after the whole scan, so a plug-in that hangs while loading means nothing is ever saved. Example: a fresh install (or plugin-list.json deleted) and one VST3 that hangs in its entry point: opening the browser calls `load_bundle`, which never returns; the window freezes, and every later start freezes the same way.
 
 **Fix:** Run the first scan on a worker thread and return an empty list until it is done; save progress or skip a bundle that hung last time.
+
+### - [ ] 708. During the first plug-in scan the window still freezes when it needs a plug-in, as the scan holds the hosts' registry lock (#652's fix doesn't cover it) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-20 10:37 UTC, commit `156ab2cb` (medium review of part 2, files as they stand, asked for one part at a time)
+
+`src/plugins.rs:380`: #652 moved the first scan off the window thread, but the vendored hosts keep their registry mutex locked for the whole scan (`soundcraft_clap_host::scan()` takes `registry().lock()` and runs `ensure_scanned`, vendor/soundcraft-clap-host/src/registry.rs:83-85). Any window-thread call to `plugins::info`, `create` or `missing` waits on that lock: opening a Set with hosted plug-ins, the engine's sync, a device panel. The scan also loads plug-in binaries off the window thread, against this module's own rule (lines 6-7). Example: first start with no plugin-list.json, open a Set that uses a VST3: the sync calls `plugins::create` -> `instantiate_raw` -> `registry().lock()` and the window freezes until the scan ends, for good if a plug-in hangs while loading.
+
+**Fix:** While `first_scan_running()`, have `info`, `create` and `missing` return early (the plug-in counts as pending), or make the scan let go of the registry lock between bundles; check that loading CLAP and VST3 entry points off the main thread is allowed.
+
+### - [ ] 709. An assistant can add clips and notes on a frozen track (#362's fix covers only devices) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-20 10:37 UTC, commit `156ab2cb` (medium review of part 2, files as they stand, asked for one part at a time)
+
+`src/mcp.rs:376`: `add_device`, `set_device_control`, `reset_device` and `map_modulator` call `self.not_frozen(ti)`, but `add_clip` (line 376) and `set_clip_notes` (line 561) don't, while the Arrangement view blocks such edits (arrange.rs:736/755). Example: track 2 is frozen; an assistant calls add_clip {track:2, bar:0, notes:[...]} and is told 'Placed Clip ... on track 2'; the track still plays its frozen render, the notes aren't heard, and Unfreeze leaves the freeze out of date or loses them.
+
+**Fix:** Call `self.not_frozen(ti)?` in `add_clip` and `set_clip_notes`, as the device tools do.
+
+### - [ ] 710. run_command file.save reports success to assistants and scripts when the save failed (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-20 10:37 UTC, commit `156ab2cb` (medium review of part 2, files as they stand, asked for one part at a time)
+
+`src/command_run.rs:57`: `"file.save" => { self.save(false); }` throws away `save`'s result and leaves `did = true`, so `run_command` returns true: the MCP `run_command` tool answers 'Ran Save Set (file.save)' and the control channel's `app.command` answers ok after a failed write. MCP's own `save_project` does check the result. Example: the Set's file is read-only or the disk is full; an assistant runs run_command {id:"file.save"}, gets no error, and tells the person the project was saved.
+
+**Fix:** `"file.save" => did = self.save(false),` (and the same for Save As where it applies).

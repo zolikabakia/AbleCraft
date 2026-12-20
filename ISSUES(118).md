@@ -5,7 +5,7 @@ The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
 Every finding is in one of two lists:
 
-- **This file (`ISSUES(98).md`) and `review/`:** every finding not yet shown to be solved: open,
+- **This file (`ISSUES(118).md`) and `review/`:** every finding not yet shown to be solved: open,
   fixed in part, or fixed and not yet verified. This file has the rules and the Work list, one
   row per finding; each finding's full write-up is in its category's file under `review/`.
 - **[`FIXED.md`](FIXED.md):** every finding that is fixed and verified, with how it was verified.
@@ -17,11 +17,11 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 
 |  | Count | Verified? |
 |---|---|---|
-| Fixed and verified (in `FIXED.md`) | 602 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 43 | Not yet: each needs a test, a CI run or a try-out |
-| Fixed in part (here) | 7 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 48 | Nothing to verify yet |
-| Numbered findings | 700 | 602 fully verified (86 %) |
+| Fixed and verified (in `FIXED.md`) | 616 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
+| Fixed, not yet verified (here) | 28 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed in part (here) | 8 | The fixed half isn't verified on its own; the rest isn't fixed yet |
+| Open, not fixed (here) | 82 | Nothing to verify yet |
+| Numbered findings | 734 | 616 fully verified (84 %) |
 
 Separately:
 
@@ -146,15 +146,15 @@ files and the checklist for its area.
 
 | Part | Area | Files | Lines | Done | Findings |
 |---|---|---|---|---|---|
-| 1 | Audio engine | `engine`, `par`, `oversample`, `dsp_common`, `fft` | ~8,600 | 2026-12-03 13:10 UTC, `98281ca` | #17–25; #1, #5 still present. Second pass 2026-12-04 05:05 UTC, `3c2e5d3`: #203–217; #1, #5, #17–25 still present. Medium review of the changes since `b0988b6`, 2026-12-09 06:57 UTC, `390eb8a`: #483–490; #18 fixed only in part. Second medium review of the files as they stand, 2026-12-09, `4b9411e`: #569–576; #20 fixed only in part, #213 back as #569. Medium review of the #569–576 fixes, 2026-12-11 04:59 UTC, `b66a0fa`: #577–581 (#569, #572 and #573's fixes incomplete). Medium review of the changes merged since `b66a0fa`, 2026-12-11 13:05 UTC, `5315132`: #583–587 (#580's and #578's fixes incomplete). Medium review of the files as they stand, 2026-12-12 13:00 UTC, `3abf28f`: #592–600 (#572/#586 back as #592; #20's, #571's and #208's fixes don't reach #593, #594 and #599) High review asked for of all parts, 2026-12-17 21:50 UTC, `77b511c`, each part's files named: #641–646 |
-| 2 | Network, MCP, MIDI | `netsync`, `mcp`, `mcp_live`, `midi_in`, `midi_out`, `midifile`, `mpe`, `surface`, `control`, `plugins`, `command_run`, `commands` | ~5,700 | 2026-12-03 13:18 UTC, `98281ca` | #26–33; #2, #6, #7, #8 still present. Second pass 2026-12-04 05:02 UTC, `3c2e5d3`: #192–202; #2, #6–8, #26–33 still present. Medium review of the files as they stand, 2026-12-09, `fa46c86`: #491–500. Medium review of the files as they stand (with the newer `plugkeys` and `console`), 2026-12-12 13:06 UTC, `74057b7`: #601–604 (#480 back as #601, #494 back as #604) High review asked for of all parts, 2026-12-17 21:50 UTC, `77b511c`, each part's files named: #647–652 |
-| 3 | Files: open, import, export | `als`, `library`, `sf2`, `sfz`, `multisamp`, `drumsamp`, `convert`, `stems`, `mp3enc`, `files`, `filedlg`, `places`, `prefs`, `single` | ~7,100 | 2026-12-03 13:23 UTC, `98281ca` | #34–43; #3 still present. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #113–126; #36 wider. Third pass 2026-12-04 06:23 UTC, `53c9200`: #232–243. Medium review of the files as they stand, 2026-12-09, `0aa8013`: #501–510 (#43 and #458 back as #501 and #505). Medium review of the files as they stand (with the newer `missing` and `desktop`), 2026-12-12 13:10 UTC, `a57370d`: #605–609 High review asked for of all parts, 2026-12-17 21:50 UTC, `77b511c`, each part's files named: #653–654 |
-| 4 | Instruments and effects | `inst`, `inst/duo`, `grain`, `fx`–`fx5`, `fx_sweep`, `cycleblend`, `convo`, `transform` | ~11,200 | 2026-12-03 13:28 UTC, `98281ca` | #44–53. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #127–145. Third pass 2026-12-04 06:23 UTC, `53c9200`: #244–257. Medium review of the files as they stand, 2026-12-09, `be90d6c`: #511–517 (#131, #138 and #396 back as #512, #511 and #513). Medium review of the files as they stand, 2026-12-12 13:18 UTC, `6a0c96f`: #610–612 (#389's fix doesn't cover #611) High review asked for of all parts, 2026-12-17 21:50 UTC, `77b511c`, each part's files named: #655–659 |
-| 5 | Song model and editing | `model`, `editops`, `selkeep`, `actions`, `follow`, `demo`, `demo_song3` | ~7,400 | 2026-12-03 13:32 UTC, `98281ca` | #54–64 (#64 is in `app.rs`, seen in passing). Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #146–155. Third pass 2026-12-04 06:30 UTC, `53c9200`: #262–276. Medium review of the files as they stand, 2026-12-09, `f953797` (the riskier parts of `model.rs`): #518–525; #153 fixed only in part, #154 back as #519. Medium review of the files as they stand, 2026-12-12 13:25 UTC, `13218f8`: #613–616 High review asked for of all parts, 2026-12-17 21:50 UTC, `77b511c`, each part's files named: #660–667 |
-| 6a | Interface: main views | `app`, `arrange`, `session`, `detail` | ~15,500 | 2026-12-03 13:38 UTC, `98281ca` | #65–72; #56 and #64 confirmed. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #156–165; #67, #82 wider. Third pass 2026-12-04 06:27 UTC, `53c9200`: #258–261 (read by risk rather than every line); full re-read 2026-12-04 06:42 UTC, `53c9200`: #277–288. Medium review of the files as they stand, 2026-12-09, `af9fea6`: #538–548; #161 fixed only in part, #405 back as #538. Medium review of the files as they stand, 2026-12-12 13:30 UTC, `3cb785a`: #617–623 High review asked for of all parts, 2026-12-17 21:50 UTC, `77b511c`, each part's files named: #668–682 |
-| 6b | Interface: panels and dialogs | `browser`, `clippanel`, `controlbar`, `craftdlg`, `craftui`, `device_about`, `device_modes`, `devview`, `dialogs`, `docs`, `glkeep`, `grainview`, `help`, `icons`, `kitview`, `menubar`, `menus`, `rackview`, `theme`, `widgets`, `zoneview` | ~13,500 | 2026-12-03 13:43 UTC, `98281ca` | #73–82. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #166–179. Third pass 2026-12-04 06:42 UTC, `53c9200`: #289–297. Medium review of the files as they stand, 2026-12-09, `48cc10c` (riskiest parts closely, the rest by pattern searches): #526–537. Medium review of the files as they stand (with the newer `drumbusview`), 2026-12-12 13:35 UTC, `035bfb4`: #624–627 (#530 back as #626) Medium review asked for of all parts, 2026-12-16 19:31 UTC, `1b8de96` (it reported only the code changed most recently): #639, #640 High review asked for of all parts, 2026-12-17 21:50 UTC, `77b511c`, each part's files named: #683–686 |
-| 7 | Tests and the rest | the test modules in `engine.rs` (from line 5399, skipped in part 1), `golden`, `stress`, `codec_tests`, `bench`, `main`, `build.rs`, `manual_pdf`, `alloc_count` and the golden data in `tests/` (every other file in `src/` is in a part above) | ~5,000 | 2026-12-03 13:47 UTC, `98281ca` | #83–96. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #180–191; #90 wider. Third pass 2026-12-04 06:42 UTC, `53c9200`: #298–304. Medium review of the test modules (by risk) and the other files as they stand, 2026-12-09, `4581c79`: #549–556; #186 back as #549. Medium review of the changes merged since `b66a0fa`, 2026-12-11 13:05 UTC, `5315132`: #588, #589. Medium review of the files as they stand (with the newer `test_dir` and `testui`), 2026-12-12 13:41 UTC, `5e537e9`: #628–630 (#184 back as #629) Medium review asked for of all parts, 2026-12-16 19:31 UTC, `1b8de96` (it reported only the code changed most recently): #638 High review asked for of all parts, 2026-12-17 21:50 UTC, `77b511c`, each part's files named: #687–688 |
-| 8 | Tools, build scripts and workflows | `tools/`, `build-linux.sh`, `.github/`, `assets/linux/` | ~1,500 | 2026-12-03 14:03 UTC, `cf199d9` | #97–112; #14–16 still present, #11–13 fixed in the code. Third pass 2026-12-04 06:42 UTC, `53c9200`: #305–315; #14–16 and #97–112 still present. Medium review of the files as they stand, 2026-12-09, `cdd0794`: #557–568; #342 and #434 fixed only in part, #102 back as #560. Medium review of the files as they stand, 2026-12-12 13:46 UTC, `715c493`: #631–637 (#429 back as #637, #568 back as #636) High review asked for of all parts, 2026-12-17 21:50 UTC, `77b511c`, each part's files named: #689–693 |
+| 1 | Audio engine | `engine`, `par`, `oversample`, `dsp_common`, `fft` | ~8,600 | 2026-12-03 13:10 UTC, `98281ca` | #17–25; #1, #5 still present. Second pass 2026-12-04 05:05 UTC, `3c2e5d3`: #203–217; #1, #5, #17–25 still present. Medium review of the changes since `b0988b6`, 2026-12-09 06:57 UTC, `390eb8a`: #483–490; #18 fixed only in part. Second medium review of the files as they stand, 2026-12-09, `4b9411e`: #569–576; #20 fixed only in part, #213 back as #569. Medium review of the #569–576 fixes, 2026-12-11 04:59 UTC, `b66a0fa`: #577–581 (#569, #572 and #573's fixes incomplete). Medium review of the changes merged since `b66a0fa`, 2026-12-11 13:05 UTC, `5315132`: #583–587 (#580's and #578's fixes incomplete). Medium review of the files as they stand, 2026-12-12 13:00 UTC, `3abf28f`: #592–600 (#572/#586 back as #592; #20's, #571's and #208's fixes don't reach #593, #594 and #599) High review asked for of all parts, 2026-12-17 21:50 UTC, `77b511c`, each part's files named: #641–646 Medium review asked for one part at a time, 2026-12-20 10:29-11:10 UTC, `156ab2cb`: #701-707 |
+| 2 | Network, MCP, MIDI | `netsync`, `mcp`, `mcp_live`, `midi_in`, `midi_out`, `midifile`, `mpe`, `surface`, `control`, `plugins`, `command_run`, `commands` | ~5,700 | 2026-12-03 13:18 UTC, `98281ca` | #26–33; #2, #6, #7, #8 still present. Second pass 2026-12-04 05:02 UTC, `3c2e5d3`: #192–202; #2, #6–8, #26–33 still present. Medium review of the files as they stand, 2026-12-09, `fa46c86`: #491–500. Medium review of the files as they stand (with the newer `plugkeys` and `console`), 2026-12-12 13:06 UTC, `74057b7`: #601–604 (#480 back as #601, #494 back as #604) High review asked for of all parts, 2026-12-17 21:50 UTC, `77b511c`, each part's files named: #647–652 Medium review asked for one part at a time, 2026-12-20 10:29-11:10 UTC, `156ab2cb`: #708-710 |
+| 3 | Files: open, import, export | `als`, `library`, `sf2`, `sfz`, `multisamp`, `drumsamp`, `convert`, `stems`, `mp3enc`, `files`, `filedlg`, `places`, `prefs`, `single` | ~7,100 | 2026-12-03 13:23 UTC, `98281ca` | #34–43; #3 still present. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #113–126; #36 wider. Third pass 2026-12-04 06:23 UTC, `53c9200`: #232–243. Medium review of the files as they stand, 2026-12-09, `0aa8013`: #501–510 (#43 and #458 back as #501 and #505). Medium review of the files as they stand (with the newer `missing` and `desktop`), 2026-12-12 13:10 UTC, `a57370d`: #605–609 High review asked for of all parts, 2026-12-17 21:50 UTC, `77b511c`, each part's files named: #653–654 Medium review asked for one part at a time, 2026-12-20 10:29-11:10 UTC, `156ab2cb`: #711-713, #715, #716 |
+| 4 | Instruments and effects | `inst`, `inst/duo`, `grain`, `fx`–`fx5`, `fx_sweep`, `cycleblend`, `convo`, `transform` | ~11,200 | 2026-12-03 13:28 UTC, `98281ca` | #44–53. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #127–145. Third pass 2026-12-04 06:23 UTC, `53c9200`: #244–257. Medium review of the files as they stand, 2026-12-09, `be90d6c`: #511–517 (#131, #138 and #396 back as #512, #511 and #513). Medium review of the files as they stand, 2026-12-12 13:18 UTC, `6a0c96f`: #610–612 (#389's fix doesn't cover #611) High review asked for of all parts, 2026-12-17 21:50 UTC, `77b511c`, each part's files named: #655–659 Medium review asked for one part at a time, 2026-12-20 10:29-11:10 UTC, `156ab2cb`: none new; #655-658 still present (#657 wider: Stutter Repeat), #714 in passing |
+| 5 | Song model and editing | `model`, `editops`, `selkeep`, `actions`, `follow`, `demo`, `demo_song3` | ~7,400 | 2026-12-03 13:32 UTC, `98281ca` | #54–64 (#64 is in `app.rs`, seen in passing). Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #146–155. Third pass 2026-12-04 06:30 UTC, `53c9200`: #262–276. Medium review of the files as they stand, 2026-12-09, `f953797` (the riskier parts of `model.rs`): #518–525; #153 fixed only in part, #154 back as #519. Medium review of the files as they stand, 2026-12-12 13:25 UTC, `13218f8`: #613–616 High review asked for of all parts, 2026-12-17 21:50 UTC, `77b511c`, each part's files named: #660–667 Medium review asked for one part at a time, 2026-12-20 10:29-11:10 UTC, `156ab2cb`: #718, #719; #663 (wider) and #665 still present |
+| 6a | Interface: main views | `app`, `arrange`, `session`, `detail` | ~15,500 | 2026-12-03 13:38 UTC, `98281ca` | #65–72; #56 and #64 confirmed. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #156–165; #67, #82 wider. Third pass 2026-12-04 06:27 UTC, `53c9200`: #258–261 (read by risk rather than every line); full re-read 2026-12-04 06:42 UTC, `53c9200`: #277–288. Medium review of the files as they stand, 2026-12-09, `af9fea6`: #538–548; #161 fixed only in part, #405 back as #538. Medium review of the files as they stand, 2026-12-12 13:30 UTC, `3cb785a`: #617–623 High review asked for of all parts, 2026-12-17 21:50 UTC, `77b511c`, each part's files named: #668–682 Medium review asked for one part at a time, 2026-12-20 10:29-11:10 UTC, `156ab2cb`: #720-724; #669 still present; #647's fix brought #720 |
+| 6b | Interface: panels and dialogs | `browser`, `clippanel`, `controlbar`, `craftdlg`, `craftui`, `device_about`, `device_modes`, `devview`, `dialogs`, `docs`, `glkeep`, `grainview`, `help`, `icons`, `kitview`, `menubar`, `menus`, `rackview`, `theme`, `widgets`, `zoneview` | ~13,500 | 2026-12-03 13:43 UTC, `98281ca` | #73–82. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #166–179. Third pass 2026-12-04 06:42 UTC, `53c9200`: #289–297. Medium review of the files as they stand, 2026-12-09, `48cc10c` (riskiest parts closely, the rest by pattern searches): #526–537. Medium review of the files as they stand (with the newer `drumbusview`), 2026-12-12 13:35 UTC, `035bfb4`: #624–627 (#530 back as #626) Medium review asked for of all parts, 2026-12-16 19:31 UTC, `1b8de96` (it reported only the code changed most recently): #639, #640 High review asked for of all parts, 2026-12-17 21:50 UTC, `77b511c`, each part's files named: #683–686 Medium review asked for one part at a time, 2026-12-20 10:29-11:10 UTC, `156ab2cb`: #725-730 |
+| 7 | Tests and the rest | the test modules in `engine.rs` (from line 5399, skipped in part 1), `golden`, `stress`, `codec_tests`, `bench`, `main`, `build.rs`, `manual_pdf`, `alloc_count` and the golden data in `tests/` (every other file in `src/` is in a part above) | ~5,000 | 2026-12-03 13:47 UTC, `98281ca` | #83–96. Second pass 2026-12-03 14:25 UTC, `bfb3e93`: #180–191; #90 wider. Third pass 2026-12-04 06:42 UTC, `53c9200`: #298–304. Medium review of the test modules (by risk) and the other files as they stand, 2026-12-09, `4581c79`: #549–556; #186 back as #549. Medium review of the changes merged since `b66a0fa`, 2026-12-11 13:05 UTC, `5315132`: #588, #589. Medium review of the files as they stand (with the newer `test_dir` and `testui`), 2026-12-12 13:41 UTC, `5e537e9`: #628–630 (#184 back as #629) Medium review asked for of all parts, 2026-12-16 19:31 UTC, `1b8de96` (it reported only the code changed most recently): #638 High review asked for of all parts, 2026-12-17 21:50 UTC, `77b511c`, each part's files named: #687–688 Medium review asked for one part at a time, 2026-12-20 10:29-11:10 UTC, `156ab2cb`: #731 (engine.rs test modules read in part) |
+| 8 | Tools, build scripts and workflows | `tools/`, `build-linux.sh`, `.github/`, `assets/linux/` | ~1,500 | 2026-12-03 14:03 UTC, `cf199d9` | #97–112; #14–16 still present, #11–13 fixed in the code. Third pass 2026-12-04 06:42 UTC, `53c9200`: #305–315; #14–16 and #97–112 still present. Medium review of the files as they stand, 2026-12-09, `cdd0794`: #557–568; #342 and #434 fixed only in part, #102 back as #560. Medium review of the files as they stand, 2026-12-12 13:46 UTC, `715c493`: #631–637 (#429 back as #637, #568 back as #636) High review asked for of all parts, 2026-12-17 21:50 UTC, `77b511c`, each part's files named: #689–693 Medium review asked for one part at a time, 2026-12-20 10:29-11:10 UTC, `156ab2cb`: #732-734; #689 and #692 still present |
 
 The full read of `src/` was finished on 2026-12-03 at 13:47 UTC, at commit `98281ca`: 80 new
 findings (#17–96), and every earlier open finding re-checked and still present.
@@ -250,6 +250,13 @@ Then 7 more: #2, #221, #344, #350, #353 and #357 by tests that fail without thei
 showing the reverb stays free of NaN (the filters' own guard also catches it).
 Then #217 and #366, by export tests that fail without their fix.
 
+On 2026-12-20 from 10:29 to 11:10 UTC, at commit `156ab2cb`, every part was reviewed again at medium effort,
+one part at a time, with `--max-findings all`: 33 new findings (#701-716, #718-734), and the person reported #717
+(drum kits silent after an update). A separate validation then checked the fixes not yet verified: 14 moved to
+`FIXED.md` (#439, #641-645, #648-651, #654, #660, #687, #690), each by a test seen failing with its fix taken out in a
+worktree at `156ab2cb` (or, for #439, a try-out with the Raum VST3); #647 is fixed only in part (its fix brought #720);
+#652's fixed half is proven by its test. The rest need hardware, a Mac, Linux, a GitHub event or can only be read.
+
 Each part is one careful read, not a proof: findings come from reading the code, not running it,
 until a test shows them.
 
@@ -259,8 +266,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-18 the list holds 10 High, 52 Medium and 35 Low findings
-and 1 Info: 63 open, 6 fixed in part and 29 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-20 the list holds 6 High, 70 Medium and 41 Low findings
+and 1 Info: 82 open, 8 fixed in part and 28 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -272,24 +279,26 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 
 | # | Category | Priority | Finding | Status | Found | Fixed | Verified |
 |---|---|---|---|---|---|---|---|
-| 641 | Audio engine | High | After Stop, an Arpeggiator or Note Repeat keeps playing the clip's last keys (#472's fix doesn't cover Stop) | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-18 08:08 |  |
-| 643 | Audio engine | High | A recording in progress is lost when the output device comes back at another sample rate | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-18 08:18 |  |
 | 21 | Audio engine | Medium | The output waits on a lock shared with the input callback | Fixed, not yet verified | 2026-12-03 13:10 | 2026-12-08 15:20 |  |
 | 220 | Audio engine | Medium | After the output device changes rate, recording runs at the wrong speed again | Fixed, not yet verified | 2026-12-04 06:00 | 2026-12-04 07:33 |  |
-| 642 | Audio engine | Medium | An export of the Loop range also holds up to 1023 frames from after the loop end | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-18 08:52 |  |
-| 644 | Audio engine | Medium | A clip that doesn't loop and has a start or end marker never fires its follow action | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-18 09:00 |  |
-| 645 | Audio engine | Medium | A MIDI Effect Rack, Strum, CC Control and Latch ask for memory on the audio thread (#20 again) | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-18 09:10 |  |
+| 701 | Audio engine | Medium | An Audio Effect Rack with no chains silences its track | Open | 2026-12-20 10:29 |  |  |
+| 702 | Audio engine | Medium | After Stop, or switching Latch off, while a key is down, Latch never lets go of its notes again | Open | 2026-12-20 10:29 |  |  |
+| 703 | Audio engine | Medium | Pitch in 'drop' range mode throws away note-offs, so a note hangs when the range or transpose changes while it is held | Open | 2026-12-20 10:29 |  |  |
+| 704 | Audio engine | Medium | MIDI Echo and Strum time a copy's note-off from the setting at release, so it can come before its note-on and the note hangs | Open | 2026-12-20 10:29 |  |  |
+| 705 | Audio engine | Medium | A plug-in inside a rack chain or a drum-kit return opens no editor and its devices get no meter or scope | Open | 2026-12-20 10:29 |  |  |
+| 706 | Audio engine | Medium | A Delay Compensation change during playback asks for and frees memory on the audio thread (#571, #586, #593 again) | Open | 2026-12-20 10:29 |  |  |
+| 707 | Audio engine | Medium | A track whose Audio To goes to another (non-group) track exports a silent stem | Open | 2026-12-20 10:29 |  |  |
 | 338 | Audio engine | Low | Syncing the engine searches the old track list once per track, under the lock | Fixed in part, see #699 | 2026-12-04 12:39 | 2026-12-04 15:43 |  |
 | 699 | Audio engine | Low | Syncing the engine still compares every track with every other when it drops removed tracks (#338's fix doesn't cover it) | Open | 2026-12-17 22:58 |  |  |
 | 646 | Audio engine | Low | A quick key tap can hang a note when 64 or more live events wait in one callback | Open | 2026-12-17 21:50 |  |  |
 | 652 | Security and network | High | With no saved plug-in list, the first listing loads every plug-in binary on the interface thread, and a hanging plug-in hangs every launch | Fixed in part (the scan runs off the window thread; a hanging plug-in still stops the list) | 2026-12-17 21:50 | 2026-12-18 08:26 |  |
-| 648 | Security and network | Medium | Turning on Network Sync's Start/Stop Sync while the session plays leaves its transport state stale | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-18 09:17 |  |
-| 649 | Security and network | Medium | With Play & navigate permission an assistant can change saved settings through view.info and view.history_panel (#604 again) | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-18 09:25 |  |
-| 650 | Security and network | Medium | An assistant's export length check ignores tempo automation, so a render can take gigabytes of memory | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-18 09:31 |  |
+| 708 | Security and network | Medium | During the first plug-in scan the window still freezes when it needs a plug-in, as the scan holds the hosts' registry lock (#652's fix doesn't cover it) | Open | 2026-12-20 10:37 |  |  |
+| 709 | Security and network | Medium | An assistant can add clips and notes on a frozen track (#362's fix covers only devices) | Open | 2026-12-20 10:37 |  |  |
+| 710 | Security and network | Medium | run_command file.save reports success to assistants and scripts when the save failed | Open | 2026-12-20 10:37 |  |  |
 | 6 | Security and network | Low | Access tokens come from a hasher, not the system's random source | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-05 22:43 |  |
 | 416 | MIDI | Medium | On Windows, Rescan MIDI Inputs drops every keyboard that was already connected | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-05 22:28 |  |
-| 647 | MIDI | Medium | Control-surface and pad-grid lights wait on a full MIDI-out queue while holding the engine lock (#30's fix doesn't cover them) | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-18 09:40 |  |
-| 651 | MIDI | Medium | Export MIDI Clip writes deactivated notes as ordinary notes (#379's fix doesn't cover them) | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-18 09:45 |  |
+| 647 | MIDI | Medium | Control-surface and pad-grid lights wait on a full MIDI-out queue while holding the engine lock (#30's fix doesn't cover them) | Fixed in part, see #720 | 2026-12-17 21:50 | 2026-12-18 09:40 |  |
+| 720 | MIDI | Medium | After the MIDI-out queue fills once, pad-grid and surface lights keep it full for good and crowd out note output (#647's fix brought it) | Open | 2026-12-20 10:58 |  |  |
 | 369 | MIDI | Low | A MIDI port plugged in while the inputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 22:28 |  |
 | 444 | MIDI | Low | If opening the MIDI outputs takes more than 3 s, AbleCraft starts with none | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 22:28 |  |
 | 491 | MIDI | Low | A MIDI output plugged in or out while the outputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-09 07:05 | 2026-12-09 14:20 |  |
@@ -310,6 +319,13 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 695 | Interface | Medium | Show Similar Files still leaves out the second and later Places (#639's fix keeps only the own folder and the first Place) | Open | 2026-12-17 23:00 |  |  |
 | 168 | Interface | Medium | The browser does work that grows with the square of the list, every frame | Fixed in part, see #696 | 2026-12-03 14:25 | 2026-12-16 |  |
 | 639 | Interface | Medium | Show Similar Files can leave out the samples in the Places, even the chosen sample's own folder (#76's fix) | Fixed in part, see #695 | 2026-12-16 19:31 | 2026-12-16 |  |
+| 721 | Interface | Medium | Group to Drum Kit, replacing an instrument and hot-swap leave automation, clip envelopes and modulators aimed at the removed device | Open | 2026-12-20 10:58 |  |  |
+| 722 | Interface | Medium | A library MIDI clip dropped on a filled slot replaces its clip without a word, and ignores the row it was dropped on | Open | 2026-12-20 10:58 |  |  |
+| 723 | Interface | Medium | Dragging several picked Arrangement clips moves only the grabbed clip's automation | Open | 2026-12-20 10:58 |  |  |
+| 724 | Interface | Medium | Capture Scene copies a frozen track's clip into the new row,, and Unfreeze loses it | Open | 2026-12-20 10:58 |  |  |
+| 725 | Interface | Medium | The Groove Pool's '1/8T' Base sets a 1/16-triplet grid | Open | 2026-12-20 11:02 |  |  |
+| 726 | Interface | Medium | The rack view edits chains and devices by position, so a chain inserted or removed in the same pass edits the wrong device or panics (#530/#626 again, in racks) | Open | 2026-12-20 11:02 |  |  |
+| 727 | Interface | Medium | The fix for the window going black after a plug-in editor opens or closes works only on Windows | Open | 2026-12-20 11:02 |  |  |
 | 424 | Interface | Low | An effect added to an empty drum pad names its chain after the wrong note | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 17:16 |  |
 | 531 | Interface | Low | Velocity Ramp uses the old values on the frame they are dragged or reset | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
 | 603 | Interface | Low | Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open | Fixed, not yet verified | 2026-12-12 13:06 | 2026-12-13 01:30 |  |
@@ -321,35 +337,43 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 686 | Interface | Low | A tag you added can't be removed after Show File Extensions is switched (#625's fix covers only showing it) | Open | 2026-12-17 21:50 |  |  |
 | 696 | Interface | Low | The browser's sub-tag chips search every sub-tag for each main tag, every frame (#168's fix doesn't cover them) | Open | 2026-12-17 23:00 |  |  |
 | 698 | Interface | Low | A sound card input plugged in later shows in Settings only after Rescan, not when Settings is reopened (#167's fix) | Open | 2026-12-17 23:00 |  |  |
-| 654 | Files | High | Drum-rack samples missing when a Live Set or .adg opens lose their paths, and saving drops them for good | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-18 08:33 |  |
+| 728 | Interface | Low | A drum pad's FX chips and + button run under its Send A/B boxes, and clicks go to the wrong control | Open | 2026-12-20 11:02 |  |  |
+| 729 | Interface | Low | The kit's Chain List drops the pads that don't fit, with no scrolling | Open | 2026-12-20 11:02 |  |  |
+| 730 | Interface | Low | The control bar's position and loop fields can read one sixteenth early ('1.4.4' for '2.1.1') | Open | 2026-12-20 11:02 |  |  |
 | 609 | Files | Medium | The shared mimeinfo.cache and the other Linux registration files are rewritten in place, so a crash can leave them half-written | Fixed, not yet verified | 2026-12-12 13:10 | 2026-12-13 01:30 |  |
 | 653 | Files | Medium | Live Set arrangement clips with a start marker play from the wrong place (the marker is counted twice) | Open | 2026-12-17 21:50 |  |  |
+| 711 | Files | Medium | Notes switched off in a Live Set are dropped when it opens, and lost for good at Save | Open | 2026-12-20 10:42 |  |  |
+| 712 | Files | Medium | Clip volume envelopes from a Live Set come in nearly flat | Open | 2026-12-20 10:42 |  |  |
+| 713 | Files | Medium | Export Portable Set leaves plug-ins on return tracks, Main and group tracks unfrozen, though it promises a Set that plays without them | Open | 2026-12-20 10:42 |  |  |
+| 715 | Files | Medium | SFZ loop_mode=one_shot is ignored, so drum SFZ instruments are cut off at note-off | Open | 2026-12-20 10:42 |  |  |
 | 506 | Files | Low | A launch whose hand-over write fails takes the single-instance socket from the copy still running | Fixed, not yet verified | 2026-12-09 07:16 | 2026-12-09 14:20 |  |
+| 716 | Files | Low | A drum rack with a drum rack inside a pad puts the wrong samples on the wrong pads | Open | 2026-12-20 10:42 |  |  |
+| 717 | Instruments and effects | High | Drum kits that were put in stopped making their sound after an update | Open | 2026-12-20 11:00 |  |  |
 | 394 | Instruments and effects | Medium | The granular instruments look up controls by name inside per-sample and per-grain loops | Fixed, not yet verified | 2026-12-05 13:13 | 2026-12-08 00:13 |  |
 | 244 | Instruments and effects | Medium | One NaN sample in an impulse response makes the Convolution Reverb output NaN for good | Fixed, not yet verified | 2026-12-04 06:23 | 2026-12-05 15:30 |  |
 | 655 | Instruments and effects | Medium | All Sound Off doesn't silence the granular instruments; their release keeps spawning grains (#251's fix doesn't go far enough) | Open | 2026-12-17 21:50 |  |  |
 | 656 | Instruments and effects | Medium | Loading an impulse response into an existing Convolution Reverb rebuilds it under the engine lock, so the audio drops out | Open | 2026-12-17 21:50 |  |  |
 | 657 | Instruments and effects | Medium | The Convolution Reverb and Time Align go to sleep before their delayed sound comes out | Open | 2026-12-17 21:50 |  |  |
+| 714 | Instruments and effects | Medium | Stop doesn't silence a One-Shot Sampler hit still in its attack (#242's fix doesn't cover the attack) | Open | 2026-12-20 10:42 |  |  |
 | 253 | Instruments and effects | Low | The spectral effects move their whole input window every sample | Fixed, not yet verified | 2026-12-04 06:23 | 2026-12-08 00:13 |  |
 | 658 | Instruments and effects | Low | A burst of note-ons can overload one String Physics block (#397 again, in another instrument) | Open | 2026-12-17 21:50 |  |  |
 | 659 | Instruments and effects | Low | Stutter Repeat skips the boundary playback starts on, so its first repeat comes one Interval late | Open | 2026-12-17 21:50 |  |  |
-| 660 | Song model and editing | High | Consolidating audio on a track inside a group gives a silent clip, and the sound is lost | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-18 08:40 |  |
 | 661 | Song model and editing | Medium | Consolidated audio gets the track's Track Delay twice | Open | 2026-12-17 21:50 |  |  |
 | 662 | Song model and editing | Medium | A copied track loses any modulator mapped to its own volume or pan | Open | 2026-12-17 21:50 |  |  |
 | 663 | Song model and editing | Medium | Duplicate Loop on a MIDI clip with Loop off and an End marker adds a half that never plays | Open | 2026-12-17 21:50 |  |  |
 | 664 | Song model and editing | Medium | Ungroup of a rack can put a MIDI effect after the instrument, where it does nothing (#404's fix doesn't check the order) | Open | 2026-12-17 21:50 |  |  |
 | 665 | Song model and editing | Medium | Copy, Paste and Duplicate Time straighten bent automation | Open | 2026-12-17 21:50 |  |  |
 | 666 | Song model and editing | Medium | Consolidate drops every unlinked clip envelope (#154's fix covers only linked ones) | Open | 2026-12-17 21:50 |  |  |
+| 718 | Song model and editing | Medium | Consolidated audio drifts out of time when the tempo changes inside the range | Open | 2026-12-20 10:54 |  |  |
+| 719 | Song model and editing | Medium | Copy and Duplicate Time start with the wrong value when an automation step sits at the range start | Open | 2026-12-20 10:54 |  |  |
 | 667 | Song model and editing | Low | Consolidating MIDI clips with different grooves loses the swing (#154's fix covers only matching grooves) | Open | 2026-12-17 21:50 |  |  |
-| 687 | Tests and startup | High | `--bench`, `--profile` or `--stress` followed by a Set name writes the report over the Set | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-18 07:46 |  |
-| 439 | Tests and startup | Medium | The command-line modes can hang on exit after loading a hosted plug-in | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 21:13 |  |
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
 | 688 | Tests and startup | Low | Opening a Set while AbleCraft runs turns over the log files, pushing out the running window's log | Open | 2026-12-17 21:50 |  |  |
 | 697 | Tests and startup | Low | #168's timing test can pass with the slow tag search put back | Open | 2026-12-17 23:00 |  |  |
+| 731 | Tests and startup | Low | In a linked git worktree, new commits don't update the version the program shows | Open | 2026-12-20 11:06 |  |  |
 | 12 | Build and release | High | Recording is silent in the macOS builds | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 103 | Build and release | High | The macOS builds are not notarized, so macOS blocks them | Open | 2026-12-03 14:03 | | |
 | 305 | Build and release | High | The macOS build is likely to refuse third-party plug-ins | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-04 07:33 |  |
-| 690 | Build and release | High | Removing settings at uninstall also deletes recordings and renders that saved Sets still use | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-18 08:45 |  |
 | 16 | Build and release | Medium | The Windows program is not signed, so SmartScreen warns about it | Open | 2026-12-03 12:13 | | |
 | 342 | Build and release | Medium | Installing a newer version gives no update prompt, and the install location is not remembered | Fixed in part, see #559 | 2026-12-04 12:58 | 2026-12-09 06:10 |  |
 | 428 | Build and release | Medium | On macOS, double-clicking a .ablecraft or .als file does not open it | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 20:03 |  |
@@ -357,9 +381,11 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 558 | Build and release | Medium | The Windows installer won't build for a pre-release version | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 13:10 |  |
 | 559 | Build and release | Medium | Updating a Windows install made for all users can install a second copy instead (#342's fix doesn't cover it) | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 13:10 |  |
 | 689 | Build and release | Medium | A Linux update can delete the program it has just installed when two paths name the same folder | Open | 2026-12-17 21:50 |  |  |
+| 733 | Build and release | Medium | The macOS builds lack the JIT entitlements, so a plug-in that generates code at runtime fails or crashes | Open | 2026-12-20 11:10 |  |  |
 | 563 | Build and release | Low | The installers call a move between a release and its pre-release an update the wrong way round | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 17:45 |  |
 | 567 | Build and release | Low | A macOS build made without SIGN_IDENTITY isn't signed as a bundle, so a shared copy shows as 'damaged' | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 17:45 |  |
 | 692 | Build and release | Low | Installing on Linux from the source folder records Cargo.toml's base version and calls a newer build older | Open | 2026-12-17 21:50 |  |  |
+| 732 | CI | High | The tests run only on Linux, so a release can go out broken on Windows or either Mac | Open | 2026-12-20 11:10 |  |  |
 | 634 | CI | Medium | Re-running an older main run can publish an older commit as the Latest release | Fixed, not yet verified | 2026-12-12 13:46 | 2026-12-13 01:30 |  |
 | 691 | CI | Medium | The fix list reports '0 lint findings' when clippy failed only in vendored code (#101 again) | Open | 2026-12-17 21:50 |  |  |
 | 693 | CI | Medium | Re-running an older Build run on main cancels the newest commit's build, so that commit gets no release | Open | 2026-12-17 21:50 |  |  |
@@ -368,20 +394,21 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 430 | CI | Low | A push to main can cancel main's own release halfway through its upload | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 18:18 |  |
 | 434 | CI | Low | Deleting a tag can cancel the review run of a branch with the same name | Fixed in part, see #565 | 2026-12-05 14:19 | 2026-12-08 18:18 |  |
 | 565 | CI | Low | Deleting a branch can cancel another branch's review run (#434's fix covers only tags) | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 17:45 |  |
+| 734 | CI | Low | A release can come out without the manual PDF its notes promise | Open | 2026-12-20 11:10 |  |  |
 | 560 | Tools and check scripts | Medium | mcp-check.py can hang for good, and reports PASS when `wait_for_change` never answers (#102 again) | Fixed in part, see #590 | 2026-12-09 08:07 | 2026-12-09 13:10 |  |
 | 329 | Code quality | Info | The fix commits reached `main` without a pull request | Open | 2026-12-04 11:50 | | |
 
 ## Findings in full, by category
 
-- [Audio engine](review/audio-engine.md) (10)
+- [Audio engine](review/audio-engine.md) (12)
 - [Security and network](review/security-and-network.md) (5)
 - [MIDI](review/midi.md) (6)
-- [Interface](review/interface.md) (28)
-- [Files](review/files.md) (4)
-- [Instruments and effects](review/instruments-and-effects.md) (8)
-- [Song model and editing](review/song-model-and-editing.md) (8)
-- [Tests and startup](review/tests-and-startup.md) (5)
+- [Interface](review/interface.md) (38)
+- [Files](review/files.md) (8)
+- [Instruments and effects](review/instruments-and-effects.md) (10)
+- [Song model and editing](review/song-model-and-editing.md) (9)
+- [Tests and startup](review/tests-and-startup.md) (4)
 - [Build and release](review/build-and-release.md) (14)
-- [CI](review/ci.md) (8)
+- [CI](review/ci.md) (10)
 - [Tools and check scripts](review/tools-and-check-scripts.md) (1)
 - [Code quality](review/code-quality.md) (1)

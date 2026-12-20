@@ -1,7 +1,7 @@
 # Code review findings: Build and release
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(98).md`](../ISSUES(98).md).
+progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(118).md).
 
 ### - [x] 12. Recording is silent in the macOS builds (High)
 
@@ -147,26 +147,17 @@ header and the release notes to use System Settings > Privacy & Security > Open 
 
 - **Status:** Open
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 8, tools, build scripts and workflows)
+- **Re-checked:** 2026-12-20 11:10 UTC, still present (`assets/linux/install.sh:295`): the paths are compared as text (medium review of part 8, commit `156ab2cb`)
 
 `assets/linux/install.sh:145`: After copying the new binary into bin_dir the script runs `rm -f "$old_dir/ablecraft"` whenever the folder strings differ as text, so a symlinked path or /home versus /var/home (Fedora Atomic) counts as different. Example: first install with `--dir ~/Apps` where ~/Apps links to /data/Apps, later `--dir /data/Apps`: the new copy is removed and the menu entry points at nothing.
 
 **Fix:** Skip the removal when `[ "$old_dir/ablecraft" -ef "$bin_dir/ablecraft" ]`, or compare folders resolved with `pwd -P`.
 
-### - [x] 690. Removing settings at uninstall also deletes recordings and renders that saved Sets still use (High)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 8, tools, build scripts and workflows)
-- **Fixed:** 2026-12-18 08:45 UTC, on top of commit `a9f0b47c`. The uninstaller's `RemoveSettings` deletes everything in `{userappdata}\AbleCraft` except the folders `KeptAtUninstall` names (Recorded, Frozen, Bounced, Sliced, Consolidated, Separated, SoundFonts, Showcase, Core Library, MCP), and the folder itself only when empty; the prompt says the recordings and renders Sets may use stay, and where.
-- **To verify:** `packaging_tests::uninstall_keeps_the_audio_sets_may_use` (each such folder is one the code writes, is kept by the script, and the whole folder is no longer deleted; the builder saw it fail on the old script), the CI build compiling the setup (`REQUIRE_INSTALLER`), and try-out 690 in `docs/TRY-OUTS.md`. Inno Setup isn't on the build machine; CI build 50264867619 (commit `f635f9b0`) compiled the script ("made dist/AbleCraft-0.3.195-windows-x64-setup.exe"), but the uninstall itself hasn't been run.
-
-`tools/ablecraft-setup.iss:176`: The DelTree removes all of {userappdata}\AbleCraft, including Recorded, Frozen, Bounced, Sliced, Consolidated, Separated and MCP, where the app writes takes and renders while a Set has no file yet; a normal save doesn't copy them next to the Set, and the prompt says Sets are not touched. Example: record a take in a new Set, save it to Documents, uninstall answering Yes: reopening the Set finds its audio missing.
-
-**Fix:** Delete only settings, logs, Autosave and the User Library, or say in the prompt that recordings and renders made before a Set was saved go too.
-
 ### - [ ] 692. Installing on Linux from the source folder records Cargo.toml's base version and calls a newer build older (Low)
 
 - **Status:** Open
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 8, tools, build scripts and workflows)
+- **Re-checked:** 2026-12-20 11:10 UTC, still present (`assets/linux/install.sh:278`) (medium review of part 8, commit `156ab2cb`)
 
 `assets/linux/install.sh:127`: Without a VERSION file the script takes Cargo.toml's version (e.g. 0.3.0), while release packages and the program use major.minor.<commit count> from tools/version.sh. Example: 0.3.1234 is installed from the tarball; installing a newer build from the source tree asks 'Replace it with the older 0.3.0?' and records version=0.3.0.
 
@@ -180,3 +171,12 @@ header and the release notes to use System Settings > Privacy & Security > Open 
 `src/main.rs:428-440`: the Apple-event handler (#428's fix) is installed only in the `single::Start::First` arm. A copy started with `ABLECRAFT_MULTI=1`, or a scripted launch running beside another copy (`Start::Beside`), never installs it. macOS hands a Set double-clicked in Finder to the app already running as an Apple event, so when only such a copy runs the open is dropped with nothing said.
 
 **Fix:** install the handler on every path that opens a window, opening the Set in this window when there is no intake to send it to.
+
+### - [ ] 733. The macOS builds lack the JIT entitlements, so a plug-in that generates code at runtime fails or crashes (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-20 11:10 UTC, commit `156ab2cb` (medium review of part 8, files as they stand, asked for one part at a time)
+
+`tools/package-macos.sh:92`: The hardened runtime is on with only `audio-input` and `disable-library-validation`, without `com.apple.security.cs.allow-jit` or `allow-unsigned-executable-memory`. CI sets `SIGN_IDENTITY: "-"`, so every released .dmg takes this branch (the `else` branch's comment 'as CI does' is wrong). Example: on either Mac, a VST3 or CLAP plug-in that JIT-compiles (scripting engines, some synths) has its PROT_EXEC mapping refused, and the plug-in fails or AbleCraft crashes.
+
+**Fix:** Add `com.apple.security.cs.allow-jit` and `allow-unsigned-executable-memory` to the entitlements (the usual setup for a plug-in host) and correct the #567 comment, or leave out `--options runtime` for an ad-hoc identity; try it on a Mac (see try-out 305).

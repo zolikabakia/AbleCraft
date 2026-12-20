@@ -1,7 +1,7 @@
 # Code review findings: Instruments and effects
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(98).md`](../ISSUES(98).md).
+progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(118).md).
 
 The engine calls a device's `set_param` on the audio thread for automation and modulators, so
 anything `set_param` does counts as audio-thread work.
@@ -13,6 +13,7 @@ anything `set_param` does counts as audio-thread work.
 - **Re-checked:** 2026-12-05 13:13 UTC, still present (targeted review of instruments and effects)
 - **Fixed:** 2026-12-08 00:13 UTC, on top of commit `394002a`. The spectral effects keep their input window as a ring and unroll it only when a frame is due; the golden sounds are unchanged.
 - **Note:** 2026-12-16 UTC. Only a timing could show it, and the gap is a few times at most (the FFT every 256 samples costs about as much as the old move), too small for a test that must not fail at random on slower CI machines. The sound is checked unchanged by the golden tests; the speed is left as read.
+- **Re-checked:** 2026-12-20 UTC, the fix is in place at `156ab2cb`, but no test can fail without it, so it stays here (separate validation)
 
 `src/fx4.rs:1049`: `Stft::tick` runs `self.inp.copy_within(1.., 0)` on 1,024 samples per sample, about 49 million floats a second per channel, and each spectral effect runs two. A few on a 48–96 kHz Set take a real share of the audio thread.
 
@@ -23,6 +24,7 @@ anything `set_param` does counts as audio-thread work.
 - **Status:** Fixed, not yet verified
 - **Found:** 2026-12-05 13:13 UTC, commit `db0b913` (targeted review of instruments and effects: `inst`, `inst/duo`, `grain`, `fx`–`fx5`, `fx_sweep`, `cycleblend`, `convo`)
 - **Fixed:** 2026-12-08 00:13 UTC, on top of commit `394002a`. The granular instruments find a control by id through a hash map, not a scan with string compares; Grain Studio's filter type is read once per stretch, not every sample.
+- **Re-checked:** 2026-12-20 UTC, the fix is in place at `156ab2cb`, but no test can fail without it, so it stays here (separate validation)
 
 `src/grain.rs:1170`: every sample calls `self.g("flt_type")` (a linear scan with string compares over 122 controls in Grain Studio), and every new grain calls `region()` (three lookups) plus `g("slope")`, `g("spray_way")`, `g("mode")`, `g("am")`, `g("window")` and others. 16 voices at 400 grains/s is about 50,000 lookups a second for `flt_type` alone, per instance.
 
@@ -37,6 +39,7 @@ anything `set_param` does counts as audio-thread work.
 - **Note:** 2026-12-07 UTC. Put back from the verified list: it was covered only by tests that would also pass without the fix, or by reading; it needs a test that fails without it.
 - **Note:** 2026-12-11 04:59 UTC. Still can't fail without the fix: `a_nan_in_the_response_is_silence` and the new `model::nan_audio_tests::a_float_wav_with_nan_loads_as_numbers` both pass with their fix taken out, because the vendored `Biquad::process_sample` already drops a non-finite output and craft-audio's decoder already reads NaN as 0. Both tests show no NaN gets through; the fixes are backstops behind vendored code.
 - **Note:** 2026-12-17 22:58 UTC. Checked: non-finite samples are made silent in `load_audio` (`src/model.rs:470`) and in `response_of` (`src/convo.rs:415`), but there after the filters (`:405`), so it relies on the vendored filters dropping NaN, as the 12-11 note says; cleaning before the filters would keep one bad sample from silencing the whole response.
+- **Re-checked:** 2026-12-20 UTC, the fix is in place at `156ab2cb`, but no test can fail without it, so it stays here (separate validation)
 
 `src/convo.rs:330`: `response_of` sums the energy (NaN), `g` becomes 0, and NaN × 0 is still NaN, so every partition and every block after it is NaN: the track, the mix and an export. Cycle Blend's `analyse` and the granular instruments play the same file as NaN too, because `load_audio`/`AudioData::new` never clean samples.
 
@@ -46,6 +49,7 @@ anything `set_param` does counts as audio-thread work.
 
 - **Status:** Open
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 4, instruments and effects)
+- **Re-checked:** 2026-12-20 10:55 UTC, still present (`src/grain.rs:968`) (medium review of part 4, commit `156ab2cb`)
 
 `src/grain.rs:968`: `midi` routes CC 120 to `reset()`, which only calls `all_notes_off()`; the voices stay `on`, so new grains keep spawning while the release (up to 10 s on Player/Cloud, 20 s on Studio) plays out, against the comment at line 1035 ('silent at once'). Example: Grain Cloud with Release 2500 ms plays a chord and the panic button sends CC 120; grains keep coming for about 2.5 s.
 
@@ -55,6 +59,7 @@ anything `set_param` does counts as audio-thread work.
 
 - **Status:** Open
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 4, instruments and effects)
+- **Re-checked:** 2026-12-20 10:55 UTC, still present (`src/convo.rs:515`) (medium review of part 4, commit `156ab2cb`)
 
 `src/convo.rs:515`: `set_sample` always calls `rebuild()` (resampling, filtering and FFTs of up to 938 partitions per side, then freeing the old lanes), and `engine::sync_devices_from` calls `set_sample` inside `rt.sync_with`, under the lock. Example: during playback a 10 s IR is dropped on a reverb already on a track; the audio callback waits tens of milliseconds and the output drops out.
 
@@ -64,6 +69,7 @@ anything `set_param` does counts as audio-thread work.
 
 - **Status:** Open
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 4, instruments and effects)
+- **Re-checked:** 2026-12-20 10:55 UTC, still present (`src/convo.rs:485`, `src/fx3.rs:59`); it reaches further: Stutter Repeat (`src/fx3.rs:728`) has no tail either, so its repeats can be cut while the input is silent (medium review of part 4, commit `156ab2cb`)
 
 `src/convo.rs:485`: The Convolver's wet output is delayed by at least one 1024-sample block plus Predelay (up to 200 ms), and Time Align (src/fx3.rs:59) by up to 100 ms, but neither reports `tail_samples` or `latency`, so `engine::rest_after` rests them after 3 silent blocks (768 samples). Example: Predelay 200 ms and a 5 ms gated snare hit followed by silence; the device is skipped before the wet hit, due 9600 samples later, is played.
 
@@ -73,6 +79,7 @@ anything `set_param` does counts as audio-thread work.
 
 - **Status:** Open
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 4, instruments and effects)
+- **Re-checked:** 2026-12-20 10:55 UTC, still present (`src/inst.rs:1019`) (medium review of part 4, commit `156ab2cb`)
 
 `src/inst.rs:1018`: Every note-on zeroes the whole 16,384-sample string buffer and then writes up to about 16k noise samples twice with `%` indexing, even when it only steals one of 12 voices; up to 512 note-ons are queued per block. Example: a MIDI flood sends hundreds of low note-ons in one block: 512 x (16,384 + 2 x ~5,800) is about 14 million writes in one 256-frame callback, and the audio drops out.
 
@@ -86,3 +93,21 @@ anything `set_param` does counts as audio-thread work.
 `src/fx3.rs:785`: `set_transport` sets `cycle = i64::MIN` while stopped; on the first sample `cyc != self.cycle` is true but the `self.cycle != i64::MIN` guard stops the capture. Example: Interval 4 Bars, Chance 100 %, playback from bar 1: nothing repeats until bar 5.
 
 **Fix:** Also trigger when `cycle == MIN` and `q` is on a boundary, e.g. `(q - offset) % interval < beats_per_sample`.
+
+### - [ ] 714. Stop doesn't silence a One-Shot Sampler hit still in its attack (#242's fix doesn't cover the attack) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-20 10:42 UTC, commit `156ab2cb` (medium review of part 3, files as they stand, asked for one part at a time)
+
+`src/drumsamp.rs:193`: While `rising` is set, each sample adds `att` and then multiplies by `stop_k` (about 0.982), so the level settles at att*k/(1-k) instead of falling; for any attack over about 1.1 ms that is under 1.0, so `rising` never ends and `amp < 1e-4` is never reached. Example: Attack 5 ms, Stop pressed within 5 ms of a hit: the voice holds at about -13 dB until the sample ends (seconds for a long sample); with a 200 ms attack, about -45 dB.
+
+**Fix:** When `stopping` is set, clear `rising` (or skip the attack step) so the fade only falls.
+
+### - [ ] 717. Drum kits that were put in stopped making their sound after an update (High)
+
+- **Status:** Open
+- **Found:** 2026-12-20 11:00 UTC, commit `156ab2cb` (reported by the person)
+
+`drum kits (Drum Rack pads, `src/library.rs`, `src/drumsamp.rs`, the Core Library kits)`: Reported by the person on 2026-12-20: AbleCraft's drum kits that had been put in (added to Sets or the library) played their sound before, but after an update they stopped producing it. Not yet reproduced; which update and which kits is not known. A first lead: release 0.3.199 (2026-12-18) changed how drum-rack pads load their samples (#654, commit `b7a26b2f`: a pad whose file isn't found or doesn't read is now kept with its path and no data); a kit whose samples resolve differently than before would then load silent instead of failing. Also check the Core Library kits in `%APPDATA%\AbleCraft\Core Library`, the One-Shot Sampler and the kit loading in `als.rs` and `library.rs`.
+
+**Fix:** Reproduce first: load each Core Library drum kit and the Feature Showcase drums on the current build and on an older release, and compare; find the change that made them silent, fix it, and add a test that loads a kit and checks it isn't silent.

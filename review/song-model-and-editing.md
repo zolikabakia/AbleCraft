@@ -1,22 +1,11 @@
 # Code review findings: Song model and editing
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(98).md`](../ISSUES(98).md).
+progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(118).md).
 
 The undo history is capped (`prefs.undo_limit`, 10–2000), so it cannot grow without limit.
 
 No finding in this category is open or waiting to be verified (every one is in `FIXED.md`).
-
-### - [x] 660. Consolidating audio on a track inside a group gives a silent clip, and the sound is lost (High)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 5, song model and editing)
-- **Fixed:** 2026-12-18 08:40 UTC, on top of commit `b7a26b2f`. `engine::render_track` clears the rendered track's `group` in its copy of the Set (as it already cleared `output`), so the track goes straight to Main and not into its muted group. Consolidate (`render_audio_range`), Freeze and a session clip's render (`render_session_clip`) all go through it.
-- **To verify:** `engine::routing_engine_tests::a_track_in_a_group_renders_its_own_sound`: a synth track inside a group, rendered on its own, isn't silent. The builder saw it fail without the fix (peak 0).
-
-`src/editops.rs:692`: `render_audio_range` keeps the track's `group` in the render copy, and `engine::render_track` mutes every other track, that group included, so the member's sound goes into the muted group and never reaches Main. Freeze also calls `render_track` (app.rs:4896). Example: group two audio tracks, select time over one member's clips and press Ctrl+J: the clips become a WAV of silence.
-
-**Fix:** In the render copy set `o.group = None` (and clear `o.output`), or unmute the track's ancestor groups as `stem_song` does; check Freeze too.
 
 ### - [ ] 661. Consolidated audio gets the track's Track Delay twice (Medium)
 
@@ -40,6 +29,7 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 - **Status:** Open
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 5, song model and editing)
+- **Re-checked:** 2026-12-20 10:54 UTC, still present (`src/model.rs:1990`); it reaches further: Duplicate Loop also leaves the clip's linked envelopes behind, so in the new half they hold their last value instead of repeating (medium review of part 5, commit `156ab2cb`)
 
 `src/model.rs:1990`: It doubles the length and copies the notes but leaves `end_marker`, so `clip_end` still stops the clip at the old end; clip envelopes are not copied into the new half either. Example: a 4-beat clip, Loop off, End 4: after Duplicate the length is 8, notes are at 4..8, and playback still stops at 4; a volume ramp is flat in the second half.
 
@@ -58,6 +48,7 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 - **Status:** Open
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 5, song model and editing)
+- **Re-checked:** 2026-12-20 10:54 UTC, still present (`src/model.rs:3687`, `:3812`) (medium review of part 5, commit `156ab2cb`)
 
 `src/model.rs:3687`: `copy_time` rebuilds every point with `curve: 0.0`, `paste_time` does the same (line 3812), and `insert_time_in`/`delete_time_in` add hold points with curve 0, which re-bends the segment before the edit. Example: a volume fade bent with Alt-drag, then Duplicate Time over it: the copy plays a straight fade.
 
@@ -80,3 +71,21 @@ No finding in this category is open or waiting to be verified (every one is in `
 `src/editops.rs:138`: When the clips' pool grooves differ (or one has none), the new clip gets no groove and the notes are copied as written, not as grooved. Example: clip A uses 'Swing 16ths 66' and clip B none; after Consolidate, A's part plays straight.
 
 **Fix:** When the grooves differ, write each clip's notes through `groove_notes` before joining them, or keep the groove of the clips that have one.
+
+### - [ ] 718. Consolidated audio drifts out of time when the tempo changes inside the range (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-20 10:54 UTC, commit `156ab2cb` (medium review of part 5, files as they stand, asked for one part at a time)
+
+`src/editops.rs:739`: `render_audio_range` bakes the tempo lane's changing tempo into the audio, then marks the clip warped at one average BPM (len*60/secs), and `audio_secs` maps beats to seconds in a straight line. Example: tempo 120 BPM over beats 0-4 and 60 BPM over 4-8; consolidating audio 0-8 renders 6 s, so warp_bpm = 80; played under the same lane the first half runs 1.5x and the second 0.75x, off its beats.
+
+**Fix:** When the tempo lane isn't flat over the range, add warp markers from `secs_between` (for example one per beat), or leave the clip unwarped.
+
+### - [ ] 719. Copy and Duplicate Time start with the wrong value when an automation step sits at the range start (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-20 10:54 UTC, commit `156ab2cb` (medium review of part 5, files as they stand, asked for one part at a time)
+
+`src/model.rs:3686`: `copy_time` takes the start value from `value_at(a)`, the value before the jump, and copies only points strictly after `a`, so the value after the jump is lost. Example: points (0,0.2),(4,0.2),(4,0.9),(8,0.9); Duplicate Time over 4..8 gives a ramp from 0.2 to 0.9 where the original held 0.9. Any `delete_time` leaves such a jump at the cut.
+
+**Fix:** When points sit at beat `a`, use the last one's value (just after `a`) for the chunk's first point.

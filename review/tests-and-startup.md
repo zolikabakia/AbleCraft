@@ -1,7 +1,7 @@
 # Code review findings: Tests and startup
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(98).md`](../ISSUES(98).md).
+progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(118).md).
 
 ### - [x] 183. After a plug-in was loaded, a window error is lost and the exit code is 0 (Low)
 
@@ -14,27 +14,6 @@ progress and the Work list of every finding are in [`ISSUES(98).md`](../ISSUES(9
 result is returned or logged, and buffered log lines can be lost.
 
 **Fix:** log the error and flush the logger first, and use a non-zero code on error.
-
-### - [x] 439. The command-line modes can hang on exit after loading a hosted plug-in (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-05 14:21 UTC, commit `db0b913` (targeted review of the rest of part 2, `main.rs` and `build.rs`)
-- **Fixed:** 2026-12-05 21:13 UTC, on top of commit `20a6dd8`. `--export`, `--mcp`, `--make-demo`, `--make-demo3`, `--stress`, `--profile` and `--bench` end through `plugins::finish`, which releases the hosts and ends without the DLL detach when a plug-in was loaded.
-
-`src/main.rs:150`: `--export`, `--mcp`, `--stress`, `--profile` and `--bench` return (or `exit`) before `plugins::shutdown_hosting()` / `finish_without_teardown()`, which the comment at :305 says are needed because some plug-ins deadlock in their DLL detach code. `ablecraft song.ablecraft --export out.wav` on a Set with such a VST3 renders the file and then never exits.
-
-**Fix:** run the same shutdown, and `finish_without_teardown` when `hosted_loaded()`, before every early return.
-
-### - [x] 687. `--bench`, `--profile` or `--stress` followed by a Set name writes the report over the Set (High)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 7, tests and the rest)
-- **Fixed:** 2026-12-18 07:46 UTC, on top of commit `dec66370`. `report_name` in `src/main.rs` takes a report name for these three modes only if it ends in `.md` or `.txt`; anything else (`a.ablecraft`, `song.als`, a Set after a report name) is refused with an error before any file is touched.
-- **To verify:** `cli_tests::options_that_dont_apply_are_refused` (`cargo test --bin ablecraft cli_tests`) refuses `a.ablecraft`, `song.als` and `r.md a.ablecraft` for each mode and accepts `r.md`, `R.TXT` and no name; the builder saw it fail with the check turned off.
-
-`src/main.rs:184`: The report path of these modes is optional and takes the next argument that isn't an option, and `write_report` calls `std::fs::write` on it unchecked; the test at line 680 even accepts `p(["--profile", "a.ablecraft"])`. Example: `ablecraft --profile "My Song.ablecraft"` replaces the Set with the device profile and prints 'written to My Song.ablecraft'.
-
-**Fix:** Refuse a report path ending in `.ablecraft` or naming an existing Set (or ask for `.md`), and make the test expect an error.
 
 ### - [ ] 688. Opening a Set while AbleCraft runs turns over the log files, pushing out the running window's log (Low)
 
@@ -53,3 +32,12 @@ result is returned or logged, and buffered log lines can be lost.
 `src/browser.rs:2213`: `many_tags_on_many_rows_stay_quick` allows 300 ms; the fixed code takes about 20 ms and the old per-row search 370 ms (FIXED.md's row for #168), only about 20 % over the limit. On a machine about a quarter faster, or with a better optimiser, the test passes with the bug back, so it no longer proves #168's second half.
 
 **Fix:** Lower the limit to about 100 ms, or compare the time for 10,000 rows with 30,000 rows (linear against quadratic) instead of an absolute limit.
+
+### - [ ] 731. In a linked git worktree, new commits don't update the version the program shows (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-20 11:06 UTC, commit `156ab2cb` (medium review of part 7, files as they stand, asked for one part at a time (the engine.rs test modules read in part))
+
+`build.rs:34`: `version()` watches HEAD, refs/heads and packed-refs under `git rev-parse --absolute-git-dir`; in a worktree that is `.git/worktrees/<name>`, whose HEAD is a symbolic ref that doesn't change on commit, while the branch refs and packed-refs live in the common dir, which isn't watched. Example: build in a worktree under ../AbleCraft-build/, commit or pull there, rebuild: build.rs doesn't rerun, and --version and the About box keep the old commit count.
+
+**Fix:** Watch HEAD in the absolute git dir, and refs/heads and packed-refs under `git rev-parse --git-common-dir`.

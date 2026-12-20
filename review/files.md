@@ -1,7 +1,7 @@
 # Code review findings: Files
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(98).md`](../ISSUES(98).md).
+progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(118).md).
 
 ### - [x] 506. A launch whose hand-over write fails takes the single-instance socket from the copy still running (Low)
 
@@ -34,13 +34,47 @@ progress and the Work list of every finding are in [`ISSUES(98).md`](../ISSUES(9
 
 **Fix:** Import arrangement clips with `offset: 0.0`; the start marker already holds the position read from the file.
 
-### - [x] 654. Drum-rack samples missing when a Live Set or .adg opens lose their paths, and saving drops them for good (High)
+### - [ ] 711. Notes switched off in a Live Set are dropped when it opens, and lost for good at Save (Medium)
 
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 3, files)
-- **Fixed:** 2026-12-18 08:33 UTC, on top of commit `5619a4a1`. `rack_pads`' `load` keeps a pad whose sample isn't found as `AudioRef { path: abs or rel, data: None }` (as `als.rs` does for a Sampler) and one whose file is found but doesn't read as `AudioRef { path: the file, data: None }`; both are named in `missing`. The pads are in `audio_refs`/`relink_missing`, so Locate Missing Samples and saving keep them.
-- **To verify:** `library::rack_pad_tests::missing_pad_samples_keep_their_paths`: a drum rack with a sample that is there, one on a folder that doesn't exist and one that doesn't read: the first plays, the other two keep their paths with no data and are both named as missing. The builder saw it fail with the old `load` ("pad 1 came in empty").
+- **Status:** Open
+- **Found:** 2026-12-20 10:42 UTC, commit `156ab2cb` (medium review of part 3, files as they stand, asked for one part at a time)
 
-`src/library.rs:374`: In `rack_pads` the `load` closure returns None when `locate_sample` finds nothing, and a file that is found but fails `load_audio` is dropped too, without a 'missing' note; simpler clips and audio clips keep `AudioRef { path, data: None }` (als.rs:922, 1140). Locate Missing Samples and samples_missing never list these pads. Example: open an .als whose drum rack samples are on an unplugged drive; the pads come in empty; save, plug the drive in, and the pads stay empty because the paths were never kept.
+`src/als.rs:1304`: `read_notes` skips every `MidiNoteEvent` with `IsEnabled="false"`, though AbleCraft has `Note::off` (kept in the clip, drawn grey, not played; see #651). Example: a Live clip of 8 notes, 2 switched off, opens with 6; after Save the 2 can't be switched back on as in the original.
 
-**Fix:** Store an `AudioRef` with the file's own path and no data when a pad's sample is missing or fails to decode, and add files that fail to decode to `missing`.
+**Fix:** Keep them with `off: true` instead of `continue`, and change the test at als.rs:1522 that expects them dropped.
+
+### - [ ] 712. Clip volume envelopes from a Live Set come in nearly flat (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-20 10:42 UTC, commit `156ab2cb` (medium review of part 3, files as they stand, asked for one part at a time)
+
+`src/als.rs:1181`: `clip_envelopes` reuses the track's `auto_map`, which turns Volume into fader travel with `AutoConv::VolGain` ((dB+70)/76), while the engine reads a clip's Volume lane as a linear share of the track volume (engine.rs:4552, 'Clip Volume ... a share of the track's volume'). Example: a clip envelope fading 1.0 to 0.1 (0 to -20 dB) comes in as 0.92 to 0.66 and plays about -0.7 to -3.6 dB: a fade-out becomes a slight dip.
+
+**Fix:** In `clip_envelopes`, convert the Volume target as a linear 0..1 share (gain to share), not with VolGain.
+
+### - [ ] 713. Export Portable Set leaves plug-ins on return tracks, Main and group tracks unfrozen, though it promises a Set that plays without them (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-20 10:42 UTC, commit `156ab2cb` (medium review of part 3, files as they stand, asked for one part at a time)
+
+`src/missing.rs:308`: `tracks_to_freeze` walks only `song.tracks` and drops `is_group`, and `freeze_track` takes only a track index. Example: a reverb plug-in on Return A and a limiter plug-in on Main: the export says it's done, but on another computer both are missing-plug-in placeholders and the reverb and limiting are silently gone.
+
+**Fix:** Also render or flag returns, Main and groups whose chains use plug-ins, and name in the closing notice what couldn't be made portable.
+
+### - [ ] 715. SFZ loop_mode=one_shot is ignored, so drum SFZ instruments are cut off at note-off (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-20 10:42 UTC, commit `156ab2cb` (medium review of part 3, files as they stand, asked for one part at a time)
+
+`src/sfz.rs:220`: Only the loop modes are read; a one_shot region becomes an ordinary zone that the Multi Sampler releases at note-off with the device's release (ampeg_release, else 300 ms). Example: an SFZ kit's crash marked `loop_mode=one_shot`, hit with a 1/16 note at 120 BPM: the 4-second crash dies within about 300 ms of the note-off.
+
+**Fix:** Read one_shot (on the region or inherited from group, master or global) and carry it into the zone so a note-off doesn't release it.
+
+### - [ ] 716. A drum rack with a drum rack inside a pad puts the wrong samples on the wrong pads (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-20 10:42 UTC, commit `156ab2cb` (medium review of part 3, files as they stand, asked for one part at a time)
+
+`src/library.rs:398`: `rack_pads` collects every `DrumBranch` among all descendants, nested ones included: an outer branch's `sample_paths(b)` takes its first `FileRef`, which can be the inner rack's sample, and the inner branches' notes fill or claim other pads; als.rs:883 does the same when it builds pad effect chains. Example: pad C1 holds a nested rack layering kicks at its own notes 36 and 37: C1 gets the inner rack's first sample and the note-37 sample lands on C#1.
+
+**Fix:** Take only the branches of this rack's own `Branches` list (direct children), not those under a nested DrumGroupDevice, in both places.

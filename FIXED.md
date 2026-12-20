@@ -1,7 +1,7 @@
 # AbleCraft: fixed and verified
 
 Every review finding whose fix is in and has been shown to work, with how it was shown. The
-findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(98).md`](ISSUES(98).md);
+findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(118).md`](ISSUES(118).md);
 the rules for both lists are there, under "How findings are tracked".
 
 A finding moves here only once a test, a CI run or a try-out shows its fix works (or, for a
@@ -9,12 +9,12 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES(N).md` under a new number that names the old one.
 
-On 2026-12-18 this list holds 602 findings: 31 High, 264 Medium, 306 Low and 1 Info.
+On 2026-12-20 this list holds 616 findings: 37 High, 272 Medium, 306 Low and 1 Info.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
 
-## Audio engine (79)
+## Audio engine (84)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -22,6 +22,8 @@ of the commit that took the finding off the open list (named after it).
 | 17 | High | The arrangement loop drops notes on its first beat | 2026-12-04 05:42 | 2026-12-04 05:42 | Test `the_arrangement_loop_plays_its_first_beat_every_time` |
 | 204 | High | Recording plays at the wrong speed and pitch when input and output rates differ | 2026-12-04 07:33 | 2026-12-06 01:37, `8365079` | Test `an_input_at_another_rate_is_converted` |
 | 227 | High | Device code outside the worker pool is still not guarded against panics | 2026-12-04 15:43 | 2026-12-04 15:43 | Test `a_panicking_device_never_stops_the_audio`, `an_instrument_failing_on_a_note_is_switched_off` |
+| 641 | High | After Stop, an Arpeggiator or Note Repeat keeps playing the clip's last keys (#472's fix doesn't cover Stop) | 2026-12-18 08:08 | 2026-12-20 11:12 | Test `engine::routing_engine_tests::stop_silences_an_arpeggiator_on_a_track_and_in_a_rack`, checked by a separate validation to fail with the fix's code taken out (commit `841a8205` reversed but its test) and to pass in CI run 50269405516 |
+| 643 | High | A recording in progress is lost when the output device comes back at another sample rate | 2026-12-18 08:18 | 2026-12-20 11:12 | Test `app::app_tests::takes_survive_the_output_coming_back_at_another_rate`, checked by a separate validation to fail with the takes dropped instead of handed over (`self.old_rate_takes = old_rate_takes` replaced by a drop) and to pass in CI run 50269405516 |
 | 18 | Medium | Long recordings reallocate the take on the audio thread | 2026-12-09 08:32 | 2026-12-09 17:49 | Test `engine::take_chunk_tests::a_long_take_fills_chunks_made_ahead`, checked to fail with a new chunk made in the callback each time; the spares kept every frame are #487's (in this list) |
 | 22 | Medium | An Arpeggiator switched off and on keeps released keys and bursts notes |  | 2026-12-05 17:48, `20a6dd8` | A test checked to fail with its fix taken out (round 90 of the refactor log, which names the round’s tests together) |
 | 203 | Medium | A delay or reverb can switch itself off before its echo comes out |  | 2026-12-07 21:40, `eece927` | Test `an_echo_waits_for_its_first_repeat` |
@@ -96,9 +98,12 @@ of the commit that took the finding off the open list (named after it).
 | 596 | Medium | An External Audio Effect or External Instrument in a rack chain does nothing, but Delay Compensation still counts its round trip | 2026-12-13 01:30 | 2026-12-13 01:30 | Tests engine::lag_room_tests::an_external_effect_in_a_rack_holds_nothing_up (verified 2026-12-12 21:00) and rackview::external_in_rack_tests::external_devices_stay_out_of_racks: the rack's Add Device menu offers no external device and Group leaves an External Audio Effect as it is; dropping either guard fails it |
 | 205 | Medium | Reopening the output at another sample rate drops MIDI out, chase and plug-in state | 2026-12-06 02:27 | 2026-12-13 | MIDI out, its port names, Chase and MIDI clock out: test `a_new_output_rate_keeps_midi_out_and_the_groove`. Plug-in state: test engine::routing_engine_tests::a_new_output_rate_keeps_a_hosted_plugins_patch (a stand-in hosted plug-in, on the track and in a rack chain, whose instances each start with a patch of their own): after rebuild_at at a new rate both new instances have the old patches; taking out the hand-back fails it Re-checked 2026-12-18 by the proof checkup (a separate review): fails with its fix taken out, passes with it. |
 | 593 | Medium | Every Set hand-over rebuilds the routing plan and Delay Compensation on the audio thread (#20's fix doesn't cover it) | 2026-12-13 | 2026-12-18 | Checked by a separate review (the proof checkup of 2026-12-18; worktree at `81db5c7`, `src/` as on main): the tests pass, and each fails with its fix taken out: `engine::playing_alloc_tests::a_knob_drag_asks_for_no_memory` (the routing plan made new at every hand-over: allocations in the blocks after it) |
+| 642 | Medium | An export of the Loop range also holds up to 1023 frames from after the loop end | 2026-12-18 08:52 | 2026-12-20 11:12 | Test `engine::export_tests::a_loop_export_stops_at_the_loop_end`, checked by a separate validation to fail with the fix's code taken out (commit `ec1fec64` reversed but its test) and to pass in CI run 50269405516 |
+| 644 | Medium | A clip that doesn't loop and has a start or end marker never fires its follow action | 2026-12-18 09:00 | 2026-12-20 11:12 | Test `engine::launch_tests::a_one_shot_clip_follows_when_it_stops`, checked by a separate validation to fail with the fix's code taken out (commit `6f591494` reversed but its test) and to pass in CI run 50269405516 |
+| 645 | Medium | A MIDI Effect Rack, Strum, CC Control and Latch ask for memory on the audio thread (#20 again) | 2026-12-18 09:10 | 2026-12-20 11:12 | Test `engine::playing_alloc_tests::midi_effects_on_busy_chords_ask_for_no_memory`, checked by a separate validation to fail with the fix's code taken out (commit `7c4142d6` reversed but its test) and to pass in CI run 50269405516 |
 | 574 | Low | After a device panics on a worker thread, its track's controller list is lost and grown again on the audio thread | 2026-12-11 09:30 | 2026-12-16 | Test engine::parallel_tests::a_panicking_job_keeps_its_tracks_controller_room: a test-only hook (engine::PANIC_JOB_TR, by the track state's address) makes one worker job panic outside the devices' own guard; the track's controller list keeps its 64 entries of room. Putting the list back inside the guarded part, as before the fix, fails it (0 of 64) Re-checked 2026-12-18 by the proof checkup (a separate review): fails with its fix taken out, passes with it. |
 
-## Security and network (41)
+## Security and network (44)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -142,9 +147,12 @@ of the commit that took the finding off the open list (named after it).
 | 602 | Medium | Rescanning plug-ins loads every VST3 in the standard folders, even when they are turned off or replaced | 2026-12-12 22:30 | 2026-12-12 22:30 | Test plugins::configure_tests::the_scan_reads_only_the_folders_set: with the standard folders off the scan's folders are only the person's, and the standard ones when on; reading the standard folders always fails it |
 | 195 | Medium | In live mode, an assistant's `save_set` saves hosted plug-ins at their last-saved patch | 2026-12-05 16:46 | 2026-12-13 | Test mcp_live::wait_tests::an_assistants_save_keeps_the_plugins_patch_as_it_is_now: save_set through mcp_handle (into a test folder of its own) with a running stand-in hosted plug-in writes the patch the instance has now; taking out take_hosted_states fails it (no state saved) Re-checked 2026-12-18 by the proof checkup (a separate review): fails with its fix taken out, passes with it. |
 | 364 | Medium | `map_modulator` maps to the wrong control on a plug-in with more than 256 parameters | 2026-12-05 16:46 | 2026-12-17 | The MCP half: test `mcp::tests::a_modulator_maps_only_the_first_256_controls` (2026-12-12, fails with its check taken out). The Device View half: the modulator and envelope menus list controls through detail::mappable_controls; test detail::zoom_tests::the_menus_list_only_controls_a_byte_can_name - on 300 controls, 256 listed, each pointing back to itself; without the limit 300 are listed and 44 point at the wrong control Re-checked 2026-12-18 by the proof checkup (a separate review): fails with its fix taken out, passes with it. The same wrap is still in the Arrangement automation chooser and MIDI mapping: #694. |
+| 648 | Medium | Turning on Network Sync's Start/Stop Sync while the session plays leaves its transport state stale | 2026-12-18 09:17 | 2026-12-20 11:12 | Test `netsync::tests::start_stop_sync_switched_on_later_knows_the_session`, checked by a separate validation to fail with the fix's code taken out (commit `f635f9b0` reversed but its test) and to pass in CI run 50269405516 |
+| 649 | Medium | With Play & navigate permission an assistant can change saved settings through view.info and view.history_panel (#604 again) | 2026-12-18 09:25 | 2026-12-20 11:12 | Test `command_run::tests::assistant_commands_leave_the_saved_settings_alone`, checked by a separate validation to fail with the fix's code taken out (commit `93b366ad` reversed but its test) and to pass in CI run 50269405516 |
+| 650 | Medium | An assistant's export length check ignores tempo automation, so a render can take gigabytes of memory | 2026-12-18 09:31 | 2026-12-20 11:12 | Test `mcp::tests::an_export_is_measured_through_the_tempo_lane`, checked by a separate validation to fail with the fix's code taken out (commit `db2c9837` reversed but its test) and to pass in CI run 50269405516 |
 | 368 | Low | Network Sync shows as on with no error when its thread cannot start | 2026-12-05 16:46 | 2026-12-16 | Test netsync::tests::a_network_sync_that_cannot_start_says_why: a test-only switch (netsync::FAIL_START, on the test's own thread) refuses the thread as a system short of threads or memory would; the state's error then reads "Network Sync couldn't start: ..."; without recording it, as before the fix, it fails (no error) Re-checked 2026-12-18 by the proof checkup (a separate review): fails with its fix taken out, passes with it. |
 
-## MIDI (7)
+## MIDI (8)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -155,6 +163,7 @@ of the commit that took the finding off the open list (named after it).
 | 460 | Medium | Reopening the output at another sample rate leaves notes hanging on an external synth |  | 2026-12-07 01:41, `b0988b6` | Test `a_new_output_rate_keeps_midi_out_and_the_groove` |
 | 470 | Medium | After the output changes sample rate, MIDI clock out stops |  | 2026-12-07 01:41, `b0988b6` | Test `a_new_output_rate_keeps_midi_out_and_the_groove` |
 | 492 | Medium | All Notes Off from a keyboard leaves channel 1's notes and earlier notes on a channel held, and cuts other channels' notes | 2026-12-09 08:32 | 2026-12-09 18:40 | Test `all_notes_off_ends_every_note_of_its_channel`, checked to fail with the fix taken out |
+| 651 | Medium | Export MIDI Clip writes deactivated notes as ordinary notes (#379's fix doesn't cover them) | 2026-12-18 09:45 | 2026-12-20 11:12 | Test `midifile::tests::the_export_leaves_out_deactivated_notes`, checked by a separate validation to fail with the fix's code taken out (commit `156ab2cb` reversed but its test) and to pass in CI run 50269405516 |
 
 ## Interface (150)
 
@@ -311,7 +320,7 @@ of the commit that took the finding off the open list (named after it).
 | 175 | Low | Cycle Blend's view caches analyses by memory address | 2026-12-08 17:22 | 2026-12-16 | Test cycleblend::tests::a_new_sample_is_analysed_off_the_window_thread: asking for a 60-second sample's analysis returns in a fraction of the time the analysis takes, the analysis is ready later, and a new sample made after the first is let go isn't given its analysis (kept by a Weak, not an address). Analysing in the call, as before the fix, fails it (11 ms against 11 ms) Re-checked 2026-12-18 by the proof checkup (a separate review): fails with its fix taken out, passes with it. |
 | 448 | Low | The MPE tab builds a curve for every note with expression each frame, visible or not | 2026-12-17 | 2026-12-18 | Checked by a separate review (the proof checkup of 2026-12-18; worktree at `81db5c7`, `src/` as on main): the tests pass, and each fails with its fix taken out: `mpe::huge_clip_tests::tiny_mpe_notes_draw_no_curves_and_wide_ones_do` (curve_steps always 16) |
 
-## Files (67)
+## Files (68)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -322,6 +331,7 @@ of the commit that took the finding off the open list (named after it).
 | 226 | High | A Set whose samples are on another network share reopens silent, and saving keeps it that way | 2026-12-04 07:33 | 2026-12-04 07:33 | Test `network_paths_from_files_are_refused` |
 | 262 | High | Locate Missing Samples still reaches network computers a Set names | 2026-12-04 07:33 | 2026-12-09 18:15 | Test `model::own_folder_tests::a_network_folder_is_never_looked_in` (new; the folder choice moved into `own_folder` for it, same behaviour), checked to fail with the sample's own folder always trusted |
 | 437 | High | A Set file can give a note a pitch above 127, which can crash the audio thread |  | 2026-12-05 17:48, `20a6dd8` | A test checked to fail with its fix taken out (round 90 of the refactor log, which names the round’s tests together) |
+| 654 | High | Drum-rack samples missing when a Live Set or .adg opens lose their paths, and saving drops them for good | 2026-12-18 08:33 | 2026-12-20 11:12 | Test `library::rack_pad_tests::missing_pad_samples_keep_their_paths`, checked by a separate validation to fail with the fix's code taken out (commit `b7a26b2f` reversed but its test) and to pass in CI run 50269405516 |
 | 3 | Medium | A compressed Set or preset can unpack to any size (gzip bomb) | 2026-12-04 05:42 | 2026-12-06 01:37, `8365079` | Test `a_compressed_file_is_unpacked_only_up_to_the_limit` |
 | 35 | Medium | A Set can load with a NaN tempo, volume or setting | 2026-12-04 05:42 | 2026-12-06 01:37, `8365079` | Test `bad_numbers_in_a_live_set_are_kept_out` |
 | 37 | Medium | A small Set can use up all memory through its track and scene counts | 2026-12-04 05:42 | 2026-12-06 01:37, `8365079` | Test `bad_numbers_in_a_live_set_are_kept_out` |
@@ -460,13 +470,14 @@ of the commit that took the finding off the open list (named after it).
 | 612 | Medium | In Gate mode, Stutter's Repeat is silent for the first slice of every repeat | 2026-12-12 18:30 | 2026-12-12 18:30 | Test fx3::tests::gate_mode_plays_the_caught_slice_then_its_repeats: in Gate mode the slice is heard live while caught, then repeated, and it is silent before and after; outputting only the repeats fails it |
 | 611 | Low | After one failed background build, the Convolution Reverb stops following Decay, Predelay and its cuts (#389's fix doesn't cover it) | 2026-12-12 19:40 | 2026-12-12 19:40 | Test convo::builder_panic_tests::the_reverb_follows_its_controls_after_a_failed_build: after a build that panics the reverb stops waiting, and Low Cut moved afterwards is built and used; not reporting the failed build fails it |
 
-## Song model and editing (64)
+## Song model and editing (65)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
 | 54 | High | Cut, Delete, Insert and Paste Time leave tempo, Main, return and take lanes behind | 2026-12-04 05:42 | 2026-12-04 05:42 | Test `time_edits_move_every_lane` |
 | 55 | High | Take lanes and samples inside racks are silent after a Set is reopened | 2026-12-04 05:42 | 2026-12-04 05:42 | Test `reopening_loads_takes_racks_and_frozen_tracks` |
 | 146 | High | A frozen track saved, reopened and unfrozen comes back silent | 2026-12-04 05:42 | 2026-12-04 05:42 | Test `reopening_loads_takes_racks_and_frozen_tracks` |
+| 660 | High | Consolidating audio on a track inside a group gives a silent clip, and the sound is lost | 2026-12-18 08:40 | 2026-12-20 11:12 | Test `engine::routing_engine_tests::a_track_in_a_group_renders_its_own_sound`, checked by a separate validation to fail with the fix's code taken out (commit `a9f0b47c` reversed but its test) and to pass in CI run 50269405516 |
 | 56 | Medium | Deleting a return leaves sends, send automation and mappings on the wrong return | 2026-12-04 07:33 | 2026-12-05 17:48, `20a6dd8` | A test checked to fail with its fix taken out (round 90 of the refactor log, which names the round’s tests together) |
 | 57 | Medium | Paste Time puts automation on whichever lane is in the same position | 2026-12-04 05:42 | 2026-12-04 05:42 | Test `time_edits_move_every_lane` |
 | 58 | Medium | A Set can hand out duplicate ids, and a 0 time signature or tempo is not repaired | 2026-12-04 12:23 | 2026-12-06 01:37, `8365079` | Test `fix_repairs_ids_tempo_signatures_and_deep_racks` |
@@ -529,7 +540,7 @@ of the commit that took the finding off the open list (named after it).
 | 613 | Medium | Consolidating MIDI clips loses or changes their clip envelopes where no breakpoint falls in the part heard | 2026-12-13 00:30 | 2026-12-13 00:30 | Tests editops::tests::consolidated_envelopes_keep_their_level_between_points (a ramp with no point in the part heard, and a clip without the envelope at the track's level) and consolidated_envelopes_are_where_the_clips_play (values as played, loop wraps included); both fail with the old point-copying code |
 | 148 | Medium | Save as Default Set drops hosted plug-ins' settings | 2026-12-04 07:33 | 2026-12-13 | Test app::app_tests::the_default_set_keeps_the_plugins_patch: Save as Default Set (to a test folder of its own) with a running stand-in hosted plug-in writes the patch the instance has now; writing the Set without asking the plug-ins fails it (no state saved) Re-checked 2026-12-18 by the proof checkup (a separate review): fails with its fix taken out, passes with it. |
 
-## Tests and startup (58)
+## Tests and startup (60)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -578,6 +589,8 @@ of the commit that took the finding off the open list (named after it).
 | 94 | Low | A test opens the machine's real audio devices | 2026-12-07 23:05 | 2026-12-11 14:33 | A test-only change: reading the code on 2026-12-11 shows `missing_audio_devices_are_reported` testing `pick_device` and `missing_device_note` with a stand-in device list (no host device opened), and it passes |
 | 96 | Low | A missing icon file builds the Windows exe without its icon, silently | 2026-12-07 23:05 | 2026-12-11 14:37 | A try-out (2026-12-11): a release build with assets/icon/ablecraft.res moved away prints 'warning: ablecraft@0.3.0: assets/icon/ablecraft.res is missing: this build has no icon'. (Putting the file back isn't noticed: #591) |
 | 86 | High | If the DirectX/Vulkan/Metal renderer can't start, AbleCraft never opens again | 2026-12-04 05:42 | 2026-12-11 16:41 | A try-out (2026-12-11) of the release build with a separate home whose Graphics setting is DirectX/Vulkan, and WGPU_BACKEND=metal so the renderer can't start: it printed 'AbleCraft couldn't open its window' and 'Graphics set back to OpenGL', exit 1, and the setting went from 1 to 0; the next start in the same environment opened and ran until stopped |
+| 687 | High | `--bench`, `--profile` or `--stress` followed by a Set name writes the report over the Set | 2026-12-18 07:46 | 2026-12-20 11:12 | Test `cli_tests::options_that_dont_apply_are_refused`, checked by a separate validation to fail with the fix's code taken out (commit `b11606a8` reversed but its test) and to pass in CI run 50269405516 |
+| 439 | Medium | The command-line modes can hang on exit after loading a hosted plug-in | 2026-12-05 21:13 | 2026-12-20 11:12 | Try-out 439 on Windows, 2026-12-20: a copy of the Feature Showcase with the Raum VST3 on its first track exported with `--export` and the program ended by itself in 13 s (exit 0); the export differs from the same Set without Raum, which exports the same twice, so the plug-in ran |
 | 229 | Low | Any window error switches the Graphics setting back to OpenGL | 2026-12-06 18:24 | 2026-12-11 16:41 | Test `report_tests::only_a_failed_directx_start_by_the_setting_resets_it`, checked to fail with the renderer-error condition taken out ('another window error') and with the setting check taken out ('ABLECRAFT_GRAPHICS=wgpu chose it, not the setting') |
 | 552 | Low | `--mcp` exits 0 when the MCP server stops on an error | 2026-12-09 13:10 | 2026-12-11 16:41 | A try-out (2026-12-11) of `--mcp` with the release build: input ended normally exits 0; with the reader of its output gone it exits 1 with 'the MCP server stopped: The pipe is being closed. (os error 232)' |
 | 588 | Low | `only_one_rewrites_the_golden_data` changes ABLECRAFT_WRITE_GOLDEN while the golden tests run, breaking a re-record (from #91's fix) | 2026-12-11 19:40 | 2026-12-11 19:45 | Test golden::only_one_rewrites_the_golden_data now checks write_flag without touching the environment (fails if any value but 1 re-records); the documented re-record, ABLECRAFT_WRITE_GOLDEN=1 cargo test golden, then ran with every recording test writing and all 7 passing |
@@ -592,13 +605,14 @@ of the commit that took the finding off the open list (named after it).
 | 299 | Low | The stress report's "Wait now" column times a sync with nothing to do | 2026-12-16 | 2026-12-16 | Test stress::tests::every_timed_sync_is_a_real_edit (stress::sync_wait_seen shows the Set the engine held before and after each timed sync): all 40 timed syncs change the fader; without the change before the "Wait now" sync, 20 of them had nothing to do. The test also found round 0's first sync setting the fader where it already was (0 dB): the values now start at -1 dB Re-checked 2026-12-18 by the proof checkup (a separate review): fails with its fix taken out, passes with it. |
 | 638 | Low | The stress report's "Wait before" no longer times freeing the old Set (#299's test) | 2026-12-16 | 2026-12-18 | Checked by a separate review (the proof checkup of 2026-12-18; worktree at `81db5c7`, `src/` as on main): the tests pass, and each fails with its fix taken out: `stress::tests::the_before_column_times_freeing_the_old_set` (a copy of the Set held across the timed sync) |
 
-## Build and release (23)
+## Build and release (24)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
 | 557 | Medium | The Linux menu entry doesn't start AbleCraft when the install folder's path has a space, and a pipe or ampersand in it can stop the install | 2026-12-09 13:10 | 2026-12-11 08:40 | A try-out of install.sh in a scratch home folder (2026-12-09): an install folder with spaces and an ampersand gives a quoted Exec line; one with a dollar is refused |
 | 314 | Low | The advice for opening the unsigned macOS app no longer works | 2026-12-08 18:13 | 2026-12-11 08:40 | A comment change: reading the diff shows package-macos.sh giving the macOS 15 steps (open once, then Privacy & Security > Open Anyway) and right-click > Open for older macOS |
 | 98 | High | A commit whose tests fail is still published as the Latest release | 2026-12-08 18:18 | 2026-12-11 13:45 | CI run 48716619406 (Build on `b66a0fa`): the tests job failed and the release job was skipped; run 48788323755 (`5315132`): tests passed and the release went out after them |
+| 690 | High | Removing settings at uninstall also deletes recordings and renders that saved Sets still use | 2026-12-18 08:45 | 2026-12-20 11:12 | Test `packaging_tests::uninstall_keeps_the_audio_sets_may_use`, checked by a separate validation to fail with the setup script's change taken out (commit `305248a9` reversed but its test); CI run 50269405516 compiled the setup with it (REQUIRE_INSTALLER=1, AbleCraft-0.3.199-windows-x64-setup.exe made) |
 | 13 | Medium | A release mixes builds from different commits | 2026-12-03 11:55 | 2026-12-11 13:45 | CI run 48788323755: release v0.3.0-5315132 holds the files built by that run from that one commit, all uploaded in the same seconds |
 | 11 | Medium | A second macOS workflow builds every push twice | 2026-12-03 11:55 | 2026-12-11 13:45 | CI runs on 2026-12-10 and 2026-12-11: each push to main starts exactly two workflows, Build and Review - no second macOS build |
 | 427 | Medium | The Windows release may not start on a PC without the Visual C++ runtime | 2026-12-08 19:03 | 2026-12-11 13:45 | A try-out (2026-12-11): the Windows exe of release v0.3.0-5315132 imports no C runtime DLL (no vcruntime, msvcp, api-ms-win-crt or ucrtbase), where release v0.3.0-b0988b6's imported VCRUNTIME140.dll and six api-ms-win-crt DLLs |

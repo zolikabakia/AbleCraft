@@ -5,7 +5,7 @@ can't show it: it needs real hardware, another computer, a GitHub event, or a de
 person. Each try-out below says what to do and what to report back ("it worked", or what
 happened instead). A finding moves to `FIXED.md` once its try-out has passed.
 
-Written 2026-12-17 from `ISSUES(98).md` (#635 verified since, #338 found fixed only in part: #699).
+Written 2026-12-17; updated 2026-12-20 (#439, #643 and #690 verified; #727 and #733 added).
 
 ## With a MIDI keyboard (Windows)
 
@@ -22,15 +22,13 @@ Written 2026-12-17 from `ISSUES(98).md` (#635 verified since, #338 found fixed o
 |---|---|---|
 | 21 | Arm an audio track with monitoring on, play the Set for a minute while singing or playing into the input. | No crackles or dropouts that weren't there with the input off. |
 | 220 | Record on an audio track, then switch the output device to one at another sample rate (for example 44.1 kHz headphones after a 48 kHz interface) and record again. | The second take plays back at the right speed and pitch. |
-| 643 | Record on an audio track and, while it records, switch the output device (or connect headphones that become the default) to one at another sample rate. | The transport stops, and what was recorded until then is a clip on the track that plays at the right speed and pitch. |
 
 ## With a hosted plug-in (VST3 or CLAP)
 
 | # | Do this | It passes when |
 |---|---|---|
 | 603 | Load a plug-in and open its own window. Pop out the Console (View > Console > Pop Out) and type in its Find box. | Typing in the Console plays no notes. |
-| 439 | Save a Set with a VST3 plug-in, then run `ablecraft that-set.ablecraft --export out.wav` from a command prompt. | The export finishes and the program exits by itself. |
-| 183 | Same as 439. | The command prompt shows the program ended (no hang), and an error, if any, is in the log. |
+| 183 | Save a Set with a VST3 plug-in, open it in the window, make the window fail (for example a failing graphics driver), or check the exit after a window error. | The command prompt shows the program ended (no hang), and an error, if any, is in the log. |
 
 ## On a Mac (Apple silicon or Intel)
 
@@ -40,6 +38,8 @@ Written 2026-12-17 from `ISSUES(98).md` (#635 verified since, #338 found fixed o
 | 305 | Load a third-party VST3 or CLAP plug-in. | It loads and makes sound. |
 | 428 | Double-click a `.ablecraft` file (and a `.als` file) in Finder. | AbleCraft opens it. |
 | 567 | Copy the downloaded app to another Mac (or another user) and open it. | It opens after "Open Anyway", not "damaged". |
+| 733 | Load a plug-in that generates code as it runs (a scripting synth, for example). | It loads and makes sound; AbleCraft doesn't crash. |
+| 727 | Open and close a plug-in's own window (one that draws with OpenGL) a few times. | AbleCraft's window keeps drawing, never black. (Also on Linux.) |
 
 ## With the Windows installer
 
@@ -49,7 +49,6 @@ Written 2026-12-17 from `ISSUES(98).md` (#635 verified since, #338 found fixed o
 | 563 | Install a release, then run the setup of an older one. | It says the installed one is newer, and asks before replacing it. |
 | 558 | (Only when a pre-release, such as 0.3.200-beta, is built.) | The setup is made and installs. |
 | 342 | Run a newer setup over an earlier install. | It asks to update and installs into the same folder as before. |
-| 690 | In a new, unsaved Set record a short take, then save the Set in Documents. Uninstall and answer Yes to removing the settings. | Reopening the Set (after installing again) plays the take; `%APPDATA%\AbleCraft` keeps Recorded but no longer has the settings, logs, Autosave or User Library. |
 
 ## On Linux
 

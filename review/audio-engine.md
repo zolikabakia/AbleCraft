@@ -1,7 +1,7 @@
 # Code review findings: Audio engine
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(98).md`](../ISSUES(98).md).
+progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(118).md).
 
 ### - [x] 21. The output waits on a lock shared with the input callback (Medium)
 
@@ -44,61 +44,6 @@ count a busy lock as an input underrun.
 
 **Fix:** try the same index first, or build a uid-to-index map once outside the per-track loop, ideally before the lock is taken, in `sync_song`.
 
-### - [x] 641. After Stop, an Arpeggiator or Note Repeat keeps playing the clip's last keys (#472's fix doesn't cover Stop) (High)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 1, audio engine)
-- **Fixed:** 2026-12-18 08:08 UTC, on top of commit `b11606a8`. `DevRt::notes_off` now calls `MidiFxState::forget_notes` on every timed MIDI effect (in rack chains at any depth too, as `notes_off` recurses): its held keys, waiting notes, latched notes, echo counts, sounding note and next step are cleared. Every place the write-up names (Stop, the end of a render, back to Arrangement, `sync_with` stopping a deleted clip) goes through `notes_off`.
-- **To verify:** `engine::routing_engine_tests::stop_silences_an_arpeggiator_on_a_track_and_in_a_rack`: a chord into an Arpeggiator and a synth (on a track, and in a rack chain) plays, Stop, and after the release the output stays silent. The builder saw it fail without the fix for both the rack and the track case.
-
-`src/engine.rs:3132`: `Rt::stop()` clears `tr.held`, so the clip's note-offs never reach the MIDI effects, and `DevRt::notes_off()` (line 5688) never resets `mfx`, while `midi_fx_timed_apply` runs every block whether or not the transport plays. MIDI Echo, Strum, Humanize and Note Duration still fire their queued notes too. The same happens when a render reaches its end (`render_until`, so frozen and exported tails hold arpeggio notes), in `back_to_arrangement`/`back_to_arrangement_track`, and when `sync_with` stops a deleted clip (lines 2726, 2752). Example: a clip plays a chord into an Arpeggiator and a synth and Stop is pressed mid-chord; the arp still holds the keys and keeps sending note-ons with the transport stopped.
-
-**Fix:** Wherever held notes are dropped, run `let_go_timed` on every timed MIDI effect (in rack chains too), or reset `mfx.held`, `pending`, `next_step` and `sounding` in `notes_off`.
-
-### - [x] 642. An export of the Loop range also holds up to 1023 frames from after the loop end (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 1, audio engine)
-- **Fixed:** 2026-12-18 08:52 UTC, on top of commit `305248a9`. `render_until` renders, while playing, at most the whole frames left until `end` (by `secs_between`, so a tempo lane counts), and less than a frame left counts as the end: there the notes stop and the tail rings out in 1024-frame blocks as before. Exports, Freeze, Consolidate and clip renders all go through it.
-- **To verify:** `engine::export_tests::a_loop_export_stops_at_the_loop_end`: a Loop export of beats 0-4 at 44.1 kHz whose only note starts on beat 4 stays silent (below -90 dB). The builder saw it fail without the fix (-11.7 dB) and with the frames left rounded up (-58.9 dB); the golden sound tests pass.
-
-`src/engine.rs:6720`: `render_until` checks `rt.beat >= end` only between its 1024-frame renders, and with `loop_on` cleared nothing cuts the block at `end`. Example: export Loop 0..16 beats at 44.1 kHz, 120 BPM; the block that straddles beat 16 emits the drum hit on beat 16, which rings through the tail, and an audio clip running past the end plays on about 23 ms and stops with a click.
-
-**Fix:** Render at most the frames left until `end` (as `loop_cut` does for the live loop), or check against `end` per CHUNK.
-
-### - [x] 643. A recording in progress is lost when the output device comes back at another sample rate (High)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 1, audio engine)
-- **Fixed:** 2026-12-18 08:18 UTC, on top of commit `841a8205`. `rebuild_at` hands the takes recorded so far (with their slots, the old rate and the old recording latency) to `Rt::old_rate_takes` instead of dropping them; `App::audio_input_tick` picks them up each frame and saves each as a clip at the rate it was recorded at: a slot take in its slot (`place_slot_take`), the rest in the arrangement where they began (`place_audio_takes`, which now takes the rate and latency). The transport still stops at the rebuild, so recording ends there and goes on as a new take only when Play and Record are pressed again.
-- **To verify:** `app::app_tests::takes_survive_the_output_coming_back_at_another_rate`: a second recorded at 44.1 kHz on two tracks (one into a session slot), the engine rebuilt at 48 kHz, then one screen tick: both become clips two beats long at 120 BPM, the arrangement one at beat 4. The builder saw it fail with the hand-over turned off ("the arrangement take is kept") and with the takes saved at the new rate (1.8375 beats). A try-out with a real device changing rate mid-recording is still worth doing.
-
-`src/engine.rs:3189`: `Engine::open` calls `rebuild_at`, which does `*self = Rt::new(&song, sr)`. It carries over the readout, metronome, MIDI outputs, chase, clock ports and plug-in states, but drops `takes`, `rec_on`, `slot_rec`/`slot_rec_from`, `spare_chunks` and the transport, so app.rs (line 6236) finds no takes when recording stops. Example: while a vocal is recorded, a Bluetooth headset connects and the default output reopens at another rate through `start_output` (app.rs:7359); the minutes already recorded never become a clip.
-
-**Fix:** Carry `takes` and `slot_rec` (and their start beats) across the rebuild, or hand them to the screen first so they are saved as clips.
-
-### - [x] 644. A clip that doesn't loop and has a start or end marker never fires its follow action (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 1, audio engine)
-- **Fixed:** 2026-12-18 09:00 UTC, on top of commit `ec1fec64`. The follow time is now the earlier of Follow After's count and `clip_stops_at` (a new helper, also used for where the clip stops: never for a looping clip, else after its part from the start marker to its end), so a clip that doesn't loop acts when it stops at the latest.
-- **To verify:** `engine::launch_tests::a_one_shot_clip_follows_when_it_stops`: a 4-beat clip that doesn't loop with follow action Next, once with its start marker at 1 and once with Follow After 2, has the next clip playing just after it stops. The builder saw each case fail without the fix.
-
-`src/engine.rs:3748`: `follow_at` is `started_at + clip.length * follow_after`, but a clip that doesn't loop stops at `started_at + clip_end - start_marker` (line 3805); once `tr.playing` is None the follow check never runs again. Follow After above 1 on a clip that doesn't loop fails the same way. Example: a 4-beat one-shot with its start marker at 1 and follow action Next plays 3 beats and stops; the next clip never launches.
-
-**Fix:** For a clip that doesn't loop, take the follow time from its played length (`clip_end - start_marker`), or fire a pending follow action when the clip ends first.
-
-### - [x] 645. A MIDI Effect Rack, Strum, CC Control and Latch ask for memory on the audio thread (#20 again) (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 1, audio engine)
-- **Fixed:** 2026-12-18 09:10 UTC, on top of commit `6f591494`. `apply_midi_rack` copies the block's notes to the rack's kept spare list (`mfx.scratch`), fills each chain's kept `ChainRt::evs` and puts the results back on the track's own list (no new `out`, no swap); Strum fills a kept `MidiFxState::chord`; Latch lets go of its held notes in place; CC Control's messages go on a kept `TrackRt::cc_msgs`.
-- **To verify:** `engine::playing_alloc_tests::midi_effects_on_busy_chords_ask_for_no_memory`: a chord on every sixteenth through a two-chain MIDI Effect Rack, Strum, CC Control (moving) and Latch into a synth asks for no memory in 320 blocks. The builder saw it fail without the fix (270 allocations, 206 frees) and with only CC Control's old list (39, 39). (First made with the live `Rt::new`, it failed on Linux CI - run 50264867619 - with exactly 8 allocations every block, none on Windows; it now uses `test_rt` - offline, all on one thread - as the other memory tests do. Where those 8 came from isn't known yet: the live engine shares tracks out to other threads, which `test_rt` turns off. The next Linux CI run shows whether the test passes there.)
-
-`src/engine.rs:5736`: `apply_midi_rack` builds `out` with `Vec::with_capacity`, collects a new `evs` Vec per chain and swaps `tr.events` for it, so the track's kept 512-slot buffer is freed and grows again later. Strum collects per chord (line 1867), CC Control pushes into a per-track `cc_msgs` Vec (line 3970), and Latch's `mem::take(&mut st.held)` drops its capacity (line 2005). Example: a two-chain MIDI Effect Rack on a busy MIDI track calls malloc and free several times in every 64-frame block with notes, which can drop out under allocator contention.
-
-**Fix:** Keep per-chain event lists and a scratch output in `ChainRt`/`DevRt` and swap buffers as `midi_fx_timed_apply` does; give `cc_msgs` and the chord list fixed arrays or kept Vecs.
-
 ### - [ ] 646. A quick key tap can hang a note when 64 or more live events wait in one callback (Low)
 
 - **Status:** Open
@@ -116,3 +61,66 @@ count a busy lock as an input underrun.
 `src/engine.rs:2759`: `self.tracks.retain(|k, _| alive.contains(k))`, where `alive` (`src/engine.rs:2681`) is a `Vec` of every track's id, so each sync makes tracks × tracks comparisons under the engine lock, on every frame of a knob drag: the growth #338 removed from the per-track search. Example: a Set with 300 tracks makes about 90,000 comparisons per sync.
 
 **Fix:** keep `alive` as a set (or sort it and use `binary_search`), made outside the lock or kept between syncs so the audio side asks for no memory.
+
+### - [ ] 701. An Audio Effect Rack with no chains silences its track (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-20 10:29 UTC, commit `156ab2cb` (medium review of part 1, files as they stand, asked for one part at a time)
+
+`src/engine.rs:6017`: `run_devices_tuned` calls `process_rack` for any rack that is on, not faulted and not MIDI-only; with no chains the chain loop never runs, so the zeroed `sum` is copied over `buf`. The rack view allows a rack with no chains ('No chains yet: + adds one.'). Example: drop an empty rack after a synth, or on an audio track: the track goes silent, and the rack shows nothing to explain it.
+
+**Fix:** Return early from `process_rack`, leaving `buf` as it is, when `d.chains` is empty and the rack isn't an instrument rack (or skip the call in `run_devices_tuned`).
+
+### - [ ] 702. After Stop, or switching Latch off, while a key is down, Latch never lets go of its notes again (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-20 10:29 UTC, commit `156ab2cb` (medium review of part 1, files as they stand, asked for one part at a time)
+
+`src/engine.rs:124`: `forget_notes` and `let_go_timed` (line 1680) clear `held` and `latched` but not `mfx.down`. Stop also clears `live_held`, so that key's note-off is dropped in `render_chunk` (line 3942) and never reaches the Latch; its pitch stays in `down`, so the `st.down.is_empty()` check (line 2046) never passes again. Example: hold C on a track with Latch (non-toggle), press Stop, release C; play, press chord A, release, press chord B: A is never let go, and every later chord stacks up until the next Stop.
+
+**Fix:** Clear `st.down` in both `forget_notes` and `let_go_timed`.
+
+### - [ ] 703. Pitch in 'drop' range mode throws away note-offs, so a note hangs when the range or transpose changes while it is held (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-20 10:29 UTC, commit `156ab2cb` (medium review of part 1, files as they stand, asked for one part at a time)
+
+`src/engine.rs:1566`: With range mode 'drop', `retain_mut` drops note-offs as well as note-ons outside Lowest..Highest. If the range or transpose changes while a note is held, its note-off falls outside and is dropped; the id lookup in `deliver_notes` can't help as no note-off arrives. Example: Drop mode, range 48..72, hold 60, lower Highest to 55 and release: the synth's note sounds forever.
+
+**Fix:** Always let note-offs through (`!e.on` keeps the event), as the rack zones (#569) and the velocity Gate already do.
+
+### - [ ] 704. MIDI Echo and Strum time a copy's note-off from the setting at release, so it can come before its note-on and the note hangs (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-20 10:29 UTC, commit `156ab2cb` (medium review of part 1, files as they stand, asked for one part at a time)
+
+`src/engine.rs:1883`: Echo schedules echo note-offs at `step * k` from the current time or rate; Strum (lines 1897-1901) at `k * spread` from the current spread. If the setting shrinks while a key is held, a copy's note-off comes before its own delayed note-on, ends nothing, and the note-on that follows never ends. Example: Echo synced at 1/4 (about 24000 frames at 120 BPM), press a key, set the rate to 1/32, release after 100 ms: echo 1's note-off comes about 3000 frames after the release, before its note-on, and echo 1 hangs.
+
+**Fix:** Keep the delay used at note-on for each copy (or its absolute on-time) and schedule the note-offs from it.
+
+### - [ ] 705. A plug-in inside a rack chain or a drum-kit return opens no editor and its devices get no meter or scope (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-20 10:29 UTC, commit `156ab2cb` (medium review of part 1, files as they stand, asked for one part at a time)
+
+`src/engine.rs:2673`: `open_editor`, `editor_handle` and `probe` (line 2947) search only each track's top-level `devs`, while `hosted_state` searches racks and kit returns at any depth. Example: put a VST3 synth in an Instrument Rack chain and open its editor: 'that device is not running'; a compressor in a rack chain never shows gain reduction or a meter.
+
+**Fix:** Use the same recursive search as `hosted_state` (chains and returns) in all three.
+
+### - [ ] 706. A Delay Compensation change during playback asks for and frees memory on the audio thread (#571, #586, #593 again) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-20 10:29 UTC, commit `156ab2cb` (medium review of part 1, files as they stand, asked for one part at a time)
+
+`src/engine.rs:3509`: When the compensation key changes (a device switched on or off, a plug-in changing its latency, the round trip moving), `pdc_for` builds a `HashMap` (`index`), collects `starts` into a `Vec`, may run `pdc_compute` (several Vecs) and makes a new `Arc<Pdc>`, dropping the old one inside the callback. Example: while playing, switch a look-ahead limiter on and off: each toggle allocates and frees a map, a Vec and an Arc in the callback.
+
+**Fix:** Keep the uid-to-index map in `BlockPlan`, walk `song.tracks` and `song.returns` without collecting, and hand the old `Arc<Pdc>` back to the screen thread to drop; cover the path with an alloc-count test.
+
+### - [ ] 707. A track whose Audio To goes to another (non-group) track exports a silent stem (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-20 10:29 UTC, commit `156ab2cb` (medium review of part 1, files as they stand, asked for one part at a time)
+
+`src/engine.rs:6860`: `stem_song` keeps unmuted only the track, its group ancestors and, for a group, its members; `Song::ancestors` follows `group` links only, so a destination track named by Audio To is muted and `mix_out` gives the routed sound a gain of 0. `render_track` handles this by clearing `output` and `group` (#660); `stem_song` doesn't. Example: track A has Audio To 'B-Bus', an audio track that isn't a group; export 'Main mix and each track': A's stem is silence.
+
+**Fix:** Keep every track on the stem track's Audio To path unmuted (from `routing_plan`'s `audio_to`), or send the stem track straight to Main as `render_track` does.

@@ -1,7 +1,7 @@
 # Code review findings: MIDI
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(98).md`](../ISSUES(98).md).
+progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(118).md).
 
 ### - [x] 369. A MIDI port plugged in while the inputs open can be opened twice or skipped (Low)
 
@@ -45,22 +45,21 @@ progress and the Work list of every finding are in [`ISSUES(98).md`](../ISSUES(9
 
 ### - [x] 647. Control-surface and pad-grid lights wait on a full MIDI-out queue while holding the engine lock (#30's fix doesn't cover them) (Medium)
 
-- **Status:** Fixed, not yet verified
+- **Status:** Fixed in part, see #720
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 2, network, MCP, MIDI)
 - **Fixed:** 2026-12-18 09:40 UTC, on top of commit `db2c9837`. `grid_feedback` and `surface_feedback` send through a new `App::send_lights`, which takes a copy of the queue's sender under the engine lock, lets the lock go and uses `try_send`; on a full queue it stops and the caller resets its feedback state, so every light is sent again on a later frame instead of staying wrong.
 - **To verify:** `app::app_tests::surface_lights_never_wait_on_a_full_queue`: with a full queue nobody reads, both feedback calls return at once and the grid's lights are due again. The builder saw it fail with the old waiting send (3.0 s, until the test's watchdog emptied the queue).
+- **Re-checked:** 2026-12-20 10:58 UTC, the fix works for what it was about (its test `surface_lights_never_wait_on_a_full_queue` fails with the old waiting send, checked by a separate validation), but it brought #720: resetting all lights on a full queue keeps the queue full
 
 `src/app.rs:5995`: `surface_feedback` (line 6034) and `grid_feedback` (line 5995) send with the blocking `SyncSender::send` on the 4096-message MIDI-out queue from `src/midi_out.rs`, and do it under `self.engine.lock()`. midi_out.rs keeps that queue fixed so a stuck port drops messages instead of waiting (#30), but these two senders still wait. Example: a surface's driver hangs inside `c.send`; the audio thread's clock `try_send`s fill the queue; the next frame's `tx.send` blocks for good with the engine locked, and the window and audio hang.
 
 **Fix:** Use `try_send` and drop the message when the queue is full, and release the engine lock before sending.
 
-### - [x] 651. Export MIDI Clip writes deactivated notes as ordinary notes (#379's fix doesn't cover them) (Medium)
+### - [ ] 720. After the MIDI-out queue fills once, pad-grid and surface lights keep it full for good and crowd out note output (#647's fix brought it) (Medium)
 
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 2, network, MCP, MIDI)
-- **Fixed:** 2026-12-18 09:45 UTC, on top of commit `44cbf1cf`. `midifile::write` leaves out notes with `off` set. A note's chance (`prob`) and velocity range (`vel_dev`) only vary its playing, so such notes are still written as they are.
-- **To verify:** `midifile::tests::the_export_leaves_out_deactivated_notes`: three notes, the middle one deactivated: the file holds the other two. The builder saw it fail without the fix (all three written).
+- **Status:** Open
+- **Found:** 2026-12-20 10:58 UTC, commit `156ab2cb` (medium review of part 6a, files as they stand, asked for one part at a time)
 
-`src/midifile.rs:79`: The filter keeps every note between the start marker and the clip's end without checking `n.off`, so notes switched off with Deactivate Note(s), which playback skips, come out active in the .mid file. Example: a clip with 8 notes, 3 deactivated, sounds 5; the exported file plays all 8.
+`src/app.rs:5991`: `send_lights` returns false on Full and the callers then `grid_fb.reset()` / `surface_fb.reset()`, so the next frame resends every light, fills any freed slot and hits Full again; a port that drains slower than about 100-200 messages times the frame rate never recovers. The engine's notes, note-offs and clock to other ports go through the same queue and thread (midi_out.rs:26) and are dropped. Before #647 only the changed lights were sent after a stall. Example: a Launchpad on a slow or briefly stalled port fills the 4096-message queue once; from then on every frame refills it, and a synth on another port loses note-offs, so notes hang.
 
-**Fix:** Add `!n.off` to the filter (and decide whether `prob` and `vel_dev` should change what is exported).
+**Fix:** Don't reset the whole light state on Full: keep the unsent tail, or resend everything only after the queue has drained (or at most every N ms), and let lights use only part of the shared queue.
