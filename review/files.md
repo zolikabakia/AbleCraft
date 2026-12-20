@@ -47,10 +47,12 @@ progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(
 
 **Fix:** Keep them with `off: true` instead of `continue`, and change the test at als.rs:1522 that expects them dropped.
 
-### - [ ] 712. Clip volume envelopes from a Live Set come in nearly flat (Medium)
+### - [x] 712. Clip volume envelopes from a Live Set come in nearly flat (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-20 10:42 UTC, commit `156ab2cb` (medium review of part 3, files as they stand, asked for one part at a time)
+- **Fixed:** 2026-12-20 15:53 UTC, on top of commit `e9b3782d`. `clip_envelopes` reads a clip's Volume envelope as a linear share of the track's volume (`AutoConv::Linear`), as the engine plays a clip's Volume lane, not as fader travel (`VolGain`) like the track's own lane.
+- **To verify:** `als::tests::clip_envelopes_and_drift_settings_carry_over` (changed): a clip envelope from 1 to 0.25 comes in as 1 and 0.25. The builder saw it fail with the old conversion (0.92 and 0.76).
 
 `src/als.rs:1181`: `clip_envelopes` reuses the track's `auto_map`, which turns Volume into fader travel with `AutoConv::VolGain` ((dB+70)/76), while the engine reads a clip's Volume lane as a linear share of the track volume (engine.rs:4552, 'Clip Volume ... a share of the track's volume'). Example: a clip envelope fading 1.0 to 0.1 (0 to -20 dB) comes in as 0.92 to 0.66 and plays about -0.7 to -3.6 dB: a fade-out becomes a slight dip.
 

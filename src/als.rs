@@ -71,8 +71,12 @@ fn read_automation(tn: roxmltree::Node, map: &[(String, AutoTarget, AutoConv)]) 
 
 /// A clip's own envelopes (on its timeline, moved `shift` beats like the clip itself).
 fn clip_envelopes(cn: roxmltree::Node, map: &[(String, AutoTarget, AutoConv)], shift: f64) -> Vec<AutoLane> {
+    // (a clip's Volume lane is a linear share of the track's volume - 1 as it is, 0.1 a tenth -
+    // not the fader's travel the track's own lane is: turned into travel, a fade 1 to 0.1 came in
+    // as 0.92 to 0.66, a slight dip - #712)
+    let map: Vec<(String, AutoTarget, AutoConv)> = map.iter().map(|(id, t, c)| (id.clone(), *t, if *t == AutoTarget::Volume { AutoConv::Linear } else { *c })).collect();
     match child(cn, "Envelopes").and_then(|e| child(e, "Envelopes")) {
-        Some(envs) => envelope_lanes(envs, "ClipEnvelope", map, shift),
+        Some(envs) => envelope_lanes(envs, "ClipEnvelope", &map, shift),
         None => vec![],
     }
 }
@@ -1930,7 +1934,9 @@ mod tests {
         let c = t.slots[0].as_ref().unwrap();
         let env = c.envelopes.iter().find(|l| l.target == AutoTarget::Volume).expect("clip volume envelope");
         assert_eq!(env.points.len(), 2);
-        assert!(env.points[1].value < env.points[0].value);
+        // (as a linear share of the track's volume: 1 and a quarter - not fader travel, which
+        // made the fade a slight dip - #712)
+        assert!((env.points[0].value - 1.0).abs() < 1e-6 && (env.points[1].value - 0.25).abs() < 1e-6, "{:?}", env.points.iter().map(|p| p.value).collect::<Vec<_>>());
     }
 
     #[test]

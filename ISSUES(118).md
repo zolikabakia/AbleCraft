@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 616 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 61 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 62 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 8 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 49 | Nothing to verify yet |
+| Open, not fixed (here) | 48 | Nothing to verify yet |
 | Numbered findings | 734 | 616 fully verified (84 %) |
 
 Separately:
@@ -343,7 +343,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 609 | Files | Medium | The shared mimeinfo.cache and the other Linux registration files are rewritten in place, so a crash can leave them half-written | Fixed, not yet verified | 2026-12-12 13:10 | 2026-12-13 01:30 |  |
 | 653 | Files | Medium | Live Set arrangement clips with a start marker play from the wrong place (the marker is counted twice) | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 15:39 |  |
 | 711 | Files | Medium | Notes switched off in a Live Set are dropped when it opens, and lost for good at Save | Fixed, not yet verified | 2026-12-20 10:42 | 2026-12-20 15:49 |  |
-| 712 | Files | Medium | Clip volume envelopes from a Live Set come in nearly flat | Open | 2026-12-20 10:42 |  |  |
+| 712 | Files | Medium | Clip volume envelopes from a Live Set come in nearly flat | Fixed, not yet verified | 2026-12-20 10:42 | 2026-12-20 15:53 |  |
 | 713 | Files | Medium | Export Portable Set leaves plug-ins on return tracks, Main and group tracks unfrozen, though it promises a Set that plays without them | Open | 2026-12-20 10:42 |  |  |
 | 715 | Files | Medium | SFZ loop_mode=one_shot is ignored, so drum SFZ instruments are cut off at note-off | Open | 2026-12-20 10:42 |  |  |
 | 506 | Files | Low | A launch whose hand-over write fails takes the single-instance socket from the copy still running | Fixed, not yet verified | 2026-12-09 07:16 | 2026-12-09 14:20 |  |
