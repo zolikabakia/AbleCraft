@@ -158,10 +158,12 @@ progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(
 
 **Fix:** Stamp `capture_buf` with one steady clock (e.g. `idle_clock`), or close open notes and start a new phrase when the transport changes.
 
-### - [ ] 679. The Clip View's envelope target carries over to a clip on another track (Low)
+### - [x] 679. The Clip View's envelope target carries over to a clip on another track (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 6a, interface: main views)
+- **Fixed:** 2026-12-20 17:38 UTC, on top of commit 063c1f72. The Clip View's Envelopes tab sends the chosen control back to Clip Volume when this clip can't have it: a device not on the clip's track, Transposition or Sample Offset on a MIDI clip, a send that isn't there
+- **To verify:** detail::envelope_drag_tests::the_envelope_target_stays_with_its_track (fails without the fix: track A's Saturator stays the target on track B's clip)
 
 `src/detail.rs:1098`: `clip_env_target` is one App-wide value that `clip_view` never resets (it resets only the pr_* state). Example: on track 1's clip pick Saturator: Drive, then select a clip on track 2: the chooser reads 'Mixer', but clicking adds an envelope aimed at track 1's Saturator to track 2's clip, which drives nothing; a Transpose or Sample Offset target carries from audio to MIDI clips the same way.
 

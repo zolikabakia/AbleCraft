@@ -113,7 +113,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #685 (Medium - fixed, not yet verified): Middle-button panning barely works while the Console or Second Window is open
 - #694 (Medium - fixed, not yet verified): The Arrangement automation chooser and MIDI mapping reach the wrong control on a plug-in with more than 256 controls (#364's fix doesn't cover them)
 - #668 (Low - fixed, not yet verified): The take-lanes button in an Arrangement track header does nothing
-- #679 (Low): The Clip View's envelope target carries over to a clip on another track
+- #679 (Low - fixed, not yet verified): The Clip View's envelope target carries over to a clip on another track
 - #681 (Low - fixed, not yet verified): The Solo button in an Arrangement track header isn't exclusive like the mixer's
 - #682 (Low - fixed, not yet verified): The mixer's exclusive Solo leaves return tracks soloed (#275 again)
 - #698 (Low): A sound card input plugged in later shows in Settings only after Rescan, not when Settings is reopened (#167's fix)

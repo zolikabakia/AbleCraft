@@ -1105,6 +1105,18 @@ impl App {
         // the two choosers
         let bar_r = Rect::from_min_size(r.min, vec2(r.width(), 24.0));
         p.rect_filled(bar_r, 0.0, crate::theme::g(42));
+        // (a control this clip can't have - another track's device, an audio clip's Transposition
+        // on a MIDI clip, a send that isn't there - goes back to Clip Volume: picked on one clip,
+        // it carried over to the next and its envelope worked on nothing - #679)
+        let fits = match self.clip_env_target {
+            AutoTarget::Device { dev, .. } => t.devices.iter().any(|d| d.uid == dev),
+            AutoTarget::Transpose | AutoTarget::SampleOffset => nc.audio.is_some(),
+            AutoTarget::Send(i) => i < t.sends.len(),
+            _ => true,
+        };
+        if !fits {
+            self.clip_env_target = AutoTarget::Volume;
+        }
         let target = self.clip_env_target;
         let dev_of = |tg: AutoTarget| match tg {
             AutoTarget::Device { dev, .. } => Some(dev),
@@ -3605,6 +3617,47 @@ mod envelope_drag_tests {
         let last = ps.last().unwrap();
         assert!(last.value < 0.8, "the last point was dragged down: {ps:?}");
         assert!(ps.windows(2).all(|w| w[0].beat <= w[1].beat), "the points stay in order: {ps:?}");
+    }
+
+    /// A device control picked for one track's clip doesn't carry over to a clip on another
+    /// track: the envelope editor goes back to Clip Volume, and an envelope drawn there works on
+    /// this clip's own track (#679).
+    #[test]
+    fn the_envelope_target_stays_with_its_track() {
+        let mut app = App::for_tests();
+        let a = app.song.add_track(TrackKind::Midi, 0);
+        let b = app.song.add_track(TrackKind::Midi, 1);
+        let sat = app.song.device("saturator").unwrap();
+        let sat_uid = sat.uid;
+        app.song.tracks[a].devices.push(sat);
+        app.song.tracks[a].arrangement.push(ArrClip::new(0.0, 2.0, Clip::midi("on a", [90, 90, 90], 2.0)));
+        app.song.tracks[b].arrangement.push(ArrClip::new(0.0, 2.0, Clip::midi("on b", [90, 90, 90], 2.0)));
+        app.finish_edit();
+        app.detail = DetailMode::Clip;
+        app.clip_tab = 1;
+        // Saturator: Drive picked on track A's clip
+        app.sel.set_clip(Some(ClipSel::Arr(a, 0)));
+        app.clip_env_target = AutoTarget::Device { dev: sat_uid, param: 0 };
+        let mut h = Harness::new(1200.0, 400.0);
+        {
+            let mut view = |ui: &mut egui::Ui| app.detail_view(ui);
+            h.frame(vec![], &mut view);
+        }
+        assert_eq!(app.clip_env_target, AutoTarget::Device { dev: sat_uid, param: 0 }, "kept on its own track's clip");
+        // then a clip on track B
+        app.sel.set_clip(Some(ClipSel::Arr(b, 0)));
+        {
+            let mut view = |ui: &mut egui::Ui| app.detail_view(ui);
+            h.frame(vec![], &mut view);
+        }
+        assert_eq!(app.clip_env_target, AutoTarget::Volume, "back to Clip Volume on another track's clip");
+        // and an audio clip's Transposition doesn't carry to a MIDI clip
+        app.clip_env_target = AutoTarget::Transpose;
+        {
+            let mut view = |ui: &mut egui::Ui| app.detail_view(ui);
+            h.frame(vec![], &mut view);
+        }
+        assert_eq!(app.clip_env_target, AutoTarget::Volume, "no Transposition on a MIDI clip");
     }
 }
 
