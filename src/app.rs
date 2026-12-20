@@ -5351,6 +5351,17 @@ impl App {
         }
     }
 
+    /// Stop All Clips (the button, a mapped control, an assistant): every slot take finishes
+    /// first - its input went on recording into the slot until the transport stopped (#675) -
+    /// then every clip stops.
+    pub fn stop_all_clips(&mut self) {
+        let recording: Vec<u64> = self.engine.lock().slot_rec.keys().copied().collect();
+        for u in recording {
+            self.finish_slot_take(u);
+        }
+        self.engine.lock().stop_all_clips();
+    }
+
     /// A stop button: stops the track, or for a group every track inside it.
     pub fn stop_track_or_group(&mut self, uid: u64) {
         let gi = self.song.tracks.iter().position(|t| t.uid == uid && t.is_group);
@@ -5744,7 +5755,7 @@ impl App {
                 }
             }
             MapTarget::TrackStop(u) => self.stop_track_or_group(u),
-            MapTarget::StopAll => self.engine.lock().stop_all_clips(),
+            MapTarget::StopAll => self.stop_all_clips(),
             MapTarget::Activator(u) | MapTarget::Solo(u) | MapTarget::Arm(u) => {
                 let Some(ti) = ti_of(self, u) else { return };
                 let tr = &mut self.song.tracks[ti];
@@ -5970,8 +5981,9 @@ impl App {
                 if tr.slots.get(s).is_some_and(|c| c.is_some()) {
                     self.launch_clip(t, s);
                 } else {
+                    // (as the track's stop button: a slot take there finishes first - #675)
                     let uid = tr.uid;
-                    self.engine.lock().stop_track(uid);
+                    self.stop_track_or_group(uid);
                 }
             }
             Act::Scene(row) => {
@@ -8172,6 +8184,24 @@ mod app_tests {
         // (named with the track: the same millisecond can't give one name)
         let (ua, ub) = (app.song.tracks[a].uid, app.song.tracks[b].uid);
         assert!(pa.contains(&format!(" {ua} ")) && pb.contains(&format!(" {ub} ")), "{pa} {pb}");
+    }
+
+    /// Stop All Clips (and a mapped Stop All) finishes a slot that is recording: its input went
+    /// on recording into the slot until the transport stopped (#675).
+    #[test]
+    fn stop_all_finishes_a_slot_recording() {
+        let mut app = App::for_tests();
+        let a = app.song.add_track(TrackKind::Audio, app.song.tracks.len());
+        let uid = app.song.tracks[a].uid;
+        for stop in [0, 1] {
+            app.engine.lock().slot_rec.insert(uid, 0);
+            if stop == 0 {
+                app.stop_all_clips();
+            } else {
+                app.run_mapping(MapTarget::StopAll);
+            }
+            assert!(!app.engine.lock().slot_rec.contains_key(&uid), "case {stop}: the slot stopped recording");
+        }
     }
 
     /// A copied track pasted with another group's header picked goes after that group's

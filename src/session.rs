@@ -578,7 +578,8 @@ impl App {
         }
         self.hint(&resp, "Stop All Clips", "Stops every playing or recording clip, on the next launch-quantization step. Same as pressing the stop square in every track at once.");
         if resp.clicked() {
-            self.engine.lock().stop_all_clips();
+            // (slot takes finish first - #675)
+            self.stop_all_clips();
         }
         let b2 = Rect::from_min_size(pos2(area.right() - 24.0, stop_top + (STOP_H - 14.0) * 0.5), vec2(20.0, 14.0));
         let b1 = Rect::from_min_size(pos2(b2.left() - 24.0, b2.top()), vec2(20.0, 14.0));

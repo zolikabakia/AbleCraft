@@ -1157,7 +1157,8 @@ impl App {
                         _ => Err(format!("give a track, 0-{}", n.saturating_sub(1))),
                     },
                     "stop_all" => {
-                        self.engine.lock().stop_all_clips();
+                        // (slot takes finish first - #675)
+                        self.stop_all_clips();
                         Ok(json!("Stopped every clip."))
                     }
                     _ => Err("action is clip, scene, stop_track or stop_all".into()),

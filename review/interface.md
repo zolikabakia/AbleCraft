@@ -112,10 +112,12 @@ progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(
 
 **Fix:** Work out the position as `insert_track` does (after the whole group block) and set `t.group` to the parent at that position.
 
-### - [ ] 675. Stop All Clips, a mapped Stop All and an empty grid pad keep a session slot recording (Medium)
+### - [x] 675. Stop All Clips, a mapped Stop All and an empty grid pad keep a session slot recording (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 6a, interface: main views)
+- **Fixed:** 2026-12-20 13:07 UTC, on top of commit `29f783f8`. A new `App::stop_all_clips` finishes every slot take (`finish_slot_take`) before stopping every clip; the Session's Stop All Clips button, a mapped Stop All and the assistant's `launch` stop_all use it, and an empty pad on a pad grid stops its track through `stop_track_or_group` (which finishes the take too).
+- **To verify:** `app::app_tests::stop_all_finishes_a_slot_recording`: with a slot recording, Stop All Clips and a mapped Stop All each end it. The builder saw it fail without the finishing. (The grid pad's path goes through `stop_track_or_group`, already finishing takes.)
 
 `src/session.rs:581`: `engine.stop_all_clips()` doesn't touch `slot_rec`; the mapped StopAll (app.rs:5701) and an empty pad on a pad grid (app.rs:5928, `engine.stop_track`) also skip `finish_slot_take`, which `stop_track_or_group` does call. Example: record into an armed audio track's empty slot and press Stop All Clips: playback stops but the input keeps recording into the slot until the transport stops.
 
