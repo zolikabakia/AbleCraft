@@ -1,7 +1,7 @@
 # Code review findings: Files
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(118).md).
+progress and the Work list of every finding are in [`ISSUES(76).md`](../ISSUES(76).md).
 
 ### - [x] 506. A launch whose hand-over write fails takes the single-instance socket from the copy still running (Low)
 
@@ -25,39 +25,6 @@ progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(
 
 **Fix:** write these files with `crate::files::write_atomic`.
 
-### - [x] 653. Live Set arrangement clips with a start marker play from the wrong place (the marker is counted twice) (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 3, files)
-- **Fixed:** 2026-12-20 15:39 UTC, on top of commit `d3ce4171`. The Live Set importer places arrangement clips with `offset` 0: the start marker already holds the position read from the file, and the engine's `clip_pos` adds it, so it was counted twice.
-- **To verify:** `als::tests::an_arrangement_clip_starts_at_its_start_marker`: a looping arrangement clip with its start marker at 4 plays from 4 where it begins. The builder saw it fail before the fix (it played from 0: 4 + 4 wrapped past the loop end).
-
-`src/als.rs:668`: The importer sets `offset: clip.start_marker`, but `ArrClip::offset` means beats played past the start marker: the engine plays `clip_pos(clip, t - (start - offset))` and `clip_pos` already adds `start_marker` (and splitting does `right.offset += at - s`, model.rs:731). Example: a Live audio clip with LoopStart 8, LoopEnd 16, loop on, at beat 0 imports with start_marker 8 and offset 8, plays from 16 (wrapping to the loop start) and is out of time; a non-looping clip with its start marker at 4 starts at 8 and runs past its end marker.
-
-**Fix:** Import arrangement clips with `offset: 0.0`; the start marker already holds the position read from the file.
-
-### - [x] 711. Notes switched off in a Live Set are dropped when it opens, and lost for good at Save (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-20 10:42 UTC, commit `156ab2cb` (medium review of part 3, files as they stand, asked for one part at a time)
-- **Fixed:** 2026-12-20 15:49 UTC, on top of commit `1e1b9167`. `read_notes` keeps a note with `IsEnabled="false"` as a note with `off: true` (kept in the clip, drawn grey, not played) instead of leaving it out.
-- **To verify:** `als::tests::a_set_file_opens_with_its_tracks_clips_and_tempo` (changed): the clip's four notes come in, the one switched off in the file switched off. The builder saw it fail with the note dropped (three notes).
-
-`src/als.rs:1304`: `read_notes` skips every `MidiNoteEvent` with `IsEnabled="false"`, though AbleCraft has `Note::off` (kept in the clip, drawn grey, not played; see #651). Example: a Live clip of 8 notes, 2 switched off, opens with 6; after Save the 2 can't be switched back on as in the original.
-
-**Fix:** Keep them with `off: true` instead of `continue`, and change the test at als.rs:1522 that expects them dropped.
-
-### - [x] 712. Clip volume envelopes from a Live Set come in nearly flat (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-20 10:42 UTC, commit `156ab2cb` (medium review of part 3, files as they stand, asked for one part at a time)
-- **Fixed:** 2026-12-20 15:53 UTC, on top of commit `e9b3782d`. `clip_envelopes` reads a clip's Volume envelope as a linear share of the track's volume (`AutoConv::Linear`), as the engine plays a clip's Volume lane, not as fader travel (`VolGain`) like the track's own lane.
-- **To verify:** `als::tests::clip_envelopes_and_drift_settings_carry_over` (changed): a clip envelope from 1 to 0.25 comes in as 1 and 0.25. The builder saw it fail with the old conversion (0.92 and 0.76).
-
-`src/als.rs:1181`: `clip_envelopes` reuses the track's `auto_map`, which turns Volume into fader travel with `AutoConv::VolGain` ((dB+70)/76), while the engine reads a clip's Volume lane as a linear share of the track volume (engine.rs:4552, 'Clip Volume ... a share of the track's volume'). Example: a clip envelope fading 1.0 to 0.1 (0 to -20 dB) comes in as 0.92 to 0.66 and plays about -0.7 to -3.6 dB: a fade-out becomes a slight dip.
-
-**Fix:** In `clip_envelopes`, convert the Volume target as a linear 0..1 share (gain to share), not with VolGain.
-
 ### - [x] 713. Export Portable Set leaves plug-ins on return tracks, Main and group tracks unfrozen, though it promises a Set that plays without them (Medium)
 
 - **Status:** Fixed, not yet verified
@@ -79,14 +46,3 @@ progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(
 `src/sfz.rs:220`: Only the loop modes are read; a one_shot region becomes an ordinary zone that the Multi Sampler releases at note-off with the device's release (ampeg_release, else 300 ms). Example: an SFZ kit's crash marked `loop_mode=one_shot`, hit with a 1/16 note at 120 BPM: the 4-second crash dies within about 300 ms of the note-off.
 
 **Fix:** Read one_shot (on the region or inherited from group, master or global) and carry it into the zone so a note-off doesn't release it.
-
-### - [x] 716. A drum rack with a drum rack inside a pad puts the wrong samples on the wrong pads (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-20 10:42 UTC, commit `156ab2cb` (medium review of part 3, files as they stand, asked for one part at a time)
-- **Fixed:** 2026-12-20 18:34 UTC, on top of commit d6baa799. library::rack_pads and the .als drum kit import (pad effects) take only the rack's own pad branches (own_drum_branches) and each branch's own ReceivingNote (own_in_branch), not those of a drum rack inside a pad; the pad holding the inner rack plays its first sample
-- **To verify:** library::rack_pad_tests::a_drum_rack_inside_a_pad_stays_on_its_pad (fails without the fix: the inner rack's second kick lands on the next pad)
-
-`src/library.rs:398`: `rack_pads` collects every `DrumBranch` among all descendants, nested ones included: an outer branch's `sample_paths(b)` takes its first `FileRef`, which can be the inner rack's sample, and the inner branches' notes fill or claim other pads; als.rs:883 does the same when it builds pad effect chains. Example: pad C1 holds a nested rack layering kicks at its own notes 36 and 37: C1 gets the inner rack's first sample and the note-37 sample lands on C#1.
-
-**Fix:** Take only the branches of this rack's own `Branches` list (direct children), not those under a nested DrumGroupDevice, in both places.

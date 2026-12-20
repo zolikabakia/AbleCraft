@@ -1,7 +1,7 @@
 # Code review findings: Build and release
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(118).md).
+progress and the Work list of every finding are in [`ISSUES(76).md`](../ISSUES(76).md).
 
 ### - [x] 12. Recording is silent in the macOS builds (High)
 
@@ -177,14 +177,3 @@ header and the release notes to use System Settings > Privacy & Security > Open 
 `src/main.rs:428-440`: the Apple-event handler (#428's fix) is installed only in the `single::Start::First` arm. A copy started with `ABLECRAFT_MULTI=1`, or a scripted launch running beside another copy (`Start::Beside`), never installs it. macOS hands a Set double-clicked in Finder to the app already running as an Apple event, so when only such a copy runs the open is dropped with nothing said.
 
 **Fix:** install the handler on every path that opens a window, opening the Set in this window when there is no intake to send it to.
-
-### - [x] 733. The macOS builds lack the JIT entitlements, so a plug-in that generates code at runtime fails or crashes (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-20 11:10 UTC, commit `156ab2cb` (medium review of part 8, files as they stand, asked for one part at a time)
-- **Fixed:** 2026-12-20 17:12 UTC, on top of commit ff4d6b78. tools/package-macos.sh signs with com.apple.security.cs.allow-jit and allow-unsigned-executable-memory as well, checks the signed app carries all four entitlements (a missing one fails the build, in both macOS build jobs), and its comments say CI signs this way (ad-hoc identity), not the plain branch
-- **To verify:** packaging_tests::the_macos_app_may_run_plug_ins_that_compile_code (fails on the old script); the macOS build jobs' entitlement check; on a Mac, try-out 305 with a plug-in that compiles code as it runs
-
-`tools/package-macos.sh:92`: The hardened runtime is on with only `audio-input` and `disable-library-validation`, without `com.apple.security.cs.allow-jit` or `allow-unsigned-executable-memory`. CI sets `SIGN_IDENTITY: "-"`, so every released .dmg takes this branch (the `else` branch's comment 'as CI does' is wrong). Example: on either Mac, a VST3 or CLAP plug-in that JIT-compiles (scripting engines, some synths) has its PROT_EXEC mapping refused, and the plug-in fails or AbleCraft crashes.
-
-**Fix:** Add `com.apple.security.cs.allow-jit` and `allow-unsigned-executable-memory` to the entitlements (the usual setup for a plug-in host) and correct the #567 comment, or leave out `--options runtime` for an ad-hoc identity; try it on a Mac (see try-out 305).

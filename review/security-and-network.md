@@ -1,7 +1,7 @@
 # Code review findings: Security and network
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(118).md).
+progress and the Work list of every finding are in [`ISSUES(76).md`](../ISSUES(76).md).
 
 ### - [x] 6. Access tokens do not come from the system's random source (Low)
 
@@ -40,25 +40,3 @@ practice, but it is not a cryptographic generator.
 `src/plugins.rs:380`: #652 moved the first scan off the window thread, but the vendored hosts keep their registry mutex locked for the whole scan (`soundcraft_clap_host::scan()` takes `registry().lock()` and runs `ensure_scanned`, vendor/soundcraft-clap-host/src/registry.rs:83-85). Any window-thread call to `plugins::info`, `create` or `missing` waits on that lock: opening a Set with hosted plug-ins, the engine's sync, a device panel. The scan also loads plug-in binaries off the window thread, against this module's own rule (lines 6-7). Example: first start with no plugin-list.json, open a Set that uses a VST3: the sync calls `plugins::create` -> `instantiate_raw` -> `registry().lock()` and the window freezes until the scan ends, for good if a plug-in hangs while loading.
 
 **Fix:** While `first_scan_running()`, have `info`, `create` and `missing` return early (the plug-in counts as pending), or make the scan let go of the registry lock between bundles; check that loading CLAP and VST3 entry points off the main thread is allowed.
-
-### - [x] 709. An assistant can add clips and notes on a frozen track (#362's fix covers only devices) (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-20 10:37 UTC, commit `156ab2cb` (medium review of part 2, files as they stand, asked for one part at a time)
-- **Fixed:** 2026-12-20 12:28 UTC, on top of commit `e7a78bf0`. The assistant tools `add_clip` and `set_clip_notes` call `not_frozen` first, as the device tools do.
-- **To verify:** `mcp::tests::a_frozen_track_takes_no_clips_or_notes`: on a frozen track both are refused as frozen and the track's clips stay as they were. The builder saw it fail with each check taken out.
-
-`src/mcp.rs:376`: `add_device`, `set_device_control`, `reset_device` and `map_modulator` call `self.not_frozen(ti)`, but `add_clip` (line 376) and `set_clip_notes` (line 561) don't, while the Arrangement view blocks such edits (arrange.rs:736/755). Example: track 2 is frozen; an assistant calls add_clip {track:2, bar:0, notes:[...]} and is told 'Placed Clip ... on track 2'; the track still plays its frozen render, the notes aren't heard, and Unfreeze leaves the freeze out of date or loses them.
-
-**Fix:** Call `self.not_frozen(ti)?` in `add_clip` and `set_clip_notes`, as the device tools do.
-
-### - [x] 710. run_command file.save reports success to assistants and scripts when the save failed (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-20 10:37 UTC, commit `156ab2cb` (medium review of part 2, files as they stand, asked for one part at a time)
-- **Fixed:** 2026-12-20 12:33 UTC, on top of commit `18554c61`. `file.save` run as a command is done when it saved, or when it asks for a name (a Set with no file yet); a save to the Set's file that failed returns not done, so `run_command` (assistants) and `app.command` (scripts) report it. Save As always asks for a name and is left as it was.
-- **To verify:** `command_run::tests::a_failed_save_is_reported_as_not_done`: with the Set's folder being a file the save fails and the command reports not done; to a real folder it is done and the file is there. The builder saw it fail with the result ignored.
-
-`src/command_run.rs:57`: `"file.save" => { self.save(false); }` throws away `save`'s result and leaves `did = true`, so `run_command` returns true: the MCP `run_command` tool answers 'Ran Save Set (file.save)' and the control channel's `app.command` answers ok after a failed write. MCP's own `save_project` does check the result. Example: the Set's file is read-only or the disk is full; an assistant runs run_command {id:"file.save"}, gets no error, and tells the person the project was saved.
-
-**Fix:** `"file.save" => did = self.save(false),` (and the same for Save As where it applies).

@@ -1,7 +1,7 @@
 # Code review findings: CI
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(118).md).
+progress and the Work list of every finding are in [`ISSUES(76).md`](../ISSUES(76).md).
 
 ### - [x] 15. A failure before the build shows "No such file" instead of the real error (Low)
 
@@ -104,14 +104,3 @@ the Rust install or the cache step fails, the annotation reads
 `.github/workflows/build.yml:150`: The `tests` job (and Review's tests and clippy) run only on ubuntu-24.04, so the `cfg(windows)` / `cfg(target_os = "macos")` code (src/single.rs, files.rs, plugins.rs, glkeep.rs, app.rs, main.rs) is never compiled under test, and the Linux tests don't use the Ubuntu 22.04 setup that builds the shipped binary. High because the person asked (2026-12-20) that every platform be truly supported. Example: a change breaks the Windows named-pipe hand-over in src/single.rs with a failing test: the Linux tests pass and `release` publishes Windows and macOS builds marked Latest, though the workflow says a commit whose tests fail is never released (#98).
 
 **Fix:** Make `tests` a matrix over windows-latest, macos-15 and macos-15-intel (plus the 22.04 build image), keep `release` waiting on all of them, and run clippy per target.
-
-### - [x] 734. A release can come out without the manual PDF its notes promise (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-20 11:10 UTC, commit `156ab2cb` (medium review of part 8, files as they stand, asked for one part at a time)
-- **Fixed:** 2026-12-20 19:07 UTC, on top of commit 407e6b3d. tools/package-appimage.sh fails when the manual PDF can't be written and REQUIRE_MANUAL is set, and the Build workflow's Linux job sets REQUIRE_MANUAL=1 (as REQUIRE_INSTALLER does for the Windows setup), so a release never comes out without the PDF its notes promise
-- **To verify:** packaging_tests::a_release_needs_its_manual (fails on the old script and workflow); the Linux build job still passing with the PDF made
-
-`tools/package-appimage.sh:146`: If `--docs` fails on the headless Ubuntu runner the script only prints a warning, and upload-artifact's `if-no-files-found: error` is checked across all three patterns together, so the missing PDF goes unnoticed. Example: `ablecraft --docs` exits non-zero in CI: the Linux job stays green and the release notes say 'The manual is the PDF' with no PDF attached.
-
-**Fix:** Make a missing PDF fatal when a release needs it (a `REQUIRE_MANUAL=1` set in build.yml, like `REQUIRE_INSTALLER` for #561), or upload the PDF as its own artifact with `if-no-files-found: error`.

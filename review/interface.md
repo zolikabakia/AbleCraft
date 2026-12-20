@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(118).md).
+progress and the Work list of every finding are in [`ISSUES(76).md`](../ISSUES(76).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 
@@ -47,29 +47,6 @@ progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(
 
 **Fix:** Add `d.show_takes = nt.show_takes;` to the write-back block.
 
-### - [x] 669. A sample or clip dropped on a frozen or group track goes in, and is lost at Unfreeze (#282's fix doesn't cover clips) (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 6a, interface: main views)
-- **Fixed:** 2026-12-20 12:37 UTC, on top of commit `6a58b2e0`. A new `App::no_clips_here` says why a frozen or group track takes no new clip; `add_item` refuses a Sample or Clip aimed at such a track (drop or double-click, onto the track, a slot or a lane) with that message, and `clip_to_arrangement` and `duplicate_selected`'s Slot branch do the same.
-- **To verify:** `app::app_tests::frozen_and_group_tracks_take_no_new_clips`: a sample dropped on a frozen audio track's slot and lane, a clip copied to a frozen track's Arrangement or duplicated there, and a sample dropped on a group: nothing goes in. The builder saw it fail with the guard off.
-- **Re-checked:** 2026-12-20 10:58 UTC, still present (`src/app.rs:3481`): the browser's drop and double-click never call `drop_ok` (medium review of part 6a, commit `156ab2cb`)
-
-`src/app.rs:7102`: `handle_drop` calls `add_item` on the drop zone under the pointer without checking `drop_ok`, which only lights the column, and `add_item` doesn't refuse frozen or group tracks for Sample or Clip items, unlike `move_session_clip` and `paste`. The same guard is missing in `clip_to_arrangement` (line 3018, Copy to Arrangement) and the Slot branch of `duplicate_selected` (line 2980). Example: a sample dropped on a frozen track goes into its slot; Unfreeze restores the original slots and the dropped clip is gone without a word; on a group it is never drawn.
-
-**Fix:** Check `drop_ok(item, ti)` before `add_item` for track, slot and lane targets, and refuse frozen or group tracks in `add_item`, `clip_to_arrangement` and `duplicate_selected`'s Slot branch.
-
-### - [x] 670. Delete or Cut from an Arrangement clip's right-click menu also removes the Ctrl-picked clips (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 6a, interface: main views)
-- **Fixed:** 2026-12-20 12:41 UTC, on top of commit `7792f290`. A right-click on an Arrangement clip that isn't among the Ctrl-picked clips clears that pick first, as a left click does, so its menu's Delete and Cut take that clip alone.
-- **To verify:** `arrange::menu_delete_tests::a_right_clicked_clips_delete_leaves_the_picked_ones`: two clips Ctrl-picked, a third right-clicked and Delete chosen: only the third goes. The builder saw it fail with the clearing off (all three went).
-
-`src/arrange.rs:807`: A left click on an unpicked clip clears `multi` (lines 723-726), but the right-click path doesn't, and `delete_selected` removes `sel.multi()` plus the focused clip. Example: Ctrl+click clips A and B, right-click clip C on another lane, choose Delete: A, B and C are deleted.
-
-**Fix:** In the `secondary_clicked` branch, clear `sel.multi_mut()` when `(ti, ci)` is not already in it.
-
 ### - [x] 671. Group to Drum Kit is offered for a Convolution Reverb and puts an instrument among audio effects (Medium)
 
 - **Status:** Fixed, not yet verified
@@ -80,17 +57,6 @@ progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(
 `src/detail.rs:222`: The item is enabled for any device whose `sample` holds data, which includes the reverb's impulse response, and action `a == 4` swaps the device for a `drum_kit` instrument in place without checking chain order or track kind. Example: a Convolution Reverb with an IR on an audio track or a return, Group to Drum Kit: a drum kit now sits among the audio effects; on a MIDI track with a synth it is a second instrument after the effects.
 
 **Fix:** Enable the item and run the action only for instruments (`d.is_instrument()`), or check the result with `can_move`/`put_device`.
-
-### - [x] 672. The Arm buttons work on frozen tracks, and what is recorded is lost at Unfreeze (#616's fix doesn't cover the buttons) (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 6a, interface: main views)
-- **Fixed:** 2026-12-20 12:51 UTC, on top of commit `264f99cb`. The mixer strip's Arm button (and its MIDI-mapping spot) and the Arrangement header's Arm button are drawn only for a track that is neither a group nor frozen, as `arm_selected` already refused.
-- **To verify:** `session::menu_delete_tests::a_frozen_tracks_strip_has_no_arm_button` and `arrange::menu_delete_tests::a_frozen_track_has_no_arm_button`: a frozen track has no Arm button in the mixer or the Arrangement header, a track that isn't frozen has one. The builder saw both fail with the check taken out.
-
-`src/session.rs:2380`: The mixer strip's Arm button and the Arrangement header's (arrange.rs:2641) are guarded only by `!t.is_group`, while `arm_selected` refuses frozen tracks and says their arm buttons aren't shown. Example: freeze a track, click its Arm button and record: takes go into the frozen track's arrangement or a slot, and Unfreeze restores the original clips, losing the recording.
-
-**Fix:** Add `t.frozen.is_none()` to both arm-button conditions.
 
 ### - [x] 673. A drop into the empty space for a new track puts the new track inside the last group (Medium)
 
@@ -125,28 +91,6 @@ progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(
 
 **Fix:** Route these through a helper that finishes every key in `slot_rec` (or the track's own) before stopping.
 
-### - [x] 676. Two held notes of the same pitch on different channels or ports record as one (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 6a, interface: main views)
-- **Fixed:** 2026-12-20 13:11 UTC, on top of commit `397456bb`. `rec_notes` (the notes being recorded) is kept by the live note's own id, given at its note-on in `live_key` and carried by its note-off, with the pitch beside it; a note-off with no live note (id 0) finds an entry of its pitch, as before.
-- **To verify:** `app::app_tests::two_held_notes_of_one_pitch_record_as_two`: C4 held on channel 2 from beat 4 and on channel 3 from beat 5, let go at 6 and 8: two notes are recorded, (4, 2 beats) and (5, 3 beats). The builder saw it fail keyed by pitch (one note, 5 for 1 beat).
-
-`src/app.rs:3725`: Notes being recorded are kept in `rec_notes`, keyed by pitch only, while live notes are keyed by (port, channel, pitch). Example: with an MPE controller, hold C4 on channel 2, then C4 on channel 3; the second note-on overwrites the first's start, the first note-off records one note with the wrong start and length, and the second is never recorded.
-
-**Fix:** Key `rec_notes` by the live note's full key (or its id) and pass that from `live_key`.
-
-### - [x] 677. A note held when MIDI Map mode is switched on keeps sounding (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 6a, interface: main views)
-- **Fixed:** 2026-12-20 13:16 UTC, on top of commit `25eb9ec9`. Switching MIDI Map mode on lets go of every live note held then (a new `App::release_live_notes`: each note's note-off to where its note-on went), so the mode can keep taking the keys' own messages. The control bar's MIDI and Key buttons and their right-click menu now switch the modes through `toggle_map_mode`, as the commands do, so every way in does this.
-- **To verify:** `app::app_tests::midi_map_mode_lets_go_of_held_notes`: a key held on a track, then MIDI Map mode switched on: the note's note-off reaches the track. The builder saw it fail without the release (nothing sent).
-
-`src/app.rs:6147`: In MIDI Map mode `handle_midi` hits `continue` for every channel message, NoteOff included, so the note-off never reaches `live_key`; `midi_held` is cleared but the engine never gets the off. Example: hold a key, switch MIDI Map mode on, let go: the instrument keeps playing until the mode is off and the key is played again.
-
-**Fix:** In MIDI Map mode still pass NoteOff (and CC 120/123) to `live_key`/`live_midi` before the `continue`, or release every live note when the mode is switched on.
-
 ### - [x] 678. Capture MIDI mixes two clocks, so a note held across Play or Stop gets a wrong length (Medium)
 
 - **Status:** Fixed, not yet verified
@@ -157,28 +101,6 @@ progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(
 `src/app.rs:3711`: Each keyboard event is stamped with the engine's beat clock while playing, otherwise with `idle_clock()` (beats since start), and `capture_midi` subtracts across them. Example: press a key while playing (engine clock about 100), stop, release: the off is stamped thousands of beats later, and Capture MIDI makes a note and clip thousands of beats long; the other way round the note gets the 0.05-beat minimum.
 
 **Fix:** Stamp `capture_buf` with one steady clock (e.g. `idle_clock`), or close open notes and start a new phrase when the transport changes.
-
-### - [x] 679. The Clip View's envelope target carries over to a clip on another track (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 6a, interface: main views)
-- **Fixed:** 2026-12-20 17:38 UTC, on top of commit 063c1f72. The Clip View's Envelopes tab sends the chosen control back to Clip Volume when this clip can't have it: a device not on the clip's track, Transposition or Sample Offset on a MIDI clip, a send that isn't there
-- **To verify:** detail::envelope_drag_tests::the_envelope_target_stays_with_its_track (fails without the fix: track A's Saturator stays the target on track B's clip)
-
-`src/detail.rs:1098`: `clip_env_target` is one App-wide value that `clip_view` never resets (it resets only the pr_* state). Example: on track 1's clip pick Saturator: Drive, then select a clip on track 2: the chooser reads 'Mixer', but clicking adds an envelope aimed at track 1's Saturator to track 2's clip, which drives nothing; a Transpose or Sample Offset target carries from audio to MIDI clips the same way.
-
-**Fix:** When the editor's clip changes, reset `clip_env_target` to Volume if its device isn't on the new clip's track or the target doesn't apply to the clip's kind.
-
-### - [x] 680. Collect All and Save takes two different samples with the same name and size as one (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 6a, interface: main views)
-- **Fixed:** 2026-12-20 13:24 UTC, on top of commit `a9d7a776`. Collect All and Save reuses a file of the same name in Samples/Collected only when it holds the same bytes (a new `files::same_contents`: sizes first, then the contents a piece at a time); otherwise the copy gets a new name (`Kick 2.wav`).
-- **To verify:** `app::app_tests::collect_keeps_different_samples_of_one_name_and_size_apart`: two different `Kick.wav` files of one size from two folders, collected in one run, end up as two copies, each with its own bytes. The builder saw it fail comparing sizes only (both pointed at one copy).
-
-`src/app.rs:4508`: An existing file in Samples/Collected with the same name and byte size is taken as the sample to collect, and the Set is pointed at it without copying. Example: two different 1-second 16-bit 44.1 kHz `Kick.wav` files from different packs, the second collected in a later run: its track now plays the first kick, without a word.
-
-**Fix:** Compare contents (a hash, or a byte compare when sizes match) before reusing, and pick a new name otherwise.
 
 ### - [x] 681. The Solo button in an Arrangement track header isn't exclusive like the mixer's (Low)
 
@@ -257,17 +179,6 @@ progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(
 
 **Fix:** List controls through `detail::mappable_controls` in `add_dev`, and skip the map spot (and the modulation lookup) in `param_cell` for `i > 255`.
 
-### - [x] 695. Show Similar Files still leaves out the second and later Places (#639's fix keeps only the own folder and the first Place) (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-17 23:00 UTC, commit `77b511c` (checkup of the builder's proofs since 2026-12-13)
-- **Fixed:** 2026-12-20 13:46 UTC, on top of commit `47add09a`. `similar_candidates` keeps the sample's own folder first, then takes the Places and the core library in turn, one sample from each round and round, up to the cap, so each gets its share; the #639 test now expects the turns.
-- **To verify:** `browser::tag_filter_tests::similar_files_share_the_cap_among_the_places`: an own folder of 100, two Places of 5,000 each and a core library of 500: both Places get more than 1,500 of the 5,000 and the core library all 500. The builder saw it fail with the old order (the second Place got none).
-
-`src/browser.rs:2103`: `similar_candidates` keeps the sample's own folder, then fills from each Place in turn, then the core library, up to `SIMILAR_MAX` (5,000). `scan_dir` returns up to about 4,000 items (src/library.rs:920), so the own folder and the first Place usually fill the cap, and the second and later Places, often the core library too, are never compared. The test `similar_files_keep_the_samples_own_folder_and_places` checks only the own folder and the first Place. Example: Places D:\Drums and E:\Loops, each over 2,500 samples, and the chosen sample in D:\Drums: no sample from E:\Loops is ever offered.
-
-**Fix:** Give each Place (and the core library) a fair share of the cap after the own folder, e.g. round-robin, and extend the test to two Places past the cap.
-
 ### - [x] 696. The browser's sub-tag chips search every sub-tag for each main tag, every frame (#168's fix doesn't cover them) (Low)
 
 - **Status:** Fixed, not yet verified
@@ -278,17 +189,6 @@ progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(
 `src/browser.rs:1370`: For each main tag the chip row filters all sub-tags with `s.starts_with(&format!("{t}{sub_sep}"))`, building a string per sub-tag check: tags x sub-tags per group, every frame. Example: a library with 2,000 main tags and 5,000 'A › B' sub-tags does about 10 million compares and string builds a frame in the tag panel.
 
 **Fix:** Group the sub-tags by their main tag once (a map from main tag to kids) before the loop.
-
-### - [x] 698. A sound card input plugged in later shows in Settings only after Rescan, not when Settings is reopened (#167's fix) (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-17 23:00 UTC, commit `77b511c` (checkup of the builder's proofs since 2026-12-13)
-- **Fixed:** 2026-12-20 17:54 UTC, on top of commit 332b1b2e. Closing Settings empties the kept list of sound card inputs, so it is listed afresh when Settings opens again (and still once while it shows)
-- **To verify:** dialogs::lock_free_tests::the_audio_page_lists_the_inputs_once (fails without the fix: reopened Settings doesn't list the inputs again)
-
-`src/dialogs.rs:362`: Since #167 the inputs are listed once into `self.inputs` and listed again only by the rescan button (line 354); closing Settings never empties the list, though #167's fix said to list them when the page opens. Example: open Settings > Audio, close it, plug in a USB microphone and reopen Settings: the microphone isn't offered until Rescan is pressed.
-
-**Fix:** Empty `self.inputs` when Settings closes (or when the Audio page is opened).
 
 ### - [x] 168. The browser does work that grows with the square of the list, every frame (Medium)
 
@@ -314,50 +214,6 @@ progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(
 `src/browser.rs`: `start_similar` collected the core library's and every Place's samples, sorted them by path and cut them to `SIMILAR_MAX` (5,000) with `truncate`, so every path that sorts late was dropped whatever its sound, even those in the chosen sample's own folder.
 
 **Fix:** put the target's own folder and the Places first, or take a fair share from each source, instead of an alphabetical `truncate`.
-
-### - [x] 721. Group to Drum Kit, replacing an instrument and hot-swap leave automation, clip envelopes and modulators aimed at the removed device (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-20 10:58 UTC, commit `156ab2cb` (medium review of part 6a, files as they stand, asked for one part at a time)
-- **Fixed:** 2026-12-20 13:53 UTC, on top of commit `4c906a49`. Group to Drum Kit, `place_device`'s instrument replacement and hot-swap each run `device_uids_deep` + `forget_devices` on the device they remove or replace, so its lanes, clip envelopes and modulator targets go with it; Group to Drum Kit says the device's own settings and automation stay behind. (Also: #671's refusal no longer makes an empty undo step.)
-- **To verify:** `app::app_tests::a_replaced_device_takes_its_automation_with_it`: a sampler with an automation lane replaced by a dropped synth, then that synth hot-swapped: each old device's lane is gone. The builder saw each case fail without its call. (Group to Drum Kit's part runs in the device panel: by reading, and a try-out.)
-
-`src/detail.rs:222`: Delete calls `forget_devices`, but Group to Drum Kit (case 4, `t.devices.remove(di)`), `place_device`'s instrument replacement (`tr.devices.retain(..)`, app.rs:3232) and hot-swap (`t.devices[i] = d` with a new uid, app.rs:3169) don't. Group to Drum Kit also drops the sampler's settings (tuning, envelope, filter) and keeps only the sample. Example: automate a Sampler's filter, then Group to Drum Kit or drop a new instrument over it: the old lane stays, aimed at a missing device, can't be cleared through the device, and is saved in the Set.
-
-**Fix:** Run `device_uids_deep` + `forget_devices` on the removed or replaced devices in all three places, and carry the sampler's settings into the pad (or say they are lost).
-
-### - [x] 722. A library MIDI clip dropped on a filled slot replaces its clip without a word, and ignores the row it was dropped on (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-20 10:58 UTC, commit `156ab2cb` (medium review of part 6a, files as they stand, asked for one part at a time)
-- **Fixed:** 2026-12-20 13:58 UTC, on top of commit `acd22a57`. A new `App::slot_for_drop` picks the slot for a dropped library clip and a dropped sample alike: the row dropped on (a slot or a row of the new-track space) when it exists and is empty, else the next empty slot after it, else any empty one, else a new scene; a filled slot is never written over, and the window says where the clip went.
-- **To verify:** `app::app_tests::a_dropped_clip_keeps_a_filled_slot_and_the_row`: a library clip dropped on a slot with a recorded clip leaves it there and goes into the next slot; dropped on row 3 of the new-track space it lands in row 3. The builder saw it fail writing over the slot.
-
-`src/app.rs:3419`: `want` comes from `DropTarget::Slot(_, s)` with no check against the scene count (the sample branch has one), and line 3425 writes `slots[slot] = Some(clip)` whatever is there; the sample path also overwrites (line 3545). `DropTarget::NewTrackRow(s)` is ignored for MIDI clips, which go to the first empty slot. Example: drag a library clip onto a slot holding a recorded MIDI clip: the recording is gone; drop one on empty row 3 of the new-track area: it lands in row 1.
-
-**Fix:** Check `want` against the scenes as the sample branch does, honour `NewTrackRow`, and refuse (or use the next empty slot) when the slot is filled.
-
-### - [x] 723. Dragging several picked Arrangement clips moves only the grabbed clip's automation (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-20 10:58 UTC, commit `156ab2cb` (medium review of part 6a, files as they stand, asked for one part at a time)
-- **Fixed:** 2026-12-20 14:16 UTC, on top of commit `73a1a4bd`. The automation points noted when a clip drag begins are kept with their track (`arr_move_auto`: track, lane, beat, value), and those under every clip picked with the dragged one are noted too; with Lock Envelopes off, each other track's noted points move with its clip by the same time, the grabbed clip's track as before.
-- **To verify:** `arrange::clip_drag_view_tests::picked_clips_dragged_together_take_their_automation`: clips on two tracks picked together, each over a volume point, dragged right: both points move with their clips by the same time. The builder saw it fail with the other tracks' move off (the second track's point stayed).
-
-`src/arrange.rs:939`: The group clips' `a.start += d` (line 904) never calls `move_clip_automation` for their tracks, while the grabbed clip's track does (line 943). Example: Ctrl-pick clips on tracks A and B, both with volume automation under them, drag one bar right with Lock Envelopes off: A's automation moves, B's stays behind.
-
-**Fix:** With Lock Envelopes off, call `move_clip_automation` for every track in the group by the same `d`.
-
-### - [x] 724. Capture Scene copies a frozen track's clip into the new row,, and Unfreeze loses it (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-20 10:58 UTC, commit `156ab2cb` (medium review of part 6a, files as they stand, asked for one part at a time)
-- **Fixed:** 2026-12-20 14:07 UTC, on top of commit `30be5dc2`. `capture_scene` keeps the row each clip plays in; for a frozen track it writes the kept original's clip of that row (a copy with its own id) into the original's new row too, so Unfreeze brings the captured row back; the track's own row gets its render as before.
-- **To verify:** `app::app_tests::a_captured_frozen_tracks_clip_survives_unfreeze`: a frozen track playing its render, Capture Scene, Unfreeze: the new row holds the track's original clip. The builder saw it fail without writing into the kept original (the row came back empty).
-
-`src/app.rs:2423`: `capture_scene` writes `self.song.tracks[t].slots[at] = c` for every track, frozen ones included, while paste and `move_session_clip` refuse frozen tracks; `unfreeze_track` puts back `orig.slots`, whose new row is empty. Example: play a clip on a frozen track, Capture Scene: the new scene shows it; Unfreeze: that row is empty on the track.
-
-**Fix:** Skip frozen and group tracks when filling the captured row, or write the clip into the kept original's row too.
 
 ### - [x] 725. The Groove Pool's '1/8T' Base sets a 1/16-triplet grid (Medium)
 
@@ -390,28 +246,6 @@ progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(
 `src/glkeep.rs:32`: On Linux and both macOS builds `GlKeep` saves and restores nothing, though plug-in editors there use GLX/EGL or CGL/NSOpenGLContext on the same thread and can change the current context the same way. Example: on macOS or Linux, open and close a plug-in editor that draws with OpenGL: the thread's current context is the plug-in's or none, and AbleCraft's window draws black.
 
 **Fix:** Add a GLX/EGL save and restore (glXGetCurrentContext/glXMakeCurrent, eglGetCurrentContext/eglMakeCurrent) and a CGL one (CGLGetCurrentContext/CGLSetCurrentContext), or make the eframe context current again after each plug-in editor call there; try it on each platform.
-
-### - [x] 728. A drum pad's FX chips and + button run under its Send A/B boxes, and clicks go to the wrong control (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-20 11:02 UTC, commit `156ab2cb` (medium review of part 6b, files as they stand, asked for one part at a time)
-- **Fixed:** 2026-12-20 18:14 UTC, on top of commit c5157a13. The drum pad panel's Send A and B boxes move off the effects row to the right of the knob row, one above the other, so the effect chips and + have the whole row and nothing lies under another control
-- **To verify:** kitview::pad_fx_remove_tests::pad_effect_chips_stay_clear_of_the_sends (fails with the sends on the effects row: a long-named chip runs under Send A)
-
-`src/kitview.rs:503`: The sends sit on the same row (`fx_y`) at pr.right()-96..pr.right()-4, but chips stop only when `cr.right() > pr.right() - 26`, and + follows the last chip. Example: a pad with two long-named effects: the chips run under Send A and + lands on Send B; clicking + starts a send drag.
-
-**Fix:** Stop the chips (leaving room for +) before `pr.right() - 4 - 2*46`, or give the sends their own row.
-
-### - [x] 729. The kit's Chain List drops the pads that don't fit, with no scrolling (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-20 11:02 UTC, commit `156ab2cb` (medium review of part 6b, files as they stand, asked for one part at a time)
-- **Fixed:** 2026-12-20 18:14 UTC, on top of commit c5157a13, with #728. The kit's Chain List scrolls when more pads are filled than rows fit: the mouse wheel over it moves a row, arrows by its header page, and a pad picked on the grid comes into view
-- **To verify:** kitview::pad_fx_remove_tests::the_chain_list_reaches_every_pad (fails without the fix: no way to reach the last pad)
-
-`src/kitview.rs:281`: Rows are at least 14 pt and the loop `break`s once `y + row_h > list_bottom` (cr.bottom()-44), so lower pads can't be reached there and their choke group, volume, pan, mute and solo can't be edited. Example: a 16-pad kit in a device view about 220 pt high shows about 9 rows; pads 10-16 never show.
-
-**Fix:** Put the rows in a ScrollArea, or add a '+N more' row with paging.
 
 ### - [x] 730. The control bar's position and loop fields can read one sixteenth early ('1.4.4' for '2.1.1') (Low)
 
