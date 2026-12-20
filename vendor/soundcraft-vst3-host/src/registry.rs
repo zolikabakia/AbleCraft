@@ -56,11 +56,39 @@ pub fn load_bundle(path: &Path) -> Result<Vec<Vst3Descriptor>, Vst3Error> {
         .collect())
 }
 
+/// Bundles every scan leaves out. Added by AbleCraft: one that hung or crashed a scan before is
+/// skipped, so it can't stop the next scan from ending (AbleCraft #652).
+static SKIPPED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+/// Told each bundle a scan is about to load (`Some`), and `None` once the scan is through.
+/// Added by AbleCraft, which notes the bundle on disk first, so one that never comes back is
+/// known at the next start (AbleCraft #652).
+static LOAD_WATCH: Mutex<Option<fn(Option<&Path>)>> = Mutex::new(None);
+
+/// The bundles scans leave out (see `SKIPPED`).
+pub fn set_skipped(paths: Vec<PathBuf>) {
+    *SKIPPED.lock().unwrap_or_else(PoisonError::into_inner) = paths;
+}
+
+/// The function told each bundle before it loads (see `LOAD_WATCH`).
+pub fn set_load_watch(watch: Option<fn(Option<&Path>)>) {
+    *LOAD_WATCH.lock().unwrap_or_else(PoisonError::into_inner) = watch;
+}
+
 /// Scans `dirs` (uncached). Unloadable files are logged and skipped; the first plugin with a
 /// given id wins.
 pub fn scan_paths(dirs: &[PathBuf]) -> Vec<Vst3Descriptor> {
     let mut out: Vec<Vst3Descriptor> = Vec::new();
+    let skipped = SKIPPED.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    let watch = *LOAD_WATCH.lock().unwrap_or_else(PoisonError::into_inner);
     for path in paths::find_bundles(dirs) {
+        if skipped.contains(&path) {
+            log::warn!("{} left out: it hung or crashed an earlier scan", path.display());
+            continue;
+        }
+        if let Some(w) = watch {
+            w(Some(&path));
+        }
         match load_bundle(&path) {
             Ok(ds) => {
                 for d in ds {
@@ -71,6 +99,9 @@ pub fn scan_paths(dirs: &[PathBuf]) -> Vec<Vst3Descriptor> {
             }
             Err(e) => log::warn!("{e}"),
         }
+    }
+    if let Some(w) = watch {
+        w(None);
     }
     out.sort_by_key(|d| d.name.to_lowercase());
     out

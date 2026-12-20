@@ -117,6 +117,12 @@ mod api {
     pub fn plugin_info(id: &str) -> Option<&'static PluginInfo> {
         registry::plugin_info(id)
     }
+    pub fn set_skipped(paths: Vec<PathBuf>) {
+        registry::set_skipped(paths)
+    }
+    pub fn set_load_watch(watch: Option<fn(Option<&Path>)>) {
+        registry::set_load_watch(watch)
+    }
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -148,6 +154,20 @@ mod api {
     pub fn plugin_info(_id: &str) -> Option<&'static PluginInfo> {
         None
     }
+    pub fn set_skipped(_paths: Vec<PathBuf>) {}
+    pub fn set_load_watch(_watch: Option<fn(Option<&Path>)>) {}
+}
+
+/// Bundles every scan leaves out from now on. Added by AbleCraft: one that hung or crashed an
+/// earlier scan, so it can't stop the next one from ending (AbleCraft #652).
+pub fn set_skipped(paths: Vec<PathBuf>) {
+    api::set_skipped(paths)
+}
+
+/// A function told each bundle a scan is about to load (`Some`), and `None` once the scan is
+/// through. Added by AbleCraft, which notes the bundle on disk first (AbleCraft #652).
+pub fn set_load_watch(watch: Option<fn(Option<&Path>)>) {
+    api::set_load_watch(watch)
 }
 
 /// Every plugin in the standard CLAP folders, `CLAP_PATH` and folders added with

@@ -127,8 +127,99 @@ fn allow_hosting() -> Result<(), String> {
         return Err("plug-in hosting is disabled (ABLECRAFT_NO_PLUGIN_SCAN or a test run)".into());
     }
     configure();
+    guard_scans();
     HOSTED_LOADED.store(true, Ordering::Release);
     Ok(())
+}
+
+/// A plug-in that hangs (or crashes AbleCraft) while a scan loads it kept that scan from ever
+/// ending: no list was saved, and every start scanned - and hung on it - again (#652). So each
+/// scan notes on disk which bundle it is loading (`scan_guard::note`), and once per run, before
+/// the first scan, a bundle still noted - one a scan never came back from - goes on a saved list
+/// that every scan leaves out (`scan_guard::take_hung`). Rescan clears it, to try them again.
+fn guard_scans() {
+    static GUARDED: OnceLock<()> = OnceLock::new();
+    GUARDED.get_or_init(|| {
+        let skip = scan_guard::take_hung(&crate::prefs::app_dir());
+        set_skipped(skip);
+        soundcraft_clap_host::set_load_watch(Some(|p| scan_guard::note(&crate::prefs::app_dir(), "clap", p)));
+        soundcraft_vst3_host::set_load_watch(Some(vst3_watch));
+    });
+}
+
+fn vst3_watch(p: Option<&std::path::Path>) {
+    scan_guard::note(&crate::prefs::app_dir(), "vst3", p);
+}
+
+/// The bundles left out of every scan, here and in both hosts.
+static SKIPPED: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+fn set_skipped(skip: Vec<PathBuf>) {
+    soundcraft_clap_host::set_skipped(skip.clone());
+    soundcraft_vst3_host::set_skipped(skip.clone());
+    if let Ok(mut g) = SKIPPED.lock() {
+        *g = skip;
+    }
+}
+
+fn skipped() -> Vec<PathBuf> {
+    SKIPPED.lock().map(|g| g.clone()).unwrap_or_default()
+}
+
+/// The notes a scan keeps on disk (in AbleCraft's folder `dir`) of the bundle it is loading, and
+/// the list of bundles left out (#652).
+mod scan_guard {
+    use std::path::{Path, PathBuf};
+
+    fn marker(dir: &Path, host: &str) -> PathBuf {
+        dir.join(format!("plugin-scan-{host}.loading"))
+    }
+
+    fn skip_file(dir: &Path) -> PathBuf {
+        dir.join("plugin-skip.json")
+    }
+
+    /// A scan of `host` ("clap", "vst3") is about to load bundle `p` (`Some`), or is through.
+    pub fn note(dir: &Path, host: &str, p: Option<&Path>) {
+        let m = marker(dir, host);
+        match p {
+            Some(p) => {
+                let _ = std::fs::create_dir_all(dir);
+                let _ = std::fs::write(&m, p.to_string_lossy().as_bytes());
+            }
+            None => {
+                let _ = std::fs::remove_file(&m);
+            }
+        }
+    }
+
+    /// The bundles to leave out: the saved list, plus a bundle an earlier scan was loading when
+    /// it never came back (its note still there - moved onto the list, the note taken away).
+    pub fn take_hung(dir: &Path) -> Vec<PathBuf> {
+        let mut skip: Vec<String> = std::fs::read_to_string(skip_file(dir)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        let mut changed = false;
+        for host in ["clap", "vst3"] {
+            let m = marker(dir, host);
+            if let Ok(p) = std::fs::read_to_string(&m) {
+                let p = p.trim().to_string();
+                if !p.is_empty() && !skip.contains(&p) {
+                    log::warn!("plug-in scan: {p} never finished loading last time (it hung or crashed the scan): left out of scans until Rescan");
+                    skip.push(p);
+                    changed = true;
+                }
+                let _ = std::fs::remove_file(&m);
+            }
+        }
+        if changed && let Ok(t) = serde_json::to_string_pretty(&skip) {
+            let _ = crate::files::write_atomic(skip_file(dir), t);
+        }
+        skip.into_iter().map(PathBuf::from).collect()
+    }
+
+    /// Rescan: the bundles left out are tried again.
+    pub fn forget(dir: &Path) {
+        let _ = std::fs::remove_file(skip_file(dir));
+    }
 }
 
 /// Whether `id` names a hosted plug-in rather than a built-in device.
@@ -247,18 +338,27 @@ pub fn scan_hosted(rescan: bool) -> Vec<PluginEntry> {
     if allow_hosting().is_err() {
         return v;
     }
+    // (Rescan tries the bundles left out after hanging a scan again - #652)
+    if rescan {
+        scan_guard::forget(&crate::prefs::app_dir());
+        set_skipped(vec![]);
+    }
     // (each step logged with its time: a plug-in that hangs while it loads is named in the log)
     let t0 = std::time::Instant::now();
     log::info!("plug-in scan: CLAP folders");
     let clap = if rescan { soundcraft_clap_host::rescan() } else { soundcraft_clap_host::scan() };
     log::info!("plug-in scan: {} CLAP plug-ins in {:.1} s", clap.len(), t0.elapsed().as_secs_f64());
     {
-        for b in soundcraft_vst3_host::scan::find_bundles(&vst3_scan_dirs()) {
+        // (the bundles left out stay out here too, and each load is noted first - #652)
+        let skip = skipped();
+        for b in soundcraft_vst3_host::scan::find_bundles(&vst3_scan_dirs()).into_iter().filter(|b| !skip.contains(b)) {
             let t = std::time::Instant::now();
             log::info!("plug-in scan: loading {}", b.display());
+            vst3_watch(Some(&b));
             let r = soundcraft_vst3_host::load_bundle(&b);
             log::info!("plug-in scan: {} {} in {:.1} s", b.display(), if r.is_ok() { "read" } else { "failed" }, t.elapsed().as_secs_f64());
         }
+        vst3_watch(None);
     }
     for d in clap {
         v.push(PluginEntry { id: d.id, name: d.name, vendor: d.vendor, format: "CLAP", category: cat_name(d.category), path: d.path.to_string_lossy().to_string(), version: d.version });
@@ -635,6 +735,59 @@ mod tests {
         let got = list();
         *LIST.list.lock().unwrap() = before;
         assert_eq!(got, vec![stand_in], "served from memory, not read again");
+    }
+
+    /// A plug-in a scan never came back from (it hung, or crashed AbleCraft, while loading) is
+    /// left out of the next run's scans, so they end and save the list; the others still load
+    /// (#652).
+    #[test]
+    fn a_plug_in_that_hung_a_scan_is_left_out_next_time() {
+        let td = crate::test_dir::TestDir::new("scan-guard");
+        let home = td.path().join("home");
+        let plugs = td.path().join("plugs");
+        // two bundles (empty: they fail to load at once - nothing is run)
+        let (a, b) = (plugs.join("A.vst3"), plugs.join("B.vst3"));
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        assert!(scan_guard::take_hung(&home).is_empty(), "nothing left out at first");
+        // a run whose scan loaded A, then never came back from B: its notes stay
+        scan_guard::note(&home, "vst3", Some(&a));
+        scan_guard::note(&home, "vst3", Some(&b));
+        // the next run: B is left out, for good (saved), and the note is gone
+        assert_eq!(scan_guard::take_hung(&home), vec![b.clone()], "the bundle the scan hung on");
+        assert_eq!(scan_guard::take_hung(&home), vec![b.clone()], "still left out on the run after");
+        // the host's own scan leaves it out, and tells the watch each bundle it does load
+        static SEEN: std::sync::Mutex<Vec<Option<PathBuf>>> = std::sync::Mutex::new(Vec::new());
+        fn watch(p: Option<&std::path::Path>) {
+            if p.is_none_or(|p| p.to_string_lossy().contains("scan-guard")) {
+                SEEN.lock().unwrap().push(p.map(|p| p.to_path_buf()));
+            }
+        }
+        soundcraft_vst3_host::set_skipped(vec![b.clone()]);
+        soundcraft_vst3_host::set_load_watch(Some(watch));
+        let _ = soundcraft_vst3_host::scan_paths(std::slice::from_ref(&plugs));
+        soundcraft_vst3_host::set_load_watch(None);
+        soundcraft_vst3_host::set_skipped(vec![]);
+        let seen = SEEN.lock().unwrap().clone();
+        assert!(seen.contains(&Some(a.clone())), "A still loads: {seen:?}");
+        assert!(!seen.contains(&Some(b.clone())), "B is left out: {seen:?}");
+        assert_eq!(seen.last(), Some(&None), "the scan says it is through");
+        // the CLAP host the same
+        let (ca, cb) = (plugs.join("A.clap"), plugs.join("B.clap"));
+        std::fs::create_dir_all(&ca).unwrap();
+        std::fs::create_dir_all(&cb).unwrap();
+        SEEN.lock().unwrap().clear();
+        soundcraft_clap_host::set_skipped(vec![cb.clone()]);
+        soundcraft_clap_host::set_load_watch(Some(watch));
+        let _ = soundcraft_clap_host::scan_paths(std::slice::from_ref(&plugs));
+        soundcraft_clap_host::set_load_watch(None);
+        soundcraft_clap_host::set_skipped(vec![]);
+        let seen = SEEN.lock().unwrap().clone();
+        assert!(seen.contains(&Some(ca.clone())), "the CLAP A still loads: {seen:?}");
+        assert!(!seen.contains(&Some(cb.clone())), "the CLAP B is left out: {seen:?}");
+        // Rescan tries it again
+        scan_guard::forget(&home);
+        assert!(scan_guard::take_hung(&home).is_empty(), "Rescan: nothing left out");
     }
 
     /// With no saved list, the first scan runs on a thread of its own: a scan that hangs (a
