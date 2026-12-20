@@ -1,7 +1,7 @@
 # Code review findings: Audio engine
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(48).md`](../ISSUES(48).md).
+progress and the Work list of every finding are in [`ISSUES(50).md`](../ISSUES(50).md).
 
 ### - [x] 21. The output waits on a lock shared with the input callback (Medium)
 
@@ -36,7 +36,26 @@ count a busy lock as an input underrun.
 - **Status:** Open
 - **Found:** 2026-12-20 10:29 UTC, commit `156ab2cb` (medium review of part 1, files as they stand, asked for one part at a time)
 - **Held back:** 2026-12-20 UTC. It came back after a fix (#571, #586 and #593 again), so, as the person asked, it is left out of the next fix run; the person decides when it goes back to the builder.
+- **Came back again:** 2026-12-20 22:55 UTC, commit `cad1cec2` (medium review of part 1, cycle 2): the review found the same allocation in `pdc_for` (now `src/engine.rs:3630`), including `pdc_compute` and `key.clone()` when a hosted plug-in's latency or the round trip changes without a sync. Still held back: not given to the builder.
 
 `src/engine.rs:3509`: When the compensation key changes (a device switched on or off, a plug-in changing its latency, the round trip moving), `pdc_for` builds a `HashMap` (`index`), collects `starts` into a `Vec`, may run `pdc_compute` (several Vecs) and makes a new `Arc<Pdc>`, dropping the old one inside the callback. Example: while playing, switch a look-ahead limiter on and off: each toggle allocates and frees a map, a Vec and an Arc in the callback.
 
 **Fix:** Keep the uid-to-index map in `BlockPlan`, walk `song.tracks` and `song.returns` without collecting, and hand the old `Arc<Pdc>` back to the screen thread to drop; cover the path with an alloc-count test.
+
+### - [ ] 735. Changing the thread count during playback rebuilds the routing plan and Delay Compensation in the audio callback (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-20 22:55 UTC, commit `cad1cec2` (medium review of part 1, cycle 2, files as they stand)
+
+`src/engine.rs:3811`: `render_chunk` calls `BlockPlan::new` (`routing_plan`, `track_waves`, a HashSet) whenever `b.threads != threads`, and the new plan's id makes `pdc_for` recompute Delay Compensation there too. `sync_with` (line 2975) works out `threads` without the `!crate::par::inside()` check line 3807 uses, so inside `par::map` with `threads_here > 0` every sync builds a plan that `render_chunk` throws away and rebuilds, with the `pdc_pending` sync prepared. Example: Settings > Audio > Performance > Threads from Auto to 4 while a 100-track Set plays: the next block plans and compensates in the callback and drops out; stem renders that set threads_here pay for a second plan after every sync.
+
+**Fix:** Use one thread-count expression in both places; when the count changes, ask the screen thread for a new plan (as `pool_want` does) and keep the old plan until it arrives.
+
+### - [ ] 736. A drum kit's return chains lose their Delay Compensation line on every sync, so editing anything makes them stutter (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-20 22:55 UTC, commit `cad1cec2` (medium review of part 1, cycle 2, files as they stand)
+
+`src/engine.rs:5424`: `sync_devices_from` rebuilds `dr.returns` through `chain_rt`, which starts with `lag: vec![]` and `lag_pos: 0` and never carries the old lines over (rack chains do, through the `lags` hand-over above). `kit_with_pad_fx`'s `lag_block(&mut rc.lag, .., slow_rets - mine, ..)` then sees a length mismatch and restarts the line silent, so the return drops `slow_rets - mine` samples of output after every sync. Example: a kit with a 1024-sample spectral effect on one return and a plain reverb on another; while a knob is dragged (a sync per frame) the reverb return loses about 21 ms per frame: crackling for as long as anything is edited.
+
+**Fix:** Take each old return's `(lag, lag_pos)` before rebuilding and put them back, as is done for `dr.chains`; a test that a sync keeps a kit return's line.

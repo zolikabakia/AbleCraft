@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(48).md`](../ISSUES(48).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(50).md`](../ISSUES(50).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-20 21:10 UTC: the open, partly fixed and fixed-but-unverified findings of `ISSUES(48).md` in their groups (fix run 1 marked most of them fixed; 70 of those verified and removed, see `FIXED.md`).
+As of 2026-12-20 21:10 UTC: the open, partly fixed and fixed-but-unverified findings of `ISSUES(50).md` in their groups (fix run 1 marked most of them fixed; 70 of those verified and removed, see `FIXED.md`).
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
@@ -78,13 +78,14 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #430 (Low - fixed, not yet verified): A push to main can cancel main's own release halfway through its upload
 - #732 (High - fixed, not yet verified): The tests run only on Linux, so a release can go out broken on Windows or either Mac
 
-## 5. Audio thread: allocations, locks, thread starts and panics (3 Medium)
+## 5. Audio thread: allocations, locks, thread starts and panics (4 Medium)
 
 **Shared fix:** Give each device and the engine its buffers in `prepare`, use fixed-size lock-free queues, move frees and thread starts off the audio thread.
 
 - #21 (Medium - fixed, not yet verified): The output waits on a lock shared with the input callback
 - #394 (Medium - fixed, not yet verified): The granular instruments look up controls by name inside per-sample and per-grain loops
 - #706 (Medium): A Delay Compensation change during playback asks for and frees memory on the audio thread (#571, #586, #593 again)
+- #735 (Medium): Changing the thread count during playback rebuilds the routing plan and Delay Compensation in the audio callback
 
 ## 37. MCP and scripting: permissions and paths (1 Low)
 
@@ -134,9 +135,10 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #244 (Medium - fixed, not yet verified): One NaN sample in an impulse response makes the Convolution Reverb output NaN for good
 
-## 50. Racks: empty, nested and edited by position (1 Medium)
+## 50. Racks: empty, nested and edited by position (2 Medium)
 
 **Shared fix:** Treat a rack with no chains as a pass-through, read only a rack's own branches, and edit chains and devices by uid.
 
 - #726 (Medium): The rack view edits chains and devices by position, so a chain inserted or removed in the same pass edits the wrong device or panics (#530/#626 again, in racks)
+- #736 (Medium): A drum kit's return chains lose their Delay Compensation line on every sync, so editing anything makes them stutter
 
