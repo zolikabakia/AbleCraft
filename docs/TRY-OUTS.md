@@ -5,7 +5,7 @@ can't show it: it needs real hardware, another computer, a GitHub event, or a de
 person. Each try-out below says what to do and what to report back ("it worked", or what
 happened instead). A finding moves to `FIXED.md` once its try-out has passed.
 
-Written 2026-12-17; updated 2026-12-20 (#439, #643 and #690 verified; #727 and #733 added).
+Written 2026-12-17; updated 2026-12-20 (#439, #643 and #690 verified; #727, #733 and #700 added).
 
 ## With a MIDI keyboard (Windows)
 
@@ -41,6 +41,7 @@ Written 2026-12-17; updated 2026-12-20 (#439, #643 and #690 verified; #727 and #
 | 567 | Copy the downloaded app to another Mac (or another user) and open it. | It opens after "Open Anyway", not "damaged". |
 | 733 | Load a plug-in that generates code as it runs (a scripting synth, for example). | It loads and makes sound; AbleCraft doesn't crash. |
 | 727 | Open and close a plug-in's own window (one that draws with OpenGL) a few times. | AbleCraft's window keeps drawing, never black. (Also on Linux.) |
+| 700 | Start AbleCraft from Terminal with `ABLECRAFT_MULTI=1 /Applications/AbleCraft.app/Contents/MacOS/ablecraft`, then double-click a .ablecraft Set in Finder. | The Set opens in that window (before, nothing happened). |
 
 ## With the Windows installer
 
