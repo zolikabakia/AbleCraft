@@ -90,10 +90,12 @@ the Rust install or the cache step fails, the annotation reads
 
 **Fix:** Cancel only for newer pushes, e.g. add github.run_id or sha to the groups for workflow_dispatch and re-runs (github.run_attempt > 1), or don't cancel builds on main.
 
-### - [ ] 732. The tests run only on Linux, so a release can go out broken on Windows or either Mac (High)
+### - [x] 732. The tests run only on Linux, so a release can go out broken on Windows or either Mac (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-20 11:10 UTC, commit `156ab2cb` (medium review of part 8, files as they stand, asked for one part at a time)
+- **Fixed:** 2026-12-20 13:32 UTC, on top of commit `f0647afa` (`402d4055`, `da7b3806`, `e7a78bf0`). The Build workflow's `tests` job is a matrix over ubuntu-24.04, ubuntu-22.04 (the image the Linux binary is built on), windows-latest, macos-15 and macos-15-intel; each runs clippy with warnings as errors, then the whole suite, and `release` waits for all of them. The first runs found three test problems on macOS, fixed in the tests: the Delete entry's key written as on macOS (from `commands::keys`), one piece of memory on a thread's first reverb swap on macOS, a golden device 2.06e-4 off on arm64 (5e-4 allowed there only), and a Cycle Blend timing on the slow Intel runner (now checked by the thread it ran on).
+- **To verify:** CI run 50625192458 (commit `18554c61`): tests passed on all five runners, every build passed and the release was made. A check of the proof: a later run whose tests fail on one system makes no release.
 
 `.github/workflows/build.yml:150`: The `tests` job (and Review's tests and clippy) run only on ubuntu-24.04, so the `cfg(windows)` / `cfg(target_os = "macos")` code (src/single.rs, files.rs, plugins.rs, glkeep.rs, app.rs, main.rs) is never compiled under test, and the Linux tests don't use the Ubuntu 22.04 setup that builds the shipped binary. High because the person asked (2026-12-20) that every platform be truly supported. Example: a change breaks the Windows named-pipe hand-over in src/single.rs with a failing test: the Linux tests pass and `release` publishes Windows and macOS builds marked Latest, though the workflow says a commit whose tests fail is never released (#98).
 
