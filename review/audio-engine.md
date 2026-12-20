@@ -62,10 +62,12 @@ count a busy lock as an input underrun.
 
 **Fix:** keep `alive` as a set (or sort it and use `binary_search`), made outside the lock or kept between syncs so the audio side asks for no memory.
 
-### - [ ] 701. An Audio Effect Rack with no chains silences its track (Medium)
+### - [x] 701. An Audio Effect Rack with no chains silences its track (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-20 10:29 UTC, commit `156ab2cb` (medium review of part 1, files as they stand, asked for one part at a time)
+- **Fixed:** 2026-12-20 11:44 UTC, on top of commit `402d4055`. `process_rack` returns at once when the rack has no chains, leaving the track's sound as it is.
+- **To verify:** `engine::routing_engine_tests::an_empty_rack_lets_the_sound_through`: a synth followed by a rack with no chains is heard. The builder saw it fail without the fix (peak 0).
 
 `src/engine.rs:6017`: `run_devices_tuned` calls `process_rack` for any rack that is on, not faulted and not MIDI-only; with no chains the chain loop never runs, so the zeroed `sum` is copied over `buf`. The rack view allows a rack with no chains ('No chains yet: + adds one.'). Example: drop an empty rack after a synth, or on an audio track: the track goes silent, and the rack shows nothing to explain it.
 

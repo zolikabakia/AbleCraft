@@ -5885,6 +5885,11 @@ fn process_rack(d: &mut DevRt, events: &[Ev], ctl: &[Ctl], notes: NoteCtx, buf: 
     // (the macros' control names are fixed: no text is built, nor the map list copied, on the
     // audio thread)
     const MACRO_IDS: [&str; 8] = ["macro1", "macro2", "macro3", "macro4", "macro5", "macro6", "macro7", "macro8"];
+    // (a rack with no chains yet leaves the sound as it is: the empty sum of no chains was
+    // written over it, silencing the track - #701)
+    if d.chains.is_empty() {
+        return;
+    }
     let macros: [f32; 8] = std::array::from_fn(|k| d.plugin.param(MACRO_IDS[k]).unwrap_or(0.0));
     for m in d.macro_maps.iter() {
         let Some(dv) = d.chains.get_mut(m.chain).and_then(|c| c.devs.get_mut(m.dev)) else { continue };
@@ -7877,6 +7882,23 @@ mod routing_engine_tests {
         rt.play();
         rt.render(4_800);
         assert!(rt.tracks[&ua].playing.is_none(), "the deactivated clip stays stopped");
+    }
+
+    /// A rack with no chains yet passes the sound through: after a synth it silenced the track
+    /// (#701).
+    #[test]
+    fn an_empty_rack_lets_the_sound_through() {
+        let (mut s, ua, _, _) = set();
+        let ai = s.tracks.iter().position(|t| t.uid == ua).unwrap();
+        let rack = s.device("rack").unwrap();
+        assert!(rack.chains.is_empty(), "a new rack has no chains");
+        s.tracks[ai].devices.push(rack);
+        s.tracks[ai].monitor = 0;
+        let mut rt = Rt::new(&s, 48_000.0);
+        rt.live.push(LiveEv { track: ua, on: true, pitch: 60, vel: 110, id: 1 });
+        rt.render(4_800);
+        let peak = rt.tracks[&ua].peak[0].max(rt.tracks[&ua].peak[1]);
+        assert!(peak > 0.01, "the synth before the empty rack is heard: {peak}");
     }
 
     /// A track inside a group rendered on its own (Consolidate, Freeze): its sound reaches the
