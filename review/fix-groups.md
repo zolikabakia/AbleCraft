@@ -45,7 +45,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #702 (Medium - fixed, not yet verified): After Stop, or switching Latch off, while a key is down, Latch never lets go of its notes again
 - #703 (Medium - fixed, not yet verified): Pitch in 'drop' range mode throws away note-offs, so a note hangs when the range or transpose changes while it is held
 - #704 (Medium - fixed, not yet verified): MIDI Echo and Strum time a copy's note-off from the setting at release, so it can come before its note-on and the note hangs
-- #714 (Medium): Stop doesn't silence a One-Shot Sampler hit still in its attack (#242's fix doesn't cover the attack)
+- #714 (Medium - fixed, not yet verified): Stop doesn't silence a One-Shot Sampler hit still in its attack (#242's fix doesn't cover the attack)
 
 ## 44. Consolidate and Freeze renders (5 Medium, 1 Low)
 

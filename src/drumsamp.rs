@@ -180,6 +180,11 @@ impl Plugin for DrumSampler {
                 let nz = if effect == 3 { self.noise() } else { 0.0 };
                 let x = &mut self.v[vi];
                 // the envelope: a short rise, then the decay
+                // (a hit stopped in its attack rises no more: the rise and the stop's fade met at a
+                // level that held until the sample ended - #714)
+                if x.stopping {
+                    x.rising = false;
+                }
                 if x.rising {
                     x.amp += att;
                     if x.amp >= 1.0 {
@@ -297,6 +302,29 @@ mod tests {
         let jump = out.windows(2).fold(0.0f32, |m, w| m.max((w[1] - w[0]).abs()));
         assert!(jump < 0.05, "no sudden step: {jump}");
         assert!(out[1_500..].iter().all(|x| x.abs() < 1e-3), "silent within about 30 ms");
+    }
+
+    /// Stop during a hit's attack fades it out too: with a slow attack it held at a level where
+    /// the rise and the fade met, until the sample ended (#714).
+    #[test]
+    fn stop_in_the_attack_fades_the_hit_out() {
+        let mut d = DrumSampler::new();
+        d.prepare(48_000.0, 512, 2);
+        let tone: Vec<f32> = (0..96_000).map(|i| (i as f32 * 60.0 / 48_000.0 * std::f32::consts::TAU).sin() * 0.8).collect();
+        d.set_sample(Some(Arc::new(Buf(vec![tone.clone(), tone]))));
+        d.set_param("decay", 4_000.0);
+        d.set_param("attack", 200.0);
+        d.note_on(0, 60, 127);
+        let mut io = vec![vec![0.0f32; 512]; 2];
+        d.process(&mut io, 512);
+        d.all_notes_off();
+        let mut last = 1.0f32;
+        for _ in 0..8 {
+            let mut io = vec![vec![0.0f32; 512]; 2];
+            d.process(&mut io, 512);
+            last = io[0].iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        }
+        assert!(last < 1e-4, "silent soon after Stop: {last}");
     }
 
     fn play(set: &[(&str, f32)], note: u8) -> Vec<f32> {

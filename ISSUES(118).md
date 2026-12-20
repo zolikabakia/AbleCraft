@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 616 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 65 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 66 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 8 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 45 | Nothing to verify yet |
+| Open, not fixed (here) | 44 | Nothing to verify yet |
 | Numbered findings | 734 | 616 fully verified (84 %) |
 
 Separately:
@@ -354,7 +354,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 655 | Instruments and effects | Medium | All Sound Off doesn't silence the granular instruments; their release keeps spawning grains (#251's fix doesn't go far enough) | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 16:08 |  |
 | 656 | Instruments and effects | Medium | Loading an impulse response into an existing Convolution Reverb rebuilds it under the engine lock, so the audio drops out | Open | 2026-12-17 21:50 |  |  |
 | 657 | Instruments and effects | Medium | The Convolution Reverb and Time Align go to sleep before their delayed sound comes out | Open | 2026-12-17 21:50 |  |  |
-| 714 | Instruments and effects | Medium | Stop doesn't silence a One-Shot Sampler hit still in its attack (#242's fix doesn't cover the attack) | Open | 2026-12-20 10:42 |  |  |
+| 714 | Instruments and effects | Medium | Stop doesn't silence a One-Shot Sampler hit still in its attack (#242's fix doesn't cover the attack) | Fixed, not yet verified | 2026-12-20 10:42 | 2026-12-20 16:13 |  |
 | 253 | Instruments and effects | Low | The spectral effects move their whole input window every sample | Fixed, not yet verified | 2026-12-04 06:23 | 2026-12-08 00:13 |  |
 | 658 | Instruments and effects | Low | A burst of note-ons can overload one String Physics block (#397 again, in another instrument) | Open | 2026-12-17 21:50 |  |  |
 | 659 | Instruments and effects | Low | Stutter Repeat skips the boundary playback starts on, so its first repeat comes one Interval late | Open | 2026-12-17 21:50 |  |  |

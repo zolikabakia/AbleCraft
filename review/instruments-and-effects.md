@@ -96,10 +96,12 @@ anything `set_param` does counts as audio-thread work.
 
 **Fix:** Also trigger when `cycle == MIN` and `q` is on a boundary, e.g. `(q - offset) % interval < beats_per_sample`.
 
-### - [ ] 714. Stop doesn't silence a One-Shot Sampler hit still in its attack (#242's fix doesn't cover the attack) (Medium)
+### - [x] 714. Stop doesn't silence a One-Shot Sampler hit still in its attack (#242's fix doesn't cover the attack) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-20 10:42 UTC, commit `156ab2cb` (medium review of part 3, files as they stand, asked for one part at a time)
+- **Fixed:** 2026-12-20 16:13 UTC, on top of commit `a06f5aeb`. A One-Shot Sampler voice that is stopping no longer rises in its attack (`rising` is cleared), so the stop's fade only falls and the hit ends; nothing else in the envelope changes.
+- **To verify:** `drumsamp::tests::stop_in_the_attack_fades_the_hit_out`: a hit with a 200 ms attack stopped 10 ms in is silent within about 80 ms. The builder saw it fail with the attack still rising (it held at about -50 dB).
 
 `src/drumsamp.rs:193`: While `rising` is set, each sample adds `att` and then multiplies by `stop_k` (about 0.982), so the level settles at att*k/(1-k) instead of falling; for any attack over about 1.1 ms that is under 1.0, so `rising` never ends and `amp < 1e-4` is never reached. Example: Attack 5 ms, Stop pressed within 5 ms of a hit: the voice holds at about -13 dB until the sample ends (seconds for a long sample); with a 200 ms attack, about -45 dB.
 
