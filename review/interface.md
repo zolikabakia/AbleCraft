@@ -214,10 +214,12 @@ progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(
 
 **Fix:** Build Favorites from the rows before the stem and tag pass, or run that pass only once at the top-level call.
 
-### - [ ] 685. Middle-button panning barely works while the Console or Second Window is open (Medium)
+### - [x] 685. Middle-button panning barely works while the Console or Second Window is open (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 6b, interface: panels and dialogs)
+- **Fixed:** 2026-12-20 13:36 UTC, on top of commit `dc2ed7f2`. The middle button's state (`widgets::MIDDLE`) is kept per window (`ViewportId`): `take_middle_button` files a pass's input under its `raw.viewport_id`, and `middle_drag` and `middle_origin` (now given the context) read the state of the window drawing.
+- **To verify:** `widgets::middle_tests::another_windows_pass_leaves_the_pan_alone`: a main-window press and move, then another window's pass with its own pointer: the main window's pan this frame and its drag origin are as they were. The builder saw it fail with one state for all windows. (A try-out with the Console open is still worth doing.)
 
 `src/widgets.rs:54`: Middle-drag state is one process-wide static reset on every viewport pass; the Console and Second Window are immediate viewports drawn before the main panels (app.rs:7451-7452), so their pass zeroes `delta` before the browser, Arrangement, Session and editors read it, and their pointer positions overwrite `last` and `origin`. Example: open View > Console and middle-drag in the Arrangement: the view barely moves or jumps.
 

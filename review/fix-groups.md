@@ -110,7 +110,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Small per-widget fixes.
 
 - #670 (Medium - fixed, not yet verified): Delete or Cut from an Arrangement clip's right-click menu also removes the Ctrl-picked clips
-- #685 (Medium): Middle-button panning barely works while the Console or Second Window is open
+- #685 (Medium - fixed, not yet verified): Middle-button panning barely works while the Console or Second Window is open
 - #694 (Medium): The Arrangement automation chooser and MIDI mapping reach the wrong control on a plug-in with more than 256 controls (#364's fix doesn't cover them)
 - #668 (Low): The take-lanes button in an Arrangement track header does nothing
 - #679 (Low): The Clip View's envelope target carries over to a clip on another track

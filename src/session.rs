@@ -199,7 +199,7 @@ impl App {
         // through the scenes when it starts on the clip slots
         if let Some(d) = crate::widgets::middle_drag(ui, area) {
             self.session_scroll_x -= d.x;
-            if crate::widgets::middle_origin().is_some_and(|o| slots_rect.contains(o)) {
+            if crate::widgets::middle_origin(ui.ctx()).is_some_and(|o| slots_rect.contains(o)) {
                 self.session_scroll_y -= d.y;
             }
         }

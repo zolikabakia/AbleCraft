@@ -44,13 +44,33 @@ struct Middle {
     delta: Vec2,
 }
 
-static MIDDLE: std::sync::Mutex<Option<Middle>> = std::sync::Mutex::new(None);
+/// One state per window (viewport): the Console and the Second Window are drawn in the same
+/// frame as the main window, and with one state for all, their pass zeroed the main window's
+/// pan and their pointer overwrote its own - the view barely moved or jumped (#685).
+static MIDDLE: std::sync::Mutex<Vec<(egui::ViewportId, Middle)>> = std::sync::Mutex::new(Vec::new());
+
+/// The middle-button state of `viewport`, with `f`.
+fn middle_of<R>(viewport: egui::ViewportId, f: impl FnOnce(&mut Middle) -> R) -> Option<R> {
+    let mut guard = MIDDLE.lock().ok()?;
+    let k = match guard.iter().position(|(v, _)| *v == viewport) {
+        Some(k) => k,
+        None => {
+            guard.push((viewport, Middle::default()));
+            guard.len() - 1
+        }
+    };
+    Some(f(&mut guard[k].1))
+}
 
 /// Takes the middle button's presses and releases out of this frame's input (called from the
-/// input hook, before egui reads it), keeping where the drag began and how far it moved.
+/// input hook, before egui reads it), keeping where the drag began and how far it moved - for
+/// the window this input is for.
 pub fn take_middle_button(raw: &mut egui::RawInput) {
-    let Ok(mut guard) = MIDDLE.lock() else { return };
-    let m = guard.get_or_insert_with(Middle::default);
+    let viewport = raw.viewport_id;
+    middle_of(viewport, |m| take_middle_events(m, raw));
+}
+
+fn take_middle_events(m: &mut Middle, raw: &mut egui::RawInput) {
     m.delta = Vec2::ZERO;
     raw.events.retain(|e| match e {
         egui::Event::PointerMoved(p) => {
@@ -82,11 +102,7 @@ pub fn take_middle_button(raw: &mut egui::RawInput) {
 /// with it like a hand moving the page - the content follows the pointer, in every direction -
 /// and the pointer shows a closed hand while it lasts.
 pub fn middle_drag(ui: &Ui, r: Rect) -> Option<Vec2> {
-    let d = {
-        let guard = MIDDLE.lock().ok()?;
-        let m = guard.as_ref()?;
-        (m.down && r.contains(m.origin)).then_some(m.delta)?
-    };
+    let d = middle_of(ui.ctx().viewport_id(), |m| (m.down && r.contains(m.origin)).then_some(m.delta)).flatten()?;
     ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
     if d != Vec2::ZERO {
         ui.ctx().request_repaint();
@@ -106,10 +122,9 @@ impl egui::Plugin for MiddlePan {
     }
 }
 
-/// Where the middle-button drag under way began.
-pub fn middle_origin() -> Option<Pos2> {
-    let guard = MIDDLE.lock().ok()?;
-    guard.as_ref().filter(|m| m.down).map(|m| m.origin)
+/// Where the middle-button drag under way in the window `ctx` is drawing began.
+pub fn middle_origin(ctx: &egui::Context) -> Option<Pos2> {
+    middle_of(ctx.viewport_id(), |m| m.down.then_some(m.origin)).flatten()
 }
 
 #[allow(non_snake_case)]
@@ -789,22 +804,46 @@ mod middle_tests {
 
     /// A middle-button drag never reaches the widgets (no clip, knob or divider moves with it),
     /// and the pan sees how far the pointer went while it was down.
+    // (each test in a window of its own: the tests run side by side)
+    fn ev(viewport: egui::ViewportId, e: egui::Event) -> egui::RawInput {
+        egui::RawInput { viewport_id: viewport, events: vec![e], ..Default::default() }
+    }
+
+    fn button(pressed: bool, x: f32) -> egui::Event {
+        egui::Event::PointerButton { pos: pos2(x, 10.0), button: egui::PointerButton::Middle, pressed, modifiers: Default::default() }
+    }
+
     #[test]
     fn a_middle_drag_pans_and_stays_away_from_widgets() {
-        let ev = |e: egui::Event| egui::RawInput { events: vec![e], ..Default::default() };
-        let button = |pressed, x: f32| egui::Event::PointerButton { pos: pos2(x, 10.0), button: egui::PointerButton::Middle, pressed, modifiers: Default::default() };
-        let mut press = ev(button(true, 100.0));
+        let w = egui::ViewportId::from_hash_of("middle test 1");
+        let mut press = ev(w, button(true, 100.0));
         take_middle_button(&mut press);
         assert!(press.events.is_empty(), "the press is taken out");
-        assert_eq!(middle_origin(), Some(pos2(100.0, 10.0)));
-        let mut moved = ev(egui::Event::PointerMoved(pos2(60.0, 30.0)));
+        assert_eq!(middle_of(w, |m| m.down.then_some(m.origin)).flatten(), Some(pos2(100.0, 10.0)));
+        let mut moved = ev(w, egui::Event::PointerMoved(pos2(60.0, 30.0)));
         take_middle_button(&mut moved);
         assert_eq!(moved.events.len(), 1, "moves still reach egui");
-        let d = MIDDLE.lock().ok().and_then(|g| g.as_ref().map(|m| m.delta)).unwrap_or_default();
+        let d = middle_of(w, |m| m.delta).unwrap_or_default();
         assert!(d.x < 0.0 && d.y > 0.0, "{d:?}");
-        let mut release = ev(button(false, 60.0));
+        let mut release = ev(w, button(false, 60.0));
         take_middle_button(&mut release);
-        assert!(release.events.is_empty() && middle_origin().is_none());
+        assert!(release.events.is_empty() && middle_of(w, |m| m.down).is_some_and(|d| !d));
+    }
+
+    /// Another window's pass (the Console, the Second Window) between the main window's input
+    /// and its views leaves the main window's pan as it was: one state for all zeroed it, and
+    /// the other window's pointer moved its origin (#685).
+    #[test]
+    fn another_windows_pass_leaves_the_pan_alone() {
+        let main = egui::ViewportId::from_hash_of("middle test main");
+        let console = egui::ViewportId::from_hash_of("middle test console");
+        take_middle_button(&mut ev(main, button(true, 100.0)));
+        take_middle_button(&mut ev(main, egui::Event::PointerMoved(pos2(60.0, 30.0))));
+        // the console's own pass, with its own pointer
+        take_middle_button(&mut ev(console, egui::Event::PointerMoved(pos2(5.0, 5.0))));
+        let (d, origin) = middle_of(main, |m| (m.delta, m.origin)).unwrap();
+        assert_eq!(d, egui::vec2(-40.0, 20.0), "the main window's pan this frame");
+        assert_eq!(origin, pos2(100.0, 10.0), "where its drag began");
     }
 }
 
