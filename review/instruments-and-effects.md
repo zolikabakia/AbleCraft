@@ -93,10 +93,12 @@ anything `set_param` does counts as audio-thread work.
 
 **Fix:** Clear and fill only the `n + 1` samples the loop reads, or fill lazily as the Duo's `ks_lo` does.
 
-### - [ ] 659. Stutter Repeat skips the boundary playback starts on, so its first repeat comes one Interval late (Low)
+### - [x] 659. Stutter Repeat skips the boundary playback starts on, so its first repeat comes one Interval late (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 4, instruments and effects)
+- **Fixed:** 2026-12-20 18:29 UTC, on top of commit 66de18bb. Stutter Repeat counts the first Interval line when playback starts on it (within one sample); started between two lines it still waits for the next. The golden sound of Stutter Repeat (beat_repeat, beat_repeat@moved) re-recorded: its render starts on a line, so it now repeats from there
+- **To verify:** fx3::tests::a_stutter_starts_on_the_line_playback_starts_on (fails without the fix: nothing repeats from beat 1); golden::every_device_sounds_as_recorded with the re-recorded beat_repeat entries
 
 `src/fx3.rs:785`: `set_transport` sets `cycle = i64::MIN` while stopped; on the first sample `cyc != self.cycle` is true but the `self.cycle != i64::MIN` guard stops the capture. Example: Interval 4 Bars, Chance 100 %, playback from bar 1: nothing repeats until bar 5.
 

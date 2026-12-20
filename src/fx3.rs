@@ -798,7 +798,11 @@ impl Plugin for StutterRepeat {
             let q = self.quarters + i as f64 * beats_per_sample;
             let cyc = ((q - offset) / interval).floor() as i64;
             if q >= offset && cyc != self.cycle {
-                if self.cycle != i64::MIN && self.rng.next() < chance {
+                // (the first boundary counts when playback starts on it: from bar 1, the first
+                // repeat came one Interval late; started between two, it waits for the next -
+                // #659)
+                let on_line = (q - offset).rem_euclid(interval) < beats_per_sample + 1e-9;
+                if (self.cycle != i64::MIN || on_line) && self.rng.next() < chance {
                     self.slice = ((grid * 60.0 / self.tempo * self.sr as f64) as usize).clamp(16, cap);
                     self.left = ((gate_b * 60.0 / self.tempo * self.sr as f64) as usize).max(self.slice);
                     self.rec = 0;
@@ -939,6 +943,31 @@ mod tests {
         let a = io[0][start + 6000 + 10];
         assert!((a - b).abs() < 1e-3, "then repeated: {a} vs {b}");
         assert!(io[0][start + 12000 + 10].abs() < 1e-6, "silent after the gate");
+    }
+
+    /// #659: playback started on an Interval line repeats from that line, not one Interval
+    /// later; started between two lines, it waits for the next.
+    #[test]
+    fn a_stutter_starts_on_the_line_playback_starts_on() {
+        let run_from = |quarters: f64| -> Vec<f32> {
+            let mut s = StutterRepeat::new();
+            s.prepare(48000.0, 48000, 2);
+            assert!(s.set_param("chance", 100.0));
+            s.set_param("interval", 3.0); // every beat
+            s.set_param("grid", 1.0); // a sixteenth slice
+            s.set_param("gate", 4.0); // for a beat
+            s.set_transport(&Transport { playing: true, tempo: 120.0, quarters, ..Default::default() });
+            let ramp: Vec<f32> = (0..24000).map(|i| i as f32 / 24000.0).collect();
+            let mut io = vec![ramp.clone(), ramp];
+            s.process(&mut io, 24000);
+            io.swap_remove(0)
+        };
+        let ramp = |i: usize| i as f32 / 24000.0;
+        let out = run_from(0.0);
+        assert!((out[6000 + 10] - ramp(10)).abs() < 1e-3, "repeated from the first line: {} vs {}", out[6000 + 10], ramp(10));
+        // between lines: nothing until the next one (a beat is 24,000 samples here)
+        let out = run_from(0.5);
+        assert!((out[6000 + 10] - ramp(6010)).abs() < 1e-6, "untouched before the next line");
     }
 }
 
