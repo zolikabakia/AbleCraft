@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(71).md`](../ISSUES(71).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(73).md`](../ISSUES(73).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-20 21:10 UTC: the open, partly fixed and fixed-but-unverified findings of `ISSUES(71).md` in their groups (fix run 1 marked most of them fixed; 70 of those verified and removed, see `FIXED.md`).
+As of 2026-12-20 21:10 UTC: the open, partly fixed and fixed-but-unverified findings of `ISSUES(73).md` in their groups (fix run 1 marked most of them fixed; 70 of those verified and removed, see `FIXED.md`).
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
@@ -55,11 +55,11 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Run the plug-in shutdown on every exit path and keep folder settings set on purpose.
 
 - #183 (Low - fixed, not yet verified): After a plug-in was loaded, a window error is lost and the exit code is 0
-- #727 (Medium - fixed, not yet verified): The fix for the window going black after a plug-in editor opens or closes works only on Windows
+- #727 (Medium - fixed in part: EGL with a GLX plug-in not restored): The fix for the window going black after a plug-in editor opens or closes works only on Windows
 - #737 (Medium - held back): Rescan Plug-Ins loads every plug-in on the interface thread, the known hanging one too, so it can freeze AbleCraft for good (#652 again)
 - #739 (Medium - held back): Quitting during the first plug-in scan leaves the bundle being loaded on the skip list for good (#652's fix brought it)
 
-## 6. Interface details (1 Medium, 3 Low)
+## 6. Interface details (2 Medium, 4 Low)
 
 **Shared fix:** Small per-widget fixes.
 
@@ -67,6 +67,8 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #531 (Low - fixed, not yet verified): Velocity Ramp uses the old values on the frame they are dragged or reset
 - #424 (Low - fixed, not yet verified): An effect added to an empty drum pad names its chain after the wrong note
 - #753 (Medium): Selecting another track without an edit keeps the old device number, which then names a device on the new track
+- #758 (Medium - held back): Holding Nudge Up or Down takes the engine lock every frame, so the window stutters (#82, #290 again)
+- #759 (Low): Add Interval near the top or bottom of the note range adds exact copies of existing notes
 
 ## 48. Browser: favorites, tags and Show Similar Files (2 Medium)
 

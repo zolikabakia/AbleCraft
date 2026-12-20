@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(71).md`](../ISSUES(71).md).
+progress and the Work list of every finding are in [`ISSUES(73).md`](../ISSUES(73).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 
@@ -73,7 +73,7 @@ progress and the Work list of every finding are in [`ISSUES(71).md`](../ISSUES(7
 
 ### - [x] 727. The fix for the window going black after a plug-in editor opens or closes works only on Windows (Medium)
 
-- **Status:** Fixed, not yet verified
+- **Status:** Fixed in part (EGL with a GLX plug-in not restored)
 - **Found:** 2026-12-20 11:02 UTC, commit `156ab2cb` (medium review of part 6b, files as they stand, asked for one part at a time)
 - **Fixed:** 2026-12-20 15:35 UTC, on top of commit `b0c4cf3e`. `GlKeep` saves and restores the current OpenGL context on every shipped system: WGL on Windows as before, EGL or GLX on Linux (looked up with `dlopen`/RTLD_NOLOAD only in libraries the program already loaded, so nothing is loaded and a system without one is fine), CGL on macOS; the save/restore logic is shared, behind a per-system `sys` module.
 - **To verify:** `glkeep::tests::the_context_comes_back_after_a_switch` (a stand-in context switched to a plug-in's, or to none, is current again when the keep ends; seen failing with the restore off) and `glkeep::tests::every_shipped_system_keeps_the_context` (fails on any system whose `sys` module keeps nothing: before the fix, Linux and both Macs - checked by CI there). The real case is try-out 727 in docs/TRY-OUTS.md.
@@ -82,6 +82,7 @@ progress and the Work list of every finding are in [`ISSUES(71).md`](../ISSUES(7
 
 **Fix:** Add a GLX/EGL save and restore (glXGetCurrentContext/glXMakeCurrent, eglGetCurrentContext/eglMakeCurrent) and a CGL one (CGLGetCurrentContext/CGLSetCurrentContext), or make the eframe context current again after each plug-in editor call there; try it on each platform.
 - **Re-checked 2026-12-20 21:20 UTC (validation of fix run 1, `6800a772`):** the shared save/restore logic is proven on Windows (`GlKeep::drop` without `make_current` fails `the_context_comes_back_after_a_switch`); the new EGL/GLX/CGL code runs only on Linux and macOS, where `every_shipped_system_keeps_the_context` passes in CI, but no check has shown it failing without the fix. Stays for try-out 727.
+- **Re-checked 2026-12-21 00:20 UTC (medium review of part 6b, cycle 2, `5cddfc23`):** not fully fixed. On Linux, `glkeep::current()` checks EGL first and returns as soon as EGL has a context; EGL keeps its own current context when a plug-in makes a GLX context current, so after the call `current()` still equals the saved EGL state and `Drop` skips `make_current`, while libglvnd sends GL calls to the API made current last (GLX). With eframe on EGL (its default on Wayland and X11) and a JUCE or VSTGUI editor drawing with GLX, the window still goes black: the #727 symptom. Fix: save both the EGL and GLX states and, on drop, restore AbleCraft's API whenever either differs (or always make the saved API current). Status: fixed in part.
 
 ### - [ ] 757. A return track's Solo button lights up but changes nothing heard (Medium)
 
@@ -91,3 +92,22 @@ progress and the Work list of every finding are in [`ISSUES(71).md`](../ISSUES(7
 `src/arrange.rs:2644`: The engine's `any_solo` (engine.rs:3774) looks only at `song.tracks`, and `mix_out` never mutes a return, so a soloed return neither isolates itself nor mutes anything (the mixer strip, session.rs:2345, the same); #681 and #682 clear the returns' solos, but that state has no effect on the sound. Example: click S on Return A while tracks play: it lights up and every track still plays through Main.
 
 **Fix:** Either make a return's solo mute the other tracks' direct outputs while keeping their sends (as the original does), or don't offer Solo on returns; a test.
+
+### - [ ] 758. Holding Nudge Up or Down takes the engine lock every frame, so the window stutters (#82, #290 again) (Medium)
+
+- **Status:** Open (held back: came back after a fix)
+- **Found:** 2026-12-21 00:20 UTC, commit `5cddfc23` (medium review of part 6b, cycle 2, files as they stand)
+- **Held back:** 2026-12-21 UTC. It came back after a fix (#82's and #290's lock-free control bar), so, as the person asked, it is left out of the next fix run; the person decides when it goes back to the builder.
+
+`src/controlbar.rs:470`: `if held { self.engine.lock().nudge = ... }` runs every frame while the button is down, against the rule that the control bar never waits for the engine lock (#82, #290, `settings_and_the_control_bar_wait_for_no_lock`). Example: hold Nudge Up during playback while the engine holds its lock for a long block, a device change or a sync: every frame blocks for the whole hold.
+
+**Fix:** Lock and write `nudge` only when `held` changes (press or release), or pass it through an atomic or the command queue; extend the lock-free test to a held Nudge.
+
+### - [ ] 759. Add Interval near the top or bottom of the note range adds exact copies of existing notes (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-21 00:20 UTC, commit `5cddfc23` (medium review of part 6b, cycle 2, files as they stand)
+
+`src/clippanel.rs:885`: The new note's pitch is clamped to 0..127 instead of skipped (`Note { pitch: (pitch + iv).clamp(0, 127), ..nc.notes[k] }`), so it lands on the original pitch or on a note already there. Example: a note at 127 (or 120 with +12) gets Add Interval +12: two identical notes play together, a doubled hit, and the stacked note is hard to see or pick.
+
+**Fix:** Skip a note whose shifted pitch falls outside 0..=127, and one that would duplicate a note at the same start and pitch; a test.
