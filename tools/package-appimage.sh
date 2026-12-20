@@ -99,6 +99,11 @@ echo "made dist/$PKG.tar.gz"
 if "$BIN" --docs "$WORK/docs" >/dev/null && [ -f "$WORK/docs/AbleCraft-Manual.pdf" ]; then
     cp "$WORK/docs/AbleCraft-Manual.pdf" "dist/AbleCraft-$VERSION-Manual.pdf"
     echo "made dist/AbleCraft-$VERSION-Manual.pdf"
+elif [ -n "${REQUIRE_MANUAL:-}" ]; then
+    # (the release notes promise the manual: with REQUIRE_MANUAL set - as CI does - no PDF fails
+    # the build, rather than a release coming out without it - #734)
+    echo "the manual PDF couldn't be written, and REQUIRE_MANUAL is set" >&2
+    exit 1
 else
     echo "the manual PDF couldn't be written (the packages are made)" >&2
 fi

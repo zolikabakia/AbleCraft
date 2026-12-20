@@ -157,7 +157,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #308 (Low - fixed, not yet verified): The review workflow can miss its fix-list issue and open a duplicate
 - #430 (Low - fixed, not yet verified): A push to main can cancel main's own release halfway through its upload
 - #732 (High - fixed, not yet verified): The tests run only on Linux, so a release can go out broken on Windows or either Mac
-- #734 (Low): A release can come out without the manual PDF its notes promise
+- #734 (Low - fixed, not yet verified): A release can come out without the manual PDF its notes promise
 
 ## 5. Audio thread: allocations, locks, thread starts and panics (4 Medium, 2 Low)
 

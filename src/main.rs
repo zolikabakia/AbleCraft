@@ -683,6 +683,18 @@ mod packaging_tests {
         }
     }
 
+    /// A release never comes out without the manual PDF its notes promise: CI's Linux build
+    /// asks for it (REQUIRE_MANUAL), and the AppImage script fails without it then (#734).
+    #[test]
+    fn a_release_needs_its_manual() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let (Ok(yml), Ok(sh)) = (std::fs::read_to_string(root.join(".github/workflows/build.yml")), std::fs::read_to_string(root.join("tools/package-appimage.sh"))) else { return };
+        let linux = yml.split("\n  linux:").nth(1).and_then(|j| j.split("\n  windows:").next()).expect("the Linux job");
+        assert!(linux.contains("REQUIRE_MANUAL: \"1\""), "the Linux build asks for the manual");
+        let manual = sh.split("--docs").nth(1).expect("the manual step");
+        assert!(manual.contains("REQUIRE_MANUAL") && manual.contains("exit 1"), "no PDF fails the build when it's asked for");
+    }
+
     /// The build script watches the branch refs where git keeps them in a linked worktree too
     /// (the shared git folder), so a new commit there updates the version shown (#731).
     #[test]
