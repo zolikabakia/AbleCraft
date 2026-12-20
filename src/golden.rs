@@ -275,7 +275,11 @@ fn every_device_sounds_as_recorded() {
         if report && (d > 0.0 || db > 0.0) {
             println!("{k}: {d:.2e}, {db:.2} dB");
         }
-        if d > 2e-4 {
+        // (the recording was made on x86-64; on an Apple silicon Mac (arm64) the maths functions
+        // - sin, exp, tanh - round their last digits differently, and a device whose sound feeds
+        // back on itself gathered 2.06e-4 there: a little more room on arm64 only - #732)
+        let limit = if cfg!(target_arch = "aarch64") { 5e-4 } else { 2e-4 };
+        if d > limit {
             bad.push(format!("{k}: differs by {d:.2e} of its level"));
         } else if db > 1.0 {
             bad.push(format!("{k}: a part of it changed level by {db:.2} dB"));

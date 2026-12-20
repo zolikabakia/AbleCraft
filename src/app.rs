@@ -9262,9 +9262,11 @@ mod app_tests {
         app.sel.set_editor(Some(ClipSel::Slot(t, 1)));
         app.sel.set_notes(vec![0]);
         app.pr_focus = false;
+        // (the entry with its keys as this system writes them: "Del" here, "⌦" on macOS)
+        let delete = format!("Delete {}", crate::commands::keys("edit.delete"));
         let mut view = |ui: &mut egui::Ui| eframe::App::ui(&mut app, ui, &mut frame);
         assert!(h.click_label("Edit", &mut view), "the menu bar shows Edit: {:?}", h.labels());
-        assert!(h.click_label("Delete Del", &mut view), "the Edit menu shows Delete: {:?}", h.labels());
+        assert!(h.click_label(&delete, &mut view), "the Edit menu shows Delete: {:?}", h.labels());
         h.frame(vec![], &mut view);
         drop(view);
         assert!(app.song.tracks[t].slots[1].is_none(), "the clip picked last went: {:?}", app.song.tracks[t].slots[1].as_ref().map(|c| c.notes.len()));
@@ -9280,7 +9282,7 @@ mod app_tests {
         let mut view = |ui: &mut egui::Ui| eframe::App::ui(&mut app, ui, &mut frame);
         h.frame(vec![], &mut view);
         assert!(h.click_label("Edit", &mut view), "the menu bar shows Edit: {:?}", h.labels());
-        assert!(h.click_label("Delete Del", &mut view), "the Edit menu shows Delete: {:?}", h.labels());
+        assert!(h.click_label(&delete, &mut view), "the Edit menu shows Delete: {:?}", h.labels());
         h.frame(vec![], &mut view);
         drop(view);
         let c = app.song.tracks[t].slots[0].as_ref().expect("the clip stays");

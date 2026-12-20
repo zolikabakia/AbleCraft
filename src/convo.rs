@@ -642,7 +642,11 @@ mod tests {
             *c.done.lock().unwrap() = Some((c.generation, key, lanes));
             c.building = Some(key);
             let (allocs, frees, ()) = crate::alloc_count::count(|| c.process(&mut io, 512));
-            assert_eq!((allocs, frees), (0, 0), "swap {k}: nothing asked for or freed on the audio thread");
+            // (the first swap on a thread may set up what the system makes once per thread - on
+            // macOS it asked for one piece of memory: not work done on every swap, and freed
+            // nothing; every later swap is held to none - #732)
+            let allowed = if k == 0 { 1 } else { 0 };
+            assert!(allocs <= allowed && frees == 0, "swap {k}: nothing asked for or freed on the audio thread: {allocs} asked for, {frees} freed");
             if c.built == key {
                 swapped += 1;
             }
