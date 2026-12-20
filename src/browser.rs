@@ -169,6 +169,18 @@ fn fav_key(r: &Row) -> String {
     }
 }
 
+/// The names row `r`'s own tags can be kept under: the name shown and, for a sample, its other
+/// form - with the extension, or without it. Add... keeps a tag under the name shown, which Show
+/// File Extensions changes (#625, #686).
+fn tag_keys(r: &Row, show_ext: bool) -> Vec<String> {
+    let mut keys = vec![r.name.clone()];
+    if let Some(BrowserItem::Sample(p)) = &r.item {
+        let other = if show_ext { r.name.rsplit_once('.').map(|(s, _)| s.to_string()) } else { p.extension().map(|e| format!("{}.{}", r.name, e.to_string_lossy())) };
+        keys.extend(other.filter(|o| *o != r.name));
+    }
+    keys
+}
+
 /// A row for a favorite file (a sample, a kit, a Set, a preset, a groove or a tuning, wherever it
 /// lies), by its extension; None for a file AbleCraft doesn't list.
 fn file_row(p: &std::path::Path) -> Option<Row> {
@@ -936,8 +948,9 @@ impl App {
                     if let Some(p) = k.strip_prefix("file:").map(std::path::Path::new)
                         && !seen.contains(k)
                         && p.is_file()
-                        && let Some(r) = file_row(p) {
+                        && let Some(mut r) = file_row(p) {
                             seen.insert(k.clone());
+                            self.own_tags_and_name(&mut r);
                             rows.push(r);
                         }
                 }
@@ -1039,27 +1052,36 @@ impl App {
             }
             _ => {}
         }
-        // tags the person added themselves form their own filter group
+        // (Favorites' rows from the other lists have been through this already: a second pass cut
+        // a name with a dot in it again - 'Snare 1.5' became 'Snare 1' - #684)
+        if loc != "Favorites" {
+            for r in rows.iter_mut() {
+                self.own_tags_and_name(r);
+            }
+        }
+        (rows, note)
+    }
+
+    /// A row's own tags (the person's, as their own filter group) and the name it shows (without
+    /// the extension when Show File Extensions is off). Once per row.
+    fn own_tags_and_name(&self, r: &mut Row) {
         // (under the file's full name or its name without the extension: Add... keeps them under
         // the name shown, which Show File Extensions changes - #625)
-        for r in rows.iter_mut() {
-            let stem = matches!(r.item, Some(BrowserItem::Sample(_))).then(|| r.name.rsplit_once('.').map(|(s, _)| s.to_string())).flatten();
-            for key in std::iter::once(&r.name).chain(stem.as_ref()) {
-                if let Some(ts) = self.prefs.user_tags.get(key) {
-                    for t in ts {
-                        if !r.tags.iter().any(|(g, x)| *g == "My Tags" && x == t) {
-                            r.tags.push(("My Tags", t.clone()));
-                        }
+        let stem = matches!(r.item, Some(BrowserItem::Sample(_))).then(|| r.name.rsplit_once('.').map(|(s, _)| s.to_string())).flatten();
+        for key in std::iter::once(&r.name).chain(stem.as_ref()) {
+            if let Some(ts) = self.prefs.user_tags.get(key) {
+                for t in ts {
+                    if !r.tags.iter().any(|(g, x)| *g == "My Tags" && x == t) {
+                        r.tags.push(("My Tags", t.clone()));
                     }
                 }
             }
-            // Content Options > Show File Extensions
-            if !self.prefs.show_ext
-                && let Some(stem) = stem {
-                    r.name = stem;
-                }
         }
-        (rows, note)
+        // Content Options > Show File Extensions
+        if !self.prefs.show_ext
+            && let Some(stem) = stem {
+                r.name = stem;
+            }
     }
 
     pub fn browser(&mut self, ui: &mut egui::Ui) {
@@ -1288,7 +1310,10 @@ impl App {
             rows = out;
         }
         // the selected item's tags show in a "Tags:" row above the preview strip (like the original)
-        let sel_tags: Option<Vec<String>> = self.browser_sel.as_ref().and_then(|s| rows.iter().find(|r| &r.name == s)).map(|r| {
+        let sel_row = self.browser_sel.as_ref().and_then(|s| rows.iter().find(|r| &r.name == s));
+        // (the names its own tags can be kept under: the one shown and the other form - #686)
+        let sel_keys: Vec<String> = sel_row.map(|r| tag_keys(r, self.prefs.show_ext)).unwrap_or_default();
+        let sel_tags: Option<Vec<String>> = sel_row.map(|r| {
             let mut v: Vec<String> = vec![];
             for (sec, t) in &r.tags {
                 if !matches!(*sec, "Format" | "Creator" | "Function" | "Content") && !v.contains(t) {
@@ -1304,7 +1329,9 @@ impl App {
             let tp = p.with_clip_rect(tr);
             tp.line_segment([tr.left_top(), tr.right_top()], Stroke::new(1.0, DIVIDER()));
             tp.text(pos2(tr.left() + 7.0, tr.center().y), Align2::LEFT_CENTER, "Tags:", FontId::proportional(12.0), ITEM_TXT());
-            let mine: Vec<String> = self.prefs.user_tags.get(&sel_name).cloned().unwrap_or_default();
+            // (yours under either name: one added with extensions shown is still yours, and can
+            // still be removed, with them hidden - #686)
+            let mine: Vec<String> = sel_keys.iter().filter_map(|k| self.prefs.user_tags.get(k)).flatten().cloned().collect();
             let mut x = tr.left() + 46.0;
             for t in tags {
                 let w = ui.painter().layout_no_wrap(t.clone(), FontId::proportional(12.0), TEXT()).size().x + 8.0;
@@ -1318,8 +1345,10 @@ impl App {
                     self.hint(&resp, "Your Tag", "A tag you added. Right-click to remove it from this item.");
                     egui::Popup::context_menu(&resp).style(crate::menus::dark_menu).show(|ui| {
                         if ui.button("Remove Tag").clicked() {
-                            if let Some(v) = self.prefs.user_tags.get_mut(&sel_name) {
-                                v.retain(|x| x != t);
+                            for k in &sel_keys {
+                                if let Some(v) = self.prefs.user_tags.get_mut(k) {
+                                    v.retain(|x| x != t);
+                                }
                             }
                             self.prefs.user_tags.retain(|_, v| !v.is_empty());
                             self.prefs.save();
@@ -2705,6 +2734,46 @@ mod tag_and_key_tests {
         app.prefs.show_ext = true;
         assert_eq!(mine(&app, "kick.wav"), vec!["Dry", "Punchy"], "extensions shown");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// With extensions hidden, a favorite sample whose name has a dot in it keeps its whole name
+    /// in Favorites (it was cut a second time - #684).
+    #[test]
+    fn favorites_keep_names_with_dots() {
+        let mut app = App::for_tests();
+        let td = crate::test_dir::TestDir::new("fav-dots");
+        let wav = td.path().join("Snare 1.5.wav");
+        std::fs::write(&wav, b"RIFF").unwrap();
+        app.sample_files = vec![wav.clone()];
+        app.prefs.show_ext = false;
+        app.prefs.favorites = vec![format!("file:{}", wav.display())];
+        let (rows, _) = app.rows_for("Favorites");
+        let names: Vec<String> = rows.iter().map(|r| r.name.clone()).collect();
+        assert!(names.contains(&"Snare 1.5".to_string()), "the whole name: {names:?}");
+        assert!(!names.contains(&"Snare 1".to_string()), "not cut twice: {names:?}");
+    }
+
+    /// A tag added with extensions shown stays yours with them hidden: its chip has the Remove
+    /// Tag menu, and Remove Tag takes it off (#686).
+    #[test]
+    fn a_tag_added_either_way_can_be_removed() {
+        let mut app = App::for_tests();
+        let td = crate::test_dir::TestDir::new("tags-remove");
+        std::fs::write(td.path().join("kick.wav"), b"RIFF").unwrap();
+        // added while extensions were shown (kept under "kick.wav"); now they're hidden
+        app.prefs.user_tags.insert("kick.wav".into(), vec!["Punchy".into()]);
+        app.prefs.show_ext = false;
+        app.browser_cat = format!("folder:{}", td.path().display());
+        app.browser_sel = Some("kick".into());
+        let mut h = crate::testui::Harness::new(900.0, 700.0);
+        let mut view = |ui: &mut egui::Ui| app.browser(ui);
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        let chip = h.rect_of(Id::new(("busertag", "Punchy"))).expect("the tag's chip is yours, with its menu");
+        h.click(chip.center(), true, &mut view);
+        assert!(h.click_label("Remove Tag", &mut view), "the menu offers Remove Tag");
+        drop(view);
+        assert!(app.prefs.user_tags.values().all(|v| !v.contains(&"Punchy".to_string())), "the tag is gone: {:?}", app.prefs.user_tags);
     }
 
     #[test]

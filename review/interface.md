@@ -213,10 +213,12 @@ progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(
 
 **Fix:** Store favorites by identity (file path, plug-in id or preset index) and build the Favorites rows from every source.
 
-### - [ ] 684. With file extensions hidden, Favorites cuts sample names that contain dots (Low)
+### - [x] 684. With file extensions hidden, Favorites cuts sample names that contain dots (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 6b, interface: panels and dialogs)
+- **Fixed:** 2026-12-20 17:45 UTC, on top of commit 784b6b07. The browser's own-tags and shown-name pass (now App::own_tags_and_name) runs once per row: Favorites' rows from the other lists, already through it, aren't cut again; its rows built from paths get it once
+- **To verify:** browser::tag_and_key_tests::favorites_keep_names_with_dots (fails without the fix: 'Snare 1.5.wav' shows as 'Snare 1')
 
 `src/browser.rs:874`: Favorites reuses `rows_for("All")`, which has already replaced each name with its stem, then strips again from the last dot (line 980). Example: 'Snare 1.5.wav', stored as 'Snare 1.5', shows as 'Snare 1', loses its red dot, offers Add instead of Remove, and its tags are looked up under 'Snare 1'.
 
@@ -233,10 +235,12 @@ progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(
 
 **Fix:** Keep one state per ViewportId, or ignore input that isn't for the root viewport.
 
-### - [ ] 686. A tag you added can't be removed after Show File Extensions is switched (#625's fix covers only showing it) (Low)
+### - [x] 686. A tag you added can't be removed after Show File Extensions is switched (#625's fix covers only showing it) (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 6b, interface: panels and dialogs)
+- **Fixed:** 2026-12-20 17:45 UTC, on top of commit 784b6b07, with #684. The Tags row gathers your own tags under both forms of a sample's name (with and without the extension, tag_keys) and Remove Tag takes the tag off both
+- **To verify:** browser::tag_and_key_tests::a_tag_added_either_way_can_be_removed (fails without the fix: a tag added as kick.wav shows on 'kick' with no Remove Tag menu)
 
 `src/browser.rs:1238`: Rows show tags kept under both the full name and the stem (#625), but the Tags row looks up only `user_tags[sel_name]` for your own chips, and Remove Tag edits only that key. Example: add 'Punchy' to kick.wav with extensions shown, then hide extensions: 'kick' still shows Punchy, drawn as a built-in tag with no menu, so it can't be removed.
 
