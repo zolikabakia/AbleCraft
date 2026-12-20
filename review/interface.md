@@ -409,10 +409,12 @@ progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(
 
 **Fix:** Put the rows in a ScrollArea, or add a '+N more' row with paging.
 
-### - [ ] 730. The control bar's position and loop fields can read one sixteenth early ('1.4.4' for '2.1.1') (Low)
+### - [x] 730. The control bar's position and loop fields can read one sixteenth early ('1.4.4' for '2.1.1') (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-20 11:02 UTC, commit `156ab2cb` (medium review of part 6b, files as they stand, asked for one part at a time)
+- **Fixed:** 2026-12-20 18:01 UTC, on top of commit 7f3425d3. The control bar's position and loop fields take their bar, beat and sixteenth from widgets::bbs_parts (whole MIDI ticks, as every other display), through field_parts; typed edits start from those parts
+- **To verify:** controlbar::typed_value_tests::the_fields_read_positions_as_the_other_displays_do (fails with the old floors: 3.9999999 beats read [1, 4, 5])
 
 `src/controlbar.rs:148`: `bbs_field` works out bars, beats and sixteenths with its own floating-point floors (only the sixteenth gets a 1e-6 nudge); `widgets::bbs_parts`, which rounds to whole MIDI ticks first to fix exactly this, isn't used here, and typed or dragged edits start from these parts. Example: a position of 3.9999999 beats in 4/4 reads '1.4.4' where other displays read '2.1.1'; typing '2' in its bar part then gives 7.75 beats, not 4.
 

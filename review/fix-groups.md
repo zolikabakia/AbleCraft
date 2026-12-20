@@ -123,7 +123,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #725 (Medium - fixed, not yet verified): The Groove Pool's '1/8T' Base sets a 1/16-triplet grid
 - #728 (Low): A drum pad's FX chips and + button run under its Send A/B boxes, and clicks go to the wrong control
 - #729 (Low): The kit's Chain List drops the pads that don't fit, with no scrolling
-- #730 (Low): The control bar's position and loop fields can read one sixteenth early ('1.4.4' for '2.1.1')
+- #730 (Low - fixed, not yet verified): The control bar's position and loop fields can read one sixteenth early ('1.4.4' for '2.1.1')
 
 ## 48. Browser: favorites, tags and Show Similar Files (4 Medium, 3 Low)
 

@@ -141,17 +141,23 @@ fn field_focus(ui: &mut egui::Ui, id: Id, resp: &egui::Response) -> (bool, Optio
 /// The most bars a position or length field goes to (four digits fit its first part).
 const MAX_BARS: f64 = 9999.0;
 
+/// A control-bar field's bar, beat and sixteenth for `beat` (counted from 1 for a position, from
+/// 0 for a length): from whole MIDI ticks, as every other display reads them. Its own floors
+/// read 3.9999999 beats as '1.4.4' where the rest read '2.1.1', and typed edits started there
+/// (#730).
+fn field_parts(beat: f64, bl: f64, length: bool) -> [i64; 3] {
+    let off = if length { 0 } else { 1 };
+    let (bars, beats, six) = crate::widgets::bbs_parts(beat, bl);
+    [bars + off, beats + off, six + off]
+}
+
 /// `reset` is what a double-click on any part sets (position and loop start: bar 1; loop
 /// length: 4 bars).
 #[allow(clippy::too_many_arguments)]
 fn bbs_field(ui: &mut egui::Ui, p: &egui::Painter, id: Id, r: Rect, beat: f64, bl: f64, length: bool, editable: bool, reset: f64) -> (Option<f64>, Option<egui::Response>) {
     let b = beat.max(0.0);
-    let bars = (b / bl).floor();
-    let in_bar = b - bars * bl;
-    let beats = in_bar.floor();
-    let six = ((in_bar - beats) * 4.0 + 1e-6).floor();
     let off = if length { 0 } else { 1 };
-    let parts = [bars as i64 + off, beats as i64 + off, six as i64 + off];
+    let parts = field_parts(b, bl, length);
     let unit = [bl, 1.0, 0.25];
     let w = r.width() / 3.0;
     let mut out: Option<f64> = None;
@@ -1282,6 +1288,18 @@ mod typed_value_tests {
         for bad in ["nan", "inf.1.1", "1e300", "99999999999999999999.1.1", "1.1.1e9"] {
             assert_eq!(parse_bbs(bad, 4.0, 1.0, false), None, "{bad}");
         }
+    }
+
+    /// The position and loop fields read a beat a hair under a line as the line, as the other
+    /// displays do: 3.9999999 beats in 4/4 is '2.1.1', not '1.4.4' (#730).
+    #[test]
+    fn the_fields_read_positions_as_the_other_displays_do() {
+        assert_eq!(field_parts(3.999_999_9, 4.0, false), [2, 1, 1]);
+        assert_eq!(field_parts(3.999_999_9, 4.0, true), [1, 0, 0], "a length");
+        assert_eq!(field_parts(5.25, 4.0, false), [2, 2, 2]);
+        let shown = crate::widgets::fmt_pos(3.999_999_9, 4.0);
+        let [a, b, c] = field_parts(3.999_999_9, 4.0, false);
+        assert_eq!(format!("{a}. {b}. {c}"), shown, "the same as the other displays");
     }
 }
 
