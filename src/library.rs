@@ -1270,7 +1270,11 @@ pub fn open_url(url: &str) {
 
 /// Makes the Core Library (WAV files and kits) when it is missing or out of date.
 pub fn ensure_core_library() -> Result<(), String> {
-    let dir = library_dir();
+    ensure_core_library_in(&library_dir())
+}
+
+/// `ensure_core_library` in `dir`.
+fn ensure_core_library_in(dir: &Path) -> Result<(), String> {
     let marker = dir.join("library.json");
     if std::fs::read_to_string(&marker).ok().and_then(|s| s.trim().parse::<u32>().ok()) == Some(LIBRARY_VERSION) {
         return Ok(());
@@ -1696,6 +1700,79 @@ fn core_hits() -> Vec<(&'static str, &'static str, Vec<f32>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every Core Library kit, made as a first start makes it and loaded as the browser loads
+    /// it, plays a sound on each pad it fills: a kit put in must never be silent (#717).
+    #[test]
+    fn every_core_library_kit_sounds() {
+        let lib = crate::test_dir::TestDir::new("core-kits");
+        ensure_core_library_in(&lib).expect("the Core Library");
+        let kits: Vec<PathBuf> = std::fs::read_dir(lib.join("Kits")).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == KIT_EXT)).collect();
+        assert!(!kits.is_empty(), "the library has kits");
+        for kit in kits {
+            let (name, pads) = load_kit(&kit).expect("the kit loads");
+            let filled: Vec<usize> = (0..pads.len()).filter(|&i| pads[i].is_some()).collect();
+            assert!(!filled.is_empty(), "{name}: no pad filled");
+            for &i in &filled {
+                assert!(pads[i].as_ref().is_some_and(|a| a.data.is_some()), "{name}: pad {i} has no sound");
+            }
+            let mut s = crate::model::Song::empty();
+            let t = s.add_track(crate::model::TrackKind::Midi, 0);
+            let mut d = s.device("drum_kit").expect("a kit device");
+            d.pads = pads;
+            d.pads_by_note = true;
+            s.tracks[t].devices.push(d);
+            s.tracks[t].monitor = 0;
+            // (and as a saved Set opens it again: kits put in earlier came back silent - #717)
+            let set = lib.join("Kit Set.ablecraft");
+            std::fs::write(&set, serde_json::to_string(&s).unwrap()).unwrap();
+            let s = crate::app::load_set(&set).expect("the Set opens");
+            let uid = s.tracks[t].uid;
+            // (put into an engine already running - the kit reaches it by a sync - as well as
+            // in a new one)
+            let mut empty = s.clone();
+            empty.tracks[t].devices.clear();
+            for (k, &i) in filled.iter().enumerate() {
+                // (at the output rates sound cards run at, and after the output came back at
+                // another one - the engine built again)
+                for (sr, rebuilt) in [(48_000.0, None), (44_100.0, None), (96_000.0, None), (48_000.0, Some(44_100.0))] {
+                    // (handed over as the window hands a Set over: its new devices made ready first)
+                    let engine = std::sync::Mutex::new(crate::engine::Rt::new(if k % 2 == 0 { &s } else { &empty }, sr));
+                    crate::engine::sync_song(&engine, &s);
+                    let mut rt = engine.into_inner().unwrap();
+                    if let Some(to) = rebuilt {
+                        rt.rebuild_at(to);
+                    }
+                    rt.live.push(crate::engine::LiveEv { track: uid, on: true, pitch: i as u8, vel: 110, id: 1 });
+                    rt.render(4_800);
+                    let peak = rt.tracks[&uid].peak[0].max(rt.tracks[&uid].peak[1]);
+                    assert!(peak > 0.01, "{name}: pad {i} is silent at {sr} Hz, rebuilt at {rebuilt:?} ({peak})");
+                }
+            }
+        }
+    }
+
+    /// Every drum kit in the browser's Drums (the synthesized kits), put in as the browser puts
+    /// it in, plays its kick, snare and hats (#717).
+    #[test]
+    fn every_browser_drum_kit_sounds() {
+        for (i, p) in crate::model::DRUM_PRESETS.iter().enumerate() {
+            let mut app = crate::app::App::for_tests();
+            let d = app.device_from_item(&crate::app::BrowserItem::Drum(i)).expect("the kit");
+            let mut s = crate::model::Song::empty();
+            let t = s.add_track(crate::model::TrackKind::Midi, 0);
+            s.tracks[t].devices.push(d);
+            s.tracks[t].monitor = 0;
+            let uid = s.tracks[t].uid;
+            for pitch in [36u8, 38, 42] {
+                let mut rt = crate::engine::Rt::new(&s, 48_000.0);
+                rt.live.push(crate::engine::LiveEv { track: uid, on: true, pitch, vel: 110, id: 1 });
+                rt.render(4_800);
+                let peak = rt.tracks[&uid].peak[0].max(rt.tracks[&uid].peak[1]);
+                assert!(peak > 0.01, "{}: note {pitch} is silent ({peak})", p.0);
+            }
+        }
+    }
 
     #[test]
     fn kit_file_round_trip_keeps_pads_and_relative_paths() {
