@@ -79,10 +79,12 @@ progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(
 
 **Fix:** Enable the item and run the action only for instruments (`d.is_instrument()`), or check the result with `can_move`/`put_device`.
 
-### - [ ] 672. The Arm buttons work on frozen tracks, and what is recorded is lost at Unfreeze (#616's fix doesn't cover the buttons) (Medium)
+### - [x] 672. The Arm buttons work on frozen tracks, and what is recorded is lost at Unfreeze (#616's fix doesn't cover the buttons) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 6a, interface: main views)
+- **Fixed:** 2026-12-20 12:51 UTC, on top of commit `264f99cb`. The mixer strip's Arm button (and its MIDI-mapping spot) and the Arrangement header's Arm button are drawn only for a track that is neither a group nor frozen, as `arm_selected` already refused.
+- **To verify:** `session::menu_delete_tests::a_frozen_tracks_strip_has_no_arm_button` and `arrange::menu_delete_tests::a_frozen_track_has_no_arm_button`: a frozen track has no Arm button in the mixer or the Arrangement header, a track that isn't frozen has one. The builder saw both fail with the check taken out.
 
 `src/session.rs:2380`: The mixer strip's Arm button and the Arrangement header's (arrange.rs:2641) are guarded only by `!t.is_group`, while `arm_selected` refuses frozen tracks and says their arm buttons aren't shown. Example: freeze a track, click its Arm button and record: takes go into the frozen track's arrangement or a slot, and Unfreeze restores the original clips, losing the recording.
 

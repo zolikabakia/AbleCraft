@@ -30,7 +30,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Keep takes and recording state through engine rebuilds and stops, refuse frozen tracks, and key and time recorded notes one way.
 
-- #672 (Medium): The Arm buttons work on frozen tracks, and what is recorded is lost at Unfreeze (#616's fix doesn't cover the buttons)
+- #672 (Medium - fixed, not yet verified): The Arm buttons work on frozen tracks, and what is recorded is lost at Unfreeze (#616's fix doesn't cover the buttons)
 - #675 (Medium): Stop All Clips, a mapped Stop All and an empty grid pad keep a session slot recording
 - #676 (Medium): Two held notes of the same pitch on different channels or ports record as one
 - #678 (Medium): Capture MIDI mixes two clocks, so a note held across Play or Stop gets a wrong length

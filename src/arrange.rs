@@ -2644,7 +2644,10 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
                         changed = true;
                     }
                 }
+                // (no Arm on a group, nor on a frozen track: what it recorded was lost at
+                // Unfreeze - #672)
                 _ if !t.is_group
+                    && t.frozen.is_none()
                     && col_arm.intersects(clip) => {
                         let aresp = toggle_box(ui, Id::new(("aarm", uid)), col_arm, t.arm, "", RED);
                         let c = col_arm.center();
@@ -3367,6 +3370,24 @@ mod menu_delete_tests {
         drop(view);
         let starts: Vec<f64> = app.song.tracks[a].arrangement.iter().map(|c| c.start).collect();
         assert_eq!(starts, vec![4.0, 8.0], "the first clip is gone, the others stay");
+    }
+
+    /// A frozen track has no Arm button in its Arrangement header (what it recorded was lost at
+    /// Unfreeze); a track that isn't frozen has one (#672).
+    #[test]
+    fn a_frozen_track_has_no_arm_button() {
+        let (mut app, mut h) = arrange();
+        let a = app.song.add_track(TrackKind::Midi, 0);
+        let b = app.song.add_track(TrackKind::Midi, 1);
+        app.song.tracks[b].frozen = Some(Box::new(app.song.tracks[b].clone()));
+        let (ua, ub) = (app.song.tracks[a].uid, app.song.tracks[b].uid);
+        app.finish_edit();
+        let mut view = |ui: &mut egui::Ui| app.arrange_view(ui);
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        drop(view);
+        assert!(h.rect_of(egui::Id::new(("aarm", ua))).is_some(), "a track that isn't frozen has its Arm button");
+        assert!(h.rect_of(egui::Id::new(("aarm", ub))).is_none(), "the frozen track has none");
     }
 
     /// Two clips Ctrl-picked, then another right-clicked and Delete chosen from its menu: only

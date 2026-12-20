@@ -2371,14 +2371,17 @@ impl App {
             }
             if is_chan {
                 let rr = Rect::from_min_size(pos2(x0 + 14.0, by + 43.0), vec2(28.0, 16.0));
-                if !t.is_group
+                // (a frozen track has none either: it plays its render, and what it recorded was
+                // lost at Unfreeze - #672)
+                let can_arm = !t.is_group && t.frozen.is_none();
+                if can_arm
                     && let TrackRef::Track(_) = tr {
                         self.map_spot(rr.intersect(clip), MapTarget::Arm(t.uid));
                     }
                 let is_midi = t.kind == TrackKind::Midi;
                 // a group track records nothing itself, so it has no Arm button
                 if rr.intersects(clip)
-                    && !t.is_group
+                    && can_arm
                     && strip_btn(ui, p, Id::new(("arm", t.uid)), rr, nt.arm, RED, |p, c, col| {
                         if is_midi {
                             // a MIDI track's arm: a round glyph with a notch cut out of it
@@ -2655,6 +2658,22 @@ mod menu_delete_tests {
         }
         app.finish_edit();
         (app, Harness::new(1400.0, 800.0))
+    }
+
+    /// A frozen track's mixer strip has no Arm button (what it recorded was lost at Unfreeze);
+    /// a track that isn't frozen has one (#672).
+    #[test]
+    fn a_frozen_tracks_strip_has_no_arm_button() {
+        let (mut app, mut h) = session(2, 1);
+        app.show_mixer = true;
+        app.song.tracks[1].frozen = Some(Box::new(app.song.tracks[1].clone()));
+        let (ua, ub) = (app.song.tracks[0].uid, app.song.tracks[1].uid);
+        let mut view = |ui: &mut egui::Ui| app.session_view(ui);
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        drop(view);
+        assert!(h.rect_of(Id::new(("arm", ua))).is_some(), "a track that isn't frozen has its Arm button");
+        assert!(h.rect_of(Id::new(("arm", ub))).is_none(), "the frozen track has none");
     }
 
     #[test]
