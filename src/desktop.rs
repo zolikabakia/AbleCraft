@@ -274,6 +274,50 @@ mod install_script_tests {
         assert!(real.join("ablecraft").exists(), "the update through the folder itself keeps the program");
     }
 
+    /// An update remembers where AbleCraft was installed: installed with --dir, a later install
+    /// without it updates that copy, in that folder, and writes down the folder and the version
+    /// (#342).
+    #[test]
+    fn an_update_goes_where_the_last_install_went() {
+        let td = crate::test_dir::TestDir::new("install-sh-remember");
+        let root = td.path().to_path_buf();
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let dl = root.join("download");
+        std::fs::create_dir_all(dl.join("assets/linux")).unwrap();
+        std::fs::create_dir_all(dl.join("assets/icon/hicolor/48x48/apps")).unwrap();
+        std::fs::copy(src.join("assets/linux/install.sh"), dl.join("install.sh")).unwrap();
+        for f in ["ablecraft.desktop", "ablecraft-mime.xml"] {
+            std::fs::copy(src.join("assets/linux").join(f), dl.join("assets/linux").join(f)).unwrap();
+        }
+        std::fs::write(dl.join("assets/icon/hicolor/48x48/apps/ablecraft.png"), b"png").unwrap();
+        std::fs::write(dl.join("ablecraft"), b"#!/bin/sh\n# 1\n").unwrap();
+        std::fs::set_permissions(dl.join("ablecraft"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        let home = root.join("home");
+        let chosen = root.join("Apps");
+        let run = |args: &[&std::ffi::OsStr], version: &str| {
+            std::fs::write(dl.join("VERSION"), format!("{version}\n")).unwrap();
+            let out = std::process::Command::new("sh")
+                .arg(dl.join("install.sh"))
+                .args(args)
+                .env("HOME", &home)
+                .env_remove("XDG_DATA_HOME")
+                .env_remove("XDG_CONFIG_HOME")
+                .stdin(std::process::Stdio::null())
+                .output()
+                .expect("sh runs");
+            assert!(out.status.success(), "install.sh: {}", String::from_utf8_lossy(&out.stderr));
+        };
+        run(&[std::ffi::OsStr::new("--dir"), chosen.as_os_str()], "1.0.1");
+        // the update: a newer program, no --dir
+        std::fs::write(dl.join("ablecraft"), b"#!/bin/sh\n# 2\n").unwrap();
+        run(&[], "1.0.2");
+        let installed = std::fs::read(chosen.join("ablecraft")).expect("the program in the chosen folder");
+        assert_eq!(installed, b"#!/bin/sh\n# 2\n", "the update replaced it there");
+        assert!(!home.join(".local/bin/ablecraft").exists(), "no second copy in the standard folder");
+        let state = std::fs::read_to_string(home.join(".config/AbleCraft/install.conf")).expect("what the install wrote down");
+        assert!(state.contains(&format!("dir={}", chosen.display())) && state.contains("version=1.0.2"), "{state}");
+    }
+
     /// Installed from the source folder (no VERSION file), the version recorded is the one the
     /// packages and the program count - major.minor.<commits> - not Cargo.toml's base (#692).
     #[test]
