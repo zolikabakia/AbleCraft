@@ -6882,11 +6882,21 @@ impl App {
             if want_probes {
                 self.probes.clear();
                 if let Some(t) = self.song.track(self.sel.track()) {
-                    for d in &t.devices {
-                        if let Some(p) = rt.probe(t.uid, d.uid) {
-                            self.probes.insert(d.uid, p);
+                    // (the devices in racks' chains and kits' returns too, at any depth - #705)
+                    fn each(ds: &[crate::model::Device], f: &mut dyn FnMut(u64)) {
+                        for d in ds {
+                            f(d.uid);
+                            for c in d.chains.iter().chain(d.kit_returns.iter()) {
+                                each(&c.devices, f);
+                            }
                         }
                     }
+                    let probes = &mut self.probes;
+                    each(&t.devices, &mut |uid| {
+                        if let Some(p) = rt.probe(t.uid, uid) {
+                            probes.insert(uid, p);
+                        }
+                    });
                 }
             }
         }

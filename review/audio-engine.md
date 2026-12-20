@@ -106,10 +106,12 @@ count a busy lock as an input underrun.
 
 **Fix:** Keep the delay used at note-on for each copy (or its absolute on-time) and schedule the note-offs from it.
 
-### - [ ] 705. A plug-in inside a rack chain or a drum-kit return opens no editor and its devices get no meter or scope (Medium)
+### - [x] 705. A plug-in inside a rack chain or a drum-kit return opens no editor and its devices get no meter or scope (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-20 10:29 UTC, commit `156ab2cb` (medium review of part 1, files as they stand, asked for one part at a time)
+- **Fixed:** 2026-12-20 12:02 UTC, on top of commit `999927a2`. A new `find_dev_mut` searches a track's devices and their racks' chains and kits' returns at any depth; `open_editor`, `editor_handle`, `hosted_state` and `probe` all use it, and the window asks for the meters of the devices inside chains and returns of the selected track too.
+- **To verify:** `engine::routing_engine_tests::a_device_in_a_rack_chain_has_its_editor_and_meter`: a Utility inside a rack chain after a synth is found by `probe` with a level, and `open_editor` reaches it. The builder saw it fail without the fix. (A hosted plug-in's editor in a chain needs a try-out with a real plug-in.)
 
 `src/engine.rs:2673`: `open_editor`, `editor_handle` and `probe` (line 2947) search only each track's top-level `devs`, while `hosted_state` searches racks and kit returns at any depth. Example: put a VST3 synth in an Instrument Rack chain and open its editor: 'that device is not running'; a compressor in a rack chain never shows gain reduction or a meter.
 

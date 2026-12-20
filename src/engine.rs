@@ -2509,6 +2509,21 @@ fn apply_device_auto(devs: &mut [DevRt], lanes: &[AutoLane], beat: f64, elapsed:
     }
 }
 
+/// The device `uid` among `ds`, or in their racks' chains and kits' returns at any depth.
+fn find_dev_mut(ds: &mut [DevRt], uid: u64) -> Option<&mut DevRt> {
+    for d in ds.iter_mut() {
+        if d.uid == uid {
+            return Some(d);
+        }
+        for c in d.chains.iter_mut().chain(d.returns.iter_mut()) {
+            if let Some(x) = find_dev_mut(&mut c.devs, uid) {
+                return Some(x);
+            }
+        }
+    }
+    None
+}
+
 fn probe_update(d: &mut DevRt, buf: &[Vec<f32>], n: usize) {
     let mut pk = 0.0f32;
     for (k, c) in buf.iter().take(2).enumerate() {
@@ -2690,48 +2705,29 @@ impl Rt {
 
     /// Opens a hosted plug-in's own editor window (main/UI thread only).
     pub fn open_editor(&mut self, uid: u64) -> Result<(), String> {
-        for tr in self.tracks.values_mut() {
-            if let Some(d) = tr.devs.iter_mut().find(|d| d.uid == uid) {
-                return d.plugin.open_editor();
-            }
+        match self.device_mut(uid) {
+            Some(d) => d.plugin.open_editor(),
+            None => Err("that device is not running".into()),
         }
-        Err("that device is not running".into())
     }
 
     /// A hosted plug-in's editor handle for the UI thread: the UI calls `idle` on it every frame
     /// while the instance itself keeps processing on the audio thread.
     pub fn editor_handle(&mut self, uid: u64) -> Option<Box<dyn soundcraft_dsp::PluginEditor>> {
-        for tr in self.tracks.values_mut() {
-            if let Some(d) = tr.devs.iter_mut().find(|d| d.uid == uid) {
-                return d.plugin.editor();
-            }
-        }
-        None
+        self.device_mut(uid)?.plugin.editor()
+    }
+
+    /// A running device by id, on any track: its own, or one in a rack's chain or a kit's return
+    /// at any depth. (The editor and the meters looked only at a track's own devices, so a
+    /// plug-in in a rack opened no editor and nothing in a chain was metered - #705.)
+    fn device_mut(&mut self, uid: u64) -> Option<&mut DevRt> {
+        self.tracks.values_mut().find_map(|tr| find_dev_mut(&mut tr.devs, uid))
     }
 
     /// A hosted plug-in's complete internal state (an opaque blob), taken just before the Set is
     /// saved so it can be restored when the Set reopens. May allocate: never called in realtime.
     pub fn hosted_state(&mut self, uid: u64) -> Option<Vec<u8>> {
-        // (inside racks and kit returns too, at any depth)
-        fn find(ds: &mut [DevRt], uid: u64) -> Option<&mut DevRt> {
-            for d in ds.iter_mut() {
-                if d.uid == uid {
-                    return Some(d);
-                }
-                for c in d.chains.iter_mut().chain(d.returns.iter_mut()) {
-                    if let Some(x) = find(&mut c.devs, uid) {
-                        return Some(x);
-                    }
-                }
-            }
-            None
-        }
-        for tr in self.tracks.values_mut() {
-            if let Some(d) = find(&mut tr.devs, uid) {
-                return d.plugin.save_state();
-            }
-        }
-        None
+        self.device_mut(uid)?.plugin.save_state()
     }
 
     /// Takes the UI's latest song: reuses running instruments/effects by device id, creates new
@@ -2964,7 +2960,7 @@ impl Rt {
 
     /// Reads (and resets the peak/GR holds of) one device's analysis data.
     pub fn probe(&mut self, track: u64, dev: u64) -> Option<Probe> {
-        let d = self.tracks.get_mut(&track)?.devs.iter_mut().find(|d| d.uid == dev)?;
+        let d = find_dev_mut(&mut self.tracks.get_mut(&track)?.devs, dev)?;
         let mut scope = Vec::with_capacity(d.scope.len());
         if !d.scope.is_empty() {
             scope.extend_from_slice(&d.scope[d.scope_pos..]);
@@ -7994,6 +7990,27 @@ mod routing_engine_tests {
         rt.play();
         rt.render(4_800);
         assert!(rt.tracks[&ua].playing.is_none(), "the deactivated clip stays stopped");
+    }
+
+    /// A device inside a rack's chain is found for its editor and its meter, as a track's own
+    /// device is: only the top level was searched (#705).
+    #[test]
+    fn a_device_in_a_rack_chain_has_its_editor_and_meter() {
+        let (mut s, ua, _, _) = set();
+        let ai = s.tracks.iter().position(|t| t.uid == ua).unwrap();
+        let util = s.device("stereo_utility").unwrap();
+        let inner = util.uid;
+        let mut rack = s.device("rack").unwrap();
+        rack.chains = vec![crate::model::Chain { name: "A".into(), devices: vec![util], ..Default::default() }];
+        s.tracks[ai].devices.push(rack);
+        s.tracks[ai].monitor = 0;
+        let mut rt = Rt::new(&s, 48_000.0);
+        rt.live.push(LiveEv { track: ua, on: true, pitch: 60, vel: 110, id: 1 });
+        rt.render(4_800);
+        let p = rt.probe(ua, inner).expect("the chain's device is found");
+        assert!(p.peak > 0.01, "and metered: {}", p.peak);
+        let e = rt.open_editor(inner).err().unwrap_or_default();
+        assert_ne!(e, "that device is not running", "its editor is asked for");
     }
 
     /// A rack with no chains yet passes the sound through: after a synth it silenced the track

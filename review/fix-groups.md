@@ -83,7 +83,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #652 (High - fixed in part: a hanging plug-in still stops the list): With no saved plug-in list, the first listing loads every plug-in binary on the interface thread, and a hanging plug-in hangs every launch
 - #183 (Low - fixed, not yet verified): After a plug-in was loaded, a window error is lost and the exit code is 0
-- #705 (Medium): A plug-in inside a rack chain or a drum-kit return opens no editor and its devices get no meter or scope
+- #705 (Medium - fixed, not yet verified): A plug-in inside a rack chain or a drum-kit return opens no editor and its devices get no meter or scope
 - #708 (Medium): During the first plug-in scan the window still freezes when it needs a plug-in, as the scan holds the hosts' registry lock (#652's fix doesn't cover it)
 - #727 (Medium): The fix for the window going black after a plug-in editor opens or closes works only on Windows
 
