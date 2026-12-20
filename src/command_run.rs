@@ -365,6 +365,11 @@ impl App {
         } else {
             self.midi_map_mode = !self.midi_map_mode;
             self.key_map_mode = false;
+            // (the notes held now end: the mode takes the keys' messages, note-offs too, so a
+            // note held as it went on sounded until it was off and the key played again - #677)
+            if self.midi_map_mode {
+                self.release_live_notes();
+            }
         }
         self.map_sel = None;
     }

@@ -40,7 +40,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Every path that drops held notes also clears the MIDI effects' and instruments' own note state, and live events keep their order.
 
 - #655 (Medium): All Sound Off doesn't silence the granular instruments; their release keeps spawning grains (#251's fix doesn't go far enough)
-- #677 (Medium): A note held when MIDI Map mode is switched on keeps sounding
+- #677 (Medium - fixed, not yet verified): A note held when MIDI Map mode is switched on keeps sounding
 - #646 (Low): A quick key tap can hang a note when 64 or more live events wait in one callback
 - #702 (Medium - fixed, not yet verified): After Stop, or switching Latch off, while a key is down, Latch never lets go of its notes again
 - #703 (Medium - fixed, not yet verified): Pitch in 'drop' range mode throws away note-offs, so a note hangs when the range or transpose changes while it is held

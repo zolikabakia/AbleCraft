@@ -3702,6 +3702,16 @@ impl App {
         targets
     }
 
+    /// Every live note held now ends (its note-off sent where its note-on went), as if each key
+    /// were let go: for MIDI Map mode, which then takes the keys' own note-offs (#677).
+    pub(crate) fn release_live_notes(&mut self) {
+        let held: Vec<(usize, u8, u8)> = self.live_notes.iter().map(|n| n.key).collect();
+        for key in held {
+            self.live_key(key, false, 0, &[]);
+        }
+        self.midi_held.clear();
+    }
+
     /// A note from the computer keyboard (or a key let go by the stuck-note check).
     pub fn live_note(&mut self, pitch: u8, on: bool, vel: u8) {
         self.live_key((KEYS_PORT, 0, pitch), on, vel, &[]);
@@ -8191,6 +8201,23 @@ mod app_tests {
         // (named with the track: the same millisecond can't give one name)
         let (ua, ub) = (app.song.tracks[a].uid, app.song.tracks[b].uid);
         assert!(pa.contains(&format!(" {ua} ")) && pb.contains(&format!(" {ub} ")), "{pa} {pb}");
+    }
+
+    /// A key held as MIDI Map mode goes on ends there: the mode takes the key's note-off, and
+    /// the note sounded until the mode was off and the key played again (#677).
+    #[test]
+    fn midi_map_mode_lets_go_of_held_notes() {
+        let mut app = App::for_tests();
+        let t = app.song.add_track(TrackKind::Midi, app.song.tracks.len());
+        app.song.tracks[t].monitor = 0;
+        let uid = app.song.tracks[t].uid;
+        app.live_key((5, 0, 60), true, 100, &[]);
+        app.engine.lock().live.clear();
+        let ctx = egui::Context::default();
+        app.run_command(&ctx, "options.midi_map");
+        assert!(app.midi_map_mode);
+        let offs: Vec<(u64, bool, u8)> = app.engine.lock().live.iter().map(|e| (e.track, e.on, e.pitch)).collect();
+        assert_eq!(offs, vec![(uid, false, 60)], "the held note's note-off went to the track");
     }
 
     /// Two notes of one pitch held at once on two channels (an MPE controller) record as two

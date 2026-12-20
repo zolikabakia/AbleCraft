@@ -281,14 +281,13 @@ impl App {
     /// mapping modes (assign the button to a MIDI control or a computer key).
     fn map_menu(&mut self, resp: &egui::Response) {
         egui::Popup::context_menu(resp).style(crate::menus::dark_menu).show(|ui| {
+            // (the modes switched where the commands switch them: one place - #677)
             if ui.add(egui::Button::new("Edit MIDI Map").shortcut_text("Ctrl+M")).clicked() {
-                self.midi_map_mode = !self.midi_map_mode;
-                self.key_map_mode = false;
+                self.toggle_map_mode(false);
                 ui.close();
             }
             if ui.add(egui::Button::new("Edit Key Map").shortcut_text("Ctrl+K")).clicked() {
-                self.key_map_mode = !self.key_map_mode;
-                self.midi_map_mode = false;
+                self.toggle_map_mode(true);
                 ui.close();
             }
         });
@@ -954,9 +953,7 @@ impl App {
         }
         p.text(mm.center(), Align2::CENTER_CENTER, "MIDI", font.clone(), FIELD_TXT());
         if mmresp.clicked() {
-            self.midi_map_mode = !self.midi_map_mode;
-            self.key_map_mode = false;
-            self.map_sel = None;
+            self.toggle_map_mode(false);
         }
         self.hint(&mmresp, "MIDI Map Mode", "Switches MIDI Map mode on or off (Ctrl+M): click a control tinted blue, then move a knob or hit a pad on your MIDI controller to tie them together.");
         // the remote In / Out lights: a mapped key or MIDI control moving a control, and
@@ -974,9 +971,7 @@ impl App {
         }
         p.text(km.center(), Align2::CENTER_CENTER, "Key", font, FIELD_TXT());
         if kmresp.clicked() {
-            self.key_map_mode = !self.key_map_mode;
-            self.midi_map_mode = false;
-            self.map_sel = None;
+            self.toggle_map_mode(true);
         }
         self.hint(&kmresp, "Key Map Mode", "Switches Key Map mode on or off (Ctrl+K): click a control tinted orange, then press a computer key to tie them together.");
         }

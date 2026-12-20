@@ -134,10 +134,12 @@ progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(
 
 **Fix:** Key `rec_notes` by the live note's full key (or its id) and pass that from `live_key`.
 
-### - [ ] 677. A note held when MIDI Map mode is switched on keeps sounding (Medium)
+### - [x] 677. A note held when MIDI Map mode is switched on keeps sounding (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 6a, interface: main views)
+- **Fixed:** 2026-12-20 13:16 UTC, on top of commit `25eb9ec9`. Switching MIDI Map mode on lets go of every live note held then (a new `App::release_live_notes`: each note's note-off to where its note-on went), so the mode can keep taking the keys' own messages. The control bar's MIDI and Key buttons and their right-click menu now switch the modes through `toggle_map_mode`, as the commands do, so every way in does this.
+- **To verify:** `app::app_tests::midi_map_mode_lets_go_of_held_notes`: a key held on a track, then MIDI Map mode switched on: the note's note-off reaches the track. The builder saw it fail without the release (nothing sent).
 
 `src/app.rs:6147`: In MIDI Map mode `handle_midi` hits `continue` for every channel message, NoteOff included, so the note-off never reaches `live_key`; `midi_held` is cleared but the engine never gets the off. Example: hold a key, switch MIDI Map mode on, let go: the instrument keeps playing until the mode is off and the key is played again.
 
