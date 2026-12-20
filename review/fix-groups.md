@@ -199,7 +199,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Bound the work per block (partitioned convolution, spreading fills, moving windows in blocks).
 
-- #658 (Low): A burst of note-ons can overload one String Physics block (#397 again, in another instrument)
+- #658 (Low - fixed, not yet verified): A burst of note-ons can overload one String Physics block (#397 again, in another instrument)
 - #253 (Low - fixed, not yet verified): The spectral effects move their whole input window every sample
 
 ## 49. Proofs and timings that can mislead (1 Low)

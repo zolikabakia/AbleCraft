@@ -948,7 +948,21 @@ struct StrVoice {
     lp: f32,
     level: f32,
     quiet: usize,
+    /// Since its note began, the string below this (and from the write head up) still holds an
+    /// earlier note's samples, read as silence until the head has gone round once (`wrapped`):
+    /// a note-on no longer clears the whole 16,384-sample string - a burst of them overloaded
+    /// one block (#658).
+    clean_from: usize,
+    wrapped: bool,
 }
+
+/// String `x`'s sample at `idx`: silence where an earlier note's samples still lie (`clean_from`).
+fn str_read(x: &StrVoice, idx: usize) -> f32 {
+    if !x.wrapped && idx >= x.w && idx < x.clean_from { 0.0 } else { x.buf[idx] }
+}
+
+#[cfg(test)]
+thread_local!(static STR_NOTE_WRITES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
 
 /// A plucked string: a burst of noise circulating in a tuned delay loop that loses its highs
 /// on every pass, followed by a resonant body.
@@ -964,7 +978,7 @@ pub struct StringSynth {
 }
 impl StringSynth {
     pub fn new() -> Self {
-        let v = StrVoice { note: 0, on: false, held: false, buf: vec![0.0; STR_MAX], len: 100.0, w: 0, lp: 0.0, level: 0.0, quiet: 0 };
+        let v = StrVoice { note: 0, on: false, held: false, buf: vec![0.0; STR_MAX], len: 100.0, w: 0, lp: 0.0, level: 0.0, quiet: 0, clean_from: 0, wrapped: true };
         let b = Biquad::design(FilterType::Peak, 220.0, 1.2, 6.0, 48000.0);
         Self { p: Params::new(&STR_INFO), sr: 48000.0, v: vec![v; 12], ev: Events::new(), body: [b, b], rng: 0x1357_9BDF, pluck: vec![0.0; STR_MAX] }
     }
@@ -1015,10 +1029,13 @@ impl Plugin for StringSynth {
                 let i = pick_voice(v.iter().map(|x| (x.on, x.level)));
                 let len = (sr / mtof(note as f32 + bend)).clamp(2.0, (STR_MAX - 2) as f32);
                 let x = &mut v[i];
-                *x = StrVoice { note, on: true, held: true, len, w: 0, lp: 0.0, level: 1.0, quiet: 0, buf: std::mem::take(&mut x.buf) };
-                x.buf.iter_mut().for_each(|s| *s = 0.0);
-                // the pluck: noise, with a notch where the string is plucked (a comb)
                 let n = len as usize;
+                // (only the pluck is written: the rest of the string reads as silence until the
+                // loop has written it - `str_read`)
+                *x = StrVoice { note, on: true, held: true, len, w: 0, lp: 0.0, level: 1.0, quiet: 0, buf: std::mem::take(&mut x.buf), clean_from: STR_MAX - n, wrapped: false };
+                #[cfg(test)]
+                STR_NOTE_WRITES.with(|c| c.set(c.get() + n));
+                // the pluck: noise, with a notch where the string is plucked (a comb)
                 let amp = vel as f32 / 127.0;
                 let off = ((len * pos) as usize).max(1);
                 let noise = &mut pluck[..n.min(STR_MAX)];
@@ -1039,14 +1056,17 @@ impl Plugin for StringSynth {
                 for x in v.iter_mut().filter(|x| x.on) {
                     let n = x.len.floor() as usize;
                     let frac = x.len - n as f32;
-                    let r0 = x.buf[(x.w + STR_MAX - n) % STR_MAX];
-                    let r1 = x.buf[(x.w + STR_MAX - n - 1) % STR_MAX];
+                    let r0 = str_read(x, (x.w + STR_MAX - n) % STR_MAX);
+                    let r1 = str_read(x, (x.w + STR_MAX - n - 1) % STR_MAX);
                     let y = r0 + (r1 - r0) * frac;
                     x.lp += (y - x.lp) * bright;
                     let g = if x.held { keep } else { keep * damp };
                     let fbv = x.lp * g;
                     x.buf[x.w] = fbv;
                     x.w = (x.w + 1) % STR_MAX;
+                    if x.w == 0 {
+                        x.wrapped = true;
+                    }
                     out += y;
                     x.level = x.level * 0.999 + y.abs() * 0.001;
                     if y.abs() < 1e-4 {
@@ -1337,6 +1357,46 @@ mod tests {
             out.extend_from_slice(&io[0]);
         }
         out
+    }
+
+    /// A String Physics note-on writes only its pluck, not the whole 16,384-sample string (a
+    /// burst of note-ons overloaded one block - #658), and an earlier note's samples left in the
+    /// string are never heard: the note sounds exactly as on a cleared string, a bend down too.
+    #[test]
+    fn a_string_note_on_writes_only_its_pluck() {
+        let mut st = StringSynth::new();
+        st.prepare(48_000.0, 256, 2);
+        // a hundred low note-ons in one block
+        STR_NOTE_WRITES.with(|c| c.set(0));
+        for k in 0..100usize {
+            st.note_on(k, 28 + (k % 3) as u8, 100);
+        }
+        let mut io = vec![vec![0.0f32; 256]; 2];
+        st.process(&mut io, 256);
+        let writes = STR_NOTE_WRITES.with(|c| c.get());
+        let n = (48_000.0 / mtof(28.0)) as usize;
+        assert!(writes <= 100 * (n + 2), "{writes} samples written for 100 note-ons (a pluck is {n})");
+        // a string full of an earlier note's samples plays a new note as a cleared one does
+        let play = |clear: bool| -> Vec<f32> {
+            let mut st = StringSynth::new();
+            st.prepare(48_000.0, 256, 2);
+            for v in st.v.iter_mut() {
+                v.buf.iter_mut().for_each(|s| *s = if clear { 0.0 } else { 0.7 });
+            }
+            st.note_on(0, 72, 100);
+            let mut out = vec![];
+            let mut io = vec![vec![0.0f32; 256]; 2];
+            for b in 0..40 {
+                if b == 10 {
+                    // two semitones down: a longer string, reaching further back
+                    st.midi(0, [0xE0, 0x00, 0x00]);
+                }
+                st.process(&mut io, 256);
+                out.extend_from_slice(&io[0]);
+            }
+            out
+        };
+        assert_eq!(play(false), play(true), "the old samples are never heard");
     }
 
     /// String Physics plays a low E (41.2 Hz) at its pitch at 192 kHz: the string is long enough

@@ -81,10 +81,12 @@ anything `set_param` does counts as audio-thread work.
 
 **Fix:** Give both a `tail_samples()`: block + predelay + response length for the Convolver, the current delay for Time Align.
 
-### - [ ] 658. A burst of note-ons can overload one String Physics block (#397 again, in another instrument) (Low)
+### - [x] 658. A burst of note-ons can overload one String Physics block (#397 again, in another instrument) (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 4, instruments and effects)
+- **Fixed:** 2026-12-20 18:22 UTC, on top of commit 20ba8bfe. A String Physics note-on writes only its pluck: it no longer clears the whole 16,384-sample string; the samples an earlier note left there read as silence (str_read, below clean_from and ahead of the write head) until the loop has gone round once
+- **To verify:** inst::tests::a_string_note_on_writes_only_its_pluck (counts samples written: 1,748,464 for 100 low note-ons with the full clear, at most 100 plucks now; and a string full of old samples plays a note, bent down too, exactly as a cleared one)
 - **Re-checked:** 2026-12-20 10:55 UTC, still present (`src/inst.rs:1019`) (medium review of part 4, commit `156ab2cb`)
 
 `src/inst.rs:1018`: Every note-on zeroes the whole 16,384-sample string buffer and then writes up to about 16k noise samples twice with `%` indexing, even when it only steals one of 12 voices; up to 512 note-ons are queued per block. Example: a MIDI flood sends hundreds of low note-ons in one block: 512 x (16,384 + 2 x ~5,800) is about 14 million writes in one 256-frame callback, and the audio drops out.
