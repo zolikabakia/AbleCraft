@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(69).md`](../ISSUES(69).md).
+progress and the Work list of every finding are in [`ISSUES(71).md`](../ISSUES(71).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 
@@ -82,3 +82,12 @@ progress and the Work list of every finding are in [`ISSUES(69).md`](../ISSUES(6
 
 **Fix:** Add a GLX/EGL save and restore (glXGetCurrentContext/glXMakeCurrent, eglGetCurrentContext/eglMakeCurrent) and a CGL one (CGLGetCurrentContext/CGLSetCurrentContext), or make the eframe context current again after each plug-in editor call there; try it on each platform.
 - **Re-checked 2026-12-20 21:20 UTC (validation of fix run 1, `6800a772`):** the shared save/restore logic is proven on Windows (`GlKeep::drop` without `make_current` fails `the_context_comes_back_after_a_switch`); the new EGL/GLX/CGL code runs only on Linux and macOS, where `every_shipped_system_keeps_the_context` passes in CI, but no check has shown it failing without the fix. Stays for try-out 727.
+
+### - [ ] 757. A return track's Solo button lights up but changes nothing heard (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-21 00:00 UTC, commit `680f8bab` (medium review of part 6a, cycle 2, files as they stand)
+
+`src/arrange.rs:2644`: The engine's `any_solo` (engine.rs:3774) looks only at `song.tracks`, and `mix_out` never mutes a return, so a soloed return neither isolates itself nor mutes anything (the mixer strip, session.rs:2345, the same); #681 and #682 clear the returns' solos, but that state has no effect on the sound. Example: click S on Return A while tracks play: it lights up and every track still plays through Main.
+
+**Fix:** Either make a return's solo mute the other tracks' direct outputs while keeping their sends (as the original does), or don't offer Solo on returns; a test.

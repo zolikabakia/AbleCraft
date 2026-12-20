@@ -1,7 +1,7 @@
 # Code review findings: Audio engine
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(69).md`](../ISSUES(69).md).
+progress and the Work list of every finding are in [`ISSUES(71).md`](../ISSUES(71).md).
 
 ### - [x] 21. The output waits on a lock shared with the input callback (Medium)
 
@@ -59,3 +59,12 @@ count a busy lock as an input underrun.
 `src/engine.rs:5424`: `sync_devices_from` rebuilds `dr.returns` through `chain_rt`, which starts with `lag: vec![]` and `lag_pos: 0` and never carries the old lines over (rack chains do, through the `lags` hand-over above). `kit_with_pad_fx`'s `lag_block(&mut rc.lag, .., slow_rets - mine, ..)` then sees a length mismatch and restarts the line silent, so the return drops `slow_rets - mine` samples of output after every sync. Example: a kit with a 1024-sample spectral effect on one return and a plain reverb on another; while a knob is dragged (a sync per frame) the reverb return loses about 21 ms per frame: crackling for as long as anything is edited.
 
 **Fix:** Take each old return's `(lag, lag_pos)` before rebuilding and put them back, as is done for `dr.chains`; a test that a sync keeps a kit return's line.
+
+### - [ ] 756. Soloing a track inside a group silences it, and soloing a group silences the tracks inside (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-21 00:00 UTC, commit `680f8bab` (medium review of part 6a, cycle 2, files as they stand)
+
+`src/engine.rs:4672`: The Solo buttons (mixer, session.rs:2366; Arrangement header, arrange.rs:2647; the S key, actions.rs:141) set only the pressed track's `solo`, and the engine (`muted = t.mute || (any_solo && !t.solo && kind != Return)`) mutes every unsoloed track, including the group the soloed track plays through (route_in) and the members feeding a soloed group; the same for a track whose Audio To points at another track. `stem_song` (engine.rs:6990) already counts ancestors and members as heard; live playback doesn't. Example: group G holds A and B; Solo A: G is muted, so nothing is heard; Solo G: A and B are muted, so nothing is heard either.
+
+**Fix:** In the engine, count a track as soloed when it, one of its groups or one of the tracks feeding it is soloed (as stem_song does), and match the mixer's implied-mute dimming (session.rs:2318); a test for both cases.
