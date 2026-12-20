@@ -155,10 +155,12 @@ header and the release notes to use System Settings > Privacy & Security > Open 
 
 **Fix:** Skip the removal when `[ "$old_dir/ablecraft" -ef "$bin_dir/ablecraft" ]`, or compare folders resolved with `pwd -P`.
 
-### - [ ] 692. Installing on Linux from the source folder records Cargo.toml's base version and calls a newer build older (Low)
+### - [x] 692. Installing on Linux from the source folder records Cargo.toml's base version and calls a newer build older (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 8, tools, build scripts and workflows)
+- **Fixed:** 2026-12-20 19:03 UTC, on top of commit cabc7aaf. install.sh, run from the source folder with no VERSION file, takes the version from tools/version.sh (major.minor.<commits>, as the packages and the program count it) before falling back to Cargo.toml's base version
+- **To verify:** desktop::install_script_tests::a_source_install_records_the_counted_version (Linux only, in the ubuntu test jobs: a source folder with two commits and Cargo.toml 1.2.0 records version=1.2.2; the old script recorded 1.2.0)
 - **Re-checked:** 2026-12-20 11:10 UTC, still present (`assets/linux/install.sh:278`) (medium review of part 8, commit `156ab2cb`)
 
 `assets/linux/install.sh:127`: Without a VERSION file the script takes Cargo.toml's version (e.g. 0.3.0), while release packages and the program use major.minor.<commit count> from tools/version.sh. Example: 0.3.1234 is installed from the tarball; installing a newer build from the source tree asks 'Replace it with the older 0.3.0?' and records version=0.3.0.

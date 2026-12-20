@@ -124,6 +124,11 @@ if [ ! -x "$binary" ]; then
 fi
 version=""
 [ -f "$here/VERSION" ] && version=$(head -1 "$here/VERSION")
+# (in the source folder, as the packages and the program count it - major.minor.<commits>: the
+# base version in Cargo.toml called a newer build older than an installed package - #692)
+if [ -z "$version" ] && [ -f "$here/tools/version.sh" ]; then
+    version=$(cd "$here" && sh tools/version.sh 2>/dev/null || true)
+fi
 [ -n "$version" ] || version=$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' "$here/Cargo.toml" 2>/dev/null | head -1)
 
 # an earlier install: said, and asked about

@@ -273,4 +273,52 @@ mod install_script_tests {
         run(&real);
         assert!(real.join("ablecraft").exists(), "the update through the folder itself keeps the program");
     }
+
+    /// Installed from the source folder (no VERSION file), the version recorded is the one the
+    /// packages and the program count - major.minor.<commits> - not Cargo.toml's base (#692).
+    #[test]
+    fn a_source_install_records_the_counted_version() {
+        let td = crate::test_dir::TestDir::new("install-sh-src");
+        let root = td.path().to_path_buf();
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        // a source folder: the script in assets/linux, tools/version.sh, Cargo.toml, two commits
+        let tree = root.join("tree");
+        for d in ["assets/linux", "assets/icon/hicolor/48x48/apps", "tools"] {
+            std::fs::create_dir_all(tree.join(d)).unwrap();
+        }
+        for f in ["assets/linux/install.sh", "assets/linux/ablecraft.desktop", "assets/linux/ablecraft-mime.xml", "tools/version.sh"] {
+            std::fs::copy(src.join(f), tree.join(f)).unwrap();
+        }
+        std::fs::write(tree.join("assets/icon/hicolor/48x48/apps/ablecraft.png"), b"png").unwrap();
+        std::fs::write(tree.join("Cargo.toml"), "[package]\nname = \"x\"\nversion = \"1.2.0\"\n").unwrap();
+        let git = |args: &[&str]| {
+            let ok = std::process::Command::new("git").args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]).args(args).current_dir(&tree).output().is_ok_and(|o| o.status.success());
+            assert!(ok, "git {args:?}");
+        };
+        git(&["init", "-q"]);
+        git(&["add", "."]);
+        git(&["commit", "-q", "-m", "one"]);
+        git(&["commit", "-q", "--allow-empty", "-m", "two"]);
+        // the build it installs (where CARGO_TARGET_DIR says)
+        let target = root.join("target");
+        std::fs::create_dir_all(target.join("release")).unwrap();
+        std::fs::write(target.join("release/ablecraft"), b"#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(target.join("release/ablecraft"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        let home = root.join("home");
+        let out = std::process::Command::new("sh")
+            .arg(tree.join("assets/linux/install.sh"))
+            .arg("--dir")
+            .arg(root.join("bin"))
+            .env("HOME", &home)
+            .env("CARGO_TARGET_DIR", &target)
+            .env_remove("XDG_DATA_HOME")
+            .env_remove("XDG_CONFIG_HOME")
+            .env_remove("ABLECRAFT_VERSION")
+            .stdin(std::process::Stdio::null())
+            .output()
+            .expect("sh runs");
+        assert!(out.status.success(), "install.sh: {}", String::from_utf8_lossy(&out.stderr));
+        let state = std::fs::read_to_string(home.join(".config/AbleCraft/install.conf")).expect("what the install wrote down");
+        assert!(state.contains("version=1.2.2"), "two commits: 1.2.2 - {state}");
+    }
 }

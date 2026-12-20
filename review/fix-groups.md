@@ -18,7 +18,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #16 (Medium): The Windows program is not signed, so SmartScreen warns about it
 - #342 (Medium - fixed in part, see #559): Installing a newer version gives no update prompt, and the install location is not remembered
 - #689 (Medium - fixed, not yet verified): A Linux update can delete the program it has just installed when two paths name the same folder
-- #692 (Low): Installing on Linux from the source folder records Cargo.toml's base version and calls a newer build older
+- #692 (Low - fixed, not yet verified): Installing on Linux from the source folder records Cargo.toml's base version and calls a newer build older
 - #559 (Medium - fixed, not yet verified): Updating a Windows install made for all users can install a second copy instead (#342's fix doesn't cover it)
 - #558 (Medium - fixed, not yet verified): The Windows installer won't build for a pre-release version
 - #428 (Medium - fixed, not yet verified): On macOS, double-clicking a .ablecraft or .als file does not open it
