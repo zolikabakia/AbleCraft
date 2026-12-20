@@ -116,7 +116,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #679 (Low - fixed, not yet verified): The Clip View's envelope target carries over to a clip on another track
 - #681 (Low - fixed, not yet verified): The Solo button in an Arrangement track header isn't exclusive like the mixer's
 - #682 (Low - fixed, not yet verified): The mixer's exclusive Solo leaves return tracks soloed (#275 again)
-- #698 (Low): A sound card input plugged in later shows in Settings only after Rescan, not when Settings is reopened (#167's fix)
+- #698 (Low - fixed, not yet verified): A sound card input plugged in later shows in Settings only after Rescan, not when Settings is reopened (#167's fix)
 - #603 (Low - fixed, not yet verified): Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open
 - #531 (Low - fixed, not yet verified): Velocity Ramp uses the old values on the frame they are dragged or reset
 - #424 (Low - fixed, not yet verified): An effect added to an empty drum pad names its chain after the wrong note

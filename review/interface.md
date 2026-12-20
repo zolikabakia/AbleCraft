@@ -279,10 +279,12 @@ progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(
 
 **Fix:** Group the sub-tags by their main tag once (a map from main tag to kids) before the loop.
 
-### - [ ] 698. A sound card input plugged in later shows in Settings only after Rescan, not when Settings is reopened (#167's fix) (Low)
+### - [x] 698. A sound card input plugged in later shows in Settings only after Rescan, not when Settings is reopened (#167's fix) (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 23:00 UTC, commit `77b511c` (checkup of the builder's proofs since 2026-12-13)
+- **Fixed:** 2026-12-20 17:54 UTC, on top of commit 332b1b2e. Closing Settings empties the kept list of sound card inputs, so it is listed afresh when Settings opens again (and still once while it shows)
+- **To verify:** dialogs::lock_free_tests::the_audio_page_lists_the_inputs_once (fails without the fix: reopened Settings doesn't list the inputs again)
 
 `src/dialogs.rs:362`: Since #167 the inputs are listed once into `self.inputs` and listed again only by the rescan button (line 354); closing Settings never empties the list, though #167's fix said to list them when the page opens. Example: open Settings > Audio, close it, plug in a USB microphone and reopen Settings: the microphone isn't offered until Rescan is pressed.
 

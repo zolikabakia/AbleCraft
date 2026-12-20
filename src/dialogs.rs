@@ -917,6 +917,9 @@ impl App {
         }
         if !open {
             self.show_prefs = false;
+            // (the inputs listed again when Settings opens next: one plugged in meanwhile showed
+            // only after Rescan - #698)
+            self.inputs = None;
             self.prefs.save();
         }
     }
@@ -1314,5 +1317,15 @@ mod lock_free_tests {
         }
         assert!(app.show_prefs && app.prefs_tab == 1, "the Audio page stayed open");
         assert_eq!(crate::engine::INPUTS_LISTED.with(|n| n.get()) - before, 1, "listed once over 10 frames");
+        // closed (Escape) and opened again: listed afresh, so an input plugged in meanwhile shows
+        // without Rescan (#698)
+        let escape = egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+        ctx.run_ui(egui::RawInput { screen_rect: Some(area), events: vec![escape], ..Default::default() }, |ui| app.prefs_window(ui.ctx())).textures_delta.clear();
+        assert!(!app.show_prefs, "Escape closed Settings");
+        app.show_prefs = true;
+        for _ in 0..3 {
+            ctx.run_ui(egui::RawInput { screen_rect: Some(area), ..Default::default() }, |ui| app.prefs_window(ui.ctx())).textures_delta.clear();
+        }
+        assert_eq!(crate::engine::INPUTS_LISTED.with(|n| n.get()) - before, 2, "listed again when Settings opened again");
     }
 }
