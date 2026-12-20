@@ -45,10 +45,12 @@ progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(
 
 **Fix:** Add `d.show_takes = nt.show_takes;` to the write-back block.
 
-### - [ ] 669. A sample or clip dropped on a frozen or group track goes in, and is lost at Unfreeze (#282's fix doesn't cover clips) (Medium)
+### - [x] 669. A sample or clip dropped on a frozen or group track goes in, and is lost at Unfreeze (#282's fix doesn't cover clips) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 6a, interface: main views)
+- **Fixed:** 2026-12-20 12:37 UTC, on top of commit `6a58b2e0`. A new `App::no_clips_here` says why a frozen or group track takes no new clip; `add_item` refuses a Sample or Clip aimed at such a track (drop or double-click, onto the track, a slot or a lane) with that message, and `clip_to_arrangement` and `duplicate_selected`'s Slot branch do the same.
+- **To verify:** `app::app_tests::frozen_and_group_tracks_take_no_new_clips`: a sample dropped on a frozen audio track's slot and lane, a clip copied to a frozen track's Arrangement or duplicated there, and a sample dropped on a group: nothing goes in. The builder saw it fail with the guard off.
 - **Re-checked:** 2026-12-20 10:58 UTC, still present (`src/app.rs:3481`): the browser's drop and double-click never call `drop_ok` (medium review of part 6a, commit `156ab2cb`)
 
 `src/app.rs:7102`: `handle_drop` calls `add_item` on the drop zone under the pointer without checking `drop_ok`, which only lights the column, and `add_item` doesn't refuse frozen or group tracks for Sample or Clip items, unlike `move_session_clip` and `paste`. The same guard is missing in `clip_to_arrangement` (line 3018, Copy to Arrangement) and the Slot branch of `duplicate_selected` (line 2980). Example: a sample dropped on a frozen track goes into its slot; Unfreeze restores the original slots and the dropped clip is gone without a word; on a group it is never drawn.

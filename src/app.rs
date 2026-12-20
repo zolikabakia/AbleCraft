@@ -2684,6 +2684,19 @@ impl App {
     }
 
     /// Can `item` be dropped on track `ti`? (The column lights up while a valid drag hovers it.)
+    /// Why track `ti` takes no new clip: frozen (Unfreeze puts its clips back as they were), or a
+    /// group (it holds none). None when it takes one.
+    pub fn no_clips_here(&self, ti: usize) -> Option<String> {
+        let t = self.song.tracks.get(ti)?;
+        if t.frozen.is_some() {
+            Some(format!("{} is frozen: unfreeze it first, or its new clip would be lost", t.name))
+        } else if t.is_group {
+            Some(format!("{} is a group track: it holds no clips", t.name))
+        } else {
+            None
+        }
+    }
+
     pub fn drop_ok(&self, item: &BrowserItem, ti: usize) -> bool {
         let Some(t) = self.song.tracks.get(ti) else { return false };
         // a frozen track can't be changed until it is unfrozen
@@ -2963,6 +2976,11 @@ impl App {
     pub fn duplicate_selected(&mut self) {
         match self.sel.clip() {
             Some(ClipSel::Slot(t, s)) => {
+                // (not on a frozen track: Unfreeze would drop the copy - #669)
+                if let Some(why) = self.no_clips_here(t) {
+                    self.notify(&why);
+                    return;
+                }
                 let Some(mut c) = self.clip_ref(ClipSel::Slot(t, s)).cloned() else { return };
                 // (a copy is a clip of its own)
                 c.id = crate::model::new_clip_id();
@@ -3011,6 +3029,11 @@ impl App {
 
     /// Copies a session clip onto the arrangement at the playhead (or start marker).
     pub fn clip_to_arrangement(&mut self, t: usize, s: usize) {
+        // (not on a frozen track: Unfreeze would drop it - #669)
+        if let Some(why) = self.no_clips_here(t) {
+            self.notify(&why);
+            return;
+        }
         let Some(mut c) = self.clip_ref(ClipSel::Slot(t, s)).cloned() else { return };
         c.id = crate::model::new_clip_id();
         let bar = self.song.bar_len();
@@ -3286,6 +3309,15 @@ impl App {
     }
 
     pub fn add_item(&mut self, item: &BrowserItem, target: DropTarget) {
+        // a sample or a clip never goes onto a frozen track (Unfreeze put its old clips back and
+        // the new one was lost) or a group track (which holds no clips, and never drew it):
+        // dropped or double-clicked, as dragging a clip there is refused - #669
+        if matches!(item, BrowserItem::Sample(_) | BrowserItem::Clip(_))
+            && let DropTarget::Track(TrackRef::Track(ti)) | DropTarget::Slot(ti, _) | DropTarget::ArrLane(ti, _) = target
+            && let Some(why) = self.no_clips_here(ti) {
+                self.notify(&why);
+                return;
+            }
         // (samples, presets, kits and clips read from files: the full check before the engine
         // has them)
         self.outside_edit = true;
@@ -8129,6 +8161,36 @@ mod app_tests {
         // (named with the track: the same millisecond can't give one name)
         let (ua, ub) = (app.song.tracks[a].uid, app.song.tracks[b].uid);
         assert!(pa.contains(&format!(" {ua} ")) && pb.contains(&format!(" {ub} ")), "{pa} {pb}");
+    }
+
+    /// A sample dropped (or double-clicked) onto a frozen or a group track doesn't go in, and
+    /// Copy to Arrangement and Duplicate leave a frozen track alone: Unfreeze put its old clips
+    /// back and the new one was lost; a group never drew it (#669).
+    #[test]
+    fn frozen_and_group_tracks_take_no_new_clips() {
+        let dir = crate::test_dir::TestDir::new("drop-669");
+        let wav = dir.join("hit.wav");
+        crate::engine::write_render(&vec![0.2f32; 9_600], &wav.to_string_lossy(), 48_000).unwrap();
+        let mut app = App::for_tests();
+        let a = app.song.add_track(TrackKind::Audio, app.song.tracks.len());
+        app.song.tracks[a].frozen = Some(Box::new(app.song.tracks[a].clone()));
+        app.add_item(&BrowserItem::Sample(wav.clone()), DropTarget::Slot(a, 0));
+        assert!(app.song.tracks[a].slots[0].is_none(), "nothing dropped onto the frozen track");
+        app.add_item(&BrowserItem::Sample(wav.clone()), DropTarget::ArrLane(a, 0.0));
+        assert!(app.song.tracks[a].arrangement.is_empty(), "nor into its Arrangement lane");
+        // a clip already in a frozen track's slot isn't copied to its Arrangement or duplicated
+        let m = midi_with_clip(&mut app);
+        app.song.tracks[m].frozen = Some(Box::new(app.song.tracks[m].clone()));
+        app.clip_to_arrangement(m, 0);
+        assert!(app.song.tracks[m].arrangement.is_empty(), "not copied to the frozen track's Arrangement");
+        app.sel.set_clip(Some(ClipSel::Slot(m, 0)));
+        app.duplicate_selected();
+        assert!(app.song.tracks[m].slots.iter().flatten().count() == 1, "not duplicated on the frozen track");
+        // a group track holds no clips
+        let g = app.song.add_track(TrackKind::Audio, app.song.tracks.len());
+        app.song.tracks[g].is_group = true;
+        app.add_item(&BrowserItem::Sample(wav), DropTarget::Slot(g, 0));
+        assert!(app.song.tracks[g].slots.iter().all(Option::is_none), "nothing dropped onto the group");
     }
 
     /// While the first plug-in scan runs, a hosted plug-in isn't asked of the hosts (they hold
