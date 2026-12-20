@@ -491,7 +491,9 @@ pub struct App {
     /// Notes held down on MIDI keyboards now (channel, note): lit on the piano roll's keys, and
     /// the MIDI In light stays on while any is held.
     pub midi_held: std::collections::BTreeSet<(u8, u8)>,
-    rec_notes: HashMap<u8, (f64, f64, u8)>,
+    /// Notes being recorded, by their live note's id: (engine clock and beat at the note-on,
+    /// velocity, pitch)
+    rec_notes: HashMap<u32, (f64, f64, u8, u8)>,
     /// Take lanes: the lane each track records this pass into (a new one per pass; Stop ends it)
     take_pass: HashMap<u64, usize>,
     pub record: bool,
@@ -3756,17 +3758,22 @@ impl App {
         if self.capture_buf.len() > 4000 {
             self.capture_buf.drain(..1000);
         }
+        // (the notes being recorded are kept by the live note's own id: by pitch, two held notes
+        // of one pitch on different channels or ports were one - the second's note-on took the
+        // first's place - #676; a note-off whose note-on came another way finds its pitch)
+        let rec_key = if id != 0 { Some(id) } else { self.rec_notes.iter().find(|(_, v)| v.3 == pitch).map(|(k, _)| *k) };
         if self.record && playing && !on
-            && let Some((_, b0, _)) = self.rec_notes.get(&pitch) {
+            && let Some(k) = rec_key
+            && let Some((_, b0, _, _)) = self.rec_notes.get(&k) {
                 let (ls, le) = (self.song.loop_start, self.song.loop_start + self.song.loop_len);
                 if (self.punch_in && *b0 < ls) || (self.punch_out && *b0 >= le) {
-                    self.rec_notes.remove(&pitch);
+                    self.rec_notes.remove(&k);
                 }
             }
         if self.record && playing {
             if on {
-                self.rec_notes.insert(pitch, (clock, beat, vel));
-            } else if let Some((c0, b0, v)) = self.rec_notes.remove(&pitch) {
+                self.rec_notes.insert(id, (clock, beat, vel, pitch));
+            } else if let Some((c0, b0, v, _)) = rec_key.and_then(|k| self.rec_notes.remove(&k)) {
                 let len = (clock - c0).max(0.05);
                 self.record_note(&targets, pitch, c0, b0, len, v);
             }
@@ -8184,6 +8191,35 @@ mod app_tests {
         // (named with the track: the same millisecond can't give one name)
         let (ua, ub) = (app.song.tracks[a].uid, app.song.tracks[b].uid);
         assert!(pa.contains(&format!(" {ua} ")) && pb.contains(&format!(" {ub} ")), "{pa} {pb}");
+    }
+
+    /// Two notes of one pitch held at once on two channels (an MPE controller) record as two
+    /// notes, each with its own start and length: kept by pitch they were one (#676).
+    #[test]
+    fn two_held_notes_of_one_pitch_record_as_two() {
+        let mut app = App::for_tests();
+        let t = app.song.add_track(TrackKind::Midi, app.song.tracks.len());
+        app.song.tracks[t].arm = true;
+        app.song.tracks[t].monitor = 1;
+        app.sel.set_track(TrackRef::Track(t));
+        app.record = true;
+        let at = |app: &mut App, beat: f64| {
+            let mut rt = app.engine.lock();
+            rt.playing = true;
+            rt.clock = beat;
+            rt.beat = beat;
+        };
+        at(&mut app, 4.0);
+        app.live_key((5, 1, 60), true, 100, &[]);
+        at(&mut app, 5.0);
+        app.live_key((5, 2, 60), true, 90, &[]);
+        at(&mut app, 6.0);
+        app.live_key((5, 1, 60), false, 0, &[]);
+        at(&mut app, 8.0);
+        app.live_key((5, 2, 60), false, 0, &[]);
+        let mut notes: Vec<(f64, f64)> = app.song.tracks[t].arrangement.iter().flat_map(|a| a.clip.notes.iter().map(move |n| (a.start + n.start, n.len))).collect();
+        notes.sort_by(|x, y| x.0.total_cmp(&y.0));
+        assert_eq!(notes, vec![(4.0, 2.0), (5.0, 3.0)], "each held note recorded with its own start and length");
     }
 
     /// Stop All Clips (and a mapped Stop All) finishes a slot that is recording: its input went

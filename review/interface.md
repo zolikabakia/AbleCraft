@@ -123,10 +123,12 @@ progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(
 
 **Fix:** Route these through a helper that finishes every key in `slot_rec` (or the track's own) before stopping.
 
-### - [ ] 676. Two held notes of the same pitch on different channels or ports record as one (Medium)
+### - [x] 676. Two held notes of the same pitch on different channels or ports record as one (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 6a, interface: main views)
+- **Fixed:** 2026-12-20 13:11 UTC, on top of commit `397456bb`. `rec_notes` (the notes being recorded) is kept by the live note's own id, given at its note-on in `live_key` and carried by its note-off, with the pitch beside it; a note-off with no live note (id 0) finds an entry of its pitch, as before.
+- **To verify:** `app::app_tests::two_held_notes_of_one_pitch_record_as_two`: C4 held on channel 2 from beat 4 and on channel 3 from beat 5, let go at 6 and 8: two notes are recorded, (4, 2 beats) and (5, 3 beats). The builder saw it fail keyed by pitch (one note, 5 for 1 beat).
 
 `src/app.rs:3725`: Notes being recorded are kept in `rec_notes`, keyed by pitch only, while live notes are keyed by (port, channel, pitch). Example: with an MPE controller, hold C4 on channel 2, then C4 on channel 3; the second note-on overwrites the first's start, the first note-off records one note with the wrong start and length, and the second is never recorded.
 
