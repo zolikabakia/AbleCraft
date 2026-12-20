@@ -5,7 +5,7 @@ The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
 Every finding is in one of two lists:
 
-- **This file (`ISSUES(50).md`) and `review/`:** every finding not yet shown to be solved: open,
+- **This file (`ISSUES(56).md`) and `review/`:** every finding not yet shown to be solved: open,
   fixed in part, or fixed and not yet verified. This file has the rules and the Work list, one
   row per finding; each finding's full write-up is in its category's file under `review/`.
 - **[`FIXED.md`](FIXED.md):** every finding that is fixed and verified, with how it was verified.
@@ -20,8 +20,8 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 | Fixed and verified (in `FIXED.md`) | 686 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
 | Fixed, not yet verified (here) | 35 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 6 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 9 | Nothing to verify yet |
-| Numbered findings | 736 | 686 fully verified (93 %) |
+| Open, not fixed (here) | 15 | Nothing to verify yet |
+| Numbered findings | 742 | 686 fully verified (92 %) |
 
 Separately:
 
@@ -266,8 +266,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-20 the list holds 5 High, 24 Medium and 20 Low findings
-and 1 Info: 9 open, 6 fixed in part and 35 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-20 the list holds 5 High, 30 Medium and 20 Low findings
+and 1 Info: 15 open, 6 fixed in part and 35 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -284,10 +284,16 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 706 | Audio engine | Medium | A Delay Compensation change during playback asks for and frees memory on the audio thread (#571, #586, #593 again) | Open (held back: came back after a fix) | 2026-12-20 10:29 |  |  |
 | 735 | Audio engine | Medium | Changing the thread count during playback rebuilds the routing plan and Delay Compensation in the audio callback | Open | 2026-12-20 22:55 |  |  |
 | 736 | Audio engine | Medium | A drum kit's return chains lose their Delay Compensation line on every sync, so editing anything makes them stutter | Open | 2026-12-20 22:55 |  |  |
+| 737 | Security and network | Medium | Rescan Plug-Ins loads every plug-in on the interface thread, the known hanging one too, so it can freeze AbleCraft for good (#652 again) | Open (held back: came back after a fix) | 2026-12-20 23:05 |  |  |
+| 738 | Security and network | Medium | An assistant with only Edit permission can write audio files through Freeze, Bounce and Consolidate | Open | 2026-12-20 23:05 |  |  |
+| 739 | Security and network | Medium | Quitting during the first plug-in scan leaves the bundle being loaded on the skip list for good (#652's fix brought it) | Open (held back: came back after a fix) | 2026-12-20 23:05 |  |  |
+| 740 | Security and network | Medium | An assistant's set_clip_notes with bars on an Arrangement clip changes the clip but not how long it plays | Open | 2026-12-20 23:05 |  |  |
+| 741 | Security and network | Medium | Commands that did nothing are still reported as done to assistants and the control channel (#496 again) | Open (held back: came back after a fix) | 2026-12-20 23:05 |  |  |
 | 6 | Security and network | Low | Access tokens come from a hasher, not the system's random source | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-05 22:43 |  |
 | 416 | MIDI | Medium | On Windows, Rescan MIDI Inputs drops every keyboard that was already connected | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-05 22:28 |  |
 | 647 | MIDI | Medium | Control-surface and pad-grid lights wait on a full MIDI-out queue while holding the engine lock (#30's fix doesn't cover them) | Fixed in part, see #720 | 2026-12-17 21:50 | 2026-12-18 09:40 |  |
 | 720 | MIDI | Medium | After the MIDI-out queue fills once, pad-grid and surface lights keep it full for good and crowd out note output (#647's fix brought it) | Open (held back: came back after a fix) | 2026-12-20 10:58 |  |  |
+| 742 | MIDI | Medium | An NRPN data entry can be read as an MPE bend-range change | Open | 2026-12-20 23:05 |  |  |
 | 369 | MIDI | Low | A MIDI port plugged in while the inputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 22:28 |  |
 | 444 | MIDI | Low | If opening the MIDI outputs takes more than 3 s, AbleCraft starts with none | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 22:28 |  |
 | 491 | MIDI | Low | A MIDI output plugged in or out while the outputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-09 07:05 | 2026-12-09 14:20 |  |
@@ -333,8 +339,8 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 ## Findings in full, by category
 
 - [Audio engine](review/audio-engine.md) (5)
-- [Security and network](review/security-and-network.md) (1)
-- [MIDI](review/midi.md) (6)
+- [Security and network](review/security-and-network.md) (6)
+- [MIDI](review/midi.md) (7)
 - [Interface](review/interface.md) (7)
 - [Files](review/files.md) (3)
 - [Instruments and effects](review/instruments-and-effects.md) (4)
