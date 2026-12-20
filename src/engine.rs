@@ -2973,6 +2973,11 @@ impl Rt {
         // clips with a Groove Pool groove play their grooved notes
         let old = std::mem::replace(&mut self.song, grooved);
         self.plan_for(song);
+        // the Set's tuning, for AbleCraft's own instruments and the borrowed Poly Synth and
+        // sampler (all read it through `soundcraft_dsp::tune_cents`; left out when the routing
+        // plan moved into `plan_for` - #735)
+        let table = crate::model::song_tuning_table(song);
+        soundcraft_dsp::set_tuning_table(&table);
         old
     }
 
@@ -10301,6 +10306,26 @@ mod track_delay_tests {
         let t5 = crate::model::track_tuning_table(&s, &s.tracks[1]).unwrap();
         // one key above the key's middle note is one 240-cent step: 140 cents sharp
         assert!((t5[61] - 140.0).abs() < 0.01);
+    }
+
+    /// A sync puts the Set's tuning in force for the instruments (it was left out when the
+    /// routing plan moved into its own step, #735). (The tuning is one for the whole program and
+    /// other tests sync at the same time, so it is tried a few times; a seven-step scale no
+    /// other test uses.)
+    #[test]
+    fn a_sync_puts_the_sets_tuning_in_force() {
+        let mut s = Song::empty();
+        s.add_track(TrackKind::Midi, 0);
+        s.tuning_scale = vec![171.4, 342.9, 514.3, 685.7, 857.1, 1028.6, 1200.0];
+        let want = crate::model::song_tuning_table(&s)[61];
+        assert!(want.abs() > 1.0, "the scale moves note 61: {want}");
+        let mut rt = Rt::new_offline(&s, 48_000.0);
+        let applied = (0..20).any(|_| {
+            rt.sync(&s);
+            (soundcraft_dsp::tune_cents(61) - want).abs() < 0.01
+        });
+        soundcraft_dsp::set_tuning_table(&[0.0; 128]);
+        assert!(applied, "the Set's tuning in force after a sync");
     }
 
     #[test]
