@@ -347,8 +347,21 @@ pub fn list() -> Vec<PluginEntry> {
 
 /// Whether the first plug-in scan (see `list`) is still running.
 pub fn first_scan_running() -> bool {
+    #[cfg(test)]
+    if SCAN_RUNNING_HERE.with(|r| r.get()) {
+        return true;
+    }
     LIST.scanning.load(Ordering::Acquire)
 }
+
+#[cfg(test)]
+thread_local! {
+    /// For a test: on this thread the first scan counts as running.
+    pub(crate) static SCAN_RUNNING_HERE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// What `create` says while the first scan runs (the plug-in is made once it ends).
+pub const WAITING_FOR_SCAN: &str = "waiting for the plug-in scan to finish";
 
 /// The plug-in list read or scanned last, and whether the first scan runs.
 struct PluginList {
@@ -398,7 +411,8 @@ pub fn info(id: &str) -> Option<&'static PluginInfo> {
     if let Some(i) = STAND_IN.lock().unwrap_or_else(|p| p.into_inner()).iter().find(|i| i.id == id) {
         return Some(*i);
     }
-    if !is_hosted(id) || allow_hosting().is_err() {
+    // (nor while the first scan holds the hosts' registry: see `create` - #708)
+    if !is_hosted(id) || first_scan_running() || allow_hosting().is_err() {
         return None;
     }
     if id.starts_with(soundcraft_clap_host::ID_PREFIX) {
@@ -540,6 +554,12 @@ pub fn create(id: &str) -> Result<Box<dyn Plugin>, String> {
     #[cfg(test)]
     if let Some(make) = STAND_IN_MAKE.lock().unwrap_or_else(|p| p.into_inner()).iter().find(|(i, _)| *i == id).map(|(_, m)| *m) {
         return Ok(make());
+    }
+    // (not while the first scan runs: the hosts hold their registry locked for the whole scan,
+    // and the window waited on it - for good if a plug-in hung while loading. The plug-in is made
+    // when the Set is handed over again after the scan - #708)
+    if first_scan_running() {
+        return Err(WAITING_FOR_SCAN.into());
     }
     allow_hosting()?;
     if id.starts_with(soundcraft_clap_host::ID_PREFIX) {

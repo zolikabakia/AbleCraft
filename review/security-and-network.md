@@ -30,10 +30,12 @@ practice, but it is not a cryptographic generator.
 
 **Fix:** Run the first scan on a worker thread and return an empty list until it is done; save progress or skip a bundle that hung last time.
 
-### - [ ] 708. During the first plug-in scan the window still freezes when it needs a plug-in, as the scan holds the hosts' registry lock (#652's fix doesn't cover it) (Medium)
+### - [x] 708. During the first plug-in scan the window still freezes when it needs a plug-in, as the scan holds the hosts' registry lock (#652's fix doesn't cover it) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-20 10:37 UTC, commit `156ab2cb` (medium review of part 2, files as they stand, asked for one part at a time)
+- **Fixed:** 2026-12-20 12:18 UTC, on top of commit `9a96b53b`. While the first scan runs, `plugins::create` returns `WAITING_FOR_SCAN` and `plugins::info` nothing, without touching the hosts' registry (locked for the whole scan); the engine skips the device it couldn't make, and the window hands the Set over again when the scan ends (`App::plugin_scan_frame`), which makes it. `missing` already reports nothing during the scan (#652).
+- **To verify:** `app::app_tests::plugins_wait_for_the_first_scan_without_waiting_on_it`: with the scan running, `create` says it is waiting for the scan and `info` gives nothing; the Set is handed over once when it ends. The builder saw it fail with the check taken out of `create`. Left: whether loading CLAP and VST3 entry points off the main thread suits every plug-in (the scan runs on a thread of its own since #652) needs a try-out with real plug-ins.
 
 `src/plugins.rs:380`: #652 moved the first scan off the window thread, but the vendored hosts keep their registry mutex locked for the whole scan (`soundcraft_clap_host::scan()` takes `registry().lock()` and runs `ensure_scanned`, vendor/soundcraft-clap-host/src/registry.rs:83-85). Any window-thread call to `plugins::info`, `create` or `missing` waits on that lock: opening a Set with hosted plug-ins, the engine's sync, a device panel. The scan also loads plug-in binaries off the window thread, against this module's own rule (lines 6-7). Example: first start with no plugin-list.json, open a Set that uses a VST3: the sync calls `plugins::create` -> `instantiate_raw` -> `registry().lock()` and the window freezes until the scan ends, for good if a plug-in hangs while loading.
 

@@ -449,6 +449,8 @@ pub struct App {
     net_tempo_seen: f64,
     net_playing_seen: bool,
     net_run_events: u64,
+    /// Whether the first plug-in scan ran last frame (see `plugin_scan_frame`)
+    plugin_scan_seen: bool,
     pub ui_now: f64,
     /// The sound card input could not be opened (not retried every frame), and whether armed
     /// audio tracks were recording last frame.
@@ -900,6 +902,7 @@ impl App {
             net_tempo_seen: f64::NAN,
             net_playing_seen: false,
             net_run_events: 0,
+            plugin_scan_seen: false,
             ui_now: 0.0,
             input_failed: false,
             audio_lost: false,
@@ -6987,6 +6990,16 @@ impl App {
         }
     }
 
+    /// When the first plug-in scan ends, the Set is handed to the engine again: the hosted
+    /// plug-ins it couldn't make while the scan ran are made now (#708).
+    fn plugin_scan_frame(&mut self) {
+        let running = crate::plugins::first_scan_running();
+        if self.plugin_scan_seen && !running {
+            self.engine.sync_song(&self.song);
+        }
+        self.plugin_scan_seen = running;
+    }
+
     /// Network Sync, once a frame: starts or stops it with its setting, sends a tempo or a start /
     /// stop made here to the other copies, and takes theirs.
     fn net_frame(&mut self) {
@@ -7462,6 +7475,7 @@ impl eframe::App for App {
         self.screenshot_tick(&ctx);
         self.read_engine(now);
         self.net_frame();
+        self.plugin_scan_frame();
         if self.route_snapshot.is_none() {
             self.route_snapshot = Some(crate::model::route_tags(&self.song));
         }
@@ -8115,6 +8129,25 @@ mod app_tests {
         // (named with the track: the same millisecond can't give one name)
         let (ua, ub) = (app.song.tracks[a].uid, app.song.tracks[b].uid);
         assert!(pa.contains(&format!(" {ua} ")) && pb.contains(&format!(" {ub} ")), "{pa} {pb}");
+    }
+
+    /// While the first plug-in scan runs, a hosted plug-in isn't asked of the hosts (they hold
+    /// their registry locked for the whole scan, and the window waited on it): it is pending, and
+    /// the Set is handed to the engine again when the scan ends, which makes it (#708).
+    #[test]
+    fn plugins_wait_for_the_first_scan_without_waiting_on_it() {
+        let id = "vst3:0123456789ABCDEF0123456789ABCDEF";
+        crate::plugins::SCAN_RUNNING_HERE.with(|r| r.set(true));
+        assert_eq!(crate::plugins::create(id).err().as_deref(), Some(crate::plugins::WAITING_FOR_SCAN), "pending, not asked of the hosts");
+        assert!(crate::plugins::info(id).is_none());
+        let mut app = App::for_tests();
+        app.plugin_scan_frame();
+        let before = app.engine.syncs();
+        app.plugin_scan_frame();
+        assert_eq!(app.engine.syncs(), before, "nothing handed over while it runs");
+        crate::plugins::SCAN_RUNNING_HERE.with(|r| r.set(false));
+        app.plugin_scan_frame();
+        assert_eq!(app.engine.syncs(), before + 1, "the Set handed over again when the scan ends");
     }
 
     /// A pad grid's and a control surface's lights never wait on a full MIDI-out queue (a port
