@@ -53,10 +53,12 @@ count a busy lock as an input underrun.
 
 **Fix:** Keep queue order for live events that share an offset (a stable sort with a sequence key), or carry overflow into the next block instead of clamping.
 
-### - [ ] 699. Syncing the engine still compares every track with every other when it drops removed tracks (#338's fix doesn't cover it) (Low)
+### - [x] 699. Syncing the engine still compares every track with every other when it drops removed tracks (#338's fix doesn't cover it) (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 22:58 UTC, commit `81db5c7` (check by hand of the findings not yet verified)
+- **Fixed:** 2026-12-20 17:18 UTC, on top of commit 8d680880. Rt::sync_with drops removed tracks through keep_only: the live ids sorted once and binary-searched, not scanned once per track
+- **To verify:** engine::keep_only_tests::dropping_removed_tracks_compares_little (counts comparisons: 1,500,500 for 2,000 tracks with the old scan, under 100,000 now)
 
 `src/engine.rs:2759`: `self.tracks.retain(|k, _| alive.contains(k))`, where `alive` (`src/engine.rs:2681`) is a `Vec` of every track's id, so each sync makes tracks × tracks comparisons under the engine lock, on every frame of a knob drag: the growth #338 removed from the per-track search. Example: a Set with 300 tracks makes about 90,000 comparisons per sync.
 

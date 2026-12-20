@@ -2294,6 +2294,65 @@ fn clip_env_at(t: &Track, playing: Option<PlayState>, c0: f64, auto_beat: Option
     }
 }
 
+/// The entries of `map` whose key is in `alive` kept, the rest dropped: `alive` sorted once and
+/// searched - a scan of it per entry made tracks x tracks comparisons on every sync, under the
+/// engine's lock (#699).
+fn keep_only<K: Ord + std::hash::Hash, V>(map: &mut HashMap<K, V>, alive: &mut [K]) {
+    alive.sort_unstable();
+    map.retain(|k, _| alive.binary_search(k).is_ok());
+}
+
+#[cfg(test)]
+mod keep_only_tests {
+    use super::*;
+    use std::cell::Cell;
+
+    thread_local!(static COMPARED: Cell<usize> = const { Cell::new(0) });
+
+    /// A key that counts how often it is compared.
+    #[derive(Debug)]
+    struct Counted(u64);
+    impl std::hash::Hash for Counted {
+        fn hash<H: std::hash::Hasher>(&self, h: &mut H) {
+            self.0.hash(h);
+        }
+    }
+    impl PartialEq for Counted {
+        fn eq(&self, o: &Self) -> bool {
+            COMPARED.with(|c| c.set(c.get() + 1));
+            self.0 == o.0
+        }
+    }
+    impl Eq for Counted {}
+    impl PartialOrd for Counted {
+        fn partial_cmp(&self, o: &Self) -> Option<std::cmp::Ordering> {
+            Some(self.cmp(o))
+        }
+    }
+    impl Ord for Counted {
+        fn cmp(&self, o: &Self) -> std::cmp::Ordering {
+            COMPARED.with(|c| c.set(c.get() + 1));
+            self.0.cmp(&o.0)
+        }
+    }
+
+    /// Dropping removed tracks after a sync keeps the live ones and grows with n log n, not
+    /// with the square of the track count (#699).
+    #[test]
+    fn dropping_removed_tracks_compares_little() {
+        let n = 2_000u64;
+        let mut map: HashMap<Counted, u64> = (0..n).map(|k| (Counted(k), k)).collect();
+        // every other track still there, in the Set's order (not sorted)
+        let mut alive: Vec<Counted> = (0..n).rev().filter(|k| k % 2 == 0).map(Counted).collect();
+        COMPARED.with(|c| c.set(0));
+        keep_only(&mut map, &mut alive);
+        let compared = COMPARED.with(|c| c.get());
+        assert_eq!(map.len(), n as usize / 2);
+        assert!(map.keys().all(|k| k.0 % 2 == 0), "the live ones kept");
+        assert!(compared < 100_000, "{compared} comparisons for {n} tracks");
+    }
+}
+
 /// Where a clip is on its own timeline, `el` beats after it started (looping clips wrap).
 pub fn clip_local(c: &Clip, el: f64) -> f64 {
     crate::model::clip_pos(c, el)
@@ -2826,7 +2885,7 @@ impl Rt {
                 }
         }
         let before = self.tracks.len();
-        self.tracks.retain(|k, _| alive.contains(k));
+        keep_only(&mut self.tracks, &mut alive);
         if changed || self.tracks.len() != before {
             self.readout.tracks_gen.fetch_add(1, std::sync::atomic::Ordering::Release);
         }
