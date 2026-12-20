@@ -245,10 +245,12 @@ progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(
 
 **Fix:** List controls through `detail::mappable_controls` in `add_dev`, and skip the map spot (and the modulation lookup) in `param_cell` for `i > 255`.
 
-### - [ ] 695. Show Similar Files still leaves out the second and later Places (#639's fix keeps only the own folder and the first Place) (Medium)
+### - [x] 695. Show Similar Files still leaves out the second and later Places (#639's fix keeps only the own folder and the first Place) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 23:00 UTC, commit `77b511c` (checkup of the builder's proofs since 2026-12-13)
+- **Fixed:** 2026-12-20 13:46 UTC, on top of commit `47add09a`. `similar_candidates` keeps the sample's own folder first, then takes the Places and the core library in turn, one sample from each round and round, up to the cap, so each gets its share; the #639 test now expects the turns.
+- **To verify:** `browser::tag_filter_tests::similar_files_share_the_cap_among_the_places`: an own folder of 100, two Places of 5,000 each and a core library of 500: both Places get more than 1,500 of the 5,000 and the core library all 500. The builder saw it fail with the old order (the second Place got none).
 
 `src/browser.rs:2103`: `similar_candidates` keeps the sample's own folder, then fills from each Place in turn, then the core library, up to `SIMILAR_MAX` (5,000). `scan_dir` returns up to about 4,000 items (src/library.rs:920), so the own folder and the first Place usually fill the cap, and the second and later Places, often the core library too, are never compared. The test `similar_files_keep_the_samples_own_folder_and_places` checks only the own folder and the first Place. Example: Places D:\Drums and E:\Loops, each over 2,500 samples, and the chosen sample in D:\Drums: no sample from E:\Loops is ever offered.
 

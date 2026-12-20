@@ -130,7 +130,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Key favorites and tags by the item, not its display name; share Show Similar Files' cap fairly; group sub-tags once a frame.
 
 - #683 (Medium - fixed, not yet verified): Favorites lists only items that are also in 'All', and matches them by name alone
-- #695 (Medium): Show Similar Files still leaves out the second and later Places (#639's fix keeps only the own folder and the first Place)
+- #695 (Medium - fixed, not yet verified): Show Similar Files still leaves out the second and later Places (#639's fix keeps only the own folder and the first Place)
 - #684 (Low): With file extensions hidden, Favorites cuts sample names that contain dots
 - #686 (Low): A tag you added can't be removed after Show File Extensions is switched (#625's fix covers only showing it)
 - #696 (Low): The browser's sub-tag chips search every sub-tag for each main tag, every frame (#168's fix doesn't cover them)

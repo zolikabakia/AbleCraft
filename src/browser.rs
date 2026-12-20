@@ -2168,21 +2168,40 @@ impl Drop for SimilarJob {
     }
 }
 
-/// The samples Show Similar Files compares, in the order they are kept up to `max`: the chosen
-/// sample's own folder first, then each Place, then the core library, each once (an alphabetical
-/// cut dropped every path that sorted late - a whole Place, even the sample's own folder - #639).
+/// The samples Show Similar Files compares, in the order they are kept up to `max`, each once:
+/// the chosen sample's own folder first, then the Places and the core library in turn - one
+/// sample from each, round and round - so each gets its share. (An alphabetical cut dropped every
+/// path that sorted late - #639; one Place after another, the first filled what the own folder
+/// left and the others were never compared - #695.)
 fn similar_candidates(own: Vec<std::path::PathBuf>, places: Vec<Vec<std::path::PathBuf>>, core: Vec<std::path::PathBuf>, max: usize) -> Vec<std::path::PathBuf> {
     let mut seen = HashSet::new();
     let mut out = vec![];
-    for p in own.into_iter().chain(places.into_iter().flatten()).chain(core) {
+    for p in own {
         if out.len() >= max {
-            break;
+            return out;
         }
         if seen.insert(p.clone()) {
             out.push(p);
         }
     }
-    out
+    let mut lists: Vec<std::vec::IntoIter<std::path::PathBuf>> = places.into_iter().chain(std::iter::once(core)).map(Vec::into_iter).collect();
+    loop {
+        let mut any = false;
+        for list in lists.iter_mut() {
+            if out.len() >= max {
+                return out;
+            }
+            if let Some(p) = list.next() {
+                any = true;
+                if seen.insert(p.clone()) {
+                    out.push(p);
+                }
+            }
+        }
+        if !any {
+            return out;
+        }
+    }
 }
 
 impl App {
@@ -2578,7 +2597,7 @@ mod tag_filter_tests {
     }
 
     /// The samples kept for Show Similar Files, past the cap: the chosen sample's own folder
-    /// first, then the Places in turn, then the core library - not the first ones alphabetically,
+    /// first, then the Places and the core library in turn - not the first ones alphabetically,
     /// which dropped a whole Place, the sample's own folder too (#639).
     #[test]
     fn similar_files_keep_the_samples_own_folder_and_places() {
@@ -2587,12 +2606,29 @@ mod tag_filter_tests {
         let d: Vec<_> = (0..4).map(|k| p(&format!("D:/samples/{k}.wav"))).collect();
         let e: Vec<_> = (0..4).map(|k| p(&format!("E:/loops/{k}.wav"))).collect();
         let own = e.clone();
-        let kept = similar_candidates(own, vec![d.clone(), e.clone()], core, 6);
+        let kept = similar_candidates(own, vec![d.clone(), e.clone()], core.clone(), 6);
         assert_eq!(kept.len(), 6);
         assert!(e.iter().all(|x| kept.contains(x)), "the sample's own folder is kept: {kept:?}");
-        assert!(kept[4..].iter().all(|x| d.contains(x)), "then the first Place: {kept:?}");
+        assert!(kept[4..].iter().any(|x| d.contains(x)) && kept[4..].iter().any(|x| core.contains(x)), "then the other Place and the core library in turn: {kept:?}");
         let unique: HashSet<_> = kept.iter().collect();
         assert_eq!(unique.len(), kept.len(), "each once");
+    }
+
+    /// Two Places of thousands of samples each, past the cap with the own folder: both are
+    /// compared, each about half of what is left - the first filled it and the second was never
+    /// compared (#695).
+    #[test]
+    fn similar_files_share_the_cap_among_the_places() {
+        let p = |s: String| std::path::PathBuf::from(s);
+        let own: Vec<_> = (0..100).map(|k| p(format!("D:/drums/own{k}.wav"))).collect();
+        let d: Vec<_> = (0..5_000).map(|k| p(format!("D:/drums/{k}.wav"))).collect();
+        let e: Vec<_> = (0..5_000).map(|k| p(format!("E:/loops/{k}.wav"))).collect();
+        let core: Vec<_> = (0..500).map(|k| p(format!("C:/core/{k}.wav"))).collect();
+        let kept = similar_candidates(own, vec![d.clone(), e.clone()], core.clone(), SIMILAR_MAX);
+        let count = |from: &[std::path::PathBuf]| kept.iter().filter(|x| from.contains(x)).count();
+        assert_eq!(kept.len(), SIMILAR_MAX);
+        assert!(count(&e) > 1_500, "the second Place has its share: {}", count(&e));
+        assert!(count(&d) > 1_500 && count(&core) == 500, "the first Place {} and the core library {}", count(&d), count(&core));
     }
 
     /// A folder of 30,000 samples, each with a tag of its own (30,000 chips): a frame's filter
