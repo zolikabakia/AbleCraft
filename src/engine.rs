@@ -718,6 +718,10 @@ pub struct Readout {
     /// screen makes them and hands them over (`Engine::keep_pool`) - they were started inside the
     /// audio callback (#19)
     pool_want: std::sync::atomic::AtomicUsize,
+    /// the live engine wants a routing plan for a new thread count; the screen works it out
+    /// (`Engine::keep_pool`) - it was worked out, Delay Compensation with it, in the audio
+    /// callback (#735)
+    plan_want: AtomicBool,
     /// the delay-line room (samples) the live engine needs and hasn't got: a latency rose
     /// between syncs; the screen reserves it (`Engine::keep_lag_room`) and the new waits start
     /// then, so the audio thread never grows a line (#586)
@@ -2968,12 +2972,25 @@ impl Rt {
         }
         // clips with a Groove Pool groove play their grooved notes
         let old = std::mem::replace(&mut self.song, grooved);
-        // the routing plan is worked out here, on the caller's thread, not in the audio
-        // callback; the one in use is kept when the routing is the same (a knob drag hands the
-        // Set over every frame), so Delay Compensation isn't worked out again either. A new
-        // routing has its Delay Compensation worked out here too, ready for `pdc_for` (#593)
-        let threads = if self.threads_here > 0 { self.threads_here.min(64) } else { perf::threads() };
-        let fresh = BlockPlan::new(song, threads);
+        self.plan_for(song);
+        old
+    }
+
+    /// How many threads the routing plan is made for: the same answer for `plan_for` and the
+    /// audio callback. `sync_with` left out the `par::inside` check `render_chunk` made, so
+    /// inside a parallel render every sync's plan was thrown away and made again in the
+    /// callback (#735).
+    fn plan_threads(&self) -> usize {
+        if self.threads_here > 0 && !crate::par::inside() { self.threads_here.min(64) } else { perf::threads() }
+    }
+
+    /// The routing plan for `song` and its Delay Compensation, worked out here, on the caller's
+    /// thread, not in the audio callback; the one in use is kept when the routing is the same (a
+    /// knob drag hands the Set over every frame), so Delay Compensation isn't worked out again
+    /// either. A new routing has its Delay Compensation worked out here too, ready for `pdc_for`
+    /// (#593).
+    fn plan_for(&mut self, song: &Song) {
+        let fresh = BlockPlan::new(song, self.plan_threads());
         let bp = match self.block_plan.take() {
             Some(b) if b.same_routing(&fresh) => b,
             _ => Arc::new(fresh),
@@ -2988,11 +3005,6 @@ impl Rt {
             self.pdc_pending = Some(p);
         }
         self.pdc_key = key;
-        // the Set's tuning, for AbleCraft's own instruments and the borrowed Poly Synth and
-        // sampler (all read it through `soundcraft_dsp::tune_cents`)
-        let table = crate::model::song_tuning_table(song);
-        soundcraft_dsp::set_tuning_table(&table);
-        old
     }
 
     /// Delay Compensation's longest wait for `song` with the devices as they are now (samples):
@@ -3804,15 +3816,24 @@ impl Rt {
         let frame0 = self.frame;
         // routing between tracks (In/Out choosers): sources are worked out before the tracks
         // they feed, which pick up what was passed on
-        let threads = if self.threads_here > 0 && !crate::par::inside() { self.threads_here.min(64) } else { perf::threads() };
+        let threads = self.plan_threads();
         let bp = match &self.block_plan {
             Some(b) if b.threads == threads && b.tracks == song.tracks.len() => b.clone(),
+            // (live, a new thread count: the plan in use plays on - the same sound - and the
+            // screen is asked for one made for the new count; made here, with its Delay
+            // Compensation, it held up the callback - #735)
+            Some(b) if !self.offline && b.tracks == song.tracks.len() => {
+                self.readout.plan_want.store(true, std::sync::atomic::Ordering::Relaxed);
+                b.clone()
+            }
             _ => {
                 let b = Arc::new(BlockPlan::new(&song, threads));
                 self.block_plan = Some(b.clone());
                 b
             }
         };
+        // (the pool follows the plan in use)
+        let threads = bp.threads;
         let plan = &bp.plan;
         let plain = bp.plain;
         // (this block's routing starts empty: the kept buffers are only marked unused)
@@ -6580,7 +6601,22 @@ impl Engine {
     /// them over under the lock; the pool they replace is let go here too (its threads are
     /// joined). Called every frame; nothing to do almost always.
     pub fn keep_pool(&self) {
-        let want = self.readout.pool_want.swap(0, std::sync::atomic::Ordering::Relaxed);
+        // (a routing plan for a new thread count, asked by the audio callback: made here, as a
+        // sync makes it - #735)
+        let replanned = if self.readout.plan_want.swap(false, std::sync::atomic::Ordering::Relaxed) {
+            let mut rt = self.lock();
+            let song = rt.song.clone();
+            rt.plan_for(&song);
+            rt.block_plan.as_ref().map(|b| b.threads)
+        } else {
+            None
+        };
+        let mut want = self.readout.pool_want.swap(0, std::sync::atomic::Ordering::Relaxed);
+        // (workers asked for meanwhile were for the old plan's count: the new plan's instead)
+        if let Some(t) = replanned
+            && want != 0 {
+                want = t.saturating_sub(1);
+            }
         if want == 0 {
             return;
         }
@@ -12113,6 +12149,32 @@ mod pool_twice_tests {
         e.keep_pool();
         let again = e.lock().pool.as_ref().map(|p| p.senders.as_ptr() as usize);
         assert!(first.is_some() && first == again, "the same pool kept");
+    }
+
+    /// A new thread count while sound plays: the audio callback keeps the routing plan in use
+    /// and asks for one, which the screen makes (with its Delay Compensation) - not the callback
+    /// (#735).
+    #[test]
+    fn a_new_thread_count_is_planned_off_the_audio_thread() {
+        let s = crate::model::demo_song();
+        let e = Engine::new(&s);
+        let before = {
+            let mut rt = e.lock();
+            rt.sync(&s);
+            rt.playing = true;
+            rt.render(128);
+            let before = rt.block_plan.as_ref().expect("a plan").threads;
+            // Settings > Threads changed
+            rt.threads_here = before + 2;
+            rt.render(128);
+            assert_eq!(rt.block_plan.as_ref().unwrap().threads, before, "the callback kept the plan in use");
+            assert!(rt.readout.plan_want.load(std::sync::atomic::Ordering::Relaxed), "and asked for a new one");
+            before
+        };
+        e.keep_pool();
+        let rt = e.lock();
+        assert_eq!(rt.block_plan.as_ref().unwrap().threads, before + 2, "the screen made the plan for the new count");
+        assert!(!rt.readout.plan_want.load(std::sync::atomic::Ordering::Relaxed));
     }
 }
 

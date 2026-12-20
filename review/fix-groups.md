@@ -97,7 +97,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #21 (Medium - fixed, not yet verified): The output waits on a lock shared with the input callback
 - #394 (Medium - fixed, not yet verified): The granular instruments look up controls by name inside per-sample and per-grain loops
 - #706 (Medium): A Delay Compensation change during playback asks for and frees memory on the audio thread (#571, #586, #593 again)
-- #735 (Medium): Changing the thread count during playback rebuilds the routing plan and Delay Compensation in the audio callback
+- #735 (Medium - fixed, not yet verified): Changing the thread count during playback rebuilds the routing plan and Delay Compensation in the audio callback
 - #746 (Medium): Cycle Blend's analysis check upgrades every cached sample on the audio thread, so it can free another device's sample there
 
 ## 37. MCP and scripting: permissions and paths (3 Medium, 1 Low)

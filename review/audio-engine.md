@@ -42,10 +42,12 @@ count a busy lock as an input underrun.
 
 **Fix:** Keep the uid-to-index map in `BlockPlan`, walk `song.tracks` and `song.returns` without collecting, and hand the old `Arc<Pdc>` back to the screen thread to drop; cover the path with an alloc-count test.
 
-### - [ ] 735. Changing the thread count during playback rebuilds the routing plan and Delay Compensation in the audio callback (Medium)
+### - [x] 735. Changing the thread count during playback rebuilds the routing plan and Delay Compensation in the audio callback (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-20 22:55 UTC, commit `cad1cec2` (medium review of part 1, cycle 2, files as they stand)
+- **Fixed:** 2026-12-20 23:41 UTC, on top of commit 698c9e76. One thread-count expression for the plan (Rt::plan_threads, with the par::inside check) in sync_with and render_chunk; when the count changes during live playback, render_chunk keeps the plan in use and raises Readout::plan_want, and Engine::keep_pool (the screen's thread, every frame) makes the new plan and its Delay Compensation through Rt::plan_for, the step sync_with uses; a pool asked for meanwhile follows the new plan's count. Offline renders still plan in place
+- **To verify:** engine::pool_twice_tests::a_new_thread_count_is_planned_off_the_audio_thread (fails with the plan rebuilt in render_chunk: the callback's plan has the new count)
 
 `src/engine.rs:3811`: `render_chunk` calls `BlockPlan::new` (`routing_plan`, `track_waves`, a HashSet) whenever `b.threads != threads`, and the new plan's id makes `pdc_for` recompute Delay Compensation there too. `sync_with` (line 2975) works out `threads` without the `!crate::par::inside()` check line 3807 uses, so inside `par::map` with `threads_here > 0` every sync builds a plan that `render_chunk` throws away and rebuilds, with the `pdc_pending` sync prepared. Example: Settings > Audio > Performance > Threads from Auto to 4 while a 100-track Set plays: the next block plans and compensates in the callback and drops out; stem renders that set threads_here pay for a second plan after every sync.
 
