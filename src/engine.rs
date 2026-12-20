@@ -5442,8 +5442,19 @@ fn sync_devices_from(old: &mut Vec<DevRt>, devices: &[Device], sr: f32, offline:
                 }
                 // a drum kit's own return chains
                 if d.kind == "drum_kit" {
-                    let mut pool: Vec<DevRt> = std::mem::take(&mut dr.returns).into_iter().flat_map(|c| c.devs).collect();
+                    // (with their Delay Compensation lines, as the chains above: made new, each
+                    // line started silent again and the return lost its wait's worth of sound on
+                    // every sync - crackling while anything was edited - #736)
+                    let mut pool: Vec<DevRt> = vec![];
+                    let mut lags: Vec<(Vec<Vec<f32>>, usize)> = vec![];
+                    for c in std::mem::take(&mut dr.returns) {
+                        lags.push((c.lag, c.lag_pos));
+                        pool.extend(c.devs);
+                    }
                     dr.returns = d.kit_returns.iter().map(|ch| chain_rt(&mut pool, ch, sr, offline)).collect();
+                    for (c, l) in dr.returns.iter_mut().zip(lags) {
+                        (c.lag, c.lag_pos) = l;
+                    }
                 }
                 out.push(dr);
             }
@@ -10921,6 +10932,33 @@ mod kit_return_tests {
         // the pad plus the full send through +6 dB: about three times as loud
         assert!(dry > 0.05);
         assert!((sent / dry - 3.0).abs() < 0.3, "{dry} -> {sent}");
+    }
+
+    /// A sync (a knob dragged, anything edited) keeps a kit return's Delay Compensation line: it
+    /// was made new, started silent, and the return dropped its wait's worth of sound on every
+    /// sync (#736).
+    #[test]
+    fn a_sync_keeps_a_kit_returns_line() {
+        let mut s = Song::empty();
+        let a = s.add_track(TrackKind::Midi, 0);
+        let mut kit = s.device("drum_kit").expect("kit");
+        let u = s.device("stereo_utility").expect("utility");
+        kit.kit_returns = vec![crate::model::Chain { name: "A".into(), devices: vec![u], ..Default::default() }, crate::model::Chain { name: "B".into(), ..Default::default() }];
+        s.tracks[a].devices.push(kit);
+        let uid = s.tracks[a].uid;
+        let mut rt = Rt::new(&s, 48_000.0);
+        rt.sync(&s);
+        // a line running on each return, as the kit's longest return makes it
+        for (k, r) in rt.tracks.get_mut(&uid).unwrap().devs[0].returns.iter_mut().enumerate() {
+            r.lag = vec![vec![0.25; 512]; 2];
+            r.lag_pos = 100 + k;
+        }
+        // a knob moved
+        s.tracks[a].devices[0].kit_returns[0].devices[0].set("gain", 3.0);
+        rt.sync(&s);
+        for (k, r) in rt.tracks[&uid].devs[0].returns.iter().enumerate() {
+            assert_eq!((r.lag.first().map(Vec::len), r.lag_pos), (Some(512), 100 + k), "return {k} keeps its line");
+        }
     }
 }
 

@@ -157,7 +157,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Treat a rack with no chains as a pass-through, read only a rack's own branches, and edit chains and devices by uid.
 
 - #726 (Medium): The rack view edits chains and devices by position, so a chain inserted or removed in the same pass edits the wrong device or panics (#530/#626 again, in racks)
-- #736 (Medium): A drum kit's return chains lose their Delay Compensation line on every sync, so editing anything makes them stutter
+- #736 (Medium - fixed, not yet verified): A drum kit's return chains lose their Delay Compensation line on every sync, so editing anything makes them stutter
 
 ## 51. Effects reading outside their buffers (1 Medium)
 

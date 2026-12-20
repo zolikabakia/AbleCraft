@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 686 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 36 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 37 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 6 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 32 | Nothing to verify yet |
+| Open, not fixed (here) | 31 | Nothing to verify yet |
 | Numbered findings | 760 | 686 fully verified (90 %) |
 
 Separately:
@@ -283,7 +283,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 220 | Audio engine | Medium | After the output device changes rate, recording runs at the wrong speed again | Fixed, not yet verified | 2026-12-04 06:00 | 2026-12-04 07:33 |  |
 | 706 | Audio engine | Medium | A Delay Compensation change during playback asks for and frees memory on the audio thread (#571, #586, #593 again) | Open (held back: came back after a fix) | 2026-12-20 10:29 |  |  |
 | 735 | Audio engine | Medium | Changing the thread count during playback rebuilds the routing plan and Delay Compensation in the audio callback | Fixed, not yet verified | 2026-12-20 22:55 | 2026-12-20 23:41 |  |
-| 736 | Audio engine | Medium | A drum kit's return chains lose their Delay Compensation line on every sync, so editing anything makes them stutter | Open | 2026-12-20 22:55 |  |  |
+| 736 | Audio engine | Medium | A drum kit's return chains lose their Delay Compensation line on every sync, so editing anything makes them stutter | Fixed, not yet verified | 2026-12-20 22:55 | 2026-12-20 23:46 |  |
 | 756 | Audio engine | Medium | Soloing a track inside a group silences it, and soloing a group silences the tracks inside | Open | 2026-12-21 00:00 |  |  |
 | 737 | Security and network | Medium | Rescan Plug-Ins loads every plug-in on the interface thread, the known hanging one too, so it can freeze AbleCraft for good (#652 again) | Open (held back: came back after a fix) | 2026-12-20 23:05 |  |  |
 | 738 | Security and network | Medium | An assistant with only Edit permission can write audio files through Freeze, Bounce and Consolidate | Open | 2026-12-20 23:05 |  |  |

@@ -53,10 +53,12 @@ count a busy lock as an input underrun.
 
 **Fix:** Use one thread-count expression in both places; when the count changes, ask the screen thread for a new plan (as `pool_want` does) and keep the old plan until it arrives.
 
-### - [ ] 736. A drum kit's return chains lose their Delay Compensation line on every sync, so editing anything makes them stutter (Medium)
+### - [x] 736. A drum kit's return chains lose their Delay Compensation line on every sync, so editing anything makes them stutter (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-20 22:55 UTC, commit `cad1cec2` (medium review of part 1, cycle 2, files as they stand)
+- **Fixed:** 2026-12-20 23:46 UTC, on top of commit c1766ad3. sync_devices_from takes each old kit return chain's Delay Compensation line (lag, lag_pos) before rebuilding the returns and puts it back by place, as it does for the rack and kit chains
+- **To verify:** engine::kit_return_tests::a_sync_keeps_a_kit_returns_line (fails without the hand-over: the line is empty after a sync)
 
 `src/engine.rs:5424`: `sync_devices_from` rebuilds `dr.returns` through `chain_rt`, which starts with `lag: vec![]` and `lag_pos: 0` and never carries the old lines over (rack chains do, through the `lags` hand-over above). `kit_with_pad_fx`'s `lag_block(&mut rc.lag, .., slow_rets - mine, ..)` then sees a length mismatch and restarts the line silent, so the return drops `slow_rets - mine` samples of output after every sync. Example: a kit with a 1024-sample spectral effect on one return and a plain reverb on another; while a knob is dragged (a sync per frame) the reverb return loses about 21 ms per frame: crackling for as long as anything is edited.
 
