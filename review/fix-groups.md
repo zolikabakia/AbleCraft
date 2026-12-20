@@ -163,7 +163,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Give each device and the engine its buffers in `prepare`, use fixed-size lock-free queues, move frees and thread starts off the audio thread.
 
-- #656 (Medium): Loading an impulse response into an existing Convolution Reverb rebuilds it under the engine lock, so the audio drops out
+- #656 (Medium - fixed, not yet verified): Loading an impulse response into an existing Convolution Reverb rebuilds it under the engine lock, so the audio drops out
 - #699 (Low): Syncing the engine still compares every track with every other when it drops removed tracks (#338's fix doesn't cover it)
 - #338 (Low - fixed in part, see #699): Syncing the engine searches the old track list once per track, under the lock
 - #21 (Medium - fixed, not yet verified): The output waits on a lock shared with the input callback

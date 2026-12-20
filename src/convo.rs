@@ -70,6 +70,9 @@ pub struct Convolver {
     /// once - the first blocks, and a render, always have the right one)
     started: bool,
     offline: bool,
+    /// A file loaded while sound plays, not yet asked of the builder (the key can't tell one
+    /// file from another - #656)
+    stale: bool,
 }
 
 /// What a response is built from: decay, predelay, low cut, high cut, sample rate, a file?
@@ -162,6 +165,7 @@ impl Convolver {
             done: Arc::new(std::sync::Mutex::new(None)),
             started: false,
             offline: false,
+            stale: false,
             tx: builder(),
             generation: 0,
             trash: [None, None, None, None],
@@ -188,6 +192,7 @@ impl Convolver {
         self.pos = 0;
         self.built = self.key();
         self.building = None;
+        self.stale = false;
         // (a build asked for before this one is out of date - another file, another rate)
         self.generation += 1;
         if let Ok(mut g) = self.done.lock() {
@@ -211,7 +216,13 @@ impl Convolver {
         let job = Job { generation: self.generation, key, src: self.src.clone(), fwd: self.fwd.clone(), done: self.done.clone() };
         if self.tx.try_send(ToBuilder::Build(job)).is_ok() {
             self.building = Some(key);
+            self.stale = false;
         }
+    }
+
+    /// Whether the response in use is not the one the controls and file ask for.
+    fn needs_build(&self) -> bool {
+        self.stale || self.key() != self.built
     }
 
     /// Partitions let go, to the builder thread to be freed there; kept for a later block when
@@ -244,7 +255,7 @@ impl Convolver {
             return;
         }
         if self.building.is_none() {
-            if self.key() != self.built && self.started && !self.offline {
+            if self.needs_build() && self.started && !self.offline {
                 self.ask_build();
             }
             return;
@@ -283,7 +294,7 @@ impl Convolver {
         let old = std::mem::replace(&mut self.lanes, lanes);
         self.built = key;
         self.let_go(old);
-        if self.key() != self.built {
+        if self.needs_build() {
             self.ask_build();
         }
     }
@@ -504,7 +515,7 @@ impl Plugin for Convolver {
     fn set_param(&mut self, id: &str, v: f32) -> bool {
         let ok = self.p.set(id, v);
         // a control that shapes the response builds it again (only when it really changed)
-        if ok && id != "mix" && self.key() != self.built {
+        if ok && id != "mix" && self.needs_build() {
             self.response_changed();
         }
         ok
@@ -514,12 +525,20 @@ impl Plugin for Convolver {
     }
     fn set_sample(&mut self, sample: Option<Arc<dyn SampleSource>>) -> bool {
         self.src = sample;
-        self.rebuild();
+        if !self.started || self.offline {
+            self.rebuild();
+        } else {
+            // (while sound plays - under the engine's lock, on the way in - the build goes to the
+            // builder thread, as for a control: tens of milliseconds for a long file; a build
+            // already asked for is of the old file, so it is thrown away when it comes - #656)
+            self.generation += 1;
+            self.stale = true;
+        }
         true
     }
     fn set_offline(&mut self, offline: bool) {
         self.offline = offline;
-        if offline && self.key() != self.built {
+        if offline && self.needs_build() {
             self.rebuild();
         }
     }
@@ -698,13 +717,51 @@ mod tests {
         let late = lanes_of(&response_of(key, Some(&a)), &c.fwd);
         let short = late[0].fdl.len();
         // ...file B loaded meanwhile, and only then A's response finishes
-        c.set_sample(Some(b));
-        let long = c.lanes[0].fdl.len();
+        let long = lanes_of(&response_of(key, Some(&b)), &c.fwd)[0].fdl.len();
         assert!(long > short);
+        c.set_sample(Some(b));
+        let late_lanes = late.as_ptr();
         *c.done.lock().unwrap() = Some((old_gen, key, late));
         c.building = Some(key);
         c.process(&mut io, 512);
+        assert_ne!(c.lanes.as_ptr(), late_lanes, "file A's late response is thrown away");
+        // file B's response comes from the builder (#656) and stays
+        let t0 = std::time::Instant::now();
+        while c.lanes[0].fdl.len() != long && t0.elapsed() < std::time::Duration::from_secs(20) {
+            c.process(&mut io, 512);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert_eq!(c.lanes[0].fdl.len(), long, "file B's response is swapped in");
+        for _ in 0..4 {
+            c.process(&mut io, 512);
+        }
         assert_eq!(c.lanes[0].fdl.len(), long, "file B's response stays");
+    }
+
+    /// A file loaded into a reverb that is playing is built on the builder thread, not where it
+    /// is handed over (under the engine's lock, which the audio waits on): the hand-over asks for
+    /// no memory, and the file's response comes in a moment later (#656).
+    #[test]
+    fn a_file_loaded_while_playing_builds_off_the_lock() {
+        let mut x = vec![0.0f32; 480_000];
+        x[0] = 1.0;
+        let f: Arc<dyn SampleSource> = Arc::new(soundcraft_dsp::SampleBuffer { sample_rate: 48000.0, channels: vec![x] });
+        let mut c = Convolver::new();
+        c.prepare(48000.0, 512, 2);
+        let mut io = vec![vec![0.1f32; 512]; 2];
+        c.process(&mut io, 512);
+        let want = lanes_of(&response_of(c.key(), Some(&f)), &c.fwd)[0].fdl.len();
+        let before = c.lanes[0].fdl.len();
+        assert_ne!(want, before);
+        let (allocs, _, _) = crate::alloc_count::count(|| c.set_sample(Some(f.clone())));
+        assert_eq!(allocs, 0, "loading while playing builds nothing where it is handed over");
+        assert_eq!(c.lanes[0].fdl.len(), before, "the old response plays on meanwhile");
+        let t0 = std::time::Instant::now();
+        while c.lanes[0].fdl.len() != want && t0.elapsed() < std::time::Duration::from_secs(20) {
+            c.process(&mut io, 512);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert_eq!(c.lanes[0].fdl.len(), want, "the file's response comes in from the builder");
     }
 
     /// One sample that isn't a number in a loaded response becomes silence: the response and

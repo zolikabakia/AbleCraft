@@ -57,10 +57,12 @@ anything `set_param` does counts as audio-thread work.
 
 **Fix:** In `reset()`, also set every voice's `on = false` and zero its envelopes, as the other instruments do.
 
-### - [ ] 656. Loading an impulse response into an existing Convolution Reverb rebuilds it under the engine lock, so the audio drops out (Medium)
+### - [x] 656. Loading an impulse response into an existing Convolution Reverb rebuilds it under the engine lock, so the audio drops out (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 4, instruments and effects)
+- **Fixed:** 2026-12-20 16:28 UTC, on top of commit 72cac1d2. While sound plays, set_sample no longer builds the response where it is handed over (under the engine lock): it marks the file stale and the builder thread builds it, as for a control; a build already asked for (the old file) is thrown away when it comes
+- **To verify:** convo::tests::a_file_loaded_while_playing_builds_off_the_lock (fails with set_sample building at once: the hand-over asks for memory); convo::tests::a_late_response_for_the_old_file_is_thrown_away
 - **Re-checked:** 2026-12-20 10:55 UTC, still present (`src/convo.rs:515`) (medium review of part 4, commit `156ab2cb`)
 
 `src/convo.rs:515`: `set_sample` always calls `rebuild()` (resampling, filtering and FFTs of up to 938 partitions per side, then freeing the old lanes), and `engine::sync_devices_from` calls `set_sample` inside `rt.sync_with`, under the lock. Example: during playback a 10 s IR is dropped on a reverb already on a track; the audio callback waits tens of milliseconds and the output drops out.
