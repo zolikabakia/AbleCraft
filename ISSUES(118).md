@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 616 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 42 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 43 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 8 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 68 | Nothing to verify yet |
+| Open, not fixed (here) | 67 | Nothing to verify yet |
 | Numbered findings | 734 | 616 fully verified (84 %) |
 
 Separately:
@@ -307,7 +307,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 671 | Interface | Medium | Group to Drum Kit is offered for a Convolution Reverb and puts an instrument among audio effects | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 12:45 |  |
 | 672 | Interface | Medium | The Arm buttons work on frozen tracks, and what is recorded is lost at Unfreeze (#616's fix doesn't cover the buttons) | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 12:51 |  |
 | 673 | Interface | Medium | A drop into the empty space for a new track puts the new track inside the last group | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 12:57 |  |
-| 674 | Interface | Medium | Pasting a copied track can land between a group's header and its members, still in its old group (#545's fix doesn't cover paste) | Open | 2026-12-17 21:50 |  |  |
+| 674 | Interface | Medium | Pasting a copied track can land between a group's header and its members, still in its old group (#545's fix doesn't cover paste) | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 13:02 |  |
 | 675 | Interface | Medium | Stop All Clips, a mapped Stop All and an empty grid pad keep a session slot recording | Open | 2026-12-17 21:50 |  |  |
 | 676 | Interface | Medium | Two held notes of the same pitch on different channels or ports record as one | Open | 2026-12-17 21:50 |  |  |
 | 677 | Interface | Medium | A note held when MIDI Map mode is switched on keeps sounding | Open | 2026-12-17 21:50 |  |  |

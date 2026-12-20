@@ -101,10 +101,12 @@ progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(
 
 **Fix:** For NewTrack, NewTrackRow and NewTrackAt targets, append the track at the top level (`song.add_track(kind, len)`, `group = None`) or pass an explicit top-level parent.
 
-### - [ ] 674. Pasting a copied track can land between a group's header and its members, still in its old group (#545's fix doesn't cover paste) (Medium)
+### - [x] 674. Pasting a copied track can land between a group's header and its members, still in its old group (#545's fix doesn't cover paste) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 6a, interface: main views)
+- **Fixed:** 2026-12-20 13:02 UTC, on top of commit `47a8ab33`. `insert_track`'s placement became `App::place_after` (after a group's whole block, in the picked track's group); a pasted track (`Clipboard::Track`) and a template track dropped from the browser use it and take that group, instead of going in at the picked index + 1 with their old group.
+- **To verify:** `app::app_tests::a_pasted_track_lands_beside_a_picked_group`: a track copied from group G1, pasted with group G2's header picked, lands after G2's member and in no group. The builder saw it fail with the old placement (it landed between G2's header and its member).
 
 `src/app.rs:4647`: `Clipboard::Track` is inserted at the selected index + 1 and keeps the copied track's `group`; `add_item`'s TemplateTrack branch (line 3350, `ti + 1`) places it the same way. `insert_track` avoids this (#545). Example: copy a track from group G, select another group's header and paste: the copy sits between that header and its members while still belonging to G; folding G hides a track far from G, and `duplicate_track` on the group inserts in the wrong place.
 

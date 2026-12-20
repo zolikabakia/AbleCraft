@@ -2479,17 +2479,26 @@ impl App {
         self.insert_track(kind)
     }
 
-    pub fn insert_track(&mut self, kind: TrackKind) -> usize {
-        // (after a picked group's last track, beside it; after a picked track, in its group -
-        // never between a group's header and its members - #545)
-        let (at, parent) = match self.sel.track() {
-            TrackRef::Track(i) if i < self.song.tracks.len() => {
+    /// Where a track put in after track `i` goes, and the group it belongs to: after a group's
+    /// last track, beside it; after a track, in its group - never between a group's header and
+    /// its members (#545, and for pasted and template tracks #674). With no track, at the end
+    /// outside every group.
+    pub fn place_after(&self, i: Option<usize>) -> (usize, Option<u64>) {
+        match i {
+            Some(i) if i < self.song.tracks.len() => {
                 let t = &self.song.tracks[i];
                 let end = if t.is_group { i + 1 + self.song.descendants(t.uid).len() } else { i + 1 };
                 (end.min(self.song.tracks.len()), t.group)
             }
             _ => (self.song.tracks.len(), None),
-        };
+        }
+    }
+
+    pub fn insert_track(&mut self, kind: TrackKind) -> usize {
+        let (at, parent) = self.place_after(match self.sel.track() {
+            TrackRef::Track(i) => Some(i),
+            _ => None,
+        });
         let i = self.song.add_track(kind, at);
         if let Some(t) = self.song.tracks.get_mut(i) {
             t.group = parent;
@@ -3380,17 +3389,17 @@ impl App {
                 // (inside racks too: `renew_device_ids`)
                 t.uid = self.song.uid();
                 self.song.renew_copy_ids(&mut t);
-                t.group = None;
                 t.is_group = false;
                 t.frozen = None;
-                let at = match target {
-                    DropTarget::Track(TrackRef::Track(ti)) | DropTarget::Slot(ti, _) | DropTarget::ArrLane(ti, _) => ti + 1,
+                // (after the track it was dropped on, placed as a new track is - #674)
+                let (at, parent) = self.place_after(match target {
+                    DropTarget::Track(TrackRef::Track(ti)) | DropTarget::Slot(ti, _) | DropTarget::ArrLane(ti, _) => Some(ti),
                     _ => match self.sel.track() {
-                        TrackRef::Track(ti) => ti + 1,
-                        _ => self.song.tracks.len(),
+                        TrackRef::Track(ti) => Some(ti),
+                        _ => None,
                     },
-                }
-                .min(self.song.tracks.len());
+                });
+                t.group = parent;
                 let name = t.name.clone();
                 self.song.tracks.insert(at, t);
                 self.song.fix();
@@ -4677,10 +4686,13 @@ impl App {
                 t.uid = self.song.uid();
                 self.song.renew_copy_ids(&mut t);
                 t.fresh_clip_ids();
-                let at = match self.sel.track() {
-                    TrackRef::Track(i) => (i + 1).min(self.song.tracks.len()),
-                    _ => self.song.tracks.len(),
-                };
+                // (placed as a new track is, and in the group of where it goes - not between a
+                // group's header and its members, still in its old group - #674)
+                let (at, parent) = self.place_after(match self.sel.track() {
+                    TrackRef::Track(i) => Some(i),
+                    _ => None,
+                });
+                t.group = parent;
                 let name = t.name.clone();
                 self.song.tracks.insert(at, t);
                 self.song.fix();
@@ -8160,6 +8172,36 @@ mod app_tests {
         // (named with the track: the same millisecond can't give one name)
         let (ua, ub) = (app.song.tracks[a].uid, app.song.tracks[b].uid);
         assert!(pa.contains(&format!(" {ua} ")) && pb.contains(&format!(" {ub} ")), "{pa} {pb}");
+    }
+
+    /// A copied track pasted with another group's header picked goes after that group's
+    /// members, beside the group - not between its header and its members, still in its old
+    /// group (#674).
+    #[test]
+    fn a_pasted_track_lands_beside_a_picked_group() {
+        let mut app = App::for_tests();
+        app.song.tracks.clear();
+        let mk = |app: &mut App, group: bool, parent: Option<u64>| {
+            let i = app.song.add_track(TrackKind::Midi, app.song.tracks.len());
+            app.song.tracks[i].is_group = group;
+            app.song.tracks[i].group = parent;
+            (i, app.song.tracks[i].uid)
+        };
+        let (_, g1) = mk(&mut app, true, None);
+        let (a, _) = mk(&mut app, false, Some(g1));
+        let (g2i, g2) = mk(&mut app, true, None);
+        let (b, _) = mk(&mut app, false, Some(g2));
+        app.song.fix();
+        app.clipboard = Some(Clipboard::Track(app.song.tracks[a].clone()));
+        app.sel.set_track(TrackRef::Track(g2i));
+        app.paste();
+        let at = match app.sel.track() {
+            TrackRef::Track(i) => i,
+            r => panic!("the pasted track is picked: {r:?}"),
+        };
+        assert_eq!(at, b + 1, "after the group's member, not between its header and it");
+        assert_eq!(app.song.tracks[at].group, None, "beside the group, not in the copied track's old group");
+        assert_eq!(app.song.tracks[b].group, Some(g2), "the member stays in its group");
     }
 
     /// Something dropped into the empty space for a new track - a sample, an instrument, a

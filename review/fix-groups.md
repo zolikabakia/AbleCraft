@@ -98,7 +98,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #669 (Medium - fixed, not yet verified): A sample or clip dropped on a frozen or group track goes in, and is lost at Unfreeze (#282's fix doesn't cover clips)
 - #671 (Medium - fixed, not yet verified): Group to Drum Kit is offered for a Convolution Reverb and puts an instrument among audio effects
 - #673 (Medium - fixed, not yet verified): A drop into the empty space for a new track puts the new track inside the last group
-- #674 (Medium): Pasting a copied track can land between a group's header and its members, still in its old group (#545's fix doesn't cover paste)
+- #674 (Medium - fixed, not yet verified): Pasting a copied track can land between a group's header and its members, still in its old group (#545's fix doesn't cover paste)
 - #719 (Medium): Copy and Duplicate Time start with the wrong value when an automation step sits at the range start
 - #721 (Medium): Group to Drum Kit, replacing an instrument and hot-swap leave automation, clip envelopes and modulators aimed at the removed device
 - #722 (Medium): A library MIDI clip dropped on a filled slot replaces its clip without a word, and ignores the row it was dropped on
