@@ -117,6 +117,14 @@ fn start_logging() {
     craft_platform::logs::crash::install("AbleCraft", crate::VERSION, Some(console::log_dir()));
 }
 
+/// Whether a launch in `mode` starts the file log at once: the long runs do. The window starts
+/// it only once it knows it opens one (not when it hands its Sets to the running copy), and
+/// --mcp only when it serves on its own (not as a bridge) - both turned the logs over, pushing
+/// the running window's log out (#688); a --version or --export run never does.
+fn logs_from_the_start(mode: &Mode) -> bool {
+    !matches!(mode, Mode::Help | Mode::Version | Mode::McpStdio | Mode::Export(_) | Mode::Docs(_) | Mode::Window | Mode::Mcp(_))
+}
+
 /// What one launch asks for (`parse_args`): a mode, and the options the window uses.
 #[derive(Debug, Default, PartialEq)]
 struct Cli {
@@ -282,9 +290,7 @@ fn main() -> eframe::Result<()> {
             std::process::exit(2);
         }
     };
-    // (the file log for the window and the long runs only: a --version or --export run would
-    // turn the logs over and could push a crashed window run's log out)
-    if !matches!(cli.mode, Mode::Help | Mode::Version | Mode::McpStdio | Mode::Export(_) | Mode::Docs(_)) {
+    if logs_from_the_start(&cli.mode) {
         start_logging();
     }
     if let Some(p) = cli.control {
@@ -315,9 +321,10 @@ fn main() -> eframe::Result<()> {
             // with AbleCraft open and MCP on (Settings > MCP), the assistant works live on
             // the open project; otherwise on a Set of its own
             if folder.is_none() && mcp_live::app_is_listening() {
-                log::info!("MCP: connected to the running AbleCraft (live)");
                 std::process::exit(mcp_live::stdio_bridge());
             }
+            // (the file log only for a server of its own: a bridge turned the logs over - #688)
+            start_logging();
             let dir = folder.as_ref().map(PathBuf::from).unwrap_or_else(|| prefs::app_dir().join("MCP"));
             if let Err(e) = mcp::serve(dir) {
                 log::error!("the MCP server stopped: {e}");
@@ -442,13 +449,22 @@ fn main() -> eframe::Result<()> {
     // (kept until the window closes: the Apple-event handlers stay registered while it lives)
     #[cfg(target_os = "macos")]
     let mut _apple_events: Option<craft_platform::open::apple_events::AppleEvents> = None;
+    // (the window's file log starts once this launch opens a window: one that only hands its
+    // Sets to the running copy turned the logs over, pushing that window's log out - #688)
+    let mut logging = false;
     if screenshot.is_none() && std::env::var_os("ABLECRAFT_MULTI").is_none() {
         // (a script's launch never hands over - it runs beside a running copy - but with none
         // running it is the copy later launches hand their Sets to)
         match if scripted { single::claim_or_run_beside() } else { single::claim(&sets) } {
             single::Start::Handed => return Ok(()),
-            single::Start::Beside => log::info!("another AbleCraft runs: this launch runs beside it"),
+            single::Start::Beside => {
+                start_logging();
+                logging = true;
+                log::info!("another AbleCraft runs: this launch runs beside it");
+            }
             single::Start::First(intake) => {
+                start_logging();
+                logging = true;
                 // (macOS: a Set double-clicked in Finder, opened with AbleCraft or dropped on its
                 // Dock icon arrives as an Apple event, not on the command line - caught from
                 // before the window opens, the launch's own event too - #428)
@@ -462,6 +478,9 @@ fn main() -> eframe::Result<()> {
                 }
             }
         }
+    }
+    if !logging {
+        start_logging();
     }
     if screenshot.is_some() {
         // match the reference window so pictures compare like for like
@@ -806,6 +825,18 @@ mod cli_tests {
         assert!(p(&["a.ablecraft", "--arrangement", "--screenshot", "x.png", "--control", "0"]).is_ok());
         assert!(p(&["--export", "o.wav", "--loop", "a.ablecraft"]).is_ok());
         assert!(p(&["--help", "--loop"]).is_ok(), "help is always shown");
+    }
+
+    /// A window launch and --mcp don't turn the logs over before they know they run on their own
+    /// (a launch handing its Sets over, an MCP bridge - #688); the long runs log from the start.
+    #[test]
+    fn only_runs_of_their_own_turn_the_logs_over() {
+        assert!(!logs_from_the_start(&Mode::Window), "a window launch waits for the claim");
+        assert!(!logs_from_the_start(&Mode::Mcp(None)), "--mcp waits until it serves on its own");
+        for m in [Mode::Version, Mode::Help, Mode::McpStdio, Mode::Export("x.wav".into()), Mode::Docs("d".into())] {
+            assert!(!logs_from_the_start(&m), "{m:?} never logs to the files");
+        }
+        assert!(logs_from_the_start(&Mode::Stress(None)), "a long run logs from the start");
     }
 
     /// An export name with an unknown ending is refused, not written as WAV (#301).

@@ -73,7 +73,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** One argument parser with clear errors, used by every mode.
 
-- #688 (Low): Opening a Set while AbleCraft runs turns over the log files, pushing out the running window's log
+- #688 (Low - fixed, not yet verified): Opening a Set while AbleCraft runs turns over the log files, pushing out the running window's log
 - #506 (Low - fixed, not yet verified): A launch whose hand-over write fails takes the single-instance socket from the copy still running
 - #731 (Low - fixed, not yet verified): In a linked git worktree, new commits don't update the version the program shows
 
