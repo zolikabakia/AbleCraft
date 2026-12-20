@@ -4004,7 +4004,8 @@ impl Rt {
                     tr.events.push(Ev { offset: 0, on: false, pitch: p, vel: 0, id });
                 }
             }
-            for (k, ev) in self.live.iter().enumerate().filter(|(_, e)| e.track == t.uid) {
+            // (only the first `n`, one per sample: the rest wait for the next block - #646)
+            for (k, ev) in self.live.iter().enumerate().take(n).filter(|(_, e)| e.track == t.uid) {
                 // (a live note's offset is its place in the queue - a sample apart each - so the
                 // keyboard's other messages keep their place among them, `deliver`)
                 let offset = live_offset(k, n);
@@ -4258,7 +4259,7 @@ impl Rt {
             ctl.extend(cc_msgs.iter().chain(expr_msgs.iter()).map(|m| (0, *m)));
             tr.cc_msgs = cc_msgs;
             if keys_in {
-                ctl.extend(self.live_midi.iter().filter(|(u, m, mpe, _)| *u == t.uid && !(per_note && *mpe && per_note_msg(m))).map(|(_, m, _, at)| (live_offset(*at, n), *m)));
+                ctl.extend(self.live_midi.iter().filter(|(u, m, mpe, at)| *u == t.uid && *at < n && !(per_note && *mpe && per_note_msg(m))).map(|(_, m, _, at)| (live_offset(*at, n), *m)));
             }
             for d in tr.devs.iter().filter(|d| d.on && d.kind == "midi_mpe") {
                 for (_, m) in ctl.iter_mut() {
@@ -4323,8 +4324,16 @@ impl Rt {
             }
         }
         }
-        self.live.clear();
-        self.live_midi.clear();
+        // (live events past the block's last sample - a controller flood, keys played while no
+        // output ran - wait for the next block in their order, the keyboard's other messages with
+        // them: piled onto the last sample, a tap's note-off sorted before its note-on and the
+        // note hung - #646. Nothing is asked for: the rest moves down in place)
+        let done = self.live.len().min(n);
+        self.live.drain(..done);
+        self.live_midi.retain(|e| e.3 >= n);
+        for e in self.live_midi.iter_mut() {
+            e.3 -= n;
+        }
         // (every track has taken its own; what is left was for tracks that are gone)
         self.live_note_expr.clear();
         self.prev_ret.resize_with(song.returns.len(), || vec![vec![0.0; CHUNK]; 2]);
@@ -8418,6 +8427,37 @@ mod routing_engine_tests {
             n += 1;
         });
         assert_eq!(n, 1);
+    }
+
+    /// A quick key tap queued behind more live events than a block has samples doesn't hang:
+    /// its note-off comes after its note-on, in a later block if need be (#646).
+    #[test]
+    fn a_tap_behind_a_flood_of_live_events_ends() {
+        let (mut s, _, _, uc) = set();
+        let ci = s.tracks.iter().position(|t| t.uid == uc).unwrap();
+        let mut synth = s.device("subtractive_synth").unwrap();
+        synth.set("release", 20.0);
+        s.tracks[ci].devices.push(synth);
+        s.tracks[ci].monitor = 0;
+        let mut rt = Rt::new(&s, 48_000.0);
+        rt.play();
+        let ev = |on: bool, pitch: u8| LiveEv { track: uc, on, pitch, vel: 100, id: 0 };
+        // 35 quick notes first (70 events), then the tap
+        for k in 0..35u8 {
+            rt.live.push(ev(true, 30 + k));
+            rt.live.push(ev(false, 30 + k));
+        }
+        rt.live.push(ev(true, 90));
+        rt.live.push(ev(false, 90));
+        for _ in 0..4 {
+            rt.render(64);
+        }
+        assert!(rt.live.is_empty(), "every event played in the blocks after");
+        assert!(rt.tracks[&uc].live_held.is_empty(), "no key left down: {:?}", rt.tracks[&uc].live_held);
+        rt.render(48_000);
+        rt.tracks.get_mut(&uc).unwrap().peak = [0.0; 2];
+        rt.render(4_800);
+        assert!(rt.tracks[&uc].peak[0] < 1e-4, "nothing still sounding: {}", rt.tracks[&uc].peak[0]);
     }
 
     /// MIDI effects changed or switched off while a key is held leave no note hanging: a Pitch

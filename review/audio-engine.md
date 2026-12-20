@@ -44,10 +44,12 @@ count a busy lock as an input underrun.
 
 **Fix:** try the same index first, or build a uid-to-index map once outside the per-track loop, ideally before the lock is taken, in `sync_song`.
 
-### - [ ] 646. A quick key tap can hang a note when 64 or more live events wait in one callback (Low)
+### - [x] 646. A quick key tap can hang a note when 64 or more live events wait in one callback (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 1, audio engine)
+- **Fixed:** 2026-12-20 17:22 UTC, on top of commit e9ab265d. render_chunk plays only the first n live events of the queue (one per sample) and keeps the rest, in order, for the next block (drained in place, nothing asked for); the keyboard's other messages queued after them wait with them
+- **To verify:** engine::routing_engine_tests::a_tap_behind_a_flood_of_live_events_ends (fails with every event played in one block: notes keep sounding at 0.21)
 
 `src/engine.rs:527`: `live_offset` clamps every event index at or past `n-1` to `n-1`, `k` counting events across all tracks, and the block's events are then sorted by `(offset, on)`, so a note-off at the same offset as its note-on goes first. Example: a controller flood, or keys played while no output stream ran, leaves 70 events in `rt.live`; a tap at index 70 (on) and 71 (off) both land at offset 63, the off sorts first and the note keeps sounding.
 

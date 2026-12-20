@@ -41,7 +41,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #655 (Medium - fixed, not yet verified): All Sound Off doesn't silence the granular instruments; their release keeps spawning grains (#251's fix doesn't go far enough)
 - #677 (Medium - fixed, not yet verified): A note held when MIDI Map mode is switched on keeps sounding
-- #646 (Low): A quick key tap can hang a note when 64 or more live events wait in one callback
+- #646 (Low - fixed, not yet verified): A quick key tap can hang a note when 64 or more live events wait in one callback
 - #702 (Medium - fixed, not yet verified): After Stop, or switching Latch off, while a key is down, Latch never lets go of its notes again
 - #703 (Medium - fixed, not yet verified): Pitch in 'drop' range mode throws away note-offs, so a note hangs when the range or transpose changes while it is held
 - #704 (Medium - fixed, not yet verified): MIDI Echo and Strum time a copy's note-off from the setting at release, so it can come before its note-on and the note hangs
