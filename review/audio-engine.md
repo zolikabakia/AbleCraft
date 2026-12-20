@@ -1,7 +1,7 @@
 # Code review findings: Audio engine
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(51).md`](../ISSUES(51).md).
+progress and the Work list of every finding are in [`ISSUES(48).md`](../ISSUES(48).md).
 
 ### - [x] 21. The output waits on a lock shared with the input callback (Medium)
 
@@ -30,21 +30,6 @@ count a busy lock as an input underrun.
 `src/engine.rs:4845`: `start_input` reads the output rate once and builds the input format and the `Resample` step from it (the fix for #204). `open()` rebuilds `Rt` at a new rate but keeps the running input stream and its queue. Input at 48 kHz, output switched from 48 to 44.1 kHz: takes play about 8.8 % slow and low, and the input queue overflows.
 
 **Fix:** when `open()` changes `rt.sr` while an input stream runs, stop and restart the input, or update the resampler's step.
-
-### - [x] 338. Syncing the engine searches the old track list once per track, under the lock (Low)
-
-- **Status:** Fixed, not yet verified
-- **Fixed (the rest):** 2026-12-20 21:20 UTC, on top of commit `5e36a81b`. #699 (verified) took the dropping of removed tracks; what was still left here: after a track is inserted, deleted or moved, every track after it isn't at its old place, and each one still searched the whole old list (tracks² comparisons once per such edit). `Rt::sync_with` now finds each old track through `engine::old_place`: at its own place when it is still there, else in a map of the old ids made once, the first time one is needed, and reused for the rest of the sync.
-- **To verify:** `engine::keep_only_tests::old_tracks_are_found_after_an_insert` (counts comparisons: a track inserted at the top of 2,000: 2,005,000 with the old fallback search put back in `old_place`, under 20,000 now; every old track found at its place, and no map made when nothing moved).
-- **Found:** 2026-12-04 12:39 UTC, commit `56a9cb3` (review of the fixes in commit `56a9cb3`)
-- **Re-checked:** 2026-12-04 14:34 UTC, still present (targeted review of `engine.rs`)
-- **Fixed:** 2026-12-04 15:43 UTC, on top of commit `f9c1368` (not yet committed). Each old track is looked for at its own place first (one list made per sync).
-- **Note:** 2026-12-09 17:49 UTC. A speed-up no test can observe; needs a timing check or is left as read.
-- **Re-checked:** 2026-12-17 22:58 UTC. The per-track search is fixed (`src/engine.rs:2700`), but dropping removed tracks still searches a list once per track: #699.
-
-`src/engine.rs:2127`: `Rt::sync_with` searches `old_song.all_tracks()` linearly for each track, which grows with the square of the track count, and it runs under the engine lock on every sync, which is every frame of a knob drag. Example: a Set with hundreds of tracks does tracks² uid comparisons per frame while holding the audio lock.
-
-**Fix:** try the same index first, or build a uid-to-index map once outside the per-track loop, ideally before the lock is taken, in `sync_song`.
 
 ### - [ ] 706. A Delay Compensation change during playback asks for and frees memory on the audio thread (#571, #586, #593 again) (Medium)
 

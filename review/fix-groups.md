@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(51).md`](../ISSUES(51).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(48).md`](../ISSUES(48).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-20 21:10 UTC: the open, partly fixed and fixed-but-unverified findings of `ISSUES(51).md` in their groups (fix run 1 marked most of them fixed; 67 of those verified and removed, see `FIXED.md`).
+As of 2026-12-20 21:10 UTC: the open, partly fixed and fixed-but-unverified findings of `ISSUES(48).md` in their groups (fix run 1 marked most of them fixed; 70 of those verified and removed, see `FIXED.md`).
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
@@ -44,11 +44,10 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #688 (Low - fixed, not yet verified): Opening a Set while AbleCraft runs turns over the log files, pushing out the running window's log
 - #506 (Low - fixed, not yet verified): A launch whose hand-over write fails takes the single-instance socket from the copy still running
 
-## 33. Plug-in hosting (1 High, 1 Medium, 1 Low)
+## 33. Plug-in hosting (1 Medium, 1 Low)
 
 **Shared fix:** Run the plug-in shutdown on every exit path and keep folder settings set on purpose.
 
-- #652 (High - fixed, not yet verified): With no saved plug-in list, the first listing loads every plug-in binary on the interface thread, and a hanging plug-in hangs every launch
 - #183 (Low - fixed, not yet verified): After a plug-in was loaded, a window error is lost and the exit code is 0
 - #727 (Medium - fixed, not yet verified): The fix for the window going black after a plug-in editor opens or closes works only on Windows
 
@@ -79,11 +78,10 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #430 (Low - fixed, not yet verified): A push to main can cancel main's own release halfway through its upload
 - #732 (High - fixed, not yet verified): The tests run only on Linux, so a release can go out broken on Windows or either Mac
 
-## 5. Audio thread: allocations, locks, thread starts and panics (3 Medium, 1 Low)
+## 5. Audio thread: allocations, locks, thread starts and panics (3 Medium)
 
 **Shared fix:** Give each device and the engine its buffers in `prepare`, use fixed-size lock-free queues, move frees and thread starts off the audio thread.
 
-- #338 (Low - fixed, not yet verified): Syncing the engine searches the old track list once per track, under the lock
 - #21 (Medium - fixed, not yet verified): The output waits on a lock shared with the input callback
 - #394 (Medium - fixed, not yet verified): The granular instruments look up controls by name inside per-sample and per-grain loops
 - #706 (Medium): A Delay Compensation change during playback asks for and frees memory on the audio thread (#571, #586, #593 again)
@@ -111,11 +109,10 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #444 (Low - fixed, not yet verified): If opening the MIDI outputs takes more than 3 s, AbleCraft starts with none
 - #720 (Medium): After the MIDI-out queue fills once, pad-grid and surface lights keep it full for good and crowd out note output (#647's fix brought it)
 
-## 32. Audio thread: too much work in one block (2 Low)
+## 32. Audio thread: too much work in one block (1 Low)
 
 **Shared fix:** Bound the work per block (partitioned convolution, spreading fills, moving windows in blocks).
 
-- #658 (Low - fixed, but the test doesn't prove it): A burst of note-ons can overload one String Physics block (#397 again, in another instrument)
 - #253 (Low - fixed, not yet verified): The spectral effects move their whole input window every sample
 
 ## 38. Comments, docs and process (1 Info)

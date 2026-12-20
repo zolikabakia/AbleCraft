@@ -1,7 +1,7 @@
 # AbleCraft: fixed and verified
 
 Every review finding whose fix is in and has been shown to work, with how it was shown. The
-findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(51).md`](ISSUES(51).md);
+findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(48).md`](ISSUES(48).md);
 the rules for both lists are there, under "How findings are tracked".
 
 A finding moves here only once a test, a CI run or a try-out shows its fix works (or, for a
@@ -9,12 +9,12 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES(N).md` under a new number that names the old one.
 
-On 2026-12-20 this list holds 683 findings: 37 High, 320 Medium, 325 Low and 1 Info.
+On 2026-12-20 this list holds 686 findings: 38 High, 320 Medium, 327 Low and 1 Info.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
 
-## Audio engine (92)
+## Audio engine (93)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -110,12 +110,14 @@ of the commit that took the finding off the open list (named after it).
 | 574 | Low | After a device panics on a worker thread, its track's controller list is lost and grown again on the audio thread | 2026-12-11 09:30 | 2026-12-16 | Test engine::parallel_tests::a_panicking_job_keeps_its_tracks_controller_room: a test-only hook (engine::PANIC_JOB_TR, by the track state's address) makes one worker job panic outside the devices' own guard; the track's controller list keeps its 64 entries of room. Putting the list back inside the guarded part, as before the fix, fails it (0 of 64) Re-checked 2026-12-18 by the proof checkup (a separate review): fails with its fix taken out, passes with it. |
 | 646 | Low | A quick key tap can hang a note when 64 or more live events wait in one callback | 2026-12-20 17:22 | 2026-12-20 21:05 | Test `engine::routing_engine_tests::a_tap_behind_a_flood_of_live_events_ends`, checked by a separate validation to fail with the fix's code taken out (commit `d4b3facf` reversed but its test) and to pass in CI run 50671274029 (all four platforms) |
 | 699 | Low | Syncing the engine still compares every track with every other when it drops removed tracks (#338's fix doesn't cover it) | 2026-12-20 17:18 | 2026-12-20 21:20 | Test `dropping_removed_tracks_compares_little`, checked by a separate validation to fail with a targeted mutation of the fix at commit `6800a772` (`keep_only` searching the list per track again; fix commit `e9ab265d`) and to pass in CI run 50671274029 (all four platforms) |
+| 338 | Low | Syncing the engine searches the old track list once per track, under the lock | 2026-12-20 21:20 | 2026-12-20 22:45 | Test `engine::keep_only_tests::old_tracks_are_found_after_an_insert` (fix `ba656905`; its other half is #699), checked by a separate validation to fail with `old_place` back to a search of the old list per track and to pass in CI run 50684847398 at `17e1f24d` (all four platforms) |
 
-## Security and network (47)
+## Security and network (48)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
 | 26 | High | One forged Network Sync packet stops playback | 2026-12-04 05:42 | 2026-12-04 05:42 | Test `messages_go_there_and_back` |
+| 652 | High | With no saved plug-in list, the first listing loads every plug-in binary on the interface thread, and a hanging plug-in hangs every launch | 2026-12-20 21:45 | 2026-12-20 22:45 | Tests of both halves: the scan off the window (verified 2026-12-20 11:12 with #652's first fix) and `plugins::tests::a_plug_in_that_hung_a_scan_is_left_out_next_time` (fix `71964953`), checked by a separate validation to fail with `take_hung` returning nothing and to pass in CI run 50684847398 at `17e1f24d` (all four platforms) |
 | 2 | Medium | Network Sync takes gossiped addresses without limit or check | 2026-12-05 16:46 | 2026-12-06 01:53, `83e8dc5` | Test `gossip_is_local_only_and_bounded` |
 | 27 | Medium | One packet freezes the session's tempo for good |  | 2026-12-05 17:48, `20a6dd8` | Test `packets_are_bounded_and_bars_of_other_lengths_agree` |
 | 193 | Medium | Copies with different time signatures never get in step and keep nudging each other's speed |  | 2026-12-05 17:48, `20a6dd8` | Test `packets_are_bounded_and_bars_of_other_lengths_agree` |
@@ -440,7 +442,7 @@ of the commit that took the finding off the open list (named after it).
 | 715 | Medium | SFZ loop_mode=one_shot is ignored, so drum SFZ instruments are cut off at note-off | 2026-12-20 15:59 | 2026-12-20 21:20 | Test `one_shot_regions_are_read` and `a_one_shot_zone_plays_on_after_its_note_off`, checked by a separate validation to fail with a targeted mutation of the fix at commit `6800a772` (the SFZ one-shot flag and the one-shot note-off check switched off in turn; fix commit `c086031f`) and to pass in CI run 50671274029 (all four platforms) |
 | 716 | Low | A drum rack with a drum rack inside a pad puts the wrong samples on the wrong pads | 2026-12-20 18:34 | 2026-12-20 21:05 | Test `library::rack_pad_tests::a_drum_rack_inside_a_pad_stays_on_its_pad`, checked by a separate validation to fail with the fix's code taken out (commit `ffd1d292` reversed but its test) and to pass in CI run 50671274029 (all four platforms) |
 
-## Instruments and effects (77)
+## Instruments and effects (78)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -521,6 +523,7 @@ of the commit that took the finding off the open list (named after it).
 | 656 | Medium | Loading an impulse response into an existing Convolution Reverb rebuilds it under the engine lock, so the audio drops out | 2026-12-20 16:28 | 2026-12-20 21:05 | Test `convo::tests::a_file_loaded_while_playing_builds_off_the_lock`, checked by a separate validation to fail with the fix's code taken out (commit `451398a4` reversed but its test) and to pass in CI run 50671274029 (all four platforms) |
 | 611 | Low | After one failed background build, the Convolution Reverb stops following Decay, Predelay and its cuts (#389's fix doesn't cover it) | 2026-12-12 19:40 | 2026-12-12 19:40 | Test convo::builder_panic_tests::the_reverb_follows_its_controls_after_a_failed_build: after a build that panics the reverb stops waiting, and Low Cut moved afterwards is built and used; not reporting the failed build fails it |
 | 659 | Low | Stutter Repeat skips the boundary playback starts on, so its first repeat comes one Interval late | 2026-12-20 18:29 | 2026-12-20 21:05 | Test `fx3::tests::a_stutter_starts_on_the_line_playback_starts_on`, checked by a separate validation to fail with the fix's code taken out (commit `d6baa799` reversed but its test) and to pass in CI run 50671274029 (all four platforms) |
+| 658 | Low | A burst of note-ons can overload one String Physics block (#397 again, in another instrument) | 2026-12-20 18:22 | 2026-12-20 22:45 | Test `inst::tests::a_string_note_on_writes_only_its_pluck` (rewritten in `61699b1c` to count every write), checked by a separate validation to fail with the full buffer clear put back after the note-on and to pass in CI run 50684847398 at `17e1f24d` (all four platforms) |
 
 ## Song model and editing (74)
 

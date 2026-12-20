@@ -1,7 +1,7 @@
 # Code review findings: Instruments and effects
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(51).md`](../ISSUES(51).md).
+progress and the Work list of every finding are in [`ISSUES(48).md`](../ISSUES(48).md).
 
 The engine calls a device's `set_param` on the audio thread for automation and modulators, so
 anything `set_param` does counts as audio-thread work.
@@ -44,19 +44,6 @@ anything `set_param` does counts as audio-thread work.
 `src/convo.rs:330`: `response_of` sums the energy (NaN), `g` becomes 0, and NaN × 0 is still NaN, so every partition and every block after it is NaN: the track, the mix and an export. Cycle Blend's `analyse` and the granular instruments play the same file as NaN too, because `load_audio`/`AudioData::new` never clean samples.
 
 **Fix:** replace non-finite samples with 0 once in `load_audio`, and make sure `g` is finite.
-
-### - [x] 658. A burst of note-ons can overload one String Physics block (#397 again, in another instrument) (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 4, instruments and effects)
-- **Fixed:** 2026-12-20 18:22 UTC, on top of commit 20ba8bfe. A String Physics note-on writes only its pluck: it no longer clears the whole 16,384-sample string; the samples an earlier note left there read as silence (str_read, below clean_from and ahead of the write head) until the loop has gone round once. Test reworked 2026-12-20 21:02 UTC, on top of commit cd4c210f: it no longer counts writes where they are made (the `STR_NOTE_WRITES` counter is gone) but fills every string with a marker value first and counts the samples that no longer hold it after 100 low note-ons in one block, so a clear made anywhere is seen
-- **To verify:** inst::tests::a_string_note_on_writes_only_its_pluck (with `x.buf.iter_mut().for_each(|s| *s = 0.0)` put back after the note-on's `*x = StrVoice { .. }`: 196,608 samples written, against at most 17,064; and a string full of old samples plays a note, bent down too, exactly as a cleared one)
-- **Re-checked:** 2026-12-20 10:55 UTC, still present (`src/inst.rs:1019`) (medium review of part 4, commit `156ab2cb`)
-
-`src/inst.rs:1018`: Every note-on zeroes the whole 16,384-sample string buffer and then writes up to about 16k noise samples twice with `%` indexing, even when it only steals one of 12 voices; up to 512 note-ons are queued per block. Example: a MIDI flood sends hundreds of low note-ons in one block: 512 x (16,384 + 2 x ~5,800) is about 14 million writes in one 256-frame callback, and the audio drops out.
-
-**Fix:** Clear and fill only the `n + 1` samples the loop reads, or fill lazily as the Duo's `ks_lo` does.
-- **Re-checked 2026-12-20 21:20 UTC (validation of fix run 1, `6800a772`):** the fix is in place, but its test can't catch the bug: `STR_NOTE_WRITES` counts only the pluck path, so putting the full 16,384-sample clear back after the note-on leaves the count unchanged and the test passes (the "1,748,464 writes" in the To verify line can't come from this counter). The silence half is proven (`str_read` reading `x.buf[idx]` always fails it). Fix needed: count every write to the string buffer, including the clear, and check it fails with the full clear put back.
 
 ### - [ ] 717. Drum kits that were put in stopped making their sound after an update (High)
 
