@@ -21,6 +21,23 @@ fn modal_backdrop(ctx: &egui::Context, id: &str) -> bool {
         .inner
 }
 
+/// The Groove Pool's Base choices (beats, name), named as the note grids are everywhere else:
+/// 1/8T is a third of a beat, 1/16T a sixth. ('1/8T' was 1/6 here: a groove set to it ran on a
+/// 1/16-triplet grid - #725.)
+pub(crate) const GROOVE_BASES: [(f64, &str); 6] = [(1.0, "1/4"), (0.5, "1/8"), (1.0 / 3.0, "1/8T"), (0.25, "1/16"), (1.0 / 6.0, "1/16T"), (0.125, "1/32")];
+
+#[cfg(test)]
+mod groove_base_tests {
+    /// Every Groove Pool Base means what the same name means on the note grids (#725).
+    #[test]
+    fn groove_bases_match_the_note_grids() {
+        for (v, name) in super::GROOVE_BASES {
+            let grid = crate::clippanel::GRIDS.iter().find(|g| g.0 == name).unwrap_or_else(|| panic!("{name} is a note grid"));
+            assert!((grid.1 - v).abs() < 1e-12, "{name}: {v} here, {} on the note grids", grid.1);
+        }
+    }
+}
+
 /// What Network Sync lets others do, said next to the setting.
 pub(crate) const NET_SYNC_OPEN: &str = "There is no pairing or password: while it is on, any device on the same network can change the tempo, and with Start/Stop Sync start and stop playback. Switch it off on a network you don't trust.";
 
@@ -1003,7 +1020,7 @@ impl App {
             if self.song.groove_pool.is_empty() {
                 ui.label("No grooves yet. Double-click a groove in the browser's Grooves section (or pick one in a MIDI clip's Groove chooser) to bring it in; Extract Groove(s) on a clip adds its feel here too.");
             }
-            let bases: [(f64, &str); 5] = [(1.0, "1/4"), (0.5, "1/8"), (0.25, "1/16"), (0.125, "1/32"), (1.0 / 6.0, "1/8T")];
+            let bases = GROOVE_BASES;
             egui::Grid::new("groove_pool").striped(true).num_columns(8).spacing([12.0, 6.0]).show(ui, |ui| {
                 for h in ["Groove", "Base", "Quantize", "Timing", "Random", "Velocity", "Clips", ""] {
                     ui.label(egui::RichText::new(h).color(crate::theme::g(150)).small());

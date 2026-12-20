@@ -339,10 +339,12 @@ progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(
 
 **Fix:** Skip frozen and group tracks when filling the captured row, or write the clip into the kept original's row too.
 
-### - [ ] 725. The Groove Pool's '1/8T' Base sets a 1/16-triplet grid (Medium)
+### - [x] 725. The Groove Pool's '1/8T' Base sets a 1/16-triplet grid (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-20 11:02 UTC, commit `156ab2cb` (medium review of part 6b, files as they stand, asked for one part at a time)
+- **Fixed:** 2026-12-20 14:02 UTC, on top of commit `f075396e`. The Groove Pool's Base choices are a named table, `dialogs::GROOVE_BASES`, with 1/8T as a third of a beat (as on the note grids) and 1/16T (a sixth) added.
+- **To verify:** `dialogs::groove_base_tests::groove_bases_match_the_note_grids`: every Base means the same beats as the note grid of the same name (`clippanel::GRIDS`). The builder saw it fail with 1/8T at a sixth of a beat.
 
 `src/dialogs.rs:1006`: The `bases` table pairs `1.0 / 6.0` with "1/8T", while everywhere else (clippanel GRIDS, controlbar, fx SYNC_BEATS, prefs) 1/8T is 1/3 beat and 1/6 is 1/16T; a groove whose base really is 1/3 matches no entry and shows as "1/16". Example: Base = 1/8T gives pg.base = 0.1667, so the groove is applied on the wrong grid.
 
