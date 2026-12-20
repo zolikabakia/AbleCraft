@@ -67,10 +67,12 @@ anything `set_param` does counts as audio-thread work.
 
 **Fix:** In `set_sample`, hand the build to the builder thread when `started && !offline`, as `response_changed` does, or build it in `prepare_devices` outside the lock (as #49 did for Cycle Blend).
 
-### - [ ] 657. The Convolution Reverb and Time Align go to sleep before their delayed sound comes out (Medium)
+### - [x] 657. The Convolution Reverb and Time Align go to sleep before their delayed sound comes out (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 4, instruments and effects)
+- **Fixed:** 2026-12-20 16:21 UTC, on top of commit `cf8ca544`. The Convolution Reverb, Time Align and Stutter Repeat report a `tail_samples`, so `engine::rest_after` waits for their delayed sound before resting them: the reverb one block plus its whole response (its predelay is in it), Time Align the longer side's delay, Stutter Repeat one Grid's recording plus one Gate's repeats at the tempo.
+- **To verify:** `convo::tests::the_reverb_says_how_long_its_sound_lasts` (200 ms predelay and a 1 s decay: the tail reaches past the wet sound's end) and `fx3::tail_tests::delays_say_how_long_their_sound_lasts` (Time Align at 100 ms on either side, Stutter Repeat at 120 BPM). The builder saw each fail with its tail at none.
 - **Re-checked:** 2026-12-20 10:55 UTC, still present (`src/convo.rs:485`, `src/fx3.rs:59`); it reaches further: Stutter Repeat (`src/fx3.rs:728`) has no tail either, so its repeats can be cut while the input is silent (medium review of part 4, commit `156ab2cb`)
 
 `src/convo.rs:485`: The Convolver's wet output is delayed by at least one 1024-sample block plus Predelay (up to 200 ms), and Time Align (src/fx3.rs:59) by up to 100 ms, but neither reports `tail_samples` or `latency`, so `engine::rest_after` rests them after 3 silent blocks (768 samples). Example: Predelay 200 ms and a 5 ms gated snare hit followed by silence; the device is skipped before the wet hit, due 9600 samples later, is played.

@@ -523,6 +523,13 @@ impl Plugin for Convolver {
             self.rebuild();
         }
     }
+    /// The wet sound still to come after the input goes quiet: the block the convolution waits,
+    /// and the whole response (its predelay is in it). The engine rested the reverb after three
+    /// silent blocks, before a predelayed hit came out (#657).
+    fn tail_samples(&self) -> usize {
+        let parts = self.lanes.iter().map(|l| l.fdl.len()).max().unwrap_or(0);
+        (parts + 1) * BLOCK
+    }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
         self.started = true;
         self.take_built();
@@ -548,6 +555,21 @@ impl Plugin for Convolver {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The reverb says how long its wet sound lasts after the input goes quiet - the block it
+    /// waits, its 200 ms predelay and its response - so the engine doesn't rest it first: it had
+    /// no tail, and a predelayed hit was never heard (#657).
+    #[test]
+    fn the_reverb_says_how_long_its_sound_lasts() {
+        let mut c = Convolver::new();
+        c.set_offline(true);
+        c.prepare(48_000.0, 512, 2);
+        c.set_param("predelay", 200.0);
+        c.set_param("decay", 1.0);
+        // (the wet hit comes 200 ms in - the block it waits is part of the predelay - and lasts
+        // the second its decay makes)
+        assert!(c.tail_samples() >= 9_600 + 48_000, "{}", c.tail_samples());
+    }
 
     #[test]
     fn an_impulse_comes_back_as_the_response() {

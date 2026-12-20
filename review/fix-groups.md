@@ -141,7 +141,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Cut renders and follow times at the exact beat, and give delayed effects a tail so they don't rest early.
 
-- #657 (Medium): The Convolution Reverb and Time Align go to sleep before their delayed sound comes out
+- #657 (Medium - fixed, not yet verified): The Convolution Reverb and Time Align go to sleep before their delayed sound comes out
 - #659 (Low): Stutter Repeat skips the boundary playback starts on, so its first repeat comes one Interval late
 
 ## 1. CI workflows (1 High, 3 Medium, 6 Low)

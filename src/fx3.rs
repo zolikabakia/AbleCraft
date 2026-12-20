@@ -66,6 +66,13 @@ impl Plugin for TimeAlign {
     fn reset(&mut self) {
         self.r.iter_mut().for_each(Ring::clear);
     }
+    /// The delayed sound still to come after the input goes quiet: the longer side's delay (the
+    /// engine rested it after three silent blocks, before a delayed hit came out - #657).
+    fn tail_samples(&self) -> usize {
+        let l = self.p.g(0);
+        let r = if self.p.g(2) >= 0.5 { l } else { self.p.g(1) };
+        (l.max(r).max(0.0) * 0.001 * self.sr) as usize + 2
+    }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
         let (nc, n) = n_frames(io, frames);
         let l = self.p.g(0);
@@ -748,6 +755,14 @@ impl Plugin for StutterRepeat {
         }
         self.playing = t.playing;
     }
+    /// A slice being caught and its repeats can sound after the input goes quiet: one Grid's
+    /// recording plus one Gate's repeats, at the tempo (the engine rested it after three silent
+    /// blocks, cutting the repeats - #657).
+    fn tail_samples(&self) -> usize {
+        let grid = BR_GRID_B[self.p.g(2) as usize % 6];
+        let gate = self.p.g(4).round().max(1.0) as f64 * 0.25;
+        ((grid + gate) * 60.0 / self.tempo.max(1.0) * self.sr as f64) as usize
+    }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
         let (nc, n) = n_frames(io, frames);
         if nc == 0 || self.buf[0].is_empty() {
@@ -929,6 +944,31 @@ mod tests {
 
 /// Stutter Repeat with Grid 1 Bar at 20 BPM, the slowest tempo, catches a whole bar (12 s),
 /// not a slice cut short by its buffer (#516).
+#[cfg(test)]
+mod tail_tests {
+    use super::*;
+
+    /// Time Align and Stutter Repeat say how long their sound lasts after the input goes quiet,
+    /// so the engine doesn't rest them first: they had no tail, and a delayed hit or a repeat was
+    /// cut off (#657).
+    #[test]
+    fn delays_say_how_long_their_sound_lasts() {
+        let mut ta = TimeAlign::new();
+        ta.prepare(48_000.0, 512, 2);
+        ta.set_param("left", 100.0);
+        assert!(ta.tail_samples() >= 4_800, "Time Align at 100 ms: {}", ta.tail_samples());
+        ta.set_param("link", 0.0);
+        ta.set_param("left", 0.0);
+        ta.set_param("right", 50.0);
+        assert!(ta.tail_samples() >= 2_400, "the right side's 50 ms: {}", ta.tail_samples());
+        let mut st = StutterRepeat::new();
+        st.prepare(48_000.0, 512, 2);
+        st.set_transport(&Transport { tempo: 120.0, playing: true, ..Default::default() });
+        // a sixteenth's grid and a gate of 8 sixteenths at 120 BPM: 6,000 + 48,000 samples
+        assert!(st.tail_samples() >= 54_000, "Stutter Repeat: {}", st.tail_samples());
+    }
+}
+
 #[cfg(test)]
 mod stutter_bar_tests {
     use super::*;
