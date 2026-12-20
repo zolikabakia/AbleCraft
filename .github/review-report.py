@@ -4,8 +4,8 @@ fix list for this project's own code (vendor/ is skipped).
 
     python review-report.py clippy.json [audit.json] > report.md
 
-CLIPPY_STATUS: clippy's exit status (when it isn't 0 and clippy.json holds no compiler
-messages, the report says clippy did not run, not "0 findings"). FULL_REPORT: a file to write
+CLIPPY_STATUS: clippy's exit status (when it isn't 0 and no error was found in this project's
+own code, the report says clippy failed, not "0 findings"). FULL_REPORT: a file to write
 the whole list to when the report has to be cut to fit an issue.
 The tests run in the workflow's separate `tests` job; their result is on the run's page, not
 in this report.
@@ -90,9 +90,11 @@ def open_list():
 
 def main():
     items = clippy(sys.argv[1])
-    # (a clippy that failed with nothing to say didn't run: never "0 findings" - #101)
+    # (a clippy that failed with nothing to say didn't run: never "0 findings" - #101; nor one
+    # whose only errors are outside this project's code - a vendored crate that stopped
+    # compiling, a message with no place - which never reached the code: its count isn't one - #691)
     status = os.environ.get("CLIPPY_STATUS", "0").strip()
-    ran = status in ("", "0") or bool(items) or any('"reason":"compiler-message"' in line for line in open(sys.argv[1], encoding="utf-8", errors="replace"))
+    ran = status in ("", "0") or any(i["level"] == "error" for i in items)
     adv = audit(sys.argv[2]) if len(sys.argv) > 2 else None
     repo, sha = os.environ.get("GITHUB_REPOSITORY", ""), os.environ.get("GITHUB_SHA", "")[:7]
     errors = sum(1 for i in items if i["level"] == "error")
@@ -103,7 +105,7 @@ def main():
                f"Manual review findings are in [{issues}](https://github.com/{repo}/blob/{branch or 'main'}/{quote(issues)}); fixed and verified ones in [FIXED.md](https://github.com/{repo}/blob/{branch or 'main'}/FIXED.md)." if repo else f"Manual review findings are in {issues}; fixed and verified ones in FIXED.md.")
     out.append("")
     lints = (f"**{len(items)} lint findings** ({errors} errors) in this project's own code (checked on Linux: code for Windows or macOS only can show as unused); "
-             if ran else f"**clippy did not run** (it stopped with status {status}: see the run's log), so there is no lint list this time; ")
+             if ran else f"**clippy failed** (status {status}) before linting this project's own code, or on errors outside it (a dependency, the toolchain: see the run's log), so there is no lint list this time; ")
     out.append(lints
                + ("**no known vulnerable dependencies**." if adv == [] else
                   f"**{len(adv)} dependency advisories**." if adv else "dependency audit did not run."))

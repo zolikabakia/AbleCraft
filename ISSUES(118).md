@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 616 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 78 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 80 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 8 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 32 | Nothing to verify yet |
+| Open, not fixed (here) | 30 | Nothing to verify yet |
 | Numbered findings | 734 | 616 fully verified (84 %) |
 
 Separately:
@@ -387,8 +387,8 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 692 | Build and release | Low | Installing on Linux from the source folder records Cargo.toml's base version and calls a newer build older | Open | 2026-12-17 21:50 |  |  |
 | 732 | CI | High | The tests run only on Linux, so a release can go out broken on Windows or either Mac | Fixed, not yet verified | 2026-12-20 11:10 | 2026-12-20 13:32 |  |
 | 634 | CI | Medium | Re-running an older main run can publish an older commit as the Latest release | Fixed, not yet verified | 2026-12-12 13:46 | 2026-12-13 01:30 |  |
-| 691 | CI | Medium | The fix list reports '0 lint findings' when clippy failed only in vendored code (#101 again) | Open | 2026-12-17 21:50 |  |  |
-| 693 | CI | Medium | Re-running an older Build run on main cancels the newest commit's build, so that commit gets no release | Open | 2026-12-17 21:50 |  |  |
+| 691 | CI | Medium | The fix list reports '0 lint findings' when clippy failed only in vendored code (#101 again) | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 17:13 |  |
+| 693 | CI | Medium | Re-running an older Build run on main cancels the newest commit's build, so that commit gets no release | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 17:13 |  |
 | 15 | CI | Low | A failure before the build shows "No such file" instead of the real error | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-08 18:18 |  |
 | 308 | CI | Low | The review workflow can miss its fix-list issue and open a duplicate | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-08 18:18 |  |
 | 430 | CI | Low | A push to main can cancel main's own release halfway through its upload | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 18:18 |  |

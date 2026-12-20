@@ -682,6 +682,45 @@ mod packaging_tests {
             assert!(sh.matches(key).count() >= 2, "the signed app isn't checked for {key}");
         }
     }
+
+    /// A re-run of an older Build run, or one started by hand, never cancels a newer push's
+    /// build: each build job's group takes the run's own id then (#693).
+    #[test]
+    fn a_re_run_never_cancels_a_newer_build() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let Ok(yml) = std::fs::read_to_string(root.join(".github/workflows/build.yml")) else { return };
+        let groups: Vec<&str> = yml.lines().filter(|l| l.trim_start().starts_with("group: build-")).collect();
+        assert!(groups.len() >= 4, "the build jobs' groups: {groups:?}");
+        for g in groups {
+            assert!(g.contains("github.run_attempt != '1'") && g.contains("github.event_name != 'push'") && g.contains("github.run_id"), "{g}");
+        }
+    }
+
+    /// The fix list never calls a failed clippy clean: with errors only outside this project's
+    /// code (a vendored crate that stopped compiling) it says clippy failed, not "0 lint
+    /// findings" (#691). (Skipped where no Python runs.)
+    #[test]
+    fn a_clippy_that_failed_outside_the_code_is_not_called_clean() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let script = root.join(".github/review-report.py");
+        if !script.is_file() {
+            return;
+        }
+        let Some(py) = ["python3", "python"].into_iter().find(|p| std::process::Command::new(p).arg("--version").output().is_ok_and(|o| o.status.success())) else { return };
+        let td = crate::test_dir::TestDir::new("review-report");
+        let json = td.path().join("clippy.json");
+        let vendored = r#"{"reason":"compiler-message","message":{"level":"error","message":"cannot find type","code":null,"spans":[{"is_primary":true,"file_name":"vendor/crates/x/src/lib.rs","line_start":3}],"children":[]}}"#;
+        std::fs::write(&json, format!("{vendored}\n")).unwrap();
+        let report = |status: &str| {
+            let out = std::process::Command::new(py).arg("-I").arg(&script).arg(&json).env("CLIPPY_STATUS", status).env_remove("GITHUB_REPOSITORY").output().expect("python runs");
+            assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+            String::from_utf8_lossy(&out.stdout).to_string()
+        };
+        let failed = report("101");
+        assert!(failed.contains("**clippy failed** (status 101)") && !failed.contains("lint findings"), "{failed}");
+        let clean = report("0");
+        assert!(clean.contains("**0 lint findings**"), "{clean}");
+    }
 }
 
 #[cfg(test)]

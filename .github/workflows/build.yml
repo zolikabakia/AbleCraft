@@ -11,9 +11,10 @@ permissions:
 
 jobs:
   macos:
-    # (a newer push to the same branch cancels this job; another branch's run never does - #105)
+    # (a newer push to the same branch cancels this job; another branch's run never does - #105;
+    # a re-run or a run by hand has a group of its own, so it never cancels a newer push's - #693)
     concurrency:
-      group: build-${{ github.ref }}-macos${{ matrix.arch && format('-{0}', matrix.arch) || '' }}
+      group: build-${{ github.ref }}-macos${{ matrix.arch && format('-{0}', matrix.arch) || '' }}${{ (github.event_name != 'push' || github.run_attempt != '1') && format('-run{0}', github.run_id) || '' }}
       cancel-in-progress: true
     strategy:
       fail-fast: false
@@ -57,9 +58,10 @@ jobs:
           if-no-files-found: error
 
   linux:
-    # (a newer push to the same branch cancels this job; another branch's run never does - #105)
+    # (a newer push to the same branch cancels this job; another branch's run never does - #105;
+    # a re-run or a run by hand has a group of its own, so it never cancels a newer push's - #693)
     concurrency:
-      group: build-${{ github.ref }}-linux${{ matrix.arch && format('-{0}', matrix.arch) || '' }}
+      group: build-${{ github.ref }}-linux${{ matrix.arch && format('-{0}', matrix.arch) || '' }}${{ (github.event_name != 'push' || github.run_attempt != '1') && format('-run{0}', github.run_id) || '' }}
       cancel-in-progress: true
     # (built on Ubuntu 22.04: the AppImage doesn't carry glibc, so it runs on systems with
     # glibc 2.35 or newer - Ubuntu 22.04, Debian 12 - not only 2.38 and newer - #306)
@@ -103,9 +105,10 @@ jobs:
           if-no-files-found: error
 
   windows:
-    # (a newer push to the same branch cancels this job; another branch's run never does - #105)
+    # (a newer push to the same branch cancels this job; another branch's run never does - #105;
+    # a re-run or a run by hand has a group of its own, so it never cancels a newer push's - #693)
     concurrency:
-      group: build-${{ github.ref }}-windows${{ matrix.arch && format('-{0}', matrix.arch) || '' }}
+      group: build-${{ github.ref }}-windows${{ matrix.arch && format('-{0}', matrix.arch) || '' }}${{ (github.event_name != 'push' || github.run_attempt != '1') && format('-run{0}', github.run_id) || '' }}
       cancel-in-progress: true
     runs-on: windows-latest
     steps:
@@ -142,9 +145,10 @@ jobs:
           if-no-files-found: error
 
   tests:
-    # (a newer push to the same branch cancels this job; another branch's run never does - #105)
+    # (a newer push to the same branch cancels this job; another branch's run never does - #105;
+    # a re-run or a run by hand has a group of its own, so it never cancels a newer push's - #693)
     concurrency:
-      group: build-${{ github.ref }}-tests-${{ matrix.runner }}
+      group: build-${{ github.ref }}-tests-${{ matrix.runner }}${{ (github.event_name != 'push' || github.run_attempt != '1') && format('-run{0}', github.run_id) || '' }}
       cancel-in-progress: true
     # the whole test suite and clippy, on every system a release ships for - Windows, both Macs,
     # and Linux on the 22.04 image the shipped binary is built on as well as a newer one: a commit

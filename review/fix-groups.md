@@ -148,8 +148,8 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Tidy `build.yml`/`review.yml`: permissions, concurrency, pinned versions, honest reports.
 
-- #691 (Medium): The fix list reports '0 lint findings' when clippy failed only in vendored code (#101 again)
-- #693 (Medium): Re-running an older Build run on main cancels the newest commit's build, so that commit gets no release
+- #691 (Medium - fixed, not yet verified): The fix list reports '0 lint findings' when clippy failed only in vendored code (#101 again)
+- #693 (Medium - fixed, not yet verified): Re-running an older Build run on main cancels the newest commit's build, so that commit gets no release
 - #434 (Low - fixed in part, see #565): Deleting a tag can cancel the review run of a branch with the same name
 - #634 (Medium - fixed, not yet verified): Re-running an older main run can publish an older commit as the Latest release
 - #565 (Low - fixed, not yet verified): Deleting a branch can cancel another branch's review run (#434's fix covers only tags)
