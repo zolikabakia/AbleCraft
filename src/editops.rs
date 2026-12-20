@@ -767,6 +767,22 @@ impl App {
             // (the tempo it was rendered at, on average over the range: the Set's own tempo
             // was wrong under a tempo lane - #518)
             c.warp_bpm = if secs > 1e-9 { len * 60.0 / secs } else { s.tempo };
+            // (under a tempo that changes inside the range one tempo can't line the audio up:
+            // each beat pinned to where the render put it, so it plays in time under the same
+            // lane - #718)
+            let step = (len / 4096.0).max(1.0);
+            let spb = 60.0 / c.warp_bpm.max(1.0);
+            let mut pins: Vec<[f64; 2]> = vec![];
+            let mut b = step;
+            while b < len - 1e-9 {
+                pins.push([b, crate::model::secs_between(&self.song, at, at + b)]);
+                b += step;
+            }
+            pins.push([len, secs]);
+            // (off by more than a millisecond anywhere)
+            if pins.iter().any(|m| (m[1] - m[0] * spb).abs() > 1e-3) {
+                c.warp_markers = pins;
+            }
         }
         Ok(c)
     }
@@ -1029,6 +1045,35 @@ mod tests {
         // 8 beats at 60 BPM: 8 s
         assert!((frames as f64 / 48_000.0 - 8.0).abs() < 0.05, "{} s", frames as f64 / 48_000.0);
         assert!((out.warp_bpm - 60.0).abs() < 0.5, "warped at {}", out.warp_bpm);
+        assert!(out.warp_markers.is_empty(), "one tempo over the range: no pins needed");
+    }
+
+    /// Consolidated warped audio over a range where the tempo changes plays each beat where the
+    /// render put it: pinned beat by beat, not stretched at one average tempo (#718).
+    #[test]
+    fn consolidated_audio_keeps_time_across_a_tempo_change() {
+        let dir = std::env::temp_dir().join(format!("ablecraft-consolidate-change-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let mut app = crate::app::App::for_tests();
+        app.path = Some(dir.join("Set.ablecraft"));
+        app.song.tempo = 120.0;
+        let t = app.song.add_track(TrackKind::Audio, 0);
+        let data = std::sync::Arc::new(AudioData::new(48_000.0, vec![vec![0.2f32; 48_000 * 10]]));
+        let mut c = Clip::midi("Loop", [0, 0, 0], 8.0);
+        c.audio = Some(AudioRef { path: "loop.wav".into(), data: Some(data) });
+        c.warp = true;
+        c.warp_bpm = 120.0;
+        app.song.tracks[t].arrangement.push(ArrClip::new(0.0, 8.0, c));
+        // 120 BPM over beats 0-4, 60 BPM over 4-8
+        let n = |b: f64| crate::model::tempo_to_norm(b);
+        app.song.master.auto.push(AutoLane { target: AutoTarget::Tempo, points: vec![AutoPoint { beat: 0.0, value: n(120.0), curve: 0.0 }, AutoPoint { beat: 4.0, value: n(120.0), curve: 0.0 }, AutoPoint { beat: 4.0, value: n(60.0), curve: 0.0 }], unlinked: 0.0 });
+        let out = app.render_audio_range(t, 0.0, 8.0).expect("renders");
+        let _ = std::fs::remove_dir_all(&dir);
+        // 2 s then 4 s: each beat of the clip reads the audio where the render put that beat
+        for (beat, want) in [(2.0, 1.0), (4.0, 2.0), (6.0, 4.0), (8.0, 6.0)] {
+            let got = crate::model::audio_secs(&out, beat, 120.0);
+            assert!((got - want).abs() < 0.01, "beat {beat}: {got} s of audio, not {want}");
+        }
     }
 
     #[test]

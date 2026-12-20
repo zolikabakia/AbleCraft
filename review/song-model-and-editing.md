@@ -84,10 +84,12 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 **Fix:** When the grooves differ, write each clip's notes through `groove_notes` before joining them, or keep the groove of the clips that have one.
 
-### - [ ] 718. Consolidated audio drifts out of time when the tempo changes inside the range (Medium)
+### - [x] 718. Consolidated audio drifts out of time when the tempo changes inside the range (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-20 10:54 UTC, commit `156ab2cb` (medium review of part 5, files as they stand, asked for one part at a time)
+- **Fixed:** 2026-12-20 17:00 UTC, on top of commit 3b99cfad. render_audio_range: when the consolidated clip is warped and the tempo changes inside the range (any beat off the average tempo by more than 1 ms), each beat is pinned with a warp marker at the seconds the render put it (secs_between; one pin per beat, at most 4096)
+- **To verify:** editops::tests::consolidated_audio_keeps_time_across_a_tempo_change (fails without the fix: beat 2 reads 1.5 s of audio, not 1)
 
 `src/editops.rs:739`: `render_audio_range` bakes the tempo lane's changing tempo into the audio, then marks the clip warped at one average BPM (len*60/secs), and `audio_secs` maps beats to seconds in a straight line. Example: tempo 120 BPM over beats 0-4 and 60 BPM over 4-8; consolidating audio 0-8 renders 6 s, so warp_bpm = 80; played under the same lane the first half runs 1.5x and the second 0.75x, off its beats.
 

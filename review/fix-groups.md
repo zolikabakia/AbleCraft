@@ -56,7 +56,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #667 (Low): Consolidating MIDI clips with different grooves loses the swing (#154's fix covers only matching grooves)
 - #707 (Medium - fixed, not yet verified): A track whose Audio To goes to another (non-group) track exports a silent stem
 - #713 (Medium - fixed, not yet verified): Export Portable Set leaves plug-ins on return tracks, Main and group tracks unfrozen, though it promises a Set that plays without them
-- #718 (Medium): Consolidated audio drifts out of time when the tempo changes inside the range
+- #718 (Medium - fixed, not yet verified): Consolidated audio drifts out of time when the tempo changes inside the range
 
 ## 46. Imported and collected files (1 High, 5 Medium)
 
