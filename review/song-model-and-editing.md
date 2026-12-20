@@ -75,10 +75,12 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 **Fix:** Render unlinked lanes too, sampling `value_in_clip` at the clip's elapsed time (t + at - c.start), or keep them as unlinked lanes on the new clip.
 
-### - [ ] 667. Consolidating MIDI clips with different grooves loses the swing (#154's fix covers only matching grooves) (Low)
+### - [x] 667. Consolidating MIDI clips with different grooves loses the swing (#154's fix covers only matching grooves) (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 5, song model and editing)
+- **Fixed:** 2026-12-20 19:23 UTC, on top of commit 236dd6f0. Track::midi_range_clip (Consolidate, Consolidate Time to New Scene) takes the Set's Groove Pool and Amount; when the clips' grooves differ, each clip's notes come in as its groove plays them (groove_notes) before they are joined, as the new clip carries one groove at most
+- **To verify:** editops::tests::consolidated_clips_keep_their_own_grooves (fails without the fix: the swung clip's off-beat sixteenth comes in at 0.25, not 0.33)
 
 `src/editops.rs:138`: When the clips' pool grooves differ (or one has none), the new clip gets no groove and the notes are copied as written, not as grooved. Example: clip A uses 'Swing 16ths 66' and clip B none; after Consolidate, A's part plays straight.
 

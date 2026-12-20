@@ -27,7 +27,7 @@ mod consolidate_tests {
         off.active = false;
         off.notes = vec![n(40, 0.0, 1.0)];
         t.arrangement = vec![ArrClip::new(0.0, 8.0, a), ArrClip::new(0.0, 4.0, off)];
-        let c = t.midi_range_clip(0.0, 8.0).unwrap();
+        let c = t.midi_range_clip(0.0, 8.0, &[], 1.0).unwrap();
         let pitches: Vec<u8> = c.notes.iter().map(|x| x.pitch).collect();
         assert_eq!(pitches, vec![60], "not the deactivated clip's, not past the End marker");
         assert_eq!(c.groove, Some(1));
@@ -118,15 +118,16 @@ impl Track {
     /// Consolidate: the MIDI clips between `at` and `at + len` become one looping clip that
     /// covers exactly that time (named and coloured after the first). False when no MIDI clip
     /// lies there.
-    pub fn consolidate_midi(&mut self, at: f64, len: f64) -> bool {
-        let Some(clip) = self.midi_range_clip(at, len) else { return false };
+    pub fn consolidate_midi(&mut self, at: f64, len: f64, pool: &[crate::model::PoolGroove], amount: f32) -> bool {
+        let Some(clip) = self.midi_range_clip(at, len, pool, amount) else { return false };
         self.replace_range(at, len, ArrClip::new(at, len, clip));
         true
     }
 
     /// The notes the MIDI clips play between `at` and `at + len`, as one new looping clip of
     /// that length (named and coloured after the first); None when no MIDI clip lies there.
-    pub fn midi_range_clip(&self, at: f64, len: f64) -> Option<Clip> {
+    /// `pool` and `amount`: the Set's Groove Pool and its Amount, for clips whose grooves differ.
+    pub fn midi_range_clip(&self, at: f64, len: f64, pool: &[crate::model::PoolGroove], amount: f32) -> Option<Clip> {
         let end = at + len;
         // (a deactivated clip plays nothing, so it brings nothing in)
         let over: Vec<ArrClip> = self.arrangement.iter().filter(|c| !c.clip.is_audio() && c.clip.active && c.start < end - 1e-9 && c.start + c.len > at + 1e-9).cloned().collect();
@@ -135,7 +136,8 @@ impl Track {
         clip.sig = first.clip.sig;
         // (its groove, when every clip had the same one, and the clips' linked envelopes, each
         // point where it was heard)
-        if over.iter().all(|c| c.clip.groove == first.clip.groove) {
+        let one_groove = over.iter().all(|c| c.clip.groove == first.clip.groove);
+        if one_groove {
             clip.groove = first.clip.groove;
         }
         // the clips' linked envelopes as they are heard: each one's value where each clip's part
@@ -234,6 +236,18 @@ impl Track {
             }
         }
         for c in &over {
+            // (grooves that differ: each clip's notes as its groove plays them - the new clip
+            // can carry only one groove, and the others' swing was lost - #667)
+            let grooved;
+            let c = match c.clip.groove.and_then(|g| pool.get(g)).filter(|_| !one_groove && !c.clip.notes.is_empty()) {
+                Some(pg) => {
+                    let mut g = c.clone();
+                    g.clip.notes = crate::model::groove_notes(&c.clip.notes, pg, amount);
+                    grooved = g;
+                    &grooved
+                }
+                None => c,
+            };
             for n in arr_clip_notes(c) {
                 let t = c.start + n.start - at;
                 if t >= -1e-9 && t < len {
@@ -388,7 +402,7 @@ impl App {
                     }
                 }
             } else {
-                t.midi_range_clip(at, len)
+                t.midi_range_clip(at, len, &self.song.groove_pool, self.song.groove_amount)
             };
             if let Some(mut c) = clip {
                 c.looping = true;
@@ -685,6 +699,8 @@ impl App {
             return;
         };
         let mut done = 0;
+        // (the Groove Pool, for MIDI clips whose grooves differ - #667)
+        let (pool, amount) = (self.song.groove_pool.clone(), self.song.groove_amount);
         for ti in tracks {
             let Some(t) = self.song.tracks.get(ti) else { continue };
             if t.is_group || t.frozen.is_some() {
@@ -699,7 +715,7 @@ impl App {
                     }
                     Err(e) => self.notify(&e),
                 }
-            } else if self.song.tracks[ti].consolidate_midi(at, len) {
+            } else if self.song.tracks[ti].consolidate_midi(at, len, &pool, amount) {
                 done += 1;
             }
         }
@@ -891,7 +907,7 @@ mod tests {
             ArrClip::new(0.0, 1.0, a),
             ArrClip::new(3.0, 1.0, b),
         ];
-        assert!(t.consolidate_midi(0.0, 4.0));
+        assert!(t.consolidate_midi(0.0, 4.0, &[], 1.0));
         assert_eq!(t.arrangement.len(), 1);
         let c = &t.arrangement[0];
         assert_eq!((c.start, c.len, c.clip.name.as_str(), c.clip.length), (0.0, 4.0, "A", 4.0));
@@ -968,7 +984,7 @@ mod tests {
         b.looping = true;
         b.envelopes = vec![env(&[(0.0, 0.2), (0.5, 0.8)])];
         t.arrangement = vec![ArrClip::new(0.0, 2.0, a), ArrClip::new(2.0, 2.0, b)];
-        let c = t.midi_range_clip(0.0, 4.0).expect("a clip");
+        let c = t.midi_range_clip(0.0, 4.0, &[], 1.0).expect("a clip");
         assert_eq!(c.envelopes.len(), 1);
         let l = &c.envelopes[0];
         // what each clip played, where it played it: A's trimmed-off rise to 1 isn't heard over
@@ -992,10 +1008,38 @@ mod tests {
         // B: no Pan envelope, at 4..8 (the track's pan is centre)
         let b = Clip::midi("B", [0, 0, 0], 4.0);
         t.arrangement = vec![arr, ArrClip::new(4.0, 4.0, b)];
-        let c = t.midi_range_clip(0.0, 8.0).expect("a clip");
+        let c = t.midi_range_clip(0.0, 8.0, &[], 1.0).expect("a clip");
         let l = c.envelopes.iter().find(|l| l.target == AutoTarget::Pan).expect("the Pan envelope");
         for (at, want) in [(0.0, 0.5), (2.0, 0.75), (3.99, 1.0), (4.5, 0.5), (7.9, 0.5)] {
             assert!((l.value_at(at) - want).abs() < 0.01, "at {at}: {} (want {want})", l.value_at(at));
+        }
+    }
+
+    /// Consolidating clips whose grooves differ keeps each one's swing: its notes come in as its
+    /// groove plays them (the new clip carries one groove, and a swung clip's part played
+    /// straight - #667).
+    #[test]
+    fn consolidated_clips_keep_their_own_grooves() {
+        let mut t = Track::new(1, "t", TrackKind::Midi, [0, 0, 0]);
+        let pool = vec![crate::model::PoolGroove::new(crate::model::swing_groove("Swing 16ths 66", 0.25, 66.0))];
+        let sixteenths = |c: &mut Clip| c.notes = (0..8).map(|k| crate::model::Note { pitch: 60, start: k as f64 * 0.25, len: 0.1, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }).collect();
+        // A swung, B straight
+        let mut a = Clip::midi("A", [0, 0, 0], 2.0);
+        sixteenths(&mut a);
+        a.groove = Some(0);
+        let mut b = Clip::midi("B", [0, 0, 0], 2.0);
+        sixteenths(&mut b);
+        t.arrangement = vec![ArrClip::new(0.0, 2.0, a.clone()), ArrClip::new(2.0, 2.0, b)];
+        let c = t.midi_range_clip(0.0, 4.0, &pool, 1.0).expect("a clip");
+        assert_eq!(c.groove, None, "one clip has no groove: none for the new clip");
+        let swung = crate::model::groove_notes(&a.notes, &pool[0], 1.0);
+        assert!((swung[1].start - 0.25).abs() > 1e-3, "the groove moves the off-beat sixteenth");
+        let starts: Vec<f64> = c.notes.iter().map(|n| n.start).collect();
+        for (k, n) in swung.iter().enumerate() {
+            assert!((starts[k] - n.start).abs() < 1e-9, "A's sixteenth {k} as its groove played it: {} not {}", starts[k], n.start);
+        }
+        for k in 0..8 {
+            assert!((starts[8 + k] - (2.0 + k as f64 * 0.25)).abs() < 1e-9, "B stays straight");
         }
     }
 
@@ -1012,7 +1056,7 @@ mod tests {
         let mut arr = ArrClip::new(0.0, 3.0, a);
         arr.offset = 0.5;
         t.arrangement = vec![arr];
-        let c = t.midi_range_clip(0.0, 3.0).expect("a clip");
+        let c = t.midi_range_clip(0.0, 3.0, &[], 1.0).expect("a clip");
         let l = c.envelopes.iter().find(|l| l.target == AutoTarget::Volume).expect("the unlinked envelope comes along");
         // (heard at elapsed = t + 0.5: its loop restarts at t = 0.5, 1.5, 2.5)
         for (at, want) in [(0.0, 0.5), (0.25, 0.75), (0.75, 0.25), (1.0, 0.5), (1.45, 0.95), (2.0, 0.5), (2.75, 0.25)] {
