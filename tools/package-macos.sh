@@ -78,7 +78,10 @@ if [ -n "$SIGN_IDENTITY" ]; then
     # the hardened runtime blocks the microphone unless the app asks for audio input here
     # (without it recording is silent and macOS never shows the permission prompt); and its
     # library validation admits only Apple's and the app's own team's code, so third-party
-    # plug-ins (VST3, CLAP, AU signed by their makers) would be refused without the last key
+    # plug-ins (VST3, CLAP, AU signed by their makers) would be refused without the
+    # library-validation key; and it refuses memory made executable at runtime, which plug-ins
+    # that compile code as they run (scripting engines, some synths) need: without the JIT keys
+    # they failed or crashed AbleCraft (#733). CI signs this way too, with the ad-hoc identity "-".
     cat > "$WORK/entitlements.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -86,15 +89,26 @@ if [ -n "$SIGN_IDENTITY" ]; then
 <dict>
     <key>com.apple.security.device.audio-input</key><true/>
     <key>com.apple.security.cs.disable-library-validation</key><true/>
+    <key>com.apple.security.cs.allow-jit</key><true/>
+    <key>com.apple.security.cs.allow-unsigned-executable-memory</key><true/>
 </dict>
 </plist>
 EOF
     codesign --force --deep --options runtime --entitlements "$WORK/entitlements.plist" \
         --sign "$SIGN_IDENTITY" "$APP"
+    # (the signed app is checked for every key: one missing is a build that fails, not a
+    # release whose plug-ins break)
+    signed=$(codesign -d --entitlements - "$APP" 2>/dev/null || true)
+    for key in device.audio-input cs.disable-library-validation cs.allow-jit cs.allow-unsigned-executable-memory; do
+        case "$signed" in
+            *"com.apple.security.$key"*) ;;
+            *) echo "The signed app lacks the entitlement com.apple.security.$key" >&2; exit 1 ;;
+        esac
+    done
 else
-    # (no identity: the bundle as a whole is still signed ad hoc, as CI does - with only the
-    # linker's signature on the binary, Apple silicon calls a downloaded copy "damaged" and
-    # offers no Open Anyway - #567)
+    # (no identity - a build by hand: the bundle as a whole is still signed ad hoc, without the
+    # hardened runtime - with only the linker's signature on the binary, Apple silicon calls a
+    # downloaded copy "damaged" and offers no Open Anyway - #567)
     codesign --force --deep --sign - "$APP"
 fi
 # the disk image: the app beside a shortcut to Applications, to drag it across

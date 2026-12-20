@@ -668,6 +668,20 @@ mod packaging_tests {
         assert!(crates > 100, "only {crates} vendored crates found");
         assert!(missing.is_empty(), "vendored files missing: {missing:?}");
     }
+
+    /// The macOS app, signed with the hardened runtime (CI's ad-hoc identity too), may run
+    /// plug-ins that compile code as they run: without the JIT entitlements they failed or
+    /// crashed AbleCraft (#733). The package script checks the signed app as well.
+    #[test]
+    fn the_macos_app_may_run_plug_ins_that_compile_code() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let Ok(sh) = std::fs::read_to_string(root.join("tools/package-macos.sh")) else { return };
+        let plist = sh.split("entitlements.plist\" <<EOF").nth(1).and_then(|p| p.split("</plist>").next()).expect("the entitlements");
+        for key in ["device.audio-input", "cs.disable-library-validation", "cs.allow-jit", "cs.allow-unsigned-executable-memory"] {
+            assert!(plist.contains(&format!("<key>com.apple.security.{key}</key><true/>")), "the entitlements lack {key}");
+            assert!(sh.matches(key).count() >= 2, "the signed app isn't checked for {key}");
+        }
+    }
 }
 
 #[cfg(test)]

@@ -24,7 +24,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #428 (Medium - fixed, not yet verified): On macOS, double-clicking a .ablecraft or .als file does not open it
 - #567 (Low - fixed, not yet verified): A macOS build made without SIGN_IDENTITY isn't signed as a bundle, so a shared copy shows as 'damaged'
 - #563 (Low - fixed, not yet verified): The installers call a move between a release and its pre-release an update the wrong way round
-- #733 (Medium): The macOS builds lack the JIT entitlements, so a plug-in that generates code at runtime fails or crashes
+- #733 (Medium - fixed, not yet verified): The macOS builds lack the JIT entitlements, so a plug-in that generates code at runtime fails or crashes
 
 ## 43. Recording and capture (4 Medium)
 
