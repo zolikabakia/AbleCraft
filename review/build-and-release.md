@@ -167,10 +167,12 @@ header and the release notes to use System Settings > Privacy & Security > Open 
 
 **Fix:** In the source folder use `sh "$here/tools/version.sh"` (run from $here) before falling back to Cargo.toml.
 
-### - [ ] 700. On macOS, a Set opened from Finder is lost when the running copy was started beside another or with ABLECRAFT_MULTI (#428's fix doesn't cover it) (Low)
+### - [x] 700. On macOS, a Set opened from Finder is lost when the running copy was started beside another or with ABLECRAFT_MULTI (#428's fix doesn't cover it) (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 22:58 UTC, commit `81db5c7` (check by hand of the findings not yet verified)
+- **Fixed:** 2026-12-20 19:17 UTC, on top of commit c2fc5981. On macOS the Apple-event handler is installed on every path that opens a window, into single::own_intake: the intake claim gave the first copy, or one of the window's own for a copy beside another, started with ABLECRAFT_MULTI, or without the socket, so a Set opened from Finder opens in it instead of being dropped
+- **To verify:** single::tests::a_window_without_a_listener_still_takes_opened_sets (the intake routing); the macOS CI jobs compile the wiring; on a Mac (try-out): start AbleCraft with ABLECRAFT_MULTI=1, double-click a .ablecraft file in Finder, and it opens
 
 `src/main.rs:428-440`: the Apple-event handler (#428's fix) is installed only in the `single::Start::First` arm. A copy started with `ABLECRAFT_MULTI=1`, or a scripted launch running beside another copy (`Start::Beside`), never installs it. macOS hands a Set double-clicked in Finder to the app already running as an Apple event, so when only such a copy runs the open is dropped with nothing said.
 

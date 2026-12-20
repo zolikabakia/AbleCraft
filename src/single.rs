@@ -33,6 +33,31 @@ pub fn keep(intake: Option<FileIntake>) {
     *INTAKE.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = intake;
 }
 
+/// The sender into this window's intake: the one `claim` gave, or - a copy running beside
+/// another, with ABLECRAFT_MULTI, or without the socket - one of its own, which nothing but this
+/// process feeds. macOS hands a Set opened from Finder to the running app as an Apple event, and
+/// such a copy had nowhere to take it: the open was dropped (#700).
+pub fn own_intake() -> IntakeSender {
+    let mut kept = INTAKE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    sender_into(&mut kept, || {
+        FileIntake::new(craft_host::Wake::new(|| {
+            if let Some(ctx) = WINDOW.get() {
+                ctx.request_repaint();
+            }
+        }))
+    })
+}
+
+/// The sender into `slot`'s intake, made with `make` when there is none.
+fn sender_into(slot: &mut Option<FileIntake>, make: impl FnOnce() -> (FileIntake, IntakeSender)) -> IntakeSender {
+    if let Some(i) = slot.as_ref() {
+        return i.sender();
+    }
+    let (intake, sender) = make();
+    *slot = Some(intake);
+    sender
+}
+
 /// What later launches asked for since the last call.
 pub fn requests() -> Vec<craft_platform::open::Intake> {
     INTAKE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().map(FileIntake::take).unwrap_or_default()
@@ -330,6 +355,25 @@ fn listen(listener: interprocess::local_socket::Listener, sender: IntakeSender) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A window with no intake from `claim` (beside another copy, ABLECRAFT_MULTI) gets one of
+    /// its own, so what macOS hands it as an Apple event reaches the window; one with an intake
+    /// keeps using it (#700).
+    #[test]
+    fn a_window_without_a_listener_still_takes_opened_sets() {
+        let make = || FileIntake::new(craft_host::Wake::new(|| {}));
+        let set = std::env::temp_dir().join("from-finder.ablecraft");
+        // none yet: one is made, and a Set sent to it arrives
+        let mut slot: Option<FileIntake> = None;
+        sender_into(&mut slot, make).open(vec![set.clone()]);
+        let got = slot.as_ref().expect("an intake of its own").take();
+        assert!(matches!(got.as_slice(), [craft_platform::open::Intake::Open(p)] if p == &vec![set.clone()]), "the Set reaches the window: {got:?}");
+        // one already there (the first copy's): it is the one fed
+        let (first, _) = make();
+        let mut slot = Some(first);
+        sender_into(&mut slot, || panic!("no second intake")).open(vec![set.clone()]);
+        assert_eq!(slot.unwrap().take().len(), 1, "into the first copy's intake");
+    }
 
     /// A second launch reaches the first over the socket: its Sets arrive in the intake, made
     /// absolute; a launch with no Set only asks for the window.

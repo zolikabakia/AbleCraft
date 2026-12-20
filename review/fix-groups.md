@@ -218,7 +218,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Write the shared desktop files atomically and escaped, and fall back when the file system has no hard links.
 
-- #700 (Low): On macOS, a Set opened from Finder is lost when the running copy was started beside another or with ABLECRAFT_MULTI (#428's fix doesn't cover it)
+- #700 (Low - fixed, not yet verified): On macOS, a Set opened from Finder is lost when the running copy was started beside another or with ABLECRAFT_MULTI (#428's fix doesn't cover it)
 - #609 (Medium - fixed, not yet verified): The shared mimeinfo.cache and the other Linux registration files are rewritten in place, so a crash can leave them half-written
 
 ## 3. Bad values from files reaching the engine (1 Medium)

@@ -446,9 +446,6 @@ fn main() -> eframe::Result<()> {
     // port or a view - a script's, which the running copy couldn't honour - start a copy of
     // their own)
     let scripted = control::PORT_FLAG.get().is_some() || view_arrange;
-    // (kept until the window closes: the Apple-event handlers stay registered while it lives)
-    #[cfg(target_os = "macos")]
-    let mut _apple_events: Option<craft_platform::open::apple_events::AppleEvents> = None;
     // (the window's file log starts once this launch opens a window: one that only hands its
     // Sets to the running copy turned the logs over, pushing that window's log out - #688)
     let mut logging = false;
@@ -465,13 +462,6 @@ fn main() -> eframe::Result<()> {
             single::Start::First(intake) => {
                 start_logging();
                 logging = true;
-                // (macOS: a Set double-clicked in Finder, opened with AbleCraft or dropped on its
-                // Dock icon arrives as an Apple event, not on the command line - caught from
-                // before the window opens, the launch's own event too - #428)
-                #[cfg(target_os = "macos")]
-                if let Some(i) = &intake {
-                    _apple_events = Some(craft_platform::open::apple_events::install(i.sender()));
-                }
                 single::keep(intake);
                 if sets.len() > 1 {
                     log::warn!("{} Sets named: {} opens (one window holds one Set)", sets.len(), sets[0].display());
@@ -482,6 +472,13 @@ fn main() -> eframe::Result<()> {
     if !logging {
         start_logging();
     }
+    // (macOS: a Set double-clicked in Finder, opened with AbleCraft or dropped on its Dock icon
+    // arrives as an Apple event, not on the command line - caught from before the window opens,
+    // the launch's own event too - #428; into this window's intake on every path that opens
+    // one: a copy beside another, or with ABLECRAFT_MULTI, had none and dropped it - #700)
+    // (kept until the window closes: the Apple-event handlers stay registered while it lives)
+    #[cfg(target_os = "macos")]
+    let _apple_events = craft_platform::open::apple_events::install(single::own_intake());
     if screenshot.is_some() {
         // match the reference window so pictures compare like for like
         viewport = viewport.with_inner_size([2558.0, 1378.0]).with_active(false);
