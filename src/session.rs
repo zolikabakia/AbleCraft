@@ -2365,7 +2365,8 @@ impl App {
                 let excl = !ui.input(|i| i.modifiers.command);
                 nt.solo = !nt.solo;
                 if excl && nt.solo {
-                    for o in &mut self.song.tracks {
+                    // (the returns' too, as the S key does - #682)
+                    for o in self.song.tracks.iter_mut().chain(self.song.returns.iter_mut()) {
                         o.solo = false;
                     }
                 }
@@ -2797,6 +2798,39 @@ mod header_drag_tests {
         drop(view);
         let order: Vec<String> = app.song.tracks.iter().map(|t| t.name.clone()).collect();
         assert_eq!(order.iter().position(|n| n == "A"), Some(2), "A lands in C's place: {order:?}");
+    }
+}
+
+/// The mixer's Solo is exclusive over the return tracks too (#682).
+#[cfg(test)]
+mod mixer_solo_tests {
+    use super::*;
+    use egui::{Event, PointerButton};
+
+    #[test]
+    fn the_mixers_solo_clears_the_returns_solos() {
+        let mut app = App::for_tests();
+        app.song = crate::model::Song::empty();
+        let a = app.song.add_track(TrackKind::Midi, 0);
+        app.song.add_return();
+        app.song.returns[0].solo = true;
+        app.song.fix();
+        app.finish_edit();
+        app.view = crate::app::View::Session;
+        let ua = app.song.tracks[a].uid;
+        let mut h = crate::testui::Harness::new(2400.0, 900.0);
+        let mut view = |ui: &mut egui::Ui| app.session_view(ui);
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        let at = h.rect_of(Id::new(("solo", ua))).expect("the track's Solo in the mixer").center();
+        let ev = |pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Default::default() };
+        h.frame(vec![Event::PointerMoved(at)], &mut view);
+        h.frame(vec![ev(true)], &mut view);
+        h.frame(vec![ev(false)], &mut view);
+        h.frame(vec![], &mut view);
+        drop(view);
+        assert!(app.song.tracks[a].solo, "the track soloed");
+        assert!(!app.song.returns[0].solo, "the return's solo goes");
     }
 }
 

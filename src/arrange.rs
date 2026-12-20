@@ -2441,6 +2441,7 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
 
         let mut nt = t.clone();
         let mut changed = false;
+        let mut solo_alone = false;
         let midi = t.kind == TrackKind::Midi;
         let has_inst = t.devices.iter().any(|d| d.is_instrument());
         // a MIDI track without an instrument makes no sound: no volume, pan or sends
@@ -2640,6 +2641,9 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
             if col_s.intersects(clip) {
                 let r = toggle_box(ui, Id::new(("asolo", uid)), col_s, t.solo, "S", SOLO()).on_hover_text("Solo");
                 if let Some(on) = crate::widgets::paint_toggle(ui, &r, "track_solo", t.solo) {
+                    // (the press is exclusive like the mixer's Solo and the S key, unless Ctrl is
+                    // held; a sweep on from it adds the tracks it passes - #681)
+                    solo_alone = on && ui.input(|i| i.pointer.primary_pressed() && !i.modifiers.command) && r.is_pointer_button_down_on();
                     nt.solo = on;
                     changed = true;
                 }
@@ -2779,7 +2783,14 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
                     o.arm = false;
                 }
             }
+            if solo_alone {
+                for o in self.song.tracks.iter_mut().chain(self.song.returns.iter_mut()) {
+                    o.solo = false;
+                }
+            }
             if let Some(d) = self.song.track_mut(tr) {
+                // (the take lanes switch too: it was left out, so the button did nothing - #668)
+                d.show_takes = nt.show_takes;
                 d.mute = nt.mute;
                 d.solo = nt.solo;
                 d.arm = nt.arm;
@@ -3633,6 +3644,50 @@ mod arr_edit_tests {
         app.drop_zones.clear();
         let mut view = |ui: &mut egui::Ui| app.arrange_view(ui);
         h.frame(events, &mut view);
+    }
+
+    /// #681: a Solo press in an Arrangement track header is exclusive like the mixer's - the
+    /// returns' solos go too - unless Ctrl is held. #668: the take lanes button shows and hides
+    /// the track's take lanes.
+    #[test]
+    fn header_solo_is_exclusive_and_the_take_lanes_button_works() {
+        let mut app = App::for_tests();
+        app.view = crate::app::View::Arrange;
+        let a = app.song.add_track(TrackKind::Midi, 0);
+        let b = app.song.add_track(TrackKind::Midi, 1);
+        app.song.add_return();
+        app.song.tracks[a].solo = true;
+        app.song.returns[0].solo = true;
+        app.song.tracks[b].new_take_lane();
+        app.song.fix();
+        app.finish_edit();
+        let ub = app.song.tracks[b].uid;
+        let mut h = crate::testui::Harness::new(1400.0, 700.0);
+        draw(&mut app, &mut h, vec![]);
+        draw(&mut app, &mut h, vec![]);
+        fn click(app: &mut App, h: &mut crate::testui::Harness, at: egui::Pos2, ctrl: bool) {
+            let modifiers = egui::Modifiers { ctrl, command: ctrl, ..Default::default() };
+            h.mods = modifiers;
+            let ev = |pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers };
+            draw(app, h, vec![Event::PointerMoved(at)]);
+            draw(app, h, vec![ev(true)]);
+            draw(app, h, vec![ev(false)]);
+            draw(app, h, vec![]);
+            h.mods = egui::Modifiers::default();
+        }
+        let solo = h.rect_of(Id::new(("asolo", ub))).expect("track B's Solo").center();
+        let takes = h.rect_of(Id::new(("atakes", ub))).expect("track B's take lanes button").center();
+        click(&mut app, &mut h, solo, false);
+        assert!(app.song.tracks[b].solo, "B soloed");
+        assert!(!app.song.tracks[a].solo && !app.song.returns[0].solo, "the others' solos go, the return's too");
+        // with Ctrl, another solo is added
+        let ua = app.song.tracks[a].uid;
+        let solo_a = h.rect_of(Id::new(("asolo", ua))).expect("track A's Solo").center();
+        click(&mut app, &mut h, solo_a, true);
+        assert!(app.song.tracks[a].solo && app.song.tracks[b].solo, "Ctrl adds a solo");
+        let shown = app.song.tracks[b].show_takes;
+        click(&mut app, &mut h, takes, false);
+        assert_eq!(app.song.tracks[b].show_takes, !shown, "the take lanes show or hide");
     }
 
     /// #617: the right piece of a split, resized, keeps playing from where it starts.

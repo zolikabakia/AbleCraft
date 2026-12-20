@@ -36,10 +36,12 @@ progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(
 
 **Fix:** check that the foreground window is one of the open plug-in editors (compare with the `plug_editors` handles), or exclude every egui viewport's window.
 
-### - [ ] 668. The take-lanes button in an Arrangement track header does nothing (Low)
+### - [x] 668. The take-lanes button in an Arrangement track header does nothing (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 6a, interface: main views)
+- **Fixed:** 2026-12-20 17:33 UTC, on top of commit d4b3facf. The Arrangement track header's write-back copies show_takes too, so the take lanes button shows and hides them
+- **To verify:** arrange::arr_edit_tests::header_solo_is_exclusive_and_the_take_lanes_button_works (fails without the write-back: the take lanes don't change)
 
 `src/arrange.rs:2714`: The click sets `nt.show_takes` and `changed`, but the write-back at lines 2763-2779 copies mute, solo, arm, volume, pan, sends, routing and monitor and never `show_takes`, so the change is lost and an empty undo step is made. Example: clicking the take-lanes button marks the Set modified but take lanes neither show nor hide; only the track menu or the shortcut works.
 
@@ -176,19 +178,23 @@ progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(
 
 **Fix:** Compare contents (a hash, or a byte compare when sizes match) before reusing, and pick a new name otherwise.
 
-### - [ ] 681. The Solo button in an Arrangement track header isn't exclusive like the mixer's (Low)
+### - [x] 681. The Solo button in an Arrangement track header isn't exclusive like the mixer's (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 6a, interface: main views)
+- **Fixed:** 2026-12-20 17:33 UTC, on top of commit d4b3facf, with #668. A Solo press in an Arrangement track header clears the other tracks' and returns' solos unless Ctrl is held (a sweep on from the press adds the tracks it passes)
+- **To verify:** arrange::arr_edit_tests::header_solo_is_exclusive_and_the_take_lanes_button_works (fails without the fix: track A and the return stay soloed)
 
 `src/arrange.rs:2626`: It only toggles this track (`nt.solo = on`), while the mixer strip's Solo and the S key (`solo_selected`) clear the other solos unless Ctrl is held. Example: track 1 soloed, click S in track 2's header: both stay soloed.
 
 **Fix:** When soloing without Ctrl, clear the other tracks' and returns' solos, as `solo_selected` does.
 
-### - [ ] 682. The mixer's exclusive Solo leaves return tracks soloed (#275 again) (Low)
+### - [x] 682. The mixer's exclusive Solo leaves return tracks soloed (#275 again) (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 6a, interface: main views)
+- **Fixed:** 2026-12-20 17:33 UTC, on top of commit d4b3facf, with #668. The mixer strip's exclusive Solo clears the returns' solos too
+- **To verify:** session::mixer_solo_tests::the_mixers_solo_clears_the_returns_solos (fails without the fix: the return stays soloed)
 
 `src/session.rs:2366`: It clears `solo` only on `song.tracks`; `solo_selected` clears the returns too. Example: Return A soloed, click Solo on track 1's strip: Return A stays soloed.
 

@@ -12,19 +12,23 @@ pub struct Harness {
     pub painted: Vec<String>,
     /// The labels of the widgets shown as picked (selected or toggled on) on the last frame.
     pub picked: Vec<String>,
+    /// The keys held (Ctrl, Shift...) on the frames to come.
+    pub mods: egui::Modifiers,
 }
 
 impl Harness {
     pub fn new(w: f32, h: f32) -> Self {
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
-        Harness { ctx, area: Rect::from_min_size(pos2(0.0, 0.0), vec2(w, h)), k: 0, nodes: Vec::new(), painted: Vec::new(), picked: Vec::new() }
+        Harness { ctx, area: Rect::from_min_size(pos2(0.0, 0.0), vec2(w, h)), k: 0, nodes: Vec::new(), painted: Vec::new(), picked: Vec::new(), mods: egui::Modifiers::default() }
     }
 
     /// One frame with these events; remembers every labelled widget it drew.
     pub fn frame(&mut self, events: Vec<Event>, view: &mut impl FnMut(&mut egui::Ui)) {
         self.k += 1;
         let input = egui::RawInput { events, time: Some(self.k as f64 * 0.05), screen_rect: Some(self.area), focused: true, ..Default::default() };
+        let mut input = input;
+        input.events.insert(0, Event::ModifiersChanged(self.mods));
         let mut out = self.ctx.run_ui(input, |ui| view(ui));
         out.textures_delta.clear();
         self.nodes.clear();
