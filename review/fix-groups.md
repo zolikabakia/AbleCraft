@@ -25,12 +25,16 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #567 (Low - fixed, not yet verified): A macOS build made without SIGN_IDENTITY isn't signed as a bundle, so a shared copy shows as 'damaged'
 - #563 (Low - fixed, not yet verified): The installers call a move between a release and its pre-release an update the wrong way round
 
-## 44. Consolidate and Freeze renders (2 Medium)
+## 44. Consolidate and Freeze renders (6 Medium)
 
 **Shared fix:** Render a clean copy of the track (no group, no delay) and carry every envelope and groove into the result.
 
 - #713 (Medium - fixed in part: named, not rendered): Export Portable Set leaves plug-ins on return tracks, Main and group tracks unfrozen, though it promises a Set that plays without them
 - #744 (Medium): Export Portable Set freezes tracks whose plug-in isn't installed here, into silence, and reports them frozen
+- #750 (Medium): Consolidating a split piece of a long looping clip drops notes: unheard passes before the offset use up the note limit
+- #752 (Medium - held back): Consolidating warped audio under a tempo lane can freeze the window: each warp pin measures from the range start (#718's fix brought it)
+- #754 (Medium): Separate Stems switches the original clip off even when some stems failed, so their part of the sound is lost
+- #755 (Medium): Save as Default Set doesn't count its file as written, so a render only the Default Set uses is deleted on exit
 
 ## 46. Imported and collected files (1 High, 1 Medium)
 
@@ -55,13 +59,14 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #737 (Medium - held back): Rescan Plug-Ins loads every plug-in on the interface thread, the known hanging one too, so it can freeze AbleCraft for good (#652 again)
 - #739 (Medium - held back): Quitting during the first plug-in scan leaves the bundle being loaded on the skip list for good (#652's fix brought it)
 
-## 6. Interface details (3 Low)
+## 6. Interface details (1 Medium, 3 Low)
 
 **Shared fix:** Small per-widget fixes.
 
 - #603 (Low - fixed, not yet verified): Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open
 - #531 (Low - fixed, not yet verified): Velocity Ramp uses the old values on the frame they are dragged or reset
 - #424 (Low - fixed, not yet verified): An effect added to an empty drum pad names its chain after the wrong note
+- #753 (Medium): Selecting another track without an edit keeps the old device number, which then names a device on the new track
 
 ## 48. Browser: favorites, tags and Show Similar Files (2 Medium)
 
@@ -156,3 +161,17 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Keep every read head inside its buffer for the whole grain or note, not only where it starts.
 
 - #745 (Medium): A pitched-down Granular Delay grain reads past its delay line and loses its pitch shift partway (#252's guard covers only the grain's start)
+
+## 52. Removed devices leave their targets behind (2 Medium)
+
+**Shared fix:** Every way of removing a device calls `forget_devices` with the ids it removes.
+
+- #747 (Medium): An instrument swapped in by put_device leaves the old one's automation, envelopes and modulator targets behind (#721's fix doesn't cover it)
+- #748 (Medium): Ungroup on a rack leaves the automation, envelopes and modulators aimed at the rack itself
+
+## 53. Time edits and frozen tracks (2 Medium)
+
+**Shared fix:** Edits of time and loops treat a frozen track's kept original and a clip's End marker the way Delete and Insert Time do.
+
+- #749 (Medium): Copy, Paste and Duplicate Time leave a frozen track's kept original out of step (#520 covers only Delete and Insert Time)
+- #751 (Medium - held back): Duplicate Loop on a clip that doesn't loop, with its End marker before its length, plays the never-heard part between the halves (#663's fix brought it)

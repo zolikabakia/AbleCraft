@@ -20,8 +20,8 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 | Fixed and verified (in `FIXED.md`) | 686 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
 | Fixed, not yet verified (here) | 35 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 6 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 19 | Nothing to verify yet |
-| Numbered findings | 746 | 686 fully verified (92 %) |
+| Open, not fixed (here) | 28 | Nothing to verify yet |
+| Numbered findings | 755 | 686 fully verified (91 %) |
 
 Separately:
 
@@ -266,8 +266,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-20 the list holds 5 High, 34 Medium and 20 Low findings
-and 1 Info: 19 open, 6 fixed in part and 35 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-20 the list holds 5 High, 43 Medium and 20 Low findings
+and 1 Info: 28 open, 6 fixed in part and 35 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -315,6 +315,15 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 745 | Instruments and effects | Medium | A pitched-down Granular Delay grain reads past its delay line and loses its pitch shift partway (#252's guard covers only the grain's start) | Open | 2026-12-20 23:30 |  |  |
 | 746 | Instruments and effects | Medium | Cycle Blend's analysis check upgrades every cached sample on the audio thread, so it can free another device's sample there | Open | 2026-12-20 23:30 |  |  |
 | 253 | Instruments and effects | Low | The spectral effects move their whole input window every sample | Fixed, not yet verified | 2026-12-04 06:23 | 2026-12-08 00:13 |  |
+| 747 | Song model and editing | Medium | An instrument swapped in by put_device leaves the old one's automation, envelopes and modulator targets behind (#721's fix doesn't cover it) | Open | 2026-12-20 23:45 |  |  |
+| 748 | Song model and editing | Medium | Ungroup on a rack leaves the automation, envelopes and modulators aimed at the rack itself | Open | 2026-12-20 23:45 |  |  |
+| 749 | Song model and editing | Medium | Copy, Paste and Duplicate Time leave a frozen track's kept original out of step (#520 covers only Delete and Insert Time) | Open | 2026-12-20 23:45 |  |  |
+| 750 | Song model and editing | Medium | Consolidating a split piece of a long looping clip drops notes: unheard passes before the offset use up the note limit | Open | 2026-12-20 23:45 |  |  |
+| 751 | Song model and editing | Medium | Duplicate Loop on a clip that doesn't loop, with its End marker before its length, plays the never-heard part between the halves (#663's fix brought it) | Open (held back: came back after a fix) | 2026-12-20 23:45 |  |  |
+| 752 | Song model and editing | Medium | Consolidating warped audio under a tempo lane can freeze the window: each warp pin measures from the range start (#718's fix brought it) | Open (held back: came back after a fix) | 2026-12-20 23:45 |  |  |
+| 753 | Song model and editing | Medium | Selecting another track without an edit keeps the old device number, which then names a device on the new track | Open | 2026-12-20 23:45 |  |  |
+| 754 | Song model and editing | Medium | Separate Stems switches the original clip off even when some stems failed, so their part of the sound is lost | Open | 2026-12-20 23:45 |  |  |
+| 755 | Song model and editing | Medium | Save as Default Set doesn't count its file as written, so a render only the Default Set uses is deleted on exit | Open | 2026-12-20 23:45 |  |  |
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
 | 688 | Tests and startup | Low | Opening a Set while AbleCraft runs turns over the log files, pushing out the running window's log | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 19:12 |  |
 | 12 | Build and release | High | Recording is silent in the macOS builds | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
@@ -348,7 +357,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 - [Interface](review/interface.md) (7)
 - [Files](review/files.md) (5)
 - [Instruments and effects](review/instruments-and-effects.md) (6)
-- [Song model and editing](review/song-model-and-editing.md) (0)
+- [Song model and editing](review/song-model-and-editing.md) (9)
 - [Tests and startup](review/tests-and-startup.md) (2)
 - [Build and release](review/build-and-release.md) (13)
 - [CI](review/ci.md) (7)
