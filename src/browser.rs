@@ -169,6 +169,19 @@ fn fav_key(r: &Row) -> String {
     }
 }
 
+/// Each main tag's finer tags ("Bass › Synth Bass" under "Bass"), in the order given: grouped
+/// once. A search of every finer tag for each main tag built a string per pair, every frame the
+/// tag panel showed (#696).
+fn kids_by_main(tags: &[String], subs: &[String], sep: &str) -> Vec<Vec<String>> {
+    let mut by: std::collections::HashMap<&str, Vec<String>> = std::collections::HashMap::new();
+    for s in subs {
+        if let Some((main, _)) = s.split_once(sep) {
+            by.entry(main).or_default().push(s.clone());
+        }
+    }
+    tags.iter().map(|t| by.get(t.as_str()).cloned().unwrap_or_default()).collect()
+}
+
 /// The names row `r`'s own tags can be kept under: the name shown and, for a sample, its other
 /// form - with the extension, or without it. Add... keeps a tag under the name shown, which Show
 /// File Extensions changes (#625, #686).
@@ -1464,8 +1477,8 @@ impl App {
                 let (subs, tags): (Vec<String>, Vec<String>) = tags.into_iter().partition(|t| t.contains(sub_sep));
                 let mut open_rows: Vec<(String, Vec<String>)> = vec![];
                 let mut x = content.left() + 5.0;
-                for t in tags {
-                    let kids: Vec<String> = subs.iter().filter(|s| s.starts_with(&format!("{t}{sub_sep}"))).cloned().collect();
+                let all_kids = kids_by_main(&tags, &subs, sub_sep);
+                for (t, kids) in tags.into_iter().zip(all_kids) {
                     let key = format!("{sec}:{t}");
                     let open = !kids.is_empty() && (self.browser_tags.contains(&key) || kids.iter().any(|k| self.browser_tags.contains(&format!("{sec}:{k}"))));
                     let label = if kids.is_empty() { t.clone() } else if open { format!("{t} \u{2304}") } else { format!("{t} \u{203A}") };
@@ -2734,6 +2747,21 @@ mod tag_and_key_tests {
         app.prefs.show_ext = true;
         assert_eq!(mine(&app, "kick.wav"), vec!["Dry", "Punchy"], "extensions shown");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The finer tags are grouped under their main tags once: the same chips as a search per
+    /// main tag gave, without a string built for every pair (#696).
+    #[test]
+    fn finer_tags_are_grouped_once() {
+        let sep = " \u{203A} ";
+        let tags: Vec<String> = (0..300).map(|k| format!("Main {k}")).collect();
+        let subs: Vec<String> = (0..1_000).map(|k| format!("Main {}{sep}Fine {k}", k % 300)).collect();
+        let (allocs, _, kids) = crate::alloc_count::count(|| kids_by_main(&tags, &subs, sep));
+        for (t, ks) in tags.iter().zip(&kids) {
+            let want: Vec<String> = subs.iter().filter(|s| s.starts_with(&format!("{t}{sep}"))).cloned().collect();
+            assert_eq!(ks, &want, "{t}'s finer tags");
+        }
+        assert!(allocs < 20_000, "{allocs} pieces of memory for 300 tags and 1,000 finer tags");
     }
 
     /// With extensions hidden, a favorite sample whose name has a dot in it keeps its whole name

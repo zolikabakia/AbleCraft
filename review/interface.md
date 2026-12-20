@@ -268,10 +268,12 @@ progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(
 
 **Fix:** Give each Place (and the core library) a fair share of the cap after the own folder, e.g. round-robin, and extend the test to two Places past the cap.
 
-### - [ ] 696. The browser's sub-tag chips search every sub-tag for each main tag, every frame (#168's fix doesn't cover them) (Low)
+### - [x] 696. The browser's sub-tag chips search every sub-tag for each main tag, every frame (#168's fix doesn't cover them) (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 23:00 UTC, commit `77b511c` (checkup of the builder's proofs since 2026-12-13)
+- **Fixed:** 2026-12-20 17:49 UTC, on top of commit 06c5b329. The tag panel groups the finer tags under their main tags once per frame (kids_by_main, a map by main tag) instead of searching every finer tag for each main tag with a string built per pair
+- **To verify:** browser::tag_and_key_tests::finer_tags_are_grouped_once (counts memory asked for: 601,301 pieces for 300 tags and 1,000 finer tags with the old search, under 20,000 now; and the same chips)
 
 `src/browser.rs:1370`: For each main tag the chip row filters all sub-tags with `s.starts_with(&format!("{t}{sub_sep}"))`, building a string per sub-tag check: tags x sub-tags per group, every frame. Example: a library with 2,000 main tags and 5,000 'A › B' sub-tags does about 10 million compares and string builds a frame in the tag panel.
 

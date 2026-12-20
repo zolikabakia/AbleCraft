@@ -133,7 +133,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #695 (Medium - fixed, not yet verified): Show Similar Files still leaves out the second and later Places (#639's fix keeps only the own folder and the first Place)
 - #684 (Low - fixed, not yet verified): With file extensions hidden, Favorites cuts sample names that contain dots
 - #686 (Low - fixed, not yet verified): A tag you added can't be removed after Show File Extensions is switched (#625's fix covers only showing it)
-- #696 (Low): The browser's sub-tag chips search every sub-tag for each main tag, every frame (#168's fix doesn't cover them)
+- #696 (Low - fixed, not yet verified): The browser's sub-tag chips search every sub-tag for each main tag, every frame (#168's fix doesn't cover them)
 - #168 (Medium - fixed in part, see #696): The browser does work that grows with the square of the list, every frame
 - #639 (Medium - fixed in part, see #695): Show Similar Files can leave out the samples in the Places, even the chosen sample's own folder (#76's fix)
 
