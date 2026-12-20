@@ -90,10 +90,12 @@ progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(
 
 **Fix:** Add `t.frozen.is_none()` to both arm-button conditions.
 
-### - [ ] 673. A drop into the empty space for a new track puts the new track inside the last group (Medium)
+### - [x] 673. A drop into the empty space for a new track puts the new track inside the last group (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 6a, interface: main views)
+- **Fixed:** 2026-12-20 12:57 UTC, on top of commit `20572c5f`. A new `App::insert_track_at_end` makes the track at the Set's end, outside every group; the drops into the empty space (NewTrack, NewTrackRow, NewTrackAt) use it in `move_session_clip`, `place_device` (both places), and `add_item`'s Sample and Clip branches, instead of picking the last track and inserting beside it.
+- **To verify:** `app::app_tests::a_new_track_from_the_empty_space_is_in_no_group`: with the Set's last tracks a group and its member, a sample, an instrument and a session clip dropped into the empty space each make a track in no group. The builder saw it fail with the old placement.
 
 `src/app.rs:2745`: The drop selects the last track and calls `insert_track`, which gives the new track the selected track's `group`. The same pattern is in `place_device` (lines 3199, 3209) and the Sample branch of `add_item` (line 3496). Example: the Set's last tracks are inside group G; dragging a clip, sample or instrument right of the tracks makes a new member of G, routed into G and hidden when G is folded.
 

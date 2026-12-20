@@ -2471,6 +2471,14 @@ impl App {
 
     // -------------------------------------------------------------- creation
 
+    /// A new track of `kind` at the end of the Set, outside every group: for a drop into the
+    /// empty space right of or below the tracks. (The last track was picked and the new one went
+    /// in beside it - into its group, routed there and hidden when it folded - #673.)
+    pub fn insert_track_at_end(&mut self, kind: TrackKind) -> usize {
+        self.sel.set_track(TrackRef::Master);
+        self.insert_track(kind)
+    }
+
     pub fn insert_track(&mut self, kind: TrackKind) -> usize {
         // (after a picked group's last track, beside it; after a picked track, in its group -
         // never between a group's header and its members - #545)
@@ -2758,8 +2766,7 @@ impl App {
                 (tj, sj)
             }
             DropTarget::NewTrack | DropTarget::NewTrackRow(_) | DropTarget::NewTrackAt(_) => {
-                self.sel.set_track(TrackRef::Track(self.song.tracks.len().saturating_sub(1)));
-                let tj = self.insert_track(kind);
+                let tj = self.insert_track_at_end(kind);
                 let sj = match target {
                     DropTarget::NewTrackRow(s) => s.min(self.song.scenes.len().saturating_sub(1)),
                     _ => from.s,
@@ -3221,20 +3228,14 @@ impl App {
                     TrackRef::Track(i) if midi_track(&self.song, i) => TrackRef::Track(i),
                     _ => TrackRef::Track(self.insert_track(TrackKind::Midi)),
                 },
-                DropTarget::NewTrack | DropTarget::NewTrackRow(_) | DropTarget::NewTrackAt(_) => {
-                    self.sel.set_track(TrackRef::Track(self.song.tracks.len().saturating_sub(1)));
-                    TrackRef::Track(self.insert_track(TrackKind::Midi))
-                }
+                DropTarget::NewTrack | DropTarget::NewTrackRow(_) | DropTarget::NewTrackAt(_) => TrackRef::Track(self.insert_track_at_end(TrackKind::Midi)),
             }
         } else {
             match target {
                 DropTarget::Track(r) => r,
                 DropTarget::Slot(i, _) | DropTarget::ArrLane(i, _) => TrackRef::Track(i),
                 DropTarget::Chain => self.sel.track(),
-                DropTarget::NewTrack | DropTarget::NewTrackRow(_) | DropTarget::NewTrackAt(_) => {
-                    self.sel.set_track(TrackRef::Track(self.song.tracks.len().saturating_sub(1)));
-                    TrackRef::Track(self.insert_track(if midi_fx { TrackKind::Midi } else { TrackKind::Audio }))
-                }
+                DropTarget::NewTrack | DropTarget::NewTrackRow(_) | DropTarget::NewTrackAt(_) => TrackRef::Track(self.insert_track_at_end(if midi_fx { TrackKind::Midi } else { TrackKind::Audio })),
             }
         };
         // (a frozen track's devices come back as they were at Unfreeze: one added now would be
@@ -3441,6 +3442,7 @@ impl App {
                         TrackRef::Track(i) if midi_track(&self.song, i) => i,
                         _ => self.insert_track(TrackKind::Midi),
                     },
+                    DropTarget::NewTrack | DropTarget::NewTrackRow(_) | DropTarget::NewTrackAt(_) => self.insert_track_at_end(TrackKind::Midi),
                     _ => self.insert_track(TrackKind::Midi),
                 };
                 clip.color = self.song.tracks[ti].color;
@@ -3527,10 +3529,7 @@ impl App {
                         TrackRef::Track(i) if audio_track(&self.song, i) => i,
                         _ => self.insert_track(TrackKind::Audio),
                     },
-                    DropTarget::NewTrack | DropTarget::NewTrackRow(_) | DropTarget::NewTrackAt(_) => {
-                        self.sel.set_track(TrackRef::Track(self.song.tracks.len().saturating_sub(1)));
-                        self.insert_track(TrackKind::Audio)
-                    }
+                    DropTarget::NewTrack | DropTarget::NewTrackRow(_) | DropTarget::NewTrackAt(_) => self.insert_track_at_end(TrackKind::Audio),
                 };
                 let color = self.song.tracks[ti].color;
                 let clip = Clip {
@@ -8161,6 +8160,38 @@ mod app_tests {
         // (named with the track: the same millisecond can't give one name)
         let (ua, ub) = (app.song.tracks[a].uid, app.song.tracks[b].uid);
         assert!(pa.contains(&format!(" {ua} ")) && pb.contains(&format!(" {ub} ")), "{pa} {pb}");
+    }
+
+    /// Something dropped into the empty space for a new track - a sample, an instrument, a
+    /// session clip - makes a new track at the Set's top level, though the last tracks are in a
+    /// group: it went into that group (#673).
+    #[test]
+    fn a_new_track_from_the_empty_space_is_in_no_group() {
+        let dir = crate::test_dir::TestDir::new("drop-673");
+        let wav = dir.join("hit.wav");
+        crate::engine::write_render(&vec![0.2f32; 9_600], &wav.to_string_lossy(), 48_000).unwrap();
+        let mut app = App::for_tests();
+        // the last tracks are a group and its member
+        let g = app.song.add_track(TrackKind::Audio, app.song.tracks.len());
+        app.song.tracks[g].is_group = true;
+        let gu = app.song.tracks[g].uid;
+        let m = app.song.add_track(TrackKind::Midi, app.song.tracks.len());
+        app.song.tracks[m].group = Some(gu);
+        app.song.fix();
+        let check = |app: &App, what: &str| {
+            let t = app.song.tracks.last().unwrap();
+            assert_eq!(t.group, None, "{what}: the new track is in no group");
+        };
+        let n = app.song.tracks.len();
+        app.add_item(&BrowserItem::Sample(wav), DropTarget::NewTrack);
+        assert_eq!(app.song.tracks.len(), n + 1, "a sample made a track");
+        check(&app, "a sample");
+        app.add_item(&BrowserItem::Instrument(0), DropTarget::NewTrackAt(0.0));
+        check(&app, "an instrument");
+        midi_with_clip(&mut app);
+        app.sel.set_track(TrackRef::Track(m));
+        app.move_session_clip(ClipDrag { ti: app.song.tracks.len() - 1, s: 0 }, DropTarget::NewTrackRow(0), true);
+        check(&app, "a session clip");
     }
 
     /// A sample dropped (or double-clicked) onto a frozen or a group track doesn't go in, and
