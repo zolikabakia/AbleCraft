@@ -28,6 +28,7 @@ Written 2026-12-17; updated 2026-12-20 (#439, #643 and #690 verified; #727 and #
 | # | Do this | It passes when |
 |---|---|---|
 | 603 | Load a plug-in and open its own window. Pop out the Console (View > Console > Pop Out) and type in its Find box. | Typing in the Console plays no notes. |
+| 727 | On a Mac and on Linux, load a plug-in whose own window draws with OpenGL (Surge XT, Vital), open its window and close it again, a few times. | AbleCraft's window keeps drawing; it never goes black. |
 | 183 | Save a Set with a VST3 plug-in, open it in the window, make the window fail (for example a failing graphics driver), or check the exit after a window error. | The command prompt shows the program ended (no hang), and an error, if any, is in the log. |
 
 ## On a Mac (Apple silicon or Intel)
