@@ -461,7 +461,9 @@ pub struct App {
     pub was_rec: bool,
     pub midi_map_mode: bool,
     /// Recently played keyboard notes (clock in beats, pitch, on, velocity) for Capture MIDI.
-    pub capture_buf: Vec<(f64, u8, bool, u8)>,
+    /// Each with a steady stamp too (`idle_clock`, beats): lengths and gaps are measured on it,
+    /// the first stamp only places the phrase in its bar (the engine's beat while playing).
+    pub capture_buf: Vec<(f64, u8, bool, u8, f64)>,
     clip_hold: Option<u64>,
     pub nudging: bool,
     pub show_files: bool,
@@ -2252,28 +2254,33 @@ impl App {
     pub fn capture_midi(&mut self) {
         let bar = self.song.bar_len();
         let buf = std::mem::take(&mut self.capture_buf);
-        let mut notes: Vec<Note> = vec![];
-        let mut open: HashMap<u8, (f64, u8)> = HashMap::new();
-        for (t, p, on, v) in &buf {
+        // (times on the steady clock; each note's place stamp kept beside it)
+        let mut notes: Vec<(Note, f64)> = vec![];
+        let mut open: HashMap<u8, (f64, f64, u8)> = HashMap::new();
+        for (t, p, on, v, s) in &buf {
             if *on {
-                open.insert(*p, (*t, *v));
-            } else if let Some((t0, v0)) = open.remove(p) {
-                notes.push(Note { pitch: *p, start: t0, len: (t - t0).max(0.05), vel: v0, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
+                open.insert(*p, (*s, *t, *v));
+            } else if let Some((s0, t0, v0)) = open.remove(p) {
+                notes.push((Note { pitch: *p, start: s0, len: (s - s0).max(0.05), vel: v0, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }, t0));
             }
         }
-        notes.sort_by(|a, b| a.start.total_cmp(&b.start));
+        notes.sort_by(|a, b| a.0.start.total_cmp(&b.0.start));
         // keep the last phrase
         let mut cut = 0;
         for i in 1..notes.len() {
-            if notes[i].start - (notes[i - 1].start + notes[i - 1].len) > bar * 2.0 {
+            if notes[i].0.start - (notes[i - 1].0.start + notes[i - 1].0.len) > bar * 2.0 {
                 cut = i;
             }
         }
-        let notes: Vec<Note> = notes.split_off(cut);
-        if notes.is_empty() {
+        let phrase = notes.split_off(cut);
+        let Some(&(ref first, place)) = phrase.first() else {
             self.status = "Capture MIDI: play something on the computer keyboard first.".into();
             return;
-        }
+        };
+        // the phrase where its first note was in its bar (on the song's bars when played along),
+        // every note after it by the steady clock
+        let shift = place - first.start;
+        let notes: Vec<Note> = phrase.into_iter().map(|(n, _)| Note { start: n.start + shift, ..n }).collect();
         let t0 = (notes[0].start / bar).floor() * bar;
         let end = notes.iter().map(|n| n.start + n.len).fold(0.0, f64::max);
         let len = (((end - t0) / bar).ceil().max(1.0)) * bar;
@@ -3763,8 +3770,11 @@ impl App {
         let (clock, beat, playing) = (rt.clock, rt.beat, rt.playing);
         drop(rt);
         // everything played is remembered for Capture MIDI, even when not recording
-        let t_now = if playing { clock } else { self.idle_clock() };
-        self.capture_buf.push((t_now, pitch, on, vel));
+        // (and with a steady stamp: the two clocks mixed across a Play or Stop gave a held
+        // note thousands of beats, or none - #678)
+        let steady = self.idle_clock();
+        let t_now = if playing { clock } else { steady };
+        self.capture_buf.push((t_now, pitch, on, vel, steady));
         if self.capture_buf.len() > 4000 {
             self.capture_buf.drain(..1000);
         }
@@ -8201,6 +8211,24 @@ mod app_tests {
         // (named with the track: the same millisecond can't give one name)
         let (ua, ub) = (app.song.tracks[a].uid, app.song.tracks[b].uid);
         assert!(pa.contains(&format!(" {ua} ")) && pb.contains(&format!(" {ub} ")), "{pa} {pb}");
+    }
+
+    /// Capture MIDI measures a note held across Play or Stop on one steady clock: one beat held
+    /// is one beat long, not thousands of beats or the 0.05 least (#678).
+    #[test]
+    fn capture_measures_a_note_held_across_play_or_stop() {
+        for (on, off) in [((100.0, 10.0), (11.0, 11.0)), ((5_000.0, 5_000.0), (4.0, 5_001.0))] {
+            let mut app = App::for_tests();
+            let t = app.song.add_track(TrackKind::Midi, app.song.tracks.len());
+            app.sel.set_track(TrackRef::Track(t));
+            // (place stamp, pitch, on, velocity, steady stamp)
+            app.capture_buf = vec![(on.0, 60, true, 100, on.1), (off.0, 60, false, 0, off.1)];
+            app.capture_midi();
+            let c = app.song.tracks[t].slots.iter().flatten().next().expect("a captured clip");
+            assert_eq!(c.notes.len(), 1);
+            assert!((c.notes[0].len - 1.0).abs() < 1e-9, "held one beat: {} beats", c.notes[0].len);
+            assert!(c.length <= app.song.bar_len() + 1e-9, "a one-bar clip: {}", c.length);
+        }
     }
 
     /// A key held as MIDI Map mode goes on ends there: the mode takes the key's note-off, and

@@ -145,10 +145,12 @@ progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(
 
 **Fix:** In MIDI Map mode still pass NoteOff (and CC 120/123) to `live_key`/`live_midi` before the `continue`, or release every live note when the mode is switched on.
 
-### - [ ] 678. Capture MIDI mixes two clocks, so a note held across Play or Stop gets a wrong length (Medium)
+### - [x] 678. Capture MIDI mixes two clocks, so a note held across Play or Stop gets a wrong length (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 6a, interface: main views)
+- **Fixed:** 2026-12-20 13:20 UTC, on top of commit `3f0f48d5`. `capture_buf` keeps a steady stamp (`idle_clock`) beside each key's place stamp (the engine's beat while playing). `capture_midi` measures lengths, gaps and order on the steady stamps and uses the first note's place stamp only to place the phrase in its bar.
+- **To verify:** `app::app_tests::capture_measures_a_note_held_across_play_or_stop`: a key pressed while playing (beat 100) and let go after Stop one steady beat later, and the other way round (pressed stopped, let go playing), each give a one-beat note in a one-bar clip. The builder saw it fail with lengths from the place stamps (0.05 beats).
 
 `src/app.rs:3711`: Each keyboard event is stamped with the engine's beat clock while playing, otherwise with `idle_clock()` (beats since start), and `capture_midi` subtracts across them. Example: press a key while playing (engine clock about 100), stop, release: the off is stamped thousands of beats later, and Capture MIDI makes a note and clip thousands of beats long; the other way round the note gets the 0.05-beat minimum.
 

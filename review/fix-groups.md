@@ -33,7 +33,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #672 (Medium - fixed, not yet verified): The Arm buttons work on frozen tracks, and what is recorded is lost at Unfreeze (#616's fix doesn't cover the buttons)
 - #675 (Medium - fixed, not yet verified): Stop All Clips, a mapped Stop All and an empty grid pad keep a session slot recording
 - #676 (Medium - fixed, not yet verified): Two held notes of the same pitch on different channels or ports record as one
-- #678 (Medium): Capture MIDI mixes two clocks, so a note held across Play or Stop gets a wrong length
+- #678 (Medium - fixed, not yet verified): Capture MIDI mixes two clocks, so a note held across Play or Stop gets a wrong length
 
 ## 41. Notes left sounding after Stop, panic or a mode change (6 Medium, 1 Low)
 
