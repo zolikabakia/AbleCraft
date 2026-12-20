@@ -1998,6 +1998,27 @@ pub fn duplicate_loop(c: &mut Clip) {
     let copy: Vec<Note> = c.notes.iter().filter(|n| n.start >= ls && n.start < l).map(|n| Note { start: n.start + span, ..*n }).collect();
     c.notes.extend(copy);
     c.length = l + span;
+    if span <= 1e-9 {
+        return;
+    }
+    // (a clip that doesn't loop stops at its End marker: moved on with the copy, or the new half
+    // never played - #663)
+    if !c.looping && c.end_marker > 0.0 {
+        c.end_marker += span;
+    }
+    // linked envelopes repeat in the new half, as the notes do (they held their last value)
+    for e in c.envelopes.iter_mut().filter(|e| e.unlinked <= 0.0 && !e.points.is_empty()) {
+        let (from, to) = (e.value_at(ls), e.value_at(l));
+        let at_start = e.points.iter().any(|p| (p.beat - ls).abs() < 1e-9);
+        let again: Vec<AutoPoint> = e.points.iter().filter(|p| p.beat >= ls - 1e-9 && p.beat < l - 1e-9).map(|p| AutoPoint { beat: p.beat + span, ..*p }).collect();
+        e.points.retain(|p| p.beat < l - 1e-9);
+        e.points.push(AutoPoint { beat: l, value: to, curve: 0.0 });
+        if !at_start {
+            e.points.push(AutoPoint { beat: l, value: from, curve: 0.0 });
+        }
+        e.points.extend(again);
+        e.points.push(AutoPoint { beat: l + span, value: to, curve: 0.0 });
+    }
 }
 
 /// A key and scale (`Song::key_scale`): cheap to copy, for scale checks drawn every frame.
@@ -5184,6 +5205,27 @@ mod routing_tests {
         assert_eq!(c.length, 12.0, "the loop 4-8 doubled to 4-12");
         let starts: Vec<f64> = c.notes.iter().map(|n| n.start).collect();
         assert_eq!(starts, [0.0, 5.0, 9.0], "the loop's note copied, not the intro's");
+    }
+
+    /// Duplicate Loop on a clip with Loop off and an End marker: the End marker moves on with
+    /// the copy, so the new half plays; a linked envelope repeats in it instead of holding its
+    /// last value (#663).
+    #[test]
+    fn duplicate_loop_plays_the_new_half_with_its_envelope() {
+        let note = |start: f64| Note { pitch: 60, start, len: 0.5, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false };
+        let mut c = Clip::midi("c", [0, 0, 0], 4.0);
+        c.looping = false;
+        c.end_marker = 4.0;
+        c.notes = vec![note(1.0)];
+        let p = |beat: f64, value: f32| AutoPoint { beat, value, curve: 0.0 };
+        c.envelopes.push(AutoLane { target: AutoTarget::Volume, points: vec![p(0.0, 0.0), p(4.0, 1.0)], unlinked: 0.0 });
+        duplicate_loop(&mut c);
+        assert_eq!(c.length, 8.0);
+        assert_eq!(clip_end(&c), 8.0, "the copy plays to its end");
+        let e = &c.envelopes[0];
+        for (at, want) in [(2.0, 0.5), (4.5, 0.125), (6.0, 0.5), (7.9, 0.975)] {
+            assert!((e.value_at(at) - want).abs() < 1e-3, "at {at}: {} not {want}", e.value_at(at));
+        }
     }
 
     #[test]

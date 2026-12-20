@@ -29,10 +29,12 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 **Fix:** Add (old track uid, new track uid) to the retarget map (also for the frozen original) before calling `retarget`.
 
-### - [ ] 663. Duplicate Loop on a MIDI clip with Loop off and an End marker adds a half that never plays (Medium)
+### - [x] 663. Duplicate Loop on a MIDI clip with Loop off and an End marker adds a half that never plays (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 5, song model and editing)
+- **Fixed:** 2026-12-20 16:40 UTC, on top of commit ffcc76b4. model::duplicate_loop moves the End marker on by the copied span when the clip doesn't loop, and repeats each linked clip envelope in the new half (the first pass's end kept, the loop's points copied, its end value at the new end)
+- **To verify:** model::routing_tests::duplicate_loop_plays_the_new_half_with_its_envelope (fails without the fix: clip_end stays at 4 of 8)
 - **Re-checked:** 2026-12-20 10:54 UTC, still present (`src/model.rs:1990`); it reaches further: Duplicate Loop also leaves the clip's linked envelopes behind, so in the new half they hold their last value instead of repeating (medium review of part 5, commit `156ab2cb`)
 
 `src/model.rs:1990`: It doubles the length and copies the notes but leaves `end_marker`, so `clip_end` still stops the clip at the old end; clip envelopes are not copied into the new half either. Example: a 4-beat clip, Loop off, End 4: after Duplicate the length is 8, notes are at 4..8, and playback still stops at 4; a volume ramp is flat in the second half.
