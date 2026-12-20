@@ -56,7 +56,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Run the plug-in shutdown on every exit path and keep folder settings set on purpose.
 
 - #183 (Low - fixed, not yet verified): After a plug-in was loaded, a window error is lost and the exit code is 0
-- #727 (Medium - fixed in part: EGL with a GLX plug-in not restored): The fix for the window going black after a plug-in editor opens or closes works only on Windows
+- #727 (Medium - fixed, not yet verified): The fix for the window going black after a plug-in editor opens or closes works only on Windows
 - #737 (Medium - held back): Rescan Plug-Ins loads every plug-in on the interface thread, the known hanging one too, so it can freeze AbleCraft for good (#652 again)
 - #739 (Medium - held back): Quitting during the first plug-in scan leaves the bundle being loaded on the skip list for good (#652's fix brought it)
 

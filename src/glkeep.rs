@@ -19,32 +19,43 @@ const CGL: u8 = 4;
 /// Whether this system has a way to keep the context (every system AbleCraft ships for).
 pub const KEEPS_CONTEXT: bool = sys::KEEPS;
 
+/// The state of the thread's other OpenGL API, beside the one AbleCraft draws through: on Linux
+/// the GLX state while AbleCraft draws through EGL. Each API keeps its own current context, and
+/// GL calls go to the one made current last, so a plug-in making a GLX context current left
+/// EGL's unchanged - nothing seemed to have changed, nothing was put back, and the window went
+/// black (#727). Zero where there is no other API.
+type Other = [usize; 4];
+
 /// Remembers the thread's current OpenGL context; dropping it makes that context current again
-/// if something changed it.
+/// if something changed it - it, or the other API's state.
 pub struct GlKeep {
     saved: Option<Saved>,
+    other: Other,
 }
 
 #[cfg(test)]
 thread_local! {
-    /// For tests: a stand-in for the system's current context on this thread.
-    static FAKE: std::cell::Cell<Option<Option<Saved>>> = const { std::cell::Cell::new(None) };
+    /// For tests: a stand-in for the system's current context and other API on this thread.
+    static FAKE: std::cell::Cell<Option<(Option<Saved>, Other)>> = const { std::cell::Cell::new(None) };
+    /// For tests: how often a context was made current again.
+    static MADE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// The context current on this thread now, if any.
-fn current() -> Option<Saved> {
+/// The context current on this thread now, if any, and the other API's state.
+fn current() -> (Option<Saved>, Other) {
     #[cfg(test)]
     if let Some(f) = FAKE.with(|f| f.get()) {
         return f;
     }
-    sys::current()
+    (sys::current(), sys::other())
 }
 
-/// Makes `s` current on this thread again.
+/// Makes `s` current on this thread again (and so the API GL calls go to).
 fn make_current(s: Saved) {
     #[cfg(test)]
-    if FAKE.with(|f| f.get()).is_some() {
-        FAKE.with(|f| f.set(Some(Some(s))));
+    if let Some((_, other)) = FAKE.with(|f| f.get()) {
+        FAKE.with(|f| f.set(Some((Some(s), other))));
+        MADE.with(|m| m.set(m.get() + 1));
         return;
     }
     sys::make_current(s);
@@ -52,7 +63,8 @@ fn make_current(s: Saved) {
 
 impl GlKeep {
     pub fn new() -> Self {
-        GlKeep { saved: current() }
+        let (saved, other) = current();
+        GlKeep { saved, other }
     }
 
     /// Whether a context was current when this was made (only then is there one to restore).
@@ -70,7 +82,7 @@ impl Default for GlKeep {
 impl Drop for GlKeep {
     fn drop(&mut self) {
         if let Some(s) = self.saved
-            && current() != Some(s) {
+            && current() != (Some(s), self.other) {
                 make_current(s);
             }
     }
@@ -93,6 +105,10 @@ mod sys {
         // SAFETY: plain queries of this thread's current OpenGL context and device context
         let (dc, ctx) = unsafe { (wglGetCurrentDC(), wglGetCurrentContext()) };
         (!ctx.is_null()).then_some((WGL, [dc as usize, ctx as usize, 0, 0]))
+    }
+
+    pub fn other() -> super::Other {
+        [0; 4]
     }
 
     pub fn make_current(s: Saved) {
@@ -213,6 +229,18 @@ mod sys {
         None
     }
 
+    /// The GLX state, whatever `current` found: EGL comes first there, and a plug-in making a
+    /// GLX context current leaves EGL's as it was (#727).
+    pub fn other() -> super::Other {
+        // SAFETY: plain queries of this thread's current GLX state
+        unsafe {
+            match glx() {
+                Some(g) => [(g.display)() as usize, (g.draw)() as usize, (g.read)() as usize, (g.context)() as usize],
+                None => [0; 4],
+            }
+        }
+    }
+
     pub fn make_current(s: Saved) {
         let [dpy, draw, read, ctx] = s.1;
         // SAFETY: making current again the very context, display and surfaces that were current
@@ -254,6 +282,10 @@ mod sys {
         (!ctx.is_null()).then_some((CGL, [ctx as usize, 0, 0, 0]))
     }
 
+    pub fn other() -> super::Other {
+        [0; 4]
+    }
+
     pub fn make_current(s: Saved) {
         // SAFETY: making current again the context that was current on this thread a moment ago
         // (AbleCraft's window's, still alive)
@@ -271,6 +303,10 @@ mod sys {
 
     pub fn current() -> Option<Saved> {
         None
+    }
+
+    pub fn other() -> super::Other {
+        [0; 4]
     }
 
     pub fn make_current(_: Saved) {}
@@ -294,15 +330,37 @@ mod tests {
     fn the_context_comes_back_after_a_switch() {
         let ours = (EGL, [1, 2, 2, 3]);
         for theirs in [Some((EGL, [1, 9, 9, 8])), None] {
-            FAKE.with(|f| f.set(Some(Some(ours))));
+            FAKE.with(|f| f.set(Some((Some(ours), [0; 4]))));
             {
                 let keep = GlKeep::new();
                 assert!(keep.had_context());
                 // the plug-in's editor makes its own context current, or none
-                FAKE.with(|f| f.set(Some(theirs)));
+                FAKE.with(|f| f.set(Some((theirs, [0; 4]))));
             }
-            assert_eq!(FAKE.with(|f| f.get()), Some(Some(ours)), "ours is current again after {theirs:?}");
+            assert_eq!(FAKE.with(|f| f.get()).and_then(|f| f.0), Some(ours), "ours is current again after {theirs:?}");
         }
+        FAKE.with(|f| f.set(None));
+    }
+
+    /// AbleCraft drawing through EGL, a plug-in's editor making a GLX context current: EGL's
+    /// own current context is unchanged, but GL calls now go to GLX - AbleCraft's context is
+    /// made current again (#727, on Linux).
+    #[test]
+    fn a_glx_plug_in_beside_egl_gives_the_context_back() {
+        let ours = (EGL, [1, 2, 2, 3]);
+        FAKE.with(|f| f.set(Some((Some(ours), [0; 4]))));
+        MADE.with(|m| m.set(0));
+        {
+            let _keep = GlKeep::new();
+            // the editor's glXMakeContextCurrent: EGL as it was, GLX now has its context
+            FAKE.with(|f| f.set(Some((Some(ours), [7, 70, 70, 77]))));
+        }
+        assert_eq!(MADE.with(|m| m.get()), 1, "AbleCraft's EGL context made current again");
+        // nothing changed at all: nothing to do
+        MADE.with(|m| m.set(0));
+        FAKE.with(|f| f.set(Some((Some(ours), [0; 4]))));
+        drop(GlKeep::new());
+        assert_eq!(MADE.with(|m| m.get()), 0, "left alone when nothing changed");
         FAKE.with(|f| f.set(None));
     }
 

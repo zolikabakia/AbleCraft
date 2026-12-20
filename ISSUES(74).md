@@ -18,8 +18,8 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 686 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 34 | Not yet: each needs a test, a CI run or a try-out |
-| Fixed in part (here) | 7 | The fixed half isn't verified on its own; the rest isn't fixed yet |
+| Fixed, not yet verified (here) | 35 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed in part (here) | 6 | The fixed half isn't verified on its own; the rest isn't fixed yet |
 | Open, not fixed (here) | 33 | Nothing to verify yet |
 | Numbered findings | 760 | 686 fully verified (90 %) |
 
@@ -301,7 +301,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 168 | Interface | Medium | The browser does work that grows with the square of the list, every frame | Fixed in part, see #696 | 2026-12-03 14:25 | 2026-12-16 |  |
 | 639 | Interface | Medium | Show Similar Files can leave out the samples in the Places, even the chosen sample's own folder (#76's fix) | Fixed in part, see #695 | 2026-12-16 19:31 | 2026-12-16 |  |
 | 726 | Interface | Medium | The rack view edits chains and devices by position, so a chain inserted or removed in the same pass edits the wrong device or panics (#530/#626 again, in racks) | Open (held back: came back after a fix) | 2026-12-20 11:02 |  |  |
-| 727 | Interface | Medium | The fix for the window going black after a plug-in editor opens or closes works only on Windows | Fixed in part (EGL with a GLX plug-in not restored, re-checked 2026-12-21) | 2026-12-20 11:02 | 2026-12-20 15:35 |  |
+| 727 | Interface | Medium | The fix for the window going black after a plug-in editor opens or closes works only on Windows | Fixed, not yet verified | 2026-12-20 11:02 | 2026-12-20 23:33 |  |
 | 757 | Interface | Medium | A return track's Solo button lights up but changes nothing heard | Open | 2026-12-21 00:00 |  |  |
 | 758 | Interface | Medium | Holding Nudge Up or Down takes the engine lock every frame, so the window stutters (#82, #290 again) | Open (held back: came back after a fix) | 2026-12-21 00:20 |  |  |
 | 424 | Interface | Low | An effect added to an empty drum pad names its chain after the wrong note | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 17:16 |  |
