@@ -225,3 +225,52 @@ mod tests {
         assert_eq!(entry_program(&std::fs::read_to_string(dir.join("applications/ablecraft.desktop")).unwrap()).as_deref(), Some(installed.as_path()));
     }
 }
+
+/// `install.sh` run as the download runs it, in a home of its own.
+#[cfg(all(test, target_os = "linux"))]
+mod install_script_tests {
+    use std::os::unix::fs::PermissionsExt;
+
+    /// Installed with --dir through a link to a folder, then updated with --dir naming the folder
+    /// itself: the new copy stays (it was taken for the old one and removed - #689).
+    #[test]
+    fn an_update_through_another_path_keeps_the_program() {
+        let td = crate::test_dir::TestDir::new("install-sh");
+        let root = td.path().to_path_buf();
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        // the download: the script at its top, the program beside it, the assets it copies
+        let dl = root.join("download");
+        std::fs::create_dir_all(dl.join("assets/linux")).unwrap();
+        std::fs::create_dir_all(dl.join("assets/icon/hicolor/48x48/apps")).unwrap();
+        std::fs::copy(src.join("assets/linux/install.sh"), dl.join("install.sh")).unwrap();
+        for f in ["ablecraft.desktop", "ablecraft-mime.xml"] {
+            std::fs::copy(src.join("assets/linux").join(f), dl.join("assets/linux").join(f)).unwrap();
+        }
+        std::fs::write(dl.join("assets/icon/hicolor/48x48/apps/ablecraft.png"), b"png").unwrap();
+        std::fs::write(dl.join("VERSION"), "1.0.0\n").unwrap();
+        std::fs::write(dl.join("ablecraft"), b"#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(dl.join("ablecraft"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        // a folder, and a link to it
+        let real = root.join("real");
+        std::fs::create_dir_all(&real).unwrap();
+        let link = root.join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let run = |dir: &std::path::Path| {
+            let out = std::process::Command::new("sh")
+                .arg(dl.join("install.sh"))
+                .arg("--dir")
+                .arg(dir)
+                .env("HOME", root.join("home"))
+                .env_remove("XDG_DATA_HOME")
+                .env_remove("XDG_CONFIG_HOME")
+                .stdin(std::process::Stdio::null())
+                .output()
+                .expect("sh runs");
+            assert!(out.status.success(), "install.sh: {}", String::from_utf8_lossy(&out.stderr));
+        };
+        run(&link);
+        assert!(real.join("ablecraft").exists(), "installed through the link");
+        run(&real);
+        assert!(real.join("ablecraft").exists(), "the update through the folder itself keeps the program");
+    }
+}

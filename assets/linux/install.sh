@@ -140,8 +140,9 @@ mkdir -p "$bin_dir"
 cp "$binary" "$bin_dir/ablecraft.new"
 mv -f "$bin_dir/ablecraft.new" "$bin_dir/ablecraft"
 # (moved with --dir: the old copy goes once the new one is in, whether or not either version
-# could be read - the next --remove only knows the new folder - #562)
-if [ -n "$old_dir" ] && [ "$old_dir" != "$bin_dir" ]; then
+# could be read - the next --remove only knows the new folder - #562; not when both name the same
+# file, as a link to the folder or /home beside /var/home do: that removed the new copy - #689)
+if [ -n "$old_dir" ] && [ "$old_dir" != "$bin_dir" ] && ! [ "$old_dir/ablecraft" -ef "$bin_dir/ablecraft" ]; then
     rm -f "$old_dir/ablecraft"
 fi
 

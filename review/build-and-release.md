@@ -143,10 +143,12 @@ header and the release notes to use System Settings > Privacy & Security > Open 
 
 **Fix:** When SIGN_IDENTITY is empty, ad-hoc sign the bundle (`codesign --force --deep -s - "$APP"`), as CI already does with SIGN_IDENTITY="-".
 
-### - [ ] 689. A Linux update can delete the program it has just installed when two paths name the same folder (Medium)
+### - [x] 689. A Linux update can delete the program it has just installed when two paths name the same folder (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 8, tools, build scripts and workflows)
+- **Fixed:** 2026-12-20 17:05 UTC, on top of commit bbbea975. install.sh removes the old copy only when it isn't the same file as the new one ([ -ef ]): a link to the folder, or /home beside /var/home, named the new copy and removed it
+- **To verify:** desktop::install_script_tests::an_update_through_another_path_keeps_the_program (Linux only, runs in the ubuntu test jobs: installs with --dir through a link, then --dir the folder itself; without the fix the program is gone. Not run against the old script here: the before/after run in WSL was refused by the safety check, as it deletes in WSL's /tmp)
 - **Re-checked:** 2026-12-20 11:10 UTC, still present (`assets/linux/install.sh:295`): the paths are compared as text (medium review of part 8, commit `156ab2cb`)
 
 `assets/linux/install.sh:145`: After copying the new binary into bin_dir the script runs `rm -f "$old_dir/ablecraft"` whenever the folder strings differ as text, so a symlinked path or /home versus /var/home (Fedora Atomic) counts as different. Example: first install with `--dir ~/Apps` where ~/Apps links to /data/Apps, later `--dir /data/Apps`: the new copy is removed and the menu entry points at nothing.
