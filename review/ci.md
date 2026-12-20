@@ -1,7 +1,7 @@
 # Code review findings: CI
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(76).md`](../ISSUES(76).md).
+progress and the Work list of every finding are in [`ISSUES(51).md`](../ISSUES(51).md).
 
 ### - [x] 15. A failure before the build shows "No such file" instead of the real error (Low)
 
@@ -71,28 +71,6 @@ the Rust install or the cache step fails, the annotation reads
 `.github/workflows/build.yml:199`: when the tag doesn't exist yet, `gh release create ... --latest` runs unconditionally. A push of commit B cancels A's build (cancel-in-progress), so A has no release; a later 'Re-run jobs' on A creates v<V>-A marked Latest over B's. Example: push A, then B quickly; B is released as Latest; re-running A's workflow marks the older A as Latest and the download page offers outdated builds.
 
 **Fix:** drop `--latest` (GitHub then picks by date and version), or mark it Latest only when `GITHUB_SHA` is still the head of main.
-
-### - [x] 691. The fix list reports '0 lint findings' when clippy failed only in vendored code (#101 again) (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 8, tools, build scripts and workflows)
-- **Fixed:** 2026-12-20 17:13 UTC, on top of commit 6d578407. .github/review-report.py: with a non-zero CLIPPY_STATUS and no error kept in this project's own code (errors only in vendored code, or with no place), the report says clippy failed with its status, not a lint count
-- **To verify:** packaging_tests::a_clippy_that_failed_outside_the_code_is_not_called_clean (runs the script with Python on a vendored-only error and status 101; fails on the old script, which said 0 lint findings)
-
-`.github/review-report.py:95`: `ran` is True whenever clippy.json holds any compiler-message line, but errors from vendor/ files, absolute paths or with no primary span are dropped from `items`, so a non-zero CLIPPY_STATUS with only those errors reads as clean. Example: after a toolchain bump a vendored crate stops compiling, clippy exits 101, and the issue says '**0 lint findings** (0 errors)' though the project's own code was never linted.
-
-**Fix:** When the status isn't 0 and no kept item is an error, say clippy failed (with the status) instead of giving a count.
-
-### - [x] 693. Re-running an older Build run on main cancels the newest commit's build, so that commit gets no release (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 8, tools, build scripts and workflows)
-- **Fixed:** 2026-12-20 17:13 UTC, on top of commit 6d578407, with #691. The Build workflow's build and test jobs take the run's own id into their concurrency group when the run isn't a first-attempt push (a re-run, or a run by hand), so it never cancels a newer push's jobs, nor is cancelled by them
-- **To verify:** packaging_tests::a_re_run_never_cancels_a_newer_build (fails on the old workflow); on GitHub, re-running an older run's jobs while a newer push builds leaves the newer one running
-
-`.github/workflows/build.yml:16`: The build jobs' concurrency groups (lines 16, 62, 108, 147) are keyed only on ref, platform and arch with cancel-in-progress, so any run on main cancels whatever runs in the group, newer or older (#634 covers which release becomes Latest, not this). Example: commit B builds while A's failed jobs are re-run; A's macos job cancels B's, B's release is skipped, and Latest stays on an older release until the next push.
-
-**Fix:** Cancel only for newer pushes, e.g. add github.run_id or sha to the groups for workflow_dispatch and re-runs (github.run_attempt > 1), or don't cancel builds on main.
 
 ### - [x] 732. The tests run only on Linux, so a release can go out broken on Windows or either Mac (High)
 

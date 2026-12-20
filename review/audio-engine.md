@@ -1,7 +1,7 @@
 # Code review findings: Audio engine
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(76).md`](../ISSUES(76).md).
+progress and the Work list of every finding are in [`ISSUES(51).md`](../ISSUES(51).md).
 
 ### - [x] 21. The output waits on a lock shared with the input callback (Medium)
 
@@ -43,17 +43,6 @@ count a busy lock as an input underrun.
 `src/engine.rs:2127`: `Rt::sync_with` searches `old_song.all_tracks()` linearly for each track, which grows with the square of the track count, and it runs under the engine lock on every sync, which is every frame of a knob drag. Example: a Set with hundreds of tracks does tracks² uid comparisons per frame while holding the audio lock.
 
 **Fix:** try the same index first, or build a uid-to-index map once outside the per-track loop, ideally before the lock is taken, in `sync_song`.
-
-### - [x] 699. Syncing the engine still compares every track with every other when it drops removed tracks (#338's fix doesn't cover it) (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-17 22:58 UTC, commit `81db5c7` (check by hand of the findings not yet verified)
-- **Fixed:** 2026-12-20 17:18 UTC, on top of commit 8d680880. Rt::sync_with drops removed tracks through keep_only: the live ids sorted once and binary-searched, not scanned once per track
-- **To verify:** engine::keep_only_tests::dropping_removed_tracks_compares_little (counts comparisons: 1,500,500 for 2,000 tracks with the old scan, under 100,000 now)
-
-`src/engine.rs:2759`: `self.tracks.retain(|k, _| alive.contains(k))`, where `alive` (`src/engine.rs:2681`) is a `Vec` of every track's id, so each sync makes tracks × tracks comparisons under the engine lock, on every frame of a knob drag: the growth #338 removed from the per-track search. Example: a Set with 300 tracks makes about 90,000 comparisons per sync.
-
-**Fix:** keep `alive` as a set (or sort it and use `binary_search`), made outside the lock or kept between syncs so the audio side asks for no memory.
 
 ### - [ ] 706. A Delay Compensation change during playback asks for and frees memory on the audio thread (#571, #586, #593 again) (Medium)
 

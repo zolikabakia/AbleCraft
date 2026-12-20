@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(76).md`](../ISSUES(76).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(51).md`](../ISSUES(51).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-20 21:10 UTC: the open, partly fixed and fixed-but-unverified findings of `ISSUES(76).md` in their groups (fix run 1 marked most of them fixed; 42 of those verified and removed, see `FIXED.md`).
+As of 2026-12-20 21:10 UTC: the open, partly fixed and fixed-but-unverified findings of `ISSUES(51).md` in their groups (fix run 1 marked most of them fixed; 67 of those verified and removed, see `FIXED.md`).
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
@@ -25,85 +25,52 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #567 (Low - fixed, not yet verified): A macOS build made without SIGN_IDENTITY isn't signed as a bundle, so a shared copy shows as 'damaged'
 - #563 (Low - fixed, not yet verified): The installers call a move between a release and its pre-release an update the wrong way round
 
-## 43. Recording and capture (2 Medium)
-
-**Shared fix:** Keep takes and recording state through engine rebuilds and stops, refuse frozen tracks, and key and time recorded notes one way.
-
-- #675 (Medium - fixed, not yet verified): Stop All Clips, a mapped Stop All and an empty grid pad keep a session slot recording
-- #678 (Medium - fixed, not yet verified): Capture MIDI mixes two clocks, so a note held across Play or Stop gets a wrong length
-
-## 44. Consolidate and Freeze renders (1 Medium, 1 Low)
+## 44. Consolidate and Freeze renders (1 Medium)
 
 **Shared fix:** Render a clean copy of the track (no group, no delay) and carry every envelope and groove into the result.
 
-- #667 (Low - fixed, not yet verified): Consolidating MIDI clips with different grooves loses the swing (#154's fix covers only matching grooves)
-- #713 (Medium - fixed, not yet verified): Export Portable Set leaves plug-ins on return tracks, Main and group tracks unfrozen, though it promises a Set that plays without them
+- #713 (Medium - fixed in part: named, not rendered): Export Portable Set leaves plug-ins on return tracks, Main and group tracks unfrozen, though it promises a Set that plays without them
 
-## 46. Imported and collected files (1 High, 1 Medium)
+## 46. Imported and collected files (1 High)
 
 **Shared fix:** Keep what a file says exactly: paths of missing samples, start markers, deactivated notes, distinct samples.
 
-- #715 (Medium - fixed, not yet verified): SFZ loop_mode=one_shot is ignored, so drum SFZ instruments are cut off at note-off
 - #717 (High): Drum kits that were put in stopped making their sound after an update
 
-## 12. Command line and startup (3 Low)
+## 12. Command line and startup (2 Low)
 
 **Shared fix:** One argument parser with clear errors, used by every mode.
 
 - #688 (Low - fixed, not yet verified): Opening a Set while AbleCraft runs turns over the log files, pushing out the running window's log
 - #506 (Low - fixed, not yet verified): A launch whose hand-over write fails takes the single-instance socket from the copy still running
-- #731 (Low - fixed, not yet verified): In a linked git worktree, new commits don't update the version the program shows
 
-## 33. Plug-in hosting (1 High, 2 Medium, 1 Low)
+## 33. Plug-in hosting (1 High, 1 Medium, 1 Low)
 
 **Shared fix:** Run the plug-in shutdown on every exit path and keep folder settings set on purpose.
 
 - #652 (High - fixed in part: a hanging plug-in still stops the list): With no saved plug-in list, the first listing loads every plug-in binary on the interface thread, and a hanging plug-in hangs every launch
 - #183 (Low - fixed, not yet verified): After a plug-in was loaded, a window error is lost and the exit code is 0
-- #708 (Medium - fixed, not yet verified): During the first plug-in scan the window still freezes when it needs a plug-in, as the scan holds the hosts' registry lock (#652's fix doesn't cover it)
 - #727 (Medium - fixed, not yet verified): The fix for the window going black after a plug-in editor opens or closes works only on Windows
 
-## 45. Edits that break chains, groups and copies (4 Medium)
-
-**Shared fix:** Run every insert, paste, drop and ungroup through the same placement rules (group block, chain order, frozen tracks), and remap ids and curves in full.
-
-- #662 (Medium - fixed, not yet verified): A copied track loses any modulator mapped to its own volume or pan
-- #671 (Medium - fixed, not yet verified): Group to Drum Kit is offered for a Convolution Reverb and puts an instrument among audio effects
-- #673 (Medium - fixed, not yet verified): A drop into the empty space for a new track puts the new track inside the last group
-- #674 (Medium - fixed, not yet verified): Pasting a copied track can land between a group's header and its members, still in its old group (#545's fix doesn't cover paste)
-
-## 6. Interface details (3 Medium, 7 Low)
+## 6. Interface details (3 Low)
 
 **Shared fix:** Small per-widget fixes.
 
-- #685 (Medium - fixed, not yet verified): Middle-button panning barely works while the Console or Second Window is open
-- #694 (Medium - fixed, not yet verified): The Arrangement automation chooser and MIDI mapping reach the wrong control on a plug-in with more than 256 controls (#364's fix doesn't cover them)
-- #668 (Low - fixed, not yet verified): The take-lanes button in an Arrangement track header does nothing
-- #681 (Low - fixed, not yet verified): The Solo button in an Arrangement track header isn't exclusive like the mixer's
-- #682 (Low - fixed, not yet verified): The mixer's exclusive Solo leaves return tracks soloed (#275 again)
 - #603 (Low - fixed, not yet verified): Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open
 - #531 (Low - fixed, not yet verified): Velocity Ramp uses the old values on the frame they are dragged or reset
 - #424 (Low - fixed, not yet verified): An effect added to an empty drum pad names its chain after the wrong note
-- #725 (Medium - fixed, not yet verified): The Groove Pool's '1/8T' Base sets a 1/16-triplet grid
-- #730 (Low - fixed, not yet verified): The control bar's position and loop fields can read one sixteenth early ('1.4.4' for '2.1.1')
 
-## 48. Browser: favorites, tags and Show Similar Files (3 Medium, 3 Low)
+## 48. Browser: favorites, tags and Show Similar Files (2 Medium)
 
 **Shared fix:** Key favorites and tags by the item, not its display name; share Show Similar Files' cap fairly; group sub-tags once a frame.
 
-- #683 (Medium - fixed, not yet verified): Favorites lists only items that are also in 'All', and matches them by name alone
-- #684 (Low - fixed, not yet verified): With file extensions hidden, Favorites cuts sample names that contain dots
-- #686 (Low - fixed, not yet verified): A tag you added can't be removed after Show File Extensions is switched (#625's fix covers only showing it)
-- #696 (Low - fixed, not yet verified): The browser's sub-tag chips search every sub-tag for each main tag, every frame (#168's fix doesn't cover them)
 - #168 (Medium - fixed in part, see #696): The browser does work that grows with the square of the list, every frame
 - #639 (Medium - fixed in part, see #695): Show Similar Files can leave out the samples in the Places, even the chosen sample's own folder (#76's fix)
 
-## 1. CI workflows (1 High, 3 Medium, 5 Low)
+## 1. CI workflows (1 High, 1 Medium, 5 Low)
 
 **Shared fix:** Tidy `build.yml`/`review.yml`: permissions, concurrency, pinned versions, honest reports.
 
-- #691 (Medium - fixed, not yet verified): The fix list reports '0 lint findings' when clippy failed only in vendored code (#101 again)
-- #693 (Medium - fixed, not yet verified): Re-running an older Build run on main cancels the newest commit's build, so that commit gets no release
 - #434 (Low - fixed in part, see #565): Deleting a tag can cancel the review run of a branch with the same name
 - #634 (Medium - fixed, not yet verified): Re-running an older main run can publish an older commit as the Latest release
 - #565 (Low - fixed, not yet verified): Deleting a branch can cancel another branch's review run (#434's fix covers only tags)
@@ -112,11 +79,10 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #430 (Low - fixed, not yet verified): A push to main can cancel main's own release halfway through its upload
 - #732 (High - fixed, not yet verified): The tests run only on Linux, so a release can go out broken on Windows or either Mac
 
-## 5. Audio thread: allocations, locks, thread starts and panics (3 Medium, 2 Low)
+## 5. Audio thread: allocations, locks, thread starts and panics (3 Medium, 1 Low)
 
 **Shared fix:** Give each device and the engine its buffers in `prepare`, use fixed-size lock-free queues, move frees and thread starts off the audio thread.
 
-- #699 (Low - fixed, not yet verified): Syncing the engine still compares every track with every other when it drops removed tracks (#338's fix doesn't cover it)
 - #338 (Low - fixed in part, see #699): Syncing the engine searches the old track list once per track, under the lock
 - #21 (Medium - fixed, not yet verified): The output waits on a lock shared with the input callback
 - #394 (Medium - fixed, not yet verified): The granular instruments look up controls by name inside per-sample and per-grain loops
@@ -149,14 +115,8 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Bound the work per block (partitioned convolution, spreading fills, moving windows in blocks).
 
-- #658 (Low - fixed, not yet verified): A burst of note-ons can overload one String Physics block (#397 again, in another instrument)
+- #658 (Low - fixed, but the test doesn't prove it): A burst of note-ons can overload one String Physics block (#397 again, in another instrument)
 - #253 (Low - fixed, not yet verified): The spectral effects move their whole input window every sample
-
-## 49. Proofs and timings that can mislead (1 Low)
-
-**Shared fix:** Make each proof test fail clearly without its fix: relative timings or counts, not tight absolute limits; keep the stress report's timings honest.
-
-- #697 (Low - fixed, not yet verified): #168's timing test can pass with the slow tag search put back
 
 ## 38. Comments, docs and process (1 Info)
 

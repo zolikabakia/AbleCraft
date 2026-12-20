@@ -1,7 +1,7 @@
 # Code review findings: Files
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(76).md`](../ISSUES(76).md).
+progress and the Work list of every finding are in [`ISSUES(51).md`](../ISSUES(51).md).
 
 ### - [x] 506. A launch whose hand-over write fails takes the single-instance socket from the copy still running (Low)
 
@@ -27,7 +27,7 @@ progress and the Work list of every finding are in [`ISSUES(76).md`](../ISSUES(7
 
 ### - [x] 713. Export Portable Set leaves plug-ins on return tracks, Main and group tracks unfrozen, though it promises a Set that plays without them (Medium)
 
-- **Status:** Fixed, not yet verified
+- **Status:** Fixed in part (plug-ins named, not rendered)
 - **Found:** 2026-12-20 10:42 UTC, commit `156ab2cb` (medium review of part 3, files as they stand, asked for one part at a time)
 - **Fixed:** 2026-12-20 16:03 UTC, on top of commit `c086031f`. Returns, Main and group tracks play what reaches them and have nothing of their own to render, so the export can't freeze them; a new `missing::chains_not_portable` finds the ones whose chains use plug-ins, and Export Portable Set names them in its closing message (their plug-in effects are missing on a computer without them) instead of calling the Set portable without a word. (Rendering them to audio is not done.)
 - **To verify:** `missing::portable_tests::a_portable_export_names_the_plug_ins_it_cant_freeze`: a plug-in on Return A and on Main: the export's message names both. The builder saw it fail without the message.
@@ -35,14 +35,4 @@ progress and the Work list of every finding are in [`ISSUES(76).md`](../ISSUES(7
 `src/missing.rs:308`: `tracks_to_freeze` walks only `song.tracks` and drops `is_group`, and `freeze_track` takes only a track index. Example: a reverb plug-in on Return A and a limiter plug-in on Main: the export says it's done, but on another computer both are missing-plug-in placeholders and the reverb and limiting are silently gone.
 
 **Fix:** Also render or flag returns, Main and groups whose chains use plug-ins, and name in the closing notice what couldn't be made portable.
-
-### - [x] 715. SFZ loop_mode=one_shot is ignored, so drum SFZ instruments are cut off at note-off (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-20 10:42 UTC, commit `156ab2cb` (medium review of part 3, files as they stand, asked for one part at a time)
-- **Fixed:** 2026-12-20 15:59 UTC, on top of commit `269750eb`. The SFZ reader reads `loop_mode=one_shot` (on a region or inherited from its group, master or global) into a new `Zone::one_shot` (kept in the Set, handed to the Multi Sampler as `z_one_shot`); the Multi Sampler doesn't release a one-shot zone's voice at its note-off, so it plays its part to the end (All Notes Off and Stop still end it).
-- **To verify:** `sfz::tests::one_shot_regions_are_read` (one-shot from a group, overridden by a region, gone in the next group) and `multisamp::tests::a_one_shot_zone_plays_on_after_its_note_off` (a quarter second after a short note a one-shot zone still sounds, an ordinary one has ended). The builder saw both fail without the fix.
-
-`src/sfz.rs:220`: Only the loop modes are read; a one_shot region becomes an ordinary zone that the Multi Sampler releases at note-off with the device's release (ampeg_release, else 300 ms). Example: an SFZ kit's crash marked `loop_mode=one_shot`, hit with a 1/16 note at 120 BPM: the 4-second crash dies within about 300 ms of the note-off.
-
-**Fix:** Read one_shot (on the region or inherited from group, master or global) and carry it into the zone so a note-off doesn't release it.
+- **Re-checked 2026-12-20 21:20 UTC (validation of fix run 1, `6800a772`):** the naming half is proven (the test fails with the message left out), but the plug-ins on returns, Main and groups are still not rendered, as the Fixed line says, so an exported Set still isn't portable. Status: fixed in part.

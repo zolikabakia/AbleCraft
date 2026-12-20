@@ -1,7 +1,7 @@
 # Code review findings: Build and release
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(76).md`](../ISSUES(76).md).
+progress and the Work list of every finding are in [`ISSUES(51).md`](../ISSUES(51).md).
 
 ### - [x] 12. Recording is silent in the macOS builds (High)
 
@@ -177,3 +177,4 @@ header and the release notes to use System Settings > Privacy & Security > Open 
 `src/main.rs:428-440`: the Apple-event handler (#428's fix) is installed only in the `single::Start::First` arm. A copy started with `ABLECRAFT_MULTI=1`, or a scripted launch running beside another copy (`Start::Beside`), never installs it. macOS hands a Set double-clicked in Finder to the app already running as an Apple event, so when only such a copy runs the open is dropped with nothing said.
 
 **Fix:** install the handler on every path that opens a window, opening the Set in this window when there is no intake to send it to.
+- **Re-checked 2026-12-20 21:20 UTC (validation of fix run 1, `6800a772`):** the intake routing is proven (`sender_into` dropping the intake fails the test) and the wiring is still at `src/main.rs:481`; opening a Set from Finder in a second copy still needs the Mac try-out.
