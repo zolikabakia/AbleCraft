@@ -7,10 +7,12 @@ The undo history is capped (`prefs.undo_limit`, 10–2000), so it cannot grow wi
 
 No finding in this category is open or waiting to be verified (every one is in `FIXED.md`).
 
-### - [ ] 661. Consolidated audio gets the track's Track Delay twice (Medium)
+### - [x] 661. Consolidated audio gets the track's Track Delay twice (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 5, song model and editing)
+- **Fixed:** 2026-12-20 16:32 UTC, on top of commit 451398a4. engine::render_track (Consolidate and Freeze) sets every track's and return's Track Delay to 0 in its copy: the rendered audio goes back on a track that still delays it, and another track's early delay no longer holds the render back
+- **To verify:** engine::routing_engine_tests::a_render_leaves_track_delay_to_the_track (fails without the fix: the sound starts 1923 samples late with 40 ms Track Delay)
 
 `src/editops.rs:693`: `render_audio_range` clears the copy's devices and automation but keeps `delay_ms`, which the offline render applies; the new clip goes back on the same track, which still delays it. Example: Track Delay +40 ms, consolidate a clip: it now plays 80 ms late against the other tracks.
 

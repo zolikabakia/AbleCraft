@@ -6920,6 +6920,11 @@ pub fn render_track(song: &Song, ti: usize, sr: u32) -> Result<(Vec<f32>, f64), 
         return Err("The track has no clips in the arrangement to render".into());
     }
     let mut s = song.clone();
+    // (no Track Delay in the render: the rendered audio goes back on a track that still delays
+    // it, and every other track's early delay held it back as well - #661)
+    for o in s.tracks.iter_mut().chain(s.returns.iter_mut()) {
+        o.delay_ms = 0.0;
+    }
     for (k, o) in s.tracks.iter_mut().enumerate() {
         o.solo = false;
         o.mute = k != ti;
@@ -8115,6 +8120,29 @@ mod routing_engine_tests {
         let (data, _) = render_track(&s, ai, 48_000).expect("a render");
         let peak = data.iter().fold(0.0f32, |m, x| m.max(x.abs()));
         assert!(peak > 0.01, "the grouped track's sound is in the render: {peak}");
+    }
+
+    /// A track rendered on its own (Consolidate, Freeze) comes out without Track Delay - its
+    /// own, or the wait another track's early delay makes: the audio goes back on a track that
+    /// still delays it, so it was delayed twice (#661).
+    #[test]
+    fn a_render_leaves_track_delay_to_the_track() {
+        let (mut s, ua, ub, _) = set();
+        let ai = s.tracks.iter().position(|t| t.uid == ua).unwrap();
+        let bi = s.tracks.iter().position(|t| t.uid == ub).unwrap();
+        let mut c = Clip::midi("held", [0, 0, 0], 2.0);
+        c.notes = vec![crate::model::Note { pitch: 60, start: 0.0, len: 2.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }];
+        s.tracks[ai].arrangement = vec![ArrClip::new(0.0, 2.0, c)];
+        let onset = |s: &Song| {
+            let (data, _) = render_track(s, ai, 48_000).expect("a render");
+            data.chunks(2).position(|f| f[0].abs() > 1e-4 || f[1].abs() > 1e-4).expect("sound")
+        };
+        let plain = onset(&s);
+        s.tracks[ai].delay_ms = 40.0;
+        assert_eq!(onset(&s), plain, "its own Track Delay is left to the track");
+        s.tracks[ai].delay_ms = 0.0;
+        s.tracks[bi].delay_ms = -30.0;
+        assert_eq!(onset(&s), plain, "another track's early delay doesn't hold it back");
     }
 
     /// Stop mid-chord: an Arpeggiator before the synth, and one inside a rack's chain, forget the

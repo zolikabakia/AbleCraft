@@ -51,7 +51,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Render a clean copy of the track (no group, no delay) and carry every envelope and groove into the result.
 
-- #661 (Medium): Consolidated audio gets the track's Track Delay twice
+- #661 (Medium - fixed, not yet verified): Consolidated audio gets the track's Track Delay twice
 - #666 (Medium): Consolidate drops every unlinked clip envelope (#154's fix covers only linked ones)
 - #667 (Low): Consolidating MIDI clips with different grooves loses the swing (#154's fix covers only matching grooves)
 - #707 (Medium - fixed, not yet verified): A track whose Audio To goes to another (non-group) track exports a silent stem
