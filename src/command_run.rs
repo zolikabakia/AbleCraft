@@ -55,7 +55,11 @@ impl App {
             "file.new" => self.request_new(),
             "file.open" => self.request_open(),
             "file.save" => {
-                self.save(false);
+                // (done when it saved, or when it asks for a name - a Set with no file yet; a
+                // save that failed is reported as not done: assistants and scripts were told it
+                // ran - #710)
+                let asks = self.path.is_none();
+                did = self.save(false) || asks;
             }
             "file.save_as" => {
                 self.save(true);
@@ -414,6 +418,22 @@ mod tests {
             }
         }
         assert!(changed.is_empty(), "an assistant could change saved settings with: {changed:?}");
+    }
+
+    /// Save run as a command says whether it saved: a write that failed is reported as not done
+    /// (assistants and scripts were told it ran - #710).
+    #[test]
+    fn a_failed_save_is_reported_as_not_done() {
+        let dir = crate::test_dir::TestDir::new("save-710");
+        let ctx = egui::Context::default();
+        let mut app = crate::app::App::for_tests();
+        // a "folder" that is a file: the write fails
+        std::fs::write(dir.join("blocker"), b"a file").unwrap();
+        app.path = Some(dir.join("blocker").join("Set.ablecraft"));
+        assert!(!app.run_command(&ctx, "file.save"), "the failed save is reported as not done");
+        app.path = Some(dir.join("Set.ablecraft"));
+        assert!(app.run_command(&ctx, "file.save"), "a save that worked is done");
+        assert!(dir.join("Set.ablecraft").is_file());
     }
 
     /// The keys reach the commands their menu entries name, in the panel shown.

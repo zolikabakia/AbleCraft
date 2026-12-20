@@ -52,10 +52,12 @@ practice, but it is not a cryptographic generator.
 
 **Fix:** Call `self.not_frozen(ti)?` in `add_clip` and `set_clip_notes`, as the device tools do.
 
-### - [ ] 710. run_command file.save reports success to assistants and scripts when the save failed (Medium)
+### - [x] 710. run_command file.save reports success to assistants and scripts when the save failed (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-20 10:37 UTC, commit `156ab2cb` (medium review of part 2, files as they stand, asked for one part at a time)
+- **Fixed:** 2026-12-20 12:33 UTC, on top of commit `18554c61`. `file.save` run as a command is done when it saved, or when it asks for a name (a Set with no file yet); a save to the Set's file that failed returns not done, so `run_command` (assistants) and `app.command` (scripts) report it. Save As always asks for a name and is left as it was.
+- **To verify:** `command_run::tests::a_failed_save_is_reported_as_not_done`: with the Set's folder being a file the save fails and the command reports not done; to a real folder it is done and the file is there. The builder saw it fail with the result ignored.
 
 `src/command_run.rs:57`: `"file.save" => { self.save(false); }` throws away `save`'s result and leaves `did = true`, so `run_command` returns true: the MCP `run_command` tool answers 'Ran Save Set (file.save)' and the control channel's `app.command` answers ok after a failed write. MCP's own `save_project` does check the result. Example: the Set's file is read-only or the disk is full; an assistant runs run_command {id:"file.save"}, gets no error, and tells the person the project was saved.
 
