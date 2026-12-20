@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 616 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 91 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 93 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 8 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 19 | Nothing to verify yet |
+| Open, not fixed (here) | 17 | Nothing to verify yet |
 | Numbered findings | 734 | 616 fully verified (84 %) |
 
 Separately:
@@ -337,8 +337,8 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 686 | Interface | Low | A tag you added can't be removed after Show File Extensions is switched (#625's fix covers only showing it) | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 17:45 |  |
 | 696 | Interface | Low | The browser's sub-tag chips search every sub-tag for each main tag, every frame (#168's fix doesn't cover them) | Fixed, not yet verified | 2026-12-17 23:00 | 2026-12-20 17:49 |  |
 | 698 | Interface | Low | A sound card input plugged in later shows in Settings only after Rescan, not when Settings is reopened (#167's fix) | Fixed, not yet verified | 2026-12-17 23:00 | 2026-12-20 17:54 |  |
-| 728 | Interface | Low | A drum pad's FX chips and + button run under its Send A/B boxes, and clicks go to the wrong control | Open | 2026-12-20 11:02 |  |  |
-| 729 | Interface | Low | The kit's Chain List drops the pads that don't fit, with no scrolling | Open | 2026-12-20 11:02 |  |  |
+| 728 | Interface | Low | A drum pad's FX chips and + button run under its Send A/B boxes, and clicks go to the wrong control | Fixed, not yet verified | 2026-12-20 11:02 | 2026-12-20 18:14 |  |
+| 729 | Interface | Low | The kit's Chain List drops the pads that don't fit, with no scrolling | Fixed, not yet verified | 2026-12-20 11:02 | 2026-12-20 18:14 |  |
 | 730 | Interface | Low | The control bar's position and loop fields can read one sixteenth early ('1.4.4' for '2.1.1') | Fixed, not yet verified | 2026-12-20 11:02 | 2026-12-20 18:01 |  |
 | 609 | Files | Medium | The shared mimeinfo.cache and the other Linux registration files are rewritten in place, so a crash can leave them half-written | Fixed, not yet verified | 2026-12-12 13:10 | 2026-12-13 01:30 |  |
 | 653 | Files | Medium | Live Set arrangement clips with a start marker play from the wrong place (the marker is counted twice) | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 15:39 |  |

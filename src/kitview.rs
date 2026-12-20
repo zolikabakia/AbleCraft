@@ -278,7 +278,43 @@ impl App {
             // (the bottom keeps two rows for the kit's return chains)
             let list_bottom = cr.bottom() - 44.0;
             let row_h = ((list_bottom - y - 4.0) / filled.len().max(1) as f32).clamp(14.0, 19.0);
-            for i in filled {
+            // (more pads than rows: the list scrolls - the wheel over it, or the arrows by its
+            // header - and follows the pad picked; the pads that didn't fit couldn't be reached
+            // - #729)
+            let fit = (((list_bottom - y) / row_h).floor().max(1.0)) as usize;
+            let more = filled.len().saturating_sub(fit);
+            let scroll_id = Id::new(("kitchain_first", d.uid));
+            let (mut first, last_sel): (usize, usize) = ui.ctx().data(|m| m.get_temp(scroll_id)).unwrap_or((0, usize::MAX));
+            if more > 0 {
+                let list_r = Rect::from_min_max(pos2(cr.left(), y), pos2(cr.right(), list_bottom));
+                let wheel: f32 = ui.input(|i| i.raw.events.iter().map(|e| if let egui::Event::MouseWheel { delta, .. } = e { delta.y } else { 0.0 }).sum());
+                if wheel != 0.0 && ui.rect_contains_pointer(list_r) {
+                    first = if wheel < 0.0 { first + 1 } else { first.saturating_sub(1) };
+                }
+                for (k, (glyph, down)) in [("\u{25B2}", false), ("\u{25BC}", true)].into_iter().enumerate() {
+                    let ar = Rect::from_min_size(pos2(cr.right() - 38.0 + k as f32 * 18.0, cr.top() + 2.0), vec2(16.0, 14.0));
+                    let can = if down { first < more } else { first > 0 };
+                    let resp = ui.interact(ar, Id::new(("kitchain_page", d.uid, k)), Sense::CLICK);
+                    p.rect_filled(ar, crate::theme::rr(1.0), if resp.hovered() && can { crate::theme::g(70) } else { crate::theme::g(50) });
+                    p.text(ar.center(), Align2::CENTER_CENTER, glyph, tiny(), if can { TEXT() } else { DIM() });
+                    if resp.clicked() && can {
+                        first = if down { first + fit.saturating_sub(1).max(1) } else { first.saturating_sub(fit.saturating_sub(1).max(1)) };
+                    }
+                    self.hint(&resp, if down { "More Chains Below" } else { "More Chains Above" }, "The list shows the chains that fit: scroll over it, or click here, for the others.");
+                }
+                // (a pad picked elsewhere - on the grid - comes into view)
+                if d.sel_pad != last_sel
+                    && let Some(at) = filled.iter().position(|&i| i == d.sel_pad) {
+                        if at < first {
+                            first = at;
+                        } else if at >= first + fit {
+                            first = at + 1 - fit;
+                        }
+                    }
+            }
+            first = first.min(more);
+            ui.ctx().data_mut(|m| m.insert_temp(scroll_id, (first, d.sel_pad)));
+            for i in filled.into_iter().skip(first) {
                 if y + row_h > list_bottom {
                     break;
                 }
@@ -466,6 +502,8 @@ impl App {
             fx_x += 18.0;
             // (by the effect's id: the edited kit's chains may have moved this pass - #530)
             let mut remove_fx: Option<u64> = None;
+            // (where the waveform ends and the knob row starts)
+            let wave_bottom = pr.top() + 18.0 + (pr.height() - 18.0) * 0.5;
             if let Some(ci) = ci {
                 for (k, dv) in d.chains[ci].devices.iter().enumerate() {
                     let name = dv.display_name();
@@ -499,9 +537,11 @@ impl App {
                     fx_x = cr.right() + 3.0;
                 }
             }
-            // the pad's sends to the kit's return chains A and B (drag up or down)
+            // the pad's sends to the kit's return chains A and B (drag up or down), one above the
+            // other at the right of the knob row: on the effects' row, the chips and + ran under
+            // them and clicks went to the wrong control (#728)
             for (k, lab) in ["A", "B"].iter().enumerate() {
-                let sb = Rect::from_min_size(pos2(pr.right() - 4.0 - (2 - k) as f32 * 46.0, fx_y), vec2(44.0, 16.0));
+                let sb = Rect::from_min_size(pos2(pr.right() - 4.0 - 44.0, wave_bottom + 10.0 + k as f32 * 20.0), vec2(44.0, 16.0));
                 let v = mix_of(d, i).sends[k];
                 let sr = ui.interact(sb, Id::new(("kitsend", d.uid, i, k)), Sense::click_and_drag());
                 p.rect_filled(sb, crate::theme::rr(2.0), crate::theme::g(30));
@@ -589,7 +629,7 @@ impl App {
                     None => self.kit_fx_edit = None,
                 }
             }
-            let wr = Rect::from_min_max(pos2(pr.left() + 4.0, title.bottom() + 24.0), pos2(pr.right() - 4.0, pr.top() + 18.0 + (pr.height() - 18.0) * 0.5));
+            let wr = Rect::from_min_max(pos2(pr.left() + 4.0, title.bottom() + 24.0), pos2(pr.right() - 4.0, wave_bottom));
             p.rect_filled(wr, crate::theme::rr(2.0), crate::theme::g(26));
             match d.pads.get(i).and_then(|p| p.as_ref()).and_then(|a| a.data.as_ref()) {
                 Some(data) => {
@@ -775,6 +815,105 @@ mod pad_fx_remove_tests {
         let pad = |n: u8| nd.chains.iter().find(|c| c.key_lo == n).unwrap();
         assert_eq!(kinds(pad(0)), vec!["compressor"], "the reverb went");
         assert_eq!(kinds(pad(7)), vec!["overdrive", "color_limiter"], "the other pad's chain is untouched");
+    }
+
+    /// A kit with more pads than the Chain List has rows: the list scrolls, with the wheel and
+    /// its arrows, to the pads that didn't fit, and follows a pad picked on the grid (#729).
+    #[test]
+    fn the_chain_list_reaches_every_pad() {
+        let mut app = App::for_tests();
+        let t = app.song.tracks[0].uid;
+        let mut kit = app.song.device("drum_kit").unwrap();
+        kit.pads = (0..crate::fx::KIT_PADS).map(|k| Some(crate::model::AudioRef { path: format!("pad{k}.wav"), data: None })).collect();
+        kit.show_chains = true;
+        kit.sel_pad = 0;
+        let d = kit.clone();
+        let mut nd = kit;
+        // a short device view: about nine rows fit
+        let mut h = crate::testui::Harness::new(1400.0, 230.0);
+        let body = h.area;
+        let mut changed = false;
+        let last = crate::fx::KIT_PADS - 1;
+        let row = |h: &crate::testui::Harness, i: usize| h.rect_of(Id::new(("kitchain", d.uid, i)));
+        {
+            let mut view = |ui: &mut egui::Ui| app.kit_rack(ui, body, &d, &mut nd, &mut changed, t);
+            h.frame(vec![], &mut view);
+            h.frame(vec![], &mut view);
+        }
+        assert!(row(&h, 0).is_some() && row(&h, last).is_none(), "the list starts at the top, the last pad below");
+        // the arrow down pages on until the last pad shows
+        let down = h.rect_of(Id::new(("kitchain_page", d.uid, 1usize))).expect("the arrow down").center();
+        for _ in 0..crate::fx::KIT_PADS {
+            if row(&h, last).is_some() {
+                break;
+            }
+            let mut view = |ui: &mut egui::Ui| app.kit_rack(ui, body, &d, &mut nd, &mut changed, t);
+            h.click(down, false, &mut view);
+        }
+        assert!(row(&h, last).is_some(), "the last pad reached with the arrow");
+        // the wheel over the list scrolls back up
+        let over = row(&h, last).unwrap().center();
+        for _ in 0..crate::fx::KIT_PADS {
+            let mut view = |ui: &mut egui::Ui| app.kit_rack(ui, body, &d, &mut nd, &mut changed, t);
+            h.frame(vec![egui::Event::PointerMoved(over), egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Line, delta: egui::vec2(0.0, 1.0), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Unknown, modifiers: Default::default() }], &mut view);
+        }
+        {
+            let mut view = |ui: &mut egui::Ui| app.kit_rack(ui, body, &d, &mut nd, &mut changed, t);
+            h.frame(vec![], &mut view);
+        }
+        assert!(row(&h, 0).is_some(), "the wheel brings the first pad back");
+        // a pad picked on the grid comes into view
+        let mut picked = d.clone();
+        picked.sel_pad = last;
+        {
+            let mut view = |ui: &mut egui::Ui| app.kit_rack(ui, body, &picked, &mut nd, &mut changed, t);
+            h.frame(vec![], &mut view);
+            h.frame(vec![], &mut view);
+        }
+        assert!(row(&h, last).is_some(), "the picked pad shows in the list");
+    }
+
+    /// A pad's effect chips and + stay clear of its Send A and B boxes on the same row, however
+    /// long the effects' names (#728).
+    #[test]
+    fn pad_effect_chips_stay_clear_of_the_sends() {
+        let mut app = App::for_tests();
+        let t = app.song.tracks[0].uid;
+        let mut named = |k: &str, name: &str| {
+            let mut d = app.song.device(k).unwrap();
+            d.preset = name.into();
+            d
+        };
+        let fx = vec![named("compressor", "A Very Long Compressor Name"), named("room_reverb", "An Even Longer Reverb Name"), named("overdrive", "Third Long Effect Name")];
+        let mut kit = app.song.device("drum_kit").unwrap();
+        kit.chains = vec![Chain { name: "Pad 1".into(), key_lo: 0, key_hi: 0, devices: fx, ..Default::default() }];
+        kit.sel_pad = 0;
+        let d = kit.clone();
+        let mut nd = kit;
+        let mut h = crate::testui::Harness::new(1400.0, 400.0);
+        let body = h.area;
+        let mut changed = false;
+        let mut view = |ui: &mut egui::Ui| app.kit_rack(ui, body, &d, &mut nd, &mut changed, t);
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        drop(view);
+        let sends: Vec<Rect> = (0..2usize).map(|k| h.rect_of(Id::new(("kitsend", d.uid, 0usize, k))).expect("a send box")).collect();
+        let plus = h.rect_of(Id::new(("kitfx_add", d.uid, 0usize))).expect("the + button");
+        // (and clear of the pad's knobs too)
+        let knobs: Vec<Rect> = (0..3usize).filter_map(|k| h.rect_of(Id::new(("kitknob", d.uid, 0usize, k)))).collect();
+        assert_eq!(knobs.len(), 3, "the pad's three knobs");
+        for s in &sends {
+            assert!(!plus.intersects(*s), "+ {plus:?} under a send {s:?}");
+            for k in 0..3usize {
+                if let Some(c) = h.rect_of(Id::new(("kitfx", d.uid, 0usize, k))) {
+                    assert!(!c.intersects(*s), "chip {k} {c:?} under a send {s:?}");
+                }
+            }
+            for kn in &knobs {
+                assert!(!kn.intersects(*s), "a knob {kn:?} under a send {s:?}");
+            }
+        }
+        assert!(!sends[0].intersects(sends[1]), "the two sends apart");
     }
 }
 

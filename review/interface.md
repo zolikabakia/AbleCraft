@@ -391,19 +391,23 @@ progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(
 
 **Fix:** Add a GLX/EGL save and restore (glXGetCurrentContext/glXMakeCurrent, eglGetCurrentContext/eglMakeCurrent) and a CGL one (CGLGetCurrentContext/CGLSetCurrentContext), or make the eframe context current again after each plug-in editor call there; try it on each platform.
 
-### - [ ] 728. A drum pad's FX chips and + button run under its Send A/B boxes, and clicks go to the wrong control (Low)
+### - [x] 728. A drum pad's FX chips and + button run under its Send A/B boxes, and clicks go to the wrong control (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-20 11:02 UTC, commit `156ab2cb` (medium review of part 6b, files as they stand, asked for one part at a time)
+- **Fixed:** 2026-12-20 18:14 UTC, on top of commit c5157a13. The drum pad panel's Send A and B boxes move off the effects row to the right of the knob row, one above the other, so the effect chips and + have the whole row and nothing lies under another control
+- **To verify:** kitview::pad_fx_remove_tests::pad_effect_chips_stay_clear_of_the_sends (fails with the sends on the effects row: a long-named chip runs under Send A)
 
 `src/kitview.rs:503`: The sends sit on the same row (`fx_y`) at pr.right()-96..pr.right()-4, but chips stop only when `cr.right() > pr.right() - 26`, and + follows the last chip. Example: a pad with two long-named effects: the chips run under Send A and + lands on Send B; clicking + starts a send drag.
 
 **Fix:** Stop the chips (leaving room for +) before `pr.right() - 4 - 2*46`, or give the sends their own row.
 
-### - [ ] 729. The kit's Chain List drops the pads that don't fit, with no scrolling (Low)
+### - [x] 729. The kit's Chain List drops the pads that don't fit, with no scrolling (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-20 11:02 UTC, commit `156ab2cb` (medium review of part 6b, files as they stand, asked for one part at a time)
+- **Fixed:** 2026-12-20 18:14 UTC, on top of commit c5157a13, with #728. The kit's Chain List scrolls when more pads are filled than rows fit: the mouse wheel over it moves a row, arrows by its header page, and a pad picked on the grid comes into view
+- **To verify:** kitview::pad_fx_remove_tests::the_chain_list_reaches_every_pad (fails without the fix: no way to reach the last pad)
 
 `src/kitview.rs:281`: Rows are at least 14 pt and the loop `break`s once `y + row_h > list_bottom` (cr.bottom()-44), so lower pads can't be reached there and their choke group, volume, pan, mute and solo can't be edited. Example: a 16-pad kit in a device view about 220 pt high shows about 9 rows; pads 10-16 never show.
 

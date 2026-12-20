@@ -121,8 +121,8 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #531 (Low - fixed, not yet verified): Velocity Ramp uses the old values on the frame they are dragged or reset
 - #424 (Low - fixed, not yet verified): An effect added to an empty drum pad names its chain after the wrong note
 - #725 (Medium - fixed, not yet verified): The Groove Pool's '1/8T' Base sets a 1/16-triplet grid
-- #728 (Low): A drum pad's FX chips and + button run under its Send A/B boxes, and clicks go to the wrong control
-- #729 (Low): The kit's Chain List drops the pads that don't fit, with no scrolling
+- #728 (Low - fixed, not yet verified): A drum pad's FX chips and + button run under its Send A/B boxes, and clicks go to the wrong control
+- #729 (Low - fixed, not yet verified): The kit's Chain List drops the pads that don't fit, with no scrolling
 - #730 (Low - fixed, not yet verified): The control bar's position and loop fields can read one sixteenth early ('1.4.4' for '2.1.1')
 
 ## 48. Browser: favorites, tags and Show Similar Files (4 Medium, 3 Low)
