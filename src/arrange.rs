@@ -2001,21 +2001,8 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
                 choices.push((AutoTarget::Send(i), format!("Send {}", (b'A' + i as u8 % 26) as char)));
             }
             // every device's controls, those inside racks too (named by their rack)
-            fn add_dev(choices: &mut Vec<(AutoTarget, String)>, d: &crate::model::Device, prefix: &str) {
-                if let Some(info) = d.info() {
-                    for (pi, pinfo) in info.params.iter().enumerate() {
-                        choices.push((AutoTarget::Device { dev: d.uid, param: pi as u8 }, format!("{prefix}{}: {}", d.display_name(), pinfo.name)));
-                    }
-                }
-                for c in &d.chains {
-                    let p = format!("{prefix}{} \u{203A} ", d.display_name());
-                    for cd in &c.devices {
-                        add_dev(choices, cd, &p);
-                    }
-                }
-            }
             for d in &t.devices {
-                add_dev(&mut choices, d, "");
+                device_auto_choices(&mut choices, d, "");
             }
             (
                 t.uid,
@@ -2991,6 +2978,49 @@ pub fn grid_name(g: f64) -> &'static str {
         "1 Bar"
     } else {
         "4 Bars"
+    }
+}
+
+/// An automation lane's choices for device `d` - each of its controls a lane can be kept by,
+/// the first 256 (`detail::mappable_controls`: past them the one-byte number wrapped round onto
+/// another control - #694) - and those of the devices in its racks' chains, named by the rack.
+fn device_auto_choices(choices: &mut Vec<(AutoTarget, String)>, d: &crate::model::Device, prefix: &str) {
+    if let Some(info) = d.info() {
+        for (pi, pinfo) in crate::detail::mappable_controls(info.params) {
+            choices.push((AutoTarget::Device { dev: d.uid, param: pi }, format!("{prefix}{}: {}", d.display_name(), pinfo.name)));
+        }
+    }
+    for c in &d.chains {
+        let p = format!("{prefix}{} \u{203A} ", d.display_name());
+        for cd in &c.devices {
+            device_auto_choices(choices, cd, &p);
+        }
+    }
+}
+
+#[cfg(test)]
+mod auto_choice_tests {
+    use super::*;
+
+    /// A plug-in with 300 controls offers its first 256 for automation, each once: control 300
+    /// was offered and automated control 44 (#694).
+    #[test]
+    fn automation_offers_only_the_controls_a_lane_can_keep() {
+        let base = crate::fx::info("stereo_utility").unwrap();
+        let params: Vec<soundcraft_dsp::ParamInfo> = (1..=300).map(|i| soundcraft_dsp::ParamInfo { id: Box::leak(format!("p{i}").into_boxed_str()), name: Box::leak(format!("Control {i}").into_boxed_str()), ..base.params[0].clone() }).collect();
+        let id = "clap:test.three-hundred-controls-694";
+        let info: &'static soundcraft_dsp::PluginInfo = Box::leak(Box::new(soundcraft_dsp::PluginInfo { id, params: Box::leak(params.into_boxed_slice()), ..base.clone() }));
+        crate::plugins::STAND_IN.lock().unwrap().push(info);
+        let mut s = crate::model::Song::empty();
+        let mut d = s.device("stereo_utility").unwrap();
+        d.kind = id.into();
+        let mut choices = vec![];
+        device_auto_choices(&mut choices, &d, "");
+        assert_eq!(choices.len(), 256, "the first 256 controls");
+        let mut targets: Vec<AutoTarget> = choices.iter().map(|c| c.0).collect();
+        targets.dedup();
+        assert_eq!(targets.len(), 256, "each control once - none wrapped onto another");
+        assert!(choices.last().unwrap().1.ends_with("Control 256"));
     }
 }
 

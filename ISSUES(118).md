@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 616 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 51 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 52 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 8 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 59 | Nothing to verify yet |
+| Open, not fixed (here) | 58 | Nothing to verify yet |
 | Numbered findings | 734 | 616 fully verified (84 %) |
 
 Separately:
@@ -315,7 +315,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 680 | Interface | Medium | Collect All and Save takes two different samples with the same name and size as one | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 13:24 |  |
 | 683 | Interface | Medium | Favorites lists only items that are also in 'All', and matches them by name alone | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 13:31 |  |
 | 685 | Interface | Medium | Middle-button panning barely works while the Console or Second Window is open | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 13:36 |  |
-| 694 | Interface | Medium | The Arrangement automation chooser and MIDI mapping reach the wrong control on a plug-in with more than 256 controls (#364's fix doesn't cover them) | Open | 2026-12-17 23:00 |  |  |
+| 694 | Interface | Medium | The Arrangement automation chooser and MIDI mapping reach the wrong control on a plug-in with more than 256 controls (#364's fix doesn't cover them) | Fixed, not yet verified | 2026-12-17 23:00 | 2026-12-20 13:41 |  |
 | 695 | Interface | Medium | Show Similar Files still leaves out the second and later Places (#639's fix keeps only the own folder and the first Place) | Open | 2026-12-17 23:00 |  |  |
 | 168 | Interface | Medium | The browser does work that grows with the square of the list, every frame | Fixed in part, see #696 | 2026-12-03 14:25 | 2026-12-16 |  |
 | 639 | Interface | Medium | Show Similar Files can leave out the samples in the Places, even the chosen sample's own folder (#76's fix) | Fixed in part, see #695 | 2026-12-16 19:31 | 2026-12-16 |  |

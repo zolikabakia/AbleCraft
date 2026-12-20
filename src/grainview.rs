@@ -69,7 +69,12 @@ impl App {
     pub(crate) fn param_cell(&mut self, ui: &mut egui::Ui, p: &Painter, cell: Rect, d: &Device, nd: &mut Device, i: usize, changed: &mut bool) {
         let Some(info) = d.info() else { return };
         let Some(pi) = info.params.get(i) else { return };
-        self.map_spot(cell, MapTarget::DeviceParam(d.uid, i as u8));
+        // (a mapping and a modulator keep a control by a one-byte number: past the 256th it
+        // wrapped round onto another control, so none is offered there - #694)
+        let key = u8::try_from(i).ok();
+        if let Some(k) = key {
+            self.map_spot(cell, MapTarget::DeviceParam(d.uid, k));
+        }
         let name_y = cell.top() + 6.0;
         let idle = crate::device_modes::idle(d, pi.id);
         let name_col = if idle.is_some() { crate::theme::g(96) } else { DIM() };
@@ -114,10 +119,11 @@ impl App {
                 let now = nd.params.get(i).copied().unwrap_or(pi.default);
                 // moved by a modulator (an LFO...): a dot on the knob's ring where the
                 // modulation has it now, and the value it has now under the knob
+                let aimed = |m: &Device| key.is_some_and(|k| m.on && crate::fx::is_modulator(&m.kind) && m.mod_targets().contains(&(d.uid, k)));
                 let moved: f32 = self.song.track(self.sel.track()).map(|t| {
-                    t.devices.iter().filter(|m| m.on && crate::fx::is_modulator(&m.kind) && m.mod_targets().contains(&(d.uid, i as u8))).filter_map(|m| self.probes.get(&m.uid).map(|pr| pr.modv)).sum()
+                    t.devices.iter().filter(|m| aimed(m)).filter_map(|m| self.probes.get(&m.uid).map(|pr| pr.modv)).sum()
                 }).unwrap_or(0.0);
-                let modulated = self.song.track(self.sel.track()).is_some_and(|t| t.devices.iter().any(|m| m.on && crate::fx::is_modulator(&m.kind) && m.mod_targets().contains(&(d.uid, i as u8))));
+                let modulated = self.song.track(self.sel.track()).is_some_and(|t| t.devices.iter().any(aimed));
                 let shown = if modulated { pi.from_normalized((pi.to_normalized(now) + moved).clamp(0.0, 1.0)) } else { now };
                 if modulated {
                     let tn = pi.to_normalized(shown);

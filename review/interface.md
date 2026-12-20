@@ -234,10 +234,12 @@ progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(
 
 **Fix:** Gather `mine` from both keys and remove the tag from both.
 
-### - [ ] 694. The Arrangement automation chooser and MIDI mapping reach the wrong control on a plug-in with more than 256 controls (#364's fix doesn't cover them) (Medium)
+### - [x] 694. The Arrangement automation chooser and MIDI mapping reach the wrong control on a plug-in with more than 256 controls (#364's fix doesn't cover them) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 23:00 UTC, commit `77b511c` (checkup of the builder's proofs since 2026-12-13)
+- **Fixed:** 2026-12-20 13:41 UTC, on top of commit `37b9782d`. The Arrangement's automation chooser lists a device's controls through `detail::mappable_controls` (a new module-level `device_auto_choices`, racks' chains too); `param_cell` (every device's control cell) offers a MIDI/key mapping spot and looks up modulation only for controls a one-byte number can hold (the first 256).
+- **To verify:** `arrange::auto_choice_tests::automation_offers_only_the_controls_a_lane_can_keep`: a stand-in plug-in with 300 controls offers 256 choices, each once, the last being control 256. The builder saw it fail listing every control (300). The control cell's map spot past 256 needs a try-out with such a plug-in in MIDI Map mode.
 
 `src/arrange.rs:2001`: `add_dev` lists every control of a device as `AutoTarget::Device { dev: d.uid, param: pi as u8 }` with no cap at 256, and `param_cell` (src/grainview.rs:72, the control cell of every device) maps with `MapTarget::DeviceParam(d.uid, i as u8)`; the modulation display there (lines 118, 120) casts the same way. `Device::info` holds a hosted plug-in's full parameter list. #364 put `detail::mappable_controls` into the Device View's modulator and envelope menus and a check into MCP, but not here. Example: on a plug-in with 300 controls, choosing control 300 in an Arrangement automation lane's chooser automates control 44; MIDI-mapping control 300 maps control 44.
 
