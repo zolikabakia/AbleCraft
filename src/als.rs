@@ -1304,9 +1304,9 @@ fn read_notes(cn: roxmltree::Node, shift: f64) -> Vec<Note> {
     for kt in cn.descendants().filter(|d| d.has_tag_name("KeyTrack")) {
         let Some(pitch) = val(kt, "MidiKey").and_then(|v| v.parse::<i32>().ok()).filter(|p| (0..128).contains(p)) else { continue };
         for ev in kt.descendants().filter(|d| d.has_tag_name("MidiNoteEvent")) {
-            if ev.attribute("IsEnabled") == Some("false") {
-                continue;
-            }
+            // (a note switched off is kept, switched off - drawn grey, not played - as AbleCraft's
+            // own are: dropped, it was lost for good at Save - #711)
+            let off = ev.attribute("IsEnabled") == Some("false");
             let f = |k: &str| ev.attribute(k).and_then(fin::<f64>);
             let (Some(start), Some(len)) = (f("Time"), f("Duration")) else { continue };
             // (finite already; and within a sane span: a note a million beats long would freeze
@@ -1321,7 +1321,8 @@ fn read_notes(cn: roxmltree::Node, shift: f64) -> Vec<Note> {
                 vel: f("Velocity").unwrap_or(100.0).round().clamp(1.0, 127.0) as u8,
                 prob: f("Probability").unwrap_or(1.0).clamp(0.0, 1.0) as f32,
                 vel_dev: f("VelocityDeviation").unwrap_or(0.0).round().clamp(-127.0, 127.0) as i8,
-                expr: ev.attribute("NoteId").and_then(|id| exprs.get(id)).map(|lanes| note_expr(lanes, len as f32)).unwrap_or_default(), off: false
+                expr: ev.attribute("NoteId").and_then(|id| exprs.get(id)).map(|lanes| note_expr(lanes, len as f32)).unwrap_or_default(),
+                off,
             });
         }
     }
@@ -1596,14 +1597,16 @@ mod tests {
         // scenes: names kept, an empty one numbered
         assert_eq!(s.scenes[0].name, "Intro");
         assert_eq!(s.scenes[1].name, "2");
-        // the session clip sits in the second slot, with its notes (the disabled one left out)
+        // the session clip sits in the second slot, with its notes - the one switched off kept,
+        // switched off (#711)
         assert!(s.tracks[1].slots[0].is_none());
         let c = s.tracks[1].slots[1].as_ref().expect("clip in slot 2");
         assert_eq!(c.name, "Chords");
         assert!((c.length - 8.0).abs() < 1e-9 && c.looping);
-        assert_eq!(c.notes.len(), 3);
+        assert_eq!(c.notes.len(), 4, "the switched-off note is kept");
         assert_eq!((c.notes[0].pitch, c.notes[1].pitch), (60, 64));
         assert!((c.notes[2].prob - 0.5).abs() < 1e-6);
+        assert_eq!(c.notes.iter().map(|n| (n.start, n.off)).collect::<Vec<_>>(), [(0.0, false), (0.0, false), (2.0, false), (3.0, true)], "only the one switched off in the file is off");
         // the arrangement clip
         let a = &s.tracks[1].arrangement[0];
         assert!((a.start - 16.0).abs() < 1e-9 && (a.len - 8.0).abs() < 1e-9);

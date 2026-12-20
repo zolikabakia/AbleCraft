@@ -36,10 +36,12 @@ progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(
 
 **Fix:** Import arrangement clips with `offset: 0.0`; the start marker already holds the position read from the file.
 
-### - [ ] 711. Notes switched off in a Live Set are dropped when it opens, and lost for good at Save (Medium)
+### - [x] 711. Notes switched off in a Live Set are dropped when it opens, and lost for good at Save (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-20 10:42 UTC, commit `156ab2cb` (medium review of part 3, files as they stand, asked for one part at a time)
+- **Fixed:** 2026-12-20 15:49 UTC, on top of commit `1e1b9167`. `read_notes` keeps a note with `IsEnabled="false"` as a note with `off: true` (kept in the clip, drawn grey, not played) instead of leaving it out.
+- **To verify:** `als::tests::a_set_file_opens_with_its_tracks_clips_and_tempo` (changed): the clip's four notes come in, the one switched off in the file switched off. The builder saw it fail with the note dropped (three notes).
 
 `src/als.rs:1304`: `read_notes` skips every `MidiNoteEvent` with `IsEnabled="false"`, though AbleCraft has `Note::off` (kept in the clip, drawn grey, not played; see #651). Example: a Live clip of 8 notes, 2 switched off, opens with 6; after Save the 2 can't be switched back on as in the original.
 
