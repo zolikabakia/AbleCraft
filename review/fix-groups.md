@@ -93,7 +93,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #662 (Medium - fixed, not yet verified): A copied track loses any modulator mapped to its own volume or pan
 - #663 (Medium - fixed, not yet verified): Duplicate Loop on a MIDI clip with Loop off and an End marker adds a half that never plays
-- #664 (Medium): Ungroup of a rack can put a MIDI effect after the instrument, where it does nothing (#404's fix doesn't check the order)
+- #664 (Medium - fixed, not yet verified): Ungroup of a rack can put a MIDI effect after the instrument, where it does nothing (#404's fix doesn't check the order)
 - #665 (Medium): Copy, Paste and Duplicate Time straighten bent automation
 - #669 (Medium - fixed, not yet verified): A sample or clip dropped on a frozen or group track goes in, and is lost at Unfreeze (#282's fix doesn't cover clips)
 - #671 (Medium - fixed, not yet verified): Group to Drum Kit is offered for a Convolution Reverb and puts an instrument among audio effects

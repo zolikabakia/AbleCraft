@@ -2227,12 +2227,9 @@ fn def_monitor() -> u8 {
 }
 
 impl Track {
-    /// Puts `d` into this track's chain by the rules the interface keeps everywhere: an
-    /// instrument only on a MIDI track, taking the place of the one there (and of `also`, the
-    /// engine's instruments not known as such here), after the MIDI effects; a MIDI effect only
     /// Ungroup: the rack at `di` gives way to its devices, chain after chain - only when the
     /// result keeps the chain rules (one instrument at most; instruments and MIDI effects only on
-    /// a MIDI track). Ok with a note when the chains' mix or the rack's macros were lost; Err,
+    /// a MIDI track, in their order). Ok with a note when the chains' mix or the rack's macros were lost; Err,
     /// the track unchanged, with why not.
     pub fn ungroup_rack(&mut self, di: usize) -> Result<Option<String>, String> {
         let Some(rk) = self.devices.get(di).filter(|d| d.is_rack()) else { return Err("That isn't a rack.".into()) };
@@ -2244,6 +2241,23 @@ impl Track {
         }
         if notes && self.kind != TrackKind::Midi {
             return Err("The rack holds an instrument or MIDI effects, which work only on a MIDI track: the rack stays.".into());
+        }
+        // (the chain's order kept too - MIDI effects, then the instrument, then the effects on
+        // sound: a MIDI effect landing after the instrument changes no note - #664)
+        let rank = |x: &Device| match x.role() {
+            DeviceRole::MidiEffect => 0,
+            DeviceRole::Instrument => 1,
+            DeviceRole::Other => 2,
+        };
+        let sorted = |o: &[u8]| o.windows(2).all(|w| w[0] <= w[1]);
+        let mut order: Vec<u8> = self.devices.iter().map(rank).collect();
+        order.remove(di);
+        // (judged only when the rest of the track keeps the order: an odd one from a file isn't
+        // this rack's doing)
+        let was_kept = sorted(&order);
+        order.splice(di..di, inside.iter().map(|x| rank(x)));
+        if was_kept && !sorted(&order) {
+            return Err("Ungroup would put a MIDI effect after the instrument, or an effect before it, where it would work differently: the rack stays.".into());
         }
         let rk = self.devices.remove(di);
         let mixed = rk.chains.iter().any(|c| c.vol_db != 0.0 || c.pan != 0.0 || c.mute) || !rk.macro_maps.is_empty();
@@ -2266,6 +2280,9 @@ impl Track {
         Ok((!lost.is_empty()).then(|| format!("Ungrouped: {} (Undo brings the rack back).", lost.join("; "))))
     }
 
+    /// Puts `d` into this track's chain by the rules the interface keeps everywhere: an
+    /// instrument only on a MIDI track, taking the place of the one there (and of `also`, the
+    /// engine's instruments not known as such here), after the MIDI effects; a MIDI effect only
     /// on a MIDI track, after the other MIDI effects (before the instrument); anything else at
     /// `at` (or the end). A frozen track takes nothing: Unfreeze would drop it. Returns where it
     /// went, or why not - in words for the person or an assistant.

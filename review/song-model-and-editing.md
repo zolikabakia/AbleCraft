@@ -41,10 +41,12 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 **Fix:** When `!c.looping && c.end_marker > 0`, move `end_marker` by `span`, and copy each linked envelope's points in [ls, l) shifted by `span`.
 
-### - [ ] 664. Ungroup of a rack can put a MIDI effect after the instrument, where it does nothing (#404's fix doesn't check the order) (Medium)
+### - [x] 664. Ungroup of a rack can put a MIDI effect after the instrument, where it does nothing (#404's fix doesn't check the order) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 5, song model and editing)
+- **Fixed:** 2026-12-20 16:44 UTC, on top of commit dcece105. Track::ungroup_rack also checks the order the devices would land in (MIDI effects, then the instrument, then effects on sound) and refuses, the rack kept, when it would break it (judged only when the rest of the track keeps the order)
+- **To verify:** app::app_tests::rack_edits_keep_the_chain_rules (fails without the fix: a rack of Synth then Arpeggiator is ungrouped with the arpeggiator after the synth)
 
 `src/model.rs:2228`: The devices are inserted chain after chain at the rack's place; only the instrument count and track kind are checked, not the MIDI effects -> instrument -> audio effects order. Example: a rack with chain 1 = [Poly Synth] and chain 2 = [Arpeggiator] on a MIDI track; Ungroup gives [Poly Synth, Arpeggiator] and the arpeggiator no longer changes the notes.
 

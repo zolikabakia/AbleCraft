@@ -9344,6 +9344,18 @@ mod app_tests {
         par.chains = vec![chain("1", vec![sat])];
         app.song.tracks[a].devices = vec![par];
         assert_eq!(app.song.tracks[a].ungroup_rack(0), Ok(None), "nothing lost, nothing said");
+        // ...a synth in one chain and an arpeggiator in the next would land after the synth,
+        // where it changes no note: the rack stays (#664); in front of it, it comes out
+        let mut layered = dev(&mut app, "rack");
+        let (s1, arp) = (dev(&mut app, "subtractive_synth"), dev(&mut app, "midi_arp"));
+        layered.chains = vec![chain("Synth", vec![s1.clone()]), chain("Arp", vec![arp.clone()])];
+        app.song.tracks[m].devices = vec![layered.clone()];
+        assert!(app.song.tracks[m].ungroup_rack(0).is_err(), "a MIDI effect after the instrument");
+        assert!(app.song.tracks[m].devices[0].is_rack(), "the rack stays");
+        layered.chains = vec![chain("Arp", vec![arp]), chain("Synth", vec![s1])];
+        app.song.tracks[m].devices = vec![layered];
+        assert!(app.song.tracks[m].ungroup_rack(0).is_ok());
+        assert_eq!(app.song.tracks[m].devices.len(), 2, "arpeggiator, then synth");
         // Extract Chain from a return: nothing made, the chain stays
         app.song.add_return();
         app.finish_edit();
