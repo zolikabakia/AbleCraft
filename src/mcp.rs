@@ -375,6 +375,10 @@ impl Studio {
             }
             "add_clip" => {
                 let ti = self.track(a)?;
+                // (not on a frozen track, which plays its render: as the Arrangement refuses it -
+                // the notes weren't heard, and Unfreeze lost them or left the render out of date -
+                // #709)
+                self.not_frozen(ti)?;
                 // (MIDI clips only: set_clip_notes refuses audio clips, so add_clip doesn't make them)
                 let t = &self.song.tracks[ti];
                 if t.kind == TrackKind::Audio {
@@ -560,6 +564,8 @@ impl Studio {
             }
             "set_clip_notes" => {
                 let ti = self.track(a)?;
+                // (nor its notes changed: #709)
+                self.not_frozen(ti)?;
                 let new = parse_notes(a)?;
                 let add = text("mode").is_some_and(|m| m.eq_ignore_ascii_case("add"));
                 let scene = a.get("scene").and_then(Value::as_u64).map(|v| v as usize);
@@ -861,6 +867,26 @@ mod tests {
         st.run("add_device", &json!({"track": t, "device": "midi_arp"})).unwrap();
         let kinds: Vec<&str> = st.song.tracks[t].devices.iter().map(|d| d.kind.as_str()).collect();
         assert_eq!(kinds, vec!["midi_arp", "duo_synth", "room_reverb"]);
+    }
+
+    /// A frozen track takes no new clip or notes from an assistant, as the Arrangement refuses
+    /// them: it plays its render, and Unfreeze lost them (#709).
+    #[test]
+    fn a_frozen_track_takes_no_clips_or_notes() {
+        let dir = crate::test_dir::TestDir::new("mcp-709");
+        let mut st = Studio::new(dir.to_path_buf());
+        st.run("new_set", &json!({"tempo": 120})).unwrap();
+        st.run("add_track", &json!({"name": "Keys", "sound": "subtractive_synth"})).unwrap();
+        let t = st.song.tracks.len() - 1;
+        st.run("add_clip", &json!({"track": t, "name": "Riff", "bar": 0, "bars": 1, "notes": [{"pitch": 60}]})).unwrap();
+        st.song.tracks[t].frozen = Some(Box::new(st.song.tracks[t].clone()));
+        let before = st.song.tracks[t].arrangement.len();
+        let e = st.run("add_clip", &json!({"track": t, "name": "More", "bar": 2, "bars": 1, "notes": [{"pitch": 62}]})).unwrap_err();
+        assert!(e.contains("frozen"), "{e}");
+        let e = st.run("set_clip_notes", &json!({"track": t, "bar": 0, "notes": [{"pitch": 64}]})).unwrap_err();
+        assert!(e.contains("frozen"), "{e}");
+        assert_eq!(st.song.tracks[t].arrangement.len(), before, "nothing added");
+        assert_eq!(st.song.tracks[t].arrangement[0].clip.notes.iter().map(|n| n.pitch).collect::<Vec<_>>(), [60], "nothing changed");
     }
 
     /// A clip placed over part of another cuts only the time it takes; Set files with a folder

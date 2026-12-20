@@ -175,7 +175,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Tighten what an assistant or script may reach (links, Origin/Host, levels and their wording).
 
 - #6 (Low - fixed, not yet verified): Access tokens come from a hasher, not the system's random source
-- #709 (Medium): An assistant can add clips and notes on a frozen track (#362's fix covers only devices)
+- #709 (Medium - fixed, not yet verified): An assistant can add clips and notes on a frozen track (#362's fix covers only devices)
 - #710 (Medium): run_command file.save reports success to assistants and scripts when the save failed
 
 ## 13. Check and tool scripts (1 Medium)

@@ -41,10 +41,12 @@ practice, but it is not a cryptographic generator.
 
 **Fix:** While `first_scan_running()`, have `info`, `create` and `missing` return early (the plug-in counts as pending), or make the scan let go of the registry lock between bundles; check that loading CLAP and VST3 entry points off the main thread is allowed.
 
-### - [ ] 709. An assistant can add clips and notes on a frozen track (#362's fix covers only devices) (Medium)
+### - [x] 709. An assistant can add clips and notes on a frozen track (#362's fix covers only devices) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-20 10:37 UTC, commit `156ab2cb` (medium review of part 2, files as they stand, asked for one part at a time)
+- **Fixed:** 2026-12-20 12:28 UTC, on top of commit `e7a78bf0`. The assistant tools `add_clip` and `set_clip_notes` call `not_frozen` first, as the device tools do.
+- **To verify:** `mcp::tests::a_frozen_track_takes_no_clips_or_notes`: on a frozen track both are refused as frozen and the track's clips stay as they were. The builder saw it fail with each check taken out.
 
 `src/mcp.rs:376`: `add_device`, `set_device_control`, `reset_device` and `map_modulator` call `self.not_frozen(ti)`, but `add_clip` (line 376) and `set_clip_notes` (line 561) don't, while the Arrangement view blocks such edits (arrange.rs:736/755). Example: track 2 is frozen; an assistant calls add_clip {track:2, bar:0, notes:[...]} and is told 'Placed Clip ... on track 2'; the track still plays its frozen render, the notes aren't heard, and Unfreeze leaves the freeze out of date or loses them.
 
