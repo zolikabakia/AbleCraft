@@ -144,10 +144,16 @@ jobs:
   tests:
     # (a newer push to the same branch cancels this job; another branch's run never does - #105)
     concurrency:
-      group: build-${{ github.ref }}-tests${{ matrix.arch && format('-{0}', matrix.arch) || '' }}
+      group: build-${{ github.ref }}-tests-${{ matrix.runner }}
       cancel-in-progress: true
-    # the whole test suite: a commit whose tests fail is never released (#98)
-    runs-on: ubuntu-24.04
+    # the whole test suite and clippy, on every system a release ships for - Windows, both Macs,
+    # and Linux on the 22.04 image the shipped binary is built on as well as a newer one: a commit
+    # whose tests fail on any of them is never released (#98, #732)
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-22.04, windows-latest, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -155,14 +161,21 @@ jobs:
       - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
         with:
           toolchain: "1.99.1"
+          components: clippy
       - name: Install Linux system libraries
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential pkg-config libasound2-dev libgtk-3-dev \
             libx11-dev libxcb1-dev libxkbcommon-dev libxcursor-dev libxrandr-dev libxi-dev \
             libwayland-dev libgl1-mesa-dev libfontconfig1-dev libudev-dev
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: Clippy
+        # (this system's own code - cfg(windows), cfg(target_os = "macos") - is linted here too)
+        shell: bash
+        run: cargo clippy --release --offline --locked --all-targets -- -D warnings
       - name: Run the tests
+        shell: bash
         run: cargo test --release --offline --locked
 
   release:
