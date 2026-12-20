@@ -68,10 +68,12 @@ progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(
 
 **Fix:** In the `secondary_clicked` branch, clear `sel.multi_mut()` when `(ti, ci)` is not already in it.
 
-### - [ ] 671. Group to Drum Kit is offered for a Convolution Reverb and puts an instrument among audio effects (Medium)
+### - [x] 671. Group to Drum Kit is offered for a Convolution Reverb and puts an instrument among audio effects (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 6a, interface: main views)
+- **Fixed:** 2026-12-20 12:45 UTC, on top of commit `42164f54`. A new `detail::can_group_to_kit` (an instrument playing a sample) decides both whether Group to Drum Kit is offered in the device's menu and whether the action runs; otherwise it says why.
+- **To verify:** `detail::group_kit_tests::only_a_sample_playing_instrument_groups_to_a_kit`: a One-Shot Sampler with a hit may become a kit; a Convolution Reverb with an impulse response, and a sampler with no sample, may not. The builder saw it fail with the old rule (any device holding a sample).
 
 `src/detail.rs:222`: The item is enabled for any device whose `sample` holds data, which includes the reverb's impulse response, and action `a == 4` swaps the device for a `drum_kit` instrument in place without checking chain order or track kind. Example: a Convolution Reverb with an IR on an audio track or a return, Group to Drum Kit: a drum kit now sits among the audio effects; on a MIDI track with a synth it is a second instrument after the effects.
 

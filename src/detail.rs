@@ -219,6 +219,10 @@ impl App {
                                 }
                             }
                             // Group to Drum Kit: a drum kit in its place, its sample on the first pad
+                            // (an instrument only: see `can_group_to_kit`)
+                            4 if !can_group_to_kit(&t.devices[di]) => {
+                                said = Some(format!("{} isn't an instrument playing a sample: it can't become a drum kit.", t.devices[di].display_name()));
+                            }
                             4 => {
                                 if let Some(mut kit) = rack {
                                     let dv = t.devices.remove(di);
@@ -3230,6 +3234,13 @@ enum DevAct {
 /// The start of every notice that a device can't move there.
 const MOVE_REFUSED: &str = "The device can't move";
 
+/// Whether Group to Drum Kit may turn `d` into a kit: an instrument playing a sample (a drum
+/// kit is an instrument, and takes the instrument's place). A Convolution Reverb's impulse
+/// response counted too: the kit then sat among the audio effects - #671.
+pub(crate) fn can_group_to_kit(d: &Device) -> bool {
+    d.is_instrument() && d.sample.as_ref().is_some_and(|a| a.data.is_some())
+}
+
 /// Where device `di` goes when moved `dir` (-1 left, 1 right): the place it swaps with, if the
 /// chain keeps its order (MIDI effects, then the instrument, then audio effects).
 pub(crate) fn can_move(devs: &[Device], di: usize, dir: i32) -> Result<usize, &'static str> {
@@ -3272,9 +3283,9 @@ fn device_menu(ui: &mut egui::Ui, d: &Device, moves: (bool, bool)) -> DevAct {
     if item(ui, "Group", &crate::commands::keys("edit.group"), !d.is_rack() && crate::fx::chain_ok(&d.kind)) {
         act = DevAct::Group;
     }
-    // a device playing a sample becomes a drum kit with that sample on its first pad (C1);
+    // an instrument playing a sample becomes a drum kit with that sample on its first pad (C1);
     // other devices have no sample to put on a pad
-    if item(ui, "Group to Drum Kit", "", d.sample.as_ref().is_some_and(|a| a.data.is_some())) {
+    if item(ui, "Group to Drum Kit", "", can_group_to_kit(d)) {
         act = DevAct::GroupKit;
     }
     if item(ui, "Ungroup", &crate::commands::keys("edit.ungroup"), d.is_rack()) {
@@ -3314,6 +3325,28 @@ fn device_menu(ui: &mut egui::Ui, d: &Device, moves: (bool, bool)) -> DevAct {
         }
     }
     act
+}
+
+#[cfg(test)]
+mod group_kit_tests {
+    use super::*;
+
+    /// Group to Drum Kit is for an instrument playing a sample: a One-Shot Sampler with a hit
+    /// may become a kit, a Convolution Reverb with an impulse response may not - the kit sat
+    /// among the audio effects (#671).
+    #[test]
+    fn only_a_sample_playing_instrument_groups_to_a_kit() {
+        let mut s = Song::empty();
+        let sample = || Some(AudioRef { path: "x.wav".into(), data: Some(std::sync::Arc::new(crate::model::AudioData::new(48_000.0, vec![vec![0.1; 64]]))) });
+        let mut sampler = s.device("drum_sampler").unwrap();
+        sampler.sample = sample();
+        assert!(can_group_to_kit(&sampler), "a One-Shot Sampler with a hit");
+        let mut reverb = s.device("convolution").unwrap();
+        reverb.sample = sample();
+        assert!(!can_group_to_kit(&reverb), "not a Convolution Reverb, though it holds a sample");
+        let empty = s.device("drum_sampler").unwrap();
+        assert!(!can_group_to_kit(&empty), "nor a sampler with no sample");
+    }
 }
 
 #[cfg(test)]

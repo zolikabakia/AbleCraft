@@ -96,7 +96,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #664 (Medium): Ungroup of a rack can put a MIDI effect after the instrument, where it does nothing (#404's fix doesn't check the order)
 - #665 (Medium): Copy, Paste and Duplicate Time straighten bent automation
 - #669 (Medium - fixed, not yet verified): A sample or clip dropped on a frozen or group track goes in, and is lost at Unfreeze (#282's fix doesn't cover clips)
-- #671 (Medium): Group to Drum Kit is offered for a Convolution Reverb and puts an instrument among audio effects
+- #671 (Medium - fixed, not yet verified): Group to Drum Kit is offered for a Convolution Reverb and puts an instrument among audio effects
 - #673 (Medium): A drop into the empty space for a new track puts the new track inside the last group
 - #674 (Medium): Pasting a copied track can land between a group's header and its members, still in its old group (#545's fix doesn't cover paste)
 - #719 (Medium): Copy and Duplicate Time start with the wrong value when an automation step sits at the range start
