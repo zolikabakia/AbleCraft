@@ -1335,12 +1335,16 @@ pub struct Zone {
     /// as zones always did; a SoundFont's sustain loop sets it)
     #[serde(default)]
     pub loop_start: usize,
+    /// One-shot: a note-off doesn't end it - it plays its part to the end (a drum hit from an
+    /// SFZ instrument's `loop_mode=one_shot`, cut off at note-off before - #715)
+    #[serde(default)]
+    pub one_shot: bool,
 }
 
 impl Zone {
     /// A sample over every key and velocity, at its own pitch on `root`.
     pub fn whole(sample: AudioRef, root: u8) -> Self {
-        Self { sample, key_lo: 0, key_hi: 127, root, vel_lo: 1, vel_hi: 127, tune: 0.0, gain_db: 0.0, pan: 0.0, looped: false, start: 0, end: 0, warp: false, beats: 0.0, loop_start: 0 }
+        Self { sample, key_lo: 0, key_hi: 127, root, vel_lo: 1, vel_hi: 127, tune: 0.0, gain_db: 0.0, pan: 0.0, looped: false, start: 0, end: 0, warp: false, beats: 0.0, loop_start: 0, one_shot: false }
     }
     /// How many beats the warped part lasts: its own setting, else its length at the tempo its
     /// file name gives (or `tempo`), to the nearest beat.

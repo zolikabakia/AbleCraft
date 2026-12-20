@@ -67,10 +67,12 @@ progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(
 
 **Fix:** Also render or flag returns, Main and groups whose chains use plug-ins, and name in the closing notice what couldn't be made portable.
 
-### - [ ] 715. SFZ loop_mode=one_shot is ignored, so drum SFZ instruments are cut off at note-off (Medium)
+### - [x] 715. SFZ loop_mode=one_shot is ignored, so drum SFZ instruments are cut off at note-off (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-20 10:42 UTC, commit `156ab2cb` (medium review of part 3, files as they stand, asked for one part at a time)
+- **Fixed:** 2026-12-20 15:59 UTC, on top of commit `269750eb`. The SFZ reader reads `loop_mode=one_shot` (on a region or inherited from its group, master or global) into a new `Zone::one_shot` (kept in the Set, handed to the Multi Sampler as `z_one_shot`); the Multi Sampler doesn't release a one-shot zone's voice at its note-off, so it plays its part to the end (All Notes Off and Stop still end it).
+- **To verify:** `sfz::tests::one_shot_regions_are_read` (one-shot from a group, overridden by a region, gone in the next group) and `multisamp::tests::a_one_shot_zone_plays_on_after_its_note_off` (a quarter second after a short note a one-shot zone still sounds, an ordinary one has ended). The builder saw both fail without the fix.
 
 `src/sfz.rs:220`: Only the loop modes are read; a one_shot region becomes an ordinary zone that the Multi Sampler releases at note-off with the device's release (ampeg_release, else 300 ms). Example: an SFZ kit's crash marked `loop_mode=one_shot`, hit with a 1/16 note at 120 BPM: the 4-second crash dies within about 300 ms of the note-off.
 

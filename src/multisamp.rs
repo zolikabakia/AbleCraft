@@ -11,7 +11,7 @@
 //!
 //! The engine hands the zones over through the plug-in interface: `zone_clear`, then for each
 //! zone `target_zone` (its number), its sample (`set_sample`) and `z_lo` / `z_hi` / `z_root` /
-//! `z_vlo` / `z_vhi` / `z_tune` / `z_gain` / `z_pan` / `z_loop` / `z_warp` / `z_beats`, and its
+//! `z_vlo` / `z_vhi` / `z_tune` / `z_gain` / `z_pan` / `z_loop` / `z_one_shot` / `z_warp` / `z_beats`, and its
 //! start and end in frames as `z_start_k` / `z_start_r` (4096s and the rest: an f32 holds
 //! frame numbers exactly only up to 16.7 million) and likewise `z_end_*` (0: the sample's end).
 
@@ -52,10 +52,12 @@ struct ZoneRt {
     /// warped: it lasts `beats` at the Set's tempo whatever the note
     warp: bool,
     beats: f64,
+    /// one-shot: a note-off doesn't end it, it plays to the end of its part (#715)
+    one_shot: bool,
 }
 impl Default for ZoneRt {
     fn default() -> Self {
-        Self { sample: None, lo: 0, hi: 127, root: 60.0, vlo: 1, vhi: 127, tune: 0.0, gain: 1.0, gl: 1.0, gr: 1.0, looped: false, loop_start: 0, start: 0, end: 0, warp: false, beats: 4.0 }
+        Self { sample: None, lo: 0, hi: 127, root: 60.0, vlo: 1, vhi: 127, tune: 0.0, gain: 1.0, gl: 1.0, gr: 1.0, looped: false, loop_start: 0, start: 0, end: 0, warp: false, beats: 4.0, one_shot: false }
     }
 }
 impl ZoneRt {
@@ -187,9 +189,13 @@ impl MultiSampler {
             }
             return;
         }
+        // (a one-shot zone's voice plays on to its end: a note-off doesn't release it - #715)
+        let zones = &self.zones;
         for v in self.v.iter_mut().filter(|v| v.on && v.held && v.note == note) {
             v.held = false;
-            v.stage = 3;
+            if !zones.get(v.zone).is_some_and(|z| z.one_shot) {
+                v.stage = 3;
+            }
         }
     }
 }
@@ -226,6 +232,7 @@ impl Plugin for MultiSampler {
             "z_gain" => self.zone().map(|z| z.gain = db_to_gain(v)).unwrap_or(()),
             "z_pan" => self.zone().map(|z| z.set_pan(v)).unwrap_or(()),
             "z_loop" => self.zone().map(|z| z.looped = v >= 0.5).unwrap_or(()),
+            "z_one_shot" => self.zone().map(|z| z.one_shot = v >= 0.5).unwrap_or(()),
             "z_warp" => self.zone().map(|z| z.warp = v >= 0.5).unwrap_or(()),
             "z_beats" => self.zone().map(|z| z.beats = (v as f64).max(0.25)).unwrap_or(()),
             "z_start_k" => self.zone().map(|z| z.start = (v.max(0.0) as usize) * 4096 + z.start % 4096).unwrap_or(()),
@@ -513,6 +520,32 @@ mod tests {
             last = block(&mut m);
         }
         assert!(last > 0.01, "still ringing in its release: {last}");
+    }
+
+    /// A one-shot zone plays its whole sample after a short note: a drum hit from an SFZ kit
+    /// marked one_shot was cut off at the note-off, with the release (#715).
+    #[test]
+    fn a_one_shot_zone_plays_on_after_its_note_off() {
+        let level_after = |one_shot: bool| {
+            let mut m = two_zones();
+            m.set_param("target_zone", 0.0);
+            m.set_param("z_one_shot", if one_shot { 1.0 } else { 0.0 });
+            m.set_param("release", 20.0);
+            m.note_on(0, 55, 100);
+            let mut io = vec![vec![0.0f32; 512]; 2];
+            m.process(&mut io, 512);
+            m.note_off(0, 55);
+            // 0.25 s after the note-off (the sample is a second long)
+            let mut last = 0.0f32;
+            for _ in 0..24 {
+                let mut io = vec![vec![0.0f32; 512]; 2];
+                m.process(&mut io, 512);
+                last = io[0].iter().fold(0.0f32, |a, v| a.max(v.abs()));
+            }
+            last
+        };
+        assert!(level_after(true) > 0.1, "the one-shot plays on: {}", level_after(true));
+        assert!(level_after(false) < 1e-3, "an ordinary zone ends with its release");
     }
 
     /// A Multi Sampler with two zones of a 240 Hz tone: keys 48-59 (root 55) and 60-72 (root

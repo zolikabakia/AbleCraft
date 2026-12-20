@@ -29,6 +29,8 @@ pub struct Region {
     /// the release time in seconds, if given
     pub release: Option<f32>,
     pub looped: bool,
+    /// `loop_mode=one_shot`: a note-off doesn't end it, it plays to the end (#715)
+    pub one_shot: bool,
     /// where the sample starts and ends, and its loop (frames; `end` and `loop_end` inclusive)
     pub offset: usize,
     pub end: Option<usize>,
@@ -218,6 +220,8 @@ pub fn parse(text: &str) -> Vec<Region> {
         let center = note("pitch_keycenter").or(key).unwrap_or(60);
         let vel = |k: &str, d: u8| num(k).map(|v| v.clamp(1.0, 127.0) as u8).unwrap_or(d);
         let looped = get("loop_mode").is_some_and(|m| m.starts_with("loop_continuous") || m.starts_with("loop_sustain"));
+        // (on the region, or from its group, master or global, as every setting here)
+        let one_shot = get("loop_mode").is_some_and(|m| m.trim() == "one_shot");
         regions.push(Region {
             sample: path,
             lokey: lokey.min(hikey),
@@ -231,6 +235,7 @@ pub fn parse(text: &str) -> Vec<Region> {
             transpose: num("transpose").unwrap_or(0.0).clamp(-48.0, 48.0),
             release: num("ampeg_release"),
             looped,
+            one_shot,
             offset: num("offset").filter(|v| *v >= 0.0).map_or(0, |v| v as usize),
             end: num("end").filter(|v| *v > 0.0).map(|v| v as usize),
             loop_start: num("loop_start").or_else(|| num("loopstart")).filter(|v| *v >= 0.0).map(|v| v as usize),
@@ -375,6 +380,7 @@ pub fn load(song: &mut Song, path: &Path) -> Result<(Device, Vec<String>), Strin
             warp: false,
             beats: 0.0,
             loop_start,
+            one_shot: r.one_shot,
         });
         if let Some(rl) = r.release {
             release = Some(release.map_or(rl, |x: f32| x.max(rl)));
@@ -405,6 +411,14 @@ mod tests {
 
     /// A `//` comment holding `/*` doesn't open a block comment (#374); loop points and offsets
     /// are read (#375).
+    /// `loop_mode=one_shot` is read, on a region or from its group: it was ignored, and a drum
+    /// hit was cut off at the note-off (#715).
+    #[test]
+    fn one_shot_regions_are_read() {
+        let r = parse("<group> loop_mode=one_shot\n<region> sample=crash.wav key=49\n<region> sample=tom.wav key=45 loop_mode=no_loop\n<group>\n<region> sample=pad.wav key=60\n");
+        assert_eq!(r.iter().map(|x| x.one_shot).collect::<Vec<_>>(), [true, false, false], "from the group, overridden by the region, gone in the next group");
+    }
+
     #[test]
     fn comments_and_loop_points_are_read() {
         let r = parse("<region> sample=a.wav // was /* b.wav\n<region> sample=c.wav /* one */ key=60 /* two */\n");

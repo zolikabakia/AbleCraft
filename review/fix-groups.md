@@ -66,7 +66,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #680 (Medium - fixed, not yet verified): Collect All and Save takes two different samples with the same name and size as one
 - #711 (Medium - fixed, not yet verified): Notes switched off in a Live Set are dropped when it opens, and lost for good at Save
 - #712 (Medium - fixed, not yet verified): Clip volume envelopes from a Live Set come in nearly flat
-- #715 (Medium): SFZ loop_mode=one_shot is ignored, so drum SFZ instruments are cut off at note-off
+- #715 (Medium - fixed, not yet verified): SFZ loop_mode=one_shot is ignored, so drum SFZ instruments are cut off at note-off
 - #717 (High): Drum kits that were put in stopped making their sound after an update
 
 ## 12. Command line and startup (3 Low)

@@ -5268,7 +5268,7 @@ fn sync_devices_from(old: &mut Vec<DevRt>, devices: &[Device], sr: f32, offline:
                             // (the editor stores the beats when Warp is switched on; 120 BPM only
                             // stands in if none are stored)
                             let beats = z.warp_beats(120.0) as f32;
-                            for (id, v) in [("z_lo", z.key_lo as f32), ("z_hi", z.key_hi as f32), ("z_root", z.root as f32), ("z_vlo", z.vel_lo as f32), ("z_vhi", z.vel_hi as f32), ("z_tune", z.tune), ("z_gain", z.gain_db), ("z_pan", z.pan), ("z_loop", if z.looped { 1.0 } else { 0.0 }), ("z_start_k", sk), ("z_start_r", sr_), ("z_end_k", ek), ("z_end_r", er), ("z_warp", if z.warp { 1.0 } else { 0.0 }), ("z_beats", beats), ("z_ls_k", lk), ("z_ls_r", lr)] {
+                            for (id, v) in [("z_lo", z.key_lo as f32), ("z_hi", z.key_hi as f32), ("z_root", z.root as f32), ("z_vlo", z.vel_lo as f32), ("z_vhi", z.vel_hi as f32), ("z_tune", z.tune), ("z_gain", z.gain_db), ("z_pan", z.pan), ("z_loop", if z.looped { 1.0 } else { 0.0 }), ("z_start_k", sk), ("z_start_r", sr_), ("z_end_k", ek), ("z_end_r", er), ("z_warp", if z.warp { 1.0 } else { 0.0 }), ("z_beats", beats), ("z_ls_k", lk), ("z_ls_r", lr), ("z_one_shot", if z.one_shot { 1.0 } else { 0.0 })] {
                                 dr.plugin.set_param(id, v);
                             }
                         }
