@@ -64,10 +64,12 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 **Fix:** Carry each point's `curve` through `copy_time` and `paste_time`, and split a bent segment at an edge without changing its shape.
 
-### - [ ] 666. Consolidate drops every unlinked clip envelope (#154's fix covers only linked ones) (Medium)
+### - [x] 666. Consolidate drops every unlinked clip envelope (#154's fix covers only linked ones) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 5, song model and editing)
+- **Fixed:** 2026-12-20 16:55 UTC, on top of commit 066ebee7. Track::midi_range_clip takes unlinked clip envelopes too, read as the engine plays them (value_in_clip, on their own loop from when each clip started): their points and either side of each of their own wraps, where heard
+- **To verify:** editops::tests::consolidated_unlinked_envelopes_keep_moving (fails without the fix: the unlinked Volume envelope is not in the new clip)
 
 `src/editops.rs:148`: `midi_range_clip` collects only lanes with `unlinked <= 0.0`, so an unlinked Volume, Pan or device envelope heard while the clips played is gone from the new clip (Ctrl+J and Consolidate Time to New Scene). Example: a MIDI clip with an unlinked 1-bar filter-cutoff envelope is consolidated; the filter stops moving.
 

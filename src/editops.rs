@@ -143,9 +143,11 @@ impl Track {
         // a clip without that envelope, the level it plays at without one. (Only the points
         // inside the part heard were copied: a ramp with no point there came out flat, and a
         // clip without the envelope took the one before's last value - #613.)
+        // (unlinked envelopes too, on their own loop from when each clip started, as the engine
+        // plays them - they were left out - #666)
         let mut targets: Vec<AutoTarget> = vec![];
         for c in &over {
-            for lane in c.clip.envelopes.iter().filter(|l| l.unlinked <= 0.0 && !l.points.is_empty()) {
+            for lane in c.clip.envelopes.iter().filter(|l| !l.points.is_empty()) {
                 if !targets.contains(&lane.target) {
                     targets.push(lane.target);
                 }
@@ -160,12 +162,40 @@ impl Track {
                 if p1 <= p0 + EPS {
                     continue;
                 }
-                let lane = c.clip.envelopes.iter().find(|l| l.target == target && l.unlinked <= 0.0 && !l.points.is_empty());
-                let value = |t: f64| lane.map_or(neutral, |l| l.value_at(crate::model::clip_pos(&c.clip, t + at - c.start + c.offset)));
+                let lane = c.clip.envelopes.iter().find(|l| l.target == target && !l.points.is_empty());
+                let value = |t: f64| {
+                    let el = t + at - c.start + c.offset;
+                    lane.map_or(neutral, |l| l.value_in_clip(crate::model::clip_pos(&c.clip, el), el))
+                };
                 let mut put = |t: f64| pts.push(AutoPoint { beat: t, value: value(t), curve: 0.0 });
                 put(p0);
                 put(p1 - EPS);
                 let Some(lane) = lane else { continue };
+                if lane.unlinked > 0.0 {
+                    // its points and either side of each of its own wraps, where they are heard
+                    let u = lane.unlinked.max(0.0625);
+                    let mut k = ((p0 + at - c.start + c.offset) / u).floor().max(0.0);
+                    let mut passes = 0;
+                    while passes < crate::transform::MAX_GEN_NOTES {
+                        let base = c.start - c.offset + k * u - at;
+                        if base >= p1 - EPS {
+                            break;
+                        }
+                        for p in lane.points.iter().filter(|p| p.beat < u) {
+                            let t = base + p.beat;
+                            if t > p0 && t < p1 - EPS {
+                                put(t);
+                            }
+                        }
+                        if base > p0 + EPS {
+                            put(base - EPS);
+                            put(base);
+                        }
+                        k += 1.0;
+                        passes += 1;
+                    }
+                    continue;
+                }
                 // its own points where the clip plays them
                 for p in &lane.points {
                     for t in arr_point_times(c, p.beat) {
@@ -949,6 +979,27 @@ mod tests {
         let c = t.midi_range_clip(0.0, 8.0).expect("a clip");
         let l = c.envelopes.iter().find(|l| l.target == AutoTarget::Pan).expect("the Pan envelope");
         for (at, want) in [(0.0, 0.5), (2.0, 0.75), (3.99, 1.0), (4.5, 0.5), (7.9, 0.5)] {
+            assert!((l.value_at(at) - want).abs() < 0.01, "at {at}: {} (want {want})", l.value_at(at));
+        }
+    }
+
+    /// Consolidating keeps an unlinked clip envelope as it was heard - its own loop, from when
+    /// the clip started, whatever the clip's position (#666).
+    #[test]
+    fn consolidated_unlinked_envelopes_keep_moving() {
+        let mut t = Track::new(1, "t", TrackKind::Midi, [0, 0, 0]);
+        // a 4-beat clip with a 1-beat unlinked ramp 0 to 1, played from 1 beat in, at 0..3
+        let mut a = Clip::midi("A", [0, 0, 0], 4.0);
+        a.looping = false;
+        let p = |beat: f64, value: f32| AutoPoint { beat, value, curve: 0.0 };
+        a.envelopes = vec![AutoLane { target: AutoTarget::Volume, points: vec![p(0.0, 0.0), p(1.0, 1.0)], unlinked: 1.0 }];
+        let mut arr = ArrClip::new(0.0, 3.0, a);
+        arr.offset = 0.5;
+        t.arrangement = vec![arr];
+        let c = t.midi_range_clip(0.0, 3.0).expect("a clip");
+        let l = c.envelopes.iter().find(|l| l.target == AutoTarget::Volume).expect("the unlinked envelope comes along");
+        // (heard at elapsed = t + 0.5: its loop restarts at t = 0.5, 1.5, 2.5)
+        for (at, want) in [(0.0, 0.5), (0.25, 0.75), (0.75, 0.25), (1.0, 0.5), (1.45, 0.95), (2.0, 0.5), (2.75, 0.25)] {
             assert!((l.value_at(at) - want).abs() < 0.01, "at {at}: {} (want {want})", l.value_at(at));
         }
     }
