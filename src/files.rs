@@ -36,6 +36,29 @@ pub fn inside_without_links(root: &std::path::Path, rel: &std::path::Path) -> Re
     Ok(at)
 }
 
+/// Whether files `a` and `b` hold the same bytes: the sizes first, then the contents, a piece at
+/// a time (a file that can't be read counts as different).
+pub fn same_contents(a: &Path, b: &Path) -> bool {
+    use std::io::Read;
+    let (Ok(ma), Ok(mb)) = (std::fs::metadata(a), std::fs::metadata(b)) else { return false };
+    if ma.len() != mb.len() {
+        return false;
+    }
+    let (Ok(fa), Ok(fb)) = (std::fs::File::open(a), std::fs::File::open(b)) else { return false };
+    let (mut ra, mut rb) = (std::io::BufReader::new(fa), std::io::BufReader::new(fb));
+    let (mut ba, mut bb) = (vec![0u8; 64 << 10], vec![0u8; 64 << 10]);
+    loop {
+        let Ok(n) = ra.read(&mut ba) else { return false };
+        if n == 0 {
+            // (the sizes matched: b is at its end too)
+            return true;
+        }
+        if rb.read_exact(&mut bb[..n]).is_err() || ba[..n] != bb[..n] {
+            return false;
+        }
+    }
+}
+
 /// Replaces (or creates) `path` with `bytes`, whole or not at all. The folder it goes in is made
 /// first when missing.
 pub fn write_atomic(path: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> Result<(), String> {

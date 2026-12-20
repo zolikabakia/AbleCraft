@@ -165,10 +165,12 @@ progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(
 
 **Fix:** When the editor's clip changes, reset `clip_env_target` to Volume if its device isn't on the new clip's track or the target doesn't apply to the clip's kind.
 
-### - [ ] 680. Collect All and Save takes two different samples with the same name and size as one (Medium)
+### - [x] 680. Collect All and Save takes two different samples with the same name and size as one (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 6a, interface: main views)
+- **Fixed:** 2026-12-20 13:24 UTC, on top of commit `a9d7a776`. Collect All and Save reuses a file of the same name in Samples/Collected only when it holds the same bytes (a new `files::same_contents`: sizes first, then the contents a piece at a time); otherwise the copy gets a new name (`Kick 2.wav`).
+- **To verify:** `app::app_tests::collect_keeps_different_samples_of_one_name_and_size_apart`: two different `Kick.wav` files of one size from two folders, collected in one run, end up as two copies, each with its own bytes. The builder saw it fail comparing sizes only (both pointed at one copy).
 
 `src/app.rs:4508`: An existing file in Samples/Collected with the same name and byte size is taken as the sample to collect, and the Set is pointed at it without copying. Example: two different 1-second 16-bit 44.1 kHz `Kick.wav` files from different packs, the second collected in a later run: its track now plays the first kick, without a word.
 

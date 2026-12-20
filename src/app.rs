@@ -4571,11 +4571,12 @@ impl App {
             }
             let _ = std::fs::create_dir_all(&into);
             let name = src.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "sample.wav".into());
-            // (a file of that name already there is used when it is the same size; else a new name)
-            let size = std::fs::metadata(&src).map(|m| m.len()).ok();
+            // (a file of that name already there is used when it is the same file - the same
+            // bytes, not only the same size: two kicks from two packs, alike in name and length,
+            // were taken as one - #680; else a new name)
             let mut dst = into.join(&name);
             let mut k = 2;
-            while dst.exists() && std::fs::metadata(&dst).map(|m| m.len()).ok() != size {
+            while dst.exists() && !crate::files::same_contents(&src, &dst) {
                 let stem = std::path::Path::new(&name).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
                 let ext = std::path::Path::new(&name).extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
                 dst = into.join(format!("{stem} {k}{ext}"));
@@ -8211,6 +8212,36 @@ mod app_tests {
         // (named with the track: the same millisecond can't give one name)
         let (ua, ub) = (app.song.tracks[a].uid, app.song.tracks[b].uid);
         assert!(pa.contains(&format!(" {ua} ")) && pb.contains(&format!(" {ub} ")), "{pa} {pb}");
+    }
+
+    /// Collect All and Save keeps two different samples of one name and size apart: the second
+    /// was pointed at the first's copy, and its track played the other sound (#680).
+    #[test]
+    fn collect_keeps_different_samples_of_one_name_and_size_apart() {
+        let dir = crate::test_dir::TestDir::new("collect-680");
+        let (pa, pb) = (dir.join("packA"), dir.join("packB"));
+        std::fs::create_dir_all(&pa).unwrap();
+        std::fs::create_dir_all(&pb).unwrap();
+        let (ka, kb) = (pa.join("Kick.wav"), pb.join("Kick.wav"));
+        std::fs::write(&ka, [1u8; 2048]).unwrap();
+        std::fs::write(&kb, [2u8; 2048]).unwrap();
+        let set_dir = dir.join("Set");
+        std::fs::create_dir_all(&set_dir).unwrap();
+        let mut app = App::for_tests();
+        app.path = Some(set_dir.join("Song.ablecraft"));
+        for k in [&ka, &kb] {
+            let t = app.song.add_track(TrackKind::Audio, app.song.tracks.len());
+            let mut c = Clip::midi("kick", [0, 0, 0], 1.0);
+            c.notes.clear();
+            c.audio = Some(AudioRef { path: k.to_string_lossy().into(), data: None });
+            app.song.tracks[t].arrangement.push(ArrClip::new(0.0, 1.0, c));
+        }
+        let n = app.song.tracks.len();
+        app.collect_all_and_save();
+        let paths: Vec<String> = app.song.tracks[n - 2..].iter().map(|t| t.arrangement[0].clip.audio.as_ref().unwrap().path.clone()).collect();
+        assert_ne!(paths[0], paths[1], "two copies, not one");
+        assert_eq!(std::fs::read(&paths[0]).unwrap(), vec![1u8; 2048], "pack A's kick");
+        assert_eq!(std::fs::read(&paths[1]).unwrap(), vec![2u8; 2048], "pack B's kick");
     }
 
     /// Capture MIDI measures a note held across Play or Stop on one steady clock: one beat held
