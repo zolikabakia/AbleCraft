@@ -2678,21 +2678,43 @@ mod tag_filter_tests {
     /// rows, not rows times chips (#168: it froze the window).
     #[test]
     fn many_tags_on_many_rows_stay_quick() {
-        let rows: Vec<Row> = (0..30_000).map(|k| {
-            let own = format!("Tag {k}");
-            row(None, format!("Item {k}"), BrowserItem::Sample(format!("{k}.wav").into()), &[("Sounds", own.as_str()), ("Character", ["Warm", "Bright"][k % 2])])
-        }).collect();
         let sections = ["Sounds", "Character"];
         let picked = picked_by_group(&["Character:Warm".to_string()].into_iter().collect());
-        let t0 = std::time::Instant::now();
-        let live = live_tags(&rows, &sections, &picked);
-        let sounds = group_tags(&rows, "Sounds");
-        let character = group_tags(&rows, "Character");
-        let lit = sounds.iter().filter(|t| live["Sounds"].contains(t.as_str())).count();
-        let took = t0.elapsed();
-        assert_eq!((sounds.len(), character), (30_000, vec!["Warm".to_string(), "Bright".to_string()]), "each tag once, in the rows' order");
+        // a frame's filter work for `n` rows, the best of five runs, what it found, and the best
+        // time of one plain pass over the rows' tags (copying each, as the list does)
+        let work = |n: usize| -> (std::time::Duration, usize, Vec<String>, usize, std::time::Duration) {
+            let rows: Vec<Row> = (0..n).map(|k| {
+                let own = format!("Tag {k}");
+                row(None, format!("Item {k}"), BrowserItem::Sample(format!("{k}.wav").into()), &[("Sounds", own.as_str()), ("Character", ["Warm", "Bright"][k % 2])])
+            }).collect();
+            let (mut best, mut pass) = (std::time::Duration::MAX, std::time::Duration::MAX);
+            let mut found = (0, vec![], 0);
+            for _ in 0..5 {
+                let live = live_tags(&rows, &sections, &picked);
+                let t0 = std::time::Instant::now();
+                let copied: Vec<String> = rows.iter().flat_map(|r| r.tags.iter().filter(|(s, _)| *s == "Sounds").map(|(_, t)| t.clone())).collect();
+                pass = pass.min(t0.elapsed());
+                std::hint::black_box(copied);
+                // (timed: the groups' tag lists, which searched the list for every row - #168)
+                let t0 = std::time::Instant::now();
+                let sounds = group_tags(&rows, "Sounds");
+                best = best.min(t0.elapsed());
+                let character = group_tags(&rows, "Character");
+                let lit = sounds.iter().filter(|t| live["Sounds"].contains(t.as_str())).count();
+                found = (sounds.len(), character, lit);
+            }
+            (best, found.0, found.1, found.2, pass)
+        };
+        let (took, n_sounds, character, lit, pass) = work(30_000);
+        assert_eq!((n_sounds, character), (30_000, vec!["Warm".to_string(), "Bright".to_string()]), "each tag once, in the rows' order");
         assert_eq!(lit, 15_000, "only the warm items' own tags would leave rows");
-        assert!(took < std::time::Duration::from_millis(300), "a frame's filter work took {took:?}");
+        // (against one plain pass over the same rows' tags, timed beside it: work that grows with
+        // the rows takes a few passes, a search of the list for every row hundreds - an absolute
+        // limit let the slow search pass on a fast machine, and two sizes timed against each
+        // other were too close under load - #697)
+        let ratio = took.as_secs_f64() / pass.as_secs_f64().max(1e-7);
+        // (measured: about 3 with the set of tags seen, 270 to 420 with the old search)
+        assert!(ratio < 100.0, "the tag lists took {ratio:.0} plain passes ({took:?}, a pass {pass:?})");
     }
 }
 

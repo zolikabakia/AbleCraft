@@ -206,7 +206,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Make each proof test fail clearly without its fix: relative timings or counts, not tight absolute limits; keep the stress report's timings honest.
 
-- #697 (Low): #168's timing test can pass with the slow tag search put back
+- #697 (Low - fixed, not yet verified): #168's timing test can pass with the slow tag search put back
 
 ## 38. Comments, docs and process (1 Info)
 

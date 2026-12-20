@@ -24,10 +24,12 @@ result is returned or logged, and buffered log lines can be lost.
 
 **Fix:** Start logging only after `single::claim` returns First or Beside, and for Mode::Mcp only when it serves on its own.
 
-### - [ ] 697. #168's timing test can pass with the slow tag search put back (Low)
+### - [x] 697. #168's timing test can pass with the slow tag search put back (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 23:00 UTC, commit `77b511c` (checkup of the builder's proofs since 2026-12-13)
+- **Fixed:** 2026-12-20 18:53 UTC, on top of commit 6f4d6ce1. browser::tag_filter_tests::many_tags_on_many_rows_stay_quick times group_tags (the groups' tag lists, #168's second half) for 30,000 rows against one plain pass over the same rows' tags timed beside it (best of five each), and asks for under 100 passes, instead of an absolute 300 ms (two sizes timed against each other were tried first and were too close under the full suite's load)
+- **To verify:** the test itself, with the old per-row search put back in group_tags: it fails at 270 to 420 passes (passes at about 3 with the fix, measured here; the full suite passed twice with it)
 
 `src/browser.rs:2213`: `many_tags_on_many_rows_stay_quick` allows 300 ms; the fixed code takes about 20 ms and the old per-row search 370 ms (FIXED.md's row for #168), only about 20 % over the limit. On a machine about a quarter faster, or with a better optimiser, the test passes with the bug back, so it no longer proves #168's second half.
 
