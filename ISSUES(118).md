@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 616 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 57 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 58 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 8 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 53 | Nothing to verify yet |
+| Open, not fixed (here) | 52 | Nothing to verify yet |
 | Numbered findings | 734 | 616 fully verified (84 %) |
 
 Separately:
@@ -321,7 +321,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 639 | Interface | Medium | Show Similar Files can leave out the samples in the Places, even the chosen sample's own folder (#76's fix) | Fixed in part, see #695 | 2026-12-16 19:31 | 2026-12-16 |  |
 | 721 | Interface | Medium | Group to Drum Kit, replacing an instrument and hot-swap leave automation, clip envelopes and modulators aimed at the removed device | Fixed, not yet verified | 2026-12-20 10:58 | 2026-12-20 13:53 |  |
 | 722 | Interface | Medium | A library MIDI clip dropped on a filled slot replaces its clip without a word, and ignores the row it was dropped on | Fixed, not yet verified | 2026-12-20 10:58 | 2026-12-20 13:58 |  |
-| 723 | Interface | Medium | Dragging several picked Arrangement clips moves only the grabbed clip's automation | Open | 2026-12-20 10:58 |  |  |
+| 723 | Interface | Medium | Dragging several picked Arrangement clips moves only the grabbed clip's automation | Fixed, not yet verified | 2026-12-20 10:58 | 2026-12-20 14:16 |  |
 | 724 | Interface | Medium | Capture Scene copies a frozen track's clip into the new row,, and Unfreeze loses it | Fixed, not yet verified | 2026-12-20 10:58 | 2026-12-20 14:07 |  |
 | 725 | Interface | Medium | The Groove Pool's '1/8T' Base sets a 1/16-triplet grid | Fixed, not yet verified | 2026-12-20 11:02 | 2026-12-20 14:02 |  |
 | 726 | Interface | Medium | The rack view edits chains and devices by position, so a chain inserted or removed in the same pass edits the wrong device or panics (#530/#626 again, in racks) | Open (held back: came back after a fix) | 2026-12-20 11:02 |  |  |

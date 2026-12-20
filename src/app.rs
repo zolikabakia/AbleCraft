@@ -369,7 +369,9 @@ pub struct App {
     /// an arrangement clip takes the automation under it along; when on, automation stays put.
     pub lock_envelopes: bool,
     /// The automation points a clip drag carries: (lane, beat now, value), noted at its start.
-    pub(crate) arr_move_auto: Vec<(usize, f64, f32)>,
+    /// The automation points under the dragged clips when the drag began: (track, lane, beat,
+    /// value) - every picked clip's track, not only the grabbed one's (#723).
+    pub(crate) arr_move_auto: Vec<(usize, usize, f64, f32)>,
     /// The locator clicked last (its triangle lights up; Delete and Ctrl+R work on it).
     pub sel_locator: Option<usize>,
     pub solo_in_place: bool,

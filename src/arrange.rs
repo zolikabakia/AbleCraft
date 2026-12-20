@@ -186,24 +186,30 @@ fn grid_below_bar(bar: f64) -> f64 {
 
 impl App {
     /// A clip drag begins on track `ti`: the automation points under the clip (`start` for
-    /// `len` beats) are noted - (lane, beat, value) - so only they move with it.
+    /// `len` beats) are noted - (track, lane, beat, value) - so only they move with it.
     pub(crate) fn record_clip_automation(&mut self, ti: usize, start: f64, len: f64) {
-        self.arr_move_auto = self.song.tracks.get(ti).map_or(vec![], |t| {
-            t.auto.iter().enumerate().flat_map(|(li, l)| l.points.iter().filter(|p| p.beat >= start - 1e-9 && p.beat < start + len - 1e-9).map(move |p| (li, p.beat, p.value))).collect()
-        });
+        self.arr_move_auto.clear();
+        self.record_more_clip_automation(ti, start, len);
     }
 
-    /// The clip on track `track` moved by `delta` beats: the points noted when the drag began
-    /// move with it (found again by their place and value), none other.
+    /// As `record_clip_automation`, adding to the points noted: the other clips picked with
+    /// the dragged one (#723).
+    fn record_more_clip_automation(&mut self, ti: usize, start: f64, len: f64) {
+        let Some(t) = self.song.tracks.get(ti) else { return };
+        self.arr_move_auto.extend(t.auto.iter().enumerate().flat_map(|(li, l)| l.points.iter().filter(|p| p.beat >= start - 1e-9 && p.beat < start + len - 1e-9).map(move |p| (ti, li, p.beat, p.value))));
+    }
+
+    /// The clips on track `track` moved by `delta` beats: the points noted on that track when
+    /// the drag began move with them (found again by their place and value), none other.
     pub(crate) fn move_clip_automation(&mut self, track: usize, delta: f64) {
         let Some(t) = self.song.tracks.get_mut(track) else { return };
         let mut moved = vec![false; t.auto.len()];
-        for rec in self.arr_move_auto.iter_mut() {
-            let Some(lane) = t.auto.get_mut(rec.0) else { continue };
-            if let Some(p) = lane.points.iter_mut().find(|p| (p.beat - rec.1).abs() < 1e-9 && p.value == rec.2) {
+        for rec in self.arr_move_auto.iter_mut().filter(|r| r.0 == track) {
+            let Some(lane) = t.auto.get_mut(rec.1) else { continue };
+            if let Some(p) = lane.points.iter_mut().find(|p| (p.beat - rec.2).abs() < 1e-9 && p.value == rec.3) {
                 p.beat = (p.beat + delta).max(0.0);
-                rec.1 = p.beat;
-                moved[rec.0] = true;
+                rec.2 = p.beat;
+                moved[rec.1] = true;
             }
         }
         for (li, lane) in t.auto.iter_mut().enumerate() {
@@ -749,6 +755,12 @@ impl App {
                         self.drag = Some(Drag::ArrMove { track: ti, idx: ci, grab: pointer_beat - self.song.tracks[ti].arrangement[ci].start, copy, clip: self.song.tracks[ti].arrangement[ci].clip.id });
                         let (s0, l0) = (self.song.tracks[ti].arrangement[ci].start, self.song.tracks[ti].arrangement[ci].len);
                         self.record_clip_automation(ti, s0, l0);
+                        // (and under the other clips picked with it, on their own tracks - #723)
+                        for (t, id) in self.arr_group_of(ti, ci, copy) {
+                            if let Some((s, l)) = self.arr_clip_by_id(t, id).map(|a| (a.start, a.len)) {
+                                self.record_more_clip_automation(t, s, l);
+                            }
+                        }
                     }
                 if eresp.drag_started() {
                     self.sel.set_clip(Some(ClipSel::Arr(ti, ci)));
@@ -908,6 +920,17 @@ impl App {
                                 for &(t, id) in &group {
                                     if let Some(a) = self.song.tracks.get_mut(t).and_then(|tr| tr.arrangement.iter_mut().find(|a| a.clip.id == id)) {
                                         a.start += d;
+                                    }
+                                }
+                                // their automation moves with them on their own tracks (the
+                                // grabbed clip's track below), Lock Envelopes off - only the
+                                // grabbed clip's moved (#723)
+                                if !self.lock_envelopes && !copy {
+                                    let mut others: Vec<usize> = group.iter().map(|g| g.0).filter(|&t| t != track).collect();
+                                    others.sort_unstable();
+                                    others.dedup();
+                                    for t in others {
+                                        self.move_clip_automation(t, d);
                                     }
                                 }
                             }
@@ -3122,6 +3145,59 @@ mod clip_drag_view_tests {
 
     fn lane_of(app: &App, ti: usize) -> egui::Rect {
         app.drop_zones.iter().find(|(_, t)| matches!(t, crate::app::DropTarget::ArrLane(i, _) if *i == ti)).map(|(r, _)| *r).expect("the lane is shown")
+    }
+
+    /// Two clips picked together on two tracks, each with a volume point under it, dragged two
+    /// beats right: both points move with their clips - only the grabbed clip's moved (#723).
+    #[test]
+    fn picked_clips_dragged_together_take_their_automation() {
+        let mut app = App::for_tests();
+        app.view = crate::app::View::Arrange;
+        app.lock_envelopes = false;
+        let a = app.song.add_track(TrackKind::Midi, 0);
+        let b = app.song.add_track(TrackKind::Midi, 1);
+        let pts = || vec![AutoPoint { beat: 0.0, value: 0.2, curve: 0.0 }, AutoPoint { beat: 4.0, value: 0.5, curve: 0.0 }, AutoPoint { beat: 12.0, value: 0.2, curve: 0.0 }];
+        for t in [a, b] {
+            app.song.tracks[t].auto = vec![AutoLane { target: AutoTarget::Volume, points: pts(), unlinked: 0.0 }];
+            app.song.tracks[t].arrangement.push(ArrClip::new(2.0, 4.0, Clip::midi("c", [0, 0, 0], 4.0)));
+        }
+        app.arr_scroll = 0.0;
+        app.finish_edit();
+        let ctx = egui::Context::default();
+        let mut k = 0;
+        frame(&mut app, &ctx, k, vec![]);
+        k += 1;
+        frame(&mut app, &ctx, k, vec![]);
+        *app.sel.multi_mut() = vec![(a, 0), (b, 0)];
+        app.sel.set_clip(Some(ClipSel::Arr(a, 0)));
+        let la = lane_of(&app, a);
+        let (scroll, zoom) = (app.arr_scroll as f64, app.arr_zoom);
+        let x_of = |beat: f64| la.left() + ((beat - scroll) as f32) * zoom;
+        let start = egui::pos2(x_of(4.0), la.center().y);
+        let button = |pos: egui::Pos2, pressed: bool| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        k += 1;
+        frame(&mut app, &ctx, k, vec![egui::Event::PointerMoved(start)]);
+        k += 1;
+        frame(&mut app, &ctx, k, vec![button(start, true)]);
+        let mut end = start;
+        for s in 1..=6 {
+            end = egui::pos2(start.x + (x_of(6.0) - x_of(4.0)) * s as f32 / 6.0, start.y);
+            k += 1;
+            frame(&mut app, &ctx, k, vec![egui::Event::PointerMoved(end)]);
+        }
+        k += 1;
+        frame(&mut app, &ctx, k, vec![button(end, false)]);
+        k += 1;
+        frame(&mut app, &ctx, k, vec![]);
+        // (as far as the drag took them: a drag starts after a few pixels, so the grab is a
+        // little later than the press)
+        let moved = app.song.tracks[a].arrangement[0].start - 2.0;
+        assert!(moved >= 1.0 - 1e-9, "the clips moved: {moved}");
+        for t in [a, b] {
+            assert!((app.song.tracks[t].arrangement[0].start - (2.0 + moved)).abs() < 1e-9, "track {t}'s clip moved with the other");
+            let beats: Vec<f64> = app.song.tracks[t].auto[0].points.iter().map(|q| q.beat).collect();
+            assert!(beats.iter().any(|x| (x - (4.0 + moved)).abs() < 1e-9) && !beats.contains(&4.0), "track {t}'s point moved with its clip by {moved}: {beats:?}");
+        }
     }
 
     #[test]

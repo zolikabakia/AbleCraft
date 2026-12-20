@@ -321,10 +321,12 @@ progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(
 
 **Fix:** Check `want` against the scenes as the sample branch does, honour `NewTrackRow`, and refuse (or use the next empty slot) when the slot is filled.
 
-### - [ ] 723. Dragging several picked Arrangement clips moves only the grabbed clip's automation (Medium)
+### - [x] 723. Dragging several picked Arrangement clips moves only the grabbed clip's automation (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-20 10:58 UTC, commit `156ab2cb` (medium review of part 6a, files as they stand, asked for one part at a time)
+- **Fixed:** 2026-12-20 14:16 UTC, on top of commit `73a1a4bd`. The automation points noted when a clip drag begins are kept with their track (`arr_move_auto`: track, lane, beat, value), and those under every clip picked with the dragged one are noted too; with Lock Envelopes off, each other track's noted points move with its clip by the same time, the grabbed clip's track as before.
+- **To verify:** `arrange::clip_drag_view_tests::picked_clips_dragged_together_take_their_automation`: clips on two tracks picked together, each over a volume point, dragged right: both points move with their clips by the same time. The builder saw it fail with the other tracks' move off (the second track's point stayed).
 
 `src/arrange.rs:939`: The group clips' `a.start += d` (line 904) never calls `move_clip_automation` for their tracks, while the grabbed clip's track does (line 943). Example: Ctrl-pick clips on tracks A and B, both with volume automation under them, drag one bar right with Lock Envelopes off: A's automation moves, B's stays behind.
 
