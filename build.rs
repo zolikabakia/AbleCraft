@@ -32,10 +32,18 @@ fn version(dir: &str) -> String {
     }
     let base = std::env::var("CARGO_PKG_VERSION").unwrap_or_default();
     let Some(git_dir) = git(dir, &["rev-parse", "--absolute-git-dir"]) else { return base };
+    // (in a linked worktree the branch refs and packed refs live in the shared git folder, not
+    // the worktree's own, whose HEAD names the branch and doesn't change on a commit: watched
+    // there, a new commit never ran this again - #731)
+    let common = git(dir, &["rev-parse", "--git-common-dir"]).map(|c| {
+        let c = Path::new(&c);
+        if c.is_absolute() { c.to_path_buf() } else { Path::new(dir).join(c) }
+    });
+    let common = common.unwrap_or_else(|| Path::new(&git_dir).to_path_buf());
     // (a new commit or branch runs this again: HEAD, the branch refs and the packed refs are
     // watched - each only when it is there, as a missing file watched reruns every build)
-    for p in ["HEAD", "refs/heads", "packed-refs"] {
-        let f = Path::new(&git_dir).join(p);
+    let watched = [Path::new(&git_dir).join("HEAD"), common.join("refs/heads"), common.join("packed-refs")];
+    for f in watched {
         if f.exists() {
             println!("cargo:rerun-if-changed={}", f.display());
         }

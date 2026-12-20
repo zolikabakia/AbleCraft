@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 616 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 96 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 97 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 8 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 14 | Nothing to verify yet |
+| Open, not fixed (here) | 13 | Nothing to verify yet |
 | Numbered findings | 734 | 616 fully verified (84 %) |
 
 Separately:
@@ -370,7 +370,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
 | 688 | Tests and startup | Low | Opening a Set while AbleCraft runs turns over the log files, pushing out the running window's log | Open | 2026-12-17 21:50 |  |  |
 | 697 | Tests and startup | Low | #168's timing test can pass with the slow tag search put back | Open | 2026-12-17 23:00 |  |  |
-| 731 | Tests and startup | Low | In a linked git worktree, new commits don't update the version the program shows | Open | 2026-12-20 11:06 |  |  |
+| 731 | Tests and startup | Low | In a linked git worktree, new commits don't update the version the program shows | Fixed, not yet verified | 2026-12-20 11:06 | 2026-12-20 18:41 |  |
 | 12 | Build and release | High | Recording is silent in the macOS builds | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 103 | Build and release | High | The macOS builds are not notarized, so macOS blocks them | Open | 2026-12-03 14:03 | | |
 | 305 | Build and release | High | The macOS build is likely to refuse third-party plug-ins | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-04 07:33 |  |

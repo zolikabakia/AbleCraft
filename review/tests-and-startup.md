@@ -33,10 +33,12 @@ result is returned or logged, and buffered log lines can be lost.
 
 **Fix:** Lower the limit to about 100 ms, or compare the time for 10,000 rows with 30,000 rows (linear against quadratic) instead of an absolute limit.
 
-### - [ ] 731. In a linked git worktree, new commits don't update the version the program shows (Low)
+### - [x] 731. In a linked git worktree, new commits don't update the version the program shows (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-20 11:06 UTC, commit `156ab2cb` (medium review of part 7, files as they stand, asked for one part at a time (the engine.rs test modules read in part))
+- **Fixed:** 2026-12-20 18:41 UTC, on top of commit ffd1d292. build.rs watches HEAD in the worktree's own git folder and refs/heads and packed-refs in the shared one (git rev-parse --git-common-dir), so a commit in a linked worktree runs it again and the version shown follows; in a normal checkout both are the same folder (version 0.3.268 as tools/version.sh)
+- **To verify:** packaging_tests::the_version_follows_commits_in_a_worktree (fails on the old build.rs); by hand: in a linked worktree, commit and rebuild, and --version shows the new count
 
 `build.rs:34`: `version()` watches HEAD, refs/heads and packed-refs under `git rev-parse --absolute-git-dir`; in a worktree that is `.git/worktrees/<name>`, whose HEAD is a symbolic ref that doesn't change on commit, while the branch refs and packed-refs live in the common dir, which isn't watched. Example: build in a worktree under ../AbleCraft-build/, commit or pull there, rebuild: build.rs doesn't rerun, and --version and the About box keep the old commit count.
 

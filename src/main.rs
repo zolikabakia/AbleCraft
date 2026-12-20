@@ -683,6 +683,17 @@ mod packaging_tests {
         }
     }
 
+    /// The build script watches the branch refs where git keeps them in a linked worktree too
+    /// (the shared git folder), so a new commit there updates the version shown (#731).
+    #[test]
+    fn the_version_follows_commits_in_a_worktree() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let Ok(b) = std::fs::read_to_string(root.join("build.rs")) else { return };
+        assert!(b.contains("\"--git-common-dir\""), "the shared git folder is asked for");
+        assert!(b.contains("common.join(\"refs/heads\")") && b.contains("common.join(\"packed-refs\")"), "the branch refs are watched there");
+        assert!(b.contains("Path::new(&git_dir).join(\"HEAD\")"), "HEAD in the worktree's own folder");
+    }
+
     /// A re-run of an older Build run, or one started by hand, never cancels a newer push's
     /// build: each build job's group takes the run's own id then (#693).
     #[test]

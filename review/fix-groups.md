@@ -75,7 +75,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #688 (Low): Opening a Set while AbleCraft runs turns over the log files, pushing out the running window's log
 - #506 (Low - fixed, not yet verified): A launch whose hand-over write fails takes the single-instance socket from the copy still running
-- #731 (Low): In a linked git worktree, new commits don't update the version the program shows
+- #731 (Low - fixed, not yet verified): In a linked git worktree, new commits don't update the version the program shows
 
 ## 33. Plug-in hosting (1 High, 3 Medium, 1 Low)
 
