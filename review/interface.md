@@ -310,10 +310,12 @@ progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(
 
 **Fix:** Run `device_uids_deep` + `forget_devices` on the removed or replaced devices in all three places, and carry the sampler's settings into the pad (or say they are lost).
 
-### - [ ] 722. A library MIDI clip dropped on a filled slot replaces its clip without a word, and ignores the row it was dropped on (Medium)
+### - [x] 722. A library MIDI clip dropped on a filled slot replaces its clip without a word, and ignores the row it was dropped on (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-20 10:58 UTC, commit `156ab2cb` (medium review of part 6a, files as they stand, asked for one part at a time)
+- **Fixed:** 2026-12-20 13:58 UTC, on top of commit `acd22a57`. A new `App::slot_for_drop` picks the slot for a dropped library clip and a dropped sample alike: the row dropped on (a slot or a row of the new-track space) when it exists and is empty, else the next empty slot after it, else any empty one, else a new scene; a filled slot is never written over, and the window says where the clip went.
+- **To verify:** `app::app_tests::a_dropped_clip_keeps_a_filled_slot_and_the_row`: a library clip dropped on a slot with a recorded clip leaves it there and goes into the next slot; dropped on row 3 of the new-track space it lands in row 3. The builder saw it fail writing over the slot.
 
 `src/app.rs:3419`: `want` comes from `DropTarget::Slot(_, s)` with no check against the scene count (the sample branch has one), and line 3425 writes `slots[slot] = Some(clip)` whatever is there; the sample path also overwrites (line 3545). `DropTarget::NewTrackRow(s)` is ignored for MIDI clips, which go to the first empty slot. Example: drag a library clip onto a slot holding a recorded MIDI clip: the recording is gone; drop one on empty row 3 of the new-track area: it lands in row 1.
 

@@ -3478,12 +3478,7 @@ impl App {
                         self.sel.set_clip(Some(ClipSel::Arr(ti, self.song.tracks[ti].arrangement.len() - 1)));
                     }
                     _ => {
-                        let want = if let DropTarget::Slot(_, s) = target { Some(s) } else { None };
-                        let slot = want.or_else(|| self.song.tracks[ti].slots.iter().position(|s| s.is_none())).unwrap_or_else(|| {
-                            self.song.scenes.push(Scene::new(format!("{}", self.song.scenes.len() + 1)));
-                            self.song.fix();
-                            self.song.scenes.len() - 1
-                        });
+                        let slot = self.slot_for_drop(ti, target);
                         self.song.tracks[ti].slots[slot] = Some(clip);
                         self.sel.set_clip(Some(ClipSel::Slot(ti, slot)));
                     }
@@ -3586,21 +3581,7 @@ impl App {
                         self.sel.set_clip(Some(ClipSel::Arr(ti, self.song.tracks[ti].arrangement.len() - 1)));
                     }
                     _ => {
-                        let want = match target {
-                            DropTarget::Slot(_, s) | DropTarget::NewTrackRow(s) => Some(s),
-                            _ => None,
-                        };
-                        let slot = want
-                            .filter(|s| *s < self.song.scenes.len())
-                            .or_else(|| self.song.tracks[ti].slots.iter().position(|s| s.is_none()));
-                        let slot = match slot {
-                            Some(s) => s,
-                            None => {
-                                self.song.scenes.push(Scene::new(format!("{}", self.song.scenes.len() + 1)));
-                                self.song.fix();
-                                self.song.scenes.len() - 1
-                            }
-                        };
+                        let slot = self.slot_for_drop(ti, target);
                         self.song.tracks[ti].slots[slot] = Some(clip);
                         self.sel.set_clip(Some(ClipSel::Slot(ti, slot)));
                     }
@@ -3612,6 +3593,38 @@ impl App {
                 self.changed();
             }
         }
+    }
+
+    /// The slot of track `ti` a dropped clip or sample goes into: the row it was dropped on
+    /// (a slot, or the row of the new-track space) when there is one and it is empty; else the
+    /// first empty slot after it, else any empty one, else a new scene. A filled slot is never
+    /// written over - a recorded clip there was lost without a word - and the drop says where
+    /// it went (#722).
+    fn slot_for_drop(&mut self, ti: usize, target: DropTarget) -> usize {
+        let want = match target {
+            DropTarget::Slot(_, s) | DropTarget::NewTrackRow(s) => Some(s).filter(|s| *s < self.song.scenes.len()),
+            _ => None,
+        };
+        let slots = &self.song.tracks[ti].slots;
+        let empty = |s: usize| slots.get(s).is_some_and(|c| c.is_none());
+        let found = match want {
+            Some(s) if empty(s) => Some(s),
+            Some(s) => (s + 1..slots.len()).find(|&k| empty(k)).or_else(|| (0..s).find(|&k| empty(k))),
+            None => (0..slots.len()).find(|&k| empty(k)),
+        };
+        let slot = match found {
+            Some(s) => s,
+            None => {
+                self.song.scenes.push(Scene::new(format!("{}", self.song.scenes.len() + 1)));
+                self.song.fix();
+                self.song.scenes.len() - 1
+            }
+        };
+        if let Some(w) = want
+            && w != slot {
+                self.notify(&format!("Scene {}'s slot holds a clip: it went into scene {}", w + 1, slot + 1));
+            }
+        slot
     }
 
     pub fn set_sample_dir(&mut self, d: PathBuf) {
@@ -8219,6 +8232,29 @@ mod app_tests {
         // (named with the track: the same millisecond can't give one name)
         let (ua, ub) = (app.song.tracks[a].uid, app.song.tracks[b].uid);
         assert!(pa.contains(&format!(" {ua} ")) && pb.contains(&format!(" {ub} ")), "{pa} {pb}");
+    }
+
+    /// A library clip dropped on a filled slot leaves that clip alone and goes into the next
+    /// empty slot; dropped on a row of the new-track space it lands in that row. It wrote over a
+    /// recorded clip, and the row was ignored (#722).
+    #[test]
+    fn a_dropped_clip_keeps_a_filled_slot_and_the_row() {
+        let mut app = App::for_tests();
+        while app.song.scenes.len() < 4 {
+            app.insert_scene();
+        }
+        let mut lib = Clip::midi("Library Riff", [0, 0, 0], 4.0);
+        lib.notes.push(crate::model::Note { pitch: 72, start: 0.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
+        app.lib_clips.push(("riff.mid".into(), "Library Riff".into(), lib));
+        let k = app.lib_clips.len() - 1;
+        let t = midi_with_clip(&mut app);
+        let recorded = app.song.tracks[t].slots[0].as_ref().unwrap().id;
+        app.add_item(&BrowserItem::Clip(k), DropTarget::Slot(t, 0));
+        assert_eq!(app.song.tracks[t].slots[0].as_ref().map(|c| c.id), Some(recorded), "the recorded clip stays");
+        assert_eq!(app.song.tracks[t].slots[1].as_ref().map(|c| c.name.as_str()), Some("Library Riff"), "the dropped one in the next slot");
+        app.add_item(&BrowserItem::Clip(k), DropTarget::NewTrackRow(2));
+        let nt = app.song.tracks.len() - 1;
+        assert!(app.song.tracks[nt].slots[2].is_some() && app.song.tracks[nt].slots[0].is_none(), "on the new track, in the row it was dropped on");
     }
 
     /// An instrument replaced by another dropped on its track, or swapped out by hot-swap, takes

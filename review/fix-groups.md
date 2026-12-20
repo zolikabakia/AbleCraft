@@ -101,7 +101,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #674 (Medium - fixed, not yet verified): Pasting a copied track can land between a group's header and its members, still in its old group (#545's fix doesn't cover paste)
 - #719 (Medium): Copy and Duplicate Time start with the wrong value when an automation step sits at the range start
 - #721 (Medium - fixed, not yet verified): Group to Drum Kit, replacing an instrument and hot-swap leave automation, clip envelopes and modulators aimed at the removed device
-- #722 (Medium): A library MIDI clip dropped on a filled slot replaces its clip without a word, and ignores the row it was dropped on
+- #722 (Medium - fixed, not yet verified): A library MIDI clip dropped on a filled slot replaces its clip without a word, and ignores the row it was dropped on
 - #723 (Medium): Dragging several picked Arrangement clips moves only the grabbed clip's automation
 - #724 (Medium): Capture Scene copies a frozen track's clip into the new row,, and Unfreeze loses it
 

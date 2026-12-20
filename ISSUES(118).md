@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 616 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 54 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 55 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 8 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 56 | Nothing to verify yet |
+| Open, not fixed (here) | 55 | Nothing to verify yet |
 | Numbered findings | 734 | 616 fully verified (84 %) |
 
 Separately:
@@ -320,7 +320,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 168 | Interface | Medium | The browser does work that grows with the square of the list, every frame | Fixed in part, see #696 | 2026-12-03 14:25 | 2026-12-16 |  |
 | 639 | Interface | Medium | Show Similar Files can leave out the samples in the Places, even the chosen sample's own folder (#76's fix) | Fixed in part, see #695 | 2026-12-16 19:31 | 2026-12-16 |  |
 | 721 | Interface | Medium | Group to Drum Kit, replacing an instrument and hot-swap leave automation, clip envelopes and modulators aimed at the removed device | Fixed, not yet verified | 2026-12-20 10:58 | 2026-12-20 13:53 |  |
-| 722 | Interface | Medium | A library MIDI clip dropped on a filled slot replaces its clip without a word, and ignores the row it was dropped on | Open | 2026-12-20 10:58 |  |  |
+| 722 | Interface | Medium | A library MIDI clip dropped on a filled slot replaces its clip without a word, and ignores the row it was dropped on | Fixed, not yet verified | 2026-12-20 10:58 | 2026-12-20 13:58 |  |
 | 723 | Interface | Medium | Dragging several picked Arrangement clips moves only the grabbed clip's automation | Open | 2026-12-20 10:58 |  |  |
 | 724 | Interface | Medium | Capture Scene copies a frozen track's clip into the new row,, and Unfreeze loses it | Open | 2026-12-20 10:58 |  |  |
 | 725 | Interface | Medium | The Groove Pool's '1/8T' Base sets a 1/16-triplet grid | Open | 2026-12-20 11:02 |  |  |
