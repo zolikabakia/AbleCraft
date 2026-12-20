@@ -124,19 +124,25 @@ mod sys {
     const EGL_DRAW: i32 = 0x3059;
     const EGL_READ: i32 = 0x305A;
 
+    type GetPtr = unsafe extern "C" fn() -> *mut c_void;
+    type GetSurface = unsafe extern "C" fn(i32) -> *mut c_void;
+    type EglMake = unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void, *mut c_void) -> u32;
+    type GetDrawable = unsafe extern "C" fn() -> c_ulong;
+    type GlxMake = unsafe extern "C" fn(*mut c_void, c_ulong, c_ulong, *mut c_void) -> c_int;
+
     struct Egl {
-        display: unsafe extern "C" fn() -> *mut c_void,
-        surface: unsafe extern "C" fn(i32) -> *mut c_void,
-        context: unsafe extern "C" fn() -> *mut c_void,
-        make: unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void, *mut c_void) -> u32,
+        display: GetPtr,
+        surface: GetSurface,
+        context: GetPtr,
+        make: EglMake,
     }
 
     struct Glx {
-        display: unsafe extern "C" fn() -> *mut c_void,
-        draw: unsafe extern "C" fn() -> c_ulong,
-        read: unsafe extern "C" fn() -> c_ulong,
-        context: unsafe extern "C" fn() -> *mut c_void,
-        make: unsafe extern "C" fn(*mut c_void, c_ulong, c_ulong, *mut c_void) -> c_int,
+        display: GetPtr,
+        draw: GetDrawable,
+        read: GetDrawable,
+        context: GetPtr,
+        make: GlxMake,
     }
 
     /// A symbol of the first of `libs` already loaded that has it.
@@ -160,10 +166,10 @@ mod sys {
             // SAFETY: each pointer is the named EGL entry point, whose signature is the one given
             unsafe {
                 Some(Egl {
-                    display: std::mem::transmute::<*mut c_void, _>(sym(&libs, c"eglGetCurrentDisplay")?),
-                    surface: std::mem::transmute::<*mut c_void, _>(sym(&libs, c"eglGetCurrentSurface")?),
-                    context: std::mem::transmute::<*mut c_void, _>(sym(&libs, c"eglGetCurrentContext")?),
-                    make: std::mem::transmute::<*mut c_void, _>(sym(&libs, c"eglMakeCurrent")?),
+                    display: std::mem::transmute::<*mut c_void, GetPtr>(sym(&libs, c"eglGetCurrentDisplay")?),
+                    surface: std::mem::transmute::<*mut c_void, GetSurface>(sym(&libs, c"eglGetCurrentSurface")?),
+                    context: std::mem::transmute::<*mut c_void, GetPtr>(sym(&libs, c"eglGetCurrentContext")?),
+                    make: std::mem::transmute::<*mut c_void, EglMake>(sym(&libs, c"eglMakeCurrent")?),
                 })
             }
         })
@@ -177,11 +183,11 @@ mod sys {
             // SAFETY: each pointer is the named GLX entry point, whose signature is the one given
             unsafe {
                 Some(Glx {
-                    display: std::mem::transmute::<*mut c_void, _>(sym(&libs, c"glXGetCurrentDisplay")?),
-                    draw: std::mem::transmute::<*mut c_void, _>(sym(&libs, c"glXGetCurrentDrawable")?),
-                    read: std::mem::transmute::<*mut c_void, _>(sym(&libs, c"glXGetCurrentReadDrawable")?),
-                    context: std::mem::transmute::<*mut c_void, _>(sym(&libs, c"glXGetCurrentContext")?),
-                    make: std::mem::transmute::<*mut c_void, _>(sym(&libs, c"glXMakeContextCurrent")?),
+                    display: std::mem::transmute::<*mut c_void, GetPtr>(sym(&libs, c"glXGetCurrentDisplay")?),
+                    draw: std::mem::transmute::<*mut c_void, GetDrawable>(sym(&libs, c"glXGetCurrentDrawable")?),
+                    read: std::mem::transmute::<*mut c_void, GetDrawable>(sym(&libs, c"glXGetCurrentReadDrawable")?),
+                    context: std::mem::transmute::<*mut c_void, GetPtr>(sym(&libs, c"glXGetCurrentContext")?),
+                    make: std::mem::transmute::<*mut c_void, GlxMake>(sym(&libs, c"glXMakeContextCurrent")?),
                 })
             }
         })
