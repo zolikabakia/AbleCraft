@@ -57,10 +57,12 @@ progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(
 
 **Fix:** Check `drop_ok(item, ti)` before `add_item` for track, slot and lane targets, and refuse frozen or group tracks in `add_item`, `clip_to_arrangement` and `duplicate_selected`'s Slot branch.
 
-### - [ ] 670. Delete or Cut from an Arrangement clip's right-click menu also removes the Ctrl-picked clips (Medium)
+### - [x] 670. Delete or Cut from an Arrangement clip's right-click menu also removes the Ctrl-picked clips (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 6a, interface: main views)
+- **Fixed:** 2026-12-20 12:41 UTC, on top of commit `7792f290`. A right-click on an Arrangement clip that isn't among the Ctrl-picked clips clears that pick first, as a left click does, so its menu's Delete and Cut take that clip alone.
+- **To verify:** `arrange::menu_delete_tests::a_right_clicked_clips_delete_leaves_the_picked_ones`: two clips Ctrl-picked, a third right-clicked and Delete chosen: only the third goes. The builder saw it fail with the clearing off (all three went).
 
 `src/arrange.rs:807`: A left click on an unpicked clip clears `multi` (lines 723-726), but the right-click path doesn't, and `delete_selected` removes `sel.multi()` plus the focused clip. Example: Ctrl+click clips A and B, right-click clip C on another lane, choose Delete: A, B and C are deleted.
 

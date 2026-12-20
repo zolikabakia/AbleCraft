@@ -805,6 +805,12 @@ impl App {
                     }
                 }
                 if resp.secondary_clicked() {
+                    // (a right-click on a clip that isn't among the Ctrl-picked ones picks it
+                    // alone, as a left click does: its menu's Delete or Cut took the others
+                    // too - #670)
+                    if !self.sel.multi().contains(&(ti, ci)) {
+                        self.sel.multi_mut().clear();
+                    }
                     self.sel.set_clip(Some(ClipSel::Arr(ti, ci)));
                     self.sel.set_track(tr);
                     self.sel.notes_mut().clear();
@@ -3361,6 +3367,34 @@ mod menu_delete_tests {
         drop(view);
         let starts: Vec<f64> = app.song.tracks[a].arrangement.iter().map(|c| c.start).collect();
         assert_eq!(starts, vec![4.0, 8.0], "the first clip is gone, the others stay");
+    }
+
+    /// Two clips Ctrl-picked, then another right-clicked and Delete chosen from its menu: only
+    /// that clip goes - the picked ones went too (#670).
+    #[test]
+    fn a_right_clicked_clips_delete_leaves_the_picked_ones() {
+        let (mut app, mut h) = arrange();
+        let a = app.song.add_track(TrackKind::Midi, 0);
+        for b in [0.0, 4.0, 8.0] {
+            app.song.tracks[a].arrangement.push(ArrClip::new(b, 4.0, Clip::midi("c", [90, 90, 90], 4.0)));
+        }
+        app.finish_edit();
+        let mut view = |ui: &mut egui::Ui| app.arrange_view(ui);
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        drop(view);
+        // the first two picked with Ctrl
+        *app.sel.multi_mut() = vec![(a, 0), (a, 1)];
+        app.sel.set_clip(Some(ClipSel::Arr(a, 1)));
+        let lane = lane_of(&app, a);
+        let at = egui::pos2(x_of(&app, lane, 9.0), lane.center().y);
+        let mut view = |ui: &mut egui::Ui| app.arrange_view(ui);
+        h.click(at, true, &mut view);
+        assert!(h.click_label("Delete", &mut view), "the clip's menu shows Delete: {:?}", h.labels());
+        h.frame(vec![], &mut view);
+        drop(view);
+        let starts: Vec<f64> = app.song.tracks[a].arrangement.iter().map(|c| c.start).collect();
+        assert_eq!(starts, vec![0.0, 4.0], "only the right-clicked clip is gone");
     }
 
     #[test]
