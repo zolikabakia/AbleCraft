@@ -961,9 +961,6 @@ fn str_read(x: &StrVoice, idx: usize) -> f32 {
     if !x.wrapped && idx >= x.w && idx < x.clean_from { 0.0 } else { x.buf[idx] }
 }
 
-#[cfg(test)]
-thread_local!(static STR_NOTE_WRITES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
-
 /// A plucked string: a burst of noise circulating in a tuned delay loop that loses its highs
 /// on every pass, followed by a resonant body.
 pub struct StringSynth {
@@ -1033,8 +1030,6 @@ impl Plugin for StringSynth {
                 // (only the pluck is written: the rest of the string reads as silence until the
                 // loop has written it - `str_read`)
                 *x = StrVoice { note, on: true, held: true, len, w: 0, lp: 0.0, level: 1.0, quiet: 0, buf: std::mem::take(&mut x.buf), clean_from: STR_MAX - n, wrapped: false };
-                #[cfg(test)]
-                STR_NOTE_WRITES.with(|c| c.set(c.get() + n));
                 // the pluck: noise, with a notch where the string is plucked (a comb)
                 let amp = vel as f32 / 127.0;
                 let off = ((len * pos) as usize).max(1);
@@ -1366,16 +1361,24 @@ mod tests {
     fn a_string_note_on_writes_only_its_pluck() {
         let mut st = StringSynth::new();
         st.prepare(48_000.0, 256, 2);
+        // every string filled with a marker: whatever writes to a string - a pluck, the loop, a
+        // clear however it is done - changes the samples it writes
+        const MARK: f32 = 0.123_456_7;
+        for v in st.v.iter_mut() {
+            v.buf.iter_mut().for_each(|s| *s = MARK);
+        }
         // a hundred low note-ons in one block
-        STR_NOTE_WRITES.with(|c| c.set(0));
         for k in 0..100usize {
             st.note_on(k, 28 + (k % 3) as u8, 100);
         }
         let mut io = vec![vec![0.0f32; 256]; 2];
         st.process(&mut io, 256);
-        let writes = STR_NOTE_WRITES.with(|c| c.get());
+        let written: usize = st.v.iter().map(|v| v.buf.iter().filter(|s| **s != MARK).count()).sum();
+        // (each string: at most its pluck, written again on each steal, and the block's samples
+        // of the loop - the whole 16,384-sample string cleared would be about twelve times that)
         let n = (48_000.0 / mtof(28.0)) as usize;
-        assert!(writes <= 100 * (n + 2), "{writes} samples written for 100 note-ons (a pluck is {n})");
+        let most = st.v.len() * (n + 2 + 256);
+        assert!(written <= most, "{written} samples of the strings written for 100 note-ons (at most {most}: a pluck is {n})");
         // a string full of an earlier note's samples plays a new note as a cleared one does
         let play = |clear: bool| -> Vec<f32> {
             let mut st = StringSynth::new();
