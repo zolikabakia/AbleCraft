@@ -3217,7 +3217,11 @@ impl App {
             return true;
         }
         let new_uid = d.uid;
+        // (the lanes, clip envelopes and modulators aimed at the device swapped out go with it:
+        // left aimed at a device that was gone, they were kept and saved - #721)
+        let gone = crate::model::device_uids_deep(&t.devices[i]);
         t.devices[i] = d;
+        crate::model::forget_devices(t, &gone);
         // hot-swap stays on for the new device, so presets can be tried one after another
         self.hot_swap = Some((tr, new_uid));
         self.sel.set_device(Some(i));
@@ -3274,7 +3278,10 @@ impl App {
         let Some(tr) = self.song.track_mut(r) else { return };
         let after_midi_fx = tr.devices.iter().take_while(|x| crate::fx::is_midi_fx(&x.kind)).count();
         if d.is_instrument() {
+            // (what aimed at the instrument replaced goes with it - #721)
+            let gone: Vec<u64> = tr.devices.iter().filter(|x| x.is_instrument() || playing_instruments.contains(&x.uid)).flat_map(crate::model::device_uids_deep).collect();
             tr.devices.retain(|x| !x.is_instrument() && !playing_instruments.contains(&x.uid));
+            crate::model::forget_devices(tr, &gone);
             let at = tr.devices.iter().take_while(|x| crate::fx::is_midi_fx(&x.kind)).count();
             tr.devices.insert(at, d);
             // a track still called "N MIDI" takes the instrument's name
@@ -8212,6 +8219,33 @@ mod app_tests {
         // (named with the track: the same millisecond can't give one name)
         let (ua, ub) = (app.song.tracks[a].uid, app.song.tracks[b].uid);
         assert!(pa.contains(&format!(" {ua} ")) && pb.contains(&format!(" {ub} ")), "{pa} {pb}");
+    }
+
+    /// An instrument replaced by another dropped on its track, or swapped out by hot-swap, takes
+    /// its automation lanes with it: they were left aimed at a device that was gone, and saved
+    /// (#721).
+    #[test]
+    fn a_replaced_device_takes_its_automation_with_it() {
+        let lane = |dev: u64| crate::model::AutoLane { target: AutoTarget::Device { dev, param: 0 }, points: vec![crate::model::AutoPoint { beat: 0.0, value: 0.5, curve: 0.0 }], unlinked: 0.0 };
+        let aimed_at = |app: &App, t: usize, dev: u64| app.song.tracks[t].auto.iter().any(|l| matches!(l.target, AutoTarget::Device { dev: d, .. } if d == dev));
+        // replaced by an instrument dropped on the track
+        let mut app = App::for_tests();
+        let t = app.song.add_track(TrackKind::Midi, app.song.tracks.len());
+        let old = app.song.device("drum_sampler").unwrap();
+        let ou = old.uid;
+        app.song.tracks[t].devices.push(old);
+        app.song.tracks[t].auto.push(lane(ou));
+        let synth = app.song.device("subtractive_synth").unwrap();
+        app.place_device(synth, DropTarget::Track(TrackRef::Track(t)));
+        assert!(!app.song.tracks[t].devices.iter().any(|d| d.uid == ou), "the old instrument is gone");
+        assert!(!aimed_at(&app, t, ou), "and its lane with it");
+        // swapped out by hot-swap
+        let su = app.song.tracks[t].devices.iter().find(|d| d.kind == "subtractive_synth").unwrap().uid;
+        app.song.tracks[t].auto.push(lane(su));
+        app.hot_swap = Some((TrackRef::Track(t), su));
+        let other = app.song.device("subtractive_synth").unwrap();
+        assert!(app.hot_swap_with(other), "swapped");
+        assert!(!aimed_at(&app, t, su), "the swapped-out synth's lane is gone");
     }
 
     /// Collect All and Save keeps two different samples of one name and size apart: the second

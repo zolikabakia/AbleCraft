@@ -226,10 +226,16 @@ impl App {
                             4 => {
                                 if let Some(mut kit) = rack {
                                     let dv = t.devices.remove(di);
+                                    // (the lanes, clip envelopes and modulators aimed at the device
+                                    // replaced go with it - left aimed at it, they were kept and
+                                    // saved - and its own settings don't come along: said - #721)
+                                    let gone = crate::model::device_uids_deep(&dv);
+                                    crate::model::forget_devices(t, &gone);
                                     let mut pads = vec![None; crate::fx::KIT_PADS];
                                     pads[crate::fx::KIT_FIRST_SHOWN as usize] = dv.sample.clone();
                                     kit.pads = pads;
                                     kit.preset = dv.display_name();
+                                    said = Some(format!("{} is now a drum kit, its sample on the first pad (C1); its own settings - tuning, envelope, filter - and its automation stay behind.", dv.display_name()));
                                     t.devices.insert(di, kit);
                                 }
                             }
@@ -255,7 +261,7 @@ impl App {
                         }
                     }
                     // (a refused Ungroup or move changed nothing: no undo step)
-                    let refused = said.as_deref().is_some_and(|s| s.ends_with("the rack stays.") || s.ends_with("it stays out of racks.") || s.starts_with(MOVE_REFUSED));
+                    let refused = said.as_deref().is_some_and(|s| s.ends_with("the rack stays.") || s.ends_with("it stays out of racks.") || s.ends_with("it can't become a drum kit.") || s.starts_with(MOVE_REFUSED));
                     if let Some(s) = said {
                         self.notify(&s);
                     }

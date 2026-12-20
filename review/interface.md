@@ -299,10 +299,12 @@ progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(
 
 **Fix:** put the target's own folder and the Places first, or take a fair share from each source, instead of an alphabetical `truncate`.
 
-### - [ ] 721. Group to Drum Kit, replacing an instrument and hot-swap leave automation, clip envelopes and modulators aimed at the removed device (Medium)
+### - [x] 721. Group to Drum Kit, replacing an instrument and hot-swap leave automation, clip envelopes and modulators aimed at the removed device (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-20 10:58 UTC, commit `156ab2cb` (medium review of part 6a, files as they stand, asked for one part at a time)
+- **Fixed:** 2026-12-20 13:53 UTC, on top of commit `4c906a49`. Group to Drum Kit, `place_device`'s instrument replacement and hot-swap each run `device_uids_deep` + `forget_devices` on the device they remove or replace, so its lanes, clip envelopes and modulator targets go with it; Group to Drum Kit says the device's own settings and automation stay behind. (Also: #671's refusal no longer makes an empty undo step.)
+- **To verify:** `app::app_tests::a_replaced_device_takes_its_automation_with_it`: a sampler with an automation lane replaced by a dropped synth, then that synth hot-swapped: each old device's lane is gone. The builder saw each case fail without its call. (Group to Drum Kit's part runs in the device panel: by reading, and a try-out.)
 
 `src/detail.rs:222`: Delete calls `forget_devices`, but Group to Drum Kit (case 4, `t.devices.remove(di)`), `place_device`'s instrument replacement (`tr.devices.retain(..)`, app.rs:3232) and hot-swap (`t.devices[i] = d` with a new uid, app.rs:3169) don't. Group to Drum Kit also drops the sampler's settings (tuning, envelope, filter) and keeps only the sample. Example: automate a Sampler's filter, then Group to Drum Kit or drop a new instrument over it: the old lane stays, aimed at a missing device, can't be cleared through the device, and is saved in the Set.
 
