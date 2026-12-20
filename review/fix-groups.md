@@ -103,7 +103,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #721 (Medium - fixed, not yet verified): Group to Drum Kit, replacing an instrument and hot-swap leave automation, clip envelopes and modulators aimed at the removed device
 - #722 (Medium - fixed, not yet verified): A library MIDI clip dropped on a filled slot replaces its clip without a word, and ignores the row it was dropped on
 - #723 (Medium): Dragging several picked Arrangement clips moves only the grabbed clip's automation
-- #724 (Medium): Capture Scene copies a frozen track's clip into the new row,, and Unfreeze loses it
+- #724 (Medium - fixed, not yet verified): Capture Scene copies a frozen track's clip into the new row,, and Unfreeze loses it
 
 ## 6. Interface details (4 Medium, 11 Low)
 

@@ -330,10 +330,12 @@ progress and the Work list of every finding are in [`ISSUES(118).md`](../ISSUES(
 
 **Fix:** With Lock Envelopes off, call `move_clip_automation` for every track in the group by the same `d`.
 
-### - [ ] 724. Capture Scene copies a frozen track's clip into the new row,, and Unfreeze loses it (Medium)
+### - [x] 724. Capture Scene copies a frozen track's clip into the new row,, and Unfreeze loses it (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-20 10:58 UTC, commit `156ab2cb` (medium review of part 6a, files as they stand, asked for one part at a time)
+- **Fixed:** 2026-12-20 14:07 UTC, on top of commit `30be5dc2`. `capture_scene` keeps the row each clip plays in; for a frozen track it writes the kept original's clip of that row (a copy with its own id) into the original's new row too, so Unfreeze brings the captured row back; the track's own row gets its render as before.
+- **To verify:** `app::app_tests::a_captured_frozen_tracks_clip_survives_unfreeze`: a frozen track playing its render, Capture Scene, Unfreeze: the new row holds the track's original clip. The builder saw it fail without writing into the kept original (the row came back empty).
 
 `src/app.rs:2423`: `capture_scene` writes `self.song.tracks[t].slots[at] = c` for every track, frozen ones included, while paste and `move_session_clip` refuse frozen tracks; `unfreeze_track` puts back `orig.slots`, whose new row is empty. Example: play a clip on a frozen track, Capture Scene: the new scene shows it; Unfreeze: that row is empty on the track.
 

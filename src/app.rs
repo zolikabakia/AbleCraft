@@ -2416,13 +2416,14 @@ impl App {
 
     /// A new scene holding the clips that are playing now.
     pub fn capture_scene(&mut self) {
-        let playing: Vec<Option<Clip>> = self
+        // (each playing clip, and the row it plays in)
+        let playing: Vec<Option<(usize, Clip)>> = self
             .song
             .tracks
             .iter()
             .map(|t| {
                 let ps = self.rv.tracks.get(&t.uid).and_then(|v| v.playing)?;
-                t.slots.get(ps.slot).cloned().flatten()
+                t.slots.get(ps.slot).cloned().flatten().map(|c| (ps.slot, c))
             })
             .collect();
         if playing.iter().all(|c| c.is_none()) {
@@ -2432,12 +2433,24 @@ impl App {
         let at = self.song.scenes.len();
         self.song.scenes.push(Scene { tempo: Some(self.song.tempo), ..Scene::new(format!("Captured {}", at + 1)) });
         self.song.fix();
+        // (each copy a clip of its own: sharing the original's id, edits would follow it)
+        let fresh = |mut c: Clip| {
+            c.id = crate::model::new_clip_id();
+            c
+        };
         for (t, c) in playing.into_iter().enumerate() {
-            // (each copy a clip of its own: sharing the original's id, edits would follow it)
-            self.song.tracks[t].slots[at] = c.map(|mut c| {
-                c.id = crate::model::new_clip_id();
-                c
-            });
+            let Some((row, c)) = c else { continue };
+            let tr = &mut self.song.tracks[t];
+            // a frozen track: its kept original gets its own clip of that row in the new row too -
+            // Unfreeze puts the original's rows back, and the captured clip was lost (#724)
+            if let Some(fz) = tr.frozen.as_deref_mut() {
+                let orig = fz.slots.get(row).cloned().flatten();
+                if fz.slots.len() <= at {
+                    fz.slots.resize(at + 1, None);
+                }
+                fz.slots[at] = orig.map(fresh);
+            }
+            tr.slots[at] = Some(fresh(c));
         }
         self.notify("Captured the playing clips as a new scene");
         self.changed();
@@ -10109,6 +10122,27 @@ mod app_tests {
         let s = app.song.scenes.len() - 1;
         let copy = app.song.tracks[t].slots[s].as_ref().expect("captured");
         assert_ne!(copy.id, id);
+    }
+
+    /// Capture Scene with a frozen track playing: after Unfreeze its new row still holds its
+    /// own clip - the original's rows came back without it (#724).
+    #[test]
+    fn a_captured_frozen_tracks_clip_survives_unfreeze() {
+        let mut app = App::for_tests();
+        let t = midi_with_clip(&mut app);
+        let uid = app.song.tracks[t].uid;
+        app.song.tracks[t].slots[0].as_mut().unwrap().name = "original".into();
+        // frozen: the original kept aside, the track playing its render
+        let kept = app.song.tracks[t].clone();
+        app.song.tracks[t].frozen = Some(Box::new(kept));
+        app.song.tracks[t].slots[0].as_mut().unwrap().name = "render".into();
+        let id = app.song.tracks[t].slots[0].as_ref().unwrap().id;
+        app.rv.tracks.insert(uid, TrackView { playing: Some(crate::engine::PlayState { slot: 0, origin: 0.0, started_at: 0.0, clip: id }), ..Default::default() });
+        app.capture_scene();
+        let s = app.song.scenes.len() - 1;
+        assert_eq!(app.song.tracks[t].slots[s].as_ref().map(|c| c.name.as_str()), Some("render"), "the frozen track's row plays its render");
+        app.unfreeze_track(t);
+        assert_eq!(app.song.tracks[t].slots.get(s).cloned().flatten().map(|c| c.name), Some("original".to_string()), "after Unfreeze the captured row holds the original clip");
     }
 
     /// Locate Missing Samples is an edit like any other: an undo step and the unsaved mark
