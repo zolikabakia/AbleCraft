@@ -125,6 +125,9 @@ impl MidiFxState {
         self.pending.clear();
         self.held.clear();
         self.latched.clear();
+        // (Latch's keys down too: a key's note-off lost at Stop left its pitch there, and Latch
+        // never let go of a chord again - #702)
+        self.down.clear();
         self.echo_copies.clear();
         self.sounding = None;
         self.next_step = None;
@@ -1697,6 +1700,8 @@ fn let_go_timed(st: &mut MidiFxState, evs: &mut Vec<Ev>) {
         put(Ev { offset: 0, on: false, pitch, vel: 0, id });
     }
     st.held.clear();
+    // (and the keys Latch counts as down: switched on again, it starts with none - #702)
+    st.down.clear();
     st.echo_copies.clear();
     st.next_step = None;
     st.step = 0;
@@ -7417,6 +7422,37 @@ mod midi_fx_tests {
         // every arpeggio note is ended
         let offs = out.iter().filter(|e| !e.1).count();
         assert!(offs >= 2);
+    }
+
+    /// Stop (or Latch switched off) while a key is down: that key's note-off never comes, and
+    /// Latch still let go of each chord when the next began - it waited for the key for good,
+    /// stacking every later chord (#702).
+    #[test]
+    fn latch_lets_go_again_after_a_stop_with_a_key_down() {
+        let p = crate::fx::create("midi_latch").unwrap();
+        for stop in [false, true] {
+            let mut st = MidiFxState::default();
+            let ev = |on: bool, pitch: u8| Ev { offset: 0, on, pitch, vel: if on { 100 } else { 0 }, id: pitch as u32 };
+            let mut f = 0u64;
+            let mut step = |st: &mut MidiFxState, evs: Vec<Ev>| {
+                let mut evs = evs;
+                midi_fx_timed_apply("midi_latch", &*p, st, 120.0, 48_000.0, f, CHUNK, &mut evs);
+                f += CHUNK as u64;
+                evs
+            };
+            step(&mut st, vec![ev(true, 60)]);
+            // Stop, or Latch switched off - the key's note-off is lost either way
+            if stop {
+                st.forget_notes();
+            } else {
+                let mut out = vec![];
+                let_go_timed(&mut st, &mut out);
+            }
+            step(&mut st, vec![ev(true, 64)]);
+            step(&mut st, vec![ev(false, 64)]);
+            let out = step(&mut st, vec![ev(true, 67)]);
+            assert!(out.iter().any(|e| !e.on && e.pitch == 64), "stop {stop}: the next chord lets the last go: {:?}", out.iter().map(|e| (e.on, e.pitch)).collect::<Vec<_>>());
+        }
     }
 
     #[test]

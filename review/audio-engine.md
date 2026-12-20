@@ -73,10 +73,12 @@ count a busy lock as an input underrun.
 
 **Fix:** Return early from `process_rack`, leaving `buf` as it is, when `d.chains` is empty and the rack isn't an instrument rack (or skip the call in `run_devices_tuned`).
 
-### - [ ] 702. After Stop, or switching Latch off, while a key is down, Latch never lets go of its notes again (Medium)
+### - [x] 702. After Stop, or switching Latch off, while a key is down, Latch never lets go of its notes again (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-20 10:29 UTC, commit `156ab2cb` (medium review of part 1, files as they stand, asked for one part at a time)
+- **Fixed:** 2026-12-20 11:49 UTC, on top of commit `f0647afa`. `MidiFxState::forget_notes` (Stop, the end of a render) and `let_go_timed` (Latch switched off) clear the keys Latch counts as down (`mfx.down`) with the rest.
+- **To verify:** `engine::midi_fx_tests::latch_lets_go_again_after_a_stop_with_a_key_down`: a key held through Stop, and through Latch switched off, then two chords: the second lets the first go. The builder saw each case fail without its line.
 
 `src/engine.rs:124`: `forget_notes` and `let_go_timed` (line 1680) clear `held` and `latched` but not `mfx.down`. Stop also clears `live_held`, so that key's note-off is dropped in `render_chunk` (line 3942) and never reaches the Latch; its pitch stays in `down`, so the `st.down.is_empty()` check (line 2046) never passes again. Example: hold C on a track with Latch (non-toggle), press Stop, release C; play, press chord A, release, press chord B: A is never let go, and every later chord stacks up until the next Stop.
 

@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 616 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 29 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 30 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 8 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 81 | Nothing to verify yet |
+| Open, not fixed (here) | 80 | Nothing to verify yet |
 | Numbered findings | 734 | 616 fully verified (84 %) |
 
 Separately:
@@ -282,7 +282,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 21 | Audio engine | Medium | The output waits on a lock shared with the input callback | Fixed, not yet verified | 2026-12-03 13:10 | 2026-12-08 15:20 |  |
 | 220 | Audio engine | Medium | After the output device changes rate, recording runs at the wrong speed again | Fixed, not yet verified | 2026-12-04 06:00 | 2026-12-04 07:33 |  |
 | 701 | Audio engine | Medium | An Audio Effect Rack with no chains silences its track | Fixed, not yet verified | 2026-12-20 10:29 | 2026-12-20 11:44 |  |
-| 702 | Audio engine | Medium | After Stop, or switching Latch off, while a key is down, Latch never lets go of its notes again | Open | 2026-12-20 10:29 |  |  |
+| 702 | Audio engine | Medium | After Stop, or switching Latch off, while a key is down, Latch never lets go of its notes again | Fixed, not yet verified | 2026-12-20 10:29 | 2026-12-20 11:49 |  |
 | 703 | Audio engine | Medium | Pitch in 'drop' range mode throws away note-offs, so a note hangs when the range or transpose changes while it is held | Open | 2026-12-20 10:29 |  |  |
 | 704 | Audio engine | Medium | MIDI Echo and Strum time a copy's note-off from the setting at release, so it can come before its note-on and the note hangs | Open | 2026-12-20 10:29 |  |  |
 | 705 | Audio engine | Medium | A plug-in inside a rack chain or a drum-kit return opens no editor and its devices get no meter or scope | Open | 2026-12-20 10:29 |  |  |
