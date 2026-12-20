@@ -2558,35 +2558,26 @@ impl Song {
                 }
             }
         }
-        fn retarget(ds: &mut [Device], map: &[(u64, u64)]) {
-            let to = |u: u64| map.iter().find(|m| m.0 == u).map_or(u, |m| m.1);
-            for d in ds {
-                if let Some(t) = d.mod_target.as_mut() {
-                    t.0 = to(t.0);
-                }
-                for t in d.mod_more.iter_mut() {
-                    t.0 = to(t.0);
-                }
-                for c in d.chains.iter_mut().chain(d.kit_returns.iter_mut()) {
-                    retarget(&mut c.devices, map);
-                }
-            }
-        }
         let mut map = vec![];
         walk(self, ds, &mut map);
-        retarget(ds, &map);
+        retarget_mods(ds, &map);
         map
     }
 
     /// A copied track's devices get new ids, its lanes and clip envelopes following - and the
     /// same for a frozen track's kept original, so Unfreeze on the copy brings back devices of
-    /// its own, not the source track's.
-    pub fn renew_copy_ids(&mut self, t: &mut Track) {
+    /// its own, not the source track's. `from` is the id of the track it was copied from (`t`
+    /// already has its new one): a modulator on the track's own volume or pan names its track,
+    /// so it follows to the copy (#662).
+    pub fn renew_copy_ids(&mut self, t: &mut Track, from: u64) {
+        let own = [(from, t.uid)];
         let map = self.renew_device_ids(&mut t.devices);
+        retarget_mods(&mut t.devices, &own);
         remap_track(t, &map);
         if let Some(fz) = t.frozen.as_deref_mut() {
             fz.uid = t.uid;
             let map = self.renew_device_ids(&mut fz.devices);
+            retarget_mods(&mut fz.devices, &own);
             remap_track(fz, &map);
         }
     }
@@ -2643,10 +2634,11 @@ impl Song {
             }
         }
         for (k, mut t) in block.into_iter().enumerate() {
+            let from = t.uid;
             t.uid = to(t.uid).unwrap_or(t.uid);
             t.group = if k == 0 { root_group } else { t.group.and_then(to).or(root_group) };
             keys(&mut t.devices, &to);
-            self.renew_copy_ids(&mut t);
+            self.renew_copy_ids(&mut t, from);
             t.fresh_clip_ids();
             self.tracks.insert(at + k, t);
         }
@@ -3491,6 +3483,23 @@ fn clips_in(clips: &[ArrClip], a: f64, b: f64) -> Vec<ArrClip> {
             c
         })
         .collect()
+}
+
+/// Modulators in `ds` (inside racks and kit returns too) pointed by `map`'s (old, new) ids: at
+/// renewed devices, or a copied track's own mixer.
+fn retarget_mods(ds: &mut [Device], map: &[(u64, u64)]) {
+    let to = |u: u64| map.iter().find(|m| m.0 == u).map_or(u, |m| m.1);
+    for d in ds {
+        if let Some(t) = d.mod_target.as_mut() {
+            t.0 = to(t.0);
+        }
+        for t in d.mod_more.iter_mut() {
+            t.0 = to(t.0);
+        }
+        for c in d.chains.iter_mut().chain(d.kit_returns.iter_mut()) {
+            retarget_mods(&mut c.devices, map);
+        }
+    }
 }
 
 /// A copied track's lanes - its automation, and every clip's envelopes (slots, timeline, take
@@ -6093,11 +6102,39 @@ mod repair_tests {
         s.tracks[a].devices = vec![d];
         s.tracks[a].frozen = Some(Box::new(fz));
         let mut copy = s.tracks[a].clone();
+        let from = copy.uid;
         copy.uid = s.uid();
-        s.renew_copy_ids(&mut copy);
+        s.renew_copy_ids(&mut copy, from);
         let old = s.tracks[a].frozen.as_ref().unwrap().devices[0].uid;
         assert_ne!(copy.frozen.as_ref().unwrap().devices[0].uid, old);
         assert_ne!(copy.devices[0].uid, s.tracks[a].devices[0].uid);
+    }
+
+    /// A copied track's modulator mapped to its own volume (or pan) moves its copy's, not the
+    /// source track's - in its frozen original too (#662).
+    #[test]
+    fn a_copied_track_modulates_its_own_mixer() {
+        let mut s = Song::empty();
+        let a = s.add_track(TrackKind::Midi, 0);
+        let src = s.tracks[a].uid;
+        let mut lfo = s.device("mod_lfo").unwrap();
+        lfo.mod_target = Some((src, 0));
+        lfo.mod_more = vec![(src, 1)];
+        let mut fz = s.tracks[a].clone();
+        fz.devices = vec![lfo.clone()];
+        s.tracks[a].devices = vec![lfo];
+        s.tracks[a].frozen = Some(Box::new(fz));
+        let block = s.track_block(a);
+        s.insert_track_block(a + 1, block, None);
+        let copy = &s.tracks[a + 1];
+        assert_ne!(copy.uid, src);
+        let d = &copy.devices[0];
+        assert_eq!(d.mod_target.map(|t| t.0), Some(copy.uid), "its volume: the copy's");
+        assert_eq!(d.mod_more.first().map(|t| t.0), Some(copy.uid), "its pan: the copy's");
+        let fd = &copy.frozen.as_ref().unwrap().devices[0];
+        assert_eq!(fd.mod_target.map(|t| t.0), Some(copy.uid), "the frozen original's too");
+        // the source keeps its own
+        assert_eq!(s.tracks[a].devices[0].mod_target.map(|t| t.0), Some(src));
     }
 
     /// Expression points from a file come out finite, within the note and in order, so a drag

@@ -18,10 +18,12 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 **Fix:** Set `o.delay_ms = 0.0` in the render copy (and in `render_track` for Freeze).
 
-### - [ ] 662. A copied track loses any modulator mapped to its own volume or pan (Medium)
+### - [x] 662. A copied track loses any modulator mapped to its own volume or pan (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 5, song model and editing)
+- **Fixed:** 2026-12-20 16:36 UTC, on top of commit dbb67e33. Song::renew_copy_ids takes the id of the track copied from and points modulators naming it (the track's own volume or pan) at the copy, in its frozen original too; every caller (Duplicate, Paste, template track, Duplicate Return, insert_track_block) passes it
+- **To verify:** model::repair_tests::a_copied_track_modulates_its_own_mixer (fails without the fix: the copy's LFO still names the source track)
 
 `src/model.rs:2645`: The engine treats a target whose id is the hosting track's uid as its mixer (engine.rs:2370). `insert_track_block` (and the template-track drop at app.rs:3345) gives the track a new uid before `renew_copy_ids`, and `renew_device_ids` remaps only device ids, so `mod_target`/`mod_more` still name the source track. Example: a track's LFO is mapped to its own Volume; duplicate the track and the copy's volume no longer pulses.
 

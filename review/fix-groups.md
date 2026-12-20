@@ -91,7 +91,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Run every insert, paste, drop and ungroup through the same placement rules (group block, chain order, frozen tracks), and remap ids and curves in full.
 
-- #662 (Medium): A copied track loses any modulator mapped to its own volume or pan
+- #662 (Medium - fixed, not yet verified): A copied track loses any modulator mapped to its own volume or pan
 - #663 (Medium): Duplicate Loop on a MIDI clip with Loop off and an End marker adds a half that never plays
 - #664 (Medium): Ungroup of a rack can put a MIDI effect after the instrument, where it does nothing (#404's fix doesn't check the order)
 - #665 (Medium): Copy, Paste and Duplicate Time straighten bent automation

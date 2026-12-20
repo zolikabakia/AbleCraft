@@ -2607,10 +2607,11 @@ impl App {
         }
         if let Some(t) = self.song.tracks.get(i).cloned() {
             let mut t = t;
+            let from = t.uid;
             t.uid = self.song.uid();
             // (every device a new id - inside racks too - with the copy's lanes and modulators
             // pointing at its own devices, not the original's)
-            self.song.renew_copy_ids(&mut t);
+            self.song.renew_copy_ids(&mut t, from);
             t.name = format!("{} Copy", t.name);
             t.fresh_clip_ids();
             self.song.tracks.insert(i + 1, t);
@@ -3418,8 +3419,9 @@ impl App {
                 let Some(mut t) = src.tracks.get(*k).cloned() else { return };
                 // fresh ids; modulators and automation keep pointing at the right copies
                 // (inside racks too: `renew_device_ids`)
+                let from = t.uid;
                 t.uid = self.song.uid();
-                self.song.renew_copy_ids(&mut t);
+                self.song.renew_copy_ids(&mut t, from);
                 t.is_group = false;
                 t.frozen = None;
                 // (after the track it was dropped on, placed as a new track is - #674)
@@ -4746,8 +4748,9 @@ impl App {
             Clipboard::Track(t) => {
                 // a fresh copy of the track (new ids for it and its devices) after the selected one
                 let mut t = t;
+                let from = t.uid;
                 t.uid = self.song.uid();
-                self.song.renew_copy_ids(&mut t);
+                self.song.renew_copy_ids(&mut t, from);
                 t.fresh_clip_ids();
                 // (placed as a new track is, and in the group of where it goes - not between a
                 // group's header and its members, still in its old group - #674)
