@@ -94,12 +94,12 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #662 (Medium - fixed, not yet verified): A copied track loses any modulator mapped to its own volume or pan
 - #663 (Medium - fixed, not yet verified): Duplicate Loop on a MIDI clip with Loop off and an End marker adds a half that never plays
 - #664 (Medium - fixed, not yet verified): Ungroup of a rack can put a MIDI effect after the instrument, where it does nothing (#404's fix doesn't check the order)
-- #665 (Medium): Copy, Paste and Duplicate Time straighten bent automation
+- #665 (Medium - fixed, not yet verified): Copy, Paste and Duplicate Time straighten bent automation
 - #669 (Medium - fixed, not yet verified): A sample or clip dropped on a frozen or group track goes in, and is lost at Unfreeze (#282's fix doesn't cover clips)
 - #671 (Medium - fixed, not yet verified): Group to Drum Kit is offered for a Convolution Reverb and puts an instrument among audio effects
 - #673 (Medium - fixed, not yet verified): A drop into the empty space for a new track puts the new track inside the last group
 - #674 (Medium - fixed, not yet verified): Pasting a copied track can land between a group's header and its members, still in its old group (#545's fix doesn't cover paste)
-- #719 (Medium): Copy and Duplicate Time start with the wrong value when an automation step sits at the range start
+- #719 (Medium - fixed, not yet verified): Copy and Duplicate Time start with the wrong value when an automation step sits at the range start
 - #721 (Medium - fixed, not yet verified): Group to Drum Kit, replacing an instrument and hot-swap leave automation, clip envelopes and modulators aimed at the removed device
 - #722 (Medium - fixed, not yet verified): A library MIDI clip dropped on a filled slot replaces its clip without a word, and ignores the row it was dropped on
 - #723 (Medium - fixed, not yet verified): Dragging several picked Arrangement clips moves only the grabbed clip's automation

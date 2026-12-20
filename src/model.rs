@@ -906,6 +906,42 @@ impl AutoLane {
         }
         last.value
     }
+
+    /// The value just after `beat`: where points sit on it (a step), the last one's - `value_at`
+    /// gives the one before the step (#719).
+    pub fn value_after(&self, beat: f64) -> f32 {
+        self.points.iter().rev().find(|p| (p.beat - beat).abs() < 1e-9).map_or_else(|| self.value_at(beat), |p| p.value)
+    }
+
+    /// The bend of the lane between `from` and `to` (within one segment) as a curve of its own,
+    /// for a segment an edit cuts: the piece keeps the segment's shape (exactly for a whole
+    /// segment, and for the piece where a bend starts; elsewhere the closest bend, matched at its
+    /// middle) instead of being bent again by the whole segment's curve (#665).
+    pub fn piece_curve(&self, from: f64, to: f64) -> f32 {
+        if to - from < 1e-9 {
+            return 0.0;
+        }
+        let mid = 0.5 * (from + to);
+        let Some(w) = self.points.windows(2).find(|w| w[0].beat <= mid && mid < w[1].beat) else { return 0.0 };
+        let (p, q) = (w[0], w[1]);
+        let span = q.beat - p.beat;
+        if span < 1e-9 || p.curve.abs() < 1e-4 {
+            return 0.0;
+        }
+        let (u0, u1) = (((from - p.beat) / span).clamp(0.0, 1.0), ((to - p.beat) / span).clamp(0.0, 1.0));
+        if u0 < 1e-9 && u1 > 1.0 - 1e-9 {
+            return p.curve;
+        }
+        let (y0, y1) = (curved(u0, p.curve), curved(u1, p.curve));
+        if (y1 - y0).abs() < 1e-12 {
+            return 0.0;
+        }
+        let m = ((curved(0.5 * (u0 + u1), p.curve) - y0) / (y1 - y0)).clamp(1e-6, 1.0 - 1e-6);
+        // (the inverse of `curved` at the middle: 0.5^(1+4c) = m, or 1 - 0.5^(1-4c) = m)
+        let half = 0.5f64.ln();
+        let c = if m <= 0.5 { (m.ln() / half - 1.0) / 4.0 } else { (1.0 - (1.0 - m).ln() / half) / 4.0 };
+        c.clamp(-1.0, 1.0) as f32
+    }
 }
 
 /// `find_device_deep`, to change it (inside racks and kit returns, at any depth).
@@ -3651,6 +3687,10 @@ fn delete_time_in(t: &mut Track, a: f64, len: f64) {
         // drawn again from the points either side - a fade over the whole cut)
         let (va, vb) = (l.value_at(a), l.value_at(b));
         let after = l.points.iter().any(|p| p.beat >= a);
+        // (the segments the cut's edges split keep their bends - #665)
+        let before = l.points.iter().rposition(|p| p.beat < a);
+        let left = before.map_or(0.0, |i| l.piece_curve(l.points[i].beat, a));
+        let right = l.points.iter().find(|p| p.beat >= b).map_or(0.0, |p| l.piece_curve(b, p.beat));
         l.points.retain(|p| !(p.beat >= a && p.beat < b));
         for p in &mut l.points {
             if p.beat >= b {
@@ -3658,8 +3698,11 @@ fn delete_time_in(t: &mut Track, a: f64, len: f64) {
             }
         }
         if after {
+            if let Some(i) = before {
+                l.points[i].curve = left;
+            }
             let at = l.points.partition_point(|p| p.beat < a);
-            l.points.insert(at, AutoPoint { beat: a, value: vb, curve: 0.0 });
+            l.points.insert(at, AutoPoint { beat: a, value: vb, curve: right });
             if (va - vb).abs() > 1e-6 {
                 l.points.insert(at, AutoPoint { beat: a, value: va, curve: 0.0 });
             }
@@ -3702,14 +3745,24 @@ fn insert_time_in(t: &mut Track, at: f64, len: f64) {
         // (the value at the gap is held across it)
         let v = l.value_at(at);
         let after = l.points.iter().any(|p| p.beat >= at);
+        // (the segment the gap splits keeps its bend either side of it - #665)
+        let before = l.points.iter().rposition(|p| p.beat < at);
+        let next = l.points.iter().find(|p| p.beat >= at).map(|p| p.beat);
+        let (left, right) = match (before, next) {
+            (Some(i), Some(n)) => (l.piece_curve(l.points[i].beat, at), l.piece_curve(at, n)),
+            _ => (0.0, 0.0),
+        };
         for p in &mut l.points {
             if p.beat >= at {
                 p.beat += len;
             }
         }
         if after {
+            if let Some(i) = before {
+                l.points[i].curve = left;
+            }
             let k = l.points.partition_point(|p| p.beat < at);
-            l.points.insert(k, AutoPoint { beat: at + len, value: v, curve: 0.0 });
+            l.points.insert(k, AutoPoint { beat: at + len, value: v, curve: right });
             l.points.insert(k, AutoPoint { beat: at, value: v, curve: 0.0 });
         }
     }
@@ -3734,9 +3787,15 @@ impl Song {
                     .iter()
                     .filter(|l| !l.points.is_empty())
                     .map(|l| {
-                        let mut v = vec![AutoPoint { beat: 0.0, value: l.value_at(a), curve: 0.0 }];
-                        v.extend(l.points.iter().filter(|p| p.beat > a && p.beat < b).map(|p| AutoPoint { beat: p.beat - a, value: p.value, curve: 0.0 }));
+                        // (after a step that sits on the start, the value after it - #719)
+                        let mut v = vec![AutoPoint { beat: 0.0, value: l.value_after(a), curve: 0.0 }];
+                        v.extend(l.points.iter().filter(|p| p.beat > a + 1e-9 && p.beat < b - 1e-6).map(|p| AutoPoint { beat: p.beat - a, ..*p }));
                         v.push(AutoPoint { beat: (len - 1e-6).max(0.0), value: l.value_at(b), curve: 0.0 });
+                        // (each piece keeps its bend; those the edges cut, the bend of what was
+                        // cut - #665)
+                        for k in 0..v.len() - 1 {
+                            v[k].curve = l.piece_curve(v[k].beat + a, v[k + 1].beat + a);
+                        }
                         (l.target, v)
                     })
                     .collect();
@@ -3860,7 +3919,7 @@ impl Song {
                 let l = t.ensure_auto(*target, end);
                 // (the pasted piece replaces the held gap `insert_time` left)
                 l.points.retain(|p| !(p.beat >= at && p.beat < end));
-                l.points.extend(pts.iter().map(|p| AutoPoint { beat: p.beat + at, value: p.value, curve: 0.0 }));
+                l.points.extend(pts.iter().map(|p| AutoPoint { beat: p.beat + at, ..*p }));
                 l.points.sort_by(|x, y| x.beat.total_cmp(&y.beat));
             }
             t.arrangement.sort_by(|x, y| x.start.total_cmp(&y.start));
@@ -4302,6 +4361,55 @@ mod time_tests {
         // the middle piece keeps playing from where it was cut
         let mid = s.tracks[0].arrangement.iter().find(|c| (c.start - 2.0).abs() < 1e-9).unwrap();
         assert!((mid.offset - 2.0).abs() < 1e-9);
+    }
+
+    /// A bent fade copied, pasted, cut and duplicated keeps its bend - where an edit cuts a
+    /// segment too, either side of the cut (#665).
+    #[test]
+    fn time_edits_keep_bent_automation() {
+        let p = |beat: f64, value: f32, curve: f32| AutoPoint { beat, value, curve };
+        let bent = AutoLane { target: AutoTarget::Volume, points: vec![p(0.0, 0.0, 0.8), p(8.0, 1.0, 0.0)], unlinked: 0.0 };
+        let mut s = song_with(&[(0.0, 8.0)]);
+        s.tracks[0].auto = vec![bent.clone()];
+        let near = |got: f32, want: f32, what: &str| assert!((got - want).abs() < 0.03, "{what}: {got} not {want}");
+        // a piece out of the middle, pasted after the end, plays as it did there
+        let chunk = s.copy_time(2.0, 4.0);
+        s.paste_time(8.0, &chunk);
+        for t in [0.5, 1.0, 2.0, 3.0, 3.5] {
+            near(s.tracks[0].auto[0].value_at(8.0 + t), bent.value_at(2.0 + t), &format!("pasted, {t} in"));
+        }
+        // a gap opened inside the fade: either side bends as before
+        let mut s = song_with(&[(0.0, 8.0)]);
+        s.tracks[0].auto = vec![bent.clone()];
+        s.insert_time(4.0, 2.0);
+        for b in [1.0, 2.0, 3.0, 3.9] {
+            near(s.tracks[0].auto[0].value_at(b), bent.value_at(b), &format!("before the gap, {b}"));
+        }
+        for b in [4.5, 5.0, 6.0, 7.0] {
+            near(s.tracks[0].auto[0].value_at(b + 2.0), bent.value_at(b), &format!("after the gap, {b}"));
+        }
+        // time cut from inside it: either side bends as before
+        let mut s = song_with(&[(0.0, 8.0)]);
+        s.tracks[0].auto = vec![bent.clone()];
+        s.delete_time(2.0, 2.0);
+        near(s.tracks[0].auto[0].value_at(1.0), bent.value_at(1.0), "before the cut");
+        for b in [5.0, 6.0, 7.0] {
+            near(s.tracks[0].auto[0].value_at(b - 2.0), bent.value_at(b), &format!("after the cut, {b}"));
+        }
+    }
+
+    /// Copy and Duplicate Time over a range that starts on a step take the value after the
+    /// step, not the one before it (#719).
+    #[test]
+    fn a_copy_starting_on_a_step_starts_after_it() {
+        let p = |beat: f64, value: f32| AutoPoint { beat, value, curve: 0.0 };
+        let mut s = song_with(&[(0.0, 8.0)]);
+        s.tracks[0].auto = vec![AutoLane { target: AutoTarget::Volume, points: vec![p(0.0, 0.2), p(4.0, 0.2), p(4.0, 0.9), p(8.0, 0.9)], unlinked: 0.0 }];
+        s.duplicate_time(4.0, 4.0);
+        let l = &s.tracks[0].auto[0];
+        for b in [8.0, 9.0, 10.0, 11.9] {
+            assert!((l.value_at(b) - 0.9).abs() < 1e-4, "the copy holds 0.9 at {b}: {}", l.value_at(b));
+        }
     }
 }
 

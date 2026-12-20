@@ -52,10 +52,12 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 **Fix:** After inserting, check the order (or place each device with `put_device`'s rules), and refuse with Err if it can't be kept.
 
-### - [ ] 665. Copy, Paste and Duplicate Time straighten bent automation (Medium)
+### - [x] 665. Copy, Paste and Duplicate Time straighten bent automation (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 5, song model and editing)
+- **Fixed:** 2026-12-20 16:51 UTC, on top of commit 1f0b5732. copy_time and paste_time carry each point's curve; where an edit cuts a bent segment (copy_time's edges, insert_time_in's gap, delete_time_in's cut) each piece gets the bend of what was cut (AutoLane::piece_curve: exact for a whole segment, otherwise the closest bend matched at its middle, within about 3 percent of the piece's range)
+- **To verify:** model::time_tests::time_edits_keep_bent_automation (fails without the fix: a pasted piece of a bent fade plays straight)
 - **Re-checked:** 2026-12-20 10:54 UTC, still present (`src/model.rs:3687`, `:3812`) (medium review of part 5, commit `156ab2cb`)
 
 `src/model.rs:3687`: `copy_time` rebuilds every point with `curve: 0.0`, `paste_time` does the same (line 3812), and `insert_time_in`/`delete_time_in` add hold points with curve 0, which re-bends the segment before the edit. Example: a volume fade bent with Alt-drag, then Duplicate Time over it: the copy plays a straight fade.
@@ -89,10 +91,12 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 **Fix:** When the tempo lane isn't flat over the range, add warp markers from `secs_between` (for example one per beat), or leave the clip unwarped.
 
-### - [ ] 719. Copy and Duplicate Time start with the wrong value when an automation step sits at the range start (Medium)
+### - [x] 719. Copy and Duplicate Time start with the wrong value when an automation step sits at the range start (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-20 10:54 UTC, commit `156ab2cb` (medium review of part 5, files as they stand, asked for one part at a time)
+- **Fixed:** 2026-12-20 16:51 UTC, on top of commit 1f0b5732, with #665. copy_time starts the chunk with AutoLane::value_after, the value after a step sitting on the range start, not the one before it
+- **To verify:** model::time_tests::a_copy_starting_on_a_step_starts_after_it (fails without the fix: the copy starts at 0.2 where the original held 0.9)
 
 `src/model.rs:3686`: `copy_time` takes the start value from `value_at(a)`, the value before the jump, and copies only points strictly after `a`, so the value after the jump is lost. Example: points (0,0.2),(4,0.2),(4,0.9),(8,0.9); Duplicate Time over 4..8 gives a ramp from 0.2 to 0.9 where the original held 0.9. Any `delete_time` leaves such a jump at the cut.
 
