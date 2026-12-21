@@ -176,7 +176,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Take peers and gossip only from local addresses, and send to a gossiped address only once it has answered.
 
-- #766 (Medium): Network Sync can be used to amplify UDP traffic at a third party
+- #766 (Medium - fixed, not yet verified): Network Sync can be used to amplify UDP traffic at a third party
 
 ## 57. Sampler playback (1 Medium)
 

@@ -138,18 +138,21 @@ impl Packet {
 /// A gossiped address worth trying: a local network's (private, link-local, this computer), a
 /// VPN's shared range (100.64.0.0/10, as Tailscale uses), or one in the sender's own /24 (a LAN
 /// with public addresses). Never any address on the internet a packet names.
-fn gossip_ok(ip: &std::net::Ipv4Addr, from: SocketAddr) -> bool {
+fn local_ip(ip: &std::net::Ipv4Addr) -> bool {
     let o = ip.octets();
     let cgnat = o[0] == 100 && (64..128).contains(&o[1]);
-    let same_net = matches!(from, SocketAddr::V4(f) if f.ip().octets()[..3] == o[..3]);
-    ip.is_private() || ip.is_link_local() || ip.is_loopback() || cgnat || same_net
+    ip.is_private() || ip.is_link_local() || ip.is_loopback() || cgnat
 }
 
 /// What one message teaches: the copy that sent it, and the addresses it passes on - only
-/// ones on a local network (a packet can't make this copy send to any address it names, on the
-/// internet included), and no more than `MAX_PEERS` of each (the longest unheard go).
+/// from a sender on a local network, and only addresses on one (a packet with a forged
+/// internet source can't make this copy send to that address or any it names, #766), and no
+/// more than `MAX_PEERS` of each (the longest unheard go).
 fn learn(known: &mut HashMap<SocketAddr, Instant>, peers: &mut HashMap<u64, Peer>, p: &Packet, from: SocketAddr, now: Instant) {
-    for a in p.peers.iter().filter(|a| gossip_ok(a.ip(), from)) {
+    if !matches!(from, SocketAddr::V4(f) if local_ip(f.ip())) {
+        return;
+    }
+    for a in p.peers.iter().filter(|a| local_ip(a.ip())) {
         known.insert(SocketAddr::V4(*a), now);
     }
     peers.insert(p.id, Peer { addr: from, seen: now, playing: p.playing, phase: p.phase, bps: p.bps, quantum: p.quantum });
@@ -685,17 +688,34 @@ mod tests {
         assert!(Packet::decode(&out.encode()).is_some(), "its messages aren't dropped");
     }
 
-    /// Gossip keeps a VPN's shared range and the sender's own /24, never a far public address.
+    /// Gossip keeps a VPN's shared range, never a public address - not even one in the
+    /// sender's own /24 (#766).
     #[test]
-    fn gossip_keeps_vpn_and_same_subnet_addresses() {
+    fn gossip_keeps_vpn_addresses_only() {
         let mut known = HashMap::new();
         let mut peers = HashMap::new();
         let mut p = packet();
         p.peers = vec![SocketAddrV4::new(Ipv4Addr::new(100, 101, 2, 3), 1), SocketAddrV4::new(Ipv4Addr::new(203, 0, 113, 7), 2), SocketAddrV4::new(Ipv4Addr::new(8, 8, 8, 8), 3)];
-        learn(&mut known, &mut peers, &p, "203.0.113.5:9".parse().unwrap(), Instant::now());
+        learn(&mut known, &mut peers, &p, "100.101.2.9:9".parse().unwrap(), Instant::now());
         assert!(known.contains_key(&"100.101.2.3:1".parse().unwrap()), "Tailscale range");
-        assert!(known.contains_key(&"203.0.113.7:2".parse().unwrap()), "the sender's own subnet");
+        assert!(peers.contains_key(&p.id), "a VPN sender is a peer");
+        assert!(!known.contains_key(&"203.0.113.7:2".parse().unwrap()), "not a public address");
         assert!(!known.contains_key(&"8.8.8.8:3".parse().unwrap()), "not a far public address");
+    }
+
+    /// A packet from a public (perhaps forged) source adds no peer and none of the addresses it
+    /// names, even ones in its own /24: one packet can't make this copy send to a third party
+    /// (#766).
+    #[test]
+    fn a_public_sender_adds_no_peer_and_no_gossip() {
+        let mut known = HashMap::new();
+        let mut peers = HashMap::new();
+        let mut p = packet();
+        p.peers = (1..=16).map(|k| SocketAddrV4::new(Ipv4Addr::new(203, 0, 113, k), 20809)).chain([SocketAddrV4::new(Ipv4Addr::new(192, 168, 1, 7), 20809)]).collect();
+        learn(&mut known, &mut peers, &p, "203.0.113.5:20809".parse().unwrap(), Instant::now());
+        assert!(peers.is_empty(), "the public sender became a peer ({} peers)", peers.len());
+        assert!(known.is_empty(), "its gossip was kept: {known:?}");
+        assert!(targets(&[], &peers, &known).is_empty());
     }
 
     /// Gossiped addresses are kept only on a local network, and at most `MAX_PEERS` addresses

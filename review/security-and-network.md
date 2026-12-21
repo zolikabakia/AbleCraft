@@ -49,10 +49,12 @@ practice, but it is not a cryptographic generator.
 
 **Fix:** Have these helpers return whether they acted and pass that into `did`; a test per command family with nothing to act on.
 
-### - [ ] 766. Network Sync can be used to amplify UDP traffic at a third party: a forged sender and its gossiped /24 are sent to without any check (Medium)
+### - [x] 766. Network Sync can be used to amplify UDP traffic at a third party: a forged sender and its gossiped /24 are sent to without any check (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-21 03:50 UTC, commit `a1fb79ae` (Cycle 3 medium review, part 2)
+- **Fixed:** 2026-12-21 04:25 UTC, Network Sync takes a message only from a sender on a local network (private, link-local, loopback or the CGNAT/VPN range) and keeps only passed-on addresses on one; the sender's-own-/24 rule is gone, so a packet with a forged internet source adds no peer and no address to send to
+- **To verify:** netsync::tests::a_public_sender_adds_no_peer_and_no_gossip (feeds learn, the receive loop's step, a packet from 203.0.113.5 naming 16 addresses in its /24: fails without the fix, the public sender becomes a peer)
 
 `src/netsync.rs:155`: `learn` stores any sender's source address as a peer, and `gossip_ok`'s `same_net` rule keeps every gossiped address in that sender's /24; neither is ever verified. One 79-byte ACNS packet with its source forged to 203.0.113.5 and 16 peers in 203.0.113.0/24 makes a copy bound to 0.0.0.0:20809 send about 7 packets to the victim over 1.5 s (PEER_TIMEOUT) and about 22 to each of the 16 gossiped addresses over 4.5 s: roughly 360 packets for one forged packet, kept going by repeating with new ids.
 
