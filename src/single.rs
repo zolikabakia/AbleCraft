@@ -184,8 +184,111 @@ pub fn claim_or_run_beside() -> Start {
     }
 }
 
+#[cfg(windows)]
+mod owner {
+    //! Whether the process serving a named pipe runs as this program's own Windows user.
+    use std::ffi::c_void;
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetNamedPipeServerProcessId(pipe: *mut c_void, pid: *mut u32) -> i32;
+        fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut c_void;
+        fn GetCurrentProcess() -> *mut c_void;
+        fn CloseHandle(h: *mut c_void) -> i32;
+    }
+    #[link(name = "advapi32")]
+    unsafe extern "system" {
+        fn OpenProcessToken(process: *mut c_void, access: u32, token: *mut *mut c_void) -> i32;
+        fn GetTokenInformation(token: *mut c_void, class: u32, info: *mut c_void, len: u32, ret: *mut u32) -> i32;
+        fn EqualSid(a: *mut c_void, b: *mut c_void) -> i32;
+    }
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    const TOKEN_QUERY: u32 = 0x0008;
+    const TOKEN_USER: u32 = 1;
+
+    /// The process serving pipe `pipe` (a raw handle), if Windows says.
+    pub fn server_pid(pipe: *mut c_void) -> Option<u32> {
+        let mut pid = 0u32;
+        // SAFETY: a query of a pipe handle this process holds open
+        (unsafe { GetNamedPipeServerProcessId(pipe, &mut pid) } != 0).then_some(pid)
+    }
+
+    /// The user (TOKEN_USER) of `process`, as a buffer whose first field points at the SID.
+    fn user_of(process: *mut c_void) -> Option<Vec<u64>> {
+        // SAFETY: the token is opened for querying and closed here; the buffer is sized by the
+        // first call and filled by the second
+        unsafe {
+            let mut token = std::ptr::null_mut();
+            if OpenProcessToken(process, TOKEN_QUERY, &mut token) == 0 {
+                return None;
+            }
+            let mut len = 0u32;
+            GetTokenInformation(token, TOKEN_USER, std::ptr::null_mut(), 0, &mut len);
+            let mut buf = vec![0u64; (len as usize).div_ceil(8).max(1)];
+            let ok = GetTokenInformation(token, TOKEN_USER, buf.as_mut_ptr() as *mut c_void, (buf.len() * 8) as u32, &mut len) != 0;
+            CloseHandle(token);
+            ok.then_some(buf)
+        }
+    }
+
+    /// Whether process `pid` runs as this program's user: a process this user can't look into
+    /// (another account's) is not.
+    pub fn same_user(pid: u32) -> bool {
+        // SAFETY: the other process is opened for querying only and closed here
+        unsafe {
+            let other = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if other.is_null() {
+                return false;
+            }
+            let theirs = user_of(other);
+            CloseHandle(other);
+            let ours = user_of(GetCurrentProcess());
+            match (theirs, ours) {
+                // (TOKEN_USER's first field is the pointer to the SID, inside its own buffer)
+                (Some(t), Some(o)) => EqualSid(t[0] as *mut c_void, o[0] as *mut c_void) != 0,
+                _ => false,
+            }
+        }
+    }
+}
+
+#[cfg(all(test, windows))]
+thread_local! {
+    /// For tests: the process taken to serve the pipe, in place of the one Windows names.
+    static SERVER_PID: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
+}
+
+/// Whether the AbleCraft answering on `conn` runs as this user. On Windows any account can list
+/// the pipes and see the name, and #126's secret part never changed: with AbleCraft closed,
+/// another account could make a pipe of that name, take the Sets handed over (and learn their
+/// paths) and keep AbleCraft from opening. So the pipe's server must be this user's own process,
+/// or nothing is handed over (#772). Elsewhere the socket is a file in this user's own folder.
+fn server_is_ours(conn: &Stream) -> bool {
+    #[cfg(windows)]
+    {
+        #[cfg(test)]
+        if let Some(p) = SERVER_PID.with(|s| s.get()) {
+            return owner::same_user(p);
+        }
+        use std::os::windows::io::{AsHandle, AsRawHandle};
+        let Stream::NamedPipe(p) = conn;
+        owner::server_pid(p.as_handle().as_raw_handle()).is_some_and(owner::same_user)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = conn;
+        true
+    }
+}
+
 fn claim_at(name: Name<'static>, paths: &[PathBuf], hand_over: bool) -> Start {
     if let Ok(mut conn) = Stream::connect(name.clone()) {
+        // (only to an AbleCraft run by this user: another account's pipe of the same name gets
+        // nothing, and this launch opens beside it - #772)
+        if !server_is_ours(&conn) {
+            log::warn!("the program answering on AbleCraft's hand-over pipe runs as another user: nothing handed over, this launch opens its Sets itself");
+            return Start::Beside;
+        }
         if !hand_over {
             // (only asking: the running copy is not brought forward)
             let _ = conn.write_all(format!("{PROBE}\n").as_bytes()).and_then(|_| conn.flush());
@@ -458,6 +561,30 @@ mod tests {
         }
         assert!(got.iter().any(|r| matches!(r, craft_platform::open::Intake::Open(p) if p == &vec![set.clone()])), "{got:?}");
         assert!(front, "a launch with no Set brings the window forward");
+    }
+
+    /// A hand-over pipe served by another account's process gets nothing: the launch opens
+    /// its Set itself, beside it - another account could make a pipe of the listed name and take
+    /// the Sets (#772); served by this user's own AbleCraft, the Set is handed over as before.
+    #[cfg(windows)]
+    #[test]
+    fn a_pipe_of_another_user_gets_nothing() {
+        let tag = format!("owner-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() % 1_000_000_000).unwrap_or(0));
+        let name = || {
+            use interprocess::local_socket::GenericNamespaced;
+            format!("ablecraft-test-{tag}").to_ns_name::<GenericNamespaced>().map(|n| n.into_owned()).unwrap()
+        };
+        let Start::First(Some(intake)) = claim_at(name(), &[], true) else { panic!("the first launch listens") };
+        let set = std::env::temp_dir().join("Owner.ablecraft");
+        // (the System process - another account's - taken as the pipe's server)
+        SERVER_PID.with(|s| s.set(Some(4)));
+        let other = claim_at(name(), std::slice::from_ref(&set), true);
+        SERVER_PID.with(|s| s.set(None));
+        assert!(matches!(other, Start::Beside), "nothing handed to another user's pipe");
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(intake.take().is_empty(), "and nothing arrived");
+        // this user's own AbleCraft: handed over
+        assert!(matches!(claim_at(name(), std::slice::from_ref(&set), true), Start::Handed));
     }
 
     /// Connections that never send or close give their places up after a while, so a later
