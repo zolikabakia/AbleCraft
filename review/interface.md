@@ -86,10 +86,12 @@ progress and the Work list of every finding are in [`ISSUES(74).md`](../ISSUES(7
 - **Re-checked 2026-12-20 21:20 UTC (validation of fix run 1, `6800a772`):** the shared save/restore logic is proven on Windows (`GlKeep::drop` without `make_current` fails `the_context_comes_back_after_a_switch`); the new EGL/GLX/CGL code runs only on Linux and macOS, where `every_shipped_system_keeps_the_context` passes in CI, but no check has shown it failing without the fix. Stays for try-out 727.
 - **Re-checked 2026-12-21 00:20 UTC (medium review of part 6b, cycle 2, `5cddfc23`):** not fully fixed. On Linux, `glkeep::current()` checks EGL first and returns as soon as EGL has a context; EGL keeps its own current context when a plug-in makes a GLX context current, so after the call `current()` still equals the saved EGL state and `Drop` skips `make_current`, while libglvnd sends GL calls to the API made current last (GLX). With eframe on EGL (its default on Wayland and X11) and a JUCE or VSTGUI editor drawing with GLX, the window still goes black: the #727 symptom. Fix: save both the EGL and GLX states and, on drop, restore AbleCraft's API whenever either differs (or always make the saved API current). Status: fixed in part.
 
-### - [ ] 757. A return track's Solo button lights up but changes nothing heard (Medium)
+### - [x] 757. A return track's Solo button lights up but changes nothing heard (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-21 00:00 UTC, commit `680f8bab` (medium review of part 6a, cycle 2, files as they stand)
+- **Fixed:** 2026-12-21 00:00 UTC, on top of commit bc37e8e8, with #756. A soloed return plays alone among the returns, and the tracks' own outputs go quiet while their sends to the soloed return keep feeding it (SoloOut: the output off, sends only to soloed returns); a track's Activator still mutes everything. The mixer dims accordingly
+- **To verify:** engine::solo_tests::a_soloed_return_plays_alone (fails with return solos ignored: the level stays the track plus its return; a soloed return nothing is sent to leaves silence)
 
 `src/arrange.rs:2644`: The engine's `any_solo` (engine.rs:3774) looks only at `song.tracks`, and `mix_out` never mutes a return, so a soloed return neither isolates itself nor mutes anything (the mixer strip, session.rs:2345, the same); #681 and #682 clear the returns' solos, but that state has no effect on the sound. Example: click S on Return A while tracks play: it lights up and every track still plays through Main.
 

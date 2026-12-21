@@ -65,10 +65,12 @@ count a busy lock as an input underrun.
 
 **Fix:** Take each old return's `(lag, lag_pos)` before rebuilding and put them back, as is done for `dr.chains`; a test that a sync keeps a kit return's line.
 
-### - [ ] 756. Soloing a track inside a group silences it, and soloing a group silences the tracks inside (Medium)
+### - [x] 756. Soloing a track inside a group silences it, and soloing a group silences the tracks inside (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-21 00:00 UTC, commit `680f8bab` (medium review of part 6a, cycle 2, files as they stand)
+- **Fixed:** 2026-12-21 00:00 UTC, on top of commit bc37e8e8. One rule for who is heard under Solo, Song::solo_heard: a soloed track plays with everything its sound goes through (its groups, the tracks its Audio To leads to, followed along) and, for a group, the tracks inside it. The engine works it out at each sync (Rt::solo) and mix_out turns off only the outputs it leaves out; the mixer's dimming follows the same rule (worked out once per frame)
+- **To verify:** engine::solo_tests::solo_in_a_group_is_heard_through_it (fails with the old rule, only the soloed track heard: soloing the track in the group gives silence)
 
 `src/engine.rs:4672`: The Solo buttons (mixer, session.rs:2366; Arrangement header, arrange.rs:2647; the S key, actions.rs:141) set only the pressed track's `solo`, and the engine (`muted = t.mute || (any_solo && !t.solo && kind != Return)`) mutes every unsoloed track, including the group the soloed track plays through (route_in) and the members feeding a soloed group; the same for a track whose Audio To points at another track. `stem_song` (engine.rs:6990) already counts ancestors and members as heard; live playback doesn't. Example: group G holds A and B; Solo A: G is muted, so nothing is heard; Solo G: A and B are muted, so nothing is heard either.
 

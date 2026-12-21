@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 686 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 37 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 39 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 6 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 31 | Nothing to verify yet |
+| Open, not fixed (here) | 29 | Nothing to verify yet |
 | Numbered findings | 760 | 686 fully verified (90 %) |
 
 Separately:
@@ -284,7 +284,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 706 | Audio engine | Medium | A Delay Compensation change during playback asks for and frees memory on the audio thread (#571, #586, #593 again) | Open (held back: came back after a fix) | 2026-12-20 10:29 |  |  |
 | 735 | Audio engine | Medium | Changing the thread count during playback rebuilds the routing plan and Delay Compensation in the audio callback | Fixed, not yet verified | 2026-12-20 22:55 | 2026-12-20 23:41 |  |
 | 736 | Audio engine | Medium | A drum kit's return chains lose their Delay Compensation line on every sync, so editing anything makes them stutter | Fixed, not yet verified | 2026-12-20 22:55 | 2026-12-20 23:46 |  |
-| 756 | Audio engine | Medium | Soloing a track inside a group silences it, and soloing a group silences the tracks inside | Open | 2026-12-21 00:00 |  |  |
+| 756 | Audio engine | Medium | Soloing a track inside a group silences it, and soloing a group silences the tracks inside | Fixed, not yet verified | 2026-12-21 00:00 | 2026-12-21 00:00 |  |
 | 737 | Security and network | Medium | Rescan Plug-Ins loads every plug-in on the interface thread, the known hanging one too, so it can freeze AbleCraft for good (#652 again) | Open (held back: came back after a fix) | 2026-12-20 23:05 |  |  |
 | 738 | Security and network | Medium | An assistant with only Edit permission can write audio files through Freeze, Bounce and Consolidate | Open | 2026-12-20 23:05 |  |  |
 | 739 | Security and network | Medium | Quitting during the first plug-in scan leaves the bundle being loaded on the skip list for good (#652's fix brought it) | Open (held back: came back after a fix) | 2026-12-20 23:05 |  |  |
@@ -302,7 +302,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 639 | Interface | Medium | Show Similar Files can leave out the samples in the Places, even the chosen sample's own folder (#76's fix) | Fixed in part, see #695 | 2026-12-16 19:31 | 2026-12-16 |  |
 | 726 | Interface | Medium | The rack view edits chains and devices by position, so a chain inserted or removed in the same pass edits the wrong device or panics (#530/#626 again, in racks) | Open (held back: came back after a fix) | 2026-12-20 11:02 |  |  |
 | 727 | Interface | Medium | The fix for the window going black after a plug-in editor opens or closes works only on Windows | Fixed, not yet verified | 2026-12-20 11:02 | 2026-12-20 23:33 |  |
-| 757 | Interface | Medium | A return track's Solo button lights up but changes nothing heard | Open | 2026-12-21 00:00 |  |  |
+| 757 | Interface | Medium | A return track's Solo button lights up but changes nothing heard | Fixed, not yet verified | 2026-12-21 00:00 | 2026-12-21 00:00 |  |
 | 758 | Interface | Medium | Holding Nudge Up or Down takes the engine lock every frame, so the window stutters (#82, #290 again) | Open (held back: came back after a fix) | 2026-12-21 00:20 |  |  |
 | 424 | Interface | Low | An effect added to an empty drum pad names its chain after the wrong note | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 17:16 |  |
 | 531 | Interface | Low | Velocity Ramp uses the old values on the frame they are dragged or reset | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |

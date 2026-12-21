@@ -2763,6 +2763,42 @@ impl Song {
         (0..self.tracks.len()).filter(|&i| self.ancestors(i).contains(&uid)).collect()
     }
 
+    /// Who is heard while something is soloed: for each track, whether its own output plays,
+    /// and for each return, whether it plays. With nothing soloed (or Solo used as Cue) all play.
+    /// A soloed track plays with everything its sound goes through - its groups, the tracks its
+    /// Audio To leads to - and, for a group, the tracks inside it: only the soloed track itself
+    /// played, so soloing a track in a group (or a group) silenced it (#756). The returns play
+    /// while tracks are soloed; a soloed return plays alone among the returns, and the tracks'
+    /// own outputs go quiet while their sends to it keep feeding it: it lit up and changed
+    /// nothing (#757).
+    pub fn solo_heard(&self) -> (Vec<bool>, Vec<bool>) {
+        let n = self.tracks.len();
+        let rets: Vec<bool> = self.returns.iter().map(|r| r.solo).collect();
+        let any_track = self.tracks.iter().any(|t| t.solo);
+        let any_ret = rets.iter().any(|s| *s);
+        if self.cue_mode || !(any_track || any_ret) {
+            return (vec![true; n], vec![true; self.returns.len()]);
+        }
+        let mut heard = vec![false; n];
+        if any_track {
+            let plan = routing_plan(self);
+            for s in (0..n).filter(|&k| self.tracks[k].solo) {
+                for k in self.descendants(self.tracks[s].uid) {
+                    heard[k] = true;
+                }
+                // (itself, then where its sound goes - a group, a track it sends Audio To - and on)
+                let mut at = Some(s);
+                for _ in 0..=n {
+                    let Some(k) = at else { break };
+                    heard[k] = true;
+                    at = plan.audio_to.get(k).copied().flatten();
+                }
+            }
+        }
+        let rets = if any_ret { rets } else { vec![true; self.returns.len()] };
+        (heard, rets)
+    }
+
     /// Group Tracks: the tracks `sel` (and everything inside the groups among them) go into a new
     /// group track, put where the first of them was, the rest following it in their order. When
     /// they all sat in the same group, the new group goes inside that one. Returns its index.

@@ -1478,6 +1478,10 @@ pub struct Rt {
     /// This engine's own thread count instead of the shared setting (0: the setting); a test
     /// sets it, so tests running side by side can't change each other's count (#83).
     pub(crate) threads_here: usize,
+    /// While something is soloed, which tracks' own outputs and which returns play
+    /// (`Song::solo_heard`, worked out at each sync, not in the callback); None with nothing
+    /// soloed (#756, #757).
+    solo: Option<(Vec<bool>, Vec<bool>)>,
     /// Blocks this engine shared out over more than one thread.
     pub(crate) blocks_shared: usize,
     /// Delay Compensation's waits (see `Pdc`), the key being built each block, and the lines
@@ -2776,6 +2780,7 @@ impl Rt {
             wave_here: vec![],
             block_plan: None,
             threads_here: 0,
+            solo: None,
             blocks_shared: 0,
             pdc: Arc::new(Pdc::default()),
             pdc_key: Vec::with_capacity(64),
@@ -2973,6 +2978,9 @@ impl Rt {
         // clips with a Groove Pool groove play their grooved notes
         let old = std::mem::replace(&mut self.song, grooved);
         self.plan_for(song);
+        // who plays while something is soloed (#756, #757)
+        let (heard, rets) = song.solo_heard();
+        self.solo = (heard.iter().chain(rets.iter()).any(|h| !h)).then_some((heard, rets));
         // the Set's tuning, for AbleCraft's own instruments and the borrowed Poly Synth and
         // sampler (all read it through `soundcraft_dsp::tune_cents`; left out when the routing
         // plan moved into `plan_for` - #735)
@@ -3788,7 +3796,9 @@ impl Rt {
         let (a1, c1) = (a0 + span, c0 + span);
         let a_lim = if song.loop_on && a0 < song.loop_start + song.loop_len { a1.min(song.loop_start + song.loop_len) } else { a1 };
         // in Cue mode the Solo buttons cue instead: they no longer silence the other tracks
-        let any_solo = !song.cue_mode && song.tracks.iter().any(|t| t.solo);
+        // (who plays while something is soloed: worked out at the sync, held aside for the
+        // block and put back at its end - #756, #757)
+        let solo_state = std::mem::take(&mut self.solo);
         // which returns take their sends before the faders (Pre)
         // (each return's Pre switch read from the Set, not gathered into a list every chunk -
         // #20)
@@ -3916,7 +3926,7 @@ impl Rt {
                                 }
                                 self.route_in_on[d] = true;
                             }
-                            mix_out(t, tr, n, any_solo, self.xfader, &mut self.ret_bus, &mut self.route_in[d], auto_beat, clip_env, send_pre, pdc.send.get(ti).copied().unwrap_or(0), None, self.sr);
+                            mix_out(t, tr, n, SoloOut::of(&solo_state, ti, false), self.xfader, &mut self.ret_bus, &mut self.route_in[d], auto_beat, clip_env, send_pre, pdc.send.get(ti).copied().unwrap_or(0), None, self.sr);
                         }
                         Some(_) => {}
                         // Audio To Ext. Out: after the fader, out of the sound card pair its
@@ -3925,7 +3935,7 @@ impl Rt {
                             for c in self.ext_tmp.iter_mut() {
                                 c[..n].fill(0.0);
                             }
-                            mix_out(t, tr, n, any_solo, self.xfader, &mut self.ret_bus, &mut self.ext_tmp, auto_beat, clip_env, send_pre, pdc.send.get(ti).copied().unwrap_or(0), None, self.sr);
+                            mix_out(t, tr, n, SoloOut::of(&solo_state, ti, false), self.xfader, &mut self.ret_bus, &mut self.ext_tmp, auto_beat, clip_env, send_pre, pdc.send.get(ti).copied().unwrap_or(0), None, self.sr);
                             let pair = (t.out_ch as usize).min(EXT_CH / 2 - 1);
                             for c in 0..2 {
                                 for i in 0..n {
@@ -3933,7 +3943,7 @@ impl Rt {
                                 }
                             }
                         }
-                        None => mix_out(t, tr, n, any_solo, self.xfader, &mut self.ret_bus, &mut self.master_buf, auto_beat, clip_env, send_pre, pdc.send.get(ti).copied().unwrap_or(0), song.surround.then_some(&mut self.sur_buf[..]), self.sr),
+                        None => mix_out(t, tr, n, SoloOut::of(&solo_state, ti, false), self.xfader, &mut self.ret_bus, &mut self.master_buf, auto_beat, clip_env, send_pre, pdc.send.get(ti).copied().unwrap_or(0), song.surround.then_some(&mut self.sur_buf[..]), self.sr),
                     }
                     // Cue mode with a cue output of its own: a cued track is heard there too (before
                     // its fader, at the cue volume)
@@ -4454,7 +4464,7 @@ impl Rt {
                 for c in self.ext_tmp.iter_mut() {
                     c[..n].fill(0.0);
                 }
-                mix_out(t, tr, n, false, self.xfader, &mut self.ret_bus, &mut self.ext_tmp, r_auto, None, &[], 0, None, self.sr);
+                mix_out(t, tr, n, SoloOut::of(&solo_state, ri, true), self.xfader, &mut self.ret_bus, &mut self.ext_tmp, r_auto, None, &[], 0, None, self.sr);
                 let pair = (t.out_ch as usize).min(EXT_CH / 2 - 1);
                 for c in 0..2 {
                     for i in 0..n {
@@ -4462,7 +4472,7 @@ impl Rt {
                     }
                 }
             } else {
-                mix_out(t, tr, n, false, self.xfader, &mut self.ret_bus, &mut self.master_buf, r_auto, None, &[], 0, song.surround.then_some(&mut self.sur_buf[..]), self.sr);
+                mix_out(t, tr, n, SoloOut::of(&solo_state, ri, true), self.xfader, &mut self.ret_bus, &mut self.master_buf, r_auto, None, &[], 0, song.surround.then_some(&mut self.sur_buf[..]), self.sr);
             }
             for (b, h) in self.ret_bus.iter_mut().zip(self.ret_hold.iter_mut()).take(ri + 1) {
                 std::mem::swap(b, h);
@@ -4664,6 +4674,8 @@ impl Rt {
             self.beat += span;
             self.clock += span;
         }
+        // (the solo state back for the next block; nothing asked for or freed)
+        self.solo = solo_state;
     }
 }
 
@@ -4693,9 +4705,39 @@ fn xfade_gain(assign: u8, xf: f32) -> f32 {
     }
 }
 
+/// What Solo leaves of one track's (or return's) output: whether its own output is off, and
+/// which returns take its sends all the same (the soloed ones; empty: no return soloed).
+#[derive(Clone, Copy, Default)]
+struct SoloOut<'a> {
+    off: bool,
+    rets: &'a [bool],
+}
+
+impl<'a> SoloOut<'a> {
+    /// Track (or return, `ret`) `k` under the solo state `solo` (`Rt::solo`).
+    fn of(solo: &'a Option<(Vec<bool>, Vec<bool>)>, k: usize, ret: bool) -> Self {
+        match solo {
+            None => SoloOut::default(),
+            Some((tracks, rets)) => {
+                let heard = if ret { rets.get(k) } else { tracks.get(k) };
+                SoloOut { off: !heard.copied().unwrap_or(true), rets: if rets.iter().all(|h| *h) { &[] } else { rets } }
+            }
+        }
+    }
+
+    /// Whether send `si` reaches its return: always unless the track's output is off by Solo,
+    /// then only to a soloed return.
+    fn send_on(&self, si: usize) -> bool {
+        !self.off || self.rets.get(si).copied().unwrap_or(false)
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
-fn mix_out(t: &Track, tr: &mut TrackRt, n: usize, any_solo: bool, xf: f32, ret: &mut [Vec<Vec<f32>>], master: &mut [Vec<f32>], auto_beat: Option<f64>, clip_env: Option<(&[AutoLane], f64, f64)>, send_pre: &[Track], send_lag: usize, mut sur: Option<&mut [Vec<f32>]>, sr: f32) {
-    let muted = t.mute || (any_solo && !t.solo && t.kind != TrackKind::Return);
+fn mix_out(t: &Track, tr: &mut TrackRt, n: usize, solo: SoloOut, xf: f32, ret: &mut [Vec<Vec<f32>>], master: &mut [Vec<f32>], auto_beat: Option<f64>, clip_env: Option<(&[AutoLane], f64, f64)>, send_pre: &[Track], send_lag: usize, mut sur: Option<&mut [Vec<f32>]>, sr: f32) {
+    // (the Track Activator: nothing out, no sends; Solo turns off only the track's own output,
+    // its sends to a soloed return still feed it - #757)
+    let muted = t.mute;
+    let out_off = solo.off;
     // drawn envelopes take over from the static controls while the timeline plays
     let vol_db = match (auto_beat, t.auto_lane(AutoTarget::Volume)) {
         (Some(b), Some(l)) => AutoTarget::Volume.denorm(t, l.value_at(b)).unwrap_or(t.volume_db),
@@ -4785,12 +4827,17 @@ fn mix_out(t: &Track, tr: &mut TrackRt, n: usize, any_solo: bool, xf: f32, ret: 
                 }
             }
         }
-        tr.peak[0] = post_l[..m].iter().fold(tr.peak[0], |p, v| p.max(v.abs()));
-        tr.peak[1] = post_r[..m].iter().fold(tr.peak[1], |p, v| p.max(v.abs()));
-        tr.sq[0] += post_l[..m].iter().map(|v| v * v).sum::<f32>();
-        tr.sq[1] += post_r[..m].iter().map(|v| v * v).sum::<f32>();
+        // (the meter shows what is heard: nothing while Solo has turned the output off)
+        if !out_off {
+            tr.peak[0] = post_l[..m].iter().fold(tr.peak[0], |p, v| p.max(v.abs()));
+            tr.peak[1] = post_r[..m].iter().fold(tr.peak[1], |p, v| p.max(v.abs()));
+            tr.sq[0] += post_l[..m].iter().map(|v| v * v).sum::<f32>();
+            tr.sq[1] += post_r[..m].iter().map(|v| v * v).sum::<f32>();
+        }
         tr.sq_n += m as u32;
-        if let (true, Some((gl6, gr6, lfe)), Some(sb)) = (to_main, panner.as_ref(), sur.as_mut()) {
+        if out_off {
+            // (its own output off by Solo: only its sends below)
+        } else if let (true, Some((gl6, gr6, lfe)), Some(sb)) = (to_main, panner.as_ref(), sur.as_mut()) {
             for i in 0..m {
                 let (x, y) = (post_l[i], post_r[i]);
                 for c in [0usize, 1, 2, 4, 5] {
@@ -4830,7 +4877,7 @@ fn mix_out(t: &Track, tr: &mut TrackRt, n: usize, any_solo: bool, xf: f32, ret: 
             }
             for si in (0..t.sends.len()).filter(|_| sends_on) {
                 let s = &send_val(si);
-                if *s <= 0.0 {
+                if *s <= 0.0 || !solo.send_on(si) {
                     continue;
                 }
                 // (a bus held out - a return's send to itself or an earlier one - has no channels)
@@ -7347,7 +7394,7 @@ mod launch_tests {
             for ch in ret[0].iter_mut().chain(master.iter_mut()) {
                 ch.fill(0.0);
             }
-            mix_out(t, tr, n, false, 0.5, &mut ret, &mut master, None, None, &[], lag, None, 48000.0);
+            mix_out(t, tr, n, SoloOut::default(), 0.5, &mut ret, &mut master, None, None, &[], lag, None, 48000.0);
             ret[0][0].iter().chain(ret[0][1].iter()).fold(0.0f32, |a, v| a.max(v.abs()))
         };
         // loud with the send up, long enough to fill the lag line
@@ -12193,6 +12240,78 @@ mod rack_chain_keep_tests {
         rt.sync(&s);
         assert_eq!(rt.tracks[&uid].devs[0].chains.len(), 1);
         assert_eq!(plugin_at(&rt, uid, 0), echo, "the echo kept running, not made again");
+    }
+}
+
+/// Solo with groups and returns (#756, #757).
+#[cfg(test)]
+mod solo_tests {
+    use super::*;
+
+    /// A track playing a held note, and a silent one.
+    fn song() -> (Song, usize, usize) {
+        let mut s = Song::empty();
+        let a = s.add_track(TrackKind::Midi, 0);
+        let b = s.add_track(TrackKind::Midi, 1);
+        let synth = s.device("subtractive_synth").unwrap();
+        s.tracks[a].devices.push(synth);
+        s.tracks[a].monitor = 0;
+        (s, a, b)
+    }
+
+    /// The loudest sample reaching Main while track `a` plays its note.
+    fn main_level(s: &Song, a: usize) -> f32 {
+        let mut rt = Rt::new(s, 48_000.0);
+        rt.playing = true;
+        rt.live.push(LiveEv { track: s.tracks[a].uid, on: true, pitch: 60, vel: 110, id: 0 });
+        let mut peak = 0.0f32;
+        for _ in 0..20 {
+            rt.render(480);
+            peak = rt.master_buf.iter().flat_map(|c| c.iter()).fold(peak, |m, v| m.max(v.abs()));
+        }
+        peak
+    }
+
+    /// Soloing a track in a group, or the group, keeps it heard through the group; soloing the
+    /// group's other track leaves it quiet (#756).
+    #[test]
+    fn solo_in_a_group_is_heard_through_it() {
+        let (mut s, a, b) = song();
+        let g = s.group_tracks(&[a, b]).expect("a group");
+        s.fix();
+        let a = s.tracks.iter().position(|t| t.devices.iter().any(|d| d.kind == "subtractive_synth")).unwrap();
+        let b = (0..s.tracks.len()).find(|&k| k != a && k != g && !s.tracks[k].is_group).unwrap();
+        let full = main_level(&s, a);
+        assert!(full > 0.01, "the note plays: {full}");
+        for (who, what) in [(a, "the track in the group"), (g, "the group")] {
+            let mut t = s.clone();
+            t.tracks[who].solo = true;
+            let heard = main_level(&t, a);
+            assert!(heard > full * 0.5, "{what} soloed: heard at {heard} (of {full})");
+        }
+        let mut t = s.clone();
+        t.tracks[b].solo = true;
+        assert!(main_level(&t, a) < 1e-4, "the group's other track soloed: this one is quiet");
+    }
+
+    /// A soloed return plays alone: the tracks' own outputs go quiet while their sends still
+    /// feed it, and a return they don't send to, soloed, leaves silence (#757).
+    #[test]
+    fn a_soloed_return_plays_alone() {
+        let (mut s, a, _) = song();
+        s.add_return();
+        s.add_return();
+        s.fix();
+        s.tracks[a].sends = vec![1.0, 0.0];
+        let both = main_level(&s, a);
+        assert!(both > 0.01, "the track and its return: {both}");
+        let mut t = s.clone();
+        t.returns[0].solo = true;
+        let alone = main_level(&t, a);
+        assert!((alone / both - 0.5).abs() < 0.15, "only the return, fed by the send: {alone} of {both}");
+        let mut t = s.clone();
+        t.returns[1].solo = true;
+        assert!(main_level(&t, a) < 1e-4, "a return nothing is sent to, soloed: silence");
     }
 }
 

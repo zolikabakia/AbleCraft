@@ -1428,6 +1428,20 @@ impl App {
         self.hint(&resp, &format!("Track Delay: {:.2} ms", t.delay_ms), "Plays this track's sound later (or earlier, below zero - the other tracks then wait) to line up a sound that speaks late or early. Drag up or down (Shift for fine steps); double-click for none.");
     }
 
+    /// Who is heard under the Set's solos (`Song::solo_heard`), worked out once per frame for
+    /// all the strips.
+    fn solo_heard(&self, ctx: &egui::Context) -> std::sync::Arc<(Vec<bool>, Vec<bool>)> {
+        let id = Id::new("solo_heard_frame");
+        let frame = ctx.cumulative_pass_nr();
+        if let Some((f, h)) = ctx.data(|d| d.get_temp::<(u64, std::sync::Arc<(Vec<bool>, Vec<bool>)>)>(id))
+            && f == frame {
+                return h;
+            }
+        let h = std::sync::Arc::new(self.song.solo_heard());
+        ctx.data_mut(|d| d.insert_temp(id, (frame, h.clone())));
+        h
+    }
+
     pub fn mixer_strip(&mut self, ui: &mut egui::Ui, p: &egui::Painter, r: Rect, tr: TrackRef, clip: Rect) {
         let n_ret = self.song.returns.len();
         let Some(t) = self.song.track(tr).cloned() else { return };
@@ -2315,7 +2329,13 @@ impl App {
                 if matches!(tr, TrackRef::Track(_)) {
                     self.map_spot(ar.intersect(clip), MapTarget::Activator(t.uid));
                 }
-                let implied_mute = matches!(tr, TrackRef::Track(_)) && !self.song.cue_mode && !nt.solo && self.song.tracks.iter().any(|o| o.solo);
+                // (as the engine hears it: a soloed track's groups and the tracks in a soloed
+                // group play, so they don't dim; a soloed return dims the tracks - #756, #757)
+                let implied_mute = match tr {
+                    TrackRef::Track(i) => !self.solo_heard(ui.ctx()).0.get(i).copied().unwrap_or(true),
+                    TrackRef::Return(i) => !self.solo_heard(ui.ctx()).1.get(i).copied().unwrap_or(true),
+                    TrackRef::Master => false,
+                };
                 let (bg, fg, outline) = if nt.mute {
                     (crate::theme::g(46), crate::theme::g(200), true)
                 } else if implied_mute {

@@ -183,5 +183,5 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** One rule for what a solo lets through, used by live playback, stems and the mixer's dimming: groups, the tracks feeding them and returns included.
 
-- #756 (Medium): Soloing a track inside a group silences it, and soloing a group silences the tracks inside
-- #757 (Medium): A return track's Solo button lights up but changes nothing heard
+- #756 (Medium - fixed, not yet verified): Soloing a track inside a group silences it, and soloing a group silences the tracks inside
+- #757 (Medium - fixed, not yet verified): A return track's Solo button lights up but changes nothing heard
