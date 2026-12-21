@@ -1,7 +1,7 @@
 # Code review findings: Audio engine
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(50).md`](../ISSUES(50).md).
+progress and the Work list of every finding are in [`ISSUES(55).md`](../ISSUES(55).md).
 
 ### - [x] 21. The output waits on a lock shared with the input callback (Medium)
 
@@ -41,3 +41,49 @@ count a busy lock as an input underrun.
 `src/engine.rs:3509`: When the compensation key changes (a device switched on or off, a plug-in changing its latency, the round trip moving), `pdc_for` builds a `HashMap` (`index`), collects `starts` into a `Vec`, may run `pdc_compute` (several Vecs) and makes a new `Arc<Pdc>`, dropping the old one inside the callback. Example: while playing, switch a look-ahead limiter on and off: each toggle allocates and frees a map, a Vec and an Arc in the callback.
 
 **Fix:** Keep the uid-to-index map in `BlockPlan`, walk `song.tracks` and `song.returns` without collecting, and hand the old `Arc<Pdc>` back to the screen thread to drop; cover the path with an alloc-count test.
+
+### - [ ] 761. Stems of a Set with a tempo lane come out at the fixed Set tempo, out of step with the arrangement (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-21 03:35 UTC, commit `bcb24c04` (Cycle 3 medium review, part 1)
+
+`src/engine.rs:7123`: `stem_song` calls `s.master.auto.clear()`, which also removes the Tempo lane kept in Main's automation; `render_track` keeps that lane on purpose (#208). A Set whose tempo ramps from 120 to 140 BPM exports stems that each play at the constant `song.tempo`, so they land at other times than the full mix export and drift apart when laid back together.
+
+**Fix:** Clear only Main's volume and pan lanes, as `render_track` does: `s.master.auto.retain(|l| l.target == AutoTarget::Tempo)`. Test: stems of a Set with a tempo ramp line up with the master export.
+
+### - [ ] 762. With Delay Compensation on, a sidechained effect on the Main track gets its key too early (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-21 03:35 UTC, commit `bcb24c04` (Cycle 3 medium review, part 1)
+
+`src/engine.rs:3656`: `pdc_for` sets `sc_lag` only for devices on tracks (the `starts` iterator); Main's `TrackRt` is never visited, so its devices keep `sc_lag = 0`. With a look-ahead limiter (latency L) on a track feeding Main and a compressor on Main keyed by a kick track with no latency, Main's input comes `top` samples late but the key arrives undelayed, so the ducking starts `top` samples before the kick.
+
+**Fix:** Add `(song.master.uid, p.ret_ready + p.before_returns)`, the moment Main's sum is ready, to `starts`. Test: a keyed compressor on Main gets the key delayed by the plan's top latency.
+
+### - [ ] 763. A sidechained effect in a rack chain after an External Audio Effect gets its key late by the round trip; one in a kit's return chain gets no lag at all (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-21 03:35 UTC, commit `bcb24c04` (Cycle 3 medium review, part 1)
+
+`src/engine.rs:3669`: `lags` recurses into `d.chains` and advances `at` with `dev_latency(d, sr, trip)`, which inside a chain adds the sound card's round trip that `chain_inner_latency` and `inner_latency` count as 0 (#596); it never visits `d.returns`. A chain [ext_fx, compressor keyed by track K] with a 512-sample round trip delays the key 512 samples too many (about 10 ms of late ducking); a keyed compressor in a kit return keeps whatever `sc_lag` it had.
+
+**Fix:** Inside chains advance `at` with `inner_latency(d, sr)`, and recurse into `d.returns` too. Test: a keyed effect after ext_fx in a chain gets the same lag as without it; one in a kit return gets its lag.
+
+### - [ ] 764. A rack chain with a plug-in that can't load makes the rack's macros move the wrong devices (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-21 03:35 UTC, commit `bcb24c04` (Cycle 3 medium review, part 1)
+
+`src/engine.rs:6109`: `sync_devices_from` skips a device whose `fx::create` returns None (line 5288), so a chain's runtime `devs` is shorter than the model's, while `process_rack` still indexes it with the model's position (`c.devs.get_mut(m.dev)`). In a chain [VST synth not installed here, Auto Filter, Reverb] with Macro 1 on Reverb's Dry/Wet (dev 2), `get_mut(2)` finds nothing, and a map to dev 1 drives Reverb instead of Auto Filter, possibly on a parameter index that means something else there.
+
+**Fix:** Find the mapped device by uid (keep the uid in the macro map), or keep a silent placeholder `DevRt` for a device that failed to load so the indexes stay in step. Test: a chain with an unloadable plug-in first; a macro still moves the device it was mapped to.
+
+### - [ ] 765. After a caught engine panic, Solo stops working until the next sync and every track is heard (#756's fix) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-21 03:35 UTC, commit `bcb24c04` (Cycle 3 medium review, part 1)
+
+`src/engine.rs:3801`: `render_chunk` takes `self.solo` out with `mem::take` and puts it back only on its last line (4678); this came with #756/#757's fix (`fe8a1fa8`). A panic in between is caught by `render_safely`, so `self.solo` stays `None`: on every later block `SoloOut::of` returns not-off for every track and the whole mix plays until an edit makes a sync.
+- **Held back:** 2026-12-21 UTC. It came in with a fix (#756/#757's, `fe8a1fa8`), so, as the person asked, it is left out of the next fix run; the person decides when it goes back to the builder.
+
+**Fix:** Restore it in a drop guard, or read `self.solo` by reference in `render_chunk`; in `render_safely`'s panic path also put back the per-block state taken out. Test: a panic partway through a block with a track soloed; the next block still plays only the soloed track.

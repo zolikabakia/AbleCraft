@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(50).md`](../ISSUES(50).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(55).md`](../ISSUES(55).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-20 21:10 UTC: the open, partly fixed and fixed-but-unverified findings of `ISSUES(50).md` in their groups (fix run 1 marked most of them fixed; 70 of those verified and removed, see `FIXED.md`).
+As of 2026-12-20 21:10 UTC: the open, partly fixed and fixed-but-unverified findings of `ISSUES(55).md` in their groups (fix run 1 marked most of them fixed; 70 of those verified and removed, see `FIXED.md`).
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
@@ -25,12 +25,13 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #567 (Low - fixed, not yet verified): A macOS build made without SIGN_IDENTITY isn't signed as a bundle, so a shared copy shows as 'damaged'
 - #563 (Low - fixed, not yet verified): The installers call a move between a release and its pre-release an update the wrong way round
 
-## 44. Consolidate and Freeze renders (2 Medium)
+## 44. Consolidate and Freeze renders (3 Medium)
 
 **Shared fix:** Render a clean copy of the track (no group, no delay) and carry every envelope and groove into the result.
 
 - #713 (Medium - fixed in part: named, not rendered): Export Portable Set leaves plug-ins on return tracks, Main and group tracks unfrozen, though it promises a Set that plays without them
 - #752 (Medium - held back): Consolidating warped audio under a tempo lane can freeze the window: each warp pin measures from the range start (#718's fix brought it)
+- #761 (Medium): Stems of a Set with a tempo lane come out at the fixed Set tempo, out of step with the arrangement
 
 ## 46. Imported and collected files (1 High)
 
@@ -73,13 +74,14 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #430 (Low - fixed, not yet verified): A push to main can cancel main's own release halfway through its upload
 - #732 (High - fixed, not yet verified): The tests run only on Linux, so a release can go out broken on Windows or either Mac
 
-## 5. Audio thread: allocations, locks, thread starts and panics (3 Medium)
+## 5. Audio thread: allocations, locks, thread starts and panics (3 Medium, 1 Low)
 
 **Shared fix:** Give each device and the engine its buffers in `prepare`, use fixed-size lock-free queues, move frees and thread starts off the audio thread.
 
 - #21 (Medium - fixed, not yet verified): The output waits on a lock shared with the input callback
 - #394 (Medium - fixed, not yet verified): The granular instruments look up controls by name inside per-sample and per-grain loops
 - #706 (Medium): A Delay Compensation change during playback asks for and frees memory on the audio thread (#571, #586, #593 again)
+- #765 (Low - held back): After a caught engine panic, Solo stops working until the next sync and every track is heard (#756's fix)
 
 ## 37. MCP and scripting: permissions and paths (1 Medium, 1 Low)
 
@@ -130,11 +132,12 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #244 (Medium - fixed, not yet verified): One NaN sample in an impulse response makes the Convolution Reverb output NaN for good
 
-## 50. Racks: empty, nested and edited by position (1 Medium)
+## 50. Racks: empty, nested and edited by position (2 Medium)
 
 **Shared fix:** Treat a rack with no chains as a pass-through, read only a rack's own branches, and edit chains and devices by uid.
 
 - #726 (Medium): The rack view edits chains and devices by position, so a chain inserted or removed in the same pass edits the wrong device or panics (#530/#626 again, in racks)
+- #764 (Medium): A rack chain with a plug-in that can't load makes the rack's macros move the wrong devices
 
 ## 53. Time edits and frozen tracks (1 Medium)
 
@@ -142,3 +145,9 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #751 (Medium - held back): Duplicate Loop on a clip that doesn't loop, with its End marker before its length, plays the never-heard part between the halves (#663's fix brought it)
 
+## 55. Delay Compensation of sidechain keys (2 Medium)
+
+**Shared fix:** Give every keyed device the lag of the point its own signal is ready, on Main and inside chains and kit returns, counted the way the chain latency counts it.
+
+- #762 (Medium): With Delay Compensation on, a sidechained effect on the Main track gets its key too early
+- #763 (Medium): A sidechained effect in a rack chain after an External Audio Effect gets its key late by the round trip; one in a kit's return chain gets no lag at all
