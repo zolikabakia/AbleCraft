@@ -1,4 +1,8 @@
 //! AbleCraft: a clip and timeline based music workstation in pure Rust.
+// (a window program on Windows: as a console program Windows opened a command window beside
+// it on every start from the Start menu or a Set - #800; `attach_parent_console` lets the
+// command-line options still print in the terminal they are run from)
+#![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 #![allow(deprecated, dead_code)]
 // (the sound code steps through channels and samples by index, reading and writing several
 // buffers in step - `io[c][i]` beside a state per channel; that is the clearest form for it,
@@ -281,7 +285,34 @@ fn export_format(out: &str) -> Result<engine::ExportFormat, String> {
     }
 }
 
+#[cfg(windows)]
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn AttachConsole(process: u32) -> i32;
+    fn GetStdHandle(which: u32) -> *mut std::ffi::c_void;
+}
+
+/// On Windows, a window program started from a terminal writes to that terminal: it attaches
+/// to its parent's console - unless its output already goes somewhere (a pipe, as an
+/// assistant's `--mcp` has, or a file), which it keeps. Elsewhere output goes there already.
+fn attach_parent_console() {
+    #[cfg(windows)]
+    {
+        const ATTACH_PARENT_PROCESS: u32 = u32::MAX;
+        const STD_OUTPUT_HANDLE: u32 = -11i32 as u32;
+        // SAFETY: plain calls with no preconditions; AttachConsole fails harmlessly when the
+        // parent has no console
+        unsafe {
+            let out = GetStdHandle(STD_OUTPUT_HANDLE);
+            if out.is_null() || out as isize == -1 {
+                AttachConsole(ATTACH_PARENT_PROCESS);
+            }
+        }
+    }
+}
+
 fn main() -> eframe::Result<()> {
+    attach_parent_console();
     let cli = match parse_args(std::env::args().skip(1)) {
         Ok(c) => c,
         Err(e) => {

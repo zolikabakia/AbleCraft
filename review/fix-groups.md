@@ -51,7 +51,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** windows_subsystem = "windows" in release, with AttachConsole for command-line output.
 
-- #800 (Medium): A command window opens beside AbleCraft on Windows when it is started from the Start menu or a file
+- #800 (Medium - fixed, not yet verified): A command window opens beside AbleCraft on Windows when it is started from the Start menu or a file
 
 ## 44. Consolidate and Freeze renders (7 Medium)
 
