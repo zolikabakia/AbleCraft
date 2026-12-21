@@ -72,7 +72,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #786 (Low): After a track is moved or inserted, the Ctrl+click clip selection names clips on other tracks (#546's fix doesn't cover it)
 - #787 (Low): Duplicate Return copies the tracks' sends to the copy but not the other returns' sends
 - #789 (Medium - fixed, not yet verified): Arrow keys in the browser get stuck once two visible rows share a name
-- #790 (Medium): Rack chains, device tabs and Multi Sampler zones that don't fit in the panel can't be seen or picked
+- #790 (Medium - fixed, not yet verified): Rack chains, device tabs and Multi Sampler zones that don't fit in the panel can't be seen or picked
 - #791 (Medium): Arpeggiate silently deletes chords once the note limit is reached
 
 ## 1. CI workflows (1 High, 1 Medium, 3 Low)

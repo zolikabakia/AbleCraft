@@ -153,10 +153,12 @@ progress and the Work list of every finding are in [`ISSUES(82).md`](../ISSUES(8
 
 **Fix:** Store a row key (the path, `fav_key(r)`, or category, parent and name) instead of the bare name, and match on it. Test: two rows of one name; Down steps past both.
 
-### - [ ] 790. Rack chains, device tabs and Multi Sampler zones that don't fit in the panel can't be seen or picked (Medium)
+### - [x] 790. Rack chains, device tabs and Multi Sampler zones that don't fit in the panel can't be seen or picked (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-21 05:05 UTC, commit `b6e3bc7c` (Cycle 3 medium review, part 6b)
+- **Fixed:** 2026-12-21 04:49 UTC, A rack's chain list scrolls when its chains don't fit (mouse wheel, or the up/down arrows by the Chains title, with a 'first-last/total' count) and follows the selected chain; its device tabs get left/right arrows and keep the selected tab in view; a Multi Sampler's zone rows are at least 6 px, scroll with the wheel and follow the picked zone, with < and > buttons to step through them
+- **To verify:** rackview::overflow_tests::a_twelve_chain_rack_lets_the_last_chain_and_device_be_picked (draws a 12-chain rack through detail_view in a 300 px panel and clicks the arrows: fails without the fix, no way to the last chain)
 
 `src/rackview.rs:108`: The chain list `break`s once a row passes `rows_top + row_space`, and the device tabs (line 469) at `devs_r.right()`, with no scrolling and no overflow marker; the Multi Sampler zone list does the same (src/zoneview.rs:106). A rack with 12 chains in a 230 px panel never draws chains 9-12, which still play but can't be selected, deleted or soloed; long device names hide the last tabs; 200 sliced zones are mostly unreachable.
 

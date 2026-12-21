@@ -99,13 +99,15 @@ impl App {
         if n == 0 {
             p.text(zr.center(), Align2::CENTER_CENTER, "Drop samples here, or Add Sample...", tiny(), DIM());
         } else {
-            let row = (zr.height() / n as f32).clamp(1.5, 14.0);
+            // (rows at least 6 px: more zones than fit scroll with the wheel, and the picked one
+            // - < and > below - is kept in view; 1.5 px rows past the bottom were never drawn and
+            // couldn't be picked - #790)
+            let row = (zr.height() / n as f32).clamp(6.0, 14.0);
+            let shown = ((zr.height() / row).floor() as usize).max(1);
+            let first = list_first(ui, Id::new(("zone_scroll", d.uid)), zr, n, shown, Some(sel));
             let clip = p.with_clip_rect(zr);
-            for (i, z) in nd.zones.iter().enumerate() {
-                let y = zr.top() + i as f32 * row;
-                if y > zr.bottom() {
-                    break;
-                }
+            for (i, z) in nd.zones.iter().enumerate().skip(first).take(shown) {
+                let y = zr.top() + (i - first) as f32 * row;
                 let (lo, hi) = (z.key_lo.min(z.key_hi) as f32, z.key_hi.max(z.key_lo) as f32 + 1.0);
                 let bar = Rect::from_min_max(pos2(kx(lo), y + row * 0.1), pos2(kx(hi), y + row * 0.9));
                 // softer zones (lower top velocity) drawn dimmer
@@ -117,13 +119,13 @@ impl App {
             }
             let resp = ui.interact(zr, Id::new(("zone_rows", d.uid)), Sense::click());
             if let (true, Some(pp)) = (resp.clicked(), resp.interact_pointer_pos()) {
-                let i = ((pp.y - zr.top()) / row) as usize;
+                let i = first + ((pp.y - zr.top()) / row) as usize;
                 if i < n {
                     sel = i;
                 }
             }
             if let Some(pp) = resp.hover_pos() {
-                let i = ((pp.y - zr.top()) / row) as usize;
+                let i = first + ((pp.y - zr.top()) / row) as usize;
                 if let Some(z) = nd.zones.get(i) {
                     let file = std::path::Path::new(&z.sample.path).file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
                     self.info = Some((format!("Zone {}: {file}", i + 1), format!("Keys {} to {}, root {}, velocities {} to {}. Click to edit it below; the white tick is its root key.", note_name(z.key_lo), note_name(z.key_hi), note_name(z.root), z.vel_lo, z.vel_hi)));
@@ -253,6 +255,16 @@ impl App {
                 let keep = sel.min(nd.zones.len().saturating_sub(1));
                 ui.ctx().data_mut(|m| m.insert_temp(sel_id, keep));
                 *changed = true;
+            }
+            // the zone before or after the picked one (the list scrolls to it)
+            if nd.zones.len() > 1 {
+                let now: usize = ui.ctx().data(|m| m.get_temp(sel_id)).unwrap_or(0);
+                if ui.add_enabled(now > 0, egui::Button::new("<")).on_hover_text("Previous zone").clicked() {
+                    ui.ctx().data_mut(|m| m.insert_temp(sel_id, now - 1));
+                }
+                if ui.add_enabled(now + 1 < nd.zones.len(), egui::Button::new(">")).on_hover_text("Next zone").clicked() {
+                    ui.ctx().data_mut(|m| m.insert_temp(sel_id, now + 1));
+                }
             }
             if let Some(name) = &zone_name {
                 ui.label(egui::RichText::new(name).size(11.0).color(TEXT()));

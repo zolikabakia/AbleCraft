@@ -220,6 +220,59 @@ pub fn text_on(bg: Color32) -> Color32 {
     crate::theme::on_fill(bg)
 }
 
+/// A list longer than its space (a rack's chains, a sampler's zones): the item it starts at,
+/// kept under `id`. The wheel over `area` scrolls it a row a notch, a newly selected item
+/// (`sel`) is brought into view, and it never scrolls past its end (#790).
+pub fn list_first(ui: &Ui, id: egui::Id, area: Rect, total: usize, shown: usize, sel: Option<usize>) -> usize {
+    let (mut first, last_sel): (usize, Option<usize>) = ui.ctx().data(|d| d.get_temp(id)).unwrap_or((0, None));
+    let shown = shown.max(1);
+    if total > shown {
+        let over = ui.input(|i| i.pointer.hover_pos()).is_some_and(|p| area.contains(p));
+        let wheel: f32 = if over { ui.input(|i| i.events.iter().map(|e| if let egui::Event::MouseWheel { delta, .. } = e { delta.y } else { 0.0 }).sum()) } else { 0.0 };
+        if wheel > 0.0 {
+            first = first.saturating_sub(1);
+        } else if wheel < 0.0 {
+            first += 1;
+        }
+        if let Some(s) = sel.filter(|s| last_sel != Some(*s)) {
+            if s < first {
+                first = s;
+            } else if s >= first + shown {
+                first = s + 1 - shown;
+            }
+        }
+    }
+    first = first.min(total.saturating_sub(shown));
+    ui.ctx().data_mut(|d| d.insert_temp(id, (first, sel)));
+    first
+}
+
+/// Moves list `id` (see `list_first`) by `by` items; it is kept in range when next drawn.
+pub fn list_scroll(ui: &Ui, id: egui::Id, by: i64) {
+    ui.ctx().data_mut(|d| {
+        let (first, sel): (usize, Option<usize>) = d.get_temp(id).unwrap_or((0, None));
+        d.insert_temp(id, ((first as i64 + by).max(0) as usize, sel));
+    });
+}
+
+/// A small arrow button for a list that doesn't fit (up, down, left or right as `dir`: 0..4),
+/// drawn dim when there is nothing more that way; true when clicked while there is.
+pub fn list_arrow(ui: &Ui, r: Rect, id: egui::Id, dir: u8, more: bool) -> bool {
+    let resp = ui.interact(r, id, if more { Sense::click() } else { Sense::hover() });
+    let p = ui.painter();
+    p.rect_filled(r, crate::theme::rr(2.0), if more && resp.hovered() { crate::theme::g(70) } else { crate::theme::g(44) });
+    let c = r.center();
+    let (a, b) = (r.width().min(r.height()) * 0.28, r.width().min(r.height()) * 0.22);
+    let pts = match dir {
+        0 => vec![pos2(c.x - a, c.y + b), pos2(c.x + a, c.y + b), pos2(c.x, c.y - b)],
+        1 => vec![pos2(c.x - a, c.y - b), pos2(c.x + a, c.y - b), pos2(c.x, c.y + b)],
+        2 => vec![pos2(c.x + b, c.y - a), pos2(c.x + b, c.y + a), pos2(c.x - b, c.y)],
+        _ => vec![pos2(c.x - b, c.y - a), pos2(c.x - b, c.y + a), pos2(c.x + b, c.y)],
+    };
+    p.add(Shape::convex_polygon(pts, if more { TEXT() } else { crate::theme::g(80) }, Stroke::NONE));
+    more && resp.clicked()
+}
+
 pub fn small() -> FontId {
     FontId::proportional(11.0)
 }

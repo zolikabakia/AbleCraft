@@ -102,11 +102,27 @@ impl App {
         let mut dup_chain: Option<usize> = None;
         let mut extract_chain: Option<usize> = None;
         let row_space = (chains_r.bottom() - 46.0 - rows_top).max(22.0);
-        for (ci, ch) in d.chains.iter().enumerate() {
-            let row = Rect::from_min_size(pos2(chains_r.left(), rows_top + 4.0 + ci as f32 * 22.0), vec2(chains_r.width(), 20.0));
-            if row.bottom() > rows_top + row_space {
-                break;
+        // (more chains than fit: the list scrolls - the wheel, or the arrows by the title - and
+        // follows the selected chain; the ones below were never drawn, so couldn't be picked,
+        // soloed or deleted - #790)
+        let shown = (((row_space - 2.0) / 22.0).floor() as usize).max(1);
+        let list_id = Id::new(("rk_chain_scroll", d.uid));
+        let list_area = Rect::from_min_max(pos2(chains_r.left(), rows_top), pos2(chains_r.right(), rows_top + row_space));
+        let first = list_first(ui, list_id, list_area, d.chains.len(), shown, Some(d.sel_chain));
+        if d.chains.len() > shown {
+            let up = Rect::from_min_size(pos2(chains_r.left() + 46.0, chains_r.top() + 1.0), vec2(16.0, 14.0));
+            let down = Rect::from_min_size(pos2(up.right() + 2.0, up.top()), up.size());
+            let last = (first + shown).min(d.chains.len());
+            if list_arrow(ui, up, Id::new(("rk_chain_up", d.uid)), 0, first > 0) {
+                list_scroll(ui, list_id, -1);
             }
+            if list_arrow(ui, down, Id::new(("rk_chain_down", d.uid)), 1, last < d.chains.len()) {
+                list_scroll(ui, list_id, 1);
+            }
+            p.text(pos2(down.right() + 4.0, down.center().y), Align2::LEFT_CENTER, format!("{}-{last}/{}", first + 1, d.chains.len()), tiny(), DIM());
+        }
+        for (ci, ch) in d.chains.iter().enumerate().skip(first).take(shown) {
+            let row = Rect::from_min_size(pos2(chains_r.left(), rows_top + 4.0 + (ci - first) as f32 * 22.0), vec2(chains_r.width(), 20.0));
             let sel = d.sel_chain == ci;
             p.rect_filled(row, crate::theme::rr(2.0), if sel { crate::theme::g(66) } else { crate::theme::g(42) });
             let name_w = if mode == 0 { row.width() - 146.0 } else { 70.0 };
@@ -465,11 +481,60 @@ impl App {
         let mut x = devs_r.left();
         let ty = devs_r.top() + 22.0;
         let mut drop_dev: Option<usize> = None;
-        for (di, dv) in ch.devices.iter().enumerate() {
+        // (tabs that don't fit: arrows at the end of the row scroll them, and the selected one is
+        // kept in view; the last ones were hidden with no way to reach them - #790)
+        let widths: Vec<f32> = ch.devices.iter().map(|dv| (dv.display_name().len() as f32 * 6.5 + 26.0).clamp(60.0, 140.0)).collect();
+        let all_fit = widths.iter().map(|w| w + 3.0).sum::<f32>() - 3.0 <= devs_r.width();
+        let tabs_right = if all_fit { devs_r.right() } else { devs_r.right() - 38.0 };
+        let fits_from = |f: usize| {
+            let mut x = devs_r.left();
+            let mut n = 0;
+            for w in &widths[f.min(widths.len())..] {
+                if x + w > tabs_right {
+                    break;
+                }
+                x += w + 3.0;
+                n += 1;
+            }
+            n.max(1)
+        };
+        let tabs_id = Id::new(("rk_tab_scroll", d.uid, ci));
+        let (mut tf, last_sel): (usize, Option<usize>) = ui.ctx().data(|dd| dd.get_temp(tabs_id)).unwrap_or((0, None));
+        if all_fit {
+            tf = 0;
+        } else {
+            let s = d.sel_in_chain.min(widths.len() - 1);
+            if last_sel != Some(s) {
+                if s < tf {
+                    tf = s;
+                }
+                while s >= tf + fits_from(tf) {
+                    tf += 1;
+                }
+            }
+            // (never scrolled further than the last tabs filling the row)
+            while tf > 0 && tf + fits_from(tf - 1) > widths.len() {
+                tf -= 1;
+            }
+            tf = tf.min(widths.len() - 1);
+        }
+        ui.ctx().data_mut(|dd| dd.insert_temp(tabs_id, (tf, Some(d.sel_in_chain))));
+        if !all_fit {
+            let shown = fits_from(tf);
+            let left = Rect::from_min_size(pos2(devs_r.right() - 36.0, ty + 1.0), vec2(17.0, 16.0));
+            let right = Rect::from_min_size(pos2(left.right() + 2.0, left.top()), left.size());
+            if list_arrow(ui, left, Id::new(("rk_tab_left", d.uid)), 2, tf > 0) {
+                list_scroll(ui, tabs_id, -1);
+            }
+            if list_arrow(ui, right, Id::new(("rk_tab_right", d.uid)), 3, tf + shown < widths.len()) {
+                list_scroll(ui, tabs_id, 1);
+            }
+        }
+        for (di, dv) in ch.devices.iter().enumerate().skip(tf) {
             let name = dv.display_name();
-            let w = (name.len() as f32 * 6.5 + 26.0).clamp(60.0, 140.0);
+            let w = widths[di];
             let tr = Rect::from_min_size(pos2(x, ty), vec2(w, 18.0));
-            if tr.right() > devs_r.right() {
+            if tr.right() > tabs_right && di > tf {
                 break;
             }
             let sel = d.sel_in_chain == di;
@@ -718,5 +783,59 @@ mod external_in_rack_tests {
         h.frame(vec![], &mut view);
         drop(view);
         assert_eq!(app.song.tracks[a].devices[0].kind, "ext_fx", "not put in a rack");
+    }
+}
+
+/// A rack with more chains than its list has room for, and a chain with more devices than fit
+/// in the tab row: the arrows scroll them, so the last chain and the last device can be picked
+/// (#790).
+#[cfg(test)]
+mod overflow_tests {
+    use crate::app::{App, DetailMode};
+    use crate::model::{Chain, TrackKind, TrackRef};
+
+    #[test]
+    fn a_twelve_chain_rack_lets_the_last_chain_and_device_be_picked() {
+        let mut app = App::for_tests();
+        let t = app.song.add_track(TrackKind::Audio, 0);
+        let mut rack = app.song.device("rack").unwrap();
+        let devs: Vec<_> = (0..12).map(|_| app.song.device("chorus").unwrap()).collect();
+        rack.chains = (0..12).map(|k| Chain { name: format!("Chain {}", k + 1), devices: if k == 11 { devs.clone() } else { vec![] }, ..Default::default() }).collect();
+        let ru = rack.uid;
+        app.song.tracks[t].devices = vec![rack];
+        app.finish_edit();
+        app.sel.set_track(TrackRef::Track(t));
+        app.detail = DetailMode::Devices;
+        app.show_detail = true;
+        let mut h = crate::testui::Harness::new(1600.0, 300.0);
+        let mut view = |ui: &mut egui::Ui| app.detail_view(ui);
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        let last = egui::Id::new(("rk_ch", ru, 11usize));
+        assert!(h.rect_of(last).is_none(), "the panel is too small for 12 chains");
+        for _ in 0..12 {
+            if h.rect_of(last).is_some() {
+                break;
+            }
+            let down = h.rect_of(egui::Id::new(("rk_chain_down", ru))).expect("the list's down arrow");
+            h.click(down.center(), false, &mut view);
+        }
+        let row = h.rect_of(last).expect("the last chain is reached");
+        h.click(row.center(), false, &mut view);
+        h.frame(vec![], &mut view);
+        let last_tab = egui::Id::new(("rk_dev", ru, 11usize, 11usize));
+        for _ in 0..12 {
+            if h.rect_of(last_tab).is_some() {
+                break;
+            }
+            let right = h.rect_of(egui::Id::new(("rk_tab_right", ru))).expect("the tabs' right arrow");
+            h.click(right.center(), false, &mut view);
+        }
+        let tab = h.rect_of(last_tab).expect("the last device's tab is reached");
+        h.click(tab.center(), false, &mut view);
+        drop(view);
+        let rack = &app.song.tracks[t].devices[0];
+        assert_eq!(rack.sel_chain, 11, "the last chain picked");
+        assert_eq!(rack.sel_in_chain, 11, "the last device picked");
     }
 }
