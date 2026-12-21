@@ -69,7 +69,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #424 (Low - fixed, not yet verified): An effect added to an empty drum pad names its chain after the wrong note
 - #753 (Medium - fixed, not yet verified): Selecting another track without an edit keeps the old device number, which then names a device on the new track
 - #758 (Medium - held back): Holding Nudge Up or Down takes the engine lock every frame, so the window stutters (#82, #290 again)
-- #759 (Low): Add Interval near the top or bottom of the note range adds exact copies of existing notes
+- #759 (Low - fixed, not yet verified): Add Interval near the top or bottom of the note range adds exact copies of existing notes
 
 ## 48. Browser: favorites, tags and Show Similar Files (2 Medium)
 

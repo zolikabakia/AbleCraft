@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 686 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 55 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 56 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 4 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 15 | Nothing to verify yet |
+| Open, not fixed (here) | 14 | Nothing to verify yet |
 | Numbered findings | 760 | 686 fully verified (90 %) |
 
 Separately:
@@ -307,7 +307,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 424 | Interface | Low | An effect added to an empty drum pad names its chain after the wrong note | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 17:16 |  |
 | 531 | Interface | Low | Velocity Ramp uses the old values on the frame they are dragged or reset | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
 | 603 | Interface | Low | Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open | Fixed, not yet verified | 2026-12-12 13:06 | 2026-12-13 01:30 |  |
-| 759 | Interface | Low | Add Interval near the top or bottom of the note range adds exact copies of existing notes | Open | 2026-12-21 00:20 |  |  |
+| 759 | Interface | Low | Add Interval near the top or bottom of the note range adds exact copies of existing notes | Fixed, not yet verified | 2026-12-21 00:20 | 2026-12-21 01:13 |  |
 | 609 | Files | Medium | The shared mimeinfo.cache and the other Linux registration files are rewritten in place, so a crash can leave them half-written | Fixed, not yet verified | 2026-12-12 13:10 | 2026-12-13 01:30 |  |
 | 713 | Files | Medium | Export Portable Set leaves plug-ins on return tracks, Main and group tracks unfrozen, though it promises a Set that plays without them | Fixed in part (plug-ins named; rendering them needs the person's choice, see its section) | 2026-12-20 10:42 | 2026-12-20 16:03 |  |
 | 743 | Files | Medium | A Live Set's Main track always opens at 0 dB and centre pan, whatever level it saved | Fixed, not yet verified | 2026-12-20 23:15 | 2026-12-21 00:22 |  |

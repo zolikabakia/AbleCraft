@@ -111,10 +111,12 @@ progress and the Work list of every finding are in [`ISSUES(74).md`](../ISSUES(7
 
 **Fix:** Lock and write `nudge` only when `held` changes (press or release), or pass it through an atomic or the command queue; extend the lock-free test to a held Nudge.
 
-### - [ ] 759. Add Interval near the top or bottom of the note range adds exact copies of existing notes (Low)
+### - [x] 759. Add Interval near the top or bottom of the note range adds exact copies of existing notes (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-21 00:20 UTC, commit `5cddfc23` (medium review of part 6b, cycle 2, files as they stand)
+- **Fixed:** 2026-12-21 01:13 UTC, on top of commit ef12f8ec. Add Interval (clippanel::add_interval) leaves out a copy whose pitch would fall outside 0..127, and one that would land on a note already at that start and pitch, instead of clamping it onto a doubled note
+- **To verify:** clippanel::arp_tests::add_interval_makes_no_doubled_notes (fails with the old clamping: three copies added, two of them doubling notes)
 
 `src/clippanel.rs:885`: The new note's pitch is clamped to 0..127 instead of skipped (`Note { pitch: (pitch + iv).clamp(0, 127), ..nc.notes[k] }`), so it lands on the original pitch or on a note already there. Example: a note at 127 (or 120 with +12) gets Add Interval +12: two identical notes play together, a doubled hit, and the stacked note is hard to see or pick.
 

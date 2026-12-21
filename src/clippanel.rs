@@ -881,9 +881,7 @@ impl App {
             }
             self.hint(&ivr, "Interval", "The interval Add Interval uses, in semitones. Drag up or down.");
             let add = flat_btn(ui, Rect::from_min_size(pos2(rx, y), vec2(half, 16.0)), Id::new("cp_addint"), "Add Interval", false, true);
-            if add.clicked() && iv != 0 {
-                let extra: Vec<Note> = tgt.iter().map(|&k| Note { pitch: (nc.notes[k].pitch as i32 + iv).clamp(0, 127) as u8, ..nc.notes[k] }).collect();
-                nc.notes.extend(extra);
+            if add.clicked() && iv != 0 && add_interval(&mut nc.notes, &tgt, iv) > 0 {
                 *changed = true;
             }
             self.hint(&add, "Add Interval", "Adds a copy of each selected note, the interval above (or below).");
@@ -1431,9 +1429,48 @@ fn arpeggiate(c: &mut Clip, tgt: &[usize], style: usize, steps: i32, dist: i32, 
     made
 }
 
+/// Add Interval: a copy of each of the notes `tgt` (indexes into `notes`), `iv` semitones
+/// above or below. A copy that would leave the note range, or land on a note already at that
+/// start and pitch, is left out: clamped, it doubled a note - two at once, the stacked one hard
+/// to see or pick (#759). Returns how many were added.
+fn add_interval(notes: &mut Vec<Note>, tgt: &[usize], iv: i32) -> usize {
+    let extra: Vec<Note> = tgt
+        .iter()
+        .filter_map(|&k| notes.get(k))
+        .filter_map(|n| {
+            let p = n.pitch as i32 + iv;
+            (0..=127).contains(&p).then_some(Note { pitch: p.clamp(0, 127) as u8, ..*n })
+        })
+        .collect();
+    let mut added = 0;
+    for n in extra {
+        if !notes.iter().any(|o| o.pitch == n.pitch && (o.start - n.start).abs() < 1e-9) {
+            notes.push(n);
+            added += 1;
+        }
+    }
+    added
+}
+
 #[cfg(test)]
 mod arp_tests {
     use super::*;
+
+    /// Add Interval leaves out a copy past the note range or on a note already there (#759).
+    #[test]
+    fn add_interval_makes_no_doubled_notes() {
+        let n = |pitch: u8, start: f64| Note { pitch, start, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false };
+        // 127 can't go up; 60 +12 lands on the 72 already there; 50 +12 is new
+        let mut notes = vec![n(127, 0.0), n(60, 1.0), n(72, 1.0), n(50, 2.0)];
+        let added = add_interval(&mut notes, &[0, 1, 3], 12);
+        assert_eq!(added, 1, "only 50 + 12");
+        let at = |p: u8, s: f64| notes.iter().filter(|x| x.pitch == p && (x.start - s).abs() < 1e-9).count();
+        assert_eq!((at(127, 0.0), at(72, 1.0), at(62, 2.0)), (1, 1, 1), "no note doubled: {notes:?}");
+        // and down past 0
+        let mut low = vec![n(5, 0.0)];
+        assert_eq!(add_interval(&mut low, &[0], -12), 0);
+        assert_eq!(low.len(), 1);
+    }
 
     /// Arpeggiate keeps each note's probability, velocity range and expression (#292).
     #[test]
