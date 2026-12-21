@@ -163,7 +163,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Keep every read head inside its buffer for the whole grain or note, not only where it starts.
 
-- #745 (Medium): A pitched-down Granular Delay grain reads past its delay line and loses its pitch shift partway (#252's guard covers only the grain's start)
+- #745 (Medium - fixed, not yet verified): A pitched-down Granular Delay grain reads past its delay line and loses its pitch shift partway (#252's guard covers only the grain's start)
 
 ## 52. Removed devices leave their targets behind (2 Medium)
 

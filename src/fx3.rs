@@ -445,7 +445,13 @@ impl Plugin for GrainDelay {
                     // (never further back than the line holds: a fast grain starts that far back,
                     // and its read stays inside the line as it catches up)
                     let room = self.r[0].len() as f32 - 4.0;
-                    *g = Grain { on: true, back: (base + self.rng.next() * spray + extra + 2.0).min(room), rate, age: 0.0, len: glen };
+                    // (and a slow grain - pitched down - falls further behind as it plays, by
+                    // (1 - rate) x its length: it starts that much nearer, so its end stays in
+                    // the line too, rather than its read being held at the line's end and its
+                    // pitch jumping back up mid-grain - #745)
+                    let drift = (1.0 - rate).max(0.0) * glen;
+                    let most = (room - drift).max(2.0);
+                    *g = Grain { on: true, back: (base + self.rng.next() * spray + extra + 2.0).min(most), rate, age: 0.0, len: glen };
                 }
             }
             let mut wetv = [0.0f32; 2];
@@ -1047,5 +1053,27 @@ mod long_delay_tests {
             most = g.grains.iter().filter(|x| x.on).fold(most, |m, x| m.max(x.back));
         }
         assert!(most > 0.0 && most <= room, "grains start inside the line: {most} of {room}");
+    }
+
+    /// A long grain pitched far down, from far back: it falls further behind as it plays, and
+    /// still ends inside the line - its read was held at the line's end and its pitch jumped
+    /// back up mid-grain (#745).
+    #[test]
+    fn a_slow_grain_stays_inside_the_line_to_its_end() {
+        let mut g = GrainDelay::new();
+        g.prepare(48_000.0, 512, 2);
+        for (k, v) in [("sync", 1.0), ("sync_rate", 12.0), ("pitch", -36.0), ("random", 100.0), ("frequency", 0.5), ("spray", 500.0)] {
+            assert!(g.set_param(k, v), "{k}");
+        }
+        g.set_transport(&Transport { tempo: 20.0, ..Default::default() });
+        let room = g.r[0].len() as f32 - 4.0;
+        let mut io = vec![vec![0.1f32; 512]; 2];
+        let mut farthest = 0.0f32;
+        for _ in 0..800 {
+            g.process(&mut io, 512);
+            // where each grain reads at its last sample
+            farthest = g.grains.iter().filter(|x| x.on).fold(farthest, |m, x| m.max(x.back - x.len * (x.rate - 1.0)));
+        }
+        assert!(farthest > room * 0.5 && farthest <= room, "a slow grain's end stays in the line: {farthest} of {room}");
     }
 }

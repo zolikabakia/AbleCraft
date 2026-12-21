@@ -63,10 +63,12 @@ anything `set_param` does counts as audio-thread work.
 - Seen in the person's logs: on 18 December a build calling itself 0.3.0 ran at 08:37 UTC and rewrote the Core Library at 08:38 UTC, between 0.3.179 and 0.3.199. The rewritten files are correct.
 - Needed from the person: which Set and which kit is silent, whether it is silent on Play, on launching a clip or when playing the pads by hand, and the computer it runs on. Or a try-out: open `F:\METU\1.ablecraft`, play bar 5, and see whether track 3 shows a level.
 
-### - [ ] 745. A pitched-down Granular Delay grain reads past its delay line and loses its pitch shift partway (#252's guard covers only the grain's start) (Medium)
+### - [x] 745. A pitched-down Granular Delay grain reads past its delay line and loses its pitch shift partway (#252's guard covers only the grain's start) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-20 23:30 UTC, commit `3a47826c` (medium review of part 4, cycle 2, files as they stand)
+- **Fixed:** 2026-12-21 00:31 UTC, on top of commit 89907b0c. A Granular Delay grain starts no further back than the line minus how far it falls behind while it plays ((1 - rate) x its length, for a pitched-down grain), so its read stays inside the line to its end
+- **To verify:** fx3::long_delay_tests::a_slow_grain_stays_inside_the_line_to_its_end (Pitch -36, Random 100 %, 2 s grains from 24 s back: fails without the cap, a grain ending 1,262,348 samples back in a 1,247,996-sample line)
 
 `src/fx3.rs:456`: In `GrainDelay::process` the read distance `d = g.back - g.age * (g.rate - 1.0)` keeps growing while `rate < 1`; the #252 guard caps `back` only when the grain starts, so `d` can pass `Ring::len() - 2`, `Ring::read` clamps it and the read head moves with the write head. Example: Sync on, Sync Rate 2 Bars at about 20-22 BPM (base about 24 s), Spray 500 ms, Frequency 1 Hz (2 s grains), Pitch -36 with Random Pitch 100 %: d reaches about 26.4 s in a 26 s line, so the end of the grain plays at normal speed: the pitch jumps back up mid-grain.
 
