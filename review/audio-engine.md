@@ -31,12 +31,14 @@ count a busy lock as an input underrun.
 
 **Fix:** when `open()` changes `rt.sr` while an input stream runs, stop and restart the input, or update the resampler's step.
 
-### - [ ] 706. A Delay Compensation change during playback asks for and frees memory on the audio thread (#571, #586, #593 again) (Medium)
+### - [x] 706. A Delay Compensation change during playback asks for and frees memory on the audio thread (#571, #586, #593 again) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-20 10:29 UTC, commit `156ab2cb` (medium review of part 1, files as they stand, asked for one part at a time)
 - **Held back:** 2026-12-20 UTC. It came back after a fix (#571, #586 and #593 again), so, as the person asked, it is left out of the next fix run; the person decides when it goes back to the builder.
 - **Came back again:** 2026-12-20 22:55 UTC, commit `cad1cec2` (medium review of part 1, cycle 2): the review found the same allocation in `pdc_for` (now `src/engine.rs:3630`), including `pdc_compute` and `key.clone()` when a hosted plug-in's latency or the round trip changes without a sync. Still held back: not given to the builder.
+- **Fixed:** 2026-12-21 21:13 UTC. On top of commit b7f1b048. The cause: the earlier fixes (#571, #586, #593) worked Delay Compensation out at the sync for edits, but when the key changed between syncs (a plug-in reporting a new latency, the round trip moving) the audio callback still worked the waits out itself, and every change built a uid map, collected the starts, wrapped a new Arc and freed the old one there. Now the callback never works them out (but in an export): it asks (pdc_want) and keeps the old waits; the screen works them out under the lock every frame it is asked (Rt::serve_pdc from Engine::keep_lag_room), ready wrapped; the callback takes them, finds each key track by walking the tracks (no map, nothing collected), and puts the waits replaced on a list with room made beforehand for the screen to let go of (pdc_retired)
+- **To verify:** engine::lag_room_tests::a_latency_change_between_syncs_allocates_nothing_on_the_audio_thread (a latency changing between syncs on a live engine, the blocks counted with alloc_count: fails without the fix, 11 allocations and 11 frees in the block that saw the change)
 
 `src/engine.rs:3509`: When the compensation key changes (a device switched on or off, a plug-in changing its latency, the round trip moving), `pdc_for` builds a `HashMap` (`index`), collects `starts` into a `Vec`, may run `pdc_compute` (several Vecs) and makes a new `Arc<Pdc>`, dropping the old one inside the callback. Example: while playing, switch a look-ahead limiter on and off: each toggle allocates and frees a map, a Vec and an Arc in the callback.
 

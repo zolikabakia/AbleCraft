@@ -81,7 +81,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #21 (Medium - fixed, not yet verified): The output waits on a lock shared with the input callback
 - #394 (Medium - fixed, not yet verified): The granular instruments look up controls by name inside per-sample and per-grain loops
-- #706 (Medium): A Delay Compensation change during playback asks for and frees memory on the audio thread (#571, #586, #593 again)
+- #706 (Medium - fixed, not yet verified): A Delay Compensation change during playback asks for and frees memory on the audio thread (#571, #586, #593 again)
 - #765 (Low - held back): After a caught engine panic, Solo stops working until the next sync and every track is heard (#756's fix)
 
 ## 37. MCP and scripting: permissions and paths (1 Medium, 1 Low)

@@ -11,6 +11,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 /// Frames per processing step. Events land on exact frames inside each step.
 pub const CHUNK: usize = 64;
+/// How many replaced Delay Compensation waits the audio thread keeps for the screen to let go
+/// of (room made once; past it, rare, one is freed there) - #706.
+const PDC_RETIRED_MAX: usize = 8;
 
 struct DevRt {
     /// Blocks in a row this effect has had silence in and out (it rests after a few; see
@@ -726,6 +729,11 @@ pub struct Readout {
     /// between syncs; the screen reserves it (`Engine::keep_lag_room`) and the new waits start
     /// then, so the audio thread never grows a line (#586)
     lag_want: std::sync::atomic::AtomicUsize,
+    /// the live engine's Delay Compensation key changed between syncs (a plug-in's latency, the
+    /// round trip): the screen works the new waits out (`Engine::keep_lag_room`), and lets go
+    /// of the waits replaced - the audio thread neither works them out nor frees them (#706)
+    pdc_want: AtomicBool,
+    pdc_retired: AtomicBool,
     /// how many times it was written (the screen notices when the sound card stopped asking)
     renders: AtomicU64,
     /// changes whenever the engine's tracks come or go (the screen fetches the cells again)
@@ -1492,7 +1500,10 @@ pub struct Rt {
     /// and new waits worked out but waiting for more room (the live engine - #586)
     lag_room: usize,
     delay_room: usize,
-    pdc_pending: Option<Pdc>,
+    pdc_pending: Option<Arc<Pdc>>,
+    /// waits replaced in the audio callback, kept (room reserved) until the screen lets go of
+    /// them - dropped there, they were freed on the audio thread (#706)
+    pdc_retired: Vec<Arc<Pdc>>,
     mline: Vec<Vec<f32>>,
     mpos: usize,
     cline: Vec<f32>,
@@ -2787,6 +2798,7 @@ impl Rt {
             lag_room: 0,
             delay_room: 0,
             pdc_pending: None,
+            pdc_retired: Vec::with_capacity(PDC_RETIRED_MAX),
             mline: vec![],
             mpos: 0,
             cline: vec![],
@@ -3015,9 +3027,31 @@ impl Rt {
             let (n, m) = (song.tracks.len(), song.returns.len());
             let mut p = pdc_compute(song, &bp.plan, bp.plain, &key[1..1 + n], &key[1 + n..1 + n + m], key[1 + n + m]);
             p.key = key.clone();
-            self.pdc_pending = Some(p);
+            self.pdc_pending = Some(Arc::new(p));
         }
         self.pdc_key = key;
+    }
+
+    /// On the screen's thread, under the lock, when the audio thread asked (`pdc_want`,
+    /// `pdc_retired`): Delay Compensation's waits for the key the devices give now, worked out
+    /// and wrapped ready for the audio thread to take, and the waits it replaced let go of here
+    /// (#706).
+    pub(crate) fn serve_pdc(&mut self) {
+        if self.readout.pdc_retired.swap(false, std::sync::atomic::Ordering::Relaxed) {
+            self.pdc_retired.clear();
+        }
+        if !self.readout.pdc_want.swap(false, std::sync::atomic::Ordering::Relaxed) {
+            return;
+        }
+        let Some(bp) = self.block_plan.clone() else { return };
+        let mut key = Vec::new();
+        self.pdc_key_into(&self.song, &bp, &mut key);
+        if key != self.pdc.key && self.pdc_pending.as_ref().is_none_or(|p| p.key != key) {
+            let (n, m) = (self.song.tracks.len(), self.song.returns.len());
+            let mut p = pdc_compute(&self.song, &bp.plan, bp.plain, &key[1..1 + n], &key[1 + n..1 + n + m], key[1 + n + m]);
+            p.key = key;
+            self.pdc_pending = Some(Arc::new(p));
+        }
     }
 
     /// Delay Compensation's longest wait for `song` with the devices as they are now (samples):
@@ -3626,14 +3660,23 @@ impl Rt {
         let mut key = std::mem::take(&mut self.pdc_key);
         self.pdc_key_into(song, bp, &mut key);
         if key != self.pdc.key {
-            let (n, m) = (song.tracks.len(), song.returns.len());
-            // (the waits for this key worked out once, kept while they wait for room)
-            let mut p = match self.pdc_pending.take() {
+            // (the waits for this key, worked out ahead - at the sync, or by the screen when
+            // asked; kept while they wait for room. Worked out here, as the earlier fixes left
+            // it for a key changing between syncs, they asked for and freed memory on the audio
+            // thread - #706; only an export works them out itself)
+            let p = match self.pdc_pending.take() {
                 Some(p) if p.key == key => p,
-                _ => {
+                _ if self.offline => {
+                    let (n, m) = (song.tracks.len(), song.returns.len());
                     let mut p = pdc_compute(song, &bp.plan, bp.plain, &key[1..1 + n], &key[1 + n..1 + n + m], key[1 + n + m]);
                     p.key = key.clone();
-                    p
+                    Arc::new(p)
+                }
+                other => {
+                    self.pdc_pending = other;
+                    self.readout.pdc_want.store(true, std::sync::atomic::Ordering::Relaxed);
+                    self.pdc_key = key;
+                    return self.pdc.clone();
                 }
             };
             // more room than the lines have (a latency rose since the Set synced): the screen
@@ -3643,7 +3686,7 @@ impl Rt {
             if need > self.lag_room {
                 if !self.offline {
                     self.readout.lag_want.store(need, std::sync::atomic::Ordering::Relaxed);
-                    self.pdc_pending = Some(std::mem::take(&mut p));
+                    self.pdc_pending = Some(p);
                     self.pdc_key = key;
                     return self.pdc.clone();
                 }
@@ -3652,42 +3695,51 @@ impl Rt {
             self.pdc_total = p.total;
             // each sidechained device's key waits from when its key track is done until the
             // sound reaches the device (its track's input plus the devices before it)
-            let index: HashMap<u64, usize> = song.tracks.iter().enumerate().map(|(i, t)| (t.uid, i)).collect();
-            // (Main's devices too, from when its sum is ready: a keyed effect there kept no lag
-            // and ducked before its key - #762)
-            let starts = song
-                .tracks
-                .iter()
-                .enumerate()
-                .map(|(i, t)| (t.uid, p.ready.get(i).copied().unwrap_or(0)))
-                .chain(song.returns.iter().map(|r| (r.uid, p.ret_ready)))
-                .chain(std::iter::once((song.master.uid, p.ret_ready + p.before_returns)));
-            for (uid, start) in starts.collect::<Vec<_>>() {
-                let Some(tr) = self.tracks.get_mut(&uid) else { continue };
-                // (devices in rack chains too: a chain starts where its rack does - #579; and in
-                // a kit's return chains, which got no lag at all. Inside a chain a device holds
-                // the sound up as the chains count it - an External Audio Effect's round trip
-                // isn't in it - so a keyed effect after one got its key late - #763)
-                // (`trip`: the round trip on the track itself; None inside a chain)
-                fn lags(devs: &mut [DevRt], mut at: usize, on: bool, index: &HashMap<u64, usize>, done: &[usize], sr: f32, trip: Option<usize>) {
-                    for d in devs.iter_mut() {
-                        d.sc_lag = match d.sc_src.and_then(|src| index.get(&src)) {
-                            Some(&s) if on => at.saturating_sub(done.get(s).copied().unwrap_or(0)),
-                            _ => 0,
-                        };
-                        for c in d.chains.iter_mut().chain(d.returns.iter_mut()) {
-                            lags(&mut c.devs, at, on, index, done, sr, None);
-                        }
-                        at += match (on, trip) {
-                            (false, _) => 0,
-                            (true, None) => inner_latency(d, sr),
-                            (true, Some(t)) => dev_latency(d, sr, t),
-                        };
+            // (devices in rack chains too: a chain starts where its rack does - #579; and in a
+            // kit's return chains, which got no lag at all. Inside a chain a device holds the
+            // sound up as the chains count it - an External Audio Effect's round trip isn't in
+            // it - so a keyed effect after one got its key late - #763)
+            // (`trip`: the round trip on the track itself; None inside a chain; the key track
+            // found by walking the tracks - no map is made here - #706)
+            fn lags(devs: &mut [DevRt], mut at: usize, on: bool, tracks: &[crate::model::Track], done: &[usize], sr: f32, trip: Option<usize>) {
+                for d in devs.iter_mut() {
+                    d.sc_lag = match d.sc_src.and_then(|src| tracks.iter().position(|t| t.uid == src)) {
+                        Some(s) if on => at.saturating_sub(done.get(s).copied().unwrap_or(0)),
+                        _ => 0,
+                    };
+                    for c in d.chains.iter_mut().chain(d.returns.iter_mut()) {
+                        lags(&mut c.devs, at, on, tracks, done, sr, None);
                     }
+                    at += match (on, trip) {
+                        (false, _) => 0,
+                        (true, None) => inner_latency(d, sr),
+                        (true, Some(t)) => dev_latency(d, sr, t),
+                    };
                 }
-                lags(&mut tr.devs, start, on, &index, &p.done, sr, Some(trip));
             }
-            self.pdc = Arc::new(p);
+            // (each track from when its input is ready, the returns and - from when its sum is
+            // ready - Main: a keyed effect there kept no lag and ducked before its key - #762)
+            for (i, t) in song.tracks.iter().enumerate() {
+                if let Some(tr) = self.tracks.get_mut(&t.uid) {
+                    lags(&mut tr.devs, p.ready.get(i).copied().unwrap_or(0), on, &song.tracks, &p.done, sr, Some(trip));
+                }
+            }
+            for r in &song.returns {
+                if let Some(tr) = self.tracks.get_mut(&r.uid) {
+                    lags(&mut tr.devs, p.ret_ready, on, &song.tracks, &p.done, sr, Some(trip));
+                }
+            }
+            if let Some(tr) = self.tracks.get_mut(&song.master.uid) {
+                lags(&mut tr.devs, p.ret_ready + p.before_returns, on, &song.tracks, &p.done, sr, Some(trip));
+            }
+            // (the waits replaced are let go of by the screen, not freed here - #706)
+            let old = std::mem::replace(&mut self.pdc, p);
+            if self.offline || self.pdc_retired.len() >= PDC_RETIRED_MAX {
+                drop(old);
+            } else {
+                self.pdc_retired.push(old);
+                self.readout.pdc_retired.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
         }
         self.pdc_key = key;
         self.pdc.clone()
@@ -6678,6 +6730,12 @@ impl Engine {
     /// the lock on the screen's thread; the new waits start once it is there (#586). Called
     /// every frame; nothing to do almost always.
     pub fn keep_lag_room(&self) {
+        // (and Delay Compensation's new waits, and the ones they replaced, when the audio
+        // thread asked: worked out and let go of here - #706)
+        let pdc = self.readout.pdc_want.load(std::sync::atomic::Ordering::Relaxed) || self.readout.pdc_retired.load(std::sync::atomic::Ordering::Relaxed);
+        if pdc {
+            self.lock().serve_pdc();
+        }
         let want = self.readout.lag_want.swap(0, std::sync::atomic::Ordering::Relaxed);
         if want == 0 {
             return;
@@ -12677,6 +12735,38 @@ mod lag_room_tests {
         fn process(&mut self, _: &mut [Vec<f32>], _: usize) {}
     }
 
+    /// A plug-in's latency changing between syncs (room already there): the audio thread
+    /// neither works Delay Compensation out nor frees the waits it replaces - it asks, the screen
+    /// works the new waits out and lets the old ones go, and the next block takes them, all
+    /// without asking for or freeing memory on the audio thread (#706).
+    #[test]
+    fn a_latency_change_between_syncs_allocates_nothing_on_the_audio_thread() {
+        let mut s = Song::empty();
+        let a = s.add_track(TrackKind::Audio, 0);
+        let _b = s.add_track(TrackKind::Audio, 1);
+        s.tracks[a].devices = vec![s.device("gain").unwrap()];
+        s.fix();
+        let mut rt = Rt::new(&s, 48_000.0);
+        assert!(!rt.offline);
+        rt.reserve_lag_room(48_000);
+        for _ in 0..4 {
+            rt.render(1_024);
+        }
+        rt.tracks.get_mut(&s.tracks[a].uid).unwrap().devs[0].plugin = Box::new(Rises(2_000));
+        let (allocs, frees, ()) = crate::alloc_count::count(|| rt.render(1_024));
+        assert_eq!((allocs, frees), (0, 0), "the block that saw the change");
+        assert!(rt.readout.pdc_want.load(std::sync::atomic::Ordering::Relaxed), "the screen is asked");
+        assert_eq!(rt.pdc_total, 0, "the old waits go on meanwhile");
+        // the screen's frame
+        rt.serve_pdc();
+        let (allocs, frees, ()) = crate::alloc_count::count(|| rt.render(1_024));
+        assert_eq!((allocs, frees), (0, 0), "the block that took the new waits");
+        assert!(rt.pdc_total >= 2_000, "the new waits: {}", rt.pdc_total);
+        assert_eq!(rt.pdc_retired.len(), 1, "the old ones kept for the screen");
+        rt.serve_pdc();
+        assert!(rt.pdc_retired.is_empty(), "and let go of there");
+    }
+
     #[test]
     fn a_latency_rising_while_playing_waits_for_room() {
         let mut s = Song::empty();
@@ -12688,6 +12778,9 @@ mod lag_room_tests {
         rt.render(1_024);
         assert_eq!(rt.lag_room, 0, "no latency at sync: nothing reserved");
         rt.tracks.get_mut(&s.tracks[a].uid).unwrap().devs[0].plugin = Box::new(Rises(30_000));
+        rt.render(1_024);
+        // (the screen works the new waits out when asked - #706)
+        rt.serve_pdc();
         rt.render(1_024);
         // the screen is asked; meanwhile the old waits go on and no line grew
         let want = rt.readout.lag_want.load(std::sync::atomic::Ordering::Relaxed);
@@ -12716,6 +12809,9 @@ mod lag_room_tests {
         let deepest = s.tracks.iter().rfind(|t| t.is_group).unwrap().uid;
         rt.tracks.get_mut(&deepest).unwrap().devs[0].plugin = Box::new(Rises(9_000));
         rt.tracks.get_mut(&s.master.uid).unwrap().devs[0].plugin = Box::new(Rises(5_000));
+        rt.render(1_024);
+        // (the screen works the new waits out when asked - #706)
+        rt.serve_pdc();
         rt.render(1_024);
         let want = rt.readout.lag_want.load(std::sync::atomic::Ordering::Relaxed);
         rt.reserve_lag_room(want);
