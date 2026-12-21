@@ -46,8 +46,13 @@ pub const LEVELS: [(&str, &str); 4] = [
     ("Read only", "Assistants can look at the Set (tracks, devices, clips, tempo), see what plays right now and follow your changes as you make them, and change nothing."),
     ("Play & navigate", "Also play, stop and move the playhead, and launch and stop clips and scenes."),
     ("Edit", "Also edit the Set: tracks, devices, clips, notes, mixing, tempo and key. Every change can be undone with Ctrl+Z."),
-    ("Full", "Also save the open project to its own file, open Sets, and save and export files inside AbleCraft's MCP folder."),
+    ("Full", "Also save the open project to its own file, open Sets, save and export files inside AbleCraft's MCP folder, and freeze, bounce and consolidate (they write audio files beside the Set)."),
 ];
+
+/// The actions that render audio to a file (into the Set's Samples folder, or AbleCraft's own):
+/// Full level, and named as file writes in the Allow window. At Edit level they let an assistant
+/// write files in the person's project folder, which Ctrl+Z doesn't take back (#738).
+pub const RENDERS_FILES: &[&str] = &["edit.consolidate", "edit.freeze_track", "edit.bounce", "edit.paste_bounced"];
 
 /// The permission level an AbleCraft action (a catalogued command) needs when an assistant
 /// runs it, or `None` when assistants may never run it: it needs the person (a dialog, a file
@@ -79,6 +84,7 @@ pub fn command_level(id: &str) -> Option<u8> {
     let group = id.split('.').next().unwrap_or("");
     Some(match (group, id) {
         (_, "file.new" | "file.save") => 3,
+        (_, id) if RENDERS_FILES.contains(&id) => 3,
         // (it changes the Set - a track's take lanes shown, an undo step - so it is an edit, not
         // a view: #493)
         (_, "view.take_lanes") => 2,
@@ -797,7 +803,7 @@ fn undo_note(msg: &Value) -> &'static str {
         return "It replaces your Set with a new, empty one (you're asked to save changes first); Ctrl+Z can't bring yours back.";
     }
     let writes = calls.iter().any(|(n, a)| {
-        matches!(n.as_str(), "save_set" | "export_audio" | "save_project") || (n == "run_command" && a.get("id").and_then(Value::as_str).is_some_and(|id| id.starts_with("file.")))
+        matches!(n.as_str(), "save_set" | "export_audio" | "save_project") || (n == "run_command" && a.get("id").and_then(Value::as_str).is_some_and(|id| id.starts_with("file.") || RENDERS_FILES.contains(&id)))
     });
     if writes {
         return "It writes a file, which Ctrl+Z can't take back.";
@@ -1803,6 +1809,20 @@ mod tests {
         assert!(undo_note(&call("run_command", json!({"id": "file.save"}))).contains("can't"));
         assert!(undo_note(&call("new_set", json!({}))).contains("Save As"));
         assert_eq!(undo_note(&call("add_track", json!({}))), "It can be undone with Ctrl+Z.");
+    }
+
+    /// Freeze, Bounce and Consolidate render audio files beside the Set: an assistant needs
+    /// Full permission for them, not Edit, and the Allow window says they write a file (#738).
+    #[test]
+    fn rendering_to_a_file_needs_full_permission() {
+        let call = |name: &str, args: Value| json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}});
+        for id in RENDERS_FILES {
+            assert!(crate::commands::COMMANDS.iter().any(|c| c.id == *id), "{id} is a command");
+            assert_eq!(command_level(id), Some(3), "{id} needs Full");
+            assert!(undo_note(&call("run_command", json!({"id": id}))).contains("writes a file"), "{id} is said to write a file");
+        }
+        // an ordinary edit still needs Edit
+        assert_eq!(command_level("edit.duplicate"), Some(2));
     }
 
     /// "New token": the old server is dropped and a new one starts on the same port in the

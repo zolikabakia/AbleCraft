@@ -28,10 +28,12 @@ practice, but it is not a cryptographic generator.
 
 **Fix:** Run the rescan on a background thread through the same `LIST.scanning` flag as `list_in`, and make `create`/`info` wait while it runs.
 
-### - [ ] 738. An assistant with only Edit permission can write audio files through Freeze, Bounce and Consolidate (Medium)
+### - [x] 738. An assistant with only Edit permission can write audio files through Freeze, Bounce and Consolidate (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-20 23:05 UTC, commit `d97d47b1` (medium review of part 2, cycle 2, files as they stand)
+- **Fixed:** 2026-12-21 00:10 UTC, on top of commit 2a9b578a. The actions that render audio to a file - Consolidate, Freeze Track, Bounce to New Track, Paste Bounced Audio (mcp_live::RENDERS_FILES) - need Full permission when an assistant runs them, not Edit; the Full level's text names them, and the Allow window says they write a file Ctrl+Z can't take back. (The render itself still runs on the window's thread, as it does for the person.)
+- **To verify:** mcp_live::tests::rendering_to_a_file_needs_full_permission (fails without the fix: edit.consolidate runs at Edit level)
 
 `src/mcp_live.rs:87`: `command_level` gives every `edit.*` id level 2, so `run_command` with `edit.freeze_track`, `edit.bounce` (and likely `edit.consolidate`) runs at Edit level; these render WAV files into the Set's Samples/Frozen folder or AbleCraft's Frozen folder (app.rs:4958-4973). LEVELS says only Full may write files, and only inside the MCP folder; `undo_note` still says 'It can be undone with Ctrl+Z', which doesn't remove the files; the render also runs on the UI thread. Example: permission Edit, `select` a track, `run_command {id: "edit.freeze_track"}`: WAVs land in the person's project folder.
 
