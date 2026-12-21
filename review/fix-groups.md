@@ -169,8 +169,8 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Every way of removing a device calls `forget_devices` with the ids it removes.
 
-- #747 (Medium): An instrument swapped in by put_device leaves the old one's automation, envelopes and modulator targets behind (#721's fix doesn't cover it)
-- #748 (Medium): Ungroup on a rack leaves the automation, envelopes and modulators aimed at the rack itself
+- #747 (Medium - fixed, not yet verified): An instrument swapped in by put_device leaves the old one's automation, envelopes and modulator targets behind (#721's fix doesn't cover it)
+- #748 (Medium - fixed, not yet verified): Ungroup on a rack leaves the automation, envelopes and modulators aimed at the rack itself
 
 ## 53. Time edits and frozen tracks (2 Medium)
 

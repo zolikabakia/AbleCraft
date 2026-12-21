@@ -7,19 +7,23 @@ The undo history is capped (`prefs.undo_limit`, 10–2000), so it cannot grow wi
 
 No finding in this category is open or waiting to be verified (every one is in `FIXED.md`).
 
-### - [ ] 747. An instrument swapped in by put_device leaves the old one's automation, envelopes and modulator targets behind (#721's fix doesn't cover it) (Medium)
+### - [x] 747. An instrument swapped in by put_device leaves the old one's automation, envelopes and modulator targets behind (#721's fix doesn't cover it) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-20 23:45 UTC, commit `f2493cbc` (medium review of part 5, cycle 2, files as they stand)
+- **Fixed:** 2026-12-21 00:42 UTC, on top of commit 6e7aa160. Track::put_device, replacing an instrument (and the engine's instruments in also), first collects the removed devices' ids at any depth and calls forget_devices: their automation lanes and clip envelopes go and no modulator keeps them as a target, as #721 does for the device view
+- **To verify:** model::forget_tests::a_replaced_instrument_takes_its_lanes_along (fails without the call: the old instrument's lane stays)
 
 `src/model.rs:2336`: When `put_device` replaces an instrument, the removed one's automation lanes, clip envelopes and modulator targets stay, pointing at a device that no longer exists, and are saved with the Set. Example: a Subtractive Synth with a cutoff lane; drop another instrument on the track from the browser (app.rs:4794) or let an assistant add one (mcp.rs:335/356): the `AutoTarget::Device{dev: old_uid}` lane and any LFO aimed at it stay, and drive the wrong device if the id is handed out again.
 
 **Fix:** Before the `retain`, collect `device_uids_deep` of the removed instruments (and of `also`) and call `forget_devices(self, &gone)`, as app.rs:3297-3300 does for #721; a test.
 
-### - [ ] 748. Ungroup on a rack leaves the automation, envelopes and modulators aimed at the rack itself (Medium)
+### - [x] 748. Ungroup on a rack leaves the automation, envelopes and modulators aimed at the rack itself (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-20 23:45 UTC, commit `f2493cbc` (medium review of part 5, cycle 2, files as they stand)
+- **Fixed:** 2026-12-21 00:42 UTC, on top of commit 6e7aa160, with #747. Track::ungroup_rack calls forget_devices for the rack's own id: its macros' lanes and envelopes and modulators aimed at it go; the chains' devices keep their ids and what aims at them
+- **To verify:** model::forget_tests::an_ungrouped_rack_takes_its_own_lanes_along (fails without the call: the rack's lane stays)
 
 `src/model.rs:2298`: `ungroup_rack` removes the rack device but not what targets the rack's own id: automation lanes on its macros, clip envelopes, modulators. Example: Macro 1 automated and an LFO targeting the rack; Ungroup (detail.rs:247): the lane and the LFO target stay, aimed at nothing, and are saved.
 

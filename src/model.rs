@@ -2296,6 +2296,9 @@ impl Track {
             return Err("Ungroup would put a MIDI effect after the instrument, or an effect before it, where it would work differently: the rack stays.".into());
         }
         let rk = self.devices.remove(di);
+        // (what aimed at the rack itself - its macros' lanes and envelopes, a modulator on it -
+        // goes with it; its chains' devices keep their ids, and what aims at them - #748)
+        forget_devices(self, &[rk.uid]);
         let mixed = rk.chains.iter().any(|c| c.vol_db != 0.0 || c.pan != 0.0 || c.mute) || !rk.macro_maps.is_empty();
         // (said too: chains side by side become one after another, and their zones go - #615)
         let parallel = rk.chains.iter().filter(|c| !c.devices.is_empty()).count() > 1;
@@ -2333,7 +2336,12 @@ impl Track {
                 if self.kind != TrackKind::Midi {
                     return Err(format!("{name} is an instrument: it goes on a MIDI track."));
                 }
+                // (what aimed at the instrument replaced goes with it - its lanes, envelopes and
+                // modulator targets stayed, aimed at no device, and moved a later one given its
+                // id - #747, as #721 for the device view)
+                let gone: Vec<u64> = self.devices.iter().filter(|x| x.is_instrument() || also.contains(&x.uid)).flat_map(device_uids_deep).collect();
                 self.devices.retain(|x| !x.is_instrument() && !also.contains(&x.uid));
+                forget_devices(self, &gone);
                 let i = self.devices.iter().take_while(|x| midi_fx(x)).count();
                 self.devices.insert(i, d);
                 Ok(i)
@@ -6256,6 +6264,61 @@ mod fill_params_tests {
         let d = &s.tracks[i].devices[0];
         assert_eq!(d.params.len(), full);
         assert_eq!(d.get("region_end"), Some(100.0));
+    }
+}
+
+/// Devices taken out by an edit take what aims at them along (#747, #748).
+#[cfg(test)]
+mod forget_tests {
+    use super::*;
+
+    fn lane(dev: u64) -> AutoLane {
+        AutoLane { target: AutoTarget::Device { dev, param: 0 }, points: vec![AutoPoint { beat: 0.0, value: 0.5, curve: 0.0 }], unlinked: 0.0 }
+    }
+
+    /// An instrument put in place of another: the old one's lane, clip envelope and the LFO
+    /// aimed at it go (#747).
+    #[test]
+    fn a_replaced_instrument_takes_its_lanes_along() {
+        let mut s = Song::empty();
+        let t = s.add_track(TrackKind::Midi, 0);
+        let old = s.device("subtractive_synth").unwrap();
+        let ou = old.uid;
+        let mut lfo = s.device("mod_lfo").unwrap();
+        lfo.mod_target = Some((ou, 0));
+        s.tracks[t].devices = vec![lfo, old];
+        s.tracks[t].auto.push(lane(ou));
+        let mut c = Clip::midi("c", [0, 0, 0], 4.0);
+        c.envelopes.push(lane(ou));
+        s.tracks[t].arrangement.push(ArrClip::new(0.0, 4.0, c));
+        let new = s.device("duo_synth").unwrap();
+        s.tracks[t].put_device(new, None, &[]).unwrap();
+        let tr = &s.tracks[t];
+        assert!(tr.auto.is_empty(), "the old instrument's lane went");
+        assert!(tr.arrangement[0].clip.envelopes.is_empty(), "and its clip envelope");
+        assert!(tr.devices.iter().all(|d| d.mod_target.is_none()), "no LFO aims at it");
+    }
+
+    /// Ungroup on a rack: what aimed at the rack itself goes; what aims at its chains' devices
+    /// stays with them (#748).
+    #[test]
+    fn an_ungrouped_rack_takes_its_own_lanes_along() {
+        let mut s = Song::empty();
+        let t = s.add_track(TrackKind::Audio, 0);
+        let u = s.device("stereo_utility").unwrap();
+        let uu = u.uid;
+        let mut rack = s.device("rack").unwrap();
+        rack.chains = vec![Chain { name: "A".into(), devices: vec![u], ..Default::default() }];
+        let ru = rack.uid;
+        let mut lfo = s.device("mod_lfo").unwrap();
+        lfo.mod_target = Some((ru, 0));
+        s.tracks[t].devices = vec![lfo, rack];
+        s.tracks[t].auto = vec![lane(ru), lane(uu)];
+        s.tracks[t].ungroup_rack(1).unwrap();
+        let tr = &s.tracks[t];
+        let targets: Vec<AutoTarget> = tr.auto.iter().map(|l| l.target).collect();
+        assert_eq!(targets, vec![AutoTarget::Device { dev: uu, param: 0 }], "the rack's lane went, the utility's stayed");
+        assert!(tr.devices[0].mod_target.is_none(), "no LFO aims at the rack");
     }
 }
 

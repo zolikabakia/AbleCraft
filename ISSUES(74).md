@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 686 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 48 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 50 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 4 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 22 | Nothing to verify yet |
+| Open, not fixed (here) | 20 | Nothing to verify yet |
 | Numbered findings | 760 | 686 fully verified (90 %) |
 
 Separately:
@@ -319,8 +319,8 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 745 | Instruments and effects | Medium | A pitched-down Granular Delay grain reads past its delay line and loses its pitch shift partway (#252's guard covers only the grain's start) | Fixed, not yet verified | 2026-12-20 23:30 | 2026-12-21 00:31 |  |
 | 746 | Instruments and effects | Medium | Cycle Blend's analysis check upgrades every cached sample on the audio thread, so it can free another device's sample there | Fixed, not yet verified | 2026-12-20 23:30 | 2026-12-21 00:36 |  |
 | 253 | Instruments and effects | Low | The spectral effects move their whole input window every sample | Fixed, not yet verified | 2026-12-04 06:23 | 2026-12-08 00:13 |  |
-| 747 | Song model and editing | Medium | An instrument swapped in by put_device leaves the old one's automation, envelopes and modulator targets behind (#721's fix doesn't cover it) | Open | 2026-12-20 23:45 |  |  |
-| 748 | Song model and editing | Medium | Ungroup on a rack leaves the automation, envelopes and modulators aimed at the rack itself | Open | 2026-12-20 23:45 |  |  |
+| 747 | Song model and editing | Medium | An instrument swapped in by put_device leaves the old one's automation, envelopes and modulator targets behind (#721's fix doesn't cover it) | Fixed, not yet verified | 2026-12-20 23:45 | 2026-12-21 00:42 |  |
+| 748 | Song model and editing | Medium | Ungroup on a rack leaves the automation, envelopes and modulators aimed at the rack itself | Fixed, not yet verified | 2026-12-20 23:45 | 2026-12-21 00:42 |  |
 | 749 | Song model and editing | Medium | Copy, Paste and Duplicate Time leave a frozen track's kept original out of step (#520 covers only Delete and Insert Time) | Open | 2026-12-20 23:45 |  |  |
 | 750 | Song model and editing | Medium | Consolidating a split piece of a long looping clip drops notes: unheard passes before the offset use up the note limit | Open | 2026-12-20 23:45 |  |  |
 | 751 | Song model and editing | Medium | Duplicate Loop on a clip that doesn't loop, with its End marker before its length, plays the never-heard part between the halves (#663's fix brought it) | Open (held back: came back after a fix) | 2026-12-20 23:45 |  |  |
