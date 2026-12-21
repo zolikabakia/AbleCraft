@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(55).md`](../ISSUES(55).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(59).md`](../ISSUES(59).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-20 21:10 UTC: the open, partly fixed and fixed-but-unverified findings of `ISSUES(55).md` in their groups (fix run 1 marked most of them fixed; 70 of those verified and removed, see `FIXED.md`).
+As of 2026-12-20 21:10 UTC: the open, partly fixed and fixed-but-unverified findings of `ISSUES(59).md` in their groups (fix run 1 marked most of them fixed; 70 of those verified and removed, see `FIXED.md`).
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
@@ -83,12 +83,15 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #706 (Medium): A Delay Compensation change during playback asks for and frees memory on the audio thread (#571, #586, #593 again)
 - #765 (Low - held back): After a caught engine panic, Solo stops working until the next sync and every track is heard (#756's fix)
 
-## 37. MCP and scripting: permissions and paths (1 Medium, 1 Low)
+## 37. MCP and scripting: permissions and paths (3 Medium, 2 Low)
 
 **Shared fix:** Tighten what an assistant or script may reach (links, Origin/Host, levels and their wording).
 
 - #6 (Low - fixed, not yet verified): Access tokens come from a hasher, not the system's random source
 - #741 (Medium - held back): Commands that did nothing are still reported as done to assistants and the control channel (#496 again)
+- #767 (Medium): An assistant's map_modulator can map a modulator onto itself, onto another modulator, or onto controls the Map menu leaves out
+- #768 (Medium): After an assistant's edit the person's selected device can silently become another device
+- #769 (Low): An assistant can grow the Set without limit while undo keeps 100 full copies of it (#361's caps are per call)
 
 ## 13. Check and tool scripts (1 Medium)
 
@@ -151,3 +154,9 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #762 (Medium): With Delay Compensation on, a sidechained effect on the Main track gets its key too early
 - #763 (Medium): A sidechained effect in a rack chain after an External Audio Effect gets its key late by the round trip; one in a kit's return chain gets no lag at all
+
+## 56. Network Sync peers (1 Medium)
+
+**Shared fix:** Take peers and gossip only from local addresses, and send to a gossiped address only once it has answered.
+
+- #766 (Medium): Network Sync can be used to amplify UDP traffic at a third party
