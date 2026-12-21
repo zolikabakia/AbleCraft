@@ -10,11 +10,13 @@ one weak spot).
 
 ### - [x] 560. mcp-check.py can hang for good, and reports PASS when `wait_for_change` never answers (#102 again) (Medium)
 
-- **Status:** Fixed in part, see #590
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-09 08:07 UTC, commit `cdd0794` (medium review of part 8, tools, build scripts and workflows)
 - **Fixed:** 2026-12-09 13:10 UTC, on top of commit `289c039`. mcp-check.py's waiter thread is a daemon and the other process it starts is killed after the wait; a wait_for_change with no answer, an error or no change seen is counted as a failure.
 - **Note:** 2026-12-11 13:45 UTC. Tried against the release build: the check no longer hangs and ends, but it printed 'wait_for_change answered after 20.0 s: Nothing changed while waiting.' and PASS - no change seen still passes (#590).
 - **Note:** 2026-12-17 22:58 UTC. Checked: every part of the Fix is in `tools/mcp-check.py` (daemon thread, line 115; the second process killed, 123-127; no answer, an error or no change counted as a failure, 133). Nothing is left unfixed; the one case never run is a wait that gets no answer at all.
+- **Fixed (the rest):** 2026-12-21 01:19 UTC, nothing more to change: its rest, #590 (no change seen counted as a failure), is fixed and verified (FIXED.md); every part of its own fix is in tools/mcp-check.py (as the 2026-12-17 note says)
+- **To verify (the rest):** a run of tools/mcp-check.py against the release build (as #590 was verified): it ends, and a wait_for_change that sees no change, errs or gives no answer is a failure; with the waiter thread not a daemon, or the missing answer not added to the failures, a wait that gets no answer hangs or passes
 
 `tools/mcp-check.py:107`: the waiter thread's readline (line 100) blocks with no time limit and the thread isn't a daemon, and after `th.join(30)` a missing answer is only printed (lines 108-109), never added to `failures`. A bug that stops `wait_for_change` from noticing the tempo change prints `wait_for_change answered after 0.0 s: None` and then PASS, and the interpreter never exits because the thread is still in readline, so CI or the person running it waits forever.
 

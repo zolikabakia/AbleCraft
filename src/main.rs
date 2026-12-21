@@ -663,6 +663,18 @@ mod packaging_tests {
         assert!(!iss.contains("DelTree(ExpandConstant('{userappdata}\\AbleCraft')"), "the whole folder is deleted");
     }
 
+    /// The Review workflow's runs never cancel each other across kinds: a deleted tag never
+    /// joins a branch of the same name (the ref type is in a deletion's group - #434), and a
+    /// deletion's group never matches a push's (each kind has its own prefix - #565).
+    #[test]
+    fn review_runs_of_different_refs_never_cancel_each_other() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let Ok(yml) = std::fs::read_to_string(root.join(".github/workflows/review.yml")) else { return };
+        let group = yml.lines().find(|l| l.trim_start().starts_with("group: review-")).expect("the review group");
+        assert!(group.contains("format('delete-{0}-{1}', github.event.ref_type, github.event.ref)"), "a deletion's group names the ref type, behind its own prefix: {group}");
+        assert!(group.contains("format('run-{0}', github.ref_name)"), "a push's group has a prefix of its own: {group}");
+    }
+
     /// An all-users uninstall, run elevated, doesn't offer to delete the settings: there
     /// {userappdata} is the administrator's folder, not the user's (#760).
     #[test]

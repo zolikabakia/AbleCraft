@@ -82,7 +82,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Tidy `build.yml`/`review.yml`: permissions, concurrency, pinned versions, honest reports.
 
-- #434 (Low - fixed in part, see #565): Deleting a tag can cancel the review run of a branch with the same name
+- #434 (Low - fixed, not yet verified): Deleting a tag can cancel the review run of a branch with the same name
 - #634 (Medium - fixed, not yet verified): Re-running an older main run can publish an older commit as the Latest release
 - #565 (Low - fixed, not yet verified): Deleting a branch can cancel another branch's review run (#434's fix covers only tags)
 - #15 (Low - fixed, not yet verified): A failure before the build shows "No such file" instead of the real error
@@ -113,7 +113,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Make the scripts fail clearly and run from anywhere.
 
-- #560 (Medium - fixed in part, see #590): mcp-check.py can hang for good, and reports PASS when `wait_for_change` never answers (#102 again)
+- #560 (Medium - fixed, not yet verified): mcp-check.py can hang for good, and reports PASS when `wait_for_change` never answers (#102 again)
 
 ## 31. MIDI devices (4 Medium, 3 Low)
 
