@@ -68,11 +68,13 @@ progress and the Work list of every finding are in [`ISSUES(53).md`](../ISSUES(5
 - **Re-checked:** 2026-12-21 05:05 UTC, cycle 3 review: the fix may not work where it is meant to. With AbleCraft on EGL and the plug-in on GLX, the restore only calls eglMakeCurrent with the EGL context already current, and the plug-in's GLX context stays current; with libglvnd that can short-circuit, so GL keeps going to the GLX vendor and the window stays black. The next GlKeep also takes the plug-in's GLX state as its baseline in `other`. Rest of the fix: release GLX first (glXMakeContextCurrent(dpy, 0, 0, NULL)), or make EGL not current and then current again, and check it on a Mesa/glvnd system. The mirror case is #788.
 - **Held back:** 2026-12-21 UTC. Its fix is in question and needs a Linux system to prove, so it is left out of the next fix run with #788; the person decides when it goes back to the builder.
 
-### - [ ] 758. Holding Nudge Up or Down takes the engine lock every frame, so the window stutters (#82, #290 again) (Medium)
+### - [x] 758. Holding Nudge Up or Down takes the engine lock every frame, so the window stutters (#82, #290 again) (Medium)
 
-- **Status:** Open (held back: came back after a fix)
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-21 00:20 UTC, commit `5cddfc23` (medium review of part 6b, cycle 2, files as they stand)
 - **Held back:** 2026-12-21 UTC. It came back after a fix (#82's and #290's lock-free control bar), so, as the person asked, it is left out of the next fix run; the person decides when it goes back to the builder.
+- **Fixed:** 2026-12-21 21:55 UTC. On top of commit b00b3df5. The cause: #82 and #290 made the control bar lock-free by passing its values through the engine's lock-free readout, but Tempo Nudge was left as a field of the engine (rt.nudge) written under the engine lock - every frame a nudge button was held. Now the held direction goes through the readout (Engine::set_nudge, an atomic), which the engine reads where it used rt.nudge; the field is gone, so nothing can take the lock for it again
+- **To verify:** dialogs::lock_free_tests::a_held_nudge_waits_for_no_lock (Nudge Up held in the control bar while another thread holds the engine lock: the frame doesn't wait and the nudge reaches the engine; fails without the fix, the frame waits 1.5 s)
 
 `src/controlbar.rs:470`: `if held { self.engine.lock().nudge = ... }` runs every frame while the button is down, against the rule that the control bar never waits for the engine lock (#82, #290, `settings_and_the_control_bar_wait_for_no_lock`). Example: hold Nudge Up during playback while the engine holds its lock for a long block, a device change or a sync: every frame blocks for the whole hold.
 

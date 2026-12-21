@@ -765,6 +765,8 @@ pub struct Readout {
     /// Network Sync's inputs: how much faster to play to stay in step (a fraction, 0 = none),
     /// and the session's place in the bar (beats) at a moment, its speed and the bar length -
     /// a transport starting while others play starts in step with them
+    /// Tempo Nudge: -1 (down), 0 or 1 (up) while a nudge button is held (#758)
+    nudge_dir: std::sync::atomic::AtomicI32,
     rate_trim: AtomicU64,
     net_on: AtomicBool,
     /// (tests: the time the session's phase is read at, in `now_ns`; 0 reads the clock - a test
@@ -796,6 +798,12 @@ impl Readout {
         let at = self.stamp_ns.load(Relaxed);
         let dt = now_ns().saturating_sub(at) as f64 * 1e-9;
         Some((f64::from_bits(self.clock.load(Relaxed)) + dt.min(0.5) * bps, bps))
+    }
+
+    /// Tempo Nudge's factor while a nudge button is held (1.0 = none): set without the lock
+    /// (`Engine::set_nudge`), the control bar waited on it every frame a button was held (#758).
+    pub(crate) fn nudge(&self) -> f64 {
+        1.0 + 0.04 * self.nudge_dir.load(std::sync::atomic::Ordering::Relaxed) as f64
     }
 
     /// Network Sync: play this much faster (a fraction; below zero slower).
@@ -1536,8 +1544,6 @@ pub struct Rt {
     pub ext_out: Vec<f32>,
     /// While the arrangement position is below this beat, the click plays (count-in).
     pub count_in_end: Option<f64>,
-    /// Tempo nudge while a nudge button is held (1.0 = none).
-    pub nudge: f64,
     /// Master crossfader position 0 = A .. 1 = B, applied to tracks assigned A/B.
     pub xfader: f32,
     /// Metronome volume 0..=1.5 (1.0 = default click level).
@@ -2817,7 +2823,6 @@ impl Rt {
             ext_tmp: vec![vec![0.0; CHUNK]; 2],
             ext_out: Vec::new(),
             count_in_end: None,
-            nudge: 1.0,
             xfader: 0.5,
             click_vol: 1.0,
             offline,
@@ -3541,7 +3546,7 @@ impl Rt {
         r.preview_pos.store(ppos.to_bits(), Relaxed);
         r.notes_sent.store(self.notes_sent, Relaxed);
         r.any_override.store(any_override, Relaxed);
-        let bps = if self.playing { self.song.tempo * self.nudge * (1.0 + r.trim()) / 60.0 } else { 0.0 };
+        let bps = if self.playing { self.song.tempo * self.readout.nudge() * (1.0 + r.trim()) / 60.0 } else { 0.0 };
         r.bps.store(bps.to_bits(), Relaxed);
         r.stamp_ns.store(now_ns(), Relaxed);
         r.renders.fetch_add(1, Release);
@@ -3754,7 +3759,7 @@ impl Rt {
             return (n, false);
         }
         let end = song.loop_start + song.loop_len;
-        let bpf = song.tempo * self.nudge * (1.0 + self.readout.trim()) / 60.0 / self.sr as f64;
+        let bpf = song.tempo * self.readout.nudge() * (1.0 + self.readout.trim()) / 60.0 / self.sr as f64;
         // (a tempo that isn't a positive number - NaN included - cuts nothing)
         if bpf.is_nan() || bpf <= 0.0 || self.beat >= end || self.beat + n as f64 * bpf <= end {
             return (n, false);
@@ -3805,7 +3810,7 @@ impl Rt {
         }
         let song = self.song.clone();
         // (Network Sync plays a touch faster or slower to stay in step with the other copies)
-        let bpf = song.tempo * self.nudge * (1.0 + self.readout.trim()) / 60.0 / self.sr as f64;
+        let bpf = song.tempo * self.readout.nudge() * (1.0 + self.readout.trim()) / 60.0 / self.sr as f64;
         let playing = self.playing;
         self.send_clock(playing, n as f64 * bpf);
         // this block's sound card input (silence when there is none or it runs short)
@@ -6724,6 +6729,16 @@ impl Engine {
                 rt.spare_chunks.push(c);
             }
         }
+    }
+
+    /// Tempo Nudge held down (-1), up (1) or let go (0), without the engine's lock (#758).
+    pub fn set_nudge(&self, dir: i32) {
+        self.readout.nudge_dir.store(dir, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Tempo Nudge's factor now (1.0 = none).
+    pub fn nudge(&self) -> f64 {
+        self.readout.nudge()
     }
 
     /// Reserves the delay-line room the engine asked for (a latency rose while playing), under

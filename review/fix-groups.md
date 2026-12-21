@@ -63,7 +63,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #603 (Low - fixed, not yet verified): Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open
 - #531 (Low - fixed, not yet verified): Velocity Ramp uses the old values on the frame they are dragged or reset
 - #424 (Low - fixed, not yet verified): An effect added to an empty drum pad names its chain after the wrong note
-- #758 (Medium - held back): Holding Nudge Up or Down takes the engine lock every frame, so the window stutters (#82, #290 again)
+- #758 (Medium - fixed, not yet verified): Holding Nudge Up or Down takes the engine lock every frame, so the window stutters (#82, #290 again)
 
 ## 1. CI workflows (1 High, 1 Medium, 3 Low)
 

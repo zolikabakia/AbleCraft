@@ -467,7 +467,8 @@ impl App {
             let held = nresp.is_pointer_button_down_on();
             if held {
                 p.rect_filled(nr, crate::theme::rr(2.0), crate::theme::g(70));
-                self.engine.lock().nudge = 1.0 + 0.04 * k;
+                // (without the engine's lock: it waited every frame the button was held - #758)
+                self.engine.set_nudge(k as i32);
                 self.nudging = true;
             }
             for i in 0..4 {
@@ -477,7 +478,7 @@ impl App {
             self.hint(&nresp, if k < 0.0 { "Nudge Down" } else { "Nudge Up" }, "Hold to slow down or speed up playback a little, to line it up with other music.");
         }
         if self.nudging && !ui.input(|i| i.pointer.any_down()) {
-            self.engine.lock().nudge = 1.0;
+            self.engine.set_nudge(0);
             self.nudging = false;
         }
 

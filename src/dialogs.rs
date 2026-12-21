@@ -1284,6 +1284,47 @@ mod lock_free_tests {
         assert!(took < std::time::Duration::from_millis(700), "the browser's preview waited for the engine: {took:?}");
     }
 
+    /// Holding Nudge Up while the engine holds its lock: the control bar's frame doesn't wait
+    /// for it, and the nudge reaches the engine - it took the lock every frame the button was
+    /// held, against the control bar's no-wait rule (#758; #82, #290).
+    #[test]
+    fn a_held_nudge_waits_for_no_lock() {
+        let mut app = App::for_tests();
+        let mut h = crate::testui::Harness::new(1600.0, 200.0);
+        let mut view = |ui: &mut egui::Ui| {
+            let ctx = ui.ctx().clone();
+            app.control_bar(ui, &ctx)
+        };
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        let at = h.rect_of(egui::Id::new(("cb_nudge", 1i32))).expect("Nudge Up").center();
+        let press = egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed: true, modifiers: Default::default() };
+        h.frame(vec![egui::Event::PointerMoved(at)], &mut view);
+        h.frame(vec![press], &mut view);
+        drop(view);
+        // another thread holds the engine's lock (a long block, a sync)
+        let rt = app.engine.rt.clone();
+        let (held, release) = (std::sync::mpsc::channel(), std::sync::mpsc::channel::<()>());
+        let holder = std::thread::spawn(move || {
+            let _g = rt.lock();
+            let _ = held.0.send(());
+            let _ = release.1.recv_timeout(std::time::Duration::from_millis(1500));
+        });
+        let _ = held.1.recv();
+        let mut view = |ui: &mut egui::Ui| {
+            let ctx = ui.ctx().clone();
+            app.control_bar(ui, &ctx)
+        };
+        let t0 = std::time::Instant::now();
+        h.frame(vec![], &mut view);
+        let took = t0.elapsed();
+        drop(view);
+        let _ = release.0.send(());
+        let _ = holder.join();
+        assert!(took < std::time::Duration::from_millis(700), "the held Nudge waited for the engine: {took:?}");
+        assert!((app.engine.nudge() - 1.04).abs() < 1e-9, "the nudge reached the engine: {}", app.engine.nudge());
+    }
+
     /// The Audio page applies the performance settings only when one of them changes, not on
     /// every frame it shows (#536).
     #[test]
