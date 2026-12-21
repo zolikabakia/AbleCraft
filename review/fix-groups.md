@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(77).md`](../ISSUES(77).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(81).md`](../ISSUES(81).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-20 21:10 UTC: the open, partly fixed and fixed-but-unverified findings of `ISSUES(77).md` in their groups (fix run 1 marked most of them fixed; 70 of those verified and removed, see `FIXED.md`).
+As of 2026-12-20 21:10 UTC: the open, partly fixed and fixed-but-unverified findings of `ISSUES(81).md` in their groups (fix run 1 marked most of them fixed; 70 of those verified and removed, see `FIXED.md`).
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
@@ -50,16 +50,17 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #688 (Low - fixed, not yet verified): Opening a Set while AbleCraft runs turns over the log files, pushing out the running window's log
 - #506 (Low - fixed, not yet verified): A launch whose hand-over write fails takes the single-instance socket from the copy still running
 
-## 33. Plug-in hosting (3 Medium, 1 Low)
+## 33. Plug-in hosting (4 Medium, 1 Low)
 
 **Shared fix:** Run the plug-in shutdown on every exit path and keep folder settings set on purpose.
 
 - #183 (Low - fixed, not yet verified): After a plug-in was loaded, a window error is lost and the exit code is 0
-- #727 (Medium - fixed, not yet verified): The fix for the window going black after a plug-in editor opens or closes works only on Windows
+- #727 (Medium - fixed in part, held back): The fix for the window going black after a plug-in editor opens or closes works only on Windows
 - #737 (Medium - held back): Rescan Plug-Ins loads every plug-in on the interface thread, the known hanging one too, so it can freeze AbleCraft for good (#652 again)
 - #739 (Medium - held back): Quitting during the first plug-in scan leaves the bundle being loaded on the skip list for good (#652's fix brought it)
+- #788 (Medium - held back): On Linux with AbleCraft on GLX, a plug-in editor's EGL context is later saved as AbleCraft's own (#727's fix)
 
-## 6. Interface details (1 Medium, 6 Low)
+## 6. Interface details (4 Medium, 6 Low)
 
 **Shared fix:** Small per-widget fixes.
 
@@ -70,6 +71,9 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #784 (Low): Dragging a device by its title lands one place off when the chain holds a device of an unknown kind
 - #786 (Low): After a track is moved or inserted, the Ctrl+click clip selection names clips on other tracks (#546's fix doesn't cover it)
 - #787 (Low): Duplicate Return copies the tracks' sends to the copy but not the other returns' sends
+- #789 (Medium): Arrow keys in the browser get stuck once two visible rows share a name
+- #790 (Medium): Rack chains, device tabs and Multi Sampler zones that don't fit in the panel can't be seen or picked
+- #791 (Medium): Arpeggiate silently deletes chords once the note limit is reached
 
 ## 1. CI workflows (1 High, 1 Medium, 3 Low)
 

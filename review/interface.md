@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(77).md`](../ISSUES(77).md).
+progress and the Work list of every finding are in [`ISSUES(81).md`](../ISSUES(81).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 
@@ -48,7 +48,7 @@ progress and the Work list of every finding are in [`ISSUES(77).md`](../ISSUES(7
 
 ### - [x] 727. The fix for the window going black after a plug-in editor opens or closes works only on Windows (Medium)
 
-- **Status:** Fixed, not yet verified
+- **Status:** Fixed in part
 - **Found:** 2026-12-20 11:02 UTC, commit `156ab2cb` (medium review of part 6b, files as they stand, asked for one part at a time)
 - **Fixed:** 2026-12-20 15:35 UTC, on top of commit `b0c4cf3e`. `GlKeep` saves and restores the current OpenGL context on every shipped system: WGL on Windows as before, EGL or GLX on Linux (looked up with `dlopen`/RTLD_NOLOAD only in libraries the program already loaded, so nothing is loaded and a system without one is fine), CGL on macOS; the save/restore logic is shared, behind a per-system `sys` module.
 - **To verify:** `glkeep::tests::the_context_comes_back_after_a_switch` (a stand-in context switched to a plug-in's, or to none, is current again when the keep ends; seen failing with the restore off) and `glkeep::tests::every_shipped_system_keeps_the_context` (fails on any system whose `sys` module keeps nothing: before the fix, Linux and both Macs - checked by CI there). The real case is try-out 727 in docs/TRY-OUTS.md.
@@ -61,6 +61,8 @@ progress and the Work list of every finding are in [`ISSUES(77).md`](../ISSUES(7
 - **Re-checked 2026-12-20 21:20 UTC (validation of fix run 1, `6800a772`):** the shared save/restore logic is proven on Windows (`GlKeep::drop` without `make_current` fails `the_context_comes_back_after_a_switch`); the new EGL/GLX/CGL code runs only on Linux and macOS, where `every_shipped_system_keeps_the_context` passes in CI, but no check has shown it failing without the fix. Stays for try-out 727.
 - **Re-checked 2026-12-21 00:20 UTC (medium review of part 6b, cycle 2, `5cddfc23`):** not fully fixed. On Linux, `glkeep::current()` checks EGL first and returns as soon as EGL has a context; EGL keeps its own current context when a plug-in makes a GLX context current, so after the call `current()` still equals the saved EGL state and `Drop` skips `make_current`, while libglvnd sends GL calls to the API made current last (GLX). With eframe on EGL (its default on Wayland and X11) and a JUCE or VSTGUI editor drawing with GLX, the window still goes black: the #727 symptom. Fix: save both the EGL and GLX states and, on drop, restore AbleCraft's API whenever either differs (or always make the saved API current). Status: fixed in part.
 - **Checked:** 2026-12-21 02:55 UTC, a separate validation at `62029a3b`: the restore logic is proven on Windows through the test stand-ins: `glkeep::tests::a_glx_plug_in_beside_egl_gives_the_context_back` fails with `Drop` comparing only the context, not the GLX one beside it. The two tests named in To verify still pass with that change, so they don't prove #727. The real GLX query (`sys::other()`) runs only on Linux and was not exercised: it stays not verified until a Linux try-out (727 in docs/TRY-OUTS.md) shows a GLX plug-in editor opening and closing without the window going black.
+- **Re-checked:** 2026-12-21 05:05 UTC, cycle 3 review: the fix may not work where it is meant to. With AbleCraft on EGL and the plug-in on GLX, the restore only calls eglMakeCurrent with the EGL context already current, and the plug-in's GLX context stays current; with libglvnd that can short-circuit, so GL keeps going to the GLX vendor and the window stays black. The next GlKeep also takes the plug-in's GLX state as its baseline in `other`. Rest of the fix: release GLX first (glXMakeContextCurrent(dpy, 0, 0, NULL)), or make EGL not current and then current again, and check it on a Mesa/glvnd system. The mirror case is #788.
+- **Held back:** 2026-12-21 UTC. Its fix is in question and needs a Linux system to prove, so it is left out of the next fix run with #788; the person decides when it goes back to the builder.
 
 ### - [ ] 758. Holding Nudge Up or Down takes the engine lock every frame, so the window stutters (#82, #290 again) (Medium)
 
@@ -125,3 +127,40 @@ progress and the Work list of every finding are in [`ISSUES(77).md`](../ISSUES(7
 `src/session.rs:1937`: `duplicate_return` sizes and fills `sends` only for `self.song.tracks`, while return tracks have sends too (`fix()` resizes `returns[*].sends`); the copy also keeps the original's send row, its send to the original included. Return B sending 50 % into Return A: duplicate A, and B → A Copy is 0, so the copy sounds different from A.
 
 **Fix:** Run the same loop over `self.song.returns` (skipping the new one), and decide what the copy's send to itself and to the original should be. Test: a return feeding A also feeds A's copy at the same level.
+
+### - [ ] 788. On Linux with AbleCraft on GLX, a plug-in editor's EGL context is later saved as AbleCraft's own and made current again (#727's fix) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-21 05:05 UTC, commit `b6e3bc7c` (Cycle 3 medium review, part 6b)
+
+`src/glkeep.rs:213`: `sys::current()` always checks EGL first. After the restore puts GLX back, the plug-in's EGL context stays current, so the next `GlKeep::new()` saves (EGL, plug-in context) as "ours" and its Drop makes the plug-in's context current again, possibly after the plug-in destroyed it: AbleCraft draws into the plug-in's surface or a destroyed context, a black window or a driver crash.
+- **Held back:** 2026-12-21 UTC. It came in with a fix (#727's, `698c9e76`), so, as the person asked, it is left out of the next fix run; the person decides when it goes back to the builder.
+
+**Fix:** Remember which API AbleCraft draws through (the one current when the first keep was made), always save and restore that API, and release the other API's context when it changed (eglMakeCurrent with NO_SURFACE and NO_CONTEXT). Needs a Linux try-out.
+
+### - [ ] 789. Arrow keys in the browser get stuck once two visible rows share a name: Down never passes the second one (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-21 05:05 UTC, commit `b6e3bc7c` (Cycle 3 medium review, part 6b)
+
+`src/browser.rs:2114`: `browser_sel` stores only the row's name, and `cur` is the first visible row with that name, so from the second duplicate Down goes to first+1, the second again. Same file names in different folders or Places, or presets with one name under different devices, are common: with Kicks/Kick 01.wav and Kicks2/Kick 01.wav both open, rows below can't be reached by keyboard and both show as selected.
+
+**Fix:** Store a row key (the path, `fav_key(r)`, or category, parent and name) instead of the bare name, and match on it. Test: two rows of one name; Down steps past both.
+
+### - [ ] 790. Rack chains, device tabs and Multi Sampler zones that don't fit in the panel can't be seen or picked (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-21 05:05 UTC, commit `b6e3bc7c` (Cycle 3 medium review, part 6b)
+
+`src/rackview.rs:108`: The chain list `break`s once a row passes `rows_top + row_space`, and the device tabs (line 469) at `devs_r.right()`, with no scrolling and no overflow marker; the Multi Sampler zone list does the same (src/zoneview.rs:106). A rack with 12 chains in a 230 px panel never draws chains 9-12, which still play but can't be selected, deleted or soloed; long device names hide the last tabs; 200 sliced zones are mostly unreachable.
+
+**Fix:** Give the lists a scroll offset (ScrollArea or a wheel-driven offset), or at least show and allow selecting the overflow (a "more" drop-down). Test (ui): a 12-chain rack lets the last chain be selected.
+
+### - [ ] 791. Arpeggiate silently deletes chords once the note limit is reached (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-21 05:05 UTC, commit `b6e3bc7c` (Cycle 3 medium review, part 6b)
+
+`src/clippanel.rs:1418`: Every targeted note is removed from `keep` first; each group's arpeggio then gets `count = ...min(MAX_GEN_NOTES - keep.len())`, which drops to 0 once earlier groups or the untouched notes fill the 100,000-note limit, so later chords are neither arpeggiated nor kept, while the status still says "Arpeggiated into N notes". A long pad plus later chords at a 1/32 rate, or a clip already near 100,000 notes, loses them.
+
+**Fix:** When `count` is 0 or too small, push the group's original notes back into `keep`, or check the total before changing anything and refuse with a message. Test: an arpeggiate past the limit keeps every chord it can't arpeggiate.
