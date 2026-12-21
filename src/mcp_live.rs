@@ -678,6 +678,9 @@ enum ClipKey {
 /// The selection before an assistant's call, by identity (`App::selection_keys`).
 struct SelKeys {
     track: Option<u64>,
+    /// The selected device's id (on the selected track, return or Main): a number alone named
+    /// another device once an assistant put one in front - #768.
+    device: Option<u64>,
     clip: Option<ClipKey>,
     editor: Option<ClipKey>,
     editor_notes: Option<Vec<crate::model::Note>>,
@@ -1321,7 +1324,8 @@ impl App {
         let clip = self.sel.clip().and_then(|c| self.clip_key(c));
         let editor_notes = self.sel.editor().and_then(|c| self.clip_ref(c)).map(|c| c.notes.clone());
         let multi = self.sel.multi().iter().filter_map(|&(t, k)| self.clip_key(crate::app::ClipSel::Arr(t, k))).collect();
-        SelKeys { track, clip, editor: self.sel.editor().and_then(|c| self.clip_key(c)), editor_notes, multi }
+        let device = self.sel.device().and_then(|k| self.song.track(self.sel.track())?.devices.get(k)).map(|d| d.uid);
+        SelKeys { track, device, clip, editor: self.sel.editor().and_then(|c| self.clip_key(c)), editor_notes, multi }
     }
 
     /// After an assistant's change: the same track and clip selected (by identity, not
@@ -1338,6 +1342,12 @@ impl App {
                     self.sel.set_device(None);
                 }
             }
+        }
+        // the selected device: the same one, wherever it moved in its chain, or none when it is
+        // gone - never the device now at its old number, which the next Delete would remove (#768)
+        if let Some(du) = k.device {
+            let at = self.song.track(self.sel.track()).and_then(|t| t.devices.iter().position(|d| d.uid == du));
+            self.sel.set_device(at);
         }
         if self.sel.clip().is_some() {
             self.sel.set_clip(k.clip.and_then(|c| self.clip_from_key(c)));
@@ -2037,6 +2047,26 @@ mod wait_tests {
         app.dirty = true;
         app.finish_edit();
         assert!(app.live_snapshot().edits != before.edits, "the person's edit ends the wait");
+    }
+
+    /// A device selected, then an assistant puts a MIDI effect in front of it: the same device
+    /// stays selected at its new place, not the one now at its old number (#768).
+    #[test]
+    fn the_selected_device_stays_through_an_assistants_edit() {
+        let mut app = App::for_tests();
+        app.prefs.mcp_level = 3;
+        let t = app.song.add_track(crate::model::TrackKind::Midi, 0);
+        let synth = app.song.device("subtractive_synth").unwrap();
+        let verb = app.song.device("room_reverb").unwrap();
+        let vu = verb.uid;
+        app.song.tracks[t].devices = vec![synth, verb];
+        app.finish_edit();
+        app.sel.set_track(crate::model::TrackRef::Track(t));
+        app.sel.set_device(Some(1));
+        let r = app.mcp_handle(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "add_device", "arguments": {"track": t, "device": "midi_arp"}}}));
+        assert_eq!(app.song.tracks[t].devices[0].kind, "midi_arp", "the arpeggiator went in front: {r:?}");
+        let k = app.sel.device().expect("a device still selected");
+        assert_eq!(app.song.tracks[t].devices[k].uid, vu, "the reverb is still the selected device");
     }
 
     /// An assistant's export of a Set with a hosted plug-in is refused, with the way that works

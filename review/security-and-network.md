@@ -69,10 +69,12 @@ practice, but it is not a cryptographic generator.
 
 **Fix:** Refuse `di == mi` and modulator targets, and look the control up through `mappable_controls` as detail.rs does. Test: map_modulator onto itself, onto a modulator and onto an unmappable control are refused.
 
-### - [ ] 768. After an assistant's edit the person's selected device can silently become another device, so their next Delete removes the wrong one (Medium)
+### - [x] 768. After an assistant's edit the person's selected device can silently become another device, so their next Delete removes the wrong one (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-21 03:50 UTC, commit `a1fb79ae` (Cycle 3 medium review, part 2)
+- **Fixed:** 2026-12-21 04:20 UTC, on top of commit 44d7c884. The selection saved around an assistant's call keeps the selected device's id (SelKeys::device), and restore_selection selects that device again at its new place in the chain, or none when it is gone
+- **To verify:** mcp_live::wait_tests::the_selected_device_stays_through_an_assistants_edit (an add_device call through App::mcp_handle puts an arpeggiator in front: fails without the fix, the synth now selected)
 
 `src/mcp_live.rs:1330`: `restore_selection` re-finds the track, clips and editor clip by identity, but `sel.device` stays a bare chain index. add_device puts a MIDI effect in front of the instrument (put_device), shifting every later device: with track 0 [Synth, Reverb] and Reverb selected, add_device midi_arp gives [Arp, Synth, Reverb], the selection still says device 1, the panel shows the Synth, and Delete removes it.
 

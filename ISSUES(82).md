@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 710 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 39 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 40 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 40 | Nothing to verify yet |
+| Open, not fixed (here) | 39 | Nothing to verify yet |
 | Numbered findings | 792 | 710 fully verified (90 %) |
 
 Separately:
@@ -292,7 +292,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 741 | Security and network | Medium | Commands that did nothing are still reported as done to assistants and the control channel (#496 again) | Open (held back: came back after a fix) | 2026-12-20 23:05 |  |  |
 | 766 | Security and network | Medium | Network Sync can be used to amplify UDP traffic at a third party: a forged sender and its gossiped /24 are sent to without any check | Open | 2026-12-21 03:50 |  |  |
 | 767 | Security and network | Medium | An assistant's map_modulator can map a modulator onto itself, onto another modulator, or onto controls the Map menu leaves out | Fixed, not yet verified | 2026-12-21 03:50 | 2026-12-21 04:14 |  |
-| 768 | Security and network | Medium | After an assistant's edit the person's selected device can silently become another device, so their next Delete removes the wrong one | Open | 2026-12-21 03:50 |  |  |
+| 768 | Security and network | Medium | After an assistant's edit the person's selected device can silently become another device, so their next Delete removes the wrong one | Fixed, not yet verified | 2026-12-21 03:50 | 2026-12-21 04:20 |  |
 | 6 | Security and network | Low | Access tokens come from a hasher, not the system's random source | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-05 22:43 |  |
 | 769 | Security and network | Low | An assistant can grow the Set without limit while undo keeps 100 full copies of it (#361's caps are per call) | Open | 2026-12-21 03:50 |  |  |
 | 416 | MIDI | Medium | On Windows, Rescan MIDI Inputs drops every keyboard that was already connected | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-05 22:28 |  |
