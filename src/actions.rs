@@ -176,6 +176,20 @@ impl App {
     }
 
     pub fn insert_empty_midi_clip(&mut self) {
+        // (a frozen track plays its render: a clip put on it cut a hole in the render and was
+        // lost at Unfreeze - #780)
+        let frozen = |t: usize| self.song.tracks.get(t).is_some_and(|x| x.frozen.is_some());
+        let target = match (self.view == crate::app::View::Arrange, self.sel.clip()) {
+            (false, Some(ClipSel::Slot(t, s))) if self.song.tracks.get(t).is_some_and(|x| x.slots.get(s).is_some_and(|c| c.is_none())) => Some(t),
+            _ => match self.sel.track() {
+                TrackRef::Track(t) => Some(t),
+                _ => None,
+            },
+        };
+        if target.is_some_and(frozen) {
+            self.notify("That track is frozen: unfreeze it first to add a MIDI clip");
+            return;
+        }
         // in the arrangement: over the time selection, or one bar at the insert mark
         if self.view == crate::app::View::Arrange {
             if let TrackRef::Track(t) = self.sel.track()
@@ -520,5 +534,59 @@ mod arm_shortcut_tests {
         app.arm_selected();
         assert!(app.song.tracks[b].arm, "the picked track is armed");
         assert!(!app.song.tracks[a].arm, "and the other lets go");
+    }
+}
+
+/// Insert MIDI Clip (Ctrl+Shift+M) on a frozen MIDI track adds nothing and leaves its render
+/// whole, in the Arrangement and in the Session View (#780).
+#[cfg(test)]
+mod frozen_insert_tests {
+    use crate::app::{App, View};
+    use crate::app::ClipSel;
+    use crate::model::{ArrClip, Clip, Note, TrackKind, TrackRef};
+
+    #[test]
+    fn insert_midi_clip_leaves_a_frozen_track_alone() {
+        let td = crate::test_dir::TestDir::new("frozen-insert");
+        let mut app = App::for_tests();
+        app.path = Some(td.join("Set.ablecraft"));
+        let t = app.song.add_track(TrackKind::Midi, 0);
+        let synth = app.song.device("subtractive_synth").unwrap();
+        app.song.tracks[t].devices = vec![synth];
+        let mut c = Clip::midi("c", [0, 0, 0], 8.0);
+        c.notes.push(Note { pitch: 60, start: 0.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
+        app.song.tracks[t].arrangement.push(ArrClip::new(0.0, 8.0, c));
+        app.finish_edit();
+        app.freeze_track(t, true);
+        assert!(app.song.tracks[t].frozen.is_some());
+        let arr = app.song.tracks[t].arrangement.len();
+        let slots = app.song.tracks[t].slots.iter().filter(|s| s.is_some()).count();
+        for (vn, view) in [("Arrangement", View::Arrange), ("Session", View::Session)] {
+            app.view = view;
+            app.sel.set_track(TrackRef::Track(t));
+            app.sel.set_clip(if view == View::Session { Some(ClipSel::Slot(t, 0)) } else { None });
+            app.start_marker = 2.0;
+            app.insert_empty_midi_clip();
+            assert_eq!(app.song.tracks[t].arrangement.len(), arr, "{vn}: the render is whole");
+            assert_eq!(app.song.tracks[t].slots.iter().filter(|s| s.is_some()).count(), slots, "{vn}: no clip in a slot");
+            assert!(app.status.contains("frozen"), "{vn}: it says why: {}", app.status);
+        }
+        // a frozen track that is still a MIDI track (a Set file's, or one an edit left so): no
+        // empty clip cut into its render
+        let m = app.song.add_track(TrackKind::Midi, 0);
+        let mut render = Clip::midi("render", [0, 0, 0], 8.0);
+        render.notes.push(Note { pitch: 60, start: 0.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
+        app.song.tracks[m].arrangement.push(ArrClip::new(0.0, 8.0, render));
+        app.song.tracks[m].frozen = Some(Box::new(app.song.tracks[m].clone()));
+        for (vn, view) in [("Arrangement", View::Arrange), ("Session", View::Session)] {
+            app.view = view;
+            app.sel.set_track(TrackRef::Track(m));
+            app.sel.set_clip(if view == View::Session { Some(ClipSel::Slot(m, 0)) } else { None });
+            app.start_marker = 2.0;
+            app.insert_empty_midi_clip();
+            let a = &app.song.tracks[m].arrangement;
+            assert!(a.len() == 1 && a[0].len == 8.0, "{vn}: the render is whole ({} pieces)", a.len());
+            assert!(app.song.tracks[m].slots.iter().all(|s| s.is_none()), "{vn}: no clip in a slot");
+        }
     }
 }
