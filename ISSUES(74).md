@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 686 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 41 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 42 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 6 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 27 | Nothing to verify yet |
+| Open, not fixed (here) | 26 | Nothing to verify yet |
 | Numbered findings | 760 | 686 fully verified (90 %) |
 
 Separately:
@@ -288,7 +288,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 737 | Security and network | Medium | Rescan Plug-Ins loads every plug-in on the interface thread, the known hanging one too, so it can freeze AbleCraft for good (#652 again) | Open (held back: came back after a fix) | 2026-12-20 23:05 |  |  |
 | 738 | Security and network | Medium | An assistant with only Edit permission can write audio files through Freeze, Bounce and Consolidate | Fixed, not yet verified | 2026-12-20 23:05 | 2026-12-21 00:10 |  |
 | 739 | Security and network | Medium | Quitting during the first plug-in scan leaves the bundle being loaded on the skip list for good (#652's fix brought it) | Open (held back: came back after a fix) | 2026-12-20 23:05 |  |  |
-| 740 | Security and network | Medium | An assistant's set_clip_notes with bars on an Arrangement clip changes the clip but not how long it plays | Open | 2026-12-20 23:05 |  |  |
+| 740 | Security and network | Medium | An assistant's set_clip_notes with bars on an Arrangement clip changes the clip but not how long it plays | Fixed, not yet verified | 2026-12-20 23:05 | 2026-12-21 00:16 |  |
 | 741 | Security and network | Medium | Commands that did nothing are still reported as done to assistants and the control channel (#496 again) | Open (held back: came back after a fix) | 2026-12-20 23:05 |  |  |
 | 6 | Security and network | Low | Access tokens come from a hasher, not the system's random source | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-05 22:43 |  |
 | 416 | MIDI | Medium | On Windows, Rescan MIDI Inputs drops every keyboard that was already connected | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-05 22:28 |  |

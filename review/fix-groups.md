@@ -106,7 +106,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #6 (Low - fixed, not yet verified): Access tokens come from a hasher, not the system's random source
 - #738 (Medium - fixed, not yet verified): An assistant with only Edit permission can write audio files through Freeze, Bounce and Consolidate
-- #740 (Medium): An assistant's set_clip_notes with bars on an Arrangement clip changes the clip but not how long it plays
+- #740 (Medium - fixed, not yet verified): An assistant's set_clip_notes with bars on an Arrangement clip changes the clip but not how long it plays
 - #741 (Medium - held back): Commands that did nothing are still reported as done to assistants and the control channel (#496 again)
 
 ## 13. Check and tool scripts (1 Medium)

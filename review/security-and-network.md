@@ -49,10 +49,12 @@ practice, but it is not a cryptographic generator.
 
 **Fix:** Remove the markers on an orderly exit (in `finish`/`shutdown_hosting`), or record the run that wrote the marker and skip only bundles whose scan wasn't ended by a normal quit.
 
-### - [ ] 740. An assistant's set_clip_notes with bars on an Arrangement clip changes the clip but not how long it plays (Medium)
+### - [x] 740. An assistant's set_clip_notes with bars on an Arrangement clip changes the clip but not how long it plays (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-20 23:05 UTC, commit `d97d47b1` (medium review of part 2, cycle 2, files as they stand)
+- **Fixed:** 2026-12-21 00:16 UTC, on top of commit 6b5f693b. set_clip_notes with bars on an Arrangement clip also sets the clip's span there (the bars, less its start offset when it doesn't loop, held to the Arrangement's end) and clears or cuts what it then covers, as add_clip does; the answer says how many bars it plays there and what it replaced or cut
+- **To verify:** mcp::tests::set_clip_notes_bars_reach_the_arrangement (fails without the fix: the clip still plays 1 bar in the Arrangement)
 
 `src/mcp.rs:595`: Only `c.length` is set; the `ArrClip.len` holding the clip in the Arrangement stays, so notes past the old end are never heard and a shorter length loops inside the old span, while the tool reports success. Example: Arrangement clip 0 is 1 bar; `set_clip_notes {track:0, clip:0, bars:4, notes:[beats 4-15]}` answers 'Wrote ...' but only the first bar plays.
 

@@ -595,7 +595,37 @@ impl Studio {
                     if let Some(b) = bars {
                         c.length = b * bar;
                     }
-                    Ok(format!("{} {count} notes in {} ({} in all).", if add { "Added" } else { "Wrote" }, c.name, c.notes.len()))
+                    let mut said = format!("{} {count} notes in {} ({} in all).", if add { "Added" } else { "Wrote" }, c.name, c.notes.len());
+                    // (an Arrangement clip given bars plays them there too: its place in the
+                    // Arrangement kept its old length, so notes past it were never heard - #740;
+                    // what it then covers is cleared or cut, as add_clip does)
+                    if let (Some(b), None, Some(k)) = (bars, scene, arr) {
+                        let arrv = &mut t.arrangement;
+                        let mut me = arrv.remove(k);
+                        let start = me.start;
+                        let room = ((MAX_BAR + 1.0) * bar - start).max(0.25 * bar);
+                        let len = if me.clip.looping { b * bar } else { (b * bar - me.offset).max(0.25 * bar) }.min(room);
+                        me.len = len;
+                        let end = start + len;
+                        let inside = |x: &ArrClip| x.start >= start - 1e-9 && x.start + x.len <= end + 1e-9;
+                        let overlaps = |x: &ArrClip| x.start < end - 1e-9 && x.start + x.len > start + 1e-9;
+                        let removed = arrv.iter().filter(|x| inside(x)).count();
+                        let cut = arrv.iter().filter(|x| overlaps(x) && !inside(x)).count();
+                        crate::model::split_clips_at(arrv, start);
+                        crate::model::split_clips_at(arrv, end);
+                        arrv.retain(|x| !inside(x));
+                        arrv.push(me);
+                        arrv.sort_by(|x, y| x.start.total_cmp(&y.start));
+                        said.push_str(&format!(" It plays {} bars in the Arrangement", len / bar));
+                        if removed > 0 {
+                            said.push_str(&format!("; replaced {removed} clip{} it now covers", if removed == 1 { "" } else { "s" }));
+                        }
+                        if cut > 0 {
+                            said.push_str(&format!("; shortened or split {cut} clip{} it now overlaps", if cut == 1 { "" } else { "s" }));
+                        }
+                        said.push('.');
+                    }
+                    Ok(said)
                 })
             }
             "transport" if self.live => {
@@ -887,6 +917,26 @@ mod tests {
         assert!(e.contains("frozen"), "{e}");
         assert_eq!(st.song.tracks[t].arrangement.len(), before, "nothing added");
         assert_eq!(st.song.tracks[t].arrangement[0].clip.notes.iter().map(|n| n.pitch).collect::<Vec<_>>(), [60], "nothing changed");
+    }
+
+    /// set_clip_notes with bars on an Arrangement clip makes it play those bars there - not only
+    /// the clip longer inside its old place - cutting what it now overlaps, and says so (#740).
+    #[test]
+    fn set_clip_notes_bars_reach_the_arrangement() {
+        let dir = crate::test_dir::TestDir::new("mcp-740");
+        let mut st = Studio::new(dir.to_path_buf());
+        st.run("new_set", &json!({"tempo": 120})).unwrap();
+        st.run("add_track", &json!({"name": "Keys", "sound": "subtractive_synth"})).unwrap();
+        let t = st.song.tracks.len() - 1;
+        let bar = st.song.bar_len();
+        st.run("add_clip", &json!({"track": t, "name": "Riff", "bar": 0, "bars": 1, "length_bars": 1, "notes": [{"pitch": 60}]})).unwrap();
+        st.run("add_clip", &json!({"track": t, "name": "Later", "bar": 2, "bars": 1, "length_bars": 1, "notes": [{"pitch": 62}]})).unwrap();
+        let notes: Vec<Value> = (4..16).map(|b| json!({"pitch": 64, "start": b})).collect();
+        let msg = st.run("set_clip_notes", &json!({"track": t, "clip": 0, "bars": 4, "notes": notes})).unwrap();
+        let riff = st.song.tracks[t].arrangement.iter().find(|a| a.clip.name == "Riff").expect("the clip");
+        assert!((riff.len - 4.0 * bar).abs() < 1e-9, "it plays four bars in the Arrangement: {}", riff.len / bar);
+        assert!(!st.song.tracks[t].arrangement.iter().any(|a| a.clip.name == "Later"), "the clip it now covers is replaced");
+        assert!(msg.contains("4 bars in the Arrangement") && msg.contains("replaced 1 clip"), "{msg}");
     }
 
     /// A clip placed over part of another cuts only the time it takes; Set files with a folder
