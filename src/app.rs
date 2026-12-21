@@ -608,6 +608,12 @@ pub struct App {
     pub grid_track: usize,
     pub grid_scene: usize,
     grid_fb: crate::surface::grid::Feedback,
+    /// Light messages (pad grids, control surfaces) not yet sent: they go out first on later
+    /// frames, within the lights' share of the MIDI-out queue - a newer state of a light takes
+    /// an older one's place (#720)
+    light_backlog: Vec<(usize, [u8; 3])>,
+    /// The lights' own queue to the MIDI-out thread (`midi_out::MidiOut::lights_tx`)
+    pub(crate) lights_tx: Option<std::sync::mpsc::SyncSender<crate::midi_out::OutMsg>>,
     grid_ports: Vec<String>,
     /// a selection rectangle being dragged in the note editor: where it started
     /// (beat, row) and the selection it adds to
@@ -1018,6 +1024,8 @@ impl App {
             grid_track: 0,
             grid_scene: 0,
             grid_fb: Default::default(),
+            light_backlog: Vec::new(),
+            lights_tx: None,
             grid_ports: vec![],
             pr_marquee: None,
             recovery,
@@ -1336,6 +1344,7 @@ impl App {
             let mo = crate::midi_out::MidiOut::open();
             app.midi_out_ports = mo.ports.clone();
             app.midi_out_later = mo.later;
+            app.lights_tx = Some(mo.lights_tx.clone());
             let mut rt = app.engine.lock();
             rt.midi_out = Some(mo.tx);
             rt.out_ports = mo.ports;
@@ -6367,6 +6376,8 @@ impl App {
     /// Brings every pad grid up to date: each pad's clip empty, there, playing, queued or
     /// recording; the scene buttons lit where a scene row has clips.
     pub fn grid_feedback(&mut self) {
+        // (what an earlier frame couldn't send goes first - #720)
+        self.flush_lights();
         use crate::surface::grid::{Cell, View};
         if self.prefs.grid_in != self.grid_ports {
             self.grid_ports = self.prefs.grid_in.clone();
@@ -6404,29 +6415,56 @@ impl App {
             return;
         }
         let outs: Vec<usize> = self.grid_ports.iter().filter_map(|name| crate::surface::matching_output(name, &self.midi_out_ports)).collect();
-        if !self.send_lights(&outs, &msgs) {
-            // (all the lights again next time: some of these didn't go out)
-            self.grid_fb.reset();
-        }
+        self.send_lights(&outs, &msgs);
         if !outs.is_empty() && !msgs.is_empty() {
             self.remote_out_at = self.ui_now;
         }
     }
 
-    /// A pad grid's or control surface's light messages out of `outs`, without waiting: the
-    /// engine lock is held only to take the queue, and a full queue (a port stuck) drops the
-    /// rest - false then. They waited on it with the engine locked, and a stuck port hung the
-    /// window and the sound (#647).
-    fn send_lights(&self, outs: &[usize], msgs: &[[u8; 3]]) -> bool {
-        let Some(tx) = self.engine.lock().midi_out.clone() else { return true };
+    /// A pad grid's or control surface's light messages out of `outs`: put on the backlog (a
+    /// newer state of a light taking an older one's place) and sent from it (`flush_lights`).
+    /// On a full queue #647's fix reset every light, so each frame sent them all again and a slow
+    /// port's queue - which the notes, note-offs and clock share - stayed full for good (#720).
+    fn send_lights(&mut self, outs: &[usize], msgs: &[[u8; 3]]) {
         for &port in outs {
             for m in msgs {
-                if let Err(std::sync::mpsc::TrySendError::Full(_)) = tx.try_send((port, *m)) {
-                    return false;
+                // (one light: its port and message, and its note or controller - a pitch bend
+                // (a fader) is one per channel, its second byte being the value)
+                let same = |e: &(usize, [u8; 3])| e.0 == port && e.1[0] == m[0] && (m[0] & 0xF0 == 0xE0 || e.1[1] == m[1]);
+                match self.light_backlog.iter_mut().find(|e| same(e)) {
+                    Some(e) => e.1 = *m,
+                    None => self.light_backlog.push((port, *m)),
                 }
             }
         }
-        true
+        self.flush_lights();
+    }
+
+    /// Sends the light backlog, oldest first, on the lights' own queue, without waiting and
+    /// without the engine lock (they once waited on the notes' queue with the engine locked,
+    /// and a stuck port hung the window and the sound - #647). The MIDI-out thread sends lights
+    /// only after the notes waiting, so lights never crowd them out; what doesn't fit waits for
+    /// a later frame (#720).
+    fn flush_lights(&mut self) {
+        if self.light_backlog.is_empty() {
+            return;
+        }
+        let Some(tx) = self.lights_tx.clone() else {
+            self.light_backlog.clear();
+            return;
+        };
+        let mut sent = 0;
+        for &(port, m) in &self.light_backlog {
+            match tx.try_send((port, m)) {
+                Ok(()) => sent += 1,
+                Err(std::sync::mpsc::TrySendError::Full(_)) => break,
+                Err(std::sync::mpsc::TrySendError::Disconnected(_)) => {
+                    sent = self.light_backlog.len();
+                    break;
+                }
+            }
+        }
+        self.light_backlog.drain(..sent);
     }
 
     /// Brings every control surface up to date: its strips (the bank's tracks), the master
@@ -6454,10 +6492,7 @@ impl App {
             return;
         }
         let outs: Vec<usize> = self.surface_ports.iter().filter_map(|name| crate::surface::matching_output(name, &self.midi_out_ports)).collect();
-        if !self.send_lights(&outs, &msgs) {
-            // (all the lights and faders again next time: some of these didn't go out)
-            self.surface_fb.reset();
-        }
+        self.send_lights(&outs, &msgs);
         if !outs.is_empty() && !msgs.is_empty() {
             self.remote_out_at = self.ui_now;
         }
@@ -9001,7 +9036,8 @@ mod app_tests {
         // a queue of one, already full, that nobody reads - until the watchdog empties it
         let (tx, rx) = std::sync::mpsc::sync_channel::<crate::midi_out::OutMsg>(1);
         tx.send((0, [0x90, 0, 0])).unwrap();
-        app.engine.lock().midi_out = Some(tx);
+        // (the lights' own queue - #720)
+        app.lights_tx = Some(tx);
         let watchdog = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_secs(3));
             while rx.recv_timeout(Duration::from_millis(200)).is_ok() {}
@@ -9011,9 +9047,46 @@ mod app_tests {
         app.surface_feedback();
         let took = t.elapsed();
         assert!(took < Duration::from_secs(2), "the lights waited on the full queue: {took:?}");
-        // what didn't go out is sent again: nothing is remembered as sent
-        assert!(!app.grid_fb.update(&crate::surface::grid::View::default()).is_empty(), "the grid's lights go again");
+        // what didn't go out waits to go on a later frame
+        assert!(!app.light_backlog.is_empty(), "the lights that didn't go out wait to go again");
         let _ = watchdog.join();
+    }
+
+    /// A light port that stalls a while and comes back: the lights that didn't go out go out
+    /// once, on later frames, and then nothing more - #647's fix reset every light on a full
+    /// queue, so each frame sent them all again and a slow port never settled; and lights never
+    /// go through the notes' queue, which they crowded (#720).
+    #[test]
+    fn a_stalled_light_port_settles_and_leaves_the_notes_queue_alone() {
+        let mut app = App::for_tests();
+        for _ in 0..2 {
+            let n = app.song.tracks.len();
+            let k = app.song.add_track(TrackKind::Midi, n);
+            app.song.tracks[k].slots[0] = Some(Clip::midi("c", [0, 0, 0], 4.0));
+        }
+        app.midi_out_ports = vec!["Pads".into()];
+        app.prefs.grid_in = vec!["Pads".into()];
+        app.prefs.surface_in = vec!["Pads".into()];
+        let (ntx, nrx) = std::sync::mpsc::sync_channel::<crate::midi_out::OutMsg>(crate::midi_out::QUEUE);
+        app.engine.lock().midi_out = Some(ntx);
+        // a light queue of 8 that nobody reads for five frames, then is read every frame
+        let (tx, rx) = std::sync::mpsc::sync_channel::<crate::midi_out::OutMsg>(8);
+        app.lights_tx = Some(tx);
+        for _ in 0..5 {
+            app.grid_feedback();
+            app.surface_feedback();
+        }
+        let mut per_frame = vec![];
+        for _ in 0..60 {
+            per_frame.push(rx.try_iter().count());
+            app.grid_feedback();
+            app.surface_feedback();
+        }
+        let total: usize = per_frame.iter().sum();
+        assert!(total > 8, "the lights went out after the stall: {total}");
+        assert!(per_frame[50..].iter().all(|&n| n == 0), "and then nothing more - it settled: {per_frame:?}");
+        assert!(app.light_backlog.is_empty(), "nothing left waiting");
+        assert_eq!(nrx.try_iter().count(), 0, "no light went through the notes' queue");
     }
 
     /// The output comes back at another rate mid-recording: the engine is built again, and what

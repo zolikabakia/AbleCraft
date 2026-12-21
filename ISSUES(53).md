@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 747 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 37 | Not yet: each needs a test, a CI run or a try-out |
-| Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 13 | Nothing to verify yet |
+| Fixed, not yet verified (here) | 39 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed in part (here) | 2 | The fixed half isn't verified on its own; the rest isn't fixed yet |
+| Open, not fixed (here) | 12 | Nothing to verify yet |
 | Numbered findings | 800 | 747 fully verified (93 %) |
 
 Separately:
@@ -288,8 +288,8 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 741 | Security and network | Medium | Commands that did nothing are still reported as done to assistants and the control channel (#496 again) | Fixed, not yet verified | 2026-12-20 23:05 | 2026-12-21 21:30 |  |
 | 6 | Security and network | Low | Access tokens come from a hasher, not the system's random source | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-05 22:43 |  |
 | 416 | MIDI | Medium | On Windows, Rescan MIDI Inputs drops every keyboard that was already connected | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-05 22:28 |  |
-| 647 | MIDI | Medium | Control-surface and pad-grid lights wait on a full MIDI-out queue while holding the engine lock (#30's fix doesn't cover them) | Fixed in part, see #720 | 2026-12-17 21:50 | 2026-12-18 09:40 |  |
-| 720 | MIDI | Medium | After the MIDI-out queue fills once, pad-grid and surface lights keep it full for good and crowd out note output (#647's fix brought it) | Open (held back: came back after a fix) | 2026-12-20 10:58 |  |  |
+| 647 | MIDI | Medium | Control-surface and pad-grid lights wait on a full MIDI-out queue while holding the engine lock (#30's fix doesn't cover them) | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-21 21:38 |  |
+| 720 | MIDI | Medium | After the MIDI-out queue fills once, pad-grid and surface lights keep it full for good and crowd out note output (#647's fix brought it) | Fixed, not yet verified | 2026-12-20 10:58 | 2026-12-21 21:38 |  |
 | 369 | MIDI | Low | A MIDI port plugged in while the inputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 22:28 |  |
 | 444 | MIDI | Low | If opening the MIDI outputs takes more than 3 s, AbleCraft starts with none | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 22:28 |  |
 | 491 | MIDI | Low | A MIDI output plugged in or out while the outputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-09 07:05 | 2026-12-09 14:20 |  |

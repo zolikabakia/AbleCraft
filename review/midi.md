@@ -45,21 +45,25 @@ progress and the Work list of every finding are in [`ISSUES(53).md`](../ISSUES(5
 
 ### - [x] 647. Control-surface and pad-grid lights wait on a full MIDI-out queue while holding the engine lock (#30's fix doesn't cover them) (Medium)
 
-- **Status:** Fixed in part, see #720
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 2, network, MCP, MIDI)
 - **Fixed:** 2026-12-18 09:40 UTC, on top of commit `db2c9837`. `grid_feedback` and `surface_feedback` send through a new `App::send_lights`, which takes a copy of the queue's sender under the engine lock, lets the lock go and uses `try_send`; on a full queue it stops and the caller resets its feedback state, so every light is sent again on a later frame instead of staying wrong.
 - **To verify:** `app::app_tests::surface_lights_never_wait_on_a_full_queue`: with a full queue nobody reads, both feedback calls return at once and the grid's lights are due again. The builder saw it fail with the old waiting send (3.0 s, until the test's watchdog emptied the queue).
 - **Re-checked:** 2026-12-20 10:58 UTC, the fix works for what it was about (its test `surface_lights_never_wait_on_a_full_queue` fails with the old waiting send, checked by a separate validation), but it brought #720: resetting all lights on a full queue keeps the queue full
+- **Fixed (the rest):** 2026-12-21 21:38 UTC. Its rest (#720) fixed with it: lights no longer go through the notes' queue at all, nor reset on a full one (see #720); they still never wait and take no engine lock to send
+- **To verify (the rest):** app::app_tests::surface_lights_never_wait_on_a_full_queue (now on the lights' own queue: returns at once and keeps what didn't go out) and app::app_tests::a_stalled_light_port_settles_and_leaves_the_notes_queue_alone
 
 `src/app.rs:5995`: `surface_feedback` (line 6034) and `grid_feedback` (line 5995) send with the blocking `SyncSender::send` on the 4096-message MIDI-out queue from `src/midi_out.rs`, and do it under `self.engine.lock()`. midi_out.rs keeps that queue fixed so a stuck port drops messages instead of waiting (#30), but these two senders still wait. Example: a surface's driver hangs inside `c.send`; the audio thread's clock `try_send`s fill the queue; the next frame's `tx.send` blocks for good with the engine locked, and the window and audio hang.
 
 **Fix:** Use `try_send` and drop the message when the queue is full, and release the engine lock before sending.
 
-### - [ ] 720. After the MIDI-out queue fills once, pad-grid and surface lights keep it full for good and crowd out note output (#647's fix brought it) (Medium)
+### - [x] 720. After the MIDI-out queue fills once, pad-grid and surface lights keep it full for good and crowd out note output (#647's fix brought it) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-20 10:58 UTC, commit `156ab2cb` (medium review of part 6a, files as they stand, asked for one part at a time)
 - **Held back:** 2026-12-20 UTC. It came back after a fix (#647's fix brought it), so, as the person asked, it is left out of the next fix run; the person decides when it goes back to the builder.
+- **Fixed:** 2026-12-21 21:38 UTC. On top of commit 60b81529. The cause: #647's fix made light sends never wait, but on a full queue it reset every light, so each frame sent them all again into the 4096-message queue the notes, note-offs and clock share, and a slow port never recovered. Now lights have a queue of their own to the MIDI-out thread (MidiOut::lights_tx, 1024), which sends every note and clock message waiting before a few lights at a time; the app sends lights from a backlog (light_backlog: a newer state of a light takes an older one's place) without the engine lock, and what doesn't fit waits for a later frame - nothing is reset, so after a stall each light goes out once
+- **To verify:** app::app_tests::a_stalled_light_port_settles_and_leaves_the_notes_queue_alone (a light queue of 8 unread for five frames, then read: fails with #647's behaviour, 8 lights every frame for good, and lights in the notes' queue)
 
 `src/app.rs:5991`: `send_lights` returns false on Full and the callers then `grid_fb.reset()` / `surface_fb.reset()`, so the next frame resends every light, fills any freed slot and hits Full again; a port that drains slower than about 100-200 messages times the frame rate never recovers. The engine's notes, note-offs and clock to other ports go through the same queue and thread (midi_out.rs:26) and are dropped. Before #647 only the changed lights were sent after a stall. Example: a Launchpad on a slow or briefly stalled port fills the 4096-message queue once; from then on every frame refills it, and a synth on another port loses note-offs, so notes hang.
 

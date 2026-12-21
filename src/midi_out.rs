@@ -11,6 +11,10 @@ pub type OutMsg = (usize, [u8; 3]);
 
 pub struct MidiOut {
     pub tx: SyncSender<OutMsg>,
+    /// The lights' own queue (pad grids, control surfaces) to the same thread, which sends
+    /// them only after every note, note-off and clock message waiting: sharing the notes'
+    /// queue, lights on a slow port kept it full and the notes were dropped (#720).
+    pub lights_tx: SyncSender<OutMsg>,
     /// The names of the ports that opened (in the order of their indexes).
     pub ports: Vec<String>,
     /// When the ports took longer than a moment to open: their names come here later (the app
@@ -25,6 +29,7 @@ impl MidiOut {
         // for memory, and a stuck port drops messages instead of filling memory - #30)
         let (tx, rx) = sync_channel::<OutMsg>(QUEUE);
         let (name_tx, name_rx) = channel::<Vec<String>>();
+        let (lights_tx, lights_rx) = sync_channel::<OutMsg>(LIGHT_QUEUE);
         std::thread::Builder::new()
             .name("ablecraft-midi-out".into())
             .spawn(move || {
@@ -47,7 +52,7 @@ impl MidiOut {
                     }
                 }
                 let _ = name_tx.send(names);
-                while let Ok((port, msg)) = rx.recv() {
+                let mut send = |port: usize, msg: [u8; 3]| {
                     if port == usize::MAX {
                         for c in conns.iter_mut() {
                             for m in panic_messages() {
@@ -57,19 +62,43 @@ impl MidiOut {
                     } else if let Some(c) = conns.get_mut(port) {
                         let _ = c.send(&msg[..msg_len(msg[0])]);
                     }
+                };
+                // the notes' queue first, always; then a few lights, when no note waits (a
+                // light queue checked every few milliseconds while nothing else comes)
+                loop {
+                    match rx.recv_timeout(std::time::Duration::from_millis(3)) {
+                        Ok((port, msg)) => send(port, msg),
+                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                    }
+                    while let Ok((port, msg)) = rx.try_recv() {
+                        send(port, msg);
+                    }
+                    for _ in 0..LIGHTS_AT_ONCE {
+                        match lights_rx.try_recv() {
+                            Ok((port, msg)) => send(port, msg),
+                            Err(_) => break,
+                        }
+                    }
                 }
             })
             .ok();
         match name_rx.recv_timeout(std::time::Duration::from_millis(300)) {
-            Ok(ports) => Self { tx, ports, later: None },
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Self { tx, ports: vec![], later: Some(name_rx) },
-            Err(_) => Self { tx, ports: vec![], later: None },
+            Ok(ports) => Self { tx, lights_tx, ports, later: None },
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Self { tx, lights_tx, ports: vec![], later: Some(name_rx) },
+            Err(_) => Self { tx, lights_tx, ports: vec![], later: None },
         }
     }
 }
 
 /// How many messages can wait for the MIDI-out thread; more are dropped.
 pub const QUEUE: usize = 4096;
+
+/// How many light messages can wait in their own queue (the app keeps the rest for later).
+pub const LIGHT_QUEUE: usize = 1024;
+
+/// How many lights the thread sends between looks at the notes' queue.
+const LIGHTS_AT_ONCE: usize = 32;
 
 /// How many bytes a message with this status byte has.
 pub fn msg_len(status: u8) -> usize {
