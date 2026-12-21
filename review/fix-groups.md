@@ -24,7 +24,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #428 (Medium - fixed, not yet verified): On macOS, double-clicking a .ablecraft or .als file does not open it
 - #567 (Low - fixed, not yet verified): A macOS build made without SIGN_IDENTITY isn't signed as a bundle, so a shared copy shows as 'damaged'
 - #563 (Low - fixed, not yet verified): The installers call a move between a release and its pre-release an update the wrong way round
-- #760 (Medium): An elevated uninstall of an all-users install offers to delete the admin's AbleCraft settings, not the user's
+- #760 (Medium - fixed, not yet verified): An elevated uninstall of an all-users install offers to delete the admin's AbleCraft settings, not the user's
 
 ## 44. Consolidate and Freeze renders (6 Medium)
 

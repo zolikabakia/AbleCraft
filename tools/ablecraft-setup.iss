@@ -212,9 +212,15 @@ begin
 end;
 
 // Uninstalling: the settings, library and autosaves stay unless the person asks to remove them.
+// (Not offered in an all-users uninstall: run elevated, {userappdata} is the elevating
+// administrator's folder, not that of the person who used AbleCraft, so their settings stayed
+// and the admin's were deleted - #760. Each user's settings are left where they are then.)
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
-  if (CurUninstallStep = usPostUninstall) and not UninstallSilent() then
+  if (CurUninstallStep = usPostUninstall) and not UninstallSilent() and IsAdminInstallMode() then
+    MsgBox('AbleCraft is removed. Each user''s settings, User Library and autosaves stay in their own '
+      + '%APPDATA%\AbleCraft folder; delete that folder to remove them.', mbInformation, MB_OK)
+  else if (CurUninstallStep = usPostUninstall) and not UninstallSilent() then
     if MsgBox('Also remove AbleCraft''s settings, User Library and autosaves?' + #13#10
       + '(Your Sets elsewhere are not touched, nor the recordings and renders they may use in '
       + ExpandConstant('{userappdata}\AbleCraft') + '.)', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then

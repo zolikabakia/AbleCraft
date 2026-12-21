@@ -663,6 +663,19 @@ mod packaging_tests {
         assert!(!iss.contains("DelTree(ExpandConstant('{userappdata}\\AbleCraft')"), "the whole folder is deleted");
     }
 
+    /// An all-users uninstall, run elevated, doesn't offer to delete the settings: there
+    /// {userappdata} is the administrator's folder, not the user's (#760).
+    #[test]
+    fn an_all_users_uninstall_leaves_each_users_settings() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let Ok(iss) = std::fs::read_to_string(root.join("tools/ablecraft-setup.iss")) else { return };
+        let step = iss.split("procedure CurUninstallStepChanged").nth(1).and_then(|s| s.split("\nend;").next()).expect("the uninstall step");
+        let admin = step.find("IsAdminInstallMode()").expect("the all-users case is told apart");
+        let remove = step.find("RemoveSettings(").expect("the settings can still be removed");
+        assert!(admin < remove, "the all-users case comes first and doesn't reach RemoveSettings: {step}");
+        assert!(step[admin..remove].contains("else if"), "RemoveSettings only in the other case: {step}");
+    }
+
     /// Every vendored crate still has every file its `.cargo-checksum.json` lists. A copy once
     /// lost `vendor/crates/cc/src/target/` (a folder named like build output): Windows kept
     /// building from its cache, but a fresh Linux build stopped on the missing files.

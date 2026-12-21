@@ -48,6 +48,7 @@ Written 2026-12-17; updated 2026-12-20 (#439, #643 and #690 verified; #727, #733
 | # | Do this | It passes when |
 |---|---|---|
 | 559 | Install for all users, then run a newer setup. | It offers to update the existing install, and there is one AbleCraft afterwards, not two. |
+| 760 | As a standard user, install for all users (approving with a separate admin account), use AbleCraft once, then uninstall the same way. | No offer to delete settings; a note says each user's settings stay in their own %APPDATA%\AbleCraft, and the user's settings are still there. |
 | 563 | Install a release, then run the setup of an older one. | It says the installed one is newer, and asks before replacing it. |
 | 558 | (Only when a pre-release, such as 0.3.200-beta, is built.) | The setup is made and installs. |
 | 342 | Run a newer setup over an earlier install. | It asks to update and installs into the same folder as before. |
