@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 747 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 36 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 37 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 14 | Nothing to verify yet |
+| Open, not fixed (here) | 13 | Nothing to verify yet |
 | Numbered findings | 800 | 747 fully verified (93 %) |
 
 Separately:
@@ -285,7 +285,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 765 | Audio engine | Low | After a caught engine panic, Solo stops working until the next sync and every track is heard (#756's fix) | Open | 2026-12-21 03:35 |  |  |
 | 737 | Security and network | Medium | Rescan Plug-Ins loads every plug-in on the interface thread, the known hanging one too, so it can freeze AbleCraft for good (#652 again) | Fixed, not yet verified | 2026-12-20 23:05 | 2026-12-21 21:20 |  |
 | 739 | Security and network | Medium | Quitting during the first plug-in scan leaves the bundle being loaded on the skip list for good (#652's fix brought it) | Fixed, not yet verified | 2026-12-20 23:05 | 2026-12-21 21:20 |  |
-| 741 | Security and network | Medium | Commands that did nothing are still reported as done to assistants and the control channel (#496 again) | Open (held back: came back after a fix) | 2026-12-20 23:05 |  |  |
+| 741 | Security and network | Medium | Commands that did nothing are still reported as done to assistants and the control channel (#496 again) | Fixed, not yet verified | 2026-12-20 23:05 | 2026-12-21 21:30 |  |
 | 6 | Security and network | Low | Access tokens come from a hasher, not the system's random source | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-05 22:43 |  |
 | 416 | MIDI | Medium | On Windows, Rescan MIDI Inputs drops every keyboard that was already connected | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-05 22:28 |  |
 | 647 | MIDI | Medium | Control-surface and pad-grid lights wait on a full MIDI-out queue while holding the engine lock (#30's fix doesn't cover them) | Fixed in part, see #720 | 2026-12-17 21:50 | 2026-12-18 09:40 |  |

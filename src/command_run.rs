@@ -47,6 +47,17 @@ impl App {
     /// Runs command `id`: None for an id it does not know here, Some(false) for one that had
     /// nothing to act on.
     fn run_command_at(&mut self, ctx: &egui::Context, id: &str) -> Option<bool> {
+        // (an edit or create command acted only when it changed something it can change: most
+        // return nothing, and #496's fix set `did` in five branches only, so the rest - Undo
+        // with nothing to undo, Copy or Duplicate with nothing selected - were reported done
+        // - #741)
+        let edit = id.starts_with("edit.") || id.starts_with("create.");
+        let before = self.act_mark();
+        let done = self.run_command_inner(ctx, id)?;
+        Some(done && (!edit || self.act_mark() != before))
+    }
+
+    fn run_command_inner(&mut self, ctx: &egui::Context, id: &str) -> Option<bool> {
         let mut did = true;
         let arr = self.view_is_arrangement();
         let sel_ti = if let TrackRef::Track(ti) = self.sel.track() { Some(ti) } else { None };

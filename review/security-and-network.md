@@ -43,11 +43,13 @@ practice, but it is not a cryptographic generator.
 
 **Fix:** Remove the markers on an orderly exit (in `finish`/`shutdown_hosting`), or record the run that wrote the marker and skip only bundles whose scan wasn't ended by a normal quit.
 
-### - [ ] 741. Commands that did nothing are still reported as done to assistants and the control channel (#496 again) (Medium)
+### - [x] 741. Commands that did nothing are still reported as done to assistants and the control channel (#496 again) (Medium)
 
-- **Status:** Open (held back: came back after a fix)
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-20 23:05 UTC, commit `d97d47b1` (medium review of part 2, cycle 2, files as they stand)
 - **Held back:** 2026-12-20 UTC. It came back after a fix (it is #496's bug again), so, as the person asked, it is left out of the next fix run; the person decides when it goes back to the builder.
+- **Fixed:** 2026-12-21 21:30 UTC. On top of commit 7489cc1e. The cause: #496's fix gave run_command_at its contract (Some(false) when there was nothing to act on), but nearly every command returns nothing, so it set did = false in five branches only; every other command - Undo with nothing to undo, Copy, Cut, Duplicate, Delete, Quantize, Consolidate with nothing picked - stayed 'done'. Now whether an edit or create command acted is measured, not left to each branch: run_command_at takes a mark of what such a command can change (App::act_mark: each change to the Set counted in changed(), each copy to the clipboard, the history, the selection, the time selection and loop, a Rename or a question opened) before and after it runs, and reports it done only when the mark moved; a command added later is covered the same way
+- **To verify:** app::command_done_tests::commands_with_nothing_to_act_on_are_not_done (run_command, the assistants' and control channel's path, for one command of each family with nothing to act on, and Copy, Duplicate, Undo and Redo with something to act on: fails without the fix, edit.undo with nothing to undo is reported done)
 
 `src/command_run.rs:50`: In `run_command_at`, `did` starts true and only a few branches (ungroup, freeze, fade, launch_selected, file.save) set it false, so `edit.undo` with nothing to undo, `edit.copy`/`cut`/`duplicate`/`delete` with nothing selected, `edit.consolidate` and others answer 'Ran ...' and `ok`, against the function's own contract (#496: Some(false) when there was nothing to act on). Example: `edit.duplicate` with nothing selected: 'Ran Duplicate (edit.duplicate).'
 

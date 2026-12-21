@@ -89,7 +89,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Tighten what an assistant or script may reach (links, Origin/Host, levels and their wording).
 
 - #6 (Low - fixed, not yet verified): Access tokens come from a hasher, not the system's random source
-- #741 (Medium - held back): Commands that did nothing are still reported as done to assistants and the control channel (#496 again)
+- #741 (Medium - fixed, not yet verified): Commands that did nothing are still reported as done to assistants and the control channel (#496 again)
 
 ## 31. MIDI devices (3 Medium, 3 Low)
 

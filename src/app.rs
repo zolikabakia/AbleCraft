@@ -271,6 +271,17 @@ pub enum SaveOutcome {
     NotSaved,
 }
 
+/// What an edit command can change (`App::act_mark`): compared before and after it ran.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ActMark {
+    counts: (u64, u64, usize, usize),
+    sel: (TrackRef, Option<ClipSel>, usize, usize),
+    slot_range: Option<((usize, usize), (usize, usize))>,
+    arr_sel: Option<(f64, f64, usize, usize)>,
+    loop_brace: (f64, f64, bool),
+    asks: (bool, bool),
+}
+
 /// What a move through the undo history did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HistoryMove {
@@ -610,6 +621,10 @@ pub struct App {
     /// Counts the Set's changes (each settled edit, undo or redo), so an assistant waiting for
     /// the person's next change sees one.
     pub edit_gen: u64,
+    /// Counts each change made to the Set (`changed`) and each copy to the clipboard (`copy`),
+    /// at once: whether a command acted is read from them (#741)
+    pub changes: u64,
+    pub copies: u64,
     /// Counts the Sets put in place (each `replace_song`): a Set still loading when another
     /// came is dropped (#799).
     pub set_gen: u64,
@@ -1009,6 +1024,8 @@ impl App {
             mcp: Default::default(),
             edit_gen: 0,
             set_gen: 0,
+            changes: 0,
+            copies: 0,
             opening: None,
             path,
             status,
@@ -1649,6 +1666,21 @@ impl App {
 
     pub fn changed(&mut self) {
         self.dirty = true;
+        self.changes += 1;
+    }
+
+    /// What an edit command can change, to tell afterwards whether it acted (#741): the Set
+    /// (each change counted), the clipboard (each copy), the history, the selection, the loop,
+    /// a Rename or a question opened.
+    pub(crate) fn act_mark(&self) -> ActMark {
+        ActMark {
+            counts: (self.changes, self.copies, self.undo.len(), self.redo.len()),
+            sel: (self.sel.track(), self.sel.clip(), self.sel.multi().len(), self.sel.notes().len()),
+            slot_range: self.slot_range,
+            arr_sel: self.arr_sel,
+            loop_brace: (self.song.loop_start, self.song.loop_len, self.song.loop_on),
+            asks: (self.renaming.is_some(), self.pending.is_some()),
+        }
     }
 
     /// After a Set was opened mid-press: what that press still changes becomes part of the
@@ -4869,6 +4901,7 @@ impl App {
                 }
                 self.notify(&format!("Copied {} notes", notes.len()));
                 self.clipboard = Some(Clipboard::Notes(notes));
+                self.copies += 1;
                 // (the notes themselves - not "whatever is selected": from the menu bar the note
                 // editor has lost the focus, and the whole clip would go)
                 if cut {
@@ -4881,6 +4914,7 @@ impl App {
                 if let Some(c) = self.clip_ref(ClipSel::Slot(t, s)).cloned() {
                     self.clip_src = self.song.tracks.get(t).map(|tr| tr.uid);
                     self.clipboard = Some(Clipboard::Clip(c));
+                    self.copies += 1;
                     self.notify("Copied clip");
                     if cut {
                         // (with a block of slots picked, Cut takes the one clip it copied - not
@@ -4900,6 +4934,7 @@ impl App {
                 if let Some(a) = self.song.tracks.get(t).and_then(|tr| tr.arrangement.get(i)).cloned() {
                     self.clip_src = self.song.tracks.get(t).map(|tr| tr.uid);
                     self.clipboard = Some(Clipboard::Arr(a));
+                    self.copies += 1;
                     self.notify("Copied clip");
                     if cut {
                         self.delete_selected();
@@ -11552,5 +11587,43 @@ mod open_in_background_tests {
         until(&mut s, |a| a.opening.is_none());
         assert_eq!(s.0.song.tempo, 100.0, "the edited Set stays: {}", s.0.status);
         assert!(s.0.status.contains("wasn't opened"), "it says why: {}", s.0.status);
+    }
+}
+
+/// Commands with nothing to act on are reported as not done to assistants and the control
+/// channel - one of each family: history, clipboard, clip edits, deleting, creating, the time
+/// commands - and the same commands with something to act on as done (#741).
+#[cfg(test)]
+mod command_done_tests {
+    use super::*;
+
+    #[test]
+    fn commands_with_nothing_to_act_on_are_not_done() {
+        let ctx = egui::Context::default();
+        let mut app = App::for_tests();
+        app.view = View::Arrange;
+        let t = app.song.add_track(TrackKind::Midi, 0);
+        app.finish_edit();
+        app.undo.clear();
+        app.redo.clear();
+        // (nothing picked but Main, which isn't duplicated or deleted)
+        app.sel.set_clip(None);
+        app.sel.set_track(TrackRef::Master);
+        app.arr_sel = None;
+        for id in ["edit.undo", "edit.redo", "edit.copy", "edit.cut", "edit.duplicate", "edit.delete", "edit.quantize", "edit.consolidate", "create.fade"] {
+            assert!(!app.run_command(&ctx, id), "{id} with nothing to act on is reported as not done");
+        }
+        // something to act on: a clip picked
+        app.song.tracks[t].arrangement.push(crate::model::ArrClip::new(0.0, 4.0, Clip::midi("c", [0, 0, 0], 4.0)));
+        app.changed();
+        app.finish_edit();
+        app.sel.set_track(TrackRef::Track(t));
+        app.sel.set_clip(Some(ClipSel::Arr(t, 0)));
+        for id in ["edit.copy", "edit.duplicate"] {
+            assert!(app.run_command(&ctx, id), "{id} with a clip picked is done");
+            app.finish_edit();
+        }
+        assert!(app.run_command(&ctx, "edit.undo"), "an Undo with a step to undo is done");
+        assert!(app.run_command(&ctx, "edit.redo"), "and a Redo after it");
     }
 }
