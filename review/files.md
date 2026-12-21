@@ -70,10 +70,12 @@ progress and the Work list of every finding are in [`ISSUES(90).md`](../ISSUES(9
 
 **Fix:** Close stalled connections from the listener (keep a handle and disconnect after `HANDOVER_WAIT`), or use overlapped reads with a timeout. Test: a connection that sends nothing is dropped after the wait and `live` goes back down.
 
-### - [ ] 799. Opening a Set freezes the window while it loads: the file and every sample in it are read and decoded on the window's thread (Medium)
+### - [x] 799. Opening a Set freezes the window while it loads: the file and every sample in it are read and decoded on the window's thread (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-21 14:05 UTC, commit `a80d4c01` (the person's report): "opening up 1.ablecraft freezes the app while it tries to load, for a short time"
+- **Fixed:** 2026-12-21 15:00 UTC, on top of commit f177d431. File > Open, the recent files and Sets handed over by a double-click or another launch now read the Set and decode its samples on a worker (App::open_path, load_opened): the window goes on drawing with the Set before in place and an "Opening <name>... (Esc stops it)" note, and the Set is put in place when it arrives (App::poll_opening, each frame), with the same notices as before (samples on another computer, what this computer hasn't got; for a Live Set what AbleCraft has no version of). Esc stops it; another Set put in place, or a change made to the Set on screen, while it loads wins (the load is dropped and the note says so). Live Sets (.als) the same. Only ABLECRAFT_OPEN (pictures at start) still opens at once (open_path_now). Not tried on the person's own Sets (left alone, as asked); timed only on test Sets
+- **To verify:** app::open_in_background_tests (an_ablecraft_set_opens_while_the_window_draws, a_live_set_opens_while_the_window_draws, a_change_made_meanwhile_wins: an open held back by a test gate through the whole app; fail without the fix, the Set is replaced at once on the window's thread)
 
 `src/app.rs:4242` (`open_path`) calls `load_set` (`src/app.rs:7596`), which reads the JSON and then decodes every sample the Set names (`Song::reload_audio`, `:7620`), all on the window's thread; `replace_song` follows there too. The window draws nothing and takes no input until all of it is done, so a Set with many or long samples (the person's `1.ablecraft`, 470-670 KB of JSON plus its samples) freezes it for a while. An `.als` opened through `als::load_als` does the same.
 

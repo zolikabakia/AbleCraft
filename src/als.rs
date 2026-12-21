@@ -1362,7 +1362,7 @@ fn note_expr(lanes: &[(usize, Vec<(f32, f32)>)], len: f32) -> Expr {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
 
     /// A warped clip starting before its audio's first beat: the pin at its start lies between
     /// the dropped marker before it and the kept one after, not on the average-tempo line (#608).
@@ -1503,7 +1503,7 @@ mod tests {
     /// A small Set in the file's layout: a MIDI track with a session clip and an arrangement
     /// clip, a drum rack and a reverb, an audio track whose sample is missing, a group, a
     /// return, two scenes, tempo 96 and 3/4.
-    const SET: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+    pub(crate) const SET: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <Ableton MajorVersion="5" MinorVersion="12.0_12049">
  <LiveSet>
   <Tracks>

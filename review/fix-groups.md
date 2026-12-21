@@ -45,7 +45,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Read and decode a Set (and an .als) on a worker; the window keeps drawing.
 
-- #799 (Medium): Opening a Set freezes the window while it loads: the file and every sample in it are read and decoded on the window's thread
+- #799 (Medium - fixed, not yet verified): Opening a Set freezes the window while it loads: the file and every sample in it are read and decoded on the window's thread
 
 ## 63. The Windows program as a window program (1 Medium)
 

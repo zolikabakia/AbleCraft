@@ -610,6 +610,12 @@ pub struct App {
     /// Counts the Set's changes (each settled edit, undo or redo), so an assistant waiting for
     /// the person's next change sees one.
     pub edit_gen: u64,
+    /// Counts the Sets put in place (each `replace_song`): a Set still loading when another
+    /// came is dropped (#799).
+    pub set_gen: u64,
+    /// A Set being read and its samples decoded on a worker, the window drawing meanwhile; put
+    /// in place when it arrives (#799).
+    pub opening: Option<OpeningSet>,
     pub path: Option<PathBuf>,
     pub status: String,
     tap_times: Vec<f64>,
@@ -1002,6 +1008,8 @@ impl App {
             recovery,
             mcp: Default::default(),
             edit_gen: 0,
+            set_gen: 0,
+            opening: None,
             path,
             status,
             tap_times: vec![],
@@ -1102,7 +1110,8 @@ impl App {
                     app.sel.set_track(TrackRef::Track(0));
                 }
             } else {
-                app.open_path(&p);
+                // (here and now: the picture is taken of the Set opened)
+                app.open_path_now(&p);
             }
         }
         // ABLECRAFT_SHOT_DIALOG=rename opens the Rename dialog on the first track, =save the Save
@@ -4119,6 +4128,8 @@ impl App {
     }
 
     fn replace_song(&mut self, s: Song, path: Option<PathBuf>) {
+        // (a Set still loading on a worker came too late: this one wins - #799)
+        self.set_gen += 1;
         // (menu actions waiting for the frame's end named the old Set's tracks and scenes)
         self.later.clear();
         // (lane heights, shown automation lanes and peak holds are kept by track id, which the
@@ -4239,10 +4250,71 @@ impl App {
         self.ask_file(dialog, |app, _, p| app.open_path(&p));
     }
 
+    /// Opens the Set at `p` (an AbleCraft Set or a Live Set): read and its samples decoded on a
+    /// worker while the window keeps drawing, with an "Opening..." note, and put in place when
+    /// it arrives (`poll_opening`). Reading a Set with many samples on the window's thread froze
+    /// the window until all of it was done (#799).
     pub fn open_path(&mut self, p: &std::path::Path) {
-        if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("als")) {
-            match crate::als::load_als(p) {
-                Ok((s, notes)) => {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let path = p.to_path_buf();
+        let worker = path.clone();
+        let started = std::thread::Builder::new().name("ablecraft-open".into()).spawn(move || {
+            #[cfg(test)]
+            open_gate_wait(&worker);
+            let _ = tx.send(load_opened(&worker));
+        });
+        if started.is_err() {
+            // (no worker to be had: opened here, as before)
+            self.open_path_now(p);
+            return;
+        }
+        let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| p.display().to_string());
+        self.opening = Some(OpeningSet { path, rx, set_gen: self.set_gen, edit_gen: self.edit_gen });
+        self.notify(&format!("Opening {name}... (Esc stops it)"));
+    }
+
+    /// Opens the Set at `p` here and now (for pictures at start, and where no worker can be
+    /// started).
+    pub fn open_path_now(&mut self, p: &std::path::Path) {
+        let r = load_opened(p);
+        self.finish_open(p, r);
+    }
+
+    /// Each frame while a Set is being opened: puts it in place when it has arrived - unless
+    /// another Set was put in place or this one was changed meanwhile (that wins: the person's
+    /// edits are never thrown away unasked) - or stops it on Esc (#799).
+    pub(crate) fn poll_opening(&mut self, ctx: &egui::Context) {
+        let Some(o) = self.opening.as_ref() else { return };
+        let name = o.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.opening = None;
+            self.notify(&format!("Stopped opening {name}"));
+            return;
+        }
+        match o.rx.try_recv() {
+            Ok(r) => {
+                let Some(o) = self.opening.take() else { return };
+                if self.set_gen != o.set_gen || self.edit_gen != o.edit_gen {
+                    self.notify(&format!("{name} wasn't opened: the Set on screen changed while it loaded. Open it again to replace it."));
+                    return;
+                }
+                self.finish_open(&o.path, r);
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => ctx.request_repaint_after(std::time::Duration::from_millis(50)),
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.opening = None;
+                self.notify(&format!("Couldn't open {name}"));
+            }
+        }
+    }
+
+    /// A Set read (or not) put in place, with what opening it found to say: its samples on
+    /// another computer, what this computer hasn't got, what a Live Set held that AbleCraft
+    /// has no version of.
+    fn finish_open(&mut self, p: &std::path::Path, r: Result<Opened, String>) {
+        match r {
+            Ok(Opened::Live(s, notes)) => {
+                {
                     // opened as a new, unsaved Set (Save asks where to keep it as an AbleCraft
                     // Set, so the original's file is never written over)
                     self.replace_song(s, None);
@@ -4260,20 +4332,12 @@ impl App {
                     }
                     self.notify(&msg);
                 }
-                Err(e) => self.notify(&e),
             }
-            return;
-        }
-        if let Ok(mut g) = crate::library::REFUSED.lock() {
-            g.clear();
-        }
-        match load_set(p) {
-            Ok(s) => {
+            Ok(Opened::Set(s, refused)) => {
                 self.replace_song(s, Some(p.to_path_buf()));
                 self.prefs.add_recent(p);
                 // samples on another computer the Set named weren't opened (that would send the
                 // person's sign-in there): said, with the way to allow them
-                let refused = crate::library::REFUSED.lock().map(|mut g| std::mem::take(&mut *g)).unwrap_or_default();
                 let refused = refused_by_set(refused, &self.song);
                 if let Some(first) = refused.first() {
                     // (the list keeps 64: past that, said as "64 or more")
@@ -7597,6 +7661,48 @@ pub fn load_set(p: &std::path::Path) -> Result<Song, String> {
     load_set_from(p, SET_LIMIT)
 }
 
+/// A Set being opened on a worker (`App::open_path`): its file, where the worker sends what it
+/// read, and the Set and edit counts when it began (another Set or an edit since wins).
+pub struct OpeningSet {
+    pub path: PathBuf,
+    pub rx: std::sync::mpsc::Receiver<Result<Opened, String>>,
+    pub set_gen: u64,
+    pub edit_gen: u64,
+}
+
+/// A Set read for opening: an AbleCraft Set with the samples on another computer it named
+/// (not opened), or a Live Set with what reading it noted.
+pub enum Opened {
+    Set(Song, Vec<String>),
+    Live(Song, crate::als::AlsNotes),
+}
+
+/// Reads the Set at `p` and decodes its samples, for opening - on a worker (#799).
+pub(crate) fn load_opened(p: &std::path::Path) -> Result<Opened, String> {
+    if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("als")) {
+        return crate::als::load_als(p).map(|(s, notes)| Opened::Live(s, notes));
+    }
+    if let Ok(mut g) = crate::library::REFUSED.lock() {
+        g.clear();
+    }
+    let s = load_set(p)?;
+    let refused = crate::library::REFUSED.lock().map(|mut g| std::mem::take(&mut *g)).unwrap_or_default();
+    Ok(Opened::Set(s, refused))
+}
+
+/// Tests: an open of a file named here waits until its sender is dropped or sends, so a test
+/// can see the window go on drawing while a Set loads (#799).
+#[cfg(test)]
+pub(crate) static OPEN_GATES: std::sync::Mutex<Vec<(PathBuf, std::sync::mpsc::Receiver<()>)>> = std::sync::Mutex::new(Vec::new());
+
+#[cfg(test)]
+fn open_gate_wait(p: &std::path::Path) {
+    let gate = OPEN_GATES.lock().ok().and_then(|mut g| g.iter().position(|(q, _)| q == p).map(|i| g.remove(i).1));
+    if let Some(rx) = gate {
+        let _ = rx.recv_timeout(std::time::Duration::from_secs(30));
+    }
+}
+
 /// As `load_set`, refusing a file past `limit` bytes before it is read.
 pub(crate) fn load_set_from(p: &std::path::Path, limit: u64) -> Result<Song, String> {
     let text = crate::files::read_text_limited(p, limit).map_err(|e| format!("Could not open {e}"))?;
@@ -8119,6 +8225,8 @@ impl eframe::App for App {
             self.mcp_confirm_window(&ctx);
         }
         self.handle_drop(&ctx);
+        // (a Set being opened on a worker: in place when it has arrived - #799)
+        self.poll_opening(&ctx);
         self.draw_toast(&ctx, now);
         // (structural changes asked for while the views drew)
         for f in std::mem::take(&mut self.later) {
@@ -9598,7 +9706,7 @@ mod app_tests {
             let p = dir.join(name);
             app.write_set(&p).unwrap();
             let mut other = App::for_tests();
-            other.open_path(&p);
+            other.open_path_now(&p);
             other.status.clone()
         };
         let one = opened(&vec![r"\\nas-test\share\loop.wav".to_string(); 3], "one.ablecraft");
@@ -11311,5 +11419,131 @@ mod clipboard_event_tests {
         app.sel.set_clip(None);
         let _ = frame(&mut app, egui::Event::Paste("AbleCraft: Copied clip".into()));
         assert_eq!(app.song.tracks[t].arrangement.len(), 1, "pasted into the Arrangement");
+    }
+}
+
+/// Opening a Set reads it and decodes its samples on a worker: the window goes on drawing with
+/// the Set before in place and an "Opening..." note, and the Set opened is put in place when it
+/// arrives, with its notices - an AbleCraft Set and a Live Set alike; a change made meanwhile
+/// wins (#799).
+#[cfg(test)]
+mod open_in_background_tests {
+    use super::*;
+    use crate::testui::Harness;
+
+    type S = (App, Harness, eframe::Frame);
+
+    fn set_up() -> S {
+        let mut app = App::for_tests();
+        app.view = View::Session;
+        app.song.tempo = 99.0;
+        app.changed();
+        app.finish_edit();
+        let h = Harness::new(1400.0, 900.0);
+        crate::craftui::install(&h.ctx);
+        let mut s = (app, h, eframe::Frame::_new_kittest());
+        run(&mut s);
+        s
+    }
+
+    /// One frame of the whole app; returns (it would hang while a Set loads on its thread).
+    fn run(s: &mut S) {
+        let (app, h, frame) = s;
+        crate::craftui::root_input(&h.ctx);
+        let mut view = |ui: &mut egui::Ui| eframe::App::ui(app, ui, frame);
+        h.frame(vec![], &mut view);
+    }
+
+    /// Frames until `done` holds (at most 10 s).
+    fn until(s: &mut S, done: impl Fn(&App) -> bool) {
+        let t0 = std::time::Instant::now();
+        while !done(&s.0) && t0.elapsed().as_secs() < 10 {
+            run(s);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+
+    /// Opening `p` held back by the test gate: frames still draw, the Set before stays in
+    /// place and the note says it is opening; then released. Returns the gate's sender.
+    fn open_held(s: &mut S, p: &std::path::Path) {
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        OPEN_GATES.lock().unwrap().push((p.to_path_buf(), rx));
+        s.0.open_path(p);
+        for _ in 0..3 {
+            run(s);
+        }
+        assert_eq!(s.0.song.tempo, 99.0, "the Set before stays in place while the other loads");
+        assert!(s.0.opening.is_some() && s.0.status.contains("Opening"), "the note says it is opening: {}", s.0.status);
+        let _ = tx.send(());
+    }
+
+    #[test]
+    fn an_ablecraft_set_opens_while_the_window_draws() {
+        let td = crate::test_dir::TestDir::new("open-bg");
+        // a test Set: a decoded sample, one on another computer, a tempo of its own
+        let wav = td.join("hit.wav");
+        let spec = hound::WavSpec { channels: 1, sample_rate: 48_000, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+        let mut w = hound::WavWriter::create(&wav, spec).unwrap();
+        for i in 0..4800 {
+            w.write_sample(((i as f32 * 0.05).sin() * 8000.0) as i16).unwrap();
+        }
+        w.finalize().unwrap();
+        let mut other = App::for_tests();
+        other.song.tempo = 133.0;
+        let t = other.song.add_track(TrackKind::Audio, 0);
+        for (k, path) in [wav.to_string_lossy().to_string(), r"\\nas-test\share\loop.wav".to_string()].into_iter().enumerate() {
+            let mut c = crate::model::Clip::midi("s", [0, 0, 0], 4.0);
+            c.audio = Some(crate::model::AudioRef { path, data: None });
+            other.song.tracks[t].arrangement.push(crate::model::ArrClip::new(k as f64 * 4.0, 4.0, c));
+        }
+        other.finish_edit();
+        let p = td.join("Test Set.ablecraft");
+        other.write_set(&p).unwrap();
+        let mut s = set_up();
+        open_held(&mut s, &p);
+        until(&mut s, |a| a.song.tempo == 133.0);
+        assert_eq!(s.0.song.tempo, 133.0, "the Set opened is in place once it has arrived: {}", s.0.status);
+        assert_eq!(s.0.path.as_deref(), Some(p.as_path()));
+        let audio = s.0.song.tracks.iter().flat_map(|t| t.arrangement.iter()).filter_map(|a| a.clip.audio.as_ref()).find(|a| a.path.ends_with("hit.wav")).expect("the sample's clip");
+        assert!(audio.data.is_some(), "its sample was decoded");
+        assert!(s.0.status.contains("on another computer"), "its notices still come: {}", s.0.status);
+    }
+
+    #[test]
+    fn a_live_set_opens_while_the_window_draws() {
+        use std::io::Write;
+        let td = crate::test_dir::TestDir::new("open-bg-als");
+        let p = td.join("Song.als");
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        gz.write_all(crate::als::tests::SET.as_bytes()).unwrap();
+        std::fs::write(&p, gz.finish().unwrap()).unwrap();
+        let mut s = set_up();
+        open_held(&mut s, &p);
+        until(&mut s, |a| a.song.tracks.len() == 3);
+        assert_eq!(s.0.song.tracks.len(), 3, "the Live Set is in place once it has arrived: {}", s.0.status);
+        assert!(s.0.status.contains("Opened"), "{}", s.0.status);
+    }
+
+    #[test]
+    fn a_change_made_meanwhile_wins() {
+        let td = crate::test_dir::TestDir::new("open-bg-edit");
+        let mut other = App::for_tests();
+        other.song.tempo = 133.0;
+        other.finish_edit();
+        let p = td.join("Other.ablecraft");
+        other.write_set(&p).unwrap();
+        let mut s = set_up();
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        OPEN_GATES.lock().unwrap().push((p.clone(), rx));
+        s.0.open_path(&p);
+        run(&mut s);
+        // an edit while it loads
+        s.0.song.tempo = 100.0;
+        s.0.changed();
+        s.0.finish_edit();
+        let _ = tx.send(());
+        until(&mut s, |a| a.opening.is_none());
+        assert_eq!(s.0.song.tempo, 100.0, "the edited Set stays: {}", s.0.status);
+        assert!(s.0.status.contains("wasn't opened"), "it says why: {}", s.0.status);
     }
 }
