@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 747 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 45 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 46 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 7 | Nothing to verify yet |
+| Open, not fixed (here) | 6 | Nothing to verify yet |
 | Numbered findings | 800 | 747 fully verified (93 %) |
 
 Separately:
@@ -310,7 +310,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 253 | Instruments and effects | Low | The spectral effects move their whole input window every sample | Fixed, not yet verified | 2026-12-04 06:23 | 2026-12-08 00:13 |  |
 | 751 | Song model and editing | Medium | Duplicate Loop on a clip that doesn't loop, with its End marker before its length, plays the never-heard part between the halves (#663's fix brought it) | Fixed, not yet verified | 2026-12-20 23:45 | 2026-12-21 21:59 |  |
 | 752 | Song model and editing | Medium | Consolidating warped audio under a tempo lane can freeze the window: each warp pin measures from the range start (#718's fix brought it) | Fixed, not yet verified | 2026-12-20 23:45 | 2026-12-21 22:03 |  |
-| 778 | Song model and editing | Medium | Consolidating a long dense looping clip still drops whole notes for the full length: the first notes use up the note limit (#750 again) | Open | 2026-12-21 04:35 |  |  |
+| 778 | Song model and editing | Medium | Consolidating a long dense looping clip still drops whole notes for the full length: the first notes use up the note limit (#750 again) | Fixed, not yet verified | 2026-12-21 04:35 | 2026-12-21 22:08 |  |
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
 | 688 | Tests and startup | Low | Opening a Set while AbleCraft runs turns over the log files, pushing out the running window's log | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 19:12 |  |
 | 12 | Build and release | High | Recording is silent in the macOS builds | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |

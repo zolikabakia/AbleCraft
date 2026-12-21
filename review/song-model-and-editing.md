@@ -32,10 +32,12 @@ No finding in this category is open or waiting to be verified (every one is in `
 **Fix:** Build the pins in one running pass (add seconds from the previous pin to the next) or measure only between neighbouring pins; a test that counts the lane lookups.
 - **Re-checked:** 2026-12-21 04:35 UTC, cycle 3 review: found again, still present (`src/editops.rs:850`: `secs_between` from the range start for every pin; a 4,096-beat range is about 134 M `tempo_at` calls on the interface thread). Still held back.
 
-### - [ ] 778. Consolidating a long dense looping clip still drops whole notes for the full length: the first notes use up the note limit (#750 again) (Medium)
+### - [x] 778. Consolidating a long dense looping clip still drops whole notes for the full length: the first notes use up the note limit (#750 again) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-21 04:35 UTC, commit `b485b7b8` (Cycle 3 medium review, part 5)
+- **Fixed:** 2026-12-21 22:08 UTC. On top of commit c9b1475e. The cause: #750's fix skipped the loop passes that are never heard, but arr_clip_notes still went note by note, each note with all its passes, under one shared 100,000-note limit, so a loop needing more than the limit gave the first notes every pass and the last ones none - missing for the whole length. Now the first time through is placed note by note, and then the loop's passes one after another (from the first pass heard), each with all its notes: the limit ends the range in time, every pitch there up to it
+- **To verify:** editops::tests::a_loop_past_the_note_limit_keeps_every_pitch_until_it_ends (a 1-beat loop of 64 pitches placed for 2,000 beats through arr_clip_notes, which Consolidate uses: fails without the fix, pitch 50 last plays at beat 50 of 2,000)
 
 `src/editops.rs:101`: `arr_clip_notes` loops over notes on the outside and their passes on the inside with one shared `passes` counter capped at `MAX_GEN_NOTES` (100,000); #750's fix (`first_heard_pass`) skips unheard passes but keeps that order. A 1-beat loop of 64 sixteenths placed for 2,000 beats needs 128,000 notes: the first ~50 notes get all 2,000 passes and the last ~14 get none, so those hits are missing all the way through, with no message.
 - **Held back:** 2026-12-21 UTC. It came back after a fix (#750 again: the same notes lost on Consolidate), so, as the person asked, it is left out of the next fix run; the person decides when it goes back to the builder.

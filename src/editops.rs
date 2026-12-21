@@ -88,21 +88,33 @@ pub fn arr_clip_notes(a: &ArrClip) -> Vec<Note> {
             out.push(m);
         }
     };
-    let mut passes = 0usize;
+    // the first time through, from the start marker
     for n in &c.notes {
         let p = n.start;
-        // the first time through, from the start marker
         if p >= st - 1e-9 && p < first_end {
             put(n, p - st, first_end - p);
         }
-        if c.looping && p >= ls - 1e-9 && p < le {
-            let mut el = first_heard_pass((le - st) + (p - ls), span, a.offset);
-            // (at most 100,000 notes: a huge length from a file can't make billions)
-            while el - a.offset < a.len && passes < crate::transform::MAX_GEN_NOTES {
-                put(n, el, le - p);
-                el += span;
-                passes += 1;
+    }
+    // then the loop's passes, one after another, each with all its notes - from the first pass
+    // heard (#750) - up to 100,000 notes, so a huge length from a file can't make billions and
+    // the limit ends the range in time. (Note by note, each with all its passes, the first
+    // notes used the limit up and the last ones were missing all the way through - #778)
+    if c.looping {
+        let mut looped: Vec<&Note> = c.notes.iter().filter(|n| n.start >= ls - 1e-9 && n.start < le).collect();
+        looped.sort_by(|x, y| x.start.total_cmp(&y.start));
+        let base = le - st;
+        let first = ((first_heard_pass(base, span, a.offset) - base) / span).round().max(0.0);
+        let mut k = (first - 1.0).max(0.0);
+        let mut made = 0usize;
+        'passes: while !looped.is_empty() && base + k * span - a.offset < a.len {
+            for n in &looped {
+                if made >= crate::transform::MAX_GEN_NOTES {
+                    break 'passes;
+                }
+                put(n, base + (n.start - ls) + k * span, le - n.start);
+                made += 1;
             }
+            k += 1.0;
         }
     }
     out.sort_by(|x, y| x.start.partial_cmp(&y.start).unwrap_or(std::cmp::Ordering::Equal).then(x.pitch.cmp(&y.pitch)));
@@ -1198,6 +1210,25 @@ mod tests {
         assert!((ch.len() as f64 / 48_000.0 - 8.0).abs() < 0.05, "{} s", ch.len() as f64 / 48_000.0);
         let last = ch[ch.len() - 48_000..ch.len() - 4_800].iter().fold(0.0f32, |m, v| m.max(v.abs()));
         assert!(last > 0.1, "the last second sounds: {last}");
+    }
+
+    /// A 1-beat loop of 64 sixteenths, each its own pitch, placed for 2,000 beats - 128,000
+    /// notes, past the 100,000-note limit: every pitch is there up to where the limit ends the
+    /// range; note by note the first pitches took the limit and the last were missing all the
+    /// way through (#778).
+    #[test]
+    fn a_loop_past_the_note_limit_keeps_every_pitch_until_it_ends() {
+        let mut c = Clip::midi("dense", [0, 0, 0], 1.0);
+        c.looping = true;
+        c.notes = (0..64).map(|k| Note { pitch: k as u8, start: k as f64 / 64.0, len: 1.0 / 64.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }).collect();
+        let a = ArrClip::new(0.0, 2000.0, c);
+        let notes = arr_clip_notes(&a);
+        assert!(notes.len() <= crate::transform::MAX_GEN_NOTES + 64, "{}", notes.len());
+        let end = notes.iter().map(|n| n.start).fold(0.0, f64::max);
+        for p in 0..64u8 {
+            let last = notes.iter().filter(|n| n.pitch == p).map(|n| n.start).fold(-1.0, f64::max);
+            assert!(last >= end - 1.0, "pitch {p} last plays at beat {last}, the range ends at {end}");
+        }
     }
 
     /// A long warped range under a tempo lane: its warp pins are measured each from the one
