@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 747 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 43 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 44 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 9 | Nothing to verify yet |
+| Open, not fixed (here) | 8 | Nothing to verify yet |
 | Numbered findings | 800 | 747 fully verified (93 %) |
 
 Separately:
@@ -308,7 +308,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 394 | Instruments and effects | Medium | The granular instruments look up controls by name inside per-sample and per-grain loops | Fixed, not yet verified | 2026-12-05 13:13 | 2026-12-08 00:13 |  |
 | 244 | Instruments and effects | Medium | One NaN sample in an impulse response makes the Convolution Reverb output NaN for good | Fixed, not yet verified | 2026-12-04 06:23 | 2026-12-05 15:30 |  |
 | 253 | Instruments and effects | Low | The spectral effects move their whole input window every sample | Fixed, not yet verified | 2026-12-04 06:23 | 2026-12-08 00:13 |  |
-| 751 | Song model and editing | Medium | Duplicate Loop on a clip that doesn't loop, with its End marker before its length, plays the never-heard part between the halves (#663's fix brought it) | Open (held back: came back after a fix) | 2026-12-20 23:45 |  |  |
+| 751 | Song model and editing | Medium | Duplicate Loop on a clip that doesn't loop, with its End marker before its length, plays the never-heard part between the halves (#663's fix brought it) | Fixed, not yet verified | 2026-12-20 23:45 | 2026-12-21 21:59 |  |
 | 752 | Song model and editing | Medium | Consolidating warped audio under a tempo lane can freeze the window: each warp pin measures from the range start (#718's fix brought it) | Open (held back: came back after a fix) | 2026-12-20 23:45 |  |  |
 | 778 | Song model and editing | Medium | Consolidating a long dense looping clip still drops whole notes for the full length: the first notes use up the note limit (#750 again) | Open | 2026-12-21 04:35 |  |  |
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-05 21:13 |  |

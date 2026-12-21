@@ -7,11 +7,13 @@ The undo history is capped (`prefs.undo_limit`, 10–2000), so it cannot grow wi
 
 No finding in this category is open or waiting to be verified (every one is in `FIXED.md`).
 
-### - [ ] 751. Duplicate Loop on a clip that doesn't loop, with its End marker before its length, plays the never-heard part between the halves (#663's fix brought it) (Medium)
+### - [x] 751. Duplicate Loop on a clip that doesn't loop, with its End marker before its length, plays the never-heard part between the halves (#663's fix brought it) (Medium)
 
-- **Status:** Open (held back: came back after a fix)
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-20 23:45 UTC, commit `f2493cbc` (medium review of part 5, cycle 2, files as they stand)
 - **Held back:** 2026-12-20 UTC. It came back after a fix (#663's fix brought it), so, as the person asked, it is left out of the next fix run; the person decides when it goes back to the builder.
+- **Fixed:** 2026-12-21 21:59 UTC. On top of commit a5d7391d. The cause: #663's fix moved the End marker on by the span copied, but for a clip with Loop off that span was still 0 to the clip's length, not the part that plays, so the part past the End (never heard) came to play between the two halves. Now duplicate_loop doubles the part that plays - the loop, or with Loop off Start to the End marker: its notes and linked envelope points go right after it, what lay after it (the never-heard notes and points past the End too) moves on by the same span and stays past the new End, and the End marker moves to the new end
+- **To verify:** model::routing_tests::duplicate_loop_doubles_start_to_end_when_the_loop_is_off (an 8-beat clip with Loop off, End at 4, a note past the End, through duplicate_loop, which the clip panel's Duplicate button calls: fails without the fix, it plays to 12 with the never-heard note at 5)
 
 `src/model.rs:2042`: The span copied is the whole length and the End marker moves by it, so the part between the old End and the length now plays between the two halves (the End-marker move came with #663's fix, commit `dcece105`). Example: a non-looping 8-beat clip with End at 4; after Duplicate Loop, length 16 and End 12: playback runs 0-4, the never-heard 4-8, then the copy of 0-4, instead of 0-4 twice.
 

@@ -2033,31 +2033,47 @@ pub fn scale_clip_time(c: &mut Clip, k: f64) {
 /// longer by the loop's span; an intro before the loop start isn't played again inside the loop.
 pub fn duplicate_loop(c: &mut Clip) {
     let l = c.length;
-    let ls = if c.looping { c.loop_start.clamp(0.0, l) } else { 0.0 };
-    let span = l - ls;
-    let copy: Vec<Note> = c.notes.iter().filter(|n| n.start >= ls && n.start < l).map(|n| Note { start: n.start + span, ..*n }).collect();
-    c.notes.extend(copy);
-    c.length = l + span;
+    // the part that plays: the loop (its start to the loop end), or - Loop off - Start to the
+    // End marker. (#663's fix moved the End marker on by a span that was the whole clip, so
+    // the part past the End, never heard, came to play between the two halves - #751)
+    let (a, e) = if c.looping {
+        (c.loop_start.clamp(0.0, l), l)
+    } else {
+        let e = clip_end(c);
+        (c.start_marker.clamp(0.0, e), e)
+    };
+    let span = e - a;
     if span <= 1e-9 {
         return;
     }
+    // its notes again right after it, and what lay after it moved on by as much - past the End
+    // it stays unheard
+    let copy: Vec<Note> = c.notes.iter().filter(|n| n.start >= a && n.start < e).map(|n| Note { start: n.start + span, ..*n }).collect();
+    for n in c.notes.iter_mut().filter(|n| n.start >= e) {
+        n.start += span;
+    }
+    c.notes.extend(copy);
+    c.length = l.max(e) + span;
     // (a clip that doesn't loop stops at its End marker: moved on with the copy, or the new half
     // never played - #663)
     if !c.looping && c.end_marker > 0.0 {
-        c.end_marker += span;
+        c.end_marker = e + span;
     }
-    // linked envelopes repeat in the new half, as the notes do (they held their last value)
-    for e in c.envelopes.iter_mut().filter(|e| e.unlinked <= 0.0 && !e.points.is_empty()) {
-        let (from, to) = (e.value_at(ls), e.value_at(l));
-        let at_start = e.points.iter().any(|p| (p.beat - ls).abs() < 1e-9);
-        let again: Vec<AutoPoint> = e.points.iter().filter(|p| p.beat >= ls - 1e-9 && p.beat < l - 1e-9).map(|p| AutoPoint { beat: p.beat + span, ..*p }).collect();
-        e.points.retain(|p| p.beat < l - 1e-9);
-        e.points.push(AutoPoint { beat: l, value: to, curve: 0.0 });
+    // linked envelopes repeat in the new half, as the notes do (they held their last value);
+    // their points after the part move on with it
+    for env in c.envelopes.iter_mut().filter(|env| env.unlinked <= 0.0 && !env.points.is_empty()) {
+        let (from, to) = (env.value_at(a), env.value_at(e));
+        let at_start = env.points.iter().any(|p| (p.beat - a).abs() < 1e-9);
+        let again: Vec<AutoPoint> = env.points.iter().filter(|p| p.beat >= a - 1e-9 && p.beat < e - 1e-9).map(|p| AutoPoint { beat: p.beat + span, ..*p }).collect();
+        let tail: Vec<AutoPoint> = env.points.iter().filter(|p| p.beat > e + 1e-9).map(|p| AutoPoint { beat: p.beat + span, ..*p }).collect();
+        env.points.retain(|p| p.beat < e - 1e-9);
+        env.points.push(AutoPoint { beat: e, value: to, curve: 0.0 });
         if !at_start {
-            e.points.push(AutoPoint { beat: l, value: from, curve: 0.0 });
+            env.points.push(AutoPoint { beat: e, value: from, curve: 0.0 });
         }
-        e.points.extend(again);
-        e.points.push(AutoPoint { beat: l + span, value: to, curve: 0.0 });
+        env.points.extend(again);
+        env.points.push(AutoPoint { beat: e + span, value: to, curve: 0.0 });
+        env.points.extend(tail);
     }
 }
 
@@ -5425,6 +5441,24 @@ mod routing_tests {
         for (at, want) in [(2.0, 0.5), (4.5, 0.125), (6.0, 0.5), (7.9, 0.975)] {
             assert!((e.value_at(at) - want).abs() < 1e-3, "at {at}: {} not {want}", e.value_at(at));
         }
+    }
+
+    /// Duplicate Loop on a clip with Loop off whose End marker is before its length: Start to
+    /// End is doubled - the never-heard part past the End moves on past the new End and stays
+    /// unheard; it came to play between the two halves (#751).
+    #[test]
+    fn duplicate_loop_doubles_start_to_end_when_the_loop_is_off() {
+        let note = |pitch: u8, start: f64| Note { pitch, start, len: 0.5, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false };
+        let mut c = Clip::midi("c", [0, 0, 0], 8.0);
+        c.looping = false;
+        c.end_marker = 4.0;
+        c.notes = vec![note(60, 0.0), note(70, 5.0)];
+        duplicate_loop(&mut c);
+        assert_eq!(clip_end(&c), 8.0, "Start to End doubled: it plays to 8");
+        let mut heard: Vec<(f64, u8)> = c.notes.iter().filter(|n| n.start < clip_end(&c)).map(|n| (n.start, n.pitch)).collect();
+        heard.sort_by(|x, y| x.0.total_cmp(&y.0));
+        assert_eq!(heard, vec![(0.0, 60), (4.0, 60)], "0-4 twice, nothing of the part never heard");
+        assert!(c.notes.iter().any(|n| n.pitch == 70 && n.start >= clip_end(&c)), "the note past the End stays past it");
     }
 
     #[test]
