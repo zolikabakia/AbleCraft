@@ -7120,7 +7120,9 @@ pub fn stem_song(song: &Song, ti: usize) -> Song {
     s.master.devices.clear();
     s.master.volume_db = 0.0;
     s.master.pan = 0.0;
-    s.master.auto.clear();
+    // (Main's volume and pan lanes go; its tempo lane stays, as `render_track` keeps it: the
+    // stems played at the fixed Set tempo and drifted from the arrangement - #761)
+    s.master.auto.retain(|l| l.target == AutoTarget::Tempo);
     s
 }
 
@@ -11831,6 +11833,18 @@ mod tempo_lane_render_tests {
         // the lane holds 60 BPM throughout: 8 beats take 8 s, not the 4 s 120 BPM would
         s.master.auto.push(AutoLane { target: AutoTarget::Tempo, points: vec![AutoPoint { beat: 0.0, value: crate::model::tempo_to_norm(60.0), curve: 0.0 }], unlinked: 0.0 });
         s
+    }
+
+    /// A track's stem (Export Audio with stems) follows the tempo lane as the whole mix does:
+    /// it was played at the fixed Set tempo, half as long here, and out of step (#761).
+    #[test]
+    fn a_stem_follows_the_tempo_lane() {
+        let s = slowing_song();
+        let td = crate::test_dir::TestDir::new("stem-lane");
+        let opts = ExportOpts { sr: 48_000, bits: 32, tail_secs: 0.0, ..Default::default() };
+        let (main, _) = export_by(&s, &td.join("main.wav").to_string_lossy(), &opts, None).expect("the mix");
+        let (stem, _) = export_by(&stem_song(&s, 0), &td.join("stem.wav").to_string_lossy(), &opts, None).expect("the stem");
+        assert!((stem - main).abs() < 0.05, "the stem lasts as long as the mix: {stem} s against {main} s");
     }
 
     #[test]

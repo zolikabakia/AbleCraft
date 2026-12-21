@@ -42,10 +42,12 @@ count a busy lock as an input underrun.
 
 **Fix:** Keep the uid-to-index map in `BlockPlan`, walk `song.tracks` and `song.returns` without collecting, and hand the old `Arc<Pdc>` back to the screen thread to drop; cover the path with an alloc-count test.
 
-### - [ ] 761. Stems of a Set with a tempo lane come out at the fixed Set tempo, out of step with the arrangement (Medium)
+### - [x] 761. Stems of a Set with a tempo lane come out at the fixed Set tempo, out of step with the arrangement (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-21 03:35 UTC, commit `bcb24c04` (Cycle 3 medium review, part 1)
+- **Fixed:** 2026-12-21 03:53 UTC, on top of commit e5e6496e. engine::stem_song clears only Main's volume and pan lanes and keeps its tempo lane, as render_track does, so every stem plays at the tempos the arrangement does
+- **To verify:** engine::tempo_lane_render_tests::a_stem_follows_the_tempo_lane (exports the mix and a stem through stem_song and export_by: fails without the fix, the stem 4 s against the mix's 8 s)
 
 `src/engine.rs:7123`: `stem_song` calls `s.master.auto.clear()`, which also removes the Tempo lane kept in Main's automation; `render_track` keeps that lane on purpose (#208). A Set whose tempo ramps from 120 to 140 BPM exports stems that each play at the constant `song.tempo`, so they land at other times than the full mix export and drift apart when laid back together.
 
