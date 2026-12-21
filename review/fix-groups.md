@@ -141,7 +141,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #700 (Low - fixed, not yet verified): On macOS, a Set opened from Finder is lost when the running copy was started beside another or with ABLECRAFT_MULTI (#428's fix doesn't cover it)
 - #609 (Medium - fixed, not yet verified): The shared mimeinfo.cache and the other Linux registration files are rewritten in place, so a crash can leave them half-written
 - #772 (Low - held back): On Windows another account can still take over the hand-over pipe after AbleCraft exits (#126 again)
-- #773 (Low): On Windows, 64 connections to the hand-over pipe that send nothing stop every later hand-over for good
+- #773 (Low - fixed, not yet verified): On Windows, 64 connections to the hand-over pipe that send nothing stop every later hand-over for good
 
 ## 3. Bad values from files reaching the engine (2 Medium)
 

@@ -59,10 +59,12 @@ progress and the Work list of every finding are in [`ISSUES(82).md`](../ISSUES(8
 
 **Fix:** Give the pipe a security descriptor that allows only the current user's SID, and have the client check the server's owner (`GetNamedPipeServerProcessId` plus a token or SID check); or rotate the secret on every start.
 
-### - [ ] 773. On Windows, 64 connections to the hand-over pipe that send nothing stop every later hand-over for good (Low)
+### - [x] 773. On Windows, 64 connections to the hand-over pipe that send nothing stop every later hand-over for good (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-21 04:05 UTC, commit `1e79adff` (Cycle 3 medium review, part 3)
+- **Fixed:** 2026-12-21 07:11 UTC, The hand-over listener keeps a second handle to each reader's connection (TryClone) and, when a new connection arrives, ends the read of every reader stalled past HANDOVER_WAIT with CancelIoEx on Windows (interprocess reads pipes overlapped, so the read returns), so silent connections no longer pile up readers until every later hand-over is dropped; elsewhere the reads' own time limit already did this
+- **To verify:** single::tests::many_silent_connections_dont_stop_the_hand_overs_for_good (keeps 72 silent connections open over nine waits, then hands a Set over through claim_at: fails on Windows without the fix, the Set never arrives)
 
 `src/single.rs:264`: `set_recv_timeout` has no effect on Windows pipes (as the comment on `HANDOVER_WAIT` says), so a stalled `read_until` never returns. Each stalled reader keeps `live` raised; after 64 the listener drops every new connection, so every later launch opens beside instead of handing over.
 

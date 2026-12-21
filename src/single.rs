@@ -298,20 +298,63 @@ fn read_handover(conn: Stream) -> Option<Vec<u8>> {
 const HANDOVERS_AT_ONCE: usize = 8;
 const HANDOVER_THREADS: usize = 64;
 
+#[cfg(windows)]
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn CancelIoEx(file: *mut std::ffi::c_void, overlapped: *mut std::ffi::c_void) -> i32;
+}
+
+/// Ends the read a hand-over reader is waiting in, through `copy` - a second handle to its
+/// connection, kept by the listener: on Windows a pipe read has no time limit, so a connection
+/// that sent nothing kept its reader - and its place - for good, and after `HANDOVER_THREADS`
+/// of them every later hand-over was dropped (#773). Elsewhere the read's own time limit ends it.
+fn cancel_read(copy: &Stream) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::{AsHandle, AsRawHandle};
+        let Stream::NamedPipe(p) = copy;
+        // (the connection's reads are ended - by interprocess, overlapped ones with an
+        // alertable wait; a connection with none waiting is left as it is)
+        unsafe {
+            CancelIoEx(p.as_handle().as_raw_handle(), std::ptr::null_mut());
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = copy;
+}
+
 fn listen(listener: interprocess::local_socket::Listener, sender: IntakeSender) {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     let live = Arc::new(AtomicUsize::new(0));
     // (each reader: when it started, and whether it has finished)
     let mut slots: Vec<(std::time::Instant, Arc<AtomicBool>)> = vec![];
+    // (and every reader not yet finished, with a second handle to its connection: the read of
+    // one stalled past HANDOVER_WAIT is ended through it)
+    let mut readers: Vec<(std::time::Instant, Arc<AtomicBool>, Stream)> = vec![];
     for conn in listener.incoming().flatten() {
         // (each launch is read on a short thread of its own, at most HANDOVER_MAX bytes: one that
         // never finishes or sends without end can't hold up the next ones or fill the memory)
         slots.retain(|(since, done)| !done.load(Ordering::Acquire) && since.elapsed() < HANDOVER_WAIT);
+        readers.retain(|(_, done, _)| !done.load(Ordering::Acquire));
+        let stalled: Vec<&Stream> = readers.iter().filter(|(since, _, _)| since.elapsed() >= HANDOVER_WAIT).map(|(_, _, c)| c).collect();
+        for c in &stalled {
+            cancel_read(c);
+        }
+        // (a moment for the readers whose read was ended to finish, when they fill every place)
+        if !stalled.is_empty() {
+            for _ in 0..20 {
+                if live.load(Ordering::Acquire) < HANDOVER_THREADS {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        }
         if slots.len() >= HANDOVERS_AT_ONCE || live.load(Ordering::Acquire) >= HANDOVER_THREADS {
             continue;
         }
         let done = Arc::new(AtomicBool::new(false));
+        let copy = interprocess::TryClone::try_clone(&conn).ok();
         let sender = sender.clone();
         let (finished, alive) = (done.clone(), live.clone());
         alive.fetch_add(1, Ordering::AcqRel);
@@ -344,7 +387,13 @@ fn listen(listener: interprocess::local_socket::Listener, sender: IntakeSender) 
             alive.fetch_sub(1, Ordering::AcqRel);
         });
         match started {
-            Ok(_) => slots.push((std::time::Instant::now(), done)),
+            Ok(_) => {
+                let now = std::time::Instant::now();
+                slots.push((now, done.clone()));
+                if let Some(c) = copy {
+                    readers.push((now, done, c));
+                }
+            }
             Err(_) => {
                 live.fetch_sub(1, Ordering::AcqRel);
             }
@@ -441,6 +490,51 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         assert!(got.iter().any(|r| matches!(r, craft_platform::open::Intake::Open(p) if p == &vec![set.clone()])), "{got:?}");
+        drop(idle);
+    }
+
+    /// More silent connections over time than there may be readers (HANDOVER_THREADS), all
+    /// kept open: each stalled reader's read is ended after the wait, so a later launch's Set
+    /// still arrives. On Windows, where a pipe read has no time limit, the readers piled up and
+    /// every hand-over after them was dropped for good (#773).
+    #[test]
+    fn many_silent_connections_dont_stop_the_hand_overs_for_good() {
+        let tag = format!("silent-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() % 1_000_000_000).unwrap_or(0));
+        #[cfg(windows)]
+        let name = || {
+            use interprocess::local_socket::GenericNamespaced;
+            format!("ablecraft-test-{tag}").to_ns_name::<GenericNamespaced>().map(|n| n.into_owned()).unwrap()
+        };
+        #[cfg(not(windows))]
+        let name = || {
+            use interprocess::local_socket::GenericFilePath;
+            std::env::temp_dir().join(format!("ablecraft-test-{tag}.sock")).to_fs_name::<GenericFilePath>().map(|n| n.into_owned()).unwrap()
+        };
+        let Start::First(Some(intake)) = claim_at(name(), &[], true) else { panic!("the first launch listens") };
+        // (8 are read at once: rounds of 8 kept open past the wait, until more readers have
+        // been started than HANDOVER_THREADS)
+        let mut idle: Vec<Stream> = vec![];
+        let rounds = HANDOVER_THREADS / HANDOVERS_AT_ONCE + 1;
+        for _ in 0..rounds {
+            idle.extend((0..HANDOVERS_AT_ONCE).filter_map(|_| Stream::connect(name()).ok()));
+            std::thread::sleep(HANDOVER_WAIT + std::time::Duration::from_millis(300));
+        }
+        let set = std::env::temp_dir().join("Silent.ablecraft");
+        let mut got = vec![];
+        // (a launch or two may come while ended readers finish)
+        for _ in 0..3 {
+            if matches!(claim_at(name(), std::slice::from_ref(&set), true), Start::Handed) {
+                for _ in 0..300 {
+                    got.extend(intake.take());
+                    if !got.is_empty() {
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                break;
+            }
+        }
+        assert!(got.iter().any(|r| matches!(r, craft_platform::open::Intake::Open(p) if p == &vec![set.clone()])), "{} silent connections stopped the hand-over: {got:?}", idle.len());
         drop(idle);
     }
 }
