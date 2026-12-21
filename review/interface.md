@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(82).md`](../ISSUES(82).md).
+progress and the Work list of every finding are in [`ISSUES(85).md`](../ISSUES(85).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 
@@ -182,3 +182,36 @@ progress and the Work list of every finding are in [`ISSUES(82).md`](../ISSUES(8
 `src/clippanel.rs:1418`: Every targeted note is removed from `keep` first; each group's arpeggio then gets `count = ...min(MAX_GEN_NOTES - keep.len())`, which drops to 0 once earlier groups or the untouched notes fill the 100,000-note limit, so later chords are neither arpeggiated nor kept, while the status still says "Arpeggiated into N notes". A long pad plus later chords at a 1/32 rate, or a clip already near 100,000 notes, loses them.
 
 **Fix:** When `count` is 0 or too small, push the group's original notes back into `keep`, or check the total before changing anything and refuse with a message. Test: an arpeggiate past the limit keeps every chord it can't arpeggiate.
+
+### - [ ] 793. Session view: dragging a box over several clips does not select or highlight them (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-21 07:52 UTC, commit `e3e66248` (the person's report: "when dragging over multiple clips they aren't highlighted, they cannot be dragged like a group, deleting only works one by one")
+
+`src/session.rs` (the Session view's clip grid): In the Session view, a drag over empty space across several clip slots draws no selection and leaves the clips unselected, so they show no highlight; only a single click picks a clip.
+
+**Fix:** A box drag (marquee) in the Session view selects every clip slot it covers and highlights them, as Ctrl/Shift+click picks do. **Test:** drive the drag with the mouse in the Session view harness: the covered clips are selected and drawn highlighted.
+
+**How to check (the person, 2026-12-21):** with Ableton running, the builder may use a script that moves the mouse and clicks, open Ableton's demo project and observe how its Session view behaves, through screenshots only (clean room: observing the running program is allowed; never read Ableton's files or code, never copy its artwork). Compare with AbleCraft's own `--screenshot` and a test through the real mouse path.
+
+### - [ ] 794. Session view: several selected clips cannot be dragged as a group (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-21 07:52 UTC, commit `e3e66248` (the person's report: "when dragging over multiple clips they aren't highlighted, they cannot be dragged like a group, deleting only works one by one")
+
+`src/session.rs` (the Session view's clip grid): With more than one clip selected, dragging one of them moves only that clip; the others stay in place.
+
+**Fix:** Dragging any selected clip moves the whole selection by the same track/scene offset (copy with Ctrl, refused or clamped at the grid's edges), as one Undo step. **Test:** select three clips, drag one with the mouse: all three move; Undo puts them back.
+
+**How to check (the person, 2026-12-21):** with Ableton running, the builder may use a script that moves the mouse and clicks, open Ableton's demo project and observe how its Session view behaves, through screenshots only (clean room: observing the running program is allowed; never read Ableton's files or code, never copy its artwork). Compare with AbleCraft's own `--screenshot` and a test through the real mouse path.
+
+### - [ ] 795. Session view: Delete removes only one clip at a time, not the whole selection (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-21 07:52 UTC, commit `e3e66248` (the person's report: "when dragging over multiple clips they aren't highlighted, they cannot be dragged like a group, deleting only works one by one")
+
+`src/session.rs` (the Session view's clip grid): With several clips selected, Delete (and the clip menu's Delete) removes only one clip; the rest stay selected and need deleting one by one.
+
+**Fix:** Delete removes every selected clip as one Undo step. **Test:** select three clips, press Delete: all three are gone; one Undo brings all three back.
+
+**How to check (the person, 2026-12-21):** with Ableton running, the builder may use a script that moves the mouse and clicks, open Ableton's demo project and observe how its Session view behaves, through screenshots only (clean room: observing the running program is allowed; never read Ableton's files or code, never copy its artwork). Compare with AbleCraft's own `--screenshot` and a test through the real mouse path.

@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(82).md`](../ISSUES(82).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(85).md`](../ISSUES(85).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-20 21:10 UTC: the open, partly fixed and fixed-but-unverified findings of `ISSUES(82).md` in their groups (fix run 1 marked most of them fixed; 70 of those verified and removed, see `FIXED.md`).
+As of 2026-12-20 21:10 UTC: the open, partly fixed and fixed-but-unverified findings of `ISSUES(85).md` in their groups (fix run 1 marked most of them fixed; 70 of those verified and removed, see `FIXED.md`).
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
@@ -24,6 +24,14 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #428 (Medium - fixed, not yet verified): On macOS, double-clicking a .ablecraft or .als file does not open it
 - #567 (Low - fixed, not yet verified): A macOS build made without SIGN_IDENTITY isn't signed as a bundle, so a shared copy shows as 'damaged'
 - #563 (Low - fixed, not yet verified): The installers call a move between a release and its pre-release an update the wrong way round
+
+## 60. Session view: working on several clips at once (3 Medium)
+
+**Shared fix:** One clip selection in the Session view that a box drag fills, a drag moves as a group and Delete removes, each as one Undo step.
+
+- #793 (Medium): Session view: dragging a box over several clips does not select or highlight them
+- #794 (Medium): Session view: several selected clips cannot be dragged as a group
+- #795 (Medium): Session view: Delete removes only one clip at a time, not the whole selection
 
 ## 44. Consolidate and Freeze renders (7 Medium)
 
