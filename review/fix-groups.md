@@ -75,8 +75,8 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Key favorites and tags by the item, not its display name; share Show Similar Files' cap fairly; group sub-tags once a frame.
 
-- #168 (Medium - fixed in part, see #696): The browser does work that grows with the square of the list, every frame
-- #639 (Medium - fixed in part, see #695): Show Similar Files can leave out the samples in the Places, even the chosen sample's own folder (#76's fix)
+- #168 (Medium - fixed, not yet verified): The browser does work that grows with the square of the list, every frame
+- #639 (Medium - fixed, not yet verified): Show Similar Files can leave out the samples in the Places, even the chosen sample's own folder (#76's fix)
 
 ## 1. CI workflows (1 High, 1 Medium, 5 Low)
 

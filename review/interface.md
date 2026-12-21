@@ -38,12 +38,14 @@ progress and the Work list of every finding are in [`ISSUES(74).md`](../ISSUES(7
 
 ### - [x] 168. The browser does work that grows with the square of the list, every frame (Medium)
 
-- **Status:** Fixed in part, see #696
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
 - **Fixed:** 2026-12-08 13:49 UTC, on top of commit `394002a`. `display_order` finds each parent's children in one pass; the filter chips' checks use the picks split by group once (`picked_by_group`, `row_passes`).
 - **Fixed:** 2026-12-16 UTC, commit `e696ee6`. The groups' tag lists still searched the list for every row: now a set of tags seen (`browser::group_tags`); the once-a-frame chip lookup is `browser::live_tags`.
 - **To verify:** proposed proof (the 2026-12-16 part by the builder who made it): `a_long_list_is_ordered_quickly`, and `many_tags_on_many_rows_stay_quick` (about 20 ms; 370 ms with the search put back, against a 300 ms limit). The checkup of 2026-12-17 found this proof weak (#697: the limit is too close) and a part not covered (#696: the sub-tag chips). Moved back from FIXED.md on 2026-12-18 (a fix's own author doesn't validate it).
 - **Checked:** 2026-12-18 UTC, the proof checkup (a separate review): the proof test passes, and fails with its fix taken out; the fix is in part only, the rest is #696, and the test's time limit is too close to tell (#697).
+- **Fixed (the rest):** 2026-12-21 00:16 UTC, nothing more to change: its rest, #696 (the sub-tag chips grouped once), is fixed and verified, and #697 made its timing test able to fail (both in FIXED.md). The whole of #168 is now in the code
+- **To verify (the rest):** browser::tag_filter_tests::a_long_list_is_ordered_quickly and many_tags_on_many_rows_stay_quick (now compared with a plain pass, #697) for the list order and the groups' tag lists; browser::tag_and_key_tests::finer_tags_are_grouped_once (#696) for the sub-tag chips
 
 `src/browser.rs` (`display_order`) scanned every row for each top-level row, and with filters shown `would_show` and `pass` scanned every row per tag chip, building strings. A folder of 20,000 WAVs is about 4e8 steps a frame: the window freezes.
 
@@ -51,11 +53,13 @@ progress and the Work list of every finding are in [`ISSUES(74).md`](../ISSUES(7
 
 ### - [x] 639. Show Similar Files can leave out the samples in the Places, even the chosen sample's own folder (#76's fix) (Medium)
 
-- **Status:** Fixed in part, see #695
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-16 19:31 UTC, commit `1b8de96` (medium review asked for of all parts)
 - **Fixed:** 2026-12-16 UTC, commit `fbbda96`. `browser::similar_candidates` keeps the chosen sample's own folder first, then the Places, then the core library, each once, up to the cap.
 - **To verify:** proposed proof, by the builder who made the fix: `similar_files_keep_the_samples_own_folder_and_places`. The checkup of 2026-12-17 found the fix incomplete: the Places fill one after another, so the second and later ones are still left out (#695). Moved back from FIXED.md on 2026-12-18 (a fix's own author doesn't validate it).
 - **Checked:** 2026-12-18 UTC, the proof checkup (a separate review): the proof test passes, and fails with its fix taken out; the fix is in part only, the rest is #695.
+- **Fixed (the rest):** 2026-12-21 00:16 UTC, nothing more to change: its rest, #695 (the cap shared among the Places), is fixed and verified (FIXED.md). The whole of #639 is now in the code
+- **To verify (the rest):** browser::tag_filter_tests::similar_files_keep_the_samples_own_folder_and_places (the sample's own folder and the Places first) and similar_files_share_the_cap_among_the_places (#695: every Place gets its share)
 
 `src/browser.rs`: `start_similar` collected the core library's and every Place's samples, sorted them by path and cut them to `SIMILAR_MAX` (5,000) with `truncate`, so every path that sorts late was dropped whatever its sound, even those in the chosen sample's own folder.
 
