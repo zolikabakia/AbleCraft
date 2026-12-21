@@ -71,10 +71,12 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 **Fix:** Build the pins in one running pass (add seconds from the previous pin to the next) or measure only between neighbouring pins; a test that counts the lane lookups.
 
-### - [ ] 753. Selecting another track without an edit keeps the old device number, which then names a device on the new track (Medium)
+### - [x] 753. Selecting another track without an edit keeps the old device number, which then names a device on the new track (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-20 23:45 UTC, commit `f2493cbc` (medium review of part 5, cycle 2, files as they stand)
+- **Fixed:** 2026-12-21 01:06 UTC, on top of commit 8eccba54. Selection::keep drops the device number whenever another track was picked this frame without a device of its own, edit or not (the selected track's id compared with the one remembered), so it no longer names a device on the new track the person never picked
+- **To verify:** selkeep::tests::another_track_picked_lets_the_device_go (fails without the check: device 0 stays picked on track 2)
 
 `src/selkeep.rs:136`: The rule that drops a device number from another track's chain runs only when `edit_gen` changed. Example: device 2 (a reverb) picked on track 1; click a clip slot on track 3 (session.rs:1072 calls set_track only): `sel.device()` stays Some(2) and now picks track 3's third device; Rename (Ctrl+R) or the Device View act on a device the person never picked.
 

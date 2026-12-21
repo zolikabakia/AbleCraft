@@ -133,6 +133,14 @@ impl Selection {
     pub fn keep(&mut self, song: &Song, edit_gen: u64) {
         let chosen = std::mem::take(&mut self.chosen);
         let memo = self.memo.take();
+        // (another track picked, with no edit and no device of its own: the number left named a
+        // device in the old track's chain - now one on this track the person never picked - #753)
+        if let Some(m) = memo.as_ref()
+            && chosen.track
+            && !chosen.device
+            && song.track(self.track).map(|t| t.uid) != m.track_uid {
+                self.device = None;
+            }
         if let Some(m) = memo.as_ref().filter(|m| m.edit_gen != edit_gen) {
             // the track (a return too): by its id, or none (Main) when it is gone - and then no
             // device either
@@ -454,6 +462,30 @@ mod tests {
         song.add_track(TrackKind::Midi, 0);
         s.keep(&song, 2);
         assert_eq!(s.track(), TrackRef::Track(2));
+    }
+
+    /// Another track picked with no edit (a click on one of its clip slots): the device number
+    /// picked on the old track goes, rather than naming a device on the new one; picked again
+    /// on the same track, or set with the track, it stays (#753).
+    #[test]
+    fn another_track_picked_lets_the_device_go() {
+        let song = set();
+        let mut s = sel(&song, 1, None);
+        s.set_device(Some(0));
+        s.keep(&song, 0);
+        // the same track picked again: the device stays
+        s.set_track(TrackRef::Track(1));
+        s.keep(&song, 0);
+        assert_eq!(s.device(), Some(0), "the same track: the device stays");
+        // another track, no edit
+        s.set_track(TrackRef::Track(2));
+        s.keep(&song, 0);
+        assert_eq!((s.track(), s.device()), (TrackRef::Track(2), None), "the old track's device number goes");
+        // a track and a device set together: kept
+        s.set_track(TrackRef::Track(1));
+        s.set_device(Some(0));
+        s.keep(&song, 0);
+        assert_eq!(s.device(), Some(0));
     }
 
     /// A deleted selected track leaves Main and no device; a track deleted before it moves the

@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 686 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 54 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 55 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 4 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 16 | Nothing to verify yet |
+| Open, not fixed (here) | 15 | Nothing to verify yet |
 | Numbered findings | 760 | 686 fully verified (90 %) |
 
 Separately:
@@ -325,7 +325,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 750 | Song model and editing | Medium | Consolidating a split piece of a long looping clip drops notes: unheard passes before the offset use up the note limit | Fixed, not yet verified | 2026-12-20 23:45 | 2026-12-21 00:52 |  |
 | 751 | Song model and editing | Medium | Duplicate Loop on a clip that doesn't loop, with its End marker before its length, plays the never-heard part between the halves (#663's fix brought it) | Open (held back: came back after a fix) | 2026-12-20 23:45 |  |  |
 | 752 | Song model and editing | Medium | Consolidating warped audio under a tempo lane can freeze the window: each warp pin measures from the range start (#718's fix brought it) | Open (held back: came back after a fix) | 2026-12-20 23:45 |  |  |
-| 753 | Song model and editing | Medium | Selecting another track without an edit keeps the old device number, which then names a device on the new track | Open | 2026-12-20 23:45 |  |  |
+| 753 | Song model and editing | Medium | Selecting another track without an edit keeps the old device number, which then names a device on the new track | Fixed, not yet verified | 2026-12-20 23:45 | 2026-12-21 01:06 |  |
 | 754 | Song model and editing | Medium | Separate Stems switches the original clip off even when some stems failed, so their part of the sound is lost | Fixed, not yet verified | 2026-12-20 23:45 | 2026-12-21 01:02 |  |
 | 755 | Song model and editing | Medium | Save as Default Set doesn't count its file as written, so a render only the Default Set uses is deleted on exit | Fixed, not yet verified | 2026-12-20 23:45 | 2026-12-21 00:57 |  |
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
