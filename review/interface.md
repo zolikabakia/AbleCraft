@@ -164,10 +164,12 @@ progress and the Work list of every finding are in [`ISSUES(82).md`](../ISSUES(8
 
 **Fix:** Give the lists a scroll offset (ScrollArea or a wheel-driven offset), or at least show and allow selecting the overflow (a "more" drop-down). Test (ui): a 12-chain rack lets the last chain be selected.
 
-### - [ ] 791. Arpeggiate silently deletes chords once the note limit is reached (Medium)
+### - [x] 791. Arpeggiate silently deletes chords once the note limit is reached (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-21 05:05 UTC, commit `b6e3bc7c` (Cycle 3 medium review, part 6b)
+- **Fixed:** 2026-12-21 04:55 UTC, Arpeggiate keeps room for the chords still to come and arpeggiates a chord only when all of its arpeggio fits under the note limit; a chord that doesn't fit (or has no usable length) stays as it was, and the status says how many were left
+- **To verify:** clippanel::arp_tests::arpeggiate_past_the_limit_keeps_the_chords_it_cant_do (arpeggiate on a clip 40 notes under the limit with two chords and a long pad: fails without the fix, the second chord cut to 8 notes)
 
 `src/clippanel.rs:1418`: Every targeted note is removed from `keep` first; each group's arpeggio then gets `count = ...min(MAX_GEN_NOTES - keep.len())`, which drops to 0 once earlier groups or the untouched notes fill the 100,000-note limit, so later chords are neither arpeggiated nor kept, while the status still says "Arpeggiated into N notes". A long pad plus later chords at a 1/32 rate, or a clip already near 100,000 notes, loses them.
 

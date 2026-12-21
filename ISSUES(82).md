@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 710 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 45 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 46 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 34 | Nothing to verify yet |
+| Open, not fixed (here) | 33 | Nothing to verify yet |
 | Numbered findings | 792 | 710 fully verified (90 %) |
 
 Separately:
@@ -309,7 +309,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 788 | Interface | Medium | On Linux with AbleCraft on GLX, a plug-in editor's EGL context is later saved as AbleCraft's own and made current again (#727's fix) | Open | 2026-12-21 05:05 |  |  |
 | 789 | Interface | Medium | Arrow keys in the browser get stuck once two visible rows share a name: Down never passes the second one | Fixed, not yet verified | 2026-12-21 05:05 | 2026-12-21 04:40 |  |
 | 790 | Interface | Medium | Rack chains, device tabs and Multi Sampler zones that don't fit in the panel can't be seen or picked | Fixed, not yet verified | 2026-12-21 05:05 | 2026-12-21 04:49 |  |
-| 791 | Interface | Medium | Arpeggiate silently deletes chords once the note limit is reached | Open | 2026-12-21 05:05 |  |  |
+| 791 | Interface | Medium | Arpeggiate silently deletes chords once the note limit is reached | Fixed, not yet verified | 2026-12-21 05:05 | 2026-12-21 04:55 |  |
 | 424 | Interface | Low | An effect added to an empty drum pad names its chain after the wrong note | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 17:16 |  |
 | 531 | Interface | Low | Velocity Ramp uses the old values on the frame they are dragged or reset | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
 | 603 | Interface | Low | Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open | Fixed, not yet verified | 2026-12-12 13:06 | 2026-12-13 01:30 |  |

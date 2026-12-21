@@ -1104,9 +1104,13 @@ impl App {
                 }
             if tb.clicked() {
                 let tgt = self.target_notes(nc);
-                let n = arpeggiate(nc, &tgt, style, steps, dist, rates[rate].1, gate as f64 / 100.0);
+                let (n, kept) = arpeggiate(nc, &tgt, style, steps, dist, rates[rate].1, gate as f64 / 100.0);
                 self.sel.notes_mut().clear();
-                self.status = format!("Arpeggiated into {n} notes");
+                self.status = if kept == 0 {
+                    format!("Arpeggiated into {n} notes")
+                } else {
+                    format!("Arpeggiated into {n} notes; {kept} chord{} left as {} (the clip is at its {} note limit)", if kept == 1 { "" } else { "s" }, if kept == 1 { "it was" } else { "they were" }, crate::transform::MAX_GEN_NOTES)
+                };
                 *changed = true;
             }
             self.hint(&tb, "Arpeggiate", "Turns chords (notes that start together) into arpeggios using the Style, Steps, Distance, Rate and Gate above.");
@@ -1366,10 +1370,11 @@ pub fn grid_name(g: f64) -> String {
     GRIDS.iter().find(|x| (x.1 - g).abs() < 1e-9).map(|x| x.0.to_string()).unwrap_or_else(|| format!("{g:.3}"))
 }
 
-/// Turns each group of notes that start together into an arpeggio. Returns the note count made.
-fn arpeggiate(c: &mut Clip, tgt: &[usize], style: usize, steps: i32, dist: i32, rate: f64, gate: f64) -> usize {
+/// Turns each group of notes that start together into an arpeggio. Returns the note count made
+/// and how many chords were left as they were (no room under the note limit).
+fn arpeggiate(c: &mut Clip, tgt: &[usize], style: usize, steps: i32, dist: i32, rate: f64, gate: f64) -> (usize, usize) {
     if tgt.is_empty() {
-        return 0;
+        return (0, 0);
     }
     // (start, end, notes as (pitch, velocity))
     type Group = (f64, f64, Vec<(u8, u8, Note)>);
@@ -1395,8 +1400,23 @@ fn arpeggiate(c: &mut Clip, tgt: &[usize], style: usize, steps: i32, dist: i32, 
     }
     let mut keep: Vec<Note> = c.notes.iter().enumerate().filter(|(i, _)| !picked[*i]).map(|(_, n)| *n).collect();
     let mut made = 0;
+    let mut kept = 0;
     let mut st = seed();
+    // (room is kept for the chords still to come: one the note limit leaves no room to
+    // arpeggiate stays as it was - it was deleted, while the status counted the notes made, #791)
+    let mut later: usize = groups.iter().map(|g| g.2.len()).sum();
     for (start, len, mut ps) in groups {
+        later -= ps.len();
+        let room = crate::transform::MAX_GEN_NOTES.saturating_sub(keep.len() + later);
+        // (a length that isn't a number gets no arpeggio)
+        let want = if !len.is_finite() || rate.is_nan() || rate <= 0.0 { 0 } else { ((len / rate).round().min(crate::transform::MAX_GEN_NOTES as f64) as usize).max(1) };
+        // (all of its arpeggio, or none: one cut short at the limit left the chord a few notes)
+        let count = want;
+        if count == 0 || count > room {
+            keep.extend(ps.iter().map(|p| p.2));
+            kept += 1;
+            continue;
+        }
         ps.sort_by_key(|p| p.0);
         // (each step keeps its source note's probability, velocity range and expression)
         let mut seq: Vec<(u8, u8, Note)> = vec![];
@@ -1414,11 +1434,6 @@ fn arpeggiate(c: &mut Clip, tgt: &[usize], style: usize, steps: i32, dist: i32, 
             }
             _ => {}
         }
-        // (a length that isn't a number plays nothing; the notes stop at the tools' limit)
-        if !len.is_finite() || rate.is_nan() || rate <= 0.0 {
-            continue;
-        }
-        let count = ((len / rate).round().min(crate::transform::MAX_GEN_NOTES as f64) as usize).max(1).min(crate::transform::MAX_GEN_NOTES.saturating_sub(keep.len()));
         for i in 0..count {
             let (p, v, src) = if style == 3 { seq[(rnd(&mut st) * seq.len() as f64) as usize % seq.len()] } else { seq[i % seq.len()] };
             keep.push(Note { pitch: p, start: start + i as f64 * rate, len: (rate * gate).max(0.03), vel: v, ..src });
@@ -1426,7 +1441,7 @@ fn arpeggiate(c: &mut Clip, tgt: &[usize], style: usize, steps: i32, dist: i32, 
         }
     }
     c.notes = keep;
-    made
+    (made, kept)
 }
 
 /// Add Interval: a copy of each of the notes `tgt` (indexes into `notes`), `iv` semitones
@@ -1491,7 +1506,7 @@ mod arp_tests {
     fn arpeggiate_is_bounded() {
         let mut c = Clip::midi("a", [0, 0, 0], 4.0);
         c.notes.push(Note { pitch: 60, start: 0.0, len: 1e9, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
-        let made = arpeggiate(&mut c, &[0], 0, 1, 12, 1.0 / 32.0, 0.5);
+        let (made, _) = arpeggiate(&mut c, &[0], 0, 1, 12, 1.0 / 32.0, 0.5);
         assert!(made <= crate::transform::MAX_GEN_NOTES && c.notes.len() <= crate::transform::MAX_GEN_NOTES, "{made}");
         let mut c = Clip::midi("b", [0, 0, 0], 4.0);
         for k in 0..100_000 {
@@ -1501,5 +1516,29 @@ mod arp_tests {
         let t0 = std::time::Instant::now();
         arpeggiate(&mut c, &tgt, 0, 1, 12, 0.25, 0.5);
         assert!(t0.elapsed().as_secs_f64() < 0.5, "{:?}", t0.elapsed());
+    }
+
+    /// A long pad and later chords at 1/32 in a clip near the note limit: the chords that fit
+    /// are arpeggiated, and those the limit leaves no room for stay as they were instead of
+    /// being deleted (#791).
+    #[test]
+    fn arpeggiate_past_the_limit_keeps_the_chords_it_cant_do() {
+        let note = |pitch: u8, start: f64, len: f64| Note { pitch, start, len, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false };
+        let mut c = Clip::midi("a", [0, 0, 0], 4.0);
+        let max = crate::transform::MAX_GEN_NOTES;
+        // untouched notes leave room for one chord's 32 steps and a few more
+        c.notes = (0..max - 40).map(|k| note(90, 100.0 + k as f64, 0.5)).collect();
+        let n0 = c.notes.len();
+        c.notes.extend([note(40, 0.0, 1.0), note(44, 0.0, 1.0), note(47, 0.0, 1.0), note(41, 4.0, 1.0), note(45, 4.0, 1.0), note(48, 4.0, 1.0), note(60, 8.0, 1e9)]);
+        let tgt: Vec<usize> = (n0..c.notes.len()).collect();
+        let (made, kept) = arpeggiate(&mut c, &tgt, 0, 1, 12, 1.0 / 32.0, 0.5);
+        assert_eq!(made, 32, "the first chord arpeggiated");
+        assert_eq!(kept, 2, "the second chord and the pad left as they were");
+        assert!(c.notes.len() <= max, "{}", c.notes.len());
+        for p in [41, 45, 48] {
+            assert!(c.notes.iter().any(|n| n.pitch == p && n.start == 4.0 && n.len == 1.0), "the second chord's {p} is kept");
+        }
+        assert!(c.notes.iter().any(|n| n.pitch == 60 && n.start == 8.0 && n.len == 1e9), "the pad is kept");
+        assert_eq!(c.notes.len(), n0 + 32 + 4);
     }
 }
