@@ -418,6 +418,11 @@ impl Plugin for MultiSampler {
                                 // back to the loop's start (the part's start unless it has one)
                                 let ls = (z.loop_start as f64).min(len - 1.0).max(0.0);
                                 v.pos -= len - ls;
+                                // (a step longer than the loop - a short single-cycle loop played
+                                // high - went past it again: it held the part's last value, #771)
+                                if v.pos >= len {
+                                    v.pos = ls + (v.pos - ls).rem_euclid(len - ls);
+                                }
                             } else {
                                 v.on = false;
                                 break;
@@ -623,6 +628,32 @@ mod tests {
         let up = play(&mut m, 72, 60);
         let c2 = up[1000..5800].windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count();
         assert!((c2 as f32 - 24.0 * 2f32.powf(6.0 / 12.0)).abs() <= 1.5, "{c2}");
+    }
+
+    /// An 8-frame looped part played almost four octaves up (a step of about 15 frames, past
+    /// the whole loop) keeps reading inside its loop - a moving tone, not one value held (#771).
+    #[test]
+    fn a_short_loop_played_high_keeps_looping() {
+        let mut m = two_zones();
+        m.set_param("target_zone", 0.0);
+        m.set_param("z_hi", 127.0);
+        m.set_param("z_start_k", 0.0);
+        m.set_param("z_start_r", 0.0);
+        m.set_param("z_end_k", 0.0);
+        m.set_param("z_end_r", 8.0);
+        m.set_param("z_ls_k", 0.0);
+        m.set_param("z_ls_r", 0.0);
+        m.set_param("z_loop", 1.0);
+        m.note_on(0, 55 + 47, 100);
+        let mut io = vec![vec![0.0f32; 512]; 2];
+        for _ in 0..4 {
+            io = vec![vec![0.0f32; 512]; 2];
+            m.process(&mut io, 512);
+        }
+        let peak = io[0].iter().fold(0.0f32, |a, x| a.max(x.abs()));
+        let moves = io[0].windows(2).fold(0.0f32, |a, w| a.max((w[1] - w[0]).abs()));
+        assert!(peak > 1e-3, "it plays: {peak}");
+        assert!(moves > peak * 0.1, "the loop keeps moving: steps of {moves} against a peak of {peak}");
     }
 
     /// A huge count of 4096 frames sent for a zone's start, end or loop start is bounded, and

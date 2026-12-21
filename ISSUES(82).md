@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 710 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 47 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 48 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 32 | Nothing to verify yet |
+| Open, not fixed (here) | 31 | Nothing to verify yet |
 | Numbered findings | 792 | 710 fully verified (90 %) |
 
 Separately:
@@ -326,7 +326,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 717 | Instruments and effects | High | Drum kits that were put in stopped making their sound after an update | Open | 2026-12-20 11:00 |  |  |
 | 394 | Instruments and effects | Medium | The granular instruments look up controls by name inside per-sample and per-grain loops | Fixed, not yet verified | 2026-12-05 13:13 | 2026-12-08 00:13 |  |
 | 244 | Instruments and effects | Medium | One NaN sample in an impulse response makes the Convolution Reverb output NaN for good | Fixed, not yet verified | 2026-12-04 06:23 | 2026-12-05 15:30 |  |
-| 771 | Instruments and effects | Medium | A looped zone with a short loop, played well above its root, stops looping and holds one sample value (a DC level) | Open | 2026-12-21 04:05 |  |  |
+| 771 | Instruments and effects | Medium | A looped zone with a short loop, played well above its root, stops looping and holds one sample value (a DC level) | Fixed, not yet verified | 2026-12-21 04:05 | 2026-12-21 05:05 |  |
 | 774 | Instruments and effects | Medium | With an attack source chosen, Cycle Blend notes dip in level and click right after the attack sample ends | Open | 2026-12-21 04:20 |  |  |
 | 775 | Instruments and effects | Medium | Electric Piano high notes give an out-of-tune aliased bell tone: the 13.9x bell partial is never checked against Nyquist | Open | 2026-12-21 04:20 |  |  |
 | 776 | Instruments and effects | Medium | Wavetable Synth and Cycle Blend upper notes alias: their tables are played at every pitch with no band-limiting | Open | 2026-12-21 04:20 |  |  |

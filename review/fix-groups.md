@@ -182,7 +182,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Wrap a voice's position inside its loop however far one step moves it.
 
-- #771 (Medium): A looped zone with a short loop, played well above its root, stops looping and holds one sample value
+- #771 (Medium - fixed, not yet verified): A looped zone with a short loop, played well above its root, stops looping and holds one sample value
 
 ## 58. Instrument tone: aliasing and crossfades (3 Medium)
 

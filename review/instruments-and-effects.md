@@ -63,10 +63,12 @@ anything `set_param` does counts as audio-thread work.
 - Seen in the person's logs: on 18 December a build calling itself 0.3.0 ran at 08:37 UTC and rewrote the Core Library at 08:38 UTC, between 0.3.179 and 0.3.199. The rewritten files are correct.
 - Needed from the person: which Set and which kit is silent, whether it is silent on Play, on launching a clip or when playing the pads by hand, and the computer it runs on. Or a try-out: open `F:\METU\1.ablecraft`, play bar 5, and see whether track 3 shows a level.
 
-### - [ ] 771. A looped zone with a short loop, played well above its root, stops looping and holds one sample value (a DC level) (Medium)
+### - [x] 771. A looped zone with a short loop, played well above its root, stops looping and holds one sample value (a DC level) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-21 04:05 UTC, commit `1e79adff` (Cycle 3 medium review, part 3)
+- **Fixed:** 2026-12-21 05:05 UTC, A looped zone whose playback step is longer than its loop wraps back into the loop with a modulo (after the usual single subtraction, so ordinary loops play exactly as before)
+- **To verify:** multisamp::tests::a_short_loop_played_high_keeps_looping (an 8-frame looped part played 47 semitones up through MultiSampler::process: fails without the fix, one value held)
 
 `src/multisamp.rs:413`: At the loop end the code subtracts the loop length once per output sample (`v.pos -= len - ls`); when `step` is larger than the loop length, `pos` grows every sample and `read` clamps it to the end of the part. An 8-frame single-cycle loop (common in chiptune SoundFonts) played 4 octaves up at 44.1k to 48k (step about 14.7) plays a constant offset instead of the tone.
 
