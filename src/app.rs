@@ -7002,7 +7002,7 @@ impl App {
                     }
 
                     Key::Delete | Key::Backspace => {
-                        self.delete_selected();
+                        self.delete_selection();
                         continue;
                     }
                     // ? (the original's shortcut) and I (the person's) show or hide the Info View

@@ -222,10 +222,12 @@ progress and the Work list of every finding are in [`ISSUES(88).md`](../ISSUES(8
 
 **How to check (the person, 2026-12-21):** with Ableton running, the builder may use a script that moves the mouse and clicks, open Ableton's demo project and observe how its Session view behaves, through screenshots only (clean room: observing the running program is allowed; never read Ableton's files or code, never copy its artwork). Compare with AbleCraft's own `--screenshot` and a test through the real mouse path.
 
-### - [ ] 796. Arrangement view: dragging a box over several clips does not select or highlight them (Medium)
+### - [x] 796. Arrangement view: dragging a box over several clips does not select or highlight them (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-21 13:30 UTC, commit `af376c84` (the person's report: "when dragging over multiple clips they aren't highlighted, they cannot be dragged like a group, deleting only works one by one", corrected the same day: "I meant the Arrangement view, not the Session view"); #793-795 are the same in the Session view
+- **Fixed:** 2026-12-21 13:46 UTC, on top of commit cf748ff4. A drag begun in a clip's body (below its title) selects time across the tracks and clips it covers, as a drag over empty lanes already did, and the covered clips are drawn tinted; only a drag by the title moves a clip - as Ableton Live does (watched in Live 12 by scripted mouse and screenshots only; a drag on a clip there moved it before, so a drag over several clips never selected them)
+- **To verify:** arrange::time_selection_tests::a_drag_begun_on_a_clip_selects_time_across_the_clips (drags from inside a clip across two tracks through the whole app: fails without the fix, the clip is moved and nothing is selected); seen by screenshot on the demo Set
 
 `src/arrange.rs` (the Arrangement view): a drag over several clips (across tracks and time) leaves them unselected and unhighlighted.
 
@@ -233,10 +235,12 @@ progress and the Work list of every finding are in [`ISSUES(88).md`](../ISSUES(8
 
 **How to check (the person, 2026-12-21):** with Ableton running, the builder may use a script that moves the mouse and clicks, open Ableton's demo project and observe how its Arrangement view behaves, through screenshots only (clean room: observing the running program is allowed; never read Ableton's files or code, never copy its artwork). Compare with AbleCraft's own screenshots and a test through the Arrangement view with simulated mouse input.
 
-### - [ ] 797. Arrangement view: several selected clips cannot be dragged as a group (Medium)
+### - [x] 797. Arrangement view: several selected clips cannot be dragged as a group (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-21 13:30 UTC, commit `af376c84` (the person's report: "when dragging over multiple clips they aren't highlighted, they cannot be dragged like a group, deleting only works one by one", corrected the same day: "I meant the Arrangement view, not the Session view"); #793-795 are the same in the Session view
+- **Fixed:** 2026-12-21 13:46 UTC, on top of commit cf748ff4. Dragging a clip inside the time selection by its title moves everything in the selection - cut at its edges - by the same beats (on the grid) and lanes, Ctrl or Alt copies it, when let go, as one Undo step (App::move_arr_range, Drag::RangeMove); an outline shows where it will land while dragging; each piece takes the place it lands on, as a paste; the selection moves with it; when any piece can't land (past the first or last track, on a group, a frozen track or one of the other kind) nothing moves and the status says why. As in Live 12, watched by scripted mouse and screenshots only. Automation under the selection doesn't move with it (a single clip's still does)
+- **To verify:** arrange::time_selection_tests::dragging_a_clip_in_the_selection_moves_the_selection_as_one_step (selects beats 1-10 over two tracks, drags a clip by its title eight beats, then Ctrl+drags, each followed by one Undo, through the whole app: fails without the fix, only the dragged clip moves); seen by screenshot on the demo Set
 
 `src/arrange.rs` (the Arrangement view): with several clips selected, dragging one moves only that clip.
 
@@ -244,10 +248,12 @@ progress and the Work list of every finding are in [`ISSUES(88).md`](../ISSUES(8
 
 **How to check (the person, 2026-12-21):** with Ableton running, the builder may use a script that moves the mouse and clicks, open Ableton's demo project and observe how its Arrangement view behaves, through screenshots only (clean room: observing the running program is allowed; never read Ableton's files or code, never copy its artwork). Compare with AbleCraft's own screenshots and a test through the Arrangement view with simulated mouse input.
 
-### - [ ] 798. Arrangement view: Delete removes only one clip at a time, not the whole selection (Medium)
+### - [x] 798. Arrangement view: Delete removes only one clip at a time, not the whole selection (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-21 13:30 UTC, commit `af376c84` (the person's report: "when dragging over multiple clips they aren't highlighted, they cannot be dragged like a group, deleting only works one by one", corrected the same day: "I meant the Arrangement view, not the Session view"); #793-795 are the same in the Session view
+- **Fixed:** 2026-12-21 13:46 UTC, on top of commit cf748ff4. With a time selection in the Arrangement, Delete - the key, the Edit menu, the edit.delete command and the menu of a clip inside the selection - removes everything inside it on the tracks it spans, cut at its edges (App::delete_arr_range), as one Undo step, and the selection stays, as Ableton Live does (watched in Live 12 by scripted mouse and screenshots only); a click on a clip, or a right-click on one outside the selection, ends the selection, so Delete then takes that clip; Cut is unchanged
+- **To verify:** arrange::time_selection_tests::delete_removes_everything_in_the_selection_as_one_step (selects beats 1-10 over two tracks with the mouse, then the Delete key and the clip menu's Delete, each followed by one Undo, through the whole app: fails without the fix, nothing is deleted); seen by screenshot on the demo Set
 
 `src/arrange.rs` (the Arrangement view): with several clips selected, Delete (and the clip menu's Delete) removes only one clip.
 

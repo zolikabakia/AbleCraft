@@ -419,11 +419,13 @@ impl App {
         if item(ui, "Duplicate", &crate::commands::keys("edit.duplicate"), has_clip || track_sel) {
             self.duplicate_selected();
         }
-        if item(ui, "Delete", &crate::commands::keys("edit.delete"), has_clip || track_sel) {
+        let time_sel = self.view == crate::app::View::Arrange && self.arr_sel.is_some_and(|s| s.1 - s.0 > 1e-9);
+        if item(ui, "Delete", &crate::commands::keys("edit.delete"), has_clip || track_sel || time_sel) {
             // (the menu bar takes the note editor's focus: with the editor open and notes
-            // selected, the notes go - as Cut does - not the whole clip)
+            // selected, the notes go - as Cut does - not the whole clip; else the Arrangement's
+            // time selection, as the Delete key - #798)
             if !(self.detail == DetailMode::Clip && self.show_detail && self.pr_focus && self.delete_selected_notes()) {
-                self.delete_selected();
+                self.delete_selection();
             }
         }
         ui.separator();

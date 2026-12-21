@@ -40,6 +40,10 @@ pub enum Drag {
     AutoPoint { tr: TrackRef, li: usize, idx: usize, area: Rect },
     /// Dragging across arrangement lanes: a time selection from `beat` on track `track`.
     TimeSel { beat: f64, track: usize },
+    /// Dragging a clip inside the time selection by its title: everything in the selection
+    /// moves (with `copy`, is copied) by the time and tracks the pointer moves from `beat` on
+    /// track `track`, landing when let go (#797).
+    RangeMove { beat: f64, track: usize, copy: bool },
 }
 
 /// Height of the time ruler (minutes and seconds) under the lanes.
@@ -707,9 +711,35 @@ impl App {
                 if eresp.hovered() || eresp.dragged() {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
                 }
+                // a drag begun in the clip's body (below its title) selects time, as across empty
+                // lanes - the title moves the clip (#796); a drag by the title of a clip inside the
+                // time selection carries the whole selection (#797)
+                let press = ui.input(|i| i.pointer.press_origin());
+                let on_title = press.is_some_and(|p| hr.contains(p));
+                let (c_start, c_len) = (self.song.tracks[ti].arrangement[ci].start, self.song.tracks[ti].arrangement[ci].len);
+                let in_range = self.arr_sel.is_some_and(|(a, b, t0, t1)| b - a > 1e-9 && ti >= t0 && ti <= t1 && c_start < b - 1e-9 && c_start + c_len > a + 1e-9);
+                let body_drag = resp.drag_started() && !on_title;
+                let range_drag = resp.drag_started() && on_title && in_range && self.song.tracks[ti].frozen.is_none();
+                if body_drag {
+                    let x = snap(x2b(press.map_or(r.left(), |p| p.x))).max(0.0);
+                    self.sel.set_track(tr);
+                    self.sel.set_clip(None);
+                    self.sel.multi_mut().clear();
+                    self.drag = Some(Drag::TimeSel { beat: x, track: ti });
+                    self.arr_sel = Some((x, x, ti, ti));
+                }
+                if range_drag {
+                    let copy = ui.input(|i| i.modifiers.alt || i.modifiers.ctrl);
+                    self.drag = Some(Drag::RangeMove { beat: press.map_or(pointer_beat, |p| x2b(p.x)), track: ti, copy });
+                }
                 // Ctrl+click: multi-clip editing - this clip joins (or leaves) the picked ones,
                 // the one clicked in focus; a plain click picks it alone
                 let ctrl = ui.input(|i| i.modifiers.command);
+                // (a click on a clip ends a time selection: Delete then takes the clip, not the
+                // time once selected)
+                if resp.clicked() {
+                    self.arr_sel = None;
+                }
                 if resp.clicked() && ctrl {
                     if self.sel.multi().contains(&(ti, ci)) && self.sel.clip() != Some(ClipSel::Arr(ti, ci)) {
                         self.sel.multi_mut().retain(|x| *x != (ti, ci));
@@ -726,7 +756,7 @@ impl App {
                         self.detail = DetailMode::Clip;
                         self.sel.notes_mut().clear();
                     }
-                } else if resp.clicked() || resp.drag_started() {
+                } else if resp.clicked() || (resp.drag_started() && !body_drag && !range_drag) {
                     if !self.sel.multi().contains(&(ti, ci)) {
                         self.sel.multi_mut().clear();
                     }
@@ -738,7 +768,7 @@ impl App {
                 if resp.double_clicked() {
                     self.show_detail = true;
                 }
-                if resp.drag_started()
+                if resp.drag_started() && !body_drag && !range_drag
                     && self.song.tracks[ti].frozen.is_none() {
                         // Alt or Ctrl as the drag begins: duplicate - a copy stays behind and the
                         // dragged one moves
@@ -823,6 +853,11 @@ impl App {
                     if !self.sel.multi().contains(&(ti, ci)) {
                         self.sel.multi_mut().clear();
                     }
+                    // (one outside the time selection ends it: its menu's Delete takes the clip;
+                    // one inside keeps it, and Delete takes the selection - #798)
+                    if !in_range {
+                        self.arr_sel = None;
+                    }
                     self.sel.set_clip(Some(ClipSel::Arr(ti, ci)));
                     self.sel.set_track(tr);
                     self.sel.notes_mut().clear();
@@ -848,7 +883,7 @@ impl App {
                     }
                     if ctx_item(ui, "Delete", &crate::commands::keys("edit.delete"), true) {
                         pick(self);
-                        self.delete_selected();
+                        self.delete_selection();
                     }
                     ui.separator();
                     if ctx_item(ui, "Rename", &crate::commands::keys("edit.rename"), true) {
@@ -1076,6 +1111,50 @@ impl App {
                                     self.changed();
                                 }
                             }
+                    }
+                }
+                Drag::RangeMove { beat, track, copy } => {
+                    // by the grid's steps in time (none before the song's start), and by whole
+                    // lanes up or down: the clip lanes in the order shown
+                    if let Some((a, b, t0, t1)) = self.arr_sel {
+                        let d = snap(pointer_beat - beat).max(-a);
+                        let order: Vec<(usize, f32, f32)> = lanes
+                            .iter()
+                            .filter_map(|(tr, kind, ly, h)| match (tr, kind) {
+                                (TrackRef::Track(o), LaneKind::Clips) => Some((*o, *ly, *h)),
+                                _ => None,
+                            })
+                            .collect();
+                        let from = order.iter().position(|l| l.0 == track);
+                        let to = hover.and_then(|p| order.iter().position(|l| p.y >= l.1 && p.y < l.1 + l.2)).or(from);
+                        let dt = match (from, to) {
+                            (Some(f), Some(t)) => t as i64 - f as i64,
+                            _ => 0,
+                        };
+                        if down {
+                            // where it will land: the selection's outline, moved
+                            let lp = ui.painter().with_clip_rect(lanes_rect);
+                            let c = arr_sel_col();
+                            for (k, &(o, _, _)) in order.iter().enumerate() {
+                                let dest = k as i64 + dt;
+                                if o < t0 || o > t1 || dest < 0 {
+                                    continue;
+                                }
+                                if let Some(&(_, dy, dh)) = order.get(dest as usize) {
+                                    let rr = Rect::from_min_max(pos2(b2x(a + d), dy), pos2(b2x(b + d), dy + dh - 1.0));
+                                    lp.rect_filled(rr, 0.0, Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 70));
+                                    lp.rect_stroke(rr, 0.0, Stroke::new(1.5, c), egui::StrokeKind::Inside);
+                                }
+                            }
+                            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                        } else {
+                            self.drag = None;
+                            if d.abs() > 1e-9 || dt != 0 {
+                                self.move_arr_range(d, dt, copy);
+                            }
+                        }
+                    } else {
+                        self.drag = None;
                     }
                 }
                 Drag::TimeSel { beat, track } if down => {
@@ -1823,6 +1902,122 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
         self.detail = DetailMode::Clip;
         self.show_detail = true;
         self.changed();
+    }
+
+    /// The clips of `clips` inside `[a, b)` (cut at its edges), and what is left outside.
+    fn split_range(clips: &[ArrClip], a: f64, b: f64) -> (Vec<ArrClip>, Vec<ArrClip>) {
+        let mut v = clips.to_vec();
+        split_clips_at(&mut v, a);
+        split_clips_at(&mut v, b);
+        v.into_iter().partition(|c| c.start >= a - 1e-9 && c.start + c.len <= b + 1e-9)
+    }
+
+    /// The Arrangement's time selection moved (with `copy`, copied) by `d` beats and `dt` lanes:
+    /// everything inside it, cut at its edges, lands there - each piece taking the place it
+    /// lands on, as a paste - and the selection moves with it; one Undo step. When any piece
+    /// can't land (past the first or last track, on a group, a frozen track or one of the other
+    /// kind) nothing moves and the status says why (#797).
+    pub(crate) fn move_arr_range(&mut self, d: f64, dt: i64, copy: bool) {
+        let Some((a, b, t0, t1)) = self.arr_sel.filter(|s| s.1 - s.0 > 1e-9) else { return };
+        let d = d.max(-a);
+        let order = self.visible_tracks();
+        let dest_of = |t: usize| -> Option<usize> {
+            let k = order.iter().position(|&o| o == t)? as i64 + dt;
+            if k < 0 { None } else { order.get(k as usize).copied() }
+        };
+        let src: Vec<usize> = order.iter().copied().filter(|&t| t >= t0 && t <= t1).collect();
+        // what each track carries, and where to
+        let mut carried: Vec<(usize, usize, Vec<ArrClip>)> = vec![];
+        for &t in &src {
+            let tr = &self.song.tracks[t];
+            let (inside, _) = Self::split_range(&tr.arrangement, a, b);
+            if inside.is_empty() {
+                continue;
+            }
+            let to = dest_of(t);
+            let why = match to.and_then(|o| self.song.tracks.get(o)) {
+                _ if tr.frozen.is_some() => Some(format!("{} is frozen", tr.name)),
+                None => Some("it would go past the first or last track".to_string()),
+                Some(o) if o.is_group || o.frozen.is_some() => Some(format!("{} can't take clips while it is {}", o.name, if o.is_group { "a group" } else { "frozen" })),
+                Some(o) if o.kind != tr.kind => Some(format!("{}'s clips can only go on a {} track", tr.name, if tr.kind == TrackKind::Audio { "audio" } else { "MIDI" })),
+                Some(_) => None,
+            };
+            if let Some(why) = why {
+                self.status = format!("The selection wasn't moved: {why}.");
+                return;
+            }
+            carried.push((t, to.unwrap_or(t), inside));
+        }
+        if !copy {
+            for &(t, _, _) in &carried {
+                let (_, outside) = Self::split_range(&self.song.tracks[t].arrangement, a, b);
+                self.song.tracks[t].arrangement = outside;
+            }
+        }
+        for (_, to, pieces) in carried {
+            for mut p in pieces {
+                p.start += d;
+                // (a copy is a clip of its own; a moved piece stays the same clip)
+                if copy {
+                    p.clip.id = crate::model::new_clip_id();
+                }
+                let (_, outside) = Self::split_range(&self.song.tracks[to].arrangement, p.start, p.start + p.len);
+                self.song.tracks[to].arrangement = outside;
+                self.song.tracks[to].arrangement.push(p);
+            }
+        }
+        // the selection where it landed
+        let moved: Vec<usize> = src.iter().filter_map(|&t| dest_of(t)).collect();
+        let (n0, n1) = (moved.iter().copied().min().unwrap_or(t0), moved.iter().copied().max().unwrap_or(t1));
+        self.arr_sel = Some((a + d, b + d, n0, n1));
+        self.start_marker = a + d;
+        self.sel.set_clip(None);
+        self.sel.set_multi(Vec::new());
+        self.changed();
+    }
+
+    /// Delete with a time selection in the Arrangement: everything inside it, on the tracks it
+    /// spans, cut at its edges, as one Undo step; the selection stays (as in the original).
+    /// False when there is none to delete from (#798).
+    pub(crate) fn delete_arr_range(&mut self) -> bool {
+        if self.view != crate::app::View::Arrange {
+            return false;
+        }
+        let Some((a, b, t0, t1)) = self.arr_sel.filter(|s| s.1 - s.0 > 1e-9) else { return false };
+        let mut gone = false;
+        let mut frozen = false;
+        for t in self.visible_tracks().into_iter().filter(|&t| t >= t0 && t <= t1) {
+            let tr = &self.song.tracks[t];
+            let (inside, outside) = Self::split_range(&tr.arrangement, a, b);
+            if inside.is_empty() {
+                continue;
+            }
+            if tr.frozen.is_some() {
+                frozen = true;
+                continue;
+            }
+            self.song.tracks[t].arrangement = outside;
+            gone = true;
+        }
+        if gone {
+            self.sel.set_clip(None);
+            self.sel.set_multi(Vec::new());
+            self.changed();
+        }
+        if frozen {
+            self.notify("Frozen clips can't be deleted: unfreeze the track first");
+        }
+        true
+    }
+
+    /// Delete (the key, the Edit menu, a clip's menu): the notes being edited, else the
+    /// Arrangement's time selection, else what is selected.
+    pub fn delete_selection(&mut self) {
+        let notes = self.detail == DetailMode::Clip && self.show_detail && self.pr_focus && !self.sel.notes().is_empty();
+        if !notes && self.delete_arr_range() {
+            return;
+        }
+        self.delete_selected();
     }
 
     /// Whether the arrangement grid can get narrower / wider from where it is.
@@ -3183,7 +3378,8 @@ mod clip_drag_view_tests {
         let la = lane_of(&app, a);
         let (scroll, zoom) = (app.arr_scroll as f64, app.arr_zoom);
         let x_of = |beat: f64| la.left() + ((beat - scroll) as f32) * zoom;
-        let start = egui::pos2(x_of(4.0), la.center().y);
+        // (by the title: a drag begun in the body selects time - #796)
+        let start = egui::pos2(x_of(4.0), la.top() + 8.0);
         let button = |pos: egui::Pos2, pressed: bool| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
         k += 1;
         frame(&mut app, &ctx, k, vec![egui::Event::PointerMoved(start)]);
@@ -3229,11 +3425,12 @@ mod clip_drag_view_tests {
         frame(&mut app, &ctx, k, vec![]);
         let (la, lb) = (lane_of(&app, a), lane_of(&app, b));
         let x_of = |beat: f64| la.left() + ((beat - app.arr_scroll as f64) as f32) * app.arr_zoom;
-        let start = egui::pos2(x_of(4.0), la.center().y);
+        // (by the title: a drag begun in the body selects time - #796)
+        let start = egui::pos2(x_of(4.0), la.top() + 8.0);
         // press on the clip, move down onto track 2 (same time), then 2 beats right, let go
         let mut path = vec![start];
         for s in 1..=6 {
-            path.push(egui::pos2(start.x, la.center().y + (lb.center().y - la.center().y) * s as f32 / 6.0));
+            path.push(egui::pos2(start.x, la.top() + 8.0 + (lb.top() - la.top()) * s as f32 / 6.0));
         }
         let down = *path.last().unwrap();
         for s in 1..=6 {
@@ -3828,5 +4025,157 @@ mod arr_edit_tests {
         assert_eq!(names(a), vec!["A1".to_string()]);
         assert_eq!(names(b), vec!["B0".to_string()]);
         assert!(app.sel.multi().is_empty() && app.sel.clip().is_none());
+    }
+}
+
+/// The Arrangement's clips worked on several at once, driven through the whole app with the
+/// mouse and keys, as in the original: a drag begun in a clip's body selects time across the
+/// tracks and clips it covers (#796); a picked clip inside the selection dragged by its title
+/// takes everything in the selection with it, Ctrl copies, as one Undo step (#797); Delete -
+/// the key or the clip's menu - removes everything in the selection as one Undo step (#798).
+#[cfg(test)]
+mod time_selection_tests {
+    use super::*;
+    use crate::testui::Harness;
+    use egui::{Event, PointerButton};
+
+    type S = (App, Harness, eframe::Frame);
+
+    /// Two MIDI tracks: clips at beats 0-4 and 8-12 on the first, 4-8 on the second; a grid of
+    /// one beat, the Arrangement shown, drawn twice.
+    fn set_up() -> S {
+        let mut app = App::for_tests();
+        app.song = crate::model::Song::empty();
+        for k in 0..2 {
+            app.song.add_track(TrackKind::Midi, k);
+        }
+        app.song.fix();
+        for (t, at, name) in [(0usize, 0.0, "a"), (0, 8.0, "c"), (1, 4.0, "b")] {
+            app.song.tracks[t].arrangement.push(ArrClip::new(at, 4.0, crate::model::Clip::midi(name, [200, 120, 40], 4.0)));
+        }
+        app.view = crate::app::View::Arrange;
+        app.arr_scroll = 0.0;
+        app.arr_snap = true;
+        app.arr_fixed = Some(1.0);
+        app.show_detail = false;
+        // (the Set as set up is the kept state the Undo steps go back to)
+        app.changed();
+        app.finish_edit();
+        let h = Harness::new(1600.0, 1000.0);
+        crate::craftui::install(&h.ctx);
+        let mut s = (app, h, eframe::Frame::_new_kittest());
+        run(&mut s, vec![]);
+        run(&mut s, vec![]);
+        s
+    }
+
+    fn run(s: &mut S, events: Vec<Event>) {
+        let (app, h, frame) = s;
+        crate::craftui::root_input(&h.ctx);
+        let mut view = |ui: &mut egui::Ui| eframe::App::ui(app, ui, frame);
+        h.frame(events, &mut view);
+    }
+
+    /// Where beat `beat` is on track `t`'s lane: `title` on the clips' title strip, else low in
+    /// their body.
+    fn at(s: &S, t: usize, beat: f64, title: bool) -> egui::Pos2 {
+        let lane = s.0.drop_zones.iter().find(|(_, d)| matches!(d, crate::app::DropTarget::ArrLane(i, _) if *i == t)).map(|(r, _)| *r).expect("the lane is shown");
+        let x = lane.left() + ((beat - s.0.arr_scroll as f64) as f32) * s.0.arr_zoom;
+        egui::pos2(x, if title { lane.top() + 8.0 } else { lane.bottom() - 10.0 })
+    }
+
+    fn drag(s: &mut S, from: egui::Pos2, to: egui::Pos2) {
+        let ev = |at, pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Default::default() };
+        run(s, vec![Event::PointerMoved(from)]);
+        run(s, vec![ev(from, true)]);
+        for k in 1..=8 {
+            run(s, vec![Event::PointerMoved(from + (to - from) * (k as f32 / 8.0))]);
+        }
+        run(s, vec![ev(to, false)]);
+        run(s, vec![]);
+        run(s, vec![]);
+    }
+
+    /// Each track's clips as (start, length), in order.
+    fn clips(app: &App) -> Vec<Vec<(f64, f64)>> {
+        app.song.tracks.iter().map(|t| {
+            let mut v: Vec<(f64, f64)> = t.arrangement.iter().map(|a| (a.start, a.len)).collect();
+            v.sort_by(|x, y| x.0.total_cmp(&y.0));
+            v
+        }).collect()
+    }
+
+    fn start() -> Vec<Vec<(f64, f64)>> {
+        vec![vec![(0.0, 4.0), (8.0, 4.0)], vec![(4.0, 4.0)]]
+    }
+
+    /// The selection: from beat 1 in clip a's body to beat 10 on the second track.
+    fn select(s: &mut S) {
+        let (from, to) = (at(s, 0, 1.0, false), at(s, 1, 10.0, false));
+        drag(s, from, to);
+    }
+
+    #[test]
+    fn a_drag_begun_on_a_clip_selects_time_across_the_clips() {
+        let mut s = set_up();
+        select(&mut s);
+        assert_eq!(s.0.arr_sel, Some((1.0, 10.0, 0, 1)), "beats 1 to 10 on both tracks are selected");
+        assert_eq!(clips(&s.0), start(), "and no clip moved");
+    }
+
+    #[test]
+    fn dragging_a_clip_in_the_selection_moves_the_selection_as_one_step() {
+        let mut s = set_up();
+        select(&mut s);
+        // clip b, by its title, eight beats right
+        let (from, to) = (at(&s, 1, 5.0, true), at(&s, 1, 13.0, true));
+        drag(&mut s, from, to);
+        // in it were a's beats 1-4, c's 8-10 and all of b: each moved on by eight beats (c's
+        // 10-12, left behind, is covered by a's moved piece and gives way to it)
+        assert_eq!(clips(&s.0), vec![vec![(0.0, 1.0), (9.0, 3.0), (16.0, 2.0)], vec![(12.0, 4.0)]], "{}", s.0.status);
+        assert_eq!(s.0.arr_sel, Some((9.0, 18.0, 0, 1)), "the selection moved with them");
+        s.0.undo();
+        assert_eq!(clips(&s.0), start(), "one Undo puts it all back");
+        // Ctrl copies: what was there stays
+        run(&mut s, vec![]);
+        select(&mut s);
+        let (from, to) = (at(&s, 1, 5.0, true), at(&s, 1, 13.0, true));
+        s.1.mods = egui::Modifiers::CTRL;
+        drag(&mut s, from, to);
+        s.1.mods = egui::Modifiers::default();
+        assert_eq!(clips(&s.0), vec![vec![(0.0, 4.0), (8.0, 1.0), (9.0, 3.0), (16.0, 2.0)], vec![(4.0, 4.0), (12.0, 4.0)]], "{}", s.0.status);
+        s.0.undo();
+        assert_eq!(clips(&s.0), start(), "one Undo takes the copies away");
+    }
+
+    #[test]
+    fn delete_removes_everything_in_the_selection_as_one_step() {
+        let mut s = set_up();
+        select(&mut s);
+        let key = |pressed| Event::Key { key: egui::Key::Delete, physical_key: None, pressed, repeat: false, modifiers: Default::default() };
+        run(&mut s, vec![key(true), key(false)]);
+        run(&mut s, vec![]);
+        assert_eq!(clips(&s.0), vec![vec![(0.0, 1.0), (10.0, 2.0)], vec![]], "the Delete key: everything in beats 1-10 gone");
+        assert_eq!(s.0.arr_sel, Some((1.0, 10.0, 0, 1)), "the selection stays");
+        s.0.undo();
+        assert_eq!(clips(&s.0), start(), "one Undo brings it all back");
+        // from the menu of a clip inside the selection
+        run(&mut s, vec![]);
+        select(&mut s);
+        let click = |s: &mut S, at: egui::Pos2, button: PointerButton| {
+            let ev = |pressed| Event::PointerButton { pos: at, button, pressed, modifiers: Default::default() };
+            run(s, vec![Event::PointerMoved(at)]);
+            run(s, vec![ev(true)]);
+            run(s, vec![ev(false)]);
+            run(s, vec![]);
+        };
+        let b = at(&s, 1, 5.0, true);
+        click(&mut s, b, PointerButton::Secondary);
+        let item = s.1.find("Delete").unwrap_or_else(|| panic!("the clip's menu shows Delete: {:?}", s.1.labels()));
+        click(&mut s, item.center(), PointerButton::Primary);
+        run(&mut s, vec![]);
+        assert_eq!(clips(&s.0), vec![vec![(0.0, 1.0), (10.0, 2.0)], vec![]], "the menu's Delete: everything in the selection gone");
+        s.0.undo();
+        assert_eq!(clips(&s.0), start(), "one Undo brings it all back");
     }
 }

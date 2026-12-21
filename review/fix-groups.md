@@ -37,9 +37,9 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** One clip selection in the Arrangement view that a box drag fills, a drag moves as a group and Delete removes, each as one Undo step (#793-795 are the same in the Session view).
 
-- #796 (Medium): Arrangement view: dragging a box over several clips does not select or highlight them
-- #797 (Medium): Arrangement view: several selected clips cannot be dragged as a group
-- #798 (Medium): Arrangement view: Delete removes only one clip at a time, not the whole selection
+- #796 (Medium - fixed, not yet verified): Arrangement view: dragging a box over several clips does not select or highlight them
+- #797 (Medium - fixed, not yet verified): Arrangement view: several selected clips cannot be dragged as a group
+- #798 (Medium - fixed, not yet verified): Arrangement view: Delete removes only one clip at a time, not the whole selection
 
 ## 44. Consolidate and Freeze renders (7 Medium)
 

@@ -194,7 +194,7 @@ impl App {
             // The commands below have plain keys, which stay with `handle_keys`'s own rules; they
             // run here when chosen from the native macOS menu bar (or by automation), doing what
             // their in-window menu entries do.
-            "edit.delete" => self.delete_selected(),
+            "edit.delete" => self.delete_selection(),
             "edit.solo_track" => self.solo_selected(),
             "edit.arm_track" => self.arm_selected(),
             "playback.play" => self.toggle_play(),
