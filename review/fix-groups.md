@@ -132,7 +132,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Treat a rack with no chains as a pass-through, read only a rack's own branches, and edit chains and devices by uid.
 
-- #726 (Medium): The rack view edits chains and devices by position, so a chain inserted or removed in the same pass edits the wrong device or panics (#530/#626 again, in racks)
+- #726 (Medium - fixed, not yet verified): The rack view edits chains and devices by position, so a chain inserted or removed in the same pass edits the wrong device or panics (#530/#626 again, in racks)
 
 ## 53. Time edits and frozen tracks (1 Medium)
 

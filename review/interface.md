@@ -36,11 +36,13 @@ progress and the Work list of every finding are in [`ISSUES(53).md`](../ISSUES(5
 
 **Fix:** check that the foreground window is one of the open plug-in editors (compare with the `plug_editors` handles), or exclude every egui viewport's window.
 
-### - [ ] 726. The rack view edits chains and devices by position, so a chain inserted or removed in the same pass edits the wrong device or panics (#530/#626 again, in racks) (Medium)
+### - [x] 726. The rack view edits chains and devices by position, so a chain inserted or removed in the same pass edits the wrong device or panics (#530/#626 again, in racks) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-20 11:02 UTC, commit `156ab2cb` (medium review of part 6b, files as they stand, asked for one part at a time)
 - **Held back:** 2026-12-20 UTC. It came back after a fix (#530 and #626 again), so, as the person asked, it is left out of the next fix run; the person decides when it goes back to the builder.
+- **Fixed:** 2026-12-21 21:44 UTC. On top of commit 77560b92. The cause: #530 and #626 made the kit view find pads and returns by id, but the rack view still edited the rack being changed (nd) at the drawn rack's places (d's chain and device numbers), after Duplicate Chain, Extract Chain or Delete Chain in the same pass could have shifted nd's chains - another chain's device was edited, or one past the end (a panic). Now the device section's edits (on/off, Delete, knobs, macro mapping) find their device in nd by its id (dev_place); the chain-level edits (mute, solo, level, pan, zones, fades) no longer index past the end; and after the rack view itself duplicates, extracts or deletes a chain, it doesn't draw the device section that pass
+- **To verify:** rackview::reshaped_rack_tests::a_device_click_edits_its_own_device_after_a_chain_went (the rack drawn with the chain before the selected one gone from the rack being edited, a click on a device's on/off dot through rack_view: fails without the fix, index out of bounds)
 
 `src/rackview.rs:481`: Calls like `nd.chains[ci].devices[di].on`, `nd.chains[ci].devices.remove(di)`, `nd.chains[ci].devices[di].params` (line 558) and `nd.chains[ci].mute/solo/vol_db/pan` (145-178) use positions read from the drawn device `d`. Duplicate Chain (`nd.chains.insert(ci+1)`) and `drop_chain`/`remove_chain` run in the same pass before the device section indexes `nd.chains[ci]` with `ci = d.sel_chain`. The kit view fixed this for pads and returns by looking up uids (#530, #626). Example: a chain before the selected one is deleted (or an assistant edit moves the chains) in the same pass as a click on a device's on-dot or knob: out of bounds (panic), or a device in another chain changes.
 

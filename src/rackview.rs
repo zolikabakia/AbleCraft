@@ -11,6 +11,13 @@ use crate::model::*;
 use crate::widgets::*;
 use egui::{Align2, Color32, FontId, Id, Rect, Sense, Stroke, pos2, vec2};
 
+/// Where device `uid` is in rack `rack`'s chains (chain, place): the edits of the device section
+/// find their device by its id, as the kit view does (#530, #626), not at the drawn rack's places,
+/// which another edit in the same pass can have moved (#726).
+fn dev_place(rack: &Device, uid: u64) -> Option<(usize, usize)> {
+    rack.chains.iter().enumerate().find_map(|(c, ch)| ch.devices.iter().position(|x| x.uid == uid).map(|i| (c, i)))
+}
+
 /// How wide the rack's view is beside its macro knobs.
 pub const RACK_VIEW_W: f32 = 600.0;
 
@@ -158,7 +165,9 @@ impl App {
                 p.rect_filled(mb, crate::theme::rr(2.0), if !ch.mute { ACCENT() } else { crate::theme::g(28) });
                 p.text(mb.center(), Align2::CENTER_CENTER, "On", FontId::proportional(9.5), if !ch.mute { crate::theme::btn_text(ACCENT()) } else { DIM() });
                 if mr.clicked() {
-                    nd.chains[ci].mute = !ch.mute;
+                    if let Some(c) = nd.chains.get_mut(ci) {
+                        c.mute = !ch.mute;
+                    }
                     *changed = true;
                 }
                 let sb = Rect::from_min_size(pos2(mb.right() + 3.0, mb.top()), vec2(18.0, 16.0));
@@ -166,7 +175,9 @@ impl App {
                 p.rect_filled(sb, crate::theme::rr(2.0), if ch.solo { SOLO() } else { crate::theme::g(28) });
                 p.text(sb.center(), Align2::CENTER_CENTER, "S", FontId::proportional(9.5), if ch.solo { crate::theme::btn_text(SOLO()) } else { DIM() });
                 if sr.clicked() {
-                    nd.chains[ci].solo = !ch.solo;
+                    if let Some(c) = nd.chains.get_mut(ci) {
+                        c.solo = !ch.solo;
+                    }
                     *changed = true;
                 }
                 let vb = Rect::from_min_size(pos2(sb.right() + 3.0, mb.top()), vec2(54.0, 16.0));
@@ -174,11 +185,15 @@ impl App {
                 p.rect_filled(vb, crate::theme::rr(2.0), crate::theme::g(28));
                 p.text(vb.center(), Align2::CENTER_CENTER, format!("{} dB", fmt_db(ch.vol_db)), tiny(), TEXT());
                 if vr.dragged() {
-                    nd.chains[ci].vol_db = (ch.vol_db - vr.drag_delta().y * 0.25).clamp(-70.0, 6.0);
+                    if let Some(c) = nd.chains.get_mut(ci) {
+                        c.vol_db = (ch.vol_db - vr.drag_delta().y * 0.25).clamp(-70.0, 6.0);
+                    }
                     *changed = true;
                 }
                 if vr.double_clicked() {
-                    nd.chains[ci].vol_db = 0.0;
+                    if let Some(c) = nd.chains.get_mut(ci) {
+                        c.vol_db = 0.0;
+                    }
                     *changed = true;
                 }
                 self.hint(&vr, "Chain Volume", "Drag up or down; double-click for 0 dB.");
@@ -187,11 +202,15 @@ impl App {
                 p.rect_filled(pb, crate::theme::rr(2.0), crate::theme::g(28));
                 p.text(pb.center(), Align2::CENTER_CENTER, fmt_pan(ch.pan), tiny(), TEXT());
                 if pr.dragged() {
-                    nd.chains[ci].pan = (ch.pan + (pr.drag_delta().x - pr.drag_delta().y) / 100.0).clamp(-1.0, 1.0);
+                    if let Some(c) = nd.chains.get_mut(ci) {
+                        c.pan = (ch.pan + (pr.drag_delta().x - pr.drag_delta().y) / 100.0).clamp(-1.0, 1.0);
+                    }
                     *changed = true;
                 }
                 if pr.double_clicked() {
-                    nd.chains[ci].pan = 0.0;
+                    if let Some(c) = nd.chains.get_mut(ci) {
+                        c.pan = 0.0;
+                    }
                     *changed = true;
                 }
                 self.hint(&pr, "Chain Pan", "Drag sideways or up and down; double-click to centre it.");
@@ -232,30 +251,33 @@ impl App {
                         nlo = (v - off).clamp(0.0, 127.0 - w);
                         nhi = nlo + w;
                     }
-                    let c = &mut nd.chains[ci];
                     let (a, b) = (nlo.round() as u8, nhi.round() as u8);
-                    match mode {
-                        1 => (c.key_lo, c.key_hi) = (a, b),
-                        2 => (c.vel_lo, c.vel_hi) = (a.max(1), b.max(1)),
-                        _ => (c.sel_lo, c.sel_hi) = (a, b),
+                    if let Some(c) = nd.chains.get_mut(ci) {
+                        match mode {
+                            1 => (c.key_lo, c.key_hi) = (a, b),
+                            2 => (c.vel_lo, c.vel_hi) = (a.max(1), b.max(1)),
+                            _ => (c.sel_lo, c.sel_hi) = (a, b),
+                        }
+                        *changed = true;
                     }
-                    *changed = true;
                 }
-                if zresp.double_clicked() {
-                    let c = &mut nd.chains[ci];
-                    match mode {
-                        1 => (c.key_lo, c.key_hi) = (0, 127),
-                        2 => (c.vel_lo, c.vel_hi) = (1, 127),
-                        _ => (c.sel_lo, c.sel_hi, c.sel_fade) = (0, 127, 0),
+                if zresp.double_clicked()
+                    && let Some(c) = nd.chains.get_mut(ci) {
+                        match mode {
+                            1 => (c.key_lo, c.key_hi) = (0, 127),
+                            2 => (c.vel_lo, c.vel_hi) = (1, 127),
+                            _ => (c.sel_lo, c.sel_hi, c.sel_fade) = (0, 127, 0),
+                        }
+                        *changed = true;
                     }
-                    *changed = true;
-                }
                 if mode == 3 {
                     egui::Popup::context_menu(&zresp).style(crate::menus::dark_menu).show(|ui| {
                         ui.label(egui::RichText::new("Fade at the edges").small());
                         for f in [0u8, 8, 16, 32, 64] {
                             if ui.selectable_label(ch.sel_fade == f, if f == 0 { "None".to_string() } else { format!("{f} steps") }).clicked() {
-                                nd.chains[ci].sel_fade = f;
+                                if let Some(c) = nd.chains.get_mut(ci) {
+                                    c.sel_fade = f;
+                                }
                                 *changed = true;
                                 ui.close();
                             }
@@ -292,6 +314,9 @@ impl App {
             nd.remove_chain(ci);
             *changed = true;
         }
+        // (the chains changed places in this pass: the device section below would edit `nd`
+        // at the drawn rack's places - another chain's device, or past the end - #726)
+        let reshaped = dup_chain.is_some() || drop_chain.is_some();
         // macro variations: store the macros as they are, recall them later; Rand shakes the
         // mapped macros up
         let vy = chains_r.bottom() - 38.0;
@@ -401,6 +426,9 @@ impl App {
         }
 
         // ---- the selected chain's devices
+        if reshaped {
+            return;
+        }
         let Some(ch) = d.chains.get(d.sel_chain) else {
             p.text(devs_r.center(), Align2::CENTER_CENTER, "Pick or add a chain.", small(), DIM());
             return;
@@ -480,7 +508,7 @@ impl App {
         // the device tabs
         let mut x = devs_r.left();
         let ty = devs_r.top() + 22.0;
-        let mut drop_dev: Option<usize> = None;
+        let mut drop_dev: Option<u64> = None;
         // (tabs that don't fit: arrows at the end of the row scroll them, and the selected one is
         // kept in view; the last ones were hidden with no way to reach them - #790)
         let widths: Vec<f32> = ch.devices.iter().map(|dv| (dv.display_name().len() as f32 * 6.5 + 26.0).clamp(60.0, 140.0)).collect();
@@ -542,10 +570,11 @@ impl App {
             let dot = pos2(tr.left() + 8.0, tr.center().y);
             p.circle_filled(dot, 4.0, if dv.on { ACCENT() } else { crate::theme::g(80) });
             let onr = ui.interact(Rect::from_center_size(dot, vec2(12.0, 12.0)), Id::new(("rk_on", d.uid, ci, di)), Sense::click());
-            if onr.clicked() {
-                nd.chains[ci].devices[di].on = !dv.on;
-                *changed = true;
-            }
+            if onr.clicked()
+                && let Some((a, b)) = dev_place(nd, dv.uid) {
+                    nd.chains[a].devices[b].on = !dv.on;
+                    *changed = true;
+                }
             // (a plug-in that isn't here is named in amber)
             let gone = crate::plugins::is_hosted(&dv.kind) && dv.info().is_none();
             let ncol = if gone { crate::missing::MISSING_COL } else if dv.on { TEXT() } else { DIM() };
@@ -557,13 +586,13 @@ impl App {
             }
             egui::Popup::context_menu(&resp).style(crate::menus::dark_menu).show(|ui| {
                 if ui.button("Delete").clicked() {
-                    drop_dev = Some(di);
+                    drop_dev = Some(dv.uid);
                     ui.close();
                 }
             });
             x = tr.right() + 3.0;
         }
-        if let Some(di) = drop_dev {
+        if let Some((ci, di)) = drop_dev.and_then(|u| dev_place(nd, u)) {
             nd.chains[ci].devices.remove(di);
             nd.macro_maps.retain(|m| !(m.chain == ci && m.dev == di));
             for m in nd.macro_maps.iter_mut().filter(|m| m.chain == ci && m.dev > di) {
@@ -611,34 +640,37 @@ impl App {
                 // Macro Map mode: every control is outlined, a click maps or unmaps it
                 let mapped_here = mapped.contains(&mac);
                 p.rect_stroke(cell.shrink(1.0), crate::theme::rr(2.0), Stroke::new(1.0, if mapped_here { Color32::from_rgb(110, 200, 120) } else { ACCENT() }), egui::StrokeKind::Inside);
-                if kresp.clicked() {
-                    if mapped_here {
-                        nd.macro_maps.retain(|m| !(m.mac == mac && m.chain == ci && m.dev == di && m.param == k));
-                    } else {
-                        nd.macro_maps.push(MacroMap { mac, chain: ci, dev: di, param: k, lo: 0.0, hi: 1.0 });
+                if kresp.clicked()
+                    && let Some((nc, nd_i)) = dev_place(nd, dv.uid) {
+                        if mapped_here {
+                            nd.macro_maps.retain(|m| !(m.mac == mac && m.chain == nc && m.dev == nd_i && m.param == k));
+                        } else {
+                            nd.macro_maps.push(MacroMap { mac, chain: nc, dev: nd_i, param: k, lo: 0.0, hi: 1.0 });
+                        }
+                        *changed = true;
+                    }
+            } else if kresp.changed()
+                && let Some((nc, nd_i)) = dev_place(nd, dv.uid) {
+                    if let Some(x) = nd.chains[nc].devices[nd_i].params.get_mut(k) {
+                        *x = pi.from_normalized(t);
                     }
                     *changed = true;
                 }
-            } else if kresp.changed() {
-                if let Some(x) = nd.chains[ci].devices[di].params.get_mut(k) {
-                    *x = pi.from_normalized(t);
-                }
-                *changed = true;
-            }
             let txt = if mapped.is_empty() { pi.format(v) } else { format!("Macro {}", mapped.iter().map(|m| (m + 1).to_string()).collect::<Vec<_>>().join(",")) };
             p.with_clip_rect(cell).text(pos2(cell.center().x, cell.bottom() - 6.0), Align2::CENTER_CENTER, txt, tiny(), if mapped.is_empty() { TEXT() } else { Color32::from_rgb(110, 200, 120) });
             egui::Popup::context_menu(&kresp).style(crate::menus::dark_menu).show(|ui| {
                 for mac in 0..8u8 {
                     let on = mapped.contains(&mac);
-                    if ui.selectable_label(on, format!("Map to Macro {}", mac + 1)).clicked() {
-                        if on {
-                            nd.macro_maps.retain(|m| !(m.mac == mac && m.chain == ci && m.dev == di && m.param == k));
-                        } else {
-                            nd.macro_maps.push(MacroMap { mac, chain: ci, dev: di, param: k, lo: 0.0, hi: 1.0 });
+                    if ui.selectable_label(on, format!("Map to Macro {}", mac + 1)).clicked()
+                        && let Some((nc, nd_i)) = dev_place(nd, dv.uid) {
+                            if on {
+                                nd.macro_maps.retain(|m| !(m.mac == mac && m.chain == nc && m.dev == nd_i && m.param == k));
+                            } else {
+                                nd.macro_maps.push(MacroMap { mac, chain: nc, dev: nd_i, param: k, lo: 0.0, hi: 1.0 });
+                            }
+                            *changed = true;
+                            ui.close();
                         }
-                        *changed = true;
-                        ui.close();
-                    }
                 }
                 // each mapping's own range: where on this control the macro's travel starts
                 // and ends (the ends may cross, for a macro that turns it down)
@@ -837,5 +869,49 @@ mod overflow_tests {
         let rack = &app.song.tracks[t].devices[0];
         assert_eq!(rack.sel_chain, 11, "the last chain picked");
         assert_eq!(rack.sel_in_chain, 11, "the last device picked");
+    }
+}
+
+/// A chain before the selected one gone in the same pass as a click on a device's on/off
+/// dot: the click switches that device, found in the rack being edited by its id - at the
+/// drawn rack's places it edited past the end of the chains (a panic) or another chain's
+/// device (#726).
+#[cfg(test)]
+mod reshaped_rack_tests {
+    use crate::app::App;
+    use crate::model::{Chain, Device};
+
+    #[test]
+    fn a_device_click_edits_its_own_device_after_a_chain_went() {
+        let mut app = App::for_tests();
+        let mut d = app.song.device("rack").unwrap();
+        let (a1, b1, b2) = (app.song.device("chorus").unwrap(), app.song.device("chorus").unwrap(), app.song.device("room_reverb").unwrap());
+        let (b1u, b2u) = (b1.uid, b2.uid);
+        d.chains = vec![Chain { name: "A".into(), devices: vec![a1], ..Default::default() }, Chain { name: "B".into(), devices: vec![b1, b2], ..Default::default() }];
+        d.sel_chain = 1;
+        d.sel_in_chain = 0;
+        let ru = d.uid;
+        let mut h = crate::testui::Harness::new(1200.0, 400.0);
+        let body = egui::Rect::from_min_size(egui::pos2(10.0, 10.0), egui::vec2(1000.0, 300.0));
+        let mut edited: Option<Device> = None;
+        let mut view = |ui: &mut egui::Ui| {
+            // (chain A gone from the rack being edited earlier in this pass)
+            let mut nd = d.clone();
+            nd.remove_chain(0);
+            let mut changed = false;
+            app.rack_view(ui, body, &d, &mut nd, &mut changed);
+            if changed {
+                edited = Some(nd);
+            }
+        };
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        let dot = h.rect_of(egui::Id::new(("rk_on", ru, 1usize, 0usize))).expect("chain B's first device's on/off dot");
+        h.click(dot.center(), false, &mut view);
+        drop(view);
+        let nd = edited.expect("the click edited the rack");
+        let find = |u: u64| nd.chains.iter().flat_map(|c| c.devices.iter()).find(|x| x.uid == u).map(|x| x.on);
+        assert_eq!(find(b1u), Some(false), "the device clicked is switched off");
+        assert_eq!(find(b2u), Some(true), "the one beside it isn't");
     }
 }
