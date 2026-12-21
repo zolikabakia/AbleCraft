@@ -546,6 +546,7 @@ impl App {
         if clip.looping {
             midi.loop_start = (clip.loop_start - b0).clamp(0.0, (b1 - b0 - 0.0625).max(0.0));
         }
+        let mut lost = 0usize;
         for (k, &sb) in starts.iter().enumerate() {
             let eb = starts.get(k + 1).copied().unwrap_or(b1 - b0);
             let (fa, fb) = (frame_at(b0 + sb), frame_at(b0 + eb));
@@ -564,9 +565,13 @@ impl App {
             }
             let path = dir.join(format!("{} {stamp} {:02}.wav", safe.trim(), k + 1)).to_string_lossy().to_string();
             if crate::engine::write_render(&inter, &path, sr as u32).is_err() {
+                lost += 1;
                 continue;
             }
-            let Ok(audio) = load_audio(&path) else { continue };
+            let Ok(audio) = load_audio(&path) else {
+                lost += 1;
+                continue;
+            };
             let pad = crate::fx::KIT_FIRST_SHOWN as usize + k;
             kit.pads[pad] = Some(AudioRef { path, data: Some(audio) });
             midi.notes.push(Note { pitch: pad as u8, start: sb, len: (eb - sb).max(1.0 / 64.0), vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
@@ -594,7 +599,9 @@ impl App {
             let len = if midi.looping { alen } else { b1 - play0 };
             t.arrangement.push(ArrClip::new(st, len, midi));
         }
-        self.notify(&format!("Sliced into {n} pads on a new track"));
+        // (a slice that couldn't be written is said, not left out without a word - #754)
+        let note = if lost > 0 { format!(" ({lost} slice{} couldn't be written and are silent - is the disk full?)", if lost == 1 { "" } else { "s" }) } else { String::new() };
+        self.notify(&format!("Sliced into {n} pads on a new track{note}"));
         self.changed();
     }
 
@@ -636,6 +643,9 @@ impl App {
         let (slot, arr) = place;
         let mut after = ti;
         let mut made = 0;
+        // (the tracks made, and a stem that couldn't be written)
+        let mut new_tracks: Vec<usize> = vec![];
+        let mut failed: Vec<&str> = vec![];
         for (stem, name) in stems.iter().zip(crate::stems::STEM_NAMES) {
             let frames = stem.first().map(|c| c.len()).unwrap_or(0);
             let mut inter = Vec::with_capacity(frames * 2);
@@ -646,9 +656,13 @@ impl App {
             }
             let path = dir.join(format!("{} {stamp} {name}.wav", safe.trim())).to_string_lossy().to_string();
             if crate::engine::write_render(&inter, &path, data.sr as u32).is_err() {
+                failed.push(name);
                 continue;
             }
-            let Ok(audio) = load_audio(&path) else { continue };
+            let Ok(audio) = load_audio(&path) else {
+                failed.push(name);
+                continue;
+            };
             // a copy of the clip (its warping, loop and markers) playing the stem
             let mut c = clip.clone();
             // (on, even when the clip it came from was switched off: the stems stand in for it - #522)
@@ -668,10 +682,25 @@ impl App {
                 t.arrangement.push(ArrClip { clip: c, ..a.clone() });
             }
             after = nt;
+            new_tracks.push(nt);
             made += 1;
         }
         if made == 0 {
             self.notify("The stems couldn't be written");
+            return;
+        }
+        // (a stem that couldn't be written: the ones made are taken back and the original plays
+        // on - switched off with a stem missing, that part of its sound was gone without a word;
+        // left on beside the others, they would play twice - #754)
+        if !failed.is_empty() {
+            for nt in new_tracks.into_iter().rev() {
+                if nt < self.song.tracks.len() {
+                    self.song.tracks.remove(nt);
+                }
+            }
+            self.song.fix();
+            self.sel.set_track(TrackRef::Track(ti));
+            self.notify(&format!("Separate Stems couldn't write the {} stem{}: nothing was changed (is the disk full?)", failed.join(", "), if failed.len() == 1 { "" } else { "s" }));
             return;
         }
         // the original clip off: the stems together sound as it did

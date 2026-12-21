@@ -34,7 +34,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #744 (Medium - fixed, not yet verified): Export Portable Set freezes tracks whose plug-in isn't installed here, into silence, and reports them frozen
 - #750 (Medium - fixed, not yet verified): Consolidating a split piece of a long looping clip drops notes: unheard passes before the offset use up the note limit
 - #752 (Medium - held back): Consolidating warped audio under a tempo lane can freeze the window: each warp pin measures from the range start (#718's fix brought it)
-- #754 (Medium): Separate Stems switches the original clip off even when some stems failed, so their part of the sound is lost
+- #754 (Medium - fixed, not yet verified): Separate Stems switches the original clip off even when some stems failed, so their part of the sound is lost
 - #755 (Medium - fixed, not yet verified): Save as Default Set doesn't count its file as written, so a render only the Default Set uses is deleted on exit
 
 ## 46. Imported and collected files (1 High, 1 Medium)

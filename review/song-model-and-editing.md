@@ -80,10 +80,12 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 **Fix:** Run the device check whenever `chosen.track` is set and `chosen.device` isn't (compare the selected track's uid with `m.track_uid` even without an edit); a test.
 
-### - [ ] 754. Separate Stems switches the original clip off even when some stems failed, so their part of the sound is lost (Medium)
+### - [x] 754. Separate Stems switches the original clip off even when some stems failed, so their part of the sound is lost (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-20 23:45 UTC, commit `f2493cbc` (medium review of part 5, cycle 2, files as they stand)
+- **Fixed:** 2026-12-21 01:02 UTC, on top of commit 062ef920. Separate Stems switches the original clip off only when every stem was written; when one can't be, the stem tracks made are taken back, the original plays on, and the message names the stem that failed. Slice to New MIDI Track says how many slices couldn't be written (they stay silent) instead of leaving them out without a word
+- **To verify:** app::app_tests::a_failed_stem_leaves_the_original_playing (a folder in the Drums stem's place: fails without the fix, the original switched off with three stems)
 
 `src/editops.rs:646`: Each failed stem is skipped with `continue`, and the original is switched off whenever at least one stem was made (`made == 0` is the only check). Example: the disk fills while the drums stem is written: vocals, bass and other go on new tracks, the original is switched off and the message says 'Separated into 3 stems': no drums until the person notices. Slice to New MIDI Track (lines 539-542) also skips failed slices without a word.
 

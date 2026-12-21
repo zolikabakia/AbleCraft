@@ -9134,6 +9134,31 @@ mod app_tests {
         assert!(stems.iter().all(|c| c.active), "every stem switched on");
     }
 
+    /// A stem that can't be written: the original clip plays on, no stem tracks are left, and
+    /// the missing stem is named - switched off with a stem missing, that part of the sound was
+    /// lost without a word (#754).
+    #[test]
+    fn a_failed_stem_leaves_the_original_playing() {
+        let td = crate::test_dir::TestDir::new("stems-fail");
+        let mut app = App::for_tests();
+        app.path = Some(td.join("Set.ablecraft"));
+        let t = app.song.add_track(TrackKind::Audio, 0);
+        let data = Arc::new(crate::model::AudioData::new(8_000.0, vec![(0..16_000).map(|i| (i as f32 * 0.05).sin() * 0.5).collect()]));
+        let mut c = crate::model::Clip::midi("mix", [0, 0, 0], 4.0);
+        c.audio = Some(crate::model::AudioRef { path: "mix.wav".into(), data: Some(data) });
+        app.song.tracks[t].slots[0] = Some(c);
+        app.finish_edit();
+        let tracks_before = app.song.tracks.len();
+        // the drums stem's file can't be written: a folder stands in its place
+        let stamp = app.song.next_uid + 1;
+        std::fs::create_dir_all(td.join("Samples").join("Separated").join(format!("mix {stamp} Drums.wav"))).unwrap();
+        app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
+        app.separate_stems();
+        assert!(app.song.tracks[t].slots[0].as_ref().unwrap().active, "the original plays on");
+        assert_eq!(app.song.tracks.len(), tracks_before, "no stem tracks left: {}", app.status);
+        assert!(app.status.contains("Drums"), "the missing stem is named: {}", app.status);
+    }
+
     /// With Start Playback with Tap Tempo on and a 1/x time signature, one tap doesn't start
     /// playback at the old tempo: two taps start it at the tapped one (#414).
     #[test]
