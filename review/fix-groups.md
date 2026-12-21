@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(66).md`](../ISSUES(66).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(71).md`](../ISSUES(71).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-20 21:10 UTC: the open, partly fixed and fixed-but-unverified findings of `ISSUES(66).md` in their groups (fix run 1 marked most of them fixed; 70 of those verified and removed, see `FIXED.md`).
+As of 2026-12-20 21:10 UTC: the open, partly fixed and fixed-but-unverified findings of `ISSUES(71).md` in their groups (fix run 1 marked most of them fixed; 70 of those verified and removed, see `FIXED.md`).
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
@@ -25,13 +25,16 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #567 (Low - fixed, not yet verified): A macOS build made without SIGN_IDENTITY isn't signed as a bundle, so a shared copy shows as 'damaged'
 - #563 (Low - fixed, not yet verified): The installers call a move between a release and its pre-release an update the wrong way round
 
-## 44. Consolidate and Freeze renders (3 Medium)
+## 44. Consolidate and Freeze renders (6 Medium)
 
 **Shared fix:** Render a clean copy of the track (no group, no delay) and carry every envelope and groove into the result.
 
 - #713 (Medium - fixed in part: named, not rendered): Export Portable Set leaves plug-ins on return tracks, Main and group tracks unfrozen, though it promises a Set that plays without them
 - #752 (Medium - held back): Consolidating warped audio under a tempo lane can freeze the window: each warp pin measures from the range start (#718's fix brought it)
 - #761 (Medium): Stems of a Set with a tempo lane come out at the fixed Set tempo, out of step with the arrangement
+- #777 (Medium): Consolidating audio that starts right on a tempo step renders at the tempo from before the step (#719's fix doesn't cover it)
+- #778 (Medium - held back): Consolidating a long dense looping clip still drops whole notes: the first notes use up the note limit (#750 again)
+- #779 (Medium): Separate Stems puts the default audio track's effects, level and routing on every stem
 
 ## 46. Imported and collected files (1 High)
 
@@ -145,11 +148,13 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #726 (Medium): The rack view edits chains and devices by position, so a chain inserted or removed in the same pass edits the wrong device or panics (#530/#626 again, in racks)
 - #764 (Medium): A rack chain with a plug-in that can't load makes the rack's macros move the wrong devices
 
-## 53. Time edits and frozen tracks (1 Medium)
+## 53. Time edits and frozen tracks (3 Medium)
 
 **Shared fix:** Edits of time and loops treat a frozen track's kept original and a clip's End marker the way Delete and Insert Time do.
 
 - #751 (Medium - held back): Duplicate Loop on a clip that doesn't loop, with its End marker before its length, plays the never-heard part between the halves (#663's fix brought it)
+- #780 (Medium): Insert MIDI Clip still puts a clip on a frozen MIDI track and cuts a hole in its render (#669's fix doesn't cover it)
+- #781 (Medium): Separate Stems and Slice to New MIDI Track on a frozen track's clip switch off the render; Unfreeze doubles the part
 
 ## 55. Delay Compensation of sidechain keys (2 Medium)
 
