@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(88).md`](../ISSUES(88).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(90).md`](../ISSUES(90).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-20 21:10 UTC: the open, partly fixed and fixed-but-unverified findings of `ISSUES(88).md` in their groups (fix run 1 marked most of them fixed; 70 of those verified and removed, see `FIXED.md`).
+As of 2026-12-20 21:10 UTC: the open, partly fixed and fixed-but-unverified findings of `ISSUES(90).md` in their groups (fix run 1 marked most of them fixed; 70 of those verified and removed, see `FIXED.md`).
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
@@ -40,6 +40,18 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #796 (Medium - fixed, not yet verified): Arrangement view: dragging a box over several clips does not select or highlight them
 - #797 (Medium - fixed, not yet verified): Arrangement view: several selected clips cannot be dragged as a group
 - #798 (Medium - fixed, not yet verified): Arrangement view: Delete removes only one clip at a time, not the whole selection
+
+## 62. Opening a Set off the window's thread (1 Medium)
+
+**Shared fix:** Read and decode a Set (and an .als) on a worker; the window keeps drawing.
+
+- #799 (Medium): Opening a Set freezes the window while it loads: the file and every sample in it are read and decoded on the window's thread
+
+## 63. The Windows program as a window program (1 Medium)
+
+**Shared fix:** windows_subsystem = "windows" in release, with AttachConsole for command-line output.
+
+- #800 (Medium): A command window opens beside AbleCraft on Windows when it is started from the Start menu or a file
 
 ## 44. Consolidate and Freeze renders (7 Medium)
 

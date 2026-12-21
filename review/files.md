@@ -1,7 +1,7 @@
 # Code review findings: Files
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(88).md`](../ISSUES(88).md).
+progress and the Work list of every finding are in [`ISSUES(90).md`](../ISSUES(90).md).
 
 ### - [x] 506. A launch whose hand-over write fails takes the single-instance socket from the copy still running (Low)
 
@@ -69,3 +69,12 @@ progress and the Work list of every finding are in [`ISSUES(88).md`](../ISSUES(8
 `src/single.rs:264`: `set_recv_timeout` has no effect on Windows pipes (as the comment on `HANDOVER_WAIT` says), so a stalled `read_until` never returns. Each stalled reader keeps `live` raised; after 64 the listener drops every new connection, so every later launch opens beside instead of handing over.
 
 **Fix:** Close stalled connections from the listener (keep a handle and disconnect after `HANDOVER_WAIT`), or use overlapped reads with a timeout. Test: a connection that sends nothing is dropped after the wait and `live` goes back down.
+
+### - [ ] 799. Opening a Set freezes the window while it loads: the file and every sample in it are read and decoded on the window's thread (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-21 14:05 UTC, commit `a80d4c01` (the person's report): "opening up 1.ablecraft freezes the app while it tries to load, for a short time"
+
+`src/app.rs:4242` (`open_path`) calls `load_set` (`src/app.rs:7596`), which reads the JSON and then decodes every sample the Set names (`Song::reload_audio`, `:7620`), all on the window's thread; `replace_song` follows there too. The window draws nothing and takes no input until all of it is done, so a Set with many or long samples (the person's `1.ablecraft`, 470-670 KB of JSON plus its samples) freezes it for a while. An `.als` opened through `als::load_als` does the same.
+
+**Fix:** Read and decode on a worker; keep the window drawing with an "Opening <name>…" note (and a way to cancel), then put the Set in place when it arrives; a Set opened or a change made meanwhile wins as in the other background loads. Same for `.als`. **Test:** an open whose loading is held back (a test hook) leaves frames drawing and the old Set in place; once released, the new Set is in place, and its notices (refused samples, missing items) still come.
