@@ -1939,6 +1939,15 @@ impl App {
             tt.sends.resize(n, 0.0);
             tt.sends[n - 1] = v;
         }
+        // the returns feed it as they feed the original: a return sends only to those after it,
+        // so the ones before the original send the copy (last of all) what they send the
+        // original, and those after it - whose sends to the original aren't heard - nothing; the
+        // original doesn't feed its copy (the copy had no sends from returns at all - #787)
+        for (r, rt) in self.song.returns.iter_mut().enumerate().take(n - 1) {
+            let v = if r < i { rt.sends.get(i).copied().unwrap_or(0.0) } else { 0.0 };
+            rt.sends.resize(n, 0.0);
+            rt.sends[n - 1] = v;
+        }
         self.song.fix();
         self.sel.set_track(TrackRef::Return(n - 1));
         self.changed();
@@ -2889,5 +2898,32 @@ mod follow_chain_tests {
         // its clip's row deleted: no jump left pointing at another clip
         app.delete_scene(1);
         assert_eq!(act(&app, 2), FollowAction::None);
+    }
+}
+
+/// Duplicate Return: a return before the original feeds the copy at the same level as the
+/// original; one after it (its send back to the original isn't heard) feeds the copy nothing -
+/// the copy got no sends from returns at all (#787).
+#[cfg(test)]
+mod duplicate_return_tests {
+    use crate::app::App;
+
+    #[test]
+    fn the_returns_feed_a_copy_as_they_feed_the_original() {
+        let mut app = App::for_tests();
+        app.song.returns.clear();
+        for _ in 0..3 {
+            app.song.add_return();
+        }
+        // B (0) feeds A (1) at 50 %; C (2) sends back to A, which isn't heard
+        app.song.returns[0].sends[1] = 0.5;
+        app.song.returns[2].sends[1] = 0.7;
+        app.finish_edit();
+        app.duplicate_return(1);
+        let r = &app.song.returns;
+        assert_eq!(r.len(), 4);
+        assert_eq!(r[0].sends[3], 0.5, "B feeds the copy as it feeds A");
+        assert_eq!(r[2].sends[3], 0.0, "C, after A, doesn't");
+        assert_eq!(r[1].sends[3], 0.0, "A doesn't feed its copy");
     }
 }

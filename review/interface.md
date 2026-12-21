@@ -129,10 +129,12 @@ progress and the Work list of every finding are in [`ISSUES(82).md`](../ISSUES(8
 
 **Fix:** Map `sel.multi()` through `new_of` in `move_track`; shift it, or clear it, after inserting a track. Test: after a track move the multi selection names the same clips.
 
-### - [ ] 787. Duplicate Return copies the tracks' sends to the copy but not the other returns' sends (Low)
+### - [x] 787. Duplicate Return copies the tracks' sends to the copy but not the other returns' sends (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-21 04:50 UTC, commit `212d3f62` (Cycle 3 medium review, part 6a)
+- **Fixed:** 2026-12-21 07:00 UTC, Duplicate Return also gives the copy (put last) its sends from the other returns: a return before the original sends the copy what it sends the original, one after it (whose send back to the original isn't heard) sends nothing, and the original doesn't feed its copy
+- **To verify:** session::duplicate_return_tests::the_returns_feed_a_copy_as_they_feed_the_original (B feeding A at 50 %, duplicate_return on A: fails without the fix, B feeds the copy nothing)
 
 `src/session.rs:1937`: `duplicate_return` sizes and fills `sends` only for `self.song.tracks`, while return tracks have sends too (`fix()` resizes `returns[*].sends`); the copy also keeps the original's send row, its send to the original included. Return B sending 50 % into Return A: duplicate A, and B → A Copy is 0, so the copy sounds different from A.
 
