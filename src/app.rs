@@ -474,6 +474,10 @@ pub struct App {
     /// The control the clip view's Envelopes tab shows.
     pub clip_env_target: AutoTarget,
     pub browser_sel: Option<String>,
+    /// Which row of that name is selected (its folder, device and file or item): rows of one
+    /// name in different folders were all selected, and the arrow keys got stuck on them (#789).
+    /// None: the first row of the name.
+    pub browser_sel_key: Option<String>,
     pub browser_filter: String,
     /// Show Similar Files: the list shows the samples most like this one (cleared by moving
     /// to another section).
@@ -922,6 +926,7 @@ impl App {
             clip_tab: 0,
             clip_env_target: AutoTarget::Volume,
             browser_sel: None,
+            browser_sel_key: None,
             browser_filter: String::new(),
             browser_similar: None,
             macro_map: None,

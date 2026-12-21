@@ -142,10 +142,12 @@ progress and the Work list of every finding are in [`ISSUES(82).md`](../ISSUES(8
 
 **Fix:** Remember which API AbleCraft draws through (the one current when the first keep was made), always save and restore that API, and release the other API's context when it changed (eglMakeCurrent with NO_SURFACE and NO_CONTEXT). Needs a Linux try-out.
 
-### - [ ] 789. Arrow keys in the browser get stuck once two visible rows share a name: Down never passes the second one (Medium)
+### - [x] 789. Arrow keys in the browser get stuck once two visible rows share a name: Down never passes the second one (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-21 05:05 UTC, commit `b6e3bc7c` (Cycle 3 medium review, part 6b)
+- **Fixed:** 2026-12-21 04:40 UTC, The browser keeps the selected row's identity (folder, device and file or item: browser_sel_key) beside its name; the arrow keys, the highlight and the Tags row go by it, so rows of one name in different folders are told apart
+- **To verify:** browser::tag_and_key_tests::arrow_keys_step_past_two_rows_of_one_name (presses Down three times through browser_keys over two Kick 01.wav rows in different folders: fails without the fix, stuck on the second Kick 01.wav)
 
 `src/browser.rs:2114`: `browser_sel` stores only the row's name, and `cur` is the first visible row with that name, so from the second duplicate Down goes to first+1, the second again. Same file names in different folders or Places, or presets with one name under different devices, are common: with Kicks/Kick 01.wav and Kicks2/Kick 01.wav both open, rows below can't be reached by keyboard and both show as selected.
 

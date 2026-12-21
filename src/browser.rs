@@ -155,6 +155,24 @@ struct Row {
 /// A favorite's identity: a file by its path, a plug-in by its id, a built-in device by its kind
 /// or its preset's name, anything else by its type and name. (Favorites were kept by name: every
 /// row of that name was marked, and only rows also in 'All' were listed - #683.)
+/// A row's identity in the list, for the selection: its folder, its device and its item (#789).
+fn row_key(r: &Row) -> String {
+    format!("{}\u{1}{}\u{1}{}", r.group.as_deref().unwrap_or(""), r.parent.as_deref().unwrap_or(""), fav_key(r))
+}
+
+impl App {
+    /// Whether row `r` is the selected one: by name, and by its identity when that is known.
+    fn is_browser_sel(&self, r: &Row) -> bool {
+        self.browser_sel.as_deref() == Some(r.name.as_str()) && self.browser_sel_key.as_ref().is_none_or(|k| *k == row_key(r))
+    }
+
+    /// Selects row `r` in the browser list.
+    fn select_browser_row(&mut self, r: &Row) {
+        self.browser_sel = Some(r.name.clone());
+        self.browser_sel_key = Some(row_key(r));
+    }
+}
+
 fn fav_key(r: &Row) -> String {
     match &r.item {
         Some(BrowserItem::Plugin { id, .. }) => format!("plugin:{id}"),
@@ -1323,7 +1341,7 @@ impl App {
             rows = out;
         }
         // the selected item's tags show in a "Tags:" row above the preview strip (like the original)
-        let sel_row = self.browser_sel.as_ref().and_then(|s| rows.iter().find(|r| &r.name == s));
+        let sel_row = rows.iter().find(|r| self.is_browser_sel(r)).or_else(|| self.browser_sel.as_ref().and_then(|s| rows.iter().find(|r| &r.name == s)));
         // (the names its own tags can be kept under: the one shown and the other form - #686)
         let sel_keys: Vec<String> = sel_row.map(|r| tag_keys(r, self.prefs.show_ext)).unwrap_or_default();
         let sel_tags: Option<Vec<String>> = sel_row.map(|r| {
@@ -1783,7 +1801,7 @@ impl App {
                 }
                 let Some(item) = r.item.clone() else { continue };
                 let (rr, resp) = ui.allocate_exact_size(vec2(w, ROW_H), Sense::CLICK | Sense::DRAG);
-                let sel = self.browser_sel.as_deref() == Some(r.name.as_str());
+                let sel = self.is_browser_sel(r);
                 if sel {
                     ui.painter().rect_filled(rr, 0.0, SEL_FILL());
                 } else if resp.hovered() {
@@ -1838,7 +1856,7 @@ impl App {
                             self.browser_open.insert(dev_key.clone());
                         }
                     } else {
-                        self.browser_sel = Some(r.name.clone());
+                        self.select_browser_row(r);
                         // with Preview on, a click plays the item: samples as they are, presets and kits
                         // through their own instrument
                         if self.browser_preview && matches!(item, BrowserItem::Sample(_) | BrowserItem::Instrument(_) | BrowserItem::Drum(_) | BrowserItem::Kit(_)) {
@@ -2111,14 +2129,15 @@ impl App {
         if visible.is_empty() {
             return;
         }
-        let cur = self.browser_sel.as_ref().and_then(|s| visible.iter().position(|(ri, _, _)| &rows[*ri].name == s));
+        // (the selected row itself; else the first of its name)
+        let cur = visible.iter().position(|(ri, _, _)| self.is_browser_sel(&rows[*ri])).or_else(|| self.browser_sel.as_ref().and_then(|s| visible.iter().position(|(ri, _, _)| &rows[*ri].name == s)));
         if up || down {
             let n = visible.len() as i64;
             let next = match cur {
                 Some(i) => (i as i64 + if down { 1 } else { -1 }).clamp(0, n - 1) as usize,
                 None => 0,
             };
-            self.browser_sel = Some(rows[visible[next].0].name.clone());
+            self.select_browser_row(&rows[visible[next].0]);
             return;
         }
         let Some(i) = cur else { return };
@@ -2138,7 +2157,13 @@ impl App {
             } else if nested
                 && let Some(parent) = r.parent.clone() {
                     self.browser_open.remove(&format!("{cat}/dev/{parent}"));
-                    self.browser_sel = Some(parent);
+                    match rows.iter().find(|x| x.name == parent && x.parent.is_none()) {
+                        Some(pr) => self.select_browser_row(pr),
+                        None => {
+                            self.browser_sel = Some(parent);
+                            self.browser_sel_key = None;
+                        }
+                    }
                 }
         }
     }
@@ -2849,5 +2874,34 @@ mod tag_and_key_tests {
         h.frame(vec![down()], &mut view);
         drop(view);
         assert_eq!(app.browser_sel.as_deref(), Some("b.wav"), "Down goes past the placeholders");
+    }
+
+    /// Two visible rows of one name (one file name in two folders): Down steps past both, and
+    /// only the one selected shows as selected (#789).
+    #[test]
+    fn arrow_keys_step_past_two_rows_of_one_name() {
+        let mut app = App::for_tests();
+        let row = |group: Option<&str>, name: &str, file: &str| Row { group: group.map(str::to_string), parent: None, name: name.into(), item: Some(BrowserItem::Sample(file.into())), tags: vec![], icon: RowIcon::Set, size: None, about: None, file: None };
+        let rows = vec![row(Some("Kicks"), "Kick 01.wav", "Kicks/Kick 01.wav"), row(Some("Kicks2"), "Kick 01.wav", "Kicks2/Kick 01.wav"), row(None, "Snare.wav", "Snare.wav")];
+        let display: Vec<(usize, bool, bool)> = (0..rows.len()).map(|i| (i, false, false)).collect();
+        let cat = app.browser_cat.clone();
+        app.browser_open.insert(format!("{cat}/Kicks"));
+        app.browser_open.insert(format!("{cat}/Kicks2"));
+        let mut h = crate::testui::Harness::new(400.0, 400.0);
+        let full = h.area;
+        let down = || egui::Event::Key { key: egui::Key::ArrowDown, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+        let mut view = |ui: &mut egui::Ui| app.browser_keys(ui, full, &rows, &display);
+        h.frame(vec![egui::Event::PointerMoved(full.center())], &mut view);
+        for _ in 0..3 {
+            h.frame(vec![down()], &mut view);
+            h.frame(vec![], &mut view);
+        }
+        drop(view);
+        assert_eq!(app.browser_sel.as_deref(), Some("Snare.wav"), "three Downs reach the third row");
+        let picked: Vec<bool> = rows.iter().map(|r| app.is_browser_sel(r)).collect();
+        assert_eq!(picked, vec![false, false, true]);
+        app.select_browser_row(&rows[1]);
+        let picked: Vec<bool> = rows.iter().map(|r| app.is_browser_sel(r)).collect();
+        assert_eq!(picked, vec![false, true, false], "only the second Kick 01.wav is selected");
     }
 }
