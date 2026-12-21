@@ -183,10 +183,12 @@ progress and the Work list of every finding are in [`ISSUES(88).md`](../ISSUES(8
 
 **Fix:** When `count` is 0 or too small, push the group's original notes back into `keep`, or check the total before changing anything and refuse with a message. Test: an arpeggiate past the limit keeps every chord it can't arpeggiate.
 
-### - [ ] 793. Session view: dragging a box over several clips does not select or highlight them (Medium)
+### - [x] 793. Session view: dragging a box over several clips does not select or highlight them (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-21 07:52 UTC, commit `e3e66248` (the person's report: "when dragging over multiple clips they aren't highlighted, they cannot be dragged like a group, deleting only works one by one")
+- **Fixed:** 2026-12-21 12:28 UTC, on top of commit 07892fa4. A drag that starts on an empty slot draws a box: each frame the slot under the pointer becomes the other corner of the picked block (App::slot_box_frame), so every slot it covers is picked and drawn highlighted - clips lighter with a white edge, empty slots light blue - as Ableton Live does (watched in Live 12 by scripted mouse and screenshots only)
+- **To verify:** session::slot_block_tests::a_box_drag_picks_every_slot_it_covers (drives the whole app with simulated mouse input: fails without the fix, nothing is picked); seen by screenshot on the demo Set in the running app
 
 `src/session.rs` (the Session view's clip grid): In the Session view, a drag over empty space across several clip slots draws no selection and leaves the clips unselected, so they show no highlight; only a single click picks a clip.
 
@@ -194,10 +196,12 @@ progress and the Work list of every finding are in [`ISSUES(88).md`](../ISSUES(8
 
 **How to check (the person, 2026-12-21):** with Ableton running, the builder may use a script that moves the mouse and clicks, open Ableton's demo project and observe how its Session view behaves, through screenshots only (clean room: observing the running program is allowed; never read Ableton's files or code, never copy its artwork). Compare with AbleCraft's own `--screenshot` and a test through the real mouse path.
 
-### - [ ] 794. Session view: several selected clips cannot be dragged as a group (Medium)
+### - [x] 794. Session view: several selected clips cannot be dragged as a group (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-21 07:52 UTC, commit `e3e66248` (the person's report: "when dragging over multiple clips they aren't highlighted, they cannot be dragged like a group, deleting only works one by one")
+- **Fixed:** 2026-12-21 12:28 UTC, on top of commit 07892fa4. Dragging one clip of a picked block carries the whole block (App::move_slot_block): every clip in it moves by the same tracks and scenes - Ctrl or Alt copies them - as one Undo step, playing clips keep playing where they land, and the clips where they landed stay picked; when any of them can't land (past the grid's edge, a track of the other kind, a group or a frozen track) nothing moves and the status says why
+- **To verify:** session::slot_block_tests::dragging_a_picked_clip_moves_the_block_as_one_step (box-selects three clips, drags one, then Ctrl+drags, each followed by one Undo, through the whole app with simulated mouse input: fails without the fix, only the dragged clip moves); seen by screenshot on the demo Set
 
 `src/session.rs` (the Session view's clip grid): With more than one clip selected, dragging one of them moves only that clip; the others stay in place.
 
@@ -205,10 +209,12 @@ progress and the Work list of every finding are in [`ISSUES(88).md`](../ISSUES(8
 
 **How to check (the person, 2026-12-21):** with Ableton running, the builder may use a script that moves the mouse and clicks, open Ableton's demo project and observe how its Session view behaves, through screenshots only (clean room: observing the running program is allowed; never read Ableton's files or code, never copy its artwork). Compare with AbleCraft's own `--screenshot` and a test through the real mouse path.
 
-### - [ ] 795. Session view: Delete removes only one clip at a time, not the whole selection (Medium)
+### - [x] 795. Session view: Delete removes only one clip at a time, not the whole selection (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-21 07:52 UTC, commit `e3e66248` (the person's report: "when dragging over multiple clips they aren't highlighted, they cannot be dragged like a group, deleting only works one by one")
+- **Fixed:** 2026-12-21 12:28 UTC, on top of commit 07892fa4. Right-clicking a clip of a picked block keeps the block picked, and the clip menu's Delete then removes every clip in it, as the Delete key does, as one Undo step; the emptied slots stay picked (as in Live)
+- **To verify:** session::slot_block_tests::delete_removes_the_whole_block_as_one_step (box-selects three clips, deletes them from the clip's menu and then with the Delete key, each followed by one Undo, through the whole app with simulated mouse input: fails without the fix, the menu's Delete removes one clip); seen by screenshot on the demo Set
 
 `src/session.rs` (the Session view's clip grid): With several clips selected, Delete (and the clip menu's Delete) removes only one clip; the rest stay selected and need deleting one by one.
 

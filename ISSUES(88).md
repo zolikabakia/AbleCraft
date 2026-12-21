@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 710 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 62 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 65 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 23 | Nothing to verify yet |
+| Open, not fixed (here) | 20 | Nothing to verify yet |
 | Numbered findings | 798 | 710 fully verified (89 %) |
 
 Separately:
@@ -317,9 +317,9 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 785 | Interface | Low | Deleting a take lane while recording sends later notes into the wrong take | Fixed, not yet verified | 2026-12-21 04:50 | 2026-12-21 06:49 |  |
 | 786 | Interface | Low | After a track is moved or a track is inserted, the Ctrl+click clip selection names clips on other tracks (#546's fix doesn't cover it) | Fixed, not yet verified | 2026-12-21 04:50 | 2026-12-21 06:55 |  |
 | 787 | Interface | Low | Duplicate Return copies the tracks' sends to the copy but not the other returns' sends | Fixed, not yet verified | 2026-12-21 04:50 | 2026-12-21 07:00 |  |
-| 793 | Interface | Medium | Session view: dragging a box over several clips does not select or highlight them | Open | 2026-12-21 07:52 |  |  |
-| 794 | Interface | Medium | Session view: several selected clips cannot be dragged as a group | Open | 2026-12-21 07:52 |  |  |
-| 795 | Interface | Medium | Session view: Delete removes only one clip at a time, not the whole selection | Open | 2026-12-21 07:52 |  |  |
+| 793 | Interface | Medium | Session view: dragging a box over several clips does not select or highlight them | Fixed, not yet verified | 2026-12-21 07:52 | 2026-12-21 12:28 |  |
+| 794 | Interface | Medium | Session view: several selected clips cannot be dragged as a group | Fixed, not yet verified | 2026-12-21 07:52 | 2026-12-21 12:28 |  |
+| 795 | Interface | Medium | Session view: Delete removes only one clip at a time, not the whole selection | Fixed, not yet verified | 2026-12-21 07:52 | 2026-12-21 12:28 |  |
 | 796 | Interface | Medium | Arrangement view: dragging a box over several clips does not select or highlight them | Open | 2026-12-21 13:30 |  |  |
 | 797 | Interface | Medium | Arrangement view: several selected clips cannot be dragged as a group | Open | 2026-12-21 13:30 |  |  |
 | 798 | Interface | Medium | Arrangement view: Delete removes only one clip at a time, not the whole selection | Open | 2026-12-21 13:30 |  |  |

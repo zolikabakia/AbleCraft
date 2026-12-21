@@ -578,6 +578,11 @@ pub struct App {
     /// corner (track, scene) and the slot it was drawn to; it holds while that slot stays the
     /// selected one
     pub slot_range: Option<((usize, usize), (usize, usize))>,
+    /// Session View: the slot (track, scene) a box drag over empty space began on, while the
+    /// button is held: the slots from it to the one under the pointer are picked (#793)
+    pub slot_box: Option<(usize, usize)>,
+    /// Session View: the clip being dragged is one of a picked block, which moves with it (#794)
+    pub block_drag: bool,
     /// Session View: a scene picked by clicking it (light blue in the Main column) and the
     /// selected track at that moment; picking anything else lets go of it
     pub sel_scene: Option<(usize, TrackRef)>,
@@ -982,6 +987,8 @@ impl App {
             browser_hover: false,
             head_sel_at: None,
             slot_range: None,
+            slot_box: None,
+            block_drag: false,
             sel_scene: None,
             sel_more: Vec::new(),
             surface_bank: 0,
@@ -2836,27 +2843,7 @@ impl App {
             if let Some(slot) = self.song.tracks.get_mut(from.ti).and_then(|t| t.slots.get_mut(from.s)) {
                 *slot = None;
             }
-            // a playing clip keeps playing where it lands, from the same place (as in the
-            // original): its play state moves along with it (a new track gets its place in
-            // the engine first, or there would be none to move it to)
-            if let (Some(su), Some(du)) = (self.song.tracks.get(from.ti).map(|t| t.uid), self.song.tracks.get(tj).map(|t| t.uid)) {
-                // (its play state read first: the sync lets go of a clip no longer in its slot)
-                let moving = self.engine.lock().tracks.get(&su).and_then(|t| t.playing).filter(|ps| ps.slot == from.s);
-                if moving.is_some() && !self.engine.lock().tracks.contains_key(&du) {
-                    self.sync_engine_now();
-                }
-                let mut rt = self.engine.lock();
-                if let Some(ps) = moving
-                    && rt.tracks.contains_key(&du) {
-                        if let Some(t) = rt.tracks.get_mut(&su) {
-                            t.playing = None;
-                        }
-                        if let Some(t) = rt.tracks.get_mut(&du) {
-                            t.playing = Some(crate::engine::PlayState { slot: sj, ..ps });
-                            t.arr_off = true;
-                        }
-                    }
-            }
+            self.carry_play_state((from.ti, from.s), (tj, sj));
         }
         let name = clip.name.clone();
         // (a copy is a clip of its own; a moved clip stays the same clip)
@@ -2870,6 +2857,119 @@ impl App {
         self.name_track_after(tj, &name);
         self.sel.set_clip(Some(ClipSel::Slot(tj, sj)));
         self.sel.set_track(TrackRef::Track(tj));
+        self.changed();
+    }
+
+    /// A playing clip moved from slot `from` (track, scene) to `to` keeps playing where it lands,
+    /// from the same place (as in the original): its play state moves along with it (a new
+    /// track gets its place in the engine first, or there would be none to move it to).
+    fn carry_play_state(&mut self, from: (usize, usize), to: (usize, usize)) {
+        let (Some(su), Some(du)) = (self.song.tracks.get(from.0).map(|t| t.uid), self.song.tracks.get(to.0).map(|t| t.uid)) else { return };
+        // (its play state read first: the sync lets go of a clip no longer in its slot)
+        let moving = self.engine.lock().tracks.get(&su).and_then(|t| t.playing).filter(|ps| ps.slot == from.1);
+        if moving.is_some() && !self.engine.lock().tracks.contains_key(&du) {
+            self.sync_engine_now();
+        }
+        let mut rt = self.engine.lock();
+        if let Some(ps) = moving
+            && rt.tracks.contains_key(&du) {
+                if let Some(t) = rt.tracks.get_mut(&su) {
+                    t.playing = None;
+                }
+                if let Some(t) = rt.tracks.get_mut(&du) {
+                    t.playing = Some(crate::engine::PlayState { slot: to.1, ..ps });
+                    t.arr_off = true;
+                }
+            }
+    }
+
+    /// A box drag over the Session View's slots (begun on an empty slot, `slot_box`): the
+    /// slots from where it began to the one under the pointer are picked, as a Shift block,
+    /// until the button comes up (#793).
+    fn slot_box_frame(&mut self, ctx: &egui::Context) {
+        let Some(anchor) = self.slot_box else { return };
+        if !ctx.input(|i| i.pointer.primary_down()) {
+            self.slot_box = None;
+            return;
+        }
+        let Some(p) = ctx.pointer_interact_pos() else { return };
+        let over = self.drop_zones.iter().rev().find_map(|(r, t)| match t {
+            DropTarget::Slot(ti, s) if r.contains(p) => Some((*ti, *s)),
+            _ => None,
+        });
+        if let Some(at) = over
+            && self.sel.clip() != Some(ClipSel::Slot(at.0, at.1)) {
+                self.sel.set_clip(Some(ClipSel::Slot(at.0, at.1)));
+                self.sel.set_track(TrackRef::Track(at.0));
+                self.slot_range = (at != anchor).then_some((anchor, at));
+            }
+    }
+
+    /// A picked block of Session View slots dragged by one of its clips (`from`) onto slot
+    /// `target`: every clip in it moves (with `copy`, is copied) by the same tracks and scenes,
+    /// as one step, and the block where they landed is picked. When any of them can't land
+    /// (past the grid's edge, a track of the other kind, a group or a frozen track) nothing
+    /// moves and the status says why (#794).
+    pub fn move_slot_block(&mut self, from: ClipDrag, target: DropTarget, copy: bool) {
+        let Some((ts, a, b)) = self.slot_block() else { return };
+        let DropTarget::Slot(tj, sj) = target else {
+            self.status = "A block of clips moves onto other slots: let go of it over a slot.".into();
+            return;
+        };
+        let vis = self.visible_tracks();
+        let (Some(fi), Some(ji)) = (vis.iter().position(|&v| v == from.ti), vis.iter().position(|&v| v == tj)) else { return };
+        let (dt, ds) = (ji as i64 - fi as i64, sj as i64 - from.s as i64);
+        if dt == 0 && ds == 0 {
+            return;
+        }
+        // where each clip goes: (from track, from scene, to track, to scene)
+        let mut moves: Vec<(usize, usize, usize, usize)> = vec![];
+        for &t in &ts {
+            let Some(vi) = vis.iter().position(|&v| v == t) else { continue };
+            for s in a..=b {
+                let Some(c) = self.song.tracks[t].slots.get(s).and_then(|c| c.as_ref()) else { continue };
+                let kind = if c.is_audio() { TrackKind::Audio } else { TrackKind::Midi };
+                let (nv, ns) = (vi as i64 + dt, s as i64 + ds);
+                let dest = (nv >= 0 && ns >= 0).then(|| vis.get(nv as usize).copied()).flatten();
+                let why = match dest.and_then(|d| self.song.tracks.get(d)) {
+                    None => Some("past the edge of the grid".to_string()),
+                    Some(d) if ns as usize >= d.slots.len() => Some("past the last scene".to_string()),
+                    Some(d) if d.is_group || d.frozen.is_some() => Some(format!("{} can't take clips while it is {}", d.name, if d.is_group { "a group" } else { "frozen" })),
+                    Some(d) if d.kind != kind => Some(format!("{} can only go on a {} track", c.name, if kind == TrackKind::Audio { "audio" } else { "MIDI" })),
+                    Some(_) => None,
+                };
+                if let Some(why) = why {
+                    self.status = format!("The clips weren't moved: {why}.");
+                    return;
+                }
+                moves.push((t, s, dest.unwrap_or(t), ns as usize));
+            }
+        }
+        if moves.is_empty() {
+            return;
+        }
+        let clips: Vec<Clip> = moves.iter().filter_map(|&(t, s, _, _)| self.song.tracks[t].slots[s].clone()).collect();
+        if !copy {
+            for &(t, s, nt, ns) in &moves {
+                self.song.tracks[t].slots[s] = None;
+                self.carry_play_state((t, s), (nt, ns));
+            }
+        }
+        for (&(_, _, nt, ns), mut c) in moves.iter().zip(clips) {
+            // (a copy is a clip of its own; a moved clip stays the same clip)
+            if copy {
+                c.id = crate::model::new_clip_id();
+            }
+            self.song.tracks[nt].slots[ns] = Some(c);
+        }
+        // the clips where they landed are the picked block
+        let pos = |t: usize| vis.iter().position(|&v| v == t).unwrap_or(0);
+        let (v0, v1) = moves.iter().fold((usize::MAX, 0), |(lo, hi), m| (lo.min(pos(m.2)), hi.max(pos(m.2))));
+        let (s0, s1) = moves.iter().fold((usize::MAX, 0), |(lo, hi), m| (lo.min(m.3), hi.max(m.3)));
+        let (anchor, focus) = ((vis[v0], s0), (vis[v1], s1));
+        self.sel.set_clip(Some(ClipSel::Slot(focus.0, focus.1)));
+        self.sel.set_track(TrackRef::Track(focus.0));
+        self.slot_range = (anchor != focus).then_some((anchor, focus));
         self.changed();
     }
 
@@ -7332,6 +7432,7 @@ impl App {
         if ctx.input(|i| !i.raw.dropped_files.is_empty()) {
             self.outside_edit = true;
         }
+        self.slot_box_frame(ctx);
         if let Some(item) = egui::DragAndDrop::payload::<BrowserItem>(ctx) {
             // ghost label under the pointer
             if let Some(p) = ctx.pointer_interact_pos() {
@@ -7386,12 +7487,20 @@ impl App {
             if ctx.input(|i| i.pointer.any_released()) {
                 let pos = ctx.pointer_interact_pos();
                 let copy = ctx.input(|i| i.modifiers.ctrl || i.modifiers.alt);
+                let block = std::mem::take(&mut self.block_drag);
                 if egui::DragAndDrop::take_payload::<ClipDrag>(ctx).is_some()
                     && let Some(p) = pos
                         && let Some(t) = self.drop_zones.iter().rev().find(|(r, _)| r.contains(p)).map(|(_, t)| *t) {
-                            self.move_session_clip(d, t, copy);
+                            // (one of a picked block: the whole block - #794)
+                            if block && self.slot_block().is_some() {
+                                self.move_slot_block(d, t, copy);
+                            } else {
+                                self.move_session_clip(d, t, copy);
+                            }
                         }
             }
+        } else {
+            self.block_drag = false;
         }
         // files dragged in from the desktop
         let dropped = ctx.input(|i| i.raw.dropped_files.clone());

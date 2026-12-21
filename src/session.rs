@@ -1020,11 +1020,16 @@ impl App {
                 }
                 let tresp = ui.interact(tri.intersect(vis), Id::new(("slotplay", uid, s)), Sense::CLICK);
                 let resp = ui.interact(Rect::from_min_max(pos2(tri.right(), r.top()), r.max).intersect(vis), Id::new(("slot", uid, s)), Sense::CLICK | Sense::DRAG);
-                // dragging the clip's name moves it to another slot (Ctrl/Alt copies)
+                // dragging the clip's name moves it to another slot (Ctrl/Alt copies); one of a
+                // picked block carries the whole block, which stays picked (#794)
+                let in_block = selected && self.slot_block().is_some();
                 if resp.drag_started() {
                     egui::DragAndDrop::set_payload(ui.ctx(), crate::app::ClipDrag { ti, s });
-                    self.sel.set_clip(Some(ClipSel::Slot(ti, s)));
-                    self.sel.set_track(TrackRef::Track(ti));
+                    self.block_drag = in_block;
+                    if !in_block {
+                        self.sel.set_clip(Some(ClipSel::Slot(ti, s)));
+                        self.sel.set_track(TrackRef::Track(ti));
+                    }
                 }
                 if tresp.hovered() {
                     let pill = Rect::from_min_max(r.min + vec2(3.5, 3.0), pos2(r.left() + 18.5, r.bottom() - 3.0));
@@ -1076,8 +1081,9 @@ impl App {
                     self.show_detail = true;
                     self.detail = DetailMode::Clip;
                 }
-                // right-clicking a clip selects it first, then opens its menu
-                if resp.secondary_clicked() {
+                // right-clicking a clip selects it first, then opens its menu (one of a picked
+                // block keeps the block picked: the menu's Delete takes them all - #795)
+                if resp.secondary_clicked() && !in_block {
                     self.sel.set_clip(Some(ClipSel::Slot(ti, s)));
                     self.sel.set_track(TrackRef::Track(ti));
                     self.sel.notes_mut().clear();
@@ -1090,9 +1096,16 @@ impl App {
                 // (a selected empty slot's light-blue fill is drawn with the row, under the square)
                 let armed = t.arm;
                 let kind = t.kind;
-                let resp = ui.interact(vis, Id::new(("slot", uid, s)), Sense::CLICK);
+                // (a drag from here draws a box: every slot it covers is picked - #793)
+                let resp = ui.interact(vis, Id::new(("slot", uid, s)), Sense::CLICK | Sense::DRAG);
                 if resp.hovered() {
                     p.rect_filled(r, crate::theme::rr(1.0), Color32::from_rgba_unmultiplied(255, 255, 255, 12));
+                }
+                if resp.drag_started() && !egui::DragAndDrop::has_any_payload(ui.ctx()) {
+                    self.slot_box = Some((ti, s));
+                    self.slot_range = None;
+                    self.sel.set_clip(Some(ClipSel::Slot(ti, s)));
+                    self.sel.set_track(TrackRef::Track(ti));
                 }
                 self.hint(&resp, "Empty Clip Slot", if armed { "The track is armed: the small circle records a new clip here. Double-click the slot to create an empty MIDI clip instead." } else if kind == TrackKind::Midi { "Double-click to create a MIDI clip. The small square stops the track. Drop instruments, effects or samples here." } else { "Drop a sample here to make an audio clip. The small square stops the track." });
                 // letting go of something dragged here (an instrument, a clip, a sample) is not a
@@ -1212,10 +1225,15 @@ impl App {
             self.duplicate_selected();
         }
         if item(ui, "Delete", "Del", true) {
-            pick(self);
-            self.song.tracks[ti].slots[s] = None;
-            self.sel.set_clip(None);
-            self.changed();
+            // (one of a picked block: every clip in the block, as one step - #795)
+            if self.slot_picked(ti, s) && self.slot_block().is_some() {
+                self.delete_selected();
+            } else {
+                pick(self);
+                self.song.tracks[ti].slots[s] = None;
+                self.sel.set_clip(None);
+                self.changed();
+            }
         }
         ui.separator();
         if item(ui, "Rename", &crate::commands::keys("edit.rename"), true) {
@@ -2925,5 +2943,157 @@ mod duplicate_return_tests {
         assert_eq!(r[0].sends[3], 0.5, "B feeds the copy as it feeds A");
         assert_eq!(r[2].sends[3], 0.0, "C, after A, doesn't");
         assert_eq!(r[1].sends[3], 0.0, "A doesn't feed its copy");
+    }
+}
+
+/// The Session View's clips picked several at once, driven through the whole app with the
+/// mouse: a box drag over empty space picks every slot it covers (#793); dragging one of the
+/// picked clips moves them all, Ctrl copies them, as one Undo step (#794); Delete - the key or
+/// the clip's menu - removes them all as one Undo step (#795).
+#[cfg(test)]
+mod slot_block_tests {
+    use super::*;
+    use crate::testui::Harness;
+    use egui::{Event, PointerButton};
+
+    /// Two MIDI tracks with clips in slots (0,0), (0,1) and (1,0), six scenes; the app in the
+    /// Session View, drawn twice.
+    fn set_up() -> (App, Harness, eframe::Frame, [u64; 3]) {
+        let mut app = App::for_tests();
+        app.song = crate::model::Song::empty();
+        for k in 0..2 {
+            app.song.add_track(TrackKind::Midi, k);
+        }
+        while app.song.scenes.len() < 6 {
+            app.song.scenes.push(crate::model::Scene::new(format!("{}", app.song.scenes.len() + 1)));
+        }
+        app.song.fix();
+        let mut ids = [0u64; 3];
+        for (k, (t, s)) in [(0usize, 0usize), (0, 1), (1, 0)].into_iter().enumerate() {
+            let c = crate::model::Clip::midi(&format!("clip {k}"), [200, 120, 40], 4.0);
+            ids[k] = c.id;
+            app.song.tracks[t].slots[s] = Some(c);
+        }
+        app.view = crate::app::View::Session;
+        // (the Set as set up is the kept state the Undo steps go back to)
+        app.changed();
+        app.finish_edit();
+        let h = Harness::new(1600.0, 1000.0);
+        crate::craftui::install(&h.ctx);
+        let mut s = (app, h, eframe::Frame::_new_kittest(), ids);
+        run(&mut s, vec![]);
+        run(&mut s, vec![]);
+        s
+    }
+
+    fn run(s: &mut (App, Harness, eframe::Frame, [u64; 3]), events: Vec<Event>) {
+        let (app, h, frame, _) = s;
+        crate::craftui::root_input(&h.ctx);
+        let mut view = |ui: &mut egui::Ui| eframe::App::ui(app, ui, frame);
+        h.frame(events, &mut view);
+    }
+
+    fn slot(s: &(App, Harness, eframe::Frame, [u64; 3]), t: usize, sc: usize) -> egui::Pos2 {
+        let uid = s.0.song.tracks[t].uid;
+        s.1.rect_of(Id::new(("slot", uid, sc))).unwrap_or_else(|| panic!("slot {t},{sc} is drawn")).center()
+    }
+
+    /// A press at `from`, the pointer moved to `to` in steps, let go there.
+    fn drag(s: &mut (App, Harness, eframe::Frame, [u64; 3]), from: egui::Pos2, to: egui::Pos2, button: PointerButton) {
+        let ev = |at, pressed| Event::PointerButton { pos: at, button, pressed, modifiers: Default::default() };
+        run(s, vec![Event::PointerMoved(from)]);
+        run(s, vec![ev(from, true)]);
+        for k in 1..=8 {
+            run(s, vec![Event::PointerMoved(from + (to - from) * (k as f32 / 8.0))]);
+        }
+        run(s, vec![ev(to, false)]);
+        run(s, vec![]);
+        run(s, vec![]);
+    }
+
+    /// Where each of the three clips is now, by its id.
+    fn places(app: &App, ids: &[u64; 3]) -> Vec<Option<(usize, usize)>> {
+        ids.iter()
+            .map(|id| app.song.tracks.iter().enumerate().find_map(|(t, tr)| tr.slots.iter().position(|c| c.as_ref().is_some_and(|c| c.id == *id)).map(|s| (t, s))))
+            .collect()
+    }
+
+    /// The box: from the empty slot (1,2) to the clip (0,0).
+    fn pick_three(s: &mut (App, Harness, eframe::Frame, [u64; 3])) {
+        let (from, to) = (slot(s, 1, 2), slot(s, 0, 0));
+        drag(s, from, to, PointerButton::Primary);
+    }
+
+    #[test]
+    fn a_box_drag_picks_every_slot_it_covers() {
+        let mut s = set_up();
+        pick_three(&mut s);
+        let app = &s.0;
+        for (t, sc) in [(0, 0), (0, 1), (1, 0), (0, 2), (1, 1), (1, 2)] {
+            assert!(app.slot_picked(t, sc), "slot {t},{sc} is picked (drawn highlighted)");
+        }
+        assert!(!app.slot_picked(0, 3) && !app.slot_picked(1, 3), "the slots below the box aren't");
+        assert_eq!(places(app, &s.3), vec![Some((0, 0)), Some((0, 1)), Some((1, 0))], "a box drag moves nothing");
+    }
+
+    #[test]
+    fn dragging_a_picked_clip_moves_the_block_as_one_step() {
+        let mut s = set_up();
+        pick_three(&mut s);
+        // clip (0,0) dragged three scenes down
+        let (from, to) = (slot(&s, 0, 0), slot(&s, 0, 3));
+        drag(&mut s, from, to, PointerButton::Primary);
+        assert_eq!(places(&s.0, &s.3), vec![Some((0, 3)), Some((0, 4)), Some((1, 3))], "all three moved: {}", s.0.status);
+        assert!(s.0.slot_picked(0, 3) && s.0.slot_picked(0, 4) && s.0.slot_picked(1, 3), "and stay picked");
+        s.0.undo();
+        assert_eq!(places(&s.0, &s.3), vec![Some((0, 0)), Some((0, 1)), Some((1, 0))], "one Undo puts all three back");
+        // Ctrl copies: the originals stay, the copies land three scenes down
+        run(&mut s, vec![]);
+        pick_three(&mut s);
+        let (from, to) = (slot(&s, 0, 0), slot(&s, 0, 3));
+        s.1.mods = egui::Modifiers::CTRL;
+        drag(&mut s, from, to, PointerButton::Primary);
+        s.1.mods = egui::Modifiers::default();
+        assert_eq!(places(&s.0, &s.3), vec![Some((0, 0)), Some((0, 1)), Some((1, 0))], "the originals stay");
+        let copies = [(0usize, 3usize), (0, 4), (1, 3)].iter().filter(|&&(t, sc)| s.0.song.tracks[t].slots[sc].is_some()).count();
+        assert_eq!(copies, 3, "three copies: {}", s.0.status);
+        s.0.undo();
+        let left = [(0usize, 3usize), (0, 4), (1, 3)].iter().filter(|&&(t, sc)| s.0.song.tracks[t].slots[sc].is_some()).count();
+        assert_eq!(left, 0, "one Undo takes the three copies away");
+    }
+
+    #[test]
+    fn delete_removes_the_whole_block_as_one_step() {
+        // from the clip's menu
+        let mut s = set_up();
+        pick_three(&mut s);
+        let at = slot(&s, 0, 1);
+        s.1.click(at, true, &mut |ui: &mut egui::Ui| {
+            crate::craftui::root_input(ui.ctx());
+            let (app, frame) = (&mut s.0, &mut s.2);
+            eframe::App::ui(app, ui, frame)
+        });
+        let clicked = {
+            let (app, h, frame, _) = &mut s;
+            h.click_label("Delete", &mut |ui: &mut egui::Ui| {
+                crate::craftui::root_input(ui.ctx());
+                eframe::App::ui(app, ui, frame)
+            })
+        };
+        assert!(clicked, "the clip's menu shows Delete: {:?}", s.1.labels());
+        run(&mut s, vec![]);
+        run(&mut s, vec![]);
+        assert_eq!(places(&s.0, &s.3), vec![None, None, None], "all three gone");
+        s.0.undo();
+        assert_eq!(places(&s.0, &s.3), vec![Some((0, 0)), Some((0, 1)), Some((1, 0))], "one Undo brings all three back");
+        // with the Delete key
+        run(&mut s, vec![]);
+        pick_three(&mut s);
+        let key = |pressed| Event::Key { key: egui::Key::Delete, physical_key: None, pressed, repeat: false, modifiers: Default::default() };
+        run(&mut s, vec![key(true), key(false)]);
+        run(&mut s, vec![]);
+        assert_eq!(places(&s.0, &s.3), vec![None, None, None], "the Delete key: all three gone");
+        s.0.undo();
+        assert_eq!(places(&s.0, &s.3), vec![Some((0, 0)), Some((0, 1)), Some((1, 0))], "one Undo brings all three back");
     }
 }

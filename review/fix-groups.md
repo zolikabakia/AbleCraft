@@ -29,9 +29,9 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** One clip selection in the Session view that a box drag fills, a drag moves as a group and Delete removes, each as one Undo step.
 
-- #793 (Medium): Session view: dragging a box over several clips does not select or highlight them
-- #794 (Medium): Session view: several selected clips cannot be dragged as a group
-- #795 (Medium): Session view: Delete removes only one clip at a time, not the whole selection
+- #793 (Medium - fixed, not yet verified): Session view: dragging a box over several clips does not select or highlight them
+- #794 (Medium - fixed, not yet verified): Session view: several selected clips cannot be dragged as a group
+- #795 (Medium - fixed, not yet verified): Session view: Delete removes only one clip at a time, not the whole selection
 
 ## 61. Arrangement view: working on several clips at once (3 Medium)
 
