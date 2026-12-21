@@ -107,10 +107,12 @@ progress and the Work list of every finding are in [`ISSUES(82).md`](../ISSUES(8
 
 **Fix:** Work out the target from the device index stored in each `dev_rects` entry (`dev_rects[k].0`), not the rect's position. Test: with an unknown device in the chain, a drag lands where it is dropped.
 
-### - [ ] 785. Deleting a take lane while recording sends later notes into the wrong take (Low)
+### - [x] 785. Deleting a take lane while recording sends later notes into the wrong take (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-21 04:50 UTC, commit `212d3f62` (Cycle 3 medium review, part 6a)
+- **Fixed:** 2026-12-21 06:49 UTC, Delete Take Lane goes through App::delete_take_lane, which also moves the track's recording pass (take_pass) up one when its lane was below the deleted one, and forgets it when its own lane was deleted, so later notes keep going into the pass's own take
+- **To verify:** app::app_tests::deleting_an_earlier_take_lane_keeps_the_pass_in_its_take (records through record_note, deletes an earlier lane, records again: fails without the fix, a new lane splits the take)
 
 `src/arrange.rs:1683`: Delete Take Lane does `takes.remove(k)` but leaves `self.take_pass` (each track's current take-lane index) unchanged, and `record_note` only checks `k < tr.takes.len()`. Recording into lane 1 with lane 0 deleted sends notes into the older take now at index 1; recording into lane 2 makes a new lane instead and splits the take.
 

@@ -3879,6 +3879,28 @@ impl App {
         self.changed();
     }
 
+    /// Delete Take Lane: take lane `k` of track `ti` goes; a pass being recorded keeps going
+    /// into its own take, now one place up when it was below the deleted one (it went into
+    /// another take, or split - #785), and starts a new one when its own was deleted.
+    pub(crate) fn delete_take_lane(&mut self, ti: usize, k: usize) {
+        let Some(t) = self.song.tracks.get_mut(ti) else { return };
+        if k >= t.takes.len() {
+            return;
+        }
+        t.takes.remove(k);
+        let uid = t.uid;
+        match self.take_pass.get(&uid).copied() {
+            Some(p) if p == k => {
+                self.take_pass.remove(&uid);
+            }
+            Some(p) if p > k => {
+                self.take_pass.insert(uid, p - 1);
+            }
+            _ => {}
+        }
+        self.changed();
+    }
+
     /// Show Take Lanes on the selected track (on or off).
     pub fn toggle_take_lanes(&mut self) {
         if let TrackRef::Track(ti) = self.sel.track()
@@ -8273,6 +8295,30 @@ mod app_tests {
         assert!(crate::detail::can_move(&devs, 3, 1).is_err(), "nothing right of the last");
         assert_eq!(crate::detail::can_move(&devs, 2, 1), Ok(3), "two effects swap");
         assert_eq!(crate::detail::can_move(&devs, 3, -1), Ok(2));
+    }
+
+    /// Deleting an earlier take lane while a pass records into a later one: the pass's notes
+    /// keep going into its own take - they went into an older take, or a new lane split the take
+    /// (#785).
+    #[test]
+    fn deleting_an_earlier_take_lane_keeps_the_pass_in_its_take() {
+        let mut app = App::for_tests();
+        let t = app.song.add_track(TrackKind::Midi, 0);
+        let uid = app.song.tracks[t].uid;
+        app.song.tracks[t].show_takes = true;
+        app.song.tracks[t].new_take_lane();
+        app.song.tracks[t].new_take_lane();
+        // the pass begins: its first note makes take lane 2
+        app.record_note(&[uid], 60, 0.0, 0.0, 0.5, 100);
+        assert_eq!(app.song.tracks[t].takes.len(), 3);
+        let pass_name = app.song.tracks[t].takes[2].name.clone();
+        app.delete_take_lane(t, 0);
+        app.record_note(&[uid], 62, 1.0, 1.0, 0.5, 100);
+        let takes = &app.song.tracks[t].takes;
+        assert_eq!(takes.len(), 2, "no new lane: {:?}", takes.iter().map(|l| l.name.clone()).collect::<Vec<_>>());
+        let notes = |k: usize| takes[k].clips.iter().map(|c| c.clip.notes.len()).sum::<usize>();
+        assert_eq!(takes[1].name, pass_name);
+        assert_eq!((notes(0), notes(1)), (0, 2), "both notes in the pass's take");
     }
 
     /// A note recorded into a playing clip that loops from beat 2 lands where the clip is

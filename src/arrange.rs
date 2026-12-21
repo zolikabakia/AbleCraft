@@ -1680,8 +1680,7 @@ impl App {
                     }
                 }
                 if crate::menus::ctx_item(ui, "Delete Take Lane", "", true) {
-                    self.song.tracks[ti].takes.remove(k);
-                    self.changed();
+                    self.delete_take_lane(ti, k);
                 }
             });
             if let Some((a, b)) = comp
