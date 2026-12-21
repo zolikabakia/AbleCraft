@@ -163,7 +163,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #751 (Medium - held back): Duplicate Loop on a clip that doesn't loop, with its End marker before its length, plays the never-heard part between the halves (#663's fix brought it)
 - #780 (Medium): Insert MIDI Clip still puts a clip on a frozen MIDI track and cuts a hole in its render (#669's fix doesn't cover it)
-- #781 (Medium): Separate Stems and Slice to New MIDI Track on a frozen track's clip switch off the render; Unfreeze doubles the part
+- #781 (Medium - fixed, not yet verified): Separate Stems and Slice to New MIDI Track on a frozen track's clip switch off the render; Unfreeze doubles the part
 
 ## 55. Delay Compensation of sidechain keys (2 Medium)
 

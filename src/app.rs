@@ -9292,6 +9292,31 @@ mod app_tests {
         }
     }
 
+    /// Separate Stems and Slice to New MIDI Track on a frozen track's clip change nothing:
+    /// switching its render off, Unfreeze brought the part back beside the stems (#781).
+    #[test]
+    fn stems_and_slices_leave_a_frozen_track_alone() {
+        let td = crate::test_dir::TestDir::new("stems-frozen");
+        let mut app = App::for_tests();
+        app.path = Some(td.join("Set.ablecraft"));
+        let t = app.song.add_track(TrackKind::Audio, 0);
+        let data = Arc::new(crate::model::AudioData::new(8_000.0, vec![(0..16_000).map(|i| (i as f32 * 0.05).sin() * 0.5).collect()]));
+        let mut c = crate::model::Clip::midi("mix", [0, 0, 0], 4.0);
+        c.audio = Some(crate::model::AudioRef { path: "mix.wav".into(), data: Some(data) });
+        app.song.tracks[t].slots[0] = Some(c);
+        app.song.tracks[t].frozen = Some(Box::new(app.song.tracks[t].clone()));
+        app.finish_edit();
+        let before = app.song.tracks.len();
+        app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
+        app.separate_stems();
+        assert_eq!(app.song.tracks.len(), before, "no stem tracks: {}", app.status);
+        assert!(app.song.tracks[t].slots[0].as_ref().unwrap().active, "the render plays on");
+        app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
+        app.slice_to_new_midi_track(3);
+        assert_eq!(app.song.tracks.len(), before, "no sliced track: {}", app.status);
+        assert!(app.status.contains("frozen"), "it says why: {}", app.status);
+    }
+
     /// A stem that can't be written: the original clip plays on, no stem tracks are left, and
     /// the missing stem is named - switched off with a stem missing, that part of the sound was
     /// lost without a word (#754).

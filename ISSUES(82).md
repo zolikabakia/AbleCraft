@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 710 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 53 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 54 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 26 | Nothing to verify yet |
+| Open, not fixed (here) | 25 | Nothing to verify yet |
 | Numbered findings | 792 | 710 fully verified (90 %) |
 
 Separately:
@@ -337,7 +337,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 778 | Song model and editing | Medium | Consolidating a long dense looping clip still drops whole notes for the full length: the first notes use up the note limit (#750 again) | Open | 2026-12-21 04:35 |  |  |
 | 779 | Song model and editing | Medium | Separate Stems puts the person's default audio track's effects, level and routing on every stem, so the stems no longer add up to the original | Fixed, not yet verified | 2026-12-21 04:35 | 2026-12-21 05:36 |  |
 | 780 | Song model and editing | Medium | Insert MIDI Clip (Ctrl+Shift+M) still puts a clip on a frozen MIDI track and cuts a hole in its render (#669's fix doesn't cover it) | Open | 2026-12-21 04:35 |  |  |
-| 781 | Song model and editing | Medium | Separate Stems (and Slice to New MIDI Track) on a frozen track's clip switches off the render, and Unfreeze then doubles the part | Open | 2026-12-21 04:35 |  |  |
+| 781 | Song model and editing | Medium | Separate Stems (and Slice to New MIDI Track) on a frozen track's clip switches off the render, and Unfreeze then doubles the part | Fixed, not yet verified | 2026-12-21 04:35 | 2026-12-21 05:41 |  |
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
 | 688 | Tests and startup | Low | Opening a Set while AbleCraft runs turns over the log files, pushing out the running window's log | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 19:12 |  |
 | 12 | Build and release | High | Recording is silent in the macOS builds | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |

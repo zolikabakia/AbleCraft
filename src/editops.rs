@@ -489,6 +489,11 @@ impl App {
                 None => return,
             },
         };
+        // (a frozen track's clip is its render, not a part of its own - #781)
+        if self.song.tracks.get(ti).is_some_and(|t| t.frozen.is_some()) {
+            self.notify("That track is frozen: unfreeze it first to slice its clip");
+            return;
+        }
         let Some(data) = clip.audio.as_ref().and_then(|a| a.data.clone()) else {
             self.notify("That isn't an audio clip (or its audio isn't loaded)");
             return;
@@ -624,6 +629,12 @@ impl App {
                 None => return,
             },
         };
+        // (a frozen track's clip is its render: switched off, Unfreeze brought the part back
+        // beside its stems, playing twice - #781)
+        if self.song.tracks.get(ti).is_some_and(|t| t.frozen.is_some()) {
+            self.notify("That track is frozen: unfreeze it first to separate its clip");
+            return;
+        }
         let Some(data) = clip.audio.as_ref().and_then(|a| a.data.clone()) else {
             self.notify("That isn't an audio clip (or its audio isn't loaded)");
             return;

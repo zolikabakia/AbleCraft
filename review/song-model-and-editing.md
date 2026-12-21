@@ -69,10 +69,12 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 **Fix:** Skip tracks with `frozen.is_some()` (and say why) in the Arrangement, selected-slot and first-empty-slot paths. Test: Insert MIDI Clip on a frozen track adds nothing and leaves the render whole.
 
-### - [ ] 781. Separate Stems (and Slice to New MIDI Track) on a frozen track's clip switches off the render, and Unfreeze then doubles the part (Medium)
+### - [x] 781. Separate Stems (and Slice to New MIDI Track) on a frozen track's clip switches off the render, and Unfreeze then doubles the part (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-21 04:35 UTC, commit `b485b7b8` (Cycle 3 medium review, part 5)
+- **Fixed:** 2026-12-21 05:41 UTC, Separate Stems and Slice to New MIDI Track refuse a clip on a frozen track and say to unfreeze it first, so the render is never switched off and Unfreeze can't double the part
+- **To verify:** app::app_tests::stems_and_slices_leave_a_frozen_track_alone (runs separate_stems and slice_to_new_midi_track on a frozen track's clip: fails without the fix, four stem tracks made and the render switched off)
 
 `src/editops.rs:707`: Consolidate, Copy to Arrangement and drops all leave frozen tracks alone (#669), but `separate_stems` and `slice_to_new_midi_track` don't check. Freeze an audio track, Separate Stems on its clip: four stem tracks are added and the frozen clip is switched off; Unfreeze brings the original back on, so the original and the four stems play together.
 
