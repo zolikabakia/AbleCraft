@@ -53,19 +53,23 @@ count a busy lock as an input underrun.
 
 **Fix:** Clear only Main's volume and pan lanes, as `render_track` does: `s.master.auto.retain(|l| l.target == AutoTarget::Tempo)`. Test: stems of a Set with a tempo ramp line up with the master export.
 
-### - [ ] 762. With Delay Compensation on, a sidechained effect on the Main track gets its key too early (Medium)
+### - [x] 762. With Delay Compensation on, a sidechained effect on the Main track gets its key too early (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-21 03:35 UTC, commit `bcb24c04` (Cycle 3 medium review, part 1)
+- **Fixed:** 2026-12-21 04:02 UTC, on top of commit 96b85133. pdc_for's sidechain-lag pass also visits Main's devices, starting from when Main's sum is ready (ret_ready + before_returns), so a keyed effect on Main waits for its key as long as the mix is held up
+- **To verify:** engine::routing_engine_tests::a_keyed_effect_on_main_waits_for_its_key (a look-ahead limiter on a track, a keyed compressor on Main; renders through Rt: fails without the fix, lag 0)
 
 `src/engine.rs:3656`: `pdc_for` sets `sc_lag` only for devices on tracks (the `starts` iterator); Main's `TrackRt` is never visited, so its devices keep `sc_lag = 0`. With a look-ahead limiter (latency L) on a track feeding Main and a compressor on Main keyed by a kick track with no latency, Main's input comes `top` samples late but the key arrives undelayed, so the ducking starts `top` samples before the kick.
 
 **Fix:** Add `(song.master.uid, p.ret_ready + p.before_returns)`, the moment Main's sum is ready, to `starts`. Test: a keyed compressor on Main gets the key delayed by the plan's top latency.
 
-### - [ ] 763. A sidechained effect in a rack chain after an External Audio Effect gets its key late by the round trip; one in a kit's return chain gets no lag at all (Medium)
+### - [x] 763. A sidechained effect in a rack chain after an External Audio Effect gets its key late by the round trip; one in a kit's return chain gets no lag at all (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-21 03:35 UTC, commit `bcb24c04` (Cycle 3 medium review, part 1)
+- **Fixed:** 2026-12-21 04:02 UTC, on top of commit 96b85133, with #762. Inside a rack chain the lag pass counts each device's hold-up as the chains do (inner_latency: an External Audio Effect's round trip and latency setting aren't in it), and it visits a kit's return chains too
+- **To verify:** engine::routing_engine_tests::keyed_effects_in_chains_and_kit_returns_get_their_lag (renders through Rt: fails without the fix, the compressor after an External Audio Effect lagging 624 samples instead of 144, and the kit return's lag 0)
 
 `src/engine.rs:3669`: `lags` recurses into `d.chains` and advances `at` with `dev_latency(d, sr, trip)`, which inside a chain adds the sound card's round trip that `chain_inner_latency` and `inner_latency` count as 0 (#596); it never visits `d.returns`. A chain [ext_fx, compressor keyed by track K] with a 512-sample round trip delays the key 512 samples too many (about 10 ms of late ducking); a keyed compressor in a kit return keeps whatever `sc_lag` it had.
 

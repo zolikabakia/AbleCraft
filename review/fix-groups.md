@@ -169,8 +169,8 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Give every keyed device the lag of the point its own signal is ready, on Main and inside chains and kit returns, counted the way the chain latency counts it.
 
-- #762 (Medium): With Delay Compensation on, a sidechained effect on the Main track gets its key too early
-- #763 (Medium): A sidechained effect in a rack chain after an External Audio Effect gets its key late by the round trip; one in a kit's return chain gets no lag at all
+- #762 (Medium - fixed, not yet verified): With Delay Compensation on, a sidechained effect on the Main track gets its key too early
+- #763 (Medium - fixed, not yet verified): A sidechained effect in a rack chain after an External Audio Effect gets its key late by the round trip; one in a kit's return chain gets no lag at all
 
 ## 56. Network Sync peers (1 Medium)
 

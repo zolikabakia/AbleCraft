@@ -3653,23 +3653,39 @@ impl Rt {
             // each sidechained device's key waits from when its key track is done until the
             // sound reaches the device (its track's input plus the devices before it)
             let index: HashMap<u64, usize> = song.tracks.iter().enumerate().map(|(i, t)| (t.uid, i)).collect();
-            let starts = song.tracks.iter().enumerate().map(|(i, t)| (t.uid, p.ready.get(i).copied().unwrap_or(0))).chain(song.returns.iter().map(|r| (r.uid, p.ret_ready)));
+            // (Main's devices too, from when its sum is ready: a keyed effect there kept no lag
+            // and ducked before its key - #762)
+            let starts = song
+                .tracks
+                .iter()
+                .enumerate()
+                .map(|(i, t)| (t.uid, p.ready.get(i).copied().unwrap_or(0)))
+                .chain(song.returns.iter().map(|r| (r.uid, p.ret_ready)))
+                .chain(std::iter::once((song.master.uid, p.ret_ready + p.before_returns)));
             for (uid, start) in starts.collect::<Vec<_>>() {
                 let Some(tr) = self.tracks.get_mut(&uid) else { continue };
-                // (devices in rack chains too: a chain starts where its rack does - #579)
-                fn lags(devs: &mut [DevRt], mut at: usize, on: bool, index: &HashMap<u64, usize>, done: &[usize], sr: f32, trip: usize) {
+                // (devices in rack chains too: a chain starts where its rack does - #579; and in
+                // a kit's return chains, which got no lag at all. Inside a chain a device holds
+                // the sound up as the chains count it - an External Audio Effect's round trip
+                // isn't in it - so a keyed effect after one got its key late - #763)
+                // (`trip`: the round trip on the track itself; None inside a chain)
+                fn lags(devs: &mut [DevRt], mut at: usize, on: bool, index: &HashMap<u64, usize>, done: &[usize], sr: f32, trip: Option<usize>) {
                     for d in devs.iter_mut() {
                         d.sc_lag = match d.sc_src.and_then(|src| index.get(&src)) {
                             Some(&s) if on => at.saturating_sub(done.get(s).copied().unwrap_or(0)),
                             _ => 0,
                         };
-                        for c in d.chains.iter_mut() {
-                            lags(&mut c.devs, at, on, index, done, sr, trip);
+                        for c in d.chains.iter_mut().chain(d.returns.iter_mut()) {
+                            lags(&mut c.devs, at, on, index, done, sr, None);
                         }
-                        at += if on { dev_latency(d, sr, trip) } else { 0 };
+                        at += match (on, trip) {
+                            (false, _) => 0,
+                            (true, None) => inner_latency(d, sr),
+                            (true, Some(t)) => dev_latency(d, sr, t),
+                        };
                     }
                 }
-                lags(&mut tr.devs, start, on, &index, &p.done, sr, trip);
+                lags(&mut tr.devs, start, on, &index, &p.done, sr, Some(trip));
             }
             self.pdc = Arc::new(p);
         }
@@ -8842,6 +8858,70 @@ mod routing_engine_tests {
         let (own, chain) = (lag_of(false), lag_of(true));
         assert!(own > 0, "the limiter's lookahead is waited for: {own}");
         assert_eq!(chain, own);
+    }
+
+    /// A keyed compressor on Main waits for its key as long as Main's sum is held up (a
+    /// look-ahead limiter on a track): it kept no lag and ducked early (#762).
+    #[test]
+    fn a_keyed_effect_on_main_waits_for_its_key() {
+        let (mut s, ua, ub, _) = set();
+        let bi = s.tracks.iter().position(|t| t.uid == ub).unwrap();
+        let lim = s.device("color_limiter").unwrap();
+        s.tracks[bi].devices = vec![lim];
+        let mut comp = s.device("compressor").unwrap();
+        comp.sidechain = Some(ua);
+        s.master.devices = vec![comp];
+        let mut rt = Rt::new(&s, 48_000.0);
+        rt.playing = true;
+        rt.render(480);
+        let lag = rt.tracks[&s.master.uid].devs[0].sc_lag;
+        assert!(lag > 0, "Main's keyed compressor waits for the limiter's hold-up: {lag}");
+    }
+
+    /// Inside a rack chain an External Audio Effect's round trip doesn't delay a keyed effect's
+    /// key (the chain doesn't count it either), and a keyed effect in a kit's return chain gets
+    /// its lag (#763).
+    #[test]
+    fn keyed_effects_in_chains_and_kit_returns_get_their_lag() {
+        let lag_of = |with_ext: bool| {
+            let (mut s, ua, ub, _) = set();
+            let bi = s.tracks.iter().position(|t| t.uid == ub).unwrap();
+            let lim = s.device("color_limiter").unwrap();
+            let mut comp = s.device("compressor").unwrap();
+            comp.sidechain = Some(ua);
+            let mut devices = vec![comp];
+            if with_ext {
+                // (its own latency setting stands in for the sound card's round trip, which a
+                // test has none of: both are counted the same way)
+                let mut ext = s.device("ext_fx").unwrap();
+                ext.set("latency", 10.0);
+                assert_eq!(ext.get("latency"), Some(10.0), "the External Audio Effect's latency");
+                devices.insert(0, ext);
+            }
+            let mut rack = s.device("rack").unwrap();
+            rack.chains = vec![crate::model::Chain { name: "Duck".into(), devices, ..Default::default() }];
+            s.tracks[bi].devices = vec![lim, rack];
+            let mut rt = Rt::new(&s, 48_000.0);
+            rt.playing = true;
+            rt.render(480);
+            let d = &rt.tracks[&ub].devs[1];
+            d.chains[0].devs[if with_ext { 1 } else { 0 }].sc_lag
+        };
+        assert_eq!(lag_of(true), lag_of(false), "the round trip isn't added inside the chain");
+        // a keyed compressor in a kit's return, after a limiter on the track
+        let (mut s, ua, ub, _) = set();
+        let bi = s.tracks.iter().position(|t| t.uid == ub).unwrap();
+        let lim = s.device("color_limiter").unwrap();
+        let mut comp = s.device("compressor").unwrap();
+        comp.sidechain = Some(ua);
+        let mut kit = s.device("drum_kit").unwrap();
+        kit.kit_returns = vec![crate::model::Chain { name: "A".into(), devices: vec![comp], ..Default::default() }];
+        s.tracks[bi].devices = vec![lim, kit];
+        let mut rt = Rt::new(&s, 48_000.0);
+        rt.playing = true;
+        rt.render(480);
+        let lag = rt.tracks[&ub].devs[1].returns[0].devs[0].sc_lag;
+        assert!(lag > 0, "the kit return's keyed compressor waits for the limiter: {lag}");
     }
 
     /// The key itself, not only the lag worked out for it: a compressor in a rack chain after a
