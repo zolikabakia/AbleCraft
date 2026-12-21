@@ -11506,7 +11506,10 @@ mod open_in_background_tests {
         assert_eq!(s.0.path.as_deref(), Some(p.as_path()));
         let audio = s.0.song.tracks.iter().flat_map(|t| t.arrangement.iter()).filter_map(|a| a.clip.audio.as_ref()).find(|a| a.path.ends_with("hit.wav")).expect("the sample's clip");
         assert!(audio.data.is_some(), "its sample was decoded");
-        assert!(s.0.status.contains("on another computer"), "its notices still come: {}", s.0.status);
+        // (a `\\server\share` path is another computer on Windows only; elsewhere a sample not
+        // found - `library::is_network_path`)
+        let notice = if cfg!(windows) { "on another computer" } else { "not found" };
+        assert!(s.0.status.contains(notice), "its notices still come: {}", s.0.status);
     }
 
     #[test]
