@@ -19,12 +19,20 @@ use std::sync::Arc;
 type Kept = Vec<(std::sync::Weak<dyn SampleSource>, Arc<Analysis>)>;
 static ANALYSES: std::sync::Mutex<Kept> = std::sync::Mutex::new(Vec::new());
 
+/// Whether `w` is `s` - the same sample, still alive - told by address without upgrading `w`:
+/// an upgrade makes a strong reference for a moment, and when the other owner let go meanwhile,
+/// dropping it freed that whole sample - on the audio thread, for `analysis_ready` (#746). (Two
+/// live samples never share an address, and `s` is alive, so a live entry there is `s`.)
+fn is_sample(w: &std::sync::Weak<dyn SampleSource>, s: &Arc<dyn SampleSource>) -> bool {
+    w.strong_count() > 0 && std::ptr::addr_eq(w.as_ptr(), Arc::as_ptr(s))
+}
+
 /// A sample's analysis: the one made already while it lives, else made now and kept. The
 /// screen asks for each Cycle Blend sample before the Set goes to the engine
 /// (`warm_analyses`), so `set_sample` - under the engine's lock - only finds it; it ran the
 /// whole analysis there, and the audio waited (#49).
 pub fn analysis_of(s: &Arc<dyn SampleSource>) -> Arc<Analysis> {
-    let found = ANALYSES.lock().ok().and_then(|m| m.iter().find(|(w, _)| w.upgrade().is_some_and(|x| Arc::ptr_eq(&x, s))).map(|(_, a)| a.clone()));
+    let found = ANALYSES.lock().ok().and_then(|m| m.iter().find(|(w, _)| is_sample(w, s)).map(|(_, a)| a.clone()));
     if let Some(a) = found {
         return a;
     }
@@ -39,7 +47,7 @@ pub fn analysis_of(s: &Arc<dyn SampleSource>) -> Arc<Analysis> {
 /// A sample's analysis when it is made already; never waits (a lock that is busy is "not yet")
 /// and asks for no memory - the audio thread asks this.
 pub fn analysis_ready(s: &Arc<dyn SampleSource>) -> Option<Arc<Analysis>> {
-    ANALYSES.try_lock().ok()?.iter().find(|(w, _)| w.upgrade().is_some_and(|x| Arc::ptr_eq(&x, s))).map(|(_, a)| a.clone())
+    ANALYSES.try_lock().ok()?.iter().find(|(w, _)| is_sample(w, s)).map(|(_, a)| a.clone())
 }
 
 /// (tests: which thread each sample, by address, was analysed on)
@@ -59,7 +67,7 @@ pub fn request_analysis(s: &Arc<dyn SampleSource>) {
     {
         let Ok(mut w) = WORKING.lock() else { return };
         w.retain(|x| x.strong_count() > 0);
-        if w.iter().any(|x| x.upgrade().is_some_and(|x| Arc::ptr_eq(&x, s))) {
+        if w.iter().any(|x| is_sample(x, s)) {
             return;
         }
         w.push(Arc::downgrade(s));
@@ -72,7 +80,7 @@ pub fn request_analysis(s: &Arc<dyn SampleSource>) {
             on.push((Arc::as_ptr(&job) as *const () as usize, std::thread::current().id()));
         }
         if let Ok(mut w) = WORKING.lock() {
-            w.retain(|x| x.upgrade().is_some_and(|x| !Arc::ptr_eq(&x, &job)));
+            w.retain(|x| x.strong_count() > 0 && !is_sample(x, &job));
         }
     };
     let shared = std::sync::Arc::new(std::sync::Mutex::new(Some(done)));
@@ -734,6 +742,26 @@ mod tests {
         drop(s);
         let fresh = long(220.0);
         assert!(analysis_ready(&fresh).is_none(), "a new sample isn't given a let-go one's analysis");
+    }
+
+    /// The audio thread's check for a ready analysis tells samples apart by address, without
+    /// upgrading other devices' entries (an upgrade could leave it holding, and so freeing,
+    /// another sample's last reference - #746): its own sample is found, another live one isn't,
+    /// and one let go isn't. (Whether an upgrade happens can't be seen from outside: the check's
+    /// own code is read too.)
+    #[test]
+    fn the_ready_check_never_holds_another_sample() {
+        let one = |hz: f32| -> Arc<dyn SampleSource> { Arc::new(soundcraft_dsp::SampleBuffer { sample_rate: SR, channels: vec![tone(hz, 0.0, 0.2)] }) };
+        let (a, b) = (one(220.0), one(330.0));
+        let wa = Arc::downgrade(&a);
+        let wb = Arc::downgrade(&b);
+        assert!(is_sample(&wa, &a) && is_sample(&wb, &b), "each found");
+        assert!(!is_sample(&wb, &a) && !is_sample(&wa, &b), "not the other");
+        drop(b);
+        assert!(!is_sample(&wb, &a), "a let-go sample is no one");
+        let src = include_str!("cycleblend.rs");
+        let body = src.split("pub fn analysis_ready").nth(1).and_then(|r| r.split("\n}\n").next()).expect("analysis_ready");
+        assert!(!body.contains(".upgrade()"), "analysis_ready upgrades no entry: {body}");
     }
 
     /// Blend mode with only sample B plays B (#143).

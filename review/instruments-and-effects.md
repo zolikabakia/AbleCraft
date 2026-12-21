@@ -74,10 +74,12 @@ anything `set_param` does counts as audio-thread work.
 
 **Fix:** When a grain starts, cap `back` at `room - (1.0 - rate).max(0.0) * glen` (or clamp `d` to the line) so the whole grain stays inside; a test with a long, pitched-down grain.
 
-### - [ ] 746. Cycle Blend's analysis check upgrades every cached sample on the audio thread, so it can free another device's sample there (Medium)
+### - [x] 746. Cycle Blend's analysis check upgrades every cached sample on the audio thread, so it can free another device's sample there (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-20 23:30 UTC, commit `3a47826c` (medium review of part 4, cycle 2, files as they stand)
+- **Fixed:** 2026-12-21 00:36 UTC, on top of commit e5405ea5. Cycle Blend's analysis cache tells samples apart by address while they live (cycleblend::is_sample: Weak::strong_count and Weak::as_ptr against the caller's Arc), never upgrading an entry; analysis_ready (asked on the audio thread), analysis_of and request_analysis all use it, so the audio thread can't end up holding, and freeing, another device's sample
+- **To verify:** cycleblend::tests::the_ready_check_never_holds_another_sample (its own sample found, another and a let-go one not; and analysis_ready's code has no upgrade: fails with the old check put back)
 
 `src/cycleblend.rs:42`: `analysis_ready` runs on the audio thread (from `CycleBlend::process` while a source is pending) and calls `Weak::upgrade()` on every entry of `ANALYSES`, making a temporary `Arc<dyn SampleSource>` that is dropped at once; if another thread drops its last strong reference meanwhile, the audio thread frees the whole sample. Example: Cycle Blend A waits for its analysis while the person deletes Cycle Blend B, whose multi-MB sample is also cached: B's sample is freed inside the callback, and the audio can drop out.
 
