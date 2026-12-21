@@ -102,6 +102,11 @@ fn opcodes(s: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+/// A frame place an opcode gives, at most `MAX_ZONE_FRAME` (#770).
+fn frame(v: f32) -> usize {
+    (v as f64).min(crate::model::MAX_ZONE_FRAME as f64) as usize
+}
+
 /// Reads an instrument's text: its regions, every level's settings folded in (global, master,
 /// group, then the region's own), with `#define`d names put in and comments left out.
 pub fn parse(text: &str) -> Vec<Region> {
@@ -236,10 +241,11 @@ pub fn parse(text: &str) -> Vec<Region> {
             release: num("ampeg_release"),
             looped,
             one_shot,
-            offset: num("offset").filter(|v| *v >= 0.0).map_or(0, |v| v as usize),
-            end: num("end").filter(|v| *v > 0.0).map(|v| v as usize),
-            loop_start: num("loop_start").or_else(|| num("loopstart")).filter(|v| *v >= 0.0).map(|v| v as usize),
-            loop_end: num("loop_end").or_else(|| num("loopend")).filter(|v| *v > 0.0).map(|v| v as usize),
+            // (frame places at most MAX_ZONE_FRAME: 1e30 became usize::MAX and overflowed - #770)
+            offset: num("offset").filter(|v| *v >= 0.0).map_or(0, frame),
+            end: num("end").filter(|v| *v > 0.0).map(frame),
+            loop_start: num("loop_start").or_else(|| num("loopstart")).filter(|v| *v >= 0.0).map(frame),
+            loop_end: num("loop_end").or_else(|| num("loopend")).filter(|v| *v > 0.0).map(frame),
         });
     };
     let mut rest = clean.as_str();
@@ -359,8 +365,8 @@ pub fn load(song: &mut Song, path: &Path) -> Result<(Device, Vec<String>), Strin
         // the part played and its loop (frames): from offset to end - the loop's end when it loops
         let start = r.offset;
         let end = match (r.looped, r.loop_end, r.end) {
-            (true, Some(le), _) if le > start => le + 1,
-            (_, _, Some(e)) if e > start => e + 1,
+            (true, Some(le), _) if le > start => le.saturating_add(1),
+            (_, _, Some(e)) if e > start => e.saturating_add(1),
             _ => 0,
         };
         let loop_start = r.loop_start.filter(|ls| *ls >= start && (end == 0 || *ls < end)).map_or(0, |ls| ls - start);
@@ -560,6 +566,35 @@ mod tests {
         assert!(peak(55) > 1e-3, "a key the instrument covers plays");
         assert!(peak(100) < 1e-5, "a key it doesn't cover is silent");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A region whose offset and loop end are 1e30 frames loads with its places bounded and
+    /// plays without an overflow (usize::MAX + 1 at load, and 2^52 * 4096 on the audio thread
+    /// - #770).
+    #[test]
+    fn a_region_with_a_huge_offset_and_loop_end_plays_without_overflow() {
+        let td = crate::test_dir::TestDir::new("sfz-huge-offset");
+        let spec = hound::WavSpec { channels: 1, sample_rate: 48000, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+        let mut w = hound::WavWriter::create(td.join("tone.wav"), spec).unwrap();
+        for i in 0..4800 {
+            w.write_sample(((i as f32 * 0.05).sin() * 8000.0) as i16).unwrap();
+        }
+        w.finalize().unwrap();
+        std::fs::write(td.join("Huge.sfz"), "<region> sample=tone.wav lokey=0 hikey=127 pitch_keycenter=60 offset=1e30 loop_mode=loop_continuous loop_start=0 loop_end=1e30 end=1e30\n").unwrap();
+        let mut s = Song::empty();
+        let a = s.add_track(crate::model::TrackKind::Midi, 0);
+        let (dev, _) = load(&mut s, &td.join("Huge.sfz")).unwrap();
+        let z = &dev.zones[0];
+        let max = crate::model::MAX_ZONE_FRAME;
+        assert!(z.start <= max && z.end <= max + 1 && z.loop_start <= max, "bounded: {} {} {}", z.start, z.end, z.loop_start);
+        s.tracks[a].devices.push(dev);
+        s.tracks[a].monitor = 0;
+        let uid = s.tracks[a].uid;
+        let mut rt = crate::engine::Rt::new(&s, 48_000.0);
+        rt.play();
+        rt.live.push(crate::engine::LiveEv { track: uid, on: true, pitch: 60, vel: 100, id: 0 });
+        rt.render(4_800);
+        assert!(rt.out.iter().all(|v| v.is_finite()), "it plays");
     }
 }
 

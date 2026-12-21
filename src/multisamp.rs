@@ -69,6 +69,11 @@ impl ZoneRt {
 
 const VOICES: usize = 48;
 
+/// A `z_*_k` value (a count of 4096 frames) in frames, at most `MAX_ZONE_FRAME` (#770).
+fn k4096(v: f32) -> usize {
+    ((v.max(0.0) as f64).min((crate::model::MAX_ZONE_FRAME / 4096) as f64) as usize) * 4096
+}
+
 /// Queued with the notes (see `MultiSampler::apply`): the sustain pedal and All Notes Off.
 const PEDAL: u8 = 200;
 const ALL_OFF: u8 = 201;
@@ -235,11 +240,13 @@ impl Plugin for MultiSampler {
             "z_one_shot" => self.zone().map(|z| z.one_shot = v >= 0.5).unwrap_or(()),
             "z_warp" => self.zone().map(|z| z.warp = v >= 0.5).unwrap_or(()),
             "z_beats" => self.zone().map(|z| z.beats = (v as f64).max(0.25)).unwrap_or(()),
-            "z_start_k" => self.zone().map(|z| z.start = (v.max(0.0) as usize) * 4096 + z.start % 4096).unwrap_or(()),
+            // (4096s at most 2^28 of them - MAX_ZONE_FRAME: a larger count overflowed here, on the
+            // audio thread, and the wrong part played - #770)
+            "z_start_k" => self.zone().map(|z| z.start = k4096(v) + z.start % 4096).unwrap_or(()),
             "z_start_r" => self.zone().map(|z| z.start = z.start / 4096 * 4096 + (v.max(0.0) as usize).min(4095)).unwrap_or(()),
-            "z_end_k" => self.zone().map(|z| z.end = (v.max(0.0) as usize) * 4096 + z.end % 4096).unwrap_or(()),
+            "z_end_k" => self.zone().map(|z| z.end = k4096(v) + z.end % 4096).unwrap_or(()),
             "z_end_r" => self.zone().map(|z| z.end = z.end / 4096 * 4096 + (v.max(0.0) as usize).min(4095)).unwrap_or(()),
-            "z_ls_k" => self.zone().map(|z| z.loop_start = (v.max(0.0) as usize) * 4096 + z.loop_start % 4096).unwrap_or(()),
+            "z_ls_k" => self.zone().map(|z| z.loop_start = k4096(v) + z.loop_start % 4096).unwrap_or(()),
             "z_ls_r" => self.zone().map(|z| z.loop_start = z.loop_start / 4096 * 4096 + (v.max(0.0) as usize).min(4095)).unwrap_or(()),
             _ => return self.p.set(id, v),
         }
@@ -616,6 +623,25 @@ mod tests {
         let up = play(&mut m, 72, 60);
         let c2 = up[1000..5800].windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count();
         assert!((c2 as f32 - 24.0 * 2f32.powf(6.0 / 12.0)).abs() <= 1.5, "{c2}");
+    }
+
+    /// A huge count of 4096 frames sent for a zone's start, end or loop start is bounded, and
+    /// a note on it plays: it overflowed here, on the audio thread (#770).
+    #[test]
+    fn a_huge_zone_place_is_bounded() {
+        let mut m = two_zones();
+        m.set_param("target_zone", 0.0);
+        for id in ["z_start_k", "z_end_k", "z_ls_k"] {
+            m.set_param(id, 4.5e15);
+        }
+        m.set_param("z_loop", 1.0);
+        let z = &m.zones[0];
+        let max = crate::model::MAX_ZONE_FRAME;
+        assert!(z.start <= max && z.end <= max && z.loop_start <= max, "{} {} {}", z.start, z.end, z.loop_start);
+        m.note_on(0, 55, 100);
+        let mut io = vec![vec![0.0f32; 512]; 2];
+        m.process(&mut io, 512);
+        assert!(io[0].iter().all(|v| v.is_finite()));
     }
 
     #[test]

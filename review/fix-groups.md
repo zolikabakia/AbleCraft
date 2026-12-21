@@ -148,7 +148,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** One check when a Set, preset or Live Set is loaded (`Song::sanitize`): clamp pitches, gains, tunings, times and signatures, and drop non-finite values; plus NaN guards in feedback paths.
 
 - #244 (Medium - fixed, not yet verified): One NaN sample in an impulse response makes the Convolution Reverb output NaN for good
-- #770 (Medium): An SFZ file with a huge offset, end or loop_end overflows: a panic in debug builds, the wrong part of the sample in release
+- #770 (Medium - fixed, not yet verified): An SFZ file with a huge offset, end or loop_end overflows: a panic in debug builds, the wrong part of the sample in release
 
 ## 50. Racks: empty, nested and edited by position (2 Medium)
 

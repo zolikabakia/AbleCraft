@@ -1336,6 +1336,10 @@ fn shown() -> bool {
     true
 }
 
+/// The furthest frame a zone's start, end or loop start may name (2^40: some 290 days at
+/// 44.1 kHz, so no real sample is cut; past it the frame counts overflowed - #770).
+pub const MAX_ZONE_FRAME: usize = 1 << 40;
+
 /// One sample of a Multi Sampler and where it plays: its keys and velocities (inclusive), the
 /// key it sounds at its own pitch, fine tuning (cents), level (dB), pan (-1..1) and whether it
 /// loops while the key is held.
@@ -3137,6 +3141,14 @@ impl Song {
                             let w = if v.is_finite() { v.clamp(lo, hi) } else { 0.0 };
                             if w != *v {
                                 *v = w;
+                                *changed = true;
+                            }
+                        }
+                        // (frame places no sample reaches: one past 2^40 overflowed on its way to
+                        // the audio thread, and the wrong part played - #770)
+                        for f in [&mut z.start, &mut z.end, &mut z.loop_start] {
+                            if *f > MAX_ZONE_FRAME {
+                                *f = MAX_ZONE_FRAME;
                                 *changed = true;
                             }
                         }
