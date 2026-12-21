@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(71).md`](../ISSUES(71).md).
+progress and the Work list of every finding are in [`ISSUES(77).md`](../ISSUES(77).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 
@@ -71,3 +71,57 @@ progress and the Work list of every finding are in [`ISSUES(71).md`](../ISSUES(7
 `src/controlbar.rs:470`: `if held { self.engine.lock().nudge = ... }` runs every frame while the button is down, against the rule that the control bar never waits for the engine lock (#82, #290, `settings_and_the_control_bar_wait_for_no_lock`). Example: hold Nudge Up during playback while the engine holds its lock for a long block, a device change or a sync: every frame blocks for the whole hold.
 
 **Fix:** Lock and write `nudge` only when `held` changes (press or release), or pass it through an atomic or the command queue; extend the lock-free test to a held Nudge.
+
+### - [ ] 782. With Record on, notes are recorded into unarmed MIDI tracks whose Monitor is In (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-21 04:50 UTC, commit `212d3f62` (Cycle 3 medium review, part 6a)
+
+`src/app.rs:3740`: `live_targets` routes notes to every MIDI track with Monitor In (`monitor == 0`), armed or not, and `live_key` passes the same targets to `record_note`, which writes into each one's playing clip or arrangement lane. Track A armed, track B unarmed with Monitor In: Record and play, and B gets a new "Recording" clip in the Arrangement, or its playing Session clip is changed (with Overdub off, its notes deleted).
+
+**Fix:** When recording, write only to targets that are armed (or auto-armed); keep `live_targets` for monitoring. Test: Record with an unarmed Monitor-In track leaves its clips unchanged.
+
+### - [ ] 783. Bounce to New Track of a split or trimmed arrangement clip renders the clip from its own start, not the piece (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-21 04:50 UTC, commit `212d3f62` (Cycle 3 medium review, part 6a)
+
+`src/app.rs:5207`: `bounce_selected` hands only `a.clip` to `bounce_clip`, which renders the whole clip from its beginning and places it at `a.start`; the piece's `offset` and fades are dropped, and the copy keeps the MIDI clip's `start_marker` and loop settings, which may be applied again on playback. Split a 4-bar MIDI clip at bar 3 and bounce the right piece: the audio sits at bar 3 but plays bars 1-2.
+
+**Fix:** Pass the ArrClip's offset into the render, or set the new ArrClip's `offset` and fades; reset `start_marker`/`loop_start` on the bounced clip. Test: bouncing the second half of a split clip gives the audio of that half.
+
+### - [ ] 784. Dragging a device by its title lands one place off when the chain holds a device of an unknown kind (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-21 04:50 UTC, commit `212d3f62` (Cycle 3 medium review, part 6a)
+
+`src/detail.rs:2947`: `device_drag_frame` counts the panel rects left of the pointer and uses that count as a device index, but `device_panel` adds no rect for a device with no `info()` that isn't a hosted plug-in (an unknown kind, e.g. from a newer Set). In [Synth, <unknown>, EQ, Reverb] only three rects exist: dragging Reverb to just after EQ moves it before EQ, and other drags land one place off.
+
+**Fix:** Work out the target from the device index stored in each `dev_rects` entry (`dev_rects[k].0`), not the rect's position. Test: with an unknown device in the chain, a drag lands where it is dropped.
+
+### - [ ] 785. Deleting a take lane while recording sends later notes into the wrong take (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-21 04:50 UTC, commit `212d3f62` (Cycle 3 medium review, part 6a)
+
+`src/arrange.rs:1683`: Delete Take Lane does `takes.remove(k)` but leaves `self.take_pass` (each track's current take-lane index) unchanged, and `record_note` only checks `k < tr.takes.len()`. Recording into lane 1 with lane 0 deleted sends notes into the older take now at index 1; recording into lane 2 makes a new lane instead and splits the take.
+
+**Fix:** On removing lane k, drop the track's `take_pass` entry if it equals k and lower it by one if it is greater. Test: delete an earlier lane mid-pass; the notes keep going into the same take.
+
+### - [ ] 786. After a track is moved or a track is inserted, the Ctrl+click clip selection names clips on other tracks (#546's fix doesn't cover it) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-21 04:50 UTC, commit `212d3f62` (Cycle 3 medium review, part 6a)
+
+`src/app.rs:2709`: `move_track` remaps `sel.track()`, `sel.clip()` and `head_sel_at` but not `sel.multi()`, which holds (track index, clip index) pairs; `bounce_selected` (add_track at ti+1) shifts track indices without remapping either. Ctrl+click clips on tracks 1 and 3, drag track 3 above track 1: dragging the selection also moves the clip now at that index on another track.
+
+**Fix:** Map `sel.multi()` through `new_of` in `move_track`; shift it, or clear it, after inserting a track. Test: after a track move the multi selection names the same clips.
+
+### - [ ] 787. Duplicate Return copies the tracks' sends to the copy but not the other returns' sends (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-21 04:50 UTC, commit `212d3f62` (Cycle 3 medium review, part 6a)
+
+`src/session.rs:1937`: `duplicate_return` sizes and fills `sends` only for `self.song.tracks`, while return tracks have sends too (`fix()` resizes `returns[*].sends`); the copy also keeps the original's send row, its send to the original included. Return B sending 50 % into Return A: duplicate A, and B → A Copy is 0, so the copy sounds different from A.
+
+**Fix:** Run the same loop over `self.song.returns` (skipping the new one), and decide what the copy's send to itself and to the original should be. Test: a return feeding A also feeds A's copy at the same level.

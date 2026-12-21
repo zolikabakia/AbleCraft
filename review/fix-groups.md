@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(71).md`](../ISSUES(71).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(77).md`](../ISSUES(77).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-20 21:10 UTC: the open, partly fixed and fixed-but-unverified findings of `ISSUES(71).md` in their groups (fix run 1 marked most of them fixed; 70 of those verified and removed, see `FIXED.md`).
+As of 2026-12-20 21:10 UTC: the open, partly fixed and fixed-but-unverified findings of `ISSUES(77).md` in their groups (fix run 1 marked most of them fixed; 70 of those verified and removed, see `FIXED.md`).
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
@@ -25,7 +25,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #567 (Low - fixed, not yet verified): A macOS build made without SIGN_IDENTITY isn't signed as a bundle, so a shared copy shows as 'damaged'
 - #563 (Low - fixed, not yet verified): The installers call a move between a release and its pre-release an update the wrong way round
 
-## 44. Consolidate and Freeze renders (6 Medium)
+## 44. Consolidate and Freeze renders (7 Medium)
 
 **Shared fix:** Render a clean copy of the track (no group, no delay) and carry every envelope and groove into the result.
 
@@ -35,6 +35,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #777 (Medium): Consolidating audio that starts right on a tempo step renders at the tempo from before the step (#719's fix doesn't cover it)
 - #778 (Medium - held back): Consolidating a long dense looping clip still drops whole notes: the first notes use up the note limit (#750 again)
 - #779 (Medium): Separate Stems puts the default audio track's effects, level and routing on every stem
+- #783 (Medium): Bounce to New Track of a split or trimmed arrangement clip renders the clip from its own start, not the piece
 
 ## 46. Imported and collected files (1 High)
 
@@ -58,7 +59,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #737 (Medium - held back): Rescan Plug-Ins loads every plug-in on the interface thread, the known hanging one too, so it can freeze AbleCraft for good (#652 again)
 - #739 (Medium - held back): Quitting during the first plug-in scan leaves the bundle being loaded on the skip list for good (#652's fix brought it)
 
-## 6. Interface details (1 Medium, 3 Low)
+## 6. Interface details (1 Medium, 6 Low)
 
 **Shared fix:** Small per-widget fixes.
 
@@ -66,6 +67,9 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #531 (Low - fixed, not yet verified): Velocity Ramp uses the old values on the frame they are dragged or reset
 - #424 (Low - fixed, not yet verified): An effect added to an empty drum pad names its chain after the wrong note
 - #758 (Medium - held back): Holding Nudge Up or Down takes the engine lock every frame, so the window stutters (#82, #290 again)
+- #784 (Low): Dragging a device by its title lands one place off when the chain holds a device of an unknown kind
+- #786 (Low): After a track is moved or inserted, the Ctrl+click clip selection names clips on other tracks (#546's fix doesn't cover it)
+- #787 (Low): Duplicate Return copies the tracks' sends to the copy but not the other returns' sends
 
 ## 1. CI workflows (1 High, 1 Medium, 3 Low)
 
@@ -182,3 +186,10 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #774 (Medium): With an attack source chosen, Cycle Blend notes dip in level and click right after the attack sample ends
 - #775 (Medium): Electric Piano high notes give an out-of-tune aliased bell tone
 - #776 (Medium): Wavetable Synth and Cycle Blend upper notes alias: no band-limiting
+
+## 59. Recording targets (1 Medium, 1 Low)
+
+**Shared fix:** Record only into armed tracks, and keep each track's take lane pointing at the same take when lanes are removed.
+
+- #782 (Medium): With Record on, notes are recorded into unarmed MIDI tracks whose Monitor is In
+- #785 (Low): Deleting a take lane while recording sends later notes into the wrong take
