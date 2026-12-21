@@ -540,14 +540,26 @@ impl Studio {
                         return Ok(format!("{} moves nothing now.", t.devices[mi].display_name()));
                     };
                     let target = t.devices.get(di).ok_or(format!("track {ti} has no device {di}"))?;
+                    // (as the device panel offers: not the modulator itself, nor another
+                    // modulator - an LFO on its own rate, or two moving each other, could be
+                    // made only here - #767)
+                    if di == mi {
+                        return Err(format!("a modulator can't move itself: pick another device than {mi}"));
+                    }
+                    if crate::fx::is_modulator(&target.kind) {
+                        return Err(format!("device {di} ({}) is a modulator: modulators move other devices' controls, not each other", target.display_name()));
+                    }
                     let info = target.info().ok_or("that device has no controls")?;
                     let id = ctl.unwrap_or_default();
-                    let k = info.params.iter().position(|p| p.id == id).ok_or_else(|| format!("{id}: the controls are {}", info.params.iter().map(|p| p.id).collect::<Vec<_>>().join(", ")))?;
                     // (a control's number is kept in one byte: past the 256th it would wrap round
-                    // onto another control)
-                    if k > u8::MAX as usize {
-                        return Err(format!("{id} is control {} of this plug-in; a modulator can reach its first 256 controls", k + 1));
-                    }
+                    // onto another control - the panel's `mappable_controls`)
+                    let Some((k, _)) = crate::detail::mappable_controls(info.params).find(|(_, p)| p.id == id) else {
+                        return Err(match info.params.iter().position(|p| p.id == id) {
+                            Some(k) => format!("{id} is control {} of this plug-in; a modulator can reach its first 256 controls", k + 1),
+                            None => format!("{id}: the controls are {}", info.params.iter().map(|p| p.id).collect::<Vec<_>>().join(", ")),
+                        });
+                    };
+                    let k = k as usize;
                     let (uid, tname, pname) = (target.uid, target.display_name(), info.params[k].name);
                     let add = a.get("add").and_then(Value::as_bool).unwrap_or(false);
                     let m = &mut t.devices[mi];
@@ -917,6 +929,31 @@ mod tests {
         assert!(e.contains("frozen"), "{e}");
         assert_eq!(st.song.tracks[t].arrangement.len(), before, "nothing added");
         assert_eq!(st.song.tracks[t].arrangement[0].clip.notes.iter().map(|n| n.pitch).collect::<Vec<_>>(), [60], "nothing changed");
+    }
+
+    /// map_modulator refuses what the device panel doesn't offer: a modulator onto itself, onto
+    /// another modulator; onto another device's control it still maps (#767).
+    #[test]
+    fn map_modulator_refuses_itself_and_other_modulators() {
+        let dir = crate::test_dir::TestDir::new("mcp-767");
+        let mut st = Studio::new(dir.to_path_buf());
+        st.run("new_set", &json!({"tempo": 120})).unwrap();
+        st.run("add_track", &json!({"name": "Keys", "sound": "subtractive_synth"})).unwrap();
+        let t = st.song.tracks.len() - 1;
+        st.run("add_device", &json!({"track": t, "device": "mod_lfo"})).unwrap();
+        st.run("add_device", &json!({"track": t, "device": "mod_lfo"})).unwrap();
+        let lfos: Vec<usize> = st.song.tracks[t].devices.iter().enumerate().filter(|(_, d)| d.kind == "mod_lfo").map(|(i, _)| i).collect();
+        let synth = st.song.tracks[t].devices.iter().position(|d| d.kind == "subtractive_synth").unwrap();
+        let (a, b) = (lfos[0], lfos[1]);
+        let rate = st.song.tracks[t].devices[a].info().unwrap().params[0].id;
+        let e = st.run("map_modulator", &json!({"track": t, "modulator": a, "device": a, "control": rate})).unwrap_err();
+        assert!(e.contains("itself"), "{e}");
+        let e = st.run("map_modulator", &json!({"track": t, "modulator": a, "device": b, "control": rate})).unwrap_err();
+        assert!(e.contains("is a modulator"), "{e}");
+        assert!(st.song.tracks[t].devices[a].mod_target.is_none(), "nothing mapped");
+        let ctl = st.song.tracks[t].devices[synth].info().unwrap().params[0].id;
+        st.run("map_modulator", &json!({"track": t, "modulator": a, "device": synth, "control": ctl})).unwrap();
+        assert!(st.song.tracks[t].devices[a].mod_target.is_some(), "another device's control is still mapped");
     }
 
     /// set_clip_notes with bars on an Arrangement clip makes it play those bars there - not only

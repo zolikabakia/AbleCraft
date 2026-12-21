@@ -58,10 +58,12 @@ practice, but it is not a cryptographic generator.
 
 **Fix:** Accept peers and gossip only from local sources (private, link-local, loopback, CGNAT), and drop or tighten `same_net`; better, send to a gossiped address only after it has answered. Test: a packet from a public source or gossip of public addresses adds no peer.
 
-### - [ ] 767. An assistant's map_modulator can map a modulator onto itself, onto another modulator, or onto controls the Map menu leaves out (Medium)
+### - [x] 767. An assistant's map_modulator can map a modulator onto itself, onto another modulator, or onto controls the Map menu leaves out (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-21 03:50 UTC, commit `a1fb79ae` (Cycle 3 medium review, part 2)
+- **Fixed:** 2026-12-21 04:14 UTC, on top of commit ee2a01e4. The map_modulator tool refuses the modulator itself and any other modulator as a target, as the device panel's Map menu does, and finds the control through the panel's mappable_controls (its first 256)
+- **To verify:** mcp::tests::map_modulator_refuses_itself_and_other_modulators (runs the tool through Studio::run: fails without the fix, an LFO mapped onto its own Rate)
 
 `src/mcp.rs:542`: The device panel offers only `x.uid != me && !is_modulator(&x.kind)` targets filtered by `mappable_controls`; the tool takes any device index and control id. `map_modulator {track:0, modulator:2, device:2, control:"rate"}` maps an LFO onto its own rate, and LFO A to B plus B to A builds a cycle; neither can be made in the interface, and both reach the engine.
 
