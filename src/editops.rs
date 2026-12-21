@@ -38,6 +38,33 @@ mod consolidate_tests {
             assert!((c.envelopes[0].value_at(t) - 0.3).abs() < 1e-6, "at {t}");
         }
     }
+
+    /// The piece of a long looping clip split near its end plays every note of each pass it
+    /// holds: the passes before it, never heard, used up the note limit and the later notes were
+    /// dropped (#750).
+    #[test]
+    fn a_late_piece_of_a_long_loop_keeps_its_notes() {
+        let mut c = Clip::midi("loop", [0, 0, 0], 1.0);
+        c.looping = true;
+        c.notes = (0..64).map(|k| n(40 + (k % 40) as u8, k as f64 / 64.0, 1.0 / 128.0)).collect();
+        // the clip running 2,000 beats, cut at 1,990: the piece holds its last 10 passes
+        let mut piece = ArrClip::new(1990.0, 10.0, c);
+        piece.offset = 1990.0;
+        let notes = arr_clip_notes(&piece);
+        assert_eq!(notes.len(), 64 * 10, "every note of each of the ten passes");
+        assert_eq!(arr_point_times(&piece, 0.5).len(), 10, "an envelope point on each pass too");
+    }
+}
+
+/// A looping note's first pass at or just before `offset` (where a split piece starts in its
+/// clip), from its first loop pass at `el` and the loop's `span`: the passes before it are never
+/// heard, and walking them used up the note limit - a piece near the end of a long loop lost its
+/// notes (#750).
+fn first_heard_pass(el: f64, span: f64, offset: f64) -> f64 {
+    if offset <= el || span <= 0.0 {
+        return el;
+    }
+    el + ((offset - el) / span).floor() * span
 }
 
 /// The notes an arrangement clip plays, on its own timeline (beats from where it starts on the
@@ -69,7 +96,7 @@ pub fn arr_clip_notes(a: &ArrClip) -> Vec<Note> {
             put(n, p - st, first_end - p);
         }
         if c.looping && p >= ls - 1e-9 && p < le {
-            let mut el = (le - st) + (p - ls);
+            let mut el = first_heard_pass((le - st) + (p - ls), span, a.offset);
             // (at most 100,000 notes: a huge length from a file can't make billions)
             while el - a.offset < a.len && passes < crate::transform::MAX_GEN_NOTES {
                 put(n, el, le - p);
@@ -103,7 +130,7 @@ fn arr_point_times(a: &ArrClip, p: f64) -> Vec<f64> {
         put(p - st);
     }
     if c.looping && p >= ls - 1e-9 && p < le {
-        let mut el = (le - st) + (p - ls);
+        let mut el = first_heard_pass((le - st) + (p - ls), span, a.offset);
         let mut passes = 0;
         while el - a.offset < a.len && passes < crate::transform::MAX_GEN_NOTES {
             put(el);

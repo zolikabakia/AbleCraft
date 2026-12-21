@@ -40,10 +40,12 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 **Fix:** Carry the frozen original's clips and lanes in the chunk and paste them into `t.frozen`, as delete_time_in and insert_time_in recurse into it; a test.
 
-### - [ ] 750. Consolidating a split piece of a long looping clip drops notes: unheard passes before the offset use up the note limit (Medium)
+### - [x] 750. Consolidating a split piece of a long looping clip drops notes: unheard passes before the offset use up the note limit (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-20 23:45 UTC, commit `f2493cbc` (medium review of part 5, cycle 2, files as they stand)
+- **Fixed:** 2026-12-21 00:52 UTC, on top of commit f858b7d9. arr_clip_notes and arr_point_times start each looping note's (and envelope point's) passes at the first one at or just before the piece's offset (first_heard_pass, jumping whole loop spans), so the note limit counts only passes the piece can play
+- **To verify:** editops::consolidate_tests::a_late_piece_of_a_long_loop_keeps_its_notes (a 64-note 1-beat loop over 2,000 beats cut at 1,990: 500 notes instead of 640 with the old walk from the clip's start)
 
 `src/editops.rs:64`: `arr_clip_notes` shares one `passes` limit (MAX_GEN_NOTES) across all notes, and passes before the clip's `offset` (never heard) count too. Example: a 1-beat looping clip with 64 notes over 2000 beats, split near the end (offset about 1990): each note walks about 1990 unheard passes, the 100,000 limit runs out after about 50 notes, and Consolidate silently drops the rest's repeats. `arr_point_times` (line 106) has the same walk.
 
