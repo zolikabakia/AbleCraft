@@ -3479,6 +3479,8 @@ pub struct TimeChunk {
     /// (track uid - the returns' and the Main track's too - clips with starts relative to the
     /// range start, and each automation lane's points by what the lane controls)
     pub tracks: Vec<ChunkTrack>,
+    /// The frozen tracks' kept originals' part, by their track's uid (#749)
+    pub frozen: Vec<ChunkTrack>,
     /// The range's time signature changes and locators (relative to its start)
     pub sigs: Vec<SigChange>,
     /// Each track's take lanes in the range: per lane, its clips and comped ranges (relative to
@@ -3816,36 +3818,63 @@ fn insert_time_in(t: &mut Track, at: f64, len: f64) {
     }
 }
 
+/// One track's part of `[a, a+len)` for a `TimeChunk` (kept under `uid`): its clips and each
+/// lane's points, with the values at the range's edges, so the pasted piece starts and ends as
+/// the original did.
+fn piece_of(t: &Track, uid: u64, a: f64, len: f64) -> ChunkTrack {
+    let b = a + len;
+    let pts = t
+        .auto
+        .iter()
+        .filter(|l| !l.points.is_empty())
+        .map(|l| {
+            // (after a step that sits on the start, the value after it - #719)
+            let mut v = vec![AutoPoint { beat: 0.0, value: l.value_after(a), curve: 0.0 }];
+            v.extend(l.points.iter().filter(|p| p.beat > a + 1e-9 && p.beat < b - 1e-6).map(|p| AutoPoint { beat: p.beat - a, ..*p }));
+            v.push(AutoPoint { beat: (len - 1e-6).max(0.0), value: l.value_at(b), curve: 0.0 });
+            // (each piece keeps its bend; those the edges cut, the bend of what was cut - #665)
+            for k in 0..v.len() - 1 {
+                v[k].curve = l.piece_curve(v[k].beat + a, v[k + 1].beat + a);
+            }
+            (l.target, v)
+        })
+        .collect();
+    (uid, clips_in(&t.arrangement, a, b), pts)
+}
+
+/// A `TimeChunk` piece pasted into track `t` at `at` (up to `end`), into the gap `insert_time`
+/// opened.
+fn paste_piece(t: &mut Track, at: f64, end: f64, piece: &ChunkTrack) {
+    let (_, clips, lanes) = piece;
+    for c in clips {
+        let mut c = c.clone();
+        c.start += at;
+        // (a pasted clip is a new clip, wherever it lands - before the original too)
+        c.clip.id = new_clip_id();
+        t.arrangement.push(c);
+    }
+    for (target, pts) in lanes {
+        if pts.is_empty() {
+            continue;
+        }
+        let l = t.ensure_auto(*target, end);
+        // (the pasted piece replaces the held gap `insert_time` left)
+        l.points.retain(|p| !(p.beat >= at && p.beat < end));
+        l.points.extend(pts.iter().map(|p| AutoPoint { beat: p.beat + at, ..*p }));
+        l.points.sort_by(|x, y| x.beat.total_cmp(&y.beat));
+    }
+    t.arrangement.sort_by(|x, y| x.start.total_cmp(&y.start));
+}
+
 impl Song {
     /// Copies `[a, a+len)` of every track (clips and automation; the returns' and the Main
     /// track's automation - tempo too - included).
     pub fn copy_time(&self, a: f64, len: f64) -> TimeChunk {
         let b = a + len;
-        let tracks = self
-            .all_tracks()
-            .map(|t| {
-                // (with the values at the range's edges, so the pasted piece starts and ends as
-                // the original did)
-                let pts = t
-                    .auto
-                    .iter()
-                    .filter(|l| !l.points.is_empty())
-                    .map(|l| {
-                        // (after a step that sits on the start, the value after it - #719)
-                        let mut v = vec![AutoPoint { beat: 0.0, value: l.value_after(a), curve: 0.0 }];
-                        v.extend(l.points.iter().filter(|p| p.beat > a + 1e-9 && p.beat < b - 1e-6).map(|p| AutoPoint { beat: p.beat - a, ..*p }));
-                        v.push(AutoPoint { beat: (len - 1e-6).max(0.0), value: l.value_at(b), curve: 0.0 });
-                        // (each piece keeps its bend; those the edges cut, the bend of what was
-                        // cut - #665)
-                        for k in 0..v.len() - 1 {
-                            v[k].curve = l.piece_curve(v[k].beat + a, v[k + 1].beat + a);
-                        }
-                        (l.target, v)
-                    })
-                    .collect();
-                (t.uid, clips_in(&t.arrangement, a, b), pts)
-            })
-            .collect();
+        let tracks = self.all_tracks().map(|t| piece_of(t, t.uid, a, len)).collect();
+        // (and each frozen track's kept original, by its track's id: Copy and Paste Time left it
+        // a silent gap, which Unfreeze brought back - #749)
+        let frozen = self.all_tracks().filter_map(|t| t.frozen.as_deref().map(|f| piece_of(f, t.uid, a, len))).collect();
         // (with the signature in force at its start, so it is pasted in that one)
         let (num, den) = self.sig_at(a);
         let mut sigs: Vec<SigChange> = vec![SigChange { beat: 0.0, num, den }];
@@ -3870,7 +3899,7 @@ impl Song {
                 (t.uid, lanes)
             })
             .collect();
-        TimeChunk { len, tracks, sigs, locators, takes }
+        TimeChunk { len, tracks, frozen, sigs, locators, takes }
     }
 
     /// Removes `[a, a+len)` from every track - the returns, the Main track (its tempo lane),
@@ -3947,26 +3976,15 @@ impl Song {
                 }
             }
         }
-        for (uid, clips, lanes) in &chunk.tracks {
-            let Some(t) = self.all_tracks_mut().find(|t| t.uid == *uid) else { continue };
-            for c in clips {
-                let mut c = c.clone();
-                c.start += at;
-                // (a pasted clip is a new clip, wherever it lands - before the original too)
-                c.clip.id = new_clip_id();
-                t.arrangement.push(c);
-            }
-            for (target, pts) in lanes {
-                if pts.is_empty() {
-                    continue;
-                }
-                let l = t.ensure_auto(*target, end);
-                // (the pasted piece replaces the held gap `insert_time` left)
-                l.points.retain(|p| !(p.beat >= at && p.beat < end));
-                l.points.extend(pts.iter().map(|p| AutoPoint { beat: p.beat + at, ..*p }));
-                l.points.sort_by(|x, y| x.beat.total_cmp(&y.beat));
-            }
-            t.arrangement.sort_by(|x, y| x.start.total_cmp(&y.start));
+        for piece in &chunk.tracks {
+            let Some(t) = self.all_tracks_mut().find(|t| t.uid == piece.0) else { continue };
+            paste_piece(t, at, end, piece);
+        }
+        // (a frozen track's kept original gets its own piece, so Unfreeze brings back the
+        // pasted part, not the silent gap `insert_time` left - #749)
+        for piece in &chunk.frozen {
+            let Some(fz) = self.all_tracks_mut().find(|t| t.uid == piece.0).and_then(|t| t.frozen.as_deref_mut()) else { continue };
+            paste_piece(fz, at, end, piece);
         }
         // the range's time signature changes and locators come with it
         let end = at + chunk.len;
@@ -6438,6 +6456,26 @@ mod frozen_time_tests {
         assert_eq!((s.tracks[t].arrangement[0].start, fz(&s)), (48.0, 48.0));
         s.delete_time(0.0, 8.0);
         assert_eq!((s.tracks[t].arrangement[0].start, fz(&s)), (40.0, 40.0));
+    }
+
+    /// Duplicate Time (Copy and Paste Time) on a frozen track copies its kept original's part
+    /// too: Unfreeze brings back the copy, not a silent gap (#749).
+    #[test]
+    fn duplicate_time_reaches_a_frozen_tracks_original() {
+        let mut s = Song::empty();
+        let t = s.add_track(TrackKind::Midi, 0);
+        let mut orig = s.tracks[t].clone();
+        orig.arrangement.push(ArrClip::new(0.0, 4.0, Clip::midi("notes", [0, 0, 0], 4.0)));
+        orig.auto.push(AutoLane { target: AutoTarget::Volume, points: vec![AutoPoint { beat: 0.0, value: 0.2, curve: 0.0 }, AutoPoint { beat: 4.0, value: 0.8, curve: 0.0 }], unlinked: 0.0 });
+        s.tracks[t].frozen = Some(Box::new(orig));
+        s.tracks[t].arrangement.push(ArrClip::new(0.0, 4.0, Clip::midi("render", [0, 0, 0], 4.0)));
+        s.duplicate_time(0.0, 4.0);
+        let fz = s.tracks[t].frozen.as_ref().unwrap();
+        let starts: Vec<(f64, String)> = fz.arrangement.iter().map(|a| (a.start, a.clip.name.clone())).collect();
+        assert_eq!(starts, vec![(0.0, "notes".to_string()), (4.0, "notes".to_string())], "the kept original's clip copied after itself");
+        let v = fz.auto[0].value_at(6.0);
+        assert!((v - 0.5).abs() < 0.01, "its automation copied too: {v}");
+        assert_eq!(s.tracks[t].arrangement.len(), 2, "the render as well");
     }
 }
 

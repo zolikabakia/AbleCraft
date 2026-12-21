@@ -29,10 +29,12 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 **Fix:** After `self.devices.remove(di)`, call `forget_devices(self, &[rk.uid])` (the chains' devices keep their ids); a test.
 
-### - [ ] 749. Copy, Paste and Duplicate Time leave a frozen track's kept original out of step (#520 covers only Delete and Insert Time) (Medium)
+### - [x] 749. Copy, Paste and Duplicate Time leave a frozen track's kept original out of step (#520 covers only Delete and Insert Time) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-20 23:45 UTC, commit `f2493cbc` (medium review of part 5, cycle 2, files as they stand)
+- **Fixed:** 2026-12-21 00:48 UTC, on top of commit edc5913e. Copy Time keeps each frozen track's kept original's part of the range in the chunk (TimeChunk::frozen, by its track's id), and Paste Time (so Duplicate and Cut/Paste Time) pastes it into the kept original, into the gap insert_time opened there; the per-track copy and paste are shared helpers (piece_of, paste_piece)
+- **To verify:** model::frozen_time_tests::duplicate_time_reaches_a_frozen_tracks_original (fails without pasting into the kept original: Unfreeze would bring back a gap)
 
 `src/model.rs:3802`: `copy_time` copies only `t.arrangement` and `paste_time` pastes only into it; the frozen original just gets the empty gap from `insert_time_in`. Example: Duplicate Time over bars 1-4 on a frozen track: the frozen audio is duplicated, the kept original gets a silent 4-bar gap, and Unfreeze brings back silence where the copy should be.
 

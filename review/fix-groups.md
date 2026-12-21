@@ -176,7 +176,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Edits of time and loops treat a frozen track's kept original and a clip's End marker the way Delete and Insert Time do.
 
-- #749 (Medium): Copy, Paste and Duplicate Time leave a frozen track's kept original out of step (#520 covers only Delete and Insert Time)
+- #749 (Medium - fixed, not yet verified): Copy, Paste and Duplicate Time leave a frozen track's kept original out of step (#520 covers only Delete and Insert Time)
 - #751 (Medium - held back): Duplicate Loop on a clip that doesn't loop, with its End marker before its length, plays the never-heard part between the halves (#663's fix brought it)
 
 ## 54. Solo (2 Medium)
