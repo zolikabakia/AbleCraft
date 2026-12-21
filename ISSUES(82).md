@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 710 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 37 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 38 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 42 | Nothing to verify yet |
+| Open, not fixed (here) | 41 | Nothing to verify yet |
 | Numbered findings | 792 | 710 fully verified (90 %) |
 
 Separately:
@@ -285,7 +285,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 761 | Audio engine | Medium | Stems of a Set with a tempo lane come out at the fixed Set tempo, out of step with the arrangement | Fixed, not yet verified | 2026-12-21 03:35 | 2026-12-21 03:53 |  |
 | 762 | Audio engine | Medium | With Delay Compensation on, a sidechained effect on the Main track gets its key too early | Fixed, not yet verified | 2026-12-21 03:35 | 2026-12-21 04:02 |  |
 | 763 | Audio engine | Medium | A sidechained effect in a rack chain after an External Audio Effect gets its key late by the round trip; one in a kit's return chain gets no lag at all | Fixed, not yet verified | 2026-12-21 03:35 | 2026-12-21 04:02 |  |
-| 764 | Audio engine | Medium | A rack chain with a plug-in that can't load makes the rack's macros move the wrong devices | Open | 2026-12-21 03:35 |  |  |
+| 764 | Audio engine | Medium | A rack chain with a plug-in that can't load makes the rack's macros move the wrong devices | Fixed, not yet verified | 2026-12-21 03:35 | 2026-12-21 04:09 |  |
 | 765 | Audio engine | Low | After a caught engine panic, Solo stops working until the next sync and every track is heard (#756's fix) | Open | 2026-12-21 03:35 |  |  |
 | 737 | Security and network | Medium | Rescan Plug-Ins loads every plug-in on the interface thread, the known hanging one too, so it can freeze AbleCraft for good (#652 again) | Open (held back: came back after a fix) | 2026-12-20 23:05 |  |  |
 | 739 | Security and network | Medium | Quitting during the first plug-in scan leaves the bundle being loaded on the skip list for good (#652's fix brought it) | Open (held back: came back after a fix) | 2026-12-20 23:05 |  |  |

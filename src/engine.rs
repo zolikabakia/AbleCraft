@@ -5504,7 +5504,19 @@ fn sync_devices_from(old: &mut Vec<DevRt>, devices: &[Device], sr: f32, offline:
                         (c.lag, c.lag_pos) = l;
                     }
                     if d.is_rack() {
-                        dr.macro_maps = d.macro_maps.clone();
+                        // (each map pointed at the running device by its id: one that can't load
+                        // here - a plug-in not installed - is left out of the running chain, and
+                        // by place the macros moved the devices after it - #764; a map to the
+                        // missing one moves nothing)
+                        dr.macro_maps = d
+                            .macro_maps
+                            .iter()
+                            .filter_map(|m| {
+                                let uid = d.chains.get(m.chain)?.devices.get(m.dev)?.uid;
+                                let at = dr.chains.get(m.chain)?.devs.iter().position(|x| x.uid == uid)?;
+                                Some(crate::model::MacroMap { dev: at, ..*m })
+                            })
+                            .collect();
                         dr.instrument = d.rack_has_instrument();
                     }
                 }
@@ -9468,6 +9480,33 @@ mod routing_engine_tests {
         c.warp = false;
         assert!((hz(&c) - 440.0).abs() < 10.0, "unwarped {}", hz(&c));
         assert!((hzp(&c, 2.0) - 880.0).abs() < 15.0, "unwarped transposed {}", hzp(&c, 2.0));
+    }
+
+    /// A rack chain whose first device is a plug-in that can't load here: Macro 1 still moves
+    /// the Auto Filter it was mapped to, not the reverb that slid into its place (#764).
+    #[test]
+    fn a_macro_moves_its_device_after_one_that_cant_load() {
+        let (mut s, ua, _, _) = set();
+        // a chain [a plug-in not installed here, Auto Filter, Room Reverb]
+        let mut missing = s.device("auto_filter").unwrap();
+        missing.kind = "vst3:01EFCDAB8291EBFA566D624153675854".into();
+        missing.params = vec![];
+        let filter = s.device("auto_filter").unwrap();
+        let verb = s.device("room_reverb").unwrap();
+        let (fu, vu) = (filter.uid, verb.uid);
+        let mut rack = s.device("rack").expect("rack");
+        rack.chains = vec![crate::model::Chain { name: "FX".into(), devices: vec![missing, filter, verb], ..Default::default() }];
+        // Macro 1 all the way up, mapped across the Auto Filter's first control (device 1)
+        rack.set("macro1", 127.0);
+        rack.macro_maps = vec![crate::model::MacroMap { mac: 0, chain: 0, dev: 1, param: 0, lo: 0.0, hi: 1.0 }];
+        s.tracks[0].devices = vec![rack];
+        let mut rt = Rt::new(&s, 48_000.0);
+        rt.render(480);
+        let devs = &rt.tracks[&ua].devs[0].chains[0].devs;
+        assert_eq!(devs.iter().map(|d| d.uid).collect::<Vec<_>>(), vec![fu, vu], "the plug-in that can't load is left out");
+        let top = devs[0].plugin.info().params[0].max;
+        assert!((devs[0].cache[0] - top).abs() < 1e-3, "the macro moved the Auto Filter: {}", devs[0].cache[0]);
+        assert_eq!(rt.tracks[&ua].devs[0].macro_maps[0].dev, 0, "the map points at the Auto Filter's place in the running chain");
     }
 
     #[test]

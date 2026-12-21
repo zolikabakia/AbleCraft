@@ -75,10 +75,12 @@ count a busy lock as an input underrun.
 
 **Fix:** Inside chains advance `at` with `inner_latency(d, sr)`, and recurse into `d.returns` too. Test: a keyed effect after ext_fx in a chain gets the same lag as without it; one in a kit return gets its lag.
 
-### - [ ] 764. A rack chain with a plug-in that can't load makes the rack's macros move the wrong devices (Medium)
+### - [x] 764. A rack chain with a plug-in that can't load makes the rack's macros move the wrong devices (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-21 03:35 UTC, commit `bcb24c04` (Cycle 3 medium review, part 1)
+- **Fixed:** 2026-12-21 04:09 UTC, on top of commit a32d076d. When a rack syncs, each macro map is pointed at its device's place in the running chain, found by the device's id (a device that can't load here is left out of the running chain); a map to a device that didn't load moves nothing
+- **To verify:** engine::routing_engine_tests::a_macro_moves_its_device_after_one_that_cant_load (renders the rack through Rt: fails without the fix, the Auto Filter not moved)
 
 `src/engine.rs:6109`: `sync_devices_from` skips a device whose `fx::create` returns None (line 5288), so a chain's runtime `devs` is shorter than the model's, while `process_rack` still indexes it with the model's position (`c.devs.get_mut(m.dev)`). In a chain [VST synth not installed here, Auto Filter, Reverb] with Macro 1 on Reverb's Dry/Wet (dev 2), `get_mut(2)` finds nothing, and a map to dev 1 drives Reverb instead of Auto Filter, possibly on a parameter index that means something else there.
 
