@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(85).md`](../ISSUES(85).md).
+progress and the Work list of every finding are in [`ISSUES(88).md`](../ISSUES(88).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 
@@ -215,3 +215,36 @@ progress and the Work list of every finding are in [`ISSUES(85).md`](../ISSUES(8
 **Fix:** Delete removes every selected clip as one Undo step. **Test:** select three clips, press Delete: all three are gone; one Undo brings all three back.
 
 **How to check (the person, 2026-12-21):** with Ableton running, the builder may use a script that moves the mouse and clicks, open Ableton's demo project and observe how its Session view behaves, through screenshots only (clean room: observing the running program is allowed; never read Ableton's files or code, never copy its artwork). Compare with AbleCraft's own `--screenshot` and a test through the real mouse path.
+
+### - [ ] 796. Arrangement view: dragging a box over several clips does not select or highlight them (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-21 13:30 UTC, commit `af376c84` (the person's report: "when dragging over multiple clips they aren't highlighted, they cannot be dragged like a group, deleting only works one by one", corrected the same day: "I meant the Arrangement view, not the Session view"); #793-795 are the same in the Session view
+
+`src/arrange.rs` (the Arrangement view): a drag over several clips (across tracks and time) leaves them unselected and unhighlighted.
+
+**Fix:** A box drag in the Arrangement view selects and highlights every clip it covers (as Live does; check its behaviour first). **Test:** drive the drag with simulated mouse input: the covered clips are selected and drawn highlighted.
+
+**How to check (the person, 2026-12-21):** with Ableton running, the builder may use a script that moves the mouse and clicks, open Ableton's demo project and observe how its Arrangement view behaves, through screenshots only (clean room: observing the running program is allowed; never read Ableton's files or code, never copy its artwork). Compare with AbleCraft's own screenshots and a test through the Arrangement view with simulated mouse input.
+
+### - [ ] 797. Arrangement view: several selected clips cannot be dragged as a group (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-21 13:30 UTC, commit `af376c84` (the person's report: "when dragging over multiple clips they aren't highlighted, they cannot be dragged like a group, deleting only works one by one", corrected the same day: "I meant the Arrangement view, not the Session view"); #793-795 are the same in the Session view
+
+`src/arrange.rs` (the Arrangement view): with several clips selected, dragging one moves only that clip.
+
+**Fix:** Dragging any selected clip moves the whole selection by the same time and track offset (Ctrl copies), as one Undo step. **Test:** select three clips, drag one with simulated mouse input: all three move; one Undo puts them back.
+
+**How to check (the person, 2026-12-21):** with Ableton running, the builder may use a script that moves the mouse and clicks, open Ableton's demo project and observe how its Arrangement view behaves, through screenshots only (clean room: observing the running program is allowed; never read Ableton's files or code, never copy its artwork). Compare with AbleCraft's own screenshots and a test through the Arrangement view with simulated mouse input.
+
+### - [ ] 798. Arrangement view: Delete removes only one clip at a time, not the whole selection (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-21 13:30 UTC, commit `af376c84` (the person's report: "when dragging over multiple clips they aren't highlighted, they cannot be dragged like a group, deleting only works one by one", corrected the same day: "I meant the Arrangement view, not the Session view"); #793-795 are the same in the Session view
+
+`src/arrange.rs` (the Arrangement view): with several clips selected, Delete (and the clip menu's Delete) removes only one clip.
+
+**Fix:** Delete removes every selected clip as one Undo step. **Test:** select three clips, press Delete: all three are gone; one Undo brings all three back.
+
+**How to check (the person, 2026-12-21):** with Ableton running, the builder may use a script that moves the mouse and clicks, open Ableton's demo project and observe how its Arrangement view behaves, through screenshots only (clean room: observing the running program is allowed; never read Ableton's files or code, never copy its artwork). Compare with AbleCraft's own screenshots and a test through the Arrangement view with simulated mouse input.

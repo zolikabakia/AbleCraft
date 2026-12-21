@@ -5,7 +5,7 @@ The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
 Every finding is in one of two lists:
 
-- **This file (`ISSUES(85).md`) and `review/`:** every finding not yet shown to be solved: open,
+- **This file (`ISSUES(88).md`) and `review/`:** every finding not yet shown to be solved: open,
   fixed in part, or fixed and not yet verified. This file has the rules and the Work list, one
   row per finding; each finding's full write-up is in its category's file under `review/`.
 - **[`FIXED.md`](FIXED.md):** every finding that is fixed and verified, with how it was verified.
@@ -20,8 +20,8 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 | Fixed and verified (in `FIXED.md`) | 710 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
 | Fixed, not yet verified (here) | 62 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 20 | Nothing to verify yet |
-| Numbered findings | 795 | 710 fully verified (89 %) |
+| Open, not fixed (here) | 23 | Nothing to verify yet |
+| Numbered findings | 798 | 710 fully verified (89 %) |
 
 Separately:
 
@@ -266,8 +266,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-21 the list holds 5 High, 53 Medium and 26 Low findings
-and 1 Info: 20 open, 3 fixed in part and 62 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-21 the list holds 5 High, 56 Medium and 26 Low findings
+and 1 Info: 23 open, 3 fixed in part and 62 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -320,6 +320,9 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 793 | Interface | Medium | Session view: dragging a box over several clips does not select or highlight them | Open | 2026-12-21 07:52 |  |  |
 | 794 | Interface | Medium | Session view: several selected clips cannot be dragged as a group | Open | 2026-12-21 07:52 |  |  |
 | 795 | Interface | Medium | Session view: Delete removes only one clip at a time, not the whole selection | Open | 2026-12-21 07:52 |  |  |
+| 796 | Interface | Medium | Arrangement view: dragging a box over several clips does not select or highlight them | Open | 2026-12-21 13:30 |  |  |
+| 797 | Interface | Medium | Arrangement view: several selected clips cannot be dragged as a group | Open | 2026-12-21 13:30 |  |  |
+| 798 | Interface | Medium | Arrangement view: Delete removes only one clip at a time, not the whole selection | Open | 2026-12-21 13:30 |  |  |
 | 609 | Files | Medium | The shared mimeinfo.cache and the other Linux registration files are rewritten in place, so a crash can leave them half-written | Fixed, not yet verified | 2026-12-12 13:10 | 2026-12-13 01:30 |  |
 | 713 | Files | Medium | Export Portable Set leaves plug-ins on return tracks, Main and group tracks unfrozen, though it promises a Set that plays without them | Fixed in part (plug-ins named; rendering them needs the person's choice, see its section) | 2026-12-20 10:42 | 2026-12-20 16:03 |  |
 | 770 | Files | Medium | An SFZ file with a huge offset, end or loop_end overflows: a panic in debug builds, the wrong part of the sample in release, on the audio thread | Fixed, not yet verified | 2026-12-21 04:05 | 2026-12-21 05:01 |  |
