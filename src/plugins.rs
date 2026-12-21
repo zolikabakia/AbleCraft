@@ -220,6 +220,23 @@ mod scan_guard {
     pub fn forget(dir: &Path) {
         let _ = std::fs::remove_file(skip_file(dir));
     }
+
+    /// How long a bundle may take to load before an orderly quit counts it as hung.
+    pub const HUNG_AFTER: std::time::Duration = std::time::Duration::from_secs(60);
+
+    /// An orderly quit: a scan's note of the bundle it was loading goes when that load began
+    /// less than `HUNG_AFTER` ago - the quit cut it short, it didn't hang - so the next start
+    /// doesn't leave the bundle out of every scan (the note, kept, did - #739). A load going on
+    /// longer is kept: that bundle hung.
+    pub fn quitting(dir: &Path) {
+        for host in ["clap", "vst3"] {
+            let m = marker(dir, host);
+            let fresh = std::fs::metadata(&m).and_then(|md| md.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age < HUNG_AFTER);
+            if fresh {
+                let _ = std::fs::remove_file(&m);
+            }
+        }
+    }
 }
 
 /// Whether `id` names a hosted plug-in rather than a built-in device.
@@ -505,6 +522,47 @@ fn list_in(st: &'static PluginList, saved: impl FnOnce() -> Option<Vec<PluginEnt
     vec![]
 }
 
+/// Rescan Plug-Ins (Settings, a folder added): the scan - which loads every plug-in binary,
+/// the bundles left out for hanging an earlier scan too - runs on a thread of its own, under the
+/// same "scanning" flag as the first scan, so plug-ins wait (`create`, `info`) while it runs and
+/// it never runs beside another scan. It ran in the Settings frame and could freeze the window
+/// for good, and beside the first scan fought it for the hosts and was overwritten by its older
+/// list (#737). False when a scan already runs. `take_rescan_done` gives how many it found.
+pub fn rescan_in_background() -> bool {
+    rescan_in(&LIST, || scan_hosted(true))
+}
+
+/// How many plug-ins the last background rescan found, not yet said (`usize::MAX`: none).
+static RESCAN_DONE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(usize::MAX);
+
+/// The background rescan that ended since last asked: how many plug-ins it found.
+pub fn take_rescan_done() -> Option<usize> {
+    let n = RESCAN_DONE.swap(usize::MAX, Ordering::AcqRel);
+    (n != usize::MAX).then_some(n)
+}
+
+/// `rescan_in_background` for `st`, with `scan` making the list.
+fn rescan_in(st: &'static PluginList, scan: fn() -> Vec<PluginEntry>) -> bool {
+    if st.scanning.swap(true, Ordering::AcqRel) {
+        return false;
+    }
+    let started = std::thread::Builder::new().name("plug-in rescan".into()).spawn(move || {
+        // (a scan that panics leaves an empty list, not one that waits for good)
+        let v = std::panic::catch_unwind(scan).unwrap_or_default();
+        RESCAN_DONE.store(v.len(), Ordering::Release);
+        if let Ok(mut g) = st.list.lock() {
+            *g = Some(v);
+        }
+        st.scanning.store(false, Ordering::Release);
+    });
+    if let Err(e) = started {
+        log::warn!("couldn't start the plug-in rescan: {e}");
+        st.scanning.store(false, Ordering::Release);
+        return false;
+    }
+    true
+}
+
 /// A hosted plug-in's parameter table (loads the plug-in binary the first time).
 pub fn info(id: &str) -> Option<&'static PluginInfo> {
     #[cfg(test)]
@@ -682,6 +740,13 @@ pub fn shutdown_hosting() {
 /// The way out of every mode (the window, the command-line modes): release the hosts, and when
 /// a plug-in binary was loaded end the process at once with `code` (see below); else return.
 pub fn finish(code: i32) {
+    finish_at(&crate::prefs::app_dir(), code);
+}
+
+/// `finish`, with AbleCraft's folder `dir` (where a scan keeps its notes).
+fn finish_at(dir: &std::path::Path, code: i32) {
+    // (a scan cut short by this quit didn't hang: its bundle isn't left out next time - #739)
+    scan_guard::quitting(dir);
     shutdown_hosting();
     if hosted_loaded() {
         finish_without_teardown(code);
@@ -793,6 +858,56 @@ mod tests {
     /// With no saved list, the first scan runs on a thread of its own: a scan that hangs (a
     /// plug-in stuck while it loads) leaves the window going, with an empty list until the scan
     /// ends, and is started once however often the list is asked for (#652).
+    /// Rescan runs on a thread of its own, under the scanning flag: the window isn't held up
+    /// by a scan that hangs, plug-ins wait while it runs, and a second Rescan doesn't start
+    /// beside it; when it ends the list is its own and its count is there to say (#737).
+    #[test]
+    fn a_rescan_never_holds_up_the_window() {
+        use std::sync::atomic::AtomicBool;
+        use std::time::{Duration, Instant};
+        static ST: PluginList = PluginList { list: std::sync::Mutex::new(None), scanning: AtomicBool::new(false) };
+        static GO: AtomicBool = AtomicBool::new(false);
+        fn hanging_scan() -> Vec<PluginEntry> {
+            // (stuck until let go - or 3 s, so the test ends even when the scan holds it up)
+            let t = Instant::now();
+            while !GO.load(Ordering::SeqCst) && t.elapsed() < Duration::from_secs(3) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            vec![PluginEntry { id: "clap:test.rescan".into(), name: "Rescanned".into(), vendor: String::new(), format: "CLAP", category: "Special", path: String::new(), version: String::new() }]
+        }
+        let t0 = Instant::now();
+        assert!(rescan_in(&ST, hanging_scan), "the rescan starts");
+        assert!(t0.elapsed() < Duration::from_secs(1), "the window isn't held up: {:?}", t0.elapsed());
+        assert!(ST.scanning.load(Ordering::Acquire), "plug-ins wait while it runs");
+        assert!(!rescan_in(&ST, hanging_scan), "a second one doesn't start beside it");
+        GO.store(true, Ordering::SeqCst);
+        let t = Instant::now();
+        while ST.scanning.load(Ordering::Acquire) && t.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(ST.list.lock().unwrap().as_ref().map(|v| v.len()), Some(1), "its list");
+        assert_eq!(take_rescan_done(), Some(1), "its count to say");
+    }
+
+    /// An orderly quit during a scan: the bundle being loaded moments ago isn't left out of the
+    /// next start's scans; one loading for longer than a minute (it hung) still is (#739).
+    #[test]
+    fn quitting_during_a_scan_leaves_out_only_a_hung_bundle() {
+        let td = crate::test_dir::TestDir::new("scan-quit");
+        let dir = td.join("home");
+        std::fs::create_dir_all(&dir).unwrap();
+        // a CLAP load begun just now, a VST3 load begun ten minutes ago
+        scan_guard::note(&dir, "clap", Some(std::path::Path::new("C:/Plugins/Fresh.clap")));
+        scan_guard::note(&dir, "vst3", Some(std::path::Path::new("C:/Plugins/Hung.vst3")));
+        let old = std::fs::File::options().write(true).open(dir.join("plugin-scan-vst3.loading")).unwrap();
+        old.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(600)).unwrap();
+        drop(old);
+        finish_at(&dir, 0);
+        let skip = scan_guard::take_hung(&dir);
+        assert!(!skip.contains(&std::path::PathBuf::from("C:/Plugins/Fresh.clap")), "the load the quit cut short isn't left out: {skip:?}");
+        assert!(skip.contains(&std::path::PathBuf::from("C:/Plugins/Hung.vst3")), "the one that hung still is: {skip:?}");
+    }
+
     #[test]
     fn the_first_scan_never_holds_up_the_window() {
         use std::sync::atomic::{AtomicBool, AtomicUsize};

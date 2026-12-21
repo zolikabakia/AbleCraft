@@ -8227,6 +8227,10 @@ impl eframe::App for App {
         self.handle_drop(&ctx);
         // (a Set being opened on a worker: in place when it has arrived - #799)
         self.poll_opening(&ctx);
+        // (a plug-in rescan running on a thread of its own: said when it ends - #737)
+        if let Some(found) = crate::plugins::take_rescan_done() {
+            self.notify(&format!("Plug-in scan: {found} CLAP/VST3 plug-ins found"));
+        }
         self.draw_toast(&ctx, now);
         // (structural changes asked for while the views drew)
         for f in std::mem::take(&mut self.later) {

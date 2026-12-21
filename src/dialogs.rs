@@ -803,8 +803,8 @@ impl App {
                                         app.prefs.plugin_dirs.push(s);
                                         app.prefs.save();
                                         crate::plugins::set_folders(app.prefs.plugin_std_dirs, &app.prefs.plugin_dirs);
-                                        let found = crate::plugins::scan_hosted(true).len();
-                                        app.notify(&format!("Plug-in scan: {found} CLAP/VST3 plug-ins found"));
+                                        // (on a thread of its own: it loads every plug-in - #737)
+                                        app.notify(if crate::plugins::rescan_in_background() { "Rescanning plug-ins..." } else { "A plug-in scan is already running" });
                                     }
                                 });
                             }
@@ -817,8 +817,8 @@ impl App {
                                 ui.label("Rescan Plug-Ins");
                                 if crate::craftdlg::button(ui, "Rescan") || refold {
                                     crate::plugins::set_folders(self.prefs.plugin_std_dirs, &self.prefs.plugin_dirs);
-                                    let found = crate::plugins::scan_hosted(true).len();
-                                    self.notify(&format!("Plug-in scan: {found} CLAP/VST3 plug-ins found"));
+                                    // (on a thread of its own: it loads every plug-in, a hanging one too - #737)
+                                    self.notify(if crate::plugins::rescan_in_background() { "Rescanning plug-ins..." } else { "A plug-in scan is already running" });
                                 }
                             });
                         }
