@@ -74,10 +74,12 @@ progress and the Work list of every finding are in [`ISSUES(82).md`](../ISSUES(8
 
 **Fix:** Lock and write `nudge` only when `held` changes (press or release), or pass it through an atomic or the command queue; extend the lock-free test to a held Nudge.
 
-### - [ ] 782. With Record on, notes are recorded into unarmed MIDI tracks whose Monitor is In (Medium)
+### - [x] 782. With Record on, notes are recorded into unarmed MIDI tracks whose Monitor is In (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-21 04:50 UTC, commit `212d3f62` (Cycle 3 medium review, part 6a)
+- **Fixed:** 2026-12-21 04:30 UTC, A played note is recorded only into armed tracks (or, while none is armed, the selected one); a track that only monitors the keyboard with Monitor In still hears it but keeps its clips
+- **To verify:** app::app_tests::an_unarmed_monitor_in_track_hears_but_does_not_record (plays a note through live_key with Record on, track A armed and track B unarmed on Monitor In: fails without the fix, B gets a recorded note)
 
 `src/app.rs:3740`: `live_targets` routes notes to every MIDI track with Monitor In (`monitor == 0`), armed or not, and `live_key` passes the same targets to `record_note`, which writes into each one's playing clip or arrangement lane. Track A armed, track B unarmed with Monitor In: Record and play, and B gets a new "Recording" clip in the Arrangement, or its playing Session clip is changed (with Overdub off, its notes deleted).
 

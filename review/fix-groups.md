@@ -196,5 +196,5 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Record only into armed tracks, and keep each track's take lane pointing at the same take when lanes are removed.
 
-- #782 (Medium): With Record on, notes are recorded into unarmed MIDI tracks whose Monitor is In
+- #782 (Medium - fixed, not yet verified): With Record on, notes are recorded into unarmed MIDI tracks whose Monitor is In
 - #785 (Low): Deleting a take lane while recording sends later notes into the wrong take

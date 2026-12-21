@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 710 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 41 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 42 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 38 | Nothing to verify yet |
+| Open, not fixed (here) | 37 | Nothing to verify yet |
 | Numbered findings | 792 | 710 fully verified (90 %) |
 
 Separately:
@@ -304,7 +304,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 726 | Interface | Medium | The rack view edits chains and devices by position, so a chain inserted or removed in the same pass edits the wrong device or panics (#530/#626 again, in racks) | Open (held back: came back after a fix) | 2026-12-20 11:02 |  |  |
 | 727 | Interface | Medium | The fix for the window going black after a plug-in editor opens or closes works only on Windows | Fixed in part | 2026-12-20 11:02 | 2026-12-20 23:33 |  |
 | 758 | Interface | Medium | Holding Nudge Up or Down takes the engine lock every frame, so the window stutters (#82, #290 again) | Open (held back: came back after a fix) | 2026-12-21 00:20 |  |  |
-| 782 | Interface | Medium | With Record on, notes are recorded into unarmed MIDI tracks whose Monitor is In | Open | 2026-12-21 04:50 |  |  |
+| 782 | Interface | Medium | With Record on, notes are recorded into unarmed MIDI tracks whose Monitor is In | Fixed, not yet verified | 2026-12-21 04:50 | 2026-12-21 04:30 |  |
 | 783 | Interface | Medium | Bounce to New Track of a split or trimmed arrangement clip renders the clip from its own start, not the piece | Open | 2026-12-21 04:50 |  |  |
 | 788 | Interface | Medium | On Linux with AbleCraft on GLX, a plug-in editor's EGL context is later saved as AbleCraft's own and made current again (#727's fix) | Open | 2026-12-21 05:05 |  |  |
 | 789 | Interface | Medium | Arrow keys in the browser get stuck once two visible rows share a name: Down never passes the second one | Open | 2026-12-21 05:05 |  |  |

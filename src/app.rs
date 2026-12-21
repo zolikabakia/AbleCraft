@@ -3832,7 +3832,15 @@ impl App {
                 self.rec_notes.insert(id, (clock, beat, vel, pitch));
             } else if let Some((c0, b0, v, _)) = rec_key.and_then(|k| self.rec_notes.remove(&k)) {
                 let len = (clock - c0).max(0.05);
-                self.record_note(&targets, pitch, c0, b0, len, v);
+                // (only armed tracks record - or, while none is, the selected one: a track that
+                // only monitors the keyboard (Monitor In) hears it but keeps its clips, #782)
+                let any_armed = self.song.tracks.iter().any(|t| t.arm);
+                let rec: Vec<u64> = targets
+                    .iter()
+                    .copied()
+                    .filter(|u| self.song.tracks.iter().position(|t| t.uid == *u).is_some_and(|ti| self.song.tracks[ti].arm || (!any_armed && self.sel.track() == TrackRef::Track(ti))))
+                    .collect();
+                self.record_note(&rec, pitch, c0, b0, len, v);
             }
         }
     }
@@ -8394,6 +8402,36 @@ mod app_tests {
         let mut notes: Vec<(f64, f64)> = app.song.tracks[t].arrangement.iter().flat_map(|a| a.clip.notes.iter().map(move |n| (a.start + n.start, n.len))).collect();
         notes.sort_by(|x, y| x.0.total_cmp(&y.0));
         assert_eq!(notes, vec![(4.0, 2.0), (5.0, 3.0)], "each held note recorded with its own start and length");
+    }
+
+    /// With Record on, a note played reaches an unarmed track whose Monitor is In (it hears
+    /// the keyboard) but is recorded only into the armed track (#782).
+    #[test]
+    fn an_unarmed_monitor_in_track_hears_but_does_not_record() {
+        let mut app = App::for_tests();
+        let a = app.song.add_track(TrackKind::Midi, app.song.tracks.len());
+        let b = app.song.add_track(TrackKind::Midi, app.song.tracks.len());
+        app.song.tracks[a].arm = true;
+        app.song.tracks[a].monitor = 1;
+        app.song.tracks[b].arm = false;
+        app.song.tracks[b].monitor = 0;
+        let b_uid = app.song.tracks[b].uid;
+        app.sel.set_track(TrackRef::Track(a));
+        app.record = true;
+        let at = |app: &mut App, beat: f64| {
+            let mut rt = app.engine.lock();
+            rt.playing = true;
+            rt.clock = beat;
+            rt.beat = beat;
+        };
+        at(&mut app, 4.0);
+        app.live_key((5, 0, 60), true, 100, &[]);
+        assert!(app.engine.lock().live.iter().any(|e| e.track == b_uid && e.on), "the Monitor In track hears the note");
+        at(&mut app, 5.0);
+        app.live_key((5, 0, 60), false, 0, &[]);
+        let count = |app: &App, t: usize| app.song.tracks[t].arrangement.iter().map(|c| c.clip.notes.len()).sum::<usize>();
+        assert_eq!(count(&app, a), 1, "the armed track records the note");
+        assert!(app.song.tracks[b].arrangement.is_empty(), "the unarmed track got {} recorded notes", count(&app, b));
     }
 
     /// Stop All Clips (and a mapped Stop All) finishes a slot that is recording: its input went
