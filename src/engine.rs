@@ -1374,6 +1374,9 @@ pub struct Rt {
     /// (tests: the next `render` panics, as a bug in the engine's own code would)
     #[cfg(test)]
     pub fail_next: bool,
+    /// (tests: the next block panics partway, after taking its Solo state - #765)
+    #[cfg(test)]
+    pub fail_in_block: bool,
     /// What the screen reads without the lock (written by `publish`)
     pub readout: Arc<Readout>,
     /// Worker threads for the tracks' devices (made when first needed)
@@ -1497,7 +1500,7 @@ pub struct Rt {
     /// While something is soloed, which tracks' own outputs and which returns play
     /// (`Song::solo_heard`, worked out at each sync, not in the callback); None with nothing
     /// soloed (#756, #757).
-    solo: Option<(Vec<bool>, Vec<bool>)>,
+    solo: Arc<Option<(Vec<bool>, Vec<bool>)>>,
     /// Blocks this engine shared out over more than one thread.
     pub(crate) blocks_shared: usize,
     /// Delay Compensation's waits (see `Pdc`), the key being built each block, and the lines
@@ -2733,6 +2736,8 @@ impl Rt {
         let mut rt = Self {
             #[cfg(test)]
             fail_next: false,
+            #[cfg(test)]
+            fail_in_block: false,
             readout: Arc::new(Readout::default()),
             song: Arc::new(crate::model::grooved(song)),
             sr,
@@ -2797,7 +2802,7 @@ impl Rt {
             wave_here: vec![],
             block_plan: None,
             threads_here: 0,
-            solo: None,
+            solo: Arc::new(None),
             blocks_shared: 0,
             pdc: Arc::new(Pdc::default()),
             pdc_key: Vec::with_capacity(64),
@@ -2997,7 +3002,7 @@ impl Rt {
         self.plan_for(song);
         // who plays while something is soloed (#756, #757)
         let (heard, rets) = song.solo_heard();
-        self.solo = (heard.iter().chain(rets.iter()).any(|h| !h)).then_some((heard, rets));
+        self.solo = Arc::new((heard.iter().chain(rets.iter()).any(|h| !h)).then_some((heard, rets)));
         // the Set's tuning, for AbleCraft's own instruments and the borrowed Poly Synth and
         // sampler (all read it through `soundcraft_dsp::tune_cents`; left out when the routing
         // plan moved into `plan_for` - #735)
@@ -3869,9 +3874,15 @@ impl Rt {
         let (a1, c1) = (a0 + span, c0 + span);
         let a_lim = if song.loop_on && a0 < song.loop_start + song.loop_len { a1.min(song.loop_start + song.loop_len) } else { a1 };
         // in Cue mode the Solo buttons cue instead: they no longer silence the other tracks
-        // (who plays while something is soloed: worked out at the sync, held aside for the
-        // block and put back at its end - #756, #757)
-        let solo_state = std::mem::take(&mut self.solo);
+        // (who plays while something is soloed: worked out at the sync - #756, #757 - and read
+        // through a second handle, not taken out for the block: taken out and put back on its
+        // last line, a panic caught in between left no Solo until the next sync, every track
+        // heard - #765. The handle is a count, nothing asked for or freed)
+        let solo_state = self.solo.clone();
+        #[cfg(test)]
+        if std::mem::take(&mut self.fail_in_block) {
+            panic!("a bug partway through the block");
+        }
         // which returns take their sends before the faders (Pre)
         // (each return's Pre switch read from the Set, not gathered into a list every chunk -
         // #20)
@@ -4747,8 +4758,6 @@ impl Rt {
             self.beat += span;
             self.clock += span;
         }
-        // (the solo state back for the next block; nothing asked for or freed)
-        self.solo = solo_state;
     }
 }
 
@@ -12847,6 +12856,66 @@ mod lag_room_tests {
         assert!(rt.sur_lag[3..].iter().all(|(l, _)| l.iter().all(|c| c.len() >= 5_000)), "Main Out 5.1 waits for them too");
         assert!(s.tracks.iter().any(|t| rt.tracks[&t.uid].sline.len() >= 9_000), "a member's sends wait for its group");
         assert_eq!(ptrs(&rt), before, "every line kept the room reserved for it");
+    }
+}
+
+/// A panic partway through a block, caught by `render_safely`, leaves Solo as it was: the
+/// next block plays only the soloed track. Taken out for the block and put back on its last
+/// line, Solo was lost until the next sync and every track was heard (#765).
+#[cfg(test)]
+mod solo_after_panic_tests {
+    use super::*;
+
+    /// A steady level on both channels.
+    struct Level(f32);
+    impl Plugin for Level {
+        fn info(&self) -> &'static soundcraft_dsp::PluginInfo {
+            crate::fx::info("gain").unwrap()
+        }
+        fn prepare(&mut self, _: f32, _: usize, _: usize) {}
+        fn reset(&mut self) {}
+        fn set_param(&mut self, _: &str, _: f32) -> bool {
+            false
+        }
+        fn param(&self, _: &str) -> Option<f32> {
+            None
+        }
+        fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+            for ch in io.iter_mut() {
+                for v in ch.iter_mut().take(frames) {
+                    *v = self.0;
+                }
+            }
+        }
+    }
+
+    /// The level of a block after one that panicked partway (when `fail`), as a bug in the
+    /// engine's own code would - track a soloed, b not.
+    fn level_after(fail: bool) -> f32 {
+        let mut s = Song::empty();
+        let a = s.add_track(TrackKind::Audio, 0);
+        let b = s.add_track(TrackKind::Audio, 1);
+        for t in [a, b] {
+            s.tracks[t].devices = vec![s.device("gain").unwrap()];
+        }
+        s.tracks[a].solo = true;
+        s.fix();
+        let mut rt = Rt::new(&s, 48_000.0);
+        rt.tracks.get_mut(&s.tracks[a].uid).unwrap().devs[0].plugin = Box::new(Level(0.25));
+        rt.tracks.get_mut(&s.tracks[b].uid).unwrap().devs[0].plugin = Box::new(Level(0.5));
+        rt.render(512);
+        rt.fail_in_block = fail;
+        let ok = rt.render_safely(512);
+        assert_eq!(ok, !fail, "the block panicked: {}", !ok);
+        rt.render(512);
+        rt.out.iter().fold(0.0f32, |m, v| m.max(v.abs()))
+    }
+
+    #[test]
+    fn solo_holds_after_a_panic_in_a_block() {
+        let (calm, after) = (level_after(false), level_after(true));
+        assert!(calm > 0.01, "the soloed track plays: {calm}");
+        assert!((after - calm).abs() < 1e-4, "after the panic only the soloed track plays still: {after} against {calm}");
     }
 }
 

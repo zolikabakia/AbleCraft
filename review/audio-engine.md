@@ -44,10 +44,12 @@ count a busy lock as an input underrun.
 
 **Fix:** Keep the uid-to-index map in `BlockPlan`, walk `song.tracks` and `song.returns` without collecting, and hand the old `Arc<Pdc>` back to the screen thread to drop; cover the path with an alloc-count test.
 
-### - [ ] 765. After a caught engine panic, Solo stops working until the next sync and every track is heard (#756's fix) (Low)
+### - [x] 765. After a caught engine panic, Solo stops working until the next sync and every track is heard (#756's fix) (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-21 03:35 UTC, commit `bcb24c04` (Cycle 3 medium review, part 1)
+- **Fixed:** 2026-12-21 22:15 UTC. On top of commit 542aadad. The cause: #756/#757's fix worked Solo out at the sync and, for the block, took it out of the engine (mem::take) and put it back on the block's last line, so a panic caught by render_safely in between left no Solo until the next sync - every track heard. Now the engine holds Solo in an Arc that the sync (off the audio thread) replaces, and the block reads it through a second handle (a count: nothing asked for or freed) instead of taking it out, so nothing is lost when a block ends early
+- **To verify:** engine::solo_after_panic_tests::solo_holds_after_a_panic_in_a_block (two tracks at steady levels, one soloed, a block panicking partway after taking its state - a test hook, as a bug in the engine would - then the next block's level: fails without the fix, 0.75 against 0.25, both tracks heard)
 
 `src/engine.rs:3801`: `render_chunk` takes `self.solo` out with `mem::take` and puts it back only on its last line (4678); this came with #756/#757's fix (`fe8a1fa8`). A panic in between is caught by `render_safely`, so `self.solo` stays `None`: on every later block `SoloOut::of` returns not-off for every track and the whole mix plays until an edit makes a sync.
 - **Held back:** 2026-12-21 UTC. It came in with a fix (#756/#757's, `fe8a1fa8`), so, as the person asked, it is left out of the next fix run; the person decides when it goes back to the builder.
