@@ -1,7 +1,7 @@
 # Code review findings: Tools and check scripts
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(81).md`](../ISSUES(81).md).
+progress and the Work list of every finding are in [`ISSUES(82).md`](../ISSUES(82).md).
 
 The cleanup script `tools/remove-unused-files.ps1` was checked closely: it reads each crate's
 name and version from its own `Cargo.toml`, matches them against `Cargo.lock`, and stops if the
@@ -22,3 +22,12 @@ one weak spot).
 
 **Fix:** Make the thread a daemon (or kill `other` after the join), add `wait_for_change` to `failures` when it gave no answer, an error or no `what`, and end the `other` process.
 - **Checked:** 2026-12-21 03:20 UTC, a separate validation at `62029a3b` (release build): tools/mcp-check.py prints PASS (the wait answered in 1.1 s), and FAIL when the change is never made (the wait answers "Nothing changed" after AbleCraft's 30 s cap). A wait that gets no answer at all could not be produced: even with the wait sent without a request id, the `--mcp` bridge answered after 30 s, so the daemon thread and the missing-answer count (this finding's own part) were never exercised. Stays not verified; a test that feeds the waiter a bridge that never answers would prove it.
+
+### - [ ] 792. mcp-check.py passes even when a call that must be refused is carried out (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-21 05:25 UTC, commit `002944c5` (Cycle 3 medium review, part 8)
+
+`tools/mcp-check.py:52`: `tool()` only ignores errors for the keys in `refused` and never checks that those calls failed, so `save_set ../escape`, `run_command file.quit` and `run_command options.settings` count as fine whether refused or done. A regression that lets an assistant save to `../escape.ablecraft` outside the MCP folder, or quit, still ends in PASS (the check.ablecraft saved earlier satisfies `saved`), so the path and permission guards lose their only end-to-end check.
+
+**Fix:** For each key in `refused`, record a failure when the call did not fail, and check that no `escape.ablecraft` was written outside `home/MCP`. Test: a run of the script with one refusal taken out of AbleCraft prints FAIL.
