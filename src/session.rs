@@ -3067,21 +3067,18 @@ mod slot_block_tests {
         // from the clip's menu
         let mut s = set_up();
         pick_three(&mut s);
-        let at = slot(&s, 0, 1);
-        s.1.click(at, true, &mut |ui: &mut egui::Ui| {
-            crate::craftui::root_input(ui.ctx());
-            let (app, frame) = (&mut s.0, &mut s.2);
-            eframe::App::ui(app, ui, frame)
-        });
-        let clicked = {
-            let (app, h, frame, _) = &mut s;
-            h.click_label("Delete", &mut |ui: &mut egui::Ui| {
-                crate::craftui::root_input(ui.ctx());
-                eframe::App::ui(app, ui, frame)
-            })
+        // (a click: moved there, pressed, let go, and a frame for what it opens)
+        let click = |s: &mut (App, Harness, eframe::Frame, [u64; 3]), at: egui::Pos2, button: PointerButton| {
+            let ev = |pressed| Event::PointerButton { pos: at, button, pressed, modifiers: Default::default() };
+            run(s, vec![Event::PointerMoved(at)]);
+            run(s, vec![ev(true)]);
+            run(s, vec![ev(false)]);
+            run(s, vec![]);
         };
-        assert!(clicked, "the clip's menu shows Delete: {:?}", s.1.labels());
-        run(&mut s, vec![]);
+        let at = slot(&s, 0, 1);
+        click(&mut s, at, PointerButton::Secondary);
+        let item = s.1.find("Delete").unwrap_or_else(|| panic!("the clip's menu shows Delete: {:?}", s.1.labels()));
+        click(&mut s, item.center(), PointerButton::Primary);
         run(&mut s, vec![]);
         assert_eq!(places(&s.0, &s.3), vec![None, None, None], "all three gone");
         s.0.undo();
