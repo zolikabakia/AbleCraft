@@ -1,7 +1,7 @@
 # Code review findings: Instruments and effects
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(63).md`](../ISSUES(63).md).
+progress and the Work list of every finding are in [`ISSUES(66).md`](../ISSUES(66).md).
 
 The engine calls a device's `set_param` on the audio thread for automation and modulators, so
 anything `set_param` does counts as audio-thread work.
@@ -71,3 +71,30 @@ anything `set_param` does counts as audio-thread work.
 `src/multisamp.rs:413`: At the loop end the code subtracts the loop length once per output sample (`v.pos -= len - ls`); when `step` is larger than the loop length, `pos` grows every sample and `read` clamps it to the end of the part. An 8-frame single-cycle loop (common in chiptune SoundFonts) played 4 octaves up at 44.1k to 48k (step about 14.7) plays a constant offset instead of the tone.
 
 **Fix:** Wrap with a modulo, e.g. `v.pos = ls + (v.pos - ls).rem_euclid(len - ls)`, or loop the subtraction while `pos >= len`. Test: an 8-frame loop played with a step of 15 keeps reading inside the loop.
+
+### - [ ] 774. With an attack source chosen, Cycle Blend notes dip in level and click right after the attack sample ends (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-21 04:20 UTC, commit `ecb65b72` (Cycle 3 medium review, part 4)
+
+`src/cycleblend.rs:678`: The attack sample is only about 25-50 ms (`attack_end` + 20 ms, read faster on notes above the source's median), but the crossfade runs for the whole `attack_len` (60 ms by default, up to 500 ms), timed by `v.t`, which also moves with Speed. Once `pos + 1 >= a.attack.len()`, `atk` is 0 while the fade still applies `y = 0*(1-x) + y*x`. A clean tone with Attack From = A and a 60 ms fade: the attack plays 31 ms, then the output falls at once to about half the cycle level and ramps back by 60 ms, a click and dip on every note (longer at Speed 10 % or with a longer fade).
+
+**Fix:** End the crossfade when the attack sample runs out (cap the fade at the attack's length at its playback rate), or keep the last weight once the attack is used up, and time the fade in real time rather than `v.t`. Test: a note's level has no dip after the attack sample ends.
+
+### - [ ] 775. Electric Piano high notes give an out-of-tune aliased bell tone: the 13.9x bell partial is never checked against Nyquist (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-21 04:20 UTC, commit `ecb65b72` (Cycle 3 medium review, part 4)
+
+`src/inst.rs:767`: The bell partial runs at 13.9 times the note (`x.pb = fr(x.pb + inc * 13.9)`) with no Nyquist check, unlike Mallet Physics' `live[k]`. At 48 kHz with the default Tine (40 %), any note above about A6 puts it above 24 kHz: C7 (2093 Hz) gives a 29.1 kHz partial that folds back to about 18.9 kHz for the first 0.25 s of every note.
+
+**Fix:** Drop or fade out the bell partial when `f * 13.9` reaches `sr * 0.45`, as `mal_tune` does. Test: a C7 at 48 kHz has no energy near 18.9 kHz from the bell.
+
+### - [ ] 776. Wavetable Synth and Cycle Blend upper notes alias: their tables are played at every pitch with no band-limiting (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-21 04:20 UTC, commit `ecb65b72` (Cycle 3 medium review, part 4)
+
+`src/inst.rs:659`: Every Wavetable table holds up to 48 harmonics at full strength and `table_read` plays the same table at every pitch (no mip levels, no harmonic cut by note); Cycle Blend's `shape()` (src/cycleblend.rs:444) does the same with its 512-sample cycles. The saw table at C6 (1046 Hz) at 48 kHz folds harmonics 23 to 48 (24-50 kHz) back across the audible band; Cycle Blend cycles taken from a 110 Hz sample played at C6 likewise.
+
+**Fix:** Keep band-limited copies of each table (one per octave, harmonics cut to Nyquist / f0) and pick by note; band-limit or choose by pitch for Cycle Blend's cycles too. This changes the sound of high notes: check against the golden renders. Test: a saw-table C6 has no energy at the folded harmonic frequencies.
