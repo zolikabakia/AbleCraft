@@ -1,7 +1,7 @@
 # Code review findings: Files
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(59).md`](../ISSUES(59).md).
+progress and the Work list of every finding are in [`ISSUES(63).md`](../ISSUES(63).md).
 
 ### - [x] 506. A launch whose hand-over write fails takes the single-instance socket from the copy still running (Low)
 
@@ -37,3 +37,31 @@ progress and the Work list of every finding are in [`ISSUES(59).md`](../ISSUES(5
 **Fix:** Also render or flag returns, Main and groups whose chains use plug-ins, and name in the closing notice what couldn't be made portable.
 - **Re-checked 2026-12-20 21:20 UTC (validation of fix run 1, `6800a772`):** the naming half is proven (the test fails with the message left out), but the plug-ins on returns, Main and groups are still not rendered, as the Fixed line says, so an exported Set still isn't portable. Status: fixed in part.
 - **Why the rest isn't done (builder, 2026-12-20 21:10 UTC, on top of commit `61699b1c`):** it can't be done safely without a decision from the person, because rendering these chains changes what the Set is. Freezing works per track: `engine::render_track` renders a track's *own* clips through its chain, and the frozen track plays that audio in its place. A return, a group or Main has no clips of its own: its sound is the mix of every track sending or routed into it, so "rendering" it means printing that whole incoming mix through its plug-ins. That print would then have to play from a new audio track, with the return's or group's plug-ins switched off and the bus muted. From then on (1) changing a send level, a member track's clips, its volume or its automation no longer changes the printed reverb or bus sound, so the exported Set behaves unlike the original and in ways no message can show; (2) a group's print doubles with its members unless the members are muted too, which takes their sound out of every other route (their sends to returns); (3) printing Main bakes the whole song into one file, and the Set is then a bounce, not a Set; (4) the engine has no render pass for a bus's output on its own (render_track mutes every other track, so a return renders silent), so a new pass is needed, with Delay Compensation and tails matching the live mix to sound the same. None of this is a bug fix; it is a choice of what "portable" should mean. Options for the person: (a) keep it as it is now: the plug-ins are named at the end of the export (done, proven); (b) print returns and groups to new audio tracks as described, muting the buses and accepting (1) and (2); (c) refuse Export Portable Set while a return, a group or Main uses a plug-in, saying which. Until one is chosen the status stays Fixed in part.
+
+### - [ ] 770. An SFZ file with a huge offset, end or loop_end overflows: a panic in debug builds, the wrong part of the sample in release, on the audio thread (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-21 04:05 UTC, commit `1e79adff` (Cycle 3 medium review, part 3)
+
+`src/sfz.rs:362`: Lines 239-242 turn these values into `usize` with a saturating `as`, so `loop_end=1e30` becomes `usize::MAX` and line 362's `le + 1` / `e + 1` overflows. The zone's `start` is never bounded either (`Song::sanitize` clamps only gain, tune and pan): with `offset=1e30` the engine sends the start as `(start/4096) as f32` = 2^52, and `multisamp.rs:238` (`(v as usize) * 4096`) overflows on the audio thread (wrapping to 0 in release, so the wrong part plays).
+
+**Fix:** In `parse`, clamp offset, end and loop points to a sane frame count (the sample's length, or 2^40); use `saturating_add` at sfz.rs:362-363 and `saturating_mul` in the `z_*_k` handlers. Test: an SFZ region with offset and loop_end of 1e30 loads and plays without overflow.
+
+### - [ ] 772. On Windows another account can still take over the hand-over pipe after AbleCraft exits: the pipe's secret name can be listed and never changes (#126 again) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-21 04:05 UTC, commit `1e79adff` (Cycle 3 medium review, part 3)
+
+`src/single.rs:106`: Any user can list `\\.\pipe\` while AbleCraft runs and see `ablecraft-A-<secret>`; `instance.key` never changes. With A's AbleCraft closed, user B creates that pipe and answers `--ok`: A's next double-click on a Set connects to it, returns Start::Handed and exits, so AbleCraft never opens and B learns the Set path.
+- **Held back:** 2026-12-21 UTC. It came back after a fix (#126 again), so, as the person asked, it is left out of the next fix run; the person decides when it goes back to the builder.
+
+**Fix:** Give the pipe a security descriptor that allows only the current user's SID, and have the client check the server's owner (`GetNamedPipeServerProcessId` plus a token or SID check); or rotate the secret on every start.
+
+### - [ ] 773. On Windows, 64 connections to the hand-over pipe that send nothing stop every later hand-over for good (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-21 04:05 UTC, commit `1e79adff` (Cycle 3 medium review, part 3)
+
+`src/single.rs:264`: `set_recv_timeout` has no effect on Windows pipes (as the comment on `HANDOVER_WAIT` says), so a stalled `read_until` never returns. Each stalled reader keeps `live` raised; after 64 the listener drops every new connection, so every later launch opens beside instead of handing over.
+
+**Fix:** Close stalled connections from the listener (keep a handle and disconnect after `HANDOVER_WAIT`), or use overlapped reads with a timeout. Test: a connection that sends nothing is dropped after the wait and `live` goes back down.

@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(59).md`](../ISSUES(59).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(63).md`](../ISSUES(63).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-20 21:10 UTC: the open, partly fixed and fixed-but-unverified findings of `ISSUES(59).md` in their groups (fix run 1 marked most of them fixed; 70 of those verified and removed, see `FIXED.md`).
+As of 2026-12-20 21:10 UTC: the open, partly fixed and fixed-but-unverified findings of `ISSUES(63).md` in their groups (fix run 1 marked most of them fixed; 70 of those verified and removed, see `FIXED.md`).
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
@@ -122,18 +122,21 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #329 (Info): The fix commits reached `main` without a pull request
 
-## 40. Desktop registration and single instance (1 Medium, 1 Low)
+## 40. Desktop registration and single instance (1 Medium, 3 Low)
 
 **Shared fix:** Write the shared desktop files atomically and escaped, and fall back when the file system has no hard links.
 
 - #700 (Low - fixed, not yet verified): On macOS, a Set opened from Finder is lost when the running copy was started beside another or with ABLECRAFT_MULTI (#428's fix doesn't cover it)
 - #609 (Medium - fixed, not yet verified): The shared mimeinfo.cache and the other Linux registration files are rewritten in place, so a crash can leave them half-written
+- #772 (Low - held back): On Windows another account can still take over the hand-over pipe after AbleCraft exits (#126 again)
+- #773 (Low): On Windows, 64 connections to the hand-over pipe that send nothing stop every later hand-over for good
 
-## 3. Bad values from files reaching the engine (1 Medium)
+## 3. Bad values from files reaching the engine (2 Medium)
 
 **Shared fix:** One check when a Set, preset or Live Set is loaded (`Song::sanitize`): clamp pitches, gains, tunings, times and signatures, and drop non-finite values; plus NaN guards in feedback paths.
 
 - #244 (Medium - fixed, not yet verified): One NaN sample in an impulse response makes the Convolution Reverb output NaN for good
+- #770 (Medium): An SFZ file with a huge offset, end or loop_end overflows: a panic in debug builds, the wrong part of the sample in release
 
 ## 50. Racks: empty, nested and edited by position (2 Medium)
 
@@ -160,3 +163,9 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Take peers and gossip only from local addresses, and send to a gossiped address only once it has answered.
 
 - #766 (Medium): Network Sync can be used to amplify UDP traffic at a third party
+
+## 57. Sampler playback (1 Medium)
+
+**Shared fix:** Wrap a voice's position inside its loop however far one step moves it.
+
+- #771 (Medium): A looped zone with a short loop, played well above its root, stops looping and holds one sample value

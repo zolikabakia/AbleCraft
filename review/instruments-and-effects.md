@@ -1,7 +1,7 @@
 # Code review findings: Instruments and effects
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(59).md`](../ISSUES(59).md).
+progress and the Work list of every finding are in [`ISSUES(63).md`](../ISSUES(63).md).
 
 The engine calls a device's `set_param` on the audio thread for automation and modulators, so
 anything `set_param` does counts as audio-thread work.
@@ -62,3 +62,12 @@ anything `set_param` does counts as audio-thread work.
 - Leads ruled out: #654's pad change (only for Live Sets and .adg), #644 (the kit clips loop and have no follow action), the Core Library WAV writer and version marker (unchanged since 10 December), `may_open` and `reload_audio`, AbleCraft's folder location, and the kit and pad views.
 - Seen in the person's logs: on 18 December a build calling itself 0.3.0 ran at 08:37 UTC and rewrote the Core Library at 08:38 UTC, between 0.3.179 and 0.3.199. The rewritten files are correct.
 - Needed from the person: which Set and which kit is silent, whether it is silent on Play, on launching a clip or when playing the pads by hand, and the computer it runs on. Or a try-out: open `F:\METU\1.ablecraft`, play bar 5, and see whether track 3 shows a level.
+
+### - [ ] 771. A looped zone with a short loop, played well above its root, stops looping and holds one sample value (a DC level) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-21 04:05 UTC, commit `1e79adff` (Cycle 3 medium review, part 3)
+
+`src/multisamp.rs:413`: At the loop end the code subtracts the loop length once per output sample (`v.pos -= len - ls`); when `step` is larger than the loop length, `pos` grows every sample and `read` clamps it to the end of the part. An 8-frame single-cycle loop (common in chiptune SoundFonts) played 4 octaves up at 44.1k to 48k (step about 14.7) plays a constant offset instead of the tone.
+
+**Fix:** Wrap with a modulo, e.g. `v.pos = ls + (v.pos - ls).rem_euclid(len - ls)`, or loop the subtraction while `pos >= len`. Test: an 8-frame loop played with a step of 15 keeps reading inside the loop.
