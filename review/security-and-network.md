@@ -1,7 +1,7 @@
 # Code review findings: Security and network
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(74).md`](../ISSUES(74).md).
+progress and the Work list of every finding are in [`ISSUES(50).md`](../ISSUES(50).md).
 
 ### - [x] 6. Access tokens do not come from the system's random source (Low)
 
@@ -28,17 +28,6 @@ practice, but it is not a cryptographic generator.
 
 **Fix:** Run the rescan on a background thread through the same `LIST.scanning` flag as `list_in`, and make `create`/`info` wait while it runs.
 
-### - [x] 738. An assistant with only Edit permission can write audio files through Freeze, Bounce and Consolidate (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-20 23:05 UTC, commit `d97d47b1` (medium review of part 2, cycle 2, files as they stand)
-- **Fixed:** 2026-12-21 00:10 UTC, on top of commit 2a9b578a. The actions that render audio to a file - Consolidate, Freeze Track, Bounce to New Track, Paste Bounced Audio (mcp_live::RENDERS_FILES) - need Full permission when an assistant runs them, not Edit; the Full level's text names them, and the Allow window says they write a file Ctrl+Z can't take back. (The render itself still runs on the window's thread, as it does for the person.)
-- **To verify:** mcp_live::tests::rendering_to_a_file_needs_full_permission (fails without the fix: edit.consolidate runs at Edit level)
-
-`src/mcp_live.rs:87`: `command_level` gives every `edit.*` id level 2, so `run_command` with `edit.freeze_track`, `edit.bounce` (and likely `edit.consolidate`) runs at Edit level; these render WAV files into the Set's Samples/Frozen folder or AbleCraft's Frozen folder (app.rs:4958-4973). LEVELS says only Full may write files, and only inside the MCP folder; `undo_note` still says 'It can be undone with Ctrl+Z', which doesn't remove the files; the render also runs on the UI thread. Example: permission Edit, `select` a track, `run_command {id: "edit.freeze_track"}`: WAVs land in the person's project folder.
-
-**Fix:** Give the commands that render to disk level 3 (or hold them back), and treat them as file writes in `undo_note`; a test that Edit level can't run them.
-
 ### - [ ] 739. Quitting during the first plug-in scan leaves the bundle being loaded on the skip list for good (#652's fix brought it) (Medium)
 
 - **Status:** Open (held back: came back after a fix)
@@ -48,17 +37,6 @@ practice, but it is not a cryptographic generator.
 `src/plugins.rs:191`: `scan_guard::note` writes the bundle being loaded to `plugin-scan-*.loading`, and only `note(None)` at the end of the scan removes it. If AbleCraft quits during the first scan (in the background, can take minutes; `finish_without_teardown` ends the process at once), the marker stays and the next start's `take_hung` treats the bundle as one that hung, leaving it out of every scan until Rescan. Example: quit while the first scan loads 'Vital.vst3'; next start, Vital is logged as 'never finished loading' and is missing from the browser.
 
 **Fix:** Remove the markers on an orderly exit (in `finish`/`shutdown_hosting`), or record the run that wrote the marker and skip only bundles whose scan wasn't ended by a normal quit.
-
-### - [x] 740. An assistant's set_clip_notes with bars on an Arrangement clip changes the clip but not how long it plays (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-20 23:05 UTC, commit `d97d47b1` (medium review of part 2, cycle 2, files as they stand)
-- **Fixed:** 2026-12-21 00:16 UTC, on top of commit 6b5f693b. set_clip_notes with bars on an Arrangement clip also sets the clip's span there (the bars, less its start offset when it doesn't loop, held to the Arrangement's end) and clears or cuts what it then covers, as add_clip does; the answer says how many bars it plays there and what it replaced or cut
-- **To verify:** mcp::tests::set_clip_notes_bars_reach_the_arrangement (fails without the fix: the clip still plays 1 bar in the Arrangement)
-
-`src/mcp.rs:595`: Only `c.length` is set; the `ArrClip.len` holding the clip in the Arrangement stays, so notes past the old end are never heard and a shorter length loops inside the old span, while the tool reports success. Example: Arrangement clip 0 is 1 bar; `set_clip_notes {track:0, clip:0, bars:4, notes:[beats 4-15]}` answers 'Wrote ...' but only the first bar plays.
-
-**Fix:** For the `(None, Some(k))` case also update `t.arrangement[k].len` (clearing or cutting what it then overlaps, as add_clip does), or say in the answer that the Arrangement length is unchanged.
 
 ### - [ ] 741. Commands that did nothing are still reported as done to assistants and the control channel (#496 again) (Medium)
 

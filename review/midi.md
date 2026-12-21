@@ -1,7 +1,7 @@
 # Code review findings: MIDI
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(74).md`](../ISSUES(74).md).
+progress and the Work list of every finding are in [`ISSUES(50).md`](../ISSUES(50).md).
 
 ### - [x] 369. A MIDI port plugged in while the inputs open can be opened twice or skipped (Low)
 
@@ -64,14 +64,3 @@ progress and the Work list of every finding are in [`ISSUES(74).md`](../ISSUES(7
 `src/app.rs:5991`: `send_lights` returns false on Full and the callers then `grid_fb.reset()` / `surface_fb.reset()`, so the next frame resends every light, fills any freed slot and hits Full again; a port that drains slower than about 100-200 messages times the frame rate never recovers. The engine's notes, note-offs and clock to other ports go through the same queue and thread (midi_out.rs:26) and are dropped. Before #647 only the changed lights were sent after a stall. Example: a Launchpad on a slow or briefly stalled port fills the 4096-message queue once; from then on every frame refills it, and a synth on another port loses note-offs, so notes hang.
 
 **Fix:** Don't reset the whole light state on Full: keep the unsent tail, or resend everything only after the queue has drained (or at most every N ms), and let lights use only part of the shared queue.
-
-### - [x] 742. An NRPN data entry can be read as an MPE bend-range change (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-20 23:05 UTC, commit `d97d47b1` (medium review of part 2, cycle 2, files as they stand)
-- **Fixed:** 2026-12-21 00:05 UTC, on top of commit fe8a1fa8. MpeIn::control clears the channel's RPN selection when an NRPN is selected (CC 99 or 98), so an NRPN's data entry (CC 6) is never taken for RPN 0 (member bend range) or RPN 6 (the MPE Configuration Message)
-- **To verify:** midi_in::tests::an_nrpn_data_entry_is_no_bend_range (fails without the fix: the master channel's NRPN data entry switches MPE off and the 48-semitone range is lost)
-
-`src/midi_in.rs:253`: The RPN selector (CC 101/100) is never cleared when an NRPN is selected (CC 99/98), so a later CC 6 for the NRPN matches `*sel == (0, 0)` or `(0, 6)` and changes the member bend range or switches MPE on or off. Example: RPN 0 (bend range 48), then NRPN 99/98 = x/y and CC 6 = 2 on a member channel: the bend range drops to 2 semitones and every MPE bend is far too small.
-
-**Fix:** Reset `rpn[c]` to (127,127) when CC 99 or 98 arrives and track the NRPN selection separately; a test with an NRPN data entry after an RPN.

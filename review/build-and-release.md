@@ -1,7 +1,7 @@
 # Code review findings: Build and release
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(74).md`](../ISSUES(74).md).
+progress and the Work list of every finding are in [`ISSUES(50).md`](../ISSUES(50).md).
 
 ### - [x] 12. Recording is silent in the macOS builds (High)
 
@@ -180,14 +180,3 @@ header and the release notes to use System Settings > Privacy & Security > Open 
 
 **Fix:** install the handler on every path that opens a window, opening the Set in this window when there is no intake to send it to.
 - **Re-checked 2026-12-20 21:20 UTC (validation of fix run 1, `6800a772`):** the intake routing is proven (`sender_into` dropping the intake fails the test) and the wiring is still at `src/main.rs:481`; opening a Set from Finder in a second copy still needs the Mac try-out.
-
-### - [x] 760. An elevated uninstall of an all-users install offers to delete the admin's AbleCraft settings, not the user's (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-21 00:50 UTC, commit `013cc3ae` (medium review of part 8, cycle 2, files as they stand)
-- **Fixed:** 2026-12-21 01:16 UTC, on top of commit 42573e8d. An all-users uninstall (IsAdminInstallMode, run elevated) no longer offers to delete the settings: there {userappdata} is the elevating administrator's folder, and Inno Setup has no constant for the original user's. It says instead that each user's settings stay in their own %APPDATA%\AbleCraft. A per-user uninstall still offers it as before
-- **To verify:** packaging_tests::an_all_users_uninstall_leaves_each_users_settings (fails on the old script); the Windows build job compiling the setup; try-out 760 with two accounts (added to docs/TRY-OUTS.md)
-
-`tools/ablecraft-setup.iss:385`: RemoveSettings works on {userappdata}\AbleCraft, and during an elevated uninstall (all-users mode, PrivilegesRequiredOverridesAllowed=dialog) that is the elevating admin's profile, not the profile of the person who used AbleCraft. Example: a standard user installs for all users, approving UAC with a separate admin account; later uninstalls the same way and answers Yes to 'Also remove AbleCraft's settings': the admin's settings, User Library and autosaves are deleted, if any, and the user's own stay.
-
-**Fix:** Take the folder from the original user's profile (Inno's original-user constants, or the logged-on user's folder), or skip the offer when running elevated under another account; a try-out with two accounts.

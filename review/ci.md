@@ -1,7 +1,7 @@
 # Code review findings: CI
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(74).md`](../ISSUES(74).md).
+progress and the Work list of every finding are in [`ISSUES(50).md`](../ISSUES(50).md).
 
 ### - [x] 15. A failure before the build shows "No such file" instead of the real error (Low)
 
@@ -39,30 +39,6 @@ the Rust install or the cache step fails, the annotation reads
 `.github/workflows/build.yml:8`: the single `build` concurrency group with cancel-in-progress also cancels the release job while `gh release create` or `gh release upload --clobber` runs, leaving a draft release or a tag with only some files that nothing cleans up. #105 is about other branches cancelling main; this is main against main.
 
 **Fix:** give the release job its own concurrency group with `cancel-in-progress: false`, or cancel only the build jobs.
-
-### - [x] 434. Deleting a tag can cancel the review run of a branch with the same name (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-05 14:19 UTC, commit `db0b913` (targeted review of part 8: workflows, build and packaging scripts)
-- **Fixed:** 2026-12-08 18:18 UTC, on top of commit `d57bb02`. The review workflow's group for a delete event names the ref type with the ref, so a deleted tag never joins a branch of the same name.
-- **Note:** 2026-12-09 08:07 UTC. Deleting a branch can still cancel another branch's review, since push groups have no prefix: see #565.
-- **Fixed (the rest):** 2026-12-21 01:19 UTC, nothing more to change in the workflow: its rest, #565 (a prefix per kind of run), is in .github/workflows/review.yml too. What was missing was a check, now added for both
-- **To verify (the rest):** packaging_tests::review_runs_of_different_refs_never_cancel_each_other (fails with the ref type taken out of a deletion's group, and with the push group's run- prefix taken out)
-
-`.github/workflows/review.yml:16`: the concurrency group of a `delete` event uses `github.event.ref` without `ref_type`, so deleting tag `v0.3.0` joins `review-v0.3.0` and cancels a branch `v0.3.0`'s clippy, test and fix-list run.
-
-**Fix:** add the ref type to the group, or skip tag deletes at the trigger.
-
-### - [x] 565. Deleting a branch can cancel another branch's review run (#434's fix covers only tags) (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-09 08:07 UTC, commit `cdd0794` (medium review of part 8, tools, build scripts and workflows)
-- **Fixed:** 2026-12-09 17:45 UTC, on top of commit `289c039`. The review workflow's concurrency groups have a prefix per kind (delete- or run-), so a deleted branch can never cancel another branch's review. Needs a CI run.
-- **To verify:** (added 2026-12-21 by the builder, with #434) `packaging_tests::review_runs_of_different_refs_never_cancel_each_other` fails with the push group's `run-` prefix taken out.
-
-`.github/workflows/review.yml:18`: a delete event's concurrency group is `review-<ref_type>-<ref>` and a push's is `review-<branch name>`, so the two can be the same string: with `branch-x` being reviewed (group `review-branch-x`), deleting a branch named `x` also gives `review-branch-x`, and `cancel-in-progress: true` cancels `branch-x`'s review, so its fix-list issue isn't updated.
-
-**Fix:** Give the push and dispatch groups a prefix too (for example `format('push-{0}', github.ref_name)`), so the two kinds can never match.
 
 ### - [x] 634. Re-running an older main run can publish an older commit as the Latest release (Medium)
 

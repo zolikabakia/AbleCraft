@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(74).md`](../ISSUES(74).md).
+progress and the Work list of every finding are in [`ISSUES(50).md`](../ISSUES(50).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 
@@ -36,35 +36,6 @@ progress and the Work list of every finding are in [`ISSUES(74).md`](../ISSUES(7
 
 **Fix:** check that the foreground window is one of the open plug-in editors (compare with the `plug_editors` handles), or exclude every egui viewport's window.
 
-### - [x] 168. The browser does work that grows with the square of the list, every frame (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-03 14:25 UTC, commit `bfb3e93`
-- **Fixed:** 2026-12-08 13:49 UTC, on top of commit `394002a`. `display_order` finds each parent's children in one pass; the filter chips' checks use the picks split by group once (`picked_by_group`, `row_passes`).
-- **Fixed:** 2026-12-16 UTC, commit `e696ee6`. The groups' tag lists still searched the list for every row: now a set of tags seen (`browser::group_tags`); the once-a-frame chip lookup is `browser::live_tags`.
-- **To verify:** proposed proof (the 2026-12-16 part by the builder who made it): `a_long_list_is_ordered_quickly`, and `many_tags_on_many_rows_stay_quick` (about 20 ms; 370 ms with the search put back, against a 300 ms limit). The checkup of 2026-12-17 found this proof weak (#697: the limit is too close) and a part not covered (#696: the sub-tag chips). Moved back from FIXED.md on 2026-12-18 (a fix's own author doesn't validate it).
-- **Checked:** 2026-12-18 UTC, the proof checkup (a separate review): the proof test passes, and fails with its fix taken out; the fix is in part only, the rest is #696, and the test's time limit is too close to tell (#697).
-- **Fixed (the rest):** 2026-12-21 00:16 UTC, nothing more to change: its rest, #696 (the sub-tag chips grouped once), is fixed and verified, and #697 made its timing test able to fail (both in FIXED.md). The whole of #168 is now in the code
-- **To verify (the rest):** browser::tag_filter_tests::a_long_list_is_ordered_quickly and many_tags_on_many_rows_stay_quick (now compared with a plain pass, #697) for the list order and the groups' tag lists; browser::tag_and_key_tests::finer_tags_are_grouped_once (#696) for the sub-tag chips
-
-`src/browser.rs` (`display_order`) scanned every row for each top-level row, and with filters shown `would_show` and `pass` scanned every row per tag chip, building strings. A folder of 20,000 WAVs is about 4e8 steps a frame: the window freezes.
-
-**Fix:** group children by parent in one pass, and work out the tag sets once per list.
-
-### - [x] 639. Show Similar Files can leave out the samples in the Places, even the chosen sample's own folder (#76's fix) (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-16 19:31 UTC, commit `1b8de96` (medium review asked for of all parts)
-- **Fixed:** 2026-12-16 UTC, commit `fbbda96`. `browser::similar_candidates` keeps the chosen sample's own folder first, then the Places, then the core library, each once, up to the cap.
-- **To verify:** proposed proof, by the builder who made the fix: `similar_files_keep_the_samples_own_folder_and_places`. The checkup of 2026-12-17 found the fix incomplete: the Places fill one after another, so the second and later ones are still left out (#695). Moved back from FIXED.md on 2026-12-18 (a fix's own author doesn't validate it).
-- **Checked:** 2026-12-18 UTC, the proof checkup (a separate review): the proof test passes, and fails with its fix taken out; the fix is in part only, the rest is #695.
-- **Fixed (the rest):** 2026-12-21 00:16 UTC, nothing more to change: its rest, #695 (the cap shared among the Places), is fixed and verified (FIXED.md). The whole of #639 is now in the code
-- **To verify (the rest):** browser::tag_filter_tests::similar_files_keep_the_samples_own_folder_and_places (the sample's own folder and the Places first) and similar_files_share_the_cap_among_the_places (#695: every Place gets its share)
-
-`src/browser.rs`: `start_similar` collected the core library's and every Place's samples, sorted them by path and cut them to `SIMILAR_MAX` (5,000) with `truncate`, so every path that sorts late was dropped whatever its sound, even those in the chosen sample's own folder.
-
-**Fix:** put the target's own folder and the Places first, or take a fair share from each source, instead of an alphabetical `truncate`.
-
 ### - [ ] 726. The rack view edits chains and devices by position, so a chain inserted or removed in the same pass edits the wrong device or panics (#530/#626 again, in racks) (Medium)
 
 - **Status:** Open
@@ -89,17 +60,7 @@ progress and the Work list of every finding are in [`ISSUES(74).md`](../ISSUES(7
 **Fix:** Add a GLX/EGL save and restore (glXGetCurrentContext/glXMakeCurrent, eglGetCurrentContext/eglMakeCurrent) and a CGL one (CGLGetCurrentContext/CGLSetCurrentContext), or make the eframe context current again after each plug-in editor call there; try it on each platform.
 - **Re-checked 2026-12-20 21:20 UTC (validation of fix run 1, `6800a772`):** the shared save/restore logic is proven on Windows (`GlKeep::drop` without `make_current` fails `the_context_comes_back_after_a_switch`); the new EGL/GLX/CGL code runs only on Linux and macOS, where `every_shipped_system_keeps_the_context` passes in CI, but no check has shown it failing without the fix. Stays for try-out 727.
 - **Re-checked 2026-12-21 00:20 UTC (medium review of part 6b, cycle 2, `5cddfc23`):** not fully fixed. On Linux, `glkeep::current()` checks EGL first and returns as soon as EGL has a context; EGL keeps its own current context when a plug-in makes a GLX context current, so after the call `current()` still equals the saved EGL state and `Drop` skips `make_current`, while libglvnd sends GL calls to the API made current last (GLX). With eframe on EGL (its default on Wayland and X11) and a JUCE or VSTGUI editor drawing with GLX, the window still goes black: the #727 symptom. Fix: save both the EGL and GLX states and, on drop, restore AbleCraft's API whenever either differs (or always make the saved API current). Status: fixed in part.
-
-### - [x] 757. A return track's Solo button lights up but changes nothing heard (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-21 00:00 UTC, commit `680f8bab` (medium review of part 6a, cycle 2, files as they stand)
-- **Fixed:** 2026-12-21 00:00 UTC, on top of commit bc37e8e8, with #756. A soloed return plays alone among the returns, and the tracks' own outputs go quiet while their sends to the soloed return keep feeding it (SoloOut: the output off, sends only to soloed returns); a track's Activator still mutes everything. The mixer dims accordingly
-- **To verify:** engine::solo_tests::a_soloed_return_plays_alone (fails with return solos ignored: the level stays the track plus its return; a soloed return nothing is sent to leaves silence)
-
-`src/arrange.rs:2644`: The engine's `any_solo` (engine.rs:3774) looks only at `song.tracks`, and `mix_out` never mutes a return, so a soloed return neither isolates itself nor mutes anything (the mixer strip, session.rs:2345, the same); #681 and #682 clear the returns' solos, but that state has no effect on the sound. Example: click S on Return A while tracks play: it lights up and every track still plays through Main.
-
-**Fix:** Either make a return's solo mute the other tracks' direct outputs while keeping their sends (as the original does), or don't offer Solo on returns; a test.
+- **Checked:** 2026-12-21 02:55 UTC, a separate validation at `62029a3b`: the restore logic is proven on Windows through the test stand-ins: `glkeep::tests::a_glx_plug_in_beside_egl_gives_the_context_back` fails with `Drop` comparing only the context, not the GLX one beside it. The two tests named in To verify still pass with that change, so they don't prove #727. The real GLX query (`sys::other()`) runs only on Linux and was not exercised: it stays not verified until a Linux try-out (727 in docs/TRY-OUTS.md) shows a GLX plug-in editor opening and closing without the window going black.
 
 ### - [ ] 758. Holding Nudge Up or Down takes the engine lock every frame, so the window stutters (#82, #290 again) (Medium)
 
@@ -110,14 +71,3 @@ progress and the Work list of every finding are in [`ISSUES(74).md`](../ISSUES(7
 `src/controlbar.rs:470`: `if held { self.engine.lock().nudge = ... }` runs every frame while the button is down, against the rule that the control bar never waits for the engine lock (#82, #290, `settings_and_the_control_bar_wait_for_no_lock`). Example: hold Nudge Up during playback while the engine holds its lock for a long block, a device change or a sync: every frame blocks for the whole hold.
 
 **Fix:** Lock and write `nudge` only when `held` changes (press or release), or pass it through an atomic or the command queue; extend the lock-free test to a held Nudge.
-
-### - [x] 759. Add Interval near the top or bottom of the note range adds exact copies of existing notes (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-21 00:20 UTC, commit `5cddfc23` (medium review of part 6b, cycle 2, files as they stand)
-- **Fixed:** 2026-12-21 01:13 UTC, on top of commit ef12f8ec. Add Interval (clippanel::add_interval) leaves out a copy whose pitch would fall outside 0..127, and one that would land on a note already at that start and pitch, instead of clamping it onto a doubled note
-- **To verify:** clippanel::arp_tests::add_interval_makes_no_doubled_notes (fails with the old clamping: three copies added, two of them doubling notes)
-
-`src/clippanel.rs:885`: The new note's pitch is clamped to 0..127 instead of skipped (`Note { pitch: (pitch + iv).clamp(0, 127), ..nc.notes[k] }`), so it lands on the original pitch or on a note already there. Example: a note at 127 (or 120 with +12) gets Add Interval +12: two identical notes play together, a doubled hit, and the stacked note is hard to see or pick.
-
-**Fix:** Skip a note whose shifted pitch falls outside 0..=127, and one that would duplicate a note at the same start and pitch; a test.
