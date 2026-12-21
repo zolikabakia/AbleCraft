@@ -82,10 +82,12 @@ practice, but it is not a cryptographic generator.
 
 **Fix:** Save the selected device's uid in `SelKeys` and restore its new index, or clear the selection when that uid is gone. Test: a device selected, an assistant adds a MIDI effect in front; the same device stays selected.
 
-### - [ ] 769. An assistant can grow the Set without limit while undo keeps 100 full copies of it (#361's caps are per call) (Low)
+### - [x] 769. An assistant can grow the Set without limit while undo keeps 100 full copies of it (#361's caps are per call) (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-21 03:50 UTC, commit `a1fb79ae` (Cycle 3 medium review, part 2)
+- **Fixed:** 2026-12-21 06:39 UTC, An assistant's edit that brings the Set past 1,000,000 notes, 20,000 clips or 512 tracks (returns counted) is refused and taken back (one that shrinks a Set already past them is fine), and the undo steps together keep at most 2,000,000 notes besides the 100-step cap, the oldest going first
+- **To verify:** mcp::tests::many_calls_cant_flood_the_set_or_the_undo (set_clip_notes through Studio::run on a Set 10 notes under the total, then ten set_tempo_key calls on a 300,000-note Set: fails without the fix, the notes are added and the undo holds 3,000,000 notes)
 
 `src/mcp.rs:202`: `edit` clones the whole Song for each change and keeps up to 100 copies; notes are capped only per call and per clip (100,000), and add_track and add_clip have no total limit. 100 add_clip calls of 100,000 notes each make about 10 M notes, and 100 snapshots of a growing Set take tens of GB, so the `--mcp` server runs out of memory.
 

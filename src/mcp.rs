@@ -148,6 +148,25 @@ impl ExportJob {
 /// The most notes one call writes, and the most a clip holds after it (each edit keeps a copy of
 /// the Set for undo: an assistant's floods would use up the memory).
 const MAX_CALL_NOTES: usize = 100_000;
+/// The most notes, clips and tracks (returns counted) an assistant's edits may bring a Set to,
+/// and the most notes kept in all its undo steps together (#769).
+const MAX_SET_NOTES: usize = 1_000_000;
+const MAX_SET_CLIPS: usize = 20_000;
+const MAX_SET_TRACKS: usize = 512;
+const MAX_UNDO_NOTES: usize = 2_000_000;
+
+/// A Set's size: its notes, clips and tracks (returns counted; takes' clips counted too).
+fn set_size(s: &Song) -> (usize, usize, usize) {
+    let (mut notes, mut clips) = (0, 0);
+    for t in s.tracks.iter().chain(s.returns.iter()) {
+        let all = t.slots.iter().flatten().chain(t.arrangement.iter().map(|a| &a.clip)).chain(t.takes.iter().flat_map(|k| k.clips.iter().map(|a| &a.clip)));
+        for c in all {
+            notes += c.notes.len();
+            clips += 1;
+        }
+    }
+    (notes, clips, s.tracks.len() + s.returns.len())
+}
 /// The most effects one `add_track` takes, and the most devices a track holds.
 const MAX_CALL_EFFECTS: usize = 32;
 const MAX_TRACK_DEVICES: usize = 64;
@@ -197,13 +216,19 @@ impl Studio {
         if i < self.song.tracks.len() { Ok(i) } else { Err(format!("there is no track {i}: the Set has {}", self.song.tracks.len())) }
     }
 
-    /// Keeps `before` as an undo step (at most 100 are kept, so memory stays bounded) and
-    /// marks the Set changed.
+    /// Keeps `before` as an undo step (at most 100 are kept, and no more than
+    /// `MAX_UNDO_NOTES` notes in them all, so memory stays bounded - #769) and marks the Set
+    /// changed.
     fn keep_for_undo(&mut self, before: Song) {
         self.undo.push(before);
         if self.undo.len() > 100 {
             let extra = self.undo.len() - 100;
             self.undo.drain(..extra);
+        }
+        let mut total: usize = self.undo.iter().map(|s| set_size(s).0).sum();
+        while self.undo.len() > 1 && total > MAX_UNDO_NOTES {
+            total -= set_size(&self.undo[0]).0;
+            self.undo.remove(0);
         }
         self.changed = true;
     }
@@ -220,6 +245,17 @@ impl Studio {
         let before = self.song.clone();
         match f(&mut self.song) {
             Ok(msg) => {
+                // (an edit that makes the Set bigger than an assistant may make it is taken back:
+                // the caps per call let 100 calls build tens of GB - #769; one that shrinks a Set
+                // already past them is fine)
+                let (now, was) = (set_size(&self.song), set_size(&before));
+                let over = [(now.0, was.0, MAX_SET_NOTES, "notes"), (now.1, was.1, MAX_SET_CLIPS, "clips"), (now.2, was.2, MAX_SET_TRACKS, "tracks")]
+                    .into_iter()
+                    .find(|(n, w, max, _)| n > max && n > w);
+                if let Some((n, _, max, what)) = over {
+                    self.song = before;
+                    return Err(format!("that would make the Set too big for an assistant to edit: {n} {what} (at most {max})"));
+                }
                 self.keep_for_undo(before);
                 self.song.sanitize();
                 Ok(msg)
@@ -866,6 +902,44 @@ mod tests {
         let _ = std::fs::remove_file(dir.join("song.m4a"));
         let _ = std::fs::remove_file(dir.join("song.ablecraft"));
         let _ = std::fs::remove_dir(&dir);
+    }
+
+    /// Nor over many calls: an edit that brings the Set past its total of notes is refused (and
+    /// taken back), and the undo steps together hold no more than MAX_UNDO_NOTES notes (#769).
+    #[test]
+    fn many_calls_cant_flood_the_set_or_the_undo() {
+        let td = crate::test_dir::TestDir::new("mcp-total");
+        let mut st = Studio::new(td.join("mcp"));
+        st.run("new_set", &json!({"tempo": 120})).unwrap();
+        st.run("add_track", &json!({"name": "Keys"})).unwrap();
+        let ti = st.song.tracks.len() - 1;
+        let note = |k: usize| Note { pitch: 60, start: k as f64 * 0.001, len: 0.001, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false };
+        // a Set already just under the total, in clips of 100,000 notes
+        let full = |n: usize| {
+            let mut c = Clip::midi("full", [0, 0, 0], 4.0);
+            c.notes = (0..n).map(note).collect();
+            c
+        };
+        for _ in 0..9 {
+            st.song.tracks[ti].arrangement.push(ArrClip::new(0.0, 4.0, full(MAX_CALL_NOTES)));
+        }
+        st.song.tracks[ti].arrangement.push(ArrClip::new(0.0, 4.0, full(MAX_CALL_NOTES - 10)));
+        // (the new notes go in a clip of their own, far under its own cap)
+        st.song.tracks[ti].arrangement.push(ArrClip::new(4.0, 4.0, full(0)));
+        let k = st.song.tracks[ti].arrangement.len() - 1;
+        let before = set_size(&st.song).0;
+        let notes: Vec<Value> = (0..20).map(|i| json!({"pitch": 62, "start": i as f64 * 0.1})).collect();
+        let msg = st.run("set_clip_notes", &json!({"track": ti, "clip": k, "mode": "add", "notes": notes})).unwrap_err();
+        assert!(msg.contains("too big") && msg.contains("notes"), "{msg}");
+        assert_eq!(set_size(&st.song).0, before, "taken back");
+        // the undo steps: a Set of 300,000 notes edited ten times keeps no more than the budget
+        st.song.tracks[ti].arrangement = vec![ArrClip::new(0.0, 4.0, full(MAX_CALL_NOTES)), ArrClip::new(0.0, 4.0, full(MAX_CALL_NOTES)), ArrClip::new(0.0, 4.0, full(MAX_CALL_NOTES))];
+        st.undo.clear();
+        for k in 0..10 {
+            st.run("set_tempo_key", &json!({"tempo": 100 + k})).unwrap();
+        }
+        let kept: usize = st.undo.iter().map(|s| set_size(s).0).sum();
+        assert!(kept <= MAX_UNDO_NOTES && !st.undo.is_empty(), "{} undo steps hold {kept} notes", st.undo.len());
     }
 
     /// An assistant can't flood the Set in one call: effects on a new track, devices on a track,

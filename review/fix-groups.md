@@ -102,7 +102,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #741 (Medium - held back): Commands that did nothing are still reported as done to assistants and the control channel (#496 again)
 - #767 (Medium - fixed, not yet verified): An assistant's map_modulator can map a modulator onto itself, onto another modulator, or onto controls the Map menu leaves out
 - #768 (Medium - fixed, not yet verified): After an assistant's edit the person's selected device can silently become another device
-- #769 (Low): An assistant can grow the Set without limit while undo keeps 100 full copies of it (#361's caps are per call)
+- #769 (Low - fixed, not yet verified): An assistant can grow the Set without limit while undo keeps 100 full copies of it (#361's caps are per call)
 
 ## 13. Check and tool scripts (2 Medium)
 
