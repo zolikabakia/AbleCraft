@@ -42,7 +42,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Keep what a file says exactly: paths of missing samples, start markers, deactivated notes, distinct samples.
 
 - #717 (High): Drum kits that were put in stopped making their sound after an update
-- #743 (Medium): A Live Set's Main track always opens at 0 dB and centre pan, whatever level it saved
+- #743 (Medium - fixed, not yet verified): A Live Set's Main track always opens at 0 dB and centre pan, whatever level it saved
 
 ## 12. Command line and startup (2 Low)
 

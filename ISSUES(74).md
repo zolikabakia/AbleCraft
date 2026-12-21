@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 686 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 44 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 45 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 4 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 26 | Nothing to verify yet |
+| Open, not fixed (here) | 25 | Nothing to verify yet |
 | Numbered findings | 760 | 686 fully verified (90 %) |
 
 Separately:
@@ -310,7 +310,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 759 | Interface | Low | Add Interval near the top or bottom of the note range adds exact copies of existing notes | Open | 2026-12-21 00:20 |  |  |
 | 609 | Files | Medium | The shared mimeinfo.cache and the other Linux registration files are rewritten in place, so a crash can leave them half-written | Fixed, not yet verified | 2026-12-12 13:10 | 2026-12-13 01:30 |  |
 | 713 | Files | Medium | Export Portable Set leaves plug-ins on return tracks, Main and group tracks unfrozen, though it promises a Set that plays without them | Fixed in part (plug-ins named; rendering them needs the person's choice, see its section) | 2026-12-20 10:42 | 2026-12-20 16:03 |  |
-| 743 | Files | Medium | A Live Set's Main track always opens at 0 dB and centre pan, whatever level it saved | Open | 2026-12-20 23:15 |  |  |
+| 743 | Files | Medium | A Live Set's Main track always opens at 0 dB and centre pan, whatever level it saved | Fixed, not yet verified | 2026-12-20 23:15 | 2026-12-21 00:22 |  |
 | 744 | Files | Medium | Export Portable Set freezes tracks whose plug-in isn't installed here, into silence, and reports them frozen | Open | 2026-12-20 23:15 |  |  |
 | 506 | Files | Low | A launch whose hand-over write fails takes the single-instance socket from the copy still running | Fixed, not yet verified | 2026-12-09 07:16 | 2026-12-09 14:20 |  |
 | 717 | Instruments and effects | High | Drum kits that were put in stopped making their sound after an update | Open | 2026-12-20 11:00 |  |  |

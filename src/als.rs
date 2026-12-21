@@ -715,6 +715,14 @@ pub fn parse_als_with(text: &str, dir: &Path, places: &[PathBuf], load: bool) ->
             if let Some(id) = auto_id(mixer, "Tempo") {
                 notes.auto_map.push((id, AutoTarget::Tempo, AutoConv::Tempo));
             }
+            // its level and pan, as a track's: Main always opened at 0 dB and centre, and the
+            // whole mix played louder than in Live (#743)
+            if let Some(v) = manual(mixer, "Volume").and_then(|v| fin::<f32>(&v)) {
+                mt.volume_db = if v <= 0.000_4 { -70.0 } else { (20.0 * v.log10()).clamp(-70.0, 6.0) };
+            }
+            if let Some(v) = manual(mixer, "Pan").and_then(|v| fin::<f32>(&v)) {
+                mt.pan = v.clamp(-1.0, 1.0);
+            }
         }
         if let Some(c) = chain {
             read_devices(c, &mut mt, &mut song, &cx, &mut notes);
@@ -1729,6 +1737,17 @@ mod tests {
         // where the clip is in itself as the arrangement reaches it (as the engine works it out)
         let at_start = crate::model::clip_pos(&a.clip, a.offset);
         assert!((at_start - 4.0).abs() < 1e-9, "it plays from its start marker, 4, not {at_start}");
+    }
+
+    /// A Set's Main track opens at the level and pan it saved, not at 0 dB and centre (#743).
+    #[test]
+    fn the_main_track_keeps_its_level_and_pan() {
+        let set = r#"<Ableton><LiveSet><Tracks>
+          <MidiTrack Id="1"><Name><EffectiveName Value="Keys"/><UserName Value=""/></Name></MidiTrack>
+          </Tracks><MainTrack><DeviceChain><Mixer><Volume><Manual Value="0.5011872"/></Volume><Pan><Manual Value="0.3"/></Pan><Tempo><Manual Value="120"/></Tempo></Mixer></DeviceChain></MainTrack></LiveSet></Ableton>"#;
+        let (s, _) = parse_als_with(set, Path::new("."), &[], false).unwrap();
+        assert!((s.master.volume_db + 6.0).abs() < 0.01, "Main at -6 dB: {}", s.master.volume_db);
+        assert!((s.master.pan - 0.3).abs() < 1e-6, "Main panned 0.3: {}", s.master.pan);
     }
 
     #[test]
