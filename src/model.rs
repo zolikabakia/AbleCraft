@@ -863,8 +863,16 @@ pub fn secs_between(song: &Song, a: f64, b: f64) -> f64 {
     secs
 }
 
+#[cfg(test)]
+thread_local! {
+    /// For tests: how often the tempo lane was looked up on this thread (`tempo_at`).
+    pub(crate) static TEMPO_LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The tempo the song's tempo lane sets at `beat`, when it has one.
 pub fn tempo_at(song: &Song, beat: f64) -> Option<f64> {
+    #[cfg(test)]
+    TEMPO_LOOKUPS.with(|n| n.set(n.get() + 1));
     song.master.auto_lane(AutoTarget::Tempo).filter(|l| !l.points.is_empty()).map(|l| norm_to_tempo(l.value_at(beat)))
 }
 

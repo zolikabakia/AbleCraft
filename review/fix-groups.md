@@ -30,7 +30,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Render a clean copy of the track (no group, no delay) and carry every envelope and groove into the result.
 
 - #713 (Medium - fixed in part: named, not rendered): Export Portable Set leaves plug-ins on return tracks, Main and group tracks unfrozen, though it promises a Set that plays without them
-- #752 (Medium - held back): Consolidating warped audio under a tempo lane can freeze the window: each warp pin measures from the range start (#718's fix brought it)
+- #752 (Medium - fixed, not yet verified): Consolidating warped audio under a tempo lane can freeze the window: each warp pin measures from the range start (#718's fix brought it)
 - #778 (Medium - held back): Consolidating a long dense looping clip still drops whole notes: the first notes use up the note limit (#750 again)
 
 ## 46. Imported and collected files (1 High)

@@ -19,11 +19,13 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 **Fix:** For a clip that doesn't loop, use start to End as the span: copy only the notes inside it, place them right after the End marker, and move the End marker by that span; a test.
 
-### - [ ] 752. Consolidating warped audio under a tempo lane can freeze the window: each warp pin measures from the range start (#718's fix brought it) (Medium)
+### - [x] 752. Consolidating warped audio under a tempo lane can freeze the window: each warp pin measures from the range start (#718's fix brought it) (Medium)
 
-- **Status:** Open (held back: came back after a fix)
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-20 23:45 UTC, commit `f2493cbc` (medium review of part 5, cycle 2, files as they stand)
 - **Held back:** 2026-12-20 UTC. It came back after a fix (#718's fix brought it), so, as the person asked, it is left out of the next fix run; the person decides when it goes back to the builder.
+- **Fixed:** 2026-12-21 22:03 UTC. On top of commit 5f9a7f48. The cause: #718's fix pinned each beat of the consolidated audio by measuring it from the range's start (secs_between from the start for every pin), so the work grew with the square of the range: a 4,096-beat range under a tempo lane was about 134 million lane lookups on the window's thread. Now the pins are built in one running pass (editops::warp_pins, which render_audio_range calls): each is measured on from the one before, so the lane is looked up about once per sixteenth of the range
+- **To verify:** editops::tests::warp_pins_measure_on_from_pin_to_pin (a 512-beat range under a tempo lane: the lane lookups counted, and the pins checked against measuring from the start; fails without the fix, 2,093,567 lookups)
 
 `src/editops.rs:793`: Each pin calls `secs_between(&self.song, at, at + b)` from the range start (added with #718's fix, commit `bbbea975`), which steps 1/16 beat at a time and looks up the lane each step; with up to 4096 pins that is quadratic, on the UI thread. Example: a 2000-beat warped range under a tempo lane: about 2000 pins x up to 32,000 steps x a linear `tempo_at`: Ctrl+J hangs the window for seconds or more.
 

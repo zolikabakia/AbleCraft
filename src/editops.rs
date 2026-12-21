@@ -405,6 +405,25 @@ pub fn quantize_audio(c: &mut Clip, grid: f64, amount: f64, tempo: f64) -> usize
 /// The slice choices of Slice to New MIDI Track: (name, beats per slice; 0 = at the hits).
 pub const SLICE_BY: [(&str, f64); 5] = [("At Hits (Transients)", 0.0), ("1/16", 0.25), ("1/8", 0.5), ("1/4", 1.0), ("1 Bar", 0.0)];
 
+/// The warp pins of audio consolidated from beat `at` for `len` beats (`secs` long) under the
+/// Set's tempo lane: a beat every `len / 4096` (at least one) pinned to the second the render
+/// put it at, each measured on from the one before. Measured each from the range's start, as
+/// #718's fix did, a long range under a tempo lane took millions of lane lookups on the window's
+/// thread and froze it (#752).
+pub(crate) fn warp_pins(song: &Song, at: f64, len: f64, secs: f64) -> Vec<[f64; 2]> {
+    let step = (len / 4096.0).max(1.0);
+    let mut pins: Vec<[f64; 2]> = vec![];
+    let (mut b, mut prev, mut so_far) = (step, 0.0, 0.0);
+    while b < len - 1e-9 {
+        so_far += secs_between(song, at + prev, at + b);
+        pins.push([b, so_far]);
+        prev = b;
+        b += step;
+    }
+    pins.push([len, secs]);
+    pins
+}
+
 impl App {
     /// Consolidate Time to New Scene: what every track plays in the time selection (or the
     /// loop brace) becomes a clip in a new scene at the end - MIDI tracks' notes, audio tracks'
@@ -856,15 +875,8 @@ impl App {
             // (under a tempo that changes inside the range one tempo can't line the audio up:
             // each beat pinned to where the render put it, so it plays in time under the same
             // lane - #718)
-            let step = (len / 4096.0).max(1.0);
             let spb = 60.0 / c.warp_bpm.max(1.0);
-            let mut pins: Vec<[f64; 2]> = vec![];
-            let mut b = step;
-            while b < len - 1e-9 {
-                pins.push([b, crate::model::secs_between(&self.song, at, at + b)]);
-                b += step;
-            }
-            pins.push([len, secs]);
+            let pins = warp_pins(&self.song, at, len, secs);
             // (off by more than a millisecond anywhere)
             if pins.iter().any(|m| (m[1] - m[0] * spb).abs() > 1e-3) {
                 c.warp_markers = pins;
@@ -1186,6 +1198,27 @@ mod tests {
         assert!((ch.len() as f64 / 48_000.0 - 8.0).abs() < 0.05, "{} s", ch.len() as f64 / 48_000.0);
         let last = ch[ch.len() - 48_000..ch.len() - 4_800].iter().fold(0.0f32, |m, v| m.max(v.abs()));
         assert!(last > 0.1, "the last second sounds: {last}");
+    }
+
+    /// A long warped range under a tempo lane: its warp pins are measured each from the one
+    /// before, so the lane is looked up about as often as the range has sixteenths - measured
+    /// each from the range's start they took millions of lookups and froze the window - and they
+    /// land where measuring from the start puts them (#752).
+    #[test]
+    fn warp_pins_measure_on_from_pin_to_pin() {
+        let mut s = Song::empty();
+        let n = |b: f64| crate::model::tempo_to_norm(b);
+        s.master.auto.push(AutoLane { target: AutoTarget::Tempo, points: vec![AutoPoint { beat: 0.0, value: n(120.0), curve: 0.0 }, AutoPoint { beat: 512.0, value: n(60.0), curve: 0.0 }], unlinked: 0.0 });
+        let len = 512.0;
+        let secs = secs_between(&s, 0.0, len);
+        crate::model::TEMPO_LOOKUPS.with(|c| c.set(0));
+        let pins = warp_pins(&s, 0.0, len, secs);
+        let lookups = crate::model::TEMPO_LOOKUPS.with(|c| c.get());
+        assert!(lookups < 4 * 16 * 512, "{lookups} lane lookups for {} pins", pins.len());
+        for p in pins.iter().step_by(37) {
+            let want = secs_between(&s, 0.0, p[0]);
+            assert!((p[1] - want).abs() < 1e-6, "pin at beat {}: {} s, measured from the start {want} s", p[0], p[1]);
+        }
     }
 
     /// Consolidated warped audio over a range where the tempo changes plays each beat where the
