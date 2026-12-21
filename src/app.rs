@@ -2524,6 +2524,17 @@ impl App {
     }
 
     pub fn insert_track(&mut self, kind: TrackKind) -> usize {
+        self.insert_track_as(kind, true)
+    }
+
+    /// A new plain track of `kind` where `insert_track` puts one, without the saved default
+    /// track's devices, mixer and routing: for tracks that stand in for sound already made
+    /// (stems, slices), which must add up to what they replace (#779).
+    pub fn insert_plain_track(&mut self, kind: TrackKind) -> usize {
+        self.insert_track_as(kind, false)
+    }
+
+    fn insert_track_as(&mut self, kind: TrackKind, defaults: bool) -> usize {
         let (at, parent) = self.place_after(match self.sel.track() {
             TrackRef::Track(i) => Some(i),
             _ => None,
@@ -2535,6 +2546,7 @@ impl App {
         // a track saved as the default for its kind (track menu) sets the devices, colour and
         // mixer of the new one; it keeps its own id, name and empty slots
         let saved = match kind {
+            _ if !defaults => None,
             TrackKind::Midi => self.prefs.default_midi_track.clone(),
             TrackKind::Audio => self.prefs.default_audio_track.clone(),
             _ => None,
@@ -9248,6 +9260,36 @@ mod app_tests {
         let stems: Vec<_> = app.song.tracks.iter().filter_map(|tr| tr.slots.first().cloned().flatten()).filter(|c| c.name.starts_with("mix ")).collect();
         assert!(!stems.is_empty(), "stems made: {}", app.status);
         assert!(stems.iter().all(|c| c.active), "every stem switched on");
+    }
+
+    /// With a default audio track saved (a reverb at -6 dB, panned), the stems' tracks are plain:
+    /// no devices, unity level, centred - so together they add up to the original (#779).
+    #[test]
+    fn stems_ignore_the_default_audio_track() {
+        let td = crate::test_dir::TestDir::new("stems-default");
+        let mut app = App::for_tests();
+        app.path = Some(td.join("Set.ablecraft"));
+        let mut d = crate::model::Track::new(1, "1 Audio", TrackKind::Audio, [0, 0, 0]);
+        d.devices = vec![app.song.device("room_reverb").unwrap()];
+        d.volume_db = -6.0;
+        d.pan = 0.5;
+        app.prefs.default_audio_track = Some(serde_json::to_string(&d).unwrap());
+        let t = app.song.add_track(TrackKind::Audio, 0);
+        let data = Arc::new(crate::model::AudioData::new(8_000.0, vec![(0..16_000).map(|i| (i as f32 * 0.05).sin() * 0.5).collect()]));
+        let mut c = crate::model::Clip::midi("mix", [0, 0, 0], 4.0);
+        c.audio = Some(crate::model::AudioRef { path: "mix.wav".into(), data: Some(data) });
+        app.song.tracks[t].slots[0] = Some(c);
+        app.finish_edit();
+        let before = app.song.tracks.len();
+        app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
+        app.separate_stems();
+        let stems: Vec<&Track> = app.song.tracks.iter().filter(|tr| tr.name.starts_with("mix ")).collect();
+        assert_eq!(stems.len(), app.song.tracks.len() - before, "stems made: {}", app.status);
+        assert!(!stems.is_empty(), "stems made: {}", app.status);
+        for s in stems {
+            assert!(s.devices.is_empty(), "{} has {} devices", s.name, s.devices.len());
+            assert_eq!((s.volume_db, s.pan), (0.0, 0.0), "{} at unity, centred", s.name);
+        }
     }
 
     /// A stem that can't be written: the original clip plays on, no stem tracks are left, and

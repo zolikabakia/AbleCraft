@@ -34,7 +34,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #761 (Medium - fixed, not yet verified): Stems of a Set with a tempo lane come out at the fixed Set tempo, out of step with the arrangement
 - #777 (Medium - fixed, not yet verified): Consolidating audio that starts right on a tempo step renders at the tempo from before the step (#719's fix doesn't cover it)
 - #778 (Medium - held back): Consolidating a long dense looping clip still drops whole notes: the first notes use up the note limit (#750 again)
-- #779 (Medium): Separate Stems puts the default audio track's effects, level and routing on every stem
+- #779 (Medium - fixed, not yet verified): Separate Stems puts the default audio track's effects, level and routing on every stem
 - #783 (Medium - fixed, not yet verified): Bounce to New Track of a split or trimmed arrangement clip renders the clip from its own start, not the piece
 
 ## 46. Imported and collected files (1 High)

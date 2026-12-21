@@ -49,10 +49,12 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 **Fix:** Loop over passes on the outside and notes on the inside, or cap by time, so the limit cuts off the end of the range and not some pitches. Test: a loop needing more than the cap keeps every pitch up to where the cap ends it.
 
-### - [ ] 779. Separate Stems puts the person's default audio track's effects, level and routing on every stem, so the stems no longer add up to the original (Medium)
+### - [x] 779. Separate Stems puts the person's default audio track's effects, level and routing on every stem, so the stems no longer add up to the original (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-21 04:35 UTC, commit `b485b7b8` (Cycle 3 medium review, part 5)
+- **Fixed:** 2026-12-21 05:36 UTC, Separate Stems makes each stem's track with insert_plain_track: placed and grouped as before but without the saved default audio track's devices, level, pan and routing, so the stems add up to the original. Slice to New MIDI Track is left as it is: keeping the default MIDI track's effects after the kit was #265's verified fix (slicing_puts_one_instrument_on_a_default_track), so changing it is the person's call
+- **To verify:** app::app_tests::stems_ignore_the_default_audio_track (runs separate_stems with a default audio track holding a reverb at -6 dB: fails without the fix, each stem track gets the reverb)
 
 `src/editops.rs:673`: Each stem track is made by `insert_track`, which applies the saved default audio track: devices, volume, pan and routing. With a default holding a reverb at -6 dB, the four stems each get the reverb and -6 dB while the original is switched off, so the result is quieter and reverberant instead of identical. Slice to New MIDI Track (line 585) likewise keeps the default MIDI track's non-instrument devices after the kit.
 

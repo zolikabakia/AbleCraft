@@ -670,7 +670,9 @@ impl App {
             c.name = format!("{} {name}", clip.name);
             c.audio = Some(AudioRef { path, data: Some(audio) });
             self.sel.set_track(TrackRef::Track(after));
-            let nt = self.insert_track(TrackKind::Audio);
+            // (plain: the default audio track's effects and level on each stem kept them from
+            // adding up to the original - #779)
+            let nt = self.insert_plain_track(TrackKind::Audio);
             let t = &mut self.song.tracks[nt];
             t.name = format!("{} {name}", clip.name);
             if let Some(s) = slot {
