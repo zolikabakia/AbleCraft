@@ -1,7 +1,7 @@
 # Code review findings: Security and network
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(90).md`](../ISSUES(90).md).
+progress and the Work list of every finding are in [`ISSUES(53).md`](../ISSUES(53).md).
 
 ### - [x] 6. Access tokens do not come from the system's random source (Low)
 
@@ -48,47 +48,3 @@ practice, but it is not a cryptographic generator.
 `src/command_run.rs:50`: In `run_command_at`, `did` starts true and only a few branches (ungroup, freeze, fade, launch_selected, file.save) set it false, so `edit.undo` with nothing to undo, `edit.copy`/`cut`/`duplicate`/`delete` with nothing selected, `edit.consolidate` and others answer 'Ran ...' and `ok`, against the function's own contract (#496: Some(false) when there was nothing to act on). Example: `edit.duplicate` with nothing selected: 'Ran Duplicate (edit.duplicate).'
 
 **Fix:** Have these helpers return whether they acted and pass that into `did`; a test per command family with nothing to act on.
-
-### - [x] 766. Network Sync can be used to amplify UDP traffic at a third party: a forged sender and its gossiped /24 are sent to without any check (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-21 03:50 UTC, commit `a1fb79ae` (Cycle 3 medium review, part 2)
-- **Fixed:** 2026-12-21 04:25 UTC, Network Sync takes a message only from a sender on a local network (private, link-local, loopback or the CGNAT/VPN range) and keeps only passed-on addresses on one; the sender's-own-/24 rule is gone, so a packet with a forged internet source adds no peer and no address to send to
-- **To verify:** netsync::tests::a_public_sender_adds_no_peer_and_no_gossip (feeds learn, the receive loop's step, a packet from 203.0.113.5 naming 16 addresses in its /24: fails without the fix, the public sender becomes a peer)
-
-`src/netsync.rs:155`: `learn` stores any sender's source address as a peer, and `gossip_ok`'s `same_net` rule keeps every gossiped address in that sender's /24; neither is ever verified. One 79-byte ACNS packet with its source forged to 203.0.113.5 and 16 peers in 203.0.113.0/24 makes a copy bound to 0.0.0.0:20809 send about 7 packets to the victim over 1.5 s (PEER_TIMEOUT) and about 22 to each of the 16 gossiped addresses over 4.5 s: roughly 360 packets for one forged packet, kept going by repeating with new ids.
-
-**Fix:** Accept peers and gossip only from local sources (private, link-local, loopback, CGNAT), and drop or tighten `same_net`; better, send to a gossiped address only after it has answered. Test: a packet from a public source or gossip of public addresses adds no peer.
-
-### - [x] 767. An assistant's map_modulator can map a modulator onto itself, onto another modulator, or onto controls the Map menu leaves out (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-21 03:50 UTC, commit `a1fb79ae` (Cycle 3 medium review, part 2)
-- **Fixed:** 2026-12-21 04:14 UTC, on top of commit ee2a01e4. The map_modulator tool refuses the modulator itself and any other modulator as a target, as the device panel's Map menu does, and finds the control through the panel's mappable_controls (its first 256)
-- **To verify:** mcp::tests::map_modulator_refuses_itself_and_other_modulators (runs the tool through Studio::run: fails without the fix, an LFO mapped onto its own Rate)
-
-`src/mcp.rs:542`: The device panel offers only `x.uid != me && !is_modulator(&x.kind)` targets filtered by `mappable_controls`; the tool takes any device index and control id. `map_modulator {track:0, modulator:2, device:2, control:"rate"}` maps an LFO onto its own rate, and LFO A to B plus B to A builds a cycle; neither can be made in the interface, and both reach the engine.
-
-**Fix:** Refuse `di == mi` and modulator targets, and look the control up through `mappable_controls` as detail.rs does. Test: map_modulator onto itself, onto a modulator and onto an unmappable control are refused.
-
-### - [x] 768. After an assistant's edit the person's selected device can silently become another device, so their next Delete removes the wrong one (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-21 03:50 UTC, commit `a1fb79ae` (Cycle 3 medium review, part 2)
-- **Fixed:** 2026-12-21 04:20 UTC, on top of commit 44d7c884. The selection saved around an assistant's call keeps the selected device's id (SelKeys::device), and restore_selection selects that device again at its new place in the chain, or none when it is gone
-- **To verify:** mcp_live::wait_tests::the_selected_device_stays_through_an_assistants_edit (an add_device call through App::mcp_handle puts an arpeggiator in front: fails without the fix, the synth now selected)
-
-`src/mcp_live.rs:1330`: `restore_selection` re-finds the track, clips and editor clip by identity, but `sel.device` stays a bare chain index. add_device puts a MIDI effect in front of the instrument (put_device), shifting every later device: with track 0 [Synth, Reverb] and Reverb selected, add_device midi_arp gives [Arp, Synth, Reverb], the selection still says device 1, the panel shows the Synth, and Delete removes it.
-
-**Fix:** Save the selected device's uid in `SelKeys` and restore its new index, or clear the selection when that uid is gone. Test: a device selected, an assistant adds a MIDI effect in front; the same device stays selected.
-
-### - [x] 769. An assistant can grow the Set without limit while undo keeps 100 full copies of it (#361's caps are per call) (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-21 03:50 UTC, commit `a1fb79ae` (Cycle 3 medium review, part 2)
-- **Fixed:** 2026-12-21 06:39 UTC, An assistant's edit that brings the Set past 1,000,000 notes, 20,000 clips or 512 tracks (returns counted) is refused and taken back (one that shrinks a Set already past them is fine), and the undo steps together keep at most 2,000,000 notes besides the 100-step cap, the oldest going first
-- **To verify:** mcp::tests::many_calls_cant_flood_the_set_or_the_undo (set_clip_notes through Studio::run on a Set 10 notes under the total, then ten set_tempo_key calls on a 300,000-note Set: fails without the fix, the notes are added and the undo holds 3,000,000 notes)
-
-`src/mcp.rs:202`: `edit` clones the whole Song for each change and keeps up to 100 copies; notes are capped only per call and per clip (100,000), and add_track and add_clip have no total limit. 100 add_clip calls of 100,000 notes each make about 10 M notes, and 100 snapshots of a growing Set take tens of GB, so the `--mcp` server runs out of memory.
-
-**Fix:** Cap the Set's total notes and clips (or tracks), or bound the undo by size instead of count. Test: an edit past the total cap is refused; undo memory stays bounded.

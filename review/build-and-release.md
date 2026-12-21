@@ -1,7 +1,7 @@
 # Code review findings: Build and release
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(90).md`](../ISSUES(90).md).
+progress and the Work list of every finding are in [`ISSUES(53).md`](../ISSUES(53).md).
 
 ### - [x] 12. Recording is silent in the macOS builds (High)
 
@@ -180,14 +180,3 @@ header and the release notes to use System Settings > Privacy & Security > Open 
 
 **Fix:** install the handler on every path that opens a window, opening the Set in this window when there is no intake to send it to.
 - **Re-checked 2026-12-20 21:20 UTC (validation of fix run 1, `6800a772`):** the intake routing is proven (`sender_into` dropping the intake fails the test) and the wiring is still at `src/main.rs:481`; opening a Set from Finder in a second copy still needs the Mac try-out.
-
-### - [x] 800. A command window opens beside AbleCraft on Windows when it is started from the Start menu or a file (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-21 14:05 UTC, commit `a80d4c01` (the person's report): "a cmd appears when starting the app from the apps, and not from craft anything"
-- **Fixed:** 2026-12-21 14:50 UTC, on top of commit 578c4ab5. The Windows program is built as a window program (`windows_subsystem = "windows"`, tests excepted), so Windows opens no command window beside it; at the start of `main` it attaches to the console of the terminal it was started from (`AttachConsole(ATTACH_PARENT_PROCESS)`) when its output isn't already going to a pipe or a file, so `--version`, `--help`, `--screenshot` and errors still print there and an assistant's `--mcp` pipes are kept. New check tools/check-windows-exe.py, run in the Windows CI job on the release program. Not tried: printing into an interactive console window (CI and this check read the output through a pipe)
-- **To verify:** python tools/check-windows-exe.py target/release/ablecraft.exe (and the Windows CI step "The program is a window program, and --version still prints"): reads the PE header's subsystem and runs --version; fails without the fix (subsystem 3, console)
-
-`src/main.rs`: there is no `#![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]`, so the Windows program is a console program and Windows opens a console window for every normal start (the Start menu shortcut, a double-clicked Set). Craft Anything starts it with the console hidden, which is why it shows only outside it.
-
-**Fix:** Build it as a window program, and attach to the parent's console when there is one (`AttachConsole(ATTACH_PARENT_PROCESS)`, as AudioCraft does) so `--version`, `--screenshot` and the other command-line output still print in a terminal. **Test:** a check (a test or CI step) that the release `ablecraft.exe`'s PE header says the Windows GUI subsystem, and that `ablecraft.exe --version` run from a terminal still prints.

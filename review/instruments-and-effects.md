@@ -1,7 +1,7 @@
 # Code review findings: Instruments and effects
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(90).md`](../ISSUES(90).md).
+progress and the Work list of every finding are in [`ISSUES(53).md`](../ISSUES(53).md).
 
 The engine calls a device's `set_param` on the audio thread for automation and modulators, so
 anything `set_param` does counts as audio-thread work.
@@ -62,47 +62,3 @@ anything `set_param` does counts as audio-thread work.
 - Leads ruled out: #654's pad change (only for Live Sets and .adg), #644 (the kit clips loop and have no follow action), the Core Library WAV writer and version marker (unchanged since 10 December), `may_open` and `reload_audio`, AbleCraft's folder location, and the kit and pad views.
 - Seen in the person's logs: on 18 December a build calling itself 0.3.0 ran at 08:37 UTC and rewrote the Core Library at 08:38 UTC, between 0.3.179 and 0.3.199. The rewritten files are correct.
 - Needed from the person: which Set and which kit is silent, whether it is silent on Play, on launching a clip or when playing the pads by hand, and the computer it runs on. Or a try-out: open `F:\METU\1.ablecraft`, play bar 5, and see whether track 3 shows a level.
-
-### - [x] 771. A looped zone with a short loop, played well above its root, stops looping and holds one sample value (a DC level) (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-21 04:05 UTC, commit `1e79adff` (Cycle 3 medium review, part 3)
-- **Fixed:** 2026-12-21 05:05 UTC, A looped zone whose playback step is longer than its loop wraps back into the loop with a modulo (after the usual single subtraction, so ordinary loops play exactly as before)
-- **To verify:** multisamp::tests::a_short_loop_played_high_keeps_looping (an 8-frame looped part played 47 semitones up through MultiSampler::process: fails without the fix, one value held)
-
-`src/multisamp.rs:413`: At the loop end the code subtracts the loop length once per output sample (`v.pos -= len - ls`); when `step` is larger than the loop length, `pos` grows every sample and `read` clamps it to the end of the part. An 8-frame single-cycle loop (common in chiptune SoundFonts) played 4 octaves up at 44.1k to 48k (step about 14.7) plays a constant offset instead of the tone.
-
-**Fix:** Wrap with a modulo, e.g. `v.pos = ls + (v.pos - ls).rem_euclid(len - ls)`, or loop the subtraction while `pos >= len`. Test: an 8-frame loop played with a step of 15 keeps reading inside the loop.
-
-### - [x] 774. With an attack source chosen, Cycle Blend notes dip in level and click right after the attack sample ends (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-21 04:20 UTC, commit `ecb65b72` (Cycle 3 medium review, part 4)
-- **Fixed:** 2026-12-21 05:10 UTC, Cycle Blend's attack crossfade runs in real time (samples since the note began, not the Speed-scaled curve clock) and is over by the time the attack sample runs out at its playback rate, so the note never fades from silence after it; the golden data was re-recorded for cycle_blend and cycle_blend@moved (their first 60 ms no longer dip)
-- **To verify:** cycleblend::tests::no_dip_after_the_attack_sample_ends (plays a note with Attack From A and a 60 ms fade through CycleBlend::process, at Speed 100 % and 10 %: fails without the fix, the level falls to about half after the attack)
-
-`src/cycleblend.rs:678`: The attack sample is only about 25-50 ms (`attack_end` + 20 ms, read faster on notes above the source's median), but the crossfade runs for the whole `attack_len` (60 ms by default, up to 500 ms), timed by `v.t`, which also moves with Speed. Once `pos + 1 >= a.attack.len()`, `atk` is 0 while the fade still applies `y = 0*(1-x) + y*x`. A clean tone with Attack From = A and a 60 ms fade: the attack plays 31 ms, then the output falls at once to about half the cycle level and ramps back by 60 ms, a click and dip on every note (longer at Speed 10 % or with a longer fade).
-
-**Fix:** End the crossfade when the attack sample runs out (cap the fade at the attack's length at its playback rate), or keep the last weight once the attack is used up, and time the fade in real time rather than `v.t`. Test: a note's level has no dip after the attack sample ends.
-
-### - [x] 775. Electric Piano high notes give an out-of-tune aliased bell tone: the 13.9x bell partial is never checked against Nyquist (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-21 04:20 UTC, commit `ecb65b72` (Cycle 3 medium review, part 4)
-- **Fixed:** 2026-12-21 05:14 UTC, The Electric Piano's bell partial (13.9 times the note) fades out between 0.40 and 0.45 of the sample rate and is left out above, so high notes no longer fold it back as an out-of-tune tone; below 0.40 its gain is exactly 1 (golden renders unchanged)
-- **To verify:** inst::ep_bell_tests::a_high_notes_bell_does_not_fold_back (plays a C7 at 48 kHz through EPiano::process and measures 18.9 kHz: fails without the fix, the folded bell at half the note's level)
-
-`src/inst.rs:767`: The bell partial runs at 13.9 times the note (`x.pb = fr(x.pb + inc * 13.9)`) with no Nyquist check, unlike Mallet Physics' `live[k]`. At 48 kHz with the default Tine (40 %), any note above about A6 puts it above 24 kHz: C7 (2093 Hz) gives a 29.1 kHz partial that folds back to about 18.9 kHz for the first 0.25 s of every note.
-
-**Fix:** Drop or fade out the bell partial when `f * 13.9` reaches `sr * 0.45`, as `mal_tune` does. Test: a C7 at 48 kHz has no energy near 18.9 kHz from the bell.
-
-### - [x] 776. Wavetable Synth and Cycle Blend upper notes alias: their tables are played at every pitch with no band-limiting (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-21 04:20 UTC, commit `ecb65b72` (Cycle 3 medium review, part 4)
-- **Fixed:** 2026-12-21 05:24 UTC, The Wavetable Synth keeps each table band-limited at 11 harmonic counts (made once) and a note plays the fullest band whose top harmonic stays under half the sample rate - the whole table, as before, for every note up to about B4 at 48 kHz; Cycle Blend keeps each cycle's top harmonic and band-limited copies of its cycles (128 down to 1 harmonic) and plays the cycles as they are while their harmonics fit, else the fullest copy that does. Low and middle notes are unchanged: every golden render is bit-identical
-- **To verify:** inst::wt_band_tests::a_saw_c6_has_no_folded_harmonics and cycleblend::tests::cycles_played_high_have_no_folded_harmonics (play a C6 through WavetableSynth::process and CycleBlend::process and measure where harmonics 40 and 44 fold to: both fail without the fix)
-
-`src/inst.rs:659`: Every Wavetable table holds up to 48 harmonics at full strength and `table_read` plays the same table at every pitch (no mip levels, no harmonic cut by note); Cycle Blend's `shape()` (src/cycleblend.rs:444) does the same with its 512-sample cycles. The saw table at C6 (1046 Hz) at 48 kHz folds harmonics 23 to 48 (24-50 kHz) back across the audible band; Cycle Blend cycles taken from a 110 Hz sample played at C6 likewise.
-
-**Fix:** Keep band-limited copies of each table (one per octave, harmonics cut to Nyquist / f0) and pick by note; band-limit or choose by pitch for Cycle Blend's cycles too. This changes the sound of high notes: check against the golden renders. Test: a saw-table C6 has no energy at the folded harmonic frequencies.
