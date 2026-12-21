@@ -2945,7 +2945,13 @@ impl App {
         let Some(p) = at else { return };
         // the gap the pointer is nearest: before the first panel whose middle is right of it
         let gap = self.dev_rects.iter().filter(|(_, r)| r.center().x < p.x).count();
-        let target = if gap > from { gap - 1 } else { gap };
+        // (as a place in the chain: the device the gap is before, by the index kept with its
+        // panel - a device with no panel (an unknown kind) made the count one off, #784)
+        let at = match self.dev_rects.get(gap) {
+            Some((di, _)) => *di,
+            None => self.dev_rects.last().map_or(0, |(di, _)| di + 1),
+        };
+        let target = if at > from { at - 1 } else { at };
         if down {
             if target != from {
                 let x = match gap {
@@ -3760,5 +3766,44 @@ mod note_menu_tests {
         };
         assert!(peak(false) > 1e-3, "an active note sounds");
         assert!(peak(true) < 1e-6, "a switched-off one doesn't");
+    }
+}
+
+/// With a device of an unknown kind in the chain (it draws no panel), a device dragged by its
+/// title lands where it is dropped: the drop place was the count of panels left of the pointer,
+/// one off past the unknown device (#784).
+#[cfg(test)]
+mod unknown_device_drag_tests {
+    use super::*;
+
+    #[test]
+    fn a_drag_past_an_unknown_device_lands_where_dropped() {
+        let mut app = App::for_tests();
+        let t = app.song.add_track(crate::model::TrackKind::Midi, 0);
+        let synth = app.song.device("subtractive_synth").unwrap();
+        let mut unknown = app.song.device("chorus").unwrap();
+        unknown.kind = "a_device_from_a_newer_version".into();
+        let chorus = app.song.device("chorus").unwrap();
+        let reverb = app.song.device("room_reverb").unwrap();
+        let uids: Vec<u64> = [&synth, &unknown, &chorus, &reverb].iter().map(|d| d.uid).collect();
+        app.song.tracks[t].devices = vec![synth, unknown, chorus, reverb];
+        app.song.fix();
+        app.finish_edit();
+        let tr = TrackRef::Track(t);
+        app.sel.set_track(tr);
+        let mut h = crate::testui::Harness::new(2400.0, 320.0);
+        let mut view = |ui: &mut egui::Ui| app.device_chain(ui);
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        drop(view);
+        assert_eq!(app.dev_rects.iter().map(|(i, _)| *i).collect::<Vec<_>>(), vec![0, 2, 3], "the unknown device draws no panel");
+        // the chorus (2) dragged past the reverb's middle: to the end
+        let rev = app.dev_rects[2].1;
+        app.dev_drag = Some((tr, 2));
+        let mut view = |ui: &mut egui::Ui| app.device_chain(ui);
+        h.frame(vec![egui::Event::PointerMoved(pos2(rev.right() - 5.0, rev.center().y))], &mut view);
+        drop(view);
+        let now: Vec<u64> = app.song.tracks[t].devices.iter().map(|d| d.uid).collect();
+        assert_eq!(now, vec![uids[0], uids[1], uids[3], uids[2]], "the chorus went to the end");
     }
 }

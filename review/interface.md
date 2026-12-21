@@ -96,10 +96,12 @@ progress and the Work list of every finding are in [`ISSUES(82).md`](../ISSUES(8
 
 **Fix:** Pass the ArrClip's offset into the render, or set the new ArrClip's `offset` and fades; reset `start_marker`/`loop_start` on the bounced clip. Test: bouncing the second half of a split clip gives the audio of that half.
 
-### - [ ] 784. Dragging a device by its title lands one place off when the chain holds a device of an unknown kind (Low)
+### - [x] 784. Dragging a device by its title lands one place off when the chain holds a device of an unknown kind (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-21 04:50 UTC, commit `212d3f62` (Cycle 3 medium review, part 6a)
+- **Fixed:** 2026-12-21 06:44 UTC, device_drag_frame works out the drop place from the device index kept with each panel rect (dev_rects[k].0), so a device of an unknown kind, which draws no panel, no longer makes a drag land one place off
+- **To verify:** detail::unknown_device_drag_tests::a_drag_past_an_unknown_device_lands_where_dropped (draws the chain through device_chain with an unknown device and drops a dragged chorus past the reverb: fails without the fix, nothing moves)
 
 `src/detail.rs:2947`: `device_drag_frame` counts the panel rects left of the pointer and uses that count as a device index, but `device_panel` adds no rect for a device with no `info()` that isn't a hosted plug-in (an unknown kind, e.g. from a newer Set). In [Synth, <unknown>, EQ, Reverb] only three rects exist: dragging Reverb to just after EQ moves it before EQ, and other drags land one place off.
 

@@ -68,7 +68,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #531 (Low - fixed, not yet verified): Velocity Ramp uses the old values on the frame they are dragged or reset
 - #424 (Low - fixed, not yet verified): An effect added to an empty drum pad names its chain after the wrong note
 - #758 (Medium - held back): Holding Nudge Up or Down takes the engine lock every frame, so the window stutters (#82, #290 again)
-- #784 (Low): Dragging a device by its title lands one place off when the chain holds a device of an unknown kind
+- #784 (Low - fixed, not yet verified): Dragging a device by its title lands one place off when the chain holds a device of an unknown kind
 - #786 (Low): After a track is moved or inserted, the Ctrl+click clip selection names clips on other tracks (#546's fix doesn't cover it)
 - #787 (Low): Duplicate Return copies the tracks' sends to the copy but not the other returns' sends
 - #789 (Medium - fixed, not yet verified): Arrow keys in the browser get stuck once two visible rows share a name
