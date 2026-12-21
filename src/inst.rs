@@ -514,8 +514,14 @@ static WT_PARAMS: [ParamInfo; 10] = [
 ];
 pub static WT_INFO: PluginInfo = PluginInfo { id: "wavetable_synth", name: "Wavetable Synth", short_name: "Wavetbl", category: Category::Instrument, params: &WT_PARAMS, is_instrument: true, audiosuite: false };
 
-/// The eight waves the position sweeps through, from a pure sine to buzzy and vocal shapes.
-fn build_tables() -> Vec<Vec<f32>> {
+/// The eight waves the position sweeps through, from a pure sine to buzzy and vocal shapes, in
+/// each of `WT_BANDS` (made once: they never change).
+fn wt_tables() -> std::sync::Arc<Vec<Vec<Vec<f32>>>> {
+    static T: std::sync::OnceLock<std::sync::Arc<Vec<Vec<Vec<f32>>>>> = std::sync::OnceLock::new();
+    T.get_or_init(|| std::sync::Arc::new(build_tables())).clone()
+}
+
+fn build_tables() -> Vec<Vec<Vec<f32>>> {
     let harmonics = |k: usize, h: usize| -> f32 {
         let h = h as f32;
         match k {
@@ -529,23 +535,43 @@ fn build_tables() -> Vec<Vec<f32>> {
             _ => [1.0, 0.0, 0.7, 0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.3, 0.0, 0.25].get(h as usize - 1).copied().unwrap_or(0.0),
         }
     };
-    (0..TABLES)
-        .map(|k| {
-            let mut t = vec![0.0f32; TABLE_LEN];
-            for h in 1..=48 {
-                let a = harmonics(k, h);
-                if a == 0.0 {
-                    continue;
-                }
+    // [band][table]: each band the tables with their harmonics up to `WT_BANDS[band]` (the last
+    // the whole table, made exactly as before), all at the whole table's level
+    let mut bands: Vec<Vec<Vec<f32>>> = vec![Vec::with_capacity(TABLES); WT_BANDS.len()];
+    for k in 0..TABLES {
+        let mut t = vec![0.0f32; TABLE_LEN];
+        let mut cut: Vec<Vec<f32>> = Vec::with_capacity(WT_BANDS.len());
+        for h in 1..=48 {
+            let a = harmonics(k, h);
+            if a != 0.0 {
                 for (i, s) in t.iter_mut().enumerate() {
                     *s += a * (TAU * h as f32 * i as f32 / TABLE_LEN as f32).sin();
                 }
             }
-            let peak = t.iter().fold(0.0f32, |m, x| m.max(x.abs())).max(1e-6);
-            t.iter_mut().for_each(|x| *x /= peak);
-            t
-        })
-        .collect()
+            if WT_BANDS.contains(&h) && h < 48 {
+                cut.push(t.clone());
+            }
+        }
+        let peak = t.iter().fold(0.0f32, |m, x| m.max(x.abs())).max(1e-6);
+        cut.push(t);
+        for (b, mut w) in cut.into_iter().enumerate() {
+            w.iter_mut().for_each(|x| *x /= peak);
+            bands[b].push(w);
+        }
+    }
+    bands
+}
+
+/// The harmonic counts the Wavetable's tables are kept band-limited at (the last, 48, the
+/// whole table): a note plays the band whose top harmonic stays under half the sample rate.
+const WT_BANDS: [usize; 11] = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48];
+
+/// Which of `WT_BANDS` a step of `inc` (cycles a sample) plays: the whole table while its 48th
+/// harmonic stays under half the sample rate - every note up to about B4 at 48 kHz, as before -
+/// else the fullest band that does (the harmonics above folded back across the band, #776).
+fn wt_band(inc: f32) -> usize {
+    let room = if inc > 0.0 { 0.5 / inc } else { f32::MAX };
+    WT_BANDS.iter().rposition(|h| *h as f32 <= room).unwrap_or(0)
 }
 
 #[derive(Clone)]
@@ -562,19 +588,20 @@ struct WtVoice {
 pub struct WavetableSynth {
     p: Params,
     sr: f32,
-    tables: Vec<Vec<f32>>,
+    /// [band][table] (see `WT_BANDS`)
+    tables: std::sync::Arc<Vec<Vec<Vec<f32>>>>,
     v: Vec<WtVoice>,
     ev: Events,
-    /// the wave at the current position, blended from its two neighbours once (while no
-    /// envelope moves the position), and the position it was blended for
-    mix: Vec<f32>,
+    /// the wave at the current position in each band, blended from its two neighbours once
+    /// (while no envelope moves the position), and the position it was blended for
+    mix: Vec<Vec<f32>>,
     mix_at: f32,
 }
 impl WavetableSynth {
     pub fn new() -> Self {
         let f = Biquad::design(FilterType::LowPass, 6000.0, 0.7, 0.0, 48000.0);
         let v = WtVoice { note: 0, vel: 0.0, ph: [0.0, 0.33, 0.66], env: Adsr::default(), f };
-        Self { p: Params::new(&WT_INFO), sr: 48000.0, tables: build_tables(), v: vec![v; MAX_VOICES], ev: Events::new(), mix: vec![0.0; TABLE_LEN], mix_at: -1.0 }
+        Self { p: Params::new(&WT_INFO), sr: 48000.0, tables: wt_tables(), v: vec![v; MAX_VOICES], ev: Events::new(), mix: vec![vec![0.0; TABLE_LEN]; WT_BANDS.len()], mix_at: -1.0 }
     }
 }
 fn table_read(t: &[f32], ph: f32) -> f32 {
@@ -619,14 +646,16 @@ impl Plugin for WavetableSynth {
             let p = pos.clamp(0.0, 0.999) * (TABLES - 1) as f32;
             if p != self.mix_at {
                 let (k, frac) = (p as usize, fr(p));
-                let (a, b) = (&self.tables[k], &self.tables[(k + 1).min(TABLES - 1)]);
-                for i in 0..TABLE_LEN {
-                    self.mix[i] = a[i] * (1.0 - frac) + b[i] * frac;
+                for (band, mix) in self.tables.iter().zip(self.mix.iter_mut()) {
+                    let (a, b) = (&band[k], &band[(k + 1).min(TABLES - 1)]);
+                    for i in 0..TABLE_LEN {
+                        mix[i] = a[i] * (1.0 - frac) + b[i] * frac;
+                    }
                 }
                 self.mix_at = p;
             }
         }
-        let tables = &self.tables;
+        let tables = &*self.tables;
         let mix = &self.mix;
         let mut ev = std::mem::replace(&mut self.ev, Events::empty());
         let bend = ev.pitch(frames, sr);
@@ -654,6 +683,9 @@ impl Plugin for WavetableSynth {
                     let p = (pos + env_pos * e).clamp(0.0, 0.999) * (TABLES - 1) as f32;
                     let (k, frac) = (p as usize, fr(p));
                     let f0 = ftab[x.note as usize & 127];
+                    // (the band the fastest of the three oscillators allows)
+                    let b = wt_band(f0 * detune[0].max(detune[2]));
+                    let (mix, tables) = (&mix[b], &tables[b]);
                     let mut sum = [0.0f32; 3];
                     for u in 0..3 {
                         let w = if still { table_read(mix, x.ph[u]) } else { table_read(&tables[k], x.ph[u]) * (1.0 - frac) + table_read(&tables[(k + 1).min(TABLES - 1)], x.ph[u]) * frac };
@@ -1762,11 +1794,11 @@ mod all_off_tests {
 /// band) is left out, so nothing folds back to about 18.9 kHz; a middle C keeps its bell
 /// (#775).
 #[cfg(test)]
-mod ep_bell_tests {
+pub(crate) mod ep_bell_tests {
     use super::*;
 
     /// The level of `f` Hz in `x` (one DFT bin, Hann-windowed).
-    fn level(x: &[f32], f: f32, sr: f32) -> f32 {
+    pub(crate) fn level(x: &[f32], f: f32, sr: f32) -> f32 {
         let n = x.len();
         let (mut re, mut im) = (0.0f64, 0.0f64);
         for (i, v) in x.iter().enumerate() {
@@ -1803,5 +1835,46 @@ mod ep_bell_tests {
         let c = play(60);
         let f0 = 440.0 * 2f32.powf((60.0 - 69.0) / 12.0);
         assert!(level(&c, f0 * 13.9, 48_000.0) > level(&c, f0, 48_000.0) * 0.01, "the bell of a middle C");
+    }
+}
+
+/// A Wavetable saw C6 (1046.5 Hz) at 48 kHz: its harmonics past 22 are left out, so nothing
+/// folds back across the band - harmonic 44 landed at 1954 Hz; a C3 plays its whole table as
+/// before (#776).
+#[cfg(test)]
+mod wt_band_tests {
+    use super::*;
+
+    fn play(note: u8) -> Vec<f32> {
+        let mut wt = WavetableSynth::new();
+        wt.prepare(48_000.0, 512, 2);
+        // the saw (table 3), no unison detune, the filter wide open
+        wt.set_param("position", 300.0 / 7.0);
+        wt.set_param("detune", 0.0);
+        wt.set_param("cutoff", 18_000.0);
+        wt.note_on(0, note, 120);
+        let mut out = vec![];
+        for _ in 0..16 {
+            let mut io = vec![vec![0.0f32; 512]; 2];
+            wt.process(&mut io, 512);
+            out.extend_from_slice(&io[0]);
+        }
+        out.split_off(4096)
+    }
+
+    #[test]
+    fn a_saw_c6_has_no_folded_harmonics() {
+        let level = super::ep_bell_tests::level;
+        let x = play(84);
+        let f0 = 440.0 * 2f32.powf((84.0 - 69.0) / 12.0);
+        let body = level(&x, f0, 48_000.0);
+        for h in [40.0, 44.0] {
+            let folded = 48_000.0 - f0 * h;
+            let l = level(&x, folded, 48_000.0);
+            assert!(l < body * 1e-3, "harmonic {h} folded to {folded:.0} Hz: {l} against the note's {body}");
+        }
+        // a C3's 48 harmonics all fit: the band is the whole table
+        assert_eq!(wt_band(261.6 / 48_000.0), WT_BANDS.len() - 1);
+        assert_eq!(WT_BANDS[wt_band(f0 / 48_000.0)], 16, "a C6 plays the 16-harmonic band");
     }
 }

@@ -96,10 +96,12 @@ anything `set_param` does counts as audio-thread work.
 
 **Fix:** Drop or fade out the bell partial when `f * 13.9` reaches `sr * 0.45`, as `mal_tune` does. Test: a C7 at 48 kHz has no energy near 18.9 kHz from the bell.
 
-### - [ ] 776. Wavetable Synth and Cycle Blend upper notes alias: their tables are played at every pitch with no band-limiting (Medium)
+### - [x] 776. Wavetable Synth and Cycle Blend upper notes alias: their tables are played at every pitch with no band-limiting (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-21 04:20 UTC, commit `ecb65b72` (Cycle 3 medium review, part 4)
+- **Fixed:** 2026-12-21 05:24 UTC, The Wavetable Synth keeps each table band-limited at 11 harmonic counts (made once) and a note plays the fullest band whose top harmonic stays under half the sample rate - the whole table, as before, for every note up to about B4 at 48 kHz; Cycle Blend keeps each cycle's top harmonic and band-limited copies of its cycles (128 down to 1 harmonic) and plays the cycles as they are while their harmonics fit, else the fullest copy that does. Low and middle notes are unchanged: every golden render is bit-identical
+- **To verify:** inst::wt_band_tests::a_saw_c6_has_no_folded_harmonics and cycleblend::tests::cycles_played_high_have_no_folded_harmonics (play a C6 through WavetableSynth::process and CycleBlend::process and measure where harmonics 40 and 44 fold to: both fail without the fix)
 
 `src/inst.rs:659`: Every Wavetable table holds up to 48 harmonics at full strength and `table_read` plays the same table at every pitch (no mip levels, no harmonic cut by note); Cycle Blend's `shape()` (src/cycleblend.rs:444) does the same with its 512-sample cycles. The saw table at C6 (1046 Hz) at 48 kHz folds harmonics 23 to 48 (24-50 kHz) back across the audible band; Cycle Blend cycles taken from a 110 Hz sample played at C6 likewise.
 

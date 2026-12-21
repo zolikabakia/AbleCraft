@@ -137,6 +137,63 @@ pub struct Analysis {
     pub median: f32,
     /// the attack: the sound's start, up to where its pitch settles (mono, at `sr`)
     pub attack: Vec<f32>,
+    /// each cycle's highest harmonic that counts (above -80 dB of its strongest)
+    pub top: Vec<u16>,
+    /// the cycles with their harmonics cut at fewer and fewer (`CB_BANDS`): a note played
+    /// higher than its cycles' harmonics allow plays one of these instead - they folded back
+    /// across the band (#776)
+    pub bands: Vec<CycleBand>,
+}
+
+/// The cycles band-limited: their harmonics up to `h`, `n` samples a cycle.
+#[derive(Clone, Debug, Default)]
+pub struct CycleBand {
+    pub h: usize,
+    pub n: usize,
+    pub frames: Vec<f32>,
+}
+
+/// The harmonic counts the cycles are kept band-limited at, the fullest first.
+const CB_BANDS: [usize; 8] = [128, 64, 32, 16, 8, 4, 2, 1];
+
+/// Works out each cycle's top harmonic and its band-limited copies (`Analysis::bands`).
+fn band_cycles(a: &mut Analysis) {
+    use crate::fft::Complex32;
+    let cycles = a.cycles();
+    let fwd = crate::fft::forward(CYCLE_N);
+    let mut bands: Vec<(CycleBand, std::sync::Arc<crate::fft::Fft>)> = CB_BANDS
+        .iter()
+        .map(|&h| {
+            let n = (8 * h).clamp(16, CYCLE_N);
+            (CycleBand { h, n, frames: Vec::with_capacity(cycles * n) }, crate::fft::inverse(n))
+        })
+        .collect();
+    let mut spec = vec![Complex32::new(0.0, 0.0); CYCLE_N];
+    let mut y = vec![Complex32::new(0.0, 0.0); CYCLE_N];
+    a.top = Vec::with_capacity(cycles);
+    for c in 0..cycles {
+        for (s, v) in spec.iter_mut().zip(a.frame(c)) {
+            *s = Complex32::new(*v, 0.0);
+        }
+        fwd.process(&mut spec);
+        let half = CYCLE_N / 2;
+        let peak = spec[1..half].iter().fold(0.0f32, |m, z| m.max(z.norm()));
+        let top = (1..half).rev().find(|&k| spec[k].norm() > peak * 1e-4).unwrap_or(0);
+        a.top.push(top as u16);
+        for (b, inv) in bands.iter_mut() {
+            let n = b.n;
+            let y = &mut y[..n];
+            y.fill(Complex32::new(0.0, 0.0));
+            y[0] = spec[0];
+            for k in 1..=b.h.min(n / 2 - 1) {
+                y[k] = spec[k];
+                y[n - k] = spec[CYCLE_N - k];
+            }
+            inv.process(y);
+            b.frames.extend(y.iter().map(|z| z.re / CYCLE_N as f32));
+        }
+    }
+    a.bands = bands.into_iter().map(|(b, _)| b).collect();
 }
 
 impl Analysis {
@@ -300,6 +357,7 @@ pub fn analyse(x: &[f32], sr: f32) -> Analysis {
         rms.push(r);
         p = next;
     }
+    band_cycles(&mut a);
     // the pitch curve smoothed a little (a 5-cycle median), the amp curve against the loudest
     let raw = a.pitch.clone();
     for (i, v) in a.pitch.iter_mut().enumerate() {
@@ -442,8 +500,28 @@ fn curve(v: &[f32], c: usize, f: f32) -> f32 {
     a + (b - a) * f
 }
 
-/// One sample of a source's cycles at phase `ph`, between cycle `c` and the next by `f`.
-fn shape(a: &Analysis, c: usize, f: f32, ph: f32) -> f32 {
+/// One sample of a source's cycles at phase `ph`, between cycle `c` and the next by `f`, with
+/// no harmonic above `room` (how many fit under half the sample rate at the note's pitch): the
+/// cycles as they are while theirs fit, else their fullest band-limited copy that does (#776).
+fn shape(a: &Analysis, c: usize, f: f32, ph: f32, room: f32) -> f32 {
+    let next = f > 0.0 && c + 1 < a.cycles();
+    let top = a.top.get(c).copied().unwrap_or(0).max(if next { a.top.get(c + 1).copied().unwrap_or(0) } else { 0 });
+    if top as f32 > room
+        && let Some(b) = a.bands.iter().find(|b| b.h as f32 <= room).or(a.bands.last())
+        && b.frames.len() >= a.cycles() * b.n
+    {
+        let n = b.n;
+        let x = ph * n as f32;
+        let i = (x as usize).min(n - 1);
+        let fr = x - i as f32;
+        let j = (i + 1) % n;
+        let one = |c: usize| {
+            let w = &b.frames[c * n..(c + 1) * n];
+            w[i] + (w[j] - w[i]) * fr
+        };
+        let s0 = one(c);
+        return if next { s0 + (one(c + 1) - s0) * f } else { s0 };
+    }
     let x = ph * CYCLE_N as f32;
     let i = (x as usize).min(CYCLE_N - 1);
     let fr = x - i as f32;
@@ -666,11 +744,13 @@ impl Plugin for CycleBlend {
                 }
                 v.tick = (v.tick + 1) & 15;
                 // the cycles: the main source's (and the other's, mixed in by Blend)
+                // (how many harmonics fit under half the sample rate at the pitch played)
+                let room = 0.5 / (f_note * v.ratio * isr).max(1e-9);
                 let (ci, f) = locate(&main, &mut v.cur[main_i], time(&main, v.t));
-                let mut s = shape(&main, ci, f, v.ph) * main.rms_max;
+                let mut s = shape(&main, ci, f, v.ph, room) * main.rms_max;
                 if let Some(o) = other.as_ref().filter(|o| o.cycles() > 1) {
                     let (oc, of) = locate(o, &mut v.cur[1], time(o, v.t));
-                    s = s * (1.0 - blend) + shape(o, oc, of, v.ph) * o.rms_max * blend;
+                    s = s * (1.0 - blend) + shape(o, oc, of, v.ph, room) * o.rms_max * blend;
                 }
                 let mut y = s * v.amp;
                 // the attack: the source's own start, in tune with the note, fading into the cycles
@@ -914,6 +994,30 @@ mod tests {
 
     fn crossings(x: &[f32]) -> usize {
         x.windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count()
+    }
+
+    /// Cycles taken from a bright 110 Hz sound played at C6 (1046.5 Hz) at 48 kHz: their
+    /// harmonics past 22 are left out, so none folds back across the band - harmonic 44 landed
+    /// at 1954 Hz (#776).
+    #[test]
+    fn cycles_played_high_have_no_folded_harmonics() {
+        let saw: Vec<f32> = (0..(2.0 * SR) as usize)
+            .map(|i| {
+                let t = i as f32 / SR;
+                (1..=200).map(|h| (std::f32::consts::TAU * 110.0 * h as f32 * t).sin() / h as f32).sum::<f32>() * 0.3
+            })
+            .collect();
+        let x = blend(saw.clone(), saw, &[("pitch_from", 0.0), ("amp_from", 0.0), ("attack_from", 0.0)], 84);
+        let x = &x[9600..9600 + 8192];
+        let level = crate::inst::ep_bell_tests::level;
+        let f0 = 440.0 * 2f32.powf((84.0 - 69.0) / 12.0);
+        let body = level(x, f0, SR);
+        assert!(body > 1e-3, "it plays: {body}");
+        for h in [40.0, 44.0] {
+            let folded = SR - f0 * h;
+            let l = level(x, folded, SR);
+            assert!(l < body * 1e-3, "harmonic {h} folded to {folded:.0} Hz: {l} against the note's {body}");
+        }
     }
 
     /// With Attack From A and a 60 ms fade, a note's level doesn't dip after the attack sample

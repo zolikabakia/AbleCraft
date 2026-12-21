@@ -190,7 +190,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #774 (Medium - fixed, not yet verified): With an attack source chosen, Cycle Blend notes dip in level and click right after the attack sample ends
 - #775 (Medium - fixed, not yet verified): Electric Piano high notes give an out-of-tune aliased bell tone
-- #776 (Medium): Wavetable Synth and Cycle Blend upper notes alias: no band-limiting
+- #776 (Medium - fixed, not yet verified): Wavetable Synth and Cycle Blend upper notes alias: no band-limiting
 
 ## 59. Recording targets (1 Medium, 1 Low)
 
