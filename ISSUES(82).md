@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 710 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 49 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 50 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 30 | Nothing to verify yet |
+| Open, not fixed (here) | 29 | Nothing to verify yet |
 | Numbered findings | 792 | 710 fully verified (90 %) |
 
 Separately:
@@ -328,7 +328,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 244 | Instruments and effects | Medium | One NaN sample in an impulse response makes the Convolution Reverb output NaN for good | Fixed, not yet verified | 2026-12-04 06:23 | 2026-12-05 15:30 |  |
 | 771 | Instruments and effects | Medium | A looped zone with a short loop, played well above its root, stops looping and holds one sample value (a DC level) | Fixed, not yet verified | 2026-12-21 04:05 | 2026-12-21 05:05 |  |
 | 774 | Instruments and effects | Medium | With an attack source chosen, Cycle Blend notes dip in level and click right after the attack sample ends | Fixed, not yet verified | 2026-12-21 04:20 | 2026-12-21 05:10 |  |
-| 775 | Instruments and effects | Medium | Electric Piano high notes give an out-of-tune aliased bell tone: the 13.9x bell partial is never checked against Nyquist | Open | 2026-12-21 04:20 |  |  |
+| 775 | Instruments and effects | Medium | Electric Piano high notes give an out-of-tune aliased bell tone: the 13.9x bell partial is never checked against Nyquist | Fixed, not yet verified | 2026-12-21 04:20 | 2026-12-21 05:14 |  |
 | 776 | Instruments and effects | Medium | Wavetable Synth and Cycle Blend upper notes alias: their tables are played at every pitch with no band-limiting | Open | 2026-12-21 04:20 |  |  |
 | 253 | Instruments and effects | Low | The spectral effects move their whole input window every sample | Fixed, not yet verified | 2026-12-04 06:23 | 2026-12-08 00:13 |  |
 | 751 | Song model and editing | Medium | Duplicate Loop on a clip that doesn't loop, with its End marker before its length, plays the never-heard part between the halves (#663's fix brought it) | Open (held back: came back after a fix) | 2026-12-20 23:45 |  |  |

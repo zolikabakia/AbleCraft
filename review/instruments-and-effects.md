@@ -85,10 +85,12 @@ anything `set_param` does counts as audio-thread work.
 
 **Fix:** End the crossfade when the attack sample runs out (cap the fade at the attack's length at its playback rate), or keep the last weight once the attack is used up, and time the fade in real time rather than `v.t`. Test: a note's level has no dip after the attack sample ends.
 
-### - [ ] 775. Electric Piano high notes give an out-of-tune aliased bell tone: the 13.9x bell partial is never checked against Nyquist (Medium)
+### - [x] 775. Electric Piano high notes give an out-of-tune aliased bell tone: the 13.9x bell partial is never checked against Nyquist (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-21 04:20 UTC, commit `ecb65b72` (Cycle 3 medium review, part 4)
+- **Fixed:** 2026-12-21 05:14 UTC, The Electric Piano's bell partial (13.9 times the note) fades out between 0.40 and 0.45 of the sample rate and is left out above, so high notes no longer fold it back as an out-of-tune tone; below 0.40 its gain is exactly 1 (golden renders unchanged)
+- **To verify:** inst::ep_bell_tests::a_high_notes_bell_does_not_fold_back (plays a C7 at 48 kHz through EPiano::process and measures 18.9 kHz: fails without the fix, the folded bell at half the note's level)
 
 `src/inst.rs:767`: The bell partial runs at 13.9 times the note (`x.pb = fr(x.pb + inc * 13.9)`) with no Nyquist check, unlike Mallet Physics' `live[k]`. At 48 kHz with the default Tine (40 %), any note above about A6 puts it above 24 kHz: C7 (2093 Hz) gives a 29.1 kHz partial that folds back to about 18.9 kHz for the first 0.25 s of every note.
 

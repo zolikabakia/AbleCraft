@@ -760,7 +760,11 @@ impl Plugin for EPiano {
                     let inc = ftab[x.note as usize & 127] * isr;
                     let m = sin_t(x.pm) * x.mi;
                     let body = sin_t(x.pc + m * INV_TAU);
-                    let bell = sin_t(x.pb) * x.bell * tine * 0.5;
+                    // (the bell, 13.9 times the note, fades out as it nears the top of the band:
+                    // above it, it folded back as an out-of-tune tone - #775; below 0.40 of the
+                    // sample rate it is untouched)
+                    let bg = ((0.45 - inc * 13.9) * 20.0).clamp(0.0, 1.0);
+                    let bell = sin_t(x.pb) * x.bell * tine * 0.5 * bg;
                     out += (body + bell) * x.amp * (0.3 + 0.7 * x.vel);
                     x.pc = fr(x.pc + inc);
                     x.pm = fr(x.pm + inc);
@@ -1751,5 +1755,53 @@ mod all_off_tests {
         cym.note_on(300, 60, 120);
         cym.midi(0, [0xB0, 123, 0]);
         assert!(loud(&mut cym) < 1e-6, "the queued hit is dropped");
+    }
+}
+
+/// An Electric Piano C7 at 48 kHz: its bell partial (13.9 times 2093 Hz, past the top of the
+/// band) is left out, so nothing folds back to about 18.9 kHz; a middle C keeps its bell
+/// (#775).
+#[cfg(test)]
+mod ep_bell_tests {
+    use super::*;
+
+    /// The level of `f` Hz in `x` (one DFT bin, Hann-windowed).
+    fn level(x: &[f32], f: f32, sr: f32) -> f32 {
+        let n = x.len();
+        let (mut re, mut im) = (0.0f64, 0.0f64);
+        for (i, v) in x.iter().enumerate() {
+            let w = 0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / n as f64).cos();
+            let a = std::f64::consts::TAU * f as f64 * i as f64 / sr as f64;
+            re += *v as f64 * w * a.cos();
+            im += *v as f64 * w * a.sin();
+        }
+        ((re * re + im * im).sqrt() / n as f64) as f32
+    }
+
+    fn play(note: u8) -> Vec<f32> {
+        let mut ep = EPiano::new();
+        ep.prepare(48_000.0, 512, 2);
+        ep.note_on(0, note, 120);
+        let mut out = vec![];
+        for _ in 0..8 {
+            let mut io = vec![vec![0.0f32; 512]; 2];
+            ep.process(&mut io, 512);
+            out.extend_from_slice(&io[0]);
+        }
+        out
+    }
+
+    #[test]
+    fn a_high_notes_bell_does_not_fold_back() {
+        let x = play(96);
+        let f0 = 440.0 * 2f32.powf((96.0 - 69.0) / 12.0);
+        let folded = 48_000.0 - f0 * 13.9;
+        let fold = level(&x, folded, 48_000.0);
+        let body = level(&x, f0, 48_000.0);
+        assert!(fold < body * 1e-3, "the folded bell at {folded:.0} Hz: {fold} against the note's {body}");
+        // a middle C's bell (3.6 kHz) still rings
+        let c = play(60);
+        let f0 = 440.0 * 2f32.powf((60.0 - 69.0) / 12.0);
+        assert!(level(&c, f0 * 13.9, 48_000.0) > level(&c, f0, 48_000.0) * 0.01, "the bell of a middle C");
     }
 }
