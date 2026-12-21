@@ -89,10 +89,12 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 **Fix:** Switch the original off only when every stem was made; otherwise leave it on (or remove the stem tracks made) and name the stems that failed; the same note for failed slices; a test.
 
-### - [ ] 755. Save as Default Set doesn't count its file as written, so a render only the Default Set uses is deleted on exit (Medium)
+### - [x] 755. Save as Default Set doesn't count its file as written, so a render only the Default Set uses is deleted on exit (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-20 23:45 UTC, commit `f2493cbc` (medium review of part 5, cycle 2, files as they stand)
+- **Fixed:** 2026-12-21 00:57 UTC, on top of commit 335b9296. Save as Default Set writes through App::write_set, which counts the file as written (sets_written), so sweep_renders on exit keeps a render only the Default Set uses
+- **To verify:** app::app_tests::a_render_the_default_set_uses_is_kept (fails with the old plain write: the render is deleted)
 
 `src/actions.rs:306`: Save as Default Set writes with `files::write_atomic` instead of `write_set`, so the file never goes into `sets_written`, and `sweep_renders` (on exit, #475) keeps only renders the Set, the undo steps or a file in `sets_written` use. Example: bounce a clip, Save as Default Set, start a new Set, quit: the render is deleted and the next New Set opens with that clip's audio missing.
 

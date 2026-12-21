@@ -9014,6 +9014,27 @@ mod app_tests {
         assert_eq!(found, [true, true, true, false, true]);
     }
 
+    /// A render only the Default Set uses outlives the run: Save as Default Set counts its file
+    /// as written, as a save does (#755).
+    #[test]
+    fn a_render_the_default_set_uses_is_kept() {
+        let td = crate::test_dir::TestDir::new("sweep-default");
+        let render = td.join("F Bounce 1 15.wav").to_string_lossy().to_string();
+        crate::engine::write_render(&[0.0f32; 96], &render, 48_000).unwrap();
+        let mut app = App::for_tests();
+        let mut d = Device::new(1, "drum_sampler").unwrap();
+        d.sample = Some(AudioRef { path: render.clone(), data: None });
+        app.song.tracks[0].devices.push(d);
+        app.renders_made = vec![render.clone()];
+        app.save_default_set_to(&td.join("Default.ablecraft"));
+        // a new Set: the render is in no Set, no undo step - only in the Default Set's file
+        app.song = Song::default_set();
+        app.undo.clear();
+        app.redo.clear();
+        app.sweep_renders();
+        assert!(std::path::Path::new(&render).exists(), "the Default Set's render is kept");
+    }
+
     /// The test App starts: an empty Set, nothing to undo.
     #[test]
     fn a_test_app_starts() {
