@@ -188,7 +188,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Keep every partial and table below Nyquist for the note played, and end crossfades when their source runs out.
 
-- #774 (Medium): With an attack source chosen, Cycle Blend notes dip in level and click right after the attack sample ends
+- #774 (Medium - fixed, not yet verified): With an attack source chosen, Cycle Blend notes dip in level and click right after the attack sample ends
 - #775 (Medium): Electric Piano high notes give an out-of-tune aliased bell tone
 - #776 (Medium): Wavetable Synth and Cycle Blend upper notes alias: no band-limiting
 

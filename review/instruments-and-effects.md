@@ -74,10 +74,12 @@ anything `set_param` does counts as audio-thread work.
 
 **Fix:** Wrap with a modulo, e.g. `v.pos = ls + (v.pos - ls).rem_euclid(len - ls)`, or loop the subtraction while `pos >= len`. Test: an 8-frame loop played with a step of 15 keeps reading inside the loop.
 
-### - [ ] 774. With an attack source chosen, Cycle Blend notes dip in level and click right after the attack sample ends (Medium)
+### - [x] 774. With an attack source chosen, Cycle Blend notes dip in level and click right after the attack sample ends (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-21 04:20 UTC, commit `ecb65b72` (Cycle 3 medium review, part 4)
+- **Fixed:** 2026-12-21 05:10 UTC, Cycle Blend's attack crossfade runs in real time (samples since the note began, not the Speed-scaled curve clock) and is over by the time the attack sample runs out at its playback rate, so the note never fades from silence after it; the golden data was re-recorded for cycle_blend and cycle_blend@moved (their first 60 ms no longer dip)
+- **To verify:** cycleblend::tests::no_dip_after_the_attack_sample_ends (plays a note with Attack From A and a 60 ms fade through CycleBlend::process, at Speed 100 % and 10 %: fails without the fix, the level falls to about half after the attack)
 
 `src/cycleblend.rs:678`: The attack sample is only about 25-50 ms (`attack_end` + 20 ms, read faster on notes above the source's median), but the crossfade runs for the whole `attack_len` (60 ms by default, up to 500 ms), timed by `v.t`, which also moves with Speed. Once `pos + 1 >= a.attack.len()`, `atk` is 0 while the fade still applies `y = 0*(1-x) + y*x`. A clean tone with Attack From = A and a 60 ms fade: the attack plays 31 ms, then the output falls at once to about half the cycle level and ramps back by 60 ms, a click and dip on every note (longer at Speed 10 % or with a longer fade).
 

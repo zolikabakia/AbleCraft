@@ -376,6 +376,8 @@ struct Voice {
     ratio: f32,
     amp: f32,
     tick: u8,
+    /// samples since the note began (real time: the attack's fade runs on it, not on Speed)
+    age: u32,
 }
 
 pub struct CycleBlend {
@@ -672,19 +674,24 @@ impl Plugin for CycleBlend {
                 }
                 let mut y = s * v.amp;
                 // the attack: the source's own start, in tune with the note, fading into the cycles
-                if let Some(a) = k_src.as_ref().filter(|a| !a.attack.is_empty())
-                    && v.t < atk_len {
+                // (the fade runs in real time and is over by the time the attack sample runs out:
+                // timed by the curves' clock - Speed - and longer than the sample, it faded
+                // from silence, a dip and a click on every note - #774)
+                let atk_n = atk_len * sr;
+                if let Some(a) = k_src.as_ref().filter(|a| a.attack.len() > 1)
+                    && (v.age as f32) < atk_n
+                    && v.atk + 1.0 < a.attack.len() as f64 {
                         let pos = v.atk as usize;
-                        let atk = if pos + 1 < a.attack.len() {
-                            let fr = (v.atk - pos as f64) as f32;
-                            a.attack[pos] + (a.attack[pos + 1] - a.attack[pos]) * fr
-                        } else {
-                            0.0
-                        };
-                        let x = v.t / atk_len;
+                        let fr = (v.atk - pos as f64) as f32;
+                        let atk = a.attack[pos] + (a.attack[pos + 1] - a.attack[pos]) * fr;
+                        let rate = (f_note / a.median.max(1.0) * a.sr * isr).max(1e-6) as f64;
+                        let left = ((a.attack.len() - 1) as f64 - v.atk) / rate;
+                        let total = (atk_n as f64).min(v.age as f64 + left).max(1.0);
+                        let x = (v.age as f64 / total).min(1.0) as f32;
                         y = atk * (1.0 - x) + y * x;
-                        v.atk += (f_note / a.median.max(1.0) * a.sr * isr) as f64;
+                        v.atk += rate;
                     }
+                v.age = v.age.saturating_add(1);
                 let velg = 1.0 - sens + sens * v.vel;
                 out += y * v.env * velg;
                 v.ph = crate::inst::fr(v.ph + f_note * v.ratio * isr);
@@ -907,6 +914,19 @@ mod tests {
 
     fn crossings(x: &[f32]) -> usize {
         x.windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count()
+    }
+
+    /// With Attack From A and a 60 ms fade, a note's level doesn't dip after the attack sample
+    /// (some 30 ms of it) ends, nor at Speed 10 % (#774).
+    #[test]
+    fn no_dip_after_the_attack_sample_ends() {
+        for speed in [100.0, 10.0] {
+            let x = blend(tone(220.0, 0.0, 2.0), tone(330.0, 0.0, 2.0), &[("pitch_from", 0.0), ("amp_from", 0.0), ("attack_from", 1.0), ("attack_len", 60.0), ("speed", speed)], 57);
+            let win = |k: usize| x[k * 240..(k + 1) * 240].iter().fold(0.0f32, |m, v| m.max(v.abs()));
+            let steady = (40..60).map(win).fold(0.0f32, f32::max);
+            let low = (2..30).map(win).fold(f32::MAX, f32::min);
+            assert!(low > steady * 0.75, "speed {speed}: the level falls to {low} against {steady} after the attack");
+        }
     }
 
     #[test]
