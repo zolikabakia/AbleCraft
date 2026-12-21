@@ -49,10 +49,12 @@ progress and the Work list of every finding are in [`ISSUES(74).md`](../ISSUES(7
 
 **Fix:** Apply the same Volume (gain to dB) and Pan conversions to `mt` inside the `if let Some(mixer)` block; a test that a Main volume and pan come in.
 
-### - [ ] 744. Export Portable Set freezes tracks whose plug-in isn't installed here, into silence, and reports them frozen (Medium)
+### - [x] 744. Export Portable Set freezes tracks whose plug-in isn't installed here, into silence, and reports them frozen (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-20 23:15 UTC, commit `407ed66a` (medium review of part 3, cycle 2, files as they stand)
+- **Fixed:** 2026-12-21 00:27 UTC, on top of commit 08fd5696. Export Portable Set freezes only the tracks whose plug-ins are all in this computer's plug-in list (missing::tracks_to_freeze_in); a track with a plug-in that isn't installed here is left as it is and named in the closing message (freeze it where it is installed), and the message no longer says it froze it. While the first plug-in scan runs the list is empty, so every plug-in track is left out and named rather than frozen into silence
+- **To verify:** missing::portable_tests::a_portable_export_leaves_out_a_plug_in_not_installed_here (fails without the check: the track is frozen)
 
 `src/missing.rs:304`: `tracks_to_freeze` checks only `uses_plugins`, not whether each plug-in is installed and loads here, so a track with a missing plug-in is rendered through the placeholder (silence for an instrument, no effect for an effect) and the note says 'froze X'. Example: a Set made with Surge XT opened on a computer without it, then Export Portable Set: the Surge track is frozen to silent audio and the 'portable' Set plays nothing for it anywhere.
 

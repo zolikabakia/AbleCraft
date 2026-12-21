@@ -302,12 +302,44 @@ pub fn uses_plugins(ds: &[Device]) -> bool {
 /// The tracks a portable export freezes: those with a plug-in (and clips to render) that aren't
 /// frozen yet.
 pub fn tracks_to_freeze(song: &Song) -> Vec<usize> {
-    song.tracks
-        .iter()
-        .enumerate()
-        .filter(|(_, t)| t.frozen.is_none() && !t.is_group && uses_plugins(&t.devices) && (!t.arrangement.is_empty() || t.slots.iter().any(Option::is_some)))
-        .map(|(i, _)| i)
-        .collect()
+    tracks_to_freeze_in(song, &known_plugin_ids()).0
+}
+
+#[cfg(test)]
+thread_local! {
+    /// For tests: the plug-in ids taken as installed here (there is no plug-in list in a test).
+    static KNOWN_FOR_TESTS: std::cell::RefCell<Option<Vec<String>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The plug-in ids in this computer's list.
+fn known_plugin_ids() -> Vec<String> {
+    #[cfg(test)]
+    if let Some(k) = KNOWN_FOR_TESTS.with(|k| k.borrow().clone()) {
+        return k;
+    }
+    crate::plugins::list().into_iter().map(|e| e.id).collect()
+}
+
+/// As `tracks_to_freeze`, against the plug-in ids `known` here; and, by name, the tracks left
+/// out because a plug-in on them isn't installed here: rendered through its stand-in, the
+/// freeze was silence (an instrument) or the sound without the effect, and the export said it
+/// froze them (#744).
+pub fn tracks_to_freeze_in(song: &Song, known: &[String]) -> (Vec<usize>, Vec<String>) {
+    fn missing(ds: &[Device], known: &[String]) -> bool {
+        ds.iter().any(|d| (crate::plugins::is_hosted(&d.kind) && !known.iter().any(|k| crate::plugins::same_plugin(&d.kind, k))) || d.chains.iter().chain(d.kit_returns.iter()).any(|c| missing(&c.devices, known)))
+    }
+    let (mut freeze, mut left) = (vec![], vec![]);
+    for (i, t) in song.tracks.iter().enumerate() {
+        if t.frozen.is_some() || t.is_group || !uses_plugins(&t.devices) || (t.arrangement.is_empty() && !t.slots.iter().any(Option::is_some)) {
+            continue;
+        }
+        if missing(&t.devices, known) {
+            left.push(t.name.clone());
+        } else {
+            freeze.push(i);
+        }
+    }
+    (freeze, left)
 }
 
 /// The chains a portable export can't freeze but that use plug-ins: return tracks, the Main
@@ -337,7 +369,7 @@ impl App {
         if !self.save_to(p.clone()) {
             return;
         }
-        let todo = tracks_to_freeze(&self.song);
+        let (todo, absent) = tracks_to_freeze_in(&self.song, &known_plugin_ids());
         let mut frozen = vec![];
         for ti in todo {
             let name = self.song.tracks[ti].name.clone();
@@ -347,13 +379,22 @@ impl App {
             }
         }
         self.collect_all_and_save();
-        let what = if frozen.is_empty() { "no track uses a plug-in".to_string() } else { format!("froze {} (their plug-ins stay in them: Unfreeze to edit)", frozen.join(", ")) };
+        let what = if frozen.is_empty() && !absent.is_empty() {
+            "froze no track".to_string()
+        } else if frozen.is_empty() {
+            "no track uses a plug-in".to_string()
+        } else { format!("froze {} (their plug-ins stay in them: Unfreeze to edit)", frozen.join(", ")) };
         let left = chains_not_portable(&self.song);
-        let still = if left.is_empty() {
+        let mut still = if left.is_empty() {
             String::new()
         } else {
             format!(" Still needs its plug-ins: {} - returns, Main and groups can't be frozen, so their plug-in effects are missing on a computer without them.", left.join(", "))
         };
+        // (a track whose plug-in isn't installed here isn't frozen: its render would be silence
+        // or miss the effect - #744)
+        if !absent.is_empty() {
+            still.push_str(&format!(" Not frozen, as a plug-in on them isn't installed here: {} - freeze them where it is.", absent.join(", ")));
+        }
         self.notify(&format!("Exported a portable Set to {}: {what}; every sample is in its folder.{still}", p.display()));
     }
 
@@ -431,6 +472,8 @@ mod portable_tests {
             app.song.tracks[t].arrangement.push(ArrClip::new(0.0, 4.0, c));
         }
         app.finish_edit();
+        // (its plug-in taken as installed here)
+        KNOWN_FOR_TESTS.with(|k| *k.borrow_mut() = Some(vec!["vst3:01EFCDAB8291EBFA566D624153675854".into()]));
         assert_eq!(tracks_to_freeze(&app.song), vec![with_plugin]);
         let set = tdir.join("Song (portable).ablecraft");
         app.export_portable_to(set.clone());
@@ -443,6 +486,33 @@ mod portable_tests {
         assert!(std::path::Path::new(&audio.path).starts_with(tdir.path()), "rendered into the Set's folder: {}", audio.path);
         assert!(app.song.tracks[plain].frozen.is_none(), "a track without plug-ins is left as it is");
         assert!(tracks_to_freeze(&app.song).is_empty());
+        KNOWN_FOR_TESTS.with(|k| *k.borrow_mut() = None);
+    }
+
+    /// A track whose plug-in isn't installed here isn't frozen (its render would be silence, or
+    /// miss the effect): the export leaves it as it is and names it (#744).
+    #[test]
+    fn a_portable_export_leaves_out_a_plug_in_not_installed_here() {
+        let mut app = App::for_tests();
+        let tdir = crate::test_dir::TestDir::new("portable-744");
+        let t = app.song.add_track(TrackKind::Midi, 0);
+        let mut surge = app.song.device("auto_filter").unwrap();
+        surge.kind = "vst3:01EFCDAB8291EBFA566D624153675854".into();
+        surge.params = vec![];
+        surge.plugin = Some(PluginTag { name: "Surge XT".into(), vendor: "Surge Synth Team".into(), format: "VST3".into() });
+        app.song.tracks[t].devices = vec![surge];
+        app.song.tracks[t].name = "Surge Lead".into();
+        let mut c = Clip::midi("c", [1, 2, 3], 4.0);
+        c.notes.push(Note { pitch: 60, start: 0.0, len: 2.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
+        app.song.tracks[t].arrangement.push(ArrClip::new(0.0, 4.0, c));
+        app.finish_edit();
+        // nothing installed here
+        KNOWN_FOR_TESTS.with(|k| *k.borrow_mut() = Some(vec![]));
+        assert_eq!(tracks_to_freeze_in(&app.song, &[]), (vec![], vec!["Surge Lead".to_string()]));
+        app.export_portable_to(tdir.join("Song (portable).ablecraft"));
+        KNOWN_FOR_TESTS.with(|k| *k.borrow_mut() = None);
+        assert!(app.song.tracks[t].frozen.is_none(), "not frozen into silence");
+        assert!(app.status.contains("Not frozen") && app.status.contains("Surge Lead") && !app.status.contains("froze Surge Lead"), "{}", app.status);
     }
 
     /// A plug-in on a return track or on Main can't be frozen: the export names them in what it
