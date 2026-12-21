@@ -5066,10 +5066,34 @@ impl App {
             t.slots.push(None);
         }
         t.slots[0] = Some(clip.clone());
-        let uid = t.uid;
-        let safe: String = t.name.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '_' }).collect();
         let sr = (self.engine.lock().sr as u32).max(8000);
         let (data, beats) = crate::engine::render_session_clip(&s, ti, 0, sr)?;
+        self.bounced_audio(ti, clip, &data, beats, sr)
+    }
+
+    /// Renders arrangement piece `a` of track `ti` as it plays there - from its offset (a split
+    /// or trimmed piece), with its fades - and returns it as an audio clip (#783).
+    pub fn bounce_piece(&mut self, ti: usize, a: &ArrClip) -> Result<Clip, String> {
+        let mut s = self.song.clone();
+        let t = s.tracks.get_mut(ti).ok_or("No such track")?;
+        t.arrangement = vec![ArrClip { start: 0.0, ..a.clone() }];
+        // (like a session clip's bounce: the piece alone, without the arrangement's automation)
+        t.auto.clear();
+        let sr = (self.engine.lock().sr as u32).max(8000);
+        let (data, beats) = crate::engine::render_track(&s, ti, sr)?;
+        let mut c = self.bounced_audio(ti, &a.clip, &data, beats, sr)?;
+        // (the piece's loop is in the audio already, played through to its end)
+        c.looping = false;
+        Ok(c)
+    }
+
+    /// Writes a bounce render of `clip` on track `ti` to the bounce folder and returns it as
+    /// an audio clip with the clip's name, colour and launch settings - its markers back at its
+    /// start: the render already began where the clip's own Start marker was (#783).
+    fn bounced_audio(&mut self, ti: usize, clip: &Clip, data: &[f32], beats: f64, sr: u32) -> Result<Clip, String> {
+        let t = self.song.tracks.get(ti).ok_or("No such track")?;
+        let uid = t.uid;
+        let safe: String = t.name.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '_' }).collect();
         let dir = match &self.path {
             Some(p) => p.parent().map(|d| d.join("Samples").join("Bounced")).unwrap_or_else(|| crate::prefs::app_dir().join("Bounced")),
             None => crate::prefs::app_dir().join("Bounced"),
@@ -5077,13 +5101,24 @@ impl App {
         let _ = std::fs::create_dir_all(&dir);
         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
         let path = dir.join(format!("{} Bounce {uid} {stamp}.wav", safe.trim())).to_string_lossy().to_string();
-        crate::engine::write_render(&data, &path, sr).map_err(|e| format!("Couldn't write the bounced audio: {e}"))?;
+        crate::engine::write_render(data, &path, sr).map_err(|e| format!("Couldn't write the bounced audio: {e}"))?;
         self.renders_made.push(path.clone());
         let audio = crate::model::load_audio(&path).map_err(|e| format!("Couldn't read the bounced audio back: {e}"))?;
         let mut c = clip.clone();
         c.notes.clear();
         c.length = beats;
         c.gain_db = 0.0;
+        c.start_marker = 0.0;
+        c.end_marker = 0.0;
+        c.loop_start = 0.0;
+        // (and what the render played through already: warping, pitch and clip envelopes)
+        c.warp = false;
+        c.warp_markers.clear();
+        c.transpose = 0.0;
+        c.detune = 0.0;
+        c.envelopes.clear();
+        c.audio_groove = None;
+        c.groove = None;
         c.audio = Some(AudioRef { path, data: Some(audio) });
         Ok(c)
     }
@@ -5189,7 +5224,11 @@ impl App {
                 return;
             }
         };
-        let bounced = match self.bounce_clip(ti, &clip) {
+        let made = match &at {
+            Ok(a) => self.bounce_piece(ti, a),
+            Err(_) => self.bounce_clip(ti, &clip),
+        };
+        let bounced = match made {
             Ok(c) => c,
             Err(e) => {
                 self.notify(&e);
@@ -8402,6 +8441,40 @@ mod app_tests {
         let mut notes: Vec<(f64, f64)> = app.song.tracks[t].arrangement.iter().flat_map(|a| a.clip.notes.iter().map(move |n| (a.start + n.start, n.len))).collect();
         notes.sort_by(|x, y| x.0.total_cmp(&y.0));
         assert_eq!(notes, vec![(4.0, 2.0), (5.0, 3.0)], "each held note recorded with its own start and length");
+    }
+
+    /// Bounce to New Track of the right piece of a split MIDI clip renders that piece - here
+    /// silent, its one note being in the left piece - not the clip from its start (#783).
+    #[test]
+    fn bouncing_a_split_piece_renders_that_piece() {
+        let td = crate::test_dir::TestDir::new("bounce-piece");
+        let mut app = App::for_tests();
+        app.path = Some(td.join("Set.als.json"));
+        let t = app.song.add_track(TrackKind::Midi, app.song.tracks.len());
+        let synth = app.song.device("subtractive_synth").unwrap();
+        app.song.tracks[t].devices.push(synth);
+        let mut c = Clip::midi("chord", [0, 0, 0], 16.0);
+        c.notes.push(Note { pitch: 60, start: 0.0, len: 1.0, vel: 120, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
+        app.song.tracks[t].arrangement.push(ArrClip::new(0.0, 16.0, c));
+        crate::model::split_clips_at(&mut app.song.tracks[t].arrangement, 8.0);
+        assert_eq!(app.song.tracks[t].arrangement.len(), 2);
+        let loudness = |app: &App, ti: usize, k: usize| {
+            let a = &app.song.tracks[ti].arrangement[k];
+            let data = a.clip.audio.as_ref().and_then(|r| r.data.clone()).expect("bounced audio");
+            data.ch().iter().flat_map(|ch| ch.iter()).fold(0.0f32, |m, v| m.max(v.abs()))
+        };
+        for (k, loud) in [(0, true), (1, false)] {
+            app.sel.set_clip(Some(ClipSel::Arr(t, k)));
+            app.bounce_to_new_track();
+            let nt = t + 1;
+            assert_eq!(app.song.tracks[nt].arrangement.len(), 1, "a bounce track");
+            let b = &app.song.tracks[nt].arrangement[0];
+            assert_eq!(b.start, if k == 0 { 0.0 } else { 8.0 });
+            assert_eq!((b.offset, b.clip.start_marker, b.clip.loop_start), (0.0, 0.0, 0.0));
+            let peak = loudness(&app, nt, 0);
+            assert_eq!(peak > 0.01, loud, "piece {k}: peak {peak}");
+            app.song.tracks.remove(nt);
+        }
     }
 
     /// With Record on, a note played reaches an unarmed track whose Monitor is In (it hears

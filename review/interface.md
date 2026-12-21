@@ -85,10 +85,12 @@ progress and the Work list of every finding are in [`ISSUES(82).md`](../ISSUES(8
 
 **Fix:** When recording, write only to targets that are armed (or auto-armed); keep `live_targets` for monitoring. Test: Record with an unarmed Monitor-In track leaves its clips unchanged.
 
-### - [ ] 783. Bounce to New Track of a split or trimmed arrangement clip renders the clip from its own start, not the piece (Medium)
+### - [x] 783. Bounce to New Track of a split or trimmed arrangement clip renders the clip from its own start, not the piece (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-21 04:50 UTC, commit `212d3f62` (Cycle 3 medium review, part 6a)
+- **Fixed:** 2026-12-21 04:35 UTC, Bounce to New Track of an arrangement clip renders the piece as it plays there (bounce_piece: from its offset, with its fades and loop) and the bounced audio clip's markers, loop start, warping, pitch and clip envelopes are reset, since the render already played them
+- **To verify:** app::app_tests::bouncing_a_split_piece_renders_that_piece (splits a MIDI clip whose only note is in the left half and bounces each piece through bounce_to_new_track: fails without the fix, the right piece's audio has the note)
 
 `src/app.rs:5207`: `bounce_selected` hands only `a.clip` to `bounce_clip`, which renders the whole clip from its beginning and places it at `a.start`; the piece's `offset` and fades are dropped, and the copy keeps the MIDI clip's `start_marker` and loop settings, which may be applied again on playback. Split a 4-bar MIDI clip at bar 3 and bounce the right piece: the audio sits at bar 3 but plays bars 1-2.
 
