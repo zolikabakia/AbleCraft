@@ -118,10 +118,12 @@ progress and the Work list of every finding are in [`ISSUES(82).md`](../ISSUES(8
 
 **Fix:** On removing lane k, drop the track's `take_pass` entry if it equals k and lower it by one if it is greater. Test: delete an earlier lane mid-pass; the notes keep going into the same take.
 
-### - [ ] 786. After a track is moved or a track is inserted, the Ctrl+click clip selection names clips on other tracks (#546's fix doesn't cover it) (Low)
+### - [x] 786. After a track is moved or a track is inserted, the Ctrl+click clip selection names clips on other tracks (#546's fix doesn't cover it) (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-21 04:50 UTC, commit `212d3f62` (Cycle 3 medium review, part 6a)
+- **Fixed:** 2026-12-21 06:55 UTC, move_track maps the Ctrl+click picks (sel.multi) through the same old-to-new table as the selected track and clip, and a track put in by insert_track or Bounce to New Track moves the picks on it and after it down one (Sel::track_inserted)
+- **To verify:** app::app_tests::the_ctrl_click_picks_follow_a_track_move_and_insert (picks clips on tracks 1 and 3, then move_track and insert_track: fails without each part, the picks name other tracks' clips)
 
 `src/app.rs:2709`: `move_track` remaps `sel.track()`, `sel.clip()` and `head_sel_at` but not `sel.multi()`, which holds (track index, clip index) pairs; `bounce_selected` (add_track at ti+1) shifts track indices without remapping either. Ctrl+click clips on tracks 1 and 3, drag track 3 above track 1: dragging the selection also moves the clip now at that index on another track.
 

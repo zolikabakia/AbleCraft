@@ -118,6 +118,15 @@ impl Selection {
             p.1 -= 1;
         }
     }
+    /// A track was put in at index `at`: the picked clips on it and after it moved down one, and
+    /// stay the ones picked (they named clips on other tracks - #786).
+    pub fn track_inserted(&mut self, at: usize) {
+        if self.multi.iter().any(|p| p.0 >= at) {
+            for p in self.multi_mut().iter_mut().filter(|p| p.0 >= at) {
+                p.0 += 1;
+            }
+        }
+    }
     /// The picked clips, to change in place (counts as setting them).
     pub fn multi_mut(&mut self) -> &mut Vec<(usize, usize)> {
         self.chosen.multi = true;

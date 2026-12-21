@@ -2540,6 +2540,7 @@ impl App {
             _ => None,
         });
         let i = self.song.add_track(kind, at);
+        self.sel.track_inserted(i);
         if let Some(t) = self.song.tracks.get_mut(i) {
             t.group = parent;
         }
@@ -2727,6 +2728,11 @@ impl App {
             Some(ClipSel::Arr(i, c)) => Some(ClipSel::Arr(new_of(i), c)),
             other => other,
         });
+        // (the Ctrl+click picks too: they named clips on the tracks now at their old places - #786)
+        if !self.sel.multi().is_empty() {
+            let moved: Vec<(usize, usize)> = self.sel.multi().iter().map(|&(t, k)| (new_of(t), k)).collect();
+            self.sel.set_multi(moved);
+        }
         self.head_sel_at = match self.head_sel_at {
             Some((TrackRef::Track(i), c)) if c == old_clip => Some((TrackRef::Track(new_of(i)), self.sel.clip())),
             Some((TrackRef::Track(_), _)) => None,
@@ -5277,6 +5283,7 @@ impl App {
         let src = &self.song.tracks[ti];
         let (color, name, group) = (src.color, src.name.clone(), src.group);
         let ni = self.song.add_track(TrackKind::Audio, ti + 1);
+        self.sel.track_inserted(ni);
         {
             let nt = &mut self.song.tracks[ni];
             nt.color = color;
@@ -8295,6 +8302,28 @@ mod app_tests {
         assert!(crate::detail::can_move(&devs, 3, 1).is_err(), "nothing right of the last");
         assert_eq!(crate::detail::can_move(&devs, 2, 1), Ok(3), "two effects swap");
         assert_eq!(crate::detail::can_move(&devs, 3, -1), Ok(2));
+    }
+
+    /// Ctrl+click picks on two tracks name the same clips after a track is moved above them and
+    /// after a track is put in before them (#786).
+    #[test]
+    fn the_ctrl_click_picks_follow_a_track_move_and_insert() {
+        let mut app = App::for_tests();
+        app.song.tracks.clear();
+        for k in 0..4 {
+            let t = app.song.add_track(TrackKind::Midi, k);
+            app.song.tracks[t].arrangement.push(ArrClip::new(0.0, 4.0, Clip::midi(&format!("clip {k}"), [0, 0, 0], 4.0)));
+        }
+        app.song.fix();
+        app.finish_edit();
+        let ids = |app: &App| -> Vec<u64> { app.sel.multi().iter().map(|&(t, k)| app.song.tracks[t].arrangement[k].clip.id).collect() };
+        app.sel.set_multi(vec![(1, 0), (3, 0)]);
+        let picked = ids(&app);
+        app.move_track(3, 1);
+        assert_eq!(ids(&app), picked, "after the move: {:?}", app.sel.multi());
+        app.sel.set_track(TrackRef::Track(0));
+        app.insert_track(TrackKind::Audio);
+        assert_eq!(ids(&app), picked, "after the insert: {:?}", app.sel.multi());
     }
 
     /// Deleting an earlier take lane while a pass records into a later one: the pass's notes

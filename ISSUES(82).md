@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 710 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 59 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 60 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 20 | Nothing to verify yet |
+| Open, not fixed (here) | 19 | Nothing to verify yet |
 | Numbered findings | 792 | 710 fully verified (90 %) |
 
 Separately:
@@ -315,7 +315,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 603 | Interface | Low | Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open | Fixed, not yet verified | 2026-12-12 13:06 | 2026-12-13 01:30 |  |
 | 784 | Interface | Low | Dragging a device by its title lands one place off when the chain holds a device of an unknown kind | Fixed, not yet verified | 2026-12-21 04:50 | 2026-12-21 06:44 |  |
 | 785 | Interface | Low | Deleting a take lane while recording sends later notes into the wrong take | Fixed, not yet verified | 2026-12-21 04:50 | 2026-12-21 06:49 |  |
-| 786 | Interface | Low | After a track is moved or a track is inserted, the Ctrl+click clip selection names clips on other tracks (#546's fix doesn't cover it) | Open | 2026-12-21 04:50 |  |  |
+| 786 | Interface | Low | After a track is moved or a track is inserted, the Ctrl+click clip selection names clips on other tracks (#546's fix doesn't cover it) | Fixed, not yet verified | 2026-12-21 04:50 | 2026-12-21 06:55 |  |
 | 787 | Interface | Low | Duplicate Return copies the tracks' sends to the copy but not the other returns' sends | Open | 2026-12-21 04:50 |  |  |
 | 609 | Files | Medium | The shared mimeinfo.cache and the other Linux registration files are rewritten in place, so a crash can leave them half-written | Fixed, not yet verified | 2026-12-12 13:10 | 2026-12-13 01:30 |  |
 | 713 | Files | Medium | Export Portable Set leaves plug-ins on return tracks, Main and group tracks unfrozen, though it promises a Set that plays without them | Fixed in part (plug-ins named; rendering them needs the person's choice, see its section) | 2026-12-20 10:42 | 2026-12-20 16:03 |  |
