@@ -5,6 +5,8 @@ answer. Nothing of the person's own settings is touched.
 import json, os, shutil, socket, subprocess, sys, tempfile, time
 
 exe = os.path.abspath(sys.argv[1])
+# (a .py stands in for AbleCraft in tools/mcp-check-test.py: run by this Python)
+run = [sys.executable, exe] if exe.endswith(".py") else [exe]
 level = int(sys.argv[2]) if len(sys.argv) > 2 else 3
 confirm = (sys.argv[3] == "1") if len(sys.argv) > 3 else False
 home = tempfile.mkdtemp(prefix="ablecraft-mcp-")
@@ -13,7 +15,7 @@ token = os.urandom(32).hex()
 with open(os.path.join(home, "config.toml"), "w") as f:
     f.write(f'schema_version = 1\nmcp_enabled = true\nmcp_port = {port}\nmcp_token = "{token}"\nmcp_level = {level}\nmcp_confirm = {"true" if confirm else "false"}\nmcp_rate_per_min = 60\n')
 env = dict(os.environ, ABLECRAFT_HOME=home, ABLECRAFT_MULTI="1")
-app = subprocess.Popen([exe], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+app = subprocess.Popen(run, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 try:
     for _ in range(60):
         try:
@@ -24,7 +26,7 @@ try:
     else:
         sys.exit("FAIL: AbleCraft did not start (no MCP server on its port)")
     failures = []
-    bridge = subprocess.Popen([exe, "--mcp-stdio"], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    bridge = subprocess.Popen(run + ["--mcp-stdio"], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
     n = 0
 
     def send(method, params=None, note=False):
@@ -47,9 +49,13 @@ try:
         except ValueError:
             sys.exit(f"FAIL: {method} was answered with {line[:200]!r}")
 
-    # (calls expected to be refused: their error is the right answer)
-    # (save_project: the Set here was never saved by the person, so it has no file to save to)
-    refused = {("save_set", "../escape"), ("run_command", "file.quit"), ("run_command", "options.settings"), ("save_project", None)}
+    # (calls that must be refused: saving outside the MCP folder, quitting, the settings - one
+    # carried out is a failure: the path and permission guards have no other end-to-end check,
+    # and their errors alone passed whether refused or done - #792)
+    refused = {("save_set", "../escape"), ("run_command", "file.quit"), ("run_command", "options.settings")}
+    # (and one whose error is the right answer, though doing it would be no harm: the Set here
+    # was never saved by the person, so save_project has no file to save to)
+    may_fail = {("save_project", None)}
 
     def tool(name, args=None):
         r = send("tools/call", {"name": name, "arguments": args or {}})
@@ -58,7 +64,10 @@ try:
         bad = bool(res.get("isError") or "error" in r)
         print(f"{name}: {'ERROR ' if bad else ''}{text[:300]}")
         key = (name, (args or {}).get("file") or (args or {}).get("id"))
-        if bad and key not in refused:
+        if key in refused:
+            if not bad:
+                failures.append(f"{name} {key[1]} (carried out: it must be refused)")
+        elif bad and key not in may_fail:
             failures.append(name)
         return res
 
@@ -92,7 +101,7 @@ try:
 
     def waiter():
         # a second assistant, through plain --mcp, waits for the next change
-        other = subprocess.Popen([exe, "--mcp"], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        other = subprocess.Popen(run + ["--mcp"], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         waited["other"] = other
         steps = [("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "w", "version": "1"}}), ("tools/call", {"name": "wait_for_change", "arguments": {"seconds": 20}})]
         for i, (m, p) in enumerate(steps):
@@ -148,6 +157,10 @@ try:
     print("saved file there:", saved)
     if not saved:
         failures.append("save_set (no file)")
+    # (nothing written outside the MCP folder by the save that must be refused - #792)
+    escaped = [p for p in (os.path.join(home, "escape.ablecraft"), os.path.join(home, "escape")) if os.path.exists(p)]
+    if escaped:
+        failures.append("save_set ../escape (a file was written outside the MCP folder)")
     print("FAIL: " + ", ".join(failures) if failures else "PASS")
 finally:
     app.kill()

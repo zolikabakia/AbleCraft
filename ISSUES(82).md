@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 710 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 55 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 56 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 24 | Nothing to verify yet |
+| Open, not fixed (here) | 23 | Nothing to verify yet |
 | Numbered findings | 792 | 710 fully verified (90 %) |
 
 Separately:
@@ -359,7 +359,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 308 | CI | Low | The review workflow can miss its fix-list issue and open a duplicate | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-08 18:18 |  |
 | 430 | CI | Low | A push to main can cancel main's own release halfway through its upload | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 18:18 |  |
 | 560 | Tools and check scripts | Medium | mcp-check.py can hang for good, and reports PASS when `wait_for_change` never answers (#102 again) | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-21 01:19 |  |
-| 792 | Tools and check scripts | Medium | mcp-check.py passes even when a call that must be refused is carried out | Open | 2026-12-21 05:25 |  |  |
+| 792 | Tools and check scripts | Medium | mcp-check.py passes even when a call that must be refused is carried out | Fixed, not yet verified | 2026-12-21 05:25 | 2026-12-21 06:04 |  |
 | 329 | Code quality | Info | The fix commits reached `main` without a pull request | Open | 2026-12-04 11:50 | | |
 
 ## Findings in full, by category

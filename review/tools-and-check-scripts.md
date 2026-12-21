@@ -22,11 +22,14 @@ one weak spot).
 
 **Fix:** Make the thread a daemon (or kill `other` after the join), add `wait_for_change` to `failures` when it gave no answer, an error or no `what`, and end the `other` process.
 - **Checked:** 2026-12-21 03:20 UTC, a separate validation at `62029a3b` (release build): tools/mcp-check.py prints PASS (the wait answered in 1.1 s), and FAIL when the change is never made (the wait answers "Nothing changed" after AbleCraft's 30 s cap). A wait that gets no answer at all could not be produced: even with the wait sent without a request id, the `--mcp` bridge answered after 30 s, so the daemon thread and the missing-answer count (this finding's own part) were never exercised. Stays not verified; a test that feeds the waiter a bridge that never answers would prove it.
+- **To verify (test):** 2026-12-21 06:20 UTC, `python tools/mcp-check-test.py`: runs mcp-check.py against a stand-in AbleCraft whose `--mcp` bridge never answers wait_for_change (case never_answers): the check ends after about 35 s and prints FAIL naming wait_for_change. Seen failing without each part of the fix: with the missing answer not added to the failures it printed PASS, and with the waiter thread not a daemon and the second process not killed the check never ended (the test stops it at 150 s).
 
-### - [ ] 792. mcp-check.py passes even when a call that must be refused is carried out (Medium)
+### - [x] 792. mcp-check.py passes even when a call that must be refused is carried out (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-21 05:25 UTC, commit `002944c5` (Cycle 3 medium review, part 8)
+- **Fixed:** 2026-12-21 06:04 UTC, tools/mcp-check.py records a failure when a call that must be refused (save_set ../escape, run_command file.quit, run_command options.settings) is carried out, and when a file was written outside the MCP folder; save_project's error stays allowed. It can now be run against a .py stand-in for AbleCraft, which tools/mcp-check-test.py uses
+- **To verify:** python tools/mcp-check-test.py (runs mcp-check.py against a stand-in AbleCraft that carries out the escape save and file.quit: fails without the fix, the check printed PASS)
 
 `tools/mcp-check.py:52`: `tool()` only ignores errors for the keys in `refused` and never checks that those calls failed, so `save_set ../escape`, `run_command file.quit` and `run_command options.settings` count as fine whether refused or done. A regression that lets an assistant save to `../escape.ablecraft` outside the MCP folder, or quit, still ends in PASS (the check.ablecraft saved earlier satisfies `saved`), so the path and permission guards lose their only end-to-end check.
 

@@ -109,7 +109,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Make the scripts fail clearly and run from anywhere.
 
 - #560 (Medium - fixed, not yet verified): mcp-check.py can hang for good, and reports PASS when `wait_for_change` never answers (#102 again)
-- #792 (Medium): mcp-check.py passes even when a call that must be refused is carried out
+- #792 (Medium - fixed, not yet verified): mcp-check.py passes even when a call that must be refused is carried out
 
 ## 31. MIDI devices (3 Medium, 3 Low)
 
