@@ -65,10 +65,12 @@ progress and the Work list of every finding are in [`ISSUES(74).md`](../ISSUES(7
 
 **Fix:** Don't reset the whole light state on Full: keep the unsent tail, or resend everything only after the queue has drained (or at most every N ms), and let lights use only part of the shared queue.
 
-### - [ ] 742. An NRPN data entry can be read as an MPE bend-range change (Medium)
+### - [x] 742. An NRPN data entry can be read as an MPE bend-range change (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-20 23:05 UTC, commit `d97d47b1` (medium review of part 2, cycle 2, files as they stand)
+- **Fixed:** 2026-12-21 00:05 UTC, on top of commit fe8a1fa8. MpeIn::control clears the channel's RPN selection when an NRPN is selected (CC 99 or 98), so an NRPN's data entry (CC 6) is never taken for RPN 0 (member bend range) or RPN 6 (the MPE Configuration Message)
+- **To verify:** midi_in::tests::an_nrpn_data_entry_is_no_bend_range (fails without the fix: the master channel's NRPN data entry switches MPE off and the 48-semitone range is lost)
 
 `src/midi_in.rs:253`: The RPN selector (CC 101/100) is never cleared when an NRPN is selected (CC 99/98), so a later CC 6 for the NRPN matches `*sel == (0, 0)` or `(0, 6)` and changes the member bend range or switches MPE on or off. Example: RPN 0 (bend range 48), then NRPN 99/98 = x/y and CC 6 = 2 on a member channel: the bend range drops to 2 semitones and every MPE bend is far too small.
 

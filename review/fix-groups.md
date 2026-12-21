@@ -125,7 +125,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #369 (Low - fixed, not yet verified): A MIDI port plugged in while the inputs open can be opened twice or skipped
 - #444 (Low - fixed, not yet verified): If opening the MIDI outputs takes more than 3 s, AbleCraft starts with none
 - #720 (Medium): After the MIDI-out queue fills once, pad-grid and surface lights keep it full for good and crowd out note output (#647's fix brought it)
-- #742 (Medium): An NRPN data entry can be read as an MPE bend-range change
+- #742 (Medium - fixed, not yet verified): An NRPN data entry can be read as an MPE bend-range change
 
 ## 32. Audio thread: too much work in one block (1 Low)
 

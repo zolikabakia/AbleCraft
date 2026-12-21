@@ -254,6 +254,9 @@ impl MpeIn {
             match raw[1] {
                 101 => *sel = (raw[2], sel.1),
                 100 => *sel = (sel.0, raw[2]),
+                // an NRPN selected (CC 99 / 98): no RPN is any more, so its data entry isn't
+                // taken for a bend range or the Configuration Message (#742)
+                99 | 98 => *sel = (127, 127),
                 // the Configuration Message on the master channel: MPE on (off with no member
                 // channels), the member bend range back to 48, every channel's values gone
                 6 if *sel == (0, 6) && c == 0 => {
@@ -369,6 +372,27 @@ mod tests {
         assert!(!m.active(0) && m.active(1));
         // a port remembered as announced starts on
         assert!(MpeIn::new(true).active(0));
+    }
+
+    /// An NRPN's data entry after an RPN was selected changes neither the member bend range
+    /// nor MPE itself (#742).
+    #[test]
+    fn an_nrpn_data_entry_is_no_bend_range() {
+        let mut m = MpeIn::default();
+        // the zone on, member bend range 48 (RPN 0 = 48)
+        for raw in [[0xB0, 101, 0], [0xB0, 100, 6], [0xB0, 6, 15], [0xB1, 101, 0], [0xB1, 100, 0], [0xB1, 6, 48]] {
+            m.control(raw, 0);
+        }
+        assert!(m.active(0));
+        // an NRPN on the member channel and on the master channel, then their data entries
+        for raw in [[0xB1, 99, 3], [0xB1, 98, 7], [0xB1, 6, 2], [0xB0, 99, 1], [0xB0, 98, 2], [0xB0, 6, 0]] {
+            m.control(raw, 0);
+        }
+        // a note bent all the way up: still 48 semitones, and MPE still on
+        m.control([0xE1, 0x7F, 0x7F], 0);
+        let start = m.note_on(1, 60, 0);
+        assert!(start.iter().any(|e| e.0 == 0 && (e.1 - 48.0).abs() < 0.01), "the 48-semitone range kept: {start:?}");
+        assert!(m.active(0), "MPE stays on");
     }
     #[test]
     fn messages_are_read_like_midi() {
