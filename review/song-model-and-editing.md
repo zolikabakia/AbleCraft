@@ -28,10 +28,12 @@ No finding in this category is open or waiting to be verified (every one is in `
 **Fix:** Build the pins in one running pass (add seconds from the previous pin to the next) or measure only between neighbouring pins; a test that counts the lane lookups.
 - **Re-checked:** 2026-12-21 04:35 UTC, cycle 3 review: found again, still present (`src/editops.rs:850`: `secs_between` from the range start for every pin; a 4,096-beat range is about 134 M `tempo_at` calls on the interface thread). Still held back.
 
-### - [ ] 777. Consolidating audio that starts right on a tempo step renders the whole range at the tempo from before the step (#719's fix doesn't cover it) (Medium)
+### - [x] 777. Consolidating audio that starts right on a tempo step renders the whole range at the tempo from before the step (#719's fix doesn't cover it) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-21 04:35 UTC, commit `b485b7b8` (Cycle 3 medium review, part 5)
+- **Fixed:** 2026-12-21 05:29 UTC, render_audio_range starts the moved tempo lane at value_after(at), the value from the range's start on, so a step sitting right on it counts (as piece_of does since #719)
+- **To verify:** editops::tests::consolidate_on_a_tempo_step_renders_at_the_tempo_after_it (consolidates 64..72 through render_audio_range with a two-point step at 64: fails without the fix, the last second silent)
 
 `src/editops.rs:807`: `render_audio_range` takes the lane's starting value with `l.value_at(at)`, which gives the value before a step sitting on `at`, then drops the points at `at`. A tempo lane at 120 BPM up to beat 64 with a step to 60 made of two points at 64.0: Consolidate 64..72 renders at 120 (about 4 s), while `secs` comes from the real song (8 s), so the new clip plays at the wrong speed followed by 4 s of silence. `consolidate_follows_the_tempo_lane` puts its step at 64.001 and misses this.
 

@@ -804,7 +804,8 @@ impl App {
         // the tempo lane moved back with the clips, so the render plays at the tempos of
         // at..at+len, not of 0..len (#518)
         if let Some(l) = s.master.auto.iter_mut().find(|l| l.target == AutoTarget::Tempo && !l.points.is_empty()) {
-            let v0 = l.value_at(at);
+            // (the value from `at` on: a step sitting right on it counts - #777)
+            let v0 = l.value_after(at);
             l.points.retain(|p| p.beat > at + 1e-9);
             for p in &mut l.points {
                 p.beat -= at;
@@ -1146,6 +1147,32 @@ mod tests {
         assert!((frames as f64 / 48_000.0 - 8.0).abs() < 0.05, "{} s", frames as f64 / 48_000.0);
         assert!((out.warp_bpm - 60.0).abs() < 0.5, "warped at {}", out.warp_bpm);
         assert!(out.warp_markers.is_empty(), "one tempo over the range: no pins needed");
+    }
+
+    /// Consolidate starting exactly on a two-point tempo step (both points at beat 64) renders
+    /// at the tempo after it: at the one before, the 8 s clip held 4 s of sound and 4 of silence
+    /// (#777).
+    #[test]
+    fn consolidate_on_a_tempo_step_renders_at_the_tempo_after_it() {
+        let td = crate::test_dir::TestDir::new("consolidate-step");
+        let mut app = crate::app::App::for_tests();
+        app.path = Some(td.join("Set.ablecraft"));
+        app.song.tempo = 120.0;
+        let t = app.song.add_track(TrackKind::Audio, 0);
+        let data = std::sync::Arc::new(AudioData::new(48_000.0, vec![vec![0.2f32; 48_000 * 40]]));
+        let mut c = Clip::midi("Loop", [0, 0, 0], 80.0);
+        c.audio = Some(AudioRef { path: "loop.wav".into(), data: Some(data) });
+        c.warp = true;
+        c.warp_bpm = 120.0;
+        app.song.tracks[t].arrangement.push(ArrClip::new(0.0, 80.0, c));
+        let n = |b: f64| crate::model::tempo_to_norm(b);
+        app.song.master.auto.push(AutoLane { target: AutoTarget::Tempo, points: vec![AutoPoint { beat: 0.0, value: n(120.0), curve: 0.0 }, AutoPoint { beat: 64.0, value: n(120.0), curve: 0.0 }, AutoPoint { beat: 64.0, value: n(60.0), curve: 0.0 }, AutoPoint { beat: 100.0, value: n(60.0), curve: 0.0 }], unlinked: 0.0 });
+        let out = app.render_audio_range(t, 64.0, 8.0).expect("renders");
+        let d = out.audio.as_ref().and_then(|a| a.data.clone()).expect("audio");
+        let ch = &d.ch()[0];
+        assert!((ch.len() as f64 / 48_000.0 - 8.0).abs() < 0.05, "{} s", ch.len() as f64 / 48_000.0);
+        let last = ch[ch.len() - 48_000..ch.len() - 4_800].iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        assert!(last > 0.1, "the last second sounds: {last}");
     }
 
     /// Consolidated warped audio over a range where the tempo changes plays each beat where the
