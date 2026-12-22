@@ -685,9 +685,14 @@ impl App {
         let (slot, arr) = place;
         let mut after = ti;
         let mut made = 0;
-        // (the tracks made, and a stem that couldn't be written)
-        let mut new_tracks: Vec<usize> = vec![];
+        // (a stem that couldn't be written)
         let mut failed: Vec<&str> = vec![];
+        // (what a failure puts back: the Set, the selection and the edit marks as they were, and
+        // the stem files written deleted - inserting tracks renames the later ones still named
+        // by their number and moves picked clips' track numbers, which taking the new tracks out
+        // again didn't undo - #809)
+        let before = (self.song.clone(), self.sel.clone(), self.changes, self.dirty);
+        let mut written: Vec<String> = vec![];
         for (stem, name) in stems.iter().zip(crate::stems::STEM_NAMES) {
             let frames = stem.first().map(|c| c.len()).unwrap_or(0);
             let mut inter = Vec::with_capacity(frames * 2);
@@ -701,6 +706,7 @@ impl App {
                 failed.push(name);
                 continue;
             }
+            written.push(path.clone());
             let Ok(audio) = load_audio(&path) else {
                 failed.push(name);
                 continue;
@@ -726,7 +732,6 @@ impl App {
                 t.arrangement.push(ArrClip { clip: c, ..a.clone() });
             }
             after = nt;
-            new_tracks.push(nt);
             made += 1;
         }
         if made == 0 {
@@ -737,13 +742,10 @@ impl App {
         // on - switched off with a stem missing, that part of its sound was gone without a word;
         // left on beside the others, they would play twice - #754)
         if !failed.is_empty() {
-            for nt in new_tracks.into_iter().rev() {
-                if nt < self.song.tracks.len() {
-                    self.song.tracks.remove(nt);
-                }
+            (self.song, self.sel, self.changes, self.dirty) = before;
+            for p in &written {
+                let _ = std::fs::remove_file(p);
             }
-            self.song.fix();
-            self.sel.set_track(TrackRef::Track(ti));
             self.notify(&format!("Separate Stems couldn't write the {} stem{}: nothing was changed (is the disk full?)", failed.join(", "), if failed.len() == 1 { "" } else { "s" }));
             return;
         }

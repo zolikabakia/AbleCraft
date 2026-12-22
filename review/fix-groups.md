@@ -146,7 +146,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** an edit either finishes whole or puts everything back; new tracks and lanes start neutral; bent tempo keeps its bend
 
-- #809 (Medium - open): Separate Stems that fails partway says nothing changed, but track names and the picked clips have moved
+- #809 (Medium - fixed, not yet verified): Separate Stems that fails partway says nothing changed, but track names and the picked clips have moved
 - #810 (Medium - open, waits for the person): Slice to New MIDI Track puts the default MIDI track's effects, level and routing on the slices
 - #811 (Medium - open): Paste Time into a track with no lane for a pasted target ramps after the piece
 - #812 (Medium - open): Consolidating audio under a bent tempo segment renders at a straightened tempo

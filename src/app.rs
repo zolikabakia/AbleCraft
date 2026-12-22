@@ -9758,6 +9758,43 @@ mod app_tests {
         assert!(app.status.contains("Drums"), "the missing stem is named: {}", app.status);
     }
 
+    /// A Separate Stems that fails at its last stem puts everything back: a later track named
+    /// by its number keeps its name, clips picked on it keep pointing at it, the selected clip
+    /// stays, and the stem files already written are deleted (#809: names and picked clips
+    /// had moved with the stem tracks inserted before, and only the tracks were taken out).
+    #[test]
+    fn a_stem_failing_late_puts_names_picks_and_files_back() {
+        let td = crate::test_dir::TestDir::new("stems-fail-late");
+        let mut app = App::for_tests();
+        app.song = crate::model::Song::empty();
+        app.path = Some(td.join("Set.ablecraft"));
+        let t = app.song.add_track(TrackKind::Audio, 0);
+        let b = app.song.add_track(TrackKind::Audio, 1);
+        app.song.tracks[b].name = format!("{} Bass", b + 1);
+        let data = Arc::new(crate::model::AudioData::new(8_000.0, vec![(0..16_000).map(|i| (i as f32 * 0.05).sin() * 0.5).collect()]));
+        let mut c = crate::model::Clip::midi("mix", [0, 0, 0], 4.0);
+        c.audio = Some(crate::model::AudioRef { path: "mix.wav".into(), data: Some(data) });
+        app.song.tracks[t].slots[0] = Some(c.clone());
+        app.song.tracks[b].arrangement = vec![crate::model::ArrClip::new(0.0, 4.0, c)];
+        app.finish_edit();
+        let names: Vec<String> = app.song.tracks.iter().map(|t| t.name.clone()).collect();
+        // the last stem's file can't be written: a folder stands in its place
+        let stamp = app.song.next_uid + 1;
+        let dir = td.join("Samples").join("Separated");
+        let last = crate::stems::STEM_NAMES[crate::stems::STEM_NAMES.len() - 1];
+        std::fs::create_dir_all(dir.join(format!("mix {stamp} {last}.wav"))).unwrap();
+        app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
+        app.sel.set_multi(vec![(b, 0)]);
+        app.separate_stems();
+        assert!(app.status.contains(last), "the failed stem is named: {}", app.status);
+        let after: Vec<String> = app.song.tracks.iter().map(|t| t.name.clone()).collect();
+        assert_eq!(after, names, "the track names are as they were");
+        assert_eq!(app.sel.multi(), &vec![(b, 0)], "the picked clip still points at its track");
+        assert_eq!(app.sel.clip(), Some(ClipSel::Slot(t, 0)), "the selected clip stays");
+        let left: Vec<_> = std::fs::read_dir(&dir).unwrap().filter_map(Result::ok).filter(|e| e.path().is_file()).collect();
+        assert!(left.is_empty(), "the stems written are deleted: {:?}", left.iter().map(|e| e.path()).collect::<Vec<_>>());
+    }
+
     /// With Start Playback with Tap Tempo on and a 1/x time signature, one tap doesn't start
     /// playback at the old tempo: two taps start it at the tapped one (#414).
     #[test]

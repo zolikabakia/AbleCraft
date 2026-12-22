@@ -42,6 +42,7 @@ struct Chosen {
 
 /// The selection: the selected track and device, the selected clip, the clip the note editor
 /// shows, the Arrangement clips picked with the selected one (Ctrl+click) and the picked notes.
+#[derive(Clone)]
 pub struct Selection {
     track: TrackRef,
     device: Option<usize>,
@@ -240,6 +241,7 @@ impl Selection {
 }
 
 /// The selection as the last `keep` left it, by identity.
+#[derive(Clone)]
 struct Memo {
     /// The Set's edit count then: the selection only needs following after a change.
     edit_gen: u64,

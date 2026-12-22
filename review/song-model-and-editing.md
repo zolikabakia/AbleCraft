@@ -7,10 +7,12 @@ The undo history is capped (`prefs.undo_limit`, 10–2000), so it cannot grow wi
 
 No finding in this category is open or waiting to be verified (every one is in `FIXED.md`).
 
-### - [ ] 809. Separate Stems that fails partway says nothing changed, but track names and the picked clips have moved (Medium)
+### - [x] 809. Separate Stems that fails partway says nothing changed, but track names and the picked clips have moved (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 10:45 UTC, commit `42162f48` (Cycle 4 medium review, part 5)
+- **Fixed:** 2026-12-22 11:44 UTC. `separate_stems` keeps the Set, the selection and the edit marks from before its loop and puts them all back when a stem fails, and deletes the stem files already written (`src/editops.rs`; `Selection` is now `Clone`, `src/selkeep.rs`).
+- **To verify:** `app::app_tests::a_stem_failing_late_puts_names_picks_and_files_back` (fails on the old rollback: "2 Bass" had become "5 Bass").
 
 `src/editops.rs:740`: Each `insert_plain_track` goes through `Song::add_track`, which renames later tracks still named by their number ("3 Bass" becomes "4 Bass"), and through `sel.track_inserted`, which moves picked clips' track numbers. The rollback only removes the new tracks, so neither is put back, and stems already written stay on disk. Separate Stems on 2 Vox with the disk full at the third stem: "3 Bass" is now "5 Bass" and clips picked on track 3 point at track 5; since `changed()` already ran, the half-undone state is kept as an undo step.
 
