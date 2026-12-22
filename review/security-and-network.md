@@ -29,10 +29,12 @@ practice, but it is not a cryptographic generator.
 
 **Fix:** Skip the whole packet (`take` and `bye` too) when `from` is not a local address, with the same `local_ip` check `learn` uses.
 
-### - [ ] 825. A second AbleCraft copy marks the plug-in another copy is scanning as hung and skips it until Rescan (came in with #652's scan marker) (Medium)
+### - [x] 825. A second AbleCraft copy marks the plug-in another copy is scanning as hung and skips it until Rescan (came in with #652's scan marker) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 13:40 UTC, commit `48c78cde` (Cycle 5 medium review, part 2)
+- **Fixed:** 2026-12-22 18:13 UTC. As review/solutions.md: each copy notes the bundle it loads in its own marker (`plugin-scan-{host}-{pid}.loading`) and holds `plugin-scan-{pid}.lock` locked (`File::try_lock`; the system lets go when the copy ends, a crash too); `take_hung` counts a marker only when its owner's lock is free or missing (an older unsuffixed marker counts as gone), then removes it and the lock file, and reads the skip list again right before writing it; `note` and `quitting` touch only this copy's marker (`src/plugins.rs`).
+- **To verify:** `plugins::tests::another_copys_live_scan_is_left_alone` (this copy's live scan and another live copy's are left alone, also by a quit; a gone copy's is counted and tidied; fails with the ownership rule off); the two earlier scan tests now leave their notes as a copy that ended.
 
 `src/plugins.rs:198`: `guard_scans` → `scan_guard::take_hung` reads the shared `plugin-scan-*.loading` marker in the app folder and cannot tell a scan in another live process from one that crashed, so it adds that bundle to `plugin-skip.json` and deletes the marker. Copy A scans Foo.vst3 on first start; copy B starts (the Network Sync setup) and loads or scans a plug-in: Foo is skipped from then on.
 

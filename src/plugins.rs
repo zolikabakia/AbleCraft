@@ -171,20 +171,54 @@ fn skipped() -> Vec<PathBuf> {
 mod scan_guard {
     use std::path::{Path, PathBuf};
 
-    fn marker(dir: &Path, host: &str) -> PathBuf {
-        dir.join(format!("plugin-scan-{host}.loading"))
+    const HOSTS: [&str; 2] = ["clap", "vst3"];
+
+    /// This copy's note of the bundle a scan of `host` is loading: one file per copy (by process
+    /// id), so a second copy can tell a live copy's scan from a crashed one, and never takes away
+    /// another copy's note (#825: one shared file had no owner).
+    fn marker(dir: &Path, host: &str, pid: u32) -> PathBuf {
+        dir.join(format!("plugin-scan-{host}-{pid}.loading"))
+    }
+
+    /// The file a copy keeps locked while it runs (the system lets go of it when the copy ends,
+    /// a crash too): its notes are a live scan's while the lock is held.
+    fn lock_file(dir: &Path, pid: u32) -> PathBuf {
+        dir.join(format!("plugin-scan-{pid}.lock"))
     }
 
     fn skip_file(dir: &Path) -> PathBuf {
         dir.join("plugin-skip.json")
     }
 
+    /// Takes this copy's lock in `dir` (once; it is held until the copy ends).
+    fn hold_lock(dir: &Path) {
+        static HELD: std::sync::Mutex<Vec<(PathBuf, std::fs::File)>> = std::sync::Mutex::new(Vec::new());
+        let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
+        if held.iter().any(|(d, _)| d == dir) {
+            return;
+        }
+        let _ = std::fs::create_dir_all(dir);
+        if let Ok(f) = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(lock_file(dir, std::process::id()))
+            && f.try_lock().is_ok() {
+                held.push((dir.to_path_buf(), f));
+            }
+    }
+
+    /// Whether copy `pid`'s notes are a live scan's: its lock is held (by it).
+    fn owner_alive(dir: &Path, pid: u32) -> bool {
+        if pid == std::process::id() {
+            return true;
+        }
+        let Ok(f) = std::fs::OpenOptions::new().write(true).open(lock_file(dir, pid)) else { return false };
+        matches!(f.try_lock(), Err(std::fs::TryLockError::WouldBlock))
+    }
+
     /// A scan of `host` ("clap", "vst3") is about to load bundle `p` (`Some`), or is through.
     pub fn note(dir: &Path, host: &str, p: Option<&Path>) {
-        let m = marker(dir, host);
+        let m = marker(dir, host, std::process::id());
         match p {
             Some(p) => {
-                let _ = std::fs::create_dir_all(dir);
+                hold_lock(dir);
                 let _ = std::fs::write(&m, p.to_string_lossy().as_bytes());
             }
             None => {
@@ -193,21 +227,43 @@ mod scan_guard {
         }
     }
 
-    /// The bundles to leave out: the saved list, plus a bundle an earlier scan was loading when
-    /// it never came back (its note still there - moved onto the list, the note taken away).
+    /// The bundles to leave out: the saved list, plus a bundle a scan was loading when its copy
+    /// ended without coming back (its note still there, its lock let go - moved onto the list,
+    /// the note and the lock file taken away). A live copy's scan is left alone.
     pub fn take_hung(dir: &Path) -> Vec<PathBuf> {
-        let mut skip: Vec<String> = std::fs::read_to_string(skip_file(dir)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-        let mut changed = false;
-        for host in ["clap", "vst3"] {
-            let m = marker(dir, host);
+        let mut hung: Vec<String> = vec![];
+        let entries: Vec<PathBuf> = std::fs::read_dir(dir).map(|r| r.filter_map(|e| e.ok().map(|e| e.path())).collect()).unwrap_or_default();
+        for m in entries {
+            let Some(name) = m.file_name().and_then(|n| n.to_str()).map(str::to_string) else { continue };
+            let Some(mid) = name.strip_prefix("plugin-scan-").and_then(|n| n.strip_suffix(".loading")) else { continue };
+            // (an older AbleCraft's note, of no copy: its owner has gone)
+            let owner = match mid.split_once('-') {
+                Some((host, pid)) if HOSTS.contains(&host) => pid.parse::<u32>().ok(),
+                _ if HOSTS.contains(&mid) => None,
+                _ => continue,
+            };
+            if owner.is_some_and(|pid| owner_alive(dir, pid)) {
+                continue;
+            }
             if let Ok(p) = std::fs::read_to_string(&m) {
                 let p = p.trim().to_string();
-                if !p.is_empty() && !skip.contains(&p) {
+                if !p.is_empty() {
                     log::warn!("plug-in scan: {p} never finished loading last time (it hung or crashed the scan): left out of scans until Rescan");
-                    skip.push(p);
-                    changed = true;
+                    hung.push(p);
                 }
-                let _ = std::fs::remove_file(&m);
+            }
+            let _ = std::fs::remove_file(&m);
+            if let Some(pid) = owner {
+                let _ = std::fs::remove_file(lock_file(dir, pid));
+            }
+        }
+        // (the list read again right before it is written: another copy may have added to it)
+        let mut skip: Vec<String> = std::fs::read_to_string(skip_file(dir)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        let mut changed = false;
+        for p in hung {
+            if !skip.contains(&p) {
+                skip.push(p);
+                changed = true;
             }
         }
         if changed && let Ok(t) = serde_json::to_string_pretty(&skip) {
@@ -224,18 +280,24 @@ mod scan_guard {
     /// How long a bundle may take to load before an orderly quit counts it as hung.
     pub const HUNG_AFTER: std::time::Duration = std::time::Duration::from_secs(60);
 
-    /// An orderly quit: a scan's note of the bundle it was loading goes when that load began
+    /// An orderly quit: this copy's note of the bundle it was loading goes when that load began
     /// less than `HUNG_AFTER` ago - the quit cut it short, it didn't hang - so the next start
     /// doesn't leave the bundle out of every scan (the note, kept, did - #739). A load going on
-    /// longer is kept: that bundle hung.
+    /// longer is kept: that bundle hung. Other copies' notes are theirs (#825).
     pub fn quitting(dir: &Path) {
-        for host in ["clap", "vst3"] {
-            let m = marker(dir, host);
+        for host in HOSTS {
+            let m = marker(dir, host, std::process::id());
             let fresh = std::fs::metadata(&m).and_then(|md| md.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age < HUNG_AFTER);
             if fresh {
                 let _ = std::fs::remove_file(&m);
             }
         }
+    }
+
+    /// For tests: the names a copy `pid` uses in `dir` (its note for `host`, its lock file).
+    #[cfg(test)]
+    pub fn names(dir: &Path, host: &str, pid: u32) -> (PathBuf, PathBuf) {
+        (marker(dir, host, pid), lock_file(dir, pid))
     }
 }
 
@@ -805,6 +867,9 @@ mod tests {
     /// A plug-in a scan never came back from (it hung, or crashed AbleCraft, while loading) is
     /// left out of the next run's scans, so they end and save the list; the others still load
     /// (#652).
+    /// A process id no copy runs as in these tests: a copy that ended.
+    const GONE: u32 = 4_000_001;
+
     #[test]
     fn a_plug_in_that_hung_a_scan_is_left_out_next_time() {
         let td = crate::test_dir::TestDir::new("scan-guard");
@@ -815,9 +880,11 @@ mod tests {
         std::fs::create_dir_all(&a).unwrap();
         std::fs::create_dir_all(&b).unwrap();
         assert!(scan_guard::take_hung(&home).is_empty(), "nothing left out at first");
-        // a run whose scan loaded A, then never came back from B: its notes stay
-        scan_guard::note(&home, "vst3", Some(&a));
-        scan_guard::note(&home, "vst3", Some(&b));
+        // a run whose scan loaded A, then never came back from B: its note stays, and its lock
+        // went with it (another copy, by its process id)
+        std::fs::create_dir_all(&home).unwrap();
+        let (m, _) = scan_guard::names(&home, "vst3", GONE);
+        std::fs::write(&m, b.to_string_lossy().as_bytes()).unwrap();
         // the next run: B is left out, for good (saved), and the note is gone
         assert_eq!(scan_guard::take_hung(&home), vec![b.clone()], "the bundle the scan hung on");
         assert_eq!(scan_guard::take_hung(&home), vec![b.clone()], "still left out on the run after");
@@ -899,13 +966,49 @@ mod tests {
         // a CLAP load begun just now, a VST3 load begun ten minutes ago
         scan_guard::note(&dir, "clap", Some(std::path::Path::new("C:/Plugins/Fresh.clap")));
         scan_guard::note(&dir, "vst3", Some(std::path::Path::new("C:/Plugins/Hung.vst3")));
-        let old = std::fs::File::options().write(true).open(dir.join("plugin-scan-vst3.loading")).unwrap();
+        let (mine, _) = scan_guard::names(&dir, "vst3", std::process::id());
+        let old = std::fs::File::options().write(true).open(&mine).unwrap();
         old.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(600)).unwrap();
         drop(old);
         finish_at(&dir, 0);
+        // (the next start is another copy: what this one left is a copy's that ended)
+        for host in ["clap", "vst3"] {
+            let (m, _) = scan_guard::names(&dir, host, std::process::id());
+            if m.exists() {
+                std::fs::rename(&m, scan_guard::names(&dir, host, GONE).0).unwrap();
+            }
+        }
         let skip = scan_guard::take_hung(&dir);
         assert!(!skip.contains(&std::path::PathBuf::from("C:/Plugins/Fresh.clap")), "the load the quit cut short isn't left out: {skip:?}");
         assert!(skip.contains(&std::path::PathBuf::from("C:/Plugins/Hung.vst3")), "the one that hung still is: {skip:?}");
+    }
+
+    /// Two copies running: a start doesn't count the other copy's live scan as hung, nor take
+    /// away its note on quitting; a copy that ended (its lock let go, or never there) is counted
+    /// (#825: one shared note had no owner, so a second copy marked the first's plug-in hung).
+    #[test]
+    fn another_copys_live_scan_is_left_alone() {
+        let td = crate::test_dir::TestDir::new("scan-two-copies");
+        let dir = td.join("home");
+        std::fs::create_dir_all(&dir).unwrap();
+        // this copy is loading A: a second start (in the same folder) leaves it out of nothing
+        scan_guard::note(&dir, "clap", Some(std::path::Path::new("C:/Plugins/A.clap")));
+        assert!(scan_guard::take_hung(&dir).is_empty(), "a live copy's scan isn't hung");
+        assert!(scan_guard::names(&dir, "clap", std::process::id()).0.exists(), "and its note stays");
+        scan_guard::note(&dir, "clap", None);
+        // another copy, alive (its lock held), loading B: left alone, by a start and by a quit
+        const ALIVE: u32 = 4_000_002;
+        let (m, lock) = scan_guard::names(&dir, "vst3", ALIVE);
+        std::fs::write(&m, "C:/Plugins/B.vst3").unwrap();
+        let held = std::fs::File::create(&lock).unwrap();
+        held.try_lock().unwrap();
+        assert!(scan_guard::take_hung(&dir).is_empty(), "a live copy's note isn't counted");
+        scan_guard::quitting(&dir);
+        assert!(m.exists(), "nor taken away by this copy's quit");
+        // that copy gone (its lock let go): its note is counted, and tidied away
+        drop(held);
+        assert_eq!(scan_guard::take_hung(&dir), vec![std::path::PathBuf::from("C:/Plugins/B.vst3")]);
+        assert!(!m.exists() && !lock.exists(), "its note and lock file tidied away");
     }
 
     #[test]
