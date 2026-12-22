@@ -9286,6 +9286,43 @@ mod app_tests {
         assert_eq!(kinds, ["drum_synth", "chorus"], "the effect after the instrument");
     }
 
+    /// Convert to MIDI on a 4-beat loop placed 16 beats long gives a 16-beat MIDI clip looping the
+    /// same 4 beats, its play beginning where the audio's did (#829: it became a clip one pass
+    /// long, looping from where the play began).
+    #[test]
+    fn converting_a_looping_arrangement_clip_keeps_its_length_and_loop() {
+        let sr = 48_000.0f32;
+        // a click at beats 0 and 2 of a 4-beat loop (2 s at 120 BPM)
+        let mut x = vec![0.0f32; 96_000];
+        for at in [0usize, 48_000] {
+            for (i, v) in x.iter_mut().enumerate().skip(at).take(2_000) {
+                *v = if i % 2 == 0 { 0.8 } else { -0.8 };
+            }
+        }
+        for (offset, play_at) in [(0.0, 0.0), (2.0, 2.0)] {
+            let mut app = App::for_tests();
+            app.song.tempo = 120.0;
+            let t = app.song.add_track(TrackKind::Audio, 0);
+            let mut c = Clip::midi("loop", [0, 0, 0], 4.0);
+            c.audio = Some(AudioRef { path: "loop.wav".into(), data: Some(Arc::new(AudioData::new(sr, vec![x.clone()]))) });
+            c.looping = true;
+            c.loop_start = 0.0;
+            let mut a = crate::model::ArrClip::new(8.0, 16.0, c);
+            a.offset = offset;
+            app.song.tracks[t].arrangement = vec![a];
+            app.finish_edit();
+            app.sel.set_clip(Some(ClipSel::Arr(t, 0)));
+            app.convert_to_midi("drums");
+            let nt = app.song.tracks.iter().find(|tr| tr.kind == TrackKind::Midi && !tr.arrangement.is_empty()).expect("the converted track");
+            let m = &nt.arrangement[0];
+            assert_eq!((m.start, m.len), (8.0, 16.0), "placed where and as long as the loop (offset {offset})");
+            assert!(m.clip.looping, "it loops");
+            assert!((m.clip.length - 4.0).abs() < 1e-6 && m.clip.loop_start.abs() < 1e-6, "over the same 4 beats: {} from {}", m.clip.length, m.clip.loop_start);
+            assert!((m.clip.start_marker - play_at).abs() < 1e-6, "its play begins where the audio's did: {}", m.clip.start_marker);
+            assert!(!m.clip.notes.is_empty(), "with the clicks as notes");
+        }
+    }
+
     /// Slice to New MIDI Track on a Set whose default MIDI track has an instrument and an
     /// effect: the slicer's kit takes the instrument's place, the effect stays after it - one
     /// instrument, never two (#265).

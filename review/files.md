@@ -62,10 +62,12 @@ progress and the Work list of every finding are in [`ISSUES(69).md`](../ISSUES(6
 
 **Fix:** Refuse the ACK (return None) when the hand-over holds more than 64 path lines or an over-long line, so the launch opens them itself, or raise the line cap to match `HANDOVER_MAX`. Test: a hand-over of 100 paths opens all 100 or is not acknowledged.
 
-### - [ ] 829. Convert to MIDI on a looping arrangement clip that plays several passes gives a clip one pass long, looping the wrong region (Medium)
+### - [x] 829. Convert to MIDI on a looping arrangement clip that plays several passes gives a clip one pass long, looping the wrong region (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 13:50 UTC, commit `414794dd` (Cycle 5 medium review, part 3)
+- **Fixed:** 2026-12-22 14:40 UTC. A looping arrangement clip placed longer than one pass is converted over its whole loop (from its loop start, or from where its play begins if earlier, to the loop end); the MIDI clip loops the same region (`loop_start` and `start_marker` where the audio's are) and is placed as long as the source (`convert_source`, `convert_to_midi`, `src/convert.rs`).
+- **To verify:** `app::app_tests::converting_a_looping_arrangement_clip_keeps_its_length_and_loop` (play from the loop start and from inside it; fails on the old code: placed 4 beats long, not 16).
 
 `src/convert.rs:167`: `b1` is capped at the clip's end, so the new ArrClip is placed with length `b1 - b0` (one partial pass) instead of `a.len` (convert.rs:261-262). The MIDI clip also gets `looping = src.clip.looping` with loop_start 0, so it loops from the play-start point to the loop end, not over the source's loop region. A 4-beat loop shown 16 beats long becomes a 4-beat MIDI clip. (#118 fixed the note times, not this.)
 

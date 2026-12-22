@@ -145,6 +145,11 @@ struct Source {
     arr_start: Option<f64>,
     b0: f64,
     b1: f64,
+    /// An arrangement clip: how long it is placed, where its play begins and where its loop
+    /// starts in the converted piece (`b0` on) - the MIDI clip plays as the audio did (#829)
+    arr_len: f64,
+    play_at: f64,
+    loop_at: Option<f64>,
 }
 
 /// The most audio Convert to MIDI analyses in one go (seconds).
@@ -157,15 +162,22 @@ impl App {
                 let c = self.song.tracks.get(ti)?.slots.get(s)?.clone()?;
                 // (to its End when it doesn't loop: past it is audio never heard - #118)
                 let b1 = clip_end(&c).max(c.start_marker + 0.25);
-                Source { ti, b0: c.start_marker, b1, clip: c, slot: Some(s), arr_start: None }
+                Source { ti, b0: c.start_marker, b1, clip: c, slot: Some(s), arr_start: None, arr_len: 0.0, play_at: 0.0, loop_at: None }
             }
             ClipSel::Arr(ti, k) => {
                 let a = self.song.tracks.get(ti)?.arrangement.get(k)?.clone();
                 // (one pass of what it plays, from where its play begins through its loop: past
                 // the loop's end the audio read straight on instead of wrapping - #118)
                 let b0 = clip_pos(&a.clip, a.offset);
-                let b1 = (b0 + a.len).min(clip_end(&a.clip)).max(b0 + 0.25);
-                Source { ti, b0, b1, clip: a.clip, slot: None, arr_start: Some(a.start) }
+                // (a looping clip placed longer than one pass: its whole loop is converted, from
+                // the loop start or from where its play begins if that is earlier, so the MIDI
+                // clip loops the same region and is placed as long - it became one partial pass,
+                // looping from where the play began - #829)
+                let looped = a.clip.looping && b0 + a.len > clip_end(&a.clip) + 1e-9;
+                let ls = a.clip.loop_start.clamp(0.0, clip_end(&a.clip) - 0.0625);
+                let from = if looped { b0.min(ls) } else { b0 };
+                let b1 = if looped { clip_end(&a.clip) } else { (b0 + a.len).min(clip_end(&a.clip)) }.max(from + 0.25);
+                Source { ti, b0: from, b1, clip: a.clip, slot: None, arr_start: Some(a.start), arr_len: a.len, play_at: b0 - from, loop_at: looped.then_some(ls - from) }
             }
         };
         if !src.clip.is_audio() {
@@ -258,8 +270,16 @@ impl App {
             t.slots[s] = Some(midi);
             self.sel.set_clip(Some(ClipSel::Slot(nt, s)));
         } else if let Some(st) = src.arr_start {
-            let l = midi.length;
-            t.arrangement.push(ArrClip::new(st, l, midi));
+            match src.loop_at {
+                Some(ls) => {
+                    midi.looping = true;
+                    midi.loop_start = ls;
+                    midi.start_marker = src.play_at;
+                }
+                None => midi.looping = false,
+            }
+            // (placed as long as the clip it came from)
+            t.arrangement.push(ArrClip::new(st, src.arr_len, midi));
         }
         self.notify(&format!("{label}: {n} notes on a new track"));
         self.changed();
