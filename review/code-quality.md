@@ -235,10 +235,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** `fn live_gain_db(v)` used at the four sites (leave 1182 and 998, which differ); optionally one fn for the shared mixer part. Check: the als tests (the_main_track_keeps_its_level_and_pan, mixer_and_effect_automation_carry_over, racks_keep_every_chain).
 
-### - [ ] 887. Unused functions: Rt::track_rt, Rt::any_session_override, library::load_scala (Low)
+### - [x] 887. Unused functions: Rt::track_rt, Rt::any_session_override, library::load_scala (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-22 23:51 UTC. As the Fix line: `Rt::track_rt`, `Rt::any_session_override`, `library::load_scala` and the then test-only `parse_scala` are deleted; `parse_scala_scale` takes the full Scala description, and the scala test checks the same just-intonation and equal-temperament files through it (src/engine.rs, src/library.rs). Nothing that runs changes.
+- **To verify:** the build, `library::scala_tests::a_scala_file_reads_as_its_notes_in_cents` and the full suite pass, with clippy.
 
 `src/engine.rs:3185`: No caller in src/, tests/ or benches/ for Rt::track_rt (src/engine.rs:3185-3187), Rt::any_session_override (3378-3380), library::load_scala (src/library.rs:946-949); then parse_scala (890) is used only by its test. The crate-wide allow(dead_code) hides them.
 

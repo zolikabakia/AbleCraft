@@ -882,25 +882,11 @@ mod groove_tests {
 
 pub const SCALA_EXT: &str = "scl";
 
-/// Reads a Scala tuning (`.scl`, the open plain-text tuning format): lines starting with `!`
-/// are comments, then a description, the number of notes, and each note's pitch (cents when it
-/// has a decimal point, otherwise a ratio like `3/2` or a whole number), the last one being the
-/// octave. AbleCraft plays twelve-note tunings: returns (description, each note's distance
-/// from equal temperament in cents).
-pub fn parse_scala(text: &str) -> Result<(String, [f32; 12]), String> {
-    let (desc, cents) = parse_scala_scale(text)?;
-    if cents.len() != 12 || (cents[11] - 1200.0).abs() > 0.5 {
-        return Err(format!("this tuning has {} notes to its repeat; it plays as a scale of its own", cents.len()));
-    }
-    let mut dev = [0.0f32; 12];
-    for k in 1..12 {
-        dev[k] = cents[k - 1] - 100.0 * k as f32;
-    }
-    Ok((desc, dev))
-}
-
-/// A Scala tuning of any size: (description, each note's pitch in cents above the first, the
-/// last being the repeat interval - usually the octave, 1200).
+/// Reads a Scala tuning (`.scl`, the open plain-text tuning format) of any size: lines starting
+/// with `!` are comments, then a description, the number of notes, and each note's pitch (cents
+/// when it has a decimal point, otherwise a ratio like `3/2` or a whole number). Returns
+/// (description, each note's pitch in cents above the first, the last being the repeat
+/// interval - usually the octave, 1200).
 pub fn parse_scala_scale(text: &str) -> Result<(String, Vec<f32>), String> {
     let mut lines = text.lines().map(str::trim).filter(|l| !l.starts_with('!'));
     let desc = lines.next().unwrap_or("").to_string();
@@ -943,29 +929,25 @@ pub fn load_scala_scale(path: &Path) -> Result<(String, Vec<f32>), String> {
     parse_scala_scale(&text)
 }
 
-pub fn load_scala(path: &Path) -> Result<(String, [f32; 12]), String> {
-    let text = crate::files::read_text_limited(path, PRESET_LIMIT)?;
-    parse_scala(&text)
-}
-
 #[cfg(test)]
 mod scala_tests {
     use super::*;
 
     #[test]
-    fn a_scala_file_reads_as_twelve_deviations() {
+    fn a_scala_file_reads_as_its_notes_in_cents() {
         let just = "! just.scl\n!\n5-limit just intonation\n 12\n!\n 16/15\n 9/8\n 6/5\n 5/4\n 4/3\n 45/32\n 3/2\n 8/5\n 5/3\n 9/5\n 15/8\n 2/1\n";
-        let (name, dev) = parse_scala(just).unwrap();
+        let (name, cents) = parse_scala_scale(just).unwrap();
         assert_eq!(name, "5-limit just intonation");
+        // (ratios: each note's distance from equal temperament, as the built-in table has it)
         let table = crate::model::tuning_table("Just Intonation");
-        for k in 0..12 {
-            assert!((dev[k] - table[k]).abs() < 0.02, "note {k}: {} vs {}", dev[k], table[k]);
+        for k in 1..12 {
+            let dev = cents[k - 1] - 100.0 * k as f32;
+            assert!((dev - table[k]).abs() < 0.02, "note {k}: {dev} vs {}", table[k]);
         }
         // cents lines and an equal temperament
         let et: String = std::iter::once("12-tet\n12\n".to_string()).chain((1..=12).map(|k| format!("{}.0\n", k * 100))).collect();
-        assert_eq!(parse_scala(&et).unwrap().1, [0.0; 12]);
-        // not twelve notes: not a twelve-note tuning, but a scale of its own; broken: refused
-        assert!(parse_scala("pentatonic\n5\n200.0\n400.0\n700.0\n900.0\n2/1\n").is_err());
+        assert_eq!(parse_scala_scale(&et).unwrap().1, (1..=12).map(|k| k as f32 * 100.0).collect::<Vec<_>>());
+        // a scale of another size; broken: refused
         let (_, five) = parse_scala_scale("pentatonic\n5\n200.0\n400.0\n700.0\n900.0\n2/1\n").unwrap();
         assert_eq!(five.len(), 5);
         assert!((five[4] - 1200.0).abs() < 0.01);

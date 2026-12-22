@@ -3210,10 +3210,6 @@ impl Rt {
         self.tracks.get(&uid).map(|t| t.devs.iter().filter(|d| d.instrument).map(|d| d.uid).collect()).unwrap_or_default()
     }
 
-    pub fn track_rt(&self, uid: u64) -> Option<&TrackRt> {
-        self.tracks.get(&uid)
-    }
-
     /// Reads (and resets the peak/GR holds of) one device's analysis data.
     pub fn probe(&mut self, track: u64, dev: u64) -> Option<Probe> {
         let d = find_dev_mut(&mut self.tracks.get_mut(&track)?.devs, dev)?;
@@ -3391,10 +3387,6 @@ impl Rt {
             tr.repeat_held = false;
             tr.cut_notes(self.midi_out.as_ref());
         }
-    }
-
-    pub fn any_session_override(&self) -> bool {
-        self.tracks.values().any(|t| t.arr_off)
     }
 
     /// Starts the transport. The session clock restarts in step with the song position, so
