@@ -180,10 +180,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** One local `covered(arr, start, end) -> (usize, usize)` for the counts (they feed the reply text), then `replace_range(..)` in both branches. Check: mcp tests set_clip_notes_bars_reach_the_arrangement, edits_take_only_what_they_need, an_assistant_builds_and_exports_a_song.
 
-### - [ ] 882. Delay Compensation key is unpacked into pdc_compute three times (Low)
+### - [x] 882. Delay Compensation key is unpacked into pdc_compute three times (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-22 23:32 UTC. As the Fix line: `pdc_for_key(song, bp, key)` next to `pdc_compute` unpacks the key, works out the Delay Compensation and gives it the key; `plan_for`, `serve_pdc` and the offline branch use it (the same allocations as before: the key is cloned where it was) (src/engine.rs). Pure cleanup.
+- **To verify:** the delay compensation tests and `a_latency_change_between_syncs_allocates_nothing_on_the_audio_thread` pass unchanged, with clippy and the full suite.
 
 `src/engine.rs:3091`: The same slice-the-key, pdc_compute, set p.key lines at src/engine.rs:3090-3092 (plan_for), 3113-3115 (serve_pdc) and 3737-3739 (offline branch); the key layout is repeated at every site. None is real-time.
 

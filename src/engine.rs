@@ -1154,6 +1154,16 @@ pub(crate) struct Pdc {
 /// from) is; its own sound waits for that, and each feeding track waits for the slowest. The
 /// tracks reaching Main line up with the slowest of them; their sends are lined up there too;
 /// the returns with the slowest return, and the tracks' sum waits for the returns.
+/// The Delay Compensation a key from `Rt::pdc_key_into` stands for (the routing's number, then
+/// each track's, return's and Main's hold-up), worked out and given the key - one place for how
+/// the key is laid out (#882).
+fn pdc_for_key(song: &Song, bp: &BlockPlan, key: Vec<usize>) -> Pdc {
+    let (n, m) = (song.tracks.len(), song.returns.len());
+    let mut p = pdc_compute(song, &bp.plan, bp.plain, &key[1..1 + n], &key[1 + n..1 + n + m], key[1 + n + m]);
+    p.key = key;
+    p
+}
+
 pub(crate) fn pdc_compute(song: &Song, plan: &crate::model::RoutePlan, plain: bool, lat: &[usize], rlat: &[usize], mlat: usize) -> Pdc {
     let n = song.tracks.len();
     let mut order: Vec<usize> = if plain { (0..n).collect() } else { plan.order.clone() };
@@ -3111,10 +3121,7 @@ impl Rt {
         let mut key = std::mem::take(&mut self.pdc_key);
         self.pdc_key_into(song, &bp, &mut key);
         if key != self.pdc.key && self.pdc_pending.as_ref().is_none_or(|p| p.key != key) {
-            let (n, m) = (song.tracks.len(), song.returns.len());
-            let mut p = pdc_compute(song, &bp.plan, bp.plain, &key[1..1 + n], &key[1 + n..1 + n + m], key[1 + n + m]);
-            p.key = key.clone();
-            self.pdc_pending = Some(Arc::new(p));
+            self.pdc_pending = Some(Arc::new(pdc_for_key(song, &bp, key.clone())));
         }
         self.pdc_key = key;
     }
@@ -3134,10 +3141,7 @@ impl Rt {
         let mut key = Vec::new();
         self.pdc_key_into(&self.song, &bp, &mut key);
         if key != self.pdc.key && self.pdc_pending.as_ref().is_none_or(|p| p.key != key) {
-            let (n, m) = (self.song.tracks.len(), self.song.returns.len());
-            let mut p = pdc_compute(&self.song, &bp.plan, bp.plain, &key[1..1 + n], &key[1 + n..1 + n + m], key[1 + n + m]);
-            p.key = key;
-            self.pdc_pending = Some(Arc::new(p));
+            self.pdc_pending = Some(Arc::new(pdc_for_key(&self.song, &bp, key)));
         }
     }
 
@@ -3760,10 +3764,7 @@ impl Rt {
             let p = match self.pdc_pending.take() {
                 Some(p) if p.key == key => p,
                 _ if self.offline => {
-                    let (n, m) = (song.tracks.len(), song.returns.len());
-                    let mut p = pdc_compute(song, &bp.plan, bp.plain, &key[1..1 + n], &key[1 + n..1 + n + m], key[1 + n + m]);
-                    p.key = key.clone();
-                    Arc::new(p)
+                    Arc::new(pdc_for_key(song, bp, key.clone()))
                 }
                 other => {
                     self.pdc_pending = other;
