@@ -10828,6 +10828,40 @@ mod app_tests {
         assert_eq!(nc.envelopes[0].points.iter().map(|p| p.beat).collect::<Vec<_>>(), vec![4.0, 6.0]);
     }
 
+    /// Dragging the clip panel's Pitch box up moves each picked note by the same semitones, also
+    /// when the selection holds a note twice - that one moved two a step (#863).
+    #[test]
+    fn the_pitch_box_moves_a_note_picked_twice_once() {
+        use crate::testui::Harness;
+        use egui::{Event, PointerButton};
+        let mut app = App::for_tests();
+        let t = midi_with_clip(&mut app);
+        let mut nc = app.song.tracks[t].slots[0].clone().unwrap();
+        nc.notes.push(crate::model::Note { pitch: 64, start: 1.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
+        app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
+        app.sel.set_notes(vec![1, 0, 1]);
+        let mut h = Harness::new(320.0, 4000.0);
+        let area = h.area;
+        let mut changed = false;
+        let mut view = |ui: &mut egui::Ui| app.clip_panel(ui, area, &mut nc, &mut changed);
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        let r = h.rect_of(egui::Id::new("cp_pitchbox")).expect("the Pitch box");
+        let at = r.center();
+        let b = |pressed, pos| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Default::default() };
+        h.frame(vec![Event::PointerMoved(at)], &mut view);
+        h.frame(vec![b(true, at)], &mut view);
+        // up 30 points, a little at a time (a step is 6)
+        for k in 1..=10 {
+            h.frame(vec![Event::PointerMoved(at - egui::vec2(0.0, 3.0 * k as f32))], &mut view);
+        }
+        h.frame(vec![b(false, at - egui::vec2(0.0, 30.0))], &mut view);
+        drop(view);
+        assert!(changed, "the drag transposed");
+        let (d0, d1) = (nc.notes[0].pitch as i32 - 60, nc.notes[1].pitch as i32 - 64);
+        assert!(d0 > 0 && d0 == d1, "each note moved by the same steps: {d0} and {d1}");
+    }
+
     /// A Session clip dragged onto a group track or a frozen track stays where it was, with a
     /// note why; onto a plain track of its kind it moves (#162).
     #[test]

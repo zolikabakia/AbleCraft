@@ -207,19 +207,23 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** Scan Tunings and Templates too and give those items their own key prefix. Test: favorite the Just tuning and a template track: both are listed, and a same-named clip is not marked.
 
-### - [ ] 862. The clip panel's Loop Length can show an impossible value such as 0. 3. 4 (Low)
+### - [x] 862. The clip panel's Loop Length can show an impossible value such as 0. 3. 4 (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-22 22:17 UTC. The Loop Length field's text comes from `loop_len_text`, built on `crate::widgets::bbs_parts` as Start, End and Position are, counted from 0 (src/clippanel.rs). One difference from the Fix line's test: 3.9 beats reads 0. 3. 3, since `bbs_parts` counts whole sixteenths as the other fields do; a hair under 4 beats reads 1. 0. 0.
+- **To verify:** `clippanel::loop_len_tests::the_loop_length_never_shows_a_fourth_sixteenth` (3.9 beats in 4/4 reads 0. 3. 3, 3.9999999 and 4 read 1. 0. 0, and 2,000 lengths never show a sixteenth of 4; '0. 3. 4' with the old formula).
 
 `src/clippanel.rs:465`: The field builds its text with `lbt.floor()` and `(lbt.fract() * 4).round()`, which can reach 4; Start, End and Position use `bbs_parts`, which avoids it. A 3.9-beat loop in 4/4 shows 0. 3. 4.
 
 **Fix:** Use `crate::widgets::bbs_parts(span, bar)` and format those parts counted from 0. Test: 3.9 and 3.9999999 beats show 1. 0. 0.
 
-### - [ ] 863. Dragging the Pitch box can move a note twice when the selection holds it twice (Low)
+### - [x] 863. Dragging the Pitch box can move a note twice when the selection holds it twice (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-22 22:17 UTC. The Pitch box drag transposes `tgt` (`target_notes`, the selection each note once) instead of the raw selection list (src/clippanel.rs).
+- **To verify:** `app::app_tests::the_pitch_box_moves_a_note_picked_twice_once` (the clip panel drawn, its Pitch box dragged up with the selection [1, 0, 1]: both notes move by the same semitones; 4 and 8 with the old loop).
 
 `src/clippanel.rs:837`: The drag loops over `self.sel.notes()` as is, while `target_notes` sorts and de-duplicates the same list because it can hold repeated indices; a note picked twice moves 2 semitones per step.
 

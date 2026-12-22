@@ -460,9 +460,7 @@ impl App {
             }
             self.hint(&presp, "Loop Position", "Where the clip's loop starts: bar . beat . sixteenth. Drag up or down (Shift for single beats); the loop keeps its length. The loop brace on the clip's ruler moves with it.");
             let span = nc.length - ls0;
-            let lb = (span / bar).floor();
-            let lbt = span - lb * bar;
-            let (lresp, ls) = drag_field(ui, Rect::from_min_size(pos2(rx, y), vec2(half, 16.0)), Id::new("cp_len"), &format!("{}.  {}.  {}", lb as i64, lbt.floor() as i64, ((lbt.fract()) * 4.0).round() as i64), 6.0);
+            let (lresp, ls) = drag_field(ui, Rect::from_min_size(pos2(rx, y), vec2(half, 16.0)), Id::new("cp_len"), &loop_len_text(span, bar), 6.0);
             if ls != 0 {
                 let step = if ui.input(|i| i.modifiers.shift) { 1.0 } else { bar };
                 nc.length = ls0 + (span + ls as f64 * step).max(0.25);
@@ -834,7 +832,9 @@ impl App {
                     let steps = (acc / 6.0).trunc() as i32;
                     if steps != 0 {
                         acc -= steps as f32 * 6.0;
-                        for k in self.sel.notes().clone() {
+                        // (each picked note once: the selection can hold one twice, and it
+                        // moved two semitones a step - #863)
+                        for &k in &tgt {
                             if let Some(n) = nc.notes.get_mut(k) {
                                 n.pitch = (n.pitch as i32 + steps).clamp(0, 127) as u8;
                             }
@@ -1465,6 +1465,31 @@ fn add_interval(notes: &mut Vec<Note>, tgt: &[usize], iv: i32) -> usize {
         }
     }
     added
+}
+
+/// The Loop Length field's text: bars . beats . sixteenths of `span` beats, counted from 0, by
+/// the same rule as Start, End and Position (`bbs_parts`) - its own rounding of the sixteenths
+/// could reach 4 and showed a loop of 3.9 beats as 0. 3. 4 (#862).
+fn loop_len_text(span: f64, bar: f64) -> String {
+    let (b, bt, six) = crate::widgets::bbs_parts(span, bar);
+    format!("{b}.  {bt}.  {six}")
+}
+
+#[cfg(test)]
+mod loop_len_tests {
+    /// No sixteenth of 4: 3.9 beats in 4/4 read 0. 3. 3 (as Start and End count), a hair under
+    /// 4 beats reads a whole bar, 1. 0. 0 (it showed 0. 3. 4, #862).
+    #[test]
+    fn the_loop_length_never_shows_a_fourth_sixteenth() {
+        assert_eq!(super::loop_len_text(3.9, 4.0), "0.  3.  3");
+        assert_eq!(super::loop_len_text(3.999_999_9, 4.0), "1.  0.  0");
+        assert_eq!(super::loop_len_text(4.0, 4.0), "1.  0.  0");
+        for k in 0..2_000 {
+            let t = super::loop_len_text(k as f64 * 0.013, 4.0);
+            let six: i64 = t.rsplit(' ').next().unwrap().parse().unwrap();
+            assert!((0..4).contains(&six), "{t}");
+        }
+    }
 }
 
 #[cfg(test)]
