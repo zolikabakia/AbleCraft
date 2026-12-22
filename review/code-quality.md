@@ -158,10 +158,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** One `loop_geometry(c)` (a small struct) used by both, same expressions in the same order. Check: editops tests a_late_piece_of_a_long_loop_keeps_its_notes, a_loop_past_the_note_limit_keeps_every_pitch_until_it_ends, duplicate_loop_plays_the_new_half_with_its_envelope, consolidated_envelopes_are_where_the_clips_play.
 
-### - [ ] 880. key_press_value is a test-only forwarder (Low)
+### - [x] 880. key_press_value is a test-only forwarder (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-22 23:24 UTC. As the Fix line: the doc is on `key_press_value_in` (merged with its own line), `key_press_value` is gone and the test calls `key_press_value_in(.., 0.0, 1.0)` (src/model.rs). Pure cleanup.
+- **To verify:** the model key test passes unchanged, with clippy and the full suite.
 
 `src/model.rs:1686`: src/model.rs:1686 `key_press_value(pi, v)` = `key_press_value_in(pi, v, 0.0, 1.0)` is called only from the test at 5543-5550; the app calls `key_press_value_in` (src/app.rs:6169). Its doc comment is the real description.
 

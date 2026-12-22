@@ -1682,13 +1682,8 @@ pub enum MapTarget {
 }
 
 /// What a mapped key does to a device control: a list steps to its next choice (round and
-/// round), a switch toggles, a knob flips between its lowest and highest setting.
-pub fn key_press_value(pi: &soundcraft_dsp::ParamInfo, v: f32) -> f32 {
-    key_press_value_in(pi, v, 0.0, 1.0)
-}
-
-/// Like `key_press_value`, a knob flipping between `lo` and `hi` (0..1 of its travel, the
-/// mapping's Min and Max) instead of its two ends.
+/// round), a switch toggles, a knob flips between `lo` and `hi` (0..1 of its travel, the
+/// mapping's Min and Max; 0 and 1: its lowest and highest setting).
 pub fn key_press_value_in(pi: &soundcraft_dsp::ParamInfo, v: f32, lo: f32, hi: f32) -> f32 {
     match pi.unit {
         soundcraft_dsp::Unit::Choice => {
@@ -5569,14 +5564,14 @@ mod routing_tests {
         let rate = &info.params[0];
         let sync = &info.params[1];
         let shape = &info.params[3];
-        assert_eq!(key_press_value(rate, rate.default), rate.max.min(key_press_value(rate, rate.default)).max(rate.min));
-        assert_eq!(key_press_value(rate, rate.max), rate.min);
-        assert_eq!(key_press_value(rate, rate.min), rate.max);
-        assert_eq!(key_press_value(sync, 1.0), 0.0);
-        assert_eq!(key_press_value(sync, 0.0), 1.0);
+        assert_eq!(key_press_value_in(rate, rate.default, 0.0, 1.0), rate.max.min(key_press_value_in(rate, rate.default, 0.0, 1.0)).max(rate.min));
+        assert_eq!(key_press_value_in(rate, rate.max, 0.0, 1.0), rate.min);
+        assert_eq!(key_press_value_in(rate, rate.min, 0.0, 1.0), rate.max);
+        assert_eq!(key_press_value_in(sync, 1.0, 0.0, 1.0), 0.0);
+        assert_eq!(key_press_value_in(sync, 0.0, 0.0, 1.0), 1.0);
         let last = (shape.choices.len() - 1) as f32;
-        assert_eq!(key_press_value(shape, 0.0), 1.0);
-        assert_eq!(key_press_value(shape, last), 0.0, "a list goes round");
+        assert_eq!(key_press_value_in(shape, 0.0, 0.0, 1.0), 1.0);
+        assert_eq!(key_press_value_in(shape, last, 0.0, 1.0), 0.0, "a list goes round");
     }
 
     #[test]
