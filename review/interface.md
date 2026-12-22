@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(62).md`](../ISSUES(62).md).
+progress and the Work list of every finding are in [`ISSUES(50).md`](../ISSUES(50).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 
@@ -70,28 +70,6 @@ progress and the Work list of every finding are in [`ISSUES(62).md`](../ISSUES(6
 **Fix:** Remember which API AbleCraft draws through (the one current when the first keep was made), always save and restore that API, and release the other API's context when it changed (eglMakeCurrent with NO_SURFACE and NO_CONTEXT). Needs a Linux try-out.
 - **Checked 2026-12-22 00:20 UTC (fix run 4 validation, `499a0998`): the logic is proven, not moved.** `glkeep::tests::a_plug_ins_egl_context_is_never_taken_for_ablecrafts_glx` fails when the API is picked afresh at every keep, and when the plug-in's context is not let go of. But `state`, `make_current` and `release` are test stand-ins, and the Linux calls (eglMakeCurrent, glXMakeContextCurrent) never run: try-out 727 on Linux is still needed.
 
-### - [x] 804. MCP transport stop with a bar, sent while stopped, puts the playhead at bar 0 (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-22 10:10 UTC, commit `e8076dc4` (Cycle 4 medium review, part 2)
-- **Fixed:** 2026-12-22 11:00 UTC. The MCP transport stop uses the new `App::stop_if_playing` (stops a running transport; a stopped one stays put), so the bar just given stays (`src/mcp_live.rs`, `src/app.rs`).
-- **To verify:** `mcp_live::wait_tests::a_stop_with_a_bar_while_stopped_keeps_the_bar` (fails with `stop()` back: the playhead goes to bar 0).
-
-`src/mcp_live.rs:1649`: The handler calls `set_position(beat)` and then `self.stop()`; `App::stop` sets `start_marker = 0` when the engine is not playing (app.rs:2140). transport {action:"stop", bar:8} while stopped leaves the playhead at bar 0 while the answer says "moved to bar 8, stopped"; a plain stop while stopped also sends it home.
-
-**Fix:** Call `stop()` only while playing, or apply the bar after the stop.
-
-### - [x] 805. Play From Insert Marker plays from the Set's start when pressed while stopped (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-22 10:10 UTC, commit `e8076dc4` (Cycle 4 medium review, part 2)
-- **Fixed:** 2026-12-22 11:00 UTC. Play From Insert Marker runs `App::stop_if_playing` then `play`: stopped, the playhead stays at the insert marker (`src/command_run.rs`).
-- **To verify:** `command_run::tests::play_from_insert_while_stopped_starts_at_the_marker` (fails with `stop()` back: it plays from beat 0).
-
-`src/command_run.rs:149`: `playback.play_from_insert` runs `self.stop(); self.play();`, and `App::stop` resets `start_marker` to 0 when the engine is not playing. Stopped with the insert marker at bar 17, Ctrl+Space plays from bar 1; the same through MCP `run_command` and the control channel.
-
-**Fix:** Call `stop()` only while playing, or keep `start_marker` across the stop.
-
 ### - [ ] 813. Moving a picked block of Session clips while one plays hands the play state along the block to the wrong clip (came in with #794's fix) (Medium)
 
 - **Status:** Open
@@ -136,25 +114,3 @@ progress and the Work list of every finding are in [`ISSUES(62).md`](../ISSUES(6
 `src/arrange.rs:1990`: `delete_arr_range` and `move_arr_range` walk only `visible_tracks()`; a folded group's members aren't visible and the group holds no clips, so nothing is removed, yet `delete_arr_range` returns true and Delete does nothing at all. Dragging a clip by its title in that range moves nothing of the group either. Came in with #797/#798's fix: held back from the next fix run.
 
 **Fix:** Include a folded group's `group_members` in the range (and in moves), or return false and say so when nothing could be touched.
-
-### - [x] 818. A greyed-out button still takes clicks and reads as enabled: `press_sense` turns a hover-only sense into a click (came with the CraftLibs press targets) (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-22 11:25 UTC, commit `1d3f8ead` (Cycle 4 medium review, part 6b)
-- **Fixed:** 2026-12-22 11:12 UTC. A target asked to sense hover only (a greyed-out button) is inactive: it senses hover alone and is disabled in the accessibility tree (`PressTarget::active`, set by `press_sense` from whether the sense clicks or drags; `src/craftpress.rs`).
-- **To verify:** `clippanel::greyed_button_tests::a_greyed_out_button_takes_no_click_and_reads_disabled` (fails with every target active: the greyed Set button clicks and reads enabled).
-
-`src/craftpress.rs:130`: `press_sense` passes only `sense.senses_drag()` on to `press`, so every sense that doesn't drag becomes a click target; `Sense::hover()` callers that disable a button (`clippanel::flat_btn`, `set_btn`: Set Start/End while the clip isn't playing, Warp x2 and :2 with Warp off) now report `clicked()`, swallow the click, and are named as enabled buttons in the accessibility tree. Only the callers' own guards stop a wrong edit today.
-
-**Fix:** Give a hover-only sense no click in `press`/`press_sense`, and mark the node disabled.
-
-### - [x] 819. Every Chorus mode button is named "High-pass on what goes into the chorus" for screen readers (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-22 11:25 UTC, commit `1d3f8ead` (Cycle 4 medium review, part 6b)
-- **Fixed:** 2026-12-22 11:18 UTC. Each Chorus mode button is named by its mode and picked when on (`src/devview.rs`). The cause was the converter that named the press targets from the first hint nearby: the same fault was fixed in the other button rows it reached - the Monitor In/Auto/Off buttons, the returns' Pre/Post switches and the rack's Mix/Key/Vel/Chain tabs (`src/session.rs`, `src/rackview.rs`), named by their own labels with their picked state.
-- **To verify:** `devview::chorus_mode_names_tests::each_chorus_mode_button_has_its_own_name` (fails with the shared name: Classic isn't found).
-
-`src/devview.rs:586`: When the mode buttons became press targets, the high-pass switch's name was copied onto them, so the three mode buttons and the real switch share one name and a screen-reader user can't tell which picks Chorus, Ensemble or Vibrato; the picked mode isn't exposed either.
-
-**Fix:** Name each by its mode (`*name`) and pass its on state.

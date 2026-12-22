@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(62).md`](../ISSUES(62).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(50).md`](../ISSUES(50).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-20 21:10 UTC: the open, partly fixed and fixed-but-unverified findings of `ISSUES(62).md` in their groups (fix run 1 marked most of them fixed; 70 of those verified and removed, see `FIXED.md`).
+As of 2026-12-20 21:10 UTC: the open, partly fixed and fixed-but-unverified findings of `ISSUES(50).md` in their groups (fix run 1 marked most of them fixed; 70 of those verified and removed, see `FIXED.md`).
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
@@ -119,39 +119,26 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #244 (Medium - fixed, not yet verified): One NaN sample in an impulse response makes the Convolution Reverb output NaN for good
 
 
-## 60. Transport and nested MIDI racks (4 Medium)
-
-**Shared fix:** the engine keeps what the user queued: a Stop or launch pending when the transport stops, and a MIDI Effect Rack's notes inside a chain
-
-- #801 (Medium - fixed, not yet verified): A clip already stopped (its Stop queued) starts again on the next Play
-- #802 (Medium - fixed, not yet verified): A MIDI Effect Rack inside another rack's chain doesn't change the notes
-- #804 (Medium - fixed, not yet verified): MCP transport stop with a bar, sent while stopped, puts the playhead at bar 0
-- #805 (Medium - fixed, not yet verified): Play From Insert Marker plays from the Set's start when pressed while stopped
-
-## 61. Network Sync from outside the local network (1 Medium, held back)
+## 61. Network Sync from outside the local network (1 Medium)
 
 **Shared fix:** a packet from outside the local network changes nothing: no tempo, transport or peer change
 
 - #803 (Medium - open, held back: #26 again): A Network Sync packet from any internet address still changes the tempo and starts or stops the transport
 
-## 62. Hand-over and sampler voices (3 Medium)
+## 62. Hand-over and sampler voices (2 Medium)
 
 **Shared fix:** act only on what is complete and still the same: an acknowledged hand-over, a voice's own zone
 
-- #806 (Medium - fixed, not yet verified): A Set can open twice: a hand-over cut off partway is opened without an acknowledgement, and the new launch opens it too
 - #807 (Medium - open, held back: #510 again): A held Multi Sampler note jumps to another slice when zones sharing one sample are deleted or reordered
 - #808 (Medium - open): The Drum Sampler Kit can panic on the audio thread when a pad's right channel is shorter than its left
 
-## 63. Editing commands that leave the Set half-changed (4 Medium)
+## 63. Editing commands that leave the Set half-changed (1 Medium)
 
 **Shared fix:** an edit either finishes whole or puts everything back; new tracks and lanes start neutral; bent tempo keeps its bend
 
-- #809 (Medium - fixed, not yet verified): Separate Stems that fails partway says nothing changed, but track names and the picked clips have moved
 - #810 (Medium - open, waits for the person): Slice to New MIDI Track puts the default MIDI track's effects, level and routing on the slices
-- #811 (Medium - fixed, not yet verified): Paste Time into a track with no lane for a pasted target ramps after the piece
-- #812 (Medium - fixed, not yet verified): Consolidating audio under a bent tempo segment renders at a straightened tempo
 
-## 64. Multi-clip picks in Session and Arrangement (5 Medium, held back)
+## 64. Multi-clip picks in Session and Arrangement (5 Medium)
 
 **Shared fix:** one pick state per view: cleared by a single click or a view switch, moved as a whole, refused on frozen tracks, and covering folded groups' members
 
@@ -161,16 +148,3 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #816 (Medium - open, held back): Delete in the Arrangement deletes a Session block that is no longer shown
 - #817 (Medium - open, held back): A time selection over a folded group shows its members' clips selected, but Delete and moves leave them
 
-## 65. CraftLibs press targets (1 Medium, 1 Low)
-
-**Shared fix:** a press target keeps what the old `ui.interact` call said: disabled stays disabled, and each target has its own name and state
-
-- #818 (Medium - fixed, not yet verified): A greyed-out button still takes clicks and reads as enabled
-- #819 (Low - fixed, not yet verified): Every Chorus mode button is named "High-pass on what goes into the chorus" for screen readers
-
-## 66. The torture run (1 Medium, 1 Low)
-
-**Shared fix:** the stress run edits as the app does and cleans up after itself, failed or not
-
-- #820 (Medium - fixed, not yet verified): The stress and torture runs remove and move devices without the app's cleanup
-- #821 (Low - fixed, not yet verified): A failed torture round leaves its export threads running and deletes the folder they write into

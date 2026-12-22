@@ -1,7 +1,7 @@
 # Code review findings: Files
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(62).md`](../ISSUES(62).md).
+progress and the Work list of every finding are in [`ISSUES(50).md`](../ISSUES(50).md).
 
 ### - [x] 506. A launch whose hand-over write fails takes the single-instance socket from the copy still running (Low)
 
@@ -50,14 +50,3 @@ progress and the Work list of every finding are in [`ISSUES(62).md`](../ISSUES(6
 
 **Fix:** Give the pipe a security descriptor that allows only the current user's SID, and have the client check the server's owner (`GetNamedPipeServerProcessId` plus a token or SID check); or rotate the secret on every start.
 - **Checked 2026-12-22 00:20 UTC (fix run 4 validation, `499a0998`): not proven, held back.** The test's "another user" case (the System process) is turned away because OpenProcess/OpenProcessToken fail in an ordinary run, before any SIDs are compared: with the EqualSid comparison replaced by `true` the test still passes. Taking out the `server_is_ours` call is caught, and the same-user case goes through the real pipe lookup. Still needed: a test where the SID comparison decides (a process of another user that can be opened, or a stand-in SID that differs).
-
-### - [x] 806. A Set can open twice: a hand-over cut off partway is opened by the running copy without an acknowledgement, and the new launch opens it too (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-22 10:25 UTC, commit `3bf2903a` (Cycle 4 medium review, part 3)
-- **Fixed:** 2026-12-22 11:36 UTC. `read_handover` opens only a whole hand-over: one cut off - a read ended by its time limit or `cancel_read`, past the size limit, or closed without END only after `HANDOVER_WAIT` (a launch of this version that gave up waiting for its ACK; on Windows the close is the only end a pipe reader sees) - gives nothing and no ACK. An older AbleCraft's hand-over, written and closed at once without END, still opens (`src/single.rs`).
-- **To verify:** `single::tests::a_hand_over_cut_off_partway_opens_nothing` (fails without the fix on Windows: the cut-off path is opened; also checks an older launch's hand-over still opens). On Linux and macOS the read's time limit is the path - CI runs it there.
-
-`src/single.rs:389`: If a hand-over read fails partway (it times out, or `cancel_read` ends it on Windows), `read_handover` breaks with the partial text and returns it as `Some(out)` without sending `ACK`, and the listener opens those paths anyway. A second launch that sends one path line and stalls past HANDOVER_WAIT before `--end`: the running copy opens the path, no ACK goes back, the launch's `acknowledged()` times out, it returns `Start::Beside` and opens the same Set itself: two windows edit one Set.
-
-**Fix:** When the read ended in an error before `--end`, return None (open nothing): only an acknowledged hand-over is opened.
