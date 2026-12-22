@@ -149,7 +149,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #809 (Medium - fixed, not yet verified): Separate Stems that fails partway says nothing changed, but track names and the picked clips have moved
 - #810 (Medium - open, waits for the person): Slice to New MIDI Track puts the default MIDI track's effects, level and routing on the slices
 - #811 (Medium - fixed, not yet verified): Paste Time into a track with no lane for a pasted target ramps after the piece
-- #812 (Medium - open): Consolidating audio under a bent tempo segment renders at a straightened tempo
+- #812 (Medium - fixed, not yet verified): Consolidating audio under a bent tempo segment renders at a straightened tempo
 
 ## 64. Multi-clip picks in Session and Arrangement (5 Medium, held back)
 

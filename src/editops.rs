@@ -852,11 +852,15 @@ impl App {
         if let Some(l) = s.master.auto.iter_mut().find(|l| l.target == AutoTarget::Tempo && !l.points.is_empty()) {
             // (the value from `at` on: a step sitting right on it counts - #777)
             let v0 = l.value_after(at);
+            // (the bent segment the range starts in keeps its bend for the part left: the new
+            // point at the start was straight, so the render ran at a straightened tempo while
+            // the clip's length and its pins were measured on the bent one - #812, as #665)
+            let curve = l.points.iter().find(|p| p.beat > at + 1e-9).map_or(0.0, |next| l.piece_curve(at, next.beat));
             l.points.retain(|p| p.beat > at + 1e-9);
             for p in &mut l.points {
                 p.beat -= at;
             }
-            l.points.insert(0, AutoPoint { beat: 0.0, value: v0, curve: 0.0 });
+            l.points.insert(0, AutoPoint { beat: 0.0, value: v0, curve });
         }
         let secs = crate::model::secs_between(&self.song, at, at + len);
         let sr = (self.engine.lock().sr as u32).max(8000);
@@ -1280,6 +1284,44 @@ mod tests {
             let got = crate::model::audio_secs(&out, beat, 120.0);
             assert!((got - want).abs() < 0.01, "beat {beat}: {got} s of audio, not {want}");
         }
+    }
+
+    /// Consolidating under a bent tempo segment that starts before the range renders at the
+    /// bent tempo: each beat of the clip is in the render where the Set's own lane puts it
+    /// (#812: the shifted lane's new start point was straight, so the render ran at a
+    /// straightened tempo).
+    #[test]
+    fn consolidating_under_a_bent_tempo_segment_keeps_its_bend() {
+        let dir = std::env::temp_dir().join(format!("ablecraft-consolidate-bent-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let mut app = crate::app::App::for_tests();
+        app.path = Some(dir.join("Set.ablecraft"));
+        app.song.tempo = 120.0;
+        let t = app.song.add_track(TrackKind::Audio, 0);
+        // a ramp: each sample's value says which moment of the recording it is
+        let data = std::sync::Arc::new(AudioData::new(48_000.0, vec![(0..48_000 * 12).map(|i| i as f32 / 1.0e6).collect()]));
+        let mut c = Clip::midi("Ramp", [0, 0, 0], 16.0);
+        c.audio = Some(AudioRef { path: "ramp.wav".into(), data: Some(data) });
+        c.warp = true;
+        c.warp_bpm = 120.0;
+        app.song.tracks[t].arrangement.push(ArrClip::new(0.0, 16.0, c));
+        // 120 down to 60 BPM over beats 0-16, bent
+        let n = |b: f64| crate::model::tempo_to_norm(b);
+        app.song.master.auto.push(AutoLane { target: AutoTarget::Tempo, points: vec![AutoPoint { beat: 0.0, value: n(120.0), curve: 0.8 }, AutoPoint { beat: 16.0, value: n(60.0), curve: 0.0 }], unlinked: 0.0 });
+        let out = app.render_audio_range(t, 4.0, 8.0).expect("renders");
+        let _ = std::fs::remove_dir_all(&dir);
+        let audio = out.audio.as_ref().and_then(|a| a.data.clone()).expect("audio");
+        let at = |x: f64| {
+            // where the Set's lane puts beat 4 + x in the render, and what is there
+            let secs = secs_between(&app.song, 4.0, 4.0 + x);
+            let i = (secs * audio.sr as f64).round() as usize;
+            audio.ch()[0][i.min(audio.frames() - 1)] as f64
+        };
+        // the clip plays its beat b from 0.5 s per beat into the recording (120 BPM)
+        let (a, b) = (at(2.0), at(6.0));
+        let want = (4.0 + 2.0) / (4.0 + 6.0);
+        assert!(a > 0.0 && b > 0.0, "{a} {b}");
+        assert!((a / b - want).abs() < 0.01, "beats 6 and 10 of the clip where the bent lane puts them: {} vs {want}", a / b);
     }
 
     #[test]

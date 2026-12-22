@@ -38,10 +38,12 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 **Fix:** After making a new lane in `paste_piece`, add a point at `end` holding the control's current value.
 
-### - [ ] 812. Consolidating audio under a bent tempo segment that crosses the range start renders at a straightened tempo (#665's fix not applied here) (Medium)
+### - [x] 812. Consolidating audio under a bent tempo segment that crosses the range start renders at a straightened tempo (#665's fix not applied here) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 10:45 UTC, commit `42162f48` (Cycle 4 medium review, part 5)
+- **Fixed:** 2026-12-22 11:58 UTC. `render_audio_range`: the point put at the range's start of the shifted tempo lane takes the bend of the part of its segment left (`piece_curve`, worked out before the earlier points are dropped), as #665's fix does elsewhere (`src/editops.rs`).
+- **To verify:** `editops::tests::consolidating_under_a_bent_tempo_segment_keeps_its_bend` (fails with a straight start point: beats 6 and 10 land at a ratio of 0.635, not 0.6).
 
 `src/editops.rs:857`: The shifted tempo lane gets a new point at 0 with `curve: 0.0` and keeps the next point's place, so the rest of the bent segment plays straight, while the clip's length and `warp_pins` are measured on the bent lane. A lane from 120 to 60 over beats 0-16 bent 0.8, consolidated over 4-12: the render follows a straight line, the clip is cut short or padded, and the pins misplace the beats.
 
