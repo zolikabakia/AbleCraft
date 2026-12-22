@@ -1924,11 +1924,14 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
         let Some((a, b, t0, t1)) = self.arr_sel.filter(|s| s.1 - s.0 > 1e-9) else { return };
         let d = d.max(-a);
         let order = self.visible_tracks();
+        // (a track inside a folded group has no lane of its own: it keeps its track, and moves
+        // to another only once the group is unfolded)
         let dest_of = |t: usize| -> Option<usize> {
-            let k = order.iter().position(|&o| o == t)? as i64 + dt;
+            let Some(k) = order.iter().position(|&o| o == t) else { return (dt == 0).then_some(t) };
+            let k = k as i64 + dt;
             if k < 0 { None } else { order.get(k as usize).copied() }
         };
-        let src: Vec<usize> = order.iter().copied().filter(|&t| t >= t0 && t <= t1).collect();
+        let src = self.arr_sel_tracks(t0, t1);
         // what each track carries, and where to
         let mut carried: Vec<(usize, usize, Vec<ArrClip>)> = vec![];
         for &t in &src {
@@ -1938,8 +1941,10 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
                 continue;
             }
             let to = dest_of(t);
+            let folded_in = (!order.contains(&t)).then(|| order.iter().copied().find(|&g| self.song.tracks[g].group_folded && self.group_members(g).contains(&t))).flatten();
             let why = match to.and_then(|o| self.song.tracks.get(o)) {
                 _ if tr.frozen.is_some() => Some(format!("{} is frozen", tr.name)),
+                None if let Some(g) = folded_in => Some(format!("unfold {} to move its tracks' clips to other tracks", self.song.tracks[g].name)),
                 None => Some("it would go past the first or last track".to_string()),
                 Some(o) if o.is_group || o.frozen.is_some() => Some(format!("{} can't take clips while it is {}", o.name, if o.is_group { "a group" } else { "frozen" })),
                 Some(o) if o.kind != tr.kind => Some(format!("{}'s clips can only go on a {} track", tr.name, if tr.kind == TrackKind::Audio { "audio" } else { "MIDI" })),
@@ -1970,7 +1975,7 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
             }
         }
         // the selection where it landed
-        let moved: Vec<usize> = src.iter().filter_map(|&t| dest_of(t)).collect();
+        let moved: Vec<usize> = src.iter().filter(|t| order.contains(t)).filter_map(|&t| dest_of(t)).collect();
         let (n0, n1) = (moved.iter().copied().min().unwrap_or(t0), moved.iter().copied().max().unwrap_or(t1));
         self.arr_sel = Some((a + d, b + d, n0, n1));
         self.start_marker = a + d;
@@ -1981,7 +1986,7 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
 
     /// Delete with a time selection in the Arrangement: everything inside it, on the tracks it
     /// spans, cut at its edges, as one Undo step; the selection stays (as in the original).
-    /// False when there is none to delete from (#798).
+    /// False when there is none, or nothing inside it (#798, #817).
     pub(crate) fn delete_arr_range(&mut self) -> bool {
         if self.view != crate::app::View::Arrange {
             return false;
@@ -1989,7 +1994,7 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
         let Some((a, b, t0, t1)) = self.arr_sel.filter(|s| s.1 - s.0 > 1e-9) else { return false };
         let mut gone = false;
         let mut frozen = false;
-        for t in self.visible_tracks().into_iter().filter(|&t| t >= t0 && t <= t1) {
+        for t in self.arr_sel_tracks(t0, t1) {
             let tr = &self.song.tracks[t];
             let (inside, outside) = Self::split_range(&tr.arrangement, a, b);
             if inside.is_empty() {
@@ -2010,7 +2015,8 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
         if frozen {
             self.notify("Frozen clips can't be deleted: unfreeze the track first");
         }
-        true
+        // (nothing in the time selection: Delete goes on to what is selected)
+        gone || frozen
     }
 
     /// Delete (the key, the Edit menu, a clip's menu): the notes being edited, else the
@@ -4070,6 +4076,60 @@ mod time_selection_tests {
         run(&mut s, vec![]);
         run(&mut s, vec![]);
         s
+    }
+
+    /// A time selection over a folded group: Delete cuts it out of every track inside the group,
+    /// a move by time moves their pieces, and a move to other tracks is refused until the group
+    /// is unfolded - the members were left alone and the key swallowed (#817).
+    #[test]
+    fn a_time_selection_over_a_folded_group_reaches_its_tracks() {
+        let mut app = App::for_tests();
+        app.song = crate::model::Song::empty();
+        for k in 0..3 {
+            app.song.add_track(TrackKind::Midi, k);
+        }
+        app.song.fix();
+        for t in 0..3 {
+            app.song.tracks[t].arrangement.push(ArrClip::new(0.0, 8.0, crate::model::Clip::midi("c", [200, 120, 40], 8.0)));
+        }
+        let g = app.song.group_tracks(&[0, 1]).expect("a group");
+        app.song.tracks[g].group_folded = true;
+        let members = app.group_members(g);
+        assert_eq!(members.len(), 2);
+        let other = (0..app.song.tracks.len()).find(|&i| i != g && !members.contains(&i)).unwrap();
+        app.view = crate::app::View::Arrange;
+        app.changed();
+        app.finish_edit();
+        let spans = |app: &App, t: usize| -> Vec<(f64, f64)> {
+            let mut v: Vec<(f64, f64)> = app.song.tracks[t].arrangement.iter().map(|c| (c.start, c.start + c.len)).collect();
+            v.sort_by(|a, b| a.0.total_cmp(&b.0));
+            v
+        };
+        // a move to other tracks: refused, and it says why
+        app.arr_sel = Some((2.0, 6.0, g, g));
+        app.move_arr_range(0.0, 1, false);
+        assert!(app.status.contains("unfold"), "it says why: {}", app.status);
+        for &m in &members {
+            assert_eq!(spans(&app, m), vec![(0.0, 8.0)], "nothing moved");
+        }
+        // a move by time: the pieces move
+        app.move_arr_range(8.0, 0, false);
+        for &m in &members {
+            assert_eq!(spans(&app, m), vec![(0.0, 2.0), (6.0, 8.0), (10.0, 14.0)], "{}", app.status);
+        }
+        assert_eq!(app.arr_sel, Some((10.0, 14.0, g, g)), "the selection moved with them on the group's lane");
+        // Delete: cut out of both
+        app.delete_selection();
+        for &m in &members {
+            assert_eq!(spans(&app, m), vec![(0.0, 2.0), (6.0, 8.0)], "{}", app.status);
+        }
+        assert_eq!(spans(&app, other), vec![(0.0, 8.0)], "a track outside the selection stays");
+        // the time commands too: Consolidate joins each track's pieces into one clip
+        app.arr_sel = Some((0.0, 8.0, g, g));
+        app.consolidate();
+        for &m in &members {
+            assert_eq!(spans(&app, m), vec![(0.0, 8.0)], "{}", app.status);
+        }
     }
 
     fn run(s: &mut S, events: Vec<Event>) {

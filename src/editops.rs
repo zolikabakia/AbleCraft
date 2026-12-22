@@ -772,8 +772,7 @@ impl App {
     fn arr_target(&self) -> Option<(Vec<usize>, f64, f64)> {
         if let Some((a, b, t0, t1)) = self.arr_sel
             && (b - a).abs() > 1e-6 {
-                let (lo, hi) = (t0.min(t1), t0.max(t1));
-                return Some(((lo..=hi).filter(|&i| i < self.song.tracks.len()).collect(), a.min(b).max(0.0), (b - a).abs()));
+                return Some((self.arr_sel_tracks(t0, t1), a.min(b).max(0.0), (b - a).abs()));
             }
         if let Some(ClipSel::Arr(ti, k)) = self.sel.clip() {
             let c = self.song.tracks.get(ti)?.arrangement.get(k)?;

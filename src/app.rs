@@ -5788,6 +5788,25 @@ impl App {
         (0..self.song.tracks.len()).filter(|&i| !self.song.ancestors(i).iter().any(|g| folded.contains(g))).collect()
     }
 
+    /// The tracks an Arrangement time selection from lane `t0` to lane `t1` covers: the visible
+    /// ones between them, and every track inside a folded group among those (at any depth) - its
+    /// lane stands for them all, and the selection shows their clips picked. Delete, moves and
+    /// the time commands all take their tracks from here (#817: they walked the visible lanes
+    /// only, and left a folded group's clips).
+    pub fn arr_sel_tracks(&self, t0: usize, t1: usize) -> Vec<usize> {
+        let (lo, hi) = (t0.min(t1), t0.max(t1));
+        let mut v = vec![];
+        for t in self.visible_tracks().into_iter().filter(|&t| t >= lo && t <= hi) {
+            v.push(t);
+            if self.song.tracks[t].is_group && self.song.tracks[t].group_folded {
+                v.extend(self.group_members(t));
+            }
+        }
+        v.sort_unstable();
+        v.dedup();
+        v
+    }
+
     /// The sounding tracks inside group track `gi` (at any depth).
     pub fn group_members(&self, gi: usize) -> Vec<usize> {
         let Some(uid) = self.song.tracks.get(gi).filter(|t| t.is_group).map(|t| t.uid) else { return Vec::new() };

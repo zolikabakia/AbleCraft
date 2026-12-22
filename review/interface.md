@@ -116,10 +116,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** Take the slot-block and single-slot branches only in the Session view, or clear the Session pick on a view switch.
 
-### - [ ] 817. A time selection over a folded group shows its members' clips selected, but Delete and moves leave them and still swallow the key (came in with #797/#798's fix) (Medium)
+### - [x] 817. A time selection over a folded group shows its members' clips selected, but Delete and moves leave them and still swallow the key (came in with #797/#798's fix) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 11:00 UTC, commit `5f6a6407` (Cycle 4 medium review, part 6a)
+- **Fixed:** 2026-12-22 19:11 UTC. As review/solutions.md: one helper, `App::arr_sel_tracks` (the visible lanes in range and every track inside a folded group among them, at any depth), used by `delete_arr_range`, `move_arr_range` and editops' `arr_target` (Consolidate and the other time commands). In a move a member keeps its track when only the time changes; to other tracks it is refused with "unfold <group> to move its tracks' clips to other tracks". `delete_arr_range` gives true only when something was in the range, so Delete otherwise goes on to what is selected (src/app.rs, src/arrange.rs, src/editops.rs).
+- **To verify:** `arrange::time_selection_tests::a_time_selection_over_a_folded_group_reaches_its_tracks` (folded group with two members, selection 2..6 on its lane: a move to the next track is refused with the status, a move by 8 beats moves both members' pieces, Delete cuts 2..6 from both, Consolidate joins each; fails on the old code at the move, and with the old track walk in Delete or in `arr_target`).
 
 `src/arrange.rs:1990`: `delete_arr_range` and `move_arr_range` walk only `visible_tracks()`; a folded group's members aren't visible and the group holds no clips, so nothing is removed, yet `delete_arr_range` returns true and Delete does nothing at all. Dragging a clip by its title in that range moves nothing of the group either. Came in with #797/#798's fix: held back from the next fix run.
 
