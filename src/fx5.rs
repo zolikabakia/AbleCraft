@@ -556,13 +556,7 @@ mod tests {
     }
 
     use super::*;
-
-    fn run(p: &mut dyn Plugin, input: &[f32]) -> Vec<f32> {
-        p.prepare(48000.0, input.len(), 2);
-        let mut io = vec![input.to_vec(), input.to_vec()];
-        p.process(&mut io, input.len());
-        io[0].clone()
-    }
+    use crate::dsp_common::test_util::run_once;
 
     fn peak(v: &[f32]) -> f32 {
         v.iter().fold(0.0f32, |m, x| m.max(x.abs()))
@@ -572,10 +566,10 @@ mod tests {
     fn the_transient_shaper_lifts_the_hit() {
         // a hit: a burst that dies away
         let hit: Vec<f32> = (0..9600).map(|i| (i as f32 * 0.06).sin() * (-(i as f32) / 2000.0).exp() * 0.5).collect();
-        let plain = run(&mut TransientShaper::new(), &hit);
+        let plain = run_once(&mut TransientShaper::new(), &hit);
         let mut ts = TransientShaper::new();
         ts.set_param("attack", 100.0);
-        let shaped = run(&mut ts, &hit);
+        let shaped = run_once(&mut ts, &hit);
         // the first few milliseconds stand out more against the tail
         let ratio = |v: &[f32]| peak(&v[..240]) / peak(&v[4800..]).max(1e-6);
         assert!(ratio(&shaped) > ratio(&plain) * 1.3, "{} vs {}", ratio(&shaped), ratio(&plain));
@@ -588,7 +582,7 @@ mod tests {
         let tone: Vec<f32> = (0..48000).map(|i| (std::f32::consts::TAU * 1000.0 * i as f32 / sr).sin() * 0.5).collect();
         let mut fs = FreqShifter::new();
         fs.set_param("shift", 300.0);
-        let out = run(&mut fs, &tone);
+        let out = run_once(&mut fs, &tone);
         // count zero crossings over the last half second: 1300 Hz now
         let tail = &out[24000..];
         let crossings = tail.windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0).count();
@@ -600,10 +594,10 @@ mod tests {
         let loud: Vec<f32> = (0..24000).map(|i| if (i / 100) % 2 == 0 { 0.9 } else { -0.9 }).collect();
         let mut w = AutoWah::new();
         w.set_param("res", 100.0);
-        assert!(run(&mut w, &loud).iter().all(|x| x.is_finite() && x.abs() < 8.0));
+        assert!(run_once(&mut w, &loud).iter().all(|x| x.is_finite() && x.abs() < 8.0));
         let mut sw = StereoWidener::new();
         sw.set_param("haas", 20.0);
-        assert!(run(&mut sw, &loud).iter().all(|x| x.is_finite() && x.abs() < 4.0));
+        assert!(run_once(&mut sw, &loud).iter().all(|x| x.is_finite() && x.abs() < 4.0));
     }
 
     #[test]

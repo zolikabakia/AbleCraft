@@ -114,10 +114,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** Replace each with `let mut r = crate::dsp_common::Rng(<same seed>);` and `r.bi()` or `(r.next() - 0.5) * k`. Check: golden tests compare their input bit for bit; also convo a_loaded_response_replaces_the_made_room, demo the_showcase_builds_and_plays, follow it_finds_the_beat_of_a_steady_pulse.
 
-### - [ ] 876. Effect test helpers copied between test modules (Low)
+### - [x] 876. Effect test helpers copied between test modules (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-22 23:13 UTC. A test-only `dsp_common::test_util` holds `run_at(p, sr, input)` (blocks of 512), `run_once(p, input)` (one block at 48 kHz), `sine` and `crossings`. fx4's `tests` and `timing_tests` use `run_at` and `sine` (their copies gone); fx3's and fx5's `run` are `run_once`; duo's and cycleblend's `crossings` are the shared one. Tests only (the seven fx4 test modules left as separate modules).
+- **To verify:** the same test count passes (1042, as before), with clippy.
 
 `src/fx4.rs:2139`: In fx4, `timing_tests::run(p, sr, input)` (2139) is `tests::run(p, input)` (1810) with a rate argument, and `sine` is identical at 1806 and 2150; `fx3::tests::run` (src/fx3.rs:865) equals `fx5::tests::run` (src/fx5.rs:571); `crossings` is identical at src/inst/duo.rs:515 and src/cycleblend.rs:999. fx4 has seven separate test modules.
 

@@ -190,3 +190,39 @@ mod tests {
         assert_eq!(r.read(2.0), 0.0);
     }
 }
+
+/// What the effect and instrument tests share (#876: each test module had its own copy).
+#[cfg(test)]
+pub(crate) mod test_util {
+    use soundcraft_dsp::Plugin;
+
+    /// `input` through `p` at `sr`, in blocks of 512, fed to both channels: the left channel.
+    pub(crate) fn run_at(p: &mut dyn Plugin, sr: f32, input: &[f32]) -> Vec<f32> {
+        p.prepare(sr, 512, 2);
+        let mut out = vec![];
+        for chunk in input.chunks(512) {
+            let mut io = vec![chunk.to_vec(), chunk.to_vec()];
+            p.process(&mut io, chunk.len());
+            out.extend_from_slice(&io[0]);
+        }
+        out
+    }
+
+    /// `input` through `p` at 48 kHz in one block, fed to both channels: the left channel.
+    pub(crate) fn run_once(p: &mut dyn Plugin, input: &[f32]) -> Vec<f32> {
+        p.prepare(48000.0, input.len(), 2);
+        let mut io = vec![input.to_vec(), input.to_vec()];
+        p.process(&mut io, input.len());
+        io[0].clone()
+    }
+
+    /// `n` samples of a sine of `f` Hz at `sr`, at half scale.
+    pub(crate) fn sine(f: f32, sr: f32, n: usize) -> Vec<f32> {
+        (0..n).map(|i| (std::f32::consts::TAU * f * i as f32 / sr).sin() * 0.5).collect()
+    }
+
+    /// How many times `x` crosses zero going up.
+    pub(crate) fn crossings(x: &[f32]) -> usize {
+        x.windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count()
+    }
+}

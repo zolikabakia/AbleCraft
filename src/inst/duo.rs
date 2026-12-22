@@ -492,6 +492,7 @@ impl Plugin for DuoSynth {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dsp_common::test_util::crossings;
 
     fn play(set: &[(&str, f32)], midi: &[[u8; 3]]) -> Vec<f32> {
         let mut d = DuoSynth::new();
@@ -510,10 +511,6 @@ mod tests {
             out.extend_from_slice(&io[0]);
         }
         out
-    }
-
-    fn crossings(x: &[f32]) -> usize {
-        x.windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count()
     }
 
     /// A pluck writes nothing up front: its noise goes into the string as the read head first

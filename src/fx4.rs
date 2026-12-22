@@ -1824,21 +1824,7 @@ impl Plugin for PitchCorrect {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn sine(f: f32, sr: f32, n: usize) -> Vec<f32> {
-        (0..n).map(|i| (TAU * f * i as f32 / sr).sin() * 0.5).collect()
-    }
-
-    fn run(p: &mut dyn Plugin, input: &[f32]) -> Vec<f32> {
-        p.prepare(48000.0, 512, 2);
-        let mut out = vec![];
-        for chunk in input.chunks(512) {
-            let mut io = vec![chunk.to_vec(), chunk.to_vec()];
-            p.process(&mut io, chunk.len());
-            out.extend_from_slice(&io[0]);
-        }
-        out
-    }
+    use crate::dsp_common::test_util::{run_at, sine};
 
     #[test]
     fn the_chorus_has_three_modes_that_all_play() {
@@ -1932,7 +1918,7 @@ mod tests {
         let noise: Vec<f32> = (0..48000).map(|i| rng.bi() * 0.5 + (i as f32 * 0.03).sin() * 0.3).collect();
         for p in fx.iter_mut() {
             let name = p.info().name;
-            let out = run(p.as_mut(), &noise);
+            let out = run_at(p.as_mut(), 48000.0, &noise);
             assert!(out.iter().all(|v| v.is_finite()), "{name} made NaN");
             let peak = out.iter().fold(0.0f32, |m, v| m.max(v.abs()));
             assert!(peak < 8.0, "{name} peaked at {peak}");
@@ -2156,22 +2142,7 @@ mod audio_thread_alloc_tests {
 #[cfg(test)]
 mod timing_tests {
     use super::*;
-
-    /// `input` through `p` at `sr`, in blocks of 512, the left channel.
-    fn run(p: &mut dyn Plugin, sr: f32, input: &[f32]) -> Vec<f32> {
-        p.prepare(sr, 512, 2);
-        let mut out = vec![];
-        for ch in input.chunks(512) {
-            let mut io = vec![ch.to_vec(), ch.to_vec()];
-            p.process(&mut io, ch.len());
-            out.extend_from_slice(&io[0]);
-        }
-        out
-    }
-
-    fn sine(f: f32, sr: f32, n: usize) -> Vec<f32> {
-        (0..n).map(|i| (TAU * f * i as f32 / sr).sin() * 0.5).collect()
-    }
+    use crate::dsp_common::test_util::{run_at, sine};
 
     fn noise(n: usize) -> Vec<f32> {
         let mut r = Rng(0x1357_9bdf);
@@ -2183,7 +2154,7 @@ mod timing_tests {
         let mut p = PitchCorrect::new();
         p.set_param("speed", 1.0);
         p.set_param("scale", 0.0);
-        let out = run(&mut p, 96_000.0, &sine(432.0, 96_000.0, 96_000));
+        let out = run_at(&mut p, 96_000.0, &sine(432.0, 96_000.0, 96_000));
         let (f, _) = detect_pitch(&out[80_000..88_192], 96_000.0).expect("a pitch");
         assert!((f - 440.0).abs() < 4.0, "corrected to {f} Hz");
     }
@@ -2196,7 +2167,7 @@ mod timing_tests {
         p.set_param("mix", 50.0);
         let mut x = vec![0.0f32; 4096];
         x[100] = 1.0;
-        let out = run(&mut p, 48_000.0, &x);
+        let out = run_at(&mut p, 48_000.0, &x);
         let at = 100 + p.latency();
         assert!((out[at] - 1.0).abs() < 1e-3, "one click at the latency: {}", out[at]);
         let rest = out.iter().enumerate().filter(|&(i, _)| i != at).fold(0.0f32, |m, (_, v)| m.max(v.abs()));
@@ -2212,7 +2183,7 @@ mod timing_tests {
         p.set_param("scale", 0.0);
         let mut x = sine(432.0, 48_000.0, 48_000);
         x.extend(noise(48_000));
-        let out = run(&mut p, 48_000.0, &x);
+        let out = run_at(&mut p, 48_000.0, &x);
         let lat = p.latency();
         let (mut err, mut sig) = (0.0f32, 0.0f32);
         for i in 80_000..96_000 {
@@ -2230,7 +2201,7 @@ mod timing_tests {
             p.set_param("mix", 0.0);
             let mut x = vec![0.0f32; 4096];
             x[100] = 1.0;
-            let out = run(p.as_mut(), 48_000.0, &x);
+            let out = run_at(p.as_mut(), 48_000.0, &x);
             let at = 100 + p.latency();
             assert!((out[at] - 1.0).abs() < 1e-3 && out[at - 1].abs() < 1e-3, "{id}: {} {}", out[at - 1], out[at]);
         }

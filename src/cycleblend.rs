@@ -808,6 +808,7 @@ impl Plugin for CycleBlend {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dsp_common::test_util::crossings;
 
     const SR: f32 = 48_000.0;
 
@@ -994,10 +995,6 @@ mod tests {
             out.extend_from_slice(&io[0]);
         }
         out
-    }
-
-    fn crossings(x: &[f32]) -> usize {
-        x.windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count()
     }
 
     /// Cycles taken from a bright 110 Hz sound played at C6 (1046.5 Hz) at 48 kHz: their

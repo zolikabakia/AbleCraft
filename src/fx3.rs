@@ -851,13 +851,7 @@ impl Plugin for StutterRepeat {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn run(p: &mut dyn Plugin, input: &[f32]) -> Vec<f32> {
-        p.prepare(48000.0, input.len(), 2);
-        let mut io = vec![input.to_vec(), input.to_vec()];
-        p.process(&mut io, input.len());
-        io[0].clone()
-    }
+    use crate::dsp_common::test_util::run_once;
 
     #[test]
     fn time_align_moves_the_sound_later() {
@@ -865,7 +859,7 @@ mod tests {
         a.set_param("left", 10.0);
         let mut x = vec![0.0; 2000];
         x[0] = 1.0;
-        let y = run(&mut a, &x);
+        let y = run_once(&mut a, &x);
         let at = y.iter().position(|v| v.abs() > 0.5).unwrap();
         assert!((478..=482).contains(&at), "impulse came out at {at}");
     }
@@ -882,7 +876,7 @@ mod tests {
             Box::new(MultibandDyn::new()),
         ];
         for f in fx.iter_mut() {
-            let y = run(f.as_mut(), &input);
+            let y = run_once(f.as_mut(), &input);
             assert!(y.iter().all(|v| v.is_finite()), "{} blew up", f.info().name);
             let e: f32 = y[24000..].iter().map(|v| v * v).sum();
             assert!(e > 1.0, "{} went silent", f.info().name);
@@ -895,7 +889,7 @@ mod tests {
         c.set_param("threshold", -30.0);
         c.set_param("ratio", 2.0);
         let input = vec![0.9f32; 48000];
-        let y = run(&mut c, &input);
+        let y = run_once(&mut c, &input);
         assert!(y[47000] < 0.3, "still at {}", y[47000]);
     }
 
