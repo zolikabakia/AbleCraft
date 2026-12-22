@@ -83,7 +83,11 @@ impl Component for PressTarget {
     }
 
     fn access(&self, access: &mut Access, _: &Cx<'_, Self>) {
-        access.role(self.kind.role());
+        // (Button is the component's own role; the others are its ALT_ROLES, which only `access`
+        // may pick - a debug check of craft-ui's)
+        if self.kind != Kind::Button {
+            access.role(self.kind.role());
+        }
     }
 
     fn finish(self, cx: Cx<'_, Self>) -> egui::Response {
