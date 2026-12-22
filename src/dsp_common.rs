@@ -52,6 +52,22 @@ impl DcBlock {
 }
 
 /// A mono ring buffer read at fractional delays.
+/// Where a delay line of `len` samples, written next at `w`, is read `d` samples back (1 to
+/// `len - 2`): the sample before that point and how far past it the point is (0..1). The whole
+/// samples are counted in integers and only the fraction is f32: as one f32 the position
+/// (`w + len - d`) kept less than a quarter of a sample on a long line, and at 192 kHz no
+/// fraction at all, so modulated delays moved in steps (#831).
+#[inline]
+pub(crate) fn read_at(w: usize, len: usize, d: f32) -> (usize, f32) {
+    let whole = d as usize;
+    let frac = d - whole as f32;
+    if frac <= 0.0 {
+        ((w + len - whole) % len, 0.0)
+    } else {
+        ((w + 2 * len - whole - 1) % len, 1.0 - frac)
+    }
+}
+
 pub(crate) struct Ring {
     buf: Vec<f32>,
     w: usize,
@@ -80,13 +96,8 @@ impl Ring {
     pub(crate) fn read(&self, d: f32) -> f32 {
         let n = self.buf.len();
         let d = d.clamp(1.0, (n - 2) as f32);
-        let pos = self.w as f32 - d;
-        let pos = if pos < 0.0 { pos + n as f32 } else { pos };
-        // pos is never below 0, so its whole part is the conversion (no floor calls) and it is
-        // below n but for rounding (no divisions)
-        let i = pos as usize;
-        let f = pos - i as f32;
-        let i = if i >= n { i - n } else { i };
+        // (the whole samples in integers, only the fraction in f32 - #831)
+        let (i, f) = read_at(self.w, n, d);
         let a = self.buf[i];
         let b = self.buf[if i + 1 == n { 0 } else { i + 1 }];
         a + (b - a) * f
@@ -116,6 +127,23 @@ pub(crate) use plugin_basics;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A delay line read between two samples far along a long line (past 2^21 samples, as a
+    /// 26 s Grain Delay line at 192 kHz is) gives a value between theirs, in proportion (#831:
+    /// the position in f32 kept no fraction there, so modulated delays moved in whole samples).
+    #[test]
+    fn a_long_line_reads_between_samples() {
+        let len = 5_000_000;
+        let mut r = Ring::new(len);
+        for i in 0..len - 10 {
+            r.push((i % 2) as f32);
+        }
+        // (written next at len - 10; 100.25 back is 0.75 of the way from a 1 sample to a 0)
+        for (d, want) in [(100.25f32, 0.25f32), (100.75, 0.75), (101.5, 0.5)] {
+            let got = r.read(d);
+            assert!((got - want).abs() < 0.01, "{d} back: {got}, not {want}");
+        }
+    }
 
     /// The random source stays in range and repeats for a seed; the delay line gives back what
     /// went in, `d` samples later.

@@ -91,10 +91,12 @@ anything `set_param` does counts as audio-thread work.
 
 **Fix:** When Hold is off, release every voice that is on, not held and not releasing (env stage below 3), in `start()`/`stop()` or once per block. Test: latch a chord, turn Hold off, run a block: the chord's voices release.
 
-### - [ ] 831. Tempo Echo, Grain Delay and Filter Delay read their delay line in f32, so Wobble and glides move in steps at high sample rates (Low)
+### - [x] 831. Tempo Echo, Grain Delay and Filter Delay read their delay line in f32, so Wobble and glides move in steps at high sample rates (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 14:05 UTC, commit `d766ddb8` (Cycle 5 medium review, part 4)
+- **Fixed:** 2026-12-22 14:05 UTC. Tempo Echo (`Echo::read`) and the shared delay line (`Ring::read`, Grain Delay and Filter Delay) read through the new `dsp_common::read_at`: whole samples counted in integers, only the fraction in f32 (`src/fx.rs`, `src/dsp_common.rs`). Sound: allowed to change here; the golden renders at 48 kHz move by 4.9e-8 of the peak (Filter Delay) or not at all.
+- **To verify:** `dsp_common::tests::a_long_line_reads_between_samples` and `fx::long_echo_tests::the_echo_line_reads_between_samples_at_192_khz` (both fail with the f32 position: 0 where 0.25 is right).
 
 `src/fx.rs:679`: `Echo::read` works out `self.w + len - d` in f32 on a 24.5 s line: up to 2.35 M at 48 kHz (0.25-sample resolution) and 9.4 M at 192 kHz (1-sample resolution, so the fraction is almost always 0). `Ring::read` (`w - d` in f32) used by Grain Delay (26 s) and Filter Delay (12.2 s) loses precision the same way. With Wobble at 192 kHz (96 kHz Hi-Quality) the read head jumps whole samples and the repeats zipper.
 

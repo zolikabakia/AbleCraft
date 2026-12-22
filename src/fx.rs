@@ -1,7 +1,7 @@
 //! AbleCraft's own effects (written here, on top of the borrowed SoundCraft plugin interface),
 //! and one registry that covers both these and the borrowed ones.
 
-use crate::dsp_common::plugin_basics;
+use crate::dsp_common::{plugin_basics, read_at};
 use soundcraft_dsp::biquad::{Biquad, Coeffs, FilterType};
 use soundcraft_dsp::{Category, ParamInfo, Plugin, PluginInfo, Taper, Transport, Unit, db_to_gain};
 
@@ -676,9 +676,11 @@ impl Echo {
     fn read(&self, c: usize, d: f32) -> f32 {
         let len = self.buf[c].len();
         // (within the line: a time and wobble past its end would read near the write head)
-        let rp = (self.w as f32 + len as f32 - d.clamp(1.0, len as f32 - 2.0)) % len as f32;
-        let i0 = rp as usize;
-        let fr = rp - i0 as f32;
+        let d = d.clamp(1.0, len as f32 - 2.0);
+        // (the whole samples in integers, only the fraction in f32: worked out as one f32 the
+        // position lost its fraction on a long line - at 192 kHz whole samples only, so Wobble
+        // and glides moved in steps - #831)
+        let (i0, fr) = read_at(self.w, len, d);
         let a = self.buf[c][i0];
         let b = self.buf[c][(i0 + 1) % len];
         a + (b - a) * fr
@@ -1883,6 +1885,25 @@ mod circuit_tests {
 #[cfg(test)]
 mod long_echo_tests {
     use super::*;
+
+    /// Tempo Echo's line at 192 kHz (24.5 s, 4.7 M samples) read between two samples near its
+    /// end gives a value between theirs, in proportion: Wobble and glides move smoothly (#831:
+    /// the position worked out in f32 kept whole samples only there).
+    #[test]
+    fn the_echo_line_reads_between_samples_at_192_khz() {
+        let flat = Biquad::default();
+        let mut e = Echo { p: Params::new(&ECHO_INFO), sr: 48000.0, buf: [vec![], vec![]], w: 0, hp: [flat, flat], lp: [flat, flat], tempo: 120.0, mphase: 0.0, cur: [0.0; 2], fade_from: [0.0; 2], fade_t: [1.0; 2] };
+        e.prepare(192_000.0, 1024, 2);
+        let len = e.buf[0].len();
+        for (i, v) in e.buf[0].iter_mut().enumerate() {
+            *v = (i % 2) as f32;
+        }
+        e.w = len - 10;
+        for (d, want) in [(100.25f32, 0.25f32), (100.75, 0.75), (101.5, 0.5)] {
+            let got = e.read(0, d);
+            assert!((got - want).abs() < 0.01, "{d} back: {got}, not {want}");
+        }
+    }
 
     #[test]
     fn a_long_synced_echo_comes_on_time() {
