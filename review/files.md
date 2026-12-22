@@ -1,7 +1,7 @@
 # Code review findings: Files
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(56).md`](../ISSUES(56).md).
+progress and the Work list of every finding are in [`ISSUES(58).md`](../ISSUES(58).md).
 
 ### - [x] 506. A launch whose hand-over write fails takes the single-instance socket from the copy still running (Low)
 
@@ -50,3 +50,21 @@ progress and the Work list of every finding are in [`ISSUES(56).md`](../ISSUES(5
 
 **Fix:** Give the pipe a security descriptor that allows only the current user's SID, and have the client check the server's owner (`GetNamedPipeServerProcessId` plus a token or SID check); or rotate the secret on every start.
 - **Checked 2026-12-22 00:20 UTC (fix run 4 validation, `499a0998`): not proven, held back.** The test's "another user" case (the System process) is turned away because OpenProcess/OpenProcessToken fail in an ordinary run, before any SIDs are compared: with the EqualSid comparison replaced by `true` the test still passes. Taking out the `server_is_ours` call is caught, and the same-user case goes through the real pipe lookup. Still needed: a test where the SID comparison decides (a process of another user that can be opened, or a stand-in SID that differs).
+
+### - [ ] 828. Opening more than 64 Sets at once while AbleCraft runs drops the rest without a word (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-22 13:50 UTC, commit `414794dd` (Cycle 5 medium review, part 3)
+
+`src/single.rs:479`: `read_handover` reads up to `HANDOVER_MAX` (256 KB) and sends the ACK once it sees the END line, but the parser keeps only `.lines().take(64)` and skips any line of 4096 bytes or more. The launch gets the ACK, returns `Start::Handed` and exits. Select 100 Sets in Explorer and choose Open: only the first 64 open and nothing reports the other 36.
+
+**Fix:** Refuse the ACK (return None) when the hand-over holds more than 64 path lines or an over-long line, so the launch opens them itself, or raise the line cap to match `HANDOVER_MAX`. Test: a hand-over of 100 paths opens all 100 or is not acknowledged.
+
+### - [ ] 829. Convert to MIDI on a looping arrangement clip that plays several passes gives a clip one pass long, looping the wrong region (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-22 13:50 UTC, commit `414794dd` (Cycle 5 medium review, part 3)
+
+`src/convert.rs:167`: `b1` is capped at the clip's end, so the new ArrClip is placed with length `b1 - b0` (one partial pass) instead of `a.len` (convert.rs:261-262). The MIDI clip also gets `looping = src.clip.looping` with loop_start 0, so it loops from the play-start point to the loop end, not over the source's loop region. A 4-beat loop shown 16 beats long becomes a 4-beat MIDI clip. (#118 fixed the note times, not this.)
+
+**Fix:** Place the ArrClip with the source's `a.len` and set the MIDI clip's loop region to the source loop shifted by `b0` (or looping off when `b0` is not the loop start). Test: converting a 4-beat loop placed 16 beats long gives a 16-beat clip looping the same 4 beats.
