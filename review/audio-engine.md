@@ -31,10 +31,12 @@ count a busy lock as an input underrun.
 
 **Fix:** when `open()` changes `rt.sr` while an input stream runs, stop and restart the input, or update the resampler's step.
 
-### - [ ] 822. A recording longer than about 4 minutes still grows the take's chunk list on the audio thread (#18 again) (Medium)
+### - [x] 822. A recording longer than about 4 minutes still grows the take's chunk list on the audio thread (#18 again) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 13:25 UTC, commit `8b5b37d3` (Cycle 5 medium review, part 1)
+- **Fixed:** 2026-12-22 17:55 UTC. As review/solutions.md: a take's chunk list is one the screen made ahead (`Rt::spare_lists`, `TAKE_LIST_ROOM` = 512 chunks, kept by `keep_take_room` with room in the `takes` map too); a live take running low gets a list twice as long made outside the lock, the chunk headers moved over under it and the old list dropped after; the app's hand-off takes finished takes out with `extract_if`, so the map keeps its room. Slot takes use the same path (`src/engine.rs`, `src/app.rs`).
+- **To verify:** `engine::take_chunk_tests::a_long_recording_asks_for_no_memory_in_render` (600 s recorded through `render` with `keep_take_room` between blocks; fails at the first recording block with the list made in `render`, and at second 512 with the growth off).
 
 `src/engine.rs:1328`: `Take::push2` pushes each chunk onto `self.chunks`, made with room for 256 (`Vec::with_capacity(256)`, line 4271). After 256 chunks (about 4.3 minutes at 48 kHz, 2.1 at 96 kHz) that Vec reallocates and copies in the audio callback, and again at every doubling. The first `self.takes.entry(..).or_insert_with(..)` also allocates in the callback when a take starts. #18's fix made the chunks themselves ahead of time, not the list that holds them.
 

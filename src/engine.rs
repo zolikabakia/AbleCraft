@@ -1326,6 +1326,11 @@ impl InputRing {
 pub const TAKE_CHUNK: usize = 96_000;
 /// The most empty chunks kept ready.
 pub const TAKE_SPARES_MAX: usize = 512;
+/// The chunk lists kept ready for takes about to start, and the room each starts with (512
+/// chunks: 8 minutes at 48 kHz); a take with little room left gets a list twice as long, made on
+/// the screen's thread (#822).
+pub const TAKE_LISTS_MAX: usize = 64;
+pub const TAKE_LIST_ROOM: usize = 512;
 /// How many seconds of recording the spare chunks cover for each armed track: the screen may
 /// draw only a few times a second (minimized, idle) - #487.
 pub const TAKE_AHEAD_SECS: f32 = 4.0;
@@ -1479,6 +1484,9 @@ pub struct Rt {
     /// Empty take chunks made ahead by the screen (`Engine::keep_take_room`), for a take that
     /// fills its last one.
     pub spare_chunks: Vec<Vec<f32>>,
+    /// Empty lists for the chunks of takes about to start, made on the screen's thread
+    /// (`keep_take_room`): a take's list was made, and grown past 256 chunks, in `render` (#822)
+    pub spare_lists: Vec<Vec<Vec<f32>>>,
     /// How late recorded input arrives (frames): what waits in the input queue plus one
     /// output buffer (the performer plays along with what they hear). Smoothed.
     pub rec_latency: f32,
@@ -2837,6 +2845,7 @@ impl Rt {
             rec_on: false,
             takes: HashMap::new(),
             spare_chunks: Vec::with_capacity(TAKE_SPARES_MAX),
+            spare_lists: Vec::with_capacity(TAKE_LISTS_MAX),
             rec_latency: 0.0,
             out_frames: 0,
             slot_rec: HashMap::new(),
@@ -4317,7 +4326,8 @@ impl Rt {
                     _ => 0,
                 };
                 if (self.rec_on || self.slot_rec.contains_key(&t.uid)) && playing && t.arm && !counting_in && from_frame < n {
-                    let take = self.takes.entry(t.uid).or_insert_with(|| (a0, Take { chunks: Vec::with_capacity(256) }));
+                    // (its chunk list one the screen made ahead - #822)
+                    let take = self.takes.entry(t.uid).or_insert_with(|| (a0, Take { chunks: self.spare_lists.pop().unwrap_or_default() }));
                     for i in from_frame..n.min(inp[0].len()) {
                         take.1.push2(inp[0][i], inp[1][i], &mut self.spare_chunks);
                     }
@@ -6790,22 +6800,52 @@ impl Engine {
     /// and two more, up to `TAKE_SPARES_MAX` (two a track were half a second at 96 kHz - #487).
     /// Called every frame; nothing to do almost always.
     pub fn keep_take_room(&self, armed: usize) {
-        let (have, sr) = {
+        // (what is there: the spare chunks and lists, and each live take's list - how full)
+        let (have, lists, sr, short): (usize, usize, f32, Vec<(u64, usize)>) = {
             let rt = self.lock();
-            (rt.spare_chunks.len(), rt.sr)
+            let short = rt.takes.iter().filter(|(_, (_, t))| t.chunks.capacity() < t.chunks.len() + 64).map(|(u, (_, t))| (*u, t.chunks.capacity())).collect();
+            (rt.spare_chunks.len(), rt.spare_lists.len(), rt.sr, short)
         };
         let per_track = ((TAKE_AHEAD_SECS * sr * 2.0) / TAKE_CHUNK as f32).ceil().max(2.0) as usize;
         let want = (per_track * armed + 2).min(TAKE_SPARES_MAX);
-        if have >= want {
+        let want_lists = (armed + 1).min(TAKE_LISTS_MAX);
+        let room = armed.min(TAKE_LISTS_MAX);
+        if have >= want && lists >= want_lists && short.is_empty() && self.lock().takes.capacity() >= room {
             return;
         }
-        let fresh: Vec<Vec<f32>> = (have..want).map(|_| Vec::with_capacity(TAKE_CHUNK)).collect();
-        let mut rt = self.lock();
-        for c in fresh {
-            if rt.spare_chunks.len() < TAKE_SPARES_MAX {
-                rt.spare_chunks.push(c);
+        // (made here, outside the lock: the chunks, the lists, and a longer list for each take
+        // running out of room)
+        let fresh: Vec<Vec<f32>> = (have.min(want)..want).map(|_| Vec::with_capacity(TAKE_CHUNK)).collect();
+        let fresh_lists: Vec<Vec<Vec<f32>>> = (lists.min(want_lists)..want_lists).map(|_| Vec::with_capacity(TAKE_LIST_ROOM)).collect();
+        let longer: Vec<(u64, Vec<Vec<f32>>)> = short.iter().map(|&(u, cap)| (u, Vec::with_capacity((cap * 2).max(TAKE_LIST_ROOM)))).collect();
+        let mut old: Vec<Vec<Vec<f32>>> = vec![];
+        {
+            let mut rt = self.lock();
+            for c in fresh {
+                if rt.spare_chunks.len() < TAKE_SPARES_MAX {
+                    rt.spare_chunks.push(c);
+                }
+            }
+            for l in fresh_lists {
+                if rt.spare_lists.len() < TAKE_LISTS_MAX {
+                    rt.spare_lists.push(l);
+                }
+            }
+            let len = rt.takes.len();
+            if rt.takes.capacity() < len + room {
+                rt.takes.reserve(room);
+            }
+            // (the chunks' headers moved over and the lists swapped: the audio isn't copied)
+            for (u, mut l) in longer {
+                if let Some((_, t)) = rt.takes.get_mut(&u)
+                    && l.capacity() > t.chunks.capacity() {
+                        l.append(&mut t.chunks);
+                        old.push(std::mem::replace(&mut t.chunks, l));
+                    }
             }
         }
+        // (the old lists let go of here, outside the lock)
+        drop(old);
     }
 
     /// Tempo Nudge held down (-1), up (1) or let go (0), without the engine's lock (#758).
@@ -12326,6 +12366,46 @@ mod take_chunk_tests {
         assert!(v.chunks(2).enumerate().all(|(i, f)| f[0] == i as f32 && f[1] == -(i as f32)), "in order");
     }
 
+    /// A long recording asks for no memory in `render` from its very first block: its chunk list
+    /// is one the screen made ahead, and grown there, past 256 chunks too (#822: the list was made
+    /// on the first recording block and grown at chunk 257, in the audio callback).
+    #[test]
+    fn a_long_recording_asks_for_no_memory_in_render() {
+        use std::sync::Arc;
+        let mut song = crate::model::Song::empty();
+        let ti = song.add_track(crate::model::TrackKind::Audio, 0);
+        song.fix();
+        song.tracks[ti].arm = true;
+        let uid = song.tracks[ti].uid;
+        let e = Engine::new(&song);
+        {
+            let mut rt = e.lock();
+            rt.sync(&song);
+            rt.input_fifo = Some(Arc::new(super::InputRing::from_frames(&[[0.25f32, -0.25]; 4096])));
+            rt.playing = true;
+        }
+        let sr = e.lock().sr as usize;
+        // (warmed up playing first, as the other no-memory tests are; then recording starts)
+        for _ in 0..2 {
+            e.lock().render(sr);
+        }
+        e.lock().rec_on = true;
+        e.keep_take_room(1);
+        let mut asked = (0usize, 0usize);
+        // (one chunk a second: past the 512 its first list holds)
+        for k in 0..600 {
+            e.keep_take_room(1);
+            let mut rt = e.lock();
+            let (a, f, ()) = crate::alloc_count::count(|| rt.render(sr));
+            if a + f > 0 && asked == (0, 0) {
+                asked = (a, f);
+                assert_eq!((a, f), (0, 0), "render asked for memory at second {k}");
+            }
+        }
+        let chunks = e.lock().takes.get(&uid).map(|t| t.1.chunks.len()).unwrap_or(0);
+        assert!(chunks > TAKE_LIST_ROOM, "the take is {chunks} chunks long: past its first list's room");
+    }
+
     /// The screen keeps two chunks ready for each armed track, and two more.
     #[test]
     fn room_is_made_for_each_armed_track() {
@@ -12444,6 +12524,8 @@ mod playing_alloc_tests {
             rt.input_fifo = Some(Arc::new(InputRing::from_frames(&vec![[0.25f32, -0.25]; 700 * 512])));
             rt.rec_on = true;
             rt.spare_chunks.extend((0..16).map(|_| Vec::with_capacity(TAKE_CHUNK)));
+            // (and the chunk lists, as `keep_take_room` makes them - #822)
+            rt.spare_lists.extend((0..2).map(|_| Vec::with_capacity(TAKE_LIST_ROOM)));
         }
         rt.threads_here = 1;
         rt.back_to_arrangement();

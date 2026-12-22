@@ -6735,12 +6735,9 @@ impl App {
             if self.was_rec && !rec {
                 // slot takes stay for their slots
                 let keep: Vec<u64> = rt.slot_rec.keys().copied().collect();
-                let mut all = std::mem::take(&mut rt.takes);
-                for u in keep {
-                    if let Some(tk) = all.remove(&u) {
-                        rt.takes.insert(u, tk);
-                    }
-                }
+                // (taken out of the map, which keeps its room for the next takes: swapped for a
+                // new one, the next take's entry was made in `render` - #822)
+                let all: Vec<(u64, (f64, crate::engine::Take))> = rt.takes.extract_if(|u, _| !keep.contains(u)).collect();
                 drop(rt);
                 // (put together here, outside the lock)
                 (all.into_iter().map(|(u, (at, tk))| (u, (at, tk.into_vec()))).collect(), sr, lat)
