@@ -1,7 +1,7 @@
 # Code review findings: Instruments and effects
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(48).md`](../ISSUES(48).md).
+progress and the Work list of every finding are in [`ISSUES(49).md`](../ISSUES(49).md).
 
 The engine calls a device's `set_param` on the audio thread for automation and modulators, so
 anything `set_param` does counts as audio-thread work.
@@ -71,3 +71,12 @@ anything `set_param` does counts as audio-thread work.
 `src/multisamp.rs:337`: A voice keeps only its zone's index (`v.zone`) and the sample's address, so after `zone_clear` and a resend with zones removed or reordered, the voice reads whichever zone now sits at that index. The sample-address check added for #510 doesn't catch it when zones share one sample, as slices always do: holding slice 3 and deleting slice 1 makes the held voice play inside old slice 4. Found again after #510's fix: held back from the next fix run.
 
 **Fix:** Keep the zone's start/end/loop/root in the voice, or a zone identity, and stop voices whose zone changed.
+
+### - [ ] 808. The Drum Sampler Kit can panic on the audio thread when a pad's right channel is shorter than its left (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-22 10:35 UTC, commit `16377d7c` (Cycle 4 medium review, part 4)
+
+`src/fx.rs:1371`: `process` checks only `idx + 1 >= src.frames()`, and `frames()` is channel 0's length, then reads `r[idx + 1]` from channel 1. A stereo pad sample whose channel 1 has fewer frames (a truncated or odd file, or a SampleSource built by hand) indexes out of bounds once the voice passes channel 1's end, and the audio thread panics. Grain checks every channel's length for this (src/grain.rs:1121).
+
+**Fix:** Limit the end to the shortest channel (`src.frames().min(l.len()).min(r.len())`), or skip a pad whose channels differ.

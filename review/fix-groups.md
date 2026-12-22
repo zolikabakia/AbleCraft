@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(48).md`](../ISSUES(48).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(49).md`](../ISSUES(49).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-20 21:10 UTC: the open, partly fixed and fixed-but-unverified findings of `ISSUES(48).md` in their groups (fix run 1 marked most of them fixed; 70 of those verified and removed, see `FIXED.md`).
+As of 2026-12-20 21:10 UTC: the open, partly fixed and fixed-but-unverified findings of `ISSUES(49).md` in their groups (fix run 1 marked most of them fixed; 70 of those verified and removed, see `FIXED.md`).
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
@@ -134,9 +134,10 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #803 (Medium - open, held back: #26 again): A Network Sync packet from any internet address still changes the tempo and starts or stops the transport
 
-## 62. Hand-over and held sampler voices (2 Medium)
+## 62. Hand-over and sampler voices (3 Medium)
 
 **Shared fix:** act only on what is complete and still the same: an acknowledged hand-over, a voice's own zone
 
 - #806 (Medium - open): A Set can open twice: a hand-over cut off partway is opened without an acknowledgement, and the new launch opens it too
 - #807 (Medium - open, held back: #510 again): A held Multi Sampler note jumps to another slice when zones sharing one sample are deleted or reordered
+- #808 (Medium - open): The Drum Sampler Kit can panic on the audio thread when a pad's right channel is shorter than its left
