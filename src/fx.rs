@@ -1600,6 +1600,24 @@ mod kit_tests {
         assert!(hit(&mut k, 1) > 0.0, "the soloed pad stayed silent");
     }
 
+    /// A pad whose right channel is shorter than its left plays to the shorter end and stops,
+    /// without reading past it: the kit ends a voice at `SampleSource::frames`, the shortest
+    /// channel (#808 said it was channel 0's length; re-checked, it is not - this guards it).
+    #[test]
+    fn a_pad_with_a_short_right_channel_plays_without_reading_past_it() {
+        let mut k = KitPlayer::new();
+        k.prepare(48000.0, 512, 2);
+        let data = std::sync::Arc::new(soundcraft_dsp::SampleBuffer { sample_rate: 48000.0, channels: vec![vec![0.5; 4000], vec![0.5; 100]] });
+        k.set_param("target_pad", 0.0);
+        k.set_sample(Some(data as std::sync::Arc<dyn soundcraft_dsp::SampleSource>));
+        k.note_on(0, KIT_BASE_NOTE, 127);
+        let mut io = vec![vec![0.0f32; 256]; 2];
+        let played = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| k.process(&mut io, 256)));
+        assert!(played.is_ok(), "the short right channel was read past its end");
+        assert!(io[1][..90].iter().all(|v| v.abs() > 0.0), "it plays while both channels have sound");
+        assert!(!k.voices.iter().any(|v| v.on && v.pad == 0), "and stops at the shorter end");
+    }
+
     #[test]
     fn pads_in_one_choke_group_cut_each_other_off() {
         let mut k = kit_with_two_pads();
