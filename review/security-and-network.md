@@ -18,10 +18,12 @@ practice, but it is not a cryptographic generator.
 
 **Fix:** `getrandom::fill(&mut [0u8; 32])` and hex-encode it.
 
-### - [ ] 803. A Network Sync packet from any internet address still changes the tempo and starts or stops the transport (#26 again; #766's fix covers only learn) (Medium)
+### - [x] 803. A Network Sync packet from any internet address still changes the tempo and starts or stops the transport (#26 again; #766's fix covers only learn) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 10:10 UTC, commit `e8076dc4` (Cycle 4 medium review, part 2)
+- **Fixed:** 2026-12-22 18:04 UTC. As review/solutions.md: the per-packet work of `run` is one function, `handle`, whose first rule is that the sender is on a local network (`local_ip`) - goodbye, tempo and transport (`take`) and gossip (`learn`) alike, so `learn`'s own check went; a goodbye drops a copy only when it comes from that copy's own address; `local_ip`'s doc corrected (`src/netsync.rs`).
+- **To verify:** `netsync::tests::a_public_sender_changes_nothing` (from 203.0.113.5: no peer, no gossip, tempo, run and stamps unchanged; a forged goodbye keeps the copy; from 192.168.1.2 the packet is taken; fails with the local check off, and with the goodbye's address check off).
 
 `src/netsync.rs:446`: In `run`, `learn()` returns early for a sender outside the local network, but `lock().take(&p)` still runs for that packet, and the `bye` branch removes a peer by id whatever the sender. One forged packet from the internet (tempo 33, a higher stamp, run=false) switches a listening copy to 33 BPM and, with Start/Stop Sync on, stops it; a copy still joining takes the forged stamp up to MAX_STAMP; a forged `bye` with a real peer's id drops that peer. `a_public_sender_adds_no_peer_and_no_gossip` covers only `learn`. Found again after #26's fix: held back from the next fix run.
 

@@ -135,9 +135,9 @@ impl Packet {
 }
 
 /// `x` brought into -q/2 .. q/2.
-/// A gossiped address worth trying: a local network's (private, link-local, this computer), a
-/// VPN's shared range (100.64.0.0/10, as Tailscale uses), or one in the sender's own /24 (a LAN
-/// with public addresses). Never any address on the internet a packet names.
+/// An address on a local network: private, link-local, this computer, or a VPN's shared range
+/// (100.64.0.0/10, as Tailscale uses). Never an internet address: packets are taken only from
+/// these (`handle`), and only these are passed on to.
 fn local_ip(ip: &std::net::Ipv4Addr) -> bool {
     let o = ip.octets();
     let cgnat = o[0] == 100 && (64..128).contains(&o[1]);
@@ -145,13 +145,10 @@ fn local_ip(ip: &std::net::Ipv4Addr) -> bool {
 }
 
 /// What one message teaches: the copy that sent it, and the addresses it passes on - only
-/// from a sender on a local network, and only addresses on one (a packet with a forged
-/// internet source can't make this copy send to that address or any it names, #766), and no
-/// more than `MAX_PEERS` of each (the longest unheard go).
+/// addresses on a local network (a packet can't make this copy send to an internet address it
+/// names, #766), and no more than `MAX_PEERS` of each (the longest unheard go). The sender is
+/// already known to be local (`handle`).
 fn learn(known: &mut HashMap<SocketAddr, Instant>, peers: &mut HashMap<u64, Peer>, p: &Packet, from: SocketAddr, now: Instant) {
-    if !matches!(from, SocketAddr::V4(f) if local_ip(f.ip())) {
-        return;
-    }
     for a in p.peers.iter().filter(|a| local_ip(a.ip())) {
         known.insert(SocketAddr::V4(*a), now);
     }
@@ -376,6 +373,39 @@ fn bind(port: u16, local_only: bool) -> std::io::Result<(UdpSocket, bool)> {
     }
 }
 
+/// One message that came in, from `from`. Only a sender on a local network is listened to -
+/// its tempo, start and stop, goodbye and the addresses it names alike: a packet from an
+/// internet address (one sent with a forged source too) changes nothing (#26, #766, #803).
+fn handle(state: &Mutex<State>, known: &mut HashMap<SocketAddr, Instant>, peers: &mut HashMap<u64, Peer>, readout: &Readout, p: &Packet, from: SocketAddr, now: Instant) {
+    if !matches!(from, SocketAddr::V4(f) if local_ip(f.ip())) {
+        return;
+    }
+    let lock = || match state.lock() {
+        Ok(g) => g,
+        Err(p) => p.into_inner(),
+    };
+    let st = lock();
+    if p.id == st.id {
+        return;
+    }
+    if p.bye {
+        // (only the copy at that address says its own goodbye: a forged one names a known
+        // copy's id from somewhere else)
+        if peers.get(&p.id).is_some_and(|peer| peer.addr == from) {
+            peers.remove(&p.id);
+        }
+        return;
+    }
+    let q = st.quantum.max(0.25);
+    drop(st);
+    learn(known, peers, p, from, now);
+    // the session's beat is known to the engine before a start in this message reaches
+    // the app (which starts the transport in step with it)
+    let (session, bps, qc) = session_now(peers, q, now);
+    readout.set_session(session.map(|s| (s, now_ns(), bps, qc)));
+    lock().take(p);
+}
+
 fn run(state: Arc<Mutex<State>>, stop: Arc<AtomicBool>, readout: Arc<Readout>, port: u16, local_only: bool) {
     let lock = || match state.lock() {
         Ok(g) => g,
@@ -427,23 +457,7 @@ fn run(state: Arc<Mutex<State>>, stop: Arc<AtomicBool>, readout: Arc<Readout>, p
                 Err(_) => break,
             };
             let Some(p) = Packet::decode(&buf[..n]) else { continue };
-            let st = lock();
-            if p.id == st.id {
-                continue;
-            }
-            if p.bye {
-                peers.remove(&p.id);
-                continue;
-            }
-            let q = st.quantum.max(0.25);
-            drop(st);
-            let now = Instant::now();
-            learn(&mut known, &mut peers, &p, from, now);
-            // the session's beat is known to the engine before a start in this message reaches
-            // the app (which starts the transport in step with it)
-            let (session, bps, qc) = session_now(&peers, q, now);
-            readout.set_session(session.map(|s| (s, now_ns(), bps, qc)));
-            lock().take(&p);
+            handle(&state, &mut known, &mut peers, &readout, &p, from, Instant::now());
         }
         let now = Instant::now();
         peers.retain(|_, p| now.duration_since(p.seen) < PEER_TIMEOUT);
@@ -703,19 +717,44 @@ mod tests {
         assert!(!known.contains_key(&"8.8.8.8:3".parse().unwrap()), "not a far public address");
     }
 
-    /// A packet from a public (perhaps forged) source adds no peer and none of the addresses it
-    /// names, even ones in its own /24: one packet can't make this copy send to a third party
-    /// (#766).
+    /// A packet from a public (perhaps forged) source changes nothing: no peer and none of the
+    /// addresses it names (#766), and not the tempo, the transport or their stamps either; a
+    /// forged goodbye with a known copy's id doesn't drop it; the same packet from the local
+    /// network is taken (#803: only `learn` looked at the sender).
     #[test]
-    fn a_public_sender_adds_no_peer_and_no_gossip() {
+    fn a_public_sender_changes_nothing() {
+        let state = Mutex::new(State::new(1));
+        let readout = crate::engine::Readout::default();
         let mut known = HashMap::new();
         let mut peers = HashMap::new();
         let mut p = packet();
+        p.tempo = 33.0;
+        p.tempo_st = Stamp(99, 7);
+        p.run = false;
+        p.run_st = Stamp(99, 7);
         p.peers = (1..=16).map(|k| SocketAddrV4::new(Ipv4Addr::new(203, 0, 113, k), 20809)).chain([SocketAddrV4::new(Ipv4Addr::new(192, 168, 1, 7), 20809)]).collect();
-        learn(&mut known, &mut peers, &p, "203.0.113.5:20809".parse().unwrap(), Instant::now());
+        let (tempo, run, ts, rs) = { let st = state.lock().unwrap(); (st.tempo, st.run, st.tempo_st, st.run_st) };
+        handle(&state, &mut known, &mut peers, &readout, &p, "203.0.113.5:20809".parse().unwrap(), Instant::now());
         assert!(peers.is_empty(), "the public sender became a peer ({} peers)", peers.len());
         assert!(known.is_empty(), "its gossip was kept: {known:?}");
         assert!(targets(&[], &peers, &known).is_empty());
+        {
+            let st = state.lock().unwrap();
+            assert_eq!((st.tempo, st.run, st.tempo_st, st.run_st), (tempo, run, ts, rs), "tempo, transport and stamps unchanged");
+        }
+        // a copy on the local network, then a goodbye in its name from the internet
+        let local: SocketAddr = "192.168.1.2:20809".parse().unwrap();
+        handle(&state, &mut known, &mut peers, &readout, &p, local, Instant::now());
+        assert!(peers.contains_key(&p.id), "the local copy is a peer");
+        assert_eq!(state.lock().unwrap().tempo, 33.0, "and its tempo is taken");
+        let mut bye = p.clone();
+        bye.bye = true;
+        handle(&state, &mut known, &mut peers, &readout, &bye, "203.0.113.5:20809".parse().unwrap(), Instant::now());
+        assert!(peers.contains_key(&p.id), "a forged goodbye from the internet keeps the copy");
+        handle(&state, &mut known, &mut peers, &readout, &bye, "192.168.1.9:20809".parse().unwrap(), Instant::now());
+        assert!(peers.contains_key(&p.id), "and so does one from another local address");
+        handle(&state, &mut known, &mut peers, &readout, &bye, local, Instant::now());
+        assert!(!peers.contains_key(&p.id), "its own goodbye drops it");
     }
 
     /// Gossiped addresses are kept only on a local network, and at most `MAX_PEERS` addresses

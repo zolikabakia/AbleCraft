@@ -123,7 +123,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** a packet from outside the local network changes nothing: no tempo, transport or peer change
 
-- #803 (Medium - open, held back: #26 again): A Network Sync packet from any internet address still changes the tempo and starts or stops the transport
+- #803 (Medium - fixed, not yet verified): A Network Sync packet from any internet address still changes the tempo and starts or stops the transport
 
 ## 62. Hand-over and sampler voices (2 Medium)
 
