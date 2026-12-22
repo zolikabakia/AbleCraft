@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 781 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 67 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 68 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 52 | Nothing to verify yet |
+| Open, not fixed (here) | 51 | Nothing to verify yet |
 | Numbered findings | 903 | 781 fully verified (86 %) |
 
 Separately:
@@ -267,7 +267,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
 move the finding to `FIXED.md`. On 2026-12-20 the list holds 5 High, 48 Medium and 68 Low findings
-and 1 Info: 52 open, 3 fixed in part and 67 fixed and not yet verified
+and 1 Info: 51 open, 3 fixed in part and 68 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -363,7 +363,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 15 | CI | Low | A failure before the build shows "No such file" instead of the real error | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-08 18:18 |  |
 | 308 | CI | Low | The review workflow can miss its fix-list issue and open a duplicate | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-08 18:18 |  |
 | 430 | CI | Low | A push to main can cancel main's own release halfway through its upload | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 18:18 |  |
-| 859 | Code quality | Low | Doc comments sit above the wrong functions | Open | 2026-12-22 18:00 |  |  |
+| 859 | Code quality | Low | Doc comments sit above the wrong functions | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-22 22:46 |  |
 | 868 | Code quality | Low | grid_feedback and surface_feedback keep a check that can't fail and repeat the same outputs block (came with #827) | Open | 2026-12-22 18:00 |  |  |
 | 869 | Code quality | Low | run_block_id is a 25-line copy of run_block | Open | 2026-12-22 18:00 |  |  |
 | 870 | Code quality | Low | Four copies of the channel/frame-count helper under three names | Open | 2026-12-22 18:00 |  |  |

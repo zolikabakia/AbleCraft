@@ -117,9 +117,6 @@ fn stop_square_ui(
 const DELAY_H: f32 = 20.0;
 
 impl App {
-    /// Count-in blink for waiting launches and stops: lit for the first half of every beat
-    /// while the transport runs, so it counts the beats down to the launch. (Nothing can wait
-    /// while the transport is stopped: a launch then starts it at once.)
     /// Session record into an empty slot of an armed MIDI track: a new clip (default length
     /// from Preferences) that records what is played.
     pub fn record_into_slot(&mut self, ti: usize, s: usize) {
@@ -139,6 +136,9 @@ impl App {
         self.detail = DetailMode::Clip;
     }
 
+    /// Count-in blink for waiting launches and stops: lit for the first half of every beat
+    /// while the transport runs, so it counts the beats down to the launch. (Nothing can wait
+    /// while the transport is stopped: a launch then starts it at once.)
     pub fn beat_blink(&self) -> bool {
         !self.rv.playing || self.rv.clock.rem_euclid(1.0) < 0.5
     }

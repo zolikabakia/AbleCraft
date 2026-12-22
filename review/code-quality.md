@@ -15,10 +15,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** none needed. Keep using a branch and a pull request unless `main` is asked for by name.
 
-### - [ ] 859. Doc comments sit above the wrong functions (Low)
+### - [x] 859. Doc comments sit above the wrong functions (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-22 22:46 UTC. Each comment moved to its function: the count-in blink to `beat_blink` (src/session.rs); 'Can item be dropped' to `drop_ok`, 'Deletes the selected notes' to `delete_selected_notes`, 'Renames track' to `name_track_after`, the two `move_track` paragraphs merged into one, and the old `no_clips_here` paragraph (left above `clips_locked` by #815) merged into `no_clips_here`'s (src/app.rs); 'A clip dragged into place' to `land_arr_clip` (src/arrange.rs). Comments only.
+- **To verify:** the diff changes only `///` lines; clippy and the full test suite pass.
 
 `src/session.rs:120`: 'Count-in blink...' is on record_into_slot instead of beat_blink (src/session.rs:120); in src/app.rs 'Can item be dropped...' (2825) is on no_clips_here instead of drop_ok, 'Deletes the selected notes...' (3057) on toggle_notes_active, 'Renames track...' and 'Moves a track...' (2772) on move_track; in src/arrange.rs 'A clip dragged into place...' (226) is on arr_group_of instead of land_arr_clip.
 

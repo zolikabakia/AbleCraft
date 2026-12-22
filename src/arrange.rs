@@ -223,9 +223,6 @@ impl App {
         }
     }
 
-    /// A clip dragged into place on track `track` (at `idx`, id `clip`): the clips it lies over
-    /// are cut where it begins and ends (`Track::replace_range`); nothing changes when it lies
-    /// over none.
     /// The other Arrangement clips picked with clip `idx` of `track` (Ctrl+click), by track and
     /// clip id: they move with it when it is dragged. None for a copying drag, or a clip not
     /// among the picked ones.
@@ -245,6 +242,9 @@ impl App {
         self.song.tracks.get(t)?.arrangement.iter().find(|a| a.clip.id == id)
     }
 
+    /// A clip dragged into place on track `track` (at `idx`, id `clip`): the clips it lies over
+    /// are cut where it begins and ends (`Track::replace_range`); nothing changes when it lies
+    /// over none.
     pub(crate) fn land_arr_clip(&mut self, track: usize, idx: usize, clip: u64) {
         let Some(t) = self.song.tracks.get_mut(track) else { return };
         let Some(a) = t.arrangement.get(idx).filter(|a| a.clip.id == clip) else { return };

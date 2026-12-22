@@ -2775,14 +2775,10 @@ impl App {
         self.changed();
     }
 
-    /// Renames track `ti` after its first clip or instrument when it still has a default name
-    /// ("3 Audio", "2 MIDI"), the way the original names a track after what lands on it.
-    /// Moves a track to another place in the list (dragging its header). Tracks still named
-    /// by their number ("3 Audio") take their new number, as in the original, and whatever
-    /// was selected stays selected on the same track.
-    /// A track dragged by its header onto track `onto` (`Song::move_track_block`: a group with
-    /// its tracks, joining the group it lands in), with the numbered names and the selection
-    /// following.
+    /// Moves a track to another place in the list (dragging its header): a track dragged onto
+    /// track `onto` (`Song::move_track_block`: a group with its tracks, joining the group it
+    /// lands in). Tracks still named by their number ("3 Audio") take their new number, as in
+    /// the original, and whatever was selected stays selected on the same track.
     pub fn move_track(&mut self, from: usize, onto: usize) {
         let n = self.song.tracks.len();
         let uids: Vec<u64> = self.song.tracks.iter().map(|t| t.uid).collect();
@@ -2821,6 +2817,8 @@ impl App {
         self.changed();
     }
 
+    /// Renames track `ti` after its first clip or instrument when it still has a default name
+    /// ("3 Audio", "2 MIDI"), the way the original names a track after what lands on it.
     pub fn name_track_after(&mut self, ti: usize, what: &str) {
         if let Some(t) = self.song.tracks.get_mut(ti)
             && (t.name.ends_with(" Audio") || t.name.ends_with(" MIDI")) {
@@ -2828,9 +2826,6 @@ impl App {
             }
     }
 
-    /// Can `item` be dropped on track `ti`? (The column lights up while a valid drag hovers it.)
-    /// Why track `ti` takes no new clip: frozen (Unfreeze puts its clips back as they were), or a
-    /// group (it holds none). None when it takes one.
     /// Why track `ti`'s clips can't be removed, moved away or edited: a frozen track plays its
     /// render, made from them, and Unfreeze puts its slots and arrangement back as they were.
     /// Every primitive that takes, changes or adds a clip asks here (or `no_clips_here`) first -
@@ -2862,7 +2857,9 @@ impl App {
         }
     }
 
-    /// Why track `ti` can't take a new clip: its clips are locked (`clips_locked`), or it is a group.
+    /// Why track `ti` can't take a new clip: its clips are locked (`clips_locked`: frozen, and
+    /// Unfreeze puts its clips back as they were), or it is a group (it holds none). None when
+    /// it takes one.
     pub fn no_clips_here(&self, ti: usize) -> Option<String> {
         let t = self.song.tracks.get(ti)?;
         if self.clips_locked(ti).is_some() {
@@ -2874,6 +2871,7 @@ impl App {
         }
     }
 
+    /// Can `item` be dropped on track `ti`? (The column lights up while a valid drag hovers it.)
     pub fn drop_ok(&self, item: &BrowserItem, ti: usize) -> bool {
         let Some(t) = self.song.tracks.get(ti) else { return false };
         // a frozen track can't be changed until it is unfrozen
@@ -3109,7 +3107,6 @@ impl App {
         self.changed();
     }
 
-    /// Deletes the selected notes from their clip (false: no notes or no clip selected).
     /// Deactivate / Activate Note(s) (the 0 key, the notes' right-click menu): the selected
     /// notes are switched off - kept, drawn grey, not played - or, when all of them already are,
     /// back on. False when no note is selected.
@@ -3132,6 +3129,7 @@ impl App {
         true
     }
 
+    /// Deletes the selected notes from their clip (false: no notes or no clip selected).
     pub(crate) fn delete_selected_notes(&mut self) -> bool {
         let Some(c) = self.sel.clip() else { return false };
         if self.sel.notes().is_empty() {
