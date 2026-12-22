@@ -51,10 +51,12 @@ count a busy lock as an input underrun.
 
 **Fix:** Clear `became` in `DevRt::notes_off`/`forget_notes` for midi_chord/midi_scale and when the device is switched off. Test: play through Chord, Stop mid-chord, change the chord, play and release: nothing hangs; 200 stops leave the record empty.
 
-### - [ ] 844. Back to Arrangement (or deleting the playing clip) while playing leaves notes hanging on an external synth (Medium)
+### - [x] 844. Back to Arrangement (or deleting the playing clip) while playing leaves notes hanging on an external synth (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-22 20:11 UTC. One routine, `TrackRt::cut_notes`: it forgets the held notes, lets the instruments go and sends every note in `ext_on` its note-off to its port and channel at once. Used wherever a session clip's notes are cut while playing: `back_to_arrangement`, `back_to_arrangement_track`, and `sync_with` for a playing clip deleted or not found (src/engine.rs). (The offline render's end leaves it: it has no MIDI out.)
+- **To verify:** `engine::routing_engine_tests::a_stopped_session_clip_lets_go_of_the_external_synths_notes` (a track on a MIDI port holding a long note: Back to Arrangement, the one-track Back to Arrangement and deleting the playing clip each send its note-off; each fails with the note-offs left out).
 
 `src/engine.rs:3350`: `back_to_arrangement`/`back_to_arrangement_track` clear `tr.held` and call `notes_off` only on internal devices; `tr.ext_on` keeps the notes, and the release at line 4408 needs `!playing || t.output.is_empty()`, false for a MIDI To port track. The same in `sync_with` when a playing clip is deleted or not found (lines 2984-2990, 3009-3016).
 

@@ -957,6 +957,27 @@ pub struct TrackRt {
     tuning: Option<Box<[f32; 128]>>,
 }
 
+impl TrackRt {
+    /// The track's notes cut off now - its session clip stopped, deleted or handed back to the
+    /// arrangement: what it holds is forgotten, its instruments let go, and every note it sent to
+    /// an external synth (`tx`) gets its note-off at once (#844: only the instruments were told,
+    /// and a synth on a MIDI port, playing on, held its notes for good).
+    fn cut_notes(&mut self, tx: Option<&std::sync::mpsc::SyncSender<crate::midi_out::OutMsg>>) {
+        self.held.clear();
+        for d in &mut self.devs {
+            d.notes_off();
+        }
+        match tx {
+            Some(tx) => {
+                for (port, ch, pitch) in self.ext_on.drain(..) {
+                    let _ = tx.try_send((port, crate::midi_out::note_msg(ch, false, pitch, 0)));
+                }
+            }
+            None => self.ext_on.clear(),
+        }
+    }
+}
+
 /// A Set's routing for the engine, worked out once per Set (see `Rt::block_plan`).
 struct BlockPlan {
     /// a number of its own (Delay Compensation notices a new plan by it)
@@ -2992,10 +3013,7 @@ impl Rt {
                         Some((ns, clip)) => tr.playing = Some(PlayState { slot: ns, clip, ..ps }),
                         None => {
                             tr.playing = None;
-                            tr.held.clear();
-                            for d in &mut tr.devs {
-                                d.notes_off();
-                            }
+                            tr.cut_notes(self.midi_out.as_ref());
                         }
                     }
                 }
@@ -3018,10 +3036,7 @@ impl Rt {
             if let Some(ps) = tr.playing
                 && t.slots.get(ps.slot).map(|s| s.is_none()).unwrap_or(true) {
                     tr.playing = None;
-                    tr.held.clear();
-                    for d in &mut tr.devs {
-                        d.notes_off();
-                    }
+                    tr.cut_notes(self.midi_out.as_ref());
                 }
         }
         let before = self.tracks.len();
@@ -3363,10 +3378,7 @@ impl Rt {
             tr.queued = None;
             tr.playing = None;
             tr.repeat_held = false;
-            tr.held.clear();
-            for d in &mut tr.devs {
-                d.notes_off();
-            }
+            tr.cut_notes(self.midi_out.as_ref());
         }
     }
 
@@ -3377,10 +3389,7 @@ impl Rt {
             tr.queued = None;
             tr.playing = None;
             tr.repeat_held = false;
-            tr.held.clear();
-            for d in &mut tr.devs {
-                d.notes_off();
-            }
+            tr.cut_notes(self.midi_out.as_ref());
         }
     }
 
@@ -8809,6 +8818,45 @@ mod routing_engine_tests {
         assert_eq!(rt.sr, 48_000.0);
         assert!(rt.midi_out.is_some() && rt.out_ports == ["Synth A"] && rt.clock_ports == [0] && !rt.chase, "MIDI out, clock and chase stay");
         assert!((swung(&rt) - before).abs() < 1e-12, "grooved once: {before} -> {}", swung(&rt));
+    }
+
+    /// A track on a MIDI port playing a long note from a session clip: Back to Arrangement (all
+    /// tracks or this one) and deleting the playing clip, while playing, each send the note's
+    /// note-off to the port - the instruments were told, the external synth held it (#844).
+    #[test]
+    fn a_stopped_session_clip_lets_go_of_the_external_synths_notes() {
+        for way in ["back to arrangement", "back to arrangement (one track)", "clip deleted"] {
+            let (mut s, _, _, uc) = set();
+            let ci = s.tracks.iter().position(|t| t.uid == uc).unwrap();
+            s.tracks[ci].output = "Synth A".into();
+            let mut c = Clip::midi("long", [0, 0, 0], 16.0);
+            c.notes = vec![crate::model::Note { pitch: 64, start: 0.0, len: 16.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }];
+            s.tracks[ci].slots[0] = Some(c);
+            let mut rt = Rt::new(&s, 48_000.0);
+            let (tx, rx) = std::sync::mpsc::sync_channel(crate::midi_out::QUEUE);
+            rt.midi_out = Some(tx);
+            rt.out_ports = vec!["Synth A".into()];
+            rt.play();
+            rt.launch(uc, 0);
+            for _ in 0..8 {
+                rt.render(1_024);
+            }
+            let sent: Vec<(usize, [u8; 3])> = rx.try_iter().collect();
+            assert!(sent.iter().any(|(p, m)| *p == 0 && m[0] & 0xF0 == 0x90 && m[1] == 64 && m[2] > 0), "{way}: the note went out: {sent:?}");
+            match way {
+                "back to arrangement" => rt.back_to_arrangement(),
+                "back to arrangement (one track)" => rt.back_to_arrangement_track(uc),
+                _ => {
+                    s.tracks[ci].slots[0] = None;
+                    rt.sync(&s);
+                }
+            }
+            for _ in 0..4 {
+                rt.render(1_024);
+            }
+            let sent: Vec<(usize, [u8; 3])> = rx.try_iter().collect();
+            assert!(sent.iter().any(|(p, m)| *p == 0 && m[1] == 64 && (m[0] & 0xF0 == 0x80 || m[0] & 0xF0 == 0x90 && m[2] == 0)), "{way}: its note-off went out: {sent:?}");
+        }
     }
 
     /// A 44.1 kHz input with a 48 kHz output is converted: a second of input gives a second of
