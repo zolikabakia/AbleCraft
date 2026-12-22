@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(53).md`](../ISSUES(53).md).
+progress and the Work list of every finding are in [`ISSUES(41).md`](../ISSUES(41).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 
@@ -36,18 +36,6 @@ progress and the Work list of every finding are in [`ISSUES(53).md`](../ISSUES(5
 
 **Fix:** check that the foreground window is one of the open plug-in editors (compare with the `plug_editors` handles), or exclude every egui viewport's window.
 
-### - [x] 726. The rack view edits chains and devices by position, so a chain inserted or removed in the same pass edits the wrong device or panics (#530/#626 again, in racks) (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-20 11:02 UTC, commit `156ab2cb` (medium review of part 6b, files as they stand, asked for one part at a time)
-- **Held back:** 2026-12-20 UTC. It came back after a fix (#530 and #626 again), so, as the person asked, it is left out of the next fix run; the person decides when it goes back to the builder.
-- **Fixed:** 2026-12-21 21:44 UTC. On top of commit 77560b92. The cause: #530 and #626 made the kit view find pads and returns by id, but the rack view still edited the rack being changed (nd) at the drawn rack's places (d's chain and device numbers), after Duplicate Chain, Extract Chain or Delete Chain in the same pass could have shifted nd's chains - another chain's device was edited, or one past the end (a panic). Now the device section's edits (on/off, Delete, knobs, macro mapping) find their device in nd by its id (dev_place); the chain-level edits (mute, solo, level, pan, zones, fades) no longer index past the end; and after the rack view itself duplicates, extracts or deletes a chain, it doesn't draw the device section that pass
-- **To verify:** rackview::reshaped_rack_tests::a_device_click_edits_its_own_device_after_a_chain_went (the rack drawn with the chain before the selected one gone from the rack being edited, a click on a device's on/off dot through rack_view: fails without the fix, index out of bounds)
-
-`src/rackview.rs:481`: Calls like `nd.chains[ci].devices[di].on`, `nd.chains[ci].devices.remove(di)`, `nd.chains[ci].devices[di].params` (line 558) and `nd.chains[ci].mute/solo/vol_db/pan` (145-178) use positions read from the drawn device `d`. Duplicate Chain (`nd.chains.insert(ci+1)`) and `drop_chain`/`remove_chain` run in the same pass before the device section indexes `nd.chains[ci]` with `ci = d.sel_chain`. The kit view fixed this for pads and returns by looking up uids (#530, #626). Example: a chain before the selected one is deleted (or an assistant edit moves the chains) in the same pass as a click on a device's on-dot or knob: out of bounds (panic), or a device in another chain changes.
-
-**Fix:** Look up chains and devices in `nd` by uid as kitview does, or stop drawing the device section after a chain was inserted or removed.
-
 ### - [x] 727. The fix for the window going black after a plug-in editor opens or closes works only on Windows (Medium)
 
 - **Status:** Fixed, not yet verified
@@ -67,18 +55,7 @@ progress and the Work list of every finding are in [`ISSUES(53).md`](../ISSUES(5
 - **Checked:** 2026-12-21 02:55 UTC, a separate validation at `62029a3b`: the restore logic is proven on Windows through the test stand-ins: `glkeep::tests::a_glx_plug_in_beside_egl_gives_the_context_back` fails with `Drop` comparing only the context, not the GLX one beside it. The two tests named in To verify still pass with that change, so they don't prove #727. The real GLX query (`sys::other()`) runs only on Linux and was not exercised: it stays not verified until a Linux try-out (727 in docs/TRY-OUTS.md) shows a GLX plug-in editor opening and closing without the window going black.
 - **Re-checked:** 2026-12-21 05:05 UTC, cycle 3 review: the fix may not work where it is meant to. With AbleCraft on EGL and the plug-in on GLX, the restore only calls eglMakeCurrent with the EGL context already current, and the plug-in's GLX context stays current; with libglvnd that can short-circuit, so GL keeps going to the GLX vendor and the window stays black. The next GlKeep also takes the plug-in's GLX state as its baseline in `other`. Rest of the fix: release GLX first (glXMakeContextCurrent(dpy, 0, 0, NULL)), or make EGL not current and then current again, and check it on a Mesa/glvnd system. The mirror case is #788.
 - **Held back:** 2026-12-21 UTC. Its fix is in question and needs a Linux system to prove, so it is left out of the next fix run with #788; the person decides when it goes back to the builder.
-
-### - [x] 758. Holding Nudge Up or Down takes the engine lock every frame, so the window stutters (#82, #290 again) (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-21 00:20 UTC, commit `5cddfc23` (medium review of part 6b, cycle 2, files as they stand)
-- **Held back:** 2026-12-21 UTC. It came back after a fix (#82's and #290's lock-free control bar), so, as the person asked, it is left out of the next fix run; the person decides when it goes back to the builder.
-- **Fixed:** 2026-12-21 21:55 UTC. On top of commit b00b3df5. The cause: #82 and #290 made the control bar lock-free by passing its values through the engine's lock-free readout, but Tempo Nudge was left as a field of the engine (rt.nudge) written under the engine lock - every frame a nudge button was held. Now the held direction goes through the readout (Engine::set_nudge, an atomic), which the engine reads where it used rt.nudge; the field is gone, so nothing can take the lock for it again
-- **To verify:** dialogs::lock_free_tests::a_held_nudge_waits_for_no_lock (Nudge Up held in the control bar while another thread holds the engine lock: the frame doesn't wait and the nudge reaches the engine; fails without the fix, the frame waits 1.5 s)
-
-`src/controlbar.rs:470`: `if held { self.engine.lock().nudge = ... }` runs every frame while the button is down, against the rule that the control bar never waits for the engine lock (#82, #290, `settings_and_the_control_bar_wait_for_no_lock`). Example: hold Nudge Up during playback while the engine holds its lock for a long block, a device change or a sync: every frame blocks for the whole hold.
-
-**Fix:** Lock and write `nudge` only when `held` changes (press or release), or pass it through an atomic or the command queue; extend the lock-free test to a held Nudge.
+- **Checked 2026-12-22 00:20 UTC (fix run 4 validation, `499a0998`): the logic is proven, not moved.** `glkeep::tests::a_plug_ins_egl_context_is_never_taken_for_ablecrafts_glx` fails when the API is picked afresh at every keep, and when the plug-in's context is not let go of. But `state`, `make_current` and `release` are test stand-ins, and the Linux calls (eglMakeCurrent, glXMakeContextCurrent) never run: try-out 727 on Linux is still needed.
 
 ### - [x] 788. On Linux with AbleCraft on GLX, a plug-in editor's EGL context is later saved as AbleCraft's own and made current again (#727's fix) (Medium)
 
@@ -91,3 +68,4 @@ progress and the Work list of every finding are in [`ISSUES(53).md`](../ISSUES(5
 - **Held back:** 2026-12-21 UTC. It came in with a fix (#727's, `698c9e76`), so, as the person asked, it is left out of the next fix run; the person decides when it goes back to the builder.
 
 **Fix:** Remember which API AbleCraft draws through (the one current when the first keep was made), always save and restore that API, and release the other API's context when it changed (eglMakeCurrent with NO_SURFACE and NO_CONTEXT). Needs a Linux try-out.
+- **Checked 2026-12-22 00:20 UTC (fix run 4 validation, `499a0998`): the logic is proven, not moved.** `glkeep::tests::a_plug_ins_egl_context_is_never_taken_for_ablecrafts_glx` fails when the API is picked afresh at every keep, and when the plug-in's context is not let go of. But `state`, `make_current` and `release` are test stand-ins, and the Linux calls (eglMakeCurrent, glXMakeContextCurrent) never run: try-out 727 on Linux is still needed.
