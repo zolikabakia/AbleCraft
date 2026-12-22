@@ -467,6 +467,8 @@ pub struct Granular {
     vfkey: [(f32, f32, u8); MAX_VOICES],
     /// Grain Stream's window controls for this block (tilt, flatness, spike), read once
     win: (f32, f32, f32),
+    /// which voice a new note takes (#833)
+    ages: crate::inst::Ages,
 }
 
 fn bq() -> Biquad {
@@ -490,6 +492,7 @@ impl Granular {
         let ix: std::collections::HashMap<&'static str, usize> = info.params.iter().enumerate().map(|(i, p)| (p.id, i)).collect();
         let mods = info.params.iter().map(|p| std::array::from_fn(|k| ix.get(mod_id(p.id, STUDIO_SOURCES[k].0).as_str()).map_or(NO_MOD, |&i| i as u16))).collect();
         Self {
+            ages: Default::default(),
             kind,
             p: Params::new(info),
             sr: 48000.0,
@@ -598,10 +601,9 @@ impl Granular {
                 return;
             }
         }
-        let k = self.voices[..max].iter().position(|v| !v.on).unwrap_or_else(|| {
-            // the quietest voice makes room
-            (0..max).min_by(|a, b| self.voices[*a].env.v.total_cmp(&self.voices[*b].env.v)).unwrap_or(0)
-        });
+        // (a free voice, else the one started longest ago: the quietest was a voice just started
+        // in its attack, so a chord's notes took each other's voices - #833)
+        let k = self.ages.pick(self.voices[..max].iter().map(|v| v.on));
         let r = self.rand() * 2.0 - 1.0;
         let restart = self.on("lfo_restart");
         // (the grains of the note it played go with it: they would sound on at the old pitch
@@ -1785,5 +1787,32 @@ mod no_alloc_tests {
         let i = g.ix["size"];
         let k = STUDIO_SOURCES.iter().position(|(s, _)| *s == "lfo").unwrap();
         assert_eq!(g.mods[i][k] as usize, g.ix[mod_id("size", "lfo").as_str()]);
+    }
+}
+
+/// With every voice held, a two-note chord sounds both its notes (#833: the quietest voice was
+/// taken - the one the chord's first note had just started).
+#[cfg(test)]
+mod voice_steal_tests {
+    use super::*;
+
+    #[test]
+    fn a_chord_on_full_polyphony_sounds_both_notes() {
+        let mut g = Granular::stream();
+        g.prepare(48_000.0, 512, 2);
+        let s: Vec<f32> = (0..48_000).map(|i| (i as f32 * 0.03).sin() * 0.5).collect();
+        g.set_sample(Some(Arc::new(soundcraft_dsp::SampleBuffer { sample_rate: 48_000.0, channels: vec![s] })));
+        let max = g.max_voices();
+        let mut io = vec![vec![0.0f32; 512]; 2];
+        for n in 0..max as u8 {
+            g.note_on(0, 40 + n, 100);
+        }
+        g.process(&mut io, 512);
+        assert_eq!(g.voices[..max].iter().filter(|v| v.on).count(), max, "every voice held");
+        g.note_on(0, 70, 100);
+        g.note_on(0, 74, 100);
+        g.process(&mut io, 512);
+        let notes: Vec<u8> = g.voices[..max].iter().filter(|v| v.on).map(|v| v.note).collect();
+        assert!(notes.contains(&70) && notes.contains(&74), "both chord notes sound: {notes:?}");
     }
 }

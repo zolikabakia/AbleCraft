@@ -244,20 +244,45 @@ impl AdsrK {
     }
 }
 
-/// Picks the voice for a new note: a free one, else the quietest.
-fn pick_voice(active: impl Iterator<Item = (bool, f32)>) -> usize {
-    let mut best = 0;
-    let mut best_level = f32::MAX;
-    for (i, (on, level)) in active.enumerate() {
-        if !on {
-            return i;
-        }
-        if level < best_level {
-            best_level = level;
-            best = i;
-        }
+/// Which voice a new note takes: a free one, else the one started longest ago. (The quietest
+/// was taken before, and a voice just started sits at level 0 in its attack: with every voice
+/// sounding, the second note of a chord took the voice the first had just taken, and only one
+/// new note sounded while older notes rang on - #833.) Counts the starts, without asking for
+/// memory: up to `AGES` voices, any past them counted as the oldest.
+#[derive(Clone)]
+pub(crate) struct Ages {
+    next: u64,
+    born: [u64; AGES],
+}
+const AGES: usize = 128;
+impl Default for Ages {
+    fn default() -> Self {
+        Self { next: 0, born: [0; AGES] }
     }
-    best
+}
+impl Ages {
+    /// The voice for a new note, of those whose sounding (`on`) is given in turn; marked as
+    /// started now.
+    pub(crate) fn pick(&mut self, on: impl Iterator<Item = bool>) -> usize {
+        let mut best = (u64::MAX, 0usize);
+        let mut chosen = None;
+        for (i, on) in on.enumerate() {
+            if !on {
+                chosen = Some(i);
+                break;
+            }
+            let born = self.born.get(i).copied().unwrap_or(0);
+            if born < best.0 {
+                best = (born, i);
+            }
+        }
+        let i = chosen.unwrap_or(best.1);
+        self.next += 1;
+        if let Some(b) = self.born.get_mut(i) {
+            *b = self.next;
+        }
+        i
+    }
 }
 
 macro_rules! basics {
@@ -433,10 +458,12 @@ pub struct FmSynth {
     sr: f32,
     v: [FmVoice; MAX_VOICES],
     ev: Events,
+    /// which voice a new note takes (#833)
+    ages: Ages,
 }
 impl FmSynth {
     pub fn new() -> Self {
-        Self { p: Params::new(&FM_INFO), sr: 48000.0, v: [FmVoice::default(); MAX_VOICES], ev: Events::new() }
+        Self { ages: Ages::default(), p: Params::new(&FM_INFO), sr: 48000.0, v: [FmVoice::default(); MAX_VOICES], ev: Events::new() }
     }
 }
 impl Plugin for FmSynth {
@@ -470,7 +497,7 @@ impl Plugin for FmSynth {
             io,
             frames,
             |v, note, vel| {
-                let i = pick_voice(v.iter().map(|x| (x.env.active(), x.env.level)));
+                let i = self.ages.pick(v.iter().map(|x| x.env.active()));
                 v[i] = FmVoice { note, vel: vel as f32 / 127.0, menv: 1.0, ..FmVoice::default() };
                 v[i].env.gate_on();
             },
@@ -596,12 +623,14 @@ pub struct WavetableSynth {
     /// (while no envelope moves the position), and the position it was blended for
     mix: Vec<Vec<f32>>,
     mix_at: f32,
+    /// which voice a new note takes (#833)
+    ages: Ages,
 }
 impl WavetableSynth {
     pub fn new() -> Self {
         let f = Biquad::design(FilterType::LowPass, 6000.0, 0.7, 0.0, 48000.0);
         let v = WtVoice { note: 0, vel: 0.0, ph: [0.0, 0.33, 0.66], env: Adsr::default(), f };
-        Self { p: Params::new(&WT_INFO), sr: 48000.0, tables: wt_tables(), v: vec![v; MAX_VOICES], ev: Events::new(), mix: vec![vec![0.0; TABLE_LEN]; WT_BANDS.len()], mix_at: -1.0 }
+        Self { ages: Ages::default(), p: Params::new(&WT_INFO), sr: 48000.0, tables: wt_tables(), v: vec![v; MAX_VOICES], ev: Events::new(), mix: vec![vec![0.0; TABLE_LEN]; WT_BANDS.len()], mix_at: -1.0 }
     }
 }
 fn table_read(t: &[f32], ph: f32) -> f32 {
@@ -668,7 +697,7 @@ impl Plugin for WavetableSynth {
             io,
             frames,
             |v, note, vel| {
-                let i = pick_voice(v.iter().map(|x| (x.env.active(), x.env.level)));
+                let i = self.ages.pick(v.iter().map(|x| x.env.active()));
                 v[i].note = note;
                 v[i].vel = vel as f32 / 127.0;
                 v[i].env = Adsr::default();
@@ -739,10 +768,12 @@ pub struct EPiano {
     v: [EpVoice; MAX_VOICES],
     ev: Events,
     trem: f32,
+    /// which voice a new note takes (#833)
+    ages: Ages,
 }
 impl EPiano {
     pub fn new() -> Self {
-        Self { p: Params::new(&EP_INFO), sr: 48000.0, v: [EpVoice::default(); MAX_VOICES], ev: Events::new(), trem: 0.0 }
+        Self { ages: Ages::default(), p: Params::new(&EP_INFO), sr: 48000.0, v: [EpVoice::default(); MAX_VOICES], ev: Events::new(), trem: 0.0 }
     }
 }
 impl Plugin for EPiano {
@@ -779,7 +810,7 @@ impl Plugin for EPiano {
             io,
             frames,
             |v, note, vel| {
-                let i = pick_voice(v.iter().map(|x| (x.on, x.amp)));
+                let i = self.ages.pick(v.iter().map(|x| x.on));
                 let vf = vel as f32 / 127.0;
                 v[i] = EpVoice { note, vel: vf, on: true, held: true, amp: 1.0, bell: 1.0, mi: 0.5 + 4.0 * hard * vf, ..EpVoice::default() };
             },
@@ -877,10 +908,12 @@ pub struct MalletSynth {
     sr: f32,
     v: [MalVoice; MAX_VOICES],
     ev: Events,
+    /// which voice a new note takes (#833)
+    ages: Ages,
 }
 impl MalletSynth {
     pub fn new() -> Self {
-        Self { p: Params::new(&MAL_INFO), sr: 48000.0, v: [MalVoice::default(); MAX_VOICES], ev: Events::new() }
+        Self { ages: Ages::default(), p: Params::new(&MAL_INFO), sr: 48000.0, v: [MalVoice::default(); MAX_VOICES], ev: Events::new() }
     }
 }
 impl Plugin for MalletSynth {
@@ -921,7 +954,7 @@ impl Plugin for MalletSynth {
             io,
             frames,
             |v, note, vel| {
-                let i = pick_voice(v.iter().map(|x| (x.on, x.amp[0])));
+                let i = self.ages.pick(v.iter().map(|x| x.on));
                 let vf = vel as f32 / 127.0;
                 let amps: [f32; 4] = std::array::from_fn(|k| vf * (bright * (0.4 + vf * 0.6)).powf(k as f32 * 0.5) * if k == 0 { 1.0 } else { 0.6 });
                 v[i] = MalVoice { note, on: true, held: true, ph: [0.0; 4], amp: amps, click: vf * hard, rng: 0x9E37_79B9 ^ note as u32, osc: [(1.0, 0.0); 4], rot: [(1.0, 0.0); 4], live: [false; 4] };
@@ -1008,12 +1041,14 @@ pub struct StringSynth {
     rng: u32,
     /// The pluck's noise, made here (not on the audio thread's stack)
     pluck: Vec<f32>,
+    /// which voice a new note takes (#833)
+    ages: Ages,
 }
 impl StringSynth {
     pub fn new() -> Self {
         let v = StrVoice { note: 0, on: false, held: false, buf: vec![0.0; STR_MAX], len: 100.0, w: 0, lp: 0.0, level: 0.0, quiet: 0, clean_from: 0, wrapped: true };
         let b = Biquad::design(FilterType::Peak, 220.0, 1.2, 6.0, 48000.0);
-        Self { p: Params::new(&STR_INFO), sr: 48000.0, v: vec![v; 12], ev: Events::new(), body: [b, b], rng: 0x1357_9BDF, pluck: vec![0.0; STR_MAX] }
+        Self { ages: Ages::default(), p: Params::new(&STR_INFO), sr: 48000.0, v: vec![v; 12], ev: Events::new(), body: [b, b], rng: 0x1357_9BDF, pluck: vec![0.0; STR_MAX] }
     }
 }
 impl Plugin for StringSynth {
@@ -1059,7 +1094,7 @@ impl Plugin for StringSynth {
             io,
             frames,
             |v, note, vel| {
-                let i = pick_voice(v.iter().map(|x| (x.on, x.level)));
+                let i = self.ages.pick(v.iter().map(|x| x.on));
                 let len = (sr / mtof(note as f32 + bend)).clamp(2.0, (STR_MAX - 2) as f32);
                 let x = &mut v[i];
                 let n = len as usize;
@@ -1194,11 +1229,13 @@ pub struct DrumSynth {
     rng: u32,
     hp: Biquad,
     bp: Biquad,
+    /// which voice a new note takes (#833)
+    ages: Ages,
 }
 impl DrumSynth {
     fn make(kind: DrumKind, info: &'static PluginInfo) -> Self {
         let b = Biquad::design(FilterType::HighPass, 5000.0, 0.7, 0.0, 48000.0);
-        Self { kind, info, p: Params::new(info), sr: 48000.0, v: [DrumVoice::default(); 8], ev: Events::new(), rng: 0x2468_ACE1, hp: b, bp: b }
+        Self { ages: Ages::default(), kind, info, p: Params::new(info), sr: 48000.0, v: [DrumVoice::default(); 8], ev: Events::new(), rng: 0x2468_ACE1, hp: b, bp: b }
     }
     pub fn kick() -> Self {
         Self::make(DrumKind::Kick, &KICK_INFO)
@@ -1283,7 +1320,7 @@ impl Plugin for DrumSynth {
             io,
             frames,
             |s, note, vel| {
-                let i = pick_voice(s.0.iter().map(|x| (x.on, 1.0 - x.t)));
+                let i = self.ages.pick(s.0.iter().map(|x| x.on));
                 s.0[i] = DrumVoice { on: true, t: 0.0, vel: vel as f32 / 127.0, pitch: 2f32.powf((note as f32 - 60.0) / 12.0), ph: 0.0, ph2: 0.0, mph: [0.0; 6], env: [1.0; 4] };
             },
             |_, _| {},
@@ -1876,5 +1913,31 @@ mod wt_band_tests {
         // a C3's 48 harmonics all fit: the band is the whole table
         assert_eq!(wt_band(261.6 / 48_000.0), WT_BANDS.len() - 1);
         assert_eq!(WT_BANDS[wt_band(f0 / 48_000.0)], 16, "a C6 plays the 16-harmonic band");
+    }
+}
+
+/// With every voice held, a two-note chord sounds both its notes: a new note takes the voice
+/// started longest ago, never one the chord itself just took (#833: the quietest was taken, a
+/// voice just started in its attack, so the chord's second note took the first's).
+#[cfg(test)]
+mod voice_steal_tests {
+    use super::*;
+
+    #[test]
+    fn a_chord_on_full_polyphony_sounds_both_notes() {
+        let mut s = FmSynth::new();
+        s.prepare(48_000.0, 512, 2);
+        let mut io = vec![vec![0.0f32; 512]; 2];
+        for n in 40..40 + MAX_VOICES as u8 {
+            s.note_on(0, n, 100);
+        }
+        s.process(&mut io, 512);
+        assert!(s.v.iter().all(|x| x.env.active()), "every voice held");
+        s.note_on(0, 70, 100);
+        s.note_on(0, 74, 100);
+        s.process(&mut io, 512);
+        let notes: Vec<u8> = s.v.iter().filter(|x| x.env.active()).map(|x| x.note).collect();
+        assert!(notes.contains(&70) && notes.contains(&74), "both chord notes sound: {notes:?}");
+        assert!(!notes.contains(&40) && !notes.contains(&41), "the oldest two made room: {notes:?}");
     }
 }

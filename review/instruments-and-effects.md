@@ -113,10 +113,12 @@ anything `set_param` does counts as audio-thread work.
 
 **Fix:** Restart the hold for any over-ceiling peak seen while holding, or hold the minimum `want` over the lookahead window. Test: two close peaks both come out at or below the ceiling without a flat-clipped sample.
 
-### - [ ] 833. With polyphony full, the notes of a new chord steal each other's voices while older notes ring on (Medium)
+### - [x] 833. With polyphony full, the notes of a new chord steal each other's voices while older notes ring on (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 14:05 UTC, commit `d766ddb8` (Cycle 5 medium review, part 4)
+- **Fixed:** 2026-12-22 14:34 UTC. A new note takes a free voice, else the one started longest ago (`inst::Ages`: a start counter per instrument and each voice's start number, kept without asking for memory), in place of the quietest: FM Synth, Wavetable, Electric Piano, Mallet, String, the drum synths and Duo (`src/inst.rs`, `src/inst/duo.rs`), Granular (`src/grain.rs`) and Cycle Blend (`src/cycleblend.rs`). Sound: changes only which voice is taken when every voice sounds, as the finding asks; the golden recordings are unchanged.
+- **To verify:** `inst::voice_steal_tests`, `grain::voice_steal_tests` and `cycleblend::voice_steal_tests` (`a_chord_on_full_polyphony_sounds_both_notes` each; all three fail on the old code: only one chord note sounds).
 
 `src/inst.rs:248`: `pick_voice` steals the quietest voice, and a voice just started sits at level 0 in its attack, so the chord's second note takes the voice the first note just took. `Granular::start` (min `env.v`, grain.rs:603) and CycleBlend (min `env`, cycleblend.rs:719, where every held voice is at 1.0 so slot 0 is stolen every time) do the same. FM Synth with 16 voices held, play a two-note chord: only one new note sounds.
 

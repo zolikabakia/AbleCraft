@@ -142,12 +142,14 @@ pub struct DuoSynth {
     rng: u32,
     /// the plucks' own random numbers (their noise bursts)
     prng: u32,
+    /// which voice a new note takes (#833)
+    ages: Ages,
 }
 
 impl DuoSynth {
     pub fn new() -> Self {
         let voice = DuoVoice { note: 0, id: 0, ex: None, vel: 0.0, env: Adsr::default(), m_up: false, m_lvl: 0.0, a: Eng::new(), b: Eng::new(), s1: 0.0, s2: 0.0, g: 0.1, d: 1.0, tick: 0 };
-        Self { p: Params::new(&DUO_INFO), sr: 48000.0, v: vec![voice; MAX_VOICES], ev: Events::new(), lfo_ph: 0.0, lfo_hold: 0.0, nexpr: Vec::with_capacity(128), rng: 0x1357_9bdf, prng: 0x2468_ace1 }
+        Self { ages: Ages::default(), p: Params::new(&DUO_INFO), sr: 48000.0, v: vec![voice; MAX_VOICES], ev: Events::new(), lfo_ph: 0.0, lfo_hold: 0.0, nexpr: Vec::with_capacity(128), rng: 0x1357_9bdf, prng: 0x2468_ace1 }
     }
 }
 
@@ -375,7 +377,7 @@ impl Plugin for DuoSynth {
             io,
             frames,
             |v, note, vel, id| {
-                let i = pick_voice(v.iter().map(|x| (x.env.active(), x.env.level)));
+                let i = self.ages.pick(v.iter().map(|x| x.env.active()));
                 let x = &mut v[i];
                 x.note = note;
                 x.id = id;

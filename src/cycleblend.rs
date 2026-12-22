@@ -458,11 +458,13 @@ pub struct CycleBlend {
     /// the sustain pedal (CC 64): down, and the notes it holds
     pedal: bool,
     pedal_held: Vec<(u8, u32)>,
+    /// which voice a new note takes (#833)
+    ages: crate::inst::Ages,
 }
 
 impl CycleBlend {
     pub fn new() -> Self {
-        Self { p: Params::new(&CB_INFO), sr: 48_000.0, src: [None, None], pending: [None, None], live: false, target: 0, v: [Voice::default(); VOICES], events: Vec::with_capacity(crate::inst::queue_room(CB_NOTES)), bend: 0.0, bend_norm: 0.0, bend_range: 2.0, rpn: 0, pedal: false, pedal_held: Vec::with_capacity(128) }
+        Self { ages: Default::default(), p: Params::new(&CB_INFO), sr: 48_000.0, src: [None, None], pending: [None, None], live: false, target: 0, v: [Voice::default(); VOICES], events: Vec::with_capacity(crate::inst::queue_room(CB_NOTES)), bend: 0.0, bend_norm: 0.0, bend_range: 2.0, rpn: 0, pedal: false, pedal_held: Vec::with_capacity(128) }
     }
     fn g(&self, id: &str) -> f32 {
         self.p.get(id).unwrap_or(0.0)
@@ -716,7 +718,9 @@ impl Plugin for CycleBlend {
                 if vel == 0 {
                     self.v.iter_mut().filter(|v| v.on && v.held && v.note == note).for_each(|v| v.held = false);
                 } else {
-                    let slot = self.v.iter().position(|v| !v.on).unwrap_or_else(|| (0..VOICES).min_by(|a, b| self.v[*a].env.total_cmp(&self.v[*b].env)).unwrap_or(0));
+                    // (a free voice, else the one started longest ago: every held voice sits at
+                    // 1.0, so the quietest was always slot 0 - #833)
+                    let slot = self.ages.pick(self.v.iter().map(|v| v.on));
                     self.v[slot] = Voice { on: true, held: true, note, vel: vel as f32 / 127.0, env: 1.0, ratio: 1.0, amp: 1.0, ..Voice::default() };
                 }
                 k += 1;
@@ -1128,5 +1132,31 @@ mod background_analysis_tests {
         }
         assert!(cb.src[0].is_some() && cb.pending[0].is_none(), "taken up when ready");
         assert!(Arc::ptr_eq(cb.src[0].as_ref().unwrap(), &analysis_of(&s)), "the one kept for the sample");
+    }
+}
+
+/// With every voice held, a two-note chord sounds both its notes (#833: every held voice sits at
+/// level 1.0, so the "quietest" was slot 0 each time and the chord's notes took each other's).
+#[cfg(test)]
+mod voice_steal_tests {
+    use super::*;
+
+    #[test]
+    fn a_chord_on_full_polyphony_sounds_both_notes() {
+        let mut c = CycleBlend::new();
+        c.prepare(48_000.0, 512, 2);
+        let sine: Vec<f32> = (0..48_000).map(|i| (i as f32 * std::f32::consts::TAU * 220.0 / 48_000.0).sin() * 0.5).collect();
+        c.set_sample(Some(Arc::new(soundcraft_dsp::SampleBuffer { sample_rate: 48_000.0, channels: vec![sine] }) as Arc<dyn SampleSource>));
+        let mut io = vec![vec![0.0f32; 512]; 2];
+        for n in 0..VOICES as u8 {
+            c.note_on(0, 40 + n, 100);
+        }
+        c.process(&mut io, 512);
+        assert_eq!(c.v.iter().filter(|v| v.on).count(), VOICES, "every voice held");
+        c.note_on(0, 70, 100);
+        c.note_on(0, 74, 100);
+        c.process(&mut io, 512);
+        let notes: Vec<u8> = c.v.iter().filter(|v| v.on).map(|v| v.note).collect();
+        assert!(notes.contains(&70) && notes.contains(&74), "both chord notes sound: {notes:?}");
     }
 }
