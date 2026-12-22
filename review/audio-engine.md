@@ -49,10 +49,12 @@ count a busy lock as an input underrun.
 
 **Fix:** Pass the sidechain bus (or the key) into `kit_with_pad_fx` and run devices with `sc_src` through `keyed_sidechain`/`run_keyed` as `process_rack` does; walk `kit_returns` in `sidechains_deep`. Test: a keyed compressor in a kit return ducks under its key track.
 
-### - [ ] 824. Changing a Chord or Scale effect while a key is held leaves notes hanging (Medium)
+### - [x] 824. Changing a Chord or Scale effect while a key is held leaves notes hanging (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 13:25 UTC, commit `8b5b37d3` (Cycle 5 medium review, part 1)
+- **Fixed:** 2026-12-22 14:47 UTC. Chord and Scale remember what each held key's note-on became (`MidiFxState::became`, by id - or by key for a note without one - with room kept when the device is made, so the audio thread asks for no memory); a note-off ends those notes rather than what the settings in force would make (`midi_fx_apply`, now given the device's state at every caller, `src/engine.rs`).
+- **To verify:** `engine::midi_rack_tests::a_held_key_ends_what_chord_or_scale_made_of_it` (a 4-tone chord switched to 3 tones while held; Scale's root moved under an id-less note; each half fails with the record off: a note keeps sounding).
 
 `src/engine.rs:1653`: `midi_fx_apply` builds note-offs from the settings in force now, not those the note-on used. In `midi_chord` every chord tone shares the key's id, so after a switch to a chord with fewer tones `deliver_notes` ends one tone per note-off and the rest drone. `midi_scale` (line 1626) snaps the note-off to wherever the new root, scale or transpose puts it, so a note without an id (a pad clicked on screen) or one sent to hardware by `send_midi_out` (by pitch) gets its note-off on the wrong key. #703 fixed this for `midi_pitch` only.
 

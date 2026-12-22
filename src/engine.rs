@@ -92,6 +92,10 @@ struct DevRt {
 /// held key was given (so its note-off finds the same pitch).
 #[derive(Default)]
 struct MidiFxState {
+    /// Chord and Scale: what each held key's note-on became (key, id, how many, the pitches),
+    /// so its note-off ends those notes, whatever the settings are by then (#824). Room kept
+    /// when the device is made; a key past it is let go by the settings in force.
+    became: Vec<(u8, u32, u8, [u8; 8])>,
     pending: Vec<(u64, Ev)>,
     held: Vec<(u8, u8)>,
     next_step: Option<u64>,
@@ -122,6 +126,22 @@ struct MidiFxState {
 }
 
 impl MidiFxState {
+    /// Remembers what the note-on of `key` (with `id`) became, if there is room.
+    fn keep_became(&mut self, key: u8, id: u32, out: &[u8]) {
+        if self.became.len() < self.became.capacity() {
+            let mut a = [0u8; 8];
+            let n = out.len().min(8);
+            a[..n].copy_from_slice(&out[..n]);
+            self.became.push((key, id, n as u8, a));
+        }
+    }
+    /// What the note-on of `key` (by `id`, or by the key for a note without one) became, taken
+    /// off the record.
+    fn take_became(&mut self, key: u8, id: u32) -> Option<(u8, [u8; 8])> {
+        let i = self.became.iter().position(|b| if id != 0 { b.1 == id && b.0 == key } else { b.1 == 0 && b.0 == key })?;
+        let b = self.became.swap_remove(i);
+        Some((b.2, b.3))
+    }
     /// Everything a timed MIDI effect holds or waits to play, gone without sending anything
     /// (at Stop, where every instrument lets its notes go anyway). Keeps the lists' memory.
     fn forget_notes(&mut self) {
@@ -1580,7 +1600,7 @@ impl Rt {
 
 /// One MIDI effect applied to a chunk's note events. Every transform maps a note-off
 /// exactly like its note-on, so notes never hang.
-fn midi_fx_apply(kind: &str, p: &dyn Plugin, song: &Song, frame0: u64, evs: &mut Vec<Ev>) {
+fn midi_fx_apply(kind: &str, p: &dyn Plugin, song: &Song, frame0: u64, evs: &mut Vec<Ev>, st: &mut MidiFxState) {
     let g = |id: &str| p.param(id).unwrap_or(0.0);
     let clamp = |v: i32| v.clamp(0, 127) as u8;
     match kind {
@@ -1624,7 +1644,19 @@ fn midi_fx_apply(kind: &str, p: &dyn Plugin, song: &Song, frame0: u64, evs: &mut
                 (song.key as i32, crate::model::SCALES.get(song.scale as usize).map(|s| s.1).unwrap_or(&[]))
             };
             for e in evs.iter_mut() {
+                // (a note-off goes where its note-on went: snapped by the settings now, a root,
+                // scale or transpose changed while the key was held moved it to another key - #824)
+                if !e.on
+                    && let Some((n, out)) = st.take_became(e.pitch, e.id)
+                    && n > 0 {
+                        e.pitch = out[0];
+                        continue;
+                    }
+                let key = e.pitch;
                 e.pitch = snap_to_scale(e.pitch as i32 + t, root, steps, dir);
+                if e.on {
+                    st.keep_became(key, e.id, &[e.pitch]);
+                }
             }
         }
         "midi_chord" => {
@@ -1652,6 +1684,22 @@ fn midi_fx_apply(kind: &str, p: &dyn Plugin, song: &Song, frame0: u64, evs: &mut
             let played = evs.len();
             for k in 0..played {
                 let e = evs[k];
+                // (a note-off ends the tones its note-on made: by the chord in force now, a
+                // switch to a chord of fewer tones left the others droning - #824)
+                if !e.on
+                    && let Some((n, out)) = st.take_became(e.pitch, e.id) {
+                        for &p in &out[..n as usize] {
+                            evs.push(Ev { offset: e.offset, on: false, pitch: p, vel: 0, id: e.id });
+                        }
+                        continue;
+                    }
+                if e.on {
+                    let mut out = [0u8; 8];
+                    for (o, s) in out.iter_mut().zip(&shifts[..ns]) {
+                        *o = clamp(e.pitch as i32 + s);
+                    }
+                    st.keep_became(e.pitch, e.id, &out[..ns]);
+                }
                 for s in &shifts[..ns] {
                     let v = if e.on { ((e.vel as f32 * vk).round() as i32).clamp(1, 127) as u8 } else { 0 };
                     evs.push(Ev { offset: e.offset, on: e.on, pitch: clamp(e.pitch as i32 + s), vel: v, id: e.id });
@@ -1767,7 +1815,7 @@ fn chain_note_offs(ch: &mut ChainRt, events: &[Ev], ctl: &[Ctl], notes: NoteCtx,
             // a plain MIDI effect (Chord...) makes its note-offs as it made its notes: one per
             // chord tone, not one for the key alone (#577)
             if dv.on && !evs.is_empty() {
-                midi_fx_apply(&dv.kind, &*dv.plugin, song, frame0, &mut evs);
+                midi_fx_apply(&dv.kind, &*dv.plugin, song, frame0, &mut evs, &mut dv.mfx);
             }
         } else if dv.instrument && (!evs.is_empty() || !ctl.is_empty()) {
             // (the block's controllers too: a pedal lifted while the chain is muted - #578)
@@ -4338,7 +4386,7 @@ impl Rt {
                     // these keep working between notes (an arpeggio, echoes, held lengths)
                     midi_fx_timed_apply(&d.kind, &*d.plugin, &mut d.mfx, song.tempo, self.sr, frame0, n, &mut tr.events);
                 } else if !tr.events.is_empty() {
-                    midi_fx_apply(&d.kind, &*d.plugin, &song, frame0, &mut tr.events);
+                    midi_fx_apply(&d.kind, &*d.plugin, &song, frame0, &mut tr.events, &mut d.mfx);
                 }
             }
             // MIDI To an external port: the notes go out to the synth on the track's channel;
@@ -5390,7 +5438,7 @@ fn sync_devices_from(old: &mut Vec<DevRt>, devices: &[Device], sr: f32, offline:
                         }
                         let instrument = p.info().is_instrument;
                         let scope = if crate::fx::wants_scope(&d.kind) { vec![0.0; SCOPE_LEN] } else { vec![] };
-                        let mut dr = DevRt { sounding: Vec::with_capacity(if instrument { 128 } else { 0 }), retiring: None, quiet: 0, uid: d.uid, kind: d.kind.clone(), hit_chain: None, returns: vec![], kit_sep: vec![], sc_src: None, sc_lag: 0, sc_line: vec![], sc_pos: 0, kit_lag: vec![], work: vec![], faulted: false, retry_failed: false, hq, plugin: p, instrument, on: true, cache: vec![], sample_ptr: 0, scope, scope_pos: 0, gr: 0.0, peak: 0.0, peak_lr: [0.0; 2], points: Vec::with_capacity(96), mfx: MidiFxState { echo_copies: if d.kind == "midi_echo" { Vec::with_capacity(256) } else { vec![] }, ..Default::default() }, mod_targets: vec![], mod_phase: 0.0, mod_env: 0.0, mod_out: 0.0, mod_src: [0.0, 0.0, 0.5, 0.0, 0.0, 0.0], mod_stage: 0, mod_held: 0, chains: vec![], macro_maps: vec![] };
+                        let mut dr = DevRt { sounding: Vec::with_capacity(if instrument { 128 } else { 0 }), retiring: None, quiet: 0, uid: d.uid, kind: d.kind.clone(), hit_chain: None, returns: vec![], kit_sep: vec![], sc_src: None, sc_lag: 0, sc_line: vec![], sc_pos: 0, kit_lag: vec![], work: vec![], faulted: false, retry_failed: false, hq, plugin: p, instrument, on: true, cache: vec![], sample_ptr: 0, scope, scope_pos: 0, gr: 0.0, peak: 0.0, peak_lr: [0.0; 2], points: Vec::with_capacity(96), mfx: MidiFxState { echo_copies: if d.kind == "midi_echo" { Vec::with_capacity(256) } else { vec![] }, became: if d.kind == "midi_chord" || d.kind == "midi_scale" { Vec::with_capacity(128) } else { vec![] }, ..Default::default() }, mod_targets: vec![], mod_phase: 0.0, mod_env: 0.0, mod_out: 0.0, mod_src: [0.0, 0.0, 0.5, 0.0, 0.0, 0.0], mod_stage: 0, mod_held: 0, chains: vec![], macro_maps: vec![] };
                         if trust_plugin {
                             // (the Set's own values count as already sent: the restored patch is
                             // the plug-in's truth, and those values - its defaults when it was
@@ -6165,7 +6213,7 @@ fn apply_midi_rack(d: &mut DevRt, events: &mut Vec<Ev>, song: &Song, sr: f32, fr
             if midi_fx_timed(&dv.kind) {
                 midi_fx_timed_apply(&dv.kind, &*dv.plugin, &mut dv.mfx, song.tempo, sr, frame0, n, &mut evs);
             } else if !evs.is_empty() {
-                midi_fx_apply(&dv.kind, &*dv.plugin, song, frame0, &mut evs);
+                midi_fx_apply(&dv.kind, &*dv.plugin, song, frame0, &mut evs, &mut dv.mfx);
             }
         }
         if silent {
@@ -6283,7 +6331,7 @@ fn process_rack(d: &mut DevRt, events: &[Ev], ctl: &[Ctl], notes: NoteCtx, buf: 
                 if midi_fx_timed(&dv.kind) {
                     midi_fx_timed_apply(&dv.kind, &*dv.plugin, &mut dv.mfx, song.tempo, sr, frame0, n, &mut evs);
                 } else if !evs.is_empty() {
-                    midi_fx_apply(&dv.kind, &*dv.plugin, song, frame0, &mut evs);
+                    midi_fx_apply(&dv.kind, &*dv.plugin, song, frame0, &mut evs, &mut dv.mfx);
                 }
                 continue;
             }
@@ -7850,12 +7898,12 @@ mod midi_fx_tests {
         let song = Song::empty();
         let ev = |on: bool, pitch: u8| Ev { offset: 0, on, pitch, vel: if on { 100 } else { 0 }, id: 7 };
         let mut evs = vec![ev(true, 60), ev(true, 80)];
-        midi_fx_apply("midi_pitch", &*p, &song, 0, &mut evs);
+        midi_fx_apply("midi_pitch", &*p, &song, 0, &mut evs, &mut MidiFxState::default());
         assert_eq!(evs.iter().map(|e| (e.on, e.pitch)).collect::<Vec<_>>(), [(true, 60)], "a note-on outside is dropped");
         // the range lowered under the held note
         p.set_param("highest", 55.0);
         let mut evs = vec![ev(false, 60)];
-        midi_fx_apply("midi_pitch", &*p, &song, 0, &mut evs);
+        midi_fx_apply("midi_pitch", &*p, &song, 0, &mut evs, &mut MidiFxState::default());
         assert_eq!(evs.iter().map(|e| (e.on, e.pitch)).collect::<Vec<_>>(), [(false, 60)], "the held note's note-off still comes");
     }
 
@@ -9704,7 +9752,7 @@ mod routing_engine_tests {
                 p.set_param(k, *v);
             }
             let mut evs = evs;
-            super::midi_fx_apply(kind, &*p, &s, 0, &mut evs);
+            super::midi_fx_apply(kind, &*p, &s, 0, &mut evs, &mut MidiFxState::default());
             evs
         };
         // Chord: a Minor 7 type stacks 3, 7 and 10 above the note
@@ -11096,6 +11144,40 @@ mod midi_rack_tests {
         rt.live.push(LiveEv { track: uid, on: true, pitch: 60, vel: 110, id: 0 });
         rt.render(24_000);
         assert!(rt.out.iter().fold(0f32, |m, v| m.max(v.abs())) > 1e-3);
+    }
+
+    /// A held key's note-off ends what its note-on became, whatever Chord or Scale is set to by
+    /// then: a 4-tone chord switched to 3 tones while held ends all four; a note without an id
+    /// held while Scale's root moves ends on the key it sounded (#824: the note-offs followed
+    /// the new settings and left notes hanging).
+    #[test]
+    fn a_held_key_ends_what_chord_or_scale_made_of_it() {
+        let run = |fx: &str, set: &[(&str, f32)], change: (&str, f32), id: u32| -> Vec<u8> {
+            let mut s = Song::empty();
+            let a = s.add_track(TrackKind::Midi, 0);
+            let mut d = s.device(fx).expect("fx");
+            for &(k, v) in set {
+                d.set(k, v);
+            }
+            s.tracks[a].devices = vec![d, s.device("subtractive_synth").unwrap()];
+            s.tracks[a].monitor = 0;
+            s.fix();
+            let uid = s.tracks[a].uid;
+            let mut rt = Rt::new(&s, 48_000.0);
+            rt.play();
+            rt.live.push(LiveEv { track: uid, on: true, pitch: 61, vel: 110, id });
+            rt.render(4_800);
+            let tr = rt.tracks.get_mut(&uid).unwrap();
+            assert!(!tr.devs[1].sounding.is_empty(), "{fx}: the key sounds");
+            tr.devs[0].plugin.set_param(change.0, change.1);
+            rt.live.push(LiveEv { track: uid, on: false, pitch: 61, vel: 0, id });
+            rt.render(4_800);
+            rt.tracks[&uid].devs[1].sounding.iter().map(|&(p, _)| p).collect()
+        };
+        let left = run("midi_chord", &[("type", 3.0)], ("type", 1.0), 7);
+        assert!(left.is_empty(), "the 4-tone chord ended whole after a switch to 3 tones: {left:?} still sound");
+        let left = run("midi_scale", &[("own", 1.0), ("root", 0.0), ("scale", 0.0)], ("root", 2.0), 0);
+        assert!(left.is_empty(), "the scaled note without an id ended on its own key: {left:?} still sound");
     }
 
     /// A MIDI Effect Rack inside an instrument rack's chain changes the notes for the instrument
