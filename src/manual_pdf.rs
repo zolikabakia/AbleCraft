@@ -463,6 +463,26 @@ impl Layout {
         self.y -= 6.0;
     }
 
+    /// A block quote: its lines indented with a grey bar beside them, kept on one page when it
+    /// fits on one; a longer one gets a bar on each page beside its lines there. (The bar was
+    /// drawn from where the quote began to where it ended, whatever page each was on: one
+    /// pushed to a new page got a bar down most of the page, or none - #840.)
+    fn quote(&mut self, runs: &[Run]) {
+        let (width, size, lead) = (TEXT_W - 14.0, 10.0, 13.5);
+        let h = self.count_lines(runs, width, size) as f32 * lead;
+        self.need(h.min(TOP - BOTTOM));
+        let (p0, top) = (self.pages.len() - 1, self.y);
+        self.flow(runs, MARGIN + 14.0, width, size, lead, 0.3);
+        let (p1, bottom) = (self.pages.len() - 1, self.y);
+        for k in p0..=p1 {
+            let y0 = if k == p0 { top } else { TOP };
+            let y1 = if k == p1 { bottom } else { BOTTOM };
+            let bar = format!("0.75 G 2 w {:.2} {:.2} m {:.2} {:.2} l S\n", MARGIN + 4.0, y0 - 2.0, MARGIN + 4.0, y1 + 2.0);
+            self.pages[k].ops.extend_from_slice(bar.as_bytes());
+        }
+        self.y -= 3.0;
+    }
+
     /// One chapter's Markdown, from a new page.
     fn chapter(&mut self, title: &str, text: &str) {
         self.new_page();
@@ -537,13 +557,7 @@ impl Layout {
                 self.rule(MARGIN, self.y - 4.0, PAGE_W - MARGIN, 0.75, 0.6);
                 self.y -= 10.0;
             } else if let Some(q) = t.strip_prefix('>') {
-                let top = self.y;
-                self.flow(&inline(q.trim(), REGULAR), MARGIN + 14.0, TEXT_W - 14.0, 10.0, 13.5, 0.3);
-                let bottom = self.y;
-                if (self.pages.len() - 1) == page || top > bottom {
-                    self.op(&format!("0.75 G 2 w {:.2} {:.2} m {:.2} {:.2} l S\n", MARGIN + 4.0, top - 2.0, MARGIN + 4.0, bottom + 2.0));
-                }
-                self.y -= 3.0;
+                self.quote(&inline(q.trim(), REGULAR));
             } else if let Some((marker, item)) = list_item(line) {
                 let indent = (line.len() - line.trim_start().len()) as f32 / 2.0 * 12.0;
                 let x = MARGIN + 6.0 + indent;
@@ -807,6 +821,41 @@ mod tests {
 #[cfg(test)]
 mod measure_tests {
     use super::*;
+
+    /// A block quote coming near a page's end: wherever it lands, each bar runs beside the
+    /// quote's own lines on its page - one pushed to a new page got a bar down most of the page,
+    /// or none (#840).
+    #[test]
+    fn a_quote_near_a_page_break_has_its_bar_beside_its_lines() {
+        let num = |w: &str| w.parse::<f32>().unwrap_or(f32::NAN);
+        for filler in 30..70 {
+            let mut md = String::new();
+            for k in 0..filler {
+                md.push_str(&format!("Paragraph {k} of the filler.\n\n"));
+            }
+            md.push_str("> A quote long enough to take three or four lines of the page, so that it can cross the page's end when it comes near it, and its bar has to follow its lines there and nowhere else at all.\n");
+            let mut l = Layout::new();
+            l.chapter("Quotes", &md);
+            let mut seen = 0;
+            for (k, pg) in l.pages.iter().enumerate() {
+                let ops = String::from_utf8_lossy(&pg.ops).to_string();
+                // the quote's lines: text set at its indent
+                let lines: Vec<f32> = ops.lines().filter_map(|o| o.split(" Tf ").nth(1)).filter(|rest| rest.starts_with(&format!("{:.2} ", MARGIN + 14.0))).filter_map(|rest| rest.split(' ').nth(1).map(num)).collect();
+                let bars: Vec<(f32, f32)> = ops.lines().filter(|o| o.starts_with("0.75 G 2 w ")).map(|o| {
+                    let w: Vec<&str> = o.split(' ').collect();
+                    (num(w[5]), num(w[8]))
+                }).collect();
+                assert_eq!(bars.is_empty(), lines.is_empty(), "filler {filler}, page {k}: a bar where the quote's lines are, and only there ({} lines, {bars:?})", lines.len());
+                if let (Some(hi), Some(lo)) = (lines.iter().copied().reduce(f32::max), lines.iter().copied().reduce(f32::min)) {
+                    for (a, b) in &bars {
+                        assert!(*a <= hi + 16.0 && *b >= lo - 6.0, "filler {filler}, page {k}: the bar {a}..{b} runs past the lines {lo}..{hi}");
+                    }
+                    seen += 1;
+                }
+            }
+            assert!(seen >= 1, "filler {filler}: the quote is set");
+        }
+    }
 
     #[test]
     fn a_cell_is_measured_as_it_is_drawn() {

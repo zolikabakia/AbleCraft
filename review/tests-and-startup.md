@@ -27,10 +27,12 @@ result is returned or logged, and buffered log lines can be lost.
 **Fix:** Start logging only after `single::claim` returns First or Beside, and for Mode::Mcp only when it serves on its own.
 - **Re-checked 2026-12-20 21:20 UTC (validation of fix run 1, `6800a772`):** the helper is proven (removing `Mode::Window | Mode::Mcp(_)` from `logs_from_the_start` fails the test), but the later `start_logging()` calls in `main()` are not covered by any test; the by-hand check with logs on is still needed.
 
-### - [ ] 840. A block quote that crosses a page break in the PDF manual gets a bar down most of the page, or none (Low)
+### - [x] 840. A block quote that crosses a page break in the PDF manual gets a bar down most of the page, or none (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 14:40 UTC, commit `ce01cb8d` (Cycle 5 medium review, part 7)
+- **Fixed:** 2026-12-22 22:43 UTC. Block quotes are set by `Layout::quote`: it measures the quote first (`count_lines`) and keeps it on one page when it fits on one (`need`), and draws a bar on each page it lands on, beside its lines there (the first page from where it starts, the last down to where it ends) (src/manual_pdf.rs).
+- **To verify:** `manual_pdf::measure_tests::a_quote_near_a_page_break_has_its_bar_beside_its_lines` (a 3-4 line quote after 30 to 69 filler paragraphs: each page with its lines has a bar beside them and no other page has one; on the old code a split quote had no bar on its first page).
 
 `src/manual_pdf.rs:543`: The check `(self.pages.len() - 1) == page || top > bottom` compares with the chapter's first page, not the page the quote started on, so `top` (old page) and `bottom` (new page) get mixed: on a chapter's first page a quote pushed to a new page gets a 2 pt bar from y=83 to y=759; on later pages it gets no bar.
 
