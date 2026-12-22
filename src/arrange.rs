@@ -1961,8 +1961,26 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
                 let (_, outside) = Self::split_range(&self.song.tracks[t].arrangement, a, b);
                 self.song.tracks[t].arrangement = outside;
             }
+            // the track's automation inside the selection moves with its clips, as a clip drag's
+            // does (Lock Envelopes off; along its own track only, as there - #540), taking the
+            // place of what was where it lands (#858: it stayed behind)
+            if !self.lock_envelopes && dt == 0 && d.abs() > 1e-12 {
+                for &(t, _, _) in &carried {
+                    for lane in &mut self.song.tracks[t].auto {
+                        let (inside, rest): (Vec<AutoPoint>, Vec<AutoPoint>) = lane.points.iter().partition(|p| p.beat >= a - 1e-9 && p.beat < b - 1e-9);
+                        if inside.is_empty() {
+                            continue;
+                        }
+                        lane.points = rest.into_iter().filter(|p| !(p.beat >= a + d - 1e-9 && p.beat < b + d - 1e-9)).collect();
+                        lane.points.extend(inside.into_iter().map(|p| AutoPoint { beat: (p.beat + d).max(0.0), ..p }));
+                        lane.points.sort_by(|x, y| x.beat.total_cmp(&y.beat));
+                    }
+                }
+            }
         }
+        let mut landed: Vec<usize> = vec![];
         for (_, to, pieces) in carried {
+            landed.push(to);
             for mut p in pieces {
                 p.start += d;
                 // (a copy is a clip of its own; a moved piece stays the same clip)
@@ -1973,6 +1991,11 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
                 self.song.tracks[to].arrangement = outside;
                 self.song.tracks[to].arrangement.push(p);
             }
+        }
+        // (each lane where pieces landed in start order, as every other edit leaves it: drawing,
+        // picking by number and next/previous clip count on it - #855)
+        for t in landed {
+            self.song.tracks[t].arrangement.sort_by(|x, y| x.start.total_cmp(&y.start));
         }
         // the selection where it landed
         let moved: Vec<usize> = src.iter().filter(|t| order.contains(t)).filter_map(|&t| dest_of(t)).collect();
@@ -4130,6 +4153,32 @@ mod time_selection_tests {
         for &m in &members {
             assert_eq!(spans(&app, m), vec![(0.0, 8.0)], "{}", app.status);
         }
+    }
+
+    /// The time selection 10..12 moved to 0 on its track: the lane stays in start order (the
+    /// piece went on the end - #855), and the track's automation inside it moves with it, in
+    /// place of what was where it lands (it stayed behind - #858).
+    #[test]
+    fn a_moved_time_selection_keeps_the_lane_in_order_and_takes_its_automation() {
+        let mut app = App::for_tests();
+        app.song = crate::model::Song::empty();
+        let t = app.song.add_track(TrackKind::Midi, 0);
+        app.song.fix();
+        for (at, name) in [(0.0, "A"), (4.0, "B"), (10.0, "C")] {
+            app.song.tracks[t].arrangement.push(ArrClip::new(at, 2.0, crate::model::Clip::midi(name, [200, 120, 40], 2.0)));
+        }
+        let pt = |beat: f64, value: f32| AutoPoint { beat, value, curve: 0.0 };
+        app.song.tracks[t].auto = vec![AutoLane { target: AutoTarget::Volume, points: vec![pt(0.5, 0.5), pt(6.0, 0.6), pt(10.0, 0.2), pt(11.0, 0.8)], unlinked: 0.0 }];
+        app.view = crate::app::View::Arrange;
+        app.changed();
+        app.finish_edit();
+        app.arr_sel = Some((10.0, 12.0, t, t));
+        app.move_arr_range(-10.0, 0, false);
+        let starts: Vec<f64> = app.song.tracks[t].arrangement.iter().map(|c| c.start).collect();
+        assert_eq!(starts, vec![0.0, 4.0], "C in A's place, the lane in order: {}", app.status);
+        assert_eq!(app.song.tracks[t].arrangement[0].clip.name, "C");
+        let pts: Vec<(f64, f32)> = app.song.tracks[t].auto[0].points.iter().map(|p| (p.beat, p.value)).collect();
+        assert_eq!(pts, vec![(0.0, 0.2), (1.0, 0.8), (6.0, 0.6)], "the ramp moved with C, in place of the point there");
     }
 
     fn run(s: &mut S, events: Vec<Event>) {

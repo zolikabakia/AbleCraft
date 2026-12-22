@@ -158,10 +158,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** When `bars` is given and the clip doesn't loop, also set `end_marker` (to 0 or the new length); check every path that sets a clip's length from an assistant (grep `length =` in mcp.rs). Test: the clip above plays its notes up to beat 15.
 
-### - [ ] 855. Moving or copying the Arrangement time selection leaves the destination lanes out of start order (Low)
+### - [x] 855. Moving or copying the Arrangement time selection leaves the destination lanes out of start order (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-22 22:09 UTC. `move_arr_range` sorts each lane where pieces landed by start once they are all in (src/arrange.rs).
+- **To verify:** `arrange::time_selection_tests::a_moved_time_selection_keeps_the_lane_in_order_and_takes_its_automation` (clips at 0, 4 and 10; 10..12 moved to 0: the lane is [0, 4]; [4, 0] on the old code).
 
 `src/arrange.rs:1966`: `move_arr_range` pushes each landed piece onto the end of `arrangement` and never sorts; `replace_range`, `comp_take`, the als loader and the demos all sort, and index-based selection, drawing order, `lane_span` and next/previous-clip logic expect it.
 
@@ -176,10 +178,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** Use `stop_if_playing` in all of them (and take the engine lock once in it so check and stop can't race); grep for other `rv.playing` + `stop()` pairs. Test: with the engine stopped but rv.playing still true, each path leaves the insert marker.
 
-### - [ ] 858. Moving the Arrangement time selection moves the clips but leaves their track automation behind (Medium)
+### - [x] 858. Moving the Arrangement time selection moves the clips but leaves their track automation behind (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-22 22:09 UTC. In `move_arr_range` (not a copy, Lock Envelopes off) each source track's automation points inside the selection move by the same beats, taking the place of the points where they land. One difference from the Fix line: as a clip drag's automation (#540), they move along their own track only; a move to other tracks leaves them, since a device's lane has no counterpart on another track (src/arrange.rs).
+- **To verify:** `arrange::time_selection_tests::a_moved_time_selection_keeps_the_lane_in_order_and_takes_its_automation` (a Volume ramp at 10-11 under the selection moves to 0-1 and the point that was at 0.5 goes; unchanged on the old code).
 
 `src/arrange.rs:1920`: `move_arr_range`'s doc says everything inside the selection moves, but it never calls `record_clip_automation`/`move_clip_automation`, which clip drags use (#723). A clip with a volume ramp moved from bar 0 to bar 8 plays under the old automation.
 

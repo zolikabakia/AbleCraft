@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 781 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 58 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 60 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 61 | Nothing to verify yet |
+| Open, not fixed (here) | 59 | Nothing to verify yet |
 | Numbered findings | 903 | 781 fully verified (86 %) |
 
 Separately:
@@ -267,7 +267,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
 move the finding to `FIXED.md`. On 2026-12-20 the list holds 5 High, 48 Medium and 68 Low findings
-and 1 Info: 61 open, 3 fixed in part and 58 fixed and not yet verified
+and 1 Info: 59 open, 3 fixed in part and 60 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -304,13 +304,13 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 838 | Interface | Medium | Capture MIDI and Session Record put a clip into a frozen MIDI track, lost at Unfreeze (#669/#672 again) | Fixed, not yet verified | 2026-12-22 14:30 | 2026-12-22 18:54 |  |
 | 841 | Interface | Medium | An assistant's set_clip_notes with bars on a non-looping clip with an End marker still stops at the old marker (#740 again) | Open (held back: #740 again) | 2026-12-22 17:20 |  |  |
 | 856 | Interface | Medium | Mapped Play, clock Stop, Network Sync stop and toggle_play still stop on a stale 'playing' and send the playhead home (#804/#805 again) | Open (held back: #804/#805 again) | 2026-12-22 18:00 |  |  |
-| 858 | Interface | Medium | Moving the Arrangement time selection moves the clips but leaves their track automation behind | Open | 2026-12-22 18:00 |  |  |
+| 858 | Interface | Medium | Moving the Arrangement time selection moves the clips but leaves their track automation behind | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-22 22:09 |  |
 | 860 | Interface | Medium | The rack's chain list can edit the wrong chain or crash after an earlier edit in the same pass (#726 again: its fix covers device tabs) | Open (held back: #726 again) | 2026-12-22 18:00 |  |  |
 | 424 | Interface | Low | An effect added to an empty drum pad names its chain after the wrong note | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 17:16 |  |
 | 531 | Interface | Low | Velocity Ramp uses the old values on the frame they are dragged or reset | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
 | 603 | Interface | Low | Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open | Fixed, not yet verified | 2026-12-12 13:06 | 2026-12-13 01:30 |  |
 | 826 | Interface | Low | wait_for_change wakes on an assistant's own launches, transport moves and selections (#497 again) | Fixed, not yet verified | 2026-12-22 13:40 | 2026-12-22 18:20 |  |
-| 855 | Interface | Low | Moving or copying the Arrangement time selection leaves the destination lanes out of start order | Open | 2026-12-22 18:00 |  |  |
+| 855 | Interface | Low | Moving or copying the Arrangement time selection leaves the destination lanes out of start order | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-22 22:09 |  |
 | 861 | Interface | Low | Favorited tunings and template tracks never appear under Favorites, and a template track shares its key with a library clip (#683 again) | Open (held back: #683 again) | 2026-12-22 18:00 |  |  |
 | 862 | Interface | Low | The clip panel's Loop Length can show an impossible value such as 0. 3. 4 | Open | 2026-12-22 18:00 |  |  |
 | 863 | Interface | Low | Dragging the Pitch box can move a note twice when the selection holds it twice | Open | 2026-12-22 18:00 |  |  |
