@@ -202,10 +202,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** `#[inline] fn lagged_key(d, k, n) -> Vec<Vec<f32>>` used by both (same fallback, no new allocation); move the stray paragraph onto run_keyed. Check: the sidechain key tests and playing_asks_for_no_memory.
 
-### - [ ] 884. split_pan_mix is used only by its test; the real mixer has its own copy (Low)
+### - [x] 884. split_pan_mix is used only by its test; the real mixer has its own copy (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-22 23:39 UTC. As the Fix line: `split_pan_mix` is deleted (nothing added to the per-sample loop) and `split_pan_places_each_channel_on_its_own` now renders a one-track Set (0.5 left, 0.25 right) through the engine with Split Stereo Pan at (-1, 1), (1, -1) and (-1, -1), and off at pan 0.5, checking the output's left and right (src/engine.rs).
+- **To verify:** `engine::split_pan_tests::split_pan_places_each_channel_on_its_own` passes, and fails when the mixer's split-pan formula is changed (tried: (0.75, 0.25) instead of (0.25, 0.5)); clippy and the full suite pass.
 
 `src/engine.rs:4825`: `split_pan_mix` (src/engine.rs:4825-4830) is called only by split_pan_tests (11030-11036); the mixer applies Split Stereo Pan inline (4945-4966), so the test checks a copy, and no test renders with split_pan on.
 

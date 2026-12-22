@@ -4849,17 +4849,6 @@ impl Rt {
     }
 }
 
-/// One frame through the pan: with Split Stereo Pan the left input goes where `pan_l` puts it
-/// and the right where `pan_r` does (each to both speakers by its own pan); otherwise the
-/// usual balance (`gl`, `gr`).
-#[allow(clippy::type_complexity)]
-fn split_pan_mix(l: f32, r: f32, split: Option<((f32, f32), (f32, f32))>, (gl, gr): (f32, f32)) -> (f32, f32) {
-    match split {
-        Some(((ll, lr), (rl, rr))) => (l * ll + r * rl, l * lr + r * rr),
-        None => (l * gl, r * gr),
-    }
-}
-
 fn pan_gains(pan: f32) -> (f32, f32) {
     let p = pan.clamp(-1.0, 1.0);
     ((1.0 - p).min(1.0), (1.0 + p).min(1.0))
@@ -11164,17 +11153,37 @@ mod velocity_range_tests {
 mod split_pan_tests {
     use super::*;
 
+    /// Split Stereo Pan through the mixer itself: a track playing 0.5 on the left and 0.25 on
+    /// the right comes out with each channel where its own pan puts it (the test checked a copy
+    /// of the formula the mixer didn't use - #884).
     #[test]
     fn split_pan_places_each_channel_on_its_own() {
-        let sp = |pl: f32, pr: f32| Some((pan_gains(pl), pan_gains(pr)));
+        let out = |split: bool, pan: f32, (pl, pr): (f32, f32)| {
+            let mut s = Song::empty();
+            let t = s.add_track(TrackKind::Audio, 0);
+            let data = Arc::new(crate::model::AudioData::new(48_000.0, vec![vec![0.5; 96_000], vec![0.25; 96_000]]));
+            let mut c = Clip::midi("lr", [0, 0, 0], 4.0);
+            c.audio = Some(crate::model::AudioRef { path: "lr.wav".into(), data: Some(data) });
+            s.tracks[t].arrangement = vec![ArrClip::new(0.0, 4.0, c)];
+            (s.tracks[t].split_pan, s.tracks[t].pan, s.tracks[t].pan_l, s.tracks[t].pan_r) = (split, pan, pl, pr);
+            let mut rt = Rt::new(&s, 48_000.0);
+            rt.play();
+            rt.render(4_096);
+            (rt.out[2_000 * 2], rt.out[2_000 * 2 + 1])
+        };
+        let near = |(a, b): (f32, f32), (x, y): (f32, f32)| (a - x).abs() < 1e-3 && (b - y).abs() < 1e-3;
         // hard left / hard right: the sound passes as it is
-        assert_eq!(split_pan_mix(0.5, 0.25, sp(-1.0, 1.0), (1.0, 1.0)), (0.5, 0.25));
+        let o = out(true, 0.0, (-1.0, 1.0));
+        assert!(near(o, (0.5, 0.25)), "{o:?}");
         // swapped: left input to the right speaker and the other way round
-        assert_eq!(split_pan_mix(0.5, 0.25, sp(1.0, -1.0), (1.0, 1.0)), (0.25, 0.5));
+        let o = out(true, 0.0, (1.0, -1.0));
+        assert!(near(o, (0.25, 0.5)), "{o:?}");
         // both to the left: everything comes out of the left speaker
-        assert_eq!(split_pan_mix(0.5, 0.25, sp(-1.0, -1.0), (1.0, 1.0)), (0.75, 0.0));
-        // off: the usual balance
-        assert_eq!(split_pan_mix(0.5, 0.25, None, (1.0, 0.5)), (0.5, 0.125));
+        let o = out(true, 0.0, (-1.0, -1.0));
+        assert!(near(o, (0.75, 0.0)), "{o:?}");
+        // off: the usual balance, half to the right
+        let o = out(false, 0.5, (-1.0, 1.0));
+        assert!(near(o, (0.25, 0.25)), "{o:?}");
     }
 }
 
