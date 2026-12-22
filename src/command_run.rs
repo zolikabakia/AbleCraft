@@ -63,8 +63,8 @@ impl App {
         let sel_ti = if let TrackRef::Track(ti) = self.sel.track() { Some(ti) } else { None };
         match id {
             // File
-            "file.new" => self.request_new(),
-            "file.open" => self.request_open(),
+            "file.new" => self.request(Pending2::New),
+            "file.open" => self.request(Pending2::Open),
             "file.save" => {
                 // (done when it saved, or when it asks for a name - a Set with no file yet; a
                 // save that failed is reported as not done: assistants and scripts were told it
@@ -76,7 +76,7 @@ impl App {
                 self.save(true);
             }
             "file.export_audio" => self.export(),
-            "file.quit" => self.request_quit(),
+            "file.quit" => self.request(Pending2::Quit),
             // Edit
             "edit.undo" => self.undo(),
             "edit.redo" => self.redo(),
@@ -321,18 +321,6 @@ impl App {
 impl App {
     fn view_is_arrangement(&self) -> bool {
         self.view == View::Arrange
-    }
-
-    fn request_new(&mut self) {
-        self.request(Pending2::New);
-    }
-
-    fn request_open(&mut self) {
-        self.request(Pending2::Open);
-    }
-
-    fn request_quit(&mut self) {
-        self.request(Pending2::Quit);
     }
 
     /// Ctrl+E: a selected Session slot's stop button (outside the Clip View), else Split.

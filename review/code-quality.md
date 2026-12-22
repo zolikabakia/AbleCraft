@@ -257,10 +257,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** One recursive `fn let_go(dv, evs)` replacing let_go_rack, used at all three (same order, no allocation). Check: a_rack_switched_off_lets_go_of_its_latched_notes, stop_silences_an_arpeggiator_on_a_track_and_in_a_rack, midi_effects_on_busy_chords_ask_for_no_memory.
 
-### - [ ] 889. request_new/request_open/request_quit only forward one call (Low)
+### - [x] 889. request_new/request_open/request_quit only forward one call (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-22 23:57 UTC. As the Fix line: the three sites call `self.request(Pending2::New/Open/Quit)` and the three one-line methods are gone (src/command_run.rs). Pure cleanup.
+- **To verify:** `every_ctrl_or_alt_command_runs` and `keys_reach_their_commands` pass unchanged, with clippy and the full suite.
 
 `src/command_run.rs:326`: src/command_run.rs:326-336: three one-line methods, each used once (66, 67, 79), calling self.request(Pending2::New/Open/Quit).
 
