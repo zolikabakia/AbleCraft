@@ -7322,7 +7322,7 @@ impl App {
 
     // -------------------------------------------------------------- bars
 
-    fn read_engine(&mut self, now: f64) {
+    pub(crate) fn read_engine(&mut self, now: f64) {
         // Meters, position and the tracks' playing state come from the engine's readout,
         // without its lock (the sound card's callback writes it after each block). The lock is
         // taken only to hand over changed settings, to write the readout when no sound card is

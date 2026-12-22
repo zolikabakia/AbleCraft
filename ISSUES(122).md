@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 781 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 37 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 38 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 82 | Nothing to verify yet |
+| Open, not fixed (here) | 81 | Nothing to verify yet |
 | Numbered findings | 903 | 781 fully verified (86 %) |
 
 Separately:
@@ -267,7 +267,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
 move the finding to `FIXED.md`. On 2026-12-20 the list holds 5 High, 48 Medium and 68 Low findings
-and 1 Info: 82 open, 3 fixed in part and 37 fixed and not yet verified
+and 1 Info: 81 open, 3 fixed in part and 38 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -309,7 +309,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 424 | Interface | Low | An effect added to an empty drum pad names its chain after the wrong note | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 17:16 |  |
 | 531 | Interface | Low | Velocity Ramp uses the old values on the frame they are dragged or reset | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
 | 603 | Interface | Low | Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open | Fixed, not yet verified | 2026-12-12 13:06 | 2026-12-13 01:30 |  |
-| 826 | Interface | Low | wait_for_change wakes on an assistant's own launches, transport moves and selections (#497 again) | Open (held back: #497 again) | 2026-12-22 13:40 |  |  |
+| 826 | Interface | Low | wait_for_change wakes on an assistant's own launches, transport moves and selections (#497 again) | Fixed, not yet verified | 2026-12-22 13:40 | 2026-12-22 18:20 |  |
 | 855 | Interface | Low | Moving or copying the Arrangement time selection leaves the destination lanes out of start order | Open | 2026-12-22 18:00 |  |  |
 | 861 | Interface | Low | Favorited tunings and template tracks never appear under Favorites, and a template track shares its key with a library clip (#683 again) | Open (held back: #683 again) | 2026-12-22 18:00 |  |  |
 | 862 | Interface | Low | The clip panel's Loop Length can show an impossible value such as 0. 3. 4 | Open | 2026-12-22 18:00 |  |  |

@@ -661,10 +661,22 @@ pub struct McpState {
     /// How many of the edit steps (`edit_gen`) the assistants made: a wait ends on the
     /// person's edits only (#497).
     own_edits: u64,
+    /// What the assistants' calls set going that lands later - the transport, and a track's clip
+    /// launched or stopped on the beat - with when it was asked: a waiting assistant isn't woken
+    /// when it lands (#826). Cleared once it lands, or is given up.
+    own_target: Vec<(OwnTarget, Instant)>,
     /// The taskbar was asked to flash for the change waiting now (minimized window).
     pub asked_attention: bool,
     /// The window's context, for the actions run_command runs.
     pub ctx: Option<egui::Context>,
+}
+
+/// What an assistant's call set going: the transport playing or not, or a track (by id) to play
+/// a scene or none.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum OwnTarget {
+    Playing(bool),
+    Clip(u64, Option<usize>),
 }
 
 /// A clip by fixed identity (see `App::clip_key`).
@@ -1020,6 +1032,7 @@ impl App {
         // waiting assistants: answered at the person's next change, or when their time is up
         if !self.mcp.waits.is_empty() {
             let now = self.live_snapshot();
+            self.absorb_own(&now);
             let mut keep = Vec::new();
             for w in std::mem::take(&mut self.mcp.waits) {
                 let what = now.differences(&w.snap, self);
@@ -1058,6 +1071,85 @@ impl App {
             return None;
         }
         Some(self.mcp_allowed(&name, &args).map(|_| args.get("seconds").and_then(Value::as_f64).filter(|s| s.is_finite()).unwrap_or(10.0).clamp(1.0, 30.0)))
+    }
+
+    /// What the engine is set to do: play or not, and each track's clip - the one queued to
+    /// launch (or none, to stop) before the one playing now.
+    fn engine_intent(&self) -> (bool, Vec<(u64, Option<usize>)>) {
+        let rt = self.engine.lock();
+        let clips = rt
+            .tracks
+            .iter()
+            .map(|(u, tr)| {
+                let to = match tr.queued {
+                    Some((crate::engine::Pending::Launch(s), _)) => Some(s),
+                    Some((crate::engine::Pending::Stop, _)) => None,
+                    None => tr.playing.map(|p| p.slot),
+                };
+                (*u, to)
+            })
+            .collect();
+        (rt.playing, clips)
+    }
+
+    /// After an assistant's call: what it set going (`intent0` was the engine's intent before
+    /// it) is kept as its own targets, and a selection it changed is taken into every waiting
+    /// snapshot - a waiting assistant isn't woken by its own doings (#826).
+    fn note_own(&mut self, intent0: (bool, Vec<(u64, Option<usize>)>), sel0: (String, String)) {
+        let (playing, clips) = self.engine_intent();
+        let now = Instant::now();
+        if playing != intent0.0 {
+            self.mcp.own_target.retain(|(t, _)| !matches!(t, OwnTarget::Playing(_)));
+            self.mcp.own_target.push((OwnTarget::Playing(playing), now));
+        }
+        for (u, to) in clips {
+            let was = intent0.1.iter().find(|(x, _)| *x == u).and_then(|(_, t)| *t);
+            if to != was {
+                self.mcp.own_target.retain(|(t, _)| !matches!(t, OwnTarget::Clip(x, _) if *x == u));
+                self.mcp.own_target.push((OwnTarget::Clip(u, to), now));
+            }
+        }
+        let sel = self.live_snapshot().sel;
+        if sel != sel0 {
+            for w in self.mcp.waits.iter_mut() {
+                w.snap.sel = sel.clone();
+            }
+        }
+    }
+
+    /// The assistants' own targets that have landed by `now` are taken into every waiting
+    /// snapshot (and forgotten), so they wake no wait; one given up - the launch neither queued
+    /// nor playing any more, or a minute old - is forgotten without. Every field of `LiveSnap`
+    /// an assistant's call can set going goes through here (#826).
+    fn absorb_own(&mut self, now: &LiveSnap) {
+        if self.mcp.own_target.is_empty() {
+            return;
+        }
+        let (_, intent) = self.engine_intent();
+        let targets = std::mem::take(&mut self.mcp.own_target);
+        for (t, at) in targets {
+            let landed = match t {
+                OwnTarget::Playing(p) => now.playing == p,
+                OwnTarget::Clip(u, to) => now.clips.iter().find(|(x, _)| *x == u).map(|(_, c)| *c) == Some(to),
+            };
+            if landed {
+                for w in self.mcp.waits.iter_mut() {
+                    match t {
+                        OwnTarget::Playing(p) => w.snap.playing = p,
+                        OwnTarget::Clip(u, to) => match w.snap.clips.iter_mut().find(|(x, _)| *x == u) {
+                            Some(c) => c.1 = to,
+                            None => w.snap.clips.push((u, to)),
+                        },
+                    }
+                }
+                continue;
+            }
+            let given_up = at.elapsed() > Duration::from_secs(60)
+                || matches!(t, OwnTarget::Clip(u, to) if intent.iter().find(|(x, _)| *x == u).map(|(_, c)| *c) != Some(to));
+            if !given_up {
+                self.mcp.own_target.push((t, at));
+            }
+        }
     }
 
     /// What can change under an assistant's feet: the Set, playback and the playing clips.
@@ -1490,7 +1582,9 @@ impl App {
         }
         if !self.person_busy() {
             let gen0 = self.edit_gen;
+            let (intent0, sel0) = (self.engine_intent(), self.live_snapshot().sel);
             let r = self.mcp_one_call(m);
+            self.note_own(intent0, sel0);
             if self.dirty {
                 // (whatever an assistant changed gets the full check before the engine has it;
                 // a call that only read leaves the flag alone)
@@ -2035,6 +2129,60 @@ mod restart_tests {
 #[cfg(test)]
 mod wait_tests {
     use super::*;
+
+    /// A wait_for_change isn't woken by the assistant's own doings - a scene it launched on the
+    /// beat landing during the wait, a selection it made during the wait - but is by the
+    /// person's own launch (#826: only the assistant's edit steps were left out).
+    #[test]
+    fn a_wait_ends_on_the_persons_doings_not_the_assistants() {
+        let mut app = App::for_tests();
+        app.prefs.mcp_level = 3;
+        app.song = crate::model::Song::empty();
+        let t = app.song.add_track(crate::model::TrackKind::Midi, 0);
+        for sc in 0..4 {
+            let mut c = crate::model::Clip::midi(&format!("c{sc}"), [0, 0, 0], 4.0);
+            c.notes = vec![crate::model::Note { pitch: 60, start: 0.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }];
+            while app.song.tracks[t].slots.len() <= sc {
+                app.song.tracks[t].slots.push(None);
+            }
+            app.song.tracks[t].slots[sc] = Some(c);
+        }
+        app.song.quant = 4.0;
+        app.song.fix();
+        app.finish_edit();
+        app.sync_engine_now();
+        app.play();
+        let ctx = egui::Context::default();
+        let call = |app: &mut App, name: &str, args: Value| app.mcp_handle(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}}));
+        // past the next bar line, with the window's view brought up to date
+        let past_the_bar = |app: &mut App| {
+            app.engine.lock().render(48_000 * 3);
+            app.read_engine(0.0);
+        };
+        let wait = |app: &mut App| {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let snap = app.live_snapshot();
+            app.mcp.waits.push(McpWait { msg: json!({"jsonrpc": "2.0", "id": 9}), reply: tx, until: Instant::now() + Duration::from_secs(30), snap });
+            rx
+        };
+        past_the_bar(&mut app);
+        // the assistant launches scene 2 on the beat, then waits; the launch lands
+        let r = call(&mut app, "launch", json!({"action": "scene", "scene": 2}));
+        let rx = wait(&mut app);
+        past_the_bar(&mut app);
+        assert_eq!(app.rv.tracks.get(&app.song.tracks[t].uid).and_then(|v| v.playing.map(|p| p.slot)), Some(2), "scene 2 plays: {r:?}");
+        app.mcp_logic(&ctx);
+        assert!(rx.try_recv().is_err(), "the assistant's own launch doesn't wake its wait");
+        // during the wait the assistant selects something: still no wake
+        call(&mut app, "select", json!({"track": t, "scene": 1}));
+        app.mcp_logic(&ctx);
+        assert!(rx.try_recv().is_err(), "nor its own selection");
+        // the person launches scene 3: that wakes it
+        app.launch_clip(t, 3);
+        past_the_bar(&mut app);
+        app.mcp_logic(&ctx);
+        assert!(rx.try_recv().is_ok(), "the person's launch wakes the wait");
+    }
 
     /// transport {action: stop, bar: 8} while stopped leaves the playhead at bar 8, as it
     /// answers, and a plain stop while stopped leaves it where it was (#804: the stop after the

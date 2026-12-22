@@ -117,10 +117,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** Include a folded group's `group_members` in the range (and in moves), or return false and say so when nothing could be touched.
 
-### - [ ] 826. wait_for_change wakes on an assistant's own launches, transport moves and selections (#497 again) (Low)
+### - [x] 826. wait_for_change wakes on an assistant's own launches, transport moves and selections (#497 again) (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 13:40 UTC, commit `48c78cde` (Cycle 5 medium review, part 2)
+- **Fixed:** 2026-12-22 18:20 UTC. As review/solutions.md, with one change: what an assistant's call set going is read from the engine's intent before and after the call (`engine_intent`: transport, and each track's clip queued to launch or stop before the one playing) rather than worked out per tool, so every tool that plays, stops or launches is covered. The changes are kept as own targets (`McpState::own_target`, `note_own`); in the wait loop `absorb_own` takes a target that has landed into every waiting snapshot and forgets it, and forgets one given up (no longer queued or playing, or a minute old); a selection the call changed is taken into waiting snapshots at once (`src/mcp_live.rs`; `App::read_engine` opened to the crate for the test).
+- **To verify:** `mcp_live::wait_tests::a_wait_ends_on_the_persons_doings_not_the_assistants` (the assistant's quantized scene launch landing during its wait, and its selection during the wait, wake nothing; the person's launch does; fails with the targets off, and with the selection copy off).
 
 `src/mcp_live.rs:1068`: `live_snapshot` leaves out only the assistants' edit steps (`own_edits`); its `playing`, `clips` and `sel` fields also change for `launch`, `transport`, `select` and `run_command`, and a quantized launch starts after the wait began. An assistant that launches scene 2 (queued) and then waits gets "Drums plays scene 2." as if the person did it; one that selects a track and waits gets "The selection moved." at once.
 
