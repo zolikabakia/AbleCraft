@@ -144,12 +144,20 @@ fn local_ip(ip: &std::net::Ipv4Addr) -> bool {
     ip.is_private() || ip.is_link_local() || ip.is_loopback() || cgnat
 }
 
+/// Whether an address another copy passes on (from `from`) may be sent to: one on a local
+/// network (`local_ip`), and a loopback one only from this computer itself - 127.0.0.1 in
+/// another computer's list means that computer, and taking it let a LAN host make this copy
+/// send to any port here (#842).
+fn passed_on_ok(ip: &std::net::Ipv4Addr, from: &SocketAddr) -> bool {
+    local_ip(ip) && (!ip.is_loopback() || from.ip().is_loopback())
+}
+
 /// What one message teaches: the copy that sent it, and the addresses it passes on - only
 /// addresses on a local network (a packet can't make this copy send to an internet address it
 /// names, #766), and no more than `MAX_PEERS` of each (the longest unheard go). The sender is
 /// already known to be local (`handle`).
 fn learn(known: &mut HashMap<SocketAddr, Instant>, peers: &mut HashMap<u64, Peer>, p: &Packet, from: SocketAddr, now: Instant) {
-    for a in p.peers.iter().filter(|a| local_ip(a.ip())) {
+    for a in p.peers.iter().filter(|a| passed_on_ok(a.ip(), &from)) {
         known.insert(SocketAddr::V4(*a), now);
     }
     peers.insert(p.id, Peer { addr: from, seen: now, playing: p.playing, phase: p.phase, bps: p.bps, quantum: p.quantum });
@@ -717,6 +725,26 @@ mod tests {
         assert!(!known.contains_key(&"8.8.8.8:3".parse().unwrap()), "not a far public address");
     }
 
+    /// Another computer's gossip naming 127.0.0.1 ports adds nothing (that is its own loopback;
+    /// taken, a LAN host could make this copy send to any port here); the same list from a copy
+    /// on this computer is taken (#842).
+    #[test]
+    fn another_computers_loopback_addresses_are_not_taken() {
+        let state = Mutex::new(State::new(1));
+        let readout = crate::engine::Readout::default();
+        let mut p = packet();
+        p.peers = vec![SocketAddrV4::new(Ipv4Addr::LOCALHOST, 8080), SocketAddrV4::new(Ipv4Addr::new(127, 0, 0, 1), 5353)];
+        let (mut known, mut peers) = (HashMap::new(), HashMap::new());
+        handle(&state, &mut known, &mut peers, &readout, &p, "192.168.1.2:20809".parse().unwrap(), Instant::now());
+        assert!(peers.contains_key(&p.id), "the LAN copy is a peer");
+        assert!(known.is_empty(), "its loopback addresses were kept: {known:?}");
+        assert!(!targets(&[], &peers, &known).iter().any(|a| a.ip().is_loopback()), "nothing is sent to this computer's ports");
+        // a copy on this computer: its loopback addresses are this computer's copies
+        let (mut known, mut peers) = (HashMap::new(), HashMap::new());
+        handle(&state, &mut known, &mut peers, &readout, &p, "127.0.0.1:20810".parse().unwrap(), Instant::now());
+        assert_eq!(known.len(), 2, "{known:?}");
+    }
+
     /// A packet from a public (perhaps forged) source changes nothing: no peer and none of the
     /// addresses it names (#766), and not the tempo, the transport or their stamps either; a
     /// forged goodbye with a known copy's id doesn't drop it; the same packet from the local
@@ -767,8 +795,10 @@ mod tests {
         let mut p = packet();
         p.peers = vec![SocketAddrV4::new(Ipv4Addr::new(8, 8, 8, 8), 1), SocketAddrV4::new(Ipv4Addr::new(192, 168, 1, 9), 2), SocketAddrV4::new(Ipv4Addr::LOCALHOST, 3)];
         learn(&mut known, &mut peers, &p, "192.168.1.2:9".parse().unwrap(), t0);
-        assert_eq!(known.len(), 2, "the public address is left out: {known:?}");
+        // (the public address left out, and the sender's own loopback too - #842)
+        assert_eq!(known.len(), 1, "only the LAN address is kept: {known:?}");
         assert!(!known.contains_key(&"8.8.8.8:1".parse().unwrap()));
+        assert!(!known.contains_key(&"127.0.0.1:3".parse().unwrap()));
         for k in 0..100u64 {
             let mut q = packet();
             q.id = 1_000 + k;

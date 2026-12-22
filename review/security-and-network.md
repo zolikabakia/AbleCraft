@@ -40,10 +40,12 @@ practice, but it is not a cryptographic generator.
 
 **Fix:** Write the owner's process id (or hold a lock file) in the marker and take it as hung only when that process is gone. Test: a marker owned by a live process is left alone; one owned by a gone process is taken.
 
-### - [ ] 842. A LAN computer can make Network Sync send packets to any port on this computer's loopback (Low)
+### - [x] 842. A LAN computer can make Network Sync send packets to any port on this computer's loopback (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 17:20 UTC, commit `8b236911` (Cycle 6 medium review, part 2)
+- **Fixed:** 2026-12-22 20:03 UTC. One rule, `passed_on_ok`: an address another copy passes on is kept only if it is on a local network, and a loopback one only when the sender is itself on this computer (`learn`, src/netsync.rs). `gossip_is_local_only_and_bounded` expected a LAN sender's 127.0.0.1 to be kept; it now expects it left out.
+- **To verify:** `netsync::tests::another_computers_loopback_addresses_are_not_taken` (gossip from 192.168.1.2 naming 127.0.0.1:8080 and :5353 adds nothing and nothing is sent to them; the same from 127.0.0.1 is taken; fails with the loopback check off).
 
 `src/netsync.rs:155`: `local_ip` accepts loopback addresses gossiped by another computer, but 127.0.0.1 in another computer's packet means that computer. A LAN host listing 127.0.0.1:5353, 127.0.0.1:8080 and so on gets each put in `known`, and `targets` sends a datagram five times a second to those local ports.
 
