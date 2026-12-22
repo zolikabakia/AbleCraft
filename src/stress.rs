@@ -658,8 +658,18 @@ fn torture_play(rt: &mut Rt, s: &Song, d: &mut Dice, out: &mut TortureResult, bl
 
 /// One export of `s` on a thread of its own: a random format, the loop or a short whole Set,
 /// sometimes a stem. The file must be there and hold more than its header.
-fn torture_export(s: Song, dir: std::path::PathBuf, k: usize, pick: u64) -> std::thread::JoinHandle<Result<u64, String>> {
+fn torture_export(s: Song, dir: std::path::PathBuf, k: usize, pick: u64, live: std::sync::Arc<std::sync::atomic::AtomicUsize>) -> std::thread::JoinHandle<Result<u64, String>> {
+    // (counted from now until the thread ends, a panic too)
+    struct Live(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+    impl Drop for Live {
+        fn drop(&mut self) {
+            self.0.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+        }
+    }
+    live.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+    let live = Live(live);
     std::thread::spawn(move || {
+        let _live = live;
         use crate::engine::{ExportFormat, ExportOpts, ExportRange};
         let formats = [ExportFormat::Wav, ExportFormat::Flac, ExportFormat::Aiff, ExportFormat::Ogg, ExportFormat::Mp3, ExportFormat::Alac, ExportFormat::Aac];
         let format = formats[(pick % formats.len() as u64) as usize];
@@ -693,6 +703,14 @@ fn torture_export(s: Song, dir: std::path::PathBuf, k: usize, pick: u64) -> std:
         let _ = std::fs::remove_file(&path);
         Ok(bytes)
     })
+}
+
+#[cfg(test)]
+thread_local! {
+    /// For tests: a round at which `torture` fails on purpose, and the count of its export
+    /// threads still running, for the test to read after it returns.
+    static FAIL_AT_ROUND: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+    static LAST_EXPORTS_LIVE: std::cell::RefCell<Option<std::sync::Arc<std::sync::atomic::AtomicUsize>>> = const { std::cell::RefCell::new(None) };
 }
 
 /// Pushes the engine, the Set and the exports all at once, as hard as `cfg` says: a huge Set
@@ -743,6 +761,9 @@ pub fn torture(cfg: TortureCfg) -> Result<TortureResult, String> {
     rt.play();
     let (mut undo, mut redo): (Vec<Song>, Vec<Song>) = (vec![], vec![]);
     let mut running: Vec<std::thread::JoinHandle<Result<u64, String>>> = vec![];
+    let live = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    #[cfg(test)]
+    LAST_EXPORTS_LIVE.with(|l| *l.borrow_mut() = Some(live.clone()));
     let every = (cfg.rounds / cfg.exports.max(1)).max(1);
     let mut started = 0;
     let finish = |h: std::thread::JoinHandle<Result<u64, String>>, out: &mut TortureResult| -> Result<(), String> {
@@ -751,58 +772,74 @@ pub fn torture(cfg: TortureCfg) -> Result<TortureResult, String> {
         out.export_bytes += bytes;
         Ok(())
     };
-    for round in 0..cfg.rounds {
-        match d.below(12) {
-            0 if !undo.is_empty() => {
-                if let Some(prev) = undo.pop() {
-                    redo.push(std::mem::replace(&mut s, prev));
-                    out.undos += 1;
+    // (the rounds in a closure of their own: whatever they end with, every export started is
+    // waited for below before the folder they write into goes - a failed round returned with
+    // them still rendering, timing and writing into a folder being deleted - #821)
+    let rounds = (|| -> Result<(), String> {
+        for round in 0..cfg.rounds {
+            #[cfg(test)]
+            if FAIL_AT_ROUND.with(|f| f.get()) == Some(round) {
+                return Err(format!("round {round}: failed on purpose"));
+            }
+            match d.below(12) {
+                0 if !undo.is_empty() => {
+                    if let Some(prev) = undo.pop() {
+                        redo.push(std::mem::replace(&mut s, prev));
+                        out.undos += 1;
+                    }
+                }
+                1 if !redo.is_empty() => {
+                    if let Some(next) = redo.pop() {
+                        undo.push(std::mem::replace(&mut s, next));
+                        out.redos += 1;
+                    }
+                }
+                _ => {
+                    undo.push(s.clone());
+                    if undo.len() > 64 {
+                        undo.remove(0);
+                    }
+                    redo.clear();
+                    // a burst of edits at once, as a drag over many frames makes
+                    for _ in 0..1 + d.below(4) {
+                        let what = torture_edit(&mut s, &mut d, &effects);
+                        *out.kinds.entry(what).or_default() += 1;
+                    }
+                    s.sanitize();
                 }
             }
-            1 if !redo.is_empty() => {
-                if let Some(next) = redo.pop() {
-                    undo.push(std::mem::replace(&mut s, next));
-                    out.redos += 1;
+            check(&s).map_err(|e| format!("round {round}: {e}"))?;
+            out.max_devices = out.max_devices.max(device_count(&s));
+            rt.sync(&s);
+            let blocks = 1 + d.below(3);
+            torture_play(&mut rt, &s, &mut d, &mut out, blocks).map_err(|e| format!("round {round}: {e}"))?;
+            if round % every == 0 && started < cfg.exports {
+                while running.len() >= cfg.parallel.max(1) {
+                    finish(running.remove(0), &mut out).map_err(|e| format!("round {round}: {e}"))?;
                 }
+                running.push(torture_export(s.clone(), dir.0.clone(), started, d.next(), live.clone()));
+                started += 1;
             }
-            _ => {
-                undo.push(s.clone());
-                if undo.len() > 64 {
-                    undo.remove(0);
+            if round % 97 == 0 {
+                let text = serde_json::to_string(&s).map_err(|e| format!("round {round}: save: {e}"))?;
+                let mut back: Song = serde_json::from_str(&text).map_err(|e| format!("round {round}: open: {e}"))?;
+                back.sanitize();
+                if serde_json::to_string(&back).unwrap_or_default() != text {
+                    return Err(format!("round {round}: a saved Set opened differently"));
                 }
-                redo.clear();
-                // a burst of edits at once, as a drag over many frames makes
-                for _ in 0..1 + d.below(4) {
-                    let what = torture_edit(&mut s, &mut d, &effects);
-                    *out.kinds.entry(what).or_default() += 1;
-                }
-                s.sanitize();
+                out.saves += 1;
             }
         }
-        check(&s).map_err(|e| format!("round {round}: {e}"))?;
-        out.max_devices = out.max_devices.max(device_count(&s));
-        rt.sync(&s);
-        let blocks = 1 + d.below(3);
-        torture_play(&mut rt, &s, &mut d, &mut out, blocks).map_err(|e| format!("round {round}: {e}"))?;
-        if round % every == 0 && started < cfg.exports {
-            while running.len() >= cfg.parallel.max(1) {
-                finish(running.remove(0), &mut out).map_err(|e| format!("round {round}: {e}"))?;
-            }
-            running.push(torture_export(s.clone(), dir.0.clone(), started, d.next()));
-            started += 1;
-        }
-        if round % 97 == 0 {
-            let text = serde_json::to_string(&s).map_err(|e| format!("round {round}: save: {e}"))?;
-            let mut back: Song = serde_json::from_str(&text).map_err(|e| format!("round {round}: open: {e}"))?;
-            back.sanitize();
-            if serde_json::to_string(&back).unwrap_or_default() != text {
-                return Err(format!("round {round}: a saved Set opened differently"));
-            }
-            out.saves += 1;
+        Ok(())
+    })();
+    let mut failed = rounds.err();
+    for h in running {
+        if let Err(e) = finish(h, &mut out) {
+            failed.get_or_insert(e);
         }
     }
-    for h in running {
-        finish(h, &mut out)?;
+    if let Some(e) = failed {
+        return Err(e);
     }
     // the end: everything stopped, and the engine still gives real numbers
     rt.stop();
@@ -1090,6 +1127,19 @@ mod tests {
         for k in ["remove a device", "move a device to another track", "take an effect out"] {
             assert!(seen.contains(k), "the runs tried \"{k}\": {seen:?}");
         }
+    }
+
+    /// A torture round that fails returns only after every export it started has ended, so no
+    /// export keeps rendering or writing into the folder taken away (#821: the error returned
+    /// with them still running).
+    #[test]
+    fn a_failed_torture_round_waits_for_its_exports() {
+        FAIL_AT_ROUND.with(|f| f.set(Some(40)));
+        let r = torture(TortureCfg { copies: 1, fx_per_track: 2, rounds: 100, exports: 20, parallel: 6, seed: 0xFA11 });
+        FAIL_AT_ROUND.with(|f| f.set(None));
+        assert!(r.as_ref().is_err_and(|e| e.contains("failed on purpose")), "{:?}", r.as_ref().err());
+        let live = LAST_EXPORTS_LIVE.with(|l| l.borrow().clone()).expect("the run's export count");
+        assert_eq!(live.load(std::sync::atomic::Ordering::Acquire), 0, "no export of the failed run is still running");
     }
 
     /// Everything at once, small enough for every test run: a Set under a pile of effects,

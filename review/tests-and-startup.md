@@ -38,10 +38,12 @@ result is returned or logged, and buffered log lines can be lost.
 
 **Fix:** Call `crate::model::forget_devices(track, &[uid])` wherever stress.rs removes or moves a device away (lines 241, 503-505, 542-543).
 
-### - [ ] 821. A failed torture round leaves its export threads running and deletes the folder they write into (Low)
+### - [x] 821. A failed torture round leaves its export threads running and deletes the folder they write into (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 11:35 UTC, commit `293462b9` (Cycle 4 medium review, part 7)
+- **Fixed:** 2026-12-22 12:16 UTC. `torture` runs its rounds in a closure of their own and, whatever they end with, waits for every export it started (keeping the first error) before returning and letting the folder go (`src/stress.rs`). Export threads are counted while they run (test hooks: a round that fails on purpose, the run's live export count).
+- **To verify:** `stress::tests::a_failed_torture_round_waits_for_its_exports` (fails with the old early return: 5 exports still running when it returns).
 
 `src/stress.rs:756`: Each `?` in the round loop returns while `running` still holds the export threads' handles; the folder's Drop then removes the folder they write into. In `--stress`, a failure at round 500 with 8 exports running leaves them rendering while the Files section times the giant Set, so its numbers come out wrong; on Windows remove_dir_all fails on the open files and leaves ablecraft-torture-* in the temp folder.
 

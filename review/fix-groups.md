@@ -173,4 +173,4 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** the stress run edits as the app does and cleans up after itself, failed or not
 
 - #820 (Medium - fixed, not yet verified): The stress and torture runs remove and move devices without the app's cleanup
-- #821 (Low - open): A failed torture round leaves its export threads running and deletes the folder they write into
+- #821 (Low - fixed, not yet verified): A failed torture round leaves its export threads running and deletes the folder they write into
