@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 759 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 40 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 41 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 2 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 20 | Nothing to verify yet |
+| Open, not fixed (here) | 19 | Nothing to verify yet |
 | Numbered findings | 821 | 759 fully verified (92 %) |
 
 Separately:
@@ -267,7 +267,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
 move the finding to `FIXED.md`. On 2026-12-20 the list holds 5 High, 35 Medium and 21 Low findings
-and 1 Info: 20 open, 2 fixed in part and 40 fixed and not yet verified
+and 1 Info: 19 open, 2 fixed in part and 41 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -302,7 +302,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 424 | Interface | Low | An effect added to an empty drum pad names its chain after the wrong note | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 17:16 |  |
 | 531 | Interface | Low | Velocity Ramp uses the old values on the frame they are dragged or reset | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
 | 603 | Interface | Low | Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open | Fixed, not yet verified | 2026-12-12 13:06 | 2026-12-13 01:30 |  |
-| 819 | Interface | Low | Every Chorus mode button is named "High-pass on what goes into the chorus" for screen readers | Open | 2026-12-22 11:25 |  |  |
+| 819 | Interface | Low | Every Chorus mode button is named "High-pass on what goes into the chorus" for screen readers | Fixed, not yet verified | 2026-12-22 11:25 | 2026-12-22 11:18 |  |
 | 609 | Files | Medium | The shared mimeinfo.cache and the other Linux registration files are rewritten in place, so a crash can leave them half-written | Fixed, not yet verified | 2026-12-12 13:10 | 2026-12-13 01:30 |  |
 | 713 | Files | Medium | Export Portable Set leaves plug-ins on return tracks, Main and group tracks unfrozen, though it promises a Set that plays without them | Fixed in part (plug-ins named; rendering them needs the person's choice, see its section) | 2026-12-20 10:42 | 2026-12-20 16:03 |  |
 | 806 | Files | Medium | A Set can open twice: a hand-over cut off partway is opened by the running copy without an acknowledgement, and the new launch opens it too | Open | 2026-12-22 10:25 |  |  |

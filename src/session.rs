@@ -1524,7 +1524,8 @@ impl App {
                 // a thin line leads from the left edge to each switch
                 p.line_segment([pos2(x0 + 6.0, br.center().y), pos2(br.left() - 2.0, br.center().y)], Stroke::new(1.0, crate::theme::g(110)));
                 let pre = self.song.returns.get(k).is_some_and(|rt| rt.send_pre);
-                let resp = crate::craftpress::press_sense(ui, Id::new(("prepost", k)), br, "Sends to", Sense::CLICK);
+                let send_name = format!("Send {} {}", (b'A' + (k % 26) as u8) as char, if pre { "Pre" } else { "Post" });
+                let resp = crate::craftpress::press(ui, Id::new(("prepost", k)), br, &send_name, crate::craftpress::Kind::Button, None, false);
                 let (bg, label) = if pre { (crate::theme::pre(), "Pre") } else { (MAIN_ORANGE(), "Post") };
                 p.rect_filled(br, crate::theme::rr(3.0), if resp.hovered() { shade(bg, 1.1) } else { bg });
                 p.text(br.center(), Align2::CENTER_CENTER, label, tiny(), crate::theme::btn_text(bg));
@@ -2091,7 +2092,7 @@ impl App {
                 for (lab, code, bw) in labels {
                     let br = Rect::from_min_size(pos2(bx, my), vec2(bw, 15.0));
                     let on = t.monitor == code;
-                    let resp = crate::craftpress::press_sense(ui, Id::new(("mon", t.uid, code)), br.intersect(clip), "Monitor", Sense::CLICK);
+                    let resp = crate::craftpress::press(ui, Id::new(("mon", t.uid, code)), br.intersect(clip), &format!("Monitor {lab}"), crate::craftpress::Kind::Button, Some(on), false);
                     let fill = if on { ACCENT() } else { IO_FIELD() };
                     pc.rect_filled(br, crate::theme::rr(1.0), fill);
                     pc.text(br.center(), Align2::CENTER_CENTER, lab, f.clone(), if on { crate::theme::btn_text(ACCENT()) } else { IO_LABEL() });

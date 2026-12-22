@@ -67,7 +67,7 @@ impl App {
         let tw = (chains_r.width() - 30.0) / 4.0;
         for (k, m) in modes.iter().enumerate() {
             let tr = Rect::from_min_size(pos2(chains_r.left() + k as f32 * (tw + 2.0), chains_r.top() + 19.0), vec2(tw, 15.0));
-            let r = crate::craftpress::press_sense(ui, Id::new(("rk_tab", d.uid, k)), tr, "", Sense::click());
+            let r = crate::craftpress::press(ui, Id::new(("rk_tab", d.uid, k)), tr, m, crate::craftpress::Kind::Tab, Some(mode as usize == k), false);
             let on = mode as usize == k;
             p.rect_filled(tr, crate::theme::rr(2.0), if on { ACCENT() } else if r.hovered() { crate::theme::g(62) } else { crate::theme::g(44) });
             p.text(tr.center(), Align2::CENTER_CENTER, *m, tiny(), if on { crate::theme::btn_text(ACCENT()) } else { TEXT() });

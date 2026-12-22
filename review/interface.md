@@ -148,10 +148,12 @@ progress and the Work list of every finding are in [`ISSUES(62).md`](../ISSUES(6
 
 **Fix:** Give a hover-only sense no click in `press`/`press_sense`, and mark the node disabled.
 
-### - [ ] 819. Every Chorus mode button is named "High-pass on what goes into the chorus" for screen readers (Low)
+### - [x] 819. Every Chorus mode button is named "High-pass on what goes into the chorus" for screen readers (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 11:25 UTC, commit `1d3f8ead` (Cycle 4 medium review, part 6b)
+- **Fixed:** 2026-12-22 11:18 UTC. Each Chorus mode button is named by its mode and picked when on (`src/devview.rs`). The cause was the converter that named the press targets from the first hint nearby: the same fault was fixed in the other button rows it reached - the Monitor In/Auto/Off buttons, the returns' Pre/Post switches and the rack's Mix/Key/Vel/Chain tabs (`src/session.rs`, `src/rackview.rs`), named by their own labels with their picked state.
+- **To verify:** `devview::chorus_mode_names_tests::each_chorus_mode_button_has_its_own_name` (fails with the shared name: Classic isn't found).
 
 `src/devview.rs:586`: When the mode buttons became press targets, the high-pass switch's name was copied onto them, so the three mode buttons and the real switch share one name and a screen-reader user can't tell which picks Chorus, Ensemble or Vibrato; the picked mode isn't exposed either.
 

@@ -583,7 +583,9 @@ pub fn device_display(ui: &mut egui::Ui, r: Rect, d: &Device, probe: Option<&cra
             for (k, name) in crate::fx4::CHORUS_MODES.iter().enumerate() {
                 let br = Rect::from_min_size(pos2(inner.left() + 2.0 + k as f32 * (bw + 2.0), by), vec2(bw, 15.0));
                 let on = mode == k;
-                let resp = crate::craftpress::press_sense(ui, Id::new(("chmode", d.uid, k)), br, "High-pass on what goes into the chorus (keeps the low end clean)", Sense::click());
+                // (each named by its mode, and picked when it is the one on - all three wore the
+                // high-pass switch's name: #819)
+                let resp = crate::craftpress::press(ui, Id::new(("chmode", d.uid, k)), br, name, crate::craftpress::Kind::Button, Some(on), false);
                 p.rect_filled(br, crate::theme::rr(1.0), if on { col } else { crate::theme::g(24) });
                 p.rect_stroke(br, crate::theme::rr(1.0), Stroke::new(1.0, col), StrokeKind::Inside);
                 p.text(br.center(), Align2::CENTER_CENTER, *name, egui::FontId::proportional(11.0), if on { crate::theme::btn_text(col) } else { col });
@@ -798,5 +800,35 @@ mod drum_pad_release_tests {
         let off: Vec<u8> = live.iter().filter(|e| !e.1).map(|e| e.0).collect();
         assert_eq!(on.len(), 1, "the pad played: {live:?}");
         assert_eq!(off, on, "and its note ended: {live:?}");
+    }
+}
+
+/// The Chorus's mode buttons are named by their modes for screen readers, the mode on picked
+/// (#819: all three wore the high-pass switch's name).
+#[cfg(test)]
+mod chorus_mode_names_tests {
+    use crate::app::{App, DetailMode};
+    use crate::model::{TrackKind, TrackRef};
+
+    #[test]
+    fn each_chorus_mode_button_has_its_own_name() {
+        let mut app = App::for_tests();
+        let t = app.song.add_track(TrackKind::Audio, 0);
+        let mut ch = app.song.device("chorus").unwrap();
+        ch.set("mode", 1.0);
+        app.song.tracks[t].devices = vec![ch];
+        app.finish_edit();
+        app.sel.set_track(TrackRef::Track(t));
+        app.detail = DetailMode::Devices;
+        app.show_detail = true;
+        let mut h = crate::testui::Harness::new(1600.0, 420.0);
+        let mut view = |ui: &mut egui::Ui| app.detail_view(ui);
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        for m in crate::fx4::CHORUS_MODES {
+            assert!(h.find(m).is_some(), "{m} is named: {:?}", h.labels());
+        }
+        assert!(h.picked.iter().any(|p| p == "Ensemble"), "the mode on is picked: {:?}", h.picked);
+        assert!(!h.picked.iter().any(|p| p == "Classic" || p == "Vibrato"), "the others aren't: {:?}", h.picked);
     }
 }
