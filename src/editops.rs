@@ -80,16 +80,32 @@ fn heard_part(c: &ArrClip, at: f64, end: f64) -> ArrClip {
     p
 }
 
-/// The notes an arrangement clip plays, on its own timeline (beats from where it starts on the
-/// arrangement), within its length: a looping clip's notes come round again each loop.
-pub fn arr_clip_notes(a: &ArrClip) -> Vec<Note> {
-    let c = &a.clip;
+/// A clip's loop as it plays: its length `le`, where it starts playing `st` (its Start
+/// marker), the loop's start `ls` and length `span`, and where the first time through ends
+/// `first_end` (a clip that doesn't loop stops at its End marker: what comes after is never
+/// heard). One place for what notes, envelope points and loop wraps are all placed by.
+struct LoopGeometry {
+    le: f64,
+    st: f64,
+    ls: f64,
+    span: f64,
+    first_end: f64,
+}
+
+fn loop_geometry(c: &Clip) -> LoopGeometry {
     let le = c.length.max(0.0625);
     let st = c.start_marker.clamp(0.0, le - 0.0625);
     let ls = c.loop_start.clamp(0.0, le - 0.0625);
     let span = (le - ls).max(0.0625);
-    // (a clip that doesn't loop stops at its End marker: notes after it are never heard)
     let first_end = if c.looping { le } else { clip_end(c) };
+    LoopGeometry { le, st, ls, span, first_end }
+}
+
+/// The notes an arrangement clip plays, on its own timeline (beats from where it starts on the
+/// arrangement), within its length: a looping clip's notes come round again each loop.
+pub fn arr_clip_notes(a: &ArrClip) -> Vec<Note> {
+    let c = &a.clip;
+    let LoopGeometry { le, st, ls, span, first_end } = loop_geometry(c);
     let mut out = vec![];
     // (`room`: how long the note may sound before the clip's end or the loop's turn)
     let mut put = |n: &Note, el: f64, room: f64| {
@@ -139,11 +155,7 @@ pub fn arr_clip_notes(a: &ArrClip) -> Vec<Note> {
 /// start marker, and on each loop pass for a looping clip - as `arr_clip_notes` places notes.
 fn arr_point_times(a: &ArrClip, p: f64) -> Vec<f64> {
     let c = &a.clip;
-    let le = c.length.max(0.0625);
-    let st = c.start_marker.clamp(0.0, le - 0.0625);
-    let ls = c.loop_start.clamp(0.0, le - 0.0625);
-    let span = (le - ls).max(0.0625);
-    let first_end = if c.looping { le } else { clip_end(c) };
+    let LoopGeometry { le, st, ls, span, first_end } = loop_geometry(c);
     let mut out = vec![];
     let mut put = |el: f64| {
         let t = el - a.offset;
@@ -289,10 +301,7 @@ impl Track {
                 }
                 // either side of each loop wrap
                 if c.clip.looping {
-                    let le = c.clip.length.max(0.0625);
-                    let st = c.clip.start_marker.clamp(0.0, le - 0.0625);
-                    let ls = c.clip.loop_start.clamp(0.0, le - 0.0625);
-                    let span = (le - ls).max(0.0625);
+                    let LoopGeometry { le, st, span, .. } = loop_geometry(&c.clip);
                     // (from the first pass heard - #834)
                     let mut el = first_heard_pass(le - st, span, c.offset);
                     let mut passes = 0;

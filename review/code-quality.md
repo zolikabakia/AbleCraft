@@ -147,10 +147,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** Move the body into the free `echo_times`, delete the method, call `echo_times(&self.p.v, self.tempo)` at fx.rs:737. Check: fx tests a_long_synced_echo_comes_on_time, delays_say_how_long_their_sound_lasts, the golden Echo render.
 
-### - [ ] 879. arr_clip_notes and arr_point_times work out the same loop geometry (Low)
+### - [x] 879. arr_clip_notes and arr_point_times work out the same loop geometry (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-22 23:21 UTC. As the Fix line: `loop_geometry(c)` gives a small `LoopGeometry` (le, st, ls, span, first_end), the same expressions in the same order; `arr_clip_notes`, `arr_point_times` and `midi_range_clip`'s loop-wrap walk (the third copy, from #834) use it (src/editops.rs). Pure cleanup.
+- **To verify:** `a_late_piece_of_a_long_loop_keeps_its_notes`, `a_loop_past_the_note_limit_keeps_every_pitch_until_it_ends`, `duplicate_loop_plays_the_new_half_with_its_envelope`, `consolidated_envelopes_are_where_the_clips_play` and `consolidating_the_end_of_a_long_loop_keeps_its_notes` pass unchanged, with clippy and the full suite.
 
 `src/editops.rs:127`: src/editops.rs:73-79 and 128-133 both compute `le`, `st`, `ls`, `span` and `first_end` from the clip and the same 'inside the arrangement clip' test.
 

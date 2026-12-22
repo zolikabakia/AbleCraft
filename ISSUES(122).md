@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 781 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 79 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 80 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 40 | Nothing to verify yet |
+| Open, not fixed (here) | 39 | Nothing to verify yet |
 | Numbered findings | 903 | 781 fully verified (86 %) |
 
 Separately:
@@ -267,7 +267,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
 move the finding to `FIXED.md`. On 2026-12-20 the list holds 5 High, 48 Medium and 68 Low findings
-and 1 Info: 40 open, 3 fixed in part and 79 fixed and not yet verified
+and 1 Info: 39 open, 3 fixed in part and 80 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -375,7 +375,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 876 | Code quality | Low | Effect test helpers copied between test modules | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-22 23:13 |  |
 | 877 | Code quality | Low | Instruments' basics! macro re-types plugin_basics | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-22 23:16 |  |
 | 878 | Code quality | Low | echo_times only forwards to Echo::times_ms | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-22 23:19 |  |
-| 879 | Code quality | Low | arr_clip_notes and arr_point_times work out the same loop geometry | Open | 2026-12-22 18:00 |  |  |
+| 879 | Code quality | Low | arr_clip_notes and arr_point_times work out the same loop geometry | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-22 23:21 |  |
 | 880 | Code quality | Low | key_press_value is a test-only forwarder | Open | 2026-12-22 18:00 |  |  |
 | 881 | Code quality | Low | Two MCP tools repeat Track::replace_range by hand | Open | 2026-12-22 18:00 |  |  |
 | 882 | Code quality | Low | Delay Compensation key is unpacked into pdc_compute three times | Open | 2026-12-22 18:00 |  |  |
