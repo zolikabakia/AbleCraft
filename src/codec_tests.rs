@@ -4,20 +4,12 @@
 
 use std::path::PathBuf;
 
-fn temp(name: &str) -> PathBuf {
-    // (a folder for each file: tests running side by side each take theirs away - one shared
-    // folder could go while another test was about to write into it)
-    let d = std::env::temp_dir().join(format!("ablecraft-codec-{}-{name}", std::process::id()));
-    let _ = std::fs::create_dir_all(&d);
-    d.join(name)
-}
-
-/// A test's file taken away once read, and its folder (#190).
-fn done(p: &std::path::Path) {
-    let _ = std::fs::remove_file(p);
-    if let Some(d) = p.parent() {
-        let _ = std::fs::remove_dir(d);
-    }
+/// A file `name` in a folder of its own, taken away with it when the folder is dropped -
+/// passing or failing (#190, #873): tests running side by side each take theirs away.
+fn temp(name: &str) -> (crate::test_dir::TestDir, PathBuf) {
+    let d = crate::test_dir::TestDir::new("codec");
+    let p = d.join(name);
+    (d, p)
 }
 
 /// The largest difference between two signals; infinite if a value isn't a number (`max`
@@ -46,7 +38,7 @@ fn rms(x: &[f32]) -> f32 {
 fn wav_files_read_as_before() {
     let (l, r) = signal(4800, 48_000);
     for (bits, float) in [(16u16, false), (24, false), (32, false), (32, true)] {
-        let p = temp(&format!("in-{bits}-{float}.wav"));
+        let (_dir, p) = temp(&format!("in-{bits}-{float}.wav"));
         let spec = hound::WavSpec { channels: 2, sample_rate: 48_000, bits_per_sample: bits, sample_format: if float { hound::SampleFormat::Float } else { hound::SampleFormat::Int } };
         let mut w = hound::WavWriter::create(&p, spec).unwrap();
         let max = ((1i64 << (bits - 1)) - 1) as f32;
@@ -65,7 +57,6 @@ fn wav_files_read_as_before() {
         }
         w.finalize().unwrap();
         let a = crate::model::load_audio(&p.to_string_lossy()).unwrap();
-        done(&p);
         assert_eq!(a.sr, 48_000.0);
         assert_eq!(a.ch().len(), 2);
         for c in 0..2 {
@@ -84,7 +75,7 @@ fn exports_read_back() {
     let (l, r) = signal(9000, 44_100);
     let inter: Vec<f32> = l.iter().zip(&r).flat_map(|(a, b)| [*a, *b]).collect();
     for (ext, bits) in [("wav", 16u16), ("wav", 24), ("wav", 32), ("flac", 16), ("flac", 24)] {
-        let p = temp(&format!("out-{bits}.{ext}"));
+        let (_dir, p) = temp(&format!("out-{bits}.{ext}"));
         crate::engine::write_file_for_tests(ext, &inter, 2, &p.to_string_lossy(), 44_100, bits).unwrap();
         let a = crate::model::load_audio(&p.to_string_lossy()).unwrap();
         assert_eq!(a.sr, 44_100.0, "{ext} {bits}");
@@ -100,7 +91,6 @@ fn exports_read_back() {
             assert_eq!((h.spec().channels, h.spec().sample_rate), (2, 44_100));
             assert_eq!(h.duration() as usize, l.len());
         }
-        done(&p);
     }
 }
 
@@ -112,10 +102,9 @@ fn mp3_export_keeps_length_and_level() {
     let (l, r) = signal(48_000, 48_000);
     let inter: Vec<f32> = l.iter().zip(&r).flat_map(|(a, b)| [*a, *b]).collect();
     for kbps in [320u32, 128] {
-        let p = temp(&format!("out-{kbps}.mp3"));
+        let (_dir, p) = temp(&format!("out-{kbps}.mp3"));
         crate::engine::write_file_for_tests("mp3", &inter, 2, &p.to_string_lossy(), 48_000, kbps as u16).unwrap();
         let new = crate::model::load_audio(&p.to_string_lossy()).unwrap();
-        done(&p);
         assert_eq!(new.sr, 48_000.0);
         let len_diff = (new.frames() as i64 - l.len() as i64).unsigned_abs() as usize;
         assert!(len_diff <= 2304, "{kbps} kbps: {} frames against {}", new.frames(), l.len());
@@ -133,10 +122,9 @@ fn ogg_vorbis_opens() {
     let (l, r) = signal(24_000, 48_000);
     let buf = craft_audio::AudioBuffer { sample_rate: 48_000, channels: vec![l.clone(), r.clone()] };
     let bytes = craft_audio::encode_ogg_vorbis(&buf, &craft_audio::OggVorbisOptions::default()).unwrap();
-    let p = temp("in.ogg");
+    let (_dir, p) = temp("in.ogg");
     std::fs::write(&p, bytes).unwrap();
     let a = crate::model::load_audio(&p.to_string_lossy()).unwrap();
-    done(&p);
     assert_eq!(a.sr, 48_000.0);
     assert_eq!(a.ch().len(), 2);
     assert!((a.frames() as i64 - l.len() as i64).abs() < 1024, "{} frames", a.frames());
@@ -149,7 +137,7 @@ fn ogg_vorbis_opens() {
 /// A file at a rate below 8 kHz opens at its own rate, not raised to 8 kHz (#479, #121).
 #[test]
 fn a_low_rate_file_keeps_its_rate() {
-    let p = temp("low-4000.wav");
+    let (_dir, p) = temp("low-4000.wav");
     let spec = hound::WavSpec { channels: 1, sample_rate: 4_000, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
     let mut w = hound::WavWriter::create(&p, spec).unwrap();
     for i in 0..4_000 {
@@ -157,7 +145,6 @@ fn a_low_rate_file_keeps_its_rate() {
     }
     w.finalize().unwrap();
     let a = crate::model::load_audio(&p.to_string_lossy()).unwrap();
-    done(&p);
     assert_eq!(a.sr, 4_000.0);
     assert_eq!(a.frames(), 4_000);
 }

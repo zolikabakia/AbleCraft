@@ -1270,8 +1270,7 @@ mod tests {
     /// range lasts (#518).
     #[test]
     fn consolidate_follows_the_tempo_lane() {
-        let dir = std::env::temp_dir().join(format!("ablecraft-consolidate-lane-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
+        let dir = crate::test_dir::TestDir::new("consolidate-lane");
         let mut app = crate::app::App::for_tests();
         app.path = Some(dir.join("Set.ablecraft"));
         app.song.tempo = 120.0;
@@ -1286,7 +1285,6 @@ mod tests {
         let n = |b: f64| crate::model::tempo_to_norm(b);
         app.song.master.auto.push(AutoLane { target: AutoTarget::Tempo, points: vec![AutoPoint { beat: 0.0, value: n(120.0), curve: 0.0 }, AutoPoint { beat: 64.0, value: n(120.0), curve: 0.0 }, AutoPoint { beat: 64.001, value: n(60.0), curve: 0.0 }], unlinked: 0.0 });
         let out = app.render_audio_range(t, 64.0, 8.0).expect("renders");
-        let _ = std::fs::remove_dir_all(&dir);
         let frames = out.audio.as_ref().and_then(|a| a.data.as_ref()).map(|d| d.frames()).unwrap_or(0);
         // 8 beats at 60 BPM: 8 s
         assert!((frames as f64 / 48_000.0 - 8.0).abs() < 0.05, "{} s", frames as f64 / 48_000.0);
@@ -1364,8 +1362,7 @@ mod tests {
     /// render put it: pinned beat by beat, not stretched at one average tempo (#718).
     #[test]
     fn consolidated_audio_keeps_time_across_a_tempo_change() {
-        let dir = std::env::temp_dir().join(format!("ablecraft-consolidate-change-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
+        let dir = crate::test_dir::TestDir::new("consolidate-change");
         let mut app = crate::app::App::for_tests();
         app.path = Some(dir.join("Set.ablecraft"));
         app.song.tempo = 120.0;
@@ -1380,7 +1377,6 @@ mod tests {
         let n = |b: f64| crate::model::tempo_to_norm(b);
         app.song.master.auto.push(AutoLane { target: AutoTarget::Tempo, points: vec![AutoPoint { beat: 0.0, value: n(120.0), curve: 0.0 }, AutoPoint { beat: 4.0, value: n(120.0), curve: 0.0 }, AutoPoint { beat: 4.0, value: n(60.0), curve: 0.0 }], unlinked: 0.0 });
         let out = app.render_audio_range(t, 0.0, 8.0).expect("renders");
-        let _ = std::fs::remove_dir_all(&dir);
         // 2 s then 4 s: each beat of the clip reads the audio where the render put that beat
         for (beat, want) in [(2.0, 1.0), (4.0, 2.0), (6.0, 4.0), (8.0, 6.0)] {
             let got = crate::model::audio_secs(&out, beat, 120.0);
@@ -1394,8 +1390,7 @@ mod tests {
     /// straightened tempo).
     #[test]
     fn consolidating_under_a_bent_tempo_segment_keeps_its_bend() {
-        let dir = std::env::temp_dir().join(format!("ablecraft-consolidate-bent-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
+        let dir = crate::test_dir::TestDir::new("consolidate-bent");
         let mut app = crate::app::App::for_tests();
         app.path = Some(dir.join("Set.ablecraft"));
         app.song.tempo = 120.0;
@@ -1411,7 +1406,6 @@ mod tests {
         let n = |b: f64| crate::model::tempo_to_norm(b);
         app.song.master.auto.push(AutoLane { target: AutoTarget::Tempo, points: vec![AutoPoint { beat: 0.0, value: n(120.0), curve: 0.8 }, AutoPoint { beat: 16.0, value: n(60.0), curve: 0.0 }], unlinked: 0.0 });
         let out = app.render_audio_range(t, 4.0, 8.0).expect("renders");
-        let _ = std::fs::remove_dir_all(&dir);
         let audio = out.audio.as_ref().and_then(|a| a.data.clone()).expect("audio");
         let at = |x: f64| {
             // where the Set's lane puts beat 4 + x in the render, and what is there
@@ -1428,8 +1422,7 @@ mod tests {
 
     #[test]
     fn consolidated_warped_audio_stays_warped() {
-        let dir = std::env::temp_dir().join(format!("ablecraft-consolidate-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
+        let dir = crate::test_dir::TestDir::new("consolidate");
         let mut app = crate::app::App::for_tests();
         app.path = Some(dir.join("Set.ablecraft"));
         let t = app.song.add_track(TrackKind::Audio, 0);
@@ -1443,7 +1436,6 @@ mod tests {
         c.warp = false;
         app.song.tracks[t].arrangement[0].clip = c;
         let plain = app.render_audio_range(t, 0.0, 4.0).expect("renders");
-        let _ = std::fs::remove_dir_all(&dir);
         assert!(warped.warp && warped.warp_bpm == app.song.tempo, "follows the tempo");
         assert!(!plain.warp, "unwarped audio stays unwarped");
     }

@@ -910,11 +910,9 @@ mod report_tests {
     /// not passed over (#186).
     #[test]
     fn an_unwritable_report_fails() {
-        let dir = std::env::temp_dir().join(format!("ablecraft-report-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
+        let dir = crate::test_dir::TestDir::new("report");
         let good = super::write_report(&Some(dir.join("r.md").to_string_lossy().to_string()), "ok");
         let bad = super::write_report(&Some(dir.join("no folder").join("r.md").to_string_lossy().to_string()), "ok");
-        let _ = std::fs::remove_dir_all(&dir);
         assert!(good && !bad);
         assert!(super::write_report(&None, "printed only"));
     }

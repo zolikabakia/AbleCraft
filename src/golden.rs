@@ -300,15 +300,12 @@ fn every_device_sounds_as_recorded() {
 /// A whole Set rendered the way File > Export Audio does it (the demo Set, 48 kHz, 32-bit float
 /// WAV, opened again), as a summary: per channel and per 4096 frames, the mean and the RMS.
 fn render_demo_set() -> Vec<f32> {
-    let dir = std::env::temp_dir().join(format!("ablecraft-golden-set-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_dir::TestDir::new("golden-set");
     let path = dir.join("demo.wav");
     let song = crate::model::demo_song();
     let opts = crate::engine::ExportOpts { sr: 48_000, bits: 32, ..Default::default() };
     crate::engine::export_with(&song, &path.to_string_lossy(), &opts).expect("the demo Set renders");
     let a = crate::model::load_audio(&path.to_string_lossy()).expect("the render opens");
-    let _ = std::fs::remove_file(&path);
-    let _ = std::fs::remove_dir(&dir);
     let mut v = vec![a.frames() as f32];
     for ch in a.ch() {
         for b in ch.chunks(4096) {

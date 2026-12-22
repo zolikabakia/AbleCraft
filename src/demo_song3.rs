@@ -300,7 +300,7 @@ mod tests {
     /// crash still opens bars 32, 64 and 80.
     #[test]
     fn no_built_in_demo_stacks_clips() {
-        let dir = std::env::temp_dir().join(format!("ablecraft-demo-overlap-{}", std::process::id()));
+        let dir = crate::test_dir::TestDir::new("demo-overlap");
         for (name, s) in [("3-minute song", song()), ("Feature Showcase", crate::demo::showcase_song(&dir))] {
             for t in &s.tracks {
                 let mut a: Vec<&ArrClip> = t.arrangement.iter().collect();
@@ -310,7 +310,6 @@ mod tests {
                 }
             }
         }
-        let _ = std::fs::remove_dir_all(&dir);
         let s = song();
         for bar in [32.0, 64.0, 80.0] {
             let at = bar * BAR;
@@ -347,14 +346,11 @@ mod tests {
         assert_eq!(end, BARS * BAR);
         assert!((end * 60.0 / s.tempo - 180.0).abs() < 1e-9, "3:00");
         // a render: 1-second loudness, at 24 kHz to keep the test quick
-        let dir = std::env::temp_dir().join(format!("ablecraft-demo3-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("demo3");
         let p = dir.join("demo3.wav");
         let opts = crate::engine::ExportOpts { sr: 24_000, bits: 32, tail_secs: 0.0, ..Default::default() };
         let (secs, peak) = crate::engine::export_with(&s, &p.to_string_lossy(), &opts).unwrap();
         let a = crate::model::load_audio(&p.to_string_lossy()).unwrap();
-        let _ = std::fs::remove_file(&p);
-        let _ = std::fs::remove_dir(&dir);
         assert!((secs - 180.0).abs() < 0.01, "{secs} s");
         assert!(peak <= 0.5 && peak > -12.0, "peak {peak} dB");
         let rms = |from: f64, to: f64| {

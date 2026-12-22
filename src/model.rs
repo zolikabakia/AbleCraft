@@ -6116,7 +6116,8 @@ mod group_block_tests {
     /// second copy (#232, #373); a changed file is decoded afresh.
     #[test]
     fn a_file_in_use_is_decoded_once() {
-        let p = std::env::temp_dir().join(format!("ablecraft-decode-{}.wav", std::process::id()));
+        let td = crate::test_dir::TestDir::new("decode");
+        let p = td.join("decode.wav");
         let ps = p.to_string_lossy().to_string();
         crate::engine::write_render(&[0.1f32; 960], &ps, 48_000).unwrap();
         let a = load_audio(&ps).unwrap();
@@ -6125,7 +6126,6 @@ mod group_block_tests {
         drop((a, b));
         crate::engine::write_render(&[0.1f32; 1_920], &ps, 48_000).unwrap();
         let c = load_audio(&ps).unwrap();
-        let _ = std::fs::remove_file(&p);
         assert_eq!(c.frames(), 960, "the file as it is now");
     }
 
@@ -6302,8 +6302,7 @@ mod reload_tests {
     #[test]
     fn reopening_loads_takes_racks_and_frozen_tracks() {
         // a tiny 16-bit mono wav
-        let dir = std::env::temp_dir().join(format!("ablecraft-reload-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("reload");
         let wav = dir.join("hit.wav");
         let pcm: Vec<u8> = (0..480i16).flat_map(|i| ((i % 50) * 400).to_le_bytes()).collect();
         let mut b = Vec::new();
@@ -6350,7 +6349,6 @@ mod reload_tests {
         let errors = s.reload_audio(&[]);
         assert!(errors.is_empty(), "{errors:?}");
         assert_eq!(count(&mut s), (3, 0), "all three loaded");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
@@ -6638,10 +6636,10 @@ mod nan_audio_tests {
         wav.extend_from_slice(b"data");
         wav.extend_from_slice(&(data.len() as u32).to_le_bytes());
         wav.extend_from_slice(&data);
-        let path = std::env::temp_dir().join(format!("ablecraft-nan-{}.wav", std::process::id()));
+        let td = crate::test_dir::TestDir::new("nan");
+        let path = td.join("nan.wav");
         std::fs::write(&path, &wav).unwrap();
         let d = super::load_audio(&path.to_string_lossy());
-        let _ = std::fs::remove_file(&path);
         let d = d.unwrap();
         assert!(d.sample.channels.iter().flatten().all(|v| v.is_finite()), "every sample a number");
         assert!((d.sample.channels[0][0] - 0.5).abs() < 1e-6, "the numbers kept");

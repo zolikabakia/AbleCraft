@@ -81,10 +81,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** A private `fn pass_events_unplayed(&mut self, evs)` holding that body, called from both branches (keep the why-comments at the call sites). Check: grain tests notes_with_no_sample_end_when_let_go and a_short_sample_loses_no_note_off, golden granular renders.
 
-### - [ ] 873. Tests hand-roll temp folders instead of test_dir::TestDir (Low)
+### - [x] 873. Tests hand-roll temp folders instead of test_dir::TestDir (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-22 23:01 UTC. As the Fix line: the tests in src/editops.rs (four Consolidate tests), src/model.rs (reload, decode, NaN), src/demo.rs, src/demo_song3.rs (two), src/golden.rs and src/main.rs use `crate::test_dir::TestDir` and its `join`; their own removals are gone. src/codec_tests.rs' `temp` gives a TestDir with the file's path and `done` is gone (five callers). stress.rs's `Folder` left as it is.
+- **To verify:** the same tests pass (clippy and the full suite), and after the run no temp-folder entry in the new naming is left by them.
 
 `src/editops.rs:1170`: `TestDir` (#582) removes its folder even when a test fails; these tests build `temp_dir().join(..process::id())` and clean up by hand, leaking the folder on a panic: src/editops.rs:1171, 1265, 1295, 1329; src/model.rs:6090, 6276, 6612; src/demo.rs:478; src/demo_song3.rs:303, 350; src/golden.rs:303; src/main.rs:913; src/codec_tests.rs:10 (its `temp`/`done` re-create TestDir).
 

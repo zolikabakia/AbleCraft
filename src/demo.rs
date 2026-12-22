@@ -475,7 +475,7 @@ mod tests {
 
     #[test]
     fn the_showcase_builds_and_plays() {
-        let dir = std::env::temp_dir().join(format!("ablecraft-showcase-{}", std::process::id()));
+        let dir = crate::test_dir::TestDir::new("showcase");
         let s = showcase_song(&dir);
         assert!(s.tracks.len() >= 10, "{}", s.tracks.len());
         assert!(s.tracks.iter().any(|t| t.chains_open));
@@ -497,6 +497,5 @@ mod tests {
             peak = rt.out[..1024].iter().fold(peak, |m, v| m.max(v.abs()));
         }
         assert!(peak > 1e-3 && peak.is_finite(), "{peak}");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }
