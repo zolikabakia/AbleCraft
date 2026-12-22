@@ -39,6 +39,18 @@ pub struct GlKeep {
     others: [(u8, State); 1],
 }
 
+/// What `look` finds, kept in `cell` once found; while nothing is found, the next call looks
+/// again. (A failed lookup was kept for good: the first one runs before any plug-in has loaded
+/// libGL, so GLX was never seen for the rest of the run - #837.)
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn found_once<T>(cell: &'static std::sync::OnceLock<T>, look: impl FnOnce() -> Option<T>) -> Option<&'static T> {
+    if let Some(t) = cell.get() {
+        return Some(t);
+    }
+    let t = look()?;
+    Some(cell.get_or_init(|| t))
+}
+
 #[cfg(test)]
 thread_local! {
     /// For tests: a stand-in for each API's state on this thread (by its number), the system
@@ -232,8 +244,9 @@ mod sys {
     }
 
     fn egl() -> Option<&'static Egl> {
-        static E: OnceLock<Option<Egl>> = OnceLock::new();
-        E.get_or_init(|| {
+        // (a library not loaded yet is looked for again next time - #837)
+        static E: OnceLock<Egl> = OnceLock::new();
+        super::found_once(&E, || {
             let libs = [c"libEGL.so.1", c"libEGL.so"];
             // SAFETY: each pointer is the named EGL entry point, whose signature is the one given
             unsafe {
@@ -245,12 +258,13 @@ mod sys {
                 })
             }
         })
-        .as_ref()
     }
 
     fn glx() -> Option<&'static Glx> {
-        static G: OnceLock<Option<Glx>> = OnceLock::new();
-        G.get_or_init(|| {
+        // (a library not loaded yet is looked for again next time: a plug-in loads libGL later
+        // - #837)
+        static G: OnceLock<Glx> = OnceLock::new();
+        super::found_once(&G, || {
             let libs = [c"libGLX.so.0", c"libGL.so.1", c"libGL.so"];
             // SAFETY: each pointer is the named GLX entry point, whose signature is the one given
             unsafe {
@@ -263,7 +277,6 @@ mod sys {
                 })
             }
         })
-        .as_ref()
     }
 
     /// EGL's or GLX's current state on this thread (each keeps its own).
@@ -377,6 +390,26 @@ mod sys {
     pub fn release(_: u8, _: [usize; 4]) {}
 
     pub fn make_current(_: Saved) {}
+}
+
+#[cfg(test)]
+mod found_once_tests {
+    /// A lookup that fails first (the library not loaded yet) is made again on the next call,
+    /// and what it then finds is kept (#837: the first failure was kept for good, so on Linux
+    /// GLX loaded later by a plug-in was never seen).
+    #[test]
+    fn a_failed_lookup_is_tried_again_and_a_found_one_kept() {
+        static CELL: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+        let tries = std::cell::Cell::new(0);
+        let look = |found: bool| {
+            tries.set(tries.get() + 1);
+            found.then_some(7u32)
+        };
+        assert_eq!(super::found_once(&CELL, || look(false)), None, "not loaded yet");
+        assert_eq!(super::found_once(&CELL, || look(true)), Some(&7), "looked for again, and found");
+        assert_eq!(super::found_once(&CELL, || look(false)), Some(&7), "kept once found");
+        assert_eq!(tries.get(), 2, "not looked for again once found");
+    }
 }
 
 #[cfg(test)]

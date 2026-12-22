@@ -46,6 +46,8 @@ progress and the Work list of every finding are in [`ISSUES(69).md`](../ISSUES(6
 - **To verify (the rest):** glkeep::tests::a_glx_plug_in_beside_egl_gives_the_context_back (EGL unchanged, GLX switched by the editor: AbleCraft's context made current again; fails with Drop comparing only the context, as before). The real case on Linux stays for try-out 727.
 - **Fixed (the rest):** 2026-12-21 21:49 UTC. Rewritten with #788: instead of saving 'whichever API has a context, EGL first' and comparing the other API's state, GlKeep keeps the API AbleCraft draws through (remembered at the first keep on the thread), restores only it, and lets go of a context a plug-in left current in the other API before making AbleCraft's current last - so a GLX editor beside AbleCraft's EGL, and an EGL editor beside AbleCraft's GLX, both give the window its context back
 - **To verify (the rest):** glkeep::tests::a_glx_plug_in_beside_egl_gives_the_context_back and glkeep::tests::a_plug_ins_egl_context_is_never_taken_for_ablecrafts_glx (test stand-ins for EGL and GLX, on every system); the real case is try-out 727 on Linux
+- **Fixed (the rest):** 2026-12-22 14:21 UTC, with #837: the GLX and EGL lookups keep only a found library and look again while none is found, so GLX loaded by a plug-in after AbleCraft started on EGL (Wayland) is seen.
+- **To verify (the rest):** glkeep::found_once_tests::a_failed_lookup_is_tried_again_and_a_found_one_kept (fails with the first lookup kept for good); the real case is try-out 727 on Linux (Wayland, a GLX plug-in editor such as Surge XT).
 
 `src/glkeep.rs:32`: On Linux and both macOS builds `GlKeep` saves and restores nothing, though plug-in editors there use GLX/EGL or CGL/NSOpenGLContext on the same thread and can change the current context the same way. Example: on macOS or Linux, open and close a plug-in editor that draws with OpenGL: the thread's current context is the plug-in's or none, and AbleCraft's window draws black.
 
@@ -124,10 +126,12 @@ progress and the Work list of every finding are in [`ISSUES(69).md`](../ISSUES(6
 
 **Fix:** Record the play state, playing clips and selection after each assistant call (including queued launches when they land) and compare with those, or keep a generation counter for what assistants changed. Test: launch + wait and select + wait do not return on the assistant's own change.
 
-### - [ ] 837. On Linux with AbleCraft on EGL (Wayland), the GLX side of the black-window fix never runs: a failed first lookup is kept for good (#727's fix in part) (Medium)
+### - [x] 837. On Linux with AbleCraft on EGL (Wayland), the GLX side of the black-window fix never runs: a failed first lookup is kept for good (#727's fix in part) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 14:30 UTC, commit `3871d089` (Cycle 5 medium review, part 6)
+- **Fixed:** 2026-12-22 14:21 UTC. `glx()` and `egl()` keep only a found library (`found_once`): while the RTLD_NOLOAD lookup finds nothing, the next call looks again, so a libGL a plug-in loads after the first `GlKeep` is seen (`src/glkeep.rs`; also checked to compile for x86_64 Linux).
+- **To verify:** `glkeep::found_once_tests::a_failed_lookup_is_tried_again_and_a_found_one_kept` (fails with the old keep-the-first-answer behaviour: the later lookup isn't made). The real case is try-out 727 on Linux (Wayland, a GLX plug-in editor).
 
 `src/glkeep.rs:276`: `glx()` and `egl()` keep their first symbol lookup in a `OnceLock<Option<...>>`, made with `RTLD_NOLOAD`. The first `GlKeep::new()` runs before any plug-in has loaded libGL/libGLX, so `glx()` stores `None` for the rest of the run, and a GLX context a plug-in (a JUCE editor such as Surge XT) leaves current is never seen or released; libglvnd then sends AbleCraft's drawing to the plug-in's context and the window turns black.
 
