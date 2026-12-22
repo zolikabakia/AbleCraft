@@ -10252,6 +10252,39 @@ mod app_tests {
         assert!(app.song.tracks.iter().any(|t| t.slots.first().is_some_and(|s| s.as_ref().is_some_and(|c| !c.notes.is_empty()))), "the clip stays");
     }
 
+    /// A three-part MIDI file imported with track 2 selected: Drums, Bass and Lead come after it
+    /// in the file's order, and Drums is selected - each part landed above the ones before, in
+    /// reverse, with the last selected (#851).
+    #[test]
+    fn a_multi_part_midi_import_keeps_the_files_order() {
+        let dir = std::env::temp_dir().join(format!("ablecraft-midi-parts-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let mut file = b"MThd\0\0\0\x06\0\x01\0\x03\0\x60".to_vec();
+        for (name, pitch) in [("Drums", 36u8), ("Bass", 40), ("Lead", 72)] {
+            let mut ev = vec![0x00, 0xFF, 0x03, name.len() as u8];
+            ev.extend_from_slice(name.as_bytes());
+            ev.extend_from_slice(&[0x00, 0x90, pitch, 100, 0x60, 0x80, pitch, 0, 0x00, 0xFF, 0x2F, 0x00]);
+            file.extend_from_slice(b"MTrk");
+            file.extend_from_slice(&(ev.len() as u32).to_be_bytes());
+            file.extend_from_slice(&ev);
+        }
+        std::fs::write(dir.join("parts.mid"), &file).unwrap();
+        let mut app = App::for_tests();
+        app.song = crate::model::Song::empty();
+        for k in 0..3 {
+            app.song.add_track(TrackKind::Midi, k);
+        }
+        app.song.fix();
+        app.view = View::Arrange;
+        app.sel.set_track(TrackRef::Track(1));
+        app.finish_edit();
+        app.import_midi_path(&dir.join("parts.mid"));
+        let _ = std::fs::remove_dir_all(&dir);
+        let names: Vec<&str> = app.song.tracks[2..5].iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(names, vec!["Drums", "Bass", "Lead"], "{}", app.status);
+        assert!(app.sel.track() == TrackRef::Track(2), "the first part is selected");
+    }
+
     /// `live_state` counts bars from 0, as `add_clip`, `transport` and `set_info` take them: the
     /// Set's start is bar 0, and the loop's start bar too (#365).
     #[test]
