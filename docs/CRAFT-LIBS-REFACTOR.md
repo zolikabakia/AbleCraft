@@ -1667,6 +1667,25 @@ craft-libs'.
     action, then "mi" typed fills the search and switches neither the computer keyboard nor the
     Info View; checked to fail on the first try). Small steps on purpose after the mixer was
     found changed too much. Next: the browser's tag chips and list rows.
+  - 2026-12-22: every press target in the browser is a CraftLibs component,
+    `src/craftpress.rs` `PressTarget` (craft-ui runs the press: click, double-click, right-click,
+    drag; the target is in the accessibility tree as a button, list item or tree item with its
+    name and whether it is picked; no key focus). The tag chips and their finer tags (buttons,
+    picked when their filter is on), the groups' titles, the list rows (list items named after the
+    entry, picked when selected, dragging onto tracks as before), the side panel's places and
+    Add Folder, your own tag chips and Add Tag, Back/Forward, Filter View, the options and column
+    menus, Clear, the Name header and the preview's buttons. The look is AbleCraft's, unchanged:
+    the browser area of an empty Set's screenshot is pixel-identical before and after. craft-ui's
+    own list (`list::ListView`, `ListRow`) and buttons were not used: they lay out and paint rows
+    and chips their own way, and the browser keeps its own layout. Craft-ui takes the right press
+    itself (`Sense::CONTEXT_CLICK`), so `craftpress::context_into` marks the response
+    right-clicked when craft-ui reports a context request - also for the Menu key and a screen
+    reader's Show Context Menu, which now open AbleCraft's menus. (This also fixed the knobs:
+    since 723bfeef the rack and kit knobs' right-click "map to macro" menus did not open.) Tests
+    `craftpress::tests::a_press_target_clicks_double_clicks_right_clicks_and_drags_as_before`,
+    `browser::tag_and_key_tests::the_browsers_chips_and_rows_are_named_and_answer_clicks`
+    (checked to fail with the rows unnamed) and the knob test's right-click check (both checked
+    to fail without the context report).
 - [ ] Session grid, Arrangement lanes, device panels, knobs, piano roll: craft-ui widgets where
   craft-libs has them; list what it lacks.
   - 2026-12-22: the knobs are done with the mixer item above (every `knob_at` is a CraftLibs

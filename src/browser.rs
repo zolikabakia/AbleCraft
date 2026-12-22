@@ -1124,7 +1124,7 @@ impl App {
         let top = Rect::from_min_size(full.min, vec2(full.width(), 26.0));
         p.rect_filled(top, 0.0, PANEL());
         let nav = |app: &mut App, ui: &mut egui::Ui, r: Rect, dir: i32| {
-            let resp = ui.interact(r, Id::new(("bnav", dir)), Sense::CLICK);
+            let resp = crate::craftpress::press(ui, Id::new(("bnav", dir)), r, if dir < 0 { "Back" } else { "Forward" }, crate::craftpress::Kind::Button, None, false);
             let can = if dir < 0 { app.browser_hist_i > 0 } else { app.browser_hist_i + 1 < app.browser_hist.len() };
             ui.painter().rect_filled(r, crate::theme::rr(2.0), if resp.hovered() && can { PANEL3() } else { WIN() });
             let c = r.center();
@@ -1155,7 +1155,7 @@ impl App {
         }
         self.hint(&tr, "Search", "Type to search the open section. Ctrl+F jumps here.");
         let fr = Rect::from_min_size(pos2(full.right() - 44.0, top.top() + 3.0), vec2(20.0, 20.0));
-        let fresp = ui.interact(fr, Id::new("btags"), Sense::CLICK);
+        let fresp = crate::craftpress::press(ui, Id::new("btags"), fr, "Filter View", crate::craftpress::Kind::Button, Some(self.browser_tags_on), false);
         p.rect_filled(fr, crate::theme::rr(2.0), if self.browser_tags_on { MAIN_ORANGE() } else if fresp.hovered() { PANEL3() } else { WIN() });
         let fc = if self.browser_tags_on { crate::theme::btn_text(MAIN_ORANGE()) } else { ICON() };
         for (k, w) in [10.0, 7.0, 4.0].iter().enumerate() {
@@ -1167,7 +1167,7 @@ impl App {
         }
         self.hint(&fresp, "Filter View", "Shows or hides the tag filters (Devices, Function, Format, Creator) above the list.");
         let mr = Rect::from_min_size(pos2(full.right() - 21.0, top.top() + 3.0), vec2(16.0, 20.0));
-        let mresp = ui.interact(mr, Id::new("bmenu"), Sense::CLICK);
+        let mresp = crate::craftpress::press(ui, Id::new("bmenu"), mr, "Browser Options", crate::craftpress::Kind::Button, None, false);
         p.add(Shape::convex_polygon(vec![pos2(mr.center().x - 4.0, mr.center().y - 2.0), pos2(mr.center().x + 4.0, mr.center().y - 2.0), pos2(mr.center().x, mr.center().y + 3.0)], ICON(), Stroke::NONE));
         egui::Popup::menu(&mresp).style(crate::menus::themed_popup).show(|ui| {
             if ui.button("Clear Search").clicked() {
@@ -1229,7 +1229,7 @@ impl App {
         let mut add_folder = false;
         let mut entry = |app: &mut App, ui: &mut egui::Ui, y: &mut f32, key: String, label: &str, icon: &str, dim: bool| {
             let r = Rect::from_min_size(pos2(side.left() + 1.0, *y), vec2(side_w - 2.0, SIDE_ROW - 1.0));
-            let resp = ui.interact(r.intersect(side), Id::new(("bside", &key)), Sense::CLICK);
+            let resp = crate::craftpress::press(ui, Id::new(("bside", &key)), r.intersect(side), label, crate::craftpress::Kind::ListItem, Some(app.browser_cat == key), false);
             let sel = app.browser_cat == key;
             let under = if sel { SEL_FILL() } else if resp.hovered() { crate::theme::g(64) } else { crate::theme::g(42) };
             if sel || resp.hovered() {
@@ -1288,7 +1288,7 @@ impl App {
             });
         }
         let r = Rect::from_min_size(pos2(side.left() + 1.0, y), vec2(side_w - 2.0, SIDE_ROW - 1.0));
-        let resp = ui.interact(r.intersect(side), Id::new("baddfolder"), Sense::CLICK);
+        let resp = crate::craftpress::press(ui, Id::new("baddfolder"), r.intersect(side), "Add Folder", crate::craftpress::Kind::Button, None, false);
         if resp.hovered() {
             sp.rect_filled(r, 0.0, crate::theme::g(64));
         }
@@ -1372,7 +1372,7 @@ impl App {
                 tp.text(pos2(x + 4.0, tr.center().y), Align2::LEFT_CENTER, t, FontId::proportional(12.0), ITEM_TXT());
                 if own_tag {
                     // tags you added can be taken off again
-                    let resp = ui.interact(cr.intersect(tr), Id::new(("busertag", t)), Sense::CLICK);
+                    let resp = crate::craftpress::press(ui, Id::new(("busertag", t)), cr.intersect(tr), t, crate::craftpress::Kind::Button, None, false);
                     self.hint(&resp, "Your Tag", "A tag you added. Right-click to remove it from this item.");
                     egui::Popup::context_menu(&resp).style(crate::menus::dark_menu).show(|ui| {
                         if ui.button("Remove Tag").clicked() {
@@ -1412,7 +1412,7 @@ impl App {
                     typing = None;
                 }
             } else {
-                let resp = ui.interact(ar.intersect(tr), add_id.with("btn"), Sense::CLICK);
+                let resp = crate::craftpress::press(ui, add_id.with("btn"), ar.intersect(tr), "Add Tag", crate::craftpress::Kind::Button, None, false);
                 tp.text(pos2(ar.left() + 2.0, tr.center().y), Align2::LEFT_CENTER, "Add...", FontId::proportional(12.0), if resp.hovered() { ITEM_TXT() } else { crate::theme::g(100) });
                 self.hint(&resp, "Add Tag", "Click and type a tag for the selected item, then Enter. Your tags appear under My Tags in the filters, so you can find the item again.");
                 if resp.clicked() {
@@ -1468,7 +1468,9 @@ impl App {
                 let default_closed = sec == "Character" || (sec == "Devices" && self.browser_cat == "Instruments") || (self.browser_cat == "Drums" && sec != "Drums");
                 let closed: bool = ui.ctx().data(|d| d.get_temp(fold_id)).unwrap_or(default_closed);
                 let hr = Rect::from_min_size(pos2(content.left(), cy), vec2(content.width(), 21.0));
-                let hresp = ui.interact(hr.intersect(content), Id::new(("btaghead", sec)), Sense::CLICK);
+                // (the group's title, the chips and their finer tags are CraftLibs press targets:
+                // named in the accessibility tree, a chip as a button picked or not)
+                let hresp = crate::craftpress::press(ui, Id::new(("btaghead", sec)), hr.intersect(content), sec, crate::craftpress::Kind::TreeItem, None, false);
                 let arrow = if closed { "\u{25B8}" } else { "\u{25BE}" };
                 cp.text(pos2(content.left() + 5.0, cy + 10.0), Align2::LEFT_CENTER, format!("{sec} {arrow}"), FontId::proportional(12.0), if hresp.hovered() { crate::theme::g(255) } else { ITEM_TXT() });
                 if hresp.clicked() {
@@ -1507,7 +1509,7 @@ impl App {
                     }
                     let cr = Rect::from_min_size(pos2(x, cy), vec2(w, 18.0));
                     let on = self.browser_tags.contains(&key);
-                    let resp = ui.interact(cr.intersect(content), Id::new(("btag", &key)), Sense::CLICK);
+                    let resp = crate::craftpress::press(ui, Id::new(("btag", &key)), cr.intersect(content), &t, crate::craftpress::Kind::Button, Some(on), false);
                     let gold = crate::theme::gold();
                     let dead = !on && !open && !would_show(sec, &t);
                     let bg = if open { gold } else if on { SEL_FILL() } else if resp.hovered() && !dead { crate::theme::g(60) } else { CHIP() };
@@ -1551,7 +1553,7 @@ impl App {
                         let cr = Rect::from_min_size(pos2(x, cy), vec2(w, 18.0));
                         let key = format!("{sec}:{k}");
                         let on = self.browser_tags.contains(&key);
-                        let resp = ui.interact(cr.intersect(content), Id::new(("btagsub", &key)), Sense::CLICK);
+                        let resp = crate::craftpress::press(ui, Id::new(("btagsub", &key)), cr.intersect(content), &short, crate::craftpress::Kind::Button, Some(on), false);
                         let dead = !on && !would_show(sec, &k);
                         let cfill = if on { SEL_FILL() } else if resp.hovered() && !dead { crate::theme::g(60) } else { CHIP() };
                         cp.rect_filled(cr, crate::theme::rr(1.0), cfill);
@@ -1609,7 +1611,7 @@ impl App {
                 cp.text(pr.center(), Align2::CENTER_CENTER, label, FontId::proportional(12.0), crate::theme::on_fill(pill));
             }
             let cb = Rect::from_min_size(pos2(rb.right() - 58.0, rb.top() + 3.0), vec2(52.0, 16.0));
-            let cresp = ui.interact(cb, Id::new("bclear_results"), Sense::CLICK);
+            let cresp = crate::craftpress::press(ui, Id::new("bclear_results"), cb, "Clear", crate::craftpress::Kind::Button, None, false);
             cp.rect_filled(cb, crate::theme::rr(8.0), if cresp.hovered() { crate::theme::g(20) } else { crate::theme::g(42) });
             cp.text(cb.center(), Align2::CENTER_CENTER, "Clear", FontId::proportional(12.0), crate::theme::g(230));
             if cresp.clicked() {
@@ -1646,7 +1648,7 @@ impl App {
             }
         }
         let desc: bool = ui.ctx().data(|d| d.get_temp(Id::new("bsort")).unwrap_or(false));
-        let sresp = ui.interact(Rect::from_min_max(hr.min, pos2(size_x, hr.bottom())), Id::new("bsorthdr"), Sense::CLICK);
+        let sresp = crate::craftpress::press(ui, Id::new("bsorthdr"), Rect::from_min_max(hr.min, pos2(size_x, hr.bottom())), "Name", crate::craftpress::Kind::Button, None, false);
         let ax = size_x - 9.0;
         let tri = if desc {
             vec![pos2(ax - 4.0, hr.center().y - 2.0), pos2(ax + 4.0, hr.center().y - 2.0), pos2(ax, hr.center().y + 3.0)]
@@ -1663,7 +1665,7 @@ impl App {
         for k in -1..=1 {
             cp.circle_filled(dots.center() + vec2(k as f32 * 3.0, 0.0), 1.0, crate::theme::g(40));
         }
-        let dresp = ui.interact(dots, Id::new("bdots"), Sense::CLICK);
+        let dresp = crate::craftpress::press(ui, Id::new("bdots"), dots, "Columns", crate::craftpress::Kind::Button, None, false);
         self.hint(&dresp, "Content Options", "Choose which extra columns the list shows, and whether file names keep their extension.");
         let has_folders = rows.iter().any(|r| r.group.is_some() || r.parent.is_some());
         egui::Popup::menu(&dresp).style(crate::menus::themed_popup).show(|ui| {
@@ -1800,8 +1802,12 @@ impl App {
                     indent += 16.0;
                 }
                 let Some(item) = r.item.clone() else { continue };
-                let (rr, resp) = ui.allocate_exact_size(vec2(w, ROW_H), Sense::CLICK | Sense::DRAG);
+                // (the row's place from the list's layout; the row itself is a CraftLibs press
+                // target - a list item named after its entry, picked when selected - with an id
+                // from the row's place)
+                let (rr, place) = ui.allocate_exact_size(vec2(w, ROW_H), Sense::hover());
                 let sel = self.is_browser_sel(r);
+                let resp = crate::craftpress::press(ui, place.id.with("row"), rr, &r.name, crate::craftpress::Kind::ListItem, Some(sel), true);
                 if sel {
                     ui.painter().rect_filled(rr, 0.0, SEL_FILL());
                 } else if resp.hovered() {
@@ -1945,7 +1951,7 @@ impl App {
         self.hint(&hresp, "Preview", "When on (lit), clicking a sample, preset or kit in the list plays it, and its waveform shows here with a playhead running through it.");
         // Raw: a plain single hit or note instead of a short phrase at the Set's tempo
         let rr = Rect::from_min_size(pos2(prev.right() - 40.0, prev.center().y - 9.0), vec2(36.0, 18.0));
-        let rresp = ui.interact(rr, Id::new("bpreview_raw"), Sense::CLICK);
+        let rresp = crate::craftpress::press(ui, Id::new("bpreview_raw"), rr, "Raw", crate::craftpress::Kind::Button, None, false);
         // on: lit in the accent; off: a dark outlined tile, so the two read apart at a glance
         if self.browser_raw {
             p.rect_filled(rr, crate::theme::rr(3.0), ACCENT());
@@ -1982,7 +1988,7 @@ impl App {
                 wp.line_segment([pos2(px, wr.top()), pos2(px, wr.bottom())], Stroke::new(1.5, Color32::WHITE));
                 ui.ctx().request_repaint();
             }
-            let wresp = ui.interact(wr, Id::new("bpreview_wave"), Sense::CLICK);
+            let wresp = crate::craftpress::press(ui, Id::new("bpreview_wave"), wr, "Preview Waveform", crate::craftpress::Kind::Button, None, false);
             if wresp.clicked() {
                 // click the waveform to hear it again from where you clicked
                 let at = wresp.interact_pointer_pos().map(|q| ((q.x - wr.left()) / wr.width()).clamp(0.0, 1.0)).unwrap_or(0.0);
@@ -2849,6 +2855,29 @@ mod tag_and_key_tests {
         assert!(h.click_label("Remove Tag", &mut view), "the menu offers Remove Tag");
         drop(view);
         assert!(app.prefs.user_tags.values().all(|v| !v.contains(&"Punchy".to_string())), "the tag is gone: {:?}", app.prefs.user_tags);
+    }
+
+    /// The browser's tag chips and list rows are CraftLibs press targets: a screen reader finds
+    /// them by name, a click on a chip picks its filter, and a click on a row selects it.
+    #[test]
+    fn the_browsers_chips_and_rows_are_named_and_answer_clicks() {
+        let mut app = App::for_tests();
+        app.browser_cat = "Audio Effects".into();
+        app.browser_tags_on = true;
+        app.browser_tags.clear();
+        let mut h = crate::testui::Harness::new(900.0, 900.0);
+        let mut view = |ui: &mut egui::Ui| app.browser(ui);
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        assert!(h.find("Chorus").is_some(), "the rows are named: {:?}", h.labels());
+        let row = h.find("Chorus").unwrap();
+        h.click(row.center(), false, &mut view);
+        // (the chip, above the list: the Reverb device's own row has the same name)
+        let chip = *h.find_all("Reverb").first().expect("the Devices chips are named");
+        h.click(chip.center(), false, &mut view);
+        drop(view);
+        assert_eq!(app.browser_sel.as_deref(), Some("Chorus"), "the row was selected");
+        assert!(app.browser_tags.contains("Devices:Reverb"), "the chip picked its filter: {:?}", app.browser_tags);
     }
 
     #[test]
