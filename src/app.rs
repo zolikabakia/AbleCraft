@@ -7551,7 +7551,9 @@ impl App {
         }
     }
     pub(crate) fn splitter_resp(&mut self, ui: &mut egui::Ui, id: &str, r: Rect, vertical: bool, sense: Sense) -> egui::Response {
-        let resp = ui.interact(r, egui::Id::new(("split", id)), sense);
+        // (a CraftLibs press target: a splitter in the accessibility tree, named for what it sizes)
+        let name = match id { "browser" => "Browser Width", "arrmixer" => "Mixer Height", "browser_side" => "Places Width", "clippanel_w" => "Clip Panel Width", "detail" => "Bottom Panel Height", _ => "Divider" };
+        let resp = crate::craftpress::press(ui, egui::Id::new(("split", id)), r, name, crate::craftpress::Kind::Splitter, None, sense.senses_drag());
         let hot = resp.hovered() || resp.dragged();
         if hot {
             ui.ctx().set_cursor_icon(if vertical { egui::CursorIcon::ResizeHorizontal } else { egui::CursorIcon::ResizeVertical });
@@ -8240,7 +8242,7 @@ impl eframe::App for App {
             // the border between the two views: dragging it down far enough hides the Device View
             if let Some(sr) = split_rect {
                 let id = egui::Id::new("clipdev_split");
-                let resp = ui.interact(sr, id, Sense::DRAG);
+                let resp = crate::craftpress::press(ui, id, sr, "Clip and Device Views", crate::craftpress::Kind::Splitter, None, true);
                 if resp.hovered() || resp.dragged() {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
                     ui.painter().rect_filled(sr, 0.0, Color32::from_rgba_unmultiplied(255, 255, 255, 30));
@@ -11698,5 +11700,35 @@ mod command_done_tests {
         }
         assert!(app.run_command(&ctx, "edit.undo"), "an Undo with a step to undo is done");
         assert!(app.run_command(&ctx, "edit.redo"), "and a Redo after it");
+    }
+}
+
+/// The dividers between the panels are CraftLibs press targets: a splitter named for what it
+/// sizes, and a drag on it still hands its movement to the panel.
+#[cfg(test)]
+mod splitter_tests {
+    use super::App;
+    use egui::{Event, PointerButton, Rect, pos2, vec2};
+
+    #[test]
+    fn a_splitter_is_named_and_drags() {
+        let mut app = App::for_tests();
+        let mut h = crate::testui::Harness::new(400.0, 300.0);
+        let r = Rect::from_min_size(pos2(200.0, 0.0), vec2(6.0, 300.0));
+        let mut moved = 0.0f32;
+        let mut view = |ui: &mut egui::Ui| moved += app.splitter(ui, "browser", r, true);
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        assert!(h.find("Browser Width").is_some(), "named: {:?}", h.labels());
+        let at = r.center();
+        let b = |pos, pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Default::default() };
+        h.frame(vec![Event::PointerMoved(at)], &mut view);
+        h.frame(vec![b(at, true)], &mut view);
+        for k in 1..=5 {
+            h.frame(vec![Event::PointerMoved(at + vec2(8.0 * k as f32, 0.0))], &mut view);
+        }
+        h.frame(vec![b(at + vec2(40.0, 0.0), false)], &mut view);
+        drop(view);
+        assert!(moved > 20.0, "the drag's movement reached the panel: {moved}");
     }
 }

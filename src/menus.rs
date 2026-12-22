@@ -2,7 +2,7 @@
 
 use crate::app::{App, ClipSel, Clipboard, DetailMode, Pending2, View};
 use crate::model::*;
-use egui::{Align2, Color32, FontId, Id, Rect, Sense, Shape, Stroke, StrokeKind, pos2, vec2};
+use egui::{Align2, Color32, FontId, Id, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
 
 /// The drop-down menus' text, in the theme's text colour.
 #[allow(non_snake_case)]
@@ -200,7 +200,7 @@ impl App {
         let mut x = r.right() - bw * 3.0;
         for k in 0..3 {
             let br = Rect::from_min_size(pos2(x, r.top()), vec2(bw, r.height()));
-            let resp = ui.interact(br, Id::new(("winbtn", k)), Sense::CLICK);
+            let resp = crate::craftpress::press(ui, Id::new(("winbtn", k)), br, ["Minimize", if maxed { "Restore" } else { "Maximize" }, "Close"][k], crate::craftpress::Kind::Button, None, false);
             if resp.hovered() {
                 p.rect_filled(br, 0.0, if k == 2 { Color32::from_rgb(196, 43, 28) } else { crate::theme::g(52) });
             }
@@ -236,7 +236,7 @@ impl App {
             x += bw;
         }
         let drag = Rect::from_min_max(r.min, pos2(r.right() - bw * 3.0, r.bottom()));
-        let resp = ui.interact(drag, Id::new("titledrag"), Sense::CLICK | Sense::DRAG);
+        let resp = crate::craftpress::press(ui, Id::new("titledrag"), drag, "Title Bar", crate::craftpress::Kind::Button, None, true);
         if resp.drag_started_by(egui::PointerButton::Primary) {
             ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
         }

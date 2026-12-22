@@ -24,6 +24,8 @@ pub enum Kind {
     Tab,
     /// A row of a tree (a folder or a section that folds).
     TreeItem,
+    /// A divider dragged to resize the panels beside it.
+    Splitter,
 }
 
 impl Kind {
@@ -33,6 +35,7 @@ impl Kind {
             Kind::ListItem => Role::LIST_ITEM,
             Kind::Tab => Role::TAB,
             Kind::TreeItem => Role::TREE_ITEM,
+            Kind::Splitter => Role::SPLITTER,
         }
     }
 }
@@ -57,7 +60,7 @@ pub struct PressTarget {
 
 impl Component for PressTarget {
     const ROLE: Role = Role::BUTTON;
-    const ALT_ROLES: &'static [Role] = &[Role::LIST_ITEM, Role::TAB, Role::TREE_ITEM];
+    const ALT_ROLES: &'static [Role] = &[Role::LIST_ITEM, Role::TAB, Role::TREE_ITEM, Role::SPLITTER];
     const PARTS: bool = false;
     const OVERLAYS: bool = false;
     // (no key focus: AbleCraft's own keys stay with AbleCraft)

@@ -1658,7 +1658,7 @@ craft-libs'.
   - 2026-12-22: the person looked at `docs/images/mixer-on-craftlibs.png`: "looks fine, continue
     with the rest of craftlibs". Ticked. The channel strip's layout stays AbleCraft's (CraftLibs'
     `ChannelStrip` would lay it out its own way).
-- [ ] Window frame, side panels, browser, control bar.
+- [x] Window frame, side panels, browser, control bar.
   - 2026-12-13: the browser's search field is craft-ui's `TextField::search` (a search glyph, a
     clear button while there is text, Escape clears it), same place and size, in AbleCraft's
     colours through the craft theme. Ctrl+F moves focus with CraftLibs' `focus::request` (egui's
@@ -1696,6 +1696,21 @@ craft-libs'.
     browser and mixer areas of an empty Set's screenshot are pixel-identical before and after.
     Test `controlbar::craft_target_tests::the_control_bars_targets_are_named_and_answer_clicks_and_drags`
     (checked to fail with the Metronome unnamed).
+  - 2026-12-22: the window frame and the side panels. The title bar's Minimize, Maximize/Restore
+    and Close buttons and its drag area (move the window; double-click maximizes) are
+    `PressTarget`s; so is every divider between panels (`App::splitter_resp`: the browser's
+    width, its places column, the Arrangement's mixer height, the bottom panel's height, the clip
+    panel's width, and the border between the Clip and Device views), as splitters
+    (`craftpress::Kind::Splitter`, the accessibility tree's splitter role) named for what they
+    size. The panels themselves stay egui's `Panel`s in AbleCraft's layout, and the title bar its
+    own drawing. What CraftLibs has that would change the look (so not used, per the rule that
+    the look stays AbleCraft's unless the person says otherwise): craft-ui-shell's
+    `DocumentWindow`, `CaptionButton` and `CaptionPlan` (its own caption buttons, laid out per
+    platform: on the left on macOS), and craft-ui-panels' docking and rails (panels that dock,
+    float and fold into rails). Test `app::splitter_tests::a_splitter_is_named_and_drags`
+    (checked to fail with the splitter unnamed). Ticked: the window frame, side panels, browser
+    and control bar all take their presses through CraftLibs and are in the accessibility tree,
+    in AbleCraft's look.
 - [ ] Session grid, Arrangement lanes, device panels, knobs, piano roll: craft-ui widgets where
   craft-libs has them; list what it lacks.
   - 2026-12-22: the knobs are done with the mixer item above (every `knob_at` is a CraftLibs
