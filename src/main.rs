@@ -89,6 +89,7 @@ mod files;
 mod craftui;
 mod craftdrag;
 mod craftmeter;
+mod craftpress;
 mod commands;
 mod console;
 mod command_run;

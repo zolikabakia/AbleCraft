@@ -75,11 +75,12 @@ impl Component for DragValue<'_> {
     }
 
     fn sense(&self) -> Sense {
-        Sense::PRESS
+        // (CONTEXT_CLICK: a right-click reaches it - the rack and kit knobs map to a macro from it)
+        Sense::PRESS.union(Sense::CONTEXT_CLICK)
     }
 
     fn parts(&mut self, rect: Rect, cx: &mut PartsCx<'_, Self>) {
-        cx.part(FACE, rect).sense(Sense::PRESS).value_part().pointer_only("AbleCraft's controls are set by keys through MIDI Map, Key Map and the automation channel");
+        cx.part(FACE, rect).sense(Sense::PRESS.union(Sense::CONTEXT_CLICK)).value_part().pointer_only("AbleCraft's controls are set by keys through MIDI Map, Key Map and the automation channel");
     }
 
     fn bind(&mut self) -> Option<BindMut<'_, f64>> {
@@ -124,7 +125,10 @@ impl Component for DragValue<'_> {
     }
 
     fn finish(self, cx: Cx<'_, Self>) -> EditResponse<f64> {
-        cx.edit_response()
+        let requested = cx.context_requested();
+        let mut out = cx.edit_response();
+        crate::craftpress::context_into(&mut out.response, requested);
+        out
     }
 }
 
@@ -205,6 +209,18 @@ mod tests {
         h.frame(vec![], &mut view);
         drop(view);
         assert_eq!(norm, 0.5, "a double-click resets it");
+        // a right-click reaches the knob: the rack's and the kit's knobs map to a macro from it
+        let mut right = 0;
+        let mut view = |ui: &mut egui::Ui| {
+            let resp = crate::widgets::knob_at(ui, id, "Track Pan", rect, &mut norm, 0.5, egui::Color32::WHITE, true);
+            right += u32::from(resp.secondary_clicked());
+        };
+        let rb = |pressed| Event::PointerButton { pos: rect.center(), button: PointerButton::Secondary, pressed, modifiers: Default::default() };
+        h.frame(vec![rb(true)], &mut view);
+        h.frame(vec![rb(false)], &mut view);
+        h.frame(vec![], &mut view);
+        drop(view);
+        assert_eq!(right, 1, "the knob's right-click came through");
     }
 
     /// Shift pressed partway through a drag slows only the travel after it: the value goes on
