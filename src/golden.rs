@@ -20,14 +20,11 @@ const BIN: usize = 128;
 /// The fixed test input: a click, a 220 Hz tone, a slow sweep and noise, a little different on
 /// each side.
 fn input() -> [Vec<f32>; 2] {
-    let mut seed = 0x1234_5678u32;
+    let mut rng = crate::dsp_common::Rng(0x1234_5678);
     let mut l = vec![0.0f32; FRAMES];
     let mut r = vec![0.0f32; FRAMES];
     for i in 0..FRAMES {
-        seed ^= seed << 13;
-        seed ^= seed >> 17;
-        seed ^= seed << 5;
-        let noise = (seed as f32 / u32::MAX as f32 - 0.5) * 0.2;
+        let noise = (rng.next() - 0.5) * 0.2;
         let t = i as f32 / SR;
         let tone = (std::f32::consts::TAU * 220.0 * t).sin() * 0.3;
         let sweep = (std::f32::consts::TAU * (100.0 + 4000.0 * t) * t).sin() * 0.2;

@@ -462,13 +462,8 @@ fn lanes_of(ir: &[Vec<f32>], fwd: &Fft) -> Vec<Lane> {
 /// `decay` seconds (-60 dB) and growing darker as they die, after a few early reflections.
 pub fn made_room(decay: f32, sr: f32) -> Vec<Vec<f32>> {
     let len = ((decay.clamp(0.1, MAX_SECS) * sr) as usize).max(64);
-    let mut seed = 0x2545_F491u32;
-    let mut rnd = move || {
-        seed ^= seed << 13;
-        seed ^= seed >> 17;
-        seed ^= seed << 5;
-        seed as f32 / u32::MAX as f32 * 2.0 - 1.0
-    };
+    let mut r = crate::dsp_common::Rng(0x2545_F491);
+    let mut rnd = move || r.bi();
     (0..2)
         .map(|c| {
             let mut v = vec![0.0f32; len];

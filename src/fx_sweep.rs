@@ -15,13 +15,10 @@ const BLOCK: usize = 256;
 /// silent for half a second (gates close, echoes and tails are heard alone), loud again, then
 /// fading (so dynamics and envelope followers have something to follow).
 fn input() -> [Vec<f32>; 2] {
-    let mut seed = 0x2468_ace1u32;
+    let mut rng = crate::dsp_common::Rng(0x2468_ace1);
     let mut out = [vec![0.0f32; FRAMES], vec![0.0f32; FRAMES]];
     for i in 0..FRAMES {
-        seed ^= seed << 13;
-        seed ^= seed >> 17;
-        seed ^= seed << 5;
-        let noise = (seed as f32 / u32::MAX as f32 - 0.5) * 0.15;
+        let noise = (rng.next() - 0.5) * 0.15;
         let t = i as f32 / SR;
         let env = match t {
             t if t < 1.0 => 0.9,

@@ -197,15 +197,12 @@ mod tests {
         let mut f = TempoFollower::new(sr);
         let beat = (60.0 / bpm * sr as f64) as usize;
         let total = (secs * sr) as usize;
-        let mut rng = 1u32;
+        let mut rng = crate::dsp_common::Rng(1);
         let mut sig = vec![0.0f32; total];
         for (k, start) in (0..total).step_by(beat).enumerate() {
             let loud = if accent_every > 0 && k % accent_every == 0 { 1.0 } else { 0.6 };
             for i in 0..2000.min(total - start) {
-                rng ^= rng << 13;
-                rng ^= rng >> 17;
-                rng ^= rng << 5;
-                let n = rng as f32 / u32::MAX as f32 * 2.0 - 1.0;
+                let n = rng.bi();
                 sig[start + i] = n * loud * (-(i as f32) / 300.0).exp();
             }
         }

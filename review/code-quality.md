@@ -103,10 +103,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** Test helpers `warped_audio_app(..)`, `tempo_lane(points)` and `three_late_hits()` in the editops test module; switch the seven tests, keeping their own values and asserts. Check: the seven tests pass.
 
-### - [ ] 875. Hand-written xorshift loops off the audio thread duplicate dsp_common::Rng (Low)
+### - [x] 875. Hand-written xorshift loops off the audio thread duplicate dsp_common::Rng (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-22 23:07 UTC. As the Fix line: the inline xorshift loops in src/convo.rs (`made_room`), src/demo.rs, src/follow.rs (test), src/golden.rs and src/fx_sweep.rs use `crate::dsp_common::Rng` with the same seeds (`bi()`, or `(next() - 0.5) * k`), the same float operations. The audio-thread copies are left as they are.
+- **To verify:** the golden sound test (its input made by `Rng` now) and `fx_sweep`, `convo::a_loaded_response_replaces_the_made_room`, `demo::the_showcase_builds_and_plays` and `follow::it_finds_the_beat_of_a_steady_pulse` pass unchanged, with clippy and the full suite.
 
 `src/golden.rs:27`: The same xorshift32 and scaling as `dsp_common::Rng`, inline with non-zero seeds (bit-identical output): `Rng::bi` at src/convo.rs:466, src/demo.rs:25, src/follow.rs:205 (test); `(Rng::next() - 0.5) * k` at src/golden.rs:27 and src/fx_sweep.rs:21. Audio-thread copies (fx2.rs:36, inst/duo.rs:164, inst.rs:976/1109/1332, grain.rs:537) are left alone on purpose.
 

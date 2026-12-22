@@ -21,13 +21,8 @@ pub fn make_loop(dir: &Path) -> Option<String> {
     let beat = 0.5f64;
     let len = (sr as f64 * beat * 8.0) as usize;
     let mut l = vec![0.0f32; len];
-    let mut seed = 0x1234_5678u32;
-    let mut noise = move || {
-        seed ^= seed << 13;
-        seed ^= seed >> 17;
-        seed ^= seed << 5;
-        seed as f32 / u32::MAX as f32 * 2.0 - 1.0
-    };
+    let mut r = crate::dsp_common::Rng(0x1234_5678);
+    let mut noise = move || r.bi();
     let at = |b: f64| (b * beat * sr as f64) as usize;
     for k in 0..8 {
         // kick on every beat: a falling sine
