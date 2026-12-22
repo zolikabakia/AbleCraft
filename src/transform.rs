@@ -496,7 +496,11 @@ fn stacks(c: &mut Clip, tgt: &[usize], v: &[i32], ctx: &Ctx) -> String {
         1 => &[0, 5, 3, 4],
         _ => &[0, 4, 5, 3],
     };
-    let ladder = scale_pitches(ctx, low, 24);
+    // the ladder from the key's root: the first one at or above Lowest (from Lowest itself the
+    // chords were built on whatever note that was - in C with Lowest G3, I-IV-V-I came out
+    // V-I-ii-V, #848)
+    let root = (low.clamp(0, 127)..=127).find(|p| p % 12 == ctx.root as i32 % 12).unwrap_or(low);
+    let ladder = scale_pitches(ctx, root, 24);
     if ladder.len() < 12 {
         return "Not enough scale pitches above that note".into();
     }
@@ -515,7 +519,6 @@ fn stacks(c: &mut Clip, tgt: &[usize], v: &[i32], ctx: &Ctx) -> String {
         t += step;
         k += 1;
     }
-    let _ = ctx.root;
     format!("Generated {n} chord notes")
 }
 
@@ -586,6 +589,22 @@ mod tests {
 
     fn tool(name: &str) -> &'static Tool {
         TRANSFORMS.iter().chain(GENERATORS.iter()).find(|t| t.name == name).unwrap()
+    }
+
+    /// Stacks in C major with Lowest G3 (55): I-IV-V-I is C, F, G and C triads, built up from the
+    /// first C above Lowest - its ladder started at Lowest, and gave V-I-ii-V (#848).
+    #[test]
+    fn stacks_builds_its_chords_on_the_key() {
+        let mut c = clip(&[]);
+        c.length = 16.0;
+        (tool("Stacks").run)(&mut c, &[], &[3, 3, 55, 0], &ctx());
+        let mut chords: Vec<Vec<u8>> = vec![];
+        for bar in 0..4 {
+            let mut ch: Vec<u8> = c.notes.iter().filter(|n| (n.start - bar as f64 * 4.0).abs() < 1e-9).map(|n| n.pitch).collect();
+            ch.sort_unstable();
+            chords.push(ch);
+        }
+        assert_eq!(chords, vec![vec![60, 64, 67], vec![65, 69, 72], vec![67, 71, 74], vec![60, 64, 67]]);
     }
 
     /// The tools' words say what they did: Stacks' chord step as written (#254), Euclidean's hits

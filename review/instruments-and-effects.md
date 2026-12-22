@@ -106,10 +106,12 @@ anything `set_param` does counts as audio-thread work.
 
 **Fix:** In the warp branch wrap `v.t` back to `ls = (z.loop_start as f64).min(len - 1.0)` as the unwarped branch does. Test: a warped looping zone with loop_start at half plays the second half only after the first pass.
 
-### - [ ] 848. Stacks writes the wrong chords: its ladder starts at Lowest, not the key's root (Medium)
+### - [x] 848. Stacks writes the wrong chords: its ladder starts at Lowest, not the key's root (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-22 21:20 UTC. As the Fix line: Stacks' chord ladder starts at the first pitch at or above Lowest whose pitch class is the key's root (`ctx.root`, the Set's key), and the `let _ = ctx.root;` line is gone (src/transform.rs).
+- **To verify:** `transform::tests::stacks_builds_its_chords_on_the_key` (C major, Lowest 55, I-IV-V-I: C, F, G and C triads; on the old code G, C, D, G).
 
 `src/transform.rs:499`: The chord ladder is `scale_pitches(ctx, low, 24)` from the Lowest pitch; `ctx.root` is read only by `let _ = ctx.root;` (line 518) to silence a warning. In C major with Lowest G3, I-IV-V-I comes out as G-B-D, C-E-G, D-F-A, G-B-D (V-I-ii-V).
 
