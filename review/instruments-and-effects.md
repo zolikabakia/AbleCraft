@@ -82,10 +82,12 @@ anything `set_param` does counts as audio-thread work.
 
 **Fix:** Limit the end to the shortest channel (`src.frames().min(l.len()).min(r.len())`), or skip a pad whose channels differ.
 
-### - [ ] 830. Turning Hold off on Grain Stream or Grain Studio leaves the latched notes sounding until Stop (Medium)
+### - [x] 830. Turning Hold off on Grain Stream or Grain Studio leaves the latched notes sounding until Stop (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 14:05 UTC, commit `d766ddb8` (Cycle 5 medium review, part 4)
+- **Fixed:** 2026-12-22 14:25 UTC. At the start of each block, Grain Stream and Grain Studio with Hold off let go of every voice still sounding that was let go but not yet released - the notes Hold latched (`Granular::process`, `src/grain.rs`). Sound: changes only for those held notes, as the finding asks.
+- **To verify:** `grain::tests::turning_hold_off_lets_the_latched_chord_go` (both instruments; fails without the fix: the latched chord keeps sounding).
 
 `src/grain.rs:631`: With Hold on, `stop()` sets `held = false` without releasing the envelope; only `start()` releases latched voices, and only while Hold is on. `stop()` also skips voices whose `held` is false, so a later note-off for the same key never reaches them. Latch a chord, turn Hold off: the chord drones on until transport Stop or CC 120/123.
 

@@ -1099,6 +1099,14 @@ impl Plugin for Granular {
         }
         let mut evs = std::mem::take(&mut self.events);
         crate::inst::sort_by_offset(&mut evs);
+        // Hold off: the notes it latched (let go, still sounding) are let go now - they droned
+        // on until Stop, as only a new chord with Hold on let them go (#830)
+        if (self.kind == Kind::Stream || self.kind == Kind::Studio) && !self.on("hold") {
+            for v in self.voices.iter_mut().filter(|v| v.on && !v.held && v.env.stage < 3) {
+                v.env.release();
+                v.env2.release();
+            }
+        }
         let Some(src) = self.sample.clone() else {
             // no sample: notes still come and go (so a sample dropped later plays held notes);
             // a released one ends now - nothing plays its release, so it mustn't wait for a
@@ -1702,6 +1710,31 @@ mod tests {
             }
         }
         assert!(peak > 0.01, "still sounding after the key went up ({peak})");
+    }
+
+    /// A chord latched by Hold is let go when Hold is turned off, on Grain Stream and Grain
+    /// Studio alike (#830: it droned on until Stop - only a new chord with Hold on let it go).
+    #[test]
+    fn turning_hold_off_lets_the_latched_chord_go() {
+        for mut g in [Granular::stream(), Granular::studio()] {
+            g.prepare(48_000.0, 512, 2);
+            g.set_sample(Some(tone()));
+            g.set_param("hold", 1.0);
+            for n in [60, 64, 67] {
+                g.note_on(0, n, 100);
+                g.note_off(256, n);
+            }
+            let mut io = vec![vec![0.0f32; 512]; 2];
+            for _ in 0..4 {
+                g.process(&mut io, 512);
+            }
+            let latched = g.voices.iter().filter(|v| v.on && !v.held && v.env.stage < 3).count();
+            assert_eq!(latched, 3, "the chord is latched");
+            g.set_param("hold", 0.0);
+            g.process(&mut io, 512);
+            let ringing = g.voices.iter().filter(|v| v.on && v.env.stage < 3).count();
+            assert_eq!(ringing, 0, "turning Hold off lets the chord go");
+        }
     }
 }
 
