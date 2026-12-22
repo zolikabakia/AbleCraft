@@ -2967,7 +2967,7 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
             } else {
                 // the mixer's meter: two bars of exactly the same width, peak-hold lines (drawn
                 // with the header's clipped painter: the lanes scroll under the ruler)
-                crate::widgets::stereo_meter(ui.ctx(), &mp, egui::Id::new(("arr meter", t.uid)), Rect::from_min_size(meter.min, vec2(7.0, meter.height())), m, None, false);
+                crate::widgets::stereo_meter(ui, mp.clip_rect(), "Level", egui::Id::new(("arr meter", t.uid)), Rect::from_min_size(meter.min, vec2(7.0, meter.height())), m, None, false);
             }
         }
         if changed {

@@ -3017,7 +3017,7 @@ impl App {
         let db = |x: f32| soundcraft_dsp::gain_to_db(x.max(1e-6));
         let bars = Rect::from_min_max(pos2(r.left(), r.top() + 5.0), r.max);
         let mid = Id::new(("devmeter", uid)).with("bars");
-        crate::widgets::stereo_meter(ui.ctx(), p, mid, bars, st.level, None, true);
+        crate::widgets::stereo_meter(ui, p.clip_rect(), "Output Meter", mid, bars, st.level, None, true);
         // the 0 dB line, across both bars
         let y0 = (bars.bottom() - crate::widgets::meter_t(0.0) * bars.height()).round();
         p.line_segment([pos2(bars.left(), y0), pos2(bars.right(), y0)], Stroke::new(1.0, crate::theme::g(120)));

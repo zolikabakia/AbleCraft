@@ -1589,7 +1589,7 @@ from craft-libs. Work top down; tick each item and add a dated note under it. Th
 change (golden tests prove it, or a note says what changed and why); the look may become
 craft-libs'.
 
-- [ ] Level meters. Not done: tried with craft-audio's LevelMeter on 2026-12-13 and taken back
+- [x] Level meters. Not done: tried with craft-audio's LevelMeter on 2026-12-13 and taken back
   the same day (the person had ticked this only because the work seemed stuck, not as accepted).
   CraftLibs' meter can't yet draw what the person asked for (both sides the same width, peak-hold
   lines, clip lights, a gradient), so the meters are AbleCraft's own for now (see "Revision").
@@ -1612,7 +1612,22 @@ craft-libs'.
     of the good zone only); the average level as a solid bar over a dimmer peak bar; a bent dB
     scale (its range is straight in dB); a held peak that waits and falls (by design: the app
     passes the peak; it carries nothing between frames). It has a clip light now, at the bar's end.
-- [ ] Mixer: fader, pan knob, channel strip. Not done: CraftLibs' fader and pan knob were tried
+  - 2026-12-22, the rest: every stereo meter (mixer strips, returns and Main, rack chains, the
+    Arrangement track headers, the devices' output meters) is a CraftLibs component,
+    `src/craftmeter.rs` `StereoMeter`: a meter in the accessibility tree (named "Level" or
+    "Output Meter", its value the louder side in dB), shown through craft-ui's pipeline and
+    painted through its content painter (`widgets::paint_stereo_meter`, the drawing that was
+    `stereo_meter`'s, moved unchanged: the two equal halves, wells, gradient by `ramp`, 6 dB
+    lines, peak-hold lines, clip lights). The hold and clip timing stays in
+    `widgets::stereo_meter`, which hands the component each frame's `MeterFrame`. It senses
+    nothing, so the fader's drag and the device meter's click still reach what lies under it.
+    Same look: an empty Set's screenshots before and after differ in the meters by 17 pixels, each
+    by 1 of 255 (antialiasing at the clip lights' corners); with the Feature Showcase playing only
+    the bar heights differ (the levels move with time). Test
+    `craftmeter::tests::the_craft_meter_is_named_and_lets_clicks_through` (checked to fail with
+    the meter sensing presses). Ticked: the meters are on CraftLibs (component, content painter,
+    `ramp`) in today's look; craft-audio's own `LevelMeter` still lacks the list above.
+- [x] Mixer: fader, pan knob, channel strip. Not done: CraftLibs' fader and pan knob were tried
   on 2026-12-13 and undone because they changed the mixer too much ("please revise that"). To
   finish: bring them back only in a form that keeps the mixer's look (AbleCraft's cap, knob and
   layout), and show it to the person before going further.
@@ -1640,6 +1655,9 @@ craft-libs'.
     installs the craft-ui runtime as the app does. The channel strip (its layout, buttons and
     fields) stays AbleCraft's drawing: CraftLibs' `ChannelStrip` lays a strip out its own way.
     Not ticked until the person has looked.
+  - 2026-12-22: the person looked at `docs/images/mixer-on-craftlibs.png`: "looks fine, continue
+    with the rest of craftlibs". Ticked. The channel strip's layout stays AbleCraft's (CraftLibs'
+    `ChannelStrip` would lay it out its own way).
 - [ ] Window frame, side panels, browser, control bar.
   - 2026-12-13: the browser's search field is craft-ui's `TextField::search` (a search glyph, a
     clear button while there is text, Escape clears it), same place and size, in AbleCraft's
@@ -1656,6 +1674,8 @@ craft-libs'.
     clips, a ruler, markers, waveforms, keyframes, slip and trim, a transport and an overview -
     the next thing to read for the Arrangement lanes; craft-libs has no clip-launch grid, piano
     roll or device rack.
+  - 2026-12-22: the knobs approved by the person with the mixer ("looks fine, continue with the
+    rest of craftlibs").
 - [ ] Use `vendor/craft-libs/crates/audio-dsp` itself, not the modified copy in
   `vendor/craft-audio-dsp` (needs the FFT public upstream; until then keep the copy and say so).
 - [ ] The filter designs and DSP in `vendor/soundcraft-dsp` onto `craft-audio-dsp`.

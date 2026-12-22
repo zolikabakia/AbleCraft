@@ -542,9 +542,15 @@ struct MeterHold {
 /// `clip_lights`, a light above each bar that turns red when that side reaches 0 dB and stays lit
 /// for `CLIP_LIGHT_SECS` (it sits in the 4 points above `r`). `peak` and `rms` are gains (1.0 is
 /// full scale). On the mixer's meter scale (`meter_t`), so it lines up with the fader and its marks.
-pub fn stereo_meter(ctx: &egui::Context, p: &egui::Painter, id: egui::Id, r: Rect, peak: [f32; 2], rms: Option<[f32; 2]>, clip_lights: bool) {
+///
+/// The meter is a CraftLibs component (`craftmeter::StereoMeter`, a meter in the accessibility
+/// tree named `name`, painted through craft-ui's content painter), shown in `ui` within `clip`
+/// (the caller's painter's clip). Its hold lines and clip lights are timed here, frame to frame,
+/// and handed to it as this frame's `MeterFrame`: craft components carry nothing between frames.
+#[allow(clippy::too_many_arguments)]
+pub fn stereo_meter(ui: &mut Ui, clip: Rect, name: &str, id: egui::Id, r: Rect, peak: [f32; 2], rms: Option<[f32; 2]>, clip_lights: bool) {
+    let ctx = ui.ctx().clone();
     let now = ctx.input(|i| i.time);
-    let ppp = ctx.pixels_per_point();
     let db = |g: f32| soundcraft_dsp::gain_to_db(g).max(-70.0);
     // (for pictures of the meters: ABLECRAFT_METER_PICTURE=1 feeds every meter moving levels, each
     // its own, so a screenshot shows the bars, the hold lines and a clip light)
@@ -564,17 +570,73 @@ pub fn stereo_meter(ctx: &egui::Context, p: &egui::Painter, id: egui::Id, r: Rec
     let dt = (now - st.last).clamp(0.0, 0.5) as f32;
     st.last = now;
     let mut busy = false;
-    for (k, col) in stereo_columns(ppp, r).into_iter().enumerate() {
+    let mut frame = MeterFrame { r, peak_db: [-70.0; 2], body_db: None, hold_db: [-70.0; 2], lights: clip_lights.then_some([false; 2]) };
+    let mut body = [-70.0f32; 2];
+    for k in 0..2 {
         let pk = db(peak[k]);
+        frame.peak_db[k] = pk;
+        if let Some(rm) = rms {
+            body[k] = db(rm[k].min(peak[k]));
+        }
+        // the peak-hold line
+        let (h, s) = peak_hold_step(st.hold[k], st.since[k], pk, now, dt);
+        (st.hold[k], st.since[k]) = (h, s);
+        frame.hold_db[k] = h;
+        busy |= h > -60.0;
+        // the clip light
+        if pk >= 0.0 {
+            st.clip_until[k] = now + CLIP_LIGHT_SECS;
+        }
+        if let Some(lights) = frame.lights.as_mut() {
+            lights[k] = st.clip_until[k] > now;
+            busy |= lights[k];
+        }
+    }
+    if rms.is_some() {
+        frame.body_db = Some(body);
+    }
+    ctx.data_mut(|d| d.insert_temp(id, st));
+    crate::craftmeter::show(ui, id, clip, name, frame);
+    // (a hold line falling or a clip light waiting to go out needs the next frames drawn)
+    if busy {
+        ctx.request_repaint_after(std::time::Duration::from_millis(33));
+    }
+}
+
+/// What a stereo meter shows this frame (levels in dB on the meter scale, -70 for silence): the
+/// meter's place `r`, each side's peak, its average level when known (`body_db`, the solid bar
+/// over the dimmer peak bar), its peak-hold line, and its clip light when the meter has them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MeterFrame {
+    pub r: Rect,
+    pub peak_db: [f32; 2],
+    pub body_db: Option<[f32; 2]>,
+    pub hold_db: [f32; 2],
+    pub lights: Option<[bool; 2]>,
+}
+
+impl MeterFrame {
+    /// Where the meter draws: `r`, and the 4 points above it where the clip lights sit.
+    pub fn area(&self) -> Rect {
+        if self.lights.is_some() { Rect::from_min_max(pos2(self.r.left(), self.r.top() - 4.0), self.r.max) } else { self.r }
+    }
+}
+
+/// Paints `f` with `p` at `ppp` pixels per point: two bars of exactly the same whole-pixel width
+/// (`stereo_columns`), each a dark rounded well; the level in the meter's gradient (`meter_span`;
+/// the average level solid over a dimmer peak bar when known); segment lines every 6 dB; the
+/// peak-hold lines; and the clip lights above the bars (red while lit).
+pub fn paint_stereo_meter(p: &egui::Painter, ppp: f32, f: &MeterFrame) {
+    for (k, col) in stereo_columns(ppp, f.r).into_iter().enumerate() {
+        let pk = f.peak_db[k];
         // the well (each side its own, rounded, with the gap between them - idle or playing),
         // and the level, rounded at the bottom like the well
         let round = meter_round(col.width());
         p.rect_filled(col, egui::CornerRadius::same(round.round() as u8), crate::theme::g(14));
-        match rms {
-            Some(rm) => {
-                let body = db(rm[k].min(peak[k]));
+        match f.body_db {
+            Some(body) => {
                 meter_span(p, col, pk, 110, round);
-                meter_span(p, col, body, 255, round);
+                meter_span(p, col, body[k], 255, round);
             }
             None => meter_span(p, col, pk, 255, round),
         }
@@ -585,29 +647,16 @@ pub fn stereo_meter(ctx: &egui::Context, p: &egui::Painter, id: egui::Id, r: Rec
             p.line_segment([pos2(col.left(), y), pos2(col.right(), y)], Stroke::new(1.0 / ppp, line));
         }
         // the peak-hold line
-        let (h, s) = peak_hold_step(st.hold[k], st.since[k], pk, now, dt);
-        (st.hold[k], st.since[k]) = (h, s);
+        let h = f.hold_db[k];
         if h > -60.0 {
             let y = ((col.bottom() - meter_t(h) * col.height()) * ppp).round() / ppp;
-            let c = meter_colour(h);
-            p.rect_filled(Rect::from_min_max(pos2(col.left(), y - 1.0), pos2(col.right(), y + 1.0 / ppp)), 0.0, c);
-            busy = true;
+            p.rect_filled(Rect::from_min_max(pos2(col.left(), y - 1.0), pos2(col.right(), y + 1.0 / ppp)), 0.0, meter_colour(h));
         }
         // the clip light
-        if pk >= 0.0 {
-            st.clip_until[k] = now + CLIP_LIGHT_SECS;
+        if let Some(lights) = f.lights {
+            let cell = Rect::from_min_max(pos2(col.left(), f.r.top() - 4.0), pos2(col.right(), f.r.top() - 1.0));
+            p.rect_filled(cell, egui::CornerRadius::same(meter_round(col.width().min(cell.height())).round() as u8), if lights[k] { Color32::from_rgb(255, 56, 48) } else { crate::theme::g(30) });
         }
-        if clip_lights {
-            let lit = st.clip_until[k] > now;
-            let cell = Rect::from_min_max(pos2(col.left(), r.top() - 4.0), pos2(col.right(), r.top() - 1.0));
-            p.rect_filled(cell, egui::CornerRadius::same(meter_round(col.width().min(cell.height())).round() as u8), if lit { Color32::from_rgb(255, 56, 48) } else { crate::theme::g(30) });
-            busy |= lit;
-        }
-    }
-    ctx.data_mut(|d| d.insert_temp(id, st));
-    // (a hold line falling or a clip light waiting to go out needs the next frames drawn)
-    if busy {
-        ctx.request_repaint_after(std::time::Duration::from_millis(33));
     }
 }
 
@@ -656,8 +705,9 @@ pub fn fader_levels(ui: &mut Ui, id: egui::Id, rect: Rect, db: &mut f32, meter: 
     // meter: two bars of exactly the same whole-pixel width (2.5 points each landed as 3 and 2
     // pixels), with peak-hold lines and clip lights above them
     let mrect = Rect::from_min_max(pos2(rect.left() + METER_LEFT, track.top()), pos2(rect.right() - 2.0, track.bottom()));
+    let clip = ui.clip_rect();
+    stereo_meter(ui, clip, "Level", id.with("meter"), mrect, meter, rms, true);
     let p = ui.painter();
-    stereo_meter(ui.ctx(), p, id.with("meter"), mrect, meter, rms, true);
     // 0 dB mark
     let y0 = track.bottom() - to_t(0.0) * track.height();
     p.line_segment([pos2(mrect.left(), y0), pos2(mrect.right(), y0)], Stroke::new(1.0, crate::theme::g(90)));

@@ -88,6 +88,7 @@ mod fft;
 mod files;
 mod craftui;
 mod craftdrag;
+mod craftmeter;
 mod commands;
 mod console;
 mod command_run;
