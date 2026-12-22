@@ -5935,16 +5935,11 @@ fn run_devices_tuned(tr: &mut TrackRt, t: &Track, ctl: &[Ctl], transport: &Trans
     }
 }
 
-/// `run_effect` with the sidechain key held back as long as Delay Compensation says (so the
-/// key lines up with the sound reaching the device).
-/// Hands an effect in a rack chain its sidechain key, held back as long as Delay Compensation
-/// says (`sc_lag`, worked out for chain devices too), as `run_keyed` does for a track's own -
-/// else the ducking led the sound it ducks (#579).
-fn keyed_sidechain(d: &mut DevRt, k: &[Vec<f32>], n: usize) {
-    if d.sc_lag == 0 && d.sc_line.is_empty() {
-        d.plugin.sidechain(k, n);
-        return;
-    }
+/// The sidechain key `k` copied into the device's own buffer (`d.work`, made when it synced)
+/// and held back `d.sc_lag` samples, as long as Delay Compensation says. The caller gives the
+/// buffer back to `d.work` once it is used.
+#[inline]
+fn lagged_key(d: &mut DevRt, k: &[Vec<f32>], n: usize) -> Vec<Vec<f32>> {
     let mut key = std::mem::take(&mut d.work);
     if key.len() < k.len() || key.iter().any(|c| c.len() < n) {
         key = vec![vec![0.0; n.max(CHUNK)]; k.len().max(2)];
@@ -5956,25 +5951,28 @@ fn keyed_sidechain(d: &mut DevRt, k: &[Vec<f32>], n: usize) {
     }
     let lag = d.sc_lag;
     lag_block(&mut d.sc_line, &mut d.sc_pos, lag, &mut key, n);
+    key
+}
+
+/// Hands an effect in a rack chain its sidechain key, held back as long as Delay Compensation
+/// says (`sc_lag`, worked out for chain devices too), as `run_keyed` does for a track's own -
+/// else the ducking led the sound it ducks (#579).
+fn keyed_sidechain(d: &mut DevRt, k: &[Vec<f32>], n: usize) {
+    if d.sc_lag == 0 && d.sc_line.is_empty() {
+        d.plugin.sidechain(k, n);
+        return;
+    }
+    let key = lagged_key(d, k, n);
     d.plugin.sidechain(&key, n);
     d.work = key;
 }
 
+/// `run_effect` with the sidechain key held back as long as Delay Compensation says (so the
+/// key lines up with the sound reaching the device).
 fn run_keyed(d: &mut DevRt, buf: &mut [Vec<f32>], n: usize, sc: Option<&Vec<Vec<f32>>>) {
     match sc {
         Some(k) if d.sc_lag > 0 || !d.sc_line.is_empty() => {
-            // (copied into the device's own buffer, made when it synced)
-            let mut key = std::mem::take(&mut d.work);
-            if key.len() < k.len() || key.iter().any(|c| c.len() < n) {
-                key = vec![vec![0.0; n.max(CHUNK)]; k.len().max(2)];
-            }
-            for (dst, src) in key.iter_mut().zip(k) {
-                let m = n.min(src.len());
-                dst[..m].copy_from_slice(&src[..m]);
-                dst[m..n].fill(0.0);
-            }
-            let lag = d.sc_lag;
-            lag_block(&mut d.sc_line, &mut d.sc_pos, lag, &mut key, n);
+            let key = lagged_key(d, k, n);
             run_effect(d, buf, n, Some(&key));
             d.work = key;
         }

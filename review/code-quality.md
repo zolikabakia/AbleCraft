@@ -191,10 +191,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** `fn pdc_for_key(song, bp, key) -> Pdc` next to pdc_key_into, used by all three (no new allocation). Check: the delay compensation tests and a_latency_change_between_syncs_allocates_nothing_on_the_audio_thread.
 
-### - [ ] 883. keyed_sidechain and run_keyed copy the same key-lag body; a doc paragraph is on the wrong fn (Low)
+### - [x] 883. keyed_sidechain and run_keyed copy the same key-lag body; a doc paragraph is on the wrong fn (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-22 23:34 UTC. As the Fix line: `#[inline] fn lagged_key(d, k, n)` holds the take/resize/copy/lag body (same fallback, no new allocation); `keyed_sidechain` and `run_keyed` use it and give the buffer back to `d.work`; the stray paragraph is now `run_keyed`'s doc (src/engine.rs). Pure cleanup.
+- **To verify:** the sidechain key tests and `playing_asks_for_no_memory` pass unchanged, with clippy and the full suite.
 
 `src/engine.rs:5912`: src/engine.rs:5916-5928 and 5935-5944 do the same take/resize/copy/lag_block/put-back of d.work; keyed_sidechain's first doc paragraph (5906-5907) describes run_keyed, which has none.
 
