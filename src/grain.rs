@@ -476,6 +476,19 @@ fn bq() -> Biquad {
 }
 
 impl Granular {
+    /// A block with nothing to play from (no sample, or one too short or unreadable): the
+    /// queued notes still start and stop (so a sample that comes later plays the held ones), a
+    /// released voice ends now, and the events' list goes back for the next block.
+    fn pass_events_unplayed(&mut self, mut evs: Vec<crate::inst::NoteEv>) {
+        for &(_, note, vel, id) in &evs {
+            if vel > 0 { self.start(note, vel, id) } else { self.stop(note, id) }
+        }
+        self.end_released();
+        evs.clear();
+        self.events = evs;
+        self.nexpr.clear();
+        self.view.clear();
+    }
     pub fn player() -> Self {
         Self::of(Kind::Player, &GRAIN_PLAYER_INFO)
     }
@@ -1124,14 +1137,7 @@ impl Plugin for Granular {
             // no sample: notes still come and go (so a sample dropped later plays held notes);
             // a released one ends now - nothing plays its release, so it mustn't wait for a
             // sample to fade with all the others at once
-            for &(_, note, vel, id) in &evs {
-                if vel > 0 { self.start(note, vel, id) } else { self.stop(note, id) }
-            }
-            self.end_released();
-            evs.clear();
-            self.events = evs;
-            self.nexpr.clear();
-            self.view.clear();
+            self.pass_events_unplayed(evs);
             return;
         };
         let frames_src = src.frames();
@@ -1142,14 +1148,7 @@ impl Plugin for Granular {
         if frames_src < 4 || ch0.len() < frames_src || ch1.len() < frames_src {
             // a sample too short or unreadable: like no sample, notes still come and go (a
             // note-off dropped here would leave its note sounding once a good sample is back)
-            for &(_, note, vel, id) in &evs {
-                if vel > 0 { self.start(note, vel, id) } else { self.stop(note, id) }
-            }
-            self.end_released();
-            evs.clear();
-            self.events = evs;
-            self.nexpr.clear();
-            self.view.clear();
+            self.pass_events_unplayed(evs);
             return;
         }
         let ssr = src.sample_rate().max(1.0) as f64;

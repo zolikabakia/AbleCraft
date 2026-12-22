@@ -70,10 +70,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** Move `gain_or_off`, `coef` (0.01 floor) and `to_db` into src/dsp_common.rs as pub(crate); delete the copies; use `to_db(lvl)` for the two inline expressions (same float ops). Optionally have fx4's `bq` call fx3's with g = 0. Leave fx2's `bq` (returns a pair, no clamp). Check: golden tests (Bus Compressor, Multiband, Transient/Envelope Shaper, Auto Wah) and the fx3/fx5 tests.
 
-### - [ ] 872. Granular repeats its 'no playable sample' early-return block (Low)
+### - [x] 872. Granular repeats its 'no playable sample' early-return block (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-22 22:57 UTC. As the Fix line: the two blocks are one private `Granular::pass_events_unplayed(evs)`, called from the no-sample and the unreadable-sample branches, whose why-comments stay at the call sites (src/grain.rs). Pure cleanup.
+- **To verify:** `grain::tests` `notes_with_no_sample_end_when_let_go` and `a_short_sample_loses_no_note_off`, and the golden sound test's granular renders, pass unchanged, with clippy and the full suite.
 
 `src/grain.rs:1112`: src/grain.rs:1116-1123 (no sample) and 1134-1141 (sample too short or unreadable) are the same 8 lines: start or stop each queued event, `end_released()`, clear and hand back the events, clear `nexpr` and `view`, return.
 
