@@ -3680,7 +3680,10 @@ impl Rt {
 
     /// MIDI clock to the ports set to Sync: Start (or Song Position and Continue when playing
     /// starts later in the Set), 24 ticks a beat while the transport runs, Stop when it halts.
-    fn send_clock(&mut self, playing: bool, beats: f64) {
+    /// `jumped`: the playhead jumped while playing (the loop wrapped, or it was moved): Stop,
+    /// the new Song Position and Continue, so slaved hardware follows (#845: it played on into
+    /// bar 5 while AbleCraft was back at bar 1).
+    fn send_clock(&mut self, playing: bool, beats: f64, jumped: bool) {
         let Some(tx) = self.midi_out.as_ref() else { return };
         if self.clock_ports.is_empty() {
             self.clock_running = false;
@@ -3693,15 +3696,20 @@ impl Rt {
         };
         // the wire messages are craft-libs' (craft-midi `sync`); when to send them stays here
         use craft_midi::sync as wire;
+        // where to carry on, in sixteenths
+        let spp = ((self.beat.max(0.0) * 4.0).floor() as u32).min(wire::MAX_POSITION as u32) as u16;
         if playing && !self.clock_running {
             if self.beat < 1e-6 {
                 all([wire::START, 0, 0]);
             } else {
-                // where to carry on, in sixteenths
-                let spp = ((self.beat * 4.0).floor() as u32).min(wire::MAX_POSITION as u32) as u16;
                 all(wire::song_position(spp));
                 all([wire::CONTINUE, 0, 0]);
             }
+            self.clock_acc = 0.0;
+        } else if playing && jumped {
+            all([wire::STOP, 0, 0]);
+            all(wire::song_position(spp));
+            all([wire::CONTINUE, 0, 0]);
             self.clock_acc = 0.0;
         } else if !playing && self.clock_running {
             all([wire::STOP, 0, 0]);
@@ -3892,7 +3900,6 @@ impl Rt {
         // (Network Sync plays a touch faster or slower to stay in step with the other copies)
         let bpf = song.tempo * self.readout.nudge() * (1.0 + self.readout.trim()) / 60.0 / self.sr as f64;
         let playing = self.playing;
-        self.send_clock(playing, n as f64 * bpf);
         // this block's sound card input (silence when there is none or it runs short)
         for c in self.in_buf.iter_mut() {
             c.iter_mut().for_each(|v| *v = 0.0);
@@ -3929,6 +3936,10 @@ impl Rt {
                 }
             }
         }
+        // the MIDI clock, once the loop's wrap is known: a wrap or a move of the playhead (a
+        // chase pending) sends the new place (#845)
+        let jumped = wrapped || self.chase_pending;
+        self.send_clock(playing, n as f64 * bpf, jumped);
         let (a0, c0) = (self.beat, self.clock);
         // (the block just back at the loop start - a hair past it, `loop_cut` - also plays the
         // notes from the loop start itself)
@@ -10097,6 +10108,37 @@ mod routing_engine_tests {
         rt.playing = false;
         rt.render(256);
         assert!(rx.try_iter().any(|(_, m)| m[0] == 0xFC), "Stop when the transport halts");
+    }
+
+    /// The MIDI clock follows a loop wrap and a move of the playhead while playing: Stop, the new
+    /// Song Position and Continue, in that order (#845: nothing was sent, slaved hardware ran on).
+    #[test]
+    fn midi_clock_follows_a_loop_wrap_and_a_locate() {
+        let (mut s, _, _, _) = set();
+        s.loop_on = true;
+        s.loop_start = 0.0;
+        s.loop_len = 16.0;
+        let (tx, rx) = std::sync::mpsc::sync_channel(crate::midi_out::QUEUE);
+        let mut rt = Rt::new(&s, 48_000.0);
+        rt.midi_out = Some(tx);
+        rt.out_ports = vec!["Drum Machine".into()];
+        rt.clock_ports = vec![0];
+        rt.play();
+        let mut got: Vec<[u8; 3]> = vec![];
+        // past the loop's end (16 beats, 8 s at 120 BPM: 750 blocks), a block at a time
+        for _ in 0..800 {
+            rt.render(512);
+            got.extend(rx.try_iter().map(|(_, m)| m).filter(|m| m[0] != 0xF8));
+        }
+        assert_eq!(got.first().map(|m| m[0]), Some(0xFA), "Start: {got:?}");
+        let k = got.iter().position(|m| m[0] == 0xFC).unwrap_or_else(|| panic!("Stop at the wrap: {got:?}"));
+        assert_eq!(got.get(k + 1), Some(&[0xF2, 0, 0]), "Song Position: the loop start: {got:?}");
+        assert_eq!(got.get(k + 2).map(|m| m[0]), Some(0xFB), "then Continue: {got:?}");
+        // the playhead moved to beat 8 while playing: position 32 sixteenths
+        rt.locate(8.0);
+        rt.render(512);
+        let got: Vec<[u8; 3]> = rx.try_iter().map(|(_, m)| m).filter(|m| m[0] != 0xF8).collect();
+        assert_eq!(got, vec![[0xFC, 0, 0], [0xF2, 32, 0], [0xFB, 0, 0]]);
     }
 }
 

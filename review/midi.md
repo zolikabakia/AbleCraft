@@ -43,10 +43,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** List the ports once, as `MidiIn::open` already does, and connect each one from that list.
 
-### - [ ] 845. MIDI clock out sends Song Position only at start, so slaved hardware drifts after a loop wrap or a locate (Medium)
+### - [x] 845. MIDI clock out sends Song Position only at start, so slaved hardware drifts after a loop wrap or a locate (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-22 20:29 UTC. `send_clock` now runs once the block's loop wrap is known (moved after the wrap in `render_chunk`, before any sound of the block) and gets `jumped`: the loop wrapped, or a chase is pending (the playhead was moved while playing, `locate`). Then it sends Stop, the new Song Position and Continue before the ticks (src/engine.rs).
+- **To verify:** `engine::routing_engine_tests::midi_clock_follows_a_loop_wrap_and_a_locate` (loop bars 1-4 with clock out: at the wrap Stop, Song Position 0, Continue in that order; a locate to beat 8 while playing sends Stop, Song Position 32, Continue; fails with `jumped` off).
 
 `src/engine.rs:3678`: When the arrangement loop wraps (render_chunk line 3901) or the playhead is moved while playing (`locate`), nothing new is sent; a drum machine slaved to the clock plays on into bar 5, 6 ... while AbleCraft is back at bar 1.
 
