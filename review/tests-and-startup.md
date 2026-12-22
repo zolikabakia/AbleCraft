@@ -1,7 +1,7 @@
 # Code review findings: Tests and startup
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(67).md`](../ISSUES(67).md).
+progress and the Work list of every finding are in [`ISSUES(69).md`](../ISSUES(69).md).
 
 ### - [x] 183. After a plug-in was loaded, a window error is lost and the exit code is 0 (Low)
 
@@ -26,3 +26,12 @@ result is returned or logged, and buffered log lines can be lost.
 
 **Fix:** Start logging only after `single::claim` returns First or Beside, and for Mode::Mcp only when it serves on its own.
 - **Re-checked 2026-12-20 21:20 UTC (validation of fix run 1, `6800a772`):** the helper is proven (removing `Mode::Window | Mode::Mcp(_)` from `logs_from_the_start` fails the test), but the later `start_logging()` calls in `main()` are not covered by any test; the by-hand check with logs on is still needed.
+
+### - [ ] 840. A block quote that crosses a page break in the PDF manual gets a bar down most of the page, or none (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-22 14:40 UTC, commit `ce01cb8d` (Cycle 5 medium review, part 7)
+
+`src/manual_pdf.rs:543`: The check `(self.pages.len() - 1) == page || top > bottom` compares with the chapter's first page, not the page the quote started on, so `top` (old page) and `bottom` (new page) get mixed: on a chapter's first page a quote pushed to a new page gets a 2 pt bar from y=83 to y=759; on later pages it gets no bar.
+
+**Fix:** Remember `self.pages.len()` before `flow` and draw the bar only when the page is the same; otherwise draw one bar per page, or `need()` the whole quote first. Test: a quote crossing a page break draws bars only over its own lines.

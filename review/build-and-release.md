@@ -1,7 +1,7 @@
 # Code review findings: Build and release
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(67).md`](../ISSUES(67).md).
+progress and the Work list of every finding are in [`ISSUES(69).md`](../ISSUES(69).md).
 
 ### - [x] 12. Recording is silent in the macOS builds (High)
 
@@ -180,3 +180,12 @@ header and the release notes to use System Settings > Privacy & Security > Open 
 
 **Fix:** install the handler on every path that opens a window, opening the Set in this window when there is no intake to send it to.
 - **Re-checked 2026-12-20 21:20 UTC (validation of fix run 1, `6800a772`):** the intake routing is proven (`sender_into` dropping the intake fails the test) and the wiring is still at `src/main.rs:481`; opening a Set from Finder in a second copy still needs the Mac try-out.
+
+### - [ ] 839. On Windows the command-line modes (--export, --stress, --bench, --docs, --version) return at once and lose their exit code (came in with #800's fix) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-22 14:40 UTC, commit `ce01cb8d` (Cycle 5 medium review, part 7)
+
+`src/main.rs:5`: The release exe is built with `windows_subsystem = "windows"` (#800), so cmd.exe and PowerShell start it and return at once: the output appears after the prompt, and the exit code (1 for a stress problem or an unwritable report) never reaches `%ERRORLEVEL%`/`$LASTEXITCODE`. A script checking `ablecraft --stress r.md` or an export on Windows always sees success.
+
+**Fix:** Ship a small console launcher for the CLI modes (e.g. `ablecraft-cli.exe`, or a `.com` beside the `.exe`), or at least document `start /wait` / `Start-Process -Wait` in the usage and README. Check: `ablecraft-cli --stress` in PowerShell waits and sets `$LASTEXITCODE`.
