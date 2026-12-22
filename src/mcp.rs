@@ -131,6 +131,14 @@ pub fn export_job(dir: &Path, song: &Song, a: &Value) -> Result<ExportJob, Strin
     Ok(ExportJob { path: p, opts: crate::engine::ExportOpts { sr: 48_000, format, kbps: 256, ..Default::default() } })
 }
 
+/// How many of `arr`'s clips a clip from `start` to `end` would cover whole (replaced) and
+/// overlap in part (cut): for the reply, before `Track::replace_range` places it.
+fn covered(arr: &[ArrClip], start: f64, end: f64) -> (usize, usize) {
+    let inside = |x: &ArrClip| x.start >= start - 1e-9 && x.start + x.len <= end + 1e-9;
+    let overlaps = |x: &ArrClip| x.start < end - 1e-9 && x.start + x.len > start + 1e-9;
+    (arr.iter().filter(|x| inside(x)).count(), arr.iter().filter(|x| overlaps(x) && !inside(x)).count())
+}
+
 impl ExportJob {
     /// Renders `song` to the file (slow: seconds to minutes).
     pub fn run(&self, song: &Song) -> Result<String, String> {
@@ -460,17 +468,8 @@ impl Studio {
                             let len = length_bars.unwrap_or(bars).clamp(0.25, (MAX_BAR + 1.0 - b).max(0.25)) * bar;
                             // only the time the new clip takes is cleared, as comping does: clips
                             // that reach past it are cut at its edges and keep the rest
-                            let end = start + len;
-                            let arr = &mut s.tracks[ti].arrangement;
-                            let inside = |x: &ArrClip| x.start >= start - 1e-9 && x.start + x.len <= end + 1e-9;
-                            let overlaps = |x: &ArrClip| x.start < end - 1e-9 && x.start + x.len > start + 1e-9;
-                            let removed = arr.iter().filter(|x| inside(x)).count();
-                            let cut = arr.iter().filter(|x| overlaps(x) && !inside(x)).count();
-                            crate::model::split_clips_at(arr, start);
-                            crate::model::split_clips_at(arr, end);
-                            arr.retain(|x| !inside(x));
-                            arr.push(ArrClip::new(start, len, c));
-                            arr.sort_by(|x, y| x.start.total_cmp(&y.start));
+                            let (removed, cut) = covered(&s.tracks[ti].arrangement, start, start + len);
+                            s.tracks[ti].replace_range(start, len, ArrClip::new(start, len, c));
                             let mut also = vec![];
                             if removed > 0 {
                                 also.push(format!("replaced {removed} clip{} it covered", if removed == 1 { "" } else { "s" }));
@@ -654,16 +653,8 @@ impl Studio {
                         let room = ((MAX_BAR + 1.0) * bar - start).max(0.25 * bar);
                         let len = if me.clip.looping { b * bar } else { (b * bar - me.offset).max(0.25 * bar) }.min(room);
                         me.len = len;
-                        let end = start + len;
-                        let inside = |x: &ArrClip| x.start >= start - 1e-9 && x.start + x.len <= end + 1e-9;
-                        let overlaps = |x: &ArrClip| x.start < end - 1e-9 && x.start + x.len > start + 1e-9;
-                        let removed = arrv.iter().filter(|x| inside(x)).count();
-                        let cut = arrv.iter().filter(|x| overlaps(x) && !inside(x)).count();
-                        crate::model::split_clips_at(arrv, start);
-                        crate::model::split_clips_at(arrv, end);
-                        arrv.retain(|x| !inside(x));
-                        arrv.push(me);
-                        arrv.sort_by(|x, y| x.start.total_cmp(&y.start));
+                        let (removed, cut) = covered(arrv, start, start + len);
+                        t.replace_range(start, len, me);
                         said.push_str(&format!(" It plays {} bars in the Arrangement", len / bar));
                         if removed > 0 {
                             said.push_str(&format!("; replaced {removed} clip{} it now covers", if removed == 1 { "" } else { "s" }));

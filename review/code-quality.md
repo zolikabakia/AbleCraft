@@ -169,10 +169,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** Move the doc onto `key_press_value_in`, delete `key_press_value`, call `key_press_value_in(.., 0.0, 1.0)` in the test. Check: the model key tests pass.
 
-### - [ ] 881. Two MCP tools repeat Track::replace_range by hand (Low)
+### - [x] 881. Two MCP tools repeat Track::replace_range by hand (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-22 23:27 UTC. As the Fix line: one local `covered(arr, start, end)` gives the replaced and cut counts for the replies, then `Track::replace_range` places the clip, in add_clip's Arrangement branch and set_clip_notes' bars branch (src/mcp.rs). Pure cleanup.
+- **To verify:** `set_clip_notes_bars_reach_the_arrangement`, `edits_take_only_what_they_need` and `an_assistant_builds_and_exports_a_song` pass unchanged, with clippy and the full suite.
 
 `src/mcp.rs:465`: add_clip's Arrangement branch (src/mcp.rs:465-473) and set_clip_notes' bars branch (658-667) both split at start and end, drop the clips inside, push and sort, with copied inside/overlaps closures and removed/cut counts; `Track::replace_range` (src/editops.rs:306) does this and is used in 8 places.
 
