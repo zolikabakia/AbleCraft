@@ -321,7 +321,7 @@ pub fn setup_style(ctx: &egui::Context) {
 /// a dark outlined tile with the headphones crossed out when off, so the two states can't be
 /// mistaken for each other.
 pub fn preview_toggle(ui: &mut Ui, id: egui::Id, r: Rect, on: bool) -> Response {
-    let resp = ui.interact(r, id, Sense::CLICK);
+    let resp = crate::craftpress::press(ui, id, r, "Preview", crate::craftpress::Kind::Button, Some(on), false);
     let p = ui.painter();
     let rad = crate::theme::rr(3.0);
     let icon_col = if on {
@@ -746,7 +746,7 @@ pub fn paint_toggle(ui: &Ui, resp: &Response, kind: &'static str, on: bool) -> O
 }
 
 pub fn toggle_box(ui: &mut Ui, id: egui::Id, rect: Rect, on: bool, label: &str, on_color: Color32) -> Response {
-    let resp = ui.interact(rect, id, Sense::CLICK);
+    let resp = crate::craftpress::press(ui, id, rect, label, crate::craftpress::Kind::Button, Some(on), false);
     let p = ui.painter();
     let fill = if on { on_color } else if resp.hovered() { PANEL3() } else { PANEL2() };
     p.rect_filled(rect, crate::theme::rr(2.0), fill);

@@ -1686,6 +1686,16 @@ craft-libs'.
     `browser::tag_and_key_tests::the_browsers_chips_and_rows_are_named_and_answer_clicks`
     (checked to fail with the rows unnamed) and the knob test's right-click check (both checked
     to fail without the context report).
+  - 2026-12-22: the control bar and the status bar: every button, toggle and drag field
+    (`drag_steps`: the tempo, the time signature, the position fields; the nudge buttons; the
+    crossfader) is a `PressTarget` named by `controlbar::cb_name` ("Play", "Metronome", "Tempo",
+    "Signature Numerator"...), toggles picked when on. So are the shared `widgets::toggle_box`
+    (named by its visible label, used across the mixer, the Arrangement headers and the device
+    panels) and `preview_toggle`. The four hover-only indicators (MIDI and remote activity,
+    overload, CPU) take no press and stay `ui.interact`. Same look: the control bar, status bar,
+    browser and mixer areas of an empty Set's screenshot are pixel-identical before and after.
+    Test `controlbar::craft_target_tests::the_control_bars_targets_are_named_and_answer_clicks_and_drags`
+    (checked to fail with the Metronome unnamed).
 - [ ] Session grid, Arrangement lanes, device panels, knobs, piano roll: craft-ui widgets where
   craft-libs has them; list what it lacks.
   - 2026-12-22: the knobs are done with the mixer item above (every `knob_at` is a CraftLibs

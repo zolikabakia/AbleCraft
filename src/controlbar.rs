@@ -54,8 +54,8 @@ fn craft_tile(p: &egui::Painter, r: Rect, on: bool, hovered: bool) -> Color32 {
 }
 
 /// A drag-to-change control. Returns the response and how many steps it moved.
-fn drag_steps(ui: &mut egui::Ui, id: Id, r: Rect, px_per_step: f32) -> (egui::Response, i32) {
-    let resp = ui.interact(r, id, Sense::CLICK | Sense::DRAG);
+fn drag_steps(ui: &mut egui::Ui, id: Id, name: &str, r: Rect, px_per_step: f32) -> (egui::Response, i32) {
+    let resp = crate::craftpress::press(ui, id, r, name, crate::craftpress::Kind::Button, None, true);
     let mut steps = 0;
     // (as on the person's running copy of the original) a drag never runs out, and a quick
     // drag covers more ground than a slow one
@@ -166,7 +166,7 @@ fn bbs_field(ui: &mut egui::Ui, p: &egui::Painter, id: Id, r: Rect, beat: f64, b
     for k in 0..3 {
         let pr = Rect::from_min_size(pos2(r.left() + w * k as f32, r.top()), vec2(w, r.height()));
         let pid = id.with(k);
-        let (resp, steps) = drag_steps(ui, pid, pr, 4.0);
+        let (resp, steps) = drag_steps(ui, pid, ["Bars", "Beats", "Sixteenths"][k], pr, 4.0);
         if resp.hovered() {
             p.rect_filled(pr, crate::theme::rr(2.0), HOVER());
         }
@@ -301,7 +301,7 @@ impl App {
 }
 
 fn toggle_rect(ui: &mut egui::Ui, p: &egui::Painter, id: &str, r: Rect, on: bool) -> (egui::Response, Color32) {
-    let resp = ui.interact(r, Id::new(id), Sense::CLICK);
+    let resp = crate::craftpress::press(ui, Id::new(id), r, cb_name(id), crate::craftpress::Kind::Button, Some(on), false);
     let col = craft_tile(p, r, on, resp.hovered());
     (resp, col)
 }
@@ -338,7 +338,7 @@ impl App {
 
         // browser toggle: a wide and a thin orange block
         let br = at(4.0, 24.0);
-        let bresp = ui.interact(br, Id::new("cb_browser"), Sense::CLICK);
+        let bresp = crate::craftpress::press(ui, Id::new("cb_browser"), br, cb_name("cb_browser"), crate::craftpress::Kind::Button, None, false);
         let bcol = if self.show_browser { ACCENT() } else { crate::theme::g(110) };
         p.rect_filled(Rect::from_min_size(pos2(br.left() + 1.0, cy - 8.0), vec2(12.0, 16.0)), crate::theme::rr(1.0), bcol);
         p.rect_filled(Rect::from_min_size(pos2(br.left() + 15.0, cy - 8.0), vec2(6.0, 16.0)), crate::theme::rr(1.0), bcol);
@@ -347,7 +347,7 @@ impl App {
         }
         self.hint(&bresp, "Show/Hide Browser", "Shows or hides the browser on the left (Ctrl+Alt+5).");
         let ar = at(30.0, 12.0);
-        let aresp = ui.interact(ar, Id::new("cb_browser_menu"), Sense::CLICK);
+        let aresp = crate::craftpress::press(ui, Id::new("cb_browser_menu"), ar, cb_name("cb_browser_menu"), crate::craftpress::Kind::Button, None, false);
         chooser_arrow(&p, ar.center(), crate::theme::g(110));
         // like the original: the browser's companion panels and its full-height layout
         egui::Popup::menu(&aresp).style(crate::menus::themed_popup).show(|ui| {
@@ -372,7 +372,7 @@ impl App {
         // EXT: follow the MIDI clock of the inputs set to Sync (lit while it does)
         if ext_shown {
             let er = Rect::from_min_size(pos2(bar.left() + 58.0, cy - 10.0), vec2(32.0, 20.0));
-            let eresp = ui.interact(er, Id::new("cb_ext"), Sense::CLICK);
+            let eresp = crate::craftpress::press(ui, Id::new("cb_ext"), er, cb_name("cb_ext"), crate::craftpress::Kind::Button, None, false);
             let tc = craft_tile(&p, er, self.ext_sync, eresp.hovered());
             p.text(er.center(), Align2::CENTER_CENTER, "EXT", font.clone(), if self.ext_sync { crate::theme::btn_text(ACCENT()) } else { tc });
             if eresp.clicked() {
@@ -384,7 +384,7 @@ impl App {
 
         // Tap and tempo
         let tr = at(58.0, 30.0);
-        let tresp = ui.interact(tr, Id::new("cb_tap"), Sense::CLICK);
+        let tresp = crate::craftpress::press(ui, Id::new("cb_tap"), tr, cb_name("cb_tap"), crate::craftpress::Kind::Button, None, false);
         let flash = self.tap_flash(now);
         // (while the Tempo Follower listens, the button reads Follow, lit; a click stops it)
         let following = self.follow_tempo;
@@ -418,8 +418,8 @@ impl App {
         let split = tf.left() + tf.width() * 0.62;
         let ir = Rect::from_min_max(tf.min, pos2(split, tf.bottom()));
         let dr = Rect::from_min_max(pos2(split, tf.top()), tf.max);
-        let (iresp, isteps) = drag_steps(ui, tid.with("int"), ir, 3.0);
-        let (dresp, dsteps) = drag_steps(ui, tid.with("dec"), dr, 3.0);
+        let (iresp, isteps) = drag_steps(ui, tid.with("int"), "Tempo", ir, 3.0);
+        let (dresp, dsteps) = drag_steps(ui, tid.with("dec"), "Tempo Decimals", dr, 3.0);
         field(&p, tf, iresp.hovered() || dresp.hovered());
         let (ifoc, istart) = field_focus(ui, tid.with("int"), &iresp);
         let (dfoc, dstart) = field_focus(ui, tid.with("dec"), &dresp);
@@ -463,7 +463,7 @@ impl App {
         // nudge down / up
         for (k, x) in [(-1.0f64, 150.0), (1.0, 172.0)] {
             let nr = at(x, 18.0);
-            let nresp = ui.interact(nr, Id::new(("cb_nudge", k as i32)), Sense::CLICK | Sense::DRAG);
+            let nresp = crate::craftpress::press(ui, Id::new(("cb_nudge", k as i32)), nr, if k < 0.0 { "Nudge Down" } else { "Nudge Up" }, crate::craftpress::Kind::Button, None, true);
             let held = nresp.is_pointer_button_down_on();
             if held {
                 p.rect_filled(nr, crate::theme::rr(2.0), crate::theme::g(70));
@@ -487,8 +487,8 @@ impl App {
         field(&p, sf, false);
         let nr = Rect::from_min_max(sf.min, pos2(sf.center().x - 3.0, sf.bottom()));
         let dr = Rect::from_min_max(pos2(sf.center().x + 3.0, sf.top()), sf.max);
-        let (nresp, ns) = drag_steps(ui, Id::new("cb_signum"), nr, 8.0);
-        let (dresp, ds) = drag_steps(ui, Id::new("cb_sigden"), dr, 12.0);
+        let (nresp, ns) = drag_steps(ui, Id::new("cb_signum"), "Signature Numerator", nr, 8.0);
+        let (dresp, ds) = drag_steps(ui, Id::new("cb_sigden"), "Signature Denominator", dr, 12.0);
         p.text(nr.center(), Align2::CENTER_CENTER, self.song.sig_num.to_string(), font.clone(), FIELD_TXT());
         p.text(sf.center(), Align2::CENTER_CENTER, "/", font.clone(), crate::theme::g(140));
         p.text(dr.center(), Align2::CENTER_CENTER, self.song.sig_den.to_string(), font.clone(), FIELD_TXT());
@@ -521,7 +521,7 @@ impl App {
         self.map_menu(&mresp);
         self.hint(&mresp, "Metronome", "Plays a click on every beat while the transport runs (O when the computer keyboard is off).");
         let mar = at(282.0, 12.0);
-        let maresp = ui.interact(mar, Id::new("cb_metro_menu"), Sense::CLICK);
+        let maresp = crate::craftpress::press(ui, Id::new("cb_metro_menu"), mar, cb_name("cb_metro_menu"), crate::craftpress::Kind::Button, None, false);
         chooser_arrow(&p, mar.center(), GLYPH());
         // metronome settings: count-in, click sound, click rhythm, record-only
         egui::Popup::menu(&maresp).style(crate::menus::themed_popup).show(|ui| {
@@ -577,7 +577,7 @@ impl App {
         // launch quantization chooser
         let quants = LAUNCH_QUANTS;
         let qf = at(302.0, 58.0);
-        let qresp = ui.interact(qf, Id::new("cb_quant"), Sense::CLICK);
+        let qresp = crate::craftpress::press(ui, Id::new("cb_quant"), qf, cb_name("cb_quant"), crate::craftpress::Kind::Button, None, false);
         field(&p, qf, qresp.hovered());
         let cur_q = quants.iter().find(|q| (q.1 - self.song.quant).abs() < 1e-6).map(|q| q.0).unwrap_or("1 Bar");
         p.text(pos2(qf.left() + 6.0, cy), Align2::LEFT_CENTER, cur_q, font.clone(), FIELD_TXT());
@@ -603,7 +603,7 @@ impl App {
         // scale mode toggle, root note and scale name
         if !hide_scale {
         let sr = Rect::from_center_size(pos2(bar.left() + 394.0 + shift, cy), vec2(20.0, 20.0));
-        let sresp = ui.interact(sr, Id::new("cb_scale"), Sense::CLICK);
+        let sresp = crate::craftpress::press(ui, Id::new("cb_scale"), sr, cb_name("cb_scale"), crate::craftpress::Kind::Button, None, false);
         let scale_on = self.song.scale_on;
         if scale_on {
             p.rect_filled(sr, crate::theme::rr(3.0), crate::theme::scale_key());
@@ -625,7 +625,7 @@ impl App {
         }
         self.hint(&sresp, "Scale Mode", "When on (purple), clips are scale aware: the note editor highlights the Set's scale and pitches snap to it.");
         let kr = at(408.0, 54.0);
-        let kresp = ui.interact(kr, Id::new("cb_root"), Sense::CLICK);
+        let kresp = crate::craftpress::press(ui, Id::new("cb_root"), kr, cb_name("cb_root"), crate::craftpress::Kind::Button, None, false);
         // (in a field box like the scale chooser beside it: it was bare text, boxed only on hover)
         field(&p, kr, kresp.hovered());
         p.with_clip_rect(kr).text(pos2(kr.left() + 6.0, cy), Align2::LEFT_CENTER, self.song_key_label(), font.clone(), FIELD_TXT());
@@ -641,7 +641,7 @@ impl App {
         });
         self.hint(&kresp, "Current Scale Root", "The root note of the Set's scale; new clips use it, and selected clips change to it.");
         let scr = at(468.0, 86.0);
-        let scresp = ui.interact(scr, Id::new("cb_scalename"), Sense::CLICK);
+        let scresp = crate::craftpress::press(ui, Id::new("cb_scalename"), scr, cb_name("cb_scalename"), crate::craftpress::Kind::Button, None, false);
         field(&p, scr, scresp.hovered());
         p.with_clip_rect(scr).text(pos2(scr.left() + 6.0, cy), Align2::LEFT_CENTER, self.song.scale_name(), font.clone(), FIELD_TXT());
         chooser_arrow(&p, pos2(scr.right() - 8.0, cy), GLYPH());
@@ -681,7 +681,7 @@ impl App {
             self.hint(r, "Arrangement Position", "Where the song is: bar . beat . sixteenth. Each number changes on its own: while stopped, drag one up or down, or click it and type a number, then Enter.");
         }
         let pl = at2(154.0, 24.0);
-        let plresp = ui.interact(pl, Id::new("cb_play"), Sense::CLICK);
+        let plresp = crate::craftpress::press(ui, Id::new("cb_play"), pl, cb_name("cb_play"), crate::craftpress::Kind::Button, None, false);
         self.map_spot(pl, MapTarget::Play);
         play_triangle(&p, pl.center() + vec2(1.6, 0.0), 14.0, if self.rv.playing { GREEN } else if plresp.hovered() { crate::theme::g(255) } else { GLYPH() });
         if plresp.clicked() {
@@ -693,7 +693,7 @@ impl App {
         self.map_menu(&plresp);
         self.hint(&plresp, "Play", "Starts the transport from the insert marker.\n\nSpace: play / stop\nShift+Space: carry on from where it stopped");
         let st = at2(182.0, 24.0);
-        let stresp = ui.interact(st, Id::new("cb_stop"), Sense::CLICK);
+        let stresp = crate::craftpress::press(ui, Id::new("cb_stop"), st, cb_name("cb_stop"), crate::craftpress::Kind::Button, None, false);
         self.map_spot(st, MapTarget::Stop);
         p.rect_filled(Rect::from_center_size(st.center(), vec2(13.0, 13.0)), crate::theme::rr(1.0), if stresp.hovered() { crate::theme::g(255) } else { GLYPH() });
         if stresp.clicked() {
@@ -705,7 +705,7 @@ impl App {
         self.map_menu(&stresp);
         self.hint(&stresp, "Stop", "Halts the transport (Space toggles play and stop). Double-click to also jump back to the very start, 1.1.1.");
         let rc = at2(210.0, 24.0);
-        let rcresp = ui.interact(rc, Id::new("cb_rec"), Sense::CLICK);
+        let rcresp = crate::craftpress::press(ui, Id::new("cb_rec"), rc, cb_name("cb_rec"), crate::craftpress::Kind::Button, None, false);
         let blink = (now * 2.0) as i64 % 2 == 0;
         let lit = self.record && (!self.rv.playing || blink);
         p.circle_filled(rc.center(), 7.0, if lit { RED } else if rcresp.hovered() { crate::theme::g(255) } else { GLYPH() });
@@ -732,7 +732,7 @@ impl App {
         self.map_menu(&aaresp);
         self.hint(&aaresp, "Automation Arm", "When on and the timeline is playing, moving a track's volume or pan writes points into its automation lane.");
         let re = at2(298.0, 22.0);
-        let reresp = ui.interact(re, Id::new("cb_reenable"), Sense::CLICK);
+        let reresp = crate::craftpress::press(ui, Id::new("cb_reenable"), re, cb_name("cb_reenable"), crate::craftpress::Kind::Button, None, false);
         craft_tile(&p, sq(re), false, reresp.hovered());
         let rcol = if self.rv.any_override { ACCENT() } else { crate::theme::g(95) };
         crate::icons::draw(&p, Rect::from_center_size(re.center(), vec2(14.0, 14.0)), &crate::icons::BACK, rcol);
@@ -742,7 +742,7 @@ impl App {
         self.map_menu(&reresp);
         self.hint(&reresp, "Back to Arrangement", "Lights up when session clips have taken over tracks; click to hand them back to the timeline (F10).");
         let cm = at2(322.0, 22.0);
-        let cmresp = ui.interact(cm, Id::new("cb_capture"), Sense::CLICK);
+        let cmresp = crate::craftpress::press(ui, Id::new("cb_capture"), cm, cb_name("cb_capture"), crate::craftpress::Kind::Button, None, false);
         let hc = craft_tile(&p, sq(cm), false, cmresp.hovered());
         let cc = if self.capture_buf.is_empty() { crate::theme::g(95) } else { hc };
         crate::icons::draw(&p, Rect::from_center_size(cm.center(), vec2(14.0, 14.0)), &crate::icons::CAPTURE, cc);
@@ -752,7 +752,7 @@ impl App {
         self.map_menu(&cmresp);
         self.hint(&cmresp, "Capture MIDI", "Turns what you just played on the keyboard into a clip, even if you weren't recording (Ctrl+Shift+C).");
         let sx = at2(346.0, 22.0);
-        let sxresp = ui.interact(sx, Id::new("cb_sessrec"), Sense::CLICK);
+        let sxresp = crate::craftpress::press(ui, Id::new("cb_sessrec"), sx, cb_name("cb_sessrec"), crate::craftpress::Kind::Button, None, false);
         let sc = craft_tile(&p, sq(sx), false, sxresp.hovered());
         crate::icons::draw(&p, Rect::from_center_size(sx.center(), vec2(14.0, 14.0)), &crate::icons::RING, sc);
         if sxresp.clicked() {
@@ -807,8 +807,8 @@ impl App {
         let rx = |w: f32, from_right: f32| Rect::from_min_size(pos2(bar.right() - from_right - w, cy - 10.0), vec2(w, 20.0));
         let av = rx(24.0, 2.0);
         let sv = rx(24.0, 30.0);
-        let avresp = ui.interact(av, Id::new("cb_arrview"), Sense::CLICK);
-        let svresp = ui.interact(sv, Id::new("cb_sessview"), Sense::CLICK);
+        let avresp = crate::craftpress::press(ui, Id::new("cb_arrview"), av, cb_name("cb_arrview"), crate::craftpress::Kind::Button, None, false);
+        let svresp = crate::craftpress::press(ui, Id::new("cb_sessview"), sv, cb_name("cb_sessview"), crate::craftpress::Kind::Button, None, false);
         let arr_on = self.view == View::Arrange;
         for k in 0..3 {
             let y = cy - 5.0 + k as f32 * 5.0;
@@ -900,7 +900,7 @@ impl App {
         }
         self.hint(&cresp, "CPU Meter", "How much of the available audio time the engine uses; near or over 100% the sound can drop out. The arrow beside it has the meter's options.");
         let ca = Rect::from_center_size(pos2(cpu.right() - 6.0, cy), vec2(12.0, 18.0));
-        let caresp = ui.interact(ca, Id::new("cb_cpu_menu"), Sense::CLICK);
+        let caresp = crate::craftpress::press(ui, Id::new("cb_cpu_menu"), ca, cb_name("cb_cpu_menu"), crate::craftpress::Kind::Button, None, false);
         chooser_arrow(&p, ca.center(), if caresp.hovered() { crate::theme::g(255) } else { GLYPH() });
         egui::Popup::menu(&caresp).style(crate::menus::themed_popup).show(|ui| {
             let mut ch = false;
@@ -942,7 +942,7 @@ impl App {
         self.hint(&caresp, "CPU Meter Options", "Show or hide the meter, choose average or current load, the overload warning, and the audio settings.");
         let srr = rx(59.0, 176.0);
         field(&p, srr, false);
-        let srresp = ui.interact(srr, Id::new("cb_sr"), Sense::CLICK);
+        let srresp = crate::craftpress::press(ui, Id::new("cb_sr"), srr, cb_name("cb_sr"), crate::craftpress::Kind::Button, None, false);
         // (from the read-only view: no lock on the engine every frame)
         let sr_khz = self.rv.sr / 1000.0;
         p.text(srr.center(), Align2::CENTER_CENTER, format!("{sr_khz:.1} kHz"), font.clone(), FIELD_TXT());
@@ -952,7 +952,7 @@ impl App {
         }
         self.hint(&srresp, "Sample Rate", "The audio output's sample rate. Click for the audio settings.");
         let mm = rx(35.0, 259.0);
-        let mmresp = ui.interact(mm, Id::new("cb_midimap"), Sense::CLICK);
+        let mmresp = crate::craftpress::press(ui, Id::new("cb_midimap"), mm, cb_name("cb_midimap"), crate::craftpress::Kind::Button, None, false);
         if self.midi_map_mode {
             p.rect_filled(mm, crate::theme::rr(3.0), Color32::from_rgb(54, 73, 125));
         } else {
@@ -970,7 +970,7 @@ impl App {
         let rioresp = ui.interact(rio, Id::new("cb_remote_io"), Sense::HOVER);
         self.hint(&rioresp, "Remote In / Out Indicators", "The top light flashes when a mapped key or MIDI control moves a control (Key and MIDI Map Mode tie them); the bottom one when AbleCraft sends lights and fader positions back to a control surface.");
         let km = rx(32.0, 318.0);
-        let kmresp = ui.interact(km, Id::new("cb_keymap"), Sense::CLICK);
+        let kmresp = crate::craftpress::press(ui, Id::new("cb_keymap"), km, cb_name("cb_keymap"), crate::craftpress::Kind::Button, None, false);
         if self.key_map_mode {
             p.rect_filled(km, crate::theme::rr(3.0), Color32::from_rgb(160, 100, 40));
         } else {
@@ -1003,7 +1003,7 @@ impl App {
         let p = ui.painter().clone();
         let cy = full.center().y;
         let ic = pos2(full.left() + 12.0, cy);
-        let iresp = ui.interact(Rect::from_center_size(ic, vec2(18.0, 18.0)), Id::new("sb_info"), Sense::CLICK);
+        let iresp = crate::craftpress::press(ui, Id::new("sb_info"), Rect::from_center_size(ic, vec2(18.0, 18.0)), cb_name("sb_info"), crate::craftpress::Kind::Button, None, false);
         // filled with the theme's colour while the Info View is open; off, the "i" itself is in
         // the theme's colour on a dark disc, so the button is easy to find either way (the
         // person's ask: inverted on and off). Switched on but without room on a narrow window:
@@ -1020,7 +1020,7 @@ impl App {
         self.hint(&iresp, "Info View", if self.info_on() && !self.info_shown { "On, but the window is too narrow to show it beside the Clip and Device views: widen the window (a click switches it off)." } else { "Shows or hides help for whatever is under the pointer (?)." });
         // beside it, the History panel's button: every step of the Set's undo history
         let hc = pos2(full.left() + 33.0, cy);
-        let hresp = ui.interact(Rect::from_center_size(hc, vec2(18.0, 18.0)), Id::new("sb_history"), Sense::CLICK);
+        let hresp = crate::craftpress::press(ui, Id::new("sb_history"), Rect::from_center_size(hc, vec2(18.0, 18.0)), cb_name("sb_history"), crate::craftpress::Kind::Button, None, false);
         let (disc, glyph) = sb_toggle_colors(self.history_shown, hresp.hovered());
         p.circle_filled(hc, 8.5, disc);
         if self.history_on() && !self.history_shown {
@@ -1054,7 +1054,7 @@ impl App {
             let xr = Rect::from_min_max(pos2(full.right() - right_w - xf_w + 6.0, cy - 11.0), pos2(full.right() - right_w - 6.0, cy + 11.0));
             p.rect_filled(xr, crate::theme::rr(2.0), WIN());
             let slot = xr.shrink2(vec2(22.0, 6.0));
-            let resp = ui.interact(slot.expand2(vec2(2.0, 5.0)), Id::new("xfader"), Sense::CLICK | Sense::DRAG);
+            let resp = crate::craftpress::press(ui, Id::new("xfader"), slot.expand2(vec2(2.0, 5.0)), "Crossfader", crate::craftpress::Kind::Button, None, true);
             p.text(pos2(xr.left() + 8.0, cy), Align2::LEFT_CENTER, "A", tiny(), DIM());
             p.text(pos2(xr.right() - 8.0, cy), Align2::RIGHT_CENTER, "B", tiny(), DIM());
             p.rect_filled(slot, crate::theme::rr(2.0), crate::theme::g(40));
@@ -1076,7 +1076,7 @@ impl App {
         let (clip_shown, dev_shown) = self.bottom_views();
         let arrow_btn = |ui: &mut egui::Ui, c: egui::Pos2, id: &str, lit: bool| -> egui::Response {
             let r = Rect::from_center_size(c, vec2(20.0, 20.0));
-            let resp = ui.interact(r, Id::new(id), Sense::CLICK);
+            let resp = crate::craftpress::press(ui, Id::new(id), r, cb_name(id), crate::craftpress::Kind::Button, None, false);
             let p = ui.painter();
             p.rect_filled(r, crate::theme::rr(2.0), if lit { ACCENT() } else if resp.hovered() { HOVER() } else { WIN() });
             let tri = if lit {
@@ -1103,7 +1103,7 @@ impl App {
         p.rect_filled(xr, crate::theme::rr(2.0), WIN());
         {
             // the clip overview: a miniature of the selected clip's notes (or waveform)
-            let resp = ui.interact(xr, Id::new("sb_clipview"), Sense::CLICK);
+            let resp = crate::craftpress::press(ui, Id::new("sb_clipview"), xr, cb_name("sb_clipview"), crate::craftpress::Kind::Button, None, false);
             let mp = p.with_clip_rect(xr.shrink(2.0));
             // (the clip itself, not a copy of it with all its notes every frame)
             if let Some(c) = self.sel.clip().and_then(|c| self.clip_ref(c)) {
@@ -1163,7 +1163,7 @@ impl App {
         let dr = Rect::from_center_size(da, vec2(20.0, 20.0));
         let what = self.song.track(self.sel.track()).map(|t| t.name.clone()).unwrap_or_default();
         let wr = Rect::from_min_max(pos2(dr.right() + 4.0, full.top() + 3.0), pos2(full.right() - 226.0, full.bottom() - 3.0));
-        let wresp = ui.interact(wr, Id::new("sb_devsel"), Sense::CLICK);
+        let wresp = crate::craftpress::press(ui, Id::new("sb_devsel"), wr, cb_name("sb_devsel"), crate::craftpress::Kind::Button, None, false);
         if wresp.hovered() {
             p.rect_filled(wr, crate::theme::rr(2.0), crate::theme::g(58));
         }
@@ -1174,7 +1174,7 @@ impl App {
         self.hint(&wresp, "Device View Selector", "The selected track. Click to show its instruments and effects in the panel at the bottom.");
         // a miniature of the selected track's device chain; click it for the devices
         let mr = Rect::from_min_max(pos2(full.right() - 220.0, cy - 13.0), pos2(full.right() - 84.0, cy + 13.0));
-        let mresp = ui.interact(mr, Id::new("sb_chainmini"), Sense::CLICK);
+        let mresp = crate::craftpress::press(ui, Id::new("sb_chainmini"), mr, cb_name("sb_chainmini"), crate::craftpress::Kind::Button, None, false);
         p.rect_filled(mr, crate::theme::rr(4.0), crate::theme::g(30));
         p.rect_stroke(mr, crate::theme::rr(4.0), Stroke::new(1.5, if mresp.hovered() || (self.show_detail && self.detail == DetailMode::Devices) { crate::theme::g(150) } else { crate::theme::g(90) }), StrokeKind::Inside);
         if let Some(t) = self.song.track(self.sel.track()) {
@@ -1209,7 +1209,7 @@ impl App {
         self.hint(&mresp, "Device Chain Overview", "A miniature of the selected track's devices. Click it to show them in the panel at the bottom.");
         // mixer toggle and its menu (which parts of the mixer show)
         let cv = Rect::from_center_size(pos2(full.right() - 44.0, cy), vec2(22.0, 20.0));
-        let cvresp = ui.interact(cv, Id::new("sb_mixer"), Sense::CLICK);
+        let cvresp = crate::craftpress::press(ui, Id::new("sb_mixer"), cv, cb_name("sb_mixer"), crate::craftpress::Kind::Button, None, false);
         let col = if self.show_mixer { ACCENT() } else { GLYPH() };
         for (k, h) in [6.0, 10.0, 7.0, 12.0].iter().enumerate() {
             let x = cv.left() + 5.0 + k as f32 * 3.5;
@@ -1220,7 +1220,7 @@ impl App {
         }
         self.hint(&cvresp, "Mixer", "Shows or hides the mixer (Ctrl+Alt+M). The small arrow beside it picks which mixer parts show.");
         let ma = Rect::from_center_size(pos2(full.right() - 22.0, cy), vec2(14.0, 18.0));
-        let maresp = ui.interact(ma, Id::new("sb_mixer_menu"), Sense::CLICK);
+        let maresp = crate::craftpress::press(ui, Id::new("sb_mixer_menu"), ma, cb_name("sb_mixer_menu"), crate::craftpress::Kind::Button, None, false);
         p.add(Shape::convex_polygon(vec![pos2(ma.center().x - 4.0, cy - 2.0), pos2(ma.center().x + 4.0, cy - 2.0), pos2(ma.center().x, cy + 3.0)], if maresp.hovered() { crate::theme::g(255) } else { DIM() }, Stroke::NONE));
         egui::Popup::menu(&maresp).style(crate::menus::themed_popup).show(|ui| {
             ui.checkbox(&mut self.show_mixer, "Mixer");
@@ -1332,5 +1332,91 @@ mod status_overview_tests {
         let notes_bytes = 100_000 * std::mem::size_of::<Note>();
         assert!(big < notes_bytes / 4, "no copy of the clip's notes: largest allocation {big} bytes (the notes take {notes_bytes})");
         assert!(shapes < 20_000, "a few notes a pixel, not all 100,000: {shapes} shapes");
+    }
+}
+
+/// The control bar's buttons and drag fields are CraftLibs press targets: a screen reader finds
+/// them by name, a click on the Metronome turns it on, and a drag up on the tempo's whole number
+/// raises the tempo.
+#[cfg(test)]
+mod craft_target_tests {
+    use crate::app::App;
+    use egui::{Event, PointerButton, vec2};
+
+    #[test]
+    fn the_control_bars_targets_are_named_and_answer_clicks_and_drags() {
+        let mut app = App::for_tests();
+        app.metronome = false;
+        let tempo0 = app.song.tempo;
+        let mut h = crate::testui::Harness::new(2200.0, 60.0);
+        let mut view = |ui: &mut egui::Ui| {
+            let ctx = ui.ctx().clone();
+            app.control_bar(ui, &ctx)
+        };
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        for name in ["Play", "Stop", "Record", "Metronome", "Tempo", "Loop"] {
+            assert!(h.find(name).is_some(), "{name} is named: {:?}", h.labels());
+        }
+        let m = h.find("Metronome").unwrap();
+        h.click(m.center(), false, &mut view);
+        let t = h.find("Tempo").unwrap().center();
+        let b = |pos, pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Default::default() };
+        h.frame(vec![Event::PointerMoved(t)], &mut view);
+        h.frame(vec![b(t, true)], &mut view);
+        for k in 1..=6 {
+            h.frame(vec![Event::PointerMoved(t - vec2(0.0, 5.0 * k as f32))], &mut view);
+        }
+        h.frame(vec![b(t - vec2(0.0, 30.0), false)], &mut view);
+        drop(view);
+        assert!(app.metronome, "the click turned the Metronome on");
+        assert!(app.song.tempo > tempo0, "the drag raised the tempo: {} from {tempo0}", app.song.tempo);
+    }
+}
+
+/// The name a screen reader speaks for the control bar's and status bar's target `id` (they are
+/// CraftLibs press targets, `craftpress::press`).
+fn cb_name(id: &str) -> &'static str {
+    match id {
+        "cb_browser" => "Browser",
+        "cb_browser_menu" => "Browser Options",
+        "cb_ext" => "External Sync",
+        "cb_tap" => "Tap Tempo",
+        "cb_metro" => "Metronome",
+        "cb_metro_menu" => "Metronome Options",
+        "cb_quant" => "Quantization",
+        "cb_scale" => "Scale Mode",
+        "cb_root" => "Scale Root",
+        "cb_scalename" => "Scale Name",
+        "cb_follow" => "Follow",
+        "cb_play" => "Play",
+        "cb_stop" => "Stop",
+        "cb_rec" => "Record",
+        "cb_overdub" => "Overdub",
+        "cb_autoarm" => "Automation Arm",
+        "cb_reenable" => "Re-Enable Automation",
+        "cb_capture" => "Capture MIDI",
+        "cb_sessrec" => "Session Record",
+        "cb_punchin" => "Punch In",
+        "cb_loop" => "Loop",
+        "cb_punchout" => "Punch Out",
+        "cb_arrview" => "Arrangement View",
+        "cb_sessview" => "Session View",
+        "cb_cpu_menu" => "CPU Options",
+        "cb_sr" => "Sample Rate",
+        "cb_midimap" => "MIDI Map Mode",
+        "cb_keymap" => "Key Map Mode",
+        "cb_keys" => "Computer MIDI Keyboard",
+        "cb_draw" => "Draw Mode",
+        "sb_info" => "Info View",
+        "sb_history" => "History",
+        "sb_clipsel" => "Clip View",
+        "sb_detail" => "Device View",
+        "sb_clipview" => "Clip Overview",
+        "sb_devsel" => "Track Devices",
+        "sb_chainmini" => "Device Chain",
+        "sb_mixer" => "Mixer",
+        "sb_mixer_menu" => "Mixer Options",
+        _ => "",
     }
 }
