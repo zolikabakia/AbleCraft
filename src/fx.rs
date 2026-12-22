@@ -685,20 +685,19 @@ impl Echo {
         let b = self.buf[c][(i0 + 1) % len];
         a + (b - a) * fr
     }
-    pub fn times_ms(p: &[f32], tempo: f64) -> (f32, f32) {
-        if p[0] >= 0.5 {
-            let b = |i: f32| SYNC_BEATS[(i as usize).min(SYNC_BEATS.len() - 1)];
-            let l = (b(p[1]) * 60000.0 / tempo) as f32;
-            let r = if p[5] >= 0.5 { l } else { (b(p[2]) * 60000.0 / tempo) as f32 };
-            (l, r)
-        } else {
-            (p[3], if p[5] >= 0.5 { p[3] } else { p[4] })
-        }
-    }
 }
 
-pub fn echo_times(params: &[f32], tempo: f64) -> (f32, f32) {
-    Echo::times_ms(params, tempo)
+/// The Echo's left and right times in ms from its settings `p` at `tempo` (synced: its beat
+/// choices; linked: the left time on both sides).
+pub fn echo_times(p: &[f32], tempo: f64) -> (f32, f32) {
+    if p[0] >= 0.5 {
+        let b = |i: f32| SYNC_BEATS[(i as usize).min(SYNC_BEATS.len() - 1)];
+        let l = (b(p[1]) * 60000.0 / tempo) as f32;
+        let r = if p[5] >= 0.5 { l } else { (b(p[2]) * 60000.0 / tempo) as f32 };
+        (l, r)
+    } else {
+        (p[3], if p[5] >= 0.5 { p[3] } else { p[4] })
+    }
 }
 
 impl Plugin for Echo {
@@ -734,7 +733,7 @@ impl Plugin for Echo {
         }
         let n = io[0].len().min(io[1].len()).min(frames);
         let len = self.buf[0].len();
-        let (tl, tr) = Echo::times_ms(&self.p.v, self.tempo);
+        let (tl, tr) = echo_times(&self.p.v, self.tempo);
         let target = [(tl * 0.001 * self.sr).clamp(1.0, len as f32 - 4.0), (tr * 0.001 * self.sr).clamp(1.0, len as f32 - 4.0)];
         let fb = self.p.g(6) / 100.0;
         let pp = self.p.g(7) >= 0.5;

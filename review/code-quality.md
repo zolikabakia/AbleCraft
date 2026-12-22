@@ -136,10 +136,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** Expand `crate::dsp_common::plugin_basics!($info);` there and keep the note_on/note_off part. Check: build and the inst.rs tests every_new_instrument_plays_a_note_and_stays_finite, controls_are_found_by_id.
 
-### - [ ] 878. echo_times only forwards to Echo::times_ms (Low)
+### - [x] 878. echo_times only forwards to Echo::times_ms (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-22 23:19 UTC. As the Fix line: the body is in the free `echo_times` (now with a doc line), `Echo::times_ms` is gone and `Echo::process` calls `echo_times(&self.p.v, self.tempo)` (src/fx.rs). Pure cleanup.
+- **To verify:** `a_long_synced_echo_comes_on_time`, `delays_say_how_long_their_sound_lasts` and the golden Echo render pass unchanged, with clippy and the full suite.
 
 `src/fx.rs:700`: src/fx.rs:700 `echo_times` exists only because `Echo` is private; its one caller is src/devview.rs:478; `Echo::times_ms` (src/fx.rs:688) is also called at src/fx.rs:737.
 
