@@ -90,9 +90,15 @@ pub fn song() -> Song {
     for (k, p) in [50u8, 48, 45, 45].iter().enumerate() {
         fill.notes.push(n(*p, 3.0 + k as f64 * 0.25, 0.25, 110));
     }
-    let mut crash = Clip::midi("Crash", col(0), four);
-    crash.notes.push(n(49, 0.0, 2.0, 110));
-    crash.looping = false;
+    // (the crash that opens a section is in the section's first pass of its beat, not a clip of
+    // its own stacked on it: the editors keep one clip at a time on a track - #836)
+    let crash_note = n(49, 0.0, 2.0, 110);
+    let with_crash = |c: &Clip| {
+        let mut c = c.clone();
+        c.notes.push(crash_note);
+        c.notes.sort_by(|a, b| a.start.total_cmp(&b.start));
+        c
+    };
 
     // bass: a pulsing root in the builds, a moving line in the verse and chorus, an acid line
     // in the drop
@@ -213,15 +219,15 @@ pub fn song() -> Song {
         place(&kick, 8.0, 7.0),
         place(&fill, 15.0, 1.0),
         place(&beat, 16.0, 16.0),
-        place(&crash, 32.0, 1.0),
-        place(&full, 32.0, 16.0),
+        place(&with_crash(&full), 32.0, 4.0),
+        place(&full, 36.0, 12.0),
         place(&kick, 56.0, 6.0),
         place(&fill, 62.0, 1.0),
         place(&fill, 63.0, 1.0),
-        place(&crash, 64.0, 1.0),
-        place(&full, 64.0, 16.0),
-        place(&crash, 80.0, 1.0),
-        place(&beat, 80.0, 8.0),
+        place(&with_crash(&full), 64.0, 4.0),
+        place(&full, 68.0, 12.0),
+        place(&with_crash(&beat), 80.0, 4.0),
+        place(&beat, 84.0, 4.0),
         place(&hats, 88.0, 4.0),
     ];
     s.tracks[bi].arrangement = vec![place(&pulse, 8.0, 8.0), place(&line, 16.0, 32.0), place(&pulse, 56.0, 8.0), place(&acid, 64.0, 16.0), place(&line, 80.0, 8.0)];
@@ -288,6 +294,30 @@ pub fn song() -> Song {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// No two clips overlap on any track of any built-in demo - the editors keep one clip at a
+    /// time on a track (#836: the 3-minute demo stacked Crash on Beat Full and Beat) - and the
+    /// crash still opens bars 32, 64 and 80.
+    #[test]
+    fn no_built_in_demo_stacks_clips() {
+        let dir = std::env::temp_dir().join(format!("ablecraft-demo-overlap-{}", std::process::id()));
+        for (name, s) in [("3-minute song", song()), ("Feature Showcase", crate::demo::showcase_song(&dir))] {
+            for t in &s.tracks {
+                let mut a: Vec<&ArrClip> = t.arrangement.iter().collect();
+                a.sort_by(|x, y| x.start.total_cmp(&y.start));
+                for w in a.windows(2) {
+                    assert!(w[0].start + w[0].len <= w[1].start + 1e-9, "{name}, {}: \"{}\" at bar {} overlaps \"{}\" at bar {}", t.name, w[0].clip.name, w[0].start / BAR, w[1].clip.name, w[1].start / BAR);
+                }
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        let s = song();
+        for bar in [32.0, 64.0, 80.0] {
+            let at = bar * BAR;
+            let crash = s.tracks.iter().flat_map(|t| t.arrangement.iter()).any(|a| (a.start - at).abs() < 1e-9 && a.clip.notes.iter().any(|x| x.pitch == 49 && (x.start - a.offset).abs() < 1e-9));
+            assert!(crash, "the crash opens bar {bar}");
+        }
+    }
 
     /// Each placed Fill plays the whole roll and the toms in its one bar (not the first bar of
     /// a longer clip: only kicks).
