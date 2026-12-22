@@ -102,14 +102,15 @@ More in [BUILDING.md](BUILDING.md), including the Linux and macOS packages.
 AbleCraft is built on **[CraftLibs](https://github.com/storytold/craft-libs)** (vendored whole in
 `vendor/craft-libs`, pinned at commit `0f80623` of 22 December 2026, with the egui and winit
 forks it pins; the plan is in [docs/CRAFT-LIBS-REFACTOR.md](docs/CRAFT-LIBS-REFACTOR.md)). CraftLibs gives it its audio maths
-(FFT, filter designs), audio, MIDI and SoundFont files, MIDI input and clock, crash-safe saving,
-settings, file dialogs, dialogs and tool windows, the browser's search field, the menu and
-shortcut commands and the macOS menu bar. The volume faders and every knob are CraftLibs
-controls (CraftLibs runs their dragging and tells screen readers their names and values) drawn in
-AbleCraft's own look, and the level meters' colour gradient is drawn by CraftLibs; the rest of
-the mixer (its layout, the meters' peak-hold lines and clip lights) is AbleCraft's own drawing for
-now. The browser, side panels, control bar and window frame are moving onto CraftLibs' look one
-small piece at a time. The sound stays the same; what changed in the audio maths, and why, is in
+(FFT, filter designs and the filters' processing), audio, MIDI and SoundFont files, MIDI input
+and clock, crash-safe saving, settings, file dialogs, dialogs and tool windows, the browser's
+search field, the menu and shortcut commands and the macOS menu bar. Its controls are CraftLibs
+components drawn in AbleCraft's own look: the volume faders and every knob (CraftLibs runs their
+dragging), the level meters, and the buttons, chips, list rows, dividers and title bar of the
+browser, control bar, mixer, device panels and editors (CraftLibs runs their clicks). So screen
+readers find each by its name, with its value or whether it is on. The editing surfaces (clips,
+notes, lanes, automation) keep their own handling: CraftLibs has no clip grid, arrangement lanes
+or piano roll. The sound stays the same; what changed in the audio maths, and why, is in
 [docs/AUDIO-MATHS.md](docs/AUDIO-MATHS.md). The plug-in hosts and DSP come from the SoundCraft
 crates of [AudioCraft](https://github.com/zolikabakia/AudioCraft). About 980 automated tests
 check the engine, files and interface. Credits are in [ATTRIBUTION.md](ATTRIBUTION.md).
