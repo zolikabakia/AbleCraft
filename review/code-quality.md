@@ -26,10 +26,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** Move each comment to its function, or delete the orphans. Check: cargo doc/clippy; no behaviour change.
 
-### - [ ] 868. grid_feedback and surface_feedback keep a check that can't fail and repeat the same outputs block (came with #827) (Low)
+### - [x] 868. grid_feedback and surface_feedback keep a check that can't fail and repeat the same outputs block (came with #827) (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-22 22:48 UTC. One helper, `feedback_outs` (src/app.rs): the matching output ports and whether they changed (then the kept names are updated and the caller resets its feedback); `grid_feedback` and `surface_feedback` both use it, and set `remote_out_at` without the check that couldn't fail. Pure cleanup.
+- **To verify:** `app::app_tests::feedback_built_before_an_output_is_sent_in_full_once_it_arrives` (#827) and `app::app_tests::surface_lights_never_wait_on_a_full_queue` pass unchanged, with clippy and the full suite.
 
 `src/app.rs:6447`: `if !outs.is_empty() && !msgs.is_empty()` can't be false since both functions return earlier when either is empty (src/app.rs:6447 and 6534); both repeat the same outs/out_names/reset block.
 

@@ -6487,13 +6487,8 @@ impl App {
         if self.grid_ports.is_empty() {
             return;
         }
-        // (no output yet: nothing is built, so nothing counts as sent; a new set of outputs
-        // gets everything - the first lights were marked sent with no port to send them, and
-        // stayed off until each changed - #827)
-        let outs: Vec<usize> = self.grid_ports.iter().filter_map(|name| crate::surface::matching_output(name, &self.midi_out_ports)).collect();
-        let out_names: Vec<String> = outs.iter().filter_map(|&i| self.midi_out_ports.get(i).cloned()).collect();
-        if out_names != self.grid_outs {
-            self.grid_outs = out_names;
+        let (outs, changed) = feedback_outs(&self.grid_ports, &self.midi_out_ports, &mut self.grid_outs);
+        if changed {
             self.grid_fb.reset();
         }
         if outs.is_empty() {
@@ -6528,9 +6523,7 @@ impl App {
             return;
         }
         self.send_lights(&outs, &msgs);
-        if !outs.is_empty() && !msgs.is_empty() {
-            self.remote_out_at = self.ui_now;
-        }
+        self.remote_out_at = self.ui_now;
     }
 
     /// A pad grid's or control surface's light messages out of `outs`: put on the backlog (a
@@ -6589,12 +6582,8 @@ impl App {
         if self.surface_ports.is_empty() {
             return;
         }
-        // (no output yet: nothing is built, so nothing counts as sent; a new set of outputs
-        // gets everything - the motor faders stayed at 0 and the lights off - #827)
-        let outs: Vec<usize> = self.surface_ports.iter().filter_map(|name| crate::surface::matching_output(name, &self.midi_out_ports)).collect();
-        let out_names: Vec<String> = outs.iter().filter_map(|&i| self.midi_out_ports.get(i).cloned()).collect();
-        if out_names != self.surface_outs {
-            self.surface_outs = out_names;
+        let (outs, changed) = feedback_outs(&self.surface_ports, &self.midi_out_ports, &mut self.surface_outs);
+        if changed {
             self.surface_fb.reset();
         }
         if outs.is_empty() {
@@ -6615,9 +6604,7 @@ impl App {
             return;
         }
         self.send_lights(&outs, &msgs);
-        if !outs.is_empty() && !msgs.is_empty() {
-            self.remote_out_at = self.ui_now;
-        }
+        self.remote_out_at = self.ui_now;
     }
 
     /// Tells the engine which output ports send MIDI clock (the ticked Sync boxes).
@@ -8512,6 +8499,20 @@ impl App {
         }
         self.commit_now();
     }
+}
+
+/// The output ports (their numbers in `ports`) that go with a pad grid's or control surface's
+/// inputs `ins`, and whether they changed from the names in `kept` - which then takes the new
+/// ones, and the caller resets its feedback: with no output yet nothing is built, so nothing
+/// counts as sent, and a new set of outputs gets everything (#827).
+fn feedback_outs(ins: &[String], ports: &[String], kept: &mut Vec<String>) -> (Vec<usize>, bool) {
+    let outs: Vec<usize> = ins.iter().filter_map(|name| crate::surface::matching_output(name, ports)).collect();
+    let names: Vec<String> = outs.iter().filter_map(|&i| ports.get(i).cloned()).collect();
+    let changed = names != *kept;
+    if changed {
+        *kept = names;
+    }
+    (outs, changed)
 }
 
 #[cfg(test)]
