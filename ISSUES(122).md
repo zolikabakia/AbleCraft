@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 781 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 62 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 63 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 57 | Nothing to verify yet |
+| Open, not fixed (here) | 56 | Nothing to verify yet |
 | Numbered findings | 903 | 781 fully verified (86 %) |
 
 Separately:
@@ -267,7 +267,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
 move the finding to `FIXED.md`. On 2026-12-20 the list holds 5 High, 48 Medium and 68 Low findings
-and 1 Info: 57 open, 3 fixed in part and 62 fixed and not yet verified
+and 1 Info: 56 open, 3 fixed in part and 63 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -314,7 +314,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 861 | Interface | Low | Favorited tunings and template tracks never appear under Favorites, and a template track shares its key with a library clip (#683 again) | Open (held back: #683 again) | 2026-12-22 18:00 |  |  |
 | 862 | Interface | Low | The clip panel's Loop Length can show an impossible value such as 0. 3. 4 | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-22 22:17 |  |
 | 863 | Interface | Low | Dragging the Pitch box can move a note twice when the selection holds it twice | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-22 22:17 |  |
-| 864 | Interface | Low | The browser's tag filter keeps rows that only share a name with a matching row | Open | 2026-12-22 18:00 |  |  |
+| 864 | Interface | Low | The browser's tag filter keeps rows that only share a name with a matching row | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-22 22:22 |  |
 | 866 | Interface | Low | The status bar's clip overview puts its playhead in the wrong place for a clip whose loop doesn't start at 0 | Open | 2026-12-22 18:00 |  |  |
 | 609 | Files | Medium | The shared mimeinfo.cache and the other Linux registration files are rewritten in place, so a crash can leave them half-written | Fixed, not yet verified | 2026-12-12 13:10 | 2026-12-13 01:30 |  |
 | 713 | Files | Medium | Export Portable Set leaves plug-ins on return tracks, Main and group tracks unfrozen, though it promises a Set that plays without them | Fixed in part (plug-ins named; rendering them needs the person's choice, see its section) | 2026-12-20 10:42 | 2026-12-20 16:03 |  |

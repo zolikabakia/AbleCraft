@@ -1584,16 +1584,7 @@ impl App {
             }
             // keep rows that match a selected tag in every section that has one
             // (a preset stays inside its device when the device passes)
-            let sel = picked_by_group(&self.browser_tags);
-            let pass = |r: &Row| row_passes(r, &sections, &sel, None);
-            let passed: std::collections::HashSet<String> = rows.iter().filter(|r| r.parent.is_none() && pass(r)).map(|r| r.name.clone()).collect();
-            // a device also stays when one of its presets matches (picking Bass keeps every
-            // instrument that has a bass sound, with just those sounds inside it)
-            let via_child: std::collections::HashSet<String> = rows.iter().filter(|r| pass(r)).filter_map(|r| r.parent.clone()).collect();
-            rows.retain(|r| match &r.parent {
-                None => passed.contains(&r.name) || via_child.contains(&r.name),
-                Some(p) => pass(r) || passed.contains(p),
-            });
+            keep_tagged(&mut rows, &sections, &picked_by_group(&self.browser_tags));
         }
         // while searching, a yellow "Results" bar with a Clear button sits above the list
         // (picked filter tags bring it too, with how many are picked)
@@ -2346,6 +2337,23 @@ fn group_tags(rows: &[Row], sec: &str) -> Vec<String> {
 }
 
 /// Whether a row has a picked tag in every group with picks (but `except`), building no strings.
+/// The rows left by the picked tags: those that match in every section that has a pick, a
+/// device whose preset matches (picking Bass keeps every instrument with a bass sound, just those
+/// sounds inside it), and a preset whose device matches. Each row is judged as itself, by its
+/// identity (`row_key`): by name, a row stayed when another of that name matched - two
+/// 'Kick 01.wav' in different folders with different tags (#864). (A preset knows its device by
+/// name only, as the list shows it.)
+fn keep_tagged(rows: &mut Vec<Row>, sections: &[&str], picked: &HashMap<String, HashSet<String>>) {
+    let pass = |r: &Row| row_passes(r, sections, picked, None);
+    let passed: HashSet<String> = rows.iter().filter(|r| r.parent.is_none() && pass(r)).map(row_key).collect();
+    let passed_devices: HashSet<String> = rows.iter().filter(|r| r.parent.is_none() && pass(r)).map(|r| r.name.clone()).collect();
+    let via_child: HashSet<String> = rows.iter().filter(|r| pass(r)).filter_map(|r| r.parent.clone()).collect();
+    rows.retain(|r| match &r.parent {
+        None => passed.contains(&row_key(r)) || via_child.contains(&r.name),
+        Some(p) => pass(r) || passed_devices.contains(p),
+    });
+}
+
 fn row_passes(r: &Row, sections: &[&str], picked: &HashMap<String, HashSet<String>>, except: Option<&str>) -> bool {
     sections.iter().filter(|s| Some(**s) != except).all(|sec| match picked.get(*sec) {
         None => true,
@@ -2633,6 +2641,19 @@ mod tag_filter_tests {
         assert_eq!(live, vec![20_000, 6_667]);
         assert_eq!(rows.iter().filter(|r| row_passes(r, &sections, &picked, None)).count(), 6_667);
         assert!(took < std::time::Duration::from_millis(500), "ten frames' checks took {took:?}");
+    }
+
+    /// Two samples named 'Kick 01.wav' in different folders, only one tagged Bass: picking Bass
+    /// lists that one only - by name, the other stayed too (#864).
+    #[test]
+    fn the_tag_filter_judges_each_row_as_itself() {
+        let mut rows = vec![
+            row(Some("Drums A"), "Kick 01.wav", BrowserItem::Sample("a/Kick 01.wav".into()), &[("Sounds", "Bass")]),
+            row(Some("Drums B"), "Kick 01.wav", BrowserItem::Sample("b/Kick 01.wav".into()), &[("Sounds", "Pad")]),
+        ];
+        keep_tagged(&mut rows, &["Sounds"], &picked_by_group(&["Sounds:Bass".to_string()].into_iter().collect()));
+        let groups: Vec<&str> = rows.iter().map(|r| r.group.as_deref().unwrap_or("")).collect();
+        assert_eq!(groups, vec!["Drums A"]);
     }
 
     /// Show Similar Files gathers and compares the samples on a thread of its own: the call

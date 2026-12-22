@@ -229,10 +229,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** Iterate `self.target_notes(nc)` (the de-duplicated selection). Test: a selection with index 3 twice moves every note by 1.
 
-### - [ ] 864. The browser's tag filter keeps rows that only share a name with a matching row (Low)
+### - [x] 864. The browser's tag filter keeps rows that only share a name with a matching row (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-22 22:22 UTC. The tag filter is now one function, `keep_tagged` (the browser calls it): a top-level row stays when it itself matches, by its identity (`row_key`: folder, device and item), or when one of its presets matches; a preset stays when it matches or its device does (a preset knows its device by name only, as the list shows it) (src/browser.rs).
+- **To verify:** `browser::tag_filter_tests::the_tag_filter_judges_each_row_as_itself` (two 'Kick 01.wav' in different folders, only one tagged Bass: picking Bass keeps that one only; both with the by-name rule).
 
 `src/browser.rs:1589`: `passed`/`via_child` are sets of names and `retain` checks by name, so a failing row stays when another row of the same name passes, and a preset stays when any device with its parent's name passes (two 'Kick 01.wav' in different folders with different tags).
 
