@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 781 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 47 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 49 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 72 | Nothing to verify yet |
+| Open, not fixed (here) | 70 | Nothing to verify yet |
 | Numbered findings | 903 | 781 fully verified (86 %) |
 
 Separately:
@@ -267,7 +267,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
 move the finding to `FIXED.md`. On 2026-12-20 the list holds 5 High, 48 Medium and 68 Low findings
-and 1 Info: 72 open, 3 fixed in part and 47 fixed and not yet verified
+and 1 Info: 70 open, 3 fixed in part and 49 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -334,8 +334,8 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 849 | Instruments and effects | Medium | Granular: later notes of a chord can go silent once the shared grain pool is full | Open | 2026-12-22 18:00 |  |  |
 | 253 | Instruments and effects | Low | The spectral effects move their whole input window every sample | Fixed, not yet verified | 2026-12-04 06:23 | 2026-12-08 00:13 |  |
 | 810 | Song model and editing | Medium | Slice to New MIDI Track puts the default MIDI track's effects, level and routing on the slices (#779's case, for slices) | Open (waits for the person) | 2026-12-22 10:45 |  |  |
-| 834 | Song model and editing | Medium | Consolidating the end of a long looping MIDI clip can give an empty clip (#750 again: its fix covers only split pieces) | Open (held back: #750 again) | 2026-12-22 14:15 |  |  |
-| 835 | Song model and editing | Medium | After Consolidate, a part from a clip with no envelope stops following the track's automation (came in with the #154/#613/#666 fixes) | Open (held back: came in with a fix) | 2026-12-22 14:15 |  |  |
+| 834 | Song model and editing | Medium | Consolidating the end of a long looping MIDI clip can give an empty clip (#750 again: its fix covers only split pieces) | Fixed, not yet verified | 2026-12-22 14:15 | 2026-12-22 19:34 |  |
+| 835 | Song model and editing | Medium | After Consolidate, a part from a clip with no envelope stops following the track's automation (came in with the #154/#613/#666 fixes) | Fixed, not yet verified | 2026-12-22 14:15 | 2026-12-22 19:34 |  |
 | 850 | Song model and editing | Medium | Paste Time and Duplicate Time change automation outside the range when the lane has no point after the paste point (#811 again: its fix covers new lanes) | Open (held back: #811 again) | 2026-12-22 18:00 |  |  |
 | 851 | Song model and editing | Medium | Import MIDI File puts a multi-part file's tracks in reverse order and selects the wrong one | Open | 2026-12-22 18:00 |  |  |
 | 852 | Song model and editing | Medium | Insert MIDI Clip's frozen-track check can look at another track than the one that gets the clip (#780 again) | Open (held back: #780 again) | 2026-12-22 18:00 |  |  |

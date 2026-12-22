@@ -16,19 +16,23 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 **Fix:** Use `insert_plain_track(TrackKind::Midi)`, as stems do (#779), if the person agrees.
 
-### - [ ] 834. Consolidating the end of a long looping MIDI clip can give an empty clip (#750 again: its fix covers only split pieces) (Medium)
+### - [x] 834. Consolidating the end of a long looping MIDI clip can give an empty clip (#750 again: its fix covers only split pieces) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 14:15 UTC, commit `602e14dd` (Cycle 5 medium review, part 5)
+- **Fixed:** 2026-12-22 19:34 UTC. As review/solutions.md: `heard_part` cuts each clip Consolidate takes to the range (start and offset moved up to it, length cut at its end, the same clip), before its notes, grooves and envelopes are walked, so the 100,000-note limit counts from the range; the loop-wrap envelope walk starts at the first pass heard (`first_heard_pass`). Covers `consolidate_midi` and `consolidate_time_to_scene`, which both go through `midi_range_clip` (src/editops.rs).
+- **To verify:** `editops::tests::consolidating_the_end_of_a_long_loop_keeps_its_notes` (a 1-beat loop of 64 notes placed for 2,000 beats, consolidated over 1990-2000: 640 notes and its Pan envelope; 0 notes on the old code).
 
 `src/editops.rs:172`: `midi_range_clip` passes each overlapping clip to `arr_clip_notes` whole, with its offset at the clip's start, and the 100,000-note cap counts from that start; the loop-wrap envelope walk (from line 255) also starts at pass 0. A 1-beat loop of 64 sixteenths placed for 2,000 beats, consolidated over 1990-2000: the cap is hit near beat 1,563 and the range gets no notes; `replace_range` puts an empty clip where music played.
 
 **Fix:** Cut each clip in `over` to `[at, end)` before walking it (move its start and offset to `at`), so the cap counts from the range. Test: consolidating the last 10 beats of that clip keeps its notes.
 
-### - [ ] 835. After Consolidate, a part from a clip with no envelope stops following the track's automation (came in with the #154/#613/#666 fixes) (Medium)
+### - [x] 835. After Consolidate, a part from a clip with no envelope stops following the track's automation (came in with the #154/#613/#666 fixes) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 14:15 UTC, commit `602e14dd` (Cycle 5 medium review, part 5)
+- **Fixed:** 2026-12-22 19:34 UTC. As review/solutions.md, with #834: over a clip without the envelope, and also where no clip plays (a gap was a straight line between its neighbours), the new envelope takes what the track plays there: its own lane's value and points, its control's value when it has no lane; Volume stays 1.0 (a clip's Volume envelope scales the track's) (`midi_range_clip`, src/editops.rs).
+- **To verify:** `editops::tests::a_consolidated_part_without_an_envelope_follows_the_track_lane` (A with its own Pan, B without, a gap after, under a track Pan sweep: over B and over the gap the envelope equals the sweep; fails on the old code over B, and with the gap filling off over the gap); the earlier consolidate envelope tests pass unchanged.
 
 `src/editops.rs:199`: Where a clip had no lane, Consolidate fills in the track's static value (`target.current_norm(self)`), and a clip envelope overrides track automation in the engine, so the new envelope pins the static pan or parameter where the track's lane used to move it. Clip A has a Pan envelope, clip B none under a track Pan sweep: after consolidating A+B, B's part sits at centre.
 
