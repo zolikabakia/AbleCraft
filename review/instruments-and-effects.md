@@ -1,7 +1,7 @@
 # Code review findings: Instruments and effects
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(58).md`](../ISSUES(58).md).
+progress and the Work list of every finding are in [`ISSUES(62).md`](../ISSUES(62).md).
 
 The engine calls a device's `set_param` on the audio thread for automation and modulators, so
 anything `set_param` does counts as audio-thread work.
@@ -81,3 +81,39 @@ anything `set_param` does counts as audio-thread work.
 `src/fx.rs:1371`: `process` checks only `idx + 1 >= src.frames()`, and `frames()` is channel 0's length, then reads `r[idx + 1]` from channel 1. A stereo pad sample whose channel 1 has fewer frames (a truncated or odd file, or a SampleSource built by hand) indexes out of bounds once the voice passes channel 1's end, and the audio thread panics. Grain checks every channel's length for this (src/grain.rs:1121).
 
 **Fix:** Limit the end to the shortest channel (`src.frames().min(l.len()).min(r.len())`), or skip a pad whose channels differ.
+
+### - [ ] 830. Turning Hold off on Grain Stream or Grain Studio leaves the latched notes sounding until Stop (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-22 14:05 UTC, commit `d766ddb8` (Cycle 5 medium review, part 4)
+
+`src/grain.rs:631`: With Hold on, `stop()` sets `held = false` without releasing the envelope; only `start()` releases latched voices, and only while Hold is on. `stop()` also skips voices whose `held` is false, so a later note-off for the same key never reaches them. Latch a chord, turn Hold off: the chord drones on until transport Stop or CC 120/123.
+
+**Fix:** When Hold is off, release every voice that is on, not held and not releasing (env stage below 3), in `start()`/`stop()` or once per block. Test: latch a chord, turn Hold off, run a block: the chord's voices release.
+
+### - [ ] 831. Tempo Echo, Grain Delay and Filter Delay read their delay line in f32, so Wobble and glides move in steps at high sample rates (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-22 14:05 UTC, commit `d766ddb8` (Cycle 5 medium review, part 4)
+
+`src/fx.rs:679`: `Echo::read` works out `self.w + len - d` in f32 on a 24.5 s line: up to 2.35 M at 48 kHz (0.25-sample resolution) and 9.4 M at 192 kHz (1-sample resolution, so the fraction is almost always 0). `Ring::read` (`w - d` in f32) used by Grain Delay (26 s) and Filter Delay (12.2 s) loses precision the same way. With Wobble at 192 kHz (96 kHz Hi-Quality) the read head jumps whole samples and the repeats zipper.
+
+**Fix:** Work out the read index as an integer plus a separate fraction (or in f64) before converting. Test: a modulated read at a position past 2^21 interpolates (the output between two samples is between their values).
+
+### - [ ] 832. The Saturating Limiter hard-clips a slightly smaller peak arriving within the lookahead after a bigger one (#128 again) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-22 14:05 UTC, commit `d766ddb8` (Cycle 5 medium review, part 4)
+
+`src/fx4.rs:1619`: A new hold starts only when `want <= self.env`. A peak just above env only counts the old hold down; release starts once the big peak has left the line while the smaller one still needs more reduction, and `.clamp(-ceil, ceil)` clips it flat. Peaks of 2.0 and 1.98 100 samples apart (48 kHz, Release 5 ms): the second comes out at about 1.33 and is clipped to 1.0. #128's fix covers one peak.
+
+**Fix:** Restart the hold for any over-ceiling peak seen while holding, or hold the minimum `want` over the lookahead window. Test: two close peaks both come out at or below the ceiling without a flat-clipped sample.
+
+### - [ ] 833. With polyphony full, the notes of a new chord steal each other's voices while older notes ring on (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-22 14:05 UTC, commit `d766ddb8` (Cycle 5 medium review, part 4)
+
+`src/inst.rs:248`: `pick_voice` steals the quietest voice, and a voice just started sits at level 0 in its attack, so the chord's second note takes the voice the first note just took. `Granular::start` (min `env.v`, grain.rs:603) and CycleBlend (min `env`, cycleblend.rs:719, where every held voice is at 1.0 so slot 0 is stolen every time) do the same. FM Synth with 16 voices held, play a two-note chord: only one new note sounds.
+
+**Fix:** Steal the oldest voice (a start counter per voice), or leave out voices started in this block or still in their attack. Test: with every voice held, a two-note chord sounds both notes (FM Synth, Granular, CycleBlend).
