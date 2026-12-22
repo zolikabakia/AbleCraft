@@ -1,7 +1,7 @@
 # AbleCraft: fixed and verified
 
 Every review finding whose fix is in and has been shown to work, with how it was shown. The
-findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(69).md`](ISSUES(69).md);
+findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(59).md`](ISSUES(59).md);
 the rules for both lists are there, under "How findings are tracked".
 
 A finding moves here only once a test, a CI run or a try-out shows its fix works (or, for a
@@ -9,12 +9,12 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES(N).md` under a new number that names the old one.
 
-On 2026-12-22 this list holds 771 findings: 38 High, 393 Medium, 339 Low and 1 Info.
+On 2026-12-22 this list holds 781 findings: 38 High, 401 Medium, 341 Low and 1 Info.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
 
-## Audio engine (104)
+## Audio engine (106)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -117,6 +117,8 @@ of the commit that took the finding off the open list (named after it).
 | 706 | Medium | A Delay Compensation change during playback asks for and frees memory on the audio thread (#571, #586, #593 again) | 2026-12-21 21:13 | 2026-12-22 00:20 | Test `engine::lag_room_tests::a_latency_change_between_syncs_allocates_nothing_on_the_audio_thread` (fix `88d278b9, test 499a0998`), checked by a separate validation to fail when the audio thread works the waits out itself (11 allocations) or frees the old ones (9 frees), and to pass in CI run 50921147827 at `499a0998` (Windows, Linux 22.04/24.04, macOS arm64 and Intel); not covered: an allocation made in every block alike would be masked, as the test compares with a steady block |
 | 801 | Medium | A clip already stopped (its Stop queued) starts again on the next Play | 2026-12-22 10:49 | 2026-12-22 13:10 | Validation 2026-12-22 (separate reviewer): `a_queued_stop_or_launch_wins_over_the_playing_clip_at_the_next_play` fails with the fix's non-test code taken out at `e128ca58` and passes with it in. |
 | 802 | Medium | A MIDI Effect Rack inside another rack's chain doesn't change the notes | 2026-12-22 10:55 | 2026-12-22 13:10 | Validation 2026-12-22 (separate reviewer): `a_midi_effect_rack_inside_a_chain_changes_the_notes` fails with the fix's non-test code taken out at `e128ca58` and passes with it in. |
+| 823 | Medium | A sidechained effect in a drum pad's chain or a kit return never gets its key | 2026-12-22 14:54 | 2026-12-22 16:00 | Validation 2026-12-22 (separate reviewer): `keyed_compressors_in_a_kits_return_and_pad_chain_duck` fails with the fix's non-test code taken out at `bac84537` and passes with it in. |
+| 824 | Medium | Changing a Chord or Scale effect while a key is held leaves notes hanging | 2026-12-22 14:47 | 2026-12-22 16:00 | Validation 2026-12-22 (separate reviewer): `a_held_key_ends_what_chord_or_scale_made_of_it` passes at `bac84537` and fails with the fix broken by hand (`keep_became` records nothing); taking the fix out whole doesn't compile. |
 | 574 | Low | After a device panics on a worker thread, its track's controller list is lost and grown again on the audio thread | 2026-12-11 09:30 | 2026-12-16 | Test engine::parallel_tests::a_panicking_job_keeps_its_tracks_controller_room: a test-only hook (engine::PANIC_JOB_TR, by the track state's address) makes one worker job panic outside the devices' own guard; the track's controller list keeps its 64 entries of room. Putting the list back inside the guarded part, as before the fix, fails it (0 of 64) Re-checked 2026-12-18 by the proof checkup (a separate review): fails with its fix taken out, passes with it. |
 | 646 | Low | A quick key tap can hang a note when 64 or more live events wait in one callback | 2026-12-20 17:22 | 2026-12-20 21:05 | Test `engine::routing_engine_tests::a_tap_behind_a_flood_of_live_events_ends`, checked by a separate validation to fail with the fix's code taken out (commit `d4b3facf` reversed but its test) and to pass in CI run 50671274029 (all four platforms) |
 | 699 | Low | Syncing the engine still compares every track with every other when it drops removed tracks (#338's fix doesn't cover it) | 2026-12-20 17:18 | 2026-12-20 21:20 | Test `dropping_removed_tracks_compares_little`, checked by a separate validation to fail with a targeted mutation of the fix at commit `6800a772` (`keep_only` searching the list per track again; fix commit `e9ab265d`) and to pass in CI run 50671274029 (all four platforms) |
@@ -185,7 +187,7 @@ of the commit that took the finding off the open list (named after it).
 | 368 | Low | Network Sync shows as on with no error when its thread cannot start | 2026-12-05 16:46 | 2026-12-16 | Test netsync::tests::a_network_sync_that_cannot_start_says_why: a test-only switch (netsync::FAIL_START, on the test's own thread) refuses the thread as a system short of threads or memory would; the state's error then reads "Network Sync couldn't start: ..."; without recording it, as before the fix, it fails (no error) Re-checked 2026-12-18 by the proof checkup (a separate review): fails with its fix taken out, passes with it. |
 | 769 | Low | An assistant can grow the Set without limit while undo keeps 100 full copies of it (#361's caps are per call) | 2026-12-21 06:39 | 2026-12-21 21:15 UTC | Test `mcp::tests::many_calls_cant_flood_the_set_or_the_undo` (fix `188b00d1`), checked by a separate validation to fail with a targeted mutation of the fix (no total cap: the notes added; and, in a second build, no size trim of the undo: 3,000,000 notes held) and to pass in CI run 50837278414 at `ef96e81e` (Windows, Linux 22.04/24.04, macOS arm64 and Intel) |
 
-## MIDI (11)
+## MIDI (12)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -200,8 +202,9 @@ of the commit that took the finding off the open list (named after it).
 | 742 | Medium | An NRPN data entry can be read as an MPE bend-range change | 2026-12-21 00:05 | 2026-12-21 02:55 UTC | Test `midi_in::tests::an_nrpn_data_entry_is_no_bend_range` (fix `2a9b578a`), checked by a separate validation to fail with the fix taken out (the NRPN data entry read as a bend range) and to pass in CI run 50707713665 at `62029a3b` (all four platforms) |
 | 720 | Medium | After the MIDI-out queue fills once, pad-grid and surface lights keep it full for good and crowd out note output (#647's fix brought it) | 2026-12-21 21:38 | 2026-12-22 00:20 | Test `app::app_tests::a_stalled_light_port_settles_and_leaves_the_notes_queue_alone` (fix `77560b92`), checked by a separate validation to fail with the lights sent through the notes' queue and with #647's reset every frame (8 lights for 60 frames), and to pass in CI run 50921147827 at `499a0998` (Windows, Linux 22.04/24.04, macOS arm64 and Intel); not covered: the MIDI-out thread's ordering (notes before lights) |
 | 647 | Medium | Control-surface and pad-grid lights wait on a full MIDI-out queue while holding the engine lock (#30's fix doesn't cover them) | 2026-12-21 21:38 | 2026-12-22 00:20 | Test `app::app_tests::a_stalled_light_port_settles_and_leaves_the_notes_queue_alone` (fix `77560b92`), checked by a separate validation to fail with the feedback reset every frame again (8 lights for 60 frames, never settling), and to pass in CI run 50921147827 at `499a0998` (Windows, Linux 22.04/24.04, macOS arm64 and Intel) |
+| 827 | Medium | A control surface or pad grid whose output port opens late never gets its first lights and fader positions | 2026-12-22 14:16 | 2026-12-22 16:00 | Validation 2026-12-22 (separate reviewer): `feedback_built_before_an_output_is_sent_in_full_once_it_arrives` fails with the fix's non-test code taken out at `bac84537` and passes with it in. |
 
-## Interface (206)
+## Interface (207)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -391,6 +394,7 @@ of the commit that took the finding off the open list (named after it).
 | 804 | Medium | MCP transport stop with a bar, sent while stopped, puts the playhead at bar 0 | 2026-12-22 11:00 | 2026-12-22 13:10 | Validation 2026-12-22 (separate reviewer): `a_stop_with_a_bar_while_stopped_keeps_the_bar` fails with the fix's non-test code taken out at `e128ca58` and passes with it in. |
 | 805 | Medium | Play From Insert Marker plays from the Set's start when pressed while stopped | 2026-12-22 11:00 | 2026-12-22 13:10 | Validation 2026-12-22 (separate reviewer): `play_from_insert_while_stopped_starts_at_the_marker` fails with the fix's non-test code taken out at `e128ca58` and passes with it in. |
 | 818 | Medium | A greyed-out button still takes clicks and reads as enabled: `press_sense` turns a hover-only sense into a click (came with the CraftLibs press targets) | 2026-12-22 11:12 | 2026-12-22 13:10 | Validation 2026-12-22 (separate reviewer): `a_greyed_out_button_takes_no_click_and_reads_disabled` fails with the fix's non-test code taken out at `e128ca58` and passes with it in. |
+| 837 | Medium | On Linux with AbleCraft on EGL (Wayland), the GLX side of the black-window fix never runs: a failed first lookup is kept for good (#727's fix in part) | 2026-12-22 14:21 | 2026-12-22 16:00 | Validation 2026-12-22 (separate reviewer): `a_failed_lookup_is_tried_again_and_a_found_one_kept` passes at `bac84537` and fails with the fix broken by hand (`found_once` keeps the first lookup's failure); taking the fix out whole doesn't compile; the test covers `found_once`, which `glx()`/`egl()` use on Linux; the real Wayland case stays with try-out 727. |
 | 76 | Low | Show Similar Files freezes the window while it analyses every sample | 2026-12-05 21:59 | 2026-12-16 | Test browser::tag_filter_tests::show_similar_files_looks_on_a_thread_of_its_own: App::start_similar (the menu's action, now a method) returns at once with the work in a job, and the job's answer lists the folder's other samples; done in the call itself, as before the fix, it fails (no job) Re-checked 2026-12-18 by the proof checkup (a separate review): fails with its fix taken out, passes with it. |
 | 175 | Low | Cycle Blend's view caches analyses by memory address | 2026-12-08 17:22 | 2026-12-16 | Test cycleblend::tests::a_new_sample_is_analysed_off_the_window_thread: asking for a 60-second sample's analysis returns in a fraction of the time the analysis takes, the analysis is ready later, and a new sample made after the first is let go isn't given its analysis (kept by a Weak, not an address). Analysing in the call, as before the fix, fails it (11 ms against 11 ms) Re-checked 2026-12-18 by the proof checkup (a separate review): fails with its fix taken out, passes with it. |
 | 448 | Low | The MPE tab builds a curve for every note with expression each frame, visible or not | 2026-12-17 | 2026-12-18 | Checked by a separate review (the proof checkup of 2026-12-18; worktree at `81db5c7`, `src/` as on main): the tests pass, and each fails with its fix taken out: `mpe::huge_clip_tests::tiny_mpe_notes_draw_no_curves_and_wide_ones_do` (curve_steps always 16) |
@@ -412,7 +416,7 @@ of the commit that took the finding off the open list (named after it).
 | 785 | Low | Deleting a take lane while recording sends later notes into the wrong take | 2026-12-21 06:49 | 2026-12-21 21:15 UTC | Test `app::app_tests::deleting_an_earlier_take_lane_keeps_the_pass_in_its_take` (fix `08d93b18`), checked by a separate validation to fail with a targeted mutation of the fix (the take index not adjusted on delete: a new lane made) and to pass in CI run 50837278414 at `ef96e81e` (Windows, Linux 22.04/24.04, macOS arm64 and Intel) |
 | 819 | Low | Every Chorus mode button is named "High-pass on what goes into the chorus" for screen readers | 2026-12-22 11:18 | 2026-12-22 13:10 | Validation 2026-12-22 (separate reviewer): `each_chorus_mode_button_has_its_own_name` fails with the fix's non-test code taken out at `e128ca58` and passes with it in; the test covers the Chorus row only, not the other rows renamed in the same fix. |
 
-## Files (79)
+## Files (81)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -493,10 +497,12 @@ of the commit that took the finding off the open list (named after it).
 | 770 | Medium | An SFZ file with a huge offset, end or loop_end overflows: a panic in debug builds, the wrong part of the sample in release, on the audio thread | 2026-12-21 05:01 | 2026-12-21 21:15 UTC | Test `sfz::tests::a_region_with_a_huge_offset_and_loop_end_plays_without_overflow` and `multisamp::tests::a_huge_zone_place_is_bounded` (fix `f7dd14e2`), checked by a separate validation to fail with a targeted mutation of the fix (the parse clamp taken out: start usize::MAX; the engine's place unbounded: overflow. The clamp in `Song::sanitize` has no test of its own) and to pass in CI run 50837278414 at `ef96e81e` (Windows, Linux 22.04/24.04, macOS arm64 and Intel) |
 | 799 | Medium | Opening a Set freezes the window while it loads: the file and every sample in it are read and decoded on the window's thread | 2026-12-21 15:00 | 2026-12-21 21:15 UTC | Test `app::open_in_background_tests` (three tests` (fix `8384e54f`, test `ef96e81e`), checked by a separate validation to fail with a targeted mutation of the fix (the Set opened at once on the window thread: all three fail) and to pass in CI run 50837278414 at `ef96e81e` (Windows, Linux 22.04/24.04, macOS arm64 and Intel) |
 | 806 | Medium | A Set can open twice: a hand-over cut off partway is opened by the running copy without an acknowledgement, and the new launch opens it too | 2026-12-22 11:36 | 2026-12-22 13:10 | Validation 2026-12-22 (separate reviewer): `a_hand_over_cut_off_partway_opens_nothing` fails with the fix's non-test code taken out at `e128ca58` and passes with it in; proven on Windows, passes in CI on Linux and both Macs. |
+| 828 | Medium | Opening more than 64 Sets at once while AbleCraft runs drops the rest without a word | 2026-12-22 14:10 | 2026-12-22 16:00 | Validation 2026-12-22 (separate reviewer): `a_hand_over_of_too_many_sets_is_not_taken` fails with the fix's non-test code taken out at `bac84537` and passes with it in. |
+| 829 | Medium | Convert to MIDI on a looping arrangement clip that plays several passes gives a clip one pass long, looping the wrong region | 2026-12-22 14:40 | 2026-12-22 16:00 | Validation 2026-12-22 (separate reviewer): `converting_a_looping_arrangement_clip_keeps_its_length_and_loop` fails with the fix's non-test code taken out at `bac84537` and passes with it in. |
 | 716 | Low | A drum rack with a drum rack inside a pad puts the wrong samples on the wrong pads | 2026-12-20 18:34 | 2026-12-20 21:05 | Test `library::rack_pad_tests::a_drum_rack_inside_a_pad_stays_on_its_pad`, checked by a separate validation to fail with the fix's code taken out (commit `ffd1d292` reversed but its test) and to pass in CI run 50671274029 (all four platforms) |
 | 773 | Low | On Windows, 64 connections to the hand-over pipe that send nothing stop every later hand-over for good | 2026-12-21 07:11 | 2026-12-21 21:15 UTC | Test `single::tests::many_silent_connections_dont_stop_the_hand_overs_for_good` (fix `e3e66248`), checked by a separate validation to fail with the fix taken out and to pass in CI run 50837278414 at `ef96e81e` (Windows, Linux 22.04/24.04, macOS arm64 and Intel); the test runs on Windows only in effect (the pipe), checked on Windows |
 
-## Instruments and effects (84)
+## Instruments and effects (87)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -581,11 +587,14 @@ of the commit that took the finding off the open list (named after it).
 | 774 | Medium | With an attack source chosen, Cycle Blend notes dip in level and click right after the attack sample ends | 2026-12-21 05:10 | 2026-12-21 21:15 UTC | Test `cycleblend::tests::no_dip_after_the_attack_sample_ends` (fix `e4388079`), checked by a separate validation to fail with the fix taken out and to pass in CI run 50837278414 at `ef96e81e` (Windows, Linux 22.04/24.04, macOS arm64 and Intel) |
 | 775 | Medium | Electric Piano high notes give an out-of-tune aliased bell tone: the 13.9x bell partial is never checked against Nyquist | 2026-12-21 05:14 | 2026-12-21 21:15 UTC | Test `inst::ep_bell_tests::a_high_notes_bell_does_not_fold_back` (fix `ee3e939e`), checked by a separate validation to fail with the fix taken out and to pass in CI run 50837278414 at `ef96e81e` (Windows, Linux 22.04/24.04, macOS arm64 and Intel) |
 | 776 | Medium | Wavetable Synth and Cycle Blend upper notes alias: their tables are played at every pitch with no band-limiting | 2026-12-21 05:24 | 2026-12-21 21:15 UTC | Test `inst::wt_band_tests::a_saw_c6_has_no_folded_harmonics` and `cycleblend::tests::cycles_played_high_have_no_folded_harmonics` (fix `c773aded`), checked by a separate validation to fail with a targeted mutation of the fix (the full table, and the original cycles, played at every pitch: harmonic 40 folded to 6,140 Hz) and to pass in CI run 50837278414 at `ef96e81e` (Windows, Linux 22.04/24.04, macOS arm64 and Intel) |
+| 830 | Medium | Turning Hold off on Grain Stream or Grain Studio leaves the latched notes sounding until Stop | 2026-12-22 14:25 | 2026-12-22 16:00 | Validation 2026-12-22 (separate reviewer): `turning_hold_off_lets_the_latched_chord_go` fails with the fix's non-test code taken out at `bac84537` and passes with it in (Grain Stream and Grain Studio). |
+| 833 | Medium | With polyphony full, the notes of a new chord steal each other's voices while older notes ring on | 2026-12-22 14:34 | 2026-12-22 16:00 | Validation 2026-12-22 (separate reviewer): `a_chord_on_full_polyphony_sounds_both_notes` fails with the fix's non-test code taken out at `bac84537` and passes with it in (FM Synth, Granular, CycleBlend: all three fail). |
 | 611 | Low | After one failed background build, the Convolution Reverb stops following Decay, Predelay and its cuts (#389's fix doesn't cover it) | 2026-12-12 19:40 | 2026-12-12 19:40 | Test convo::builder_panic_tests::the_reverb_follows_its_controls_after_a_failed_build: after a build that panics the reverb stops waiting, and Low Cut moved afterwards is built and used; not reporting the failed build fails it |
 | 659 | Low | Stutter Repeat skips the boundary playback starts on, so its first repeat comes one Interval late | 2026-12-20 18:29 | 2026-12-20 21:05 | Test `fx3::tests::a_stutter_starts_on_the_line_playback_starts_on`, checked by a separate validation to fail with the fix's code taken out (commit `d6baa799` reversed but its test) and to pass in CI run 50671274029 (all four platforms) |
 | 658 | Low | A burst of note-ons can overload one String Physics block (#397 again, in another instrument) | 2026-12-20 18:22 | 2026-12-20 22:45 | Test `inst::tests::a_string_note_on_writes_only_its_pluck` (rewritten in `61699b1c` to count every write), checked by a separate validation to fail with the full buffer clear put back after the note-on and to pass in CI run 50684847398 at `17e1f24d` (all four platforms) |
+| 831 | Low | Tempo Echo, Grain Delay and Filter Delay read their delay line in f32, so Wobble and glides move in steps at high sample rates | 2026-12-22 14:05 | 2026-12-22 16:00 | Validation 2026-12-22 (separate reviewer): `a_long_line_reads_between_samples` and `the_echo_line_reads_between_samples_at_192_khz` fails with the fix's non-test code taken out at `bac84537` and passes with it in. |
 
-## Song model and editing (91)
+## Song model and editing (92)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -680,6 +689,7 @@ of the commit that took the finding off the open list (named after it).
 | 811 | Medium | Paste Time into a track with no lane for a pasted target ramps after the piece instead of returning to the control's value | 2026-12-22 11:51 | 2026-12-22 13:10 | Validation 2026-12-22 (separate reviewer): `a_pasted_piece_in_a_new_lane_returns_to_the_controls_value` fails with the fix's non-test code taken out at `e128ca58` and passes with it in. |
 | 812 | Medium | Consolidating audio under a bent tempo segment that crosses the range start renders at a straightened tempo (#665's fix not applied here) | 2026-12-22 11:58 | 2026-12-22 13:10 | Validation 2026-12-22 (separate reviewer): `consolidating_under_a_bent_tempo_segment_keeps_its_bend` fails with the fix's non-test code taken out at `e128ca58` and passes with it in. |
 | 667 | Low | Consolidating MIDI clips with different grooves loses the swing (#154's fix covers only matching grooves) | 2026-12-20 19:23 | 2026-12-20 21:20 | Test `consolidated_clips_keep_their_own_grooves`, checked by a separate validation to fail with a targeted mutation of the fix at commit `6800a772` (the per-clip groove step in Consolidate switched off; fix commit `06e6cab1`) and to pass in CI run 50671274029 (all four platforms) |
+| 836 | Low | The 3-minute demo stacks clips on top of each other on its Drums track | 2026-12-22 13:57 | 2026-12-22 16:00 | Validation 2026-12-22 (separate reviewer): `no_built_in_demo_stacks_clips` fails with the fix's non-test code taken out at `bac84537` and passes with it in. |
 
 ## Tests and startup (64)
 

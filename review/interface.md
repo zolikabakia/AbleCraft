@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(69).md`](../ISSUES(69).md).
+progress and the Work list of every finding are in [`ISSUES(59).md`](../ISSUES(59).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 
@@ -125,17 +125,6 @@ progress and the Work list of every finding are in [`ISSUES(69).md`](../ISSUES(6
 `src/mcp_live.rs:1068`: `live_snapshot` leaves out only the assistants' edit steps (`own_edits`); its `playing`, `clips` and `sel` fields also change for `launch`, `transport`, `select` and `run_command`, and a quantized launch starts after the wait began. An assistant that launches scene 2 (queued) and then waits gets "Drums plays scene 2." as if the person did it; one that selects a track and waits gets "The selection moved." at once.
 
 **Fix:** Record the play state, playing clips and selection after each assistant call (including queued launches when they land) and compare with those, or keep a generation counter for what assistants changed. Test: launch + wait and select + wait do not return on the assistant's own change.
-
-### - [x] 837. On Linux with AbleCraft on EGL (Wayland), the GLX side of the black-window fix never runs: a failed first lookup is kept for good (#727's fix in part) (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-22 14:30 UTC, commit `3871d089` (Cycle 5 medium review, part 6)
-- **Fixed:** 2026-12-22 14:21 UTC. `glx()` and `egl()` keep only a found library (`found_once`): while the RTLD_NOLOAD lookup finds nothing, the next call looks again, so a libGL a plug-in loads after the first `GlKeep` is seen (`src/glkeep.rs`; also checked to compile for x86_64 Linux).
-- **To verify:** `glkeep::found_once_tests::a_failed_lookup_is_tried_again_and_a_found_one_kept` (fails with the old keep-the-first-answer behaviour: the later lookup isn't made). The real case is try-out 727 on Linux (Wayland, a GLX plug-in editor).
-
-`src/glkeep.rs:276`: `glx()` and `egl()` keep their first symbol lookup in a `OnceLock<Option<...>>`, made with `RTLD_NOLOAD`. The first `GlKeep::new()` runs before any plug-in has loaded libGL/libGLX, so `glx()` stores `None` for the rest of the run, and a GLX context a plug-in (a JUCE editor such as Surge XT) leaves current is never seen or released; libglvnd then sends AbleCraft's drawing to the plug-in's context and the window turns black.
-
-**Fix:** Cache only a found library (retry the RTLD_NOLOAD lookup while it is None). Test: with the lookup stubbed to fail first and succeed later, the second GlKeep sees the GLX context.
 
 ### - [ ] 838. Capture MIDI and Session Record put a clip into a frozen MIDI track, lost at Unfreeze (#669/#672 again) (Medium)
 

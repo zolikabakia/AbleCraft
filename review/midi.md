@@ -1,7 +1,7 @@
 # Code review findings: MIDI
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(69).md`](../ISSUES(69).md).
+progress and the Work list of every finding are in [`ISSUES(59).md`](../ISSUES(59).md).
 
 ### - [x] 369. A MIDI port plugged in while the inputs open can be opened twice or skipped (Low)
 
@@ -42,14 +42,3 @@ progress and the Work list of every finding are in [`ISSUES(69).md`](../ISSUES(6
 `src/midi_out.rs:33`: the thread counts the ports, then makes a new `MidiOutput` for each index `k` and takes `ports().get(k)`, so a device plugged in or out while the loop runs shifts the indexes and the port names stop matching the connections. With [A, B, C] counted and a new device plugged in at index 1, A, New and B open and C is dropped, so a track whose MIDI To is C sends nothing; on some backends a port that comes back at a new index is opened twice. The inputs had the same bug (#369).
 
 **Fix:** List the ports once, as `MidiIn::open` already does, and connect each one from that list.
-
-### - [x] 827. A control surface or pad grid whose output port opens late never gets its first lights and fader positions (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-22 13:40 UTC, commit `48c78cde` (Cycle 5 medium review, part 2)
-- **Fixed:** 2026-12-22 14:16 UTC. `surface_feedback` and `grid_feedback` work out their output ports first: with none, no feedback is built (so nothing counts as sent), and when the matched outputs change - opened late by `midi_out_later`, found by a rescan, or back after going - the feedback is reset and the whole state goes out (`surface_outs`/`grid_outs`, `src/app.rs`).
-- **To verify:** `app::late_output_feedback_tests::feedback_built_before_an_output_is_sent_in_full_once_it_arrives` (fails without the fix: nothing is sent when the outputs arrive).
-
-`src/surface.rs:158`: `Feedback::update` (and `grid::Feedback::update`, line 303) writes each light and fader into `sent` when it builds the message, before anything can send it. `surface_feedback`/`grid_feedback` in app.rs then call `send_lights` with an empty `outs` and the messages are dropped. The feedback is reset only when the Settings port list changes, not when `midi_out_later` delivers the ports or a rescan finds them, so motor faders stay at 0 and lights stay off until each value changes.
-
-**Fix:** Reset `surface_fb` and `grid_fb` when the output port list changes (including the late open), or skip `update` while `outs` is empty. Test: feedback built with no outputs is sent in full once an output arrives.
