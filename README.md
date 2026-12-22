@@ -79,6 +79,9 @@ signature, Windows and macOS can't tell who made it, so they warn you:
 ## Starting it
 
 - `ablecraft [Set.ablecraft]` opens AbleCraft, with a Set if one is given.
+- On Windows, run the command-line modes below through `ablecraft-cli` (beside `ablecraft.exe`,
+  or `AbleCraft-<version>-windows-x64-cli.exe` beside the download): `ablecraft.exe` is a window
+  program, which cmd and PowerShell don't wait for, so its output and exit code would be lost.
 - `--screenshot picture.png` draws about 120 frames behind your other windows, saves a picture and quits.
 - `--stress [report.md]` pushes AbleCraft hard: how big a Set plays in real time, thousands of random edits checked one by one, and a giant Set saved and opened.
 - `--mcp [FOLDER]` makes AbleCraft an MCP server (Model Context Protocol, JSON-RPC 2.0 over standard input and output, MCP 2025-06-18) for AI assistants. They can build a Set with AbleCraft's own sounds (tracks, clips and notes, mixing, tempo and key, undo) and save or export it; files are written only inside FOLDER (default: AbleCraft's folder, `MCP`). For Claude Desktop, add to its config: `"ablecraft": {"command": "C:/path/to/ablecraft.exe", "args": ["--mcp"]}`.

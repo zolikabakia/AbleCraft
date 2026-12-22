@@ -15,6 +15,9 @@
 #ifndef AppExe
   #define AppExe "..\target\release\ablecraft.exe"
 #endif
+#ifndef AppCli
+  #define AppCli "..\target\release\ablecraft-cli.exe"
+#endif
 #ifndef OutDir
   #define OutDir "..\dist"
 #endif
@@ -60,6 +63,8 @@ Name: "assoc"; Description: "Open .ablecraft Sets with AbleCraft"; GroupDescript
 
 [Files]
 Source: "{#AppExe}"; DestDir: "{app}"; DestName: "ablecraft.exe"; Flags: ignoreversion
+; (the console program for the command-line modes: the shells wait for it - #839)
+Source: "{#AppCli}"; DestDir: "{app}"; DestName: "ablecraft-cli.exe"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\AbleCraft"; Filename: "{app}\ablecraft.exe"

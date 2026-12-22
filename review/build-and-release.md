@@ -181,10 +181,12 @@ header and the release notes to use System Settings > Privacy & Security > Open 
 **Fix:** install the handler on every path that opens a window, opening the Set in this window when there is no intake to send it to.
 - **Re-checked 2026-12-20 21:20 UTC (validation of fix run 1, `6800a772`):** the intake routing is proven (`sender_into` dropping the intake fails the test) and the wiring is still at `src/main.rs:481`; opening a Set from Finder in a second copy still needs the Mac try-out.
 
-### - [ ] 839. On Windows the command-line modes (--export, --stress, --bench, --docs, --version) return at once and lose their exit code (came in with #800's fix) (Medium)
+### - [x] 839. On Windows the command-line modes (--export, --stress, --bench, --docs, --version) return at once and lose their exit code (came in with #800's fix) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 14:40 UTC, commit `ce01cb8d` (Cycle 5 medium review, part 7)
+- **Fixed:** 2026-12-22 18:25 UTC. As review/solutions.md: `ablecraft.exe` stays a window program (#800); a small console program `ablecraft-cli` (`src/bin/ablecraft-cli.rs`, std only, a second `[[bin]]`; `default-run` keeps `ablecraft`) runs the AbleCraft beside it - its own name without "-cli", so both `ablecraft-cli.exe` installed and `AbleCraft-<version>-windows-x64-cli.exe` downloaded find theirs - with the same arguments, the console's input and output, waits and ends with its exit code. Shipped by tools/package-windows.sh and the installer (tools/ablecraft-setup.iss); README says to use it on Windows.
+- **To verify:** tools/check-windows-exe.py on Windows CI (ablecraft.exe is subsystem 2; ablecraft-cli.exe is subsystem 3; through it in PowerShell `--version` prints and `--no-such-option` ends with a non-zero exit code - ablecraft.exe run the same way ends with 0, checked here); `tests::it_finds_the_ablecraft_beside_it` in the cli.
 
 `src/main.rs:5`: The release exe is built with `windows_subsystem = "windows"` (#800), so cmd.exe and PowerShell start it and return at once: the output appears after the prompt, and the exit code (1 for a stress problem or an unwritable report) never reaches `%ERRORLEVEL%`/`$LASTEXITCODE`. A script checking `ablecraft --stress r.md` or an export on Windows always sees success.
 

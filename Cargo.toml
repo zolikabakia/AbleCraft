@@ -6,10 +6,17 @@ version = "0.3.0"
 edition = "2024"
 license = "MIT"
 description = "AbleCraft: a clip and timeline based music workstation in pure Rust"
+default-run = "ablecraft"
 
 [[bin]]
 name = "ablecraft"
 path = "src/main.rs"
+
+# The console program that runs AbleCraft's command-line modes on Windows, where ablecraft.exe
+# is a window program the shells don't wait for (#839); std only
+[[bin]]
+name = "ablecraft-cli"
+path = "src/bin/ablecraft-cli.rs"
 
 [dependencies]
 # Borrowed from the AudioCraft/SoundCraft project (MIT OR Apache-2.0): instruments, effects, meters.
