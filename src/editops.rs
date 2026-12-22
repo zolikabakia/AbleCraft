@@ -613,7 +613,7 @@ impl App {
         };
         let _ = std::fs::create_dir_all(&dir);
         let safe: String = clip.name.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '_' }).collect();
-        let stamp = self.song.uid();
+        let stamp = self.file_stamp(&dir);
         let Some(mut kit) = self.song.device("drum_kit") else { return };
         kit.pads = vec![None; crate::fx::KIT_PADS];
         kit.pads_by_note = true;
@@ -723,7 +723,7 @@ impl App {
         };
         let _ = std::fs::create_dir_all(&dir);
         let safe: String = clip.name.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '_' }).collect();
-        let stamp = self.song.uid();
+        let stamp = self.file_stamp(&dir);
         let (slot, arr) = place;
         let mut after = ti;
         let mut made = 0;
@@ -871,10 +871,24 @@ impl App {
         }
     }
 
+    /// A number for new files in `dir` (slices, stems, consolidated audio) that no file there
+    /// has yet as a word of its name. The Set's own counter alone (`song.uid`) came round again
+    /// after an Undo, which winds it back, and the new files overwrote ones a saved Set still
+    /// used (#853).
+    fn file_stamp(&mut self, dir: &std::path::Path) -> u64 {
+        let taken: Vec<String> = std::fs::read_dir(dir).map(|r| r.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default();
+        loop {
+            let s = self.song.uid();
+            let w = s.to_string();
+            if !taken.iter().any(|n| n.split([' ', '.']).any(|x| x == w)) {
+                return s;
+            }
+        }
+    }
+
     /// Renders a track's audio clips between `at` and `at + len` (no devices, full level) into a
     /// new audio clip, saved beside the Set (or in AbleCraft's folder).
     fn render_audio_range(&mut self, ti: usize, at: f64, len: f64) -> Result<Clip, String> {
-        let stamp = self.song.uid();
         let t = self.song.tracks.get(ti).ok_or("No such track")?.clone();
         let mut s = self.song.clone();
         {
@@ -916,6 +930,7 @@ impl App {
         };
         let _ = std::fs::create_dir_all(&dir);
         let safe: String = t.name.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '_' }).collect();
+        let stamp = self.file_stamp(&dir);
         let path = dir.join(format!("{} {:.0}-{:.0} {}.wav", safe.trim(), at, at + len, stamp)).to_string_lossy().to_string();
         crate::engine::write_render(&data, &path, sr).map_err(|e| format!("Couldn't write the consolidated audio: {e}"))?;
         let audio = load_audio(&path).map_err(|e| format!("Couldn't read the consolidated audio back: {e}"))?;

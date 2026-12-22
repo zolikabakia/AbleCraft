@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 781 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 56 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 57 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 63 | Nothing to verify yet |
+| Open, not fixed (here) | 62 | Nothing to verify yet |
 | Numbered findings | 903 | 781 fully verified (86 %) |
 
 Separately:
@@ -267,7 +267,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
 move the finding to `FIXED.md`. On 2026-12-20 the list holds 5 High, 48 Medium and 68 Low findings
-and 1 Info: 63 open, 3 fixed in part and 56 fixed and not yet verified
+and 1 Info: 62 open, 3 fixed in part and 57 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -318,7 +318,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 866 | Interface | Low | The status bar's clip overview puts its playhead in the wrong place for a clip whose loop doesn't start at 0 | Open | 2026-12-22 18:00 |  |  |
 | 609 | Files | Medium | The shared mimeinfo.cache and the other Linux registration files are rewritten in place, so a crash can leave them half-written | Fixed, not yet verified | 2026-12-12 13:10 | 2026-12-13 01:30 |  |
 | 713 | Files | Medium | Export Portable Set leaves plug-ins on return tracks, Main and group tracks unfrozen, though it promises a Set that plays without them | Fixed in part (plug-ins named; rendering them needs the person's choice, see its section) | 2026-12-20 10:42 | 2026-12-20 16:03 |  |
-| 853 | Files | Medium | Slicing, Separate Stems or Consolidate after an Undo can overwrite sample files a saved Set still uses | Open | 2026-12-22 18:00 |  |  |
+| 853 | Files | Medium | Slicing, Separate Stems or Consolidate after an Undo can overwrite sample files a saved Set still uses | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-22 21:51 |  |
 | 865 | Files | Medium | Export Portable Set says no track uses a plug-in when the plug-in tracks failed to freeze | Open | 2026-12-22 18:00 |  |  |
 | 506 | Files | Low | A launch whose hand-over write fails takes the single-instance socket from the copy still running | Fixed, not yet verified | 2026-12-09 07:16 | 2026-12-09 14:20 |  |
 | 772 | Files | Low | On Windows another account can still take over the hand-over pipe after AbleCraft exits: the pipe's secret name can be listed and never changes (#126 again) | Fixed in part, not yet verified (held back) | 2026-12-21 04:05 | 2026-12-21 22:20 |  |

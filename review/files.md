@@ -62,10 +62,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** Take a per-user lock file around connect-or-create; when creating fails or the lock is held, wait briefly and retry `connect` instead of overwriting. Test: two threads claiming at once: one becomes first, the other hands over.
 
-### - [ ] 853. Slicing, Separate Stems or Consolidate after an Undo can overwrite sample files a saved Set still uses (Medium)
+### - [x] 853. Slicing, Separate Stems or Consolidate after an Undo can overwrite sample files a saved Set still uses (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-22 21:51 UTC. One rule, `App::file_stamp(dir)`: the number in new slice, stem and consolidated-audio file names is the Set's next number that no file in that folder has as a word of its name (Undo winds the Set's counter back, so it alone came round again). Used by `slice_to_new_midi_track`, `separate_stems` and `render_audio_range` (src/editops.rs). Two stem tests made a stem fail by putting a folder where its file would go, which new files now step round; they use a test-only hook in `write_render` instead (`FAIL_RENDER_WRITE`, src/engine.rs).
+- **To verify:** `app::app_tests::slicing_after_an_undo_leaves_the_first_slices_alone` (slice, Undo, slice another clip of the same name: the first slices' files are unchanged and the second are files of their own; on the old code 'Loop 12 01.wav' was overwritten).
 
 `src/editops.rs:574`: Output names are stamped with `self.song.uid()`; `next_uid` is part of `Song`, so Undo winds it back and the same stamp is handed out again, and `write_render` overwrites the file. Also at line 684 (`separate_stems`) and 836 (`render_audio_range`). Slice 'Loop', save, Undo, slice another 'Loop': the saved Set's slices are overwritten.
 

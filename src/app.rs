@@ -9436,6 +9436,49 @@ mod app_tests {
         assert_eq!(kinds.last(), Some(&"chorus"), "the effect after the kit: {kinds:?}");
     }
 
+    /// Slice, Undo, slice another clip of the same name: the first slices' files are left as
+    /// they were - Undo wound the Set's counter back, the same names came again and a saved Set's
+    /// slices were overwritten (#853).
+    #[test]
+    fn slicing_after_an_undo_leaves_the_first_slices_alone() {
+        let td = crate::test_dir::TestDir::new("slice-undo");
+        let mut app = App::for_tests();
+        app.path = Some(td.join("Set.ablecraft"));
+        let t = app.song.add_track(TrackKind::Audio, 0);
+        let clip = |level: f32| {
+            let data = Arc::new(AudioData::new(48_000.0, vec![(0..96_000).map(|i| (i as f32 * 0.01).sin() * level).collect()]));
+            let mut c = Clip::midi("Loop", [0, 0, 0], 4.0);
+            c.audio = Some(AudioRef { path: "loop.wav".into(), data: Some(data) });
+            c
+        };
+        app.song.tracks[t].slots = vec![Some(clip(0.5))];
+        app.changed();
+        app.finish_edit();
+        let files = |dir: &std::path::Path| -> Vec<(std::path::PathBuf, Vec<u8>)> {
+            let mut v: Vec<_> = std::fs::read_dir(dir).map(|r| r.filter_map(|e| e.ok()).map(|e| (e.path(), std::fs::read(e.path()).unwrap_or_default())).collect()).unwrap_or_default();
+            v.sort();
+            v
+        };
+        let sliced = td.join("Samples").join("Sliced");
+        app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
+        app.slice_to_new_midi_track(3);
+        app.finish_edit();
+        let first = files(&sliced);
+        assert!(!first.is_empty(), "slices written: {}", app.status);
+        app.undo();
+        assert!(app.song.tracks[t].slots[0].as_ref().is_some_and(|c| c.is_audio()), "back to the clip before the slicing");
+        app.song.tracks[t].slots = vec![Some(clip(0.25))];
+        app.changed();
+        app.finish_edit();
+        app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
+        app.slice_to_new_midi_track(3);
+        let now = files(&sliced);
+        for (p, bytes) in &first {
+            assert!(now.iter().any(|(q, b)| q == p && b == bytes), "{} was overwritten", p.display());
+        }
+        assert!(now.len() > first.len(), "the second slices are files of their own");
+    }
+
     /// Slice to New MIDI Track at hits on a warped clip: each slice and note starts where the
     /// hit plays, following the warp markers (#614).
     #[test]
@@ -10039,11 +10082,11 @@ mod app_tests {
         app.song.tracks[t].slots[0] = Some(c);
         app.finish_edit();
         let tracks_before = app.song.tracks.len();
-        // the drums stem's file can't be written: a folder stands in its place
-        let stamp = app.song.next_uid + 1;
-        std::fs::create_dir_all(td.join("Samples").join("Separated").join(format!("mix {stamp} Drums.wav"))).unwrap();
+        // the drums stem's file can't be written
+        crate::engine::FAIL_RENDER_WRITE.with(|f| *f.borrow_mut() = vec![" Drums.wav".into()]);
         app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
         app.separate_stems();
+        crate::engine::FAIL_RENDER_WRITE.with(|f| f.borrow_mut().clear());
         assert!(app.song.tracks[t].slots[0].as_ref().unwrap().active, "the original plays on");
         assert_eq!(app.song.tracks.len(), tracks_before, "no stem tracks left: {}", app.status);
         assert!(app.status.contains("Drums"), "the missing stem is named: {}", app.status);
@@ -10069,14 +10112,14 @@ mod app_tests {
         app.song.tracks[b].arrangement = vec![crate::model::ArrClip::new(0.0, 4.0, c)];
         app.finish_edit();
         let names: Vec<String> = app.song.tracks.iter().map(|t| t.name.clone()).collect();
-        // the last stem's file can't be written: a folder stands in its place
-        let stamp = app.song.next_uid + 1;
+        // the last stem's file can't be written
         let dir = td.join("Samples").join("Separated");
         let last = crate::stems::STEM_NAMES[crate::stems::STEM_NAMES.len() - 1];
-        std::fs::create_dir_all(dir.join(format!("mix {stamp} {last}.wav"))).unwrap();
+        crate::engine::FAIL_RENDER_WRITE.with(|f| *f.borrow_mut() = vec![format!(" {last}.wav")]);
         app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
         app.sel.set_multi(vec![(b, 0)]);
         app.separate_stems();
+        crate::engine::FAIL_RENDER_WRITE.with(|f| f.borrow_mut().clear());
         assert!(app.status.contains(last), "the failed stem is named: {}", app.status);
         let after: Vec<String> = app.song.tracks.iter().map(|t| t.name.clone()).collect();
         assert_eq!(after, names, "the track names are as they were");

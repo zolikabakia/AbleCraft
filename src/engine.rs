@@ -7453,7 +7453,19 @@ pub fn render_session_clip(song: &Song, ti: usize, slot: usize, sr: u32) -> Resu
 
 /// Writes interleaved stereo frames as a 32-bit float WAV (frozen and bounced tracks).
 pub fn write_render(data: &[f32], path: &str, sr: u32) -> Result<(), String> {
+    #[cfg(test)]
+    if FAIL_RENDER_WRITE.with(|f| f.borrow().iter().any(|end| path.ends_with(end.as_str()))) {
+        return Err("a write made to fail by a test".into());
+    }
     write_wav(data, path, sr, 32)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// For tests on this thread: renders whose path ends so fail to be written (a stem that
+    /// can't be saved). A folder put in the file's place no longer does it: new files step round
+    /// names already taken (#853).
+    pub static FAIL_RENDER_WRITE: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// Writes interleaved stereo frames as a WAV file (16/24-bit int or 32-bit float).
