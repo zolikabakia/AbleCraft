@@ -83,10 +83,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** Read every source's play state before moving anything, then apply all moves at once.
 
-### - [ ] 814. An old Shift block of Session slots comes back when its last slot is clicked again, and Delete removes the whole old block (came in with #795's fix) (Medium)
+### - [x] 814. An old Shift block of Session slots comes back when its last slot is clicked again, and Delete removes the whole old block (came in with #795's fix) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 11:00 UTC, commit `5f6a6407` (Cycle 4 medium review, part 6a)
+- **Fixed:** 2026-12-22 18:36 UTC. As review/solutions.md: the block's other corner lives in `Selection` (`slot_anchor`, src/selkeep.rs): `set_clip` clears it, so every way of picking a clip lets an old block go; `set_slot_block(anchor, focus)` sets both; `keep` drops it when the clip is followed elsewhere. Every `App.slot_range` use moved over (`slot_block`, `slot_picked`, `extend_slot_block`, `slot_box_frame`, `move_slot_block`, the keyboard step, `pick_scene`, session.rs, `ActMark`) and the field removed (`src/app.rs`, `src/session.rs`).
+- **To verify:** `session::slot_block_tests::an_old_shift_block_doesnt_come_back` (mouse events through the window: a Shift block, a click elsewhere, a click on its last slot, Delete takes only that clip; fails with `set_clip` keeping the anchor).
 
 `src/session.rs:1076`: A plain click on a filled or empty slot and the right-click pick set `sel.clip` but leave `slot_range`; `slot_block()` only checks that `sel.clip` is the range's end slot. Shift-click A1 to C3, plain-click E5, plain-click C3: the 9-slot block is picked again and Delete empties A1..C3. Came in with #795's fix: held back from the next fix run.
 

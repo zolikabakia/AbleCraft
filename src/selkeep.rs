@@ -50,13 +50,17 @@ pub struct Selection {
     editor: Option<ClipSel>,
     multi: Vec<(usize, usize)>,
     notes: Vec<usize>,
+    /// The other corner of a Shift block of Session slots (track, scene), the selected clip's
+    /// slot being its focus: kept with the clip, so picking any clip any way lets the block go
+    /// (#814: it was kept apart, and an old block came back when its focus slot was picked again).
+    slot_anchor: Option<(usize, usize)>,
     chosen: Chosen,
     memo: Option<Memo>,
 }
 
 impl Default for Selection {
     fn default() -> Self {
-        Self { track: TrackRef::Track(0), device: None, clip: None, editor: None, multi: vec![], notes: vec![], chosen: Chosen::default(), memo: None }
+        Self { track: TrackRef::Track(0), device: None, clip: None, editor: None, multi: vec![], notes: vec![], slot_anchor: None, chosen: Chosen::default(), memo: None }
     }
 }
 
@@ -96,7 +100,18 @@ impl Selection {
     }
     pub fn set_clip(&mut self, c: Option<ClipSel>) {
         self.clip = c;
+        self.slot_anchor = None;
         self.chosen.clip = true;
+    }
+    /// A Shift block of Session slots from `anchor` to `focus` (track, scene): the focus slot
+    /// is the selected clip; one slot alone is no block.
+    pub fn set_slot_block(&mut self, anchor: (usize, usize), focus: (usize, usize)) {
+        self.set_clip(Some(ClipSel::Slot(focus.0, focus.1)));
+        self.slot_anchor = (anchor != focus).then_some(anchor);
+    }
+    /// The other corner of the Shift block of slots, if one is picked.
+    pub fn slot_anchor(&self) -> Option<(usize, usize)> {
+        self.slot_anchor
     }
     pub fn set_editor(&mut self, c: Option<ClipSel>) {
         self.editor = c;
@@ -141,6 +156,20 @@ impl Selection {
 
     /// The rules (see the module notes), for the Set `song` at edit count `edit_gen`.
     pub fn keep(&mut self, song: &Song, edit_gen: u64) {
+        self.keep_all(song, edit_gen);
+    }
+
+    fn keep_all(&mut self, song: &Song, edit_gen: u64) {
+        let clip_before = self.clip;
+        self.keep_parts(song, edit_gen);
+        // (the clip followed to another place: the block's other corner no longer names its
+        // slots - #814)
+        if self.clip != clip_before {
+            self.slot_anchor = None;
+        }
+    }
+
+    fn keep_parts(&mut self, song: &Song, edit_gen: u64) {
         let chosen = std::mem::take(&mut self.chosen);
         let memo = self.memo.take();
         // (another track picked, with no edit and no device of its own: the number left named a

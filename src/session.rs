@@ -1103,7 +1103,6 @@ impl App {
                 }
                 if resp.drag_started() && !egui::DragAndDrop::has_any_payload(ui.ctx()) {
                     self.slot_box = Some((ti, s));
-                    self.slot_range = None;
                     self.sel.set_clip(Some(ClipSel::Slot(ti, s)));
                     self.sel.set_track(TrackRef::Track(ti));
                 }
@@ -2991,8 +2990,7 @@ mod slot_block_tests {
         app.launch_clip(0, 0);
         app.engine.lock().render(4_800);
         assert_eq!(playing(&app, 0).map(|p| p.0), Some(0), "scene 0 plays");
-        app.slot_range = Some(((0, 0), (0, 2)));
-        app.sel.set_clip(Some(ClipSel::Slot(0, 2)));
+        app.sel.set_slot_block((0, 0), (0, 2));
         app.move_slot_block(crate::app::ClipDrag { ti: 0, s: 0 }, crate::app::DropTarget::Slot(0, 1), false);
         assert_eq!(playing(&app, 0), Some((1, ids[0])), "the clip that played now plays in slot 1");
         // two playing tracks moved one track right
@@ -3000,8 +2998,7 @@ mod slot_block_tests {
         app.launch_clip(0, 0);
         app.launch_clip(1, 0);
         app.engine.lock().render(4_800);
-        app.slot_range = Some(((0, 0), (1, 0)));
-        app.sel.set_clip(Some(ClipSel::Slot(1, 0)));
+        app.sel.set_slot_block((0, 0), (1, 0));
         app.move_slot_block(crate::app::ClipDrag { ti: 0, s: 0 }, crate::app::DropTarget::Slot(1, 0), false);
         assert_eq!(playing(&app, 1), Some((0, ids[0])), "the first track's clip plays on the second");
         assert_eq!(playing(&app, 2), Some((0, ids[1])), "the second's on the third");
@@ -3112,6 +3109,36 @@ mod slot_block_tests {
         s.0.undo();
         let left = [(0usize, 3usize), (0, 4), (1, 3)].iter().filter(|&&(t, sc)| s.0.song.tracks[t].slots[sc].is_some()).count();
         assert_eq!(left, 0, "one Undo takes the three copies away");
+    }
+
+    /// The old Shift block stays gone once another slot is clicked: clicking its last slot again
+    /// picks that slot alone, and Delete takes only its clip (#814: the block's other corner was
+    /// kept apart from the selection, and came back).
+    #[test]
+    fn an_old_shift_block_doesnt_come_back() {
+        let mut s = set_up();
+        let click = |s: &mut (App, Harness, eframe::Frame, [u64; 3]), at: egui::Pos2, shift: bool| {
+            let mods = egui::Modifiers { shift, ..Default::default() };
+            s.1.mods = mods;
+            let ev = |pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: mods };
+            run(s, vec![Event::PointerMoved(at)]);
+            run(s, vec![ev(true)]);
+            run(s, vec![ev(false)]);
+            s.1.mods = egui::Modifiers::default();
+            run(s, vec![]);
+        };
+        // a Shift block over (0,0) to (1,1), then a click elsewhere, then the old focus again
+        let (a, b, elsewhere) = (slot(&s, 0, 1), slot(&s, 1, 0), slot(&s, 0, 4));
+        click(&mut s, a, false);
+        click(&mut s, b, true);
+        assert!(s.0.slot_picked(0, 0) && s.0.slot_picked(1, 1), "the block is picked");
+        click(&mut s, elsewhere, false);
+        click(&mut s, b, false);
+        assert!(!s.0.slot_picked(0, 0), "the old block didn't come back");
+        let key = |pressed| Event::Key { key: egui::Key::Delete, physical_key: None, pressed, repeat: false, modifiers: Default::default() };
+        run(&mut s, vec![key(true), key(false)]);
+        run(&mut s, vec![]);
+        assert_eq!(places(&s.0, &s.3), vec![Some((0, 0)), Some((0, 1)), None], "Delete takes only the clicked clip");
     }
 
     #[test]

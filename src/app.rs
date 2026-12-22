@@ -276,7 +276,7 @@ pub enum SaveOutcome {
 pub(crate) struct ActMark {
     counts: (u64, u64, usize, usize),
     sel: (TrackRef, Option<ClipSel>, usize, usize),
-    slot_range: Option<((usize, usize), (usize, usize))>,
+    slot_anchor: Option<(usize, usize)>,
     arr_sel: Option<(f64, f64, usize, usize)>,
     loop_brace: (f64, f64, bool),
     asks: (bool, bool),
@@ -588,7 +588,6 @@ pub struct App {
     /// Session View: a block of clip slots picked with Shift (arrow keys or click) - its other
     /// corner (track, scene) and the slot it was drawn to; it holds while that slot stays the
     /// selected one
-    pub slot_range: Option<((usize, usize), (usize, usize))>,
     /// Session View: the slot (track, scene) a box drag over empty space began on, while the
     /// button is held: the slots from it to the one under the pointer are picked (#793)
     pub slot_box: Option<(usize, usize)>,
@@ -1018,7 +1017,6 @@ impl App {
             dev_focus: false,
             browser_hover: false,
             head_sel_at: None,
-            slot_range: None,
             slot_box: None,
             block_drag: false,
             sel_scene: None,
@@ -1692,7 +1690,7 @@ impl App {
         ActMark {
             counts: (self.changes, self.copies, self.undo.len(), self.redo.len()),
             sel: (self.sel.track(), self.sel.clip(), self.sel.multi().len(), self.sel.notes().len()),
-            slot_range: self.slot_range,
+            slot_anchor: self.sel.slot_anchor(),
             arr_sel: self.arr_sel,
             loop_brace: (self.song.loop_start, self.song.loop_len, self.song.loop_on),
             asks: (self.renaming.is_some(), self.pending.is_some()),
@@ -2977,9 +2975,8 @@ impl App {
         });
         if let Some(at) = over
             && self.sel.clip() != Some(ClipSel::Slot(at.0, at.1)) {
-                self.sel.set_clip(Some(ClipSel::Slot(at.0, at.1)));
+                self.sel.set_slot_block(anchor, at);
                 self.sel.set_track(TrackRef::Track(at.0));
-                self.slot_range = (at != anchor).then_some((anchor, at));
             }
     }
 
@@ -3045,9 +3042,8 @@ impl App {
         let (v0, v1) = moves.iter().fold((usize::MAX, 0), |(lo, hi), m| (lo.min(pos(m.2)), hi.max(pos(m.2))));
         let (s0, s1) = moves.iter().fold((usize::MAX, 0), |(lo, hi), m| (lo.min(m.3), hi.max(m.3)));
         let (anchor, focus) = ((vis[v0], s0), (vis[v1], s1));
-        self.sel.set_clip(Some(ClipSel::Slot(focus.0, focus.1)));
+        self.sel.set_slot_block(anchor, focus);
         self.sel.set_track(TrackRef::Track(focus.0));
-        self.slot_range = (anchor != focus).then_some((anchor, focus));
         self.changed();
     }
 
@@ -5640,7 +5636,6 @@ impl App {
     /// Picks scene `s` (as a click on it does): the clip slot and track name plate let go.
     pub fn pick_scene(&mut self, s: usize) {
         self.sel.set_clip(None);
-        self.slot_range = None;
         self.head_sel_at = None;
         self.sel_more.clear();
         self.sel_scene = Some((s, self.sel.track()));
@@ -5649,10 +5644,8 @@ impl App {
     /// The block of clip slots picked with Shift: the shown tracks it spans and its first and
     /// last scene; None when only one slot (or none) is picked.
     pub fn slot_block(&self) -> Option<(Vec<usize>, usize, usize)> {
-        let ((ta, sa), (tb, sb)) = self.slot_range?;
-        if self.sel.clip() != Some(ClipSel::Slot(tb, sb)) || (ta, sa) == (tb, sb) {
-            return None;
-        }
+        let (ta, sa) = self.sel.slot_anchor()?;
+        let Some(ClipSel::Slot(tb, sb)) = self.sel.clip() else { return None };
         let vis = self.visible_tracks();
         let (a, b) = (vis.iter().position(|&v| v == ta)?, vis.iter().position(|&v| v == tb)?);
         Some((vis[a.min(b)..=a.max(b)].to_vec(), sa.min(sb), sa.max(sb)))
@@ -5660,19 +5653,18 @@ impl App {
 
     /// Whether slot (track `ti`, scene `s`) is picked: the selected one or inside a Shift block.
     pub fn slot_picked(&self, ti: usize, s: usize) -> bool {
-        self.sel.clip() == Some(ClipSel::Slot(ti, s)) || self.slot_range.is_some() && self.slot_block().is_some_and(|(ts, a, b)| ts.contains(&ti) && (a..=b).contains(&s))
+        self.sel.clip() == Some(ClipSel::Slot(ti, s)) || self.sel.slot_anchor().is_some() && self.slot_block().is_some_and(|(ts, a, b)| ts.contains(&ti) && (a..=b).contains(&s))
     }
 
     /// Shift+click on a slot: a block from the selected slot to this one.
     pub fn extend_slot_block(&mut self, ti: usize, s: usize) {
         let anchor = match (self.slot_block(), self.sel.clip()) {
-            (Some(_), _) => self.slot_range.map(|r| r.0),
+            (Some(_), _) => self.sel.slot_anchor(),
             (None, Some(ClipSel::Slot(t, s0))) => Some((t, s0)),
             _ => None,
         };
-        self.sel.set_clip(Some(ClipSel::Slot(ti, s)));
+        self.sel.set_slot_block(anchor.unwrap_or((ti, s)), (ti, s));
         self.sel.set_track(TrackRef::Track(ti));
-        self.slot_range = anchor.map(|a| (a, (ti, s)));
     }
 
     /// Whether track `tr`'s name plate shows as picked (light blue).
@@ -6024,16 +6016,15 @@ impl App {
                     }
                 };
                 let fresh = !matches!(self.sel.clip(), Some(ClipSel::Slot(..))) && matches!(cur, SessPick::Slot(..));
-                let anchor = self.slot_block().and(self.slot_range.map(|r| r.0));
+                let anchor = self.slot_block().and(self.sel.slot_anchor());
                 let (next, anchor) = session_step(if fresh { SessPick::Start(match cur { SessPick::Slot(t, _) => t, _ => vis[0] }) } else { cur }, anchor, dx, dy, shift, &vis, n_sc);
                 match next {
                     SessPick::Scene(sc) => self.pick_scene(sc),
                     SessPick::Head(t) => self.pick_track_header(TrackRef::Track(t), egui::Modifiers::NONE),
                     SessPick::Slot(t, s) => {
-                        self.sel.set_clip(Some(ClipSel::Slot(t, s)));
+                        self.sel.set_slot_block(anchor.unwrap_or((t, s)), (t, s));
                         self.sel.set_track(TrackRef::Track(t));
                         self.sel_scene = None;
-                        self.slot_range = anchor.map(|a| (a, (t, s)));
                         self.sel_more.clear();
                     }
                     _ => {}
@@ -11075,9 +11066,8 @@ mod app_tests {
         }
         app.finish_edit();
         app.view = View::Session;
-        app.slot_range = Some(((t, 0), (t, 2)));
         app.sel.set_track(TrackRef::Track(t));
-        app.sel.set_clip(Some(ClipSel::Slot(t, 2)));
+        app.sel.set_slot_block((t, 0), (t, 2));
         app.copy(true);
         let left: Vec<bool> = (0..3).map(|s| app.song.tracks[t].slots[s].is_some()).collect();
         assert_eq!(left, vec![true, true, false], "only the copied clip went");
