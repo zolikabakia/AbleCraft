@@ -24,8 +24,9 @@ pub fn model() -> MenuBar {
         .map(|c| {
             let command = CommandRef::new(c.id);
             let row = Row::new(&[c.menu], command.clone(), c.label);
-            match keymap.bindings(&command).first() {
-                Some(b) => row.shortcut(b.trigger.chord),
+            // (a menu row shows one key press; craft-keymap triggers can also be clicks, double presses or holds)
+            match keymap.bindings(&command).first().and_then(|b| b.trigger.single_chord()) {
+                Some(chord) => row.shortcut(chord),
                 None => row,
             }
         })

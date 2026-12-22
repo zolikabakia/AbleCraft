@@ -77,10 +77,13 @@ pub fn craft_theme_json() -> String {
     let id = format!("ablecraft.live.{}.{:08x}.{:08x}", crate::theme::current(), b.to_bits(), s.to_bits());
     let mode = if dark { "dark" } else { "light" };
     let accent = ACCENT();
-    let roles: [(&str, egui::Color32); 23] = [
+    let roles: [(&str, egui::Color32); 25] = [
         ("accent.border", egui::Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 120)),
         ("accent.soft", mix(accent, PANEL(), 0.55)),
-        ("accent.solid", accent),
+        // (craft-theme split the old accent.solid: the marks of checkboxes and switches, and the primary
+        // buttons' fill - both AbleCraft's accent; the text on them likewise)
+        ("accent.indicator", accent),
+        ("accent.fill", accent),
         ("accent.text", accent),
         ("line.border", LINE()),
         ("line.control_edge", LINE()),
@@ -98,7 +101,8 @@ pub fn craft_theme_json() -> String {
         ("text.faint", mix(DIM(), PANEL(), 0.4)),
         ("text.muted", DIM()),
         ("text.normal", TEXT()),
-        ("text.on_accent", if dark { egui::Color32::BLACK } else { egui::Color32::WHITE }),
+        ("text.on_accent_indicator", if dark { egui::Color32::BLACK } else { egui::Color32::WHITE }),
+        ("text.on_accent_fill", if dark { egui::Color32::BLACK } else { egui::Color32::WHITE }),
         ("text.on_selected", TEXT()),
         ("surface.chrome", PANEL()),
     ];
