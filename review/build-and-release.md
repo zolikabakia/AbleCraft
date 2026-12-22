@@ -1,7 +1,7 @@
 # Code review findings: Build and release
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(49).md`](../ISSUES(49).md).
+progress and the Work list of every finding are in [`ISSUES(53).md`](../ISSUES(53).md).
 
 ### - [x] 12. Recording is silent in the macOS builds (High)
 
