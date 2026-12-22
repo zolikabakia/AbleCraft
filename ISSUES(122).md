@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 781 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 86 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 87 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 33 | Nothing to verify yet |
+| Open, not fixed (here) | 32 | Nothing to verify yet |
 | Numbered findings | 903 | 781 fully verified (86 %) |
 
 Separately:
@@ -267,7 +267,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
 move the finding to `FIXED.md`. On 2026-12-20 the list holds 5 High, 48 Medium and 68 Low findings
-and 1 Info: 33 open, 3 fixed in part and 86 fixed and not yet verified
+and 1 Info: 32 open, 3 fixed in part and 87 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -382,7 +382,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 883 | Code quality | Low | keyed_sidechain and run_keyed copy the same key-lag body; a doc paragraph is on the wrong fn | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-22 23:34 |  |
 | 884 | Code quality | Low | split_pan_mix is used only by its test; the real mixer has its own copy | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-22 23:39 |  |
 | 885 | Code quality | Low | launch_scene and launch_row repeat the per-track queueing loop | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-22 23:42 |  |
-| 886 | Code quality | Low | Live gain to dB conversion written out four times | Open | 2026-12-22 18:00 |  |  |
+| 886 | Code quality | Low | Live gain to dB conversion written out four times | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-22 23:47 |  |
 | 887 | Code quality | Low | Unused functions: Rt::track_rt, Rt::any_session_override, library::load_scala | Open | 2026-12-22 18:00 |  |  |
 | 888 | Code quality | Low | 'Let go of a switched-off MIDI device' dispatch written three times | Open | 2026-12-22 18:00 |  |  |
 | 889 | Code quality | Low | request_new/request_open/request_quit only forward one call | Open | 2026-12-22 18:00 |  |  |

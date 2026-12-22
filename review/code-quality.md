@@ -224,10 +224,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** `fn queue_row(tracks, scene, at)` used by both (UI thread). Check: a_scene_launch_skips_deactivated_clips, a_jump_goes_to_its_rows_clip, clip_quantization_overrides_global_and_toggle_cancels_queued_launch.
 
-### - [ ] 886. Live gain to dB conversion written out four times (Low)
+### - [x] 886. Live gain to dB conversion written out four times (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-22 23:47 UTC. As the Fix line: `live_gain_db(v)` in src/als.rs, used at the four sites (Volume automation, a track's and Main's volume, a rack chain's volume); 1182 and 998, which differ, left as they are. The optional shared mixer part not done. Pure cleanup.
+- **To verify:** `the_main_track_keeps_its_level_and_pan`, `mixer_and_effect_automation_carry_over` and `racks_keep_every_chain` pass unchanged, with clippy and the full suite.
 
 `src/als.rs:613`: `if v <= 0.000_4 { -70.0 } else { (20.0 * v.log10()).clamp(-70.0, 6.0) }` at src/als.rs:43, 613, 721, 801; the track and Main mixer reads (599-617, 707-725) also repeat the Volume/Pan auto_map pushes.
 

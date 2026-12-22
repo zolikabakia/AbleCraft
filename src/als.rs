@@ -36,11 +36,17 @@ enum AutoConv {
     Param(Conv, &'static soundcraft_dsp::ParamInfo),
 }
 
+/// A Live mixer gain (1.0: 0 dB) in dB, as AbleCraft's faders hold it: -70 (off) at and below
+/// Live's bottom, up to +6.
+fn live_gain_db(v: f32) -> f32 {
+    if v <= 0.000_4 { -70.0 } else { (20.0 * v.log10()).clamp(-70.0, 6.0) }
+}
+
 impl AutoConv {
     fn norm(self, v: f32) -> f32 {
         match self {
             AutoConv::VolGain => {
-                let db = if v <= 0.000_4 { -70.0 } else { (20.0 * v.log10()).clamp(-70.0, 6.0) };
+                let db = live_gain_db(v);
                 ((db + 70.0) / 76.0).clamp(0.0, 1.0)
             }
             AutoConv::Pan => ((v + 1.0) * 0.5).clamp(0.0, 1.0),
@@ -610,7 +616,7 @@ pub fn parse_als_with(text: &str, dir: &Path, places: &[PathBuf], load: bool) ->
                 }
             }
             if let Some(v) = manual(mixer, "Volume").and_then(|v| fin::<f32>(&v)) {
-                t.volume_db = if v <= 0.000_4 { -70.0 } else { (20.0 * v.log10()).clamp(-70.0, 6.0) };
+                t.volume_db = live_gain_db(v);
             }
             if let Some(v) = manual(mixer, "Pan").and_then(|v| fin::<f32>(&v)) {
                 t.pan = v.clamp(-1.0, 1.0);
@@ -718,7 +724,7 @@ pub fn parse_als_with(text: &str, dir: &Path, places: &[PathBuf], load: bool) ->
             // its level and pan, as a track's: Main always opened at 0 dB and centre, and the
             // whole mix played louder than in Live (#743)
             if let Some(v) = manual(mixer, "Volume").and_then(|v| fin::<f32>(&v)) {
-                mt.volume_db = if v <= 0.000_4 { -70.0 } else { (20.0 * v.log10()).clamp(-70.0, 6.0) };
+                mt.volume_db = live_gain_db(v);
             }
             if let Some(v) = manual(mixer, "Pan").and_then(|v| fin::<f32>(&v)) {
                 mt.pan = v.clamp(-1.0, 1.0);
@@ -798,7 +804,7 @@ fn read_device(dn: roxmltree::Node, t: &mut Track, song: &mut Song, cx: &Ctx, no
             let mut ch = Chain {
                 name,
                 devices: holder.devices,
-                vol_db: if gain <= 0.000_4 { -70.0 } else { (20.0 * gain.log10()).clamp(-70.0, 6.0) },
+                vol_db: live_gain_db(gain),
                 pan: mixer.and_then(|m| manual(m, "Panorama")).and_then(|v| fin::<f32>(&v)).unwrap_or(0.0).clamp(-1.0, 1.0),
                 mute: mixer.and_then(|m| manual(m, "Speaker")).as_deref() == Some("false"),
                 solo: val(b, "IsSoloed") == Some("true"),
