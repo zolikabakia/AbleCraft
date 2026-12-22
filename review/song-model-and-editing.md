@@ -66,10 +66,12 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 **Fix:** Check the track each branch actually uses (the shared `clips_locked`/`no_clips_here` at the top of `new_midi_clip`). Test: the case above adds no clip to the frozen track.
 
-### - [ ] 854. sanitize leaves out clip fades, offset, gain, transpose and detune, and never checks a frozen track's kept original (Medium)
+### - [x] 854. sanitize leaves out clip fades, offset, gain, transpose and detune, and never checks a frozen track's kept original (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-22 22:00 UTC. `sanitize`'s per-track tidy is now one function, `tidy_track`, which also runs on a frozen track's kept original. It now also holds a timeline clip's `offset`, `fade_in` and `fade_out` to 0..MAX_BEATS and `fade_in_from`/`fade_out_to` to 0..1, and a clip's `gain_db` to -70..24 dB (the importers' range, so imported Sets sound the same), `transpose` to -48..48, `detune` to -50..50 and `warp_bpm` to 0..999 (src/model.rs).
+- **To verify:** `app::app_tests::a_sets_clip_values_load_held_in_range_frozen_original_too` (a Set file with those values out of range, on a track and in its frozen original, loads with them held; fails on the old code, and with the frozen original's tidy off).
 
 `src/model.rs:3112`: For timeline clips it holds only `start`/`len`, not `offset`, `fade_in`, `fade_out`, `fade_in_from`, `fade_out_to`; for clips it never checks `gain_db`, `transpose`, `detune`, `warp_bpm`; it walks `all_tracks_mut()` only, never `t.frozen`. `fade_in_from: -3` from a file makes `fade_gain` return -3 (inverted, 3x louder); `gain_db: 1000` gives infinite samples and NaN in every effect after it.
 

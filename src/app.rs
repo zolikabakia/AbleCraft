@@ -9656,6 +9656,36 @@ mod app_tests {
         assert_eq!(beats(&s.tracks[a].auto[0]), vec![4.0, 8.0, 12.0]);
     }
 
+    /// A Set file with a timeline clip's fade levels, fades and offset, and a clip's gain,
+    /// transpose, detune and warp tempo out of range loads with them held in range - inside a
+    /// frozen track's kept original too, which was never looked at (#854: a fade level of -3
+    /// played three times louder, upside down; a gain of 1000 dB made NaN).
+    #[test]
+    fn a_sets_clip_values_load_held_in_range_frozen_original_too() {
+        let mut s = Song::empty();
+        let a = s.add_track(TrackKind::Audio, 0);
+        let mut c = Clip::midi("c", [1, 2, 3], 4.0);
+        (c.gain_db, c.transpose, c.detune, c.warp_bpm) = (1000.0, 300.0, -900.0, -5.0);
+        let mut ac = ArrClip::new(0.0, 4.0, c.clone());
+        (ac.fade_in_from, ac.fade_out_to, ac.fade_in, ac.fade_out, ac.offset) = (-3.0, 7.0, -2.0, 1e30, -8.0);
+        s.tracks[a].arrangement.push(ac);
+        s.tracks[a].slots[0] = Some(c);
+        s.tracks[a].frozen = Some(Box::new(s.tracks[a].clone()));
+        let p = std::env::temp_dir().join(format!("ablecraft-clip-ranges-{}.ablecraft", std::process::id()));
+        std::fs::write(&p, serde_json::to_string(&s).unwrap()).unwrap();
+        let opened = load_set(&p);
+        let _ = std::fs::remove_file(&p);
+        let o = opened.expect("the Set opens");
+        let t = &o.tracks[a];
+        for (who, tr) in [("the track", t), ("its frozen original", t.frozen.as_deref().expect("kept"))] {
+            let ac = &tr.arrangement[0];
+            assert_eq!((ac.fade_in_from, ac.fade_out_to, ac.fade_in, ac.fade_out, ac.offset), (0.0, 1.0, 0.0, crate::model::MAX_BEATS, 0.0), "{who}: the timeline clip");
+            for c in [&ac.clip, tr.slots[0].as_ref().unwrap()] {
+                assert_eq!((c.gain_db, c.transpose, c.detune, c.warp_bpm), (24.0, 48.0, -50.0, 0.0), "{who}: the clip");
+            }
+        }
+    }
+
     /// A Set file past the limit is refused before it is read: one named .ablecraft but huge
     /// can't use up the memory (#408).
     #[test]

@@ -3107,41 +3107,64 @@ impl Song {
                 *changed = true;
             }
         }
-        for t in self.all_tracks_mut() {
-            tidy_lanes(&mut t.auto, &mut changed);
+        fn held32(v: &mut f32, lo: f32, hi: f32, or: f32, changed: &mut bool) {
+            let w = if v.is_finite() { v.clamp(lo, hi) } else { or };
+            if w != *v {
+                *v = w;
+                *changed = true;
+            }
+        }
+        /// One track tidied, and the original a frozen track keeps for Unfreeze the same way
+        /// (it was never looked at: Unfreeze brought back whatever the file held - #854).
+        fn tidy_track(t: &mut Track, changed: &mut bool) {
+            tidy_lanes(&mut t.auto, changed);
             for a in t.arrangement.iter_mut().chain(t.takes.iter_mut().flat_map(|l| l.clips.iter_mut())) {
-                held(&mut a.start, 0.0, MAX_BEATS, 0.0, &mut changed);
-                held(&mut a.len, 1.0 / 16.0, MAX_BEATS, 4.0, &mut changed);
+                held(&mut a.start, 0.0, MAX_BEATS, 0.0, changed);
+                held(&mut a.len, 1.0 / 16.0, MAX_BEATS, 4.0, changed);
+                // (where it plays from, its fades and their levels: a level of -3 from a file
+                // turned the sound over three times louder - #854)
+                for v in [&mut a.offset, &mut a.fade_in, &mut a.fade_out] {
+                    held(v, 0.0, MAX_BEATS, 0.0, changed);
+                }
+                held(&mut a.fade_in_from, 0.0, 1.0, 0.0, changed);
+                held(&mut a.fade_out_to, 0.0, 1.0, 0.0, changed);
             }
             for c in t.slots.iter_mut().flatten().chain(t.arrangement.iter_mut().map(|a| &mut a.clip)).chain(t.takes.iter_mut().flat_map(|l| l.clips.iter_mut().map(|a| &mut a.clip))) {
-                tidy_lanes(&mut c.envelopes, &mut changed);
+                tidy_lanes(&mut c.envelopes, changed);
                 // (warp markers finite, within reach, and in order: a stretch between two huge
                 // ones divides infinity by infinity)
                 let n = c.warp_markers.len();
                 c.warp_markers.retain(|m| m.iter().all(|v| v.is_finite() && v.abs() <= MAX_BEATS));
-                changed |= c.warp_markers.len() != n;
+                *changed |= c.warp_markers.len() != n;
                 if !c.warp_markers.is_sorted_by(|a, b| a[0] <= b[0]) {
                     c.warp_markers.sort_by(|a, b| a[0].total_cmp(&b[0]));
-                    changed = true;
+                    *changed = true;
                 }
                 // (a length and notes the editors can draw: a note or clip a million times too
                 // long froze them - from a file, an import or an assistant)
-                held(&mut c.length, 1.0 / 16.0, MAX_BEATS, 4.0, &mut changed);
+                held(&mut c.length, 1.0 / 16.0, MAX_BEATS, 4.0, changed);
+                // (its level, pitch and warp tempo within what the clip panel and the importers
+                // set: a gain of 1000 dB made infinite samples and NaN in every effect after it -
+                // #854)
+                held32(&mut c.gain_db, -70.0, 24.0, 0.0, changed);
+                held32(&mut c.transpose, -48.0, 48.0, 0.0, changed);
+                held32(&mut c.detune, -50.0, 50.0, 0.0, changed);
+                held(&mut c.warp_bpm, 0.0, 999.0, 0.0, changed);
                 for v in [&mut c.loop_start, &mut c.start_marker, &mut c.end_marker] {
-                    held(v, 0.0, MAX_BEATS, 0.0, &mut changed);
+                    held(v, 0.0, MAX_BEATS, 0.0, changed);
                 }
                 let n = c.notes.len();
                 c.notes.retain(|n| n.start.is_finite() && n.len.is_finite() && n.len > 0.0 && (0.0..=MAX_BEATS).contains(&n.start));
-                changed |= c.notes.len() != n;
+                *changed |= c.notes.len() != n;
                 for n in c.notes.iter_mut().filter(|n| n.len > MAX_BEATS) {
                     n.len = MAX_BEATS;
-                    changed = true;
+                    *changed = true;
                 }
                 // (a pitch past 127 - from a damaged file - would index past the 128-entry
                 // tables the MIDI effects keep)
                 for n in c.notes.iter_mut().filter(|n| n.pitch > 127) {
                     n.pitch = 127;
-                    changed = true;
+                    *changed = true;
                 }
             }
             // every device, inside racks at any depth: settings and sample zones within range
@@ -3182,7 +3205,13 @@ impl Song {
                     }
                 }
             }
-            devices(&mut t.devices, &mut changed);
+            devices(&mut t.devices, changed);
+            if let Some(fz) = t.frozen.as_deref_mut() {
+                tidy_track(fz, changed);
+            }
+        }
+        for t in self.all_tracks_mut() {
+            tidy_track(t, &mut changed);
         }
         self.fix();
         changed
