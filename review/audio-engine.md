@@ -42,10 +42,12 @@ count a busy lock as an input underrun.
 
 **Fix:** In `stop()`, when `tr.queued` is `Some((Pending::Stop, _))` set `resume` to None; when it is `Some((Pending::Launch(s), _))` resume `s` rather than `tr.playing`.
 
-### - [ ] 802. A MIDI Effect Rack inside another rack's chain doesn't change the notes (Medium)
+### - [x] 802. A MIDI Effect Rack inside another rack's chain doesn't change the notes (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 10:00 UTC, commit `289e3b8e` (Cycle 4 medium review, part 1)
+- **Fixed:** 2026-12-22 10:55 UTC. In a rack's chain, a nested MIDI-only rack now works on the chain's notes (`apply_midi_rack`) for the devices after it, in `process_rack` and for a muted chain's note-offs in `chain_note_offs` (`src/engine.rs`).
+- **To verify:** `engine::midi_rack_tests::a_midi_effect_rack_inside_a_chain_changes_the_notes` (fails without either half: the synth gets 60, not 72; the muted chain's note-off leaves 72 sounding).
 
 `src/engine.rs:6299`: MIDI racks are handled only at track level (`midi_only_rack` -> `apply_midi_rack`). Inside a chain, `process_rack` treats every nested `rack` as an audio rack: its chains' MIDI effects change only their own copy of the events, never handed back to the outer chain, and the inner rack's sum overwrites the chain's buffer. An instrument rack's chain of [MIDI Effect Rack (Chord or Pitch +12), Sampler] plays the notes unchanged; an Arpeggiator in the inner rack runs on a copy nobody hears.
 

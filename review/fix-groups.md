@@ -124,7 +124,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** the engine keeps what the user queued: a Stop or launch pending when the transport stops, and a MIDI Effect Rack's notes inside a chain
 
 - #801 (Medium - fixed, not yet verified): A clip already stopped (its Stop queued) starts again on the next Play
-- #802 (Medium - open): A MIDI Effect Rack inside another rack's chain doesn't change the notes
+- #802 (Medium - fixed, not yet verified): A MIDI Effect Rack inside another rack's chain doesn't change the notes
 - #804 (Medium - open): MCP transport stop with a bar, sent while stopped, puts the playhead at bar 0
 - #805 (Medium - open): Play From Insert Marker plays from the Set's start when pressed while stopped
 

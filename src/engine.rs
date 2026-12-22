@@ -1745,7 +1745,7 @@ fn let_go_timed(st: &mut MidiFxState, evs: &mut Vec<Ev>) {
 /// block's note-offs - its timed MIDI effects let go of the notes they hold, its instruments of
 /// theirs, a rack inside it the same way - without running its audio.
 #[allow(clippy::too_many_arguments)]
-fn chain_note_offs(ch: &mut ChainRt, events: &[Ev], ctl: &[Ctl], notes: NoteCtx, n: usize, song: &Song, frame0: u64) {
+fn chain_note_offs(ch: &mut ChainRt, events: &[Ev], ctl: &[Ctl], notes: NoteCtx, n: usize, song: &Song, frame0: u64, sr: f32) {
     let mut evs = std::mem::take(&mut ch.evs);
     evs.clear();
     evs.extend(events.iter().copied().filter(|e| !e.on));
@@ -1755,9 +1755,13 @@ fn chain_note_offs(ch: &mut ChainRt, events: &[Ev], ctl: &[Ctl], notes: NoteCtx,
         }
         if midi_fx_timed(&dv.kind) {
             let_go_timed(&mut dv.mfx, &mut evs);
+        } else if dv.on && midi_only_rack(dv) {
+            // a MIDI effect rack in the chain reshapes the note-offs for what follows it, as it
+            // reshaped the notes (#802)
+            apply_midi_rack(dv, &mut evs, song, sr, frame0, n);
         } else if !dv.chains.is_empty() {
             for c in dv.chains.iter_mut() {
-                chain_note_offs(c, &evs, ctl, notes, n, song, frame0);
+                chain_note_offs(c, &evs, ctl, notes, n, song, frame0, sr);
             }
         } else if crate::fx::is_midi_fx(&dv.kind) {
             // a plain MIDI effect (Chord...) makes its note-offs as it made its notes: one per
@@ -6228,7 +6232,7 @@ fn process_rack(d: &mut DevRt, events: &[Ev], ctl: &[Ctl], notes: NoteCtx, buf: 
             // a chain muted or soloed out still lets go of its notes (else a note held as it
             // went quiet hung on when it came back), and its delay line moves on with silence
             // (else it played what it held from before) - #569
-            chain_note_offs(ch, events, ctl, notes, n, song, frame0);
+            chain_note_offs(ch, events, ctl, notes, n, song, frame0, sr);
             for c in ch.buf.iter_mut() {
                 let m = n.min(c.len());
                 c[..m].fill(0.0);
@@ -6265,6 +6269,13 @@ fn process_rack(d: &mut DevRt, events: &[Ev], ctl: &[Ctl], notes: NoteCtx, buf: 
                 } else if !dv.chains.is_empty() {
                     let_go_rack(dv, &mut evs);
                 }
+                continue;
+            }
+            // a MIDI effect rack in the chain works on the chain's notes for the devices after
+            // it, as one on a track does - it was played as an audio rack: its chains changed
+            // only their own copies, and its empty sum wrote over the chain's sound (#802)
+            if midi_only_rack(dv) {
+                apply_midi_rack(dv, &mut evs, song, sr, frame0, n);
                 continue;
             }
             if crate::fx::is_midi_fx(&dv.kind) {
@@ -11085,6 +11096,41 @@ mod midi_rack_tests {
         rt.live.push(LiveEv { track: uid, on: true, pitch: 60, vel: 110, id: 0 });
         rt.render(24_000);
         assert!(rt.out.iter().fold(0f32, |m, v| m.max(v.abs())) > 1e-3);
+    }
+
+    /// A MIDI Effect Rack inside an instrument rack's chain changes the notes for the instrument
+    /// after it, and a muted chain's note-off goes through it too, so the changed note ends
+    /// (#802: it was played as an audio rack, the notes went by unchanged).
+    #[test]
+    fn a_midi_effect_rack_inside_a_chain_changes_the_notes() {
+        let mut s = Song::empty();
+        let a = s.add_track(TrackKind::Midi, 0);
+        let mut pitch = s.device("midi_pitch").expect("pitch");
+        pitch.set("semi", 12.0);
+        let mut midi_rack = s.device("rack").expect("rack");
+        midi_rack.chains = vec![crate::model::Chain { name: "Octave".into(), devices: vec![pitch], ..Default::default() }];
+        let synth = s.device("subtractive_synth").expect("synth");
+        let mut outer = s.device("rack").expect("rack");
+        outer.chains = vec![crate::model::Chain { name: "Synth".into(), devices: vec![midi_rack, synth], ..Default::default() }];
+        s.tracks[a].devices.push(outer);
+        s.tracks[a].monitor = 0;
+        s.fix();
+        let uid = s.tracks[a].uid;
+        let mut rt = Rt::new(&s, 48_000.0);
+        let sounding = |rt: &Rt| -> Vec<u8> {
+            let outer = rt.tracks[&uid].devs.iter().find(|d| d.kind == "rack").unwrap();
+            let synth = outer.chains[0].devs.iter().find(|d| d.kind == "subtractive_synth").unwrap();
+            synth.sounding.iter().map(|&(p, _)| p).collect()
+        };
+        rt.play();
+        rt.live.push(LiveEv { track: uid, on: true, pitch: 60, vel: 110, id: 0 });
+        rt.render(4_800);
+        assert_eq!(sounding(&rt), vec![72], "the synth plays the note an octave up");
+        // the chain muted while the note is held: its note-off still goes through the MIDI rack
+        rt.tracks.get_mut(&uid).unwrap().devs.iter_mut().find(|d| d.kind == "rack").unwrap().chains[0].mute = true;
+        rt.live.push(LiveEv { track: uid, on: false, pitch: 60, vel: 0, id: 0 });
+        rt.render(4_800);
+        assert!(sounding(&rt).is_empty(), "the octave-up note ended: {:?}", sounding(&rt));
     }
 }
 
