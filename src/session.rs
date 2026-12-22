@@ -99,7 +99,7 @@ fn stop_square_ui(
     uid: u64,
     blink: bool,
 ) {
-    let resp = ui.interact(r, Id::new(("tstop", uid, r.min.y.round() as i32)), Sense::CLICK);
+    let resp = crate::craftpress::press_sense(ui, Id::new(("tstop", uid, r.min.y.round() as i32)), r, "Track Stop", Sense::CLICK);
     let sq = Rect::from_center_size(r.center(), vec2(9.0, 9.0));
     // the empty slots' squares stay plain while the track plays, like the original's (they
     // were outlined in the accent colour - purple in some themes - which the person flagged)
@@ -319,7 +319,7 @@ impl App {
                             // an armed track's empty slot shows a record button where the stop
                             // square would be (like the original); only it starts a recording
                             let br = sq.expand(3.0);
-                            let resp = ui.interact(br, Id::new(("slotrec", uid, s)), Sense::CLICK);
+                            let resp = crate::craftpress::press_sense(ui, Id::new(("slotrec", uid, s)), br, "Clip Record", Sense::CLICK);
                             // dark grey like the stop squares (measured on the original): an armed
                             // track is ready to record, it is not recording
                             sp.circle_filled(sq.center(), 4.5, if recording_here { RED } else { BTN() });
@@ -348,7 +348,7 @@ impl App {
             }
             // stop button row under the grid
             let sq = Rect::from_min_size(pos2(x + 1.0, stop_top + (STOP_H - 9.0) * 0.5), vec2(9.0, 9.0));
-            let resp = ui.interact(sq.intersect(tracks_area), Id::new(("stopbtn", uid)), Sense::CLICK);
+            let resp = crate::craftpress::press_sense(ui, Id::new(("stopbtn", uid)), sq.intersect(tracks_area), "Clip Stop", Sense::CLICK);
             self.map_spot(sq.expand(3.0).intersect(tracks_area), MapTarget::TrackStop(uid));
             if resp.hovered() {
                 tp.rect_stroke(sq, 1.5, Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 70)), StrokeKind::Inside);
@@ -497,7 +497,7 @@ impl App {
             if r.width() > 10.0 {
                 self.drop_zones.push((r, DropTarget::NewTrack));
                 // a right-click there: the Insert menu (tracks and scenes), as in the original
-                let eresp = ui.interact(r, Id::new("session_empty_area"), Sense::CLICK);
+                let eresp = crate::craftpress::press_sense(ui, Id::new("session_empty_area"), r, "Session Grid", Sense::CLICK);
                 egui::Popup::context_menu(&eresp).style(crate::menus::dark_menu).show(|ui| self.empty_area_menu(ui));
                 for s in 0..n_scenes {
                     let y = slots_top + s as f32 * SLOT_H - self.session_scroll_y;
@@ -570,7 +570,7 @@ impl App {
         // the Main track's stop row, like the original: Stop All Clips square on the left, and on
         // the right the global Follow Actions switch and Back to Arrangement
         let sq = Rect::from_min_size(pos2(x + 4.0, stop_top + (STOP_H - 9.0) * 0.5), vec2(9.0, 9.0));
-        let resp = ui.interact(sq.expand(3.0).intersect(right_area), Id::new("stopall"), Sense::CLICK);
+        let resp = crate::craftpress::press_sense(ui, Id::new("stopall"), sq.expand(3.0).intersect(right_area), "Stop All Clips", Sense::CLICK);
         self.map_spot(sq.expand(3.0).intersect(right_area), MapTarget::StopAll);
         painter.rect_filled(sq, 1.5, BTN());
         if resp.hovered() {
@@ -584,7 +584,7 @@ impl App {
         let b2 = Rect::from_min_size(pos2(area.right() - 24.0, stop_top + (STOP_H - 14.0) * 0.5), vec2(20.0, 14.0));
         let b1 = Rect::from_min_size(pos2(b2.left() - 24.0, b2.top()), vec2(20.0, 14.0));
         // follow actions on/off: a ▶ with three dots
-        let fa = ui.interact(b1.intersect(right_area), Id::new("followactions"), Sense::CLICK);
+        let fa = crate::craftpress::press_sense(ui, Id::new("followactions"), b1.intersect(right_area), "Enable Follow Actions Globally", Sense::CLICK);
         let on = self.follow_actions_on;
         painter.rect_filled(b1, crate::theme::rr(2.0), if on { crate::theme::g(90) } else if fa.hovered() { PANEL3() } else { BTN() });
         let fc = if on { crate::theme::g(230) } else { DIM() };
@@ -597,7 +597,7 @@ impl App {
         }
         self.hint(&fa, "Enable Follow Actions Globally", "When off, no clip's follow action fires anywhere in the Set.");
         // back to arrangement: lit orange while session clips override the arrangement
-        let ba = ui.interact(b2.intersect(right_area), Id::new("backtoarr_main"), Sense::CLICK);
+        let ba = crate::craftpress::press_sense(ui, Id::new("backtoarr_main"), b2.intersect(right_area), "Back to Arrangement", Sense::CLICK);
         let over = self.rv.any_override;
         painter.rect_filled(b2, crate::theme::rr(2.0), if over { ACCENT() } else if ba.hovered() { PANEL3() } else { BTN() });
         let bc = if over { crate::theme::on_fill(ACCENT()) } else { DIM() };
@@ -732,7 +732,7 @@ impl App {
         p.rect_filled(head, 0.0, fill);
         p.rect_stroke(head, 0.0, Stroke::new(1.0, shade(base, 0.55)), StrokeKind::Inside);
         p.with_clip_rect(head.intersect(clip)).text(pos2(head.left() + 4.0, head.center().y), Align2::LEFT_CENTER, &name, small(), text_on(fill));
-        let hresp = ui.interact(head.intersect(clip), Id::new(("chainhead", uid, k)), Sense::CLICK);
+        let hresp = crate::craftpress::press_sense(ui, Id::new(("chainhead", uid, k)), head.intersect(clip), "Chain", Sense::CLICK);
         self.hint(&hresp, &name, "A chain of this track's instrument, shown by the Chain Mixer. Its strip below sets the chain's volume, pan, on/off and Solo.");
         // (chains hold no clips: their part of the grid is plain)
         if g.stop_top > g.slots_top {
@@ -859,7 +859,7 @@ impl App {
             };
             p.add(egui::Shape::convex_polygon(tri, text_on(fill), Stroke::NONE));
             let fr = Rect::from_center_size(c, vec2(16.0, r.height()));
-            let fresp = ui.interact(fr, Id::new(("groupfold", t.uid)), Sense::CLICK);
+            let fresp = crate::craftpress::press_sense(ui, Id::new(("groupfold", t.uid)), fr, "Fold Group", Sense::CLICK);
             // (a sweep across group fold buttons folds - or opens - every group it passes)
             if let Some(fold) = crate::widgets::paint_toggle(ui, &fresp, "session_group_fold", group_folded) {
                 if let Some(tt) = self.song.track_mut(tr) {
@@ -884,7 +884,7 @@ impl App {
                 vec![pos2(c.x - s, c.y - s * 0.6), pos2(c.x + s, c.y - s * 0.6), pos2(c.x, c.y + s)]
             };
             p.add(egui::Shape::convex_polygon(tri, ink, Stroke::NONE));
-            let fresp = ui.interact(Rect::from_center_size(c, vec2(15.0, 15.0)).intersect(clip), Id::new(("chainfold", t.uid)), Sense::CLICK);
+            let fresp = crate::craftpress::press_sense(ui, Id::new(("chainfold", t.uid)), Rect::from_center_size(c, vec2(15.0, 15.0)).intersect(clip), "Chain Mixer Fold Button", Sense::CLICK);
             if fresp.clicked() {
                 if let Some(tt) = self.song.track_mut(tr) {
                     tt.chains_open = !tt.chains_open;
@@ -1018,7 +1018,7 @@ impl App {
                 } else if !crate::theme::is_dark() {
                     p.rect_stroke(tile, rad, Stroke::new(1.0, shade(fill, 0.68)), StrokeKind::Inside);
                 }
-                let tresp = ui.interact(tri.intersect(vis), Id::new(("slotplay", uid, s)), Sense::CLICK);
+                let tresp = crate::craftpress::press_sense(ui, Id::new(("slotplay", uid, s)), tri.intersect(vis), "Clip Launch Button", Sense::CLICK);
                 let resp = ui.interact(Rect::from_min_max(pos2(tri.right(), r.top()), r.max).intersect(vis), Id::new(("slot", uid, s)), Sense::CLICK | Sense::DRAG);
                 // dragging the clip's name moves it to another slot (Ctrl/Alt copies); one of a
                 // picked block carries the whole block, which stays picked (#794)
@@ -1186,7 +1186,7 @@ impl App {
                 p.with_clip_rect(vis).rect_filled(br, 1.0, rgb(*c));
             }
         }
-        let resp = ui.interact(vis, Id::new(("groupslot", uid, s)), Sense::CLICK);
+        let resp = crate::craftpress::press_sense(ui, Id::new(("groupslot", uid, s)), vis, "Group Slot Launch Button", Sense::CLICK);
         if resp.hovered() {
             p.rect_stroke(tile, rad, Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 110)), StrokeKind::Inside);
         }
@@ -1353,7 +1353,7 @@ impl App {
             TEXT()
         };
         let tri = Rect::from_min_size(r.min + vec2(4.0, 0.0), vec2(18.0, r.height()));
-        let tresp = ui.interact(tri.intersect(vis), Id::new(("scenego", s)), Sense::CLICK);
+        let tresp = crate::craftpress::press_sense(ui, Id::new(("scenego", s)), tri.intersect(vis), "Launch scene", Sense::CLICK);
         play_triangle(p, tri.center(), 9.0, if tresp.hovered() { GREEN } else if picked { text_on(SLOT_SEL()) } else { crate::theme::g(80) });
         let num = format!("{}", s + 1);
         p.text(pos2(r.right() - 8.0, r.center().y), Align2::RIGHT_CENTER, &num, small(), tc);
@@ -1371,7 +1371,7 @@ impl App {
         if tresp.on_hover_text("Launch scene").clicked() {
             self.launch_scene(s);
         }
-        let resp = ui.interact(Rect::from_min_max(pos2(tri.right(), r.top()), r.max).intersect(vis), Id::new(("scene", s)), Sense::CLICK);
+        let resp = crate::craftpress::press_sense(ui, Id::new(("scene", s)), Rect::from_min_max(pos2(tri.right(), r.top()), r.max).intersect(vis), "Scene", Sense::CLICK);
         if resp.clicked() || resp.secondary_clicked() {
             self.pick_scene(s);
         }
@@ -1524,7 +1524,7 @@ impl App {
                 // a thin line leads from the left edge to each switch
                 p.line_segment([pos2(x0 + 6.0, br.center().y), pos2(br.left() - 2.0, br.center().y)], Stroke::new(1.0, crate::theme::g(110)));
                 let pre = self.song.returns.get(k).is_some_and(|rt| rt.send_pre);
-                let resp = ui.interact(br, Id::new(("prepost", k)), Sense::CLICK);
+                let resp = crate::craftpress::press_sense(ui, Id::new(("prepost", k)), br, "Sends to", Sense::CLICK);
                 let (bg, label) = if pre { (crate::theme::pre(), "Pre") } else { (MAIN_ORANGE(), "Post") };
                 p.rect_filled(br, crate::theme::rr(3.0), if resp.hovered() { shade(bg, 1.1) } else { bg });
                 p.text(br.center(), Align2::CENTER_CENTER, label, tiny(), crate::theme::btn_text(bg));
@@ -1600,7 +1600,7 @@ impl App {
         // ---- left column: peak pill, volume field, pan knob, number / S / arm
         let pill = Rect::from_min_size(pos2(x0 + 3.0, ly + 6.0), vec2(40.0, 16.0));
         if pill.intersects(clip) {
-            let resp = ui.interact(pill.intersect(clip), Id::new(("pkpill", t.uid)), Sense::CLICK);
+            let resp = crate::craftpress::press_sense(ui, Id::new(("pkpill", t.uid)), pill.intersect(clip), "Peak Level", Sense::CLICK);
             p.rect_filled(pill, crate::theme::rr(6.5), crate::theme::g(36));
             p.rect_stroke(pill, crate::theme::rr(6.5), Stroke::new(1.0, crate::theme::g(110)), StrokeKind::Inside);
             let txt = if hold_db <= -69.9 { "-\u{221E}".to_string() } else { format!("{:.1}", hold_db) };
@@ -1673,7 +1673,7 @@ impl App {
             self.map_spot(kr.intersect(clip), MapTarget::Pan(t.uid));
             // a small triangle over the knob marks the centre, like the original
             let tc = pos2(kr.center().x, kr.top() - 2.0);
-            let tresp = ui.interact(Rect::from_center_size(tc, vec2(10.0, 7.0)).intersect(clip), Id::new(("pancentre", t.uid)), Sense::CLICK);
+            let tresp = crate::craftpress::press_sense(ui, Id::new(("pancentre", t.uid)), Rect::from_center_size(tc, vec2(10.0, 7.0)).intersect(clip), "Pan Centre", Sense::CLICK);
             p.add(egui::Shape::convex_polygon(vec![pos2(tc.x - 4.0, tc.y - 3.0), pos2(tc.x + 4.0, tc.y - 3.0), pos2(tc.x, tc.y + 2.0)], if nt.pan == 0.0 { crate::theme::g(20) } else { MIX_ARC() }, Stroke::NONE));
             if tresp.clicked() {
                 nt.pan = 0.0;
@@ -2091,7 +2091,7 @@ impl App {
                 for (lab, code, bw) in labels {
                     let br = Rect::from_min_size(pos2(bx, my), vec2(bw, 15.0));
                     let on = t.monitor == code;
-                    let resp = ui.interact(br.intersect(clip), Id::new(("mon", t.uid, code)), Sense::CLICK);
+                    let resp = crate::craftpress::press_sense(ui, Id::new(("mon", t.uid, code)), br.intersect(clip), "Monitor", Sense::CLICK);
                     let fill = if on { ACCENT() } else { IO_FIELD() };
                     pc.rect_filled(br, crate::theme::rr(1.0), fill);
                     pc.text(br.center(), Align2::CENTER_CENTER, lab, f.clone(), if on { crate::theme::btn_text(ACCENT()) } else { IO_LABEL() });
@@ -2237,7 +2237,7 @@ impl App {
         if !r.intersects(clip) {
             return None;
         }
-        let resp = ui.interact(r.intersect(clip), Id::new(id), Sense::CLICK);
+        let resp = crate::craftpress::press_sense(ui, Id::new(id), r.intersect(clip), current, Sense::CLICK);
         if resp.hovered() {
             pc.rect_stroke(r, crate::theme::rr(1.0), Stroke::new(1.0, crate::theme::g(110)), StrokeKind::Inside);
         }
@@ -2352,7 +2352,7 @@ impl App {
             if ar.intersects(clip) {
                 // lit orange when on; switched off it turns grey with a light outline; while
                 // another track is soloed (and this one isn't) it dims, as in the original
-                let resp = ui.interact(ar, Id::new(("act", t.uid)), Sense::CLICK);
+                let resp = crate::craftpress::press_sense(ui, Id::new(("act", t.uid)), ar, "Track Activator", Sense::CLICK);
                 if matches!(tr, TrackRef::Track(_)) {
                     self.map_spot(ar.intersect(clip), MapTarget::Activator(t.uid));
                 }
@@ -2389,7 +2389,7 @@ impl App {
                 self.map_spot(sr.intersect(clip), MapTarget::Solo(t.uid));
             }
             if sr.intersects(clip)
-                && strip_btn(ui, p, Id::new(("solo", t.uid)), sr, nt.solo, if cue_mode { SEL() } else { SOLO() }, |p, c, col| {
+                && strip_btn(ui, p, Id::new(("solo", t.uid)), "Solo", sr, nt.solo, if cue_mode { SEL() } else { SOLO() }, |p, c, col| {
                     if cue_mode {
                         // a headphone: a head band and two ear cups
                         p.add(egui::Shape::line(
@@ -2432,7 +2432,7 @@ impl App {
                 // a group track records nothing itself, so it has no Arm button
                 if rr.intersects(clip)
                     && can_arm
-                    && strip_btn(ui, p, Id::new(("arm", t.uid)), rr, nt.arm, RED, |p, c, col| {
+                    && strip_btn(ui, p, Id::new(("arm", t.uid)), "Arm", rr, nt.arm, RED, |p, c, col| {
                         if is_midi {
                             // a MIDI track's arm: a round glyph with a notch cut out of it
                             p.circle_filled(c, 4.6, col);
@@ -2475,7 +2475,7 @@ impl App {
                         }
                         let on = nt.xfade == k;
                         let on_col = if k == 1 { SEL() } else { MAIN_ORANGE() };
-                        let resp = strip_btn(ui, p, Id::new(("xfade", t.uid, k)), xr, on, on_col, |p, c, col| {
+                        let resp = strip_btn(ui, p, Id::new(("xfade", t.uid, k)), if k == 0 { "Crossfade A" } else { "Crossfade B" }, xr, on, on_col, |p, c, col| {
                             p.text(c, Align2::CENTER_CENTER, l, tiny(), col);
                         });
                         if resp.clicked() {
@@ -2496,7 +2496,7 @@ impl App {
             // headphone mark, as on the original's Main strip
             let sr = Rect::from_min_size(pos2(x0 + 6.0, by + 2.0), vec2(32.0, 14.0));
             let cue = self.song.cue_mode;
-            let resp = ui.interact(sr, Id::new("solo_cue"), Sense::CLICK);
+            let resp = crate::craftpress::press_sense(ui, Id::new("solo_cue"), sr, "Solo / Cue Mode", Sense::CLICK);
             let sfill = crate::theme::g(if resp.hovered() { 84 } else { 70 });
             p.rect_filled(sr, 1.5, sfill);
             p.rect_stroke(sr, 1.5, Stroke::new(1.0, crate::theme::g(30)), StrokeKind::Inside);
@@ -2534,8 +2534,9 @@ impl App {
 
 /// A mixer strip button (Solo, Arm): a square-cornered dark box with a dark border, lit in
 /// `on_col` when on; `glyph` draws the symbol in the given colour. Sized like the original's.
-fn strip_btn(ui: &mut egui::Ui, p: &egui::Painter, id: Id, r: Rect, on: bool, on_col: Color32, glyph: impl FnOnce(&egui::Painter, egui::Pos2, Color32)) -> egui::Response {
-    let resp = ui.interact(r, id, Sense::CLICK);
+#[allow(clippy::too_many_arguments)]
+fn strip_btn(ui: &mut egui::Ui, p: &egui::Painter, id: Id, name: &str, r: Rect, on: bool, on_col: Color32, glyph: impl FnOnce(&egui::Painter, egui::Pos2, Color32)) -> egui::Response {
+    let resp = crate::craftpress::press_sense(ui, id, r, name, Sense::CLICK);
     let bg = if on { on_col } else if resp.hovered() { crate::theme::g(48) } else { crate::theme::g(30) };
     let rad = crate::theme::rr(2.0);
     p.rect_filled(r, rad, bg);
@@ -3092,5 +3093,35 @@ mod slot_block_tests {
         assert_eq!(places(&s.0, &s.3), vec![None, None, None], "the Delete key: all three gone");
         s.0.undo();
         assert_eq!(places(&s.0, &s.3), vec![Some((0, 0)), Some((0, 1)), Some((1, 0))], "one Undo brings all three back");
+    }
+}
+
+/// The Session view's buttons are CraftLibs press targets: a mixer strip's Solo and Arm are
+/// found by name, and a click on Solo solos the track.
+#[cfg(test)]
+mod craft_target_tests {
+    use crate::app::App;
+    use crate::model::TrackKind;
+
+    #[test]
+    fn the_strips_solo_and_arm_are_named_and_answer_clicks() {
+        let mut app = App::for_tests();
+        app.song = crate::model::Song::empty();
+        let i = app.song.add_track(TrackKind::Midi, 0);
+        app.song.fix();
+        app.finish_edit();
+        app.view = crate::app::View::Session;
+        let track_uid = app.song.tracks[i].uid;
+        let mut h = crate::testui::Harness::new(1600.0, 900.0);
+        let mut view = |ui: &mut egui::Ui| app.session_view(ui);
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        assert!(h.find("Arm").is_some(), "Arm is named: {:?}", h.labels());
+        // (the strip's own Solo button, by its id: a node named "Solo" sits exactly on it)
+        let solo = h.rect_of(egui::Id::new(("solo", track_uid))).expect("the strip's Solo button");
+        assert!(h.find_all("Solo").iter().any(|r| (r.center() - solo.center()).length() < 1.0), "the strip's Solo button is named Solo");
+        h.click(solo.center(), false, &mut view);
+        drop(view);
+        assert!(app.song.tracks[i].solo, "the click soloed the track");
     }
 }

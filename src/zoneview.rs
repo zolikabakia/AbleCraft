@@ -117,7 +117,7 @@ impl App {
                 let rx = kx(z.root as f32 + 0.5);
                 clip.line_segment([pos2(rx, bar.top()), pos2(rx, bar.bottom())], Stroke::new(1.5, Color32::WHITE));
             }
-            let resp = ui.interact(zr, Id::new(("zone_rows", d.uid)), Sense::click());
+            let resp = crate::craftpress::press_sense(ui, Id::new(("zone_rows", d.uid)), zr, "Zone", Sense::click());
             if let (true, Some(pp)) = (resp.clicked(), resp.interact_pointer_pos()) {
                 let i = first + ((pp.y - zr.top()) / row) as usize;
                 if i < n {

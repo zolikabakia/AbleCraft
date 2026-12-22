@@ -504,7 +504,7 @@ impl App {
         }
         // power
         let pr = Rect::from_min_size(title.min + vec2(4.0, 4.0), vec2(12.0, 12.0));
-        let presp = ui.interact(pr, Id::new(("dpow", d.uid)), Sense::CLICK);
+        let presp = crate::craftpress::press_sense(ui, Id::new(("dpow", d.uid)), pr, "Device on/off", Sense::CLICK);
         self.map_spot(pr.expand(2.0), MapTarget::DeviceOn(d.uid));
         p.circle_filled(pr.center(), 5.0, if d.on { ACCENT() } else { crate::theme::g(90) });
         if presp.on_hover_text("Device on/off").clicked() {
@@ -533,7 +533,7 @@ impl App {
             // to another track, and its menu picks that track
             if sc_dev {
                 let sb = Rect::from_center_size(pos2(title.right() - 11.0 - n_buttons * 18.0 - 4.0, title.center().y), vec2(24.0, 14.0));
-                let sresp = ui.interact(sb, Id::new(("dsc", d.uid)), Sense::CLICK);
+                let sresp = crate::craftpress::press_sense(ui, Id::new(("dsc", d.uid)), sb, "Sidechain", Sense::CLICK);
                 let lit = d.sidechain.is_some();
                 let fill = if lit { ACCENT() } else if sresp.hovered() { crate::theme::g(48) } else { crate::theme::g(30) };
                 p.rect_filled(sb, crate::theme::rr(2.0), fill);
@@ -564,10 +564,11 @@ impl App {
             let swapping = self.hot_swap.is_some_and(|(htr, uid)| htr == tr && uid == d.uid);
             let mut act = DevAct::None;
             // Craft-style icon buttons: a small rounded tile, lit in the accent when on
-            let round_btn = |idx: usize, key: &str, lit: bool, icon: &crate::icons::Def| -> egui::Response {
+            let mut round_btn = |idx: usize, key: &str, lit: bool, icon: &crate::icons::Def| -> egui::Response {
                 let c = pos2(title.right() - 11.0 - idx as f32 * 18.0, cy);
                 let br = Rect::from_center_size(c, vec2(16.0, 16.0));
-                let resp = ui.interact(br, Id::new((key, d.uid)), Sense::CLICK);
+                let name = match key { "dmore" => "Device Options", "dsave" => "Save Preset", "dswap" => "Hot-Swap", "dreset" => "Reset Device", "dplug" => "Plug-In Window", _ => "" };
+                let resp = crate::craftpress::press_sense(ui, Id::new((key, d.uid)), br, name, Sense::CLICK);
                 let fill = if lit { ACCENT() } else if resp.hovered() { crate::theme::g(48) } else { crate::theme::g(30) };
                 p.rect_filled(br, crate::theme::rr(3.0), fill);
                 let gc = if lit { crate::theme::g(24) } else if resp.hovered() { crate::theme::g(255) } else { crate::theme::g(205) };
@@ -724,7 +725,7 @@ impl App {
                     let cur = named.first().map(|n0| if named.len() > 1 { format!("{n0}  +{}", named.len() - 1) } else { n0.clone() });
                     let mr = Rect::from_min_size(pos2(dr.left() + 4.0, dr.top() + 4.0), vec2((dr.width() - 8.0).min(200.0), 16.0));
                     let mapped = cur.is_some();
-                    let mresp = ui.interact(mr, Id::new(("modmap", d.uid)), Sense::CLICK);
+                    let mresp = crate::craftpress::press_sense(ui, Id::new(("modmap", d.uid)), mr, "Map", Sense::CLICK);
                     let fill = if mapped { shade(ACCENT(), 0.85) } else { crate::theme::g(if mresp.hovered() { 70 } else { 52 }) };
                     p.rect_filled(mr, crate::theme::rr(2.0), fill);
                     p.with_clip_rect(mr).text(pos2(mr.left() + 6.0, mr.center().y), Align2::LEFT_CENTER, cur.unwrap_or_else(|| "Map".into()), tiny(), if mapped { text_on(fill) } else { TEXT() });
@@ -775,7 +776,7 @@ impl App {
             if hosted_dev {
                 let by = title.bottom() + 6.0;
                 let wb = Rect::from_min_size(pos2(r.left() + 6.0, by), vec2(84.0, 18.0));
-                let wr = ui.interact(wb, Id::new(("plugwin", d.uid)), Sense::click());
+                let wr = crate::craftpress::press_sense(ui, Id::new(("plugwin", d.uid)), wb, "Plug-in Window", Sense::click());
                 p.rect_filled(wb, crate::theme::rr(4.0), if wr.hovered() { crate::theme::g(70) } else { crate::theme::g(52) });
                 p.text(wb.center(), Align2::CENTER_CENTER, "Plug-in", small(), TEXT());
                 if wr.clicked() {
@@ -783,7 +784,7 @@ impl App {
                 }
                 self.hint(&wr, "Plug-in Window", "Shows or hides the plug-in's own window, with all of its controls.");
                 let cb = Rect::from_min_size(pos2(wb.right() + 6.0, by), vec2(84.0, 18.0));
-                let cr = ui.interact(cb, Id::new(("plugcfg", d.uid)), Sense::click());
+                let cr = crate::craftpress::press_sense(ui, Id::new(("plugcfg", d.uid)), cb, "Configure", Sense::click());
                 p.rect_filled(cb, crate::theme::rr(4.0), if cr.hovered() { crate::theme::g(70) } else { crate::theme::g(52) });
                 p.text(cb.center(), Align2::CENTER_CENTER, "Configure", small(), TEXT());
                 self.hint(&cr, "Configure", "Picks which of the plug-in's controls show here (to turn, map to MIDI or keys, and automate) - its own window has them all.");
@@ -1136,7 +1137,7 @@ impl App {
             let c = pos2(cr.right() - 8.0, cr.center().y);
             p.add(egui::Shape::line(vec![pos2(c.x - 3.5, c.y - 1.8), pos2(c.x, c.y + 1.8), pos2(c.x + 3.5, c.y - 1.8)], Stroke::new(1.3, TEXT())));
         }
-        let r1 = ui.interact(c1, Id::new("cenv_dev"), Sense::CLICK);
+        let r1 = crate::craftpress::press_sense(ui, Id::new("cenv_dev"), c1, "Device Chooser", Sense::CLICK);
         egui::Popup::menu(&r1).style(crate::menus::themed_popup).show(|ui| {
             if ui.selectable_label(dev_of(target).is_none(), "Mixer").clicked() {
                 self.clip_env_target = AutoTarget::Volume;
@@ -1150,7 +1151,7 @@ impl App {
             }
         });
         self.hint(&r1, "Device Chooser", "Picks what the envelope works on: the Mixer (clip volume, pan, sends) or one of the track's devices.");
-        let r2 = ui.interact(c2, Id::new("cenv_ctl"), Sense::CLICK);
+        let r2 = crate::craftpress::press_sense(ui, Id::new("cenv_ctl"), c2, "Control Chooser", Sense::CLICK);
         egui::Popup::menu(&r2).style(crate::menus::themed_popup).show(|ui| {
             let mut choices: Vec<(AutoTarget, String)> = vec![];
             match dev_of(target) {
@@ -1189,7 +1190,7 @@ impl App {
         // Clear Envelope button
         let has_lane = nc.envelopes.iter().any(|l| l.target == target);
         let clr = Rect::from_min_size(pos2(c2.right() + 10.0, c1.top()), vec2(96.0, 16.0));
-        let cresp = ui.interact(clr, Id::new("cenv_clear"), Sense::CLICK);
+        let cresp = crate::craftpress::press_sense(ui, Id::new("cenv_clear"), clr, "Clear Envelope", Sense::CLICK);
         let cfill = crate::theme::g(if has_lane && cresp.hovered() { 70 } else { 52 });
         p.rect_filled(clr, crate::theme::rr(2.0), cfill);
         p.text(clr.center(), Align2::CENTER_CENTER, "Clear Envelope", egui::FontId::proportional(11.5), if has_lane { crate::theme::ink(TEXT(), cfill) } else { crate::theme::ink_dim(crate::theme::g(110), cfill) });
@@ -1203,7 +1204,7 @@ impl App {
         let li0 = nc.envelopes.iter().position(|l| l.target == target);
         let unl = li0.map(|i| nc.envelopes[i].unlinked).unwrap_or(0.0);
         let lk = Rect::from_min_size(pos2(clr.right() + 10.0, c1.top()), vec2(72.0, 16.0));
-        let lresp = ui.interact(lk, Id::new("cenv_link"), Sense::CLICK);
+        let lresp = crate::craftpress::press_sense(ui, Id::new("cenv_link"), lk, "Linked / Unlinked", Sense::CLICK);
         let lfill = if unl > 0.0 { crate::widgets::ACCENT() } else { crate::theme::g(if lresp.hovered() && li0.is_some() { 70 } else { 52 }) };
         p.rect_filled(lk, crate::theme::rr(2.0), lfill);
         let ltxt = if unl > 0.0 { crate::theme::btn_text(lfill) } else if li0.is_some() { crate::theme::ink(TEXT(), lfill) } else { crate::theme::ink_dim(crate::theme::g(110), lfill) };
@@ -1529,7 +1530,7 @@ impl App {
                 }
             }
             // a double-click elsewhere adds one (on the sixteenth grid unless Shift is held)
-            let bg = ui.interact(r, Id::new("warp_bg"), Sense::click());
+            let bg = crate::craftpress::press_sense(ui, Id::new("warp_bg"), r, "Audio Clip", Sense::click());
             if bg.double_clicked() && !changed
                 && let Some(pp) = bg.interact_pointer_pos() {
                     let free = ui.input(|i| i.modifiers.shift);
@@ -2827,7 +2828,7 @@ impl App {
         let chance = self.pr_lane_chance;
         for (k, (lab, on)) in [("Vel", !chance), ("Chance", chance)].into_iter().enumerate() {
             let tr = Rect::from_min_size(pos2(r.left() + 2.0, vel_r.top() + 2.0 + k as f32 * 15.0), vec2(KEYS_W - 6.0, 14.0));
-            let tresp = ui.interact(tr, Id::new(("pr_lane_tab", k)), Sense::CLICK);
+            let tresp = crate::craftpress::press_sense(ui, Id::new(("pr_lane_tab", k)), tr, "Editor Lane", Sense::CLICK);
             if on {
                 p.rect_filled(tr, crate::theme::rr(2.0), crate::theme::g(64));
             }
@@ -3021,7 +3022,7 @@ impl App {
         // the 0 dB line, across both bars
         let y0 = (bars.bottom() - crate::widgets::meter_t(0.0) * bars.height()).round();
         p.line_segment([pos2(bars.left(), y0), pos2(bars.right(), y0)], Stroke::new(1.0, crate::theme::g(120)));
-        let resp = ui.interact(r, Id::new(("devmeter", uid)), Sense::CLICK);
+        let resp = crate::craftpress::press_sense(ui, Id::new(("devmeter", uid)), r, "Output Meter", Sense::CLICK);
         if resp.clicked() {
             crate::widgets::stereo_meter_clear_clips(ui.ctx(), mid);
         }

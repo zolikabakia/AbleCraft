@@ -520,7 +520,7 @@ impl App {
         if empty.height() > 4.0 {
             let beat = ui.input(|i| i.pointer.hover_pos()).map(|p| snap(x2b(p.x)).max(0.0)).unwrap_or(0.0);
             self.drop_zones.push((empty, crate::app::DropTarget::NewTrackAt(beat)));
-            let eresp = ui.interact(empty, Id::new("arr_empty_band"), Sense::CLICK);
+            let eresp = crate::craftpress::press_sense(ui, Id::new("arr_empty_band"), empty, "Arrangement", Sense::CLICK);
             egui::Popup::context_menu(&eresp).style(crate::menus::dark_menu).show(|ui| self.empty_area_menu(ui));
         }
         if empty.height() > 20.0 {
@@ -1457,7 +1457,7 @@ impl App {
         {
             let cy = time_strip.center().y;
             let wr = Rect::from_center_size(pos2(head_l + 12.0, cy), vec2(18.0, 15.0));
-            let wresp = ui.interact(wr, Id::new("arr_wavezoom_btn"), Sense::CLICK);
+            let wresp = crate::craftpress::press_sense(ui, Id::new("arr_wavezoom_btn"), wr, "Waveform Zoom", Sense::CLICK);
             let wz = wave_zoom();
             painter.rect_filled(wr, crate::theme::rr(2.0), if wz != 1.0 { ACCENT() } else { crate::theme::g(60) });
             crate::icons::draw(&painter, wr.shrink(2.0), &crate::icons::BARS, if wz != 1.0 { crate::theme::btn_text(ACCENT()) } else { TEXT() });
@@ -1486,7 +1486,7 @@ impl App {
             .enumerate()
             {
                 let br = Rect::from_center_size(pos2(fr.right() + 30.0 + k as f32 * 21.0, cy), vec2(18.0, 15.0));
-                let bresp = ui.interact(br, Id::new(("arr_hw", k)), Sense::CLICK);
+                let bresp = crate::craftpress::press_sense(ui, Id::new(("arr_hw", k)), br, "Track Header Width", Sense::CLICK);
                 painter.rect_filled(br, crate::theme::rr(2.0), crate::theme::g(if bresp.hovered() { 60 } else { 40 }));
                 painter.text(br.center(), Align2::CENTER_CENTER, lab, small(), TEXT());
                 self.hint(&bresp, title, text);
@@ -1589,7 +1589,7 @@ impl App {
             }
             let label = format!("{}/{}", c.num, c.den);
             let tr = Rect::from_min_size(pos2(x + 1.0, loc_r.top() + 1.0), vec2(label.len() as f32 * 6.5 + 8.0, loc_r.height() - 2.0));
-            let sresp = ui.interact(tr.intersect(loc_r), Id::new(("sigchg", si)), Sense::CLICK);
+            let sresp = crate::craftpress::press_sense(ui, Id::new(("sigchg", si)), tr.intersect(loc_r), "Time Signature", Sense::CLICK);
             tri_hot |= sresp.hovered();
             rp.rect_filled(tr, crate::theme::rr(2.0), crate::theme::g(if sresp.hovered() { 80 } else { 62 }));
             rp.text(tr.center(), Align2::CENTER_CENTER, &label, tiny(), TEXT());
@@ -1646,7 +1646,7 @@ impl App {
             let row2 = (loop_r.center().y + loc_r.center().y) * 0.5;
             let here = self.locator_here().is_some();
             let set_r = Rect::from_center_size(pos2(head_l + 26.0, row1), vec2(36.0, 16.0));
-            let sresp = ui.interact(set_r, Id::new("loc_setdel"), Sense::CLICK);
+            let sresp = crate::craftpress::press_sense(ui, Id::new("loc_setdel"), set_r, "Set / Delete Locator", Sense::CLICK);
             painter.rect_filled(set_r, set_r.height() * 0.5, crate::theme::g(if sresp.hovered() { 72 } else { 58 }));
             painter.text(set_r.center(), Align2::CENTER_CENTER, if here { "Del" } else { "Set" }, egui::FontId::proportional(11.5), TEXT());
             if sresp.clicked() {
@@ -1664,7 +1664,7 @@ impl App {
                 }
             };
             let am_r = Rect::from_center_size(pos2(set_r.right() + 18.0, row1), vec2(24.0, 16.0));
-            let amresp = ui.interact(am_r, Id::new("arr_automode"), Sense::CLICK);
+            let amresp = crate::craftpress::press_sense(ui, Id::new("arr_automode"), am_r, "Automation Mode", Sense::CLICK);
             let c = tile(am_r, self.automation_mode(), amresp.hovered());
             crate::icons::draw(&painter, Rect::from_center_size(am_r.center(), vec2(12.0, 12.0)), &crate::icons::AUTOMATION, c);
             if amresp.clicked() {
@@ -1672,7 +1672,7 @@ impl App {
             }
             self.hint(&amresp, "Automation Mode", "Switches the tracks between showing their clips and showing their automation (A).");
             let lk_r = Rect::from_center_size(pos2(am_r.right() + 16.0, row1), vec2(24.0, 16.0));
-            let lkresp = ui.interact(lk_r, Id::new("arr_lockenv"), Sense::CLICK);
+            let lkresp = crate::craftpress::press_sense(ui, Id::new("arr_lockenv"), lk_r, "Lock Envelopes", Sense::CLICK);
             let c = tile(lk_r, self.lock_envelopes, lkresp.hovered());
             crate::icons::draw(&painter, Rect::from_center_size(lk_r.center(), vec2(12.0, 12.0)), &crate::icons::LOCK, c);
             if lkresp.clicked() {
@@ -1688,7 +1688,7 @@ impl App {
             {
                 let c = pos2(head_l + 16.0 + k as f32 * 20.0, row2);
                 let br = Rect::from_center_size(c, vec2(17.0, 17.0));
-                let bresp = ui.interact(br, Id::new(("loc_jump", k)), Sense::CLICK);
+                let bresp = crate::craftpress::press_sense(ui, Id::new(("loc_jump", k)), br, "Locator", Sense::CLICK);
                 painter.circle_filled(c, 8.0, crate::theme::g(if bresp.hovered() { 80 } else { 62 }));
                 crate::icons::draw(&painter, Rect::from_center_size(c, vec2(11.0, 11.0)), icon, TEXT());
                 if bresp.clicked() {
@@ -1852,7 +1852,7 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
         if x >= lanes_left && x <= lanes_right {
             tp.add(egui::Shape::convex_polygon(vec![pos2(x - 4.0, tr_r.top() + 6.0), pos2(x + 4.0, tr_r.top() + 6.0), pos2(x, tr_r.top())], INSERT, Stroke::NONE));
         }
-        let resp = ui.interact(tr_r, Id::new("time_ruler"), Sense::CLICK);
+        let resp = crate::craftpress::press_sense(ui, Id::new("time_ruler"), tr_r, "Time Ruler", Sense::CLICK);
         if resp.clicked()
             && let Some(p) = resp.interact_pointer_pos() {
                 self.arr_sel = None;
@@ -2242,7 +2242,7 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
         // ---- header column: the chooser for what this lane draws on
         let chooser = Rect::from_min_max(pos2(hd.left() + 4.0, hd.top() + 3.0), pos2(hd.right() - 4.0, hd.top() + 19.0)).intersect(hclip);
         if chooser.height() > 0.0 {
-            let cres = ui.interact(chooser, Id::new(("autochoice", uid)), Sense::CLICK);
+            let cres = crate::craftpress::press_sense(ui, Id::new(("autochoice", uid)), chooser, "Automation Chooser", Sense::CLICK);
             hp.rect_filled(chooser, crate::theme::rr(2.0), if cres.hovered() { PANEL3() } else { PANEL2() });
             hp.rect_stroke(chooser, crate::theme::rr(2.0), Stroke::new(1.0, LINE()), StrokeKind::Inside);
             hp.with_clip_rect(chooser).text(pos2(chooser.left() + 5.0, chooser.center().y), Align2::LEFT_CENTER, &name, tiny(), TEXT());
@@ -2528,7 +2528,7 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
         p.rect_filled(plate, 0.0, fill);
         let ink = text_on(fill);
         // the whole header selects the track and opens its menu; the buttons sit on top
-        let resp = ui.interact(vis, Id::new(("arrhead", t.uid)), Sense::CLICK);
+        let resp = crate::craftpress::press_sense(ui, Id::new(("arrhead", t.uid)), vis, "Track Header", Sense::CLICK);
         if resp.clicked() {
             let mods = ui.input(|i| i.modifiers);
             self.pick_track_header(tr, mods);
@@ -2584,7 +2584,7 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
         let uid = t.uid;
         let folded = if t.is_group { t.group_folded } else { r.height() <= crate::als::FOLDED_LANE_H + 0.5 };
         let pr = Rect::from_center_size(pc, vec2(rad * 2.0 + 4.0, row_h));
-        let presp = ui.interact(pr.intersect(clip), Id::new(("arrfold", uid)), Sense::CLICK);
+        let presp = crate::craftpress::press_sense(ui, Id::new(("arrfold", uid)), pr.intersect(clip), "Fold Group", Sense::CLICK);
         p.circle_stroke(pc, rad, Stroke::new(1.3, ink));
         let s = rad * 0.52;
         let tri = if folded {
@@ -2695,7 +2695,7 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
                     fp.text(fr.center(), Align2::CENTER_CENTER, "Back to Arr.", tiny(), text_on(shade(ACCENT(), 0.55)));
                 }
                 fp.rect_stroke(fr, crate::theme::rr(1.0), Stroke::new(1.0, ACCENT()), egui::StrokeKind::Inside);
-                let bresp = ui.interact(fr.intersect(clip), Id::new(("arrback", uid)), Sense::CLICK);
+                let bresp = crate::craftpress::press_sense(ui, Id::new(("arrback", uid)), fr.intersect(clip), "Back to Arrangement", Sense::CLICK);
                 if bresp.clicked() {
                     self.engine.lock().back_to_arrangement_track(uid);
                 }
@@ -2917,7 +2917,7 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
                 && (!t.takes.is_empty() || t.show_takes) {
                     let tk = Rect::from_min_size(pos2(corner_x, corner_y), vec2(16.0, 16.0));
                     if tk.intersects(clip) {
-                        let tresp = ui.interact(tk, Id::new(("atakes", uid)), Sense::CLICK);
+                        let tresp = crate::craftpress::press_sense(ui, Id::new(("atakes", uid)), tk, "Show/Hide Take Lanes", Sense::CLICK);
                         let c = tk.center();
                         let ink = text_on(fill);
                         if tresp.hovered() || t.show_takes {

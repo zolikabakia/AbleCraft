@@ -45,7 +45,7 @@ impl App {
             p.line_segment([pos2(x, top.top()), pos2(x, top.bottom())], Stroke::new(1.0, crate::theme::g(46)));
         }
         let picked = self.sel.notes().first().copied().filter(|k| *k < nc.notes.len());
-        let tresp = ui.interact(top, Id::new("mpe_notes"), Sense::click());
+        let tresp = crate::craftpress::press_sense(ui, Id::new("mpe_notes"), top, "Notes", Sense::click());
         for (k, n) in nc.notes.iter().enumerate() {
             let nr = Rect::from_min_size(pos2(b2x(n.start), p2y(n.pitch)), vec2((n.len / len) as f32 * top.width(), row_h.max(3.0) - 1.0));
             let on = picked == Some(k);
@@ -95,7 +95,7 @@ impl App {
             p.text(pos2(row.left() + 8.0, row.top() + 8.0), Align2::LEFT_CENTER, *name, FontId::proportional(12.0), TEXT());
             // Clear
             let cr = Rect::from_min_size(pos2(row.left() + 8.0, row.top() + 20.0), vec2(48.0, 15.0));
-            let cresp = ui.interact(cr, Id::new(("mpe_clear", l)), Sense::click());
+            let cresp = crate::craftpress::press_sense(ui, Id::new(("mpe_clear", l)), cr, "Clear", Sense::click());
             p.rect_filled(cr, crate::theme::rr(6.0), if cresp.hovered() { crate::theme::g(64) } else { FIELD() });
             p.text(cr.center(), Align2::CENTER_CENTER, "Clear", FontId::proportional(10.5), crate::theme::ink(TEXT(), FIELD()));
             if cresp.clicked() && nc.notes[k].expr.n[l] > 0 {

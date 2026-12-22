@@ -39,7 +39,7 @@ fn seed() -> u64 {
 
 /// A flat button like the panel's ("Duplicate", "Invert", "Reverse"...).
 fn flat_btn(ui: &mut egui::Ui, r: Rect, id: Id, text: &str, on: bool, enabled: bool) -> egui::Response {
-    let resp = ui.interact(r, id, if enabled { Sense::CLICK } else { Sense::hover() });
+    let resp = crate::craftpress::press_sense(ui, id, r, text, if enabled { Sense::CLICK } else { Sense::hover() });
     let p = ui.painter();
     let fill = if on { ACCENT() } else if resp.hovered() && enabled { crate::theme::g(64) } else { FLD() };
     p.rect_filled(r, crate::theme::rr(8.0), fill);
@@ -57,7 +57,7 @@ fn flat_btn(ui: &mut egui::Ui, r: Rect, id: Id, text: &str, on: bool, enabled: b
 /// marker where the playing clip is now; greyed while the clip isn't playing.
 fn set_btn(ui: &mut egui::Ui, col_x: f32, half: f32, y: f32, id: &str, enabled: bool) -> egui::Response {
     let r = Rect::from_min_size(pos2(col_x + half - 26.0, y + 1.0), vec2(26.0, 13.0));
-    let resp = ui.interact(r, Id::new(id), if enabled { Sense::CLICK } else { Sense::hover() });
+    let resp = crate::craftpress::press_sense(ui, Id::new(id), r, "Set", if enabled { Sense::CLICK } else { Sense::hover() });
     let p = ui.painter();
     let fill = if resp.hovered() && enabled { crate::theme::g(64) } else { FLD() };
     p.rect_filled(r, crate::theme::rr(6.0), fill);
@@ -86,7 +86,7 @@ fn drag_field(ui: &mut egui::Ui, r: Rect, id: Id, text: &str, px: f32) -> (egui:
 }
 
 fn chooser(ui: &mut egui::Ui, r: Rect, id: Id, text: &str, enabled: bool) -> egui::Response {
-    let resp = ui.interact(r, id, Sense::CLICK);
+    let resp = crate::craftpress::press_sense(ui, id, r, text, Sense::CLICK);
     let p = ui.painter();
     let fill = if resp.hovered() && enabled { crate::theme::g(44) } else { FLD() };
     p.rect_filled(r, crate::theme::rr(2.0), fill);
@@ -204,8 +204,8 @@ impl App {
         let r = Rect::from_min_size(pos2(x, *y), vec2(w, 20.0));
         let id = Id::new(("clipsec", key));
         let ar = Rect::from_min_max(pos2(r.right() - 22.0, r.top()), r.max);
-        let resp = ui.interact(Rect::from_min_max(r.min, pos2(ar.left(), r.bottom())), id.with("title"), Sense::CLICK);
-        let aresp = ui.interact(ar, id.with("arrow"), Sense::CLICK);
+        let resp = crate::craftpress::press_sense(ui, id.with("title"), Rect::from_min_max(r.min, pos2(ar.left(), r.bottom())), "Section Title", Sense::CLICK);
+        let aresp = crate::craftpress::press_sense(ui, id.with("arrow"), ar, "Section Fold", Sense::CLICK);
         let open: bool = ui.ctx().data(|d| d.get_temp(id).unwrap_or(key != "generate"));
         let focus_id = Id::new("clipsec_focus");
         let focused = ui.ctx().data(|d| d.get_temp::<String>(focus_id)).as_deref() == Some(key);
@@ -278,7 +278,7 @@ impl App {
         p.rect_filled(tr, 0.0, col);
         p.rect_stroke(Rect::from_min_size(pos2(tr.left() + 6.0, tr.center().y - 4.0), vec2(8.0, 8.0)), crate::theme::rr(1.0), Stroke::new(1.0, text_on(col)), egui::StrokeKind::Inside);
         p.text(pos2(tr.left() + 20.0, tr.center().y), Align2::LEFT_CENTER, &nc.name, FontId::proportional(12.5), text_on(col));
-        let tresp = ui.interact(tr.intersect(r), Id::new("clipname"), Sense::CLICK);
+        let tresp = crate::craftpress::press_sense(ui, Id::new("clipname"), tr.intersect(r), "Clip", Sense::CLICK);
         // a double-click on the clip's name renames it (like Ctrl+R)
         if tresp.double_clicked()
             && let Some(sel) = self.sel.clip() {
@@ -315,7 +315,7 @@ impl App {
             for (k, (key, label, avail)) in secs.iter().enumerate() {
                 let br = Rect::from_min_size(pos2(r.left() + 2.0 + k as f32 * bw, y), vec2(bw - 2.0, 16.0));
                 let on = vis(ui, key);
-                let resp = ui.interact(br.intersect(r), Id::new(("clipsec_btn", *key)), Sense::CLICK);
+                let resp = crate::craftpress::press_sense(ui, Id::new(("clipsec_btn", *key)), br.intersect(r), "Clip Section", Sense::CLICK);
                 let fill = if on && *avail { crate::theme::g(70) } else if resp.hovered() { crate::theme::g(52) } else { crate::theme::g(40) };
                 p.rect_filled(br, crate::theme::rr(2.0), fill);
                 p.with_clip_rect(br).text(br.center(), Align2::CENTER_CENTER, *label, FontId::proportional(10.5), if *avail { if on { TXT() } else { LBL() } } else { crate::theme::g(90) });
@@ -542,7 +542,7 @@ impl App {
                 self.hint(&gresp, "Groove", "The groove this clip plays with, from the Set's Groove Pool. The notes stay as written; the groove shifts their timing and loudness as they play. Pick one from the library to add it to the pool.");
                 let cr = Rect::from_min_size(pos2(rx + half - cw, y), vec2(cw, 16.0));
                 let has = nc.groove.is_some() && midi;
-                let cresp = ui.interact(cr, Id::new("cp_commit"), Sense::CLICK);
+                let cresp = crate::craftpress::press_sense(ui, Id::new("cp_commit"), cr, "Commit Groove", Sense::CLICK);
                 let cfill = if has && cresp.hovered() { crate::theme::g(90) } else { FLD() };
                 p.rect_filled(cr, crate::theme::rr(2.0), cfill);
                 p.text(cr.center(), Align2::CENTER_CENTER, "Commit", FontId::proportional(11.0), if has { crate::theme::ink(crate::theme::g(220), cfill) } else { crate::theme::ink_dim(crate::theme::g(110), cfill) });
@@ -561,7 +561,7 @@ impl App {
                 label(&p, pos2(lx, y + 7.0), "Scale");
                 y += 15.0;
                 let sr = Rect::from_min_size(pos2(lx, y), vec2(16.0, 16.0));
-                let sresp = ui.interact(sr, Id::new("cp_scale"), Sense::CLICK);
+                let sresp = crate::craftpress::press_sense(ui, Id::new("cp_scale"), sr, "Scale Awareness", Sense::CLICK);
                 p.rect_filled(sr, crate::theme::rr(2.0), if self.pr_scale { crate::theme::scale_key() } else { FLD() });
                 p.text(sr.center(), Align2::CENTER_CENTER, "\u{266F}", FontId::proportional(11.0), if self.pr_scale { crate::theme::btn_text(crate::theme::scale_key()) } else { LBL() });
                 if sresp.clicked() {
@@ -1183,7 +1183,7 @@ impl App {
         let mut x = r.left() + 4.0;
         let cy = r.center().y;
         let zr = Rect::from_min_size(pos2(x, cy - 9.0), vec2(26.0, 18.0));
-        let zresp = ui.interact(zr, Id::new("ct_zoom"), Sense::CLICK);
+        let zresp = crate::craftpress::press_sense(ui, Id::new("ct_zoom"), zr, "Zoom to Clip", Sense::CLICK);
         p.rect_filled(zr, crate::theme::rr(2.0), FLD());
         p.circle_stroke(pos2(zr.center().x - 1.5, cy - 1.5), 4.0, Stroke::new(1.2, LBL()));
         p.line_segment([pos2(zr.center().x + 1.5, cy + 1.5), pos2(zr.center().x + 5.0, cy + 5.0)], Stroke::new(1.4, LBL()));
@@ -1204,7 +1204,7 @@ impl App {
         for &(lab, on, key) in folds {
             let w = if lab == "Fold" { 40.0 } else { 44.0 };
             let br = Rect::from_min_size(pos2(x, cy - 9.0), vec2(w, 18.0));
-            let resp = ui.interact(br, Id::new(("ct_fold", key)), Sense::CLICK);
+            let resp = crate::craftpress::press_sense(ui, Id::new(("ct_fold", key)), br, "Fold", Sense::CLICK);
             p.rect_filled(br, crate::theme::rr(2.0), if on { ACCENT() } else if resp.hovered() { crate::theme::g(64) } else { FLD() });
             p.text(br.center(), Align2::CENTER_CENTER, lab, FontId::proportional(12.0), if on { crate::theme::btn_text(ACCENT()) } else { TXT() });
             if resp.clicked() {
@@ -1219,7 +1219,7 @@ impl App {
         if drum {
             return self.clip_tabs(ui, &p, r, cy, x);
         }
-        let cresp = ui.interact(Rect::from_min_size(cr.min, vec2(120.0, 14.0)), Id::new("ct_hl"), Sense::CLICK);
+        let cresp = crate::craftpress::press_sense(ui, Id::new("ct_hl"), Rect::from_min_size(cr.min, vec2(120.0, 14.0)), "Highlight Scale", Sense::CLICK);
         p.rect_filled(cr, crate::theme::rr(2.0), if self.highlight_scale { crate::theme::scale_key() } else { FLD() });
         if self.highlight_scale {
             p.add(Shape::line(vec![pos2(cr.left() + 3.0, cy), pos2(cr.left() + 6.0, cy + 3.5), pos2(cr.right() - 3.0, cy - 4.0)], Stroke::new(1.6, crate::theme::btn_text(crate::theme::scale_key()))));
@@ -1240,7 +1240,7 @@ impl App {
         let tx0 = (r.center().x + r.width() * 0.25 - tw * 1.5).max(x + 140.0);
         for (k, t) in tabs.iter().enumerate() {
             let tr = Rect::from_min_size(pos2(tx0 + k as f32 * tw, r.top()), vec2(tw, r.height()));
-            let resp = ui.interact(tr, Id::new(("ct_tab", k)), Sense::CLICK);
+            let resp = crate::craftpress::press_sense(ui, Id::new(("ct_tab", k)), tr, "Tab", Sense::CLICK);
             let on = self.clip_tab == k as u8;
             // the selected tab: the original's slate grey in dark looks, the accent in light ones
             // (the person's picture: dark text on the grey didn't read), its label picked to read
@@ -1256,7 +1256,7 @@ impl App {
         }
         // grid chooser at the right
         let gr = Rect::from_min_size(pos2(r.right() - 56.0, cy - 9.0), vec2(52.0, 18.0));
-        let gresp = ui.interact(gr, Id::new("ct_grid"), Sense::CLICK);
+        let gresp = crate::craftpress::press_sense(ui, Id::new("ct_grid"), gr, "Grid", Sense::CLICK);
         p.text(pos2(gr.right() - 14.0, cy), Align2::RIGHT_CENTER, grid_name(self.pr_grid), FontId::proportional(12.0), TXT());
         let c = pos2(gr.right() - 6.0, cy);
         p.add(Shape::line(vec![pos2(c.x - 3.5, c.y - 1.8), pos2(c.x, c.y + 1.8), pos2(c.x + 3.5, c.y - 1.8)], Stroke::new(1.4, TXT())));

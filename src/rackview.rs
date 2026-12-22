@@ -31,7 +31,7 @@ impl App {
         // ---- the chains
         p.text(pos2(chains_r.left() + 2.0, chains_r.top() + 8.0), Align2::LEFT_CENTER, "Chains", FontId::proportional(11.5), TEXT());
         let add = Rect::from_min_size(pos2(chains_r.right() - 22.0, chains_r.top()), vec2(20.0, 16.0));
-        let ar = ui.interact(add, Id::new(("rk_addch", d.uid)), Sense::click());
+        let ar = crate::craftpress::press_sense(ui, Id::new(("rk_addch", d.uid)), add, "Add Chain", Sense::click());
         p.rect_filled(add, crate::theme::rr(3.0), if ar.hovered() { crate::theme::g(70) } else { crate::theme::g(48) });
         p.text(add.center(), Align2::CENTER_CENTER, "+", FontId::proportional(13.0), TEXT());
         if ar.clicked() {
@@ -44,7 +44,7 @@ impl App {
         self.hint(&ar, "Add Chain", "Adds an empty chain: put devices in it with Add Device. Every chain plays side by side and they are mixed together.");
         // Auto Select: the chain list follows the chain that takes the notes being played
         let asb = Rect::from_min_size(pos2(add.left() - 48.0, chains_r.top()), vec2(44.0, 16.0));
-        let asr = ui.interact(asb, Id::new(("rk_autosel", d.uid)), Sense::click());
+        let asr = crate::craftpress::press_sense(ui, Id::new(("rk_autosel", d.uid)), asb, "Auto Select", Sense::click());
         let asf = if d.auto_select { ACCENT() } else if asr.hovered() { crate::theme::g(70) } else { crate::theme::g(48) };
         p.rect_filled(asb, crate::theme::rr(3.0), asf);
         p.text(asb.center(), Align2::CENTER_CENTER, "Auto", FontId::proportional(10.5), if d.auto_select { crate::theme::btn_text(asf) } else { TEXT() });
@@ -67,7 +67,7 @@ impl App {
         let tw = (chains_r.width() - 30.0) / 4.0;
         for (k, m) in modes.iter().enumerate() {
             let tr = Rect::from_min_size(pos2(chains_r.left() + k as f32 * (tw + 2.0), chains_r.top() + 19.0), vec2(tw, 15.0));
-            let r = ui.interact(tr, Id::new(("rk_tab", d.uid, k)), Sense::click());
+            let r = crate::craftpress::press_sense(ui, Id::new(("rk_tab", d.uid, k)), tr, "", Sense::click());
             let on = mode as usize == k;
             p.rect_filled(tr, crate::theme::rr(2.0), if on { ACCENT() } else if r.hovered() { crate::theme::g(62) } else { crate::theme::g(44) });
             p.text(tr.center(), Align2::CENTER_CENTER, *m, tiny(), if on { crate::theme::btn_text(ACCENT()) } else { TEXT() });
@@ -134,7 +134,7 @@ impl App {
             p.rect_filled(row, crate::theme::rr(2.0), if sel { crate::theme::g(66) } else { crate::theme::g(42) });
             let name_w = if mode == 0 { row.width() - 146.0 } else { 70.0 };
             let nr = Rect::from_min_size(row.min, vec2(name_w, row.height()));
-            let resp = ui.interact(nr, Id::new(("rk_ch", d.uid, ci)), Sense::click());
+            let resp = crate::craftpress::press_sense(ui, Id::new(("rk_ch", d.uid, ci)), nr, "Chain", Sense::click());
             p.with_clip_rect(nr.shrink(1.0)).text(pos2(nr.left() + 6.0, nr.center().y), Align2::LEFT_CENTER, &ch.name, small(), if ch.mute { DIM() } else { TEXT() });
             if resp.clicked() {
                 nd.sel_chain = ci;
@@ -159,7 +159,7 @@ impl App {
             if mode == 0 {
                 // On (the chain's switch), Solo, volume and pan
                 let mb = Rect::from_min_size(pos2(nr.right() + 2.0, row.top() + 2.0), vec2(18.0, 16.0));
-                let mr = ui.interact(mb, Id::new(("rk_mute", d.uid, ci)), Sense::click());
+                let mr = crate::craftpress::press_sense(ui, Id::new(("rk_mute", d.uid, ci)), mb, "Chain Activator", Sense::click());
                 // (off, in the volume and pan fields' grey: in the rows' own grey the box vanished
                 // on every row but the selected one)
                 p.rect_filled(mb, crate::theme::rr(2.0), if !ch.mute { ACCENT() } else { crate::theme::g(28) });
@@ -171,7 +171,7 @@ impl App {
                     *changed = true;
                 }
                 let sb = Rect::from_min_size(pos2(mb.right() + 3.0, mb.top()), vec2(18.0, 16.0));
-                let sr = ui.interact(sb, Id::new(("rk_solo", d.uid, ci)), Sense::click());
+                let sr = crate::craftpress::press_sense(ui, Id::new(("rk_solo", d.uid, ci)), sb, "Chain Solo", Sense::click());
                 p.rect_filled(sb, crate::theme::rr(2.0), if ch.solo { SOLO() } else { crate::theme::g(28) });
                 p.text(sb.center(), Align2::CENTER_CENTER, "S", FontId::proportional(9.5), if ch.solo { crate::theme::btn_text(SOLO()) } else { DIM() });
                 if sr.clicked() {
@@ -326,7 +326,7 @@ impl App {
         // Macro Map mode: Map, then a macro number, then click controls of the chain's devices
         // to map them to it (click again to unmap); Map again (or Esc) to finish
         let mapb = Rect::from_min_size(pos2(randb.right() + 4.0, vy), vec2(40.0, 15.0));
-        let mresp = ui.interact(mapb, Id::new(("rk_map", d.uid)), Sense::click());
+        let mresp = crate::craftpress::press_sense(ui, Id::new(("rk_map", d.uid)), mapb, "Macro Map Mode", Sense::click());
         let mapping = self.macro_map.filter(|(u, _)| *u == d.uid);
         let mfill = if mapping.is_some() { ACCENT() } else if mresp.hovered() { crate::theme::g(70) } else { crate::theme::g(48) };
         p.rect_filled(mapb, crate::theme::rr(3.0), mfill);
@@ -342,7 +342,7 @@ impl App {
             // the macro numbers, above the variations
             for mac in 0..8u8 {
                 let b = Rect::from_min_size(pos2(chains_r.left() + 2.0 + mac as f32 * 22.0, vy - 19.0), vec2(20.0, 15.0));
-                let r = ui.interact(b, Id::new(("rk_mapmac", d.uid, mac)), Sense::click());
+                let r = crate::craftpress::press_sense(ui, Id::new(("rk_mapmac", d.uid, mac)), b, "Macro", Sense::click());
                 let on = picked == Some(mac);
                 let f = if on { ACCENT() } else if r.hovered() { crate::theme::g(70) } else { crate::theme::g(44) };
                 p.rect_filled(b, crate::theme::rr(2.0), f);
@@ -353,8 +353,8 @@ impl App {
                 self.hint(&r, &format!("Macro {}", mac + 1), "The macro to map: click controls of the chain's devices to map them to it.");
             }
         }
-        let nr = ui.interact(newb, Id::new(("rk_var_new", d.uid)), Sense::click());
-        let rr = ui.interact(randb, Id::new(("rk_rand", d.uid)), Sense::click());
+        let nr = crate::craftpress::press_sense(ui, Id::new(("rk_var_new", d.uid)), newb, "New Variation", Sense::click());
+        let rr = crate::craftpress::press_sense(ui, Id::new(("rk_rand", d.uid)), randb, "Randomize Macros", Sense::click());
         for (b, r, t) in [(newb, &nr, "New"), (randb, &rr, "Rand")] {
             p.rect_filled(b, crate::theme::rr(3.0), if r.hovered() { crate::theme::g(70) } else { crate::theme::g(48) });
             p.text(b.center(), Align2::CENTER_CENTER, t, tiny(), TEXT());
@@ -390,7 +390,7 @@ impl App {
             if b.right() > chains_r.right() {
                 break;
             }
-            let r = ui.interact(b, Id::new(("rk_var", d.uid, k)), Sense::click());
+            let r = crate::craftpress::press_sense(ui, Id::new(("rk_var", d.uid, k)), b, "Variation", Sense::click());
             p.rect_filled(b, crate::theme::rr(3.0), if r.hovered() { crate::theme::g(76) } else { crate::theme::g(56) });
             p.with_clip_rect(b).text(b.center(), Align2::CENTER_CENTER, name, tiny(), TEXT());
             if r.clicked() {
@@ -436,7 +436,7 @@ impl App {
         let ci = d.sel_chain;
         p.text(pos2(devs_r.left() + 2.0, devs_r.top() + 8.0), Align2::LEFT_CENTER, &ch.name, FontId::proportional(11.5), TEXT());
         let addd = Rect::from_min_size(pos2(devs_r.right() - 90.0, devs_r.top()), vec2(88.0, 16.0));
-        let adr = ui.interact(addd, Id::new(("rk_adddev", d.uid)), Sense::click());
+        let adr = crate::craftpress::press_sense(ui, Id::new(("rk_adddev", d.uid)), addd, "Add Device", Sense::click());
         p.rect_filled(addd, crate::theme::rr(3.0), if adr.hovered() { crate::theme::g(70) } else { crate::theme::g(48) });
         p.text(addd.center(), Align2::CENTER_CENTER, "Add Device", tiny(), TEXT());
         let mut new_kind: Option<String> = None;
@@ -569,7 +569,7 @@ impl App {
             p.rect_filled(tr, crate::theme::rr(2.0), if sel { crate::theme::g(70) } else { crate::theme::g(44) });
             let dot = pos2(tr.left() + 8.0, tr.center().y);
             p.circle_filled(dot, 4.0, if dv.on { ACCENT() } else { crate::theme::g(80) });
-            let onr = ui.interact(Rect::from_center_size(dot, vec2(12.0, 12.0)), Id::new(("rk_on", d.uid, ci, di)), Sense::click());
+            let onr = crate::craftpress::press_sense(ui, Id::new(("rk_on", d.uid, ci, di)), Rect::from_center_size(dot, vec2(12.0, 12.0)), "Device On", Sense::click());
             if onr.clicked()
                 && let Some((a, b)) = dev_place(nd, dv.uid) {
                     nd.chains[a].devices[b].on = !dv.on;
@@ -579,7 +579,7 @@ impl App {
             let gone = crate::plugins::is_hosted(&dv.kind) && dv.info().is_none();
             let ncol = if gone { crate::missing::MISSING_COL } else if dv.on { TEXT() } else { DIM() };
             p.with_clip_rect(tr.shrink(1.0)).text(pos2(tr.left() + 16.0, tr.center().y), Align2::LEFT_CENTER, &name, tiny(), ncol);
-            let resp = ui.interact(Rect::from_min_max(pos2(tr.left() + 14.0, tr.top()), tr.max), Id::new(("rk_dev", d.uid, ci, di)), Sense::click());
+            let resp = crate::craftpress::press_sense(ui, Id::new(("rk_dev", d.uid, ci, di)), Rect::from_min_max(pos2(tr.left() + 14.0, tr.top()), tr.max), "Device", Sense::click());
             if resp.clicked() {
                 nd.sel_in_chain = di;
                 *changed = true;

@@ -583,7 +583,7 @@ pub fn device_display(ui: &mut egui::Ui, r: Rect, d: &Device, probe: Option<&cra
             for (k, name) in crate::fx4::CHORUS_MODES.iter().enumerate() {
                 let br = Rect::from_min_size(pos2(inner.left() + 2.0 + k as f32 * (bw + 2.0), by), vec2(bw, 15.0));
                 let on = mode == k;
-                let resp = ui.interact(br, Id::new(("chmode", d.uid, k)), Sense::click());
+                let resp = crate::craftpress::press_sense(ui, Id::new(("chmode", d.uid, k)), br, "High-pass on what goes into the chorus (keeps the low end clean)", Sense::click());
                 p.rect_filled(br, crate::theme::rr(1.0), if on { col } else { crate::theme::g(24) });
                 p.rect_stroke(br, crate::theme::rr(1.0), Stroke::new(1.0, col), StrokeKind::Inside);
                 p.text(br.center(), Align2::CENTER_CENTER, *name, egui::FontId::proportional(11.0), if on { crate::theme::btn_text(col) } else { col });
@@ -597,7 +597,7 @@ pub fn device_display(ui: &mut egui::Ui, r: Rect, d: &Device, probe: Option<&cra
             let ry = by + 17.0;
             let hp_on = pval(d, "hp_on") >= 0.5;
             let sw = Rect::from_min_size(pos2(inner.left() + 3.0, ry + 2.0), vec2(9.0, 9.0));
-            let sresp = ui.interact(sw.expand(3.0), Id::new(("chhp", d.uid)), Sense::click());
+            let sresp = crate::craftpress::press_sense(ui, Id::new(("chhp", d.uid)), sw.expand(3.0), "High-pass on what goes into the chorus (keeps the low end clean)", Sense::click());
             p.rect_filled(sw, 0.0, if hp_on { col } else { crate::theme::g(60) });
             if sresp.clicked()
                 && let Some(i) = pidx(d, "hp_on") {
@@ -718,7 +718,7 @@ pub fn device_display(ui: &mut egui::Ui, r: Rect, d: &Device, probe: Option<&cra
             for (i, (name, note)) in PADS.iter().enumerate() {
                 let rr = (rows - 1 - i / cols) as f32;
                 let pr = Rect::from_min_size(pos2(inner.left() + (i % cols) as f32 * pw, inner.top() + rr * ph), vec2(pw, ph)).shrink(1.5);
-                let resp = ui.interact(pr, Id::new(("pad", d.uid, i)), Sense::CLICK);
+                let resp = crate::craftpress::press_sense(ui, Id::new(("pad", d.uid, i)), pr, "Pad", Sense::CLICK);
                 let down = resp.is_pointer_button_down_on();
                 p.rect_filled(pr, crate::theme::rr(2.0), if down { ACCENT() } else if resp.hovered() { PANEL3() } else { PANEL2() });
                 p.text(pr.center() - vec2(0.0, 4.0), Align2::CENTER_CENTER, *name, tiny(), if down { crate::theme::btn_text(ACCENT()) } else { TEXT() });

@@ -91,7 +91,7 @@ impl App {
         ];
         for (k, (icon, on, name, help)) in buttons.iter().enumerate() {
             let br = Rect::from_center_size(pos2(x0 + BTN_W * 0.5, body.top() + 14.0 + k as f32 * 22.0), vec2(17.0, 17.0));
-            let resp = ui.interact(br, Id::new(("kitbtn", d.uid, k)), Sense::CLICK);
+            let resp = crate::craftpress::press_sense(ui, Id::new(("kitbtn", d.uid, k)), br, "Kit", Sense::CLICK);
             p.circle_filled(br.center(), 8.5, if *on { ACCENT() } else if resp.hovered() { crate::theme::g(90) } else { crate::theme::g(66) });
             p.text(br.center(), Align2::CENTER_CENTER, *icon, FontId::proportional(11.0), if *on { crate::theme::on_fill(ACCENT()) } else { TEXT() });
             if resp.clicked() {
@@ -162,7 +162,7 @@ impl App {
             let mix = mix_of(d, i);
             let sel = d.sel_pad == i;
             let note = crate::fx::KIT_BASE_NOTE + i as u8;
-            let nresp = ui.interact(name_r, Id::new(("kitpad", d.uid, i)), Sense::CLICK);
+            let nresp = crate::craftpress::press_sense(ui, Id::new(("kitpad", d.uid, i)), name_r, "Pad", Sense::CLICK);
             let fill = if nresp.is_pointer_button_down_on() {
                 ACCENT()
             } else if sel {
@@ -213,7 +213,7 @@ impl App {
             let bw = strip.width() / 3.0;
             for k in 0..3 {
                 let br = Rect::from_min_size(pos2(strip.left() + k as f32 * bw, strip.top()), vec2(bw, strip.height()));
-                let resp = ui.interact(br, Id::new(("kitpadbtn", d.uid, i, k)), Sense::CLICK);
+                let resp = crate::craftpress::press_sense(ui, Id::new(("kitpadbtn", d.uid, i, k)), br, "Pad Button", Sense::CLICK);
                 let lit = match k {
                     0 => mix.mute,
                     2 => mix.solo,
@@ -294,7 +294,7 @@ impl App {
                 for (k, (glyph, down)) in [("\u{25B2}", false), ("\u{25BC}", true)].into_iter().enumerate() {
                     let ar = Rect::from_min_size(pos2(cr.right() - 38.0 + k as f32 * 18.0, cr.top() + 2.0), vec2(16.0, 14.0));
                     let can = if down { first < more } else { first > 0 };
-                    let resp = ui.interact(ar, Id::new(("kitchain_page", d.uid, k)), Sense::CLICK);
+                    let resp = crate::craftpress::press_sense(ui, Id::new(("kitchain_page", d.uid, k)), ar, "Chain Page", Sense::CLICK);
                     p.rect_filled(ar, crate::theme::rr(1.0), if resp.hovered() && can { crate::theme::g(70) } else { crate::theme::g(50) });
                     p.text(ar.center(), Align2::CENTER_CENTER, glyph, tiny(), if can { TEXT() } else { DIM() });
                     if resp.clicked() && can {
@@ -324,7 +324,7 @@ impl App {
                 let mut cx = rr.left() + 3.0;
                 // name: the pad's colour band, lit when selected
                 let nr = Rect::from_min_size(pos2(cx - 2.0, rr.top()), vec2(106.0, rr.height()));
-                let nresp = ui.interact(nr, Id::new(("kitchain", d.uid, i)), Sense::CLICK);
+                let nresp = crate::craftpress::press_sense(ui, Id::new(("kitchain", d.uid, i)), nr, "Chain", Sense::CLICK);
                 let band = if sel { PAD_SEL() } else { CHAIN_BAND() };
                 p.rect_filled(nr, crate::theme::rr(1.0), band);
                 p.with_clip_rect(nr.shrink(1.0)).text(pos2(nr.left() + 4.0, nr.center().y), Align2::LEFT_CENTER, pad_name(d, i).unwrap_or_default(), tiny(), crate::theme::on_fill(band));
@@ -342,7 +342,7 @@ impl App {
                 cx += 54.0;
                 // choke group: None or 1..16
                 let fr = field(cx, 54.0);
-                let cresp = ui.interact(fr, Id::new(("kitchoke", d.uid, i)), Sense::CLICK);
+                let cresp = crate::craftpress::press_sense(ui, Id::new(("kitchoke", d.uid, i)), fr, "Choke", Sense::CLICK);
                 p.rect_filled(fr, crate::theme::rr(1.0), crate::theme::g(28));
                 let label = if mix.choke == 0 { "None".to_string() } else { mix.choke.to_string() };
                 p.text(pos2(fr.left() + 4.0, fr.center().y), Align2::LEFT_CENTER, label, tiny(), TEXT());
@@ -384,7 +384,7 @@ impl App {
                 // mute and solo
                 for k in 0..2 {
                     let br = Rect::from_min_size(pos2(cx, rr.top()), vec2(20.0, rr.height()));
-                    let resp = ui.interact(br, Id::new(("kitms", d.uid, i, k)), Sense::CLICK);
+                    let resp = crate::craftpress::press_sense(ui, Id::new(("kitms", d.uid, i, k)), br, "Pad Mute or Solo", Sense::CLICK);
                     let on = if k == 0 { !mix.mute } else { mix.solo };
                     let bf = if on { if k == 0 { ACCENT() } else { SOLO() } } else { crate::theme::g(50) };
                     p.rect_filled(br, crate::theme::rr(1.0), bf);
@@ -429,7 +429,7 @@ impl App {
                     p.rect_filled(chip, crate::theme::rr(2.0), if editing { crate::theme::g(76) } else { crate::theme::g(56) });
                     let dot = pos2(chip.left() + 7.0, chip.center().y);
                     p.circle_filled(dot, 3.5, if dv.on { ACCENT() } else { crate::theme::g(90) });
-                    let onr = ui.interact(Rect::from_center_size(dot, vec2(12.0, 14.0)), Id::new(("kitret_on", d.uid, k, j)), Sense::CLICK);
+                    let onr = crate::craftpress::press_sense(ui, Id::new(("kitret_on", d.uid, k, j)), Rect::from_center_size(dot, vec2(12.0, 14.0)), "Return On", Sense::CLICK);
                     // (by the effect's id: the edited kit's chains may have moved this pass -
                     // #626, as #530 for the pads)
                     if onr.clicked()
@@ -438,7 +438,7 @@ impl App {
                             *changed = true;
                         }
                     p.with_clip_rect(chip.shrink(1.0)).text(pos2(chip.left() + 13.0, chip.center().y), Align2::LEFT_CENTER, &name, tiny(), if dv.on { TEXT() } else { DIM() });
-                    let r = ui.interact(Rect::from_min_max(pos2(chip.left() + 12.0, chip.top()), chip.max), Id::new(("kitret", d.uid, k, j)), Sense::CLICK);
+                    let r = crate::craftpress::press_sense(ui, Id::new(("kitret", d.uid, k, j)), Rect::from_min_max(pos2(chip.left() + 12.0, chip.top()), chip.max), "Return", Sense::CLICK);
                     if r.clicked() {
                         self.kit_fx_edit = if editing { None } else { Some((d.uid, dv.uid)) };
                     }
@@ -452,7 +452,7 @@ impl App {
                     fx_x = chip.right() + 3.0;
                 }
                 let ab = Rect::from_min_size(pos2(fx_x, row.top()), vec2(18.0, 16.0));
-                let ar = ui.interact(ab, Id::new(("kitret_add", d.uid, k)), Sense::CLICK);
+                let ar = crate::craftpress::press_sense(ui, Id::new(("kitret_add", d.uid, k)), ab, "Add Return Effect", Sense::CLICK);
                 p.rect_filled(ab, crate::theme::rr(2.0), if ar.hovered() { crate::theme::g(76) } else { crate::theme::g(56) });
                 p.text(ab.center(), Align2::CENTER_CENTER, "+", FontId::proportional(12.0), TEXT());
                 self.hint(&ar, "Add Return Effect", "Puts an effect on this return chain; turn up a pad's Send in its pad panel to feed it.");
@@ -516,14 +516,14 @@ impl App {
                     p.rect_filled(cr, crate::theme::rr(2.0), if editing { crate::theme::g(76) } else { crate::theme::g(56) });
                     let dot = pos2(cr.left() + 7.0, cr.center().y);
                     p.circle_filled(dot, 3.5, if dv.on { ACCENT() } else { crate::theme::g(90) });
-                    let onr = ui.interact(Rect::from_center_size(dot, vec2(12.0, 14.0)), Id::new(("kitfx_on", d.uid, i, k)), Sense::CLICK);
+                    let onr = crate::craftpress::press_sense(ui, Id::new(("kitfx_on", d.uid, i, k)), Rect::from_center_size(dot, vec2(12.0, 14.0)), "Effect On", Sense::CLICK);
                     if onr.clicked()
                         && let Some(x) = nd.chains.iter_mut().flat_map(|c| c.devices.iter_mut()).find(|x| x.uid == dv.uid) {
                             x.on = !dv.on;
                             *changed = true;
                         }
                     p.with_clip_rect(cr.shrink(1.0)).text(pos2(cr.left() + 13.0, cr.center().y), Align2::LEFT_CENTER, &name, tiny(), if dv.on { TEXT() } else { DIM() });
-                    let r = ui.interact(Rect::from_min_max(pos2(cr.left() + 12.0, cr.top()), cr.max), Id::new(("kitfx", d.uid, i, k)), Sense::CLICK);
+                    let r = crate::craftpress::press_sense(ui, Id::new(("kitfx", d.uid, i, k)), Rect::from_min_max(pos2(cr.left() + 12.0, cr.top()), cr.max), "Effect", Sense::CLICK);
                     if r.clicked() {
                         self.kit_fx_edit = if editing { None } else { Some((d.uid, dv.uid)) };
                     }
@@ -559,7 +559,7 @@ impl App {
                 self.hint(&sr, &format!("Send {lab}"), "How much of this pad goes to the kit's return chain (shown under the chain list). Drag up or down; double-click for none.");
             }
             let ab = Rect::from_min_size(pos2(fx_x, fx_y), vec2(18.0, 16.0));
-            let ar = ui.interact(ab, Id::new(("kitfx_add", d.uid, i)), Sense::CLICK);
+            let ar = crate::craftpress::press_sense(ui, Id::new(("kitfx_add", d.uid, i)), ab, "Add Pad Effect", Sense::CLICK);
             p.rect_filled(ab, crate::theme::rr(2.0), if ar.hovered() { crate::theme::g(76) } else { crate::theme::g(56) });
             p.text(ab.center(), Align2::CENTER_CENTER, "+", FontId::proportional(12.0), TEXT());
             self.hint(&ar, "Add Pad Effect", "Puts an audio effect on this pad only (a reverb on the snare, a filter on the hats...); the pad plays through its effects before it joins the others.");
@@ -704,7 +704,7 @@ impl App {
             // the choke group, as a small box at the end of the knob row
             let cb = Rect::from_min_size(pos2(pr.left() + 6.0 + 3.0 * 70.0, ky + 18.0), vec2(64.0, 18.0));
             p.text(pos2(cb.center().x, ky + 6.0), Align2::CENTER_CENTER, "Choke", tiny(), DIM());
-            let cresp = ui.interact(cb, Id::new(("kitpanelchoke", d.uid, i)), Sense::CLICK);
+            let cresp = crate::craftpress::press_sense(ui, Id::new(("kitpanelchoke", d.uid, i)), cb, "Choke", Sense::CLICK);
             p.rect_filled(cb, crate::theme::rr(2.0), crate::theme::g(28));
             p.text(cb.center(), Align2::CENTER_CENTER, if mix.choke == 0 { "None".to_string() } else { format!("Group {}", mix.choke) }, tiny(), TEXT());
             if let Some(g) = choke_menu(&cresp, mix.choke) {

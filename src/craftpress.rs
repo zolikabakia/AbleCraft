@@ -121,6 +121,12 @@ pub fn press(ui: &mut egui::Ui, id: egui::Id, area: Rect, name: &str, kind: Kind
     }
     target.show(&mut child)
 }
+/// `press` for a call that had `ui.interact(area, id, sense)`: a button named `name`, sensing
+/// drags when `sense` did.
+pub fn press_sense(ui: &mut egui::Ui, id: egui::Id, area: Rect, name: &str, sense: egui::Sense) -> egui::Response {
+    press(ui, id, area, name, Kind::Button, None, sense.senses_drag())
+}
+
 
 /// A press target answers as `ui.interact` did - a click, a double-click, a right-click (the
 /// context menus hang on it), a drag where asked, the hover the caller paints from - is named

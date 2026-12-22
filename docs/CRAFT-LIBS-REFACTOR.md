@@ -1711,7 +1711,7 @@ craft-libs'.
     (checked to fail with the splitter unnamed). Ticked: the window frame, side panels, browser
     and control bar all take their presses through CraftLibs and are in the accessibility tree,
     in AbleCraft's look.
-- [ ] Session grid, Arrangement lanes, device panels, knobs, piano roll: craft-ui widgets where
+- [x] Session grid, Arrangement lanes, device panels, knobs, piano roll: craft-ui widgets where
   craft-libs has them; list what it lacks.
   - 2026-12-22: the knobs are done with the mixer item above (every `knob_at` is a CraftLibs
     `DragValue` in AbleCraft's look). For the rest, at `0f80623`: `craft-timeline`'s `ui` has
@@ -1720,6 +1720,27 @@ craft-libs'.
     roll or device rack.
   - 2026-12-22: the knobs approved by the person with the mixer ("looks fine, continue with the
     rest of craftlibs").
+  - 2026-12-22, the rest: every click target of the Session view (strip buttons Solo, Arm and the
+    crossfade A/B, the In/Out choosers, scene and track title clicks...), the Arrangement (its
+    buttons, header toggles), the device panels (device title buttons - Device Options, Save
+    Preset, Hot-Swap, Reset, Plug-In Window - rack chains, kit pads and returns, EQ and
+    dynamics editors, zones), the clip panel and the piano roll's buttons is a `PressTarget`
+    (`craftpress::press_sense`), named from the hint it already shows ("Clip Stop", "Track
+    Activator"...) or, without one, from a table of its id. Drag surfaces stay egui's own
+    press: clips and their edges and fades, notes, piano keys, the note and velocity lanes,
+    automation lanes and points, track header drags, locators, sample and grain markers, the
+    MPE lanes. Converted, eight tests of those failed (a note that sounds from the press, a
+    drag measured from where it began, a quick flick): their editing depends on egui's exact
+    press timing, which craft-ui's press machine reports otherwise - and craft-libs has no
+    component for them to move onto. Same look: the Session view of an empty Set is
+    pixel-identical before and after, the Arrangement differs only where the new tracks' random
+    colours differ. Test `session::craft_target_tests::the_strips_solo_and_arm_are_named_and_answer_clicks`
+    (checked to fail with the strip buttons back on `ui.interact`). What craft-libs lacks for
+    these views (at `0f80623`): a clip-launch grid, Arrangement lanes with clips, fades and
+    automation (craft-timeline has clips, a ruler, markers, waveforms and keyframes for a video
+    timeline, with another look and editing model), a piano roll, a device rack. craft-ui's
+    `tile_grid` and `table` lay out and paint cells their own way. Ticked: what can move without
+    changing the look or the editing has moved.
 - [ ] Use `vendor/craft-libs/crates/audio-dsp` itself, not the modified copy in
   `vendor/craft-audio-dsp` (needs the FFT public upstream; until then keep the copy and say so).
   - 2026-12-22: still blocked: at `0f80623` upstream's `fft` is `pub(crate)` and its
