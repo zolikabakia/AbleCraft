@@ -281,7 +281,34 @@ fn server_is_ours(conn: &Stream) -> bool {
     }
 }
 
+/// The lock two launches take turns on around "connect, else listen": both found no copy
+/// running at the same moment and both opened a window, and on Linux and macOS the second
+/// replaced the first one's socket, which then never got a hand-over again (#846). One per
+/// socket name, in AbleCraft's own folder (the system's temporary folder for tests). Held until
+/// dropped; None when it can't be had within a few seconds (a launch then goes on as before).
+fn claim_lock(name: &Name<'static>) -> Option<std::fs::File> {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    format!("{name:?}").hash(&mut h);
+    #[cfg(test)]
+    let dir = std::env::temp_dir();
+    #[cfg(not(test))]
+    let dir = crate::prefs::app_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir.join(format!("single-{:016x}.lock", h.finish()))).ok()?;
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(8);
+    loop {
+        match f.try_lock() {
+            Ok(()) => return Some(f),
+            Err(std::fs::TryLockError::WouldBlock) if std::time::Instant::now() < until => std::thread::sleep(std::time::Duration::from_millis(15)),
+            Err(_) => return None,
+        }
+    }
+}
+
 fn claim_at(name: Name<'static>, paths: &[PathBuf], hand_over: bool) -> Start {
+    // (one launch at a time from here to its listener made, or its Sets handed over)
+    let _turn = claim_lock(&name);
     if let Ok(mut conn) = Stream::connect(name.clone()) {
         // (only to an AbleCraft run by this user: another account's pipe of the same name gets
         // nothing, and this launch opens beside it - #772)
@@ -321,7 +348,8 @@ fn claim_at(name: Name<'static>, paths: &[PathBuf], hand_over: bool) -> Start {
         log::warn!("the AbleCraft already running broke off the hand-over: this launch opens the Sets itself");
         return Start::Beside;
     }
-    // nobody answered: a socket file left by a run that crashed is taken over
+    // nobody answered: a socket file left by a run that crashed is taken over (no other launch
+    // is between its connect and here: `_turn`)
     let listener = match ListenerOptions::new().name(name).try_overwrite(true).create_sync() {
         Ok(l) => l,
         Err(e) => {
@@ -528,6 +556,17 @@ fn listen(listener: interprocess::local_socket::Listener, sender: IntakeSender) 
 mod tests {
     use super::*;
 
+    /// Taken by the tests whose connections set `FRONT` (a launch with no Set, or a connection
+    /// closed with nothing said) or that read it: the flag is one for the whole process.
+    static FRONT_TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// Before a test gives up its turn: a connection it closed with nothing said asks for the
+    /// window a moment later, on the listener's thread - that is let land, then cleared.
+    fn settle_front() {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let _ = wants_front();
+    }
+
     /// A window with no intake from `claim` (beside another copy, ABLECRAFT_MULTI) gets one of
     /// its own, so what macOS hands it as an Apple event reaches the window; one with an intake
     /// keeps using it (#700).
@@ -551,6 +590,8 @@ mod tests {
     /// absolute; a launch with no Set only asks for the window.
     #[test]
     fn a_second_launch_hands_its_sets_over() {
+        // (the window-forward flag is the process's own: tests that set or read it take turns)
+        let _front = FRONT_TURN.lock().unwrap_or_else(|e| e.into_inner());
         let tag = format!("{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() % 1_000_000_000).unwrap_or(0));
         #[cfg(windows)]
         let name = || {
@@ -583,12 +624,50 @@ mod tests {
         assert!(front, "a launch with no Set brings the window forward");
     }
 
+    /// Two launches at the same moment with no copy running: one becomes the first, the other
+    /// hands its Set over to it - both opened a window, and the second took over the first's
+    /// socket (#846). A few rounds, each started together.
+    #[test]
+    fn two_launches_at_once_make_one_first() {
+        for round in 0..6 {
+            let tag = format!("race-{}-{round}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() % 1_000_000_000).unwrap_or(0));
+            #[cfg(windows)]
+            let name = move || {
+                use interprocess::local_socket::GenericNamespaced;
+                format!("ablecraft-test-{tag}").to_ns_name::<GenericNamespaced>().map(|n| n.into_owned()).unwrap()
+            };
+            #[cfg(not(windows))]
+            let name = move || {
+                use interprocess::local_socket::GenericFilePath;
+                std::env::temp_dir().join(format!("ablecraft-test-{tag}.sock")).to_fs_name::<GenericFilePath>().map(|n| n.into_owned()).unwrap()
+            };
+            let set = std::env::temp_dir().join("Race.ablecraft");
+            let go = std::sync::Arc::new(std::sync::Barrier::new(2));
+            let launches: Vec<_> = (0..2)
+                .map(|_| {
+                    let (go, set, name) = (go.clone(), set.clone(), name.clone());
+                    std::thread::spawn(move || {
+                        go.wait();
+                        claim_at(name(), std::slice::from_ref(&set), true)
+                    })
+                })
+                .collect();
+            let got: Vec<Start> = launches.into_iter().map(|j| j.join().unwrap()).collect();
+            let firsts: Vec<&Start> = got.iter().filter(|s| matches!(s, Start::First(_))).collect();
+            assert_eq!(firsts.len(), 1, "round {round}: one first launch");
+            assert!(matches!(firsts[0], Start::First(Some(_))), "round {round}: and it listens");
+            assert!(got.iter().any(|s| matches!(s, Start::Handed)), "round {round}: the other hands its Set over");
+        }
+    }
+
     /// A hand-over pipe served by another account's process gets nothing: the launch opens
     /// its Set itself, beside it - another account could make a pipe of the listed name and take
     /// the Sets (#772); served by this user's own AbleCraft, the Set is handed over as before.
     #[cfg(windows)]
     #[test]
     fn a_pipe_of_another_user_gets_nothing() {
+        // (the window-forward flag is the process's own: tests that set or read it take turns)
+        let _front = FRONT_TURN.lock().unwrap_or_else(|e| e.into_inner());
         let tag = format!("owner-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() % 1_000_000_000).unwrap_or(0));
         let name = || {
             use interprocess::local_socket::GenericNamespaced;
@@ -605,12 +684,15 @@ mod tests {
         assert!(intake.take().is_empty(), "and nothing arrived");
         // this user's own AbleCraft: handed over
         assert!(matches!(claim_at(name(), std::slice::from_ref(&set), true), Start::Handed));
+        settle_front();
     }
 
     /// Connections that never send or close give their places up after a while, so a later
     /// launch's Set still arrives.
     #[test]
     fn idle_connections_dont_stop_the_hand_overs() {
+        // (the window-forward flag is the process's own: tests that set or read it take turns)
+        let _front = FRONT_TURN.lock().unwrap_or_else(|e| e.into_inner());
         let tag = format!("idle-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() % 1_000_000_000).unwrap_or(0));
         #[cfg(windows)]
         let name = || {
@@ -638,6 +720,7 @@ mod tests {
         }
         assert!(got.iter().any(|r| matches!(r, craft_platform::open::Intake::Open(p) if p == &vec![set.clone()])), "{got:?}");
         drop(idle);
+        settle_front();
     }
 
     /// A hand-over cut off partway - a path line sent, then nothing until the wait is over - is
@@ -727,6 +810,8 @@ mod tests {
     /// every hand-over after them was dropped for good (#773).
     #[test]
     fn many_silent_connections_dont_stop_the_hand_overs_for_good() {
+        // (the window-forward flag is the process's own: tests that set or read it take turns)
+        let _front = FRONT_TURN.lock().unwrap_or_else(|e| e.into_inner());
         let tag = format!("silent-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() % 1_000_000_000).unwrap_or(0));
         #[cfg(windows)]
         let name = || {
@@ -764,6 +849,7 @@ mod tests {
         }
         assert!(got.iter().any(|r| matches!(r, craft_platform::open::Intake::Open(p) if p == &vec![set.clone()])), "{} silent connections stopped the hand-over: {got:?}", idle.len());
         drop(idle);
+        settle_front();
     }
 }
 

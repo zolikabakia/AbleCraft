@@ -51,10 +51,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 **Fix:** Give the pipe a security descriptor that allows only the current user's SID, and have the client check the server's owner (`GetNamedPipeServerProcessId` plus a token or SID check); or rotate the secret on every start.
 - **Checked 2026-12-22 00:20 UTC (fix run 4 validation, `499a0998`): not proven, held back.** The test's "another user" case (the System process) is turned away because OpenProcess/OpenProcessToken fail in an ordinary run, before any SIDs are compared: with the EqualSid comparison replaced by `true` the test still passes. Taking out the `server_is_ours` call is caught, and the same-user case goes through the real pipe lookup. Still needed: a test where the SID comparison decides (a process of another user that can be opened, or a stand-in SID that differs).
 
-### - [ ] 846. Two AbleCraft launches at the same moment both open a window, and on Linux/macOS the first loses its hand-over socket (Low)
+### - [x] 846. Two AbleCraft launches at the same moment both open a window, and on Linux/macOS the first loses its hand-over socket (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-22 21:10 UTC. `claim_lock`: a per-user lock file (one per socket name, in AbleCraft's folder) that each launch holds from its connect to its listener made or its Sets handed over (`File::try_lock`, waiting up to 8 s, then going on as before). So the second of two launches at once finds the first and hands over instead of opening a window and, on Linux and macOS, replacing the first one's socket (src/single.rs). The tests that close a connection without a word (which asks for the window) or read that process-wide flag now take turns and let it land before giving up their turn (`FRONT_TURN`, `settle_front`): `a_second_launch_hands_its_sets_over` failed when the Single-instance tests ran on their own.
+- **To verify:** `single::tests::two_launches_at_once_make_one_first` (six rounds of two launches started together: one first, listening; the other hands its Set over; fails every time with the lock off).
 
 `src/single.rs:325`: Both launches fail `Stream::connect` and reach `ListenerOptions::new().name(name).try_overwrite(true).create_sync()`. On Unix the second unlinks the first one's socket, so the first window never gets a hand-over again; on Windows the launch that can't create the pipe goes on as `Start::First(None)`. Selecting two Sets in Explorer/Finder with AbleCraft closed starts two processes together.
 
