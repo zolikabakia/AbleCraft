@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(53).md`](../ISSUES(53).md).
+progress and the Work list of every finding are in [`ISSUES(56).md`](../ISSUES(56).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 
@@ -114,3 +114,12 @@ progress and the Work list of every finding are in [`ISSUES(53).md`](../ISSUES(5
 `src/arrange.rs:1990`: `delete_arr_range` and `move_arr_range` walk only `visible_tracks()`; a folded group's members aren't visible and the group holds no clips, so nothing is removed, yet `delete_arr_range` returns true and Delete does nothing at all. Dragging a clip by its title in that range moves nothing of the group either. Came in with #797/#798's fix: held back from the next fix run.
 
 **Fix:** Include a folded group's `group_members` in the range (and in moves), or return false and say so when nothing could be touched.
+
+### - [ ] 826. wait_for_change wakes on an assistant's own launches, transport moves and selections (#497 again) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-22 13:40 UTC, commit `48c78cde` (Cycle 5 medium review, part 2)
+
+`src/mcp_live.rs:1068`: `live_snapshot` leaves out only the assistants' edit steps (`own_edits`); its `playing`, `clips` and `sel` fields also change for `launch`, `transport`, `select` and `run_command`, and a quantized launch starts after the wait began. An assistant that launches scene 2 (queued) and then waits gets "Drums plays scene 2." as if the person did it; one that selects a track and waits gets "The selection moved." at once.
+
+**Fix:** Record the play state, playing clips and selection after each assistant call (including queued launches when they land) and compare with those, or keep a generation counter for what assistants changed. Test: launch + wait and select + wait do not return on the assistant's own change.

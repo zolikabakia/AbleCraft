@@ -1,7 +1,7 @@
 # Code review findings: Security and network
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(53).md`](../ISSUES(53).md).
+progress and the Work list of every finding are in [`ISSUES(56).md`](../ISSUES(56).md).
 
 ### - [x] 6. Access tokens do not come from the system's random source (Low)
 
@@ -26,3 +26,12 @@ practice, but it is not a cryptographic generator.
 `src/netsync.rs:446`: In `run`, `learn()` returns early for a sender outside the local network, but `lock().take(&p)` still runs for that packet, and the `bye` branch removes a peer by id whatever the sender. One forged packet from the internet (tempo 33, a higher stamp, run=false) switches a listening copy to 33 BPM and, with Start/Stop Sync on, stops it; a copy still joining takes the forged stamp up to MAX_STAMP; a forged `bye` with a real peer's id drops that peer. `a_public_sender_adds_no_peer_and_no_gossip` covers only `learn`. Found again after #26's fix: held back from the next fix run.
 
 **Fix:** Skip the whole packet (`take` and `bye` too) when `from` is not a local address, with the same `local_ip` check `learn` uses.
+
+### - [ ] 825. A second AbleCraft copy marks the plug-in another copy is scanning as hung and skips it until Rescan (came in with #652's scan marker) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-22 13:40 UTC, commit `48c78cde` (Cycle 5 medium review, part 2)
+
+`src/plugins.rs:198`: `guard_scans` → `scan_guard::take_hung` reads the shared `plugin-scan-*.loading` marker in the app folder and cannot tell a scan in another live process from one that crashed, so it adds that bundle to `plugin-skip.json` and deletes the marker. Copy A scans Foo.vst3 on first start; copy B starts (the Network Sync setup) and loads or scans a plug-in: Foo is skipped from then on.
+
+**Fix:** Write the owner's process id (or hold a lock file) in the marker and take it as hung only when that process is gone. Test: a marker owned by a live process is left alone; one owned by a gone process is taken.
