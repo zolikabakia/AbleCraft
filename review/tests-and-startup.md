@@ -27,10 +27,12 @@ result is returned or logged, and buffered log lines can be lost.
 **Fix:** Start logging only after `single::claim` returns First or Beside, and for Mode::Mcp only when it serves on its own.
 - **Re-checked 2026-12-20 21:20 UTC (validation of fix run 1, `6800a772`):** the helper is proven (removing `Mode::Window | Mode::Mcp(_)` from `logs_from_the_start` fails the test), but the later `start_logging()` calls in `main()` are not covered by any test; the by-hand check with logs on is still needed.
 
-### - [ ] 820. The stress and torture runs remove and move devices without the app's cleanup, so they test Sets the app can't make (Medium)
+### - [x] 820. The stress and torture runs remove and move devices without the app's cleanup, so they test Sets the app can't make (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 11:35 UTC, commit `293462b9` (Cycle 4 medium review, part 7)
+- **Fixed:** 2026-12-22 12:08 UTC. The runs' device edits clean up as the app does: "remove a device" (`edit`), "move a device to another track" and "take an effect out" (`torture_edit`) call `model::forget_devices` with `device_uids_deep` on the track the device left, so its lanes, clip envelopes and modulator targets go; a modulator moved to another track keeps only targets on its new track (`aim_only_at`; the app has no such move, so it can't leave a far target) (`src/stress.rs`).
+- **To verify:** `stress::tests::the_runs_device_edits_leave_nothing_aimed_at_a_device_gone` (400 seeds of both edit sets; fails with the cleanups off: a moved modulator still aims at a device on its old track).
 
 `src/stress.rs:541`: `torture_edit` (a device moved to another track, an effect taken out) clears only the track's `auto` lanes, and `edit` case 6 clears nothing: clip envelopes and modulator targets pointing at the device stay behind. The app cleans these up with `model::forget_devices`. A modulator on track A targeting a Reverb that is moved to track B keeps targeting it; the run then checks a Set the app could never make, which can report a false problem or hide a real one.
 

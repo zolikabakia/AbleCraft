@@ -238,7 +238,11 @@ fn edit(s: &mut Song, d: &mut Dice, kinds: &[&'static str]) -> &'static str {
             let i = d.below(nt);
             let nd = s.tracks[i].devices.len();
             if nd > 0 {
-                s.tracks[i].devices.remove(d.below(nd));
+                // (what was aimed at it goes too - its lanes, clip envelopes and modulator
+                // targets, inside racks as well - as the app's own delete does: left behind they
+                // made a Set the app can't make - #820)
+                let gone = crate::model::device_uids_deep(&s.tracks[i].devices.remove(d.below(nd)));
+                crate::model::forget_devices(&mut s.tracks[i], &gone);
             }
             "remove a device"
         }
@@ -476,6 +480,19 @@ fn swap_scenes(s: &mut Song, a: usize, b: usize) {
 
 /// Mostly reordering: tracks, devices (in a chain and between tracks), scenes and clips; with
 /// effects added and taken out, controls moved, tempo and loop changed. Returns the edit's name.
+/// Keeps the modulator targets of `d` (and of the devices inside it) that are among `keep`.
+fn aim_only_at(d: &mut crate::model::Device, keep: &[u64]) {
+    if d.mod_target.is_some_and(|m| !keep.contains(&m.0)) {
+        d.mod_target = None;
+    }
+    d.mod_more.retain(|m| keep.contains(&m.0));
+    for c in d.chains.iter_mut().chain(d.kit_returns.iter_mut()) {
+        for x in c.devices.iter_mut() {
+            aim_only_at(x, keep);
+        }
+    }
+}
+
 fn torture_edit(s: &mut Song, d: &mut Dice, effects: &[&'static str]) -> &'static str {
     let nt = s.tracks.len();
     match d.below(14) {
@@ -501,8 +518,16 @@ fn torture_edit(s: &mut Song, d: &mut Dice, effects: &[&'static str]) -> &'stati
             let k = d.below(s.tracks[a].devices.len().max(1));
             if a != b && s.tracks[a].devices.get(k).is_some_and(|x| !x.is_instrument() && !crate::fx::is_midi_fx(&x.kind)) {
                 let dev = s.tracks[a].devices.remove(k);
-                // (its automation stays behind: the lanes would point at a device that left)
-                s.tracks[a].auto.retain(|l| !matches!(l.target, AutoTarget::Device { dev: u, .. } if u == dev.uid));
+                // (what was aimed at it on the track it left goes - its lanes, clip envelopes and
+                // modulator targets - as the app's own move does; clearing only the lanes left the
+                // rest aimed at a device that left - #820)
+                crate::model::forget_devices(&mut s.tracks[a], &crate::model::device_uids_deep(&dev));
+                // (and a modulator moved keeps only the targets on its new track: those it left
+                // behind are devices it can no longer reach - #820)
+                let mut dev = dev;
+                let mut here: Vec<u64> = s.tracks[b].devices.iter().flat_map(crate::model::device_uids_deep).collect();
+                here.extend(crate::model::device_uids_deep(&dev));
+                aim_only_at(&mut dev, &here);
                 let at = d.below(s.tracks[b].devices.len() + 1);
                 s.tracks[b].devices.insert(at, dev);
             }
@@ -539,8 +564,9 @@ fn torture_edit(s: &mut Song, d: &mut Dice, effects: &[&'static str]) -> &'stati
         9 if nt > 0 => {
             let t = &mut s.tracks[d.below(nt)];
             if let Some(k) = t.devices.iter().position(|x| !x.is_instrument()) {
-                let gone = t.devices.remove(k);
-                t.auto.retain(|l| !matches!(l.target, AutoTarget::Device { dev: u, .. } if u == gone.uid));
+                let gone = crate::model::device_uids_deep(&t.devices.remove(k));
+                // (its lanes, clip envelopes and the modulators aimed at it go too - #820)
+                crate::model::forget_devices(t, &gone);
             }
             "take an effect out"
         }
@@ -980,6 +1006,91 @@ pub fn run() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Each track's devices (inside racks too), by the track's id.
+    fn devices_by_track(s: &Song) -> std::collections::HashMap<u64, Vec<u64>> {
+        s.tracks.iter().map(|t| (t.uid, t.devices.iter().flat_map(crate::model::device_uids_deep).collect())).collect()
+    }
+
+    /// What the app never leaves: a modulator aimed at a device not on its track, or anything on
+    /// a track - its lanes, its clips' envelopes, its modulators - still aimed at a device that
+    /// left that track since `before`. (A clip moved to another track keeps envelopes aimed at
+    /// devices of its old one, doing nothing - the app does that too, so it isn't counted.)
+    fn dangling(before: &std::collections::HashMap<u64, Vec<u64>>, s: &Song) -> Vec<String> {
+        let mut out = vec![];
+        for t in &s.tracks {
+            let here: Vec<u64> = t.devices.iter().flat_map(crate::model::device_uids_deep).collect();
+            let left: Vec<u64> = before.get(&t.uid).map(|b| b.iter().copied().filter(|u| !here.contains(u)).collect()).unwrap_or_default();
+            let mut t2 = t.clone();
+            crate::model::every_lane_list(&mut t2, &mut |lanes| {
+                for l in lanes.iter() {
+                    if let crate::model::AutoTarget::Device { dev, .. } = l.target
+                        && left.contains(&dev) {
+                            out.push(format!("{}: a lane or envelope still aimed at {dev}, which left", t.name));
+                        }
+                }
+            });
+            fn mods(ds: &[crate::model::Device], here: &[u64], name: &str, out: &mut Vec<String>) {
+                for d in ds {
+                    for m in d.mod_target.iter().chain(d.mod_more.iter()) {
+                        if !here.contains(&m.0) {
+                            out.push(format!("{name}: a modulator aimed at {}", m.0));
+                        }
+                    }
+                    for c in d.chains.iter().chain(d.kit_returns.iter()) {
+                        mods(&c.devices, here, name, out);
+                    }
+                }
+            }
+            mods(&t.devices, &here, &t.name, &mut out);
+        }
+        out
+    }
+
+    /// The stress and torture runs' device edits - remove a device, move one to another track,
+    /// take an effect out - leave nothing aimed at a device that left, as the app's own edits
+    /// do (#820: only the track's lanes were cleared, or nothing, so the runs checked Sets the
+    /// app can't make).
+    #[test]
+    fn the_runs_device_edits_leave_nothing_aimed_at_a_device_gone() {
+        let make = || {
+            let mut s = Song::empty();
+            for k in 0..4 {
+                let i = s.add_track(TrackKind::Midi, k);
+                let synth = s.device("subtractive_synth").unwrap();
+                let rev = s.device("plate_reverb").unwrap();
+                let mut lfo = s.device("mod_lfo").unwrap();
+                lfo.mod_target = Some((rev.uid, 0));
+                let target = crate::model::AutoTarget::Device { dev: rev.uid, param: 0 };
+                let lane = || crate::model::AutoLane { target, points: vec![crate::model::AutoPoint { beat: 0.0, value: 0.3, curve: 0.0 }], unlinked: 0.0 };
+                let mut c = crate::model::Clip::midi("c", [0, 0, 0], 4.0);
+                c.envelopes = vec![lane()];
+                let t = &mut s.tracks[i];
+                t.devices = vec![synth, rev, lfo];
+                t.auto = vec![lane()];
+                t.slots[0] = Some(c);
+            }
+            s.fix();
+            s
+        };
+        let s0 = make();
+        assert!(dangling(&devices_by_track(&s0), &s0).is_empty(), "the Set made is sound to begin with");
+        let mut seen = std::collections::BTreeSet::new();
+        for seed in 1..400u64 {
+            let mut s = make();
+            let mut d = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+            for _ in 0..6 {
+                let before = devices_by_track(&s);
+                let what = if seed % 2 == 0 { edit(&mut s, &mut d, &["plate_reverb"]) } else { torture_edit(&mut s, &mut d, &["plate_reverb"]) };
+                let bad = dangling(&before, &s);
+                assert!(bad.is_empty(), "after \"{what}\" (seed {seed}): {bad:?}");
+                seen.insert(what);
+            }
+        }
+        for k in ["remove a device", "move a device to another track", "take an effect out"] {
+            assert!(seen.contains(k), "the runs tried \"{k}\": {seen:?}");
+        }
+    }
 
     /// Everything at once, small enough for every test run: a Set under a pile of effects,
     /// reordered, undone and redone round after round while the transport is hammered, blocks
