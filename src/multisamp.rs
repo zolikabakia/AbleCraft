@@ -100,9 +100,19 @@ struct Voice {
     t: f64,
     ga: [f64; 2],
     gage: u32,
-    /// the sample it was started on (its address): when the zones are sent again and its zone
-    /// now holds another sample, it stops - otherwise it plays on through the change
+    /// the sample it was started on (its address) and the part of it its zone played: when the
+    /// zones are sent again it finds its zone by these (`rebind_voices`), not by its number -
+    /// slices share one sample, and after one was deleted the number led to another (#807)
     src: usize,
+    start: usize,
+    end: usize,
+    loop_start: usize,
+    looped: bool,
+}
+
+/// A sample's address, as a voice keeps it.
+fn addr(s: &Arc<dyn SampleSource>) -> usize {
+    Arc::as_ptr(s) as *const () as usize
 }
 
 pub struct MultiSampler {
@@ -120,11 +130,13 @@ pub struct MultiSampler {
     pedal_held: Vec<u8>,
     /// the Set's tempo (warped zones follow it)
     tempo: f64,
+    /// the zones were sent again: the voices find their zones before the next block
+    rebind: bool,
 }
 
 impl MultiSampler {
     pub fn new() -> Self {
-        Self { p: Params::new(&MS_INFO), sr: 48000.0, zones: vec![], old_zones: vec![], target: 0, v: [Voice::default(); VOICES], events: Vec::with_capacity(EVENTS_MAX), pedal: false, pedal_held: Vec::with_capacity(128), tempo: 120.0 }
+        Self { p: Params::new(&MS_INFO), sr: 48000.0, zones: vec![], old_zones: vec![], target: 0, v: [Voice::default(); VOICES], events: Vec::with_capacity(EVENTS_MAX), pedal: false, pedal_held: Vec::with_capacity(128), tempo: 120.0, rebind: false }
     }
     fn g(&self, id: &str) -> f32 {
         self.p.get(id).unwrap_or(0.0)
@@ -153,12 +165,39 @@ impl MultiSampler {
             let step = 2f64.powf(semis / 12.0) * src.sample_rate().max(1.0) as f64 / self.sr as f64;
             let gain = z.gain * velg;
             // a free voice, else the oldest
-            let src = Arc::as_ptr(src) as *const () as usize;
+            let src = addr(src);
             let k = self.v.iter().position(|v| !v.on).unwrap_or_else(|| (0..VOICES).max_by_key(|&i| self.v[i].age).unwrap_or(0));
-            self.v[k] = Voice { on: true, held: true, note, zone: zi, pos: 0.0, step, gain, stage: 1, env: 0.0, age: 0, warp: z.warp, t: 0.0, ga: [0.0; 2], gage: 0, src };
+            self.v[k] = Voice { on: true, held: true, note, zone: zi, pos: 0.0, step, gain, stage: 1, env: 0.0, age: 0, warp: z.warp, t: 0.0, ga: [0.0; 2], gage: 0, src, start: z.start, end: z.end, loop_start: z.loop_start, looped: z.looped };
         }
         // (a key struck again under the pedal is a new note: pedal-up doesn't end it)
         self.pedal_held.retain(|&n| n != note);
+    }
+    /// After the zones were sent again (`zone_clear`), each sounding voice finds its zone: the
+    /// one at its number if it still plays the voice's sample and part, else the first that
+    /// does (over the voice's key first); with as many zones as before and the same sample at
+    /// its number, that zone was edited and the voice plays on with it; else its zone is gone
+    /// and it stops (#807). No memory asked for; voices times zones, once after a re-send.
+    fn rebind_voices(&mut self) {
+        self.rebind = false;
+        let same_count = self.zones.len() == self.old_zones.len();
+        let zones = &self.zones;
+        for v in self.v.iter_mut().filter(|v| v.on) {
+            let ours = |z: &ZoneRt| z.sample.as_ref().is_some_and(|s| addr(s) == v.src) && z.start == v.start && z.end == v.end && z.loop_start == v.loop_start && z.looped == v.looped;
+            let keys = |z: &ZoneRt| v.note >= z.lo.min(z.hi) && v.note <= z.hi.max(z.lo);
+            if zones.get(v.zone).is_some_and(ours) {
+                continue;
+            }
+            if let Some(k) = zones.iter().position(|z| ours(z) && keys(z)).or_else(|| zones.iter().position(ours)) {
+                v.zone = k;
+                continue;
+            }
+            match zones.get(v.zone) {
+                Some(z) if same_count && z.sample.as_ref().is_some_and(|s| addr(s) == v.src) => {
+                    (v.start, v.end, v.loop_start, v.looped) = (z.start, z.end, z.loop_start, z.looped);
+                }
+                _ => v.on = false,
+            }
+        }
     }
     /// An event for this block, within the room reserved: past `EVENTS_MAX` in one block the
     /// rest are dropped rather than the list grown on the audio thread (#235).
@@ -220,12 +259,17 @@ impl Plugin for MultiSampler {
         match id {
             "zone_clear" => {
                 // (the zones are sent again whenever one changes - a Tune or Gain dragged while a
-                // chord is held: the voices play on; one whose zone is gone or holds another
-                // sample stops in `process`)
+                // chord is held: the voices play on, each finding its zone again before the next
+                // block, `rebind_voices`; one whose zone is gone stops)
                 // (the zones before are kept, with their samples, until the next time; the two
-                // lists swap, so no memory is asked for once both have grown)
+                // lists swap, so no memory is asked for once both have grown. Voices still to
+                // find their zones from a re-send before find them now, while those live.)
+                if self.rebind {
+                    self.rebind_voices();
+                }
                 std::mem::swap(&mut self.zones, &mut self.old_zones);
                 self.zones.clear();
+                self.rebind = true;
             }
             "target_zone" => self.target = v.max(0.0) as usize,
             "z_lo" => self.zone().map(|z| z.lo = byte(v)).unwrap_or(()),
@@ -259,15 +303,11 @@ impl Plugin for MultiSampler {
         }
     }
     fn set_sample(&mut self, sample: Option<Arc<dyn SampleSource>>) -> bool {
-        let t = self.target;
-        let now = sample.as_ref().map_or(0, |s| Arc::as_ptr(s) as *const () as usize);
+        // (a voice whose sample is gone stops before the next block, `rebind_voices`, while the
+        // sample it played is still alive in `old_zones` and its address can't have been given
+        // to a new one - #510)
         if let Some(z) = self.zone() {
             z.sample = sample;
-            // (a voice of this zone started on another sample stops now, while the one it
-            // played is still alive and its address can't have been given to the new one)
-            for v in self.v.iter_mut().filter(|v| v.on && v.zone == t && v.src != now) {
-                v.on = false;
-            }
         }
         true
     }
@@ -312,6 +352,9 @@ impl Plugin for MultiSampler {
         for c in io.iter_mut() {
             c[..n].fill(0.0);
         }
+        if self.rebind {
+            self.rebind_voices();
+        }
         let sr = self.sr;
         let att = 1.0 / (self.g("attack") * 0.001 * sr).max(1.0);
         let dk = (-1.0 / (self.g("decay") * 0.001 * sr).max(1.0)).exp();
@@ -342,7 +385,7 @@ impl Plugin for MultiSampler {
                     v.on = false;
                     continue;
                 };
-                if Arc::as_ptr(src) as *const () as usize != v.src {
+                if addr(src) != v.src {
                     v.on = false;
                     continue;
                 }
@@ -611,7 +654,53 @@ mod tests {
         assert!(Arc::strong_count(&old) > 1, "the zones before keep their sample");
         let new: Arc<dyn SampleSource> = Arc::new(Buf(vec![0.25; 48_000]));
         m.set_sample(Some(new));
+        // (it stops before the next block plays anything)
+        assert_eq!(block(&mut m), 0.0, "nothing of the old note is heard");
         assert!(!m.v.iter().any(|v| v.on && v.note == 60), "the note stops when its sample is replaced");
+    }
+
+    /// Three slices of one sample (keys 60-62, a quarter second each): a held note on slice 3
+    /// plays on exactly as before when slice 1 is deleted or the slices are reordered, the voice
+    /// now on slice 3's new number - it jumped into another slice, the sample being the same
+    /// (#807).
+    #[test]
+    fn a_held_slice_plays_on_when_other_slices_go_or_move() {
+        let ramp: Arc<dyn SampleSource> = Arc::new(Buf((0..48_000).map(|i| i as f32 / 48_000.0).collect()));
+        let send = |m: &mut MultiSampler, order: &[usize]| {
+            m.set_param("zone_clear", 1.0);
+            for (z, &k) in order.iter().enumerate() {
+                let (a, b) = (k * 12_000, (k + 1) * 12_000);
+                m.set_param("target_zone", z as f32);
+                m.set_sample(Some(ramp.clone()));
+                for (id, v) in [("z_lo", 60 + k), ("z_hi", 60 + k), ("z_root", 60 + k), ("z_start_k", a / 4096), ("z_start_r", a % 4096), ("z_end_k", b / 4096), ("z_end_r", b % 4096)] {
+                    m.set_param(id, v as f32);
+                }
+            }
+        };
+        for (order, now) in [(vec![1usize, 2], 1usize), (vec![2, 0, 1], 0)] {
+            let sampler = || {
+                let mut m = MultiSampler::new();
+                m.prepare(48_000.0, 512, 2);
+                send(&mut m, &[0, 1, 2]);
+                m.note_on(0, 62, 100);
+                m
+            };
+            let (mut reference, mut m) = (sampler(), sampler());
+            let (mut want, mut got) = (vec![], vec![]);
+            for k in 0..16 {
+                if k == 6 {
+                    send(&mut m, &order);
+                }
+                for (s, out) in [(&mut reference, &mut want), (&mut m, &mut got)] {
+                    let mut io = vec![vec![0.0f32; 512]; 2];
+                    s.process(&mut io, 512);
+                    out.extend_from_slice(&io[0]);
+                }
+            }
+            assert!(want.iter().any(|x| x.abs() > 0.1), "the note sounds");
+            assert!(want == got, "slices {order:?}: the held note plays on as it was");
+            assert!(m.v.iter().any(|v| v.on && v.note == 62 && v.zone == now), "slices {order:?}: on slice 3's new number");
+        }
     }
 
     #[test]
