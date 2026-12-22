@@ -117,10 +117,12 @@ anything `set_param` does counts as audio-thread work.
 
 **Fix:** Start the ladder at the first pitch at or above Lowest whose pitch class is `ctx.root`; delete the `let _` line. Test: C major, Lowest 55, I-IV-V-I gives C, F, G, C triads.
 
-### - [ ] 849. Granular: later notes of a chord can go silent once the shared grain pool is full (Medium)
+### - [x] 849. Granular: later notes of a chord can go silent once the shared grain pool is full (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-22 21:24 UTC. `Granular::grain_share`: each sounding voice may hold an equal share of the 256 grains; `spawn` makes none for a voice holding its share (no memory asked for; a voice over its share stops adding until its grains run out). The level is normalised by the grains a voice can have, `sqrt(min(rate x size, share))`, so a capped voice isn't made quieter; an uncapped one is as before (the golden sound test is unchanged) (src/grain.rs).
+- **To verify:** `grain::tests::every_note_of_a_dense_chord_gets_grains` (Density 200 Hz, Grain Size 1000 ms, three notes started a second and 0.3 s apart: each holds at least 60 grains and none more than twice another; on the old code 200, 56 and 0).
 
 `src/grain.rs:887`: All voices share 256 grains (`MAX_GRAINS`) and `spawn` drops a grain when no slot is free. Each voice wants about rate x size grains: at Density 200 Hz and Grain Size 1000 ms the first voice holds about 200, the second about 56, the third none, so that note is silent; levels also stop matching the `sqrt(rate * size)` normalisation.
 

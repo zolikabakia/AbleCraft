@@ -810,8 +810,19 @@ impl Granular {
         self.lfo_phase += lfo_hz * bs;
     }
 
-    /// One new grain for voice `vi`.
+    /// How many grains one voice may hold: an equal share of the pool among the voices
+    /// sounding, so a chord's later notes get theirs (#849: the first note took the whole pool
+    /// at a high Density and long Grain Size, and the third was silent).
+    fn grain_share(&self) -> usize {
+        let sounding = self.voices.iter().filter(|v| v.on).count().max(1);
+        (MAX_GRAINS / sounding).max(1)
+    }
+
+    /// One new grain for voice `vi` (none while it holds its share, `grain_share`).
     fn spawn(&mut self, vi: usize, frames: usize, ssr: f64) {
+        if self.grains.iter().filter(|g| g.on && g.voice == vi).count() >= self.grain_share() {
+            return;
+        }
         let kind = self.kind;
         let (rs, re) = self.region(frames);
         let rl = re - rs;
@@ -1255,13 +1266,15 @@ impl Plugin for Granular {
                     }
                 }
                 let (mut l, mut r) = (0.0f32, 0.0f32);
+                let share = self.grain_share() as f32;
                 for vi in 0..MAX_VOICES {
                     let v = &mut self.voices[vi];
                     if !v.on && acc[vi] == [0.0, 0.0] {
                         continue;
                     }
                     // overlapping grains add up: keep the level steady as rate and size change
-                    let overlap = (v.set.rate * v.set.size).max(1.0).sqrt();
+                    // (as many as overlap, up to the voice's share of the pool - #849)
+                    let overlap = (v.set.rate * v.set.size).min(share).max(1.0).sqrt();
                     let (mut a, mut b) = (acc[vi][0] / overlap, acc[vi][1] / overlap);
                     if self.kind == Kind::Studio {
                         let f = &mut self.vfilt[vi];
@@ -1338,6 +1351,34 @@ mod tests {
 
     /// A voice taken for a new note while all are busy lets go of the grains of the note it
     /// played: none of them goes on at the old pitch with the new note's level (#515).
+    /// A chord played a note at a time at Density 200 Hz and Grain Size 1000 ms: every note gets
+    /// its share of the grains - the first held about 200 of the 256, the second the rest and the
+    /// third none, silent (#849).
+    #[test]
+    fn every_note_of_a_dense_chord_gets_grains() {
+        let mut g = Granular::player();
+        g.prepare(48_000.0, 512, 2);
+        g.set_sample(Some(tone()));
+        g.set_param("size", 1_000.0);
+        g.set_param("density", 200.0);
+        let mut io = vec![vec![0.0f32; 512]; 2];
+        let mut play = |g: &mut Granular, secs: f32| {
+            for _ in 0..(secs * 48_000.0 / 512.0) as usize {
+                g.process(&mut io, 512);
+            }
+        };
+        g.note_on(0, 60, 100);
+        play(&mut g, 1.0);
+        g.note_on(0, 64, 100);
+        play(&mut g, 0.3);
+        g.note_on(0, 67, 100);
+        play(&mut g, 1.2);
+        let per_voice: Vec<usize> = (0..MAX_VOICES).filter(|&vi| g.voices[vi].on).map(|vi| g.grains.iter().filter(|x| x.on && x.voice == vi).count()).collect();
+        assert_eq!(per_voice.len(), 3, "three notes sound");
+        let (lo, hi) = (per_voice.iter().min().copied().unwrap_or(0), per_voice.iter().max().copied().unwrap_or(0));
+        assert!(lo >= 60 && hi <= 2 * lo, "each note has its share of grains: {per_voice:?}");
+    }
+
     #[test]
     fn a_stolen_voice_drops_its_old_grains() {
         let mut g = Granular::player();
