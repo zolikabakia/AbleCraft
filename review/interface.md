@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(59).md`](../ISSUES(59).md).
+progress and the Work list of every finding are in [`ISSUES(61).md`](../ISSUES(61).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 
@@ -134,3 +134,12 @@ progress and the Work list of every finding are in [`ISSUES(59).md`](../ISSUES(5
 `src/app.rs:2362`: `capture_midi` (around line 2362) and `session_record` (around 2390) check only that the track is MIDI and never call `no_clips_here`, which the drop paths call (lines 3204, 3257, 3542). The clip goes into the frozen track's slots; Unfreeze sets `tt.slots = orig.slots` (line 5772) and it disappears without a message. Recording also arms a track that plays only its rendered audio.
 
 **Fix:** Call `self.no_clips_here(ti)` in both before taking a slot (notify and return on a reason); in `capture_midi`'s fallback skip frozen MIDI tracks. Test: Capture MIDI and Session Record on a frozen track add no clip.
+
+### - [ ] 841. An assistant's set_clip_notes with bars on a non-looping clip with an End marker still stops at the old marker (#740 again) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-22 17:20 UTC, commit `8b236911` (Cycle 6 medium review, part 2)
+
+`src/mcp.rs:643`: `bars` sets only `c.length` (and the Arrangement span); `clip_end` returns `end_marker` for a non-looping clip whenever it is above 0. A 1-bar clip whose End marker sits at beat 4, given bars 4 and notes up to beat 15: the reply says it plays 4 bars, but only the first bar sounds.
+
+**Fix:** When `bars` is given and the clip doesn't loop, also set `end_marker` (to 0 or the new length); check every path that sets a clip's length from an assistant (grep `length =` in mcp.rs). Test: the clip above plays its notes up to beat 15.
