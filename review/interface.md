@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(53).md`](../ISSUES(53).md).
+progress and the Work list of every finding are in [`ISSUES(58).md`](../ISSUES(58).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 
@@ -87,3 +87,48 @@ progress and the Work list of every finding are in [`ISSUES(53).md`](../ISSUES(5
 `src/command_run.rs:149`: `playback.play_from_insert` runs `self.stop(); self.play();`, and `App::stop` resets `start_marker` to 0 when the engine is not playing. Stopped with the insert marker at bar 17, Ctrl+Space plays from bar 1; the same through MCP `run_command` and the control channel.
 
 **Fix:** Call `stop()` only while playing, or keep `start_marker` across the stop.
+
+### - [ ] 813. Moving a picked block of Session clips while one plays hands the play state along the block to the wrong clip (came in with #794's fix) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-22 11:00 UTC, commit `5f6a6407` (Cycle 4 medium review, part 6a)
+
+`src/app.rs:3005`: `move_slot_block` calls `carry_play_state` move by move, so a clip moved onto a slot a later move reads from is carried again. Clips in scenes 0-2 picked, scene 0 playing, the block dragged down one: playing.slot goes 1, then 2, then 3, and the engine plays the clip that was in scene 2. Sideways moves through the block's tracks cascade the same way. Came in with #794's fix: held back from the next fix run.
+
+**Fix:** Read every source's play state before moving anything, then apply all moves at once.
+
+### - [ ] 814. An old Shift block of Session slots comes back when its last slot is clicked again, and Delete removes the whole old block (came in with #795's fix) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-22 11:00 UTC, commit `5f6a6407` (Cycle 4 medium review, part 6a)
+
+`src/session.rs:1076`: A plain click on a filled or empty slot and the right-click pick set `sel.clip` but leave `slot_range`; `slot_block()` only checks that `sel.clip` is the range's end slot. Shift-click A1 to C3, plain-click E5, plain-click C3: the 9-slot block is picked again and Delete empties A1..C3. Came in with #795's fix: held back from the next fix run.
+
+**Fix:** Set `slot_range = None` wherever a plain click or right-click picks a single slot.
+
+### - [ ] 815. Session block moves and deletes change clips on frozen tracks, which the Arrangement refuses (#620's rule; came in with #794/#795's fix) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-22 11:00 UTC, commit `5f6a6407` (Cycle 4 medium review, part 6a)
+
+`src/app.rs:3098`: `move_slot_block` only checks that the destination isn't frozen; the slot-block Delete and the single-slot delete never check `frozen`. A block over a frozen track deleted or dragged away removes or moves its clips although its render was made from them; Unfreeze then restores a state that disagrees with the Set. Came in with #794/#795's fix: held back from the next fix run.
+
+**Fix:** Skip or refuse frozen source tracks in `move_slot_block`, the block delete and the single-slot delete, with the Arrangement's notice.
+
+### - [ ] 816. Delete in the Arrangement deletes a Session block that is no longer shown (came in with #795's fix) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-22 11:00 UTC, commit `5f6a6407` (Cycle 4 medium review, part 6a)
+
+`src/app.rs:3097`: `delete_selected` takes the slot block (and a single `ClipSel::Slot`) without checking the view, and a Session pick survives the switch to the Arrangement. Shift-pick A1..B4, Tab to the Arrangement, Delete with no time selection: the hidden Session block is emptied. Came in with #795's fix: held back from the next fix run.
+
+**Fix:** Take the slot-block and single-slot branches only in the Session view, or clear the Session pick on a view switch.
+
+### - [ ] 817. A time selection over a folded group shows its members' clips selected, but Delete and moves leave them and still swallow the key (came in with #797/#798's fix) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-22 11:00 UTC, commit `5f6a6407` (Cycle 4 medium review, part 6a)
+
+`src/arrange.rs:1990`: `delete_arr_range` and `move_arr_range` walk only `visible_tracks()`; a folded group's members aren't visible and the group holds no clips, so nothing is removed, yet `delete_arr_range` returns true and Delete does nothing at all. Dragging a clip by its title in that range moves nothing of the group either. Came in with #797/#798's fix: held back from the next fix run.
+
+**Fix:** Include a folded group's `group_members` in the range (and in moves), or return false and say so when nothing could be touched.

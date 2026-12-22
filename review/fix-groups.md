@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(53).md`](../ISSUES(53).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(58).md`](../ISSUES(58).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-20 21:10 UTC: the open, partly fixed and fixed-but-unverified findings of `ISSUES(53).md` in their groups (fix run 1 marked most of them fixed; 70 of those verified and removed, see `FIXED.md`).
+As of 2026-12-20 21:10 UTC: the open, partly fixed and fixed-but-unverified findings of `ISSUES(58).md` in their groups (fix run 1 marked most of them fixed; 70 of those verified and removed, see `FIXED.md`).
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
@@ -150,3 +150,13 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #810 (Medium - open, waits for the person): Slice to New MIDI Track puts the default MIDI track's effects, level and routing on the slices
 - #811 (Medium - open): Paste Time into a track with no lane for a pasted target ramps after the piece
 - #812 (Medium - open): Consolidating audio under a bent tempo segment renders at a straightened tempo
+
+## 64. Multi-clip picks in Session and Arrangement (5 Medium, held back)
+
+**Shared fix:** one pick state per view: cleared by a single click or a view switch, moved as a whole, refused on frozen tracks, and covering folded groups' members
+
+- #813 (Medium - open, held back): Moving a picked block of Session clips while one plays hands the play state along the block
+- #814 (Medium - open, held back): An old Shift block of Session slots comes back when its last slot is clicked again
+- #815 (Medium - open, held back): Session block moves and deletes change clips on frozen tracks
+- #816 (Medium - open, held back): Delete in the Arrangement deletes a Session block that is no longer shown
+- #817 (Medium - open, held back): A time selection over a folded group shows its members' clips selected, but Delete and moves leave them
