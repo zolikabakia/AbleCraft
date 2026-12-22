@@ -138,7 +138,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** act only on what is complete and still the same: an acknowledged hand-over, a voice's own zone
 
-- #806 (Medium - open): A Set can open twice: a hand-over cut off partway is opened without an acknowledgement, and the new launch opens it too
+- #806 (Medium - fixed, not yet verified): A Set can open twice: a hand-over cut off partway is opened without an acknowledgement, and the new launch opens it too
 - #807 (Medium - open, held back: #510 again): A held Multi Sampler note jumps to another slice when zones sharing one sample are deleted or reordered
 - #808 (Medium - open): The Drum Sampler Kit can panic on the audio thread when a pad's right channel is shorter than its left
 

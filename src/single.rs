@@ -364,6 +364,7 @@ fn acknowledged(conn: Stream) -> bool {
 /// sent. (Read blocking: on Windows a pipe read without waiting can't tell "nothing yet" from
 /// "closed", which would take a slow launch's Sets for a bare "come to the front".)
 fn read_handover(conn: Stream) -> Option<Vec<u8>> {
+    let began = std::time::Instant::now();
     let _ = conn.set_recv_timeout(Some(HANDOVER_WAIT));
     // (line by line, to the END line - then `ACK` is sent back - or the sender closing, as an
     // older AbleCraft does)
@@ -373,10 +374,20 @@ fn read_handover(conn: Stream) -> Option<Vec<u8>> {
     loop {
         let mut line = vec![];
         let room = HANDOVER_MAX.saturating_sub(out.len() as u64);
+        // (only a whole hand-over is opened: one cut off - too long, or a read ended by its time
+        // limit or by `cancel_read` before the END line - opens nothing and gets no ACK, so the
+        // launch, waiting for one, opens its Sets itself; opening what had come made the Set
+        // open twice, here and in the launch - #806)
         if room == 0 {
-            break;
+            return None;
         }
         match std::io::Read::take(&mut r, room).read_until(b'\n', &mut line) {
+            // (the sender closed: an older AbleCraft, which sends no END and waits for no ACK,
+            // closes as soon as it has written; a launch of this version closes without END only
+            // after waiting HANDOVER_WAIT for an ACK in vain - it has opened its Sets itself by
+            // then, so what it sent is cut off too: on Windows a pipe read has no time limit,
+            // and the close was the only end the reader saw - #806)
+            Ok(0) if began.elapsed() >= HANDOVER_WAIT => return None,
             Ok(0) => break,
             Ok(_) => {
                 if line.trim_ascii() == END.as_bytes() {
@@ -385,8 +396,7 @@ fn read_handover(conn: Stream) -> Option<Vec<u8>> {
                 }
                 out.extend_from_slice(&line);
             }
-            Err(_) if out.is_empty() => return None,
-            Err(_) => break,
+            Err(_) => return None,
         }
     }
     if ended {
@@ -618,6 +628,53 @@ mod tests {
         }
         assert!(got.iter().any(|r| matches!(r, craft_platform::open::Intake::Open(p) if p == &vec![set.clone()])), "{got:?}");
         drop(idle);
+    }
+
+    /// A hand-over cut off partway - a path line sent, then nothing until the wait is over - is
+    /// not opened by the running copy: the launch gets no ACK and opens its Set itself, so the
+    /// Set opens once (#806: the running copy opened the part that had come, and the launch
+    /// opened it too).
+    #[test]
+    fn a_hand_over_cut_off_partway_opens_nothing() {
+        let tag = format!("cut-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() % 1_000_000_000).unwrap_or(0));
+        #[cfg(windows)]
+        let name = || {
+            use interprocess::local_socket::GenericNamespaced;
+            format!("ablecraft-test-{tag}").to_ns_name::<GenericNamespaced>().map(|n| n.into_owned()).unwrap()
+        };
+        #[cfg(not(windows))]
+        let name = || {
+            use interprocess::local_socket::GenericFilePath;
+            std::env::temp_dir().join(format!("ablecraft-test-{tag}.sock")).to_fs_name::<GenericFilePath>().map(|n| n.into_owned()).unwrap()
+        };
+        let Start::First(Some(intake)) = claim_at(name(), &[], true) else { panic!("the first launch listens") };
+        let set = std::env::temp_dir().join("Cut Off.ablecraft");
+        let mut conn = Stream::connect(name()).expect("connects");
+        conn.write_all(format!("{}\n", set.display()).as_bytes()).and_then(|_| conn.flush()).expect("writes");
+        // (the launch stalls past the wait, sending no END - then, with no ACK, it gives up, opens
+        // its Set itself and goes: its end of the connection closes)
+        std::thread::sleep(HANDOVER_WAIT + std::time::Duration::from_millis(800));
+        drop(conn);
+        let mut got = vec![];
+        for _ in 0..100 {
+            got.extend(intake.take());
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(!got.iter().any(|r| matches!(r, craft_platform::open::Intake::Open(_))), "nothing cut off is opened: {got:?}");
+        // an older AbleCraft's hand-over - written and closed at once, with no END - still opens
+        let old = std::env::temp_dir().join("Older Launch.ablecraft");
+        let mut conn = Stream::connect(name()).expect("connects");
+        conn.write_all(format!("{}\n", old.display()).as_bytes()).and_then(|_| conn.flush()).expect("writes");
+        drop(conn);
+        let mut got = vec![];
+        for _ in 0..300 {
+            got.extend(intake.take());
+            if !got.is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(got.iter().any(|r| matches!(r, craft_platform::open::Intake::Open(p) if p == &vec![old.clone()])), "an older launch's hand-over opens: {got:?}");
     }
 
     /// More silent connections over time than there may be readers (HANDOVER_THREADS), all
