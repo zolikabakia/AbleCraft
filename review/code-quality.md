@@ -246,10 +246,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** Delete them (and parse_scala with its test asserts unless planned). Check: build and tests.
 
-### - [ ] 888. 'Let go of a switched-off MIDI device' dispatch written three times (Low)
+### - [x] 888. 'Let go of a switched-off MIDI device' dispatch written three times (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-22 23:54 UTC. As the Fix line: one recursive `let_go(dv, evs)` replaces `let_go_rack` and the copied timed/rack branches in the track's MIDI chain, `apply_midi_rack` and `process_rack` (same order, no allocation) (src/engine.rs). Pure cleanup.
+- **To verify:** `a_rack_switched_off_lets_go_of_its_latched_notes`, `stop_silences_an_arpeggiator_on_a_track_and_in_a_rack` and `midi_effects_on_busy_chords_ask_for_no_memory` pass unchanged, with clippy and the full suite.
 
 `src/engine.rs:1862`: The same timed/rack let-go branch at src/engine.rs:1865-1869 (inside let_go_rack), 6210-6216 (apply_midi_rack) and 6319-6325 (process_rack).
 

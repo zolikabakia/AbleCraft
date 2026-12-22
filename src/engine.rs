@@ -1898,13 +1898,16 @@ fn sidechains_deep(devs: &[crate::model::Device]) -> Vec<u64> {
     out
 }
 
-fn let_go_rack(d: &mut DevRt, evs: &mut Vec<Ev>) {
-    for c in d.chains.iter_mut() {
-        for dv in c.devs.iter_mut() {
-            if midi_fx_timed(&dv.kind) {
-                let_go_timed(&mut dv.mfx, evs);
-            } else if !dv.chains.is_empty() {
-                let_go_rack(dv, evs);
+/// A switched-off MIDI device lets go of what it holds: a timed MIDI effect its notes
+/// (`let_go_timed`), a rack every timed effect in its chains, at any depth (#888: written out
+/// at each place a device is skipped).
+fn let_go(dv: &mut DevRt, evs: &mut Vec<Ev>) {
+    if midi_fx_timed(&dv.kind) {
+        let_go_timed(&mut dv.mfx, evs);
+    } else {
+        for c in dv.chains.iter_mut() {
+            for x in c.devs.iter_mut() {
+                let_go(x, evs);
             }
         }
     }
@@ -4366,12 +4369,8 @@ impl Rt {
                     apply_midi_rack(d, &mut tr.events, &song, self.sr, frame0, n);
                     continue;
                 }
-                if !d.on && midi_fx_timed(&d.kind) {
-                    let_go_timed(&mut d.mfx, &mut tr.events);
-                    continue;
-                }
-                if !d.on && !d.chains.is_empty() {
-                    let_go_rack(d, &mut tr.events);
+                if !d.on && (midi_fx_timed(&d.kind) || !d.chains.is_empty()) {
+                    let_go(d, &mut tr.events);
                     continue;
                 }
                 if !d.on || !crate::fx::is_midi_fx(&d.kind) {
@@ -6214,11 +6213,7 @@ fn apply_midi_rack(d: &mut DevRt, events: &mut Vec<Ev>, song: &Song, sr: f32, fr
         }
         for dv in ch.devs.iter_mut() {
             if !dv.on {
-                if midi_fx_timed(&dv.kind) {
-                    let_go_timed(&mut dv.mfx, &mut evs);
-                } else if !dv.chains.is_empty() {
-                    let_go_rack(dv, &mut evs);
-                }
+                let_go(dv, &mut evs);
                 continue;
             }
             if midi_fx_timed(&dv.kind) {
@@ -6323,11 +6318,7 @@ fn process_rack(d: &mut DevRt, events: &[Ev], ctl: &[Ctl], notes: NoteCtx, buf: 
         }
         for dv in ch.devs.iter_mut() {
             if !dv.on {
-                if midi_fx_timed(&dv.kind) {
-                    let_go_timed(&mut dv.mfx, &mut evs);
-                } else if !dv.chains.is_empty() {
-                    let_go_rack(dv, &mut evs);
-                }
+                let_go(dv, &mut evs);
                 continue;
             }
             // a MIDI effect rack in the chain works on the chain's notes for the devices after
