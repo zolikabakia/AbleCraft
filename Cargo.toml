@@ -63,6 +63,9 @@ craft-quit = { path = "vendor/craft-libs/crates/quit", features = ["ui"] }
 # the ArtCraft guidelines' widgets and dialog frame, for AbleCraft's dialogs (src/craftdlg.rs)
 craft-ui = { path = "vendor/craft-libs/crates/ui" }
 craft-ui-panels = { path = "vendor/craft-libs/crates/ui-panels" }
+# the axis craft-ui's drawing primitives take (the level meters' gradient, `craft_ui::primitives::ramp`);
+# already built for craft-ui
+craft-behavior = { path = "vendor/craft-libs/crates/behavior" }
 # the control channel: scripted pictures and input for tests and agents (src/control.rs)
 craft-automation = { path = "vendor/craft-libs/crates/automation", features = ["ui"] }
 # the system: links and Show in Folder (open_external, reveal), the log file and crash log

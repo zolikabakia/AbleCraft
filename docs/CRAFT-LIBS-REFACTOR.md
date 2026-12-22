@@ -1595,6 +1595,23 @@ craft-libs'.
   lines, clip lights, a gradient), so the meters are AbleCraft's own for now (see "Revision").
   To finish: add those to craft-audio's meter upstream, or draw them on CraftLibs' primitives,
   and match today's look.
+  - 2026-12-22 (craft-libs `0f80623`): the bars' gradient is drawn by craft-ui's `ramp` primitive
+    (`craft_ui::primitives::ramp`: one colour strip that keeps inside its rounded outline) instead
+    of AbleCraft's own mesh over a solid rounded cap (`widgets::meter_span`, `meter_ramp_stops`).
+    Same look: before and after screenshots of the mixer with moving levels differ only inside the
+    meters, 2,702 pixels by a shade or two (32 by more than 8 of 255, at the rounded floor of the
+    bars). Test `widgets::meter_tests::the_craft_ramp_gradient_follows_the_meter_scale` (the
+    colour at the bar's top, at -18 dB and at the floor sit where the meter scale puts them;
+    checked to fail with the stops placed straight in dB). New direct dependency `craft-behavior`
+    (the `Axis` the primitive takes; already built for craft-ui). Still AbleCraft's: the two
+    equal halves (`stereo_columns`), the wells, the 6 dB segment lines, the peak-hold lines and
+    the clip lights (plain rects), and the hold and clip timing.
+    What craft-audio's `LevelMeter` still lacks at `0f80623` for this look: two bars of the same
+    whole-pixel width without an edge round each (its `MeterBridge` draws one well with an edge);
+    a gradient through the zone colours (it has flat zone tones, or `MeterLook::Video`'s shading
+    of the good zone only); the average level as a solid bar over a dimmer peak bar; a bent dB
+    scale (its range is straight in dB); a held peak that waits and falls (by design: the app
+    passes the peak; it carries nothing between frames). It has a clip light now, at the bar's end.
 - [ ] Mixer: fader, pan knob, channel strip. Not done: CraftLibs' fader and pan knob were tried
   on 2026-12-13 and undone because they changed the mixer too much ("please revise that"). To
   finish: bring them back only in a form that keeps the mixer's look (AbleCraft's cap, knob and

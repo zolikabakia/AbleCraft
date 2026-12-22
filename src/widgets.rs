@@ -479,48 +479,35 @@ pub fn meter_round(w: f32) -> f32 {
     (w * 0.5).clamp(0.0, 2.0)
 }
 
+/// The stops of the meter's gradient for a bar from the floor up to `hi` dB, as craft-ui's `ramp`
+/// takes them along a top-to-bottom strip: each colour stop of `METER_COLOURS` below `hi` at its
+/// place on the meter scale (0 at the bar's top, at `hi`; 1 at the floor), at `alpha` (255: solid).
+pub fn meter_ramp_stops(hi: f32, alpha: u8) -> Vec<(f32, craft_ui::style::DataColor)> {
+    let t1 = meter_t(hi).clamp(0.0, 1.0);
+    let tint = |db: f32| craft_ui::style::DataColor::new(meter_colour(db).gamma_multiply(alpha as f32 / 255.0));
+    // (the place of a level along the strip: its height on the meter scale, top down)
+    let at = |db: f32| if t1 > 0.0 { 1.0 - meter_t(db) / t1 } else { 1.0 };
+    let mut stops = vec![(0.0, tint(hi))];
+    stops.extend(METER_COLOURS.iter().rev().map(|s| s.0).filter(|&d| d < hi && d > -70.0).map(|d| (at(d), tint(d))));
+    stops.push((1.0, tint(-70.0)));
+    stops
+}
+
 /// Fills `col` from the floor up to level `hi` (dB, on the meter scale), each height in its own
-/// colour (a gradient through `METER_COLOURS`), at `alpha` (255: solid). The bottom corners are
-/// rounded by `round` points, as the bar's well is: the gradient stops two radii above the floor
-/// and a cap with rounded bottom corners fills the rest - two radii tall, as a shape keeps a
-/// corner radius only up to half its height - (they don't overlap, so a see-through bar has no
-/// darker band).
+/// colour (a gradient through `METER_COLOURS`), at `alpha` (255: solid), with the bottom corners
+/// rounded by `round` points as the bar's well is. Drawn by CraftLibs: craft-ui's `ramp`, one
+/// gradient strip that keeps inside its rounded outline (before 2026-12-22: AbleCraft's own mesh
+/// over a solid rounded cap at the floor).
 fn meter_span(p: &egui::Painter, col: Rect, hi: f32, alpha: u8, round: f32) {
     let t1 = meter_t(hi).clamp(0.0, 1.0);
     if t1 <= 0.0 {
         return;
     }
-    let y_of = |t: f32| col.bottom() - t * col.height();
-    let tint = |db: f32| meter_colour(db).gamma_multiply(alpha as f32 / 255.0);
-    let top = y_of(t1);
-    let cap_top = (col.bottom() - 2.0 * round).max(top);
-    // the rounded cap at the floor
-    if col.bottom() > cap_top {
-        let r = round.round().clamp(0.0, 255.0) as u8;
-        let corners = egui::CornerRadius { nw: 0, ne: 0, sw: r, se: r };
-        p.rect_filled(Rect::from_min_max(pos2(col.left(), cap_top), col.max), corners, tint(-70.0));
-    }
-    if cap_top <= top {
-        return;
-    }
-    // the gradient above it
-    let mut mesh = egui::Mesh::default();
-    let floor_db = meter_db((col.bottom() - cap_top) / col.height().max(1e-3));
-    let mut stops: Vec<f32> = vec![floor_db];
-    stops.extend(METER_COLOURS.iter().map(|s| s.0).filter(|&d| d > floor_db && d < hi));
-    stops.push(hi);
-    for w in stops.windows(2) {
-        let (a, b) = (w[0], w[1]);
-        let (ya, yb) = (y_of(meter_t(a)).min(cap_top), y_of(meter_t(b)));
-        let i = mesh.vertices.len() as u32;
-        mesh.colored_vertex(pos2(col.left(), ya), tint(a));
-        mesh.colored_vertex(pos2(col.right(), ya), tint(a));
-        mesh.colored_vertex(pos2(col.right(), yb), tint(b));
-        mesh.colored_vertex(pos2(col.left(), yb), tint(b));
-        mesh.add_triangle(i, i + 1, i + 2);
-        mesh.add_triangle(i, i + 2, i + 3);
-    }
-    p.add(Shape::mesh(mesh));
+    let top = col.bottom() - t1 * col.height();
+    let r = round.round().clamp(0.0, 255.0) as u8;
+    let corners = egui::CornerRadius { nw: 0, ne: 0, sw: r, se: r };
+    let bar = Rect::from_min_max(pos2(col.left(), top), col.max);
+    p.extend(craft_ui::primitives::ramp(bar, corners, &meter_ramp_stops(hi, alpha), craft_behavior::Axis::Y));
 }
 
 /// How long a peak-hold line stays before it falls (seconds), how fast it then falls (dB a
@@ -939,6 +926,32 @@ mod meter_tests {
             let step = [a.r().abs_diff(b.r()), a.g().abs_diff(b.g()), a.b().abs_diff(b.b())].into_iter().max().unwrap_or(0);
             assert!(step <= 6, "no jump at {d} dB");
         }
+    }
+
+    /// The bar's gradient, drawn by craft-ui's `ramp`, puts each colour at the height the meter
+    /// scale gives its level - the level's own colour at the bar's top, the floor's at the
+    /// bottom, -18 dB's where -18 dB sits - so it lines up with the fader and its marks as
+    /// AbleCraft's own mesh did; a see-through bar is see-through all the way.
+    #[test]
+    fn the_craft_ramp_gradient_follows_the_meter_scale() {
+        let col = Rect::from_min_max(pos2(10.0, 0.0), pos2(13.0, 200.0));
+        let y_of = |db: f32| col.bottom() - meter_t(db) * col.height();
+        // (the colour the ramp's mesh gives a height, read on its left edge)
+        let colour_at = |shapes: &[egui::Shape], y: f32| -> Option<Color32> {
+            let mut v: Vec<(f32, Color32)> = shapes.iter().flat_map(|s| match s { egui::Shape::Mesh(m) => m.vertices.iter().filter(|v| (v.pos.x - col.left()).abs() < 1e-3).map(|v| (v.pos.y, v.color)).collect::<Vec<_>>(), _ => vec![] }).collect();
+            v.sort_by(|a, b| a.0.total_cmp(&b.0));
+            v.iter().find(|(vy, _)| (vy - y).abs() < 0.01).map(|p| p.1)
+        };
+        for hi in [-6.0f32, 0.0, 3.0] {
+            let bar = Rect::from_min_max(pos2(col.left(), y_of(hi)), col.max);
+            let shapes = craft_ui::primitives::ramp(bar, egui::CornerRadius::ZERO, &meter_ramp_stops(hi, 255), craft_behavior::Axis::Y);
+            assert_eq!(colour_at(&shapes, y_of(hi)), Some(meter_colour(hi)), "{hi}: the top in its own colour");
+            assert_eq!(colour_at(&shapes, col.bottom()), Some(meter_colour(-70.0)), "{hi}: the floor's colour at the bottom");
+            assert_eq!(colour_at(&shapes, y_of(-18.0)), Some(meter_colour(-18.0)), "{hi}: -18 dB's colour where -18 dB sits");
+        }
+        let dim = meter_ramp_stops(-6.0, 110);
+        assert!(dim.iter().all(|(_, c)| c.0.a() < 255), "a see-through bar has no solid stop");
+        assert!(meter_ramp_stops(-80.0, 255).iter().all(|(at, _)| (0.0..=1.0).contains(at)), "silence keeps its stops on the strip");
     }
 
     /// A peak-hold line takes a louder peak at once, waits `PEAK_HOLD_SECS`, then falls at

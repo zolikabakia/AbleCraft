@@ -29,6 +29,7 @@ dependencies = [
  "craft-audio",
  "craft-audio-dsp",
  "craft-automation",
+ "craft-behavior",
  "craft-browse",
  "craft-dialogs",
  "craft-host",
