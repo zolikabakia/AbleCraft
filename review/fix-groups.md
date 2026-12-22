@@ -125,8 +125,8 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #801 (Medium - fixed, not yet verified): A clip already stopped (its Stop queued) starts again on the next Play
 - #802 (Medium - fixed, not yet verified): A MIDI Effect Rack inside another rack's chain doesn't change the notes
-- #804 (Medium - open): MCP transport stop with a bar, sent while stopped, puts the playhead at bar 0
-- #805 (Medium - open): Play From Insert Marker plays from the Set's start when pressed while stopped
+- #804 (Medium - fixed, not yet verified): MCP transport stop with a bar, sent while stopped, puts the playhead at bar 0
+- #805 (Medium - fixed, not yet verified): Play From Insert Marker plays from the Set's start when pressed while stopped
 
 ## 61. Network Sync from outside the local network (1 Medium, held back)
 

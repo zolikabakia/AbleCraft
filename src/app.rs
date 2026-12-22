@@ -2147,6 +2147,16 @@ impl App {
         self.take_pass.clear();
     }
 
+    /// Stops the transport if it is running, back to the insert marker; a stopped one stays where
+    /// it is. (`stop` while stopped sends the playhead home - the Stop button pressed again - so
+    /// a caller that only means "make sure it is stopped" uses this: #804, #805.)
+    pub fn stop_if_playing(&mut self) {
+        let playing = self.engine.lock().playing;
+        if playing {
+            self.stop();
+        }
+    }
+
     pub fn set_position(&mut self, beat: f64) {
         let b = beat.max(0.0);
         self.start_marker = b;

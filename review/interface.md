@@ -70,19 +70,23 @@ progress and the Work list of every finding are in [`ISSUES(62).md`](../ISSUES(6
 **Fix:** Remember which API AbleCraft draws through (the one current when the first keep was made), always save and restore that API, and release the other API's context when it changed (eglMakeCurrent with NO_SURFACE and NO_CONTEXT). Needs a Linux try-out.
 - **Checked 2026-12-22 00:20 UTC (fix run 4 validation, `499a0998`): the logic is proven, not moved.** `glkeep::tests::a_plug_ins_egl_context_is_never_taken_for_ablecrafts_glx` fails when the API is picked afresh at every keep, and when the plug-in's context is not let go of. But `state`, `make_current` and `release` are test stand-ins, and the Linux calls (eglMakeCurrent, glXMakeContextCurrent) never run: try-out 727 on Linux is still needed.
 
-### - [ ] 804. MCP transport stop with a bar, sent while stopped, puts the playhead at bar 0 (Medium)
+### - [x] 804. MCP transport stop with a bar, sent while stopped, puts the playhead at bar 0 (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 10:10 UTC, commit `e8076dc4` (Cycle 4 medium review, part 2)
+- **Fixed:** 2026-12-22 11:00 UTC. The MCP transport stop uses the new `App::stop_if_playing` (stops a running transport; a stopped one stays put), so the bar just given stays (`src/mcp_live.rs`, `src/app.rs`).
+- **To verify:** `mcp_live::wait_tests::a_stop_with_a_bar_while_stopped_keeps_the_bar` (fails with `stop()` back: the playhead goes to bar 0).
 
 `src/mcp_live.rs:1649`: The handler calls `set_position(beat)` and then `self.stop()`; `App::stop` sets `start_marker = 0` when the engine is not playing (app.rs:2140). transport {action:"stop", bar:8} while stopped leaves the playhead at bar 0 while the answer says "moved to bar 8, stopped"; a plain stop while stopped also sends it home.
 
 **Fix:** Call `stop()` only while playing, or apply the bar after the stop.
 
-### - [ ] 805. Play From Insert Marker plays from the Set's start when pressed while stopped (Medium)
+### - [x] 805. Play From Insert Marker plays from the Set's start when pressed while stopped (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 10:10 UTC, commit `e8076dc4` (Cycle 4 medium review, part 2)
+- **Fixed:** 2026-12-22 11:00 UTC. Play From Insert Marker runs `App::stop_if_playing` then `play`: stopped, the playhead stays at the insert marker (`src/command_run.rs`).
+- **To verify:** `command_run::tests::play_from_insert_while_stopped_starts_at_the_marker` (fails with `stop()` back: it plays from beat 0).
 
 `src/command_run.rs:149`: `playback.play_from_insert` runs `self.stop(); self.play();`, and `App::stop` resets `start_marker` to 0 when the engine is not playing. Stopped with the insert marker at bar 17, Ctrl+Space plays from bar 1; the same through MCP `run_command` and the control channel.
 

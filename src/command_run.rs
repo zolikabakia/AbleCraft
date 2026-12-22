@@ -146,7 +146,9 @@ impl App {
             }
             // Playback
             "playback.play_from_insert" => {
-                self.stop();
+                // (stopped, the playhead already waits at the insert marker: a stop then would
+                // send it home and play from the Set's start - #805)
+                self.stop_if_playing();
                 self.play();
             }
             "playback.insert_to_playhead" => self.marker_to_playhead(),
@@ -411,6 +413,21 @@ mod tests {
             Lookup::Run(c) => Some(c.id),
             _ => None,
         }
+    }
+
+    /// Play From Insert Marker pressed while stopped plays from the insert marker, not from the
+    /// Set's start (#805: the stop it ran first sent a stopped playhead home).
+    #[test]
+    fn play_from_insert_while_stopped_starts_at_the_marker() {
+        let ctx = egui::Context::default();
+        let mut app = crate::app::App::for_tests();
+        let marker = 16.0 * app.song.bar_len();
+        app.set_position(marker);
+        assert!(!app.engine.lock().playing);
+        assert!(app.run_command(&ctx, "playback.play_from_insert"));
+        let rt = app.engine.lock();
+        assert!(rt.playing, "it plays");
+        assert_eq!(rt.beat, marker, "from the insert marker, not the Set's start");
     }
 
     /// No command an assistant may run changes the person's saved settings: each is run on a

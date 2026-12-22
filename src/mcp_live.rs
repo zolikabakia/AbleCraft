@@ -1646,7 +1646,9 @@ impl App {
             }
             match play {
                 Some(true) if !self.rv.playing => self.play(),
-                Some(false) => self.stop(),
+                // (stopping a stopped transport leaves the playhead where it is - at the bar just
+                // given - not sent home as a second press of Stop does: #804)
+                Some(false) => self.stop_if_playing(),
                 _ => {}
             }
         }
@@ -2033,6 +2035,22 @@ mod restart_tests {
 #[cfg(test)]
 mod wait_tests {
     use super::*;
+
+    /// transport {action: stop, bar: 8} while stopped leaves the playhead at bar 8, as it
+    /// answers, and a plain stop while stopped leaves it where it was (#804: the stop after the
+    /// move sent a stopped playhead home).
+    #[test]
+    fn a_stop_with_a_bar_while_stopped_keeps_the_bar() {
+        let mut app = App::for_tests();
+        app.prefs.mcp_level = 3;
+        let call = |app: &mut App, args: Value| app.mcp_handle(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "transport", "arguments": args}}));
+        let r = call(&mut app, json!({"action": "stop", "bar": 8}));
+        let bar8 = 8.0 * app.song.bar_len();
+        assert_eq!(app.engine.lock().beat, bar8, "the playhead is at bar 8: {r:?}");
+        assert_eq!(app.start_marker, bar8);
+        let r = call(&mut app, json!({"action": "stop"}));
+        assert_eq!(app.engine.lock().beat, bar8, "a plain stop while stopped leaves it there: {r:?}");
+    }
 
     #[test]
     fn a_wait_ends_on_the_persons_edits_only() {
