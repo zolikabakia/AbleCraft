@@ -125,10 +125,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** One `run(p, sr, input)` and one `sine` in fx4's `mod tests`, used by the other fx4 test modules (optionally merged); one shared `run` and `crossings` for fx3/fx5/duo/cycleblend (e.g. a cfg(test) module in dsp_common). Check: the same test count passes.
 
-### - [ ] 877. Instruments' basics! macro re-types plugin_basics (Low)
+### - [x] 877. Instruments' basics! macro re-types plugin_basics (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-22 23:16 UTC. As the Fix line: `basics!` in src/inst.rs expands `crate::dsp_common::plugin_basics!($info)` for `info`, `set_param` and `param`, and keeps its own note_on/note_off. Pure cleanup.
+- **To verify:** the build, `every_new_instrument_plays_a_note_and_stays_finite`, `controls_are_found_by_id` and the golden sound test pass, with clippy and the full suite.
 
 `src/inst.rs:288`: The first nine lines of `macro_rules! basics` (src/inst.rs:288-298: `info`, `set_param`, `param`) are the whole body of `dsp_common::plugin_basics!` (src/dsp_common.rs:112).
 

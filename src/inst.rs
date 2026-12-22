@@ -287,15 +287,7 @@ impl Ages {
 
 macro_rules! basics {
     ($info:expr) => {
-        fn info(&self) -> &'static PluginInfo {
-            &$info
-        }
-        fn set_param(&mut self, id: &str, v: f32) -> bool {
-            self.p.set(id, v)
-        }
-        fn param(&self, id: &str) -> Option<f32> {
-            self.p.get(id)
-        }
+        crate::dsp_common::plugin_basics!($info);
         fn note_on(&mut self, offset: usize, note: u8, velocity: u8) {
             // (a key struck again under the pedal is a new note: pedal-up doesn't end it)
             self.ev.3.retain(|h| !(h.0 == note && h.1 == 0));
