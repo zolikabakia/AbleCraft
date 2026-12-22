@@ -1,7 +1,7 @@
 # Code review findings: Song model and editing
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(61).md`](../ISSUES(61).md).
+progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(122).md).
 
 The undo history is capped (`prefs.undo_limit`, 10–2000), so it cannot grow without limit.
 
@@ -33,3 +33,39 @@ No finding in this category is open or waiting to be verified (every one is in `
 `src/editops.rs:199`: Where a clip had no lane, Consolidate fills in the track's static value (`target.current_norm(self)`), and a clip envelope overrides track automation in the engine, so the new envelope pins the static pan or parameter where the track's lane used to move it. Clip A has a Pan envelope, clip B none under a track Pan sweep: after consolidating A+B, B's part sits at centre.
 
 **Fix:** In those gaps use the track lane's value at that beat (`t.auto_lane(target).map(|l| l.value_at(beat))`), static value as fallback. Test: the consolidated part from B follows the track lane's sweep.
+
+### - [ ] 850. Paste Time and Duplicate Time change automation outside the range when the lane has no point after the paste point (#811 again: its fix covers new lanes) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+
+`src/model.rs:3892`: `insert_time_in` holds the gap only when `after` is true, and `paste_piece` adds held end points only for a lane it creates (#811). A Volume lane with points at 0 and 8 holding 0.5; Paste Time at 16 of a piece ending at 0.9: beats 8-16 ramp, and after 24 the lane holds 0.9 forever.
+
+**Fix:** In `paste_piece`, for an existing lane with no point at or after `at`, add a point just before `at` and one at `end` at the lane's old value (taken before the paste), as for a new lane. Test: the case above holds 0.5 before and after the piece.
+
+### - [ ] 851. Import MIDI File puts a multi-part file's tracks in reverse order and selects the wrong one (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+
+`src/editops.rs:945`: Each `insert_track` places its track after `sel.track()`, which is not moved between parts, so each part lands above the ones before; `first_new` then names the last part. Importing Drums, Bass, Lead with track 2 selected gives Lead, Bass, Drums with Lead selected.
+
+**Fix:** Move the selection to each new track after inserting it (as `separate_stems` does), or insert at an index that goes up by one. Test: a 3-part import with track 2 selected gives Drums, Bass, Lead in order with Drums selected.
+
+### - [ ] 852. Insert MIDI Clip's frozen-track check can look at another track than the one that gets the clip (#780 again) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+
+`src/actions.rs:183`: In the Session View an empty selected slot on a non-MIDI track makes `target` that slot's track; the insert then falls to the third branch, which uses `self.sel.track()`, never checked. A frozen selected MIDI track gets the clip. (The frozen-track family rule in review/solutions.md, #815/#838, covers this path too.)
+
+**Fix:** Check the track each branch actually uses (the shared `clips_locked`/`no_clips_here` at the top of `new_midi_clip`). Test: the case above adds no clip to the frozen track.
+
+### - [ ] 854. sanitize leaves out clip fades, offset, gain, transpose and detune, and never checks a frozen track's kept original (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+
+`src/model.rs:3112`: For timeline clips it holds only `start`/`len`, not `offset`, `fade_in`, `fade_out`, `fade_in_from`, `fade_out_to`; for clips it never checks `gain_db`, `transpose`, `detune`, `warp_bpm`; it walks `all_tracks_mut()` only, never `t.frozen`. `fade_in_from: -3` from a file makes `fade_gain` return -3 (inverted, 3x louder); `gain_db: 1000` gives infinite samples and NaN in every effect after it.
+
+**Fix:** Clamp fade levels to 0..1, fade lengths and offset to 0..MAX_BEATS, `gain_db`/`transpose`/`detune` to their UI ranges, and run the same tidy on `t.frozen`. Test: a Set with those values loads clamped, including inside a frozen original.

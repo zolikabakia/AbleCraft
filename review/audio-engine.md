@@ -1,7 +1,7 @@
 # Code review findings: Audio engine
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(61).md`](../ISSUES(61).md).
+progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(122).md).
 
 ### - [x] 21. The output waits on a lock shared with the input callback (Medium)
 
@@ -39,3 +39,21 @@ count a busy lock as an input underrun.
 `src/engine.rs:1328`: `Take::push2` pushes each chunk onto `self.chunks`, made with room for 256 (`Vec::with_capacity(256)`, line 4271). After 256 chunks (about 4.3 minutes at 48 kHz, 2.1 at 96 kHz) that Vec reallocates and copies in the audio callback, and again at every doubling. The first `self.takes.entry(..).or_insert_with(..)` also allocates in the callback when a take starts. #18's fix made the chunks themselves ahead of time, not the list that holds them.
 
 **Fix:** Reserve the take's chunk list and its map entry on the screen's side (for example in `keep_take_room`, next to the spare chunks), or keep the chunks in a fixed, preallocated structure; test with the allocation counter over a take of more than 256 chunks.
+
+### - [ ] 843. Chord and Scale's record of held keys is never cleared, so the #824 fix wears out and can end the wrong notes (came in with #824's fix) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+
+`src/engine.rs:147`: `MidiFxState::became` loses an entry only on that key's note-off. Stop clears `tr.held`/`tr.live_held` (no note-offs), `forget_notes`/`notes_off` reset only timed effects, and a switched-off Chord never sees note-offs. Stale entries pile up to the 128 kept, after which nothing is recorded. A clip note keeps its id (`clip_note_id`), so after Stop and a chord change its note-off takes the stale entry and the new chord's extra tone hangs.
+
+**Fix:** Clear `became` in `DevRt::notes_off`/`forget_notes` for midi_chord/midi_scale and when the device is switched off. Test: play through Chord, Stop mid-chord, change the chord, play and release: nothing hangs; 200 stops leave the record empty.
+
+### - [ ] 844. Back to Arrangement (or deleting the playing clip) while playing leaves notes hanging on an external synth (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+
+`src/engine.rs:3350`: `back_to_arrangement`/`back_to_arrangement_track` clear `tr.held` and call `notes_off` only on internal devices; `tr.ext_on` keeps the notes, and the release at line 4408 needs `!playing || t.output.is_empty()`, false for a MIDI To port track. The same in `sync_with` when a playing clip is deleted or not found (lines 2984-2990, 3009-3016).
+
+**Fix:** On these paths send note-offs for `tr.ext_on` (as `release_midi_out` does per track), or end the held notes now (`h.1 = frame`) instead of clearing them. Test: a track routed to a MIDI port playing a long note; Back to Arrangement while playing sends its note-off.

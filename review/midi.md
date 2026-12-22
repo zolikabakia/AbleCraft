@@ -1,7 +1,7 @@
 # Code review findings: MIDI
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(61).md`](../ISSUES(61).md).
+progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(122).md).
 
 ### - [x] 369. A MIDI port plugged in while the inputs open can be opened twice or skipped (Low)
 
@@ -42,3 +42,21 @@ progress and the Work list of every finding are in [`ISSUES(61).md`](../ISSUES(6
 `src/midi_out.rs:33`: the thread counts the ports, then makes a new `MidiOutput` for each index `k` and takes `ports().get(k)`, so a device plugged in or out while the loop runs shifts the indexes and the port names stop matching the connections. With [A, B, C] counted and a new device plugged in at index 1, A, New and B open and C is dropped, so a track whose MIDI To is C sends nothing; on some backends a port that comes back at a new index is opened twice. The inputs had the same bug (#369).
 
 **Fix:** List the ports once, as `MidiIn::open` already does, and connect each one from that list.
+
+### - [ ] 845. MIDI clock out sends Song Position only at start, so slaved hardware drifts after a loop wrap or a locate (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+
+`src/engine.rs:3678`: When the arrangement loop wraps (render_chunk line 3901) or the playhead is moved while playing (`locate`), nothing new is sent; a drum machine slaved to the clock plays on into bar 5, 6 ... while AbleCraft is back at bar 1.
+
+**Fix:** In `send_clock`, when the beat jumped (wrap, or `chase_pending` from a locate), send STOP, the new `song_position` and CONTINUE before the next ticks. Test: loop bars 1-4 with clock out: at the wrap the output holds STOP, SPP 0, CONTINUE in that order.
+
+### - [ ] 857. Queued pad-grid and surface lights can go out on the wrong MIDI port after the output list changes (came in with #827's fix) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+
+`src/app.rs:6410`: `light_backlog` stores port indices; when `midi_out_ports` is replaced (late open, rescan) the #827 code resets the feedback but leaves backlog entries pointing at the old indices, so a grid's note-on lights can reach a control surface.
+
+**Fix:** When the output list changes, drop (or remap by name) backlog entries whose index no longer names the same port. Test: backlog for port 1, outputs reordered: nothing queued goes to the new port 1.

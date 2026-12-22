@@ -1,7 +1,7 @@
 # Code review findings: Tests and startup
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(61).md`](../ISSUES(61).md).
+progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(122).md).
 
 ### - [x] 183. After a plug-in was loaded, a window error is lost and the exit code is 0 (Low)
 
@@ -35,3 +35,12 @@ result is returned or logged, and buffered log lines can be lost.
 `src/manual_pdf.rs:543`: The check `(self.pages.len() - 1) == page || top > bottom` compares with the chapter's first page, not the page the quote started on, so `top` (old page) and `bottom` (new page) get mixed: on a chapter's first page a quote pushed to a new page gets a 2 pt bar from y=83 to y=759; on later pages it gets no bar.
 
 **Fix:** Remember `self.pages.len()` before `flow` and draw the bar only when the page is the same; otherwise draw one bar per page, or `need()` the whole quote first. Test: a quote crossing a page break draws bars only over its own lines.
+
+### - [ ] 867. The random-edit fuzz builds Sets the app can never make (instruments on audio and group tracks) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+
+`src/stress.rs:214`: `edit` case 4 inserts any kind from `kinds`, including instruments and MIDI effects, at any position on any track; `torture_edit` refuses this move and `sanitize` doesn't repair it, so the fuzz renders and round-trips impossible Sets (the reason #820 was fixed).
+
+**Fix:** Filter kinds in `edit_fuzz` as `torture` filters effects, or pick only kinds that fit the track. Test: 400 seeds of `edit` leave no instrument on an audio/group track and at most one per MIDI track.

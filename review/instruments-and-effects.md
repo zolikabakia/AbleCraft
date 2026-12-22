@@ -1,7 +1,7 @@
 # Code review findings: Instruments and effects
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(61).md`](../ISSUES(61).md).
+progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(122).md).
 
 The engine calls a device's `set_param` on the audio thread for automation and modulators, so
 anything `set_param` does counts as audio-thread work.
@@ -90,3 +90,30 @@ anything `set_param` does counts as audio-thread work.
 `src/fx4.rs:1619`: A new hold starts only when `want <= self.env`. A peak just above env only counts the old hold down; release starts once the big peak has left the line while the smaller one still needs more reduction, and `.clamp(-ceil, ceil)` clips it flat. Peaks of 2.0 and 1.98 100 samples apart (48 kHz, Release 5 ms): the second comes out at about 1.33 and is clipped to 1.0. #128's fix covers one peak.
 
 **Fix:** Restart the hold for any over-ceiling peak seen while holding, or hold the minimum `want` over the lookahead window. Test: two close peaks both come out at or below the ceiling without a flat-clipped sample.
+
+### - [ ] 847. A warped Multi Sampler zone that loops ignores its loop start and loops the whole part (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+
+`src/multisamp.rs:393`: The warp branch of `process` wraps with `v.t -= len`; the unwarped branch wraps to `z.loop_start` (`v.pos -= len - ls`). A SoundFont/SFZ zone with a sustain loop halfway in, with Warp on, replays its attack every pass.
+
+**Fix:** In the warp branch wrap `v.t` back to `ls = (z.loop_start as f64).min(len - 1.0)` as the unwarped branch does. Test: a warped looping zone with loop_start at half plays the second half only after the first pass.
+
+### - [ ] 848. Stacks writes the wrong chords: its ladder starts at Lowest, not the key's root (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+
+`src/transform.rs:499`: The chord ladder is `scale_pitches(ctx, low, 24)` from the Lowest pitch; `ctx.root` is read only by `let _ = ctx.root;` (line 518) to silence a warning. In C major with Lowest G3, I-IV-V-I comes out as G-B-D, C-E-G, D-F-A, G-B-D (V-I-ii-V).
+
+**Fix:** Start the ladder at the first pitch at or above Lowest whose pitch class is `ctx.root`; delete the `let _` line. Test: C major, Lowest 55, I-IV-V-I gives C, F, G, C triads.
+
+### - [ ] 849. Granular: later notes of a chord can go silent once the shared grain pool is full (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+
+`src/grain.rs:887`: All voices share 256 grains (`MAX_GRAINS`) and `spawn` drops a grain when no slot is free. Each voice wants about rate x size grains: at Density 200 Hz and Grain Size 1000 ms the first voice holds about 200, the second about 56, the third none, so that note is silent; levels also stop matching the `sqrt(rate * size)` normalisation.
+
+**Fix:** Cap grains per voice at `MAX_GRAINS / active voices` (or steal the oldest grain of the voice with most) and normalise by the grains actually playing. No allocation on the audio thread. Test: a three-note chord at those settings: every voice has grains and similar level.

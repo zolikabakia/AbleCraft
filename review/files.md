@@ -1,7 +1,7 @@
 # Code review findings: Files
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(61).md`](../ISSUES(61).md).
+progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(122).md).
 
 ### - [x] 506. A launch whose hand-over write fails takes the single-instance socket from the copy still running (Low)
 
@@ -50,3 +50,30 @@ progress and the Work list of every finding are in [`ISSUES(61).md`](../ISSUES(6
 
 **Fix:** Give the pipe a security descriptor that allows only the current user's SID, and have the client check the server's owner (`GetNamedPipeServerProcessId` plus a token or SID check); or rotate the secret on every start.
 - **Checked 2026-12-22 00:20 UTC (fix run 4 validation, `499a0998`): not proven, held back.** The test's "another user" case (the System process) is turned away because OpenProcess/OpenProcessToken fail in an ordinary run, before any SIDs are compared: with the EqualSid comparison replaced by `true` the test still passes. Taking out the `server_is_ours` call is caught, and the same-user case goes through the real pipe lookup. Still needed: a test where the SID comparison decides (a process of another user that can be opened, or a stand-in SID that differs).
+
+### - [ ] 846. Two AbleCraft launches at the same moment both open a window, and on Linux/macOS the first loses its hand-over socket (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+
+`src/single.rs:325`: Both launches fail `Stream::connect` and reach `ListenerOptions::new().name(name).try_overwrite(true).create_sync()`. On Unix the second unlinks the first one's socket, so the first window never gets a hand-over again; on Windows the launch that can't create the pipe goes on as `Start::First(None)`. Selecting two Sets in Explorer/Finder with AbleCraft closed starts two processes together.
+
+**Fix:** Take a per-user lock file around connect-or-create; when creating fails or the lock is held, wait briefly and retry `connect` instead of overwriting. Test: two threads claiming at once: one becomes first, the other hands over.
+
+### - [ ] 853. Slicing, Separate Stems or Consolidate after an Undo can overwrite sample files a saved Set still uses (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+
+`src/editops.rs:574`: Output names are stamped with `self.song.uid()`; `next_uid` is part of `Song`, so Undo winds it back and the same stamp is handed out again, and `write_render` overwrites the file. Also at line 684 (`separate_stems`) and 836 (`render_audio_range`). Slice 'Loop', save, Undo, slice another 'Loop': the saved Set's slices are overwritten.
+
+**Fix:** Make names unique on disk: skip an existing path (add a counter), or stamp with something Undo doesn't rewind (`new_clip_id()`). Test: slice, Undo, slice again: the first files are unchanged.
+
+### - [ ] 865. Export Portable Set says no track uses a plug-in when the plug-in tracks failed to freeze (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+
+`src/missing.rs:385`: When `todo` was not empty but every `freeze_track` failed (`frozen` empty) and `absent` is empty, the export reports 'no track uses a plug-in' and calls the Set portable; on another computer that track is silent.
+
+**Fix:** When `frozen` is shorter than `todo`, name the tracks whose freeze failed and say they still need their plug-ins. Test: a forced freeze failure is reported by track name.

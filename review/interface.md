@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(61).md`](../ISSUES(61).md).
+progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(122).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 
@@ -143,3 +143,84 @@ progress and the Work list of every finding are in [`ISSUES(61).md`](../ISSUES(6
 `src/mcp.rs:643`: `bars` sets only `c.length` (and the Arrangement span); `clip_end` returns `end_marker` for a non-looping clip whenever it is above 0. A 1-bar clip whose End marker sits at beat 4, given bars 4 and notes up to beat 15: the reply says it plays 4 bars, but only the first bar sounds.
 
 **Fix:** When `bars` is given and the clip doesn't loop, also set `end_marker` (to 0 or the new length); check every path that sets a clip's length from an assistant (grep `length =` in mcp.rs). Test: the clip above plays its notes up to beat 15.
+
+### - [ ] 855. Moving or copying the Arrangement time selection leaves the destination lanes out of start order (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+
+`src/arrange.rs:1966`: `move_arr_range` pushes each landed piece onto the end of `arrangement` and never sorts; `replace_range`, `comp_take`, the als loader and the demos all sort, and index-based selection, drawing order, `lane_span` and next/previous-clip logic expect it.
+
+**Fix:** Sort each destination lane by start after the pieces land (or use `Track::replace_range` per piece). Test: move 0..4 past a later clip: the lane is sorted.
+
+### - [ ] 856. Mapped Play, clock Stop, Network Sync stop and toggle_play still stop on a stale 'playing' and send the playhead home (#804/#805 again) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+
+`src/app.rs:6153`: These decide on the one-frame-stale `self.rv.playing` and then call `stop()`, which resets `start_marker` when the engine has already stopped: the mapped Play (`if self.rv.playing { self.stop() }; self.play()`), follow_clock's Stop (line 6213), Network Sync's `Some(false) => self.stop()` (7541) and toggle_play (2131).
+
+**Fix:** Use `stop_if_playing` in all of them (and take the engine lock once in it so check and stop can't race); grep for other `rv.playing` + `stop()` pairs. Test: with the engine stopped but rv.playing still true, each path leaves the insert marker.
+
+### - [ ] 858. Moving the Arrangement time selection moves the clips but leaves their track automation behind (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+
+`src/arrange.rs:1920`: `move_arr_range`'s doc says everything inside the selection moves, but it never calls `record_clip_automation`/`move_clip_automation`, which clip drags use (#723). A clip with a volume ramp moved from bar 0 to bar 8 plays under the old automation.
+
+**Fix:** Record the selection's automation points per source track and move them by `d` with the clips (to the destination track for dt != 0). Test: the ramp moves with the selection.
+
+### - [ ] 860. The rack's chain list can edit the wrong chain or crash after an earlier edit in the same pass (#726 again: its fix covers device tabs) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+
+`src/rackview.rs:297`: Every chain-row edit looks the chain up in `nd` by its drawn index `ci`: Duplicate (`nd.chains[ci].clone()`, a panic when `nd` is shorter), Delete, On/Solo/Volume/Pan/zone/fade and the macro-range sliders (line 677).
+
+**Fix:** Find the chain in `nd` by a stable identity (a chain id or its first device's uid), or skip the chain-row edits when `nd.chains.len() != d.chains.len()`, as `reshaped` does for devices. Test: with chain 0 removed earlier in the pass, Duplicate on the last chain doesn't panic and Solo hits the right chain.
+
+### - [ ] 861. Favorited tunings and template tracks never appear under Favorites, and a template track shares its key with a library clip (#683 again) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+
+`src/browser.rs:971`: Favorites rebuilds its rows only from Drums, Sounds, Instruments, Plug-Ins, All and `file:` keys; none holds `BrowserItem::Tuning` or `TemplateTrack`. A template track's `fav_key` is `Clip:<name>`, the same as a library clip of that name.
+
+**Fix:** Scan Tunings and Templates too and give those items their own key prefix. Test: favorite the Just tuning and a template track: both are listed, and a same-named clip is not marked.
+
+### - [ ] 862. The clip panel's Loop Length can show an impossible value such as 0. 3. 4 (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+
+`src/clippanel.rs:465`: The field builds its text with `lbt.floor()` and `(lbt.fract() * 4).round()`, which can reach 4; Start, End and Position use `bbs_parts`, which avoids it. A 3.9-beat loop in 4/4 shows 0. 3. 4.
+
+**Fix:** Use `crate::widgets::bbs_parts(span, bar)` and format those parts counted from 0. Test: 3.9 and 3.9999999 beats show 1. 0. 0.
+
+### - [ ] 863. Dragging the Pitch box can move a note twice when the selection holds it twice (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+
+`src/clippanel.rs:837`: The drag loops over `self.sel.notes()` as is, while `target_notes` sorts and de-duplicates the same list because it can hold repeated indices; a note picked twice moves 2 semitones per step.
+
+**Fix:** Iterate `self.target_notes(nc)` (the de-duplicated selection). Test: a selection with index 3 twice moves every note by 1.
+
+### - [ ] 864. The browser's tag filter keeps rows that only share a name with a matching row (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+
+`src/browser.rs:1589`: `passed`/`via_child` are sets of names and `retain` checks by name, so a failing row stays when another row of the same name passes, and a preset stays when any device with its parent's name passes (two 'Kick 01.wav' in different folders with different tags).
+
+**Fix:** Collect indices or `row_key`s of passing rows and look parents up by row identity. Test: two same-named samples with different tags: only the tagged one is listed.
+
+### - [ ] 866. The status bar's clip overview puts its playhead in the wrong place for a clip whose loop doesn't start at 0 (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+
+`src/controlbar.rs:1140`: Progress is `(clock - origin) / length` wrapped over the whole clip, ignoring `loop_start` and the Start marker, so on the second pass of an 8-beat clip looping 4..8 the line sweeps the whole strip.
+
+**Fix:** Reuse `clip_playhead` (used by the clip panel's Set buttons) or map elapsed time as the engine plays it. Test: the overview position after one pass stays in the loop region.
