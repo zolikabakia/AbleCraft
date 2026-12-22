@@ -10862,6 +10862,28 @@ mod app_tests {
         assert!(d0 > 0 && d0 == d1, "each note moved by the same steps: {d0} and {d1}");
     }
 
+    /// The Clip Overview's playhead through an 8-beat clip looping 4..8, a pass and a half in:
+    /// inside the loop (6 beats, 0.75 of the strip), not swept over the whole clip from 0 (#866).
+    #[test]
+    fn the_clip_overview_playhead_stays_in_the_loop() {
+        let mut app = App::for_tests();
+        let t = midi_with_clip(&mut app);
+        let c = app.song.tracks[t].slots[0].as_mut().unwrap();
+        (c.length, c.looping, c.loop_start) = (8.0, true, 4.0);
+        let c = c.clone();
+        app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
+        let uid = app.song.tracks[t].uid;
+        app.rv.playing = true;
+        app.rv.tracks.insert(uid, TrackView { playing: Some(crate::engine::PlayState { slot: 0, origin: 0.0, started_at: 0.0, clip: c.id }), ..Default::default() });
+        // 8 beats through it, then 2 more round the loop: at beat 6 of the clip
+        app.rv.clock = 10.0;
+        let at = app.overview_playhead(&c).expect("a playhead");
+        assert!((at - 0.75).abs() < 1e-3, "in the loop: {at}");
+        // stopped: none
+        app.rv.playing = false;
+        assert_eq!(app.overview_playhead(&c), None);
+    }
+
     /// A Session clip dragged onto a group track or a frozen track stays where it was, with a
     /// note why; onto a plain track of its kind it moves (#162).
     #[test]

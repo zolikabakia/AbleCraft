@@ -240,10 +240,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** Collect indices or `row_key`s of passing rows and look parents up by row identity. Test: two same-named samples with different tags: only the tagged one is listed.
 
-### - [ ] 866. The status bar's clip overview puts its playhead in the wrong place for a clip whose loop doesn't start at 0 (Low)
+### - [x] 866. The status bar's clip overview puts its playhead in the wrong place for a clip whose loop doesn't start at 0 (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-22 22:32 UTC. The Clip Overview's playhead comes from `overview_playhead`, which uses `clip_playhead` (the clip panel's, counting the loop and the Start marker) while the transport plays; the old elapsed-over-length sum is gone (src/controlbar.rs).
+- **To verify:** `app::app_tests::the_clip_overview_playhead_stays_in_the_loop` (an 8-beat clip looping 4..8, 10 beats in: 0.75 of the strip, beat 6; 0.25 with the old sum; none when stopped).
 
 `src/controlbar.rs:1140`: Progress is `(clock - origin) / length` wrapped over the whole clip, ignoring `loop_start` and the Start marker, so on the second pass of an 8-beat clip looping 4..8 the line sweeps the whole strip.
 

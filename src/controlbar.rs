@@ -283,6 +283,18 @@ pub fn parse_bbs(s: &str, bar_len: f64, beat_len: f64, len: bool) -> Option<f64>
 
 /// A toggle drawn as a small button: orange when on.
 impl App {
+    /// Where the Clip Overview's playhead is through the selected session clip `c` while it
+    /// plays (0..1 of its length): where the clip panel puts it (`clip_playhead`), its loop and
+    /// Start marker counted - elapsed time over the whole clip swept the whole strip on a loop
+    /// that doesn't start at 0 (#866).
+    pub(crate) fn overview_playhead(&self, c: &crate::model::Clip) -> Option<f32> {
+        let sel @ crate::app::ClipSel::Slot(..) = self.sel.clip()? else { return None };
+        if !self.rv.playing {
+            return None;
+        }
+        let at = self.clip_playhead(sel, c.length)?;
+        Some((at / c.length.max(0.25)).clamp(0.0, 1.0) as f32)
+    }
     /// The right-click menu the control bar's buttons share, as in the original: the two
     /// mapping modes (assign the button to a MIDI control or a computer key).
     fn map_menu(&mut self, resp: &egui::Response) {
@@ -1134,13 +1146,9 @@ impl App {
                     }
                 }
                 // the play position through a playing session clip
-                if let Some(crate::app::ClipSel::Slot(ti, s)) = self.sel.clip() {
-                    let uid = self.song.tracks.get(ti).map(|t| t.uid).unwrap_or(0);
-                    if let Some(ps) = self.rv.tracks.get(&uid).and_then(|t| t.playing).filter(|ps| ps.slot == s) {
-                        let prog = ((self.rv.clock - ps.origin) / c.length.max(0.25)).rem_euclid(1.0) as f32;
-                        let px = inner.left() + prog * inner.width();
-                        mp.line_segment([pos2(px, xr.top() + 2.0), pos2(px, xr.bottom() - 2.0)], Stroke::new(1.0, Color32::WHITE));
-                    }
+                if let Some(prog) = self.overview_playhead(c) {
+                    let px = inner.left() + prog * inner.width();
+                    mp.line_segment([pos2(px, xr.top() + 2.0), pos2(px, xr.bottom() - 2.0)], Stroke::new(1.0, Color32::WHITE));
                 }
             }
             if resp.clicked() {
