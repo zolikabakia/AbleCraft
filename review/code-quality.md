@@ -213,10 +213,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** Delete split_pan_mix (don't put a match in the per-sample loop); rewrite the test to render a one-track Set with split_pan on for (-1,1), (1,-1), (-1,-1) and off at 0.5, checking output L/R. Check: the new test fails if the mixer's split-pan formula is changed.
 
-### - [ ] 885. launch_scene and launch_row repeat the per-track queueing loop (Low)
+### - [x] 885. launch_scene and launch_row repeat the per-track queueing loop (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-22 23:42 UTC. As the Fix line: `Rt::queue_row(tracks, scene, at)` holds the per-track loop; `launch_scene` passes every track and `launch_row` the ones it was given (src/engine.rs). Pure cleanup.
+- **To verify:** `a_scene_launch_skips_deactivated_clips`, `a_jump_goes_to_its_rows_clip` and `clip_quantization_overrides_global_and_toggle_cancels_queued_launch` pass unchanged, with clippy and the full suite.
 
 `src/engine.rs:3296`: src/engine.rs:3308-3318 and 3326-3336 differ only in the track filter.
 

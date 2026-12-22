@@ -3333,10 +3333,16 @@ impl Rt {
             self.song = Arc::new(s);
         }
         let at = if self.start_if_stopped() { self.clock } else { self.quantized(song.quant) };
-        for t in &song.tracks {
+        self.queue_row(song.tracks.iter(), scene, at);
+    }
+
+    /// Row `scene` queued at `at` on `tracks`: each one's clip there launches, and one playing
+    /// with nothing there (a deactivated clip counts as empty, as in `launch`) stops, unless
+    /// that slot has no Stop button.
+    fn queue_row<'a>(&mut self, tracks: impl Iterator<Item = &'a Track>, scene: usize, at: f64) {
+        for t in tracks {
             if let Some(tr) = self.tracks.get_mut(&t.uid) {
                 tr.repeat_held = false;
-                // (a deactivated clip counts as empty, as in `launch` and `launch_row`)
                 if t.slots.get(scene).is_some_and(|c| c.as_ref().is_some_and(|c| c.active)) {
                     tr.queued = Some((Pending::Launch(scene), at));
                 } else if tr.playing.is_some() && !t.no_stop.get(scene).copied().unwrap_or(false) {
@@ -3351,17 +3357,7 @@ impl Rt {
     pub fn launch_row(&mut self, scene: usize, uids: &[u64]) {
         let song = self.song.clone();
         let at = if self.start_if_stopped() { self.clock } else { self.quantized(song.quant) };
-        for t in song.tracks.iter().filter(|t| uids.contains(&t.uid)) {
-            if let Some(tr) = self.tracks.get_mut(&t.uid) {
-                tr.repeat_held = false;
-                let has = t.slots.get(scene).is_some_and(|c| c.as_ref().is_some_and(|c| c.active));
-                if has {
-                    tr.queued = Some((Pending::Launch(scene), at));
-                } else if tr.playing.is_some() && !t.no_stop.get(scene).copied().unwrap_or(false) {
-                    tr.queued = Some((Pending::Stop, at));
-                }
-            }
-        }
+        self.queue_row(song.tracks.iter().filter(|t| uids.contains(&t.uid)), scene, at);
     }
 
     pub fn stop_all_clips(&mut self) {
