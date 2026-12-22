@@ -1,7 +1,7 @@
 # Code review findings: Instruments and effects
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(46).md`](../ISSUES(46).md).
+progress and the Work list of every finding are in [`ISSUES(48).md`](../ISSUES(48).md).
 
 The engine calls a device's `set_param` on the audio thread for automation and modulators, so
 anything `set_param` does counts as audio-thread work.
@@ -62,3 +62,12 @@ anything `set_param` does counts as audio-thread work.
 - Leads ruled out: #654's pad change (only for Live Sets and .adg), #644 (the kit clips loop and have no follow action), the Core Library WAV writer and version marker (unchanged since 10 December), `may_open` and `reload_audio`, AbleCraft's folder location, and the kit and pad views.
 - Seen in the person's logs: on 18 December a build calling itself 0.3.0 ran at 08:37 UTC and rewrote the Core Library at 08:38 UTC, between 0.3.179 and 0.3.199. The rewritten files are correct.
 - Needed from the person: which Set and which kit is silent, whether it is silent on Play, on launching a clip or when playing the pads by hand, and the computer it runs on. Or a try-out: open `F:\METU\1.ablecraft`, play bar 5, and see whether track 3 shows a level.
+
+### - [ ] 807. A held Multi Sampler note jumps to another slice when zones sharing one sample are deleted or reordered (#510 again: the sample-address check doesn't catch it) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-22 10:25 UTC, commit `3bf2903a` (Cycle 4 medium review, part 3)
+
+`src/multisamp.rs:337`: A voice keeps only its zone's index (`v.zone`) and the sample's address, so after `zone_clear` and a resend with zones removed or reordered, the voice reads whichever zone now sits at that index. The sample-address check added for #510 doesn't catch it when zones share one sample, as slices always do: holding slice 3 and deleting slice 1 makes the held voice play inside old slice 4. Found again after #510's fix: held back from the next fix run.
+
+**Fix:** Keep the zone's start/end/loop/root in the voice, or a zone identity, and stop voices whose zone changed.

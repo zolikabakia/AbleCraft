@@ -1,7 +1,7 @@
 # Code review findings: Files
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(46).md`](../ISSUES(46).md).
+progress and the Work list of every finding are in [`ISSUES(48).md`](../ISSUES(48).md).
 
 ### - [x] 506. A launch whose hand-over write fails takes the single-instance socket from the copy still running (Low)
 
@@ -50,3 +50,12 @@ progress and the Work list of every finding are in [`ISSUES(46).md`](../ISSUES(4
 
 **Fix:** Give the pipe a security descriptor that allows only the current user's SID, and have the client check the server's owner (`GetNamedPipeServerProcessId` plus a token or SID check); or rotate the secret on every start.
 - **Checked 2026-12-22 00:20 UTC (fix run 4 validation, `499a0998`): not proven, held back.** The test's "another user" case (the System process) is turned away because OpenProcess/OpenProcessToken fail in an ordinary run, before any SIDs are compared: with the EqualSid comparison replaced by `true` the test still passes. Taking out the `server_is_ours` call is caught, and the same-user case goes through the real pipe lookup. Still needed: a test where the SID comparison decides (a process of another user that can be opened, or a stand-in SID that differs).
+
+### - [ ] 806. A Set can open twice: a hand-over cut off partway is opened by the running copy without an acknowledgement, and the new launch opens it too (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-22 10:25 UTC, commit `3bf2903a` (Cycle 4 medium review, part 3)
+
+`src/single.rs:389`: If a hand-over read fails partway (it times out, or `cancel_read` ends it on Windows), `read_handover` breaks with the partial text and returns it as `Some(out)` without sending `ACK`, and the listener opens those paths anyway. A second launch that sends one path line and stalls past HANDOVER_WAIT before `--end`: the running copy opens the path, no ACK goes back, the launch's `acknowledged()` times out, it returns `Start::Beside` and opens the same Set itself: two windows edit one Set.
+
+**Fix:** When the read ended in an error before `--end`, return None (open nothing): only an acknowledged hand-over is opened.
