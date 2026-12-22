@@ -5,6 +5,7 @@
 //! the borrowed SoundCraft biquad, ring buffers, envelope followers).
 
 use crate::fx::{Params, SYNC_BEATS, SYNC_NAMES, choice, lin, log, toggle};
+use crate::dsp_common::io_size;
 use soundcraft_dsp::biquad::{Biquad, FilterType};
 use soundcraft_dsp::{Category, ParamInfo, Plugin, PluginInfo, Transport, Unit, db_to_gain};
 
@@ -17,10 +18,6 @@ const HS: FilterType = FilterType::HighShelf;
 
 fn bq(kind: FilterType, f: f32, q: f32, g: f32, sr: f32) -> Biquad {
     Biquad::design(kind, f.clamp(10.0, sr * 0.45), q, g, sr)
-}
-
-fn n_frames(io: &[Vec<f32>], frames: usize) -> (usize, usize) {
-    (io.len().min(2), frames.min(io.iter().map(|c| c.len()).min().unwrap_or(0)))
 }
 
 /// A gain from dB where the bottom of the range means silence.
@@ -74,7 +71,7 @@ impl Plugin for TimeAlign {
         (l.max(r).max(0.0) * 0.001 * self.sr) as usize + 2
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
-        let (nc, n) = n_frames(io, frames);
+        let (nc, n) = io_size(io, frames);
         let l = self.p.g(0);
         let r = if self.p.g(2) >= 0.5 { l } else { self.p.g(1) };
         for (c, ms) in [l, r].into_iter().enumerate().take(nc) {
@@ -169,7 +166,7 @@ impl Plugin for SpeakerCab {
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
         self.design();
-        let (nc, n) = n_frames(io, frames);
+        let (nc, n) = io_size(io, frames);
         let wet = self.p.g(4) / 100.0;
         let far = self.p.g(1) as usize == 2;
         let mono = self.p.g(3) >= 0.5 && nc == 2;
@@ -232,7 +229,7 @@ impl Plugin for ToneEq {
         }
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
-        let (nc, n) = n_frames(io, frames);
+        let (nc, n) = io_size(io, frames);
         let cut = self.p.g(0) >= 0.5;
         let (lo, mid, mf, hi) = (self.p.g(1), self.p.g(2), self.p.g(3), self.p.g(4));
         let out = db_to_gain(self.p.g(5));
@@ -323,7 +320,7 @@ impl Plugin for FilterDelay {
         self.tempo = t.tempo.max(1.0);
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
-        let (nc, n) = n_frames(io, frames);
+        let (nc, n) = io_size(io, frames);
         if nc == 0 {
             return;
         }
@@ -421,7 +418,7 @@ impl Plugin for GrainDelay {
         self.tempo = t.tempo.max(1.0);
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
-        let (nc, n) = n_frames(io, frames);
+        let (nc, n) = io_size(io, frames);
         if nc == 0 {
             return;
         }
@@ -538,7 +535,7 @@ impl Plugin for BusComp {
         self.gr_slow = 0.0;
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
-        let (nc, n) = n_frames(io, frames);
+        let (nc, n) = io_size(io, frames);
         let thr = self.p.g(0);
         let ratio = BC_RATIO_V[self.p.g(1) as usize % 3];
         let att = coef(BC_ATTACK_MS[self.p.g(2) as usize % 7], self.sr);
@@ -628,7 +625,7 @@ impl Plugin for MultibandDyn {
         self.env = [0.0; 3];
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
-        let (nc, n) = n_frames(io, frames);
+        let (nc, n) = io_size(io, frames);
         let fl = self.p.g(0);
         let fh = self.p.g(1).max(fl * 1.5);
         for c in 0..2 {
@@ -770,7 +767,7 @@ impl Plugin for StutterRepeat {
         ((grid + gate) * 60.0 / self.tempo.max(1.0) * self.sr as f64) as usize
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
-        let (nc, n) = n_frames(io, frames);
+        let (nc, n) = io_size(io, frames);
         if nc == 0 || self.buf[0].is_empty() {
             return;
         }

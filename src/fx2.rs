@@ -4,6 +4,7 @@
 //! comb filters and envelopes.
 
 use crate::dsp_common::{DcBlock, plugin_basics};
+use crate::dsp_common::io_size;
 use crate::fx::{Params, choice, lin, log, toggle};
 use soundcraft_dsp::biquad::{Biquad, FilterType};
 use soundcraft_dsp::{Category, ParamInfo, Plugin, PluginInfo, Unit, db_to_gain};
@@ -21,10 +22,6 @@ fn set2(b: &mut [Biquad; 2], kind: FilterType, f: f32, q: f32, g: f32, sr: f32) 
     for x in b.iter_mut() {
         x.set(kind, f, q, g, sr);
     }
-}
-
-fn chans(io: &[Vec<f32>], frames: usize) -> (usize, usize) {
-    (io.len().min(2), frames.min(io.first().map(|c| c.len()).unwrap_or(0)))
 }
 
 /// A gain from dB where the bottom of the range means silence.
@@ -81,7 +78,7 @@ impl Plugin for EqThree {
         }
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
-        let (nc, n) = chans(io, frames);
+        let (nc, n) = io_size(io, frames);
         let fl = self.p.g(6);
         let fh = self.p.g(7).max(fl * 1.2);
         for s in self.lo.iter_mut() {
@@ -141,7 +138,7 @@ impl Plugin for Overdrive {
         }
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
-        let (nc, n) = chans(io, frames);
+        let (nc, n) = io_size(io, frames);
         // a wider band lets more of the dry spectrum into the drive
         let q = (1.8 / self.p.g(1)).clamp(0.15, 3.0);
         set2(&mut self.band, BP, self.p.g(0), q, 0.0, self.sr);
@@ -211,7 +208,7 @@ impl Plugin for Pedal {
         }
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
-        let (nc, n) = chans(io, frames);
+        let (nc, n) = io_size(io, frames);
         let ty = self.p.g(2) as usize;
         set2(&mut self.pre, HP, if ty == 1 { 120.0 } else { 40.0 }, 0.707, 0.0, self.sr);
         set2(&mut self.eq[0], FilterType::LowShelf, 110.0, 0.707, self.p.g(3) * 0.12, self.sr);
@@ -287,7 +284,7 @@ impl Plugin for AmpSim {
         }
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
-        let (nc, n) = chans(io, frames);
+        let (nc, n) = io_size(io, frames);
         let ty = (self.p.g(0) as usize).min(6);
         let base = [1.0, 3.0, 5.0, 8.0, 12.0, 18.0, 4.0][ty];
         let bias = [0.0, 0.05, 0.12, 0.1, 0.08, 0.05, 0.0][ty];
@@ -358,7 +355,7 @@ impl Plugin for TubeDrive {
         }
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
-        let (nc, n) = chans(io, frames);
+        let (nc, n) = io_size(io, frames);
         set2(&mut self.tone, LP, 1500.0 * 13f32.powf(self.p.g(2) / 100.0), 0.707, 0.0, self.sr);
         let g = db_to_gain(self.p.g(0));
         let base_bias = self.p.g(1) / 100.0 * 0.6;
@@ -455,7 +452,7 @@ impl Plugin for DrumBus {
         }
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
-        let (nc, n) = chans(io, frames);
+        let (nc, n) = io_size(io, frames);
         set2(&mut self.damp, LP, self.p.g(4), 0.707, 0.0, self.sr);
         // a longer boom decay rings longer (a narrower resonance)
         set2(&mut self.boom, BP, self.p.g(7), 2.0 + self.p.g(8) * 0.4, 0.0, self.sr);
@@ -558,7 +555,7 @@ impl Plugin for Resonators {
         self.damp = [0.0; RES_N];
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
-        let (nc, n) = chans(io, frames);
+        let (nc, n) = io_size(io, frames);
         if self.buf.is_empty() {
             return;
         }
@@ -644,7 +641,7 @@ impl Plugin for Erode {
         }
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
-        let (nc, n) = chans(io, frames);
+        let (nc, n) = io_size(io, frames);
         let mode = self.p.g(0) as usize;
         let f = self.p.g(1);
         set2(&mut self.band, BP, f, (1.0 / self.p.g(2)).clamp(0.1, 10.0), 0.0, self.sr);
@@ -722,7 +719,7 @@ impl Plugin for Vinyl {
         }
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
-        let (nc, n) = chans(io, frames);
+        let (nc, n) = io_size(io, frames);
         set2(&mut self.band, BP, self.p.g(1), 0.7, 0.0, self.sr);
         let tracing = self.p.g(0) / 100.0;
         let pinch = self.p.g(2) / 100.0;

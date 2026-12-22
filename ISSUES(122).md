@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 781 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 70 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 71 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 49 | Nothing to verify yet |
+| Open, not fixed (here) | 48 | Nothing to verify yet |
 | Numbered findings | 903 | 781 fully verified (86 %) |
 
 Separately:
@@ -267,7 +267,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
 move the finding to `FIXED.md`. On 2026-12-20 the list holds 5 High, 48 Medium and 68 Low findings
-and 1 Info: 49 open, 3 fixed in part and 70 fixed and not yet verified
+and 1 Info: 48 open, 3 fixed in part and 71 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -366,7 +366,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 859 | Code quality | Low | Doc comments sit above the wrong functions | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-22 22:46 |  |
 | 868 | Code quality | Low | grid_feedback and surface_feedback keep a check that can't fail and repeat the same outputs block (came with #827) | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-22 22:48 |  |
 | 869 | Code quality | Low | run_block_id is a 25-line copy of run_block | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-22 22:50 |  |
-| 870 | Code quality | Low | Four copies of the channel/frame-count helper under three names | Open | 2026-12-22 18:00 |  |  |
+| 870 | Code quality | Low | Four copies of the channel/frame-count helper under three names | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-22 22:53 |  |
 | 871 | Code quality | Low | gain_or_off, coef, to_db and bq are copied between the fx files | Open | 2026-12-22 18:00 |  |  |
 | 872 | Code quality | Low | Granular repeats its 'no playable sample' early-return block | Open | 2026-12-22 18:00 |  |  |
 | 873 | Code quality | Low | Tests hand-roll temp folders instead of test_dir::TestDir | Open | 2026-12-22 18:00 |  |  |

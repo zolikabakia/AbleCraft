@@ -48,10 +48,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** Keep `run_block_id`; make `run_block` a one-line forwarder passing closures that drop the id (monomorphized and inlined: no added branch, allocation or float work). Check: golden sound tests, the inst.rs tests and the duo.rs tests.
 
-### - [ ] 870. Four copies of the channel/frame-count helper under three names (Low)
+### - [x] 870. Four copies of the channel/frame-count helper under three names (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-22 22:53 UTC. As the Fix line: `io_size` in src/dsp_common.rs (the shortest-channel body) replaces `chans` (fx2, fx5), `n_frames` (fx3) and `frames_of` (fx4); all 35 callers switched and the four copies deleted. With equal-length channels, as the engine passes, the output is the same.
+- **To verify:** the golden sound test and `fx_sweep` `every_new_effect_stays_finite_and_bounded` pass unchanged, with clippy and the full suite.
 
 `src/fx2.rs:26`: `(io.len().min(2), frames clamped)` is written at src/fx2.rs:26 `chans` (9 callers), src/fx5.rs:12 `chans` (5), src/fx3.rs:22 `n_frames` (8) and src/fx4.rs:18 `frames_of` (13). fx3/fx4 clamp to the shortest channel; fx2/fx5 to the first only, so a shorter second channel would index past its end.
 

@@ -5,13 +5,10 @@
 //! and Latch. The designs and the sound are AbleCraft's own.
 
 use crate::dsp_common::plugin_basics;
+use crate::dsp_common::io_size;
 use crate::fx::{Params, choice, lin, log, toggle};
 use soundcraft_dsp::biquad::{Biquad, FilterType};
 use soundcraft_dsp::{Category, ParamInfo, Plugin, PluginInfo, Transport, Unit, db_to_gain};
-
-fn chans(io: &[Vec<f32>], frames: usize) -> (usize, usize) {
-    (io.len().min(2), frames.min(io.first().map(|c| c.len()).unwrap_or(0)))
-}
 
 /// A one-pole smoothing coefficient for a time in ms.
 fn coef(ms: f32, sr: f32) -> f32 {
@@ -66,7 +63,7 @@ impl Plugin for TransientShaper {
         self.slow = 0.0;
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
-        let (nc, n) = chans(io, frames);
+        let (nc, n) = io_size(io, frames);
         let (att, sus) = (self.p.g(0) / 100.0, self.p.g(1) / 100.0);
         let out = self.p.g(2);
         let mix = self.p.g(3) / 100.0;
@@ -177,7 +174,7 @@ impl Plugin for FreqShifter {
 impl FreqShifter {
     /// The shift; `every_sample` is the benchmark's slower way (sine and cosine each sample).
     fn run(&mut self, io: &mut [Vec<f32>], frames: usize, every_sample: bool) {
-        let (nc, n) = chans(io, frames);
+        let (nc, n) = io_size(io, frames);
         let hz = (self.p.g(0) + self.p.g(1)) as f64;
         let wide = self.p.g(2) >= 0.5;
         let mix = self.p.g(3) / 100.0;
@@ -246,7 +243,7 @@ impl Plugin for AutoWah {
         self.st = [[0.0; 2]; 2];
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
-        let (nc, n) = chans(io, frames);
+        let (nc, n) = io_size(io, frames);
         let base = self.p.g(0);
         let range = self.p.g(1);
         let sens = self.p.g(2) / 100.0 * 8.0;
@@ -328,7 +325,7 @@ impl Plugin for Pump {
         self.playing = t.playing;
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
-        let (nc, n) = chans(io, frames);
+        let (nc, n) = io_size(io, frames);
         let beats = crate::fx::SYNC_BEATS[(self.p.g(0) as usize).min(crate::fx::SYNC_BEATS.len() - 1)];
         let depth = self.p.g(1) / 100.0;
         let rel = self.p.g(2) / 100.0;
@@ -393,7 +390,7 @@ impl Plugin for StereoWidener {
         self.buf.fill(0.0);
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
-        let (nc, n) = chans(io, frames);
+        let (nc, n) = io_size(io, frames);
         if nc < 2 || self.buf.is_empty() {
             return;
         }

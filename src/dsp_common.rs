@@ -2,6 +2,13 @@
 //! file before): a fast random number source, a fractional delay line, and the three plain
 //! `Plugin` methods every effect with a `Params` field `p` writes the same way.
 
+/// How many channels (at most two) and frames an effect's block works on: `frames`, and no more
+/// than the shortest channel holds (one copy for every effect file; two of the four copies went
+/// by the first channel only - #870).
+pub(crate) fn io_size(io: &[Vec<f32>], frames: usize) -> (usize, usize) {
+    (io.len().min(2), frames.min(io.iter().map(|c| c.len()).min().unwrap_or(0)))
+}
+
 /// A small, fast random number source (xorshift32), the same sequence for the same seed.
 pub(crate) struct Rng(pub(crate) u32);
 

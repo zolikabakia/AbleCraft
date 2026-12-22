@@ -5,6 +5,7 @@
 //! (filters from the borrowed SoundCraft biquad, FFTs from craft-libs through `crate::fft`).
 
 use crate::fx::{Params, choice, lin, log, toggle};
+use crate::dsp_common::io_size;
 use crate::fft::{Complex32, Fft, Scratch};
 use soundcraft_dsp::biquad::{Biquad, FilterType};
 use soundcraft_dsp::{Category, ParamInfo, Plugin, PluginInfo, Unit, db_to_gain};
@@ -13,10 +14,6 @@ use std::sync::Arc;
 
 fn bq(kind: FilterType, f: f32, q: f32, sr: f32) -> Biquad {
     Biquad::design(kind, f.clamp(10.0, sr * 0.45), q, 0.0, sr)
-}
-
-fn frames_of(io: &[Vec<f32>], frames: usize) -> (usize, usize) {
-    (io.len().min(2), frames.min(io.iter().map(|c| c.len()).min().unwrap_or(0)))
 }
 
 /// A one-pole smoothing coefficient for a time constant in ms.
@@ -81,7 +78,7 @@ impl Plugin for ResonantBody {
         (self.sr * 5.0) as usize
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
-        let (nc, n) = frames_of(io, frames);
+        let (nc, n) = io_size(io, frames);
         let ty = (self.p.g(0) as usize).min(6);
         let tune = self.p.g(1);
         let t60 = 0.04 + (self.p.g(2) / 100.0).powi(2) * 5.0;
@@ -195,7 +192,7 @@ impl Plugin for Chorus {
         (self.sr * 0.5) as usize
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
-        let (nc, n) = frames_of(io, frames);
+        let (nc, n) = io_size(io, frames);
         let g = |i: usize| self.p.g(i);
         let (rate, amount, base_ms) = (g(0), g(1) / 100.0, g(2));
         let fbk = g(3) / 100.0 * if g(9) >= 0.5 { -1.0 } else { 1.0 };
@@ -492,7 +489,7 @@ impl Plugin for Tuner {
     fn reset(&mut self) {}
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
         if self.p.g(1) >= 0.5 {
-            let (nc, n) = frames_of(io, frames);
+            let (nc, n) = io_size(io, frames);
             for c in io.iter_mut().take(nc) {
                 c[..n].iter_mut().for_each(|x| *x = 0.0);
             }
@@ -606,7 +603,7 @@ impl Plugin for Looper {
         self.pos = 0.0;
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
-        let (nc, n) = frames_of(io, frames);
+        let (nc, n) = io_size(io, frames);
         if self.buf[0].is_empty() || nc == 0 {
             return;
         }
@@ -741,7 +738,7 @@ impl Plugin for Vocoder {
         self.an.iter_mut().chain(self.syn.iter_mut()).for_each(Biquad::reset);
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
-        let (nc, n) = frames_of(io, frames);
+        let (nc, n) = io_size(io, frames);
         if nc == 0 {
             return;
         }
@@ -868,7 +865,7 @@ impl Plugin for MultiDrive {
         self.sr as usize
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
-        let (nc, n) = frames_of(io, frames);
+        let (nc, n) = io_size(io, frames);
         self.design();
         let route = self.p.g(0) as usize;
         let (s1, d1) = (self.p.g(1) as usize, db_to_gain(self.p.g(2)));
@@ -975,7 +972,7 @@ impl Plugin for DualReverb {
         (self.sr * self.p.g(3).min(30.0) * 1.2) as usize
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
-        let (nc, n) = frames_of(io, frames);
+        let (nc, n) = io_size(io, frames);
         if self.lines.len() != 8 {
             return;
         }
@@ -1197,7 +1194,7 @@ impl Plugin for SpectralTime {
         (self.sr * 6.0) as usize
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
-        let (nc, n) = frames_of(io, frames);
+        let (nc, n) = io_size(io, frames);
         let freeze = self.p.g(0) >= 0.5;
         let nf = self.frames;
         let base = (self.p.g(1) * 0.001 * self.sr / HOP as f32).clamp(1.0, (nf - 2) as f32);
@@ -1296,7 +1293,7 @@ impl Plugin for SpectralBlur {
         (self.sr * 8.0) as usize
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
-        let (nc, n) = frames_of(io, frames);
+        let (nc, n) = io_size(io, frames);
         let a = 0.5 + (self.p.g(0) / 100.0).powf(0.5) * 0.495;
         let bin_hz = self.sr / FFT_N as f32;
         let (lo, hi) = (self.p.g(1).min(self.p.g(2)), self.p.g(1).max(self.p.g(2)));
@@ -1415,7 +1412,7 @@ impl Plugin for SpectralResonator {
         (self.sr * 10.0) as usize
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
-        let (nc, n) = frames_of(io, frames);
+        let (nc, n) = io_size(io, frames);
         self.weights();
         let decay = (-(HOP as f32) / (self.p.g(2) * 0.001 * self.sr / 6.9)).exp();
         let mix = self.p.g(5) / 100.0;
@@ -1487,7 +1484,7 @@ impl Plugin for BandShaper {
         self.lp.iter_mut().chain(self.hp.iter_mut()).for_each(Biquad::reset);
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
-        let (nc, n) = frames_of(io, frames);
+        let (nc, n) = io_size(io, frames);
         let k = (self.p.g(0), self.p.g(1));
         if k != self.key {
             self.key = k;
@@ -1613,7 +1610,7 @@ impl Plugin for SatLimiter {
         self.gr
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
-        let (nc, n) = frames_of(io, frames);
+        let (nc, n) = io_size(io, frames);
         let color = self.p.g(3);
         if color != self.key {
             self.key = color;
@@ -1772,7 +1769,7 @@ impl Plugin for PitchCorrect {
         (PC_WIN * 0.5) as usize
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
-        let (nc, n) = frames_of(io, frames);
+        let (nc, n) = io_size(io, frames);
         if nc == 0 {
             return;
         }
