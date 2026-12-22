@@ -1,7 +1,7 @@
 # Code review findings: Audio engine
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(50).md`](../ISSUES(50).md).
+progress and the Work list of every finding are in [`ISSUES(53).md`](../ISSUES(53).md).
 
 ### - [x] 21. The output waits on a lock shared with the input callback (Medium)
 
@@ -30,3 +30,30 @@ count a busy lock as an input underrun.
 `src/engine.rs:4845`: `start_input` reads the output rate once and builds the input format and the `Resample` step from it (the fix for #204). `open()` rebuilds `Rt` at a new rate but keeps the running input stream and its queue. Input at 48 kHz, output switched from 48 to 44.1 kHz: takes play about 8.8 % slow and low, and the input queue overflows.
 
 **Fix:** when `open()` changes `rt.sr` while an input stream runs, stop and restart the input, or update the resampler's step.
+
+### - [ ] 822. A recording longer than about 4 minutes still grows the take's chunk list on the audio thread (#18 again) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-22 13:25 UTC, commit `8b5b37d3` (Cycle 5 medium review, part 1)
+
+`src/engine.rs:1328`: `Take::push2` pushes each chunk onto `self.chunks`, made with room for 256 (`Vec::with_capacity(256)`, line 4271). After 256 chunks (about 4.3 minutes at 48 kHz, 2.1 at 96 kHz) that Vec reallocates and copies in the audio callback, and again at every doubling. The first `self.takes.entry(..).or_insert_with(..)` also allocates in the callback when a take starts. #18's fix made the chunks themselves ahead of time, not the list that holds them.
+
+**Fix:** Reserve the take's chunk list and its map entry on the screen's side (for example in `keep_take_room`, next to the spare chunks), or keep the chunks in a fixed, preallocated structure; test with the allocation counter over a take of more than 256 chunks.
+
+### - [ ] 823. A sidechained effect in a drum pad's chain or a kit return never gets its key (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-22 13:25 UTC, commit `8b5b37d3` (Cycle 5 medium review, part 1)
+
+`src/engine.rs:5699`: `kit_with_pad_fx` runs those effects with `run_effect(dv, .., None)` (lines 5655 and 5699), so no key is passed. `sidechains_deep` (line 1802) walks `d.chains` but not `d.kit_returns`, so the key track is not added to `sc_wanted`/`sc_bus` and `track_waves` does not order it before the kit's track. `pdc_for` still works out an `sc_lag` for these devices; the test at line 9034 checks only that lag. A compressor in a kit return keyed from the kick never ducks.
+
+**Fix:** Pass the sidechain bus (or the key) into `kit_with_pad_fx` and run devices with `sc_src` through `keyed_sidechain`/`run_keyed` as `process_rack` does; walk `kit_returns` in `sidechains_deep`. Test: a keyed compressor in a kit return ducks under its key track.
+
+### - [ ] 824. Changing a Chord or Scale effect while a key is held leaves notes hanging (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-22 13:25 UTC, commit `8b5b37d3` (Cycle 5 medium review, part 1)
+
+`src/engine.rs:1653`: `midi_fx_apply` builds note-offs from the settings in force now, not those the note-on used. In `midi_chord` every chord tone shares the key's id, so after a switch to a chord with fewer tones `deliver_notes` ends one tone per note-off and the rest drone. `midi_scale` (line 1626) snaps the note-off to wherever the new root, scale or transpose puts it, so a note without an id (a pad clicked on screen) or one sent to hardware by `send_midi_out` (by pitch) gets its note-off on the wrong key. #703 fixed this for `midi_pitch` only.
+
+**Fix:** Remember the pitches each note-on became (by id or input pitch) in the device's `MidiFxState` and send the note-offs to those. Test: hold a key on a 4-note chord, switch to 3 notes, release: all four tones end; the same for Scale's root change with an id-less note.
