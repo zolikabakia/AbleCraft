@@ -1542,3 +1542,43 @@ mod arp_tests {
         assert_eq!(c.notes.len(), n0 + 32 + 4);
     }
 }
+
+/// A greyed-out button (the Set button while the clip isn't playing) takes no click and is
+/// disabled for screen readers; enabled, it clicks (#818: the hover-only sense of a greyed
+/// button became a click target, named as an enabled button).
+#[cfg(test)]
+mod greyed_button_tests {
+    use egui::{Event, PointerButton, pos2};
+
+    /// Clicks the Set button drawn with `enabled` and returns (clicked, disabled in the tree).
+    fn click_set(enabled: bool) -> (bool, bool) {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        crate::craftui::install(&ctx);
+        let area = egui::Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(300.0, 100.0));
+        let (mut clicked, mut disabled) = (false, false);
+        let at = pos2(20.0 + 50.0 - 13.0, 10.0 + 7.5);
+        let b = |pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Default::default() };
+        let frames = [vec![], vec![Event::PointerMoved(at)], vec![b(true)], vec![b(false)], vec![]];
+        for (k, events) in frames.into_iter().enumerate() {
+            crate::craftui::root_input(&ctx);
+            let input = egui::RawInput { events, time: Some(k as f64 * 0.05), screen_rect: Some(area), focused: true, ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| clicked |= super::set_btn(ui, 20.0, 50.0, 10.0, "set_start", enabled).clicked());
+            out.textures_delta.clear();
+            if let Some(u) = out.platform_output.accesskit_update {
+                for (_, n) in u.nodes {
+                    if n.label() == Some("Set") {
+                        disabled = n.is_disabled();
+                    }
+                }
+            }
+        }
+        (clicked, disabled)
+    }
+
+    #[test]
+    fn a_greyed_out_button_takes_no_click_and_reads_disabled() {
+        assert_eq!(click_set(true), (true, false), "enabled: it clicks and reads enabled");
+        assert_eq!(click_set(false), (false, true), "greyed out: no click, and disabled in the tree");
+    }
+}

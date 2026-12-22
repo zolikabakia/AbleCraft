@@ -137,10 +137,12 @@ progress and the Work list of every finding are in [`ISSUES(62).md`](../ISSUES(6
 
 **Fix:** Include a folded group's `group_members` in the range (and in moves), or return false and say so when nothing could be touched.
 
-### - [ ] 818. A greyed-out button still takes clicks and reads as enabled: `press_sense` turns a hover-only sense into a click (came with the CraftLibs press targets) (Medium)
+### - [x] 818. A greyed-out button still takes clicks and reads as enabled: `press_sense` turns a hover-only sense into a click (came with the CraftLibs press targets) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 11:25 UTC, commit `1d3f8ead` (Cycle 4 medium review, part 6b)
+- **Fixed:** 2026-12-22 11:12 UTC. A target asked to sense hover only (a greyed-out button) is inactive: it senses hover alone and is disabled in the accessibility tree (`PressTarget::active`, set by `press_sense` from whether the sense clicks or drags; `src/craftpress.rs`).
+- **To verify:** `clippanel::greyed_button_tests::a_greyed_out_button_takes_no_click_and_reads_disabled` (fails with every target active: the greyed Set button clicks and reads enabled).
 
 `src/craftpress.rs:130`: `press_sense` passes only `sense.senses_drag()` on to `press`, so every sense that doesn't drag becomes a click target; `Sense::hover()` callers that disable a button (`clippanel::flat_btn`, `set_btn`: Set Start/End while the clip isn't playing, Warp x2 and :2 with Warp off) now report `clicked()`, swallow the click, and are named as enabled buttons in the accessibility tree. Only the callers' own guards stop a wrong edit today.
 

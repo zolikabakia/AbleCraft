@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 759 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 39 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 40 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 2 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 21 | Nothing to verify yet |
+| Open, not fixed (here) | 20 | Nothing to verify yet |
 | Numbered findings | 821 | 759 fully verified (92 %) |
 
 Separately:
@@ -267,7 +267,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
 move the finding to `FIXED.md`. On 2026-12-20 the list holds 5 High, 35 Medium and 21 Low findings
-and 1 Info: 21 open, 2 fixed in part and 39 fixed and not yet verified
+and 1 Info: 20 open, 2 fixed in part and 40 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -298,7 +298,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 815 | Interface | Medium | Session block moves and deletes change clips on frozen tracks, which the Arrangement refuses (#620's rule; came in with #794/#795's fix) | Open (held back: came in with a fix) | 2026-12-22 11:00 |  |  |
 | 816 | Interface | Medium | Delete in the Arrangement deletes a Session block that is no longer shown (came in with #795's fix) | Open (held back: came in with a fix) | 2026-12-22 11:00 |  |  |
 | 817 | Interface | Medium | A time selection over a folded group shows its members' clips selected, but Delete and moves leave them and still swallow the key (came in with #797/#798's fix) | Open (held back: came in with a fix) | 2026-12-22 11:00 |  |  |
-| 818 | Interface | Medium | A greyed-out button still takes clicks and reads as enabled: `press_sense` turns a hover-only sense into a click (came with the CraftLibs press targets) | Open | 2026-12-22 11:25 |  |  |
+| 818 | Interface | Medium | A greyed-out button still takes clicks and reads as enabled: `press_sense` turns a hover-only sense into a click (came with the CraftLibs press targets) | Fixed, not yet verified | 2026-12-22 11:25 | 2026-12-22 11:12 |  |
 | 424 | Interface | Low | An effect added to an empty drum pad names its chain after the wrong note | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 17:16 |  |
 | 531 | Interface | Low | Velocity Ramp uses the old values on the frame they are dragged or reset | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
 | 603 | Interface | Low | Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open | Fixed, not yet verified | 2026-12-12 13:06 | 2026-12-13 01:30 |  |

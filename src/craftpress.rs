@@ -56,6 +56,9 @@ pub struct PressTarget {
     area: Rect,
     kind: Kind,
     drag: bool,
+    /// False for a target its caller greys out (asked to sense hover only): it takes no press
+    /// and is disabled in the accessibility tree (#818).
+    active: bool,
 }
 
 impl Component for PressTarget {
@@ -78,6 +81,9 @@ impl Component for PressTarget {
     }
 
     fn sense(&self) -> Sense {
+        if !self.active {
+            return Sense::HOVER;
+        }
         // (CONTEXT_CLICK: a right-click reaches it, for the context menus hung on it)
         if self.drag { Sense::PRESS.union(Sense::CONTEXT_CLICK) } else { Sense::CLICK.union(Sense::CONTEXT_CLICK) }
     }
@@ -118,8 +124,14 @@ pub fn context_into(resp: &mut egui::Response, requested: bool) {
 /// `secondary_clicked()`, `hovered()`, `dragged()`.
 #[allow(clippy::too_many_arguments)]
 pub fn press(ui: &mut egui::Ui, id: egui::Id, area: Rect, name: &str, kind: Kind, picked: Option<bool>, drag: bool) -> egui::Response {
+    show_target(ui, id, area, name, kind, picked, drag, true)
+}
+
+/// `press`, or with `active` false a greyed-out target: hover only, disabled in the tree.
+#[allow(clippy::too_many_arguments)]
+fn show_target(ui: &mut egui::Ui, id: egui::Id, area: Rect, name: &str, kind: Kind, picked: Option<bool>, drag: bool, active: bool) -> egui::Response {
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(area).id_salt(id).layout(egui::Layout::top_down(egui::Align::Min)));
-    let mut target = PressTarget { common: Common::new(), area, kind, drag }.label(Label::from(name.to_owned())).id(id);
+    let mut target = PressTarget { common: Common::new(), area, kind, drag, active }.label(Label::from(name.to_owned())).id(id).enabled(active);
     if let Some(on) = picked {
         target = target.selected(on);
     }
@@ -128,7 +140,10 @@ pub fn press(ui: &mut egui::Ui, id: egui::Id, area: Rect, name: &str, kind: Kind
 /// `press` for a call that had `ui.interact(area, id, sense)`: a button named `name`, sensing
 /// drags when `sense` did.
 pub fn press_sense(ui: &mut egui::Ui, id: egui::Id, area: Rect, name: &str, sense: egui::Sense) -> egui::Response {
-    press(ui, id, area, name, Kind::Button, None, sense.senses_drag())
+    // (a sense that neither clicks nor drags is how a caller greys a button out: no press, and
+    // disabled for screen readers - it became a click target - #818)
+    let active = sense.senses_click() || sense.senses_drag();
+    show_target(ui, id, area, name, Kind::Button, None, sense.senses_drag(), active)
 }
 
 

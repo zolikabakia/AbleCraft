@@ -165,7 +165,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** a press target keeps what the old `ui.interact` call said: disabled stays disabled, and each target has its own name and state
 
-- #818 (Medium - open): A greyed-out button still takes clicks and reads as enabled
+- #818 (Medium - fixed, not yet verified): A greyed-out button still takes clicks and reads as enabled
 - #819 (Low - open): Every Chorus mode button is named "High-pass on what goes into the chorus" for screen readers
 
 ## 66. The torture run (1 Medium, 1 Low)
